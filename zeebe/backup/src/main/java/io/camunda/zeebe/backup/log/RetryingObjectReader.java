@@ -94,7 +94,7 @@ final class RetryingObjectReader {
         throw e;
       } catch (final RuntimeException e) {
         if (attempt >= MAX_ATTEMPTS || !isTransient(e)) {
-          throw new BackupLogException(
+          throw BackupLogException.storeFailure(
               "Failed to %s after %d attempt(s)".formatted(description, attempt), e);
         }
         backOff(backoff, description);
@@ -108,7 +108,7 @@ final class RetryingObjectReader {
       sleeper.sleep(backoff.onFailure().retryDelay());
     } catch (final InterruptedException e) {
       Thread.currentThread().interrupt();
-      throw new BackupLogException("Interrupted while retrying to " + description, e);
+      throw BackupLogException.storeFailure("Interrupted while retrying to " + description, e);
     }
   }
 

@@ -18,6 +18,7 @@ import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.common.BackupIdentifierWildcardImpl;
 import io.camunda.zeebe.backup.common.BackupMetadata;
+import io.camunda.zeebe.backup.log.BackupLogException;
 import io.camunda.zeebe.backup.log.BackupLogView;
 import io.camunda.zeebe.dynamic.config.api.ClusterConfigurationManagementRequest.RestoreRequest;
 import io.camunda.zeebe.dynamic.config.api.ClusterConfigurationManagementRequest.RestoreResolvedRequest;
@@ -40,6 +41,7 @@ import io.camunda.zeebe.util.concurrency.FuturesUtil;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.InstantSource;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.Collections;
@@ -83,14 +85,28 @@ public final class RestoreValidator
   private final @Nullable BackupStore backupStore;
   private final @Nullable IntFunction<@Nullable Long> exportedPositionSupplier;
   private final int partitionCount;
+  private final InstantSource clock;
 
   public RestoreValidator(
       final int partitionCount,
       final @Nullable BackupStore backupStore,
       final @Nullable IntFunction<@Nullable Long> exportedPositionSupplier) {
+    this(partitionCount, backupStore, exportedPositionSupplier, InstantSource.system());
+  }
+
+  /**
+   * @param clock measures the time resolving one request reads from the backup store
+   */
+  @VisibleForTesting
+  RestoreValidator(
+      final int partitionCount,
+      final @Nullable BackupStore backupStore,
+      final @Nullable IntFunction<@Nullable Long> exportedPositionSupplier,
+      final InstantSource clock) {
     this.backupStore = backupStore;
     this.exportedPositionSupplier = exportedPositionSupplier;
     this.partitionCount = partitionCount;
+    this.clock = clock;
   }
 
   @Override
@@ -109,7 +125,10 @@ public final class RestoreValidator
     final RestoreResolvedRequest resolvedRequest;
     try {
       validateParameters(request);
-      resolvedRequest = new RestoreResolvedRequest(resolvePartitions(request), request.dryRun());
+      // one deadline for every store read, so validation fails before the request sender gives up
+      final var deadline = newDeadline();
+      resolvedRequest =
+          new RestoreResolvedRequest(resolvePartitions(request, deadline), request.dryRun());
     } catch (final Exception e) {
       return Either.left(e);
     }
@@ -166,20 +185,26 @@ public final class RestoreValidator
     }
   }
 
-  private Map<Integer, PartitionRestore> resolvePartitions(final RestoreRequest request) {
-    final var backupIds = request.arguments().parameters().backupIds();
-    if (!backupIds.isEmpty()) {
-      return resolveBackupsByPartition(backupIds);
-    }
-    return resolveRestorePoint(request);
+  private Instant newDeadline() {
+    return clock.instant().plus(BACKUP_RESOLUTION_TIMEOUT);
   }
 
-  private Map<Integer, PartitionRestore> resolveBackupsByPartition(final List<Long> backupIds) {
+  private Map<Integer, PartitionRestore> resolvePartitions(
+      final RestoreRequest request, final Instant deadline) {
+    final var backupIds = request.arguments().parameters().backupIds();
+    if (!backupIds.isEmpty()) {
+      return resolveBackupsByPartition(backupIds, deadline);
+    }
+    return resolveRestorePoint(request, deadline);
+  }
+
+  private Map<Integer, PartitionRestore> resolveBackupsByPartition(
+      final List<Long> backupIds, final Instant deadline) {
     final var restore = PartitionRestore.ofBackups(backupIds);
     final var lastBackupId = restore.backupIds().last();
     final var store =
         requireNonNull(backupStore, "Backup store must be configured to load backups");
-    final var restoredPartitionCount = backupPartitionCount(store, lastBackupId);
+    final var restoredPartitionCount = backupPartitionCount(store, lastBackupId, deadline);
     if (exportedPositionSupplier != null) {
       // A database that already holds exported positions has to belong to the partitions of the
       // backup. One without any is restored from scratch, so the backup alone decides.
@@ -192,7 +217,8 @@ public final class RestoreValidator
     final var partitions = IntStream.rangeClosed(1, restoredPartitionCount).boxed().toList();
     awaitResult(
         FuturesUtil.parTraverse(
-            partitions, partition -> verifyBackupsExist(store, partition, restore)));
+            partitions, partition -> verifyBackupsExist(store, partition, restore)),
+        deadline);
     return partitions.stream()
         .collect(Collectors.toMap(partition -> partition, partition -> restore));
   }
@@ -226,11 +252,12 @@ public final class RestoreValidator
   /**
    * Restores every partition to the resolved checkpoint, at that partition's own position of it.
    */
-  private Map<Integer, PartitionRestore> resolveRestorePoint(final RestoreRequest request) {
-    return findBackups(request).partitions();
+  private Map<Integer, PartitionRestore> resolveRestorePoint(
+      final RestoreRequest request, final Instant deadline) {
+    return findBackups(request, deadline).partitions();
   }
 
-  private RestorableBackups findBackups(final RestoreRequest request) {
+  private RestorableBackups findBackups(final RestoreRequest request, final Instant deadline) {
     final Instant instantTo = parseTimestamp(request.arguments().parameters().to(), "to");
     final Instant instantFrom = parseTimestamp(request.arguments().parameters().from(), "from");
     if (exportedPositionSupplier == null) {
@@ -241,33 +268,35 @@ public final class RestoreValidator
             "from is required to restore a time range without exported positions");
       }
       // Partition 1 resolves the partition count; its metadata and log tail are reused for all.
-      final var firstPartition = loadMetadataForPartitions(1, 1);
-      final var firstPartitionTails = uploadedLogTails(firstPartition);
+      final var firstPartition = loadMetadataForPartitions(1, 1, deadline);
+      final var firstPartitionTails = uploadedLogTails(firstPartition, instantTo, deadline);
       final var restoredPartitionCount =
-          timeRangePartitionCount(firstPartition, firstPartitionTails, instantFrom, instantTo);
-      final var otherPartitions = loadMetadataForPartitions(2, restoredPartitionCount);
+          timeRangePartitionCount(
+              firstPartition, firstPartitionTails, instantFrom, instantTo, deadline);
+      final var otherPartitions = loadMetadataForPartitions(2, restoredPartitionCount, deadline);
       final var uploadedLogTails = new HashMap<>(firstPartitionTails);
-      uploadedLogTails.putAll(uploadedLogTails(otherPartitions));
+      uploadedLogTails.putAll(uploadedLogTails(otherPartitions, instantTo, deadline));
       final var metadataByPartition =
           Stream.concat(firstPartition.stream(), otherPartitions.stream()).toList();
       final var restorableBackups =
           RestorePointResolver.resolve(
               metadataByPartition, instantFrom, instantTo, null, uploadedLogTails);
-      verifyLastBackupsHoldThePartitions(restorableBackups, restoredPartitionCount);
+      verifyLastBackupsHoldThePartitions(restorableBackups, restoredPartitionCount, deadline);
       return restorableBackups;
     }
     final var exportedPositions =
         requireExportedPositions(exportedPositions(exportedPositionSupplier, partitionCount));
     LOG.info("Exported positions for all partitions: {}", exportedPositions);
-    final var metadataByPartition = loadMetadataForPartitions(1, exportedPositions.size());
+    final var metadataByPartition =
+        loadMetadataForPartitions(1, exportedPositions.size(), deadline);
     final var restorableBackups =
         RestorePointResolver.resolve(
             metadataByPartition,
             instantFrom,
             instantTo,
             exportedPositions,
-            uploadedLogTails(metadataByPartition));
-    verifyLastBackupsHoldThePartitions(restorableBackups, exportedPositions.size());
+            uploadedLogTails(metadataByPartition, instantTo, deadline));
+    verifyLastBackupsHoldThePartitions(restorableBackups, exportedPositions.size(), deadline);
     return restorableBackups;
   }
 
@@ -280,7 +309,8 @@ public final class RestoreValidator
       final List<BackupMetadata> firstPartitionMetadata,
       final Map<Integer, UploadedLogTail> firstPartitionTails,
       final Instant from,
-      final @Nullable Instant to) {
+      final @Nullable Instant to,
+      final Instant deadline) {
     final var store =
         requireNonNull(backupStore, "Backup store must be configured to load backups");
     final var firstPartition =
@@ -289,12 +319,19 @@ public final class RestoreValidator
             .get(1);
     final var firstBackup =
         requireNonNull(firstPartition, "Partition 1 must be resolved").backupIds().first();
-    return backupPartitionCount(store, firstBackup);
+    return backupPartitionCount(store, firstBackup, deadline);
   }
 
   @VisibleForTesting
   void verifyLastBackupsHoldThePartitions(
       final RestorableBackups restorableBackups, final int expectedPartitionCount) {
+    verifyLastBackupsHoldThePartitions(restorableBackups, expectedPartitionCount, newDeadline());
+  }
+
+  private void verifyLastBackupsHoldThePartitions(
+      final RestorableBackups restorableBackups,
+      final int expectedPartitionCount,
+      final Instant deadline) {
     final var store =
         requireNonNull(backupStore, "Backup store must be configured to load backups");
     restorableBackups.partitions().values().stream()
@@ -304,7 +341,9 @@ public final class RestoreValidator
         .forEach(
             lastBackup ->
                 verifyPartitionCountsAgree(
-                    lastBackup, backupPartitionCount(store, lastBackup), expectedPartitionCount));
+                    lastBackup,
+                    backupPartitionCount(store, lastBackup, deadline),
+                    expectedPartitionCount));
   }
 
   /**
@@ -330,9 +369,10 @@ public final class RestoreValidator
    * so restoring forward again to a backup with more partitions than that is rejected here: the
    * group has no partitions to restore them into.
    */
-  private int backupPartitionCount(final BackupStore store, final long backupId) {
+  private int backupPartitionCount(
+      final BackupStore store, final long backupId, final Instant deadline) {
     final var backupPartitionCount =
-        awaitResult(store.list(lookupWildcard(backupId))).stream()
+        awaitResult(store.list(lookupWildcard(backupId)), deadline).stream()
             .filter(status -> status.statusCode() == BackupStatusCode.COMPLETED)
             .findAny()
             .flatMap(BackupStatus::descriptor)
@@ -407,10 +447,18 @@ public final class RestoreValidator
    * id, for each partition whose log was uploaded beyond that backup's checkpoint. A marker taken
    * after the backup can be restored up to it. Without an object store, no log is uploaded.
    *
-   * <p>All partitions are read within one timeout, by a bounded number of virtual threads, as the
-   * object store blocks its caller; whatever is still reading when it elapses is interrupted.
+   * <p>Only partitions with a marker after that backup, taken no later than {@code to}, are read,
+   * as no other restore point depends on the tail, so an unreadable tail cannot fail a request the
+   * backups alone answer. They are read by a bounded number of virtual threads, as the object store
+   * blocks its caller, until {@code deadline}; whatever is still reading then is interrupted.
    */
-  private Map<Integer, UploadedLogTail> uploadedLogTails(final List<BackupMetadata> partitions) {
+  private Map<Integer, UploadedLogTail> uploadedLogTails(
+      final List<BackupMetadata> partitions, final @Nullable Instant to, final Instant deadline) {
+    final var withTrailingMarkers =
+        partitions.stream().filter(metadata -> hasTrailingMarker(metadata, to)).toList();
+    if (withTrailingMarkers.isEmpty()) {
+      return Map.of();
+    }
     final var store =
         requireNonNull(backupStore, "Backup store must be configured to load backups");
     final ObjectStore objectStore;
@@ -421,13 +469,8 @@ public final class RestoreValidator
       return Map.of();
     }
     final var logView = new BackupLogView(objectStore);
-    final var withRanges =
-        partitions.stream().filter(metadata -> !metadata.ranges().isEmpty()).toList();
-    if (withRanges.isEmpty()) {
-      return Map.of();
-    }
     final List<Callable<Optional<UploadedLogTail>>> probes =
-        withRanges.stream()
+        withTrailingMarkers.stream()
             .<Callable<Optional<UploadedLogTail>>>map(
                 metadata -> () -> uploadedLogTail(store, logView, metadata))
             .toList();
@@ -436,10 +479,10 @@ public final class RestoreValidator
             TAIL_PROBE_CONCURRENCY, Thread.ofVirtual().name("restore-log-tail-", 0).factory());
     try {
       final var results =
-          executor.invokeAll(probes, BACKUP_RESOLUTION_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+          executor.invokeAll(probes, remainingMillis(deadline), TimeUnit.MILLISECONDS);
       final var tails = new HashMap<Integer, UploadedLogTail>();
       for (int i = 0; i < results.size(); i++) {
-        final int partitionId = withRanges.get(i).partitionId();
+        final int partitionId = withTrailingMarkers.get(i).partitionId();
         awaitProbe(results.get(i)).ifPresent(tail -> tails.put(partitionId, tail));
       }
       LOG.info("Uploaded log tails past the last backups: {}", tails);
@@ -453,10 +496,33 @@ public final class RestoreValidator
   }
 
   /**
-   * The log tail uploaded past the last backup of the partition's latest range, if it reaches
-   * beyond that backup's checkpoint.
+   * Whether the partition has a marker after the last backup of its latest range, taken no later
+   * than {@code to}, which only the log uploaded past that backup can restore to.
    */
-  private static Optional<UploadedLogTail> uploadedLogTail(
+  @VisibleForTesting
+  static boolean hasTrailingMarker(final BackupMetadata metadata, final @Nullable Instant to) {
+    if (metadata.ranges().isEmpty()) {
+      return false;
+    }
+    final long rangeEndBackupId = metadata.ranges().getLast().end();
+    for (final var checkpoint : metadata.checkpoints()) {
+      if (checkpoint.checkpointId() <= rangeEndBackupId) {
+        continue;
+      }
+      // the first checkpoint after the backup decides, as later ones are not taken earlier
+      return !checkpoint.checkpointType().shouldCreateBackup()
+          && (to == null || !checkpoint.checkpointTimestamp().isAfter(to));
+    }
+    return false;
+  }
+
+  /**
+   * The log tail uploaded past the last backup of the partition's latest range, if it reaches
+   * beyond that backup's checkpoint. A backup taken with fewer partitions than the group has now
+   * has no tail: the group was scaled up after it, possibly before a marker the tail covers, and
+   * restoring that marker would wipe the partitions the backup does not hold.
+   */
+  private Optional<UploadedLogTail> uploadedLogTail(
       final BackupStore store, final BackupLogView logView, final BackupMetadata metadata)
       throws InterruptedException, ExecutionException {
     final int partitionId = metadata.partitionId();
@@ -474,6 +540,15 @@ public final class RestoreValidator
             .findAny()
             .flatMap(BackupStatus::descriptor);
     if (descriptor.isEmpty()) {
+      return Optional.empty();
+    }
+    if (descriptor.get().numberOfPartitions() < partitionCount) {
+      LOG.info(
+          "Not restoring partition {} past backup {}: it was taken with {} partitions, but the group has {}",
+          partitionId,
+          rangeEndBackupId,
+          descriptor.get().numberOfPartitions(),
+          partitionCount);
       return Optional.empty();
     }
     final var source =
@@ -499,12 +574,12 @@ public final class RestoreValidator
     return Optional.of(new UploadedLogTail(rangeEndBackupId, latestUploadedPosition.getAsLong()));
   }
 
-  private static Optional<UploadedLogTail> awaitProbe(final Future<Optional<UploadedLogTail>> probe)
+  private Optional<UploadedLogTail> awaitProbe(final Future<Optional<UploadedLogTail>> probe)
       throws InterruptedException {
     if (probe.isCancelled()) {
       throw new InvalidState(
           Reason.BACKUP_STORE_UNAVAILABLE,
-          "Timed out after %s reading the logs uploaded past the last backups"
+          "Timed out after %s resolving backups while reading the logs uploaded past the last backups"
               .formatted(BACKUP_RESOLUTION_TIMEOUT));
     }
     try {
@@ -520,7 +595,7 @@ public final class RestoreValidator
   }
 
   private List<BackupMetadata> loadMetadataForPartitions(
-      final int firstPartition, final int lastPartition) {
+      final int firstPartition, final int lastPartition, final Instant deadline) {
     final var store =
         requireNonNull(backupStore, "Backup store must be configured to load backups");
     final var metadataByPartition =
@@ -532,7 +607,8 @@ public final class RestoreValidator
                         .loadBackupMetadata(partition)
                         .thenApply(
                             optBytes -> optBytes.flatMap(bytes -> parseMetadata(partition, bytes)))
-                        .thenApply(metadata -> Map.entry(partition, metadata))));
+                        .thenApply(metadata -> Map.entry(partition, metadata))),
+            deadline);
 
     final var missingPartitions =
         metadataByPartition.stream()
@@ -561,12 +637,17 @@ public final class RestoreValidator
         Optional.empty(), Optional.empty(), CheckpointPattern.of(backupId));
   }
 
-  private static <T> T awaitResult(final CompletableFuture<T> future) {
+  private long remainingMillis(final Instant deadline) {
+    return Math.max(0, Duration.between(clock.instant(), deadline).toMillis());
+  }
+
+  private <T> T awaitResult(final CompletableFuture<T> future, final Instant deadline) {
     try {
-      return future.get(BACKUP_RESOLUTION_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+      return future.get(remainingMillis(deadline), TimeUnit.MILLISECONDS);
     } catch (final ExecutionException e) {
       throw resolutionFailure(e.getCause());
     } catch (final TimeoutException e) {
+      future.cancel(true);
       throw new InvalidState(
           Reason.BACKUP_STORE_UNAVAILABLE,
           "Timed out after %s waiting to resolve backups".formatted(BACKUP_RESOLUTION_TIMEOUT),
@@ -612,22 +693,29 @@ public final class RestoreValidator
    * backup manifest, apart from the store being unreachable, where retrying may help.
    */
   private static Reason storeFailureReason(final @Nullable Throwable failure) {
-    if (hasCause(failure, JsonProcessingException.class)) {
+    if (findCause(failure, JsonProcessingException.class).isPresent()) {
+      return Reason.BACKUPS_INCONSISTENT;
+    }
+    // A corrupt or mismatched uploaded log is not repaired by retrying, unlike a failing store
+    if (findCause(failure, BackupLogException.class)
+        .filter(logFailure -> !logFailure.isStoreFailure())
+        .isPresent()) {
       return Reason.BACKUPS_INCONSISTENT;
     }
     return Reason.BACKUP_STORE_UNAVAILABLE;
   }
 
-  private static boolean hasCause(final @Nullable Throwable failure, final Class<?> type) {
+  private static <T extends Throwable> Optional<T> findCause(
+      final @Nullable Throwable failure, final Class<T> type) {
     final Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
     for (Throwable current = failure;
         current != null && seen.add(current);
         current = current.getCause()) {
       if (type.isInstance(current)) {
-        return true;
+        return Optional.of(type.cast(current));
       }
     }
-    return false;
+    return Optional.empty();
   }
 
   private static boolean hasTimeRange(@Nullable final Instant from, @Nullable final Instant to) {
