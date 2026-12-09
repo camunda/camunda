@@ -12,6 +12,7 @@ import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
@@ -47,6 +48,12 @@ constructor(private val execOperations: ExecOperations, providers: ProviderFacto
    */
   @get:Input abstract val cli: Property<String>
 
+  /**
+   * The Dockerfile's `BASE` build argument: `hardened` (default, needs access to the Minimus
+   * registry) or `public` (Temurin). Set with -Pdocker.base=public to build without that access.
+   */
+  @get:Input @get:Optional abstract val base: Property<String>
+
   /** The Docker build context; [distball] is passed relative to it. */
   @get:Internal abstract val contextDirectory: DirectoryProperty
 
@@ -54,6 +61,7 @@ constructor(private val execOperations: ExecOperations, providers: ProviderFacto
 
   init {
     outputs.upToDateWhen { false }
+    base.convention(providers.gradleProperty("docker.base"))
     cli.convention(
       providers
         .gradleProperty("container.cli")
@@ -63,10 +71,13 @@ constructor(private val execOperations: ExecOperations, providers: ProviderFacto
 
   /**
    * `docker` or `podman`, whichever is executable on [path] first; empty if neither is installed.
+   * Windows installs them as `docker.exe` and `podman.exe`, which `File.canExecute` does not infer.
    */
   private fun firstCliOnPath(path: String): String =
     listOf("docker", "podman").firstOrNull { name ->
-      path.split(File.pathSeparator).any { File(it, name).canExecute() }
+      path.split(File.pathSeparator).any {
+        File(it, name).canExecute() || File(it, "$name.exe").canExecute()
+      }
     } ?: ""
 
   @TaskAction
@@ -77,6 +88,7 @@ constructor(private val execOperations: ExecOperations, providers: ProviderFacto
     }
     val context = contextDirectory.get().asFile
     val distballPath = context.toPath().relativize(distball.get().asFile.toPath())
+    val baseArgs = base.map { listOf("--build-arg", "BASE=$it") }.getOrElse(emptyList())
     execOperations.exec {
       workingDir = context
       commandLine(
@@ -92,6 +104,7 @@ constructor(private val execOperations: ExecOperations, providers: ProviderFacto
         imageIdFile.get().asFile.absolutePath,
         "--build-arg",
         "DISTBALL=$distballPath",
+        *baseArgs.toTypedArray(),
         ".",
       )
     }
