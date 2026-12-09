@@ -404,6 +404,8 @@ paths:
       operationId: suspendProcessDefinitions
       x-required-permissions:
         - { resourceType: PROCESS_DEFINITION, permissionType: SUSPEND_PROCESS_DEFINITION }
+        - dynamic: true
+          note: With includeProcessInstances, additionally requires SUSPEND_PROCESS_INSTANCE on PROCESS_DEFINITION, and CREATE or CREATE_BATCH_OPERATION_SUSPEND_PROCESS_INSTANCE on BATCH.
       security:
         - bearerAuth: []
         - basicAuth: []
@@ -464,6 +466,8 @@ paths:
       operationId: resumeProcessDefinitions
       x-required-permissions:
         - { resourceType: PROCESS_DEFINITION, permissionType: SUSPEND_PROCESS_DEFINITION }
+        - dynamic: true
+          note: With includeProcessInstances, additionally requires SUSPEND_PROCESS_INSTANCE on PROCESS_DEFINITION, and CREATE or CREATE_BATCH_OPERATION_SUSPEND_PROCESS_INSTANCE on BATCH.
       security:
         - bearerAuth: []
         - basicAuth: []
@@ -618,9 +622,10 @@ components:
             `ALREADY_SUSPENDED` if the version was already suspended, so its state is unchanged.
             With `includeProcessInstances`, its process instances are still suspended by the
             batch operation.
-            `DRAINING` if it is being deleted and is left unchanged. This only occurs when the
-            request selects by ID without a version; selecting a single draining version is rejected
-            with 409.
+            `DRAINING` if it is being deleted and is left unchanged. With `includeProcessInstances`,
+            its process instances are still suspended by the batch operation. This only occurs when
+            the request selects by ID without a version; selecting a single draining version is
+            rejected with 409.
           type: string
           enum:
             - SUSPENDED
@@ -725,9 +730,10 @@ components:
             `ALREADY_RESUMED` if the version was already active, so its state is unchanged.
             With `includeProcessInstances`, its suspended process instances are still resumed by
             the batch operation.
-            `DRAINING` if it is being deleted and is left unchanged. This only occurs when the
-            request selects by ID without a version; selecting a single draining version is rejected
-            with 409.
+            `DRAINING` if it is being deleted and is left unchanged. With `includeProcessInstances`,
+            its suspended process instances are still resumed by the batch operation. This only
+            occurs when the request selects by ID without a version; selecting a single draining
+            version is rejected with 409.
           type: string
           enum:
             - RESUMED
