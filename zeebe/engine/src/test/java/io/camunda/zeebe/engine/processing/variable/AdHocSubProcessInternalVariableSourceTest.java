@@ -82,6 +82,46 @@ public final class AdHocSubProcessInternalVariableSourceTest {
   }
 
   @Test
+  public void shouldSourceOutputElementFromAdHocSubProcess() {
+    // given
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            process(
+                ahsp -> {
+                  ahsp.serviceTask("A", t -> t.zeebeJobType(jobType));
+                  ahsp.serviceTask("B", t -> t.zeebeJobType(jobType));
+                },
+                true))
+        .deploy();
+
+    // when
+    final long processInstanceKey = createInstance(List.of("A", "B"));
+
+    // then
+    final long adHocSubProcessKey = adHocSubProcessKey(processInstanceKey);
+    final var innerInstanceKeys = innerInstanceKeys(processInstanceKey);
+    final var outputElementSource =
+        tuple(
+            VariableOperationType.AD_HOC_SUB_PROCESS_OUTPUT_ELEMENT,
+            adHocSubProcessKey,
+            AD_HOC_SUB_PROCESS_ID,
+            -1);
+    assertThat(
+            RecordingExporter.variableRecords(VariableIntent.CREATED)
+                .withProcessInstanceKey(processInstanceKey)
+                .withName("result")
+                .limit(2))
+        .extracting(
+            record -> record.getValue().getScopeKey(),
+            record -> record.getValue().getValue(),
+            AdHocSubProcessInternalVariableSourceTest::sourceOf)
+        .containsExactlyInAnyOrder(
+            tuple(innerInstanceKeys.get(0), "null", outputElementSource),
+            tuple(innerInstanceKeys.get(1), "null", outputElementSource));
+  }
+
+  @Test
   public void shouldSourceMetadataFromAdHocSubProcessAfterMigration() {
     // given
     final long targetDefinitionKey = deployProcessAndMigrationTarget();
@@ -214,6 +254,15 @@ public final class AdHocSubProcessInternalVariableSourceTest {
         .withElementType(BpmnElementType.AD_HOC_SUB_PROCESS)
         .getFirst()
         .getKey();
+  }
+
+  private static List<Long> innerInstanceKeys(final long processInstanceKey) {
+    return RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATED)
+        .withProcessInstanceKey(processInstanceKey)
+        .withElementType(BpmnElementType.AD_HOC_SUB_PROCESS_INNER_INSTANCE)
+        .limit(2)
+        .map(Record::getKey)
+        .toList();
   }
 
   private static Tuple sourceOf(final Record<VariableRecordValue> record) {

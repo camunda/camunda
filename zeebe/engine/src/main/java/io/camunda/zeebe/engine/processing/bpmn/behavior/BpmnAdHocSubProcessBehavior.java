@@ -28,6 +28,7 @@ import io.camunda.zeebe.protocol.impl.record.value.variable.VariableSourceRecord
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.BpmnEventType;
+import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.stream.api.state.KeyGenerator;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import org.agrona.DirectBuffer;
@@ -38,6 +39,10 @@ import org.jspecify.annotations.NullMarked;
 public final class BpmnAdHocSubProcessBehavior {
 
   private static final DirectBuffer NO_VARIABLES = new UnsafeBuffer();
+
+  private final VariableSourceRecord outputElementSource =
+      new VariableSourceRecord().setType(VariableOperationType.AD_HOC_SUB_PROCESS_OUTPUT_ELEMENT);
+
   private final KeyGenerator keyGenerator;
   private final StateWriter stateWriter;
   private final TypedCommandWriter commandWriter;
@@ -156,7 +161,11 @@ public final class BpmnAdHocSubProcessBehavior {
                     variableName,
                     new UnsafeBuffer(MsgPackHelper.NIL),
                     0,
-                    MsgPackHelper.NIL.length));
+                    MsgPackHelper.NIL.length,
+                    // the causing element is the ad-hoc sub-process, not its inner instance
+                    outputElementSource
+                        .setElementInstanceKey(adHocSubProcessElementInstanceKey)
+                        .setElementId(adHocSubProcess.getId())));
 
     return innerInstanceKey;
   }
