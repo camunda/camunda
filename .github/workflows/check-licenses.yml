@@ -41,12 +41,12 @@ jobs:
             -Dquickly=true
             -DskipQaBuild=true
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
     # Import FOSSA_API_KEY secret from Vault
     - name: Import Secrets
       id: secrets
-      uses: hashicorp/vault-action@v3.0.0
+      uses: hashicorp/vault-action@d1720f055e0635fd932a1d2a48f87a666a57906c # v3.0.0
       with:
         url: ${{ secrets.VAULT_ADDR }}
         method: jwt
@@ -64,7 +64,7 @@ jobs:
         vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
         vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 
-    - uses: actions/setup-go@v5
+    - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
       if: matrix.project.name == 'c8run'
       with:
         go-version: '>=1.23.1'
