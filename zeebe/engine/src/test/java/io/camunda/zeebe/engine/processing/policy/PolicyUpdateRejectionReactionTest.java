@@ -64,8 +64,8 @@ import org.junit.runners.Parameterized.Parameters;
 
 /**
  * Pins, for each kind of rejection an identity processor can give a command of a policy update,
- * whether the rejection fails the update or only warns and lets it commit. Each identity processor
- * makes that choice at its rejection, so a row per kind keeps a changed choice from going
+ * whether the rejection rejects the update or only warns and lets it commit. Each identity
+ * processor makes that choice at its rejection, so a row per kind keeps a changed choice from going
  * unnoticed.
  *
  * <p>A row prepares the identity state with an earlier, committed update, then applies an update
@@ -149,23 +149,23 @@ public final class PolicyUpdateRejectionReactionTest {
             Scenario.given(ids -> targetsAndRule(ids).setMemberships(allMemberships(ids)))
                 .when(ids -> adds(member(PolicyUpdateEntityType.TENANT, ids.tenant(), ids)))
                 .rejects(TenantIntent.ADD_ENTITY, RejectionType.ALREADY_EXISTS)),
-        // the command cannot be applied, so the update fails
-        fails(
+        // the command cannot be applied, so the update is rejected
+        rejectsUpdate(
             "role ADD_ENTITY to a missing role",
             Scenario.given(ids -> rules(rule(ids.rule(), ids.claim())))
                 .when(ids -> adds(member(PolicyUpdateEntityType.ROLE, ids.role(), ids)))
                 .rejects(RoleIntent.ADD_ENTITY, RejectionType.NOT_FOUND)),
-        fails(
+        rejectsUpdate(
             "group ADD_ENTITY to a missing group",
             Scenario.given(ids -> rules(rule(ids.rule(), ids.claim())))
                 .when(ids -> adds(member(PolicyUpdateEntityType.GROUP, ids.group(), ids)))
                 .rejects(GroupIntent.ADD_ENTITY, RejectionType.NOT_FOUND)),
-        fails(
+        rejectsUpdate(
             "tenant ADD_ENTITY to a missing tenant",
             Scenario.given(ids -> rules(rule(ids.rule(), ids.claim())))
                 .when(ids -> adds(member(PolicyUpdateEntityType.TENANT, ids.tenant(), ids)))
                 .rejects(TenantIntent.ADD_ENTITY, RejectionType.NOT_FOUND)),
-        fails(
+        rejectsUpdate(
             "role ADD_ENTITY of a missing member",
             Scenario.given(
                     ids ->
@@ -175,7 +175,7 @@ public final class PolicyUpdateRejectionReactionTest {
                                     new RoleRecord().setRoleId(ids.role()).setName(ids.role()))))
                 .when(ids -> adds(member(PolicyUpdateEntityType.ROLE, ids.role(), ids)))
                 .rejects(RoleIntent.ADD_ENTITY, RejectionType.NOT_FOUND)),
-        fails(
+        rejectsUpdate(
             "role CREATE of a role that is created twice",
             Scenario.of(
                     ids -> {
@@ -183,7 +183,7 @@ public final class PolicyUpdateRejectionReactionTest {
                       return chunk().setRoles(List.<RoleRecordValue>of(role, role));
                     })
                 .rejects(RoleIntent.CREATE, RejectionType.ALREADY_EXISTS)),
-        fails(
+        rejectsUpdate(
             "group CREATE of a group that is created twice",
             Scenario.of(
                     ids -> {
@@ -192,7 +192,7 @@ public final class PolicyUpdateRejectionReactionTest {
                       return chunk().setGroups(List.<GroupRecordValue>of(group, group));
                     })
                 .rejects(GroupIntent.CREATE, RejectionType.ALREADY_EXISTS)),
-        fails(
+        rejectsUpdate(
             "tenant CREATE of a tenant that is created twice",
             Scenario.of(
                     ids -> {
@@ -201,7 +201,7 @@ public final class PolicyUpdateRejectionReactionTest {
                       return chunk().setTenants(List.<TenantRecordValue>of(tenant, tenant));
                     })
                 .rejects(TenantIntent.CREATE, RejectionType.ALREADY_EXISTS)),
-        fails(
+        rejectsUpdate(
             "mapping rule CREATE of a mapping rule that is created twice",
             Scenario.of(
                     ids -> {
@@ -209,12 +209,12 @@ public final class PolicyUpdateRejectionReactionTest {
                       return rules(rule, rule);
                     })
                 .rejects(MappingRuleIntent.CREATE, RejectionType.ALREADY_EXISTS)),
-        fails(
+        rejectsUpdate(
             "mapping rule CREATE with the claim of another mapping rule",
             Scenario.given(ids -> rules(rule(ids.rule(), ids.claim())))
                 .when(ids -> rules(rule(ids.otherRule(), ids.claim())))
                 .rejects(MappingRuleIntent.CREATE, RejectionType.ALREADY_EXISTS)),
-        fails(
+        rejectsUpdate(
             "mapping rule UPDATE to the claim of another mapping rule",
             Scenario.given(
                     ids ->
@@ -223,18 +223,18 @@ public final class PolicyUpdateRejectionReactionTest {
                             rule(ids.otherRule(), "other-" + ids.claim())))
                 .when(ids -> rules(rule(ids.otherRule(), ids.claim())))
                 .rejects(MappingRuleIntent.UPDATE, RejectionType.ALREADY_EXISTS)),
-        fails(
+        rejectsUpdate(
             "role DELETE of a default role",
             Scenario.of(
                     ids -> deletes(delete(PolicyUpdateEntityType.ROLE, DefaultRole.ADMIN.getId())))
                 .rejects(RoleIntent.DELETE, RejectionType.INVALID_STATE)),
-        fails(
+        rejectsUpdate(
             // not the admin role, which the authorization row below creates
             "role UPDATE of a default role",
             Scenario.given(ids -> defaultRole(DefaultRole.RPA))
                 .when(ids -> defaultRole(DefaultRole.RPA))
                 .rejects(RoleIntent.UPDATE, RejectionType.INVALID_STATE)),
-        fails(
+        rejectsUpdate(
             "authorization DELETE of an authorization of a default role",
             Scenario.given(
                     ids ->
@@ -286,10 +286,10 @@ public final class PolicyUpdateRejectionReactionTest {
             .filter(
                 record ->
                     record.getIntent() == PolicyUpdateIntent.VERSION_COMMITTED
-                        || record.getIntent() == PolicyUpdateIntent.FAILED)
+                        || record.getIntent() == PolicyUpdateIntent.REJECTED)
             .getFirst();
-    if (scenario.failsUpdate()) {
-      assertThat(outcome.getIntent()).isEqualTo(PolicyUpdateIntent.FAILED);
+    if (scenario.rejectsUpdate()) {
+      assertThat(outcome.getIntent()).isEqualTo(PolicyUpdateIntent.REJECTED);
       assertThat(outcome.getValue().getErrorMessage())
           .contains(
               "%s.%s".formatted(rejection.getValueType(), scenario.intent()),
@@ -300,11 +300,11 @@ public final class PolicyUpdateRejectionReactionTest {
   }
 
   private static Object[] warns(final String description, final Scenario scenario) {
-    return new Object[] {"warns on " + description, scenario.withFailsUpdate(false)};
+    return new Object[] {"warns on " + description, scenario.withRejectsUpdate(false)};
   }
 
-  private static Object[] fails(final String description, final Scenario scenario) {
-    return new Object[] {"fails on " + description, scenario.withFailsUpdate(true)};
+  private static Object[] rejectsUpdate(final String description, final Scenario scenario) {
+    return new Object[] {"rejects the update on " + description, scenario.withRejectsUpdate(true)};
   }
 
   private static boolean isEvent(
@@ -431,7 +431,7 @@ public final class PolicyUpdateRejectionReactionTest {
       Function<Ids, PolicyUpdateRecord> update,
       Intent intent,
       RejectionType rejectionType,
-      boolean failsUpdate) {
+      boolean rejectsUpdate) {
 
     static Scenario of(final Function<Ids, PolicyUpdateRecord> update) {
       return new Scenario(null, update, null, null, false);
@@ -442,15 +442,15 @@ public final class PolicyUpdateRejectionReactionTest {
     }
 
     Scenario when(final Function<Ids, PolicyUpdateRecord> update) {
-      return new Scenario(given, update, intent, rejectionType, failsUpdate);
+      return new Scenario(given, update, intent, rejectionType, rejectsUpdate);
     }
 
     Scenario rejects(final Intent intent, final RejectionType rejectionType) {
-      return new Scenario(given, update, intent, rejectionType, failsUpdate);
+      return new Scenario(given, update, intent, rejectionType, rejectsUpdate);
     }
 
-    Scenario withFailsUpdate(final boolean failsUpdate) {
-      return new Scenario(given, update, intent, rejectionType, failsUpdate);
+    Scenario withRejectsUpdate(final boolean rejectsUpdate) {
+      return new Scenario(given, update, intent, rejectionType, rejectsUpdate);
     }
   }
 }

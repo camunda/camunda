@@ -21,7 +21,9 @@ import io.camunda.fanout.protocol.model.ApplyReportV1;
 import io.camunda.fanout.protocol.model.ApplyResult;
 import io.camunda.fanout.protocol.model.PolicyChangeSetKind;
 import io.camunda.fanout.protocol.model.PolicyChangeSetV1;
+import io.camunda.fanout.protocol.model.PolicyMembership;
 import io.camunda.fanout.protocol.model.PolicyTenant;
+import io.camunda.fanout.protocol.model.PolicyUpserts;
 import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.impl.record.value.authorization.RoleRecord;
@@ -150,6 +152,36 @@ public final class HubPolicyUpdateSchedulerTest {
     final var report = awaitReport(1);
     assertThat(report.result()).isEqualTo(ApplyResult.REJECTED);
     assertThat(report.reason()).isEqualTo(rejected.getValue().getErrorMessage());
+  }
+
+  @Test
+  public void shouldRejectAChangeSetWhoseIdentityCommandIsRejectedAndApplyTheNext() {
+    // given
+    awaitInbox(0);
+    final var missingGroupId = "group-" + uid();
+    final var changeSet =
+        delta(
+            "policy-" + uid(),
+            1,
+            new PolicyUpserts(
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(new PolicyMembership("GROUP", missingGroupId, "USER", "user-" + uid())),
+                List.of()));
+
+    // when
+    hub.send(1, changeSet);
+
+    // then the change set is reported as rejected, as it would be rejected again
+    final var report = awaitReport(1);
+    assertThat(report.result()).isEqualTo(ApplyResult.REJECTED);
+    assertThat(report.reason()).contains("GROUP.ADD_ENTITY", "NOT_FOUND", missingGroupId);
+
+    // and the next change set of the policy is applied
+    hub.send(2, delta(changeSet.policyId(), 2, noUpserts()));
+    assertThat(awaitReport(2).result()).isEqualTo(ApplyResult.APPLIED);
   }
 
   @Test
