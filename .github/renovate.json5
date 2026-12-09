@@ -911,7 +911,7 @@
       matchBaseBranches: ["/^stable\\/8\\..*/"],
       enabled: false,
     },
-    // HashiCorp hold. These rules must stay after the "Automerge all updates" rule so they win.
+    // HashiCorp hold. This rule must stay after the "Automerge all updates" rule so it wins.
     // The ESUP rule below stays last.
     {
       // Remove when HashiCorp confirms its release keys are rotated: https://www.aikido.dev/blog/stolen-hashicorp-release-keys-users-at-risk
@@ -920,20 +920,6 @@
       enabled: false,
       // Vulnerability alerts can force `enabled` back on. Never automerge such a PR.
       automerge: false,
-    },
-    {
-      // HashiCorp Helm charts (e.g. `vault`) carry no `hashicorp/` prefix in their name.
-      description: "Pause HashiCorp Helm chart updates while the release key compromise is unconfirmed",
-      matchDatasources: ["helm"],
-      matchRegistryUrls: ["https://helm.releases.hashicorp.com"],
-      enabled: false,
-    },
-    {
-      // Lockfile maintenance re-resolves HashiCorp providers in `.terraform.lock.hcl` and is automerged.
-      description: "Pause Terraform lockfile maintenance while the HashiCorp release key compromise is unconfirmed",
-      matchManagers: ["terraform"],
-      matchUpdateTypes: ["lockFileMaintenance"],
-      enabled: false,
     },
     {
       // Keep this rule last so no later rule can re-enable or automerge updates on ESUP branches.
