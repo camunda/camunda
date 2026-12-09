@@ -34,6 +34,9 @@ import java.util.UUID;
 import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
@@ -229,8 +232,37 @@ public final class SnapshotArchive {
    */
   public List<ArchivedSnapshot> listComplete(final LogId logId) {
     Objects.requireNonNull(logId, "logId");
-    final String snapshotsPrefix = logId.snapshotsPrefix();
     final List<ArchivedSnapshot> results = new ArrayList<>();
+    forEachComplete(logId, results::add);
+    results.sort(NEWEST_FIRST);
+    return List.copyOf(results);
+  }
+
+  /**
+   * Returns the newest complete archived snapshot for {@code logId} whose manifest is {@code
+   * eligible}, in the order of {@link #listComplete}, holding only that one manifest in memory.
+   */
+  public Optional<SnapshotManifest> newestComplete(
+      final LogId logId, final Predicate<SnapshotManifest> eligible) {
+    Objects.requireNonNull(logId, "logId");
+    Objects.requireNonNull(eligible, "eligible");
+    final AtomicReference<@Nullable SnapshotManifest> newest = new AtomicReference<>();
+    forEachComplete(
+        logId,
+        snapshot -> {
+          final var manifest = snapshot.manifest();
+          final var current = newest.get();
+          if (eligible.test(manifest)
+              && (current == null || MANIFEST_ORDER.compare(manifest, current) > 0)) {
+            newest.set(manifest);
+          }
+        });
+    return Optional.ofNullable(newest.get());
+  }
+
+  /** Passes every complete archived snapshot for {@code logId} to {@code action}, page by page. */
+  private void forEachComplete(final LogId logId, final Consumer<ArchivedSnapshot> action) {
+    final String snapshotsPrefix = logId.snapshotsPrefix();
     String startAfter = null;
 
     while (true) {
@@ -245,7 +277,7 @@ public final class SnapshotArchive {
               .get(key)
               .ifPresent(
                   bytes ->
-                      results.add(
+                      action.accept(
                           new ArchivedSnapshot(parseManifest(key, bytes), obj.lastModified())));
         }
       }
@@ -254,9 +286,6 @@ public final class SnapshotArchive {
       }
       startAfter = page.getLast().key();
     }
-
-    results.sort(NEWEST_FIRST);
-    return List.copyOf(results);
   }
 
   /**

@@ -23,11 +23,9 @@ import io.camunda.zeebe.backup.segment.HistoryManifest;
 import io.camunda.zeebe.backup.segment.LogId;
 import io.camunda.zeebe.backup.segment.SnapshotManifest;
 import io.camunda.zeebe.backup.upload.SnapshotArchive;
-import io.camunda.zeebe.backup.upload.SnapshotArchive.ArchivedSnapshot;
 import java.io.IOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -127,27 +125,26 @@ public final class BackupLogView {
   public Optional<SnapshotManifest> selectSnapshot(
       final LogId logId, final UUID historyId, final long checkpointPosition) {
     final var lineage = resolveLineage(logId, historyId, Long.MAX_VALUE);
-    final List<ArchivedSnapshot> archived =
-        reader.retrying(
-            "list the archived snapshots of partition " + logId.partitionId(),
-            () -> snapshotArchive.listComplete(logId));
-    return archived.stream()
-        .map(ArchivedSnapshot::manifest)
-        .filter(manifest -> manifest.isBefore(checkpointPosition))
-        .filter(manifest -> isOnLineage(manifest, lineage))
-        .findFirst();
+    return reader.retrying(
+        "list the archived snapshots of partition " + logId.partitionId(),
+        () ->
+            snapshotArchive.newestComplete(
+                logId,
+                manifest ->
+                    manifest.isBefore(checkpointPosition) && isOnLineage(manifest, lineage)));
   }
 
   /**
    * Streams the entries of the journal of {@code historyId} from {@code fromIndex} up to and
-   * including the entry holding the record at {@code untilPosition}, following the lineage across
+   * including the entry whose last record is at {@code untilPosition}, following the lineage across
    * forks. Only entries on the lineage count: records in the part of an ancestor's object beyond
    * its fork index are never passed on.
    *
    * <p>The view passed to {@code consumer} is only valid during the call.
    *
-   * @throws BackupLogException if the log is corrupt, has a gap, skips {@code untilPosition}, or
-   *     ends before it; entries already passed to {@code consumer} must then be discarded
+   * @throws BackupLogException if the log is corrupt, has a gap, skips {@code untilPosition}, holds
+   *     it in an entry with later records, or ends before it; entries already passed to {@code
+   *     consumer} must then be discarded
    */
   public void streamUntilPosition(
       final LogId logId,
@@ -214,12 +211,37 @@ public final class BackupLogView {
     return latestCoveredPosition(logId, historyId, null);
   }
 
+  /**
+   * Lists the history once, front to back, holding only the latest page with segments and the
+   * newest segment holding records on an earlier page, then reads the newest segment holding
+   * records. Listed again from the start if that segment is deleted before it is read.
+   */
   private OptionalLong latestCoveredPosition(
       final LogId logId, final UUID historyId, final @Nullable String startAfter) {
+    for (int attempt = 1; ; attempt++) {
+      final var latest = latestWithRecords(logId, historyId, startAfter);
+      if (latest == null) {
+        return OptionalLong.empty();
+      }
+      final var opened = reader.open(latest.object(), logId);
+      if (opened.isPresent()) {
+        final var verified =
+            SegmentListing.requireMatchingFooter(latest, opened.get().footer(), historyId);
+        return OptionalLong.of(verified.positions().orElseThrow().last());
+      }
+      if (attempt >= MAX_ATTEMPTS_PER_OBJECT) {
+        throw new BackupLogException(
+            "Failed to read the latest position of history %s on partition %d after %d attempts; segment %s was deleted"
+                .formatted(historyId, logId.partitionId(), attempt, latest.object().key()));
+      }
+    }
+  }
+
+  private @Nullable Listed latestWithRecords(
+      final LogId logId, final UUID historyId, final @Nullable String startAfter) {
     final String prefix = logId.segmentsPrefix(historyId);
-    // One cursor per page holding segments, and the segments of the last such page only.
-    final List<@Nullable String> pageCursors = new ArrayList<>();
-    List<Listed> lastPage = List.of();
+    Listed earlierWithRecords = null;
+    List<Listed> latestPage = List.of();
     String cursor = startAfter;
     while (true) {
       final var page = reader.list(prefix, cursor, listPageSize);
@@ -228,38 +250,33 @@ public final class BackupLogView {
       }
       final var matching = SegmentListing.matching(page, logId, historyId);
       if (!matching.isEmpty()) {
-        pageCursors.add(cursor);
-        lastPage = matching;
+        final var withRecords = latestWithRecords(latestPage, historyId);
+        if (withRecords != null) {
+          earlierWithRecords = withRecords;
+        }
+        latestPage = matching;
       }
       if (page.size() < listPageSize) {
         break;
       }
       cursor = page.getLast().key();
     }
+    final var withRecords = latestWithRecords(latestPage, historyId);
+    return withRecords != null ? withRecords : earlierWithRecords;
+  }
 
-    for (int pageIndex = pageCursors.size() - 1; pageIndex >= 0; pageIndex--) {
-      final var segments =
-          pageIndex == pageCursors.size() - 1
-              ? lastPage
-              : SegmentListing.matching(
-                  reader.list(prefix, pageCursors.get(pageIndex), listPageSize), logId, historyId);
-      for (final Listed segment : segments.reversed()) {
-        final var footer = reader.footer(segment.object());
-        if (footer.isEmpty()
-            || SegmentListing.requireMatchingFooter(segment, footer.get(), historyId)
-                .positions()
-                .isEmpty()) {
-          continue;
-        }
-        final var opened = reader.open(segment.object(), logId);
-        if (opened.isPresent()) {
-          final var verified =
-              SegmentListing.requireMatchingFooter(segment, opened.get().footer(), historyId);
-          return OptionalLong.of(verified.positions().orElseThrow().last());
-        }
+  /** Probes footers from the end of {@code segments} until one holds records. */
+  private @Nullable Listed latestWithRecords(final List<Listed> segments, final UUID historyId) {
+    for (final Listed segment : segments.reversed()) {
+      final var footer = reader.footer(segment.object());
+      if (footer.isPresent()
+          && SegmentListing.requireMatchingFooter(segment, footer.get(), historyId)
+              .positions()
+              .isPresent()) {
+        return segment;
       }
     }
-    return OptionalLong.empty();
+    return null;
   }
 
   private void stream(
@@ -355,7 +372,7 @@ public final class BackupLogView {
         }
         var listing = newListing(stretch.historyId());
         while (nextIndex <= lastIndex && !targetReached) {
-          switch (listing.select(nextIndex, false)) {
+          switch (listing.select(nextIndex)) {
             case Selection.Found found -> {
               if (streamObject(stretch.historyId(), found.segment(), lastIndex)) {
                 listing = newListing(stretch.historyId());
@@ -418,22 +435,24 @@ public final class BackupLogView {
       }
     }
 
+    /**
+     * Selects the rollup to continue from: it must cover {@code passFrom} and every entry already
+     * passed on, so it is searched for from the last passed entry on.
+     */
     private Probed replacementFor(
         final UUID historyId, final Probed vanished, final long passFrom) {
-      final var listing = new SegmentListing(reader, logId, historyId, passFrom, listPageSize);
-      if (!(listing.select(passFrom, true) instanceof final Selection.Found found)) {
+      final long from = Math.max(passFrom, nextIndex - 1);
+      final var listing = new SegmentListing(reader, logId, historyId, from, listPageSize);
+      if (!(listing.select(
+              from,
+              candidate -> candidate.isRollup() && candidate.footer().indices().first() <= passFrom)
+          instanceof final Selection.Found found)) {
         throw new BackupLogException(
-            "Segment %s was deleted while it was read, and no rollup covers index %d of history %s on partition %d"
-                .formatted(vanished.object().key(), passFrom, historyId, logId.partitionId()));
-      }
-      final var replacement = found.segment();
-      if (replacement.footer().indices().last() < nextIndex - 1) {
-        throw new BackupLogException(
-            "Segment %s was deleted while it was read, and rollup %s does not cover the entries [%d, %d] already passed on"
+            "Segment %s was deleted while it was read, and no rollup covers the entries [%d, %d] of history %s on partition %d"
                 .formatted(
-                    vanished.object().key(), replacement.object().key(), passFrom, nextIndex - 1));
+                    vanished.object().key(), passFrom, from, historyId, logId.partitionId()));
       }
-      return replacement;
+      return found.segment();
     }
 
     /**
@@ -526,14 +545,17 @@ public final class BackupLogView {
             "Expected the record positions of partition %d to increase, but entry %d starts at position %d after position %d"
                 .formatted(logId.partitionId(), entry.index(), entry.asqn(), lastPassedPosition));
       }
-      if (hasRecords && untilPosition != NO_TARGET_POSITION && entry.asqn() > untilPosition) {
+      // the verifier decoded the entry's records, so its last position is the entry's last record
+      final long entryLastPosition = verifier.lastPosition();
+      if (hasRecords && untilPosition != NO_TARGET_POSITION && entryLastPosition > untilPosition) {
         throw new BackupLogException(
-            "Expected a record at position %d on partition %d, but entry %d starts at position %d after position %d"
+            "Expected a record at position %d on partition %d to end an entry, but entry %d holds positions %d to %d after position %d"
                 .formatted(
                     untilPosition,
                     logId.partitionId(),
                     entry.index(),
                     entry.asqn(),
+                    entryLastPosition,
                     lastPassedPosition));
       }
       try {
@@ -544,8 +566,8 @@ public final class BackupLogView {
       update(passedDigest, entry);
       nextIndex = entry.index() + 1;
       if (hasRecords) {
-        lastPassedPosition = verifier.lastPosition();
-        targetReached = untilPosition != NO_TARGET_POSITION && lastPassedPosition >= untilPosition;
+        lastPassedPosition = entryLastPosition;
+        targetReached = lastPassedPosition == untilPosition;
       }
     }
 

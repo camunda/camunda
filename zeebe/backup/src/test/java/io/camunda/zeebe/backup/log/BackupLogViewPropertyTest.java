@@ -10,6 +10,7 @@ package io.camunda.zeebe.backup.log;
 import static io.camunda.zeebe.backup.log.TestBackupLog.LOG_ID;
 import static io.camunda.zeebe.backup.log.TestBackupLog.collectInto;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.zeebe.backup.api.ForwardingObjectStore;
 import io.camunda.zeebe.backup.api.InMemoryObjectStore;
@@ -71,11 +72,23 @@ final class BackupLogViewPropertyTest {
         final long position =
             targetEntry.asqn() + random.nextInt(log.recordCount(targetEntry.index()));
         final List<BackupSegmentEntry> untilPosition = new ArrayList<>();
-        view.streamUntilPosition(LOG_ID, log.target(), from, position, collectInto(untilPosition));
+        if (position == lastPosition(targetEntry)) {
+          view.streamUntilPosition(
+              LOG_ID, log.target(), from, position, collectInto(untilPosition));
 
-        // then
-        assertThat(untilPosition)
-            .containsExactlyElementsOf(journal.subList((int) from - 1, (int) targetEntry.index()));
+          // then
+          assertThat(untilPosition)
+              .containsExactlyElementsOf(
+                  journal.subList((int) from - 1, (int) targetEntry.index()));
+        } else {
+          // then a position followed by later records of its entry is no restore point
+          assertThatThrownBy(
+                  () ->
+                      view.streamUntilPosition(
+                          LOG_ID, log.target(), from, position, collectInto(untilPosition)))
+              .isInstanceOf(BackupLogException.class)
+              .hasMessageContaining("to end an entry");
+        }
       }
 
       // when

@@ -11,6 +11,7 @@ import static io.camunda.zeebe.backup.log.TestBackupLog.LOG_ID;
 import static io.camunda.zeebe.backup.log.TestBackupLog.collectInto;
 import static io.camunda.zeebe.backup.log.TestBackupLog.entries;
 import static io.camunda.zeebe.backup.log.TestBackupLog.entry;
+import static io.camunda.zeebe.backup.log.TestBackupLog.entryWithPositions;
 import static io.camunda.zeebe.backup.log.TestBackupLog.put;
 import static io.camunda.zeebe.backup.log.TestBackupLog.putFork;
 import static io.camunda.zeebe.backup.log.TestBackupLog.putRoot;
@@ -39,10 +40,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
+import java.net.SocketTimeoutException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -52,6 +55,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.LongStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Nested;
@@ -84,6 +88,11 @@ final class BackupLogViewTest {
     final List<BackupSegmentEntry> streamed = new ArrayList<>();
     view.streamIndexRange(LOG_ID, historyId, fromIndex, toIndex, collectInto(streamed));
     return streamed;
+  }
+
+  /** Entries {@code [1, count]} with 8 KiB values, so a segment body spans many reads. */
+  private static List<BackupSegmentEntry> largeLog(final int count) {
+    return LongStream.rangeClosed(1, count).mapToObj(i -> entry(i, i, 1, 0, 8 * 1024)).toList();
   }
 
   private static List<Long> indices(final List<BackupSegmentEntry> entries) {
@@ -295,7 +304,54 @@ final class BackupLogViewTest {
       assertThatThrownBy(() -> view().streamUntilPosition(LOG_ID, H0, 1, 3, entry -> {}))
           .isInstanceOf(BackupLogException.class)
           .hasMessageContaining("Expected a record at position 3")
-          .hasMessageContaining("starts at position 5");
+          .hasMessageContaining("entry 2 holds positions 5 to 5");
+    }
+
+    @Test
+    void shouldFailWhenTargetPositionIsSkippedInsideEntry() {
+      // given
+      putRoot(memory, H0);
+      put(memory, H0, List.of(entryWithPositions(1, 1, 5)), BROKER);
+      final List<BackupSegmentEntry> streamed = new ArrayList<>();
+
+      // when / then
+      assertThatThrownBy(() -> view().streamUntilPosition(LOG_ID, H0, 1, 3, collectInto(streamed)))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("Expected a record at position 3")
+          .hasMessageContaining("entry 1 holds positions 1 to 5");
+      assertThat(streamed).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {1, 2})
+    void shouldRejectEntryExtendingPastTargetPosition(final long untilPosition) {
+      // given
+      putRoot(memory, H0);
+      put(memory, H0, List.of(entry(1, 1, 3, 0, 8)), BROKER);
+      final List<BackupSegmentEntry> streamed = new ArrayList<>();
+
+      // when / then
+      assertThatThrownBy(
+              () -> view().streamUntilPosition(LOG_ID, H0, 1, untilPosition, collectInto(streamed)))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("Expected a record at position " + untilPosition)
+          .hasMessageContaining("entry 1 holds positions 1 to 3");
+      assertThat(streamed).isEmpty();
+    }
+
+    @Test
+    void shouldStreamUntilTargetEndingEntry() {
+      // given
+      putRoot(memory, H0);
+      final var log = List.of(entry(1, 1, 3, 0, 8), entry(2, 4, 2, 0, 8));
+      put(memory, H0, log, BROKER);
+      final List<BackupSegmentEntry> streamed = new ArrayList<>();
+
+      // when
+      view().streamUntilPosition(LOG_ID, H0, 1, 3, collectInto(streamed));
+
+      // then
+      assertThat(streamed).containsExactly(log.getFirst());
     }
 
     @Test
@@ -439,6 +495,53 @@ final class BackupLogViewTest {
       assertThat(streamed).containsExactlyElementsOf(log.subList(0, 20));
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 1_000})
+    void shouldIgnoreFooterFailureOfLaterSegmentNotRead(final int pageSize) {
+      // given
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 20, 0);
+      put(memory, H0, log.subList(0, 10), BROKER);
+      final var corruptKey = new BackupSegmentKey(LOG_ID, H0, 20, "000000000000").key();
+      final var corrupt = segment(LOG_ID, H0, log.subList(10, 20), BROKER, 1024);
+      corrupt[corrupt.length - 60] ^= 0x01;
+      memory.put(corruptKey, corrupt);
+      final var view = view(store, pageSize);
+
+      // when
+      final var streamed = streamRange(view, H0, 1, 10);
+
+      // then
+      assertThat(streamed).containsExactlyElementsOf(log.subList(0, 10));
+      assertThatThrownBy(() -> streamRange(view, H0, 1, 20))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining(corruptKey + " has a corrupt footer");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 1_000})
+    void shouldListAgainWhenSegmentIsReplacedBeforeItsFooterIsRead(final int pageSize) {
+      // given
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 20, 0);
+      put(memory, H0, log.subList(0, 10), BROKER);
+      final var broker = put(memory, H0, log.subList(10, 20), BROKER, "000000000001");
+      final AtomicReference<String> rollup = new AtomicReference<>();
+      store.onFooterReadOf(
+          broker,
+          () -> {
+            rollup.set(put(memory, H0, log.subList(10, 20), ROLLUP, "000000000000"));
+            memory.delete(broker);
+          });
+
+      // when
+      final var streamed = streamRange(view(store, pageSize), H0, 1, 20);
+
+      // then
+      assertThat(streamed).containsExactlyElementsOf(log);
+      assertThat(store.openedRanges()).endsWith(rollup.get());
+    }
+
     @Test
     void shouldReportMissingTailWithoutLaterSegments() {
       // given
@@ -514,6 +617,89 @@ final class BackupLogViewTest {
       // then
       assertThat(streamed).containsExactlyElementsOf(log);
       assertThat(sleeps).hasSize(3);
+    }
+
+    @Test
+    void shouldRetrySocketReadTimeouts() {
+      // given
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 10, 0);
+      put(memory, H0, log, BROKER);
+      final var failures = new AtomicInteger(1);
+      store.onFooterRead(
+          () -> {
+            if (failures.getAndDecrement() > 0) {
+              throw new UncheckedIOException(new SocketTimeoutException("Read timed out"));
+            }
+          });
+
+      // when
+      final var streamed = streamRange(view(), H0, 1, 10);
+
+      // then
+      assertThat(streamed).containsExactlyElementsOf(log);
+      assertThat(sleeps).hasSize(1);
+    }
+
+    @Test
+    void shouldReadSegmentAgainAfterMidStreamFailurePassingEachEntryOnce() {
+      // given
+      putRoot(memory, H0);
+      final var log = largeLog(41);
+      final var key = put(memory, H0, log, BROKER);
+      store.failAfterBytes(key, 120 * 1024, 1);
+      final List<BackupSegmentEntry> streamed = new ArrayList<>();
+      final AtomicInteger passedBeforeFailure = new AtomicInteger(-1);
+      store.onFailure(() -> passedBeforeFailure.set(streamed.size()));
+
+      // when
+      view().streamIndexRange(LOG_ID, H0, 1, 41, collectInto(streamed));
+
+      // then
+      assertThat(passedBeforeFailure.get()).isPositive().isLessThan(41);
+      assertThat(streamed).containsExactlyElementsOf(log);
+      assertThat(store.openedRanges()).containsExactly(key, key);
+      assertThat(sleeps).hasSize(1);
+    }
+
+    @Test
+    void shouldGiveUpAfterRepeatedMidStreamFailures() {
+      // given
+      putRoot(memory, H0);
+      final var key = put(memory, H0, largeLog(41), BROKER);
+      store.failAfterBytes(key, 120 * 1024, Integer.MAX_VALUE);
+
+      // when / then
+      assertThatThrownBy(() -> streamRange(view(), H0, 1, 41))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining(
+              "after %d attempts".formatted(BackupLogView.MAX_ATTEMPTS_PER_OBJECT))
+          .hasMessageContaining(key);
+      assertThat(store.openedRanges()).hasSize(BackupLogView.MAX_ATTEMPTS_PER_OBJECT);
+    }
+
+    @Test
+    void shouldPropagateConsumerFailureWithoutRetrying() {
+      // given
+      putRoot(memory, H0);
+      put(memory, H0, entries(1, 1, 10, 0), BROKER);
+      final var failure = new UncheckedIOException(new IOException("consumer failed"));
+
+      // when / then
+      assertThatThrownBy(
+              () ->
+                  view()
+                      .streamIndexRange(
+                          LOG_ID,
+                          H0,
+                          1,
+                          10,
+                          entry -> {
+                            throw failure;
+                          }))
+          .isSameAs(failure);
+      assertThat(store.openedRanges()).hasSize(1);
+      assertThat(sleeps).isEmpty();
     }
 
     @Test
@@ -613,6 +799,26 @@ final class BackupLogViewTest {
           .rootCause()
           .hasMessageContaining("Metadata CRC32C mismatch");
       assertThat(store.openedRanges()).isEmpty();
+    }
+
+    @Test
+    void shouldRejectOversizedMetadataBeforeFetchingIt() {
+      // given
+      putRoot(memory, H0);
+      final var key = new BackupSegmentKey(LOG_ID, H0, 40, "000000000000").key();
+      final var log =
+          LongStream.rangeClosed(1, 40).mapToObj(i -> entry(i, i, 1, 0, 64 * 1024)).toList();
+      final var bytes =
+          TestBackupLog.withFooterBodyLength(segment(LOG_ID, H0, log, BROKER, 1024 * 1024), 1);
+      assertThat(bytes.length).isGreaterThan(RetryingObjectReader.MAX_METADATA_BYTES + 80);
+      memory.put(key, bytes);
+
+      // when / then
+      assertThatThrownBy(() -> streamRange(view(), H0, 1, 40))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining(key)
+          .hasMessageContaining("bytes of metadata");
+      assertThat(store.largestRange()).isLessThanOrEqualTo(RetryingObjectReader.MAX_METADATA_BYTES);
     }
 
     @Test
@@ -735,6 +941,32 @@ final class BackupLogViewTest {
     }
 
     @Test
+    void shouldContinueFromRollupCoveringEveryEntryPassedBeforeDeletion() {
+      // given
+      putRoot(memory, H0);
+      final var log = largeLog(50);
+      final var broker = put(memory, H0, log.subList(0, 40), BROKER, "000000000000");
+      store.deleteAfterBytes(broker, 120 * 1024);
+      final List<BackupSegmentEntry> streamed = new ArrayList<>();
+      final AtomicInteger passedBeforeDeletion = new AtomicInteger(-1);
+      final AtomicReference<String> rollup = new AtomicReference<>();
+      store.onDeletion(
+          () -> {
+            passedBeforeDeletion.set(streamed.size());
+            put(memory, H0, log.subList(0, 10), ROLLUP, "000000000001");
+            rollup.set(put(memory, H0, log, ROLLUP, "000000000002"));
+          });
+
+      // when
+      view().streamIndexRange(LOG_ID, H0, 1, 50, collectInto(streamed));
+
+      // then
+      assertThat(passedBeforeDeletion.get()).isGreaterThan(10).isLessThan(40);
+      assertThat(streamed).containsExactlyElementsOf(log);
+      assertThat(store.openedRanges()).containsExactly(broker, rollup.get());
+    }
+
+    @Test
     void shouldRejectRollupDisagreeingWithEntriesPassedBeforeDeletion() {
       // given
       putRoot(memory, H0);
@@ -806,6 +1038,50 @@ final class BackupLogViewTest {
     }
 
     @Test
+    void shouldNotMissSegmentWhenEarlierSegmentIsInsertedWhileListing() {
+      // given
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 20, 0);
+      put(memory, H0, log.subList(0, 10), BROKER);
+      put(memory, H0, log.subList(10, 20), BROKER);
+      put(memory, H0, List.of(entry(21, -1, 0, 0, 8)), BROKER);
+      put(memory, H0, List.of(entry(22, -1, 0, 0, 8)), BROKER);
+      final var lists = new AtomicInteger();
+      store.onList(
+          () -> {
+            if (lists.incrementAndGet() == 2) {
+              put(memory, H0, log.subList(0, 5), BROKER);
+            }
+          });
+
+      // when
+      final var latest = view(store, 2).latestCoveredPosition(LOG_ID, H0, 0);
+
+      // then
+      assertThat(latest).hasValue(20);
+    }
+
+    @Test
+    void shouldListHistoryOnceProbingOneFooterPerPage() {
+      // given
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 40, 0);
+      for (int from = 0; from < 40; from += 2) {
+        put(memory, H0, log.subList(from, from + 2), BROKER);
+      }
+      final var footerReads = new AtomicInteger();
+      store.onFooterRead(footerReads::incrementAndGet);
+
+      // when
+      final var latest = view(store, 2).latestCoveredPosition(LOG_ID, H0, 0);
+
+      // then
+      assertThat(latest).hasValue(40);
+      assertThat(store.listCalls()).isEqualTo(11);
+      assertThat(footerReads).hasValue(10);
+    }
+
+    @Test
     void shouldFallBackToFullListingWhenHintOvershoots() {
       // given
       putRoot(memory, H0);
@@ -853,9 +1129,14 @@ final class BackupLogViewTest {
     private final Set<String> deleteOnOpen = ConcurrentHashMap.newKeySet();
     private final List<String> deleteAfterBytes = new CopyOnWriteArrayList<>();
     private volatile long deleteAfterByteCount;
+    private final Map<String, AtomicInteger> failuresAfterBytes = new ConcurrentHashMap<>();
+    private volatile long failAfterByteCount;
+    private final Map<String, Runnable> onFooterReadOf = new ConcurrentHashMap<>();
+    private final AtomicInteger largestRange = new AtomicInteger();
     private volatile Runnable onList = () -> {};
     private volatile Runnable onFooterRead = () -> {};
     private volatile Runnable onDeletion = () -> {};
+    private volatile Runnable onFailure = () -> {};
 
     private RecordingStore(final InMemoryObjectStore memory) {
       super(memory);
@@ -900,6 +1181,25 @@ final class BackupLogViewTest {
       deleteAfterByteCount = bytes;
     }
 
+    /** Fails the next {@code times} body reads of {@code key} after {@code bytes}, keeping it. */
+    void failAfterBytes(final String key, final long bytes, final int times) {
+      failuresAfterBytes.put(key, new AtomicInteger(times));
+      failAfterByteCount = bytes;
+    }
+
+    void onFailure(final Runnable hook) {
+      onFailure = hook;
+    }
+
+    /** Runs {@code hook} once, right before the footer of {@code key} is read. */
+    void onFooterReadOf(final String key, final Runnable hook) {
+      onFooterReadOf.put(key, hook);
+    }
+
+    int largestRange() {
+      return largestRange.get();
+    }
+
     @Override
     public List<StoredObject> list(
         final String prefix, final @Nullable String startAfter, final int limit) {
@@ -910,8 +1210,13 @@ final class BackupLogViewTest {
 
     @Override
     public Optional<byte[]> getRange(final String key, final long offset, final int length) {
+      largestRange.accumulateAndGet(length, Math::max);
       if (length == 79) {
         onFooterRead.run();
+        final var hook = onFooterReadOf.remove(key);
+        if (hook != null) {
+          hook.run();
+        }
       }
       return super.getRange(key, offset, length);
     }
@@ -923,10 +1228,35 @@ final class BackupLogViewTest {
         delete(key);
       }
       final var stream = super.openRange(key, offset, length);
-      if (stream.isEmpty() || !deleteAfterBytes.remove(key)) {
+      if (stream.isEmpty()) {
+        return stream;
+      }
+      final var failures = failuresAfterBytes.get(key);
+      if (failures != null && failures.getAndDecrement() > 0) {
+        return Optional.of(failingAfter(stream.get(), failAfterByteCount));
+      }
+      if (!deleteAfterBytes.remove(key)) {
         return stream;
       }
       return Optional.of(deletingAfter(stream.get(), key, deleteAfterByteCount));
+    }
+
+    private InputStream failingAfter(final InputStream in, final long limit) {
+      return new FilterInputStream(in) {
+        private long delivered;
+
+        @Override
+        public int read(final byte[] buffer, final int offset, final int length)
+            throws IOException {
+          if (delivered >= limit) {
+            onFailure.run();
+            throw new IOException("Connection reset");
+          }
+          final int read = super.read(buffer, offset, (int) Math.min(length, limit - delivered));
+          delivered += Math.max(0, read);
+          return read;
+        }
+      };
     }
 
     @Override
