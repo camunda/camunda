@@ -1,0 +1,264 @@
+// Unit tests for `scripts/test.custom-model.js`. Run with `make test` in the `k6` directory.
+import { beforeEach, describe, it } from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  assertScenariosExecExportedFunctions,
+  loadK6Module,
+} from "./helpers.js";
+
+const { script, http, sleep, counters, respondWith } = await loadK6Module(
+  "../scripts/test.custom-model.js",
+  { data: () => "<bpmn/>" },
+);
+
+const items = (field, ...keys) => ({
+  status: 200,
+  json: (key) =>
+    key === "items" ? keys.map((k) => ({ [field]: k })) : undefined,
+});
+const tasks = (...keys) => items("userTaskKey", ...keys);
+const status = (code) => ({ status: code });
+
+// [method, path, parsed body] of each request.
+const requests = () =>
+  http.request.mock.calls.map(({ arguments: a }) => [
+    a[0],
+    a[1].replace("http://camunda:8080", ""),
+    typeof a[2] === "string" ? JSON.parse(a[2]) : undefined,
+  ]);
+// The `responseType` param of each request.
+const responseTypes = () =>
+  http.request.mock.calls.map(({ arguments: a }) => a[3].responseType);
+const sleeps = () => sleep.mock.calls.map((c) => c.arguments[0]);
+const total = (name) => (counters[name] || []).reduce((sum, [v]) => sum + v, 0);
+
+describe("test.custom-model.js", () => {
+  it("should only use exported functions in scenarios", () => {
+    assertScenariosExecExportedFunctions(script);
+  });
+
+  it("should run one VU per user", () => {
+    assert.equal(script.options.scenarios.userTasks.executor, "constant-vus");
+    assert.equal(script.options.scenarios.userTasks.vus, 10);
+  });
+
+  it("should retry the deployment until it succeeds", () => {
+    // given
+    respondWith(status(200), status(500), status(200));
+
+    // when
+    script.setup();
+
+    // then
+    assert.deepEqual(
+      requests().map(([, path]) => path),
+      ["/v2/topology", "/v2/deployments", "/v2/deployments"],
+    );
+    assert.deepEqual(sleeps(), [10]);
+  });
+});
+
+describe("workOnUserTask", () => {
+  beforeEach(() => script.resetUserTaskState());
+
+  it("should search unassigned tasks, pick one, assign it, think, and complete it", (t) => {
+    // given: Math.random 0.5 picks the second of two tasks and the middle of 2s-8s.
+    t.mock.method(Math, "random", () => 0.5);
+    globalThis.__VU = 7;
+    respondWith(tasks("1", "2"), status(204), status(204));
+
+    // when
+    script.workOnUserTask();
+
+    // then
+    const [search, assign, complete] = requests();
+    assert.equal(search[1], "/v2/user-tasks/search");
+    assert.deepEqual(search[2].filter, {
+      state: "CREATED",
+      processDefinitionId: "benchmark-process",
+      assignee: { $exists: false },
+    });
+    assert.equal(search[2].page.limit, 20);
+    assert.deepEqual(assign, [
+      "POST",
+      "/v2/user-tasks/2/assignment",
+      { assignee: "user-7", allowOverride: false },
+    ]);
+    assert.deepEqual(complete, [
+      "POST",
+      "/v2/user-tasks/2/completion",
+      { variables: {} },
+    ]);
+    assert.deepEqual(sleeps(), [5]);
+    assert.equal(total("custom_model_user_tasks_completed"), 1);
+    // Only the search needs the response body.
+    assert.deepEqual(responseTypes(), [undefined, "none", "none"]);
+  });
+
+  it("should wait when no task is open", () => {
+    // given
+    respondWith(tasks());
+
+    // when
+    script.workOnUserTask();
+
+    // then
+    assert.equal(requests().length, 1);
+    assert.deepEqual(sleeps(), [2]);
+  });
+
+  it("should count a conflict and not complete when another user was faster", () => {
+    // given
+    respondWith(tasks("1"), status(409));
+
+    // when
+    script.workOnUserTask();
+
+    // then
+    assert.equal(requests().length, 2);
+    assert.deepEqual(sleeps(), [0.1]);
+    assert.deepEqual(counters["custom_model_user_tasks_conflicts"], [
+      [1, { step: "assign", status: "409" }],
+    ]);
+  });
+
+  it("should double the pause with each conflict in a row and reset it after an assignment", (t) => {
+    // given: six conflicts in a row, then a successful assignment, then one more conflict.
+    // Math.random 0 gives the minimum think time (2s).
+    t.mock.method(Math, "random", () => 0);
+    respondWith(
+      tasks("1", "2", "3", "4", "5", "6", "7", "8"),
+      status(409),
+      status(409),
+      status(409),
+      status(409),
+      status(409),
+      status(409),
+      status(204),
+      status(204),
+      status(409),
+    );
+
+    // when
+    for (let i = 0; i < 8; i++) {
+      script.workOnUserTask();
+    }
+
+    // then
+    assert.deepEqual(sleeps(), [0.1, 0.2, 0.4, 0.8, 1.6, 2, 2, 0.1]);
+  });
+
+  it("should not pick a task again that was gone (404)", (t) => {
+    // given: task 900 is gone. The next search shows it again, next to task 901.
+    t.mock.method(Math, "random", () => 0);
+    respondWith(
+      tasks("900"),
+      status(404),
+      tasks("900", "901"),
+      status(204),
+      status(204),
+    );
+
+    // when
+    script.workOnUserTask();
+    script.workOnUserTask();
+
+    // then
+    assert.equal(requests()[3][1], "/v2/user-tasks/901/assignment");
+    assert.equal(total("custom_model_user_tasks_completed"), 1);
+  });
+
+  it("should search oldest first by default", () => {
+    // given
+    respondWith(tasks());
+
+    // when
+    script.workOnUserTask();
+
+    // then
+    assert.deepEqual(requests()[0][2].sort, [
+      { field: "creationDate", order: "ASC" },
+    ]);
+  });
+
+  it("should copy task keys without changing them", () => {
+    assert.equal(script.ownCopy("2251799813685251"), "2251799813685251");
+  });
+
+  it("should back off when the assignment is rejected with 503", () => {
+    // given
+    respondWith(tasks("1"), status(503));
+
+    // when
+    script.workOnUserTask();
+
+    // then
+    assert.deepEqual(sleeps(), [1]);
+    assert.deepEqual(counters["custom_model_user_tasks_failed"], [
+      [1, { step: "assign", status: "503" }],
+    ]);
+  });
+
+  it("should retry a completion that is rejected with 503", (t) => {
+    // given
+    t.mock.method(Math, "random", () => 0);
+    respondWith(tasks("1"), status(204), status(503), status(204));
+
+    // when
+    script.workOnUserTask();
+
+    // then: think time (2s), then one backoff (1s).
+    assert.deepEqual(sleeps(), [2, 1]);
+    assert.equal(total("custom_model_user_tasks_failed"), 1);
+    assert.equal(total("custom_model_user_tasks_completed"), 1);
+  });
+
+  it("should give up the completion after three rejections", (t) => {
+    // given
+    t.mock.method(Math, "random", () => 0);
+    respondWith(tasks("1"), status(204), status(503), status(503), status(503));
+
+    // when
+    script.workOnUserTask();
+
+    // then
+    assert.equal(requests().length, 5);
+    assert.equal(total("custom_model_user_tasks_failed"), 3);
+    assert.equal(total("custom_model_user_tasks_completed"), 0);
+  });
+});
+
+describe("search result reuse", () => {
+  beforeEach(() => script.resetUserTaskState());
+
+  it("should try the next task of the same search result before searching again", () => {
+    // given: one search with two tasks, the first assignment is a conflict.
+    globalThis.__VU = 7;
+    respondWith(tasks("1", "2"), status(409), status(204), status(204));
+
+    // when
+    script.workOnUserTask();
+    script.workOnUserTask();
+
+    // then: only one search for both tasks.
+    const paths = requests().map(([, path]) => path);
+    assert.equal(paths.filter((p) => p === "/v2/user-tasks/search").length, 1);
+    assert.equal(total("custom_model_user_tasks_completed"), 1);
+  });
+});
+
+describe("parseThinkTime", () => {
+  it("should parse ranges and single values in seconds", () => {
+    assert.deepEqual(script.parseThinkTime("2s-8s"), [2, 8]);
+    assert.deepEqual(script.parseThinkTime("500ms-2s"), [0.5, 2]);
+    assert.deepEqual(script.parseThinkTime("5s"), [5, 5]);
+  });
+
+  it("should reject an invalid value", () => {
+    assert.throws(
+      () => script.parseThinkTime("5 minutes"),
+      /Invalid think time/,
+    );
+  });
+});

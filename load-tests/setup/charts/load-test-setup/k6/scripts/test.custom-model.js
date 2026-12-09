@@ -1,0 +1,253 @@
+import { check, sleep } from "k6";
+import { Counter } from "k6/metrics";
+
+import { Client } from "./lib.camunda.js";
+import { loadData } from "./lib.data.js";
+
+/* Runs a custom model next to the load-tester starter and workers:
+ * - setup() deploys MODEL_FILE from `k6/data`. The starter starts instances of PROCESS_ID.
+ * - `userTasks` simulates USER_TASK_USERS people. Each one searches open, unassigned user
+ *   tasks (oldest first), picks one at random, assigns it, works on it for a think time, and
+ *   completes it.
+ */
+
+const MODEL_FILE = __ENV.MODEL_FILE || "benchmark-process.bpmn";
+const PROCESS_ID = __ENV.PROCESS_ID || "benchmark-process";
+// Set when multi-tenancy checks are enabled, e.g. `<default>`.
+const TENANT_ID = __ENV.TENANT_ID || "";
+// Number of people that work on user tasks at the same time.
+const USER_TASK_USERS = parseInt(__ENV.USER_TASK_USERS || "10");
+// Time between assignment and completion, random in this range, e.g. "2s-8s" or "5s".
+const USER_TASK_THINK_TIME = parseThinkTime(
+  __ENV.USER_TASK_THINK_TIME || "2s-8s",
+);
+// Number of open tasks that one search returns. A user picks one of them at random.
+const USER_TASK_PAGE_SIZE = parseInt(__ENV.USER_TASK_PAGE_SIZE || "20");
+// Wait time when the search finds no open task, or after a rejected request (503).
+const IDLE_SECONDS = 2;
+const BACKOFF_SECONDS = 1;
+// Pause after a conflict, so that a user does not try again in a tight loop. The pause doubles
+// with each conflict in a row, up to the maximum. Most conflicts happen when there are more users
+// than open tasks: the search then shows mostly tasks that other users took in the last seconds
+// (a change takes 1-2 s to show in the search). Without the longer pause, the idle users send
+// many assigns that fail, and each one is a command that the partition must process.
+const CONFLICT_PAUSE_SECONDS = 0.1;
+const CONFLICT_PAUSE_MAX_SECONDS = 2;
+// A user remembers tasks that were gone (404) and does not pick them again. The search can show
+// such tasks as open for a long time, e.g. if their completion was not exported.
+const GONE_TASKS_LIMIT = 1000;
+// A person tries a failed completion again a few times.
+const COMPLETE_ATTEMPTS = 3;
+// For requests where only the status counts: k6 does not keep the response body.
+const NO_BODY = { responseType: "none" };
+
+// Module-level code runs once per VU, so each VU has its own client.
+const client = new Client();
+const model = loadData(MODEL_FILE);
+
+const userTasksCompleted = new Counter("custom_model_user_tasks_completed");
+// Another user was faster, or the search showed a task that is already gone (404, 409).
+const userTasksConflicts = new Counter("custom_model_user_tasks_conflicts");
+// Other failures, e.g. backpressure (503). Tagged with `step` and `status`.
+const userTasksFailed = new Counter("custom_model_user_tasks_failed");
+
+// A user works through the tasks of one search result before it searches again, like a person
+// with a task list. A result older than this is stale, so the user searches again.
+const SEARCH_REUSE_MS = parseInt(__ENV.USER_TASK_SEARCH_REUSE_MS || "2000");
+
+// Per VU: keys of tasks that were gone, in insertion order.
+const goneTasks = new Set();
+// Per VU: tasks of the last search that the user did not try yet, in random order.
+let candidates = [];
+let candidatesExpireAt = 0;
+// Per VU: number of conflicts in a row since the last successful assignment.
+let conflictsInARow = 0;
+
+/* Clears the per-VU state. Only for tests. */
+export function resetUserTaskState() {
+  goneTasks.clear();
+  candidates = [];
+  candidatesExpireAt = 0;
+  conflictsInARow = 0;
+}
+
+export const options = {
+  setupTimeout: "20m",
+  scenarios: {
+    userTasks: {
+      exec: "workOnUserTask",
+      executor: "constant-vus",
+      vus: USER_TASK_USERS,
+      duration: "60d",
+    },
+  },
+};
+
+export function setup() {
+  client.waitUntilReady();
+
+  const waitTime = 10; // seconds
+  while (true) {
+    const response = client.deploy(MODEL_FILE, model, TENANT_ID);
+    if (response.status === 200) {
+      break;
+    }
+    console.error(
+      `Unable to deploy ${MODEL_FILE} (will retry in ${waitTime}s), got HTTP status=${response.status}, body=${response.body}`,
+    );
+    sleep(waitTime);
+  }
+  console.log(`Deployed ${MODEL_FILE}, process ID ${PROCESS_ID}.`);
+}
+
+/* One iteration: one user picks one task and works on it. */
+export function workOnUserTask() {
+  pickAndWorkOn(Date.now());
+}
+
+function pickAndWorkOn(now) {
+  if (candidates.length === 0 || now >= candidatesExpireAt) {
+    if (!searchOpenTasks(now)) {
+      return;
+    }
+  }
+  const key = nextCandidate();
+  if (key === undefined) {
+    sleep(IDLE_SECONDS);
+    return;
+  }
+  const assignment = client.post(
+    `/v2/user-tasks/${key}/assignment`,
+    { assignee: `user-${__VU}`, allowOverride: false },
+    { ...NO_BODY, tags: { name: "/v2/user-tasks/{key}/assignment" } },
+  );
+  if (!checkStatus(assignment, 204)) {
+    if (assignment.status === 404) {
+      rememberGone(key);
+    }
+    onFailure("assign", assignment);
+    return;
+  }
+  conflictsInARow = 0;
+
+  sleep(thinkTime());
+  completeTask(key);
+}
+
+function completeTask(key) {
+  for (let attempt = 1; attempt <= COMPLETE_ATTEMPTS; attempt++) {
+    const completion = client.post(
+      `/v2/user-tasks/${key}/completion`,
+      { variables: {} },
+      { ...NO_BODY, tags: { name: "/v2/user-tasks/{key}/completion" } },
+    );
+    if (checkStatus(completion, 204)) {
+      userTasksCompleted.add(1);
+      return;
+    }
+    onFailure("complete", completion);
+    if (completion.status !== 503) {
+      return;
+    }
+  }
+}
+
+/* 404 and 409 are conflicts: the task is gone or another user has it. Other failures (e.g.
+ * 503 backpressure) make the user wait before the next try. */
+function onFailure(step, response) {
+  const tags = { step, status: String(response.status) };
+  if (response.status === 404 || response.status === 409) {
+    userTasksConflicts.add(1, tags);
+    sleep(
+      Math.min(
+        CONFLICT_PAUSE_SECONDS * 2 ** conflictsInARow,
+        CONFLICT_PAUSE_MAX_SECONDS,
+      ),
+    );
+    conflictsInARow++;
+    return;
+  }
+  userTasksFailed.add(1, tags);
+  sleep(BACKOFF_SECONDS);
+}
+
+/* Searches open, unassigned tasks and keeps them as candidates in random order. Returns false
+ * if the search failed. */
+function searchOpenTasks(now) {
+  const search = client.post("/v2/user-tasks/search", {
+    filter: {
+      state: "CREATED",
+      processDefinitionId: PROCESS_ID,
+      assignee: { $exists: false },
+    },
+    sort: [{ field: "creationDate", order: "ASC" }],
+    page: { limit: USER_TASK_PAGE_SIZE },
+  });
+  if (!checkStatus(search, 200)) {
+    userTasksFailed.add(1, { step: "search", status: String(search.status) });
+    sleep(BACKOFF_SECONDS);
+    return false;
+  }
+  candidates = (search.json("items") || [])
+    .map((task) => ownCopy(task.userTaskKey))
+    .filter((key) => !goneTasks.has(key));
+  for (let i = candidates.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+  }
+  candidatesExpireAt = now + SEARCH_REUSE_MS;
+  return true;
+}
+
+/* Returns a copy of a string from a response, which does not keep the response in memory.
+ * `response.json(selector)` returns strings that share memory with the full selected JSON (for a
+ * search: all items). A task key that a user keeps (candidates, goneTasks) would keep that JSON in
+ * memory. A heap profile showed this as more than 90% of the k6 memory. A concatenation creates a
+ * new string. */
+export function ownCopy(value) {
+  return ("_" + value).substring(1);
+}
+
+function nextCandidate() {
+  while (candidates.length > 0) {
+    const key = candidates.pop();
+    if (!goneTasks.has(key)) {
+      return key;
+    }
+  }
+  return undefined;
+}
+
+function rememberGone(key) {
+  goneTasks.add(key);
+  if (goneTasks.size > GONE_TASKS_LIMIT) {
+    goneTasks.delete(goneTasks.values().next().value);
+  }
+}
+
+function thinkTime() {
+  const [min, max] = USER_TASK_THINK_TIME;
+  return min + Math.random() * (max - min);
+}
+
+/* Parses "2s-8s", "500ms-2s", or "5s" into [min, max] seconds. */
+export function parseThinkTime(value) {
+  const toSeconds = (v) => {
+    const match = /^(\d+(?:\.\d+)?)(ms|s)$/.exec(v.trim());
+    if (!match) {
+      throw new Error(`Invalid think time: ${value}`);
+    }
+    return match[2] === "ms"
+      ? parseFloat(match[1]) / 1000
+      : parseFloat(match[1]);
+  };
+  const parts = value.split("-").map(toSeconds);
+  return parts.length === 1 ? [parts[0], parts[0]] : [parts[0], parts[1]];
+}
+
+function checkStatus(response, expected) {
+  check(response, {
+    [`status is ${expected}`]: (r) => r.status === expected,
+  });
+  return response.status === expected;
+}

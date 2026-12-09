@@ -537,6 +537,13 @@ k6:
       enabled: true
       script: test.data-read.js
 
+    # Deploys a custom model from `k6/data` and simulates users who work on its user tasks. Set
+    # the options of the script with `env` (see the header of the script).
+    custom-model:
+      enabled: false
+      script: test.custom-model.js
+      env: {}
+
   # -- k6 image for all tests. Empty uses the default in `templates/k6/statefulset.yaml`
   # (the GAR pull-through cache of the benchmark cluster). Other clusters can use the
   # upstream image, for example docker.io/grafana/k6.
