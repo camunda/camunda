@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { RenderPrInput } from '../src/render';
+import { RELEASE_BODY_LIMIT, type RenderPrInput } from '../src/render';
 
 interface Pull {
   readonly number: number;
@@ -107,6 +107,7 @@ globalThis.fetch = async (url, init) => {
   return {
     customerBody: customerOutput.slice(1, -2).join('\n'),
     fullAsset: readFileSync(join(directory, 'CHANGELOG-8.9.19.md'), 'utf8'),
+    releaseBody: readFileSync(join(directory, 'release-body.md'), 'utf8'),
     changelog: JSON.parse(readFileSync(join(directory, 'changelog.json'), 'utf8')) as { prs: RenderPrInput[] },
     labels: JSON.parse(readFileSync(join(directory, 'labels.json'), 'utf8')) as { issues: number[]; pullRequests: number[] },
     comments: JSON.parse(readFileSync(join(directory, 'comments.json'), 'utf8')) as { entries: { issueNumber: number }[] },
@@ -197,3 +198,25 @@ for (const newerIsBot of [false, true]) {
     assert.equal(result.customerBody, bareLinks(result.fullAsset));
   });
 }
+
+test('should write the release description to release-body.md exactly as the customer-body output', (t) => {
+  // given / when
+  const result = generate(t, [{ number: 1, title: 'fix: correct retries', closingIssues: [{ number: 100, repository: { nameWithOwner: 'camunda/camunda' } }] }]);
+
+  // then
+  assert.equal(result.releaseBody, result.customerBody);
+  assert.match(result.releaseBody, /Local issue 100 \(#100\)/);
+});
+
+test('should write the truncated release description to release-body.md when the full one is over the limit', (t) => {
+  // given — one entry alone exceeds GitHub's release body limit, so the description is cut
+  const result = generate(t, [
+    { number: 1, title: `fix: ${'x'.repeat(RELEASE_BODY_LIMIT)}` },
+    { number: 2, title: 'ci: bump runner' },
+  ]);
+
+  // then
+  assert.match(result.releaseBody, /The release notes are truncated/);
+  assert.ok(result.releaseBody.length <= RELEASE_BODY_LIMIT);
+  assert.equal(result.releaseBody, result.customerBody);
+});
