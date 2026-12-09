@@ -74,6 +74,7 @@ import io.camunda.zeebe.protocol.ZbColumnFamilies;
 import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
 import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
 import io.camunda.zeebe.protocol.record.Record;
+import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.intent.AuthorizationIntent;
 import io.camunda.zeebe.protocol.record.intent.CommandDistributionIntent;
 import io.camunda.zeebe.protocol.record.intent.IdentitySetupIntent;
@@ -818,6 +819,25 @@ public final class EngineRule extends ExternalResource {
                     .describedAs(
                         "Last process position should be greater or equal to " + recordPosition)
                     .isGreaterThanOrEqualTo(recordPosition));
+  }
+
+  /**
+   * Waits for the state transaction that produced an exported event. The event is visible in the
+   * log before the processor necessarily commits that transaction to RocksDB.
+   */
+  public void awaitStateCommitFor(final Record<?> event) {
+    assertThat(event.getRecordType()).isEqualTo(RecordType.EVENT);
+    final long sourcePosition = event.getSourceRecordPosition();
+    assertThat(sourcePosition).as("event must have a source command").isNotNegative();
+
+    final var processor = getStreamProcessor(event.getPartitionId());
+    Awaitility.await(
+            "state commit for %s at position %d on partition %d"
+                .formatted(event.getIntent(), event.getPosition(), event.getPartitionId()))
+        .untilAsserted(
+            () ->
+                assertThat(processor.getLastProcessedPositionAsync().join())
+                    .isGreaterThanOrEqualTo(sourcePosition));
   }
 
   public boolean hasReachedEnd() {

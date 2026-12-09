@@ -258,10 +258,12 @@ public class ProcessEngineMetricsTest {
   }
 
   private void awaitUserTaskActivated(final long processInstanceKey) {
-    RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATED)
-        .withProcessInstanceKey(processInstanceKey)
-        .withElementType(BpmnElementType.USER_TASK)
-        .await();
+    final var activation =
+        RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withElementType(BpmnElementType.USER_TASK)
+            .getFirst();
+    engine.awaitStateCommitFor(activation);
   }
 
   private Double activatedProcessInstanceMetric() {
