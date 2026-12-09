@@ -47,6 +47,8 @@ final class LogFormatTest {
 
   // message header (8 bytes) + RaftLogEntry block (term: 8 bytes, type: 1 byte)
   private static final int RAFT_LOG_ENTRY_LENGTH = 17;
+  private static final int RAFT_LOG_ENTRY_VERSION_OFFSET = 6;
+  private static final int RAFT_LOG_ENTRY_TYPE_OFFSET = RAFT_LOG_ENTRY_LENGTH - 1;
 
   @Property(tries = 150)
   void shouldRoundTripJournalRecordRaftEntryAndRawRecords(
@@ -915,6 +917,54 @@ final class LogFormatTest {
     assertThatThrownBy(() -> RaftEntry.readFrom(raftBytes))
         .isInstanceOf(MalformedLogEntryException.class)
         .hasMessage("Expected a Raft entry of type 0, 1 or 2, but got type 9");
+  }
+
+  @Test
+  void shouldReadUnknownRaftEntryTypeFromNewerSchemaVersionAsUnknownWithNoRecords() {
+    // given: an entry of an undefined type written by a newer schema version, followed by its body
+    final var initialEntry = encodeInitialEntry(7L);
+    initialEntry.putByte(RAFT_LOG_ENTRY_TYPE_OFFSET, (byte) 9);
+    initialEntry.putShort(RAFT_LOG_ENTRY_VERSION_OFFSET, (short) 5, LITTLE_ENDIAN);
+    final var raftBytes = withTrailingByte(initialEntry);
+    final var reader = new RaftEntryReader();
+
+    // when
+    final var entry = reader.read(raftBytes);
+    final var records = reader.readRecords(raftBytes);
+
+    // then
+    assertThat(entry).isEqualTo(new RaftEntry.Unknown(7L, (short) 9));
+    assertThat(readPositions(records)).isEmpty();
+    assertThat(readPositions(entry.records())).isEmpty();
+  }
+
+  @Test
+  void shouldRejectUnknownRaftEntryTypeForKnownSchemaVersions() {
+    // given: type 9 is undefined at the current schema version
+    final var raftBytes = encodeInitialEntry(7L);
+    raftBytes.putByte(RAFT_LOG_ENTRY_TYPE_OFFSET, (byte) 9);
+    final var reader = new RaftEntryReader();
+
+    // when, then
+    assertThatThrownBy(() -> reader.read(raftBytes))
+        .isInstanceOf(MalformedLogEntryException.class)
+        .hasMessage("Expected a Raft entry of type 0, 1 or 2, but got type 9");
+    assertThatThrownBy(() -> reader.readRecords(raftBytes))
+        .isInstanceOf(MalformedLogEntryException.class);
+  }
+
+  @Test
+  void shouldRejectNullRaftEntryTypeEvenForNewerSchemaVersions() {
+    // given
+    final var raftBytes = encodeInitialEntry(7L);
+    raftBytes.putByte(RAFT_LOG_ENTRY_TYPE_OFFSET, (byte) EntryType.NULL_VAL.value());
+    raftBytes.putShort(RAFT_LOG_ENTRY_VERSION_OFFSET, (short) 5, LITTLE_ENDIAN);
+    final var reader = new RaftEntryReader();
+
+    // when, then
+    assertThatThrownBy(() -> reader.read(raftBytes)).isInstanceOf(MalformedLogEntryException.class);
+    assertThatThrownBy(() -> reader.readRecords(raftBytes))
+        .isInstanceOf(MalformedLogEntryException.class);
   }
 
   @Test

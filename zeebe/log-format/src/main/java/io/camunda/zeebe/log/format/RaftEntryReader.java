@@ -77,7 +77,8 @@ public final class RaftEntryReader {
    * Decodes one Raft entry ({@code RaftLogEntry} followed by its entry body, if any).
    *
    * <p>The buffer must hold exactly one entry; trailing bytes are only accepted for schema versions
-   * newer than this reader's. The returned entry does not depend on this reader's state, but its
+   * newer than this reader's. An entry type from such a newer version decodes as {@link
+   * RaftEntry.Unknown}. The returned entry does not depend on this reader's state, but its
    * application data is a zero-copy view over {@code buffer}.
    *
    * @throws MalformedLogEntryException if the bytes are truncated, have trailing bytes, or do not
@@ -99,6 +100,8 @@ public final class RaftEntryReader {
           requireInitialEntryEnd(buffer);
           yield new RaftEntry.Initial(raftLogEntry.term());
         }
+        // the entry body belongs to a newer schema version and is deliberately left undecoded
+        case UNKNOWN -> new RaftEntry.Unknown(raftLogEntry.term(), raftLogEntry.typeRaw());
       };
     } catch (final IndexOutOfBoundsException e) {
       throw new MalformedLogEntryException("Truncated Raft entry", e);
@@ -108,7 +111,7 @@ public final class RaftEntryReader {
   /**
    * Validates one Raft entry like {@link #read(DirectBuffer)} and returns a cursor over its log
    * records, without allocating for application entries. Configuration and initial entries return
-   * an empty cursor.
+   * an empty cursor, as do entry types from a newer schema version.
    *
    * <p>The returned cursor and its records are reused: they are valid only until the next call to
    * this method.
@@ -131,6 +134,7 @@ public final class RaftEntryReader {
           requireInitialEntryEnd(buffer);
           yield RawLogRecordScanner.EMPTY_CURSOR;
         }
+        case UNKNOWN -> RawLogRecordScanner.EMPTY_CURSOR;
       };
     } catch (final IndexOutOfBoundsException e) {
       throw new MalformedLogEntryException("Truncated Raft entry", e);
@@ -145,15 +149,25 @@ public final class RaftEntryReader {
       case ApplicationEntry -> EntryKind.APPLICATION;
       case ConfigurationEntry -> EntryKind.CONFIGURATION;
       case InitialEntry -> EntryKind.INITIAL;
-      case NULL_VAL, SBE_UNKNOWN ->
-          throw new MalformedLogEntryException(
-              "Expected a Raft entry of type %d, %d or %d, but got type %d"
-                  .formatted(
-                      EntryType.ApplicationEntry.value(),
-                      EntryType.ConfigurationEntry.value(),
-                      EntryType.InitialEntry.value(),
-                      raftLogEntry.typeRaw()));
+      // only a newer schema version may introduce entry types this reader does not know
+      case SBE_UNKNOWN -> {
+        if (raftLogEntry.actingVersion() > RaftLogEntryDecoder.SCHEMA_VERSION) {
+          yield EntryKind.UNKNOWN;
+        }
+        throw invalidEntryType();
+      }
+      case NULL_VAL -> throw invalidEntryType();
     };
+  }
+
+  private MalformedLogEntryException invalidEntryType() {
+    return new MalformedLogEntryException(
+        "Expected a Raft entry of type %d, %d or %d, but got type %d"
+            .formatted(
+                EntryType.ApplicationEntry.value(),
+                EntryType.ConfigurationEntry.value(),
+                EntryType.InitialEntry.value(),
+                raftLogEntry.typeRaw()));
   }
 
   private void requireInitialEntryEnd(final DirectBuffer buffer) {
@@ -299,6 +313,7 @@ public final class RaftEntryReader {
   private enum EntryKind {
     APPLICATION,
     CONFIGURATION,
-    INITIAL
+    INITIAL,
+    UNKNOWN
   }
 }
