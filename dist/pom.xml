@@ -1076,11 +1076,12 @@
             <ignoredNonTestScopedDependency>io.camunda:zeebe-bpmn-model</ignoredNonTestScopedDependency>
             <ignoredNonTestScopedDependency>io.camunda:camunda-client-java</ignoredNonTestScopedDependency>
             <!-- Reach dist transitively (compile) via camunda-authentication and operate-webapp;
-                 only EncodedSlashIntegrationTest references them directly. Declaring them here as
-                 test-scope would shadow that transitive compile scope and break spring-boot:start
-                 at runtime (see PR #52064). -->
+                 only EncodedSlashIntegrationTest and BearerTokenIdpUnavailableIntegrationTest
+                 reference them directly. Declaring them here as test-scope would shadow that
+                 transitive compile scope and break spring-boot:start at runtime (see PR #52064). -->
             <ignoredNonTestScopedDependency>org.springframework.security:spring-security-web</ignoredNonTestScopedDependency>
             <ignoredNonTestScopedDependency>org.springframework.security:spring-security-config</ignoredNonTestScopedDependency>
+            <ignoredNonTestScopedDependency>org.springframework.security:spring-security-oauth2-resource-server</ignoredNonTestScopedDependency>
           </ignoredNonTestScopedDependencies>
           <!-- dependencies only packaged but not explicitly used -->
           <usedDependencies>
@@ -1125,6 +1126,7 @@
           <ignoredUsedUndeclaredDependencies>
             <dep>org.springframework.security:spring-security-web</dep>
             <dep>org.springframework.security:spring-security-config</dep>
+            <dep>org.springframework.security:spring-security-oauth2-resource-server</dep>
           </ignoredUsedUndeclaredDependencies>
         </configuration>
       </plugin>
