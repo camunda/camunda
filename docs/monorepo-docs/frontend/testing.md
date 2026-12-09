@@ -18,8 +18,10 @@ that run each suite, see the
 
 `.github/workflows/ci-webapp-client.yml` runs unit, integration,
 accessibility and visual tests once per component: `admin`, `operate`,
-`tasklist` and `shared`. Each job reports to the team that owns the
-component, so CI incidents go straight to that team.
+`tasklist` and `shared`. The visual job is temporarily disabled, see
+[Visual regression tests](#visual-regression-tests). Each job reports
+to the team that owns the component, so CI incidents go straight to
+that team.
 
 - **Unit**: each component is a Vitest project in `vite.config.ts`
   (`admin`, `operate:carbon`, `operate:shadcn`, `tasklist`,
@@ -146,6 +148,12 @@ test("should have no a11y violations", async ({ makeAxeBuilder, page }) => {
 ```
 
 ## Visual regression tests
+
+> **Temporarily disabled in CI.** Committed baseline PNGs bloat the
+> Git history. Don't add new `toHaveScreenshot` tests, and don't
+> regenerate or commit baseline PNGs until baselines move to external
+> storage, see
+> [#72857](https://github.com/camunda/camunda/issues/72857).
 
 Playwright `toHaveScreenshot`. Four projects cover light/dark and
 desktop/tablet combinations. Set `CONTAINERIZED_BROWSER=true` to run
