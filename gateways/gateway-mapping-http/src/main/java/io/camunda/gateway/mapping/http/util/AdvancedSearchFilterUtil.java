@@ -177,7 +177,7 @@ public class AdvancedSearchFilterUtil {
     return findInvalidFilterValue(value).map(issue -> violationMessage(issue, property.getName()));
   }
 
-  private static String violationMessage(final InvalidFilterValue issue, final String property) {
+  public static String violationMessage(final InvalidFilterValue issue, final String property) {
     return switch (issue) {
       case EMPTY -> ERROR_MESSAGE_EMPTY_FILTER_PROPERTY.formatted(property);
       case NULL_LIST_VALUE -> ERROR_MESSAGE_NULL_FILTER_PROPERTY_VALUE.formatted(property);

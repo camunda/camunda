@@ -7,11 +7,13 @@
  */
 package io.camunda.gateway.mapping.http.search;
 
+import static io.camunda.gateway.mapping.http.util.AdvancedSearchFilterUtil.findInvalidFilterValue;
 import static io.camunda.gateway.mapping.http.util.AdvancedSearchFilterUtil.findPropertyViolations;
 import static io.camunda.gateway.mapping.http.util.AdvancedSearchFilterUtil.mapToIntegerOperations;
 import static io.camunda.gateway.mapping.http.util.AdvancedSearchFilterUtil.mapToKeyOperations;
 import static io.camunda.gateway.mapping.http.util.AdvancedSearchFilterUtil.mapToOffsetDateTimeOperations;
 import static io.camunda.gateway.mapping.http.util.AdvancedSearchFilterUtil.mapToStringOperations;
+import static io.camunda.gateway.mapping.http.util.AdvancedSearchFilterUtil.violationMessage;
 import static io.camunda.gateway.mapping.http.util.KeyUtil.mapKeyToLong;
 import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_AT_LEAST_ONE_FIELD;
 import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_EMPTY_ATTRIBUTE;
@@ -687,18 +689,49 @@ public class SearchQueryFilterMapper {
     return toJobFilter(filter);
   }
 
-  /** Like {@link #findPropertyViolations}, also covering the {@code $or} branches. */
+  /**
+   * Like {@link #findPropertyViolations}, also covering the {@code $or} branches and the {@code
+   * value} of each variable filter.
+   */
   private static List<String> processInstanceFilterViolations(
       final io.camunda.gateway.protocol.model.ProcessInstanceFilter filter) {
-    final var violations = new ArrayList<>(findPropertyViolations(filter));
+    final var violations = new ArrayList<>(processInstanceFieldsViolations(filter));
     if (filter.get$Or() != null) {
       for (final var or : filter.get$Or()) {
         if (or != null) {
-          violations.addAll(findPropertyViolations(or));
+          violations.addAll(processInstanceFieldsViolations(or));
         }
       }
     }
     return violations.stream().distinct().toList();
+  }
+
+  private static List<String> processInstanceFieldsViolations(
+      final ProcessInstanceFilterFields fields) {
+    final var violations = new ArrayList<>(findPropertyViolations(fields));
+    if (fields.getVariables() != null) {
+      for (int i = 0; i < fields.getVariables().size(); i++) {
+        variableValueViolation(fields.getVariables().get(i), i).ifPresent(violations::add);
+      }
+    }
+    return violations;
+  }
+
+  /**
+   * A variable value without a usable condition, such as {@code {"$in": [null]}}, is dropped by the
+   * mapping, so the variable would not narrow the batch operation. A value equal to the empty
+   * filter, or a missing one, is reported by {@link #toVariableValueFilters(List)}.
+   */
+  private static Optional<String> variableValueViolation(
+      final @Nullable VariableValueFilterProperty variable, final int index) {
+    if (variable == null
+        || variable.getValue() == null
+        || variable.getValue().equals(SearchQueryRequestMapper.EMPTY_ADVANCED_STRING_FILTER)
+        || variable.getValue().equals(SearchQueryRequestMapper.EMPTY_BASIC_STRING_FILTER)) {
+      return Optional.empty();
+    }
+    return findInvalidFilterValue(variable.getValue())
+        .map(issue -> violationMessage(issue, "variables[%d].value".formatted(index)));
   }
 
   /**
