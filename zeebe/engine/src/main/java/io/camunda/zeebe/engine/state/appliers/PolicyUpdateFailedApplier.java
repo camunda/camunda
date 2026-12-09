@@ -20,9 +20,10 @@ import org.jspecify.annotations.NullMarked;
  * Removes the failed update and all its buffered chunks. Only one update is open at a time, so this
  * clears the whole buffer.
  *
- * <p>An update fails only if its chunks do not fit together, which the sender causes, not the Hub
- * event. The event is therefore marked as {@code ERROR}, and may be tried again under the same
- * sequence.
+ * <p>An update fails if its chunks do not fit together, which the sender causes, or if an
+ * unexpected error occurs while its identity commands are processed. Neither is caused by the
+ * content of the Hub event, so a retry may succeed: the event is marked as {@code ERROR}, and may
+ * be tried again under the same sequence.
  */
 @NullMarked
 public final class PolicyUpdateFailedApplier

@@ -9,6 +9,7 @@ package io.camunda.zeebe.engine.processing.policy;
 
 import static io.camunda.zeebe.engine.processing.policy.PolicyUpdateApplyTest.apply;
 import static io.camunda.zeebe.engine.processing.policy.PolicyUpdateApplyTest.chunk;
+import static io.camunda.zeebe.engine.processing.policy.PolicyUpdateApplyTest.nextSeqNo;
 import static io.camunda.zeebe.engine.processing.policy.PolicyUpdateApplyTest.uid;
 import static io.camunda.zeebe.engine.processing.policy.PolicyUpdateCommitVersionTest.versionCommitted;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -56,10 +57,10 @@ import org.junit.Rule;
 import org.junit.Test;
 
 /**
- * An identity command of a policy update that its processor rejects fails the whole update: the
+ * An identity command of a policy update that its processor rejects rejects the whole update: the
  * update is not committed, and its remaining identity commands and chunks are not applied. The
  * commands applied before the rejection stay applied. A command that asks for what is already the
- * case, like deleting a role that doesn't exist, is rejected without failing the update.
+ * case, like deleting a role that doesn't exist, is rejected without ending the update.
  */
 public final class PolicyUpdateRejectedCommandTest {
 
@@ -70,7 +71,7 @@ public final class PolicyUpdateRejectedCommandTest {
       new RecordingExporterTestWatcher();
 
   @Test
-  public void shouldFailTheUpdateWhenOneOfItsCommandsIsRejected() {
+  public void shouldRejectTheUpdateWhenOneOfItsCommandsIsRejected() {
     // given
     final var missingRoleId = "role-" + uid();
     final var update = chunk().setMemberships(addToMissingRole(missingRoleId));
@@ -86,8 +87,8 @@ public final class PolicyUpdateRejectedCommandTest {
             .getFirst();
     assertThat(rejection.getRejectionType()).isEqualTo(RejectionType.NOT_FOUND);
 
-    final var failed = failedRecord(update.getUpdateId());
-    assertThat(failed.getValue().getErrorMessage())
+    final var rejected = rejectedRecord(update.getUpdateId());
+    assertThat(rejected.getValue().getErrorMessage())
         .contains(update.getUpdateId(), "ROLE.ADD_ENTITY", "NOT_FOUND", missingRoleId);
   }
 
@@ -128,11 +129,14 @@ public final class PolicyUpdateRejectedCommandTest {
             record ->
                 record.getIntent() == GroupIntent.DELETED
                     && ((GroupRecordValue) record.getValue()).getGroupId().equals(groupId))
-        .noneMatch(record -> isPolicyUpdateEvent(record, PolicyUpdateIntent.FAILED, update));
+        .noneMatch(
+            record ->
+                isPolicyUpdateEvent(record, PolicyUpdateIntent.REJECTED, update)
+                    || isPolicyUpdateEvent(record, PolicyUpdateIntent.FAILED, update));
   }
 
   @Test
-  public void shouldNotCommitAFailedUpdate() {
+  public void shouldNotCommitARejectedUpdate() {
     // given
     final var update = chunk().setMemberships(addToMissingRole("role-" + uid()));
 
@@ -152,7 +156,7 @@ public final class PolicyUpdateRejectedCommandTest {
   }
 
   @Test
-  public void shouldRejectTheRemainingCommandsOfAFailedUpdate() {
+  public void shouldRejectTheRemainingCommandsOfARejectedUpdate() {
     // given a group of an earlier update
     final var groupId = "group-" + uid();
     final var earlier =
@@ -179,7 +183,7 @@ public final class PolicyUpdateRejectedCommandTest {
             .withGroupId(groupId)
             .getFirst();
     assertThat(groupRejection.getRejectionType()).isEqualTo(RejectionType.INVALID_STATE);
-    assertThat(groupRejection.getRejectionReason()).contains("failed or no longer exists");
+    assertThat(groupRejection.getRejectionReason()).contains("ended or no longer exists");
 
     final var records = recordsUntilAMarkerUpdateIsCommitted(update.getUpdateId());
     assertThat(records)
@@ -188,8 +192,8 @@ public final class PolicyUpdateRejectedCommandTest {
                 record.getIntent() == GroupIntent.DELETED
                     && ((GroupRecordValue) record.getValue()).getGroupId().equals(groupId));
     assertThat(records)
-        .filteredOn(record -> isPolicyUpdateEvent(record, PolicyUpdateIntent.FAILED, update))
-        .describedAs("only the first rejection fails the update")
+        .filteredOn(record -> isPolicyUpdateEvent(record, PolicyUpdateIntent.REJECTED, update))
+        .describedAs("only the first rejection rejects the update")
         .hasSize(1);
   }
 
@@ -255,22 +259,25 @@ public final class PolicyUpdateRejectedCommandTest {
             tuple(
                 ValueType.AUTHORIZATION, AuthorizationIntent.CREATE, RejectionType.INVALID_STATE));
     assertThat(records)
-        .filteredOn(record -> isPolicyUpdateEvent(record, PolicyUpdateIntent.FAILED, update))
+        .filteredOn(record -> isPolicyUpdateEvent(record, PolicyUpdateIntent.REJECTED, update))
         .singleElement()
         .satisfies(
-            failed ->
-                assertThat(((PolicyUpdateRecordValue) failed.getValue()).getErrorMessage())
+            rejected ->
+                assertThat(((PolicyUpdateRecordValue) rejected.getValue()).getErrorMessage())
                     .contains("TENANT.CREATE", "ALREADY_EXISTS", tenantId));
   }
 
   @Test
-  public void shouldNotApplyTheChunksAfterAFailedChunk() {
+  public void shouldNotApplyTheChunksAfterARejectedChunk() {
     // given
+    // a sequence after those of the earlier tests, as a rejection finishes its Hub event
     final var updateId = "update-" + uid();
+    final long seqNo = nextSeqNo();
     final var roleId = "role-" + uid();
-    final var first = chunkOf(updateId, 0, 2).setMemberships(addToMissingRole("role-" + uid()));
+    final var first =
+        chunkOf(updateId, seqNo, 0, 2).setMemberships(addToMissingRole("role-" + uid()));
     final var second =
-        chunkOf(updateId, 1, 2)
+        chunkOf(updateId, seqNo, 1, 2)
             .setRoles(List.<RoleRecordValue>of(new RoleRecord().setRoleId(roleId).setName(roleId)));
 
     // when
@@ -278,7 +285,7 @@ public final class PolicyUpdateRejectedCommandTest {
     apply(ENGINE, second);
 
     // then
-    failedRecord(updateId);
+    rejectedRecord(updateId);
     final var applyRejection =
         RecordingExporter.policyUpdateRecords(PolicyUpdateIntent.APPLY_CHUNK)
             .onlyCommandRejections()
@@ -287,7 +294,7 @@ public final class PolicyUpdateRejectedCommandTest {
     assertThat(applyRejection.getValue().getChunkIndex()).isOne();
     assertThat(applyRejection.getRejectionType()).isEqualTo(RejectionType.INVALID_STATE);
 
-    // and the next update applies, as the failed one was removed
+    // and the next update applies, as the rejected one was removed
     assertThat(recordsUntilAMarkerUpdateIsCommitted(updateId))
         .noneMatch(
             record ->
@@ -296,16 +303,17 @@ public final class PolicyUpdateRejectedCommandTest {
   }
 
   private static PolicyUpdateRecord chunkOf(
-      final String updateId, final int chunkIndex, final int chunkCount) {
+      final String updateId, final long seqNo, final int chunkIndex, final int chunkCount) {
     return new PolicyUpdateRecord()
         .setPolicyId("policy-" + updateId)
         .setPolicyVersion(1)
+        .setSeqNo(seqNo)
         .setUpdateId(updateId)
         .setChunkIndex(chunkIndex)
         .setChunkCount(chunkCount);
   }
 
-  /** A membership whose target role doesn't exist; adding a member to it fails the update. */
+  /** A membership whose target role doesn't exist; adding a member to it rejects the update. */
   static List<PolicyMembershipEntryValue> addToMissingRole(final String missingRoleId) {
     return List.of(
         new PolicyMembershipEntry()
@@ -320,16 +328,16 @@ public final class PolicyUpdateRejectedCommandTest {
     return new PolicyDeleteEntry().setEntityType(entityType).setId(id);
   }
 
-  private static Record<PolicyUpdateRecordValue> failedRecord(final String updateId) {
-    return RecordingExporter.policyUpdateRecords(PolicyUpdateIntent.FAILED)
+  private static Record<PolicyUpdateRecordValue> rejectedRecord(final String updateId) {
+    return RecordingExporter.policyUpdateRecords(PolicyUpdateIntent.REJECTED)
         .filter(record -> record.getValue().getUpdateId().equals(updateId))
         .getFirst();
   }
 
   /**
-   * Waits until the update is committed or failed, then applies an update of one chunk and returns
-   * all records up to its commit. Since commands are processed in order, the records contain
-   * everything that the earlier commands caused.
+   * Waits until the update is committed, rejected or failed, then applies an update of one chunk
+   * and returns all records up to its commit. Since commands are processed in order, the records
+   * contain everything that the earlier commands caused.
    *
    * <p>The identity commands of an update are processed in their own batches, after the command
    * that appended its last chunk. A marker written before the update ends could be processed while
@@ -342,6 +350,7 @@ public final class PolicyUpdateRejectedCommandTest {
         .filter(
             record ->
                 record.getIntent() == PolicyUpdateIntent.VERSION_COMMITTED
+                    || record.getIntent() == PolicyUpdateIntent.REJECTED
                     || record.getIntent() == PolicyUpdateIntent.FAILED)
         .await();
     final var marker = chunk();

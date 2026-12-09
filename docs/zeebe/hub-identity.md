@@ -64,7 +64,8 @@ events in the `HUB_EVENT` column family. The status is one of:
 - `CANCELED`: the event was canceled while buffering; it may be tried again.
 - `APPLIED`: the event is applied; the Hub sequence moves past it.
 - `REJECTED`: the content of the event cannot be applied, for a reason a retry would not change;
-  the Hub sequence moves past it. `REJECT` sets it.
+  the Hub sequence moves past it. `REJECT` sets it, and so does an update with an identity command
+  that cannot be applied.
 
 While an update is open, the client does not poll the next change set; how the client learns that
 the update is applied is an open question of the ADR. The engine distributes each update to the
@@ -189,8 +190,8 @@ sequenceDiagram
     may be sent again.
 
   Once every chunk is buffered, the update is being applied, and its identity commands cannot be
-  undone. A chunk of it is then only rejected, whatever is wrong with it, and the update does not
-  fail.
+  undone. A chunk of it is then only rejected, whatever is wrong with it, and the chunk does not
+  end the update.
 
   So the buffered chunks are exactly chunks 0 to `chunkCount - 1`, and an update has all its chunks
   once as many chunks are buffered as its `chunkCount`.
@@ -214,12 +215,13 @@ sequenceDiagram
 
 - **Rejected identity commands.** The commands also carry the update's key as their
   `internalOperationReference`. When an identity processor rejects a command because it cannot be
-  applied, for example adding a member to a missing role, the update ends with `FAILED`, naming the
-  command and the rejection. Its remaining commands and the version commit are then rejected. A
-  command that asks for what is already the case, like deleting a missing role or adding an
-  existing membership, is only rejected, and the update goes on. An unexpected error in an identity
-  processor fails the update as well. Commands already applied stay applied. See decision D11 of
-  the [ADR](../../zeebe/docs/adr/0014-811-hub-managed-identity-policy-updates.md).
+  applied, for example adding a member to a missing role, the update ends with `REJECTED`, naming
+  the command and the rejection, and its Hub event is finished. Its remaining commands and the
+  version commit are then rejected. A command that asks for what is already the case, like
+  deleting a missing role or adding an existing membership, is only rejected, and the update goes
+  on. An unexpected error in an identity processor ends the update with `FAILED` instead, so the
+  change set may be written again. Commands already applied stay applied. See decision D11 of the
+  [ADR](../../zeebe/docs/adr/0014-811-hub-managed-identity-policy-updates.md).
 
 - **Distribution.** The identity processors distribute each command to all other partitions on the
   `IDENTITY` distribution queue, as they do for commands from the identity APIs. A queue delivers in
@@ -282,7 +284,7 @@ type and ID.
 | `CANCELED`          | Event   | An open update was discarded; its buffered chunks are removed.                                  |
 | `FAILED`            | Event   | An update failed, for example because it is invalid; its buffered chunks are removed.           |
 | `REJECT`            | Command | Written by partition 1 for a change set it cannot write as an update; followed by `REJECTED`.   |
-| `REJECTED`          | Event   | A change set cannot be applied; its Hub event is finished as `REJECTED`.                        |
+| `REJECTED`          | Event   | A change set cannot be applied; its chunks are removed and its Hub event is `REJECTED`.         |
 
 The identity record values (`TenantRecordValue`, `RoleRecordValue`, `GroupRecordValue`,
 `MappingRuleRecordValue`, `AuthorizationRecordValue`) carry an optional `policyVersion`, default 0.
@@ -362,7 +364,7 @@ Only the last `PolicyUpdateRecordValue` of an update is kept in the `POLICY_UPDA
 All chunks of a policy update are removed when
 - the version is committed, so they do not accumulate
 - an update is canceled, so a stuck update does not block the next one
-- an update failed, so a broken update does not block the next one
+- an update failed or was rejected, so a broken update does not block the next one
 
 #### Identity State
 
@@ -375,7 +377,8 @@ from the state.
 The [ADR](../../zeebe/docs/adr/0014-811-hub-managed-identity-policy-updates.md) tracks these as open
 questions, with options:
 
-- **Pausing the polling.** The Hub client has to learn that an update is applied or has failed.
+- **Pausing the polling.** The Hub client has to learn that an update is applied, rejected or has
+  failed.
 - **Event in progress after a leader change.** Partition 1 stores whether the event in progress is
   buffering or applying, so a new leader knows how far it got. How it continues from there is open.
 - **Retrying an event in `ERROR`.** A failed update marks its event `ERROR`. If the cause is a bug

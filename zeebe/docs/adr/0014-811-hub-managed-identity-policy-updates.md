@@ -88,17 +88,20 @@ polling cursor advances in the same step as the version.
   may be stuck in the buffer forever because the missing chunks are never sent. The new leader can
   cancel that pending update and start a new one.
 
-**D11. A rejected identity command fails its policy update, unless it asks for what is already the
-case.**
+**D11. A rejected identity command rejects its policy update, unless it asks for what is already
+the case.**
 
 - The identity commands of an update carry the update's key as internal operation reference, so
   the identity processors know which update a command belongs to.
 - At each rejection, the processor decides what it means for the update. A command that cannot be
-  applied, like adding a member to a missing role, fails the update. A command that asks for what
-  is already the case, like deleting a missing entity, only warns, and the update goes on.
-- An unexpected error while processing an identity command also fails the update.
-- A failed update is not committed: its remaining identity commands, chunks and version commit are
-  rejected. Its earlier identity commands stay applied, also on the partitions they were
+  applied, like adding a member to a missing role, rejects the update: the same change set would
+  be rejected again, so its Hub event is finished as `REJECTED` and the Hub sequence moves past it.
+  A command that asks for what is already the case, like deleting a missing entity, only warns, and
+  the update goes on.
+- An unexpected error while processing an identity command fails the update instead. Its Hub event
+  is `ERROR`, and the change set is written again, as the error may not happen again.
+- A rejected or failed update is not committed: its remaining identity commands, chunks and version
+  commit are rejected. Its earlier identity commands stay applied, also on the partitions they were
   distributed to; making the update atomic is left for later.
 - This only works on partition 1, which applies the update; distributed commands don't carry the
   reference.
