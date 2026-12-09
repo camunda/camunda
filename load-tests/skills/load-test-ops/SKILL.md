@@ -194,23 +194,18 @@ the image digest (the same tag is a no-op) or follow with `kubectl rollout resta
 - The build overwrites `starter:<released tag>` and `worker:<released tag>`, which every cluster
   on that tag shares, including release-pinned load tests. See the next section.
 
-### Client images share a tag: pin by digest when branches differ
+### Client A/B: one image per arm
 
-With `orchestration-tag` set, the workflow still builds starter and worker from `ref` and pushes them as
-`starter:<orchestration-tag>` and `worker:<orchestration-tag>`, so every cluster on that tag shares them. Two
-dispatches from different refs at the same time overwrite each other (seen: a cluster meant to run a client
-fix ran the build without it, and the result was worthless). Pods pull `Always`, so a restart can swap the
-image too, so dispatching one at a time only avoids the race during the builds: a later restart of
-an earlier arm pulls the newer image. For an A/B of client code, build the arms one at a time: when an
-arm's build has finished, read the digest from `status.containerStatuses[0].imageID` of its freshly
-started pod and write it down for that arm, then dispatch the next one. Pin each cluster with
-`kubectl set image` to the digest recorded for its arm, and before measuring check that each pod's
-`imageID` equals that digest. That ties every arm to its own build, which comparing the pods with each
-other cannot do: swapped images would pass. As a supplementary check run
-`sha256sum /app/libs/camunda-client-java-*.jar` in each pod (never the file size, different clients can
-have the same byte count) and expect different hashes when the client code differs. After a local build
-with the make targets, the matching reference is the jar in
-`~/.m2/repository/io/camunda/camunda-client-java/`.
+With `orchestration-tag` set, the workflow pushes `starter:<orchestration-tag>` and
+`worker:<orchestration-tag>`, and the tag must be an existing Docker Hub tag, so every cluster on it shares
+those images. Two dispatches from different refs overwrite each other (seen: a cluster meant to run a
+client fix ran the build without it, and the result was worthless). Do not use the workflow for a client A/B.
+
+Build one image per arm with the make targets from the build section, each with its own tag, for
+example `IMAGE=REGISTRY/worker:ab-baseline` on the baseline ref and `IMAGE=REGISTRY/worker:ab-fix` on
+the fix ref. Point each cluster at its own tag with `kubectl set image`. Before measuring, run
+`sha256sum /app/libs/camunda-client-java-*.jar` in one pod per arm and expect different hashes (never
+compare file sizes, different clients can have the same byte count).
 
 ### Via manual setup (kubectl, existing image only)
 
