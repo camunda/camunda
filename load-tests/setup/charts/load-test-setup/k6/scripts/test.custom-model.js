@@ -9,6 +9,8 @@ import { loadData } from "./lib.data.js";
  * - `userTasks` simulates USER_TASK_USERS people. Each one searches open, unassigned user
  *   tasks (oldest first), picks one at random, assigns it, works on it for a think time, and
  *   completes it.
+ * - `drainUserTasks` (only if USER_TASK_DRAIN_RATE > 0) works on the oldest unassigned tasks, at
+ *   USER_TASK_DRAIN_RATE tries per second. Use it with USER_TASK_ORDER=DESC.
  */
 
 const MODEL_FILE = __ENV.MODEL_FILE || "benchmark-process.bpmn";
@@ -33,6 +35,12 @@ const USER_TASK_ORDER = ["DESC", "MIXED"].includes(__ENV.USER_TASK_ORDER)
   : "ASC";
 // Number of open tasks that one search returns. A user picks one of them at random.
 const USER_TASK_PAGE_SIZE = parseInt(__ENV.USER_TASK_PAGE_SIZE || "20");
+// Tries per second on the oldest unassigned tasks, next to the `userTasks` users. With DESC, tasks
+// that drop out of the newest page are never picked, so their instances stay open and the state
+// grows. A rate, not a number of users, limits the extra load: with no think time, a few users
+// could complete hundreds of tasks per second. Set it above the rate at which tasks are left
+// behind, so that the old tasks go down.
+const USER_TASK_DRAIN_RATE = parseInt(__ENV.USER_TASK_DRAIN_RATE || "0");
 // Wait time when the search finds no open task, or after a rejected request (503).
 const IDLE_SECONDS = 2;
 const BACKOFF_SECONDS = 1;
@@ -102,8 +110,28 @@ export const options = {
       vus: USER_TASK_USERS,
       duration: "60d",
     },
+    ...drainScenario(USER_TASK_DRAIN_RATE),
   },
 };
+
+/* No scenario if the rate is 0. A try takes about 100 ms, or up to 2 s after conflicts in a row
+ * (CONFLICT_PAUSE_MAX_SECONDS), so maxVUs covers about 2 s per try. */
+export function drainScenario(rate) {
+  if (rate <= 0) {
+    return {};
+  }
+  return {
+    drainUserTasks: {
+      exec: "drainUserTask",
+      executor: "constant-arrival-rate",
+      duration: "60d",
+      rate,
+      timeUnit: "1s",
+      preAllocatedVUs: Math.max(5, Math.ceil(rate / 5)),
+      maxVUs: Math.max(10, rate * 2),
+    },
+  };
+}
 
 export function setup() {
   client.waitUntilReady();
@@ -135,6 +163,12 @@ export function workOnUserTask() {
     }
   }
   pickAndWorkOn(USER_TASK_ORDER, now);
+}
+
+/* One try of the drain: picks one of the oldest unassigned tasks and works on it. The `userTasks`
+ * users already take over abandoned tasks, so the drain does not check for them. */
+export function drainUserTask() {
+  pickAndWorkOn("ASC", Date.now());
 }
 
 function pickAndWorkOn(order, now) {

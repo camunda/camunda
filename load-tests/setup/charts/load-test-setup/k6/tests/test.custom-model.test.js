@@ -312,3 +312,43 @@ describe("takeOverAbandonedTask", () => {
     assert.equal(requests().length, 1);
   });
 });
+
+describe("drainUserTask", () => {
+  beforeEach(() => script.resetUserTaskState());
+
+  it("should drain the oldest unassigned tasks without a check for abandoned tasks", (t) => {
+    // given: VU 10 of 10 users would check for abandoned tasks in its first iteration.
+    t.mock.method(Math, "random", () => 0);
+    globalThis.__VU = 10;
+    respondWith(tasks("1"), status(204), status(204));
+
+    // when
+    script.drainUserTask();
+
+    // then
+    const [search, assign, complete] = requests();
+    assert.deepEqual(search[2].filter, {
+      state: "CREATED",
+      processDefinitionId: "benchmark-process",
+      assignee: { $exists: false },
+    });
+    assert.deepEqual(search[2].sort, [{ field: "creationDate", order: "ASC" }]);
+    assert.equal(assign[1], "/v2/user-tasks/1/assignment");
+    assert.equal(complete[1], "/v2/user-tasks/1/completion");
+    assert.equal(total("custom_model_user_tasks_completed"), 1);
+  });
+
+  it("should add the drain only if the rate is above 0", () => {
+    assert.equal(script.options.scenarios.drainUserTasks, undefined);
+    assert.deepEqual(script.drainScenario(0), {});
+    assert.deepEqual(script.drainScenario(30).drainUserTasks, {
+      exec: "drainUserTask",
+      executor: "constant-arrival-rate",
+      duration: "60d",
+      rate: 30,
+      timeUnit: "1s",
+      preAllocatedVUs: 6,
+      maxVUs: 60,
+    });
+  });
+});
