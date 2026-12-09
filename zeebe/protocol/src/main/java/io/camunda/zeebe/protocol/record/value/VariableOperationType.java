@@ -91,8 +91,8 @@ public enum VariableOperationType {
    * listener. The causing element is the element that owns the listener. For a {@code beforeAll}
    * listener, that is the multi-instance body.
    *
-   * <p>If a suspension of the process instance delays the completion, the variables carry the
-   * identity of the request that resumes the instance.
+   * <p>If a suspension of the process instance delays the completion, the variables carry no
+   * identity, because the engine writes the buffered command without one.
    */
   EXECUTION_LISTENER_COMPLETION,
 
