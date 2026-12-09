@@ -33,6 +33,7 @@ import io.camunda.zeebe.backup.common.Manifest.StatusCode;
 import io.camunda.zeebe.util.FileUtil;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -287,7 +288,7 @@ public final class FilesystemBackupStore implements BackupStore {
           // Staged and moved into place, so a failed write keeps the previous metadata readable.
           final var staged = metadataDir.resolve(METADATA_OBJECT_NAME + "." + UUID.randomUUID());
           try {
-            FileUtil.ensureDirectoryExists(metadataDir);
+            createDirectoriesDurably(metadataDir);
             Files.write(staged, content, StandardOpenOption.CREATE_NEW);
             FileUtil.flush(staged);
             Files.move(
@@ -306,6 +307,31 @@ public final class FilesystemBackupStore implements BackupStore {
           }
         },
         executor);
+  }
+
+  /**
+   * Creates {@code directory} and its missing parents, flushing the parent of every directory
+   * created, so a crash cannot lose a new directory together with the files written into it.
+   */
+  private static void createDirectoriesDurably(final Path directory) throws IOException {
+    if (Files.isDirectory(directory)) {
+      return;
+    }
+    final var parent = directory.getParent();
+    if (parent != null) {
+      createDirectoriesDurably(parent);
+    }
+    try {
+      Files.createDirectory(directory);
+    } catch (final FileAlreadyExistsException e) {
+      if (!Files.isDirectory(directory)) {
+        throw e;
+      }
+    }
+    // also when another writer created it, which may not have flushed the parent yet
+    if (parent != null) {
+      FileUtil.flushDirectory(parent);
+    }
   }
 
   @Override

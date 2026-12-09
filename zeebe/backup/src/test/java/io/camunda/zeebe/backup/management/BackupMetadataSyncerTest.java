@@ -18,6 +18,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import io.camunda.zeebe.backup.api.BackupMetadataSnapshot;
 import io.camunda.zeebe.backup.api.BackupRange;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.Checkpoint;
@@ -71,10 +72,19 @@ final class BackupMetadataSyncerTest {
   @Mock private BackupStore backupStore;
 
   private BackupMetadataSyncer syncer;
+  private long revision;
 
   @BeforeEach
   void setUp() {
     syncer = newSyncer(backupStore, new SimpleMeterRegistry(), new TestConcurrencyControl(true));
+  }
+
+  /** Stores the given state as the next revision, as the stream processor commits it. */
+  private CompletableFuture<BackupMetadataSnapshot> store(
+      final BackupMetadataSyncer syncer,
+      final List<Checkpoint> checkpoints,
+      final List<BackupRange> ranges) {
+    return syncer.store(new BackupMetadataSnapshot(++revision, checkpoints, ranges));
   }
 
   @Test
@@ -89,7 +99,7 @@ final class BackupMetadataSyncerTest {
         .thenReturn(CompletableFuture.completedFuture(null));
 
     // when
-    syncer.store(List.of(checkpointEntry), List.of(range)).join();
+    store(syncer, List.of(checkpointEntry), List.of(range)).join();
 
     // then - verify the content is valid JSON that deserializes correctly
     final var manifest =
@@ -170,7 +180,7 @@ final class BackupMetadataSyncerTest {
         .thenReturn(CompletableFuture.completedFuture(null));
 
     // when
-    syncer.store(List.of(checkpointEntry), List.of(range)).join();
+    store(syncer, List.of(checkpointEntry), List.of(range)).join();
 
     // then - verify the content is valid JSON that deserializes correctly
     final var manifest =
@@ -314,7 +324,11 @@ final class BackupMetadataSyncerTest {
       final var syncer = newRoundTripSyncer(Optional::empty);
 
       // when
-      syncer.store(checkpoints.getAllCheckpoints(), ranges.getAllRanges()).join();
+      syncer
+          .store(
+              new BackupMetadataSnapshot(
+                  1, checkpoints.getAllCheckpoints(), List.copyOf(ranges.getAllRanges())))
+          .join();
       final var loaded =
           BackupMetadataSyncer.load(store, PARTITION_ID, Runnable::run).join().orElseThrow();
 
@@ -337,7 +351,11 @@ final class BackupMetadataSyncerTest {
       final var syncer = newRoundTripSyncer(() -> Optional.of(history));
 
       // when
-      syncer.store(checkpoints.getAllCheckpoints(), ranges.getAllRanges()).join();
+      syncer
+          .store(
+              new BackupMetadataSnapshot(
+                  1, checkpoints.getAllCheckpoints(), List.copyOf(ranges.getAllRanges())))
+          .join();
       final var loaded =
           BackupMetadataSyncer.load(store, PARTITION_ID, Runnable::run).join().orElseThrow();
 
@@ -353,7 +371,11 @@ final class BackupMetadataSyncerTest {
       final var syncer = newRoundTripSyncer(Optional::empty);
 
       // when
-      syncer.store(checkpoints.getAllCheckpoints(), ranges.getAllRanges()).join();
+      syncer
+          .store(
+              new BackupMetadataSnapshot(
+                  1, checkpoints.getAllCheckpoints(), List.copyOf(ranges.getAllRanges())))
+          .join();
       final var loaded =
           BackupMetadataSyncer.load(store, PARTITION_ID, Runnable::run).join().orElseThrow();
 
@@ -401,7 +423,7 @@ final class BackupMetadataSyncerTest {
           .thenReturn(CompletableFuture.completedFuture(null));
 
       // when
-      syncer.store(List.of(sampleCheckpoint()), List.of(sampleRange())).join();
+      store(syncer, List.of(sampleCheckpoint()), List.of(sampleRange())).join();
 
       // then
       final var counter =
@@ -421,7 +443,7 @@ final class BackupMetadataSyncerTest {
           .thenReturn(CompletableFuture.completedFuture(null));
 
       // when
-      syncer.store(List.of(sampleCheckpoint()), List.of(sampleRange())).join();
+      store(syncer, List.of(sampleCheckpoint()), List.of(sampleRange())).join();
 
       // then
       final var timer =
@@ -440,7 +462,7 @@ final class BackupMetadataSyncerTest {
           .thenReturn(CompletableFuture.completedFuture(null));
 
       // when
-      syncer.store(List.of(sampleCheckpoint()), List.of(sampleRange())).join();
+      store(syncer, List.of(sampleCheckpoint()), List.of(sampleRange())).join();
 
       // then
       final var gauge =
@@ -459,8 +481,7 @@ final class BackupMetadataSyncerTest {
           .thenReturn(CompletableFuture.failedFuture(new RuntimeException("upload error")));
 
       // when
-      syncer
-          .store(List.of(sampleCheckpoint()), List.of(sampleRange()))
+      store(syncer, List.of(sampleCheckpoint()), List.of(sampleRange()))
           .exceptionally(e -> null)
           .join();
 
@@ -490,8 +511,7 @@ final class BackupMetadataSyncerTest {
           .thenReturn(CompletableFuture.failedFuture(new RuntimeException("upload error")));
 
       // when
-      syncer
-          .store(List.of(sampleCheckpoint()), List.of(sampleRange()))
+      store(syncer, List.of(sampleCheckpoint()), List.of(sampleRange()))
           .exceptionally(e -> null)
           .join();
 
@@ -552,12 +572,12 @@ final class BackupMetadataSyncerTest {
     @Test
     void shouldLeaveStoredMetadataBehindAndReportItWhenAWriteFails() {
       // given
-      syncer.store(state(1), List.of());
+      store(syncer, state(1), List.of());
       succeed(writes.getFirst());
       final var previouslyStored = storedContent;
 
       // when
-      final var stored = syncer.store(state(2), List.of());
+      final var stored = store(syncer, state(2), List.of());
       fail(writes.get(1));
 
       // then
@@ -569,7 +589,7 @@ final class BackupMetadataSyncerTest {
     @Test
     void shouldRetryAFailedWriteUntilItSucceeds() throws IOException {
       // given
-      syncer.store(state(1), List.of());
+      store(syncer, state(1), List.of());
       fail(writes.getFirst());
 
       // when
@@ -579,7 +599,9 @@ final class BackupMetadataSyncerTest {
       succeed(writes.get(2));
 
       // then
-      assertThat(writes).extracting(Write::content).containsOnly(writes.getFirst().content());
+      for (final var write : writes) {
+        assertThat(checkpointIds(write.content())).containsExactly(1L);
+      }
       assertThat(checkpointIds(storedContent)).containsExactly(1L);
       assertThat(retryDelays).containsExactly(500L, 1000L);
       assertThat(behind()).isZero();
@@ -589,7 +611,7 @@ final class BackupMetadataSyncerTest {
     @Test
     void shouldFailTheCallerOfAFailedWriteWhileRetryingInTheBackground() throws IOException {
       // given
-      final var stored = syncer.store(state(1), List.of());
+      final var stored = store(syncer, state(1), List.of());
 
       // when
       fail(writes.getFirst());
@@ -610,11 +632,11 @@ final class BackupMetadataSyncerTest {
     @Test
     void shouldCoalesceUpdatesWhileAWriteIsInFlight() throws IOException {
       // given
-      final var first = syncer.store(state(1), List.of());
+      final var first = store(syncer, state(1), List.of());
 
       // when
-      final var second = syncer.store(state(1, 2), List.of());
-      final var third = syncer.store(state(1, 2, 3), List.of());
+      final var second = store(syncer, state(1, 2), List.of());
+      final var third = store(syncer, state(1, 2, 3), List.of());
 
       // then - one write at a time; the newest state replaces the one that never started
       assertThat(writes).hasSize(1);
@@ -637,11 +659,11 @@ final class BackupMetadataSyncerTest {
     @Test
     void shouldNotResetTheBackoffWhenUpdatesArriveWhileBackingOff() throws IOException {
       // given
-      syncer.store(state(1), List.of());
+      store(syncer, state(1), List.of());
       fail(writes.getFirst());
 
       // when - an update arrives while backing off
-      final var second = syncer.store(state(1, 2), List.of());
+      final var second = store(syncer, state(1, 2), List.of());
 
       // then - it waits for the scheduled retry instead of writing or rescheduling
       assertThat(writes).hasSize(1);
@@ -651,7 +673,7 @@ final class BackupMetadataSyncerTest {
       concurrencyControl.runAll();
       assertThat(checkpointIds(writes.get(1).content())).containsExactly(1L, 2L);
       fail(writes.get(1));
-      final var third = syncer.store(state(1, 2, 3), List.of());
+      final var third = store(syncer, state(1, 2, 3), List.of());
 
       // then
       assertThat(second).isCompletedExceptionally();
@@ -676,7 +698,7 @@ final class BackupMetadataSyncerTest {
           .storeBackupMetadata(eq(1), any());
 
       // when
-      final var stored = syncer.store(state(1), List.of());
+      final var stored = store(syncer, state(1), List.of());
 
       // then
       assertThat(stored).isCompletedExceptionally();
@@ -692,9 +714,9 @@ final class BackupMetadataSyncerTest {
     @Test
     void shouldStopRetryingAndFailWaitingCallersOnClose() {
       // given
-      syncer.store(state(1), List.of());
+      store(syncer, state(1), List.of());
       fail(writes.getFirst());
-      final var waiting = syncer.store(state(1, 2), List.of());
+      final var waiting = store(syncer, state(1, 2), List.of());
 
       // when
       syncer.close();
@@ -713,7 +735,7 @@ final class BackupMetadataSyncerTest {
     @Test
     void shouldFailTheCallersOfAnInFlightWriteOnClose() {
       // given
-      final var inFlight = syncer.store(state(1), List.of());
+      final var inFlight = store(syncer, state(1), List.of());
 
       // when
       syncer.close();
@@ -721,8 +743,57 @@ final class BackupMetadataSyncerTest {
 
       // then
       assertThat(inFlight).isCompletedExceptionally();
-      assertThat(syncer.store(state(1, 2), List.of())).isCompletedExceptionally();
+      assertThat(store(syncer, state(1, 2), List.of())).isCompletedExceptionally();
       assertThat(writes).hasSize(1);
+    }
+
+    @Test
+    void shouldWriteTheNewestSnapshotInsteadOfAnOlderOneArrivingLater() throws IOException {
+      // given - a manual sync wrote revision 2 before the post-commit write of revision 1 arrived
+      final var newer = syncer.store(new BackupMetadataSnapshot(2, state(1, 2), List.of()));
+      succeed(writes.getFirst());
+
+      // when
+      final var older = syncer.store(new BackupMetadataSnapshot(1, state(1), List.of()));
+      succeed(writes.get(1));
+
+      // then
+      assertThat(newer).isCompleted();
+      assertThat(older).isCompletedWithValueMatching(written -> written.revision() == 2);
+      assertThat(writes)
+          .extracting(write -> checkpointIds(write.content()))
+          .containsOnly(List.of(1L, 2L));
+      assertThat(checkpointIds(storedContent)).containsExactly(1L, 2L);
+    }
+
+    @Test
+    void shouldRewriteTheLatestRecordedSnapshot() throws IOException {
+      // given
+      syncer.record(new BackupMetadataSnapshot(1, state(1), List.of()));
+      syncer.record(new BackupMetadataSnapshot(3, state(1, 2, 3), List.of()));
+      syncer.record(new BackupMetadataSnapshot(2, state(1, 2), List.of()));
+
+      // when
+      final var synced = syncer.storeLatest();
+      succeed(writes.getFirst());
+
+      // then
+      assertThat(synced).isCompletedWithValueMatching(written -> written.revision() == 3);
+      assertThat(writes).hasSize(1);
+      assertThat(checkpointIds(storedContent)).containsExactly(1L, 2L, 3L);
+    }
+
+    @Test
+    void shouldFailToRewriteTheLatestSnapshotBeforeAnyWasRecorded() {
+      // when
+      final var synced = syncer.storeLatest();
+
+      // then
+      assertThat(synced)
+          .failsWithin(Duration.ZERO)
+          .withThrowableThat()
+          .withMessageContaining("the stream processor has not recorded any yet");
+      assertThat(writes).isEmpty();
     }
 
     private void succeed(final Write write) {
@@ -758,5 +829,77 @@ final class BackupMetadataSyncerTest {
     }
 
     private record Write(byte[] content, CompletableFuture<Void> result) {}
+  }
+
+  /** Runs the syncer's actor jobs only when the test drains them, like a separate actor thread. */
+  @Nested
+  final class SerializationTest {
+
+    private final List<Runnable> actorJobs = new ArrayList<>();
+    private final List<String> serializingThreads = new ArrayList<>();
+    private final List<CompletableFuture<Void>> writes = new ArrayList<>();
+    private final BackupStore store = mock(BackupStore.class);
+    private final BackupMetadataSyncer syncer =
+        new BackupMetadataSyncer(
+            1,
+            store,
+            new SimpleMeterRegistry(),
+            () -> {
+              serializingThreads.add(Thread.currentThread().getName());
+              return Optional.empty();
+            },
+            new TestConcurrencyControl(true) {
+              @Override
+              public void run(final Runnable action) {
+                actorJobs.add(action);
+              }
+            });
+
+    @BeforeEach
+    void setUp() {
+      lenient()
+          .when(store.storeBackupMetadata(eq(1), any()))
+          .thenAnswer(
+              invocation -> {
+                final var write = new CompletableFuture<Void>();
+                writes.add(write);
+                return write;
+              });
+    }
+
+    @Test
+    void shouldSerializeOnlyOnTheActorWhenAWriteStarts() throws Exception {
+      // when - the stream processor hands over three snapshots
+      syncer.store(new BackupMetadataSnapshot(1, List.of(), List.of()));
+      syncer.store(new BackupMetadataSnapshot(2, List.of(), List.of()));
+      syncer.store(new BackupMetadataSnapshot(3, List.of(), List.of()));
+
+      // then - nothing is serialized on the calling thread
+      assertThat(serializingThreads).isEmpty();
+
+      // when - the actor runs the first job, which starts writing, then the others, which coalesce
+      final var actor =
+          Thread.ofPlatform().name("backup-actor").start(() -> drain(actorJobs.size()));
+      actor.join();
+      writes.getFirst().complete(null);
+      final var completion = Thread.ofPlatform().name("backup-actor").start(this::drainAll);
+      completion.join();
+
+      // then - the first and the newest snapshot are serialized, each once and on the actor
+      assertThat(serializingThreads).containsExactly("backup-actor", "backup-actor");
+      assertThat(writes).hasSize(2);
+    }
+
+    private void drain(final int jobs) {
+      final var pending = new ArrayList<>(actorJobs.subList(0, jobs));
+      actorJobs.subList(0, jobs).clear();
+      pending.forEach(Runnable::run);
+    }
+
+    private void drainAll() {
+      while (!actorJobs.isEmpty()) {
+        drain(actorJobs.size());
+      }
+    }
   }
 }

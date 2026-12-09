@@ -11,8 +11,6 @@ import io.camunda.zeebe.backup.api.BackupManager;
 import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
 import io.camunda.zeebe.backup.metrics.CheckpointMetrics;
 import io.camunda.zeebe.backup.processing.state.CheckpointState;
-import io.camunda.zeebe.backup.processing.state.DbBackupRangeState;
-import io.camunda.zeebe.backup.processing.state.DbCheckpointMetadataState;
 import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
 import io.camunda.zeebe.protocol.impl.record.value.management.CheckpointRecord;
 import io.camunda.zeebe.protocol.record.RecordType;
@@ -31,27 +29,29 @@ public final class CheckpointCreateProcessor {
   private final ScalingStatusSupplier scalingStatusSupplier;
   private final CheckpointCreatedEventApplier checkpointCreatedApplier;
   private final PartitionCountSupplier partitionCountSupplier;
-  private final DbCheckpointMetadataState checkpointMetadataState;
-  private final DbBackupRangeState backupRangeState;
+  private final BackupMetadataMirror metadataMirror;
+  private final boolean trackBackupMetadata;
   private final boolean syncMetadataOnMarker;
 
   /**
+   * @param trackBackupMetadata whether a created {@link CheckpointType#MARKER} is recorded in the
+   *     backup metadata
    * @param syncMetadataOnMarker whether creating a {@link CheckpointType#MARKER} writes the backup
    *     metadata, so the marker can be restored to before the next backup
    */
-  public CheckpointCreateProcessor(
+  CheckpointCreateProcessor(
       final CheckpointState checkpointState,
-      final DbCheckpointMetadataState checkpointMetadataState,
-      final DbBackupRangeState backupRangeState,
+      final BackupMetadataMirror metadataMirror,
       final BackupManager backupManager,
       final ScalingStatusSupplier scalingStatusSupplier,
       final PartitionCountSupplier partitionCountSupplier,
       final CheckpointMetrics metrics,
       final CheckpointCreatedEventApplier checkpointCreatedApplier,
+      final boolean trackBackupMetadata,
       final boolean syncMetadataOnMarker) {
     this.checkpointState = checkpointState;
-    this.checkpointMetadataState = checkpointMetadataState;
-    this.backupRangeState = backupRangeState;
+    this.metadataMirror = metadataMirror;
+    this.trackBackupMetadata = trackBackupMetadata;
     this.backupManager = backupManager;
     this.scalingStatusSupplier = scalingStatusSupplier;
     this.metrics = metrics;
@@ -114,10 +114,13 @@ public final class CheckpointCreateProcessor {
 
     checkpointCreatedApplier.apply(followupRecord, checkpointTimestamp);
 
-    if (syncMetadataOnMarker && checkpointType == CheckpointType.MARKER) {
-      final var checkpoints = checkpointMetadataState.getAllCheckpoints();
-      final var ranges = backupRangeState.getAllRanges();
-      resultBuilder.appendPostCommitTask(() -> backupManager.syncMetadata(checkpoints, ranges));
+    if (trackBackupMetadata && checkpointType == CheckpointType.MARKER) {
+      final var metadata = metadataMirror.addCheckpoint(checkpointId);
+      if (syncMetadataOnMarker) {
+        resultBuilder.appendPostCommitTask(() -> backupManager.syncMetadata(metadata));
+      } else {
+        resultBuilder.appendPostCommitTask(() -> backupManager.recordMetadata(metadata));
+      }
     }
 
     // Handle client response based on scaling state

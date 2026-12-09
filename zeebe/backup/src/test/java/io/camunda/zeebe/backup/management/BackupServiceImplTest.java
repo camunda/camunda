@@ -18,12 +18,14 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import io.camunda.zeebe.backup.api.Backup;
 import io.camunda.zeebe.backup.api.BackupDescriptor;
 import io.camunda.zeebe.backup.api.BackupIdentifier;
 import io.camunda.zeebe.backup.api.BackupIdentifierWildcard.CheckpointPattern;
+import io.camunda.zeebe.backup.api.BackupMetadataSnapshot;
 import io.camunda.zeebe.backup.api.BackupRange;
 import io.camunda.zeebe.backup.api.BackupRangeStatus;
 import io.camunda.zeebe.backup.api.BackupRangeStatus.CheckpointInfo;
@@ -700,7 +702,7 @@ class BackupServiceImplTest {
   }
 
   @Test
-  void shouldReadTheStateOfAManualSyncWhenItRunsOnTheActor() throws Exception {
+  void shouldWriteTheLatestCommittedSnapshotOnManualSyncWithoutReadingTheState() throws Exception {
     // given - an actor that runs jobs only when the test lets it
     final var jobs = new ArrayDeque<Runnable>();
     final var actor =
@@ -729,24 +731,28 @@ class BackupServiceImplTest {
               return CompletableFuture.completedFuture(null);
             });
 
-    // when - the state changes after the manual sync was requested, but before the actor runs it
+    // when - a manual sync runs on the actor after the stream processor recorded revision 2, and
+    // a post-commit write of the older revision 1 arrives after it
+    service.recordMetadata(
+        new BackupMetadataSnapshot(
+            2, List.of(new Checkpoint(CheckpointType.MARKER, 7L, 70L, 700L, -1L)), List.of()));
     final var synced = service.syncMetadata(actor);
-    verify(checkpointMetadataState, never()).getAllCheckpoints();
-    when(checkpointMetadataState.getAllCheckpoints())
-        .thenReturn(List.of(new Checkpoint(CheckpointType.MARKER, 7L, 70L, 700L, -1L)));
-    when(backupRangeState.getAllRanges()).thenReturn(List.of());
+    final var stale =
+        service.syncMetadata(new BackupMetadataSnapshot(1, List.of(), List.of()), actor);
     while (!jobs.isEmpty()) {
       jobs.poll().run();
     }
 
-    // then - the write holds the state read on the actor, ordered after already queued writes
+    // then - both write the newest committed snapshot, and nothing reads the live state
     assertThat(synced).succeedsWithin(Duration.ofMillis(100));
+    assertThat(stale).succeedsWithin(Duration.ofMillis(100));
     assertThat(
             BackupMetadataSyncer.MAPPER
                 .readValue(written.get(), BackupMetadata.class)
                 .checkpoints())
         .extracting(BackupMetadata.CheckpointEntry::checkpointId)
         .containsExactly(7L);
+    verifyNoInteractions(checkpointMetadataState, backupRangeState);
   }
 
   @Test

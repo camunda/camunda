@@ -11,9 +11,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assumptions.assumeThat;
 
 import io.camunda.zeebe.backup.common.BackupStorePaths;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.concurrent.Executors;
@@ -37,7 +39,7 @@ final class FilesystemBackupStoreTest {
 
   @AfterEach
   void tearDown() throws Exception {
-    if (Files.exists(metadataDirectory())) {
+    if (supportsPosixPermissions() && Files.exists(metadataDirectory())) {
       Files.setPosixFilePermissions(
           metadataDirectory(), PosixFilePermissions.fromString("rwxr-xr-x"));
     }
@@ -49,6 +51,9 @@ final class FilesystemBackupStoreTest {
     // given
     final var previous = "{\"version\":1,\"checkpoints\":[1]}".getBytes(StandardCharsets.UTF_8);
     final var next = "{\"version\":1,\"checkpoints\":[1,2]}".getBytes(StandardCharsets.UTF_8);
+    assumeThat(supportsPosixPermissions())
+        .describedAs("the test revokes write access with POSIX permissions")
+        .isTrue();
     store.storeBackupMetadata(1, previous).join();
     Files.setPosixFilePermissions(
         metadataDirectory(), PosixFilePermissions.fromString("r-xr-xr-x"));
@@ -77,6 +82,23 @@ final class FilesystemBackupStoreTest {
           .extracting(path -> path.getFileName().toString())
           .containsExactly(BackupStorePaths.METADATA_OBJECT_NAME);
     }
+  }
+
+  @Test
+  void shouldCreateMissingMetadataDirectories() {
+    // given
+    final var content = "{\"version\":1}".getBytes(StandardCharsets.UTF_8);
+
+    // when
+    store.storeBackupMetadata(2, content).join();
+
+    // then
+    assertThat(store.loadBackupMetadata(2).join())
+        .hasValueSatisfying(stored -> assertThat(stored).containsExactly(content));
+  }
+
+  private boolean supportsPosixPermissions() throws IOException {
+    return Files.getFileStore(backupDir).supportsFileAttributeView(PosixFileAttributeView.class);
   }
 
   private Path metadataDirectory() {

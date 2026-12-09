@@ -9,7 +9,6 @@ package io.camunda.zeebe.backup.api;
 
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import java.util.Collection;
-import java.util.SequencedCollection;
 
 /**
  * Manages backup of a partition. This is the full, read-write view of a partition's backups: it
@@ -67,17 +66,21 @@ public interface BackupManager extends ReadOnlyBackupManager {
       final long checkpointId, BackupDescriptor backupDescriptor, String failureReason);
 
   /**
-   * Force-write the backup metadata file for this partition using the provided checkpoints and
-   * ranges. Callers must pass a snapshot of the state taken on the stream processor, which orders
-   * successive writes.
+   * Records {@code snapshot}, committed by the stream processor, as the partition's latest backup
+   * metadata and writes it to the backup store. A snapshot older than one already recorded is never
+   * written; the newer recorded one is written instead.
    */
-  ActorFuture<Collection<BackupRangeStatus>> syncMetadata(
-      SequencedCollection<Checkpoint> checkpoints, SequencedCollection<BackupRange> ranges);
+  ActorFuture<Collection<BackupRangeStatus>> syncMetadata(BackupMetadataSnapshot snapshot);
 
   /**
-   * Force-write the backup metadata file for this partition using its current checkpoints and
-   * ranges, read by the backup manager itself. Use this outside the stream processor, where a
-   * snapshot read on the caller's thread could be written after a newer one.
+   * Records {@code snapshot}, committed by the stream processor, as the partition's latest backup
+   * metadata without writing it; the next write includes it.
+   */
+  void recordMetadata(BackupMetadataSnapshot snapshot);
+
+  /**
+   * Force-writes the latest backup metadata recorded from the stream processor. Fails if none was
+   * recorded yet, which happens once the partition's stream processor has recovered.
    */
   ActorFuture<Collection<BackupRangeStatus>> syncMetadata();
 
