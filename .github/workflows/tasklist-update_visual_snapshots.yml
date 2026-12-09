@@ -20,7 +20,9 @@ env:
 
 jobs:
   update-snapshots:
-    if: github.event.pull_request.state != 'closed' && (github.event.label.name == 'update-snapshots' || contains( github.event.pull_request.labels.*.name, 'update-snapshots'))
+    # Temporarily disabled: committed visual baselines bloat the Git history. Re-enable once baselines move to external storage, see https://github.com/camunda/camunda/issues/72857
+    # Original condition: github.event.pull_request.state != 'closed' && (github.event.label.name == 'update-snapshots' || contains( github.event.pull_request.labels.*.name, 'update-snapshots'))
+    if: false
     runs-on: ubuntu-latest
     container:
       image: mcr.microsoft.com/playwright:v1.53.2

@@ -29,7 +29,7 @@ on:
   workflow_dispatch:
     inputs:
       update-snapshots:
-        description: Re-render the visual baselines and upload them as an artifact instead of running the tests
+        description: Re-render the visual baselines and upload them as an artifact instead of running the tests (temporarily disabled, see https://github.com/camunda/camunda/issues/72857)
         type: boolean
         default: false
 
@@ -153,17 +153,24 @@ jobs:
         working-directory: ./optimize/client
         env:
           FORCE_COLOR: '1'
-        run: yarn e2e
+        # Temporarily skips the `visual` project (`yarn e2e` runs `--project=e2e --project=visual`):
+        # committed visual baselines bloat the Git history. Restore `yarn e2e` once baselines move to
+        # external storage, see https://github.com/camunda/camunda/issues/72857
+        run: yarn playwright test --project=e2e
 
+      # Temporarily disabled: committed visual baselines bloat the Git history. Re-enable once baselines move to external storage, see https://github.com/camunda/camunda/issues/72857
+      # Original condition: ${{ inputs.update-snapshots }}
       - name: Update visual baselines
-        if: ${{ inputs.update-snapshots }}
+        if: false
         working-directory: ./optimize/client
         env:
           FORCE_COLOR: '1'
         run: yarn e2e:visual:update
 
+      # Temporarily disabled: committed visual baselines bloat the Git history. Re-enable once baselines move to external storage, see https://github.com/camunda/camunda/issues/72857
+      # Original condition: ${{ inputs.update-snapshots }}
       - name: Upload visual baselines
-        if: ${{ inputs.update-snapshots }}
+        if: false
         uses: ./.github/actions/upload-artifact-with-retry
         with:
           name: optimize-e2e-visual-baselines
