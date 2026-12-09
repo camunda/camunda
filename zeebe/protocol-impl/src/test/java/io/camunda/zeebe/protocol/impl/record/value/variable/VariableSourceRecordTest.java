@@ -27,6 +27,7 @@ final class VariableSourceRecordTest {
     assertThat(source.getType()).isEqualTo(VariableOperationType.UNKNOWN);
     assertThat(source.getElementInstanceKey()).isEqualTo(-1L);
     assertThat(source.getElementId()).isEmpty();
+    assertThat(source.getItemIndex()).isEqualTo(-1);
   }
 
   @Test
@@ -36,7 +37,8 @@ final class VariableSourceRecordTest {
         new VariableSourceRecord()
             .setType(VariableOperationType.JOB_COMPLETION)
             .setElementInstanceKey(42L)
-            .setElementId("ChargeCard");
+            .setElementId("ChargeCard")
+            .setItemIndex(3);
     final var copy = new VariableSourceRecord();
 
     // when
@@ -46,6 +48,7 @@ final class VariableSourceRecordTest {
     assertThat(copy.getType()).isEqualTo(VariableOperationType.JOB_COMPLETION);
     assertThat(copy.getElementInstanceKey()).isEqualTo(42L);
     assertThat(copy.getElementId()).isEqualTo("ChargeCard");
+    assertThat(copy.getItemIndex()).isEqualTo(3);
   }
 
   @Test
@@ -102,6 +105,7 @@ final class VariableSourceRecordTest {
     assertThat(source.getType()).isEqualTo(VariableOperationType.API);
     assertThat(source.getElementInstanceKey()).isEqualTo(-1L);
     assertThat(source.getElementId()).isEmpty();
+    assertThat(source.getItemIndex()).isEqualTo(-1);
   }
 
   @Test
@@ -111,7 +115,8 @@ final class VariableSourceRecordTest {
         new VariableSourceRecord()
             .setType(VariableOperationType.OUTPUT_MAPPING)
             .setElementInstanceKey(7L)
-            .setElementId("ChargeCard");
+            .setElementId("ChargeCard")
+            .setItemIndex(2);
     final var buffer = new UnsafeBuffer(new byte[original.getLength()]);
     original.write(buffer, 0);
     final var readBack = new VariableSourceRecord();
@@ -123,5 +128,6 @@ final class VariableSourceRecordTest {
     assertThat(readBack.getType()).isEqualTo(VariableOperationType.OUTPUT_MAPPING);
     assertThat(readBack.getElementInstanceKey()).isEqualTo(7L);
     assertThat(readBack.getElementId()).isEqualTo("ChargeCard");
+    assertThat(readBack.getItemIndex()).isEqualTo(2);
   }
 }

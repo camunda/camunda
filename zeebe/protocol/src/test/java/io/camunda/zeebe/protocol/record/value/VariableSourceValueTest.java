@@ -33,6 +33,7 @@ final class VariableSourceValueTest {
     // then
     assertThat(source.getElementInstanceKey()).isEqualTo(-1L);
     assertThat(source.getElementId()).isEmpty();
+    assertThat(source.getItemIndex()).isEqualTo(-1);
   }
 
   @Test
@@ -42,7 +43,8 @@ final class VariableSourceValueTest {
         ImmutableVariableSourceValue.builder()
             .withType(VariableOperationType.JOB_COMPLETION)
             .withElementInstanceKey(42L)
-            .withElementId("ChargeCard");
+            .withElementId("ChargeCard")
+            .withItemIndex(3);
 
     // when
     final VariableSourceValue source = builder.build();
@@ -51,5 +53,6 @@ final class VariableSourceValueTest {
     assertThat(source.getType()).isEqualTo(VariableOperationType.JOB_COMPLETION);
     assertThat(source.getElementInstanceKey()).isEqualTo(42L);
     assertThat(source.getElementId()).isEqualTo("ChargeCard");
+    assertThat(source.getItemIndex()).isEqualTo(3);
   }
 }

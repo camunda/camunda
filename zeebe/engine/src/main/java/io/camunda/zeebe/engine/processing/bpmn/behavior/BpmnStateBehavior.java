@@ -45,6 +45,7 @@ public final class BpmnStateBehavior {
   private final ProcessState processState;
   private final VariableBehavior variableBehavior;
   private final MultiInstanceState multiInstanceState;
+  private final VariableSourceRecord noSource = VariableSourceRecord.none();
   private final VariableSourceRecord callActivityInputSource =
       new VariableSourceRecord().setType(VariableOperationType.CALL_ACTIVITY_INPUT);
 
@@ -264,6 +265,20 @@ public final class BpmnStateBehavior {
       final DirectBuffer variableName,
       final DirectBuffer variableValue,
       final VariableSourceRecord source) {
+    setLocalVariable(context, variableName, variableValue, 0, variableValue.capacity(), source);
+  }
+
+  /**
+   * Sets the variable as in {@link #setLocalVariable(BpmnElementContext, DirectBuffer,
+   * DirectBuffer, int, int)}, but records the given source.
+   */
+  public void setLocalVariable(
+      final BpmnElementContext context,
+      final DirectBuffer variableName,
+      final DirectBuffer variableValue,
+      final int valueOffset,
+      final int valueLength,
+      final VariableSourceRecord source) {
     variableBehavior.setLocalVariable(
         context.getElementInstanceKey(),
         context.getProcessDefinitionKey(),
@@ -274,12 +289,24 @@ public final class BpmnStateBehavior {
         context.getTenantId(),
         variableName,
         variableValue,
-        0,
-        variableValue.capacity(),
+        valueOffset,
+        valueLength,
         source);
   }
 
   public void propagateVariable(final BpmnElementContext context, final DirectBuffer variableName) {
+    propagateVariable(context, variableName, noSource);
+  }
+
+  /**
+   * Propagates the variable from the element instance, starting at its flow scope, and records the
+   * given source. The variable is updated in the nearest scope that already has it, or created in
+   * the process instance scope.
+   */
+  public void propagateVariable(
+      final BpmnElementContext context,
+      final DirectBuffer variableName,
+      final VariableSourceRecord source) {
 
     final var sourceScope = context.getElementInstanceKey();
     final var targetScope = context.getFlowScopeKey();
@@ -296,7 +323,8 @@ public final class BpmnStateBehavior {
           context.getStorageOrdinal(),
           context.getBpmnProcessId(),
           context.getTenantId(),
-          variablesAsDocument);
+          variablesAsDocument,
+          source);
     } catch (final ValidationException e) {
       throw new BpmnProcessingException(
           context,

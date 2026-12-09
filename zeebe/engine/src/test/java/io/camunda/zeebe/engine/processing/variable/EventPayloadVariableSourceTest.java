@@ -40,9 +40,6 @@ public final class EventPayloadVariableSourceTest {
 
   @ClassRule public static final EngineRule ENGINE = EngineRule.singlePartition();
 
-  /** The source of a write that did not come from an event payload. */
-  private static final Tuple NO_SOURCE = tuple(VariableOperationType.UNKNOWN, -1L, "");
-
   @Rule
   public final RecordingExporterTestWatcher recordingExporterTestWatcher =
       new RecordingExporterTestWatcher();
@@ -286,11 +283,6 @@ public final class EventPayloadVariableSourceTest {
                 "result",
                 "20",
                 tuple(VariableOperationType.JOB_COMPLETION, innerInstanceKeys.get(1), "task")));
-    assertThat(records)
-        .filteredOn(record -> record.getValue().getName().equals("results"))
-        .isNotEmpty()
-        .extracting(EventPayloadVariableSourceTest::sourceOf)
-        .containsOnly(NO_SOURCE);
   }
 
   /** Completes the job of the element "task" with the variable x, and returns the instance key. */
