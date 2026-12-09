@@ -44,6 +44,7 @@ import java.util.OptionalLong;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.IntFunction;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -69,6 +70,12 @@ final class RestoreValidatorResolverTest {
   private static final IntFunction<Long> EXPORTED_POSITIONS = partitionId -> 50L;
 
   private final BackupStore backupStore = mock(BackupStore.class);
+
+  /** Like a store that uploads no log continuously, so restore points end at backups. */
+  @BeforeEach
+  void stubNoObjectStore() {
+    when(backupStore.objectStore()).thenThrow(new UnsupportedOperationException());
+  }
 
   @Test
   void shouldRejectWhenNoBackupStoreIsConfigured() {
