@@ -87,6 +87,7 @@ dependencies {
   testImplementation(libs.org.springframework.boot.spring.boot.autoconfigure)
   testImplementation(libs.org.mockito.mockito.core)
   testImplementation(libs.io.rest.assured.rest.assured)
+  testImplementation(libs.io.rest.assured.json.path.gpath)
   testImplementation(libs.org.awaitility.awaitility)
   testImplementation(libs.com.github.docker.java.docker.java.api)
   testImplementation(libs.org.agrona.agrona)
