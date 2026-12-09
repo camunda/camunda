@@ -304,7 +304,8 @@ public class UserTaskFilterTransformer extends IndexFilterTransformer<UserTaskFi
     return stringOperations(NAME, nameOperations);
   }
 
-  private List<SearchQuery> getDisplayNameQuery(final List<Operation<String>> displayNameOperations) {
+  private List<SearchQuery> getDisplayNameQuery(
+      final List<Operation<String>> displayNameOperations) {
     return stringOperations(DISPLAY_NAME, displayNameOperations);
   }
 

@@ -16,6 +16,10 @@ import static io.camunda.it.rdbms.db.fixtures.UserTaskFixtures.createAndSaveUser
 import static java.util.Map.entry;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.application.commons.rdbms.RdbmsDataSources;
+import io.camunda.cluster.PhysicalTenantIds;
+import io.camunda.db.rdbms.LiquibaseSchemaManager;
+import io.camunda.db.rdbms.PerTenantSchemaConfig;
 import io.camunda.db.rdbms.RdbmsService;
 import io.camunda.db.rdbms.read.service.UserTaskDbReader;
 import io.camunda.db.rdbms.write.RdbmsWriters;
@@ -43,6 +47,8 @@ import io.camunda.security.core.auth.condition.AuthorizationConditions;
 import io.camunda.security.core.authz.AuthorizationCheck;
 import io.camunda.security.core.authz.ResourceAccessChecks;
 import io.camunda.security.core.authz.TenantCheck;
+import java.sql.ResultSetMetaData;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
@@ -630,30 +636,60 @@ public class UserTaskIT {
   }
 
   @TestTemplate
-  public void shouldFindUserTaskWithoutDisplayNameAsNull(
+  public void shouldAddDisplayNameColumnToExistingUserTaskTable(
       final CamundaRdbmsTestApplication testApplication) throws Exception {
-    // given
+    // given a task stored while USER_TASK still had no DISPLAY_NAME column: the column is dropped
+    // and its changeset forgotten, which leaves the table as it was before the upgrade
     final RdbmsService rdbmsService = testApplication.getRdbmsService();
     final UserTaskDbModel userTask = UserTaskFixtures.createRandomized();
     createAndSaveUserTask(rdbmsService, userTask);
-
-    // tasks written before the column existed hold NULL there
-    try (final var connection = testApplication.bean(DataSource.class).getConnection();
-        final var statement =
-            connection.prepareStatement(
-                "UPDATE USER_TASK SET DISPLAY_NAME = NULL WHERE USER_TASK_KEY = ?")) {
-      statement.setLong(1, userTask.userTaskKey());
-      assertThat(statement.executeUpdate()).isEqualTo(1);
+    final var dataSource = testApplication.bean(DataSource.class);
+    try (final var connection = dataSource.getConnection();
+        final var statement = connection.createStatement()) {
+      statement.execute("ALTER TABLE USER_TASK DROP COLUMN DISPLAY_NAME");
+      statement.execute("DELETE FROM DATABASECHANGELOG WHERE ID = 'add_display_name_to_user_task'");
       if (!connection.getAutoCommit()) {
         connection.commit();
       }
     }
 
-    // when
-    final var instance = rdbmsService.getUserTaskReader().findOne(userTask.userTaskKey()).get();
+    // when the schema is migrated again, as on the start of the upgraded application
+    final var vendorProperties =
+        testApplication
+            .bean(RdbmsDataSources.class)
+            .vendorPropertiesFor(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID);
+    new LiquibaseSchemaManager(
+            new PerTenantSchemaConfig(
+                dataSource, vendorProperties, "", true, Duration.ofMinutes(5)),
+            readSchemaVersion(dataSource))
+        .initialize();
 
-    // then
+    // then the column is back, nullable and as wide as the other user-text columns, and the task
+    // stored before it existed has no display name
+    try (final var connection = dataSource.getConnection();
+        final var statement =
+            connection.prepareStatement(
+                "SELECT NAME, DISPLAY_NAME FROM USER_TASK WHERE USER_TASK_KEY = ?")) {
+      statement.setLong(1, userTask.userTaskKey());
+      try (final var resultSet = statement.executeQuery()) {
+        final var metaData = resultSet.getMetaData();
+        assertThat(metaData.isNullable(2)).isEqualTo(ResultSetMetaData.columnNullable);
+        assertThat(metaData.getPrecision(2)).isEqualTo(metaData.getPrecision(1));
+        assertThat(resultSet.next()).isTrue();
+        assertThat(resultSet.getString("DISPLAY_NAME")).isNull();
+      }
+    }
+    final var instance = rdbmsService.getUserTaskReader().findOne(userTask.userTaskKey()).get();
     assertThat(instance.displayName()).isNull();
+  }
+
+  private static String readSchemaVersion(final DataSource dataSource) throws Exception {
+    try (final var connection = dataSource.getConnection();
+        final var statement = connection.createStatement();
+        final var resultSet = statement.executeQuery("SELECT VERSION FROM RDBMS_SCHEMA_VERSION")) {
+      assertThat(resultSet.next()).isTrue();
+      return resultSet.getString(1);
+    }
   }
 
   @TestTemplate

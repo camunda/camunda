@@ -988,7 +988,8 @@ public class UserTaskQueryTransformerTest extends AbstractTransformerTest {
         .isInstanceOfSatisfying(
             SearchBoolQuery.class,
             (t) -> {
-              assertSearchTermQuery(t.must().get(0).queryOption(), "displayName", "Review order 42");
+              assertSearchTermQuery(
+                  t.must().get(0).queryOption(), "displayName", "Review order 42");
             });
   }
 
