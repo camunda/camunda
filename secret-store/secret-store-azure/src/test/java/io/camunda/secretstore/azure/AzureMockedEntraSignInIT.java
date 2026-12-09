@@ -8,10 +8,10 @@
 package io.camunda.secretstore.azure;
 
 import static io.camunda.secretstore.SecretErrorCode.ACCESS_DENIED;
+import static io.camunda.secretstore.azure.AzureTestSupport.shortId;
 import static io.camunda.secretstore.azure.StubAzureHttpClient.environment;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import io.camunda.secretstore.SecretResolutionResult.Failed;
@@ -46,16 +46,12 @@ import org.junit.jupiter.api.io.TempDir;
  * that identity has a single cache entry per JVM, see {@link #SYSTEM_ASSIGNED_TOKEN}.
  *
  * <p>MSAL also picks where to get a managed identity token from the process environment, not from
- * the store's: on a host that sets {@link #MANAGED_IDENTITY_SOURCES}, it would skip the mocked
- * IMDS, so the tests don't run there.
+ * the store's: on a host that sets {@link AzureTestSupport#MANAGED_IDENTITY_SOURCES}, it would skip
+ * the mocked IMDS, so the tests don't run there, and fail in CI.
  */
 final class AzureMockedEntraSignInIT {
 
   private static final String AUTHORITY = "https://" + RoutedHttpClient.AUTHORITY_HOST;
-  private static final List<String> SDK_AND_STORE_LOGGERS =
-      List.of("com.azure", "com.microsoft.aad", "io.camunda.secretstore");
-  private static final List<String> MANAGED_IDENTITY_SOURCES =
-      List.of("IDENTITY_ENDPOINT", "IDENTITY_HEADER", "MSI_ENDPOINT", "IMDS_ENDPOINT");
 
   /**
    * The one token the system-assigned identity is issued in this JVM. A rerun of that test in the
@@ -78,12 +74,7 @@ final class AzureMockedEntraSignInIT {
 
   @BeforeAll
   static void startMockAzure() throws Exception {
-    assumeTrue(
-        MANAGED_IDENTITY_SOURCES.stream().allMatch(variable -> System.getenv(variable) == null),
-        () ->
-            "MSAL would get managed identity tokens from this host, not the mock: one of "
-                + MANAGED_IDENTITY_SOURCES
-                + " is set");
+    AzureTestSupport.assumeNoManagedIdentitySource("the mock");
     azure = MockAzure.start(certificateDirectory);
   }
 
@@ -113,7 +104,7 @@ final class AzureMockedEntraSignInIT {
     azure.vaultHolds(vaultHost, tenantId, token, secretName, secretValue);
 
     try (final var signInLog = capturingSignInLog();
-        final var everyLog = capturingSdkAndStoreLogs()) {
+        final var everyLog = CapturedLogs.sdkAndStore()) {
       // when
       try (final var store = store(config(null), environment)) {
         final var results = store.resolve(Set.of(secretName));
@@ -152,7 +143,7 @@ final class AzureMockedEntraSignInIT {
     azure.vaultHolds(vaultHost, tenantId, token, secretName, secretValue);
 
     try (final var signInLog = capturingSignInLog();
-        final var everyLog = capturingSdkAndStoreLogs()) {
+        final var everyLog = CapturedLogs.sdkAndStore()) {
       // when
       try (final var store = store(config(clientId), Map.of())) {
         final var results = store.resolve(Set.of(secretName));
@@ -232,7 +223,7 @@ final class AzureMockedEntraSignInIT {
 
     // a user-assigned identity of its own, so no managed identity token another test left in
     // MSAL's process-wide cache can sign this store in
-    try (final var everyLog = capturingSdkAndStoreLogs()) {
+    try (final var everyLog = CapturedLogs.sdkAndStore()) {
       try (final var store = store(config(UUID.randomUUID().toString()), environment)) {
         // when / then
         assertThatThrownBy(() -> store.resolve(Set.of(secretName)))
@@ -267,7 +258,7 @@ final class AzureMockedEntraSignInIT {
     azure.vaultDenies(vaultA, tenantId, tokenA);
     azure.vaultHolds(vaultB, tenantId, tokenB, secretName, secretValue);
 
-    try (final var everyLog = capturingSdkAndStoreLogs()) {
+    try (final var everyLog = CapturedLogs.sdkAndStore()) {
       try (final var storeA = store(config(vaultA, clientIdA), Map.of());
           final var storeB = store(config(vaultB, clientIdB), Map.of())) {
         // when / then — tenant A is denied its secret, while tenant B resolves its own
@@ -331,7 +322,7 @@ final class AzureMockedEntraSignInIT {
    * doesn't rely on that. The vault must also have accepted more than one token.
    */
   private void assertKeepsResolvingPastTheTokenLifetime(final AzureKeyVaultSecretStore store) {
-    try (final var everyLog = capturingSdkAndStoreLogs()) {
+    try (final var everyLog = CapturedLogs.sdkAndStore()) {
       Awaitility.await()
           .during(Duration.ofSeconds(5))
           .atMost(Duration.ofSeconds(20))
@@ -364,29 +355,15 @@ final class AzureMockedEntraSignInIT {
   private void assertNoSecretLogged(final CapturedLogs logs, final String... moreSecrets) {
     final var secrets = new ArrayList<>(List.of(token, secretValue));
     secrets.addAll(List.of(moreSecrets));
-    // each logger must have logged something, or this would pass for a logger never captured
-    assertThat(logs.capturers()).allSatisfy(log -> assertThat(log.messages()).isNotEmpty());
-    assertThat(secrets)
-        .allSatisfy(
-            secret ->
-                assertThat(logs.capturers())
-                    .as("logs or logged exceptions containing a secret")
-                    .noneMatch(log -> log.containsInMessagesOrThrowables(secret)));
+    logs.assertNoneContain(secrets);
   }
 
   /**
    * Captures {@link SignInMonitor} at DEBUG, not INFO: a capturer sets its logger's level, and at
-   * INFO it would hide SignInMonitor's DEBUG lines from {@link #capturingSdkAndStoreLogs()} too.
+   * INFO it would hide SignInMonitor's DEBUG lines from {@link CapturedLogs#sdkAndStore()} too.
    */
   private static LogCapturer capturingSignInLog() {
     return LogCapturer.capturing(SignInMonitor.class, Level.DEBUG);
-  }
-
-  private static CapturedLogs capturingSdkAndStoreLogs() {
-    return new CapturedLogs(
-        SDK_AND_STORE_LOGGERS.stream()
-            .map(logger -> LogCapturer.capturing(logger, Level.DEBUG))
-            .toList());
   }
 
   private AzureKeyVaultSecretStore store(
@@ -415,18 +392,5 @@ final class AzureMockedEntraSignInIT {
         AzureKeyVaultStoreConfig.DEFAULT_MAX_RETRIES,
         AzureKeyVaultStoreConfig.DEFAULT_CALL_TIMEOUT,
         AzureKeyVaultStoreConfig.DEFAULT_ATTEMPT_TIMEOUT);
-  }
-
-  private static String shortId() {
-    return UUID.randomUUID().toString().substring(0, 8);
-  }
-
-  /** Several {@link LogCapturer}s, closed together. */
-  private record CapturedLogs(List<LogCapturer> capturers) implements AutoCloseable {
-
-    @Override
-    public void close() {
-      capturers.forEach(LogCapturer::close);
-    }
   }
 }
