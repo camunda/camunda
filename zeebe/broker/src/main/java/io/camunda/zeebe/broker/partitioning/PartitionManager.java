@@ -14,6 +14,7 @@ import io.camunda.cluster.PhysicalTenantIds;
 import io.camunda.zeebe.broker.bootstrap.BrokerStartupContext;
 import io.camunda.zeebe.broker.partitioning.topology.TopologyManagerImpl;
 import io.camunda.zeebe.broker.system.partitions.ZeebePartition;
+import io.camunda.zeebe.broker.system.partitions.impl.steps.TenantBackupStore;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -103,7 +104,9 @@ public interface PartitionManager {
         brokerStartupContext.getOpenTelemetry(),
         brokerStartupContext.getBrokerClient(),
         brokerStartupContext.getRocksDbResources(),
-        brokerStartupContext.getBackupReadRateLimiter(),
+        new TenantBackupStore(brokerStartupContext.getBackupReadRateLimiter()),
+        brokerStartupContext.getBackupCompressionBudget(),
+        PartitionManagerImpl.DEFAULT_BACKUP_CLEANUP_TIMEOUT,
         physicalTenantContext.securityConfig(),
         brokerStartupContext.getSearchClientsProxy(),
         physicalTenantContext.authorizationConverter(),

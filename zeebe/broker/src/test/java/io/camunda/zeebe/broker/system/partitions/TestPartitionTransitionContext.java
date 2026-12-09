@@ -16,6 +16,7 @@ import io.camunda.cluster.PhysicalTenantIds;
 import io.camunda.security.configuration.EngineSecurityConfig;
 import io.camunda.zeebe.backup.api.BackupManager;
 import io.camunda.zeebe.backup.api.BackupStore;
+import io.camunda.zeebe.backup.common.BackupCompressor;
 import io.camunda.zeebe.backup.processing.CheckpointRecordsProcessor;
 import io.camunda.zeebe.broker.PartitionListener;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
@@ -92,6 +93,7 @@ public class TestPartitionTransitionContext implements PartitionTransitionContex
   private BackupManager backupManager;
   private CheckpointRecordsProcessor checkpointRecordsProcessor;
   private BackupStore backupStore;
+  private BackupCompressor backupCompressor;
   private DynamicPartitionConfig partitionConfig;
   private ControllableStreamClock clock;
   private EngineSecurityConfig securityConfig;
@@ -378,6 +380,16 @@ public class TestPartitionTransitionContext implements PartitionTransitionContex
   @Override
   public void setBackupStore(final BackupStore backupStore) {
     this.backupStore = backupStore;
+  }
+
+  @Override
+  public BackupCompressor getBackupCompressor() {
+    return backupCompressor;
+  }
+
+  @Override
+  public void setBackupCompressor(final BackupCompressor backupCompressor) {
+    this.backupCompressor = backupCompressor;
   }
 
   @Override

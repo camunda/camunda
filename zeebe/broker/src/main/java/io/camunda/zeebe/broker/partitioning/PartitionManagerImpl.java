@@ -20,7 +20,8 @@ import io.camunda.search.clients.SearchClientsProxy;
 import io.camunda.secretstore.SecretStoreRegistry;
 import io.camunda.security.auth.BrokerRequestAuthorizationConverter;
 import io.camunda.security.configuration.EngineSecurityConfig;
-import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
+import io.camunda.zeebe.backup.common.BackupCompressionBudget;
+import io.camunda.zeebe.backup.common.BackupCompressor;
 import io.camunda.zeebe.broker.PartitionListener;
 import io.camunda.zeebe.broker.PartitionRaftListener;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
@@ -37,6 +38,7 @@ import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.monitoring.BrokerHealthCheckService;
 import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageMonitor;
 import io.camunda.zeebe.broker.system.partitions.ZeebePartition;
+import io.camunda.zeebe.broker.system.partitions.impl.steps.TenantBackupStore;
 import io.camunda.zeebe.clusterbehavior.tracker.ClusterBehaviorTracker;
 import io.camunda.zeebe.db.impl.rocksdb.RocksDbResources;
 import io.camunda.zeebe.dynamic.config.changes.PartitionChangeExecutor;
@@ -56,6 +58,7 @@ import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.scheduler.startup.StartupProcessShutdownException;
 import io.camunda.zeebe.transport.impl.AtomixServerTransport;
 import io.camunda.zeebe.util.FeatureFlags;
+import io.camunda.zeebe.util.VisibleForTesting;
 import io.camunda.zeebe.util.health.HealthStatus;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.opentelemetry.api.OpenTelemetry;
@@ -68,7 +71,9 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -76,6 +81,7 @@ import org.slf4j.LoggerFactory;
 public final class PartitionManagerImpl
     implements PartitionManager, PartitionChangeExecutor, PartitionScalingChangeExecutor {
 
+  static final Duration DEFAULT_BACKUP_CLEANUP_TIMEOUT = Duration.ofSeconds(15);
   private static final Logger LOGGER = LoggerFactory.getLogger(PartitionManagerImpl.class);
 
   private final String partitionGroup;
@@ -97,6 +103,9 @@ public final class PartitionManagerImpl
   private final PartitionScalingChangeExecutor scalingExecutor;
   private final AtomixServerTransport gatewayBrokerTransport;
   private final ExporterHistoryPurger exporterHistoryPurger;
+  private final TenantBackupStore tenantBackupStore;
+  private final BackupCompressor backupCompressor;
+  private final Duration backupCleanupTimeout;
 
   public PartitionManagerImpl(
       final String partitionGroup,
@@ -117,7 +126,9 @@ public final class PartitionManagerImpl
       final OpenTelemetry openTelemetry,
       final BrokerClient brokerClient,
       final RocksDbResources rocksDbResources,
-      final BackupReadRateLimiter backupReadRateLimiter,
+      final TenantBackupStore tenantBackupStore,
+      final BackupCompressionBudget backupCompressionBudget,
+      final Duration backupCleanupTimeout,
       final EngineSecurityConfig securityConfig,
       final SearchClientsProxy searchClientsProxy,
       final BrokerRequestAuthorizationConverter brokerRequestAuthorizationConverter,
@@ -147,6 +158,20 @@ public final class PartitionManagerImpl
     final List<PartitionListener> listeners = new ArrayList<>(partitionListeners);
     listeners.add(topologyManager);
 
+    this.tenantBackupStore = Objects.requireNonNull(tenantBackupStore, "tenantBackupStore");
+    // Compressor threads join the tenant's dedicated pool group, looked up per thread because the
+    // pool only exists once the first partition actor is submitted; with the shared scheduler
+    // there is no group. Each tenant may use up to the whole broker-wide budget (max(1, cpus/4)),
+    // which still caps compression across all tenants, and idle compressors shrink to 0 threads.
+    backupCompressor =
+        BackupCompressor.create(
+            backupCompressionBudget,
+            () -> tenantActorSchedulers.threadGroupOf(partitionGroup).orElse(null),
+            backupCompressionBudget.maxConcurrency(),
+            "backup-compressor-" + partitionGroup + "-");
+    this.backupCleanupTimeout =
+        Objects.requireNonNull(backupCleanupTimeout, "backupCleanupTimeout");
+
     zeebePartitionFactory =
         new ZeebePartitionFactory(
             actorSchedulingService,
@@ -169,7 +194,8 @@ public final class PartitionManagerImpl
             brokerRequestAuthorizationConverter,
             clusterConfigurationService,
             rocksDbResources,
-            backupReadRateLimiter,
+            this.tenantBackupStore,
+            backupCompressor,
             secretStoreRegistry,
             clusterBehaviorTracker,
             engineFactory,
@@ -303,6 +329,16 @@ public final class PartitionManagerImpl
     return "PartitionManagerImpl{partitions=" + partitions + '}';
   }
 
+  @VisibleForTesting
+  BackupCompressor backupCompressor() {
+    return backupCompressor;
+  }
+
+  @VisibleForTesting
+  void registerPartitionForTesting(final int partitionId, final Partition partition) {
+    partitions.put(partitionId, partition);
+  }
+
   @Override
   public RaftPartition getRaftPartition(final int partitionId) {
     final var partition = partitions.get(partitionId);
@@ -349,11 +385,47 @@ public final class PartitionManagerImpl
         (ok, error) -> {
           if (error != null) {
             LOGGER.error("Failed to stop partitions", error);
-            result.completeExceptionally(error);
           } else {
             partitions.clear();
-            result.complete(null);
           }
+          // Close the tenant's shared backup store and its backup compressor even if stopping a
+          // partition failed so neither HTTP clients nor compressor threads leak, bounding the wait
+          // so a stalled store teardown cannot hang broker/tenant shutdown.
+          CompletableFuture.allOf(
+                  tenantBackupStore
+                      .closeAsync()
+                      .exceptionallyAsync(
+                          closeErr -> {
+                            LOGGER.warn(
+                                "Failed to close shared backup store for physical tenant '{}'",
+                                partitionGroup,
+                                closeErr);
+                            return null;
+                          },
+                          concurrencyControl::run),
+                  // close() blocks until running compressions exit, so keep it off the actor
+                  CompletableFuture.runAsync(
+                      backupCompressor::close, runnable -> Thread.ofVirtual().start(runnable)))
+              .orTimeout(backupCleanupTimeout.toMillis(), TimeUnit.MILLISECONDS)
+              .exceptionallyAsync(
+                  timeoutErr -> {
+                    LOGGER.warn(
+                        "Timed out after {} closing backup resources for physical tenant '{}'",
+                        backupCleanupTimeout,
+                        partitionGroup,
+                        timeoutErr);
+                    return null;
+                  },
+                  concurrencyControl::run)
+              .whenCompleteAsync(
+                  (ignored, ignoredErr) -> {
+                    if (error != null) {
+                      result.completeExceptionally(error);
+                    } else {
+                      result.complete(null);
+                    }
+                  },
+                  concurrencyControl::run);
         });
     return result;
   }
@@ -446,7 +518,8 @@ public final class PartitionManagerImpl
           }
           LOGGER.info("Leaving partition {}", partitionId);
           concurrencyControl.runOnCompletion(
-              partition.leave(),
+              // a leave deletes the partition's files, so wait for backups still reading them
+              partition.leave(() -> tenantBackupStore.awaitSaves(partitionId)),
               (ok, error) -> {
                 if (error != null) {
                   result.completeExceptionally(error);
@@ -455,6 +528,25 @@ public final class PartitionManagerImpl
 
                 partitions.remove(partitionId);
                 LOGGER.info("Left partition {}", partitionId);
+                if (partitions.isEmpty() && !stopped) {
+                  // Release the tenant's shared BackupStore once all local partitions have left so
+                  // HTTP clients/Netty pools do not linger; a later join lazily recreates it.
+                  tenantBackupStore
+                      .releaseAsync()
+                      .orTimeout(backupCleanupTimeout.toMillis(), TimeUnit.MILLISECONDS)
+                      .whenCompleteAsync(
+                          (ignored, releaseErr) -> {
+                            if (releaseErr != null) {
+                              LOGGER.warn(
+                                  "Failed to release shared backup store for physical tenant '{}' after last partition left",
+                                  partitionGroup,
+                                  releaseErr);
+                            }
+                            result.complete(null);
+                          },
+                          concurrencyControl::run);
+                  return;
+                }
                 result.complete(null);
               });
         });

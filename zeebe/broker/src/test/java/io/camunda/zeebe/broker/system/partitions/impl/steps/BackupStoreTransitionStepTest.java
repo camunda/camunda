@@ -9,6 +9,8 @@ package io.camunda.zeebe.broker.system.partitions.impl.steps;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -17,6 +19,7 @@ import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.azure.AzureBackupStoreException;
 import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.backup.gcs.GcsBackupStoreException;
+import io.camunda.zeebe.backup.processing.CheckpointRecordsProcessor;
 import io.camunda.zeebe.backup.s3.S3BackupConfig.DefaultsMode;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.configuration.DataCfg;
@@ -37,6 +40,7 @@ import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -60,6 +64,7 @@ class BackupStoreTransitionStepTest {
 
   private final TestPartitionTransitionContext transitionContext =
       new TestPartitionTransitionContext();
+  private TenantBackupStore tenantBackupStore;
   private BackupStoreTransitionStep step;
 
   @BeforeEach
@@ -67,40 +72,122 @@ class BackupStoreTransitionStepTest {
     transitionContext.setConcurrencyControl(TEST_CONCURRENCY_CONTROL);
     transitionContext.setBrokerCfg(brokerCfg);
 
-    step = new BackupStoreTransitionStep(BackupReadRateLimiter.unlimited());
+    tenantBackupStore = new TenantBackupStore(BackupReadRateLimiter.unlimited());
+    step = new BackupStoreTransitionStep(tenantBackupStore);
+  }
+
+  @AfterEach
+  void tearDown() {
+    tenantBackupStore.closeAsync().join();
   }
 
   @ParameterizedTest
   @ArgumentsSource(TransitionsThatShouldCloseService.class)
-  void shouldCloseExistingService(final Role currentRole, final Role targetRole) {
+  void shouldDetachExistingServiceWithoutClosingSharedStore(
+      final Role currentRole, final Role targetRole) {
     // given
     setUpCurrentRole(currentRole);
+    transitionContext.setCheckpointProcessor(mock(CheckpointRecordsProcessor.class));
 
     // when
     step.prepareTransition(transitionContext, 1, targetRole).join();
 
     // then
     assertThat(transitionContext.getBackupStore())
-        .describedAs("BackupStore must be removed from the context")
+        .describedAs("BackupStore must be detached from the partition context")
         .isNull();
-    verify(backupStorePreviousRole).closeAsync();
+    assertThat(transitionContext.getCheckpointProcessor())
+        .describedAs("CheckpointRecordsProcessor must be cleared when detaching BackupStore")
+        .isNull();
+    verify(backupStorePreviousRole, never()).closeAsync();
   }
 
   @ParameterizedTest
   @ArgumentsSource(TransitionsThatShouldInstallService.class)
-  void shouldReInstallServiceWhenStoreTypeAvailable(final Role currentRole, final Role targetRole) {
+  void shouldInstallAndReuseSharedStoreAcrossRoleTransitions(
+      final Role currentRole, final Role targetRole) {
     // given
     setUpCurrentRole(currentRole);
     configureStore(BackupStoreType.S3);
 
     // when
     transitionTo(targetRole);
+    final var firstInstalled = transitionContext.getBackupStore();
+    transitionTo(targetRole == Role.LEADER ? Role.FOLLOWER : Role.LEADER);
+    final var secondInstalled = transitionContext.getBackupStore();
 
     // then
-    assertThat(transitionContext.getBackupStore())
-        .describedAs("New BackupStore must be installed")
-        .isNotNull()
-        .isNotEqualTo(backupStorePreviousRole);
+    assertThat(firstInstalled).isInstanceOf(PartitionScopedBackupStore.class);
+    assertThat(secondInstalled).isInstanceOf(PartitionScopedBackupStore.class);
+    assertThat(((PartitionScopedBackupStore) firstInstalled).delegate()).isNotNull();
+    assertThat(((PartitionScopedBackupStore) secondInstalled).delegate())
+        .describedAs("Tenant BackupStore must be reused across role transitions")
+        .isSameAs(((PartitionScopedBackupStore) firstInstalled).delegate());
+  }
+
+  @Test
+  void shouldDetachWithoutWaitingForInFlightOperations() {
+    // given: an installed partition-scoped handle with an in-flight metadata write
+    final var sharedStore = mock(BackupStore.class);
+    final var inFlightWrite = new CompletableFuture<Void>();
+    when(sharedStore.storeBackupMetadata(1, new byte[] {42})).thenReturn(inFlightWrite);
+    final var scopedStep = new BackupStoreTransitionStep(new TenantBackupStore(cfg -> sharedStore));
+    setUpCurrentRole(null);
+    configureStore(BackupStoreType.S3);
+    scopedStep.prepareTransition(transitionContext, 1, Role.LEADER).join();
+    scopedStep.transitionTo(transitionContext, 1, Role.LEADER).join();
+    transitionContext.setCurrentRole(Role.LEADER);
+    final var installedHandle = transitionContext.getBackupStore();
+    assertThat(((PartitionScopedBackupStore) installedHandle).delegate()).isSameAs(sharedStore);
+    final var write = installedHandle.storeBackupMetadata(1, new byte[] {42});
+
+    // when: stepping down from leader to follower while the write is still running
+    final var prepared = scopedStep.prepareTransition(transitionContext, 2, Role.FOLLOWER);
+
+    // then: the role transition does not wait, the old handle admits nothing anymore, and the
+    // shared store stays open for the in-flight write
+    assertThat(prepared.isDone()).isTrue();
+    assertThat(transitionContext.getBackupStore()).isNull();
+    assertThat(write).isNotDone();
+    assertThat(installedHandle.storeBackupMetadata(1, new byte[] {43}))
+        .failsWithin(Duration.ofSeconds(5))
+        .withThrowableOfType(ExecutionException.class)
+        .withCauseInstanceOf(IllegalStateException.class);
+    verify(sharedStore, never()).closeAsync();
+
+    // when
+    inFlightWrite.complete(null);
+
+    // then
+    assertThat(write).isCompleted();
+  }
+
+  @Test
+  void shouldClearPreviouslyInstalledBackupStoreWhenAcquireFails() {
+    // given: a previously installed store on the context, and a failing tenant store
+    final var failingStore = mock(BackupStore.class);
+    when(failingStore.verifyConnection())
+        .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("verify-failed")));
+    when(failingStore.closeAsync()).thenReturn(CompletableFuture.completedFuture(null));
+    final var customStep =
+        new BackupStoreTransitionStep(new TenantBackupStore(cfg -> failingStore));
+
+    setUpCurrentRole(Role.FOLLOWER);
+    assertThat(transitionContext.getBackupStore()).isNotNull();
+    final var backupCfg = new BackupCfg();
+    backupCfg.setStore(BackupStoreType.NONE);
+    backupCfg.setRequired(true);
+    when(brokerCfg.getData()).thenReturn(dataCfg);
+    when(dataCfg.getBackup()).thenReturn(backupCfg);
+
+    // when: transitionTo fails to acquire
+    final var future = customStep.transitionTo(transitionContext, 2, Role.LEADER);
+
+    // then: previously installed store reference must be cleared
+    assertThat(future)
+        .failsWithin(Duration.ofSeconds(5))
+        .withThrowableOfType(ExecutionException.class);
+    assertThat(transitionContext.getBackupStore()).isNull();
   }
 
   @Test
