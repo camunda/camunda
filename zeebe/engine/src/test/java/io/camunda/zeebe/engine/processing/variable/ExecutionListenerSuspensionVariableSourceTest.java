@@ -51,6 +51,45 @@ public final class ExecutionListenerSuspensionVariableSourceTest {
 
   @Test
   public void shouldKeepSourceOfVariableWhenListenerCompletionIsBufferedBySuspension() {
+    // given a listener completion that a suspension buffered
+    final long processInstanceKey = suspendBehindListenerCompletion();
+    final long taskKey =
+        RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATING)
+            .withProcessInstanceKey(processInstanceKey)
+            .withElementId("task")
+            .getFirst()
+            .getKey();
+    final var bufferedCommand =
+        RecordingExporter.records()
+            .withValueType(ValueType.BUFFERED_COMMAND)
+            .withIntent(BufferedCommandIntent.BUFFERED)
+            .filter(
+                record ->
+                    ((BufferedCommandRecordValue) record.getValue()).getProcessInstanceKey()
+                        == processInstanceKey)
+            .getFirst();
+
+    // when
+    ENGINE.processInstance().withInstanceKey(processInstanceKey).resume();
+
+    // then
+    assertThat(((BufferedCommandRecordValue) bufferedCommand.getValue()).getIntent())
+        .isEqualTo(ProcessInstanceIntent.COMPLETE_EXECUTION_LISTENER);
+    final var variable =
+        RecordingExporter.variableRecords(VariableIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withName("x")
+            .getFirst();
+    final var source = variable.getValue().getSource();
+    assertThat(tuple(source.getType(), source.getElementInstanceKey(), source.getElementId()))
+        .isEqualTo(tuple(VariableOperationType.EXECUTION_LISTENER_COMPLETION, taskKey, "task"));
+  }
+
+  /**
+   * Suspends the instance right behind the completion of a start listener job that sets {@code x}.
+   * Returns once the instance is suspended, so that the suspension has buffered the completion.
+   */
+  private long suspendBehindListenerCompletion() {
     // given
     ENGINE
         .deployment()
@@ -63,12 +102,6 @@ public final class ExecutionListenerSuspensionVariableSourceTest {
                 .done())
         .deploy();
     final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
-    final long taskKey =
-        RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATING)
-            .withProcessInstanceKey(processInstanceKey)
-            .withElementId("task")
-            .getFirst()
-            .getKey();
     final long listenerJobKey =
         RecordingExporter.jobRecords(JobIntent.CREATED)
             .withProcessInstanceKey(processInstanceKey)
@@ -93,27 +126,6 @@ public final class ExecutionListenerSuspensionVariableSourceTest {
     RecordingExporter.processInstanceRecords(ProcessInstanceIntent.SUSPENDED)
         .withProcessInstanceKey(processInstanceKey)
         .await();
-    final var bufferedCommand =
-        RecordingExporter.records()
-            .withValueType(ValueType.BUFFERED_COMMAND)
-            .withIntent(BufferedCommandIntent.BUFFERED)
-            .filter(
-                record ->
-                    ((BufferedCommandRecordValue) record.getValue()).getProcessInstanceKey()
-                        == processInstanceKey)
-            .getFirst();
-    ENGINE.processInstance().withInstanceKey(processInstanceKey).resume();
-
-    // then
-    assertThat(((BufferedCommandRecordValue) bufferedCommand.getValue()).getIntent())
-        .isEqualTo(ProcessInstanceIntent.COMPLETE_EXECUTION_LISTENER);
-    final var variable =
-        RecordingExporter.variableRecords(VariableIntent.CREATED)
-            .withProcessInstanceKey(processInstanceKey)
-            .withName("x")
-            .getFirst();
-    final var source = variable.getValue().getSource();
-    assertThat(tuple(source.getType(), source.getElementInstanceKey(), source.getElementId()))
-        .isEqualTo(tuple(VariableOperationType.EXECUTION_LISTENER_COMPLETION, taskKey, "task"));
+    return processInstanceKey;
   }
 }
