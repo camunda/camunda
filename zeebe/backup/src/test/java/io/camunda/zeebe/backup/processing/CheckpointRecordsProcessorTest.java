@@ -1267,6 +1267,50 @@ final class CheckpointRecordsProcessorTest {
     assertThat(uploadProgress.clearedAtPosition()).isEqualTo(-1L);
   }
 
+  @Test
+  void shouldHealStaleUploadProgressOnInitWhenStateClearedAtPositionZero(
+      @TempDir final Path progressDir) {
+    // given - CLEAR_STATE applied at the boundary position 0
+    state.updateLastClearedPosition(0L);
+    final var staleProgress = FileUploadProgress.open(progressDir);
+    staleProgress.advance(UploadedPosition.of("hist-old", 1L, 1L, true));
+
+    // when
+    initProcessorWith(staleProgress);
+
+    // then
+    assertThat(staleProgress.current()).isEmpty();
+    assertThat(staleProgress.clearedAtPosition()).isEqualTo(0L);
+  }
+
+  @Test
+  void shouldFallbackToEventPositionWhenReplayingStateClearedWithNegativeSourcePosition() {
+    // given - STATE_CLEARED without a sourceRecordPosition (-1)
+    final var record =
+        new MockTypedCheckpointRecord(
+            110L, -1L, CheckpointIntent.STATE_CLEARED, RecordType.EVENT, new CheckpointRecord());
+
+    // when
+    processor.replay(record);
+
+    // then
+    assertThat(state.getLastClearedPosition()).isEqualTo(110L);
+  }
+
+  @Test
+  void shouldUseZeroSourcePositionWhenReplayingStateClearedAtPositionZero() {
+    // given - STATE_CLEARED with boundary sourceRecordPosition == 0
+    final var record =
+        new MockTypedCheckpointRecord(
+            110L, 0L, CheckpointIntent.STATE_CLEARED, RecordType.EVENT, new CheckpointRecord());
+
+    // when
+    processor.replay(record);
+
+    // then
+    assertThat(state.getLastClearedPosition()).isEqualTo(0L);
+  }
+
   private void initProcessorWith(final UploadProgress uploadProgress) {
     final var context = createContext(executor, zeebedb);
     final var processorWithProgress =
