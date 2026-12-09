@@ -17,6 +17,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.operate.entities.HitEntity;
 import io.camunda.operate.exceptions.OperateRuntimeException;
 import io.camunda.operate.exceptions.PersistenceException;
+import io.camunda.operate.schema.indices.ProcessIndex;
 import io.camunda.operate.schema.templates.AbstractTemplateDescriptor;
 import io.camunda.operate.schema.templates.EventTemplate;
 import io.camunda.operate.schema.templates.IncidentTemplate;
@@ -336,7 +337,9 @@ public abstract class ElasticsearchUtil {
         final BulkItemResponse[] items = bulkItemResponses.getItems();
         for (int i = 0; i < items.length; i++) {
           final BulkItemResponse responseItem = items[i];
-          if (responseItem.isFailed() && !isEventConflictError(responseItem)) {
+          if (responseItem.isFailed()
+              && !isEventConflictError(responseItem)
+              && !isMissingProcess(responseItem)) {
 
             if (isMissingIncident(responseItem)) {
               // the case when incident was already archived to dated index, but must be updated
@@ -385,6 +388,13 @@ public abstract class ElasticsearchUtil {
   private static boolean isMissingIncident(final BulkItemResponse responseItem) {
     return responseItem.getIndex().contains(IncidentTemplate.INDEX_NAME)
         && responseItem.getFailure().getStatus().equals(RestStatus.NOT_FOUND);
+  }
+
+  // Operate's delete operation removes the process before its state change is imported
+  private static boolean isMissingProcess(final BulkItemResponse responseItem) {
+    return responseItem.getIndex().contains("-" + ProcessIndex.INDEX_NAME + "-")
+        && responseItem.getFailure().getStatus().equals(RestStatus.NOT_FOUND)
+        && responseItem.getFailure().getMessage().contains("document_missing_exception");
   }
 
   private static boolean isEventConflictError(final BulkItemResponse responseItem) {

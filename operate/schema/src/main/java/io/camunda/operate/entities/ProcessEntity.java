@@ -24,6 +24,7 @@ public class ProcessEntity extends OperateZeebeEntity<ProcessEntity> {
   private String resourceName;
   private List<ProcessFlowNodeEntity> flowNodes = new ArrayList<>();
   private String tenantId = DEFAULT_TENANT_ID;
+  private ProcessDefinitionState state;
 
   public String getName() {
     return name;
@@ -66,6 +67,8 @@ public class ProcessEntity extends OperateZeebeEntity<ProcessEntity> {
         + ", tenantId='"
         + tenantId
         + '\''
+        + ", state="
+        + state
         + "} "
         + super.toString();
   }
@@ -136,6 +139,15 @@ public class ProcessEntity extends OperateZeebeEntity<ProcessEntity> {
     return this;
   }
 
+  public ProcessDefinitionState getState() {
+    return state;
+  }
+
+  public ProcessEntity setState(final ProcessDefinitionState state) {
+    this.state = state;
+    return this;
+  }
+
   @Override
   public int hashCode() {
     return Objects.hash(
@@ -147,7 +159,8 @@ public class ProcessEntity extends OperateZeebeEntity<ProcessEntity> {
         bpmnXml,
         resourceName,
         flowNodes,
-        tenantId);
+        tenantId,
+        state);
   }
 
   @Override
@@ -169,6 +182,7 @@ public class ProcessEntity extends OperateZeebeEntity<ProcessEntity> {
         && Objects.equals(bpmnXml, that.bpmnXml)
         && Objects.equals(resourceName, that.resourceName)
         && Objects.equals(flowNodes, that.flowNodes)
-        && Objects.equals(tenantId, that.tenantId);
+        && Objects.equals(tenantId, that.tenantId)
+        && state == that.state;
   }
 }

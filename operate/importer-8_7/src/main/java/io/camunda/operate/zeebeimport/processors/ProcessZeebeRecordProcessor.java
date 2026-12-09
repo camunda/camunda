@@ -9,6 +9,7 @@ package io.camunda.operate.zeebeimport.processors;
 
 import static io.camunda.operate.zeebeimport.util.ImportUtil.tenantOrDefault;
 
+import io.camunda.operate.entities.ProcessDefinitionState;
 import io.camunda.operate.entities.ProcessEntity;
 import io.camunda.operate.exceptions.PersistenceException;
 import io.camunda.operate.schema.indices.ProcessIndex;
@@ -20,7 +21,6 @@ import io.camunda.operate.zeebeimport.util.XMLUtil;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.intent.ProcessIntent;
 import io.camunda.zeebe.protocol.record.value.deployment.Process;
-import io.camunda.zeebe.protocol.record.value.deployment.ProcessMetadataValue;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -36,11 +36,13 @@ public class ProcessZeebeRecordProcessor {
 
   private static final Charset CHARSET = StandardCharsets.UTF_8;
 
-  private static final Set<String> STATES = new HashSet<>();
+  // CREATED is written on every partition; a late copy must not reset the state of the document.
+  private static final String KEEP_EXISTING_SCRIPT = "ctx.op = 'none';";
 
-  static {
-    STATES.add(ProcessIntent.CREATED.name());
-  }
+  private static final String UPDATE_STATE_SCRIPT =
+      "if (ctx._source.state == params.deleted || ctx._source.state == params.state) {"
+          + " ctx.op = 'none'; }"
+          + " else { ctx._source.state = params.state; }";
 
   @Autowired private ListViewTemplate listViewTemplate;
 
@@ -52,12 +54,25 @@ public class ProcessZeebeRecordProcessor {
 
   public void processDeploymentRecord(final Record record, final BatchRequest batchRequest)
       throws PersistenceException {
-    final String intentStr = record.getIntent().name();
-
-    if (STATES.contains(intentStr)) {
-      final ProcessMetadataValue recordValue = (ProcessMetadataValue) record.getValue();
-      persistProcess((Process) recordValue, batchRequest);
+    final Process process = (Process) record.getValue();
+    // DELETED is written per partition; FULLY_DELETED once the definition is gone on all of them.
+    if (record.getIntent() == ProcessIntent.CREATED) {
+      persistProcess(process, batchRequest);
+    } else if (record.getIntent() == ProcessIntent.DRAINING) {
+      updateState(process, ProcessDefinitionState.DRAINING, batchRequest);
+    } else if (record.getIntent() == ProcessIntent.FULLY_DELETED) {
+      updateState(process, ProcessDefinitionState.DELETED, batchRequest);
     }
+  }
+
+  private void updateState(
+      final Process process, final ProcessDefinitionState state, final BatchRequest batchRequest)
+      throws PersistenceException {
+    batchRequest.updateWithScript(
+        processIndex.getFullQualifiedName(),
+        String.valueOf(process.getProcessDefinitionKey()),
+        UPDATE_STATE_SCRIPT,
+        Map.of("state", state.name(), "deleted", ProcessDefinitionState.DELETED.name()));
   }
 
   private void persistProcess(final Process process, final BatchRequest batchRequest)
@@ -68,10 +83,12 @@ public class ProcessZeebeRecordProcessor {
         processEntity.getKey(),
         processEntity.getBpmnProcessId());
     updateFieldsInInstancesFor(processEntity, batchRequest);
-    batchRequest.addWithId(
+    batchRequest.upsertWithScript(
         processIndex.getFullQualifiedName(),
         ConversionUtils.toStringOrNull(processEntity.getKey()),
-        processEntity);
+        processEntity,
+        KEEP_EXISTING_SCRIPT,
+        Map.of());
   }
 
   private void updateFieldsInInstancesFor(
@@ -96,7 +113,8 @@ public class ProcessZeebeRecordProcessor {
             .setKey(process.getProcessDefinitionKey())
             .setBpmnProcessId(process.getBpmnProcessId())
             .setVersion(process.getVersion())
-            .setTenantId(tenantOrDefault(process.getTenantId()));
+            .setTenantId(tenantOrDefault(process.getTenantId()))
+            .setState(ProcessDefinitionState.ACTIVE);
 
     final byte[] byteArray = process.getResource();
 
