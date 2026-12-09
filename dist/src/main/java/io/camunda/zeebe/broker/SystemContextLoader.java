@@ -14,7 +14,7 @@ import io.camunda.configuration.Camunda;
 import io.camunda.configuration.beanoverrides.BrokerBasedPropertiesOverride;
 import io.camunda.configuration.physicaltenants.CpuAllocationValidation;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
-import io.camunda.configuration.system.CpuAllocation.CpuAllocationMode;
+import io.camunda.configuration.system.CpuAllocation;
 import io.camunda.fanout.client.FanoutFactory;
 import io.camunda.search.clients.SearchClientsProxy;
 import io.camunda.security.api.context.OidcClaimsProvider;
@@ -273,14 +273,14 @@ public final class SystemContextLoader {
         exportedPositionSuppliers,
         nodeIdProvider,
         physicalTenantResolver,
-        toBrokerCpuAllocationConfiguration(cpuAllocation.getMode()));
+        toBrokerCpuAllocationConfiguration(cpuAllocation));
   }
 
   private static CpuAllocationConfiguration toBrokerCpuAllocationConfiguration(
-      final CpuAllocationMode mode) {
-    return switch (mode) {
+      final CpuAllocation allocation) {
+    return switch (allocation.getMode()) {
       case NONE -> CpuAllocationConfiguration.disabled();
-      case FIXED -> CpuAllocationConfiguration.enabled();
+      case FIXED -> CpuAllocationConfiguration.enabled(allocation.getSamplePeriod());
     };
   }
 

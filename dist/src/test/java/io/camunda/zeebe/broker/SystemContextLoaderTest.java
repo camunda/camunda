@@ -27,6 +27,7 @@ import io.camunda.secretstore.SecretStoreRegistry;
 import io.camunda.security.api.context.OidcClaimsProvider;
 import io.camunda.service.UserServices;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
+import io.camunda.zeebe.broker.system.CpuAllocationConfiguration;
 import io.camunda.zeebe.broker.system.SystemContext;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.configuration.ExporterCfg;
@@ -37,6 +38,7 @@ import io.camunda.zeebe.dynamic.nodeid.Version;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -304,7 +306,8 @@ final class SystemContextLoaderTest {
     final var context = loader.createSystemContext();
 
     // then
-    assertThat(context.getCpuAllocationConfiguration().accountingEnabled()).isFalse();
+    assertThat(context.getCpuAllocationConfiguration())
+        .isEqualTo(CpuAllocationConfiguration.disabled());
     assertThat(context.getPhysicalTenantContext(defaultTenant).cpuShare()).isNull();
   }
 
@@ -359,6 +362,7 @@ final class SystemContextLoaderTest {
     rootCamunda.getSystem().getActorPool().setEnabled(true);
     rootCamunda.getSystem().getCpuAllocation().setMode(CpuAllocationMode.FIXED);
     rootCamunda.getSystem().getCpuAllocation().setShare(1.0);
+    rootCamunda.getSystem().getCpuAllocation().setSamplePeriod(Duration.ofMillis(250));
     final var tenantCamunda = new Camunda();
     tenantCamunda.getSystem().getCpuAllocation().setShare(0.5);
     final var loader =
@@ -375,7 +379,8 @@ final class SystemContextLoaderTest {
     final var context = loader.createSystemContext();
 
     // then
-    assertThat(context.getCpuAllocationConfiguration().accountingEnabled()).isTrue();
+    assertThat(context.getCpuAllocationConfiguration())
+        .isEqualTo(CpuAllocationConfiguration.enabled(Duration.ofMillis(250)));
     assertThat(
             context
                 .getPhysicalTenantContext(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID)

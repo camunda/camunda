@@ -30,7 +30,6 @@ import org.jspecify.annotations.Nullable;
 public final class PhysicalTenantCpuAccounting
     implements ClusterConfigurationUpdateListener, PoolListener, AutoCloseable {
 
-  private static final Duration SAMPLE_PERIOD = Duration.ofMillis(100);
   private static final Duration MAX_REPAY_TIME = Duration.ofSeconds(1);
 
   private final MemberId localMember;
@@ -57,13 +56,14 @@ public final class PhysicalTenantCpuAccounting
       final MemberId localMember,
       final Map<String, Double> shares,
       final CurrentClusterConfiguration initialConfiguration,
-      final PhysicalTenantActorSchedulers schedulers) {
+      final PhysicalTenantActorSchedulers schedulers,
+      final Duration samplePeriod) {
     this(
         localMember,
         shares,
         initialConfiguration,
         schedulers,
-        new ThreadGroupCpuSampler(SAMPLE_PERIOD, MAX_REPAY_TIME));
+        new ThreadGroupCpuSampler(samplePeriod, MAX_REPAY_TIME));
   }
 
   PhysicalTenantCpuAccounting(

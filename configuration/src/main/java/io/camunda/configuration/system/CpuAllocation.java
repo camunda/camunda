@@ -7,6 +7,7 @@
  */
 package io.camunda.configuration.system;
 
+import java.time.Duration;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
@@ -53,6 +54,20 @@ public class CpuAllocation {
    * Ignored when {@code mode} is {@code none}. Experimental.
    */
   private @Nullable Double share;
+
+  /**
+   * How often the broker checks CPU debt. Each sample still budgets the actual elapsed time times
+   * the quota. Root-only and ignored when {@code mode} is {@code none}. Experimental.
+   */
+  private Duration samplePeriod = Duration.ofMillis(100);
+
+  public Duration getSamplePeriod() {
+    return samplePeriod;
+  }
+
+  public void setSamplePeriod(final Duration samplePeriod) {
+    this.samplePeriod = samplePeriod;
+  }
 
   public CpuAllocationMode getMode() {
     return mode;

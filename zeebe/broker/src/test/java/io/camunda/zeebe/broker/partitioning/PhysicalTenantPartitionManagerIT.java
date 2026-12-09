@@ -152,7 +152,7 @@ final class PhysicalTenantPartitionManagerIT {
               Map.of(),
               NodeIdProvider.staticProvider(cfg.getCluster().getNodeId()),
               () -> tenants,
-              CpuAllocationConfiguration.enabled());
+              CpuAllocationConfiguration.enabled(Duration.ofMillis(100)));
 
       try (final var broker = new Broker(context, new SpringBrokerBridge(), List.of())) {
         broker.start().get(30, TimeUnit.SECONDS);

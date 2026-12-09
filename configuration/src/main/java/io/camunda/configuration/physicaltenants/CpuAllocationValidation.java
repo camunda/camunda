@@ -56,6 +56,13 @@ public final class CpuAllocationValidation {
               ACTOR_POOL_ENABLED_PROPERTY));
     }
 
+    final var samplePeriod = rootAllocation.getSamplePeriod();
+    if (samplePeriod.isZero() || samplePeriod.isNegative()) {
+      throw new UnifiedConfigurationException(
+          "camunda.system.cpu-allocation.sample-period must be a positive duration, but was %s."
+              .formatted(samplePeriod));
+    }
+
     final double minimumShare = rootAllocation.getMinimumShare();
     if (!Double.isFinite(minimumShare) || minimumShare <= 0) {
       throw new UnifiedConfigurationException(

@@ -2184,6 +2184,9 @@ camunda: # Type: io.camunda.configuration.Camunda
       # on startup, changes require a rolling restart, and all brokers must use matching values (brief skew
       # during a rolling restart is tolerated). Experimental.
       mode: "none" # Type: io.camunda.configuration.system.CpuAllocation$CpuAllocationMode, Env: CAMUNDA_SYSTEM_CPUALLOCATION_MODE
+      # How often the broker checks CPU debt. Each sample still budgets the actual elapsed time times the
+      # quota. Root-only and ignored when `mode` is `none`. Experimental.
+      sample-period: "100ms" # Type: Duration, Env: CAMUNDA_SYSTEM_CPUALLOCATION_SAMPLEPERIOD
       # The configured CPU share of a physical tenant, expressed in CPU per partition replica (not per
       # tenant and not per broker). Set at the root (`camunda.system.cpu-allocation.share`), this acts as an
       # explicit default inherited by every physical tenant (including `default`) that does not declare its
