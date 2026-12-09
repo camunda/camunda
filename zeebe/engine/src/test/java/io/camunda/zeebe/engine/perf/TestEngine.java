@@ -23,7 +23,10 @@ import io.camunda.zeebe.engine.util.TestInterPartitionCommandSender;
 import io.camunda.zeebe.engine.util.TestStreams;
 import io.camunda.zeebe.engine.util.client.DeploymentClient;
 import io.camunda.zeebe.engine.util.client.JobActivationClient;
+import io.camunda.zeebe.engine.util.client.ProcessDefinitionSuspensionClient;
 import io.camunda.zeebe.engine.util.client.ProcessInstanceClient;
+import io.camunda.zeebe.engine.util.client.PublishMessageClient;
+import io.camunda.zeebe.model.bpmn.BpmnModelInstance;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.BufferedCommandIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessMessageSubscriptionIntent;
@@ -40,9 +43,11 @@ import java.io.IOException;
 import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.function.IntFunction;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.rules.TemporaryFolder;
@@ -132,6 +137,34 @@ public final class TestEngine {
 
   public JobActivationClient createJobActivationClient() {
     return new JobActivationClient(streamProcessingComposite);
+  }
+
+  public ProcessDefinitionSuspensionClient createProcessDefinitionSuspensionClient() {
+    return new ProcessDefinitionSuspensionClient(streamProcessingComposite).asAnonymousUser();
+  }
+
+  public PublishMessageClient createPublishMessageClient() {
+    return new PublishMessageClient(streamProcessingComposite, partitionCount);
+  }
+
+  /**
+   * Deploys {@code count} versions of a process, one deployment each, and returns their process
+   * definition keys from version 1 upwards. {@code versionModel} gets the 1-based version and must
+   * return a model that differs from the previous one, or the deployment creates no new version.
+   * Resets the log every 1000 deployments, so large setups don't fill it.
+   */
+  public List<Long> deployVersions(
+      final int count, final IntFunction<BpmnModelInstance> versionModel) {
+    final var keys = new ArrayList<Long>(count);
+    for (int version = 1; version <= count; version++) {
+      final var deployment =
+          createDeploymentClient().withXmlResource(versionModel.apply(version)).deploy();
+      keys.add(deployment.getValue().getProcessesMetadata().getFirst().getProcessDefinitionKey());
+      if (version % 1000 == 0) {
+        reset();
+      }
+    }
+    return keys;
   }
 
   public void writeRecords(final RecordToWrite... recordsToWrite) {
