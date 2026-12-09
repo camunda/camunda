@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -31,6 +32,7 @@ import io.camunda.process.test.api.judge.JudgeConfig;
 import io.camunda.process.test.api.runtime.CamundaProcessTestContainerProvider;
 import io.camunda.process.test.api.similarity.SemanticSimilarityConfig;
 import io.camunda.process.test.api.testCases.TestCaseRunner;
+import io.camunda.process.test.impl.assertions.CamundaDataSource;
 import io.camunda.process.test.impl.cleanup.CleanupStrategy;
 import io.camunda.process.test.impl.cleanup.CleanupStrategyFactory;
 import io.camunda.process.test.impl.client.CamundaManagementClient;
@@ -42,6 +44,7 @@ import io.camunda.process.test.impl.testresult.CamundaProcessTestResultCollector
 import io.camunda.process.test.impl.testresult.ProcessTestResult;
 import io.camunda.process.test.utils.FakeChatModelAdapterProvider;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Arrays;
@@ -52,14 +55,19 @@ import java.util.Optional;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInfo;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.ExtensionContext.Store;
 import org.junit.jupiter.api.extension.TestInstances;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.platform.commons.util.ExceptionUtils;
 import org.mockito.Answers;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -599,6 +607,115 @@ public class JunitExtensionTest {
       final CamundaAssertAwaitBehavior awaitBehavior = CamundaAssert.getAwaitBehavior();
       assertThat(awaitBehavior.getAssertionTimeout()).isEqualTo(assertionTimeout);
       assertThat(awaitBehavior.getAssertionInterval()).isEqualTo(assertionInterval);
+    }
+  }
+
+  @Nested
+  class CoverageDisplayNameTests {
+
+    @ParameterizedTest(name = "{index} Running test {0}")
+    @ValueSource(strings = {"test1", "test2"})
+    void shouldReportResolvedDisplayNameOfParameterizedTest(
+        final String parameter, final TestInfo testInfo) throws Exception {
+      // given
+      final String expectedDisplayName =
+          parameter.substring("test".length()) + " Running test \"" + parameter + "\"";
+
+      // when
+      final CoverageNames testRun = runTestCaseAndCaptureCoverageNames(testInfo);
+
+      // then
+      assertThat(testInfo.getDisplayName()).isEqualTo(expectedDisplayName);
+      assertThat(testRun.displayName()).isEqualTo(expectedDisplayName);
+      assertThat(testRun.runName()).endsWith("#shouldReportResolvedDisplayNameOfParameterizedTest");
+    }
+
+    @Test
+    @DisplayName("Custom name")
+    void shouldReportDisplayNameAnnotation(final TestInfo testInfo) throws Exception {
+      // given
+      // when
+      final CoverageNames testRun = runTestCaseAndCaptureCoverageNames(testInfo);
+
+      // then
+      assertThat(testRun.displayName()).isEqualTo("Custom name");
+      assertThat(testRun.runName()).endsWith("#shouldReportDisplayNameAnnotation");
+    }
+
+    @Test
+    void shouldReportDisplayNameWhenJunitUsesItsDefault(final TestInfo testInfo) throws Exception {
+      // given
+      // when
+      final CoverageNames testRun = runTestCaseAndCaptureCoverageNames(testInfo);
+
+      // then
+      assertThat(testInfo.getDisplayName())
+          .isEqualTo("shouldReportDisplayNameWhenJunitUsesItsDefault(TestInfo)");
+      assertThat(testRun.displayName()).isEqualTo(testInfo.getDisplayName());
+      assertThat(testRun.runName()).endsWith("#shouldReportDisplayNameWhenJunitUsesItsDefault");
+    }
+
+    /**
+     * Runs the extension lifecycle for the currently executing test method, with the display name
+     * that JUnit resolved for it, and returns the names that the extension handed to the coverage
+     * collector.
+     */
+    private CoverageNames runTestCaseAndCaptureCoverageNames(final TestInfo testInfo)
+        throws Exception {
+      final CamundaProcessTestExtension extension =
+          new CamundaProcessTestExtension(camundaRuntimeBuilder, processCoverageBuilder, NOOP)
+              .withDataDeletionMode(DataDeletionMode.NONE);
+      final Method testMethod = testInfo.getTestMethod().orElseThrow(IllegalStateException::new);
+
+      lenient()
+          .when(extensionContext.getRequiredTestClass())
+          .thenReturn((Class) MainProcessTest.class);
+      lenient().when(extensionContext.getRequiredTestMethod()).thenReturn(testMethod);
+      lenient().when(extensionContext.getTestMethod()).thenReturn(Optional.of(testMethod));
+      lenient().when(extensionContext.getDisplayName()).thenReturn(testInfo.getDisplayName());
+      when(extensionContext.getExecutionException()).thenReturn(Optional.empty());
+
+      lenient()
+          .when(camundaRuntimeBuilder.getCleanupStrategyFactory())
+          .thenReturn(cleanupStrategyFactory);
+      lenient().when(cleanupStrategyFactory.create(any())).thenReturn(cleanupStrategy);
+
+      extension.beforeAll(extensionContext);
+      extension.beforeEach(extensionContext);
+      replaceDataSourceWithEmptyMock(extension);
+
+      extension.afterEach(extensionContext);
+
+      final ArgumentCaptor<String> runName = ArgumentCaptor.forClass(String.class);
+      final ArgumentCaptor<String> displayName = ArgumentCaptor.forClass(String.class);
+      verify(processCoverage)
+          .collectTestRunCoverage(any(), runName.capture(), displayName.capture(), any());
+      return new CoverageNames(runName.getValue(), displayName.getValue());
+    }
+
+    private void replaceDataSourceWithEmptyMock(final CamundaProcessTestExtension extension)
+        throws Exception {
+      final Field dataSourceField = extension.getClass().getDeclaredField("dataSource");
+      dataSourceField.setAccessible(true);
+      dataSourceField.set(extension, mock(CamundaDataSource.class));
+    }
+
+    private final class CoverageNames {
+      private final String runName;
+      private final String displayName;
+
+      private CoverageNames(final String runName, final String displayName) {
+        this.runName = runName;
+        this.displayName = displayName;
+      }
+
+      private String runName() {
+        return runName;
+      }
+
+      private String displayName() {
+        return displayName;
+      }
     }
   }
 
