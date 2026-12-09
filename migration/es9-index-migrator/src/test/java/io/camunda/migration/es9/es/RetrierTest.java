@@ -18,10 +18,12 @@ import io.camunda.zeebe.util.retry.RetryConfiguration;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.lang.reflect.Proxy;
+import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
+import javax.net.ssl.SSLException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -177,6 +179,27 @@ final class RetrierTest {
   }
 
   @Test
+  void shouldRetryAConnectionFailureWrappedByTheLowLevelClient() throws IOException {
+    // given: a refused connection can pass once Elasticsearch is back, wrapped or not
+    final var calls = new AtomicInteger();
+
+    // when
+    final var result =
+        retry.call(
+            "read",
+            () -> {
+              if (calls.incrementAndGet() < 2) {
+                throw new IOException("es: Connection refused", new ConnectException("refused"));
+              }
+              return "done";
+            });
+
+    // then
+    assertThat(result).isEqualTo("done");
+    assertThat(calls).hasValue(2);
+  }
+
+  @Test
   void shouldNotRetryAnInterruption() {
     // given
     final var calls = new AtomicInteger();
@@ -209,6 +232,45 @@ final class RetrierTest {
                       throw new UnknownHostException("es");
                     }))
         .isInstanceOf(UnknownHostException.class);
+    assertThat(calls).hasValue(1);
+  }
+
+  @Test
+  void shouldNotRetryAnUnknownHostWrappedByTheLowLevelClient() {
+    // given: the rest5 client rethrows the cause inside a plain IOException
+    final var calls = new AtomicInteger();
+
+    // when / then
+    assertThatThrownBy(
+            () ->
+                retry.call(
+                    "read",
+                    () -> {
+                      calls.incrementAndGet();
+                      throw new IOException(
+                          "es: Name or service not known", new UnknownHostException("es"));
+                    }))
+        .isInstanceOf(IOException.class);
+    assertThat(calls).hasValue(1);
+  }
+
+  @Test
+  void shouldNotRetryASslFailureWrappedByTheLowLevelClient() {
+    // given
+    final var calls = new AtomicInteger();
+
+    // when / then
+    assertThatThrownBy(
+            () ->
+                retry.call(
+                    "read",
+                    () -> {
+                      calls.incrementAndGet();
+                      throw new IOException(
+                          "Unrecognized SSL message, plaintext connection?",
+                          new SSLException("Unrecognized SSL message, plaintext connection?"));
+                    }))
+        .isInstanceOf(IOException.class);
     assertThat(calls).hasValue(1);
   }
 

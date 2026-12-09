@@ -67,10 +67,19 @@ public final class Retrier {
       case final SocketTimeoutException ignored -> true;
       default ->
           error instanceof IOException
-              && !(error instanceof SSLException
-                  || error instanceof UnknownHostException
-                  || error instanceof InterruptedIOException);
+              && !(error instanceof InterruptedIOException)
+              && !hasPermanentCause(error);
     };
+  }
+
+  /** The low-level client wraps the original failure in a plain IOException, so check causes. */
+  private static boolean hasPermanentCause(final Throwable error) {
+    for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+      if (cause instanceof SSLException || cause instanceof UnknownHostException) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
