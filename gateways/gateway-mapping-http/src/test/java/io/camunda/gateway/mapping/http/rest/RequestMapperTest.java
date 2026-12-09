@@ -409,7 +409,8 @@ class RequestMapperTest {
       assertThat(result.isLeft()).isTrue();
       final var problemDetail = result.getLeft();
       assertThat(problemDetail.getStatus()).isEqualTo(400);
-      assertThat(problemDetail.getDetail()).contains("maxJobsToActivate");
+      assertThat(problemDetail.getDetail())
+          .isEqualTo("The value for maxJobsToActivate is '0' but must be greater than 0.");
     }
 
     @Test
@@ -430,7 +431,8 @@ class RequestMapperTest {
       assertThat(result.isLeft()).isTrue();
       final var problemDetail = result.getLeft();
       assertThat(problemDetail.getStatus()).isEqualTo(400);
-      assertThat(problemDetail.getDetail()).contains("timeout");
+      assertThat(problemDetail.getDetail())
+          .isEqualTo("The value for timeout is '0' but must be greater than 0.");
     }
 
     @Test
