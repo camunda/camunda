@@ -284,6 +284,41 @@ class OptimizeAdminHoldersTest {
   }
 
   @Test
+  void shouldNotFindAnAdminWhoseOnlyPathIsAGroupThatIsRemoved() {
+    // given alice is the only member of the group, the group the only member of the role, and the
+    // role holds both grants
+    roles.upsert(new RoleDto("admins", "Admins", null));
+    roles.addMember("admins", new RoleMemberDto(EntityType.GROUP, "analysts"));
+    groups.upsert(new GroupDto("analysts", "Analysts", null));
+    groups.addMember("analysts", new GroupMemberDto(EntityType.USER, "alice"));
+    grant(AuthorizationOwnerType.ROLE, "admins", OPTIMIZE_ADMIN);
+    grant(AuthorizationOwnerType.ROLE, "admins", OPTIMIZE);
+
+    // when / then
+    assertThat(holders.existAtLeastOneAdmin()).isTrue();
+    assertThat(
+            holders.existAtLeastOneAdminAfterNodeRemoval(g -> false, EntityType.GROUP, "analysts"))
+        .isFalse();
+  }
+
+  @Test
+  void shouldNotCountOptimizeThatAUserOnlyGetsThroughAGroupThatIsRemoved() {
+    // given alice holds optimize-admin directly and gets optimize through the group's role
+    grant(AuthorizationOwnerType.USER, "alice", OPTIMIZE_ADMIN);
+    groups.upsert(new GroupDto("analysts", "Analysts", null));
+    groups.addMember("analysts", new GroupMemberDto(EntityType.USER, "alice"));
+    roles.upsert(new RoleDto("readers", "Readers", null));
+    roles.addMember("readers", new RoleMemberDto(EntityType.GROUP, "analysts"));
+    grant(AuthorizationOwnerType.ROLE, "readers", OPTIMIZE);
+
+    // when / then
+    assertThat(holders.existAtLeastOneAdmin()).isTrue();
+    assertThat(
+            holders.existAtLeastOneAdminAfterNodeRemoval(g -> false, EntityType.GROUP, "analysts"))
+        .isFalse();
+  }
+
+  @Test
   void shouldNotFindARoleMemberWhenOnlyAnotherMemberHoldsOptimize() {
     // given alice reaches optimize-admin through the role, but only bob holds optimize
     roles.upsert(new RoleDto("admins", "Admins", null));
