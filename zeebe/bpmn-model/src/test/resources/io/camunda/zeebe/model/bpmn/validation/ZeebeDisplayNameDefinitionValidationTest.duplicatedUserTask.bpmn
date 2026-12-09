@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:zeebe="http://camunda.org/schema/zeebe/1.0"
+                  targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="process" isExecutable="true">
+    <bpmn:startEvent id="start"/>
+    <bpmn:userTask id="task">
+      <bpmn:extensionElements>
+        <zeebe:userTask/>
+        <!-- Intentionally invalid: a user task may have only one displayNameDefinition.
+             The model reads this file, but validation rejects it. -->
+        <zeebe:displayNameDefinition displayName="first"/>
+        <zeebe:displayNameDefinition displayName="second"/>
+      </bpmn:extensionElements>
+    </bpmn:userTask>
+  </bpmn:process>
+</bpmn:definitions>

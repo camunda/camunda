@@ -23,6 +23,7 @@ import io.camunda.zeebe.model.bpmn.BpmnModelInstance;
 import io.camunda.zeebe.model.bpmn.instance.UserTask;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeAssignmentDefinition;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeBindingType;
+import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeDisplayNameDefinition;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeFormDefinition;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeHeader;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebePriorityDefinition;
@@ -209,6 +210,19 @@ public abstract class AbstractUserTaskBuilder<B extends AbstractUserTaskBuilder<
   @Override
   public B zeebeTaskPriorityExpression(final String expression) {
     return zeebeTaskPriority(asZeebeExpression(expression));
+  }
+
+  @Override
+  public B zeebeDisplayName(final String displayName) {
+    final ZeebeDisplayNameDefinition displayNameDefinition =
+        getCreateSingleExtensionElement(ZeebeDisplayNameDefinition.class);
+    displayNameDefinition.setDisplayName(displayName);
+    return myself;
+  }
+
+  @Override
+  public B zeebeDisplayNameExpression(final String expression) {
+    return zeebeDisplayName(asZeebeExpression(expression));
   }
 
   @Override
