@@ -1,5 +1,6 @@
-// Unit tests for `scripts/test.probes.js` with a hybrid runtime and secrets. The script reads its
-// configuration when it is imported, so this configuration needs its own test file.
+// Unit tests for `scripts/test.probes.js` with a hybrid runtime, secrets and the cluster's default
+// probe timeout. The script reads its configuration when it is imported, so this configuration
+// needs its own test file.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -15,6 +16,7 @@ const { script, http, execution, respondWith } = await loadK6Module(
       PROBE_SECRET_PREFIX: "PROBE_",
       PROBE_COLD_SECRET_COUNT: "2",
       PROBE_EMPTY_POLLERS: "",
+      PROBE_REQUEST_TIMEOUT_MS: "0",
     },
   },
 );
@@ -26,7 +28,7 @@ const sentBodies = () =>
     .filter((c) => c.arguments[0] === "POST")
     .map((c) => JSON.parse(c.arguments[2]));
 
-describe("test.probes.js k6 test script with a hybrid runtime and secrets", () => {
+describe("test.probes.js k6 test script with a hybrid runtime, secrets and the default timeout", () => {
   it("should reference an exported function in every scenario", () => {
     assertScenariosExecExportedFunctions(script);
   });
@@ -47,6 +49,20 @@ describe("test.probes.js k6 test script with a hybrid runtime and secrets", () =
       "coldSecret",
       "burst",
     ]);
+  });
+
+  it("should wait for the longest default probe timeout when the timeout is 0", () => {
+    // given
+    respondWith(answered);
+
+    // when
+    script.steadyProbe();
+
+    // then
+    const [, , body, params] = http.request.mock.calls[0].arguments;
+    assert.equal(JSON.parse(body).requestTimeout, 0);
+    assert.equal(params.timeout, "31000ms");
+    assert.equal(script.options.scenarios.steady.preAllocatedVUs, 33);
   });
 
   it("should wait in setup until both runtimes answer", () => {
