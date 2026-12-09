@@ -24,7 +24,6 @@ type WithEmptyMessageProps = {
 	contentLabel?: string;
 	onRetry?: () => void;
 	emptyMessage: {heading: string; description: string};
-	messagePosition?: 'top' | 'center';
 };
 
 const DiagramShell: React.FC<DefaultProps | WithEmptyMessageProps> = ({
@@ -35,8 +34,6 @@ const DiagramShell: React.FC<DefaultProps | WithEmptyMessageProps> = ({
 	...props
 }) => {
 	const {t} = useTranslation();
-	const position = 'messagePosition' in props ? props.messagePosition : 'top';
-	const messageClassName = position === 'center' ? 'self-center' : 'mt-8';
 
 	return (
 		<div
@@ -69,7 +66,7 @@ const DiagramShell: React.FC<DefaultProps | WithEmptyMessageProps> = ({
 					size="sm"
 					headingLevel={3}
 					icon={<Workflow aria-hidden />}
-					className={messageClassName}
+					className="self-center"
 					heading={props.emptyMessage.heading}
 					description={props.emptyMessage.description}
 				/>
@@ -77,13 +74,13 @@ const DiagramShell: React.FC<DefaultProps | WithEmptyMessageProps> = ({
 
 			{status === 'forbidden' && (
 				<DataLoadErrorAlert
-					className={messageClassName}
+					className="self-center"
 					title={t('operate.decisionInstance.ds.forbidden.heading')}
 					description={t('operate.decisionInstance.forbidden.description')}
 				/>
 			)}
 
-			{status === 'error' && <DataLoadErrorAlert className={messageClassName} onRetry={onRetry} />}
+			{status === 'error' && <DataLoadErrorAlert className="self-center" onRetry={onRetry} />}
 		</div>
 	);
 };
