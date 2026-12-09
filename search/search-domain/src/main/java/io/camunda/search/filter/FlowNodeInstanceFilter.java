@@ -47,6 +47,8 @@ public record FlowNodeInstanceFilter(
     List<FlowNodeInstanceFilter> orFilters)
     implements FilterBase {
 
+  public static final FlowNodeInstanceFilter EMPTY = new FlowNodeInstanceFilter.Builder().build();
+
   public static FlowNodeInstanceFilter of(
       final Function<FlowNodeInstanceFilter.Builder, ObjectBuilder<FlowNodeInstanceFilter>> fn) {
     return FilterBuilders.flowNodeInstance(fn);

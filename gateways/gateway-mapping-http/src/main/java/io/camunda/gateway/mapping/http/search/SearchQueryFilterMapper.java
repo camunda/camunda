@@ -39,16 +39,12 @@ import io.camunda.gateway.protocol.model.BaseProcessInstanceFilterFields;
 import io.camunda.gateway.protocol.model.ClusterVariableSearchQueryFilterRequest;
 import io.camunda.gateway.protocol.model.ElementInstanceFilterFields;
 import io.camunda.gateway.protocol.model.GlobalTaskListenerSearchQueryFilterRequest;
-import io.camunda.gateway.protocol.model.GroupFilterFields;
 import io.camunda.gateway.protocol.model.IncidentProcessInstanceStatisticsByDefinitionFilter;
-import io.camunda.gateway.protocol.model.MappingRuleFilterFields;
 import io.camunda.gateway.protocol.model.ProcessDefinitionVariableNameFilter;
 import io.camunda.gateway.protocol.model.ProcessInstanceFilterFields;
 import io.camunda.gateway.protocol.model.ResourceFilter;
-import io.camunda.gateway.protocol.model.RoleFilterFields;
 import io.camunda.gateway.protocol.model.RoleUserFilterRequest;
 import io.camunda.gateway.protocol.model.StringFilterProperty;
-import io.camunda.gateway.protocol.model.UserFilterFields;
 import io.camunda.gateway.protocol.model.UserTaskAuditLogFilter;
 import io.camunda.gateway.protocol.model.UserTaskVariableFilter;
 import io.camunda.gateway.protocol.model.VariableValueFilterProperty;
@@ -107,12 +103,17 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.stream.Stream;
 import org.apache.commons.lang3.StringUtils;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.util.CollectionUtils;
 
 public class SearchQueryFilterMapper {
+
+  private static final Logger LOG = LoggerFactory.getLogger(SearchQueryFilterMapper.class);
 
   public static Either<List<String>, ProcessDefinitionStatisticsFilter>
       toProcessDefinitionStatisticsFilter(
@@ -127,22 +128,79 @@ public class SearchQueryFilterMapper {
       validationErrors.addAll(builder.getLeft());
     }
 
-    if (filter != null) {
-      if (filter.get$Or() != null && !filter.get$Or().isEmpty()) {
-        for (final BaseProcessInstanceFilterFields or : filter.get$Or()) {
-          final var orBuilder = toBaseProcessInstanceFilterFields(processDefinitionKey, or);
-          if (orBuilder.isLeft()) {
-            validationErrors.addAll(orBuilder.getLeft());
-          } else if (builder.isRight()) {
-            builder.get().addOrOperation(orBuilder.get().build());
-          }
-        }
+    final var orFilters =
+        toOrFilters(
+            filter == null ? null : filter.get$Or(),
+            or ->
+                toBaseProcessInstanceFilterFields(processDefinitionKey, or)
+                    .map(ProcessDefinitionStatisticsFilter.Builder::build),
+            FilterBuilders.processDefinitionStatisticsFilter(processDefinitionKey).build(),
+            validationErrors);
+
+    if (!validationErrors.isEmpty()) {
+      return Either.left(validationErrors);
+    }
+    orFilters.forEach(builder.get()::addOrOperation);
+    return Either.right(builder.get().build());
+  }
+
+  /**
+   * Maps each {@code $or} group and ignores groups without any filter criterion, i.e. groups that
+   * map to the same domain filter as no filter at all. Comparing the mapped group (rather than the
+   * raw request) also catches groups whose fields carry no operators, such as {@code {"elementId":
+   * {}}}.
+   *
+   * <p>Empty groups are ignored rather than rejected, because rejecting requests that used to be
+   * accepted would break API compatibility. They are not treated as "matches everything" either,
+   * because batch operations share these filters and would then act on every instance the caller is
+   * authorized for. Ignoring them keeps the behavior Elasticsearch and OpenSearch always had, and
+   * keeps empty groups away from RDBMS, where they rendered invalid SQL.
+   */
+  private static <G, F> List<F> toOrFilters(
+      final @Nullable List<G> orGroups,
+      final Function<G, Either<List<String>, F>> groupMapper,
+      final F emptyFilter,
+      final List<String> validationErrors) {
+    final List<F> orFilters = new ArrayList<>();
+    if (orGroups == null) {
+      return orFilters;
+    }
+    for (int index = 0; index < orGroups.size(); index++) {
+      final var orFilter = groupMapper.apply(orGroups.get(index));
+      if (orFilter.isLeft()) {
+        validationErrors.addAll(orFilter.getLeft());
+      } else if (orFilter.get().equals(emptyFilter)) {
+        LOG.debug(
+            "Ignoring $or[{}] of the {}: it has no filter criterion",
+            index,
+            emptyFilter.getClass().getSimpleName());
+      } else {
+        orFilters.add(orFilter.get());
       }
     }
+    return orFilters;
+  }
 
-    return validationErrors.isEmpty()
-        ? Either.right(builder.get().build())
-        : Either.left(validationErrors);
+  private static <G, F> List<F> toOrFilters(
+      final @Nullable List<G> orGroups, final Function<G, F> groupMapper, final F emptyFilter) {
+    return toOrFilters(
+        orGroups,
+        group -> Either.<List<String>, F>right(groupMapper.apply(group)),
+        emptyFilter,
+        new ArrayList<>());
+  }
+
+  /**
+   * Identity filter builders keep an unset field as {@code null} but an operator-less one (e.g.
+   * {@code {"groupId": {}}}) as an empty list. Both mean "no criterion" to every backend, so the
+   * empty list is dropped here; otherwise an empty {@code $or} group would not compare equal to the
+   * empty filter in {@link #toOrFilters}.
+   */
+  private static Optional<List<Operation<String>>> toNonEmptyStringOperations(
+      final @Nullable Object filter) {
+    return ofNullable(filter)
+        .map(mapToStringOperations())
+        .filter(operations -> !operations.isEmpty());
   }
 
   private static Either<List<String>, ProcessDefinitionStatisticsFilter.Builder>
@@ -719,12 +777,11 @@ public class SearchQueryFilterMapper {
     if (mapped.isLeft()) {
       return false;
     }
-    final var emptyFilter = FilterBuilders.processInstance().build();
     final var filter = mapped.get();
     final var orFilters =
         filter.orFilters() == null ? List.<ProcessInstanceFilter>of() : filter.orFilters();
-    return filter.toBuilder().orFilters(null).build().equals(emptyFilter)
-        && orFilters.stream().allMatch(emptyFilter::equals);
+    return filter.toBuilder().orFilters(null).build().equals(ProcessInstanceFilter.EMPTY)
+        && orFilters.stream().allMatch(ProcessInstanceFilter.EMPTY::equals);
   }
 
   public static Either<List<String>, ProcessInstanceFilter> toProcessInstanceFilter(
@@ -736,22 +793,18 @@ public class SearchQueryFilterMapper {
       validationErrors.addAll(builder.getLeft());
     }
 
-    if (filter != null) {
-      if (filter.get$Or() != null && !filter.get$Or().isEmpty()) {
-        for (final ProcessInstanceFilterFields or : filter.get$Or()) {
-          final var orBuilder = toProcessInstanceFilterFields(or);
-          if (orBuilder.isLeft()) {
-            validationErrors.addAll(orBuilder.getLeft());
-          } else if (builder.isRight()) {
-            builder.get().addOrOperation(orBuilder.get().build());
-          }
-        }
-      }
-    }
+    final var orFilters =
+        toOrFilters(
+            filter == null ? null : filter.get$Or(),
+            or -> toProcessInstanceFilterFields(or).map(Builder::build),
+            ProcessInstanceFilter.EMPTY,
+            validationErrors);
 
-    return validationErrors.isEmpty()
-        ? Either.right(builder.get().build())
-        : Either.left(validationErrors);
+    if (!validationErrors.isEmpty()) {
+      return Either.left(validationErrors);
+    }
+    orFilters.forEach(builder.get()::addOrOperation);
+    return Either.right(builder.get().build());
   }
 
   public static Either<List<String>, Builder> toProcessInstanceFilterFields(
@@ -868,11 +921,11 @@ public class SearchQueryFilterMapper {
   static GroupFilter toGroupFilter(
       final io.camunda.gateway.protocol.model.@Nullable GroupFilter filter) {
     final var builder = toGroupFilterFields(filter);
-    if (filter != null && filter.get$Or() != null && !filter.get$Or().isEmpty()) {
-      for (final GroupFilterFields or : filter.get$Or()) {
-        builder.addOrOperation(toGroupFilterFields(or).build());
-      }
-    }
+    toOrFilters(
+            filter == null ? null : filter.get$Or(),
+            or -> toGroupFilterFields(or).build(),
+            GroupFilter.EMPTY)
+        .forEach(builder::addOrOperation);
     return builder.build();
   }
 
@@ -880,10 +933,8 @@ public class SearchQueryFilterMapper {
       final io.camunda.gateway.protocol.model.@Nullable GroupFilterFields filter) {
     final var builder = FilterBuilders.group();
     if (filter != null) {
-      ofNullable(filter.getGroupId())
-          .map(mapToStringOperations())
-          .ifPresent(builder::groupIdOperations);
-      ofNullable(filter.getName()).map(mapToStringOperations()).ifPresent(builder::nameOperations);
+      toNonEmptyStringOperations(filter.getGroupId()).ifPresent(builder::groupIdOperations);
+      toNonEmptyStringOperations(filter.getName()).ifPresent(builder::nameOperations);
     }
     return builder;
   }
@@ -891,11 +942,11 @@ public class SearchQueryFilterMapper {
   static RoleFilter toRoleFilter(
       final io.camunda.gateway.protocol.model.@Nullable RoleFilter filter) {
     final var builder = toRoleFilterFields(filter);
-    if (filter != null && filter.get$Or() != null && !filter.get$Or().isEmpty()) {
-      for (final RoleFilterFields or : filter.get$Or()) {
-        builder.addOrOperation(toRoleFilterFields(or).build());
-      }
-    }
+    toOrFilters(
+            filter == null ? null : filter.get$Or(),
+            or -> toRoleFilterFields(or).build(),
+            RoleFilter.EMPTY)
+        .forEach(builder::addOrOperation);
     return builder.build();
   }
 
@@ -903,10 +954,8 @@ public class SearchQueryFilterMapper {
       final io.camunda.gateway.protocol.model.@Nullable RoleFilterFields filter) {
     final var builder = FilterBuilders.role();
     if (filter != null) {
-      ofNullable(filter.getRoleId())
-          .map(mapToStringOperations())
-          .ifPresent(builder::roleIdOperations);
-      ofNullable(filter.getName()).map(mapToStringOperations()).ifPresent(builder::nameOperations);
+      toNonEmptyStringOperations(filter.getRoleId()).ifPresent(builder::roleIdOperations);
+      toNonEmptyStringOperations(filter.getName()).ifPresent(builder::nameOperations);
     }
     return builder;
   }
@@ -924,11 +973,11 @@ public class SearchQueryFilterMapper {
   static MappingRuleFilter toMappingRuleFilter(
       final io.camunda.gateway.protocol.model.@Nullable MappingRuleFilter filter) {
     final var builder = toMappingRuleFilterFields(filter);
-    if (filter != null && filter.get$Or() != null && !filter.get$Or().isEmpty()) {
-      for (final MappingRuleFilterFields or : filter.get$Or()) {
-        builder.addOrOperation(toMappingRuleFilterFields(or).build());
-      }
-    }
+    toOrFilters(
+            filter == null ? null : filter.get$Or(),
+            or -> toMappingRuleFilterFields(or).build(),
+            MappingRuleFilter.EMPTY)
+        .forEach(builder::addOrOperation);
     return builder.build();
   }
 
@@ -938,9 +987,8 @@ public class SearchQueryFilterMapper {
     if (filter != null) {
       ofNullable(filter.getClaimName()).ifPresent(builder::claimName);
       ofNullable(filter.getClaimValue()).ifPresent(builder::claimValue);
-      ofNullable(filter.getName()).map(mapToStringOperations()).ifPresent(builder::nameOperations);
-      ofNullable(filter.getMappingRuleId())
-          .map(mapToStringOperations())
+      toNonEmptyStringOperations(filter.getName()).ifPresent(builder::nameOperations);
+      toNonEmptyStringOperations(filter.getMappingRuleId())
           .ifPresent(builder::mappingRuleIdOperations);
     }
     return builder;
@@ -1006,20 +1054,18 @@ public class SearchQueryFilterMapper {
       validationErrors.addAll(builder.getLeft());
     }
 
-    if (filter != null && filter.get$Or() != null && !filter.get$Or().isEmpty()) {
-      for (final ElementInstanceFilterFields or : filter.get$Or()) {
-        final var orBuilder = toElementInstanceFilterFields(or);
-        if (orBuilder.isLeft()) {
-          validationErrors.addAll(orBuilder.getLeft());
-        } else if (builder.isRight()) {
-          builder.get().addOrOperation(orBuilder.get().build());
-        }
-      }
-    }
+    final var orFilters =
+        toOrFilters(
+            filter == null ? null : filter.get$Or(),
+            or -> toElementInstanceFilterFields(or).map(FlowNodeInstanceFilter.Builder::build),
+            FlowNodeInstanceFilter.EMPTY,
+            validationErrors);
 
-    return validationErrors.isEmpty()
-        ? Either.right(builder.get().build())
-        : Either.left(validationErrors);
+    if (!validationErrors.isEmpty()) {
+      return Either.left(validationErrors);
+    }
+    orFilters.forEach(builder.get()::addOrOperation);
+    return Either.right(builder.get().build());
   }
 
   static Either<List<String>, FlowNodeInstanceFilter.Builder> toElementInstanceFilterFields(
@@ -1104,20 +1150,18 @@ public class SearchQueryFilterMapper {
       validationErrors.addAll(builder.getLeft());
     }
 
-    if (filter != null && filter.get$Or() != null && !filter.get$Or().isEmpty()) {
-      for (final io.camunda.gateway.protocol.model.UserTaskFilterFields or : filter.get$Or()) {
-        final var orBuilder = toUserTaskFilterFields(or);
-        if (orBuilder.isLeft()) {
-          validationErrors.addAll(orBuilder.getLeft());
-        } else if (builder.isRight()) {
-          builder.get().addOrOperation(orBuilder.get().build());
-        }
-      }
-    }
+    final var orFilters =
+        toOrFilters(
+            filter == null ? null : filter.get$Or(),
+            or -> toUserTaskFilterFields(or).map(UserTaskFilter.Builder::build),
+            UserTaskFilter.EMPTY,
+            validationErrors);
 
-    return validationErrors.isEmpty()
-        ? Either.right(builder.get().build())
-        : Either.left(validationErrors);
+    if (!validationErrors.isEmpty()) {
+      return Either.left(validationErrors);
+    }
+    orFilters.forEach(builder.get()::addOrOperation);
+    return Either.right(builder.get().build());
   }
 
   static Either<List<String>, UserTaskFilter.Builder> toUserTaskFilterFields(
@@ -1216,11 +1260,11 @@ public class SearchQueryFilterMapper {
   static UserFilter toUserFilter(
       final io.camunda.gateway.protocol.model.@Nullable UserFilter filter) {
     final var builder = toUserFilterFields(filter);
-    if (filter != null && filter.get$Or() != null && !filter.get$Or().isEmpty()) {
-      for (final UserFilterFields or : filter.get$Or()) {
-        builder.addOrOperation(toUserFilterFields(or).build());
-      }
-    }
+    toOrFilters(
+            filter == null ? null : filter.get$Or(),
+            or -> toUserFilterFields(or).build(),
+            UserFilter.EMPTY)
+        .forEach(builder::addOrOperation);
     return builder.build();
   }
 
@@ -1228,15 +1272,9 @@ public class SearchQueryFilterMapper {
       final io.camunda.gateway.protocol.model.@Nullable UserFilterFields filter) {
     final var builder = FilterBuilders.user();
     if (filter != null) {
-      Optional.ofNullable(filter.getUsername())
-          .map(mapToStringOperations())
-          .ifPresent(builder::usernameOperations);
-      Optional.ofNullable(filter.getName())
-          .map(mapToStringOperations())
-          .ifPresent(builder::nameOperations);
-      Optional.ofNullable(filter.getEmail())
-          .map(mapToStringOperations())
-          .ifPresent(builder::emailOperations);
+      toNonEmptyStringOperations(filter.getUsername()).ifPresent(builder::usernameOperations);
+      toNonEmptyStringOperations(filter.getName()).ifPresent(builder::nameOperations);
+      toNonEmptyStringOperations(filter.getEmail()).ifPresent(builder::emailOperations);
     }
     return builder;
   }

@@ -1061,6 +1061,54 @@ public class ProcessInstanceQueryControllerTest extends RestControllerTest {
             eq(new ProcessInstanceQuery.Builder().filter(expectedFilter.build()).build()), any());
   }
 
+  @ParameterizedTest
+  @MethodSource("orGroupsWithEmptyOnes")
+  void shouldIgnoreOrGroupsWithoutCriterion(
+      final String orClause, final List<ProcessInstanceFilter> expectedOrFilters) {
+    // given
+    final var request =
+        """
+        {
+          "filter": {
+            "$or": %s
+          }
+        }"""
+            .formatted(orClause);
+    final var expectedFilter = new ProcessInstanceFilter.Builder();
+    expectedOrFilters.forEach(expectedFilter::addOrOperation);
+
+    when(processInstanceServices.search(any(ProcessInstanceQuery.class), any()))
+        .thenReturn(SEARCH_QUERY_RESULT);
+
+    // when / then
+    webClient
+        .post()
+        .uri(PROCESS_INSTANCES_SEARCH_URL)
+        .accept(MediaType.APPLICATION_JSON)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isOk();
+
+    verify(processInstanceServices)
+        .search(
+            eq(new ProcessInstanceQuery.Builder().filter(expectedFilter.build()).build()), any());
+  }
+
+  static Stream<Arguments> orGroupsWithEmptyOnes() {
+    final var processV1 =
+        new ProcessInstanceFilter.Builder().processDefinitionIds("process_v1").build();
+    return Stream.of(
+        Arguments.of("[{}]", List.of()),
+        Arguments.of("[{}, {}]", List.of()),
+        Arguments.of("[{\"elementId\": {}}]", List.of()),
+        // what the Java client sends for an empty group
+        Arguments.of("[{\"variables\": [], \"tags\": []}]", List.of()),
+        Arguments.of("[{}, {\"processDefinitionId\": \"process_v1\"}]", List.of(processV1)),
+        Arguments.of("[{\"processDefinitionId\": \"process_v1\"}, {}]", List.of(processV1)));
+  }
+
   @Test
   void shouldReturnBadRequestForInvalidRootFilterWithValidOrClause() {
     // given

@@ -30,6 +30,8 @@ public record MappingRuleFilter(
     List<MappingRuleFilter> orFilters)
     implements FilterBase {
 
+  public static final MappingRuleFilter EMPTY = new MappingRuleFilter.Builder().build();
+
   public MappingRuleFilter.Builder toBuilder() {
     return new Builder()
         .mappingRuleIdOperations(mappingRuleIdOperations)

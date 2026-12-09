@@ -475,6 +475,40 @@ public class GroupQueryControllerTest extends RestControllerTest {
   }
 
   @Test
+  void shouldIgnoreOrGroupWithoutCriterionWhenSearchingGroups() {
+    // given
+    when(groupServices.search(any(GroupQuery.class), any()))
+        .thenReturn(new SearchQueryResult.Builder<GroupEntity>().total(0).items(List.of()).build());
+    final var expectedFilter =
+        new GroupFilter.Builder()
+            .addOrOperation(
+                new GroupFilter.Builder().groupIdOperations(Operation.eq("group-a")).build());
+
+    // when / then
+    webClient
+        .post()
+        .uri(GROUP_SEARCH_URL)
+        .accept(MediaType.APPLICATION_JSON)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(
+            """
+            {
+              "filter": {
+                "$or": [
+                  { "groupId": "group-a" },
+                  { "groupId": {} }
+                ]
+              }
+            }""")
+        .exchange()
+        .expectStatus()
+        .isOk();
+
+    verify(groupServices)
+        .search(eq(new GroupQuery.Builder().filter(expectedFilter.build()).build()), any());
+  }
+
+  @Test
   void shouldSearchGroupsWithNameLikeFilter() {
     // given
     when(groupServices.search(any(GroupQuery.class), any()))
