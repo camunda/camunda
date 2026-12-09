@@ -2,6 +2,8 @@
 #
 # Wraps the aurora-global module from camunda/camunda-deployment-references, which the
 # workflow checks out next to this repository (path: camunda-deployment-references).
+# The workflow checks out a fixed commit, so that CI does not run new module code without
+# review.
 # Uses the default VPC of each region and adds a small SSM-managed bastion instance so
 # the GitHub runner can reach the (non-public) Aurora endpoint through an SSM port
 # forwarding session.
@@ -15,14 +17,16 @@ terraform {
 
   backend "s3" {}
 
+  # Exact versions, so that CI does not run a new provider release without review.
+  # Keep in sync with .terraform.lock.hcl.
   required_providers {
     aws = {
       source  = "hashicorp/aws"
-      version = ">= 5.0"
+      version = "= 6.75.0"
     }
     time = {
       source  = "hashicorp/time"
-      version = ">= 0.9"
+      version = "= 0.14.2"
     }
   }
 }
