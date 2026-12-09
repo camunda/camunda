@@ -25,9 +25,9 @@ single lightweight codec.
 ## Manifests (`HistoryManifest`, `HistoryLineage`, `SnapshotManifest`)
 
 - `HistoryManifest` is a sealed `Root | Fork` model describing one partition's history lineage and
-  optional `createdAt` timestamp. `HistoryManifest.latest` selects the active history (strictly
-  ordering undated manifests before every dated manifest, with lexicographic `historyId`
-  tie-breaking). `HistoryLineage.resolve` walks ancestor links oldest-first and returns ordered
+  required `createdAt` timestamp; a `Fork` also records its `forkIndex` and `forkPosition`.
+  `HistoryManifest.latest` selects the active history (latest `createdAt`, with lexicographic
+  `historyId` tie-breaking, after excluding superseded ancestors). `HistoryLineage.resolve` walks ancestor links oldest-first and returns ordered
   `(afterIndex, throughIndex]` stretches, retaining inclusive fork-index stretches across empty
   forks.
 - `SnapshotManifest` describes an archived snapshot's files and log positions (`isBefore` tests

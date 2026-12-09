@@ -73,14 +73,15 @@ final class ManifestCodec {
         switch (manifest) {
           case HistoryManifest.Root root ->
               new HistoryDto(
-                  root.historyId(), root.partitionId(), null, null, root.createdAt().orElse(null));
+                  root.historyId(), root.partitionId(), null, null, null, root.createdAt());
           case HistoryManifest.Fork fork ->
               new HistoryDto(
                   fork.historyId(),
                   fork.partitionId(),
                   fork.parentHistoryId(),
                   fork.forkIndex(),
-                  fork.createdAt().orElse(null));
+                  fork.forkPosition(),
+                  fork.createdAt());
         };
     return writeJson(dto, "HistoryManifest");
   }
@@ -89,19 +90,21 @@ final class ManifestCodec {
     final var dto = readObject(json, HistoryDto.class, "HistoryManifest");
     final var historyId = requireField(dto.historyId(), "historyId");
     final int partitionId = requireField(dto.partitionId(), "partitionId");
-    final var createdAt = Optional.ofNullable(dto.createdAt());
+    final var createdAt = requireField(dto.createdAt(), "createdAt");
     final var parentHistoryId = dto.parentHistoryId();
     final var forkIndex = dto.forkIndex();
+    final var forkPosition = dto.forkPosition();
     try {
-      if (parentHistoryId == null && forkIndex == null) {
+      if (parentHistoryId == null && forkIndex == null && forkPosition == null) {
         return new HistoryManifest.Root(historyId, partitionId, createdAt);
       }
-      if (parentHistoryId == null || forkIndex == null) {
+      if (parentHistoryId == null || forkIndex == null || forkPosition == null) {
         throw new IOException(
-            "HistoryManifest parentHistoryId and forkIndex must both be set or null");
+            "HistoryManifest parentHistoryId, forkIndex and forkPosition must all be set or all be"
+                + " null");
       }
       return new HistoryManifest.Fork(
-          historyId, partitionId, parentHistoryId, forkIndex, createdAt);
+          historyId, partitionId, parentHistoryId, forkIndex, forkPosition, createdAt);
     } catch (final IllegalArgumentException e) {
       throw new IOException("Invalid HistoryManifest: " + e.getMessage(), e);
     }
@@ -197,7 +200,8 @@ final class ManifestCodec {
       @Nullable Integer partitionId,
       @Nullable UUID parentHistoryId,
       @Nullable Long forkIndex,
-      @JsonInclude(Include.NON_NULL) @Nullable Instant createdAt) {}
+      @Nullable Long forkPosition,
+      @Nullable Instant createdAt) {}
 
   @JsonIgnoreProperties(ignoreUnknown = true)
   private record SnapshotDto(

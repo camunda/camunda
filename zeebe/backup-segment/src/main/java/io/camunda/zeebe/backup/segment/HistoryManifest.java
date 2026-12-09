@@ -22,8 +22,8 @@ import java.util.stream.Collectors;
  *
  * <p>{@code createdAt} orders a partition's histories so broker-independent maintenance can
  * deterministically identify the active history (latest {@code createdAt}, ties broken by larger
- * {@code historyId} text). Manifests without {@code createdAt} strictly precede every dated
- * manifest.
+ * {@code historyId} text). A {@link Fork} also records the log {@code forkPosition} at which it
+ * continues the parent history, alongside the {@code forkIndex}.
  *
  * <p>Stored at {@link LogId#historyManifestKey(UUID)}. Unknown JSON fields are ignored on read.
  */
@@ -33,33 +33,31 @@ public sealed interface HistoryManifest {
 
   int partitionId();
 
-  Optional<Instant> createdAt();
-
-  HistoryManifest withCreatedAt(Instant createdAt);
-
-  HistoryManifest withoutCreatedAt();
+  Instant createdAt();
 
   default byte[] toJson() {
     return ManifestCodec.writeHistory(this);
   }
 
-  static HistoryManifest.Root root(final UUID historyId, final int partitionId) {
-    return new Root(historyId, partitionId, Optional.empty());
+  static HistoryManifest.Root root(
+      final UUID historyId, final int partitionId, final Instant createdAt) {
+    return new Root(historyId, partitionId, createdAt);
   }
 
   static HistoryManifest.Fork fork(
       final UUID historyId,
       final int partitionId,
       final UUID parentHistoryId,
-      final long forkIndex) {
-    return new Fork(historyId, partitionId, parentHistoryId, forkIndex, Optional.empty());
+      final long forkIndex,
+      final long forkPosition,
+      final Instant createdAt) {
+    return new Fork(historyId, partitionId, parentHistoryId, forkIndex, forkPosition, createdAt);
   }
 
   /**
    * Returns the most recently created active history manifest, excluding any history superseded as
-   * another manifest's {@link Fork#parentHistoryId()}. Among remaining candidates, undated
-   * manifests strictly precede every dated manifest and ties break by the lexicographically larger
-   * {@code historyId}.
+   * another manifest's {@link Fork#parentHistoryId()}. Among remaining candidates, the latest
+   * {@code createdAt} wins and ties break by the lexicographically larger {@code historyId}.
    */
   static Optional<HistoryManifest> latest(final Collection<HistoryManifest> manifests) {
     Objects.requireNonNull(manifests, "manifests");
@@ -73,9 +71,7 @@ public sealed interface HistoryManifest {
     final var pool = candidates.isEmpty() ? manifests : candidates;
     return pool.stream()
         .max(
-            Comparator.comparing(
-                    (final HistoryManifest m) -> m.createdAt().orElse(null),
-                    Comparator.nullsFirst(Comparator.naturalOrder()))
+            Comparator.comparing(HistoryManifest::createdAt)
                 .thenComparing(m -> m.historyId().toString()));
   }
 
@@ -85,8 +81,7 @@ public sealed interface HistoryManifest {
   }
 
   /** A root history with no parent. */
-  record Root(UUID historyId, int partitionId, Optional<Instant> createdAt)
-      implements HistoryManifest {
+  record Root(UUID historyId, int partitionId, Instant createdAt) implements HistoryManifest {
 
     public Root {
       Objects.requireNonNull(historyId, "historyId");
@@ -96,25 +91,16 @@ public sealed interface HistoryManifest {
             "partitionId must be non-negative, but got " + partitionId);
       }
     }
-
-    @Override
-    public Root withCreatedAt(final Instant createdAt) {
-      return new Root(historyId, partitionId, Optional.of(Objects.requireNonNull(createdAt)));
-    }
-
-    @Override
-    public Root withoutCreatedAt() {
-      return new Root(historyId, partitionId, Optional.empty());
-    }
   }
 
-  /** A history forked from {@code parentHistoryId} at {@code forkIndex}. */
+  /** A history forked from {@code parentHistoryId} at {@code forkIndex} / {@code forkPosition}. */
   record Fork(
       UUID historyId,
       int partitionId,
       UUID parentHistoryId,
       long forkIndex,
-      Optional<Instant> createdAt)
+      long forkPosition,
+      Instant createdAt)
       implements HistoryManifest {
 
     public Fork {
@@ -128,24 +114,13 @@ public sealed interface HistoryManifest {
       if (forkIndex < 0) {
         throw new IllegalArgumentException("forkIndex must be non-negative, but got " + forkIndex);
       }
+      if (forkPosition < 0) {
+        throw new IllegalArgumentException(
+            "forkPosition must be non-negative, but got " + forkPosition);
+      }
       if (historyId.equals(parentHistoryId)) {
         throw new IllegalArgumentException("History " + historyId + " cannot be its own parent");
       }
-    }
-
-    @Override
-    public Fork withCreatedAt(final Instant createdAt) {
-      return new Fork(
-          historyId,
-          partitionId,
-          parentHistoryId,
-          forkIndex,
-          Optional.of(Objects.requireNonNull(createdAt)));
-    }
-
-    @Override
-    public Fork withoutCreatedAt() {
-      return new Fork(historyId, partitionId, parentHistoryId, forkIndex, Optional.empty());
     }
   }
 }
