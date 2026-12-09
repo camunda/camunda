@@ -533,8 +533,10 @@ data:
     const hybridPrefix = env("PROBE_HYBRID_PREFIX", "");
     const secretPrefix = env("PROBE_SECRET_PREFIX", "");
     const requestTimeoutMs = numberEnv("PROBE_REQUEST_TIMEOUT_MS", 10000);
-    // Every client of `POST /v2/probes` waits at least `requestTimeout` + 1 s (spec, section 10.1).
-    const httpTimeout = `${requestTimeoutMs + 1000}ms`;
+    // 0 means the cluster's default timeout, which can be up to 30 s (spec, D18). Every client of
+    // `POST /v2/probes` waits at least that + 1 s (spec, section 10.1).
+    const maxWaitMs = (requestTimeoutMs > 0 ? requestTimeoutMs : 30000) + 1000;
+    const httpTimeout = `${maxWaitMs}ms`;
   
     const startMinutes = numberEnv("PROBE_START_MINUTES", 10);
     const steadyAloneMinutes = numberEnv("PROBE_STEADY_ALONE_MINUTES", 20);
@@ -592,8 +594,7 @@ data:
   
     // Enough VUs for a rate of probes that each wait up to the HTTP timeout.
     const arrivalRate = (perMinute, exec, startMinute, duration = "60d") => {
-      const preAllocatedVUs =
-        Math.ceil((perMinute / 60) * ((requestTimeoutMs + 1000) / 1000)) + 2;
+      const preAllocatedVUs = Math.ceil((perMinute / 60) * (maxWaitMs / 1000)) + 2;
       return {
         exec,
         executor: "constant-arrival-rate",
