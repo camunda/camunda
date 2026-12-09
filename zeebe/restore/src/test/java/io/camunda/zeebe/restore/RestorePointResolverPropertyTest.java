@@ -14,7 +14,10 @@ import io.camunda.zeebe.backup.common.BackupMetadata;
 import io.camunda.zeebe.backup.common.BackupMetadata.CheckpointEntry;
 import io.camunda.zeebe.backup.common.BackupMetadata.RangeEntry;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
+import io.camunda.zeebe.restore.RestoreFailure.InvalidState;
+import io.camunda.zeebe.restore.RestorePointModel.Reason;
 import io.camunda.zeebe.restore.RestorePointModel.Rejected;
+import io.camunda.zeebe.restore.RestorePointModel.Resolution;
 import io.camunda.zeebe.restore.RestorePointModel.Resolved;
 import io.camunda.zeebe.restore.RestorePointResolver.RestorableBackups;
 import java.time.Duration;
@@ -53,17 +56,44 @@ final class RestorePointResolverPropertyTest {
       @ForAll("histories") final History history, @ForAll("queries") final Query query) {
     // given
     final var metadata = history.metadata();
-    final var from = query.from(history);
-    final var to = query.to(history);
-    final var exportedPositions = query.exportedPositions(history);
 
-    // when
+    // when - then
+    final var expected =
+        assertResolvesLikeTheModel(
+            metadata, query.from(history), query.to(history), query.exportedPositions(history));
+    Statistics.label("outcome").collect(outcomeOf(expected));
+    Statistics.label("partitions").collect(metadata.size());
+    Statistics.label("ranges on partition 1").collect(metadata.getFirst().ranges().size());
+  }
+
+  /** The latest restore point must also resolve after every step of the history. */
+  @Property(tries = 1000)
+  void shouldResolveTheLatestRestorePointOfTheModelAfterEveryStep(
+      @ForAll("histories") final History history) {
+    for (int steps = 1; steps <= history.steps().size(); steps++) {
+      final var metadata =
+          new History(history.partitionCount(), history.steps().subList(0, steps)).metadata();
+
+      Statistics.label("latest outcome")
+          .collect(outcomeOf(assertResolvesLikeTheModel(metadata, null, null, null)));
+    }
+  }
+
+  private static String outcomeOf(final Resolution resolution) {
+    return switch (resolution) {
+      case final Resolved ignored -> "resolved";
+      case final Rejected rejected -> "rejected: " + rejected.reason();
+    };
+  }
+
+  private static Resolution assertResolvesLikeTheModel(
+      final List<BackupMetadata> metadata,
+      final @Nullable Instant from,
+      final @Nullable Instant to,
+      final @Nullable Map<Integer, Long> exportedPositions) {
     final var expected = RestorePointModel.resolve(metadata, from, to, exportedPositions);
-
-    // then
     switch (expected) {
       case final Resolved resolved -> {
-        Statistics.label("outcome").collect("resolved");
         final var actual = RestorePointResolver.resolve(metadata, from, to, exportedPositions);
         assertThat(actual)
             .describedAs(
@@ -72,21 +102,35 @@ final class RestorePointResolverPropertyTest {
             .isEqualTo(resolved.backups());
         assertRestorable(metadata, actual, exportedPositions);
       }
-      case final Rejected rejected -> {
-        Statistics.label("outcome").collect("rejected: " + rejected.reason());
-        assertThatThrownBy(
-                () -> RestorePointResolver.resolve(metadata, from, to, exportedPositions),
-                "expected a rejection, as the model rejects with '%s', for metadata=%s, from=%s, to=%s, exportedPositions=%s",
-                rejected.detail(),
-                metadata,
-                from,
-                to,
-                exportedPositions)
-            .isInstanceOf(IllegalStateException.class);
-      }
+      case final Rejected rejected ->
+          assertThatThrownBy(
+                  () -> RestorePointResolver.resolve(metadata, from, to, exportedPositions),
+                  "expected a rejection, as the model rejects with '%s', for metadata=%s, from=%s, to=%s, exportedPositions=%s",
+                  rejected.detail(),
+                  metadata,
+                  from,
+                  to,
+                  exportedPositions)
+              .isInstanceOfSatisfying(
+                  InvalidState.class,
+                  failure ->
+                      assertThat(failure.reason())
+                          .isEqualTo(RestoreFailure.Reason.RESTORE_POINT_UNAVAILABLE))
+              .hasMessageContaining(messageOf(rejected.reason()));
     }
-    Statistics.label("partitions").collect(metadata.size());
-    Statistics.label("ranges on partition 1").collect(metadata.getFirst().ranges().size());
+    return expected;
+  }
+
+  /**
+   * What the resolver's message says for a reason of the model. All of them are {@link
+   * RestoreFailure.Reason#RESTORE_POINT_UNAVAILABLE}, so the message tells them apart.
+   */
+  private static String messageOf(final Reason reason) {
+    return switch (reason) {
+      case NO_RANGE -> "No usable range found for partition";
+      case NO_RESTORE_POINT -> "Could not find common checkpoint across partitions";
+      case START_PAST_EXPORTED -> "is not covered by the first remaining backup";
+    };
   }
 
   /**
@@ -175,31 +219,37 @@ final class RestorePointResolverPropertyTest {
 
   @Provide
   Arbitrary<Query> queries() {
-    final var time =
-        Combinators.combine(
-                Arbitraries.frequency(
-                    Tuple.of(3, TimeKind.NONE),
-                    Tuple.of(2, TimeKind.AT),
-                    Tuple.of(1, TimeKind.JUST_BEFORE),
-                    Tuple.of(1, TimeKind.JUST_AFTER),
-                    Tuple.of(2, TimeKind.HALFWAY_TO_NEXT),
-                    Tuple.of(1, TimeKind.BEFORE_ALL),
-                    Tuple.of(1, TimeKind.AFTER_ALL)),
-                Arbitraries.integers().between(0, 50))
-            .as(TimeChoice::new);
     final var exported =
         Combinators.combine(
                 Arbitraries.frequency(
                     Tuple.of(1, PositionKind.NOTHING_EXPORTED),
-                    Tuple.of(4, PositionKind.NEAR_CHECKPOINT),
-                    Tuple.of(2, PositionKind.NEAR_FIRST_LOG_POSITION),
+                    Tuple.of(8, PositionKind.NEAR_CHECKPOINT),
+                    Tuple.of(4, PositionKind.NEAR_FIRST_LOG_POSITION),
                     Tuple.of(1, PositionKind.ANYWHERE)),
                 Arbitraries.integers().between(0, 50),
                 Arbitraries.integers().between(-1, 1))
             .as(PositionChoice::new);
+    // a time of a restore has to lie in a range on every partition, so most queries leave it out
     return Combinators.combine(
-            time, time, Arbitraries.of(true, false), exported.list().ofSize(MAX_PARTITIONS))
+            timeChoice(20),
+            timeChoice(3),
+            Arbitraries.frequency(Tuple.of(1, true), Tuple.of(2, false)),
+            exported.list().ofSize(MAX_PARTITIONS))
         .as(Query::new);
+  }
+
+  private static Arbitrary<TimeChoice> timeChoice(final int noneWeight) {
+    return Combinators.combine(
+            Arbitraries.frequency(
+                Tuple.of(noneWeight, TimeKind.NONE),
+                Tuple.of(2, TimeKind.AT),
+                Tuple.of(1, TimeKind.JUST_BEFORE),
+                Tuple.of(1, TimeKind.JUST_AFTER),
+                Tuple.of(2, TimeKind.HALFWAY_TO_NEXT),
+                Tuple.of(1, TimeKind.BEFORE_ALL),
+                Tuple.of(1, TimeKind.AFTER_ALL)),
+            Arbitraries.integers().between(0, 50))
+        .as(TimeChoice::new);
   }
 
   /** A step of the simulated cluster, applied to every partition. */

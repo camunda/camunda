@@ -46,9 +46,11 @@ import org.jspecify.annotations.Nullable;
  *       from}, but no later than the last backup at or before the restore point; without {@code
  *       from}, from the last backup at or before the exported position, else the first. With both,
  *       the starting backup has to be at or before the exported position.
- *   <li>The restored log ends at the restore point, so it has to lie after the second to last
- *       backup, or be the only backup itself.
  * </ul>
+ *
+ * <p>The model rejects only what valid metadata can lead to. It does not check that the backups are
+ * gap free or that the restored log can end at the restore point, as they follow from how ranges
+ * and restore points are built; the property test checks them on every resolved restore.
  */
 @NullMarked
 final class RestorePointModel {
@@ -148,24 +150,14 @@ final class RestorePointModel {
     final var restorePoint = find(restorable, checkpointId).orElseThrow();
     final var backups = backups(restorable);
     final var lastBackup =
-        backups.stream().filter(backup -> backup.checkpointId() >= checkpointId).findFirst();
-    if (lastBackup.isEmpty()) {
-      return new Rejected(
-          Reason.NO_BACKUP_AFTER, "no backup at or after checkpoint " + checkpointId);
-    }
+        backups.stream()
+            .filter(backup -> backup.checkpointId() >= checkpointId)
+            .findFirst()
+            .orElseThrow();
     final var needed =
         backups.stream()
-            .filter(backup -> backup.checkpointId() <= lastBackup.get().checkpointId())
+            .filter(backup -> backup.checkpointId() <= lastBackup.checkpointId())
             .toList();
-    for (int i = 1; i < needed.size(); i++) {
-      if (needed.get(i).getFirstLogPositionOrDefault()
-          > needed.get(i - 1).checkpointPosition() + 1) {
-        return new Rejected(
-            Reason.GAP,
-            "gap between backups %d and %d"
-                .formatted(needed.get(i - 1).checkpointId(), needed.get(i).checkpointId()));
-      }
-    }
 
     final var lastAtRestorePoint =
         needed.stream().filter(backup -> backup.checkpointId() <= checkpointId).toList().getLast();
@@ -196,22 +188,10 @@ final class RestorePointModel {
     final var restored =
         needed.stream().filter(backup -> backup.checkpointId() >= start.checkpointId()).toList();
 
-    final var position = restorePoint.checkpointPosition();
-    final var endsAtRestorePoint =
-        restored.size() == 1
-            ? position == restored.getFirst().checkpointPosition()
-            : position > restored.get(restored.size() - 2).checkpointPosition()
-                && position <= restored.getLast().checkpointPosition();
-    if (!endsAtRestorePoint) {
-      return new Rejected(
-          Reason.LOG_CANNOT_END,
-          "the log restored from backups %s cannot end at position %d"
-              .formatted(restored.stream().map(CheckpointEntry::checkpointId).toList(), position));
-    }
-
     final var ids = new TreeSet<Long>();
     restored.forEach(backup -> ids.add(backup.checkpointId()));
-    return new PartitionResolved(new PartitionRestore(ids, OptionalLong.of(position)));
+    return new PartitionResolved(
+        new PartitionRestore(ids, OptionalLong.of(restorePoint.checkpointPosition())));
   }
 
   private static List<CheckpointEntry> backups(final List<CheckpointEntry> checkpoints) {
@@ -245,10 +225,7 @@ final class RestorePointModel {
   enum Reason {
     NO_RANGE,
     NO_RESTORE_POINT,
-    NO_BACKUP_AFTER,
-    GAP,
-    START_PAST_EXPORTED,
-    LOG_CANNOT_END
+    START_PAST_EXPORTED
   }
 
   private sealed interface PartitionResolution permits PartitionResolved, Rejected {}
