@@ -40,8 +40,16 @@ jobs:
         # Credentials stay: this job pushes the dry-run branches and tags.
         # zizmor: ignore[artipacked]
         with:
-          fetch-depth: 0
           token: ${{ steps.github-token.outputs.token }}
+      # Only the stable tips are branched and tagged; a full clone of the
+      # whole repository history regularly exceeds the job timeout.
+      - name: Fetch stable branch tips
+        run: |
+          refspecs=()
+          for version in 8.6 8.7 8.8 8.9 8.10; do
+            refspecs+=("+refs/heads/stable/${version}:refs/remotes/origin/stable/${version}")
+          done
+          git fetch --no-tags --depth=1 origin "${refspecs[@]}"
       - name: Create branches
         run: |
           for version in 8.6 8.7 8.8 8.9 8.10; do
