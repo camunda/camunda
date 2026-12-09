@@ -14,18 +14,23 @@ import co.elastic.clients.elasticsearch._types.ElasticsearchException;
 import co.elastic.clients.elasticsearch._types.ErrorResponse;
 import co.elastic.clients.elasticsearch._types.ExpandWildcard;
 import co.elastic.clients.elasticsearch.indices.IndexState;
+import co.elastic.clients.elasticsearch.indices.PutMappingRequest;
 import co.elastic.clients.json.JsonpMapper;
 import co.elastic.clients.json.JsonpUtils;
 import co.elastic.clients.transport.ElasticsearchTransport;
 import co.elastic.clients.transport.Endpoint;
 import co.elastic.clients.transport.TransportOptions;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.migration.es9.Es7MigratedClusterIT;
 import io.camunda.migration.es9.classify.PreflightChecks;
 import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.IndexDeleter;
 import io.camunda.migration.es9.es.Retrier;
+import io.camunda.migration.es9.model.TmpCopy;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -40,6 +45,7 @@ import org.junit.jupiter.api.io.TempDir;
 /** Runs the copy of {@code migrate} against Elasticsearch 8.19 with ES 7-created indices. */
 final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
 
+  private static final ObjectMapper JSON = new ObjectMapper();
   private static final String DATED = "zeebe-record-job_8.2.0_2023-01-01";
   private static final String ALIAS = "es9-copy-test-alias";
   private static final String POLICY = "es9-copy-test-policy";
@@ -47,7 +53,16 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
 
   @BeforeAll
   static void createPre8IndicesOnEs7ThenStartEs8(@TempDir final Path repository) throws Exception {
-    start(new Fixtures(Map.of(DATED, "{\"a\":1}"), List.of(), DATED), repository);
+    // two shards and a strict mapping, so that a temp copy that Elasticsearch creates on its own
+    // while reindexing cannot be mistaken for one created from the source
+    final var definition =
+        """
+        {"settings":{"number_of_shards":2,"number_of_replicas":0},
+         "mappings":{"dynamic":"strict","properties":{"a":{"type":"keyword"}}}}\
+        """;
+    start(
+        new Fixtures(Map.of(DATED, "{\"a\":\"1\"}"), List.of(), DATED, Map.of(DATED, definition)),
+        repository);
   }
 
   @AfterEach
@@ -64,28 +79,7 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
   @Test
   void shouldRewriteTheIndexAsAnEs8IndexThatKeepsAliasesBlocksIlmAndAge() throws Exception {
     // given
-    final var url = "http://" + elasticsearch.getHttpHostAddress();
-    restore(DATED);
-    http(
-        "PUT",
-        url + "/_ilm/policy/" + POLICY,
-        """
-        {"policy":{"phases":{"delete":{"min_age":"100000d","actions":{"delete":{}}}}}}\
-        """);
-    http(
-        "PUT",
-        url + "/" + DATED + "/_settings",
-        """
-        {"index.lifecycle.name":"%s","index.blocks.read_only_allow_delete":true}\
-        """
-            .formatted(POLICY));
-    http(
-        "POST",
-        url + "/_aliases",
-        """
-        {"actions":[{"add":{"index":"%s","alias":"%s","is_hidden":true,"routing":"r1"}}]}\
-        """
-            .formatted(DATED, ALIAS));
+    addIlmBlockAndAlias();
     final var before = state(DATED);
     assertThat(createdVersion(before)).isLessThan(FIRST_ES8_VERSION);
 
@@ -124,7 +118,7 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
         new HookedTransport(
             client._transport(),
             "es/tasks.get",
-            () -> client.index(i -> i.index(DATED).document(Map.of("a", 2))));
+            request -> client.index(i -> i.index(DATED).document(Map.of("a", "2"))));
 
     // when
     final var copied = copier(new ElasticsearchClient(writingTransport)).copy(DATED);
@@ -145,7 +139,7 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
         new HookedTransport(
             client._transport(),
             "es/tasks.get",
-            () -> {
+            request -> {
               if (sliceRunsOut.getAndSet(false)) {
                 throw new ElasticsearchException(
                     "es/tasks.get",
@@ -180,10 +174,10 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
         new HookedTransport(
             client._transport(),
             "es/indices.put_settings",
-            () -> {
+            request -> {
               // the first call sets the replicas of the temp copy, the second one blocks it
               if (blockCalls.incrementAndGet() == 2) {
-                client.index(i -> i.index(DATED).document(Map.of("a", 2)));
+                client.index(i -> i.index(DATED).document(Map.of("a", "2")));
               }
             });
 
@@ -208,11 +202,11 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
         new HookedTransport(
             client._transport(),
             "es/indices.put_settings",
-            () -> {
+            request -> {
               // the odd calls set the replicas of the temp copy, the even ones block it
               final var call = blockCalls.incrementAndGet();
               if (call % 2 == 0) {
-                client.index(i -> i.index(DATED).document(Map.of("a", call)));
+                client.index(i -> i.index(DATED).document(Map.of("a", "w" + call)));
               }
             });
 
@@ -224,6 +218,89 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
     assertThat(blockCalls).hasValue(4);
     assertThat(createdVersion(state(DATED))).isLessThan(FIRST_ES8_VERSION);
     assertThat(existing()).containsExactly(DATED);
+  }
+
+  @Test
+  void shouldRecordWhatTheSourceNeedsBackInTheMarkerAsTheCopyProgresses() throws Exception {
+    // given
+    addIlmBlockAndAlias();
+    final var tmp = PreflightChecks.TMP_PREFIX + DATED;
+    final var writes = new ArrayList<MarkerWrite>();
+    final var spyingTransport =
+        new HookedTransport(
+            client._transport(),
+            "es/indices.put_mapping",
+            request -> {
+              final var put = (PutMappingRequest) request;
+              final var marker = put.meta().get(TmpCopy.Marker.KEY);
+              writes.add(
+                  new MarkerWrite(
+                      put.index().get(0),
+                      marker == null ? null : JSON.readTree(marker.toJson().toString())));
+            });
+
+    // when
+    final var copied = copier(new ElasticsearchClient(spyingTransport)).copy(DATED);
+
+    // then: the temp copy is marked three times, and the marker is gone from the source at the end
+    assertThat(copied).isTrue();
+    assertThat(writes).hasSize(4);
+    assertThat(writes.stream().map(MarkerWrite::index)).containsExactly(tmp, tmp, tmp, DATED);
+    final var created = writes.get(0).marker();
+    final var copyComplete = writes.get(1).marker();
+    final var swapStarted = writes.get(2).marker();
+    assertThat(writes.get(3).marker()).isNull();
+
+    assertThat(created.get(TmpCopy.Marker.SOURCE_NAME).asText()).isEqualTo(DATED);
+    assertThat(created.get(TmpCopy.Marker.BASELINES).size()).isEqualTo(2);
+    assertThat(created.get(TmpCopy.Marker.COPY_COMPLETE).asBoolean()).isFalse();
+    assertThat(created.get(TmpCopy.Marker.SWAP_STARTED).asBoolean()).isFalse();
+    assertThat(created.has(TmpCopy.Marker.ALIASES)).isFalse();
+
+    assertThat(copyComplete.get(TmpCopy.Marker.COPY_COMPLETE).asBoolean()).isTrue();
+    assertThat(copyComplete.get(TmpCopy.Marker.SWAP_STARTED).asBoolean()).isFalse();
+    assertThat(swapStarted.get(TmpCopy.Marker.COPY_COMPLETE).asBoolean()).isTrue();
+    assertThat(swapStarted.get(TmpCopy.Marker.SWAP_STARTED).asBoolean()).isTrue();
+
+    for (final var marker : List.of(copyComplete, swapStarted)) {
+      assertThat(marker.get(TmpCopy.Marker.SOURCE_NAME).asText()).isEqualTo(DATED);
+      assertThat(marker.get(TmpCopy.Marker.BASELINES))
+          .isEqualTo(created.get(TmpCopy.Marker.BASELINES));
+      assertThat(marker.get(TmpCopy.Marker.DOC_COUNT).asLong()).isEqualTo(1);
+      assertThat(marker.get(TmpCopy.Marker.ALIASES).get(ALIAS).get("index_routing").asText())
+          .isEqualTo("r1");
+      assertThat(
+              marker.get(TmpCopy.Marker.BLOCKS).get("index.blocks.read_only_allow_delete").asText())
+          .isEqualTo("true");
+      assertThat(marker.get(TmpCopy.Marker.LIFECYCLE).get("index.lifecycle.name").asText())
+          .isEqualTo(POLICY);
+    }
+  }
+
+  /** Gives the restored index an ILM policy, a block and a hidden routed alias. */
+  private void addIlmBlockAndAlias() throws Exception {
+    final var url = "http://" + elasticsearch.getHttpHostAddress();
+    restore(DATED);
+    http(
+        "PUT",
+        url + "/_ilm/policy/" + POLICY,
+        """
+        {"policy":{"phases":{"delete":{"min_age":"100000d","actions":{"delete":{}}}}}}\
+        """);
+    http(
+        "PUT",
+        url + "/" + DATED + "/_settings",
+        """
+        {"index.lifecycle.name":"%s","index.blocks.read_only_allow_delete":true}\
+        """
+            .formatted(POLICY));
+    http(
+        "POST",
+        url + "/_aliases",
+        """
+        {"actions":[{"add":{"index":"%s","alias":"%s","is_hidden":true,"routing":"r1"}}]}\
+        """
+            .formatted(DATED, ALIAS));
   }
 
   private static IndexCopier copier() {
@@ -264,6 +341,8 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
         .toList();
   }
 
+  private record MarkerWrite(String index, JsonNode marker) {}
+
   /** Runs an action before every request to one endpoint, then sends the request on. */
   private record HookedTransport(
       ElasticsearchTransport delegate, String endpointId, IoAction action)
@@ -276,7 +355,7 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
         final TransportOptions options)
         throws IOException {
       if (endpointId.equals(endpoint.id())) {
-        action.run();
+        action.run(request);
       }
       return delegate.performRequest(request, endpoint, options);
     }
@@ -307,6 +386,6 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
 
   @FunctionalInterface
   private interface IoAction {
-    void run() throws IOException;
+    void run(Object request) throws IOException;
   }
 }
