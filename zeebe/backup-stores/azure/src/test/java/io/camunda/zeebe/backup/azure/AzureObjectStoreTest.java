@@ -22,6 +22,7 @@ import static org.mockito.Mockito.when;
 
 import com.azure.core.http.rest.PagedIterable;
 import com.azure.core.http.rest.Response;
+import com.azure.core.util.BinaryData;
 import com.azure.storage.blob.BlobContainerClient;
 import com.azure.storage.blob.BlobServiceClient;
 import com.azure.storage.blob.batch.BlobBatch;
@@ -257,6 +258,46 @@ final class AzureObjectStoreTest {
     assertThat(target).doesNotExist();
     try (final var remaining = Files.list(dir)) {
       assertThat(remaining).isEmpty();
+    }
+  }
+
+  @Test
+  void shouldEnsureContainerAndUploadBytesOnPut() {
+    // given
+    final var ensureContainer = mock(Runnable.class);
+    final var storeWithHook = new AzureObjectStore(container, batchClient, ensureContainer);
+    final var payload = "hello-azure".getBytes();
+
+    // when
+    storeWithHook.put("a/b", payload);
+
+    // then
+    verify(ensureContainer).run();
+    final var dataCaptor = ArgumentCaptor.forClass(BinaryData.class);
+    verify(container.getBlobClient("a/b")).upload(dataCaptor.capture(), eq(true));
+    assertThat(dataCaptor.getValue().toBytes()).isEqualTo(payload);
+  }
+
+  @Test
+  void shouldDownloadToNestedTargetAndReturnTrueOnGetToFile(@TempDir final Path dir)
+      throws Exception {
+    // given
+    final var target = dir.resolve("nested/dir/target");
+    when(container.getBlobClient("a/b").downloadToFile(anyString(), eq(true)))
+        .thenAnswer(
+            invocation -> {
+              Files.writeString(Path.of(invocation.<String>getArgument(0)), "hello");
+              return null;
+            });
+
+    // when
+    final boolean found = store.getToFile("a/b", target);
+
+    // then
+    assertThat(found).isTrue();
+    assertThat(target).hasContent("hello");
+    try (final var remaining = Files.list(target.getParent())) {
+      assertThat(remaining).containsExactly(target);
     }
   }
 
