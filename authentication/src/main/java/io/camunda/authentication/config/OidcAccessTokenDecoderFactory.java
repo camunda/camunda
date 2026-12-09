@@ -10,12 +10,15 @@ package io.camunda.authentication.config;
 import static com.nimbusds.jose.JOSEObjectType.JWT;
 
 import com.nimbusds.jose.JOSEObjectType;
+import com.nimbusds.jose.jwk.source.JWKSetParseException;
+import com.nimbusds.jose.jwk.source.JWKSetUnavailableException;
 import com.nimbusds.jose.proc.DefaultJOSEObjectTypeVerifier;
 import com.nimbusds.jose.proc.JOSEObjectTypeVerifier;
 import com.nimbusds.jose.proc.SecurityContext;
 import com.nimbusds.jwt.proc.ConfigurableJWTProcessor;
 import com.nimbusds.jwt.proc.DefaultJWTProcessor;
 import com.nimbusds.jwt.proc.JWTProcessor;
+import io.camunda.authentication.exception.IdentityProviderUnavailableException;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +30,7 @@ import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.security.oauth2.jwt.JwtTypeValidator;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 
@@ -89,7 +93,7 @@ public class OidcAccessTokenDecoderFactory {
     final var jwtProcessor =
         createIssuerAwareJwtProcessor(clientRegistrations, additionalJwkSetUrisByIssuer);
     final var jwtValidator = createIssuerAwareJwtValidator(clientRegistrations);
-    return createNimbusJwtDecoder(jwtProcessor, jwtValidator);
+    return wrapJwksRetrievalFailures(createNimbusJwtDecoder(jwtProcessor, jwtValidator));
   }
 
   /**
@@ -139,10 +143,41 @@ public class OidcAccessTokenDecoderFactory {
   public JwtDecoder createAccessTokenDecoder(
       final ClientRegistration clientRegistration, final List<String> additionalJwkSetUris) {
     LOG.debug("Creating JwtDecoder for OIDC Provider {}", clientRegistration.getRegistrationId());
-    LOG.debug("Additional JWK Set URIs: {}", additionalJwkSetUris);
+    LOG.debug(
+        "Additional JWK Set URIs: {}",
+        additionalJwkSetUris == null ? 0 : additionalJwkSetUris.size());
     final var jwtProcessor = createJwtProcessor(clientRegistration, additionalJwkSetUris);
     final var jwtValidator = createJwtValidator(clientRegistration);
-    return createNimbusJwtDecoder(jwtProcessor, jwtValidator);
+    return wrapJwksRetrievalFailures(createNimbusJwtDecoder(jwtProcessor, jwtValidator));
+  }
+
+  /**
+   * Reports a JWK Set retrieval failure (see {@link #isJwksRetrievalFailure}) as {@link
+   * IdentityProviderUnavailableException}; every other failure is rethrown unchanged.
+   */
+  static JwtDecoder wrapJwksRetrievalFailures(final JwtDecoder delegate) {
+    return token -> {
+      try {
+        return delegate.decode(token);
+      } catch (final JwtException ex) {
+        if (isJwksRetrievalFailure(ex.getCause())) {
+          throw new IdentityProviderUnavailableException(
+              "The JWK Set of the identity provider cannot be retrieved", ex.getCause());
+        }
+        throw ex;
+      }
+    };
+  }
+
+  /**
+   * Whether the JWK Set could not be fetched (timeout, I/O error or any HTTP error status), which a
+   * client may retry. As in the Camunda Security Library (ADR-0055), a 4xx counts too: telling a
+   * permanent one apart would mean parsing the message, and a 429 must stay retryable. An
+   * unparsable set does not count, because a retry reads the same answer.
+   */
+  static boolean isJwksRetrievalFailure(final Throwable failure) {
+    return failure instanceof JWKSetUnavailableException
+        && !(failure instanceof JWKSetParseException);
   }
 
   /**
