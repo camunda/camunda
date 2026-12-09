@@ -33,12 +33,12 @@ public final class PolicyUpdateProcessors {
       final KeyGenerator keyGenerator,
       final Writers writers,
       final CommandDistributionBehavior distributionBehavior,
+      final PolicyUpdateBehavior policyUpdateBehavior,
       final Supplier<ScheduledTaskState> scheduledTaskStateFactory,
       final FanoutFactory hubFanoutFactory,
       final EngineConfiguration config) {
     final var policyUpdateState = processingState.getPolicyUpdateState();
     final var commandMapper = new PolicyUpdateCommandMapper(processingState);
-    final var policyUpdateBehavior = new PolicyUpdateBehavior(policyUpdateState, writers.state());
     // only a hub-managed physical tenant reads the feed of Hub
     final var hubPolicy =
         config.isHubManaged()

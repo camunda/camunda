@@ -26,9 +26,8 @@ public class MappingRuleProcessors {
       final CslAuthorizationCheck cslCheck,
       final KeyGenerator keyGenerator,
       final Writers writers,
-      final CommandDistributionBehavior commandDistributionBehavior) {
-    final var policyUpdateBehavior =
-        new PolicyUpdateBehavior(processingState.getPolicyUpdateState(), writers.state());
+      final CommandDistributionBehavior commandDistributionBehavior,
+      final PolicyUpdateBehavior policyUpdateBehavior) {
     final var permissionsBehavior = new PermissionsBehavior(processingState, cslCheck);
     typedRecordProcessors.onCommand(
         ValueType.MAPPING_RULE,
