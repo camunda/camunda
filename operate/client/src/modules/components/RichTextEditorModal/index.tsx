@@ -9,6 +9,7 @@
 import {lazy, Suspense, useEffect, useRef, useState} from 'react';
 import {observer} from 'mobx-react';
 import {beautifyJSON} from 'modules/utils/editor/beautifyJSON';
+import {isValidJSON} from 'modules/utils';
 import {Button, Modal} from '@carbon/react';
 import {Edit, View} from '@carbon/react/icons';
 import {Toolbar} from './styled';
@@ -56,10 +57,12 @@ const RichTextEditorModal: React.FC<Props> = observer(
   }) => {
     const [editedValue, setEditedValue] = useState(value);
     const [isValid, setIsValid] = useState(true);
+    const [hasValidationError, setHasValidationError] = useState(false);
     const [isInEditMode, setIsInEditMode] = useState(!readOnly);
     const editorRef = useRef<EditorFirstParam | null>(null);
 
     useEffect(() => {
+      setHasValidationError(false);
       if (isVisible) {
         setEditedValue(language === 'json' ? beautifyJSON(value) : value);
       } else {
@@ -86,6 +89,7 @@ const RichTextEditorModal: React.FC<Props> = observer(
     const canToggleMode = readOnly && allowModeToggle;
 
     const toggleEditMode = () => {
+      setHasValidationError(false);
       if (!isInEditMode) {
         setIsInEditMode(true);
         return;
@@ -103,11 +107,16 @@ const RichTextEditorModal: React.FC<Props> = observer(
           onClose?.();
         }}
         onRequestSubmit={() => {
-          if (isValid) {
-            onApply?.(JSON.stringify(JSON.parse(editedValue)));
-          } else {
+          if (language === 'json' && !isValidJSON(editedValue)) {
+            setHasValidationError(true);
             editorRef.current?.showMarkers();
+            return;
           }
+          if (!isValid) {
+            editorRef.current?.showMarkers();
+            return;
+          }
+          onApply?.(JSON.stringify(JSON.parse(editedValue)));
         }}
         size="lg"
         primaryButtonText="Apply"
@@ -132,7 +141,10 @@ const RichTextEditorModal: React.FC<Props> = observer(
         <Suspense>
           <RichTextEditor
             value={editedValue}
-            onChange={setEditedValue}
+            onChange={(nextValue) => {
+              setEditedValue(nextValue);
+              setHasValidationError(false);
+            }}
             readOnly={isReadOnly}
             language={language}
             onValidate={setIsValid}
@@ -141,6 +153,9 @@ const RichTextEditorModal: React.FC<Props> = observer(
             }}
           />
         </Suspense>
+        {hasValidationError && (
+          <div role="alert">Enter a valid JSON value.</div>
+        )}
       </Modal>
     );
   },
