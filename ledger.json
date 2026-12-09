@@ -871,5 +871,18 @@
     "last_run": "https://github.com/camunda/camunda/actions/runs/48001916424",
     "updated_at": "2026-12-08T07:26:51Z",
     "cooldown_until": "2026-12-15T07:26:51Z"
+  },
+  "310384ac": {
+    "version": "main",
+    "file": "tests/api/v2/decision-definition/business-rule-task-version-tag-api.spec.ts",
+    "titlePath": [
+      "Business rule task - FEEL version tag expression",
+      "routes two instances to different decision versions without redeployment"
+    ],
+    "last_action": "not_reproduced",
+    "last_reason": "baseline passed all 80 runs; the nightly flake did not reproduce",
+    "last_run": "https://github.com/camunda/camunda/actions/runs/48244070225",
+    "updated_at": "2026-12-09T06:56:52Z",
+    "cooldown_until": "2026-12-12T06:56:52Z"
   }
 }
