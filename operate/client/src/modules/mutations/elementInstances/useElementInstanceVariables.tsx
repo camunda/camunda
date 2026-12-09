@@ -51,7 +51,7 @@ function useElementInstanceVariables(
 
       if (variable.variableKey !== undefined) {
         const savedVariable = await queryClient.fetchQuery({
-          queryKey: ['savedVariable', variable.variableKey],
+          queryKey: queryKeys.variable.saved(variable.variableKey),
           queryFn: async () => {
             const {response, error} = await getVariable(variable.variableKey!);
 
