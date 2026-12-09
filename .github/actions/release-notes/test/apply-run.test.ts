@@ -59,8 +59,8 @@ test('compares the generator plan with the zcl labels and reports it', async (t)
   assert.equal((result.divergence as { issues: { zclOnly: number[] } }).issues.zclOnly[0], 5);
 });
 
-test('real apply is refused until it exists', async (t) => {
-  await assert.rejects(runApply({ inputDir: inputDir(t), dryRun: false, generateOutcome: 'success' }, deps()), /not implemented/);
+test('should refuse a real apply when no writer is wired in', async (t) => {
+  await assert.rejects(runApply({ inputDir: inputDir(t), dryRun: false, generateOutcome: 'success' }, deps()), /needs a writer/);
 });
 
 test('a failed generate step skips the comparison with a warning, not a failure', async (t) => {

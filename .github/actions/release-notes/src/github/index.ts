@@ -31,20 +31,34 @@ export async function retryableStatus(res: Response): Promise<boolean> {
   }
 }
 
-/** The server's own wait, when it names one, else exponential backoff. */
-export function backoffMs(res: Response | null, attempt: number): number {
+/** The server's own wait, when it names one (capped at `retryAfterCapMs`), else
+ *  exponential backoff. */
+export function backoffMs(res: Response | null, attempt: number, retryAfterCapMs = MAX_RETRY_AFTER_MS): number {
   const header = res?.headers.get('retry-after') ?? null;
   const seconds = header === null ? NaN : Number(header);
-  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, retryAfterCapMs);
   return 2 ** attempt * 1000;
 }
 
+/** Write-path tuning for `fetchWithRetry`; reads leave both at their defaults. */
+export interface RetryOptions {
+  /** Raises the wait for a rate limit (403/429) that names no `retry-after`;
+   *  GitHub asks writers to wait at least a minute then. Default 0. */
+  readonly minRateLimitWaitMs?: number;
+  /** Caps a named `retry-after`. Default 60 s, beyond which a read should fail
+   *  rather than hold a runner; writes honour it in full, because requests sent
+   *  while limited can get an integration banned. */
+  readonly retryAfterCapMs?: number;
+}
+
 /** `fetch` with backoff on a throttled or transient failure. Never retries a
- *  non-throttle failure (bare 403, 404) — the caller sees those immediately. */
+ *  non-throttle failure (bare 403, 404) — the caller sees those immediately.
+ *  A `sleepImpl` that throws ends the retries with its error. */
 export async function fetchWithRetry(
   url: string,
   init: RequestInit,
   sleepImpl: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  { minRateLimitWaitMs = 0, retryAfterCapMs = MAX_RETRY_AFTER_MS }: RetryOptions = {},
 ): Promise<Response> {
   for (let attempt = 0; ; attempt++) {
     let res: Response;
@@ -64,7 +78,9 @@ export async function fetchWithRetry(
     if (attempt >= MAX_RETRIES - 1) {
       throw new Error(`GitHub API kept returning HTTP ${res.status} past ${MAX_RETRIES} attempts (${url}).`);
     }
-    await sleepImpl(backoffMs(res, attempt));
+    const unnamedRateLimit = (res.status === 403 || res.status === 429) && res.headers.get('retry-after') === null;
+    const wait = backoffMs(res, attempt, retryAfterCapMs);
+    await sleepImpl(unnamedRateLimit ? Math.max(wait, minRateLimitWaitMs) : wait);
   }
 }
 
@@ -94,9 +110,11 @@ export async function fetchJsonWithRetry<T>(
   }
 }
 
-/** Auth + content-negotiation headers for the plain `GITHUB_TOKEN` every
- *  caller passes in — never a privileged token (this action resolves from
- *  the PR head on `pull_request`). Pass `json: true` for a JSON body. */
+/** Auth + content-negotiation headers for the token the caller passes in.
+ *  The gate and the generator pass the plain `GITHUB_TOKEN` and must never get
+ *  a privileged one (the gate resolves from the PR head on `pull_request`);
+ *  only a real apply, run from the release workflow, gets a token that can
+ *  write labels. Pass `json: true` for a JSON body. */
 export function githubHeaders(token: string, opts: { json?: boolean } = {}): Record<string, string> {
   const headers: Record<string, string> = {
     authorization: `Bearer ${token}`,
