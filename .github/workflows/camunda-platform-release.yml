@@ -1030,7 +1030,8 @@ jobs:
       # 'failure' also when the generated notes are pending, so the Slack
       # notification asks for the manual follow-up.
       releaseBodyUpdateOutcome: ${{ steps.generated-notes.outputs.pending == 'true' && 'failure' || steps.update-github-release-body.outcome }}
-      # 'generator' (no notes, no labels) or 'download' (notes in the run artifact); empty otherwise.
+      # Why the changelog is pending: 'generator' (no usable notes) or 'download'
+      # (notes in the run artifact); empty otherwise.
       changelogPendingReason: ${{ steps.generated-notes.outputs.pending-reason }}
     # Minor releases take more time since a lot of issues are included in the changelog
     timeout-minutes: 30
@@ -1147,21 +1148,14 @@ jobs:
             echo "pending=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          rerun="Do not re-run the workflow's jobs: the release already exists, so the re-run fails and sends a false failure alert."
-          if [ "${GENERATED}" = "true" ]; then
+          # The warning and summary come from "Report pending changelog", after the release is created.
+          if [ "${GENERATED}" != "true" ] || [ "${DOWNLOAD_OUTCOME}" = "success" ]; then
+            # No notes, or downloaded notes without a usable changelog: the generator gave nothing to publish.
+            reason=generator
+          else
             # Generated, but this job could not get the files; release-labels downloads them on its own.
             reason=download
-            message="The release notes for ${RELEASE_VERSION} were generated, but this job could not download them, so the release has a pending body and no CHANGELOG-${RELEASE_VERSION}.md asset. Attach release-body.md as the body and CHANGELOG-${RELEASE_VERSION}.md as the asset by hand, from this run's release-notes-${RELEASE_VERSION} artifact. ${rerun}"
-          else
-            reason=generator
-            message="The release-notes generator produced no changelog for ${RELEASE_VERSION} (see the Release Notes job), so the release has a pending body and no CHANGELOG-${RELEASE_VERSION}.md asset, and the version:${RELEASE_VERSION} labels were not applied. Generate the notes locally, add the body and asset by hand, and apply the labels by running the apply action locally with dry-run=false on the generated labels.json (GENERATOR.md, Running it locally). ${rerun}"
           fi
-          echo "::warning::${message}"
-          {
-            echo "## Changelog missing"
-            echo
-            echo "${message}"
-          } >> "$GITHUB_STEP_SUMMARY"
           echo "pending=true" >> "$GITHUB_OUTPUT"
           echo "pending-reason=${reason}" >> "$GITHUB_OUTPUT"
       - name: Create Artifact Checksums
@@ -1188,6 +1182,7 @@ jobs:
           shopt -u nocasematch # reset it
           echo "result=${PRE_RELEASE}" >> "$GITHUB_OUTPUT"
       - name: Create Github release
+        id: create-github-release
         uses: ncipollo/release-action@e8998be2b17923c3291d578fe182ba04c16fc023
         if: ${{ !inputs.dryRun }}
         with:
@@ -1220,12 +1215,60 @@ jobs:
           tag: ${{ env.RELEASE_TAG }}
       - name: Warn if Github release body update failed
         if: ${{ !inputs.dryRun && steps.update-github-release-body.outcome == 'failure' }}
+        env:
+          GENERATOR_MODE: ${{ needs.release-notes-mode.outputs.generator }}
         run: |
           {
             echo "## Github release body update failed"
             echo
             echo "Release assets were published successfully."
-            echo "The inline release body was not updated; use release asset CHANGELOG-${RELEASE_VERSION}.md as the source changelog."
+            if [ "${GENERATOR_MODE}" = "true" ]; then
+              # CHANGELOG-<v>.md is the full asset, with the internal sections; the body is release-body.md.
+              echo "The inline release body was not updated; set it from release-body.md in this run's release-notes-${RELEASE_VERSION} artifact."
+            else
+              echo "The inline release body was not updated; use release asset CHANGELOG-${RELEASE_VERSION}.md as the source changelog."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+      # Runs last, so it knows whether the release was created and words the
+      # follow-up like the Slack messages (.github/scripts/release-notes-follow-up.sh).
+      - name: Report pending changelog
+        if: ${{ always() && needs.release-notes-mode.outputs.generator == 'true' && steps.generated-notes.outputs.pending == 'true' }}
+        env:
+          REASON: ${{ steps.generated-notes.outputs.pending-reason }}
+          GENERATED: ${{ needs.release-notes.outputs.generated }}
+          CREATE_OUTCOME: ${{ steps.create-github-release.outcome }}
+        run: |
+          v="${RELEASE_VERSION}"
+          labels_workflow="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/workflows/release-notes-labels.yml"
+          if [ "${CREATE_OUTCOME}" = "success" ]; then
+            pending=", so the release has a pending body and no CHANGELOG-${v}.md asset"
+            state=""
+            when="Then"
+            rerun=' If an unrelated job failed (e.g. FOSSA or snyk), re-run only that job with "Re-run job"; "Re-run all jobs" would re-run the Release Notes and Github Release jobs and fail on the existing release.'
+          else
+            pending=""
+            state="The Github Release job did not create the release, so it may not exist yet. "
+            when="Once the release exists,"
+            rerun=""
+          fi
+          case "${REASON}" in
+            download)
+              message="The release notes for ${v} were generated, but this job could not download them${pending}. ${state}${when/Then/Please} attach release-body.md as the body and CHANGELOG-${v}.md as the asset by hand, from this run's release-notes-${v} artifact.${rerun}"
+              ;;
+            *)
+              if [ "${GENERATED}" = "true" ]; then
+                # Notes were uploaded, so release-labels ran on them; it reports the labels itself.
+                message="The release-notes generator produced no usable changelog for ${v} (CHANGELOG-${v}.md or release-body.md missing or empty; see the Release Notes job)${pending}. ${state}${when/Then/Please} add the body and asset by hand (generate them locally, see GENERATOR.md, Running it locally).${rerun}"
+              else
+                message="The release-notes generator produced no changelog for ${v} (see the Release Notes job)${pending}, and the version:${v} labels were not applied. ${state}Run the Release notes labels workflow for ${v} to apply the labels: ${labels_workflow}. ${when} add the body and asset by hand (generate them locally, see GENERATOR.md, Running it locally).${rerun}"
+              fi
+              ;;
+          esac
+          echo "::warning::${message}"
+          {
+            echo "## Changelog missing"
+            echo
+            echo "${message}"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Observe build status
         if: always()
@@ -1244,10 +1287,19 @@ jobs:
   # issue and PR writes only; label events made with it start no other
   # workflows (assign-urgency-to-issue.yml runs on every `labeled`).
   # Non-blocking: a failure warns, the job summary lists what was not
-  # labelled, and labelsFailed puts a line in the Slack success message.
+  # labelled, and labelsFailed puts a line in the Slack messages. The
+  # release-notes-labels.yml workflow re-applies the labels on demand.
   # "Released in" comments stay with add-release-comments-to-issues.yml.
+  #
+  # It needs only the generated notes: the version exists once `release`
+  # succeeded (Maven artifacts are published), so the labels are applied as
+  # soon as the notes exist, even if a later job (docker, github) fails.
+  # Deliberately, so labelling is never lost to an unrelated failure. zcl,
+  # by contrast, ran inside `github`, after the docker jobs. It runs beside
+  # `github`, sharing GITHUB_TOKEN's secondary rate limit, which is harmless
+  # here: on this path `github` makes only a few release API calls.
   release-labels:
-    needs: [release-notes-mode, release-notes, github]
+    needs: [release-notes-mode, release-notes]
     name: Release Notes labels
     runs-on: ubuntu-latest
     permissions:
@@ -1258,9 +1310,10 @@ jobs:
     timeout-minutes: 20
     outputs:
       labelsFailed: ${{ steps.label-outcome.outputs.failed }}
+      # How many items were not labelled; empty when the apply step never reported.
+      labelsNotApplied: ${{ steps.label-outcome.outputs.not-labelled }}
     if: ${{ always() && !cancelled() &&
       needs.release-notes-mode.outputs.generator == 'true' &&
-      needs.github.result == 'success' &&
       needs.release-notes.outputs.generated == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1305,8 +1358,14 @@ jobs:
             echo "### Release Notes labels: ${APPLIED} added" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "failed=true" >> "$GITHUB_OUTPUT"
-            echo "### Release Notes labels: ${APPLY_OUTCOME:-not run} (${APPLIED:-0} added, ${FAILED:-unknown} failed)" >> "$GITHUB_STEP_SUMMARY"
-            echo "::warning::The version:${RELEASE_VERSION} labels were not all applied (${APPLY_OUTCOME:-not run}). Add the missing ones by hand; this job's summary lists them when it got that far."
+            echo "not-labelled=${FAILED}" >> "$GITHUB_OUTPUT"
+            labels_workflow="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/workflows/release-notes-labels.yml"
+            {
+              echo "### Release Notes labels: ${APPLY_OUTCOME:-not run} (${APPLIED:-0} added, ${FAILED:-unknown} failed)"
+              echo
+              echo "Run the [Release notes labels](${labels_workflow}) workflow for ${RELEASE_VERSION}; it labels only what is still missing. The items not labelled are listed above when the apply step got that far."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::The version:${RELEASE_VERSION} labels were not all applied (${APPLY_OUTCOME:-not run}). Run the Release notes labels workflow for ${RELEASE_VERSION} (${labels_workflow}); it labels only what is still missing."
           fi
 
   # This job waits for the existing FOSSA scan (triggered by check-licenses.yml on tag push)
@@ -1415,9 +1474,9 @@ jobs:
   notify-on-success:
     name: Send Slack notification on success
     runs-on: ubuntu-latest
-    # release-labels is only read for the follow-up text; the if: below does
-    # not look at it, so a skipped or failed release-labels changes nothing.
-    needs: [release, github, optimize-docker, camunda-docker, snyk, fossa-release, fossa-release-optimize, release-labels]
+    # The release-notes jobs are only read for the follow-up text; the if:
+    # below does not look at them, so they never change whether it fires.
+    needs: [release, github, optimize-docker, camunda-docker, snyk, fossa-release, fossa-release-optimize, release-notes-mode, release-notes, release-labels]
     # Report release result to C8 always (including dry-runs)
     # Slack notifications are skipped for dry-runs to reduce noise
     if: ${{ always() && (
@@ -1453,6 +1512,7 @@ jobs:
           sparse-checkout: |
             .github/actions/mask-camunda-client-config
             .github/scripts/extract-maven-central-deployment-id.sh
+            .github/scripts/release-notes-follow-up.sh
       - name: Mask Camunda client credentials
         id: mask-camunda-credentials
         continue-on-error: true
@@ -1487,40 +1547,31 @@ jobs:
       - name: Clear Camunda client secret
         if: always()
         run: echo "ZEEBE_CLIENT_SECRET=" >> "$GITHUB_ENV"
-      # The manual follow-ups for this release, one Slack line each; empty when there are none.
+      # The manual follow-ups for this release, one Slack line each; none
+      # when there is nothing to do. Non-generator releases get only the
+      # legacy body-update line, as before.
       - name: Compose release follow-up
         id: follow-up
+        # A broken script must not cost the notification: it then goes out without follow-ups.
+        continue-on-error: true
         env:
-          BODY_UPDATE_OUTCOME: ${{ needs.github.outputs.releaseBodyUpdateOutcome }}
+          MODE: success
+          RELEASE_RESULT: ${{ needs.release.result }}
+          RELEASE_NOTES_RESULT: ${{ needs.release-notes.result }}
+          GITHUB_RESULT: ${{ needs.github.result }}
+          GENERATOR_MODE: ${{ needs.release-notes-mode.outputs.generator }}
+          GENERATED: ${{ needs.release-notes.outputs.generated }}
           PENDING_REASON: ${{ needs.github.outputs.changelogPendingReason }}
-          # Ran but never reported success (crash, timeout, cancel) counts as failed.
-          LABELS_FAILED: ${{ needs.release-labels.result != 'skipped' && needs.release-labels.outputs.labelsFailed != 'false' }}
-        run: |
-          v="${RELEASE_VERSION}"
-          bt=$(printf '\140') # a backtick, for Slack code spans
-          changelog="${bt}CHANGELOG-${v}.md${bt}"
-          rerun="Do not re-run the workflow jobs: the release already exists, so the re-run fails and sends a false failure alert."
-          lines=()
-          if [ "${PENDING_REASON}" = "generator" ]; then
-            lines+=(":warning: The release-notes generator produced no changelog, so the GitHub release has a pending body and no ${changelog} asset, and the ${bt}version:${v}${bt} labels were not applied. This is non-blocking; release artifacts were published. Please add the changelog asset and the release body manually, and apply the labels by running the apply action locally with dry-run=false (see GENERATOR.md, Running it locally). ${rerun}")
-          elif [ "${PENDING_REASON}" = "download" ]; then
-            lines+=(":warning: The release notes were generated, but the Github Release job could not download them, so the GitHub release has a pending body and no ${changelog} asset. This is non-blocking; release artifacts were published. Please attach ${bt}release-body.md${bt} as the body and ${changelog} as the asset manually, from this run's ${bt}release-notes-${v}${bt} artifact. ${rerun}")
-          elif [ "${BODY_UPDATE_OUTCOME}" = "failure" ]; then
-            lines+=(":warning: GitHub release body update failed due to size/API constraints. This is non-blocking; release artifacts were published. Please update release notes manually using ${changelog} from release assets.")
-          fi
-          if [ "${LABELS_FAILED}" = "true" ]; then
-            lines+=(":warning: ${bt}version:${v}${bt} labels were not (fully) applied, see the Release Notes labels job.")
-          fi
-          if [ "${#lines[@]}" -eq 0 ]; then
-            echo "needed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          text="${lines[0]}"
-          for line in "${lines[@]:1}"; do text="${text}\n${line}"; done
-          echo "needed=true" >> "$GITHUB_OUTPUT"
-          echo "text=${text}" >> "$GITHUB_OUTPUT"
+          BODY_UPDATE_OUTCOME: ${{ needs.github.outputs.releaseBodyUpdateOutcome }}
+          LABELS_FAILED: ${{ needs.release-labels.outputs.labelsFailed }}
+          LABELS_NOT_APPLIED: ${{ needs.release-labels.outputs.labelsNotApplied }}
+        run: .github/scripts/release-notes-follow-up.sh
+      # If the compose step broke, fall back to the pre-cutover rule and text, so a
+      # zcl release with a failed body update still gets its follow-up.
       - name: Send success Slack notification
-        if: ${{ !inputs.dryRun && !inputs.releaseProcessDryRun && steps.follow-up.outputs.needed != 'true' }}
+        if: ${{ !inputs.dryRun && !inputs.releaseProcessDryRun && (
+          (steps.follow-up.outcome == 'success' && steps.follow-up.outputs.needed != 'true') ||
+          (steps.follow-up.outcome != 'success' && needs.github.outputs.releaseBodyUpdateOutcome != 'failure')) }}
         uses: slackapi/slack-github-action@0d95c9a7becc1e6e297d76df9bc735c44f4cbcbc # v3.0.5
         with:
           webhook: ${{ steps.secrets.outputs.SLACK_TOPMONOREPORELEASE_WEBHOOK_URL }}
@@ -1540,7 +1591,9 @@ jobs:
             }
 
       - name: Send success Slack notification with manual follow-up
-        if: ${{ !inputs.dryRun && !inputs.releaseProcessDryRun && steps.follow-up.outputs.needed == 'true' }}
+        if: ${{ !inputs.dryRun && !inputs.releaseProcessDryRun && (
+          (steps.follow-up.outcome == 'success' && steps.follow-up.outputs.needed == 'true') ||
+          (steps.follow-up.outcome != 'success' && needs.github.outputs.releaseBodyUpdateOutcome == 'failure')) }}
         uses: slackapi/slack-github-action@0d95c9a7becc1e6e297d76df9bc735c44f4cbcbc # v3.0.5
         with:
           webhook: ${{ steps.secrets.outputs.SLACK_TOPMONOREPORELEASE_WEBHOOK_URL }}
@@ -1560,7 +1613,7 @@ jobs:
                   "type": "section",
                   "text": {
                     "type": "mrkdwn",
-                    "text": "${{ steps.follow-up.outputs.text }}"
+                    "text": "${{ steps.follow-up.outcome == 'success' && steps.follow-up.outputs.text || format(':warning: GitHub release body update failed due to size/API constraints. This is non-blocking; release artifacts were published. Please update release notes manually using `CHANGELOG-{0}.md` from release assets.', inputs.releaseVersion) }}"
                   }
                 }
               ]
@@ -1569,7 +1622,11 @@ jobs:
   notify-if-failed:
     name: Send Slack notification on failure
     runs-on: ubuntu-latest
-    needs: [release, github, optimize-docker, camunda-docker, snyk, fossa-release, fossa-release-optimize]
+    # The release-notes jobs are only read for the follow-up lines; the if:
+    # below does not look at them, so it fires under the same conditions as
+    # before. On 8.10 patches it now also waits for release-notes and
+    # release-labels to finish; on other versions those jobs are skipped.
+    needs: [release, github, optimize-docker, camunda-docker, snyk, fossa-release, fossa-release-optimize, release-notes-mode, release-notes, release-labels]
     # Report release result to C8 always (including dry-runs)
     # Slack notifications are skipped for dry-runs to reduce noise
     if: ${{ always() && (
@@ -1606,6 +1663,7 @@ jobs:
           sparse-checkout: |
             .github/actions/mask-camunda-client-config
             .github/scripts/extract-maven-central-deployment-id.sh
+            .github/scripts/release-notes-follow-up.sh
 
       - name: Mask Camunda client credentials
         id: mask-camunda-credentials
@@ -1642,6 +1700,23 @@ jobs:
       - name: Clear Camunda client secret
         if: always()
         run: echo "ZEEBE_CLIENT_SECRET=" >> "$GITHUB_ENV"
+      # Release-notes follow-ups (missing changelog or labels) for the failure
+      # message, each behind a literal \n; empty for non-generator releases.
+      - name: Compose release follow-up
+        id: label-follow-up
+        # A broken script must not cost the notification: it then goes out without follow-ups.
+        continue-on-error: true
+        env:
+          MODE: failure
+          RELEASE_RESULT: ${{ needs.release.result }}
+          RELEASE_NOTES_RESULT: ${{ needs.release-notes.result }}
+          GITHUB_RESULT: ${{ needs.github.result }}
+          GENERATOR_MODE: ${{ needs.release-notes-mode.outputs.generator }}
+          GENERATED: ${{ needs.release-notes.outputs.generated }}
+          PENDING_REASON: ${{ needs.github.outputs.changelogPendingReason }}
+          LABELS_FAILED: ${{ needs.release-labels.outputs.labelsFailed }}
+          LABELS_NOT_APPLIED: ${{ needs.release-labels.outputs.labelsNotApplied }}
+        run: .github/scripts/release-notes-follow-up.sh
       - name: Send failure Slack notification
         if: ${{ !inputs.dryRun && !inputs.releaseProcessDryRun }}
         uses: slackapi/slack-github-action@0d95c9a7becc1e6e297d76df9bc735c44f4cbcbc # v3.0.5
@@ -1663,7 +1738,7 @@ jobs:
                   "type": "section",
                   "text": {
                     "type": "mrkdwn",
-                    "text": "Please check this <https://github.com/camunda/camunda/actions/runs/${{ github.run_id }}|GHA workflow run>."
+                    "text": "Please check this <https://github.com/camunda/camunda/actions/runs/${{ github.run_id }}|GHA workflow run>.${{ steps.label-follow-up.outputs.line }}"
                   }
                 }
               ]

@@ -3359,6 +3359,8 @@ jobs:
         run: bats .github/scripts/nightly-fix-release-backport.bats
       - name: Run flaky and failed test summary tests
         run: bats .github/scripts/test-stats-summary/summary.bats
+      - name: Run release-notes follow-up tests
+        run: bats .github/scripts/release-notes-follow-up.bats
       - name: Observe build status
         if: always()
         continue-on-error: true
