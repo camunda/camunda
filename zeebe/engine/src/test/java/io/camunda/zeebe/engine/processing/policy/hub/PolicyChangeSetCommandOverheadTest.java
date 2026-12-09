@@ -20,6 +20,7 @@ import io.camunda.fanout.protocol.model.PolicyMembership;
 import io.camunda.fanout.protocol.model.PolicyRole;
 import io.camunda.fanout.protocol.model.PolicyTenant;
 import io.camunda.fanout.protocol.model.PolicyUpserts;
+import io.camunda.security.api.model.config.AuthenticationMethod;
 import io.camunda.security.validation.ValidationConstants;
 import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.engine.util.RecordToWrite;
@@ -76,7 +77,15 @@ public final class PolicyChangeSetCommandOverheadTest {
           "ROLE", List.of("USER", "CLIENT", "GROUP", "MAPPING_RULE"),
           "GROUP", List.of("USER", "CLIENT", "MAPPING_RULE"));
 
-  @Rule public final EngineRule engine = EngineRule.singlePartition();
+  /**
+   * Users come from the identity provider, as in hub-managed mode, so a user member is not looked
+   * up.
+   */
+  @Rule
+  public final EngineRule engine =
+      EngineRule.singlePartition()
+          .withSecurityConfig(
+              config -> config.getAuthentication().setMethod(AuthenticationMethod.OIDC));
 
   @Rule
   public final RecordingExporterTestWatcher recordingExporterTestWatcher =
@@ -313,13 +322,24 @@ public final class PolicyChangeSetCommandOverheadTest {
         texts.ids("role").stream().map(id -> authorizationKey(id, texts)).toList());
   }
 
-  /** A membership of every type of member in the first entity of every type that has members. */
+  /**
+   * A membership of every type of member in the first entity of every type that has members. A
+   * failing update would not commit, so every member exists: a user or client is not looked up, and
+   * a group, role or mapping rule is the last one of its type in the upserts.
+   */
   private static List<PolicyMembership> memberships(final Texts texts) {
     final var targets =
         Map.of(
             "TENANT", texts.tenantIds().getFirst(),
             "ROLE", texts.ids("role").getFirst(),
             "GROUP", texts.ids("group").getFirst());
+    final var members =
+        Map.of(
+            "USER", texts.text("member"),
+            "CLIENT", texts.text("member"),
+            "GROUP", texts.ids("group").getLast(),
+            "ROLE", texts.ids("role").getLast(),
+            "MAPPING_RULE", texts.ids("rule").getLast());
     return MEMBERSHIP_TARGETS.stream()
         .flatMap(
             target ->
@@ -327,7 +347,7 @@ public final class PolicyChangeSetCommandOverheadTest {
                     .map(
                         memberType ->
                             new PolicyMembership(
-                                target, targets.get(target), memberType, texts.text("member"))))
+                                target, targets.get(target), memberType, members.get(memberType))))
         .toList();
   }
 
