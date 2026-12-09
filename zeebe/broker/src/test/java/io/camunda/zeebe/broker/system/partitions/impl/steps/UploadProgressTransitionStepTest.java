@@ -17,6 +17,7 @@ import static org.mockito.Mockito.when;
 import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.partition.RaftPartition;
 import io.camunda.zeebe.backup.upload.FileUploadProgress;
+import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.backup.upload.UploadedPosition;
 import io.camunda.zeebe.broker.backup.upload.UploadProgressDistributionService;
 import io.camunda.zeebe.broker.backup.upload.UploadProgressMessage;
@@ -176,7 +177,8 @@ final class UploadProgressTransitionStepTest {
   /** Delivers on the service actor and waits until the message has been fully processed. */
   private static void deliver(
       final MessageDelivery delivery, final long term, final UploadedPosition progress) {
-    final var payload = new UploadProgressMessage(term, progress).encode();
+    final var payload =
+        new UploadProgressMessage(term, UploadProgress.NO_CLEAR_POSITION, progress).encode();
     final var processed = new CompletableFuture<Void>();
     delivery.executor().execute(() -> delivery.consumer().accept(payload));
     delivery.executor().execute(() -> processed.complete(null));

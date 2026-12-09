@@ -16,8 +16,18 @@ import java.util.Optional;
  */
 public interface UploadProgress {
 
+  long NO_CLEAR_POSITION = -1L;
+
   /** Returns the latest known uploaded position, or empty if none has been recorded yet. */
   Optional<UploadedPosition> current();
+
+  /**
+   * Returns the position of the latest {@code CLEAR_STATE} command this progress was recorded
+   * after, or {@code -1} if none. Progress is only trustworthy if this is at least the cleared
+   * position stored in the partition state. Call it before {@link #current()} so the returned
+   * position never belongs to a clear newer than the returned progress.
+   */
+  long clearedAtPosition();
 
   /**
    * Advances stored progress monotonically within the same {@code historyId}.
@@ -34,12 +44,24 @@ public interface UploadProgress {
 
   /**
    * Unconditionally replaces the stored progress (for example when a leader switches to a newly
-   * forked backup history).
+   * forked backup history), keeping the current {@link #clearedAtPosition()}.
    */
   void reset(UploadedPosition progress);
 
-  /** Clears both in-memory and persisted progress. */
-  void clear();
+  /**
+   * Drops stored progress and raises {@link #clearedAtPosition()} to {@code clearPosition}. No-op
+   * if {@link #clearedAtPosition()} is already at least {@code clearPosition}, so replaying a clear
+   * never wipes progress recorded after it.
+   */
+  void clearAt(long clearPosition);
+
+  /**
+   * Applies progress replicated from the leader together with the leader's {@code
+   * clearedAtPosition}. Ignored if older than the local {@link #clearedAtPosition()}; replaces the
+   * local progress if newer or on a different {@code historyId}; otherwise {@link #advance
+   * advances} monotonically.
+   */
+  void applyReplicated(UploadedPosition progress, long clearedAtPosition);
 
   /** Returns a no-op {@link UploadProgress} that is always empty. */
   static UploadProgress empty() {
@@ -55,6 +77,11 @@ public interface UploadProgress {
     }
 
     @Override
+    public long clearedAtPosition() {
+      return NO_CLEAR_POSITION;
+    }
+
+    @Override
     public boolean advance(final UploadedPosition progress) {
       return false;
     }
@@ -63,6 +90,9 @@ public interface UploadProgress {
     public void reset(final UploadedPosition progress) {}
 
     @Override
-    public void clear() {}
+    public void clearAt(final long clearPosition) {}
+
+    @Override
+    public void applyReplicated(final UploadedPosition progress, final long clearedAtPosition) {}
   }
 }

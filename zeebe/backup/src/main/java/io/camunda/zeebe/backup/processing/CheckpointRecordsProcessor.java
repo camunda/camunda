@@ -175,6 +175,12 @@ public final class CheckpointRecordsProcessor
             backupManager,
             checkpointStateClearedApplier);
 
+    // Heal local upload progress left behind by a snapshot installed past a STATE_CLEARED event
+    final long lastClearedPosition = checkpointState.getLastClearedPosition();
+    if (lastClearedPosition >= 0L) {
+      uploadProgress.clearAt(lastClearedPosition);
+    }
+
     final long checkpointId = checkpointState.getLatestCheckpointId();
     final var checkpointType = checkpointState.getLatestCheckpointType();
     if (checkpointId != CheckpointState.NO_CHECKPOINT && checkpointType != null) {
@@ -213,7 +219,12 @@ public final class CheckpointRecordsProcessor
               (CheckpointRecord) record.getValue(), record.getTimestamp());
       case DELETED_BACKUP ->
           checkpointBackupDeletedApplier.apply((CheckpointRecord) record.getValue());
-      case STATE_CLEARED -> checkpointStateClearedApplier.applyOnReplay(record.getPosition());
+      case STATE_CLEARED ->
+          // The leader recorded the CLEAR_STATE command position, which is this event's source
+          checkpointStateClearedApplier.apply(
+              record.getSourceRecordPosition() >= 0
+                  ? record.getSourceRecordPosition()
+                  : record.getPosition());
       case IGNORED -> {}
       default ->
           throw new IllegalStateException(

@@ -28,6 +28,9 @@ import io.camunda.zeebe.backup.processing.state.CheckpointState;
 import io.camunda.zeebe.backup.processing.state.DbBackupRangeState;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointMetadataState;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointState;
+import io.camunda.zeebe.backup.upload.FileUploadProgress;
+import io.camunda.zeebe.backup.upload.UploadProgress;
+import io.camunda.zeebe.backup.upload.UploadedPosition;
 import io.camunda.zeebe.db.AccessMetricsConfiguration;
 import io.camunda.zeebe.db.AccessMetricsConfiguration.Kind;
 import io.camunda.zeebe.db.ConsistencyChecksSettings;
@@ -1164,6 +1167,7 @@ final class CheckpointRecordsProcessorTest {
     assertThat(checkpointMetadataState.getCheckpoint(1L)).isNull();
     assertThat(checkpointMetadataState.getCheckpoint(3L)).isNull();
     assertThat(backupRangeState.getAllRanges()).isEmpty();
+    assertThat(state.getLastClearedPosition()).isEqualTo(60L);
 
     // then — STATE_CLEARED follow-up event is written
     assertThat(result.records())
@@ -1220,6 +1224,57 @@ final class CheckpointRecordsProcessorTest {
     assertThat(state.getLatestBackupPosition()).isEqualTo(CheckpointState.NO_CHECKPOINT);
     assertThat(checkpointMetadataState.getCheckpoint(8L)).isNull();
     assertThat(backupRangeState.getAllRanges()).isEmpty();
+    // the leader recorded the CLEAR_STATE command position, i.e. the event's source position
+    assertThat(state.getLastClearedPosition()).isEqualTo(100L);
+  }
+
+  @Test
+  void shouldHealStaleUploadProgressOnInitAfterSnapshotPastStateCleared(
+      @TempDir final Path progressDir) {
+    // given - a snapshot past STATE_CLEARED@500 while the local file predates the clear
+    state.updateLastClearedPosition(500L);
+    final var staleProgress = FileUploadProgress.open(progressDir.resolve("stale"));
+    staleProgress.advance(UploadedPosition.of("hist-old", 10L, 400L, true));
+    // and a replica whose file already reflects the clear
+    final var postClear = UploadedPosition.of("hist-new", 1L, 100L, true);
+    final var currentProgress = FileUploadProgress.open(progressDir.resolve("current"));
+    currentProgress.clearAt(500L);
+    currentProgress.advance(postClear);
+
+    // when
+    initProcessorWith(staleProgress);
+    initProcessorWith(currentProgress);
+
+    // then - stale progress is dropped, post-clear progress is kept
+    assertThat(staleProgress.current()).isEmpty();
+    assertThat(staleProgress.clearedAtPosition()).isEqualTo(500L);
+    assertThat(currentProgress.current()).contains(postClear);
+    assertThat(currentProgress.clearedAtPosition()).isEqualTo(500L);
+  }
+
+  @Test
+  void shouldNotTouchUploadProgressOnInitWhenStateWasNeverCleared(@TempDir final Path progressDir) {
+    // given
+    final var uploadProgress = FileUploadProgress.open(progressDir);
+    final var progress = UploadedPosition.of("hist-1", 10L, 400L, true);
+    uploadProgress.advance(progress);
+
+    // when
+    initProcessorWith(uploadProgress);
+
+    // then
+    assertThat(uploadProgress.current()).contains(progress);
+    assertThat(uploadProgress.clearedAtPosition()).isEqualTo(-1L);
+  }
+
+  private void initProcessorWith(final UploadProgress uploadProgress) {
+    final var context = createContext(executor, zeebedb);
+    final var processorWithProgress =
+        new CheckpointRecordsProcessor(
+            backupManager, context.getMeterRegistry(), true, uploadProgress);
+    processorWithProgress.setScalingInProgressSupplier(scalingInProgress::get);
+    processorWithProgress.setPartitionCountSupplier(dynamicPartitionCount::get);
+    processorWithProgress.init(context);
   }
 
   @Test

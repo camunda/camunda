@@ -115,7 +115,7 @@ final class UploadProgressCompactionIT {
     assertThat(uploadedIndex).isGreaterThan(0L);
     final var uploaded = UploadedPosition.of("history-it-1", uploadedIndex, targetPosition, true);
     assertThat(leaderPartition.getUploadProgress().advance(uploaded)).isTrue();
-    leaderPartition.getUploadProgressBroadcaster().join().broadcast(uploaded);
+    leaderPartition.getUploadProgressBroadcaster().join().broadcastCurrent();
 
     // then - every replica persists UploadProgress outside RocksDB
     await("all replicas receive and persist UploadProgress")

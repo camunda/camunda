@@ -62,7 +62,7 @@ final class CheckpointStateClearedApplierTest {
     checkpointState.setLatestCheckpointInfo(5L, 50L, 5000L, CheckpointType.MANUAL_BACKUP);
 
     // when
-    applier.apply();
+    applier.apply(100L);
 
     // then
     assertThat(checkpointState.getLatestCheckpointId()).isEqualTo(-1L);
@@ -75,7 +75,7 @@ final class CheckpointStateClearedApplierTest {
     checkpointState.setLatestBackupInfo(3L, 30L, 3000L, CheckpointType.SCHEDULED_BACKUP, 20L);
 
     // when
-    applier.apply();
+    applier.apply(100L);
 
     // then
     assertThat(checkpointState.getLatestBackupId()).isEqualTo(-1L);
@@ -93,7 +93,7 @@ final class CheckpointStateClearedApplierTest {
         3L, 300L, 3000L, CheckpointType.SCHEDULED_BACKUP, 200L);
 
     // when
-    applier.apply();
+    applier.apply(100L);
 
     // then
     assertThat(checkpointMetadataState.getCheckpoint(1L)).isNull();
@@ -108,7 +108,7 @@ final class CheckpointStateClearedApplierTest {
     backupRangeState.updateRangeEnd(1L, 3L);
 
     // when
-    applier.apply();
+    applier.apply(100L);
 
     // then
     assertThat(backupRangeState.getAllRanges()).isEmpty();
@@ -129,7 +129,7 @@ final class CheckpointStateClearedApplierTest {
     backupRangeState.updateRangeEnd(5L, 8L);
 
     // when
-    applier.apply();
+    applier.apply(100L);
 
     // then — all state is cleared
     assertThat(checkpointState.getLatestCheckpointId()).isEqualTo(-1L);
@@ -149,7 +149,7 @@ final class CheckpointStateClearedApplierTest {
     // given — state is already empty (no checkpoint, no backup, no metadata, no ranges)
 
     // when — should not throw
-    applier.apply();
+    applier.apply(100L);
 
     // then — state remains in initial/empty state
     assertThat(checkpointState.getLatestCheckpointId()).isEqualTo(-1L);
@@ -172,7 +172,7 @@ final class CheckpointStateClearedApplierTest {
         5L, 500L, 5000L, CheckpointType.MANUAL_BACKUP, 400L);
 
     // when
-    applier.apply();
+    applier.apply(100L);
 
     // then — all ranges and metadata are cleared
     assertThat(backupRangeState.getAllRanges()).isEmpty();
@@ -182,52 +182,63 @@ final class CheckpointStateClearedApplierTest {
   }
 
   @Test
-  void shouldClearDbStateOnReplay() {
+  void shouldRecordLastClearedPositionMonotonically() {
     // given
-    checkpointState.setLatestCheckpointInfo(10L, 100L, 10000L, CheckpointType.MANUAL_BACKUP);
-    checkpointState.setLatestBackupInfo(8L, 80L, 8000L, CheckpointType.SCHEDULED_BACKUP, 70L);
-    checkpointMetadataState.addBackupCheckpoint(
-        8L, 80L, 8000L, CheckpointType.SCHEDULED_BACKUP, 70L);
-    backupRangeState.startNewRange(5L);
-    backupRangeState.updateRangeEnd(5L, 8L);
+    assertThat(checkpointState.getLastClearedPosition()).isEqualTo(-1L);
+    applier.apply(500L);
 
-    // when
-    applier.applyOnReplay(100L);
+    // when - an older clear is replayed again
+    applier.apply(100L);
 
-    // then
-    assertThat(checkpointState.getLatestCheckpointId()).isEqualTo(-1L);
-    assertThat(checkpointState.getLatestCheckpointPosition()).isEqualTo(-1L);
-    assertThat(checkpointState.getLatestBackupId()).isEqualTo(-1L);
-    assertThat(checkpointState.getLatestBackupPosition()).isEqualTo(-1L);
-    assertThat(checkpointMetadataState.getCheckpoint(8L)).isNull();
-    assertThat(backupRangeState.getAllRanges()).isEmpty();
+    // then - the watermark survives and is not reset by clearing state
+    assertThat(checkpointState.getLastClearedPosition()).isEqualTo(500L);
+    applier.apply(900L);
+    assertThat(checkpointState.getLastClearedPosition()).isEqualTo(900L);
   }
 
   @Test
-  void shouldClearPersistedUploadProgressOnApplyAndReplayUpToEventPosition(
+  void shouldPreservePostClearUploadProgressWhenReplayingSameClear(
       @TempDir final Path progressDir) {
+    // given - progress recorded before the clear at 500
     final var uploadProgress = FileUploadProgress.open(progressDir);
     final var applierWithProgress =
         new CheckpointStateClearedApplier(
             checkpointState, checkpointMetadataState, backupRangeState, uploadProgress);
+    uploadProgress.advance(UploadedPosition.of("hist-old", 10L, 400L, true));
 
-    // Leader CLEAR_STATE unconditionally clears persisted and cached upload progress
-    uploadProgress.advance(UploadedPosition.of("hist-old", 10L, 100L, true));
-    applierWithProgress.apply();
+    // when - the clear is applied, then post-clear segments are re-uploaded from index 1
+    applierWithProgress.apply(500L);
     assertThat(uploadProgress.current()).isEmpty();
-    assertThat(FileUploadProgress.open(progressDir).current()).isEmpty();
-
-    // Replay of STATE_CLEARED clears progress recorded at or before eventPosition
-    uploadProgress.advance(UploadedPosition.of("hist-old", 10L, 100L, true));
-    applierWithProgress.applyOnReplay(100L);
-    assertThat(uploadProgress.current()).isEmpty();
-    assertThat(FileUploadProgress.open(progressDir).current()).isEmpty();
-
-    // Replay of an older historical STATE_CLEARED preserves newer post-clear progress
-    final var postClear = UploadedPosition.of("hist-new", 25L, 250L, true);
+    final var postClear = UploadedPosition.of("hist-new", 1L, 100L, true);
     uploadProgress.advance(postClear);
-    applierWithProgress.applyOnReplay(100L);
+    applierWithProgress.apply(500L);
+
+    // then - replaying the same STATE_CLEARED is a no-op for upload progress
     assertThat(uploadProgress.current()).contains(postClear);
-    assertThat(FileUploadProgress.open(progressDir).current()).contains(postClear);
+    assertThat(uploadProgress.clearedAtPosition()).isEqualTo(500L);
+    final var reopened = FileUploadProgress.open(progressDir);
+    assertThat(reopened.current()).contains(postClear);
+    assertThat(reopened.clearedAtPosition()).isEqualTo(500L);
+  }
+
+  @Test
+  void shouldClearUploadProgressOnNewerClear(@TempDir final Path progressDir) {
+    // given
+    final var uploadProgress = FileUploadProgress.open(progressDir);
+    final var applierWithProgress =
+        new CheckpointStateClearedApplier(
+            checkpointState, checkpointMetadataState, backupRangeState, uploadProgress);
+    applierWithProgress.apply(500L);
+    uploadProgress.advance(UploadedPosition.of("hist-new", 1L, 100L, true));
+
+    // when
+    applierWithProgress.apply(900L);
+
+    // then
+    assertThat(uploadProgress.current()).isEmpty();
+    assertThat(uploadProgress.clearedAtPosition()).isEqualTo(900L);
+    final var reopened = FileUploadProgress.open(progressDir);
+    assertThat(reopened.current()).isEmpty();
+    assertThat(reopened.clearedAtPosition()).isEqualTo(900L);
   }
 }

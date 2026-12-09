@@ -7,17 +7,20 @@
  */
 package io.camunda.zeebe.broker.backup.upload;
 
-import io.camunda.zeebe.backup.upload.UploadedPosition;
+import io.camunda.zeebe.backup.upload.UploadProgress;
 
-/** Broadcasts a partition leader's latest {@link UploadedPosition} to follower replicas. */
+/** Broadcasts a partition leader's persisted {@link UploadProgress} to follower replicas. */
 @FunctionalInterface
 public interface UploadProgressBroadcaster {
 
-  /** Sends {@code progress} to the other members of this partition. */
-  void broadcast(UploadedPosition progress);
+  /**
+   * Sends the currently persisted {@link UploadProgress} to the other members of this partition, so
+   * followers never receive progress the leader has not durably stored.
+   */
+  void broadcastCurrent();
 
   /** Returns a no-op broadcaster used when log upload is disabled or on non-leader roles. */
   static UploadProgressBroadcaster noop() {
-    return ignored -> {};
+    return () -> {};
   }
 }

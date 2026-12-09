@@ -67,7 +67,7 @@ public final class CheckpointClearStateProcessor {
     LOG.info("Processing CLEAR_STATE command");
 
     // Apply state mutations (clear all backup runtime state)
-    stateClearedApplier.apply();
+    stateClearedApplier.apply(record.getPosition());
 
     // Append STATE_CLEARED follow-up event
     resultBuilder.appendRecord(

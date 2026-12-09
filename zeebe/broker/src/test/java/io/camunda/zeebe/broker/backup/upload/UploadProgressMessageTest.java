@@ -21,7 +21,7 @@ final class UploadProgressMessageTest {
   void shouldRoundTripContiguousMessageWithPositionPreservingBufferPosition() {
     // given
     final var original =
-        new UploadProgressMessage(7L, UploadedPosition.of("hist-abc-123", 42L, 9001L, true));
+        new UploadProgressMessage(7L, 500L, UploadedPosition.of("hist-abc-123", 42L, 9001L, true));
     final var encoded = original.encode();
     final int initialPos = encoded.position();
 
@@ -37,7 +37,8 @@ final class UploadProgressMessageTest {
   void shouldRoundTripNonContiguousMessageWithoutRecords() {
     // given
     final var original =
-        new UploadProgressMessage(0L, UploadedPosition.withoutRecords("hist-utf8-λ", 1L, false));
+        new UploadProgressMessage(
+            0L, -1L, UploadedPosition.withoutRecords("hist-utf8-λ", 1L, false));
 
     // when
     final var decoded = UploadProgressMessage.decode(original.encode());
@@ -50,7 +51,7 @@ final class UploadProgressMessageTest {
   void shouldRejectTruncatedPayload() {
     // given
     final var valid =
-        new UploadProgressMessage(3L, UploadedPosition.of("hist-1", 10L, 20L, true)).encode();
+        new UploadProgressMessage(3L, 5L, UploadedPosition.of("hist-1", 10L, 20L, true)).encode();
     final var truncated = ByteBuffer.allocate(valid.remaining() - 1);
     truncated.put(valid.array(), 0, valid.remaining() - 1).flip();
 
@@ -63,7 +64,7 @@ final class UploadProgressMessageTest {
   void shouldRejectPayloadWithTrailingBytes() {
     // given
     final var valid =
-        new UploadProgressMessage(3L, UploadedPosition.of("hist-1", 10L, 20L, true)).encode();
+        new UploadProgressMessage(3L, 5L, UploadedPosition.of("hist-1", 10L, 20L, true)).encode();
     final var withTrailing = ByteBuffer.allocate(valid.remaining() + 1);
     withTrailing.put(valid.array(), 0, valid.remaining()).put((byte) 0).flip();
 
@@ -75,7 +76,7 @@ final class UploadProgressMessageTest {
   void shouldRejectUnsupportedVersionAndInvalidFieldValues() {
     // given
     final var base =
-        new UploadProgressMessage(3L, UploadedPosition.of("hist-1", 10L, 20L, true)).encode();
+        new UploadProgressMessage(3L, 5L, UploadedPosition.of("hist-1", 10L, 20L, true)).encode();
 
     final var badVersion = ByteBuffer.wrap(base.array().clone());
     badVersion.put(0, (byte) 2);
@@ -83,21 +84,25 @@ final class UploadProgressMessageTest {
     final var badTerm = ByteBuffer.wrap(base.array().clone()).order(ByteOrder.LITTLE_ENDIAN);
     badTerm.putLong(1, -1L);
 
+    final var badClearedAt = ByteBuffer.wrap(base.array().clone()).order(ByteOrder.LITTLE_ENDIAN);
+    badClearedAt.putLong(9, -2L);
+
     final var badIndex = ByteBuffer.wrap(base.array().clone()).order(ByteOrder.LITTLE_ENDIAN);
-    badIndex.putLong(9, 0L);
+    badIndex.putLong(17, 0L);
 
     final var badPos = ByteBuffer.wrap(base.array().clone()).order(ByteOrder.LITTLE_ENDIAN);
-    badPos.putLong(17, 0L);
+    badPos.putLong(25, 0L);
 
     final var badFlags = ByteBuffer.wrap(base.array().clone());
-    badFlags.put(25, (byte) 0x02);
+    badFlags.put(33, (byte) 0x02);
 
     final var badUtf8 = ByteBuffer.wrap(base.array().clone());
-    badUtf8.put(30, (byte) 0xFF);
+    badUtf8.put(38, (byte) 0xFF);
 
     // when / then
     assertThat(UploadProgressMessage.decode(badVersion)).isEmpty();
     assertThat(UploadProgressMessage.decode(badTerm)).isEmpty();
+    assertThat(UploadProgressMessage.decode(badClearedAt)).isEmpty();
     assertThat(UploadProgressMessage.decode(badIndex)).isEmpty();
     assertThat(UploadProgressMessage.decode(badPos)).isEmpty();
     assertThat(UploadProgressMessage.decode(badFlags)).isEmpty();
@@ -107,7 +112,11 @@ final class UploadProgressMessageTest {
   @Test
   void shouldRejectNegativeTermOnConstruction() {
     // when / then
-    assertThatThrownBy(() -> new UploadProgressMessage(-1L, UploadedPosition.of("h", 1L, 1L, true)))
+    assertThatThrownBy(
+            () -> new UploadProgressMessage(-1L, -1L, UploadedPosition.of("h", 1L, 1L, true)))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(
+            () -> new UploadProgressMessage(1L, -2L, UploadedPosition.of("h", 1L, 1L, true)))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
@@ -115,9 +124,9 @@ final class UploadProgressMessageTest {
   void shouldMeasureHistoryIdLimitInUtf8BytesNotCharacters() {
     // given - 512 two-byte characters are exactly 1024 bytes, 513 are 1026 bytes
     final var atLimit =
-        new UploadProgressMessage(1L, UploadedPosition.of("λ".repeat(512), 1L, 1L, true));
+        new UploadProgressMessage(1L, -1L, UploadedPosition.of("λ".repeat(512), 1L, 1L, true));
     final var aboveLimit =
-        new UploadProgressMessage(1L, UploadedPosition.of("λ".repeat(513), 1L, 1L, true));
+        new UploadProgressMessage(1L, -1L, UploadedPosition.of("λ".repeat(513), 1L, 1L, true));
 
     // when / then
     assertThat(UploadProgressMessage.decode(atLimit.encode())).contains(atLimit);
@@ -140,9 +149,10 @@ final class UploadProgressMessageTest {
   }
 
   private static ByteBuffer encodeWithHistoryBytes(final byte[] historyBytes) {
-    final var buffer = ByteBuffer.allocate(30 + historyBytes.length).order(ByteOrder.LITTLE_ENDIAN);
+    final var buffer = ByteBuffer.allocate(38 + historyBytes.length).order(ByteOrder.LITTLE_ENDIAN);
     buffer.put(UploadProgressMessage.VERSION);
     buffer.putLong(1L);
+    buffer.putLong(-1L);
     buffer.putLong(1L);
     buffer.putLong(1L);
     buffer.put((byte) 1);

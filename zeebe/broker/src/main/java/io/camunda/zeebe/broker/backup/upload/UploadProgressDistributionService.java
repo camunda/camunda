@@ -10,7 +10,6 @@ package io.camunda.zeebe.broker.backup.upload;
 import io.atomix.raft.RaftServer.Role;
 import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.backup.upload.UploadProgress;
-import io.camunda.zeebe.backup.upload.UploadedPosition;
 import io.camunda.zeebe.broker.system.partitions.PartitionMessagingService;
 import io.camunda.zeebe.scheduler.Actor;
 import io.camunda.zeebe.scheduler.ScheduledTimer;
@@ -28,12 +27,11 @@ import org.slf4j.LoggerFactory;
  * One-shot per-role actor replicating a partition's {@link UploadProgress} from the leader to
  * follower replicas over {@link PartitionMessagingService}.
  *
- * <p>On {@link Role#LEADER}, exposes {@link #broadcast(UploadedPosition)} and periodically
- * re-broadcasts the latest known progress so restarted or catching-up followers converge even when
- * no new log entries are arriving. On non-leader roles ({@link Role#FOLLOWER} / {@link
- * Role#CANDIDATE}), subscribes to the tenant- and partition-scoped subject, ignores broadcasts from
- * stale Raft terms, and persists received progress monotonically to {@link UploadProgress} on its
- * own I/O-bound actor thread.
+ * <p>On {@link Role#LEADER}, exposes {@link #broadcastCurrent()} and periodically re-broadcasts the
+ * persisted progress so restarted or catching-up followers converge even when no new log entries
+ * are arriving. On non-leader roles ({@link Role#FOLLOWER} / {@link Role#CANDIDATE}), subscribes to
+ * the tenant- and partition-scoped subject, ignores broadcasts from stale Raft terms, and applies
+ * received progress via {@link UploadProgress#applyReplicated} on its own I/O-bound actor thread.
  */
 public final class UploadProgressDistributionService extends Actor
     implements UploadProgressBroadcaster {
@@ -118,8 +116,8 @@ public final class UploadProgressDistributionService extends Actor
   @Override
   protected void onActorStarted() {
     if (role == Role.LEADER) {
-      broadcastCurrent();
-      broadcastTimer = actor.runAtFixedRate(distributionInterval, this::broadcastCurrent);
+      sendCurrent();
+      broadcastTimer = actor.runAtFixedRate(distributionInterval, this::sendCurrent);
     } else if (role != Role.INACTIVE) {
       messagingService.subscribe(subject, this::onMessageReceived, actor::run);
       subscribed = true;
@@ -139,21 +137,22 @@ public final class UploadProgressDistributionService extends Actor
   }
 
   @Override
-  public void broadcast(final UploadedPosition progress) {
-    Objects.requireNonNull(progress, "progress");
+  public void broadcastCurrent() {
     if (role != Role.LEADER || actor.isClosed()) {
       return;
     }
-    actor.run(() -> sendProgress(progress));
+    actor.run(this::sendCurrent);
   }
 
-  private void broadcastCurrent() {
-    uploadProgress.current().ifPresent(this::sendProgress);
-  }
-
-  private void sendProgress(final UploadedPosition progress) {
-    final var payload = new UploadProgressMessage(term, progress).encode();
-    messagingService.broadcast(subject, payload);
+  private void sendCurrent() {
+    final long clearedAtPosition = uploadProgress.clearedAtPosition();
+    uploadProgress
+        .current()
+        .ifPresent(
+            progress ->
+                messagingService.broadcast(
+                    subject,
+                    new UploadProgressMessage(term, clearedAtPosition, progress).encode()));
   }
 
   private void onMessageReceived(final ByteBuffer payload) {
@@ -178,7 +177,7 @@ public final class UploadProgressDistributionService extends Actor
     }
     highestSeenTerm = message.term();
     try {
-      uploadProgress.advance(message.progress());
+      uploadProgress.applyReplicated(message.progress(), message.clearedAtPosition());
     } catch (final UncheckedIOException e) {
       throttledWarn.warn(
           "Failed to persist replicated upload progress on partition {}", partitionId, e);

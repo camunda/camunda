@@ -48,28 +48,15 @@ public final class CheckpointStateClearedApplier {
   }
 
   /**
-   * Applies the state clear on leader command processing, clearing all runtime and upload state.
+   * Clears all backup runtime state for the {@code CLEAR_STATE} command at {@code clearPosition}
+   * and records it as a monotonic watermark in both RocksDB and {@link UploadProgress}. Replaying
+   * an older clear never wipes upload progress recorded after a newer clear.
    */
-  public void apply() {
+  public void apply(final long clearPosition) {
     clearDbState();
-    uploadProgress.clear();
-    LOG.info("Backup runtime state has been cleared");
-  }
-
-  /**
-   * Applies a replayed {@code STATE_CLEARED} event at {@code eventPosition}. Clears {@link
-   * UploadProgress} unless it already reflects progress recorded strictly after {@code
-   * eventPosition} (for example when replaying an older reset event after a restart).
-   */
-  public void applyOnReplay(final long eventPosition) {
-    clearDbState();
-    final var current = uploadProgress.current();
-    if (current.isPresent()
-        && (current.get().position().isEmpty()
-            || current.get().position().getAsLong() <= eventPosition)) {
-      uploadProgress.clear();
-    }
-    LOG.info("Backup runtime state has been cleared on replay at position {}", eventPosition);
+    checkpointState.updateLastClearedPosition(clearPosition);
+    uploadProgress.clearAt(clearPosition);
+    LOG.info("Backup runtime state has been cleared at position {}", clearPosition);
   }
 
   private void clearDbState() {
