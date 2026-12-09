@@ -8,7 +8,9 @@
 
 import type {VariableHistoryItem} from '@camunda/camunda-api-zod-schemas/8.11';
 import {HttpResponse} from 'msw';
+import {z} from 'zod';
 import {test, expect} from '#/pw-modules/test-extend';
+import {createDocumentReference} from '#/shared-test-modules/api-mocks/documents';
 import {createProcessInstance} from '#/shared-test-modules/api-mocks/process-instances';
 import {createPaginatedResponse} from '#/shared-test-modules/api-mocks/shared';
 import {createVariable} from '#/shared-test-modules/api-mocks/variables';
@@ -70,18 +72,23 @@ function historyPage(items: VariableHistoryItem[], totalItems = items.length, en
 	});
 }
 
-for (const view of ['Carbon', 'Design System'] as const) {
-	const historyTest = test.extend<{openHistory: () => Promise<void>}>({
-		openHistory: async ({operateProcessInstancePage, operatePreviewProcessInstancePage}, use) => {
-			const instancePage = view === 'Carbon' ? operateProcessInstancePage : operatePreviewProcessInstancePage;
-			await use(async () => {
-				await instancePage.goto(
-					PROCESS_INSTANCE_ID,
-					`/variables?enableVariableHistory=true&variableHistory=${variable.variableKey}`,
-				);
-			});
+for (const [view, documentsRole, selectedAttribute] of [
+	['Carbon', 'button', 'aria-pressed'],
+	['Design System', 'radio', 'aria-checked'],
+] as const) {
+	const historyTest = test.extend<{openVariables: (query?: string) => Promise<void>; openHistory: () => Promise<void>}>(
+		{
+			openVariables: async ({operateProcessInstancePage, operatePreviewProcessInstancePage}, use) => {
+				const instancePage = view === 'Carbon' ? operateProcessInstancePage : operatePreviewProcessInstancePage;
+				await use(async (query = '') => {
+					await instancePage.goto(PROCESS_INSTANCE_ID, `/variables${query}`);
+				});
+			},
+			openHistory: async ({openVariables}, use) => {
+				await use(() => openVariables(`?enableVariableHistory=true&variableHistory=${variable.variableKey}`));
+			},
 		},
-	});
+	);
 
 	historyTest.describe(`${view} variable history recovery`, () => {
 		historyTest.use({handlers: [processInstancePanelErrorBaseHandlers, {scope: 'test'}]});
@@ -95,6 +102,45 @@ for (const view of ['Carbon', 'Design System'] as const) {
 				historyPage([updated, created]),
 			);
 		});
+
+		historyTest(
+			'should return from history to the filtered document and its history button',
+			async ({network, openVariables, page}) => {
+				const document = {...variable, value: JSON.stringify(createDocumentReference())};
+				network.use(
+					mockQueryVariablesEndpoint({
+						schema: z.object({filter: z.object({name: z.object({$like: z.literal('*ord*')})})}),
+						successResponse: HttpResponse.json(createPaginatedResponse({items: [document]})),
+						failureResponse: HttpResponse.json(createPaginatedResponse({items: [createVariable({name: 'amount'})]})),
+					}),
+					mockGetVariableEndpoint({successResponse: HttpResponse.json(document)}),
+				);
+				const search = page.getByRole('searchbox', {name: 'Search variables by name'});
+				const documents = page.getByRole(documentsRole, {name: 'Documents', exact: true});
+				const history = page.getByRole('button', {name: 'View history of order'});
+				const heading = page.getByRole('heading', {name: 'History of order'});
+
+				await openVariables();
+				await search.fill('ord');
+				await expect(page.getByText('order', {exact: true})).toBeVisible();
+				await expect(history).toBeHidden();
+
+				await openVariables('?enableVariableHistory=true');
+				await search.fill('ord');
+				await documents.click();
+				await history.click();
+				await expect(heading).toBeFocused();
+				await expect(page).toHaveURL(/[?&]variableHistory=/);
+				await page.getByRole('button', {name: 'Back to variables'}).click();
+
+				await expect(history).toBeFocused();
+				await expect(search).toHaveValue('ord');
+				await expect(documents).toHaveAttribute(selectedAttribute, 'true');
+				await expect(page).not.toHaveURL(/[?&]variableHistory=/);
+				await page.goBack();
+				await expect(heading).toBeFocused();
+			},
+		);
 
 		historyTest(
 			'should retain the visible order and keyboard focus when sorting fails',
