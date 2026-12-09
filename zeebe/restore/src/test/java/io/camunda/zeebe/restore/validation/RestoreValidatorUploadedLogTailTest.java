@@ -253,6 +253,65 @@ final class RestoreValidatorUploadedLogTailTest {
   }
 
   @Test
+  void shouldProbeTheUploadedLogOfEveryPartitionWhenTheMarkerTimestampsDifferBetweenPartitions()
+      throws IOException {
+    // given - the same marker is taken slightly later on partition 2 than on partition 1, and the
+    // range starts after the backup, so only the marker satisfies it
+    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID), MARKER_TIME), streamingBackup(2));
+    stubPartition(
+        2, metadata(2, Optional.of(CLUSTER_ID), MARKER_TIME.plusMillis(50)), streamingBackup(2));
+    uploadLog(1, HISTORY_ID, MARKER_POSITION);
+    uploadLog(2, HISTORY_ID, MARKER_POSITION);
+    final var validator = new RestoreValidator(2, backupStore, null);
+
+    // when - to is partition 1's marker timestamp
+    final var result =
+        validator.validate(
+            timeRangeRequest(BACKUP_TIME.plusSeconds(1).toString(), MARKER_TIME.toString()));
+
+    // then
+    assertRestoredToMarker(result, 2);
+  }
+
+  @Test
+  void shouldRestoreToTheMarkerWhenTheTimeRangeEndsBetweenTheBackupAndTheCloserMarker()
+      throws IOException {
+    // given
+    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    uploadLog(1, HISTORY_ID, MARKER_POSITION);
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when - the marker is closer to the end of the range than the backup
+    final var result =
+        validator.validate(
+            timeRangeRequest(BACKUP_TIME.toString(), MARKER_TIME.minusSeconds(30).toString()));
+
+    // then
+    assertRestoredToMarker(result, 1);
+  }
+
+  @Test
+  void shouldRestoreToTheMarkerOfAnRdbmsExportedPastTheLastBackupWhenTheRangeEndsAtTheBackup()
+      throws IOException {
+    // given
+    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    uploadLog(1, HISTORY_ID, MARKER_POSITION);
+    final var validator = new RestoreValidator(1, backupStore, partition -> BACKUP_POSITION + 20);
+
+    // when - the backup does not reach the exported position, whatever the end of the range
+    final var result =
+        validator.validate(
+            new RestoreRequest(
+                "default",
+                new TenantRestoreArguments(
+                    new RestoreParameters(List.of(), null, BACKUP_TIME.toString()), "rdbms", true),
+                false));
+
+    // then
+    assertRestoredToMarker(result, 1);
+  }
+
+  @Test
   void shouldNotRestorePastABackupTakenBeforeAScaleUp() throws IOException {
     // given - one partition was backed up, then the group scaled up to two and took a marker
     stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
@@ -393,10 +452,15 @@ final class RestoreValidatorUploadedLogTailTest {
 
   /** A backup, a marker after it, and a range ending at the backup. */
   private static BackupMetadata metadata(final int partitionId, final Optional<String> clusterId) {
+    return metadata(partitionId, clusterId, MARKER_TIME);
+  }
+
+  private static BackupMetadata metadata(
+      final int partitionId, final Optional<String> clusterId, final Instant markerTime) {
     return new BackupMetadata(
         BackupMetadata.VERSION,
         partitionId,
-        MARKER_TIME,
+        markerTime,
         List.of(
             new CheckpointEntry(
                 BACKUP_ID,
@@ -407,7 +471,7 @@ final class RestoreValidatorUploadedLogTailTest {
             new CheckpointEntry(
                 MARKER_ID,
                 MARKER_POSITION,
-                MARKER_TIME,
+                markerTime,
                 CheckpointType.MARKER,
                 OptionalLong.empty())),
         List.of(new RangeEntry(BACKUP_ID, BACKUP_ID)),

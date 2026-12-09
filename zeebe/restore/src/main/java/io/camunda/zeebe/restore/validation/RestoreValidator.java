@@ -18,6 +18,7 @@ import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.common.BackupIdentifierWildcardImpl;
 import io.camunda.zeebe.backup.common.BackupMetadata;
+import io.camunda.zeebe.backup.common.BackupMetadata.CheckpointEntry;
 import io.camunda.zeebe.backup.log.BackupLogException;
 import io.camunda.zeebe.backup.log.BackupLogView;
 import io.camunda.zeebe.dynamic.config.api.ClusterConfigurationManagementRequest.RestoreRequest;
@@ -269,13 +270,15 @@ public final class RestoreValidator
       }
       // Partition 1 resolves the partition count; its metadata and log tail are reused for all.
       final var firstPartition = loadMetadataForPartitions(1, 1, deadline);
-      final var firstPartitionTails = uploadedLogTails(firstPartition, instantTo, deadline);
+      final var firstPartitionTails =
+          uploadedLogTails(firstPartition, instantFrom, instantTo, null, deadline);
       final var restoredPartitionCount =
           timeRangePartitionCount(
               firstPartition, firstPartitionTails, instantFrom, instantTo, deadline);
       final var otherPartitions = loadMetadataForPartitions(2, restoredPartitionCount, deadline);
       final var uploadedLogTails = new HashMap<>(firstPartitionTails);
-      uploadedLogTails.putAll(uploadedLogTails(otherPartitions, instantTo, deadline));
+      uploadedLogTails.putAll(
+          uploadedLogTails(otherPartitions, instantFrom, instantTo, null, deadline));
       final var metadataByPartition =
           Stream.concat(firstPartition.stream(), otherPartitions.stream()).toList();
       final var restorableBackups =
@@ -295,7 +298,8 @@ public final class RestoreValidator
             instantFrom,
             instantTo,
             exportedPositions,
-            uploadedLogTails(metadataByPartition, instantTo, deadline));
+            uploadedLogTails(
+                metadataByPartition, instantFrom, instantTo, exportedPositions, deadline));
     verifyLastBackupsHoldThePartitions(restorableBackups, exportedPositions.size(), deadline);
     return restorableBackups;
   }
@@ -447,15 +451,34 @@ public final class RestoreValidator
    * id, for each partition whose log was uploaded beyond that backup's checkpoint. A marker taken
    * after the backup can be restored up to it. Without an object store, no log is uploaded.
    *
-   * <p>Only partitions with a marker after that backup, taken no later than {@code to}, are read,
-   * as no other restore point depends on the tail, so an unreadable tail cannot fail a request the
+   * <p>Only partitions with a marker after that backup, which the restore may choose, are read, as
+   * no other restore point depends on the tail, so an unreadable tail cannot fail a request the
    * backups alone answer. They are read by a bounded number of virtual threads, as the object store
    * blocks its caller, until {@code deadline}; whatever is still reading then is interrupted.
+   *
+   * @param from the lower time bound of the restore, if any
+   * @param to the target time of the restore, if any
+   * @param exportedPositions the exported position of each partition, if the restore keeps
+   *     secondary storage consistent
    */
   private Map<Integer, UploadedLogTail> uploadedLogTails(
-      final List<BackupMetadata> partitions, final @Nullable Instant to, final Instant deadline) {
+      final List<BackupMetadata> partitions,
+      final @Nullable Instant from,
+      final @Nullable Instant to,
+      final @Nullable Map<Integer, Long> exportedPositions,
+      final Instant deadline) {
     final var withTrailingMarkers =
-        partitions.stream().filter(metadata -> hasTrailingMarker(metadata, to)).toList();
+        partitions.stream()
+            .filter(
+                metadata ->
+                    hasTrailingMarker(
+                        metadata,
+                        from,
+                        to,
+                        exportedPositions == null
+                            ? null
+                            : exportedPositions.get(metadata.partitionId())))
+            .toList();
     if (withTrailingMarkers.isEmpty()) {
       return Map.of();
     }
@@ -496,24 +519,45 @@ public final class RestoreValidator
   }
 
   /**
-   * Whether the partition has a marker after the last backup of its latest range, taken no later
-   * than {@code to}, which only the log uploaded past that backup can restore to.
+   * Whether the partition has a marker after the last backup of its latest range that the restore
+   * may choose, which only the log uploaded past that backup can restore to.
+   *
+   * <p>The restore chooses the checkpoint closest to {@code to}, at or after {@code from}, whose
+   * position reaches {@code exportedPosition}; {@code to} bounds none of them, and the same marker
+   * has a slightly different timestamp on each partition. So the marker is a candidate unless the
+   * last backup itself is already at or after {@code to}, {@code from} and {@code exportedPosition}
+   * and so is at least as close to {@code to} as any later checkpoint.
    */
   @VisibleForTesting
-  static boolean hasTrailingMarker(final BackupMetadata metadata, final @Nullable Instant to) {
+  static boolean hasTrailingMarker(
+      final BackupMetadata metadata,
+      final @Nullable Instant from,
+      final @Nullable Instant to,
+      final @Nullable Long exportedPosition) {
     if (metadata.ranges().isEmpty()) {
       return false;
     }
     final long rangeEndBackupId = metadata.ranges().getLast().end();
+    CheckpointEntry rangeEnd = null;
+    CheckpointEntry next = null;
     for (final var checkpoint : metadata.checkpoints()) {
-      if (checkpoint.checkpointId() <= rangeEndBackupId) {
-        continue;
+      if (checkpoint.checkpointId() == rangeEndBackupId) {
+        rangeEnd = checkpoint;
+      } else if (checkpoint.checkpointId() > rangeEndBackupId) {
+        // the first checkpoint after the backup decides, as later ones are not taken earlier
+        next = checkpoint;
+        break;
       }
-      // the first checkpoint after the backup decides, as later ones are not taken earlier
-      return !checkpoint.checkpointType().shouldCreateBackup()
-          && (to == null || !checkpoint.checkpointTimestamp().isAfter(to));
     }
-    return false;
+    if (rangeEnd == null || next == null || next.checkpointType().shouldCreateBackup()) {
+      return false;
+    }
+    final boolean backupSatisfiesRequest =
+        to != null
+            && !to.isAfter(rangeEnd.checkpointTimestamp())
+            && (from == null || !from.isAfter(rangeEnd.checkpointTimestamp()))
+            && (exportedPosition == null || exportedPosition <= rangeEnd.checkpointPosition());
+    return !backupSatisfiesRequest;
   }
 
   /**
