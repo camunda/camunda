@@ -193,15 +193,18 @@ for (const [view, documentsRole, selectedAttribute] of [
 			async ({network, openHistory, page}) => {
 				network.use(mockGetVariableEndpoint({successResponse: new HttpResponse(null, {status: 500})}));
 				await openHistory();
+				const panel = page.getByRole('region', {name: 'History of order'});
+				const status = panel.getByRole('status', {name: 'Current value'});
+				await expect(status).toHaveText('Loading variable value');
 				await expect(page.getByRole('cell', {name: 'Instance created'})).toBeVisible();
 				await expect(page.getByText("Couldn't load the current variable")).toBeVisible({timeout: 20_000});
 
 				network.use(mockGetVariableEndpoint({successResponse: HttpResponse.json(variable)}));
 				await page.getByRole('button', {name: 'Try again'}).click();
 
-				const panel = page.getByRole('region', {name: 'History of order'});
 				await expect(panel.getByText('Global', {exact: true})).toBeVisible();
 				await expect(panel.getByText('"paid"', {exact: true})).toBeVisible();
+				await expect(status).toBeEmpty();
 				await expect(panel.getByText("Couldn't load the current variable")).not.toBeVisible();
 			},
 		);
