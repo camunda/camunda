@@ -383,9 +383,48 @@ public final class TestStreams {
   }
 
   public void snapshot(final String streamName) {
+    awaitStateCommitted(streamName);
     streamContextMap.get(streamName).snapshot();
     snapshotWasTaken = true;
     LOG.info("Snapshot database for stream {}", streamName);
+  }
+
+  /**
+   * Waits until the processor has committed the state of every record it wrote to the log.
+   *
+   * <p>Exporters are notified when a record is appended to the log, and the test harness exports
+   * from a separate thread, so awaiting an exported record does not imply that the state
+   * transaction belonging to it is committed. A checkpoint taken in between persists state that is
+   * one batch behind the log, and a restart then resumes from that stale state. Production
+   * snapshots wait for the same reason, see {@code AsyncSnapshotDirector}.
+   */
+  private void awaitStateCommitted(final String streamName) {
+    final var streamProcessor = getStreamProcessor(streamName);
+    if (streamProcessor.isClosed()
+        || streamProcessor.getCurrentPhase().join() != StreamProcessor.Phase.PROCESSING) {
+      // A closed, paused, or replaying processor commits nothing else, so the checkpoint reflects
+      // whatever it has committed so far.
+      return;
+    }
+
+    final var lastWrittenPosition = getLogStream(streamName).getLastWrittenPosition();
+    if (lastWrittenPosition < 0) {
+      return;
+    }
+
+    // Both positions only advance once the state was committed, and neither alone covers every
+    // result: a result that writes records advances the written position, while one that writes
+    // nothing still marks its record as processed. Reaching the log's tail means no commit is
+    // pending.
+    Awaitility.await("state of stream %s is committed before the snapshot".formatted(streamName))
+        .atMost(Duration.ofSeconds(15))
+        .pollInterval(Duration.ofMillis(10))
+        .until(
+            () ->
+                Math.max(
+                        streamProcessor.getLastProcessedPositionAsync().join(),
+                        streamProcessor.getLastWrittenPositionAsync().join())
+                    >= lastWrittenPosition);
   }
 
   public void closeProcessor(final String streamName) throws Exception {
