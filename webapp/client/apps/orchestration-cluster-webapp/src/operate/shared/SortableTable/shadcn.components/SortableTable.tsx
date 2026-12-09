@@ -121,6 +121,7 @@ function getDataTableOverrides({
 }) {
 	return cn(
 		hasScrollHandlers && 'h-full',
+		'[&_[data-slot=table-row]:has(+[data-slot=data-table-fill-row])]:border-b-0!',
 		// data-table > div, table-container, table: stretch the empty state to the panel height;
 		// table-header tr: keep the header row at 40px while stretched
 		isEmpty &&
