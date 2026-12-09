@@ -301,7 +301,6 @@ const Processes: React.FC<Props> = ({search}) => {
 							<form onSubmit={handleSubmit} className="flex h-full min-h-0">
 								<AutoSubmit fieldsToSkipTimeout={['tenantId', 'hasRetriesLeft']} />
 								<FilterSidebar
-									hideCollapsedLabel
 									localStorageKey="isProcessesFiltersCollapsed"
 									isResetButtonDisabled={isResetDisabled}
 									onResetClick={clearFilters}
