@@ -125,6 +125,70 @@ test('should skip a test under cooldown and keep hits a green baseline did not r
   assert.equal(cooledDown[0].score, 2);
 });
 
+test('should re-pick a merged fix the nightlies caught flaking again after one night', () => {
+  // given a single re-flake: below the floor a fresh candidate has to clear
+  const dir = nightlyDir([
+    {version: '8.9', cell: 'e2e-v2', runId: '1', createdAt: '2026-11-01T00:00:00Z', tests: [passed]},
+    {version: '8.9', cell: 'e2e-v2', runId: '2', createdAt: '2026-11-02T00:00:00Z', tests: [flaky]},
+  ]);
+  const fp = fingerprint('8.9', FILE, TITLE);
+  const reflaked = {verdict: 're-flaked', nightlies: 4, flaked: 1};
+
+  // when
+  const fresh = pick({reportsDir: dir, now: '2026-11-10T00:00:00Z'});
+  const regressed = pick({
+    reportsDir: dir,
+    ledger: {[fp]: {last_action: 'open_pr', post_merge: reflaked}},
+    now: '2026-11-10T00:00:00Z',
+  });
+  // The agent has already acted on the regression: a run that did not
+  // reproduce it owns the entry now, and its cooldown is not ours to ignore.
+  const acted = pick({
+    reportsDir: dir,
+    ledger: {[fp]: {last_action: 'not_reproduced', post_merge: reflaked}},
+    now: '2026-11-10T00:00:00Z',
+  });
+
+  // then
+  assert.deepEqual(fresh, [], 'one flaky night is not enough on its own');
+  assert.equal(regressed.length, 1);
+  assert.equal(regressed[0].score, 1);
+  assert.equal(regressed[0].regression, true);
+  assert.deepEqual(acted, []);
+});
+
+test('should rank a regression ahead of a louder fresh flake', () => {
+  // given
+  const other = {file: 'tests/operate/filters.spec.ts', title: 'Filter by error'};
+  const dir = nightlyDir([
+    {version: '8.9', cell: 'e2e-v2', runId: '1', createdAt: '2026-11-01T00:00:00Z', tests: [passed]},
+    {version: '8.9', cell: 'e2e-v2', runId: '2', createdAt: '2026-11-02T00:00:00Z', tests: [flaky]},
+    {version: 'main', cell: 'e2e', runId: '3', createdAt: '2026-11-01T00:00:00Z', tests: [passed], opts: other},
+    {version: 'main', cell: 'e2e', runId: '4', createdAt: '2026-11-02T00:00:00Z', tests: [flaky], opts: other},
+    {version: 'main', cell: 'e2e', runId: '5', createdAt: '2026-11-03T00:00:00Z', tests: [flaky], opts: other},
+    {version: 'main', cell: 'e2e', runId: '6', createdAt: '2026-11-04T00:00:00Z', tests: [flaky], opts: other},
+  ]);
+  const fp = fingerprint('8.9', FILE, TITLE);
+
+  // when
+  const candidates = pick({
+    reportsDir: dir,
+    ledger: {
+      [fp]: {last_action: 'open_pr', post_merge: {verdict: 're-flaked'}},
+    },
+    now: '2026-11-10T00:00:00Z',
+  });
+
+  // then
+  assert.deepEqual(
+    candidates.map((c) => [c.version, c.score, c.regression]),
+    [
+      ['8.9', 1, true],
+      ['main', 3, false],
+    ],
+  );
+});
+
 test('should not count an interrupted nightly run as a failure', () => {
   // given
   const dir = nightlyDir([

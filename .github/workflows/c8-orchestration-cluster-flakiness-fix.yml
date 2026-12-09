@@ -294,9 +294,12 @@ jobs:
           {
             echo "### Flaky tests picked"
             echo
-            echo "| version | test | cells | flaky | failed | passed |"
-            echo "|---|---|---|---|---|---|"
-            jq -r '.[] | "| \(.version) | `\(.file)` › \(.titlePath | join(" › ")) | \(.cells | join(", ")) | \(.flaky) | \(.failed) | \(.passed) |"' \
+            # `why` is there for the reader who finds a test dispatched on a
+            # single flaky night: that is a fix of ours the nightlies caught
+            # failing, admitted below the usual floor on purpose.
+            echo "| version | test | cells | flaky | failed | passed | why |"
+            echo "|---|---|---|---|---|---|---|"
+            jq -r '.[] | "| \(.version) | `\(.file)` › \(.titlePath | join(" › ")) | \(.cells | join(", ")) | \(.flaky) | \(.failed) | \(.passed) | \(if .regression then "a merged fix that did not hold" else "" end) |"' \
               "$RUNNER_TEMP/targets.json"
             covered=$(jq -r --rawfile claimed "$RUNNER_TEMP/claimed.txt" '
               ($claimed | split("\n")) as $busy
