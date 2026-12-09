@@ -33,7 +33,7 @@ inputs:
     required: false
     default: ''
   output-dir:
-    description: Directory to write CHANGELOG-<version>.md and the JSON outputs into.
+    description: Directory to write CHANGELOG-<version>.md, release-body.md and the JSON outputs into.
     required: false
     default: '.'
 outputs:
