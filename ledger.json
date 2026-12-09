@@ -884,5 +884,18 @@
     "last_run": "https://github.com/camunda/camunda/actions/runs/48244070225",
     "updated_at": "2026-12-09T06:56:52Z",
     "cooldown_until": "2026-12-12T06:56:52Z"
+  },
+  "759136e0": {
+    "version": "main",
+    "file": "tests/api/v2/element-instance/element-instance-update-api.spec.ts",
+    "titlePath": [
+      "Element Instance Update API",
+      "Update Element Instance - so that process ends with the \"end without extra\" end event"
+    ],
+    "last_action": "not_reproduced",
+    "last_reason": "baseline passed all 80 runs; the nightly flake did not reproduce",
+    "last_run": "https://github.com/camunda/camunda/actions/runs/48244135167",
+    "updated_at": "2026-12-09T06:58:32Z",
+    "cooldown_until": "2026-12-12T06:58:32Z"
   }
 }
