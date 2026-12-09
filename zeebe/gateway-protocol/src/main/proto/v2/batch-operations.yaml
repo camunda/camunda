@@ -613,7 +613,13 @@ components:
         filter:
           allOf:
             - $ref: 'decision-instances.yaml#/components/schemas/DecisionInstanceFilter'
-          description: The decision instance filter.
+          description: |
+            The decision instance filter.
+            A property whose `$in` or `$notIn` list contains `null`, or that has no usable value
+            at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
+            rather than being silently ignored.
+            An empty list next to another operator (for example, `{"$eq": "1", "$in": []}`) is
+            accepted and the empty list is ignored.
         operationReference:
           $ref: 'keys.yaml#/components/schemas/OperationReference'
       required:
@@ -627,7 +633,15 @@ components:
         filter:
           allOf:
             - $ref: 'process-instances.yaml#/components/schemas/ProcessInstanceFilter'
-          description: The process instance filter.
+          description: |
+            The process instance filter.
+            A property whose `$in` or `$notIn` list contains `null`, or that has no usable value
+            at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
+            rather than being silently ignored.
+            An empty list next to another operator (for example, `{"$eq": "1", "$in": []}`) is
+            accepted and the empty list is ignored.
+            This also applies to the properties of each `$or` branch and to the `value` of each
+            `variables` entry.
         operationReference:
           $ref: 'keys.yaml#/components/schemas/OperationReference'
       required:
@@ -644,7 +658,15 @@ components:
         filter:
           allOf:
             - $ref: 'process-instances.yaml#/components/schemas/ProcessInstanceFilter'
-          description: The process instance filter.
+          description: |
+            The process instance filter.
+            A property whose `$in` or `$notIn` list contains `null`, or that has no usable value
+            at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
+            rather than being silently ignored.
+            An empty list next to another operator (for example, `{"$eq": "1", "$in": []}`) is
+            accepted and the empty list is ignored.
+            This also applies to the properties of each `$or` branch and to the `value` of each
+            `variables` entry.
         operationReference:
           $ref: 'keys.yaml#/components/schemas/OperationReference'
       required:
@@ -661,7 +683,15 @@ components:
         filter:
           allOf:
             - $ref: 'process-instances.yaml#/components/schemas/ProcessInstanceFilter'
-          description: The process instance filter.
+          description: |
+            The process instance filter.
+            A property whose `$in` or `$notIn` list contains `null`, or that has no usable value
+            at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
+            rather than being silently ignored.
+            An empty list next to another operator (for example, `{"$eq": "1", "$in": []}`) is
+            accepted and the empty list is ignored.
+            This also applies to the properties of each `$or` branch and to the `value` of each
+            `variables` entry.
         operationReference:
           $ref: 'keys.yaml#/components/schemas/OperationReference'
       required:
@@ -674,7 +704,15 @@ components:
         filter:
           allOf:
             - $ref: 'process-instances.yaml#/components/schemas/ProcessInstanceFilter'
-          description: The process instance filter.
+          description: |
+            The process instance filter.
+            A property whose `$in` or `$notIn` list contains `null`, or that has no usable value
+            at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
+            rather than being silently ignored.
+            An empty list next to another operator (for example, `{"$eq": "1", "$in": []}`) is
+            accepted and the empty list is ignored.
+            This also applies to the properties of each `$or` branch and to the `value` of each
+            `variables` entry.
         migrationPlan:
           allOf:
             - $ref: '#/components/schemas/ProcessInstanceMigrationBatchOperationPlan'
@@ -716,7 +754,15 @@ components:
         filter:
           allOf:
             - $ref: 'process-instances.yaml#/components/schemas/ProcessInstanceFilter'
-          description: The process instance filter.
+          description: |
+            The process instance filter.
+            A property whose `$in` or `$notIn` list contains `null`, or that has no usable value
+            at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
+            rather than being silently ignored.
+            An empty list next to another operator (for example, `{"$eq": "1", "$in": []}`) is
+            accepted and the empty list is ignored.
+            This also applies to the properties of each `$or` branch and to the `value` of each
+            `variables` entry.
         moveInstructions:
           type: array
           items:
@@ -759,7 +805,15 @@ components:
         filter:
           allOf:
             - $ref: 'process-instances.yaml#/components/schemas/ProcessInstanceFilter'
-          description: The process instance filter.
+          description: |
+            The process instance filter.
+            A property whose `$in` or `$notIn` list contains `null`, or that has no usable value
+            at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
+            rather than being silently ignored.
+            An empty list next to another operator (for example, `{"$eq": "1", "$in": []}`) is
+            accepted and the empty list is ignored.
+            This also applies to the properties of each `$or` branch and to the `value` of each
+            `variables` entry.
         operationReference:
           $ref: 'keys.yaml#/components/schemas/OperationReference'
       required:
@@ -773,7 +827,15 @@ components:
         filter:
           allOf:
             - $ref: 'process-instances.yaml#/components/schemas/ProcessInstanceFilter'
-          description: The process instance filter.
+          description: |
+            The process instance filter.
+            A property whose `$in` or `$notIn` list contains `null`, or that has no usable value
+            at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
+            rather than being silently ignored.
+            An empty list next to another operator (for example, `{"$eq": "1", "$in": []}`) is
+            accepted and the empty list is ignored.
+            This also applies to the properties of each `$or` branch and to the `value` of each
+            `variables` entry.
         operationReference:
           $ref: 'keys.yaml#/components/schemas/OperationReference'
       required:

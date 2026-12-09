@@ -4154,6 +4154,225 @@ public class ProcessInstanceControllerTest extends RestControllerTest {
         "{\"$notIn\": [\"1\", null], \"$exists\": true}");
   }
 
+  @ParameterizedTest
+  @MethodSource("variableValuesHoldingNull")
+  void shouldRejectProcessInstanceBatchOperationWhenAVariableValueHoldsNull(
+      final String variableValue) {
+    // given - the mapping drops a list with null, so the variable would not narrow the selection
+    final var request =
+        """
+        {
+          "filter": {
+            "state": "ACTIVE",
+            "variables": [
+              { "name": "selected", "value": %s }
+            ]
+          }
+        }"""
+            .formatted(variableValue);
+
+    // when / then
+    webClient
+        .post()
+        .uri("/v2/process-instances/cancellation")
+        .accept(MediaType.APPLICATION_JSON)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectHeader()
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .expectBody()
+        .json(
+            """
+            {
+                "type":"about:blank",
+                "title":"INVALID_ARGUMENT",
+                "status":400,
+                "detail":"The filter property 'variables[0].value' must not contain null values.",
+                "instance":"/v2/process-instances/cancellation"
+             }""",
+            JsonCompareMode.STRICT);
+  }
+
+  @ParameterizedTest
+  @MethodSource("variableValuesHoldingNull")
+  void shouldRejectProcessInstanceBatchOperationWhenAnOrBranchVariableValueHoldsNull(
+      final String variableValue) {
+    // given - the null drops the list in a branch too, which would widen the batch
+    final var request =
+        """
+        {
+          "filter": {
+            "$or": [
+              { "variables": [
+                { "name": "other", "value": "x" },
+                { "name": "selected", "value": %s }
+              ] }
+            ]
+          }
+        }"""
+            .formatted(variableValue);
+
+    // when / then
+    webClient
+        .post()
+        .uri("/v2/process-instances/cancellation")
+        .accept(MediaType.APPLICATION_JSON)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.detail")
+        .isEqualTo("The filter property 'variables[1].value' must not contain null values.");
+  }
+
+  @ParameterizedTest
+  @MethodSource("variableValuesWithoutUsableOperator")
+  void shouldRejectProcessInstanceBatchOperationWhenAVariableValueHasNoUsableValue(
+      final String variableValue) {
+    // given
+    final var request =
+        """
+        {
+          "filter": {
+            "state": "ACTIVE",
+            "variables": [
+              { "name": "selected", "value": %s }
+            ]
+          }
+        }"""
+            .formatted(variableValue);
+
+    // when / then
+    webClient
+        .post()
+        .uri("/v2/process-instances/cancellation")
+        .accept(MediaType.APPLICATION_JSON)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.detail")
+        .isEqualTo("Variable value must not be null.");
+  }
+
+  @ParameterizedTest
+  @MethodSource("variableValuesWithUsableCondition")
+  void shouldAcceptProcessInstanceBatchOperationWhenAVariableValueHasAUsableCondition(
+      final String variableValue) {
+    // given
+    final var record = new BatchOperationCreationRecord();
+    record.setBatchOperationKey(123L);
+    record.setBatchOperationType(BatchOperationType.CANCEL_PROCESS_INSTANCE);
+    when(processInstanceServices.cancelProcessInstanceBatchOperationWithResult(
+            any(ProcessInstanceFilter.class), any()))
+        .thenReturn(CompletableFuture.completedFuture(record));
+
+    final var request =
+        """
+        {
+          "filter": {
+            "state": "ACTIVE",
+            "variables": [
+              { "name": "selected", "value": %s }
+            ]
+          }
+        }"""
+            .formatted(variableValue);
+
+    // when / then
+    webClient
+        .post()
+        .uri("/v2/process-instances/cancellation")
+        .accept(MediaType.APPLICATION_JSON)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isOk();
+  }
+
+  private static Stream<String> variableValuesWithUsableCondition() {
+    return Stream.of(
+        "\"1\"",
+        "{\"$eq\": \"1\"}",
+        "{\"$in\": [\"1\", \"2\"]}",
+        "{\"$notIn\": [\"1\"]}",
+        "{\"$in\": [\"1\"], \"$notIn\": [\"2\"]}",
+        "{\"$exists\": false}",
+        // an empty list next to another operator cannot be told from an absent one and is dropped
+        "{\"$eq\": \"1\", \"$in\": []}",
+        "{\"$neq\": \"1\", \"$notIn\": []}",
+        "{\"$notIn\": [\"1\"], \"$in\": []}");
+  }
+
+  @ParameterizedTest
+  @MethodSource("variablesWithoutNameOrValue")
+  void shouldRejectProcessInstanceBatchOperationWhenAVariableEntryIsIncomplete(
+      final String variables, final String expectedDetail) {
+    // given - the variable value check leaves a missing name or value to the existing validation
+    final var request =
+        """
+        {
+          "filter": {
+            "state": "ACTIVE",
+            "variables": %s
+          }
+        }"""
+            .formatted(variables);
+
+    // when / then
+    webClient
+        .post()
+        .uri("/v2/process-instances/cancellation")
+        .accept(MediaType.APPLICATION_JSON)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.title")
+        .isEqualTo("INVALID_ARGUMENT")
+        .jsonPath("$.detail")
+        .isEqualTo(expectedDetail);
+  }
+
+  private static Stream<Arguments> variablesWithoutNameOrValue() {
+    return Stream.of(
+        Arguments.of("[{ \"name\": \"selected\" }]", "Variable value must not be null."),
+        Arguments.of("[{ \"value\": \"1\" }]", "Variable name must not be null."),
+        Arguments.of("[{}]", "Variable name must not be null. Variable value must not be null."));
+  }
+
+  private static Stream<String> variableValuesHoldingNull() {
+    return Stream.of(
+        "{\"$in\": [null]}",
+        "{\"$notIn\": [null]}",
+        "{\"$in\": [null], \"$notIn\": []}",
+        "{\"$in\": [null, \"1\"], \"$exists\": true}",
+        "{\"$in\": [null], \"$notIn\": [null]}",
+        "{\"$in\": [], \"$notIn\": [null, \"1\"]}",
+        "{\"$notIn\": [\"1\", null], \"$eq\": \"2\"}",
+        "{\"$notIn\": [null], \"$eq\": \"2\"}",
+        "{\"$in\": [null, \"1\"], \"$neq\": \"2\"}");
+  }
+
+  private static Stream<String> variableValuesWithoutUsableOperator() {
+    return Stream.of(
+        "{}",
+        "{\"$in\": []}",
+        "{\"$notIn\": []}",
+        "{\"$eq\": null}",
+        "{\"$in\": [], \"$notIn\": []}");
+  }
+
   @Test
   void shouldRejectCancelProcessInstanceBatchOperationWithNonCancellableState() {
     // given
