@@ -35,6 +35,7 @@ import org.jspecify.annotations.Nullable;
 final class TestRestorableBackupStore implements BackupStore {
 
   final Map<BackupIdentifier, Backup> backups = new ConcurrentHashMap<>();
+  final Map<BackupIdentifier, Backup> inProgress = new ConcurrentHashMap<>();
   final Map<BackupIdentifier, CompletableFuture<Backup>> waiters = new ConcurrentHashMap<>();
   final Map<Integer, byte[]> metadataByPartition = new ConcurrentHashMap<>();
 
@@ -71,6 +72,28 @@ final class TestRestorableBackupStore implements BackupStore {
     backups.put(saved.id(), saved);
     Optional.ofNullable(waiters.remove(saved.id())).ifPresent(waiter -> waiter.complete(saved));
     return CompletableFuture.completedFuture(null);
+  }
+
+  @Override
+  public CompletableFuture<Void> saveInProgress(final Backup backup) {
+    if (backups.containsKey(backup.id()) || inProgress.putIfAbsent(backup.id(), backup) != null) {
+      return CompletableFuture.failedFuture(
+          new IllegalStateException("A manifest already exists for " + backup.id()));
+    }
+    return CompletableFuture.completedFuture(null);
+  }
+
+  @Override
+  public CompletableFuture<Void> completeInProgress(final Backup backup) {
+    if (!backup.snapshot().namedFiles().isEmpty() || !backup.segments().namedFiles().isEmpty()) {
+      return CompletableFuture.failedFuture(
+          new IllegalArgumentException("Completing " + backup.id() + " must not publish files"));
+    }
+    if (inProgress.remove(backup.id()) == null) {
+      return CompletableFuture.failedFuture(
+          new IllegalStateException("No in-progress manifest for " + backup.id()));
+    }
+    return save(backup);
   }
 
   @Override
@@ -121,7 +144,9 @@ final class TestRestorableBackupStore implements BackupStore {
 
   @Override
   public CompletableFuture<Void> delete(final BackupIdentifier id) {
-    return null;
+    backups.remove(id);
+    inProgress.remove(id);
+    return CompletableFuture.completedFuture(null);
   }
 
   @Override
@@ -137,6 +162,7 @@ final class TestRestorableBackupStore implements BackupStore {
   @Override
   public CompletableFuture<BackupStatusCode> markFailed(
       final BackupIdentifier id, final String failureReason) {
+    inProgress.remove(id);
     Optional.ofNullable(waiters.remove(id))
         .ifPresent(
             waiter ->

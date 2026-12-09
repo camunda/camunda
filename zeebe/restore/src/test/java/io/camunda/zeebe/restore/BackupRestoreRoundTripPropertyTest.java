@@ -7,7 +7,9 @@
  */
 package io.camunda.zeebe.restore;
 
+import static io.camunda.zeebe.backup.management.BackupMetadataSyncer.MAPPER;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.atomix.cluster.BrokerMemberId;
 import io.atomix.cluster.MemberId;
@@ -15,12 +17,33 @@ import io.atomix.primitive.partition.PartitionMetadata;
 import io.atomix.raft.partition.RaftPartition;
 import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.backup.api.Backup;
+import io.camunda.zeebe.backup.api.BackupDescriptor;
+import io.camunda.zeebe.backup.api.InMemoryObjectStore;
+import io.camunda.zeebe.backup.common.BackupCompressionBudget;
+import io.camunda.zeebe.backup.common.BackupCompressor;
 import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
 import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
 import io.camunda.zeebe.backup.common.BackupMetadata;
 import io.camunda.zeebe.backup.common.BackupMetadata.CheckpointEntry;
 import io.camunda.zeebe.backup.common.BackupMetadata.RangeEntry;
 import io.camunda.zeebe.backup.management.BackupService;
+import io.camunda.zeebe.backup.management.StreamingBackupCoordinator;
+import io.camunda.zeebe.backup.management.StreamingBackupSupport;
+import io.camunda.zeebe.backup.upload.BackupFormatGate;
+import io.camunda.zeebe.backup.upload.DeterministicHistorySupplier;
+import io.camunda.zeebe.backup.upload.FileUploadProgress;
+import io.camunda.zeebe.backup.upload.HistorySupplier;
+import io.camunda.zeebe.backup.upload.HistorySupplier.HistoryInfo;
+import io.camunda.zeebe.backup.upload.LogUploadMetrics;
+import io.camunda.zeebe.backup.upload.LogUploader;
+import io.camunda.zeebe.backup.upload.SnapshotArchive;
+import io.camunda.zeebe.backup.upload.SnapshotUploadMetrics;
+import io.camunda.zeebe.backup.upload.SnapshotUploadPolicy;
+import io.camunda.zeebe.backup.upload.SnapshotUploader;
+import io.camunda.zeebe.backup.upload.UploadedPosition;
+import io.camunda.zeebe.dynamic.config.api.ClusterConfigurationManagementRequest.RestoreParameters;
+import io.camunda.zeebe.dynamic.config.api.ClusterConfigurationManagementRequest.RestoreRequest;
+import io.camunda.zeebe.dynamic.config.api.ClusterConfigurationManagementRequest.TenantRestoreArguments;
 import io.camunda.zeebe.dynamic.config.state.PartitionRestore;
 import io.camunda.zeebe.journal.CheckedJournalException.FlushException;
 import io.camunda.zeebe.journal.JournalMetaStore;
@@ -28,7 +51,9 @@ import io.camunda.zeebe.journal.file.SegmentedJournal;
 import io.camunda.zeebe.logstreams.log.LogStreamWriter.WriteFailure;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import io.camunda.zeebe.restore.PartitionRestoreService.BackupValidator;
+import io.camunda.zeebe.restore.validation.RestoreValidator;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
+import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.scheduler.testing.ControlledActorSchedulerExtension;
 import io.camunda.zeebe.snapshots.SnapshotFilesInfo;
 import io.camunda.zeebe.snapshots.impl.FileBasedSnapshotStore;
@@ -38,20 +63,31 @@ import io.camunda.zeebe.util.buffer.DirectBufferWriter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.time.InstantSource;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.stream.Collectors;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
@@ -66,39 +102,55 @@ import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Writes a generated journal with snapshots, compaction and checkpoints, takes a backup at every
- * backup checkpoint, and restores each restore point from every chain of backups the backup
- * metadata considers restorable. The restored journal must equal the original journal up to the
- * restore point, and start early enough for the restored snapshot.
+ * Writes a generated journal of Raft entries with snapshots, compaction, checkpoints and deleted
+ * backups, and backs it up in both layouts at every backup checkpoint: in the legacy layout, which
+ * copies a snapshot and the segments into every backup, and in the streaming layout, which uploads
+ * the log continuously, archives every snapshot and takes backups referring to both. Like a broker
+ * whose log upload interval is set later, the streaming partition can start uploading after some
+ * backups in the legacy layout, which it keeps restoring from.
  *
- * <p>The journal, snapshot store, backup service and restore service are the real ones. The actors
- * run on a controlled scheduler, driven by the test thread, so a run only depends on its seed. The
- * backup store copies a backup's files when saving it, as they are compacted or replaced later.
+ * <p>Every chain of backups the backup metadata of a layout considers restorable is restored, and
+ * every checkpoint is resolved as a time range in both layouts. Each restore is compared with the
+ * original journal, not with the other layout: it must hold the original entries up to the restore
+ * point and start early enough for the snapshot it restored, whose files are the original ones. A
+ * checkpoint both layouts can resolve is resolved alike; a marker after the last backup is only
+ * resolved in the streaming layout, whose uploaded log holds it.
+ *
+ * <p>The journal, snapshot store, backup services, log and snapshot uploaders, restore validation
+ * and restore service are the real ones. The actors run on a controlled scheduler, driven by the
+ * test thread, so a run only depends on its seed. The backup stores copy the files of a legacy
+ * backup when saving it, as they are compacted or replaced later.
  */
 final class BackupRestoreRoundTripPropertyTest {
 
   private static final int PARTITION_ID = 1;
+  // the only partition of the group, which backups and markers record
+  private static final int PARTITION_COUNT = 1;
   private static final int NODE_ID = 1;
   // small enough that segment boundaries fall between checkpoints and compaction deletes segments
   private static final int MAX_SEGMENT_SIZE = 1024;
+  // small enough that an upload writes several segment objects
+  private static final int MAX_UPLOADED_OBJECT_BYTES = 2048;
+  private static final String CLUSTER_ID = "cluster";
+  private static final String TENANT_ID = "tenant";
+  // the history every broker derives, which a marker after a legacy backup is restored from
+  private static final UUID HISTORY_ID =
+      DeterministicHistorySupplier.historyId(CLUSTER_ID, TENANT_ID);
+  private static final HistorySupplier HISTORY =
+      () -> Optional.of(new HistoryInfo(CLUSTER_ID, TENANT_ID, HISTORY_ID, Instant.EPOCH));
 
   @Property(tries = 25)
-  void shouldRestoreTheJournalUpToTheRestorePoint(
-      @ForAll("operations") final List<Operation> operations) throws Exception {
+  void shouldRestoreTheJournalUpToTheRestorePoint(@ForAll("histories") final History history)
+      throws Exception {
     try (final var partition = new BackedUpPartition()) {
       // given
-      operations.forEach(partition::apply);
-      final var restores = partition.restorableChains();
+      history.applyTo(partition);
       Statistics.label("backups").collect(partition.backups().size());
-      Statistics.label("restores").collect(restores.size());
+      Statistics.label("log uploads")
+          .collect(history.logUploadsStartAt() == 0 ? "from the start" : "after legacy backups");
 
-      for (final var restore : restores) {
-        // when
-        final var restored = partition.restore(restore);
-
-        // then
-        assertRestoredUpToTheRestorePoint(partition, restore, restored);
-      }
+      // when - then
+      assertEveryRestorePointRestores(partition);
     }
   }
 
@@ -115,29 +167,14 @@ final class BackupRestoreRoundTripPropertyTest {
   void shouldRestoreABackupWhoseLogStartsRightAfterThePreviousBackup() throws Exception {
     try (final var partition = new BackedUpPartition()) {
       // given
-      List.of(
-              new Append(
-                  List.of(
-                      new Entry(1, 60, true),
-                      new Entry(1, 15, true),
-                      new Entry(1, 40, true),
-                      new Entry(1, 105, true),
-                      new Entry(1, 11, true))),
-              new Append(
-                  List.of(
-                      new Entry(3, 34, true),
-                      new Entry(2, 34, true),
-                      new Entry(2, 10, true),
-                      new Entry(3, 8, true))),
-              new Checkpoint(true),
-              new Append(List.of(new Entry(1, 119, true))))
+      List.of(append(3, 1, 3, 1, 3, 1, 3, 1, 3, 1, 3), backup(), append(1))
           .forEach(partition::apply);
       partition.takeSnapshotPastTheLatestBackup();
-      partition.apply(new Checkpoint(true));
+      partition.apply(backup());
       final var backups = partition.backups();
       assertThat(backups.get(1).firstLogPosition()).isEqualTo(backups.get(0).position() + 1);
       final var restore = new RestoreChain(backups, backups.get(1));
-      assertThat(partition.restorableChains()).contains(restore);
+      assertThat(partition.restorableChains(Layout.LEGACY)).contains(restore);
       final var metadata =
           new BackupMetadata(
               BackupMetadata.VERSION,
@@ -149,7 +186,7 @@ final class BackupRestoreRoundTripPropertyTest {
                           new CheckpointEntry(
                               backup.checkpointId(),
                               backup.position(),
-                              Instant.EPOCH.plusSeconds(backup.checkpointId()),
+                              backup.timestamp(),
                               CheckpointType.SCHEDULED_BACKUP,
                               OptionalLong.of(backup.firstLogPosition())))
                   .toList(),
@@ -159,68 +196,363 @@ final class BackupRestoreRoundTripPropertyTest {
                   .partitions())
           .containsExactly(Map.entry(PARTITION_ID, restore.partitionRestore()));
 
-      // when
-      final var restored = partition.restore(restore);
-
-      // then
-      assertRestoredUpToTheRestorePoint(partition, restore, restored);
+      // when - then
+      assertRestoredUpTo(partition, Layout.LEGACY, restore.partitionRestore(), backups.get(1));
     }
   }
 
-  private static void assertRestoredUpToTheRestorePoint(
-      final BackedUpPartition partition, final RestoreChain restore, final Restored restored) {
-    final var restorePoint = restore.restorePoint();
-    assertThat(restored.entries()).describedAs("restored journal of %s", restore).isNotEmpty();
+  @Example
+  void shouldRestoreBackupsTakenBeforeTheFirstSnapshot() throws Exception {
+    try (final var partition = new BackedUpPartition()) {
+      // given
+      new History(
+              0,
+              List.of(
+                  append(2, 1),
+                  backup(),
+                  append(3),
+                  marker(),
+                  append(1),
+                  backup(),
+                  append(2),
+                  marker()))
+          .applyTo(partition);
+      for (final var layout : Layout.values()) {
+        assertThat(partition.backups())
+            .allSatisfy(
+                backup -> assertThat(partition.descriptor(layout, backup).snapshotId()).isEmpty());
+      }
+
+      // when - then
+      assertEveryRestorePointRestores(partition);
+    }
+  }
+
+  @Example
+  void shouldRestoreAcrossTheSwitchFromLegacyToStreamingBackups() throws Exception {
+    try (final var partition = new BackedUpPartition()) {
+      // given - log uploads start after the third backup
+      new History(
+              7,
+              List.of(
+                  append(2, 1),
+                  backup(),
+                  append(3, 1),
+                  snapshot(1),
+                  backup(),
+                  append(1),
+                  backup(),
+                  append(1, 0),
+                  backup(),
+                  append(0, 2),
+                  marker(),
+                  backup(),
+                  append(1),
+                  marker()))
+          .applyTo(partition);
+      assertThat(partition.backups())
+          .extracting(
+              backup -> partition.descriptor(Layout.STREAMING, backup).historyId().isPresent())
+          .containsExactly(false, false, false, true, true);
+      assertThat(partition.restorableChains(Layout.STREAMING))
+          .describedAs("a chain of legacy and streaming backups")
+          .anySatisfy(
+              chain ->
+                  assertThat(chain.backups())
+                      .extracting(CheckpointRecord::checkpointId)
+                      .contains(3L, 4L));
+
+      // when - then
+      assertEveryRestorePointRestores(partition);
+    }
+  }
+
+  @Example
+  void shouldRestoreEntriesWithoutRecordsBetweenBackups() throws Exception {
+    try (final var partition = new BackedUpPartition()) {
+      // given - configuration entries right after checkpoints, where backups are joined
+      new History(
+              0,
+              List.of(
+                  append(0, 2),
+                  backup(),
+                  append(0, 0, 1),
+                  marker(),
+                  append(0),
+                  backup(),
+                  append(0, 1),
+                  snapshot(0),
+                  compact(),
+                  uploadLog(),
+                  compact(),
+                  backup(),
+                  append(0),
+                  marker(),
+                  append(0)))
+          .applyTo(partition);
+      assertThat(partition.backups())
+          .allSatisfy(
+              backup ->
+                  assertThat(partition.written(backup.index() + 1, backup.index() + 1))
+                      .extracting(JournalEntry::asqn)
+                      .containsExactly(SegmentedJournal.ASQN_IGNORE));
+
+      // when - then
+      assertEveryRestorePointRestores(partition);
+    }
+  }
+
+  @Example
+  void shouldRestoreAMarkerAfterTheLastBackupOnlyFromTheStreamingLayout() throws Exception {
+    try (final var partition = new BackedUpPartition()) {
+      // given
+      new History(0, List.of(append(2), backup(), append(1, 3), marker(), append(1)))
+          .applyTo(partition);
+      final var marker = partition.checkpoints().getLast();
+      final var backup = partition.backups().getLast();
+
+      // when
+      final var legacy = partition.resolveTimeRange(Layout.LEGACY, marker);
+      final var streaming = partition.resolveTimeRange(Layout.STREAMING, marker);
+
+      // then
+      assertThat(legacy).isEmpty();
+      assertThat(streaming).contains(restoreUpTo(marker, backup));
+      assertRestoredUpTo(partition, Layout.STREAMING, streaming.orElseThrow(), marker);
+    }
+  }
+
+  @Example
+  void shouldRestoreAMarkerAfterALegacyBackupFromTheLogUploadedAfterIt() throws Exception {
+    try (final var partition = new BackedUpPartition()) {
+      // given - log uploads start after the backup, which stays in the legacy layout
+      new History(3, List.of(append(2), backup(), append(1, 3), marker(), append(1)))
+          .applyTo(partition);
+      final var marker = partition.checkpoints().getLast();
+      final var backup = partition.backups().getLast();
+      assertThat(partition.descriptor(Layout.STREAMING, backup).historyId()).isEmpty();
+
+      // when
+      final var streaming = partition.resolveTimeRange(Layout.STREAMING, marker);
+
+      // then
+      assertThat(streaming).contains(restoreUpTo(marker, backup));
+      assertRestoredUpTo(partition, Layout.STREAMING, streaming.orElseThrow(), marker);
+    }
+  }
+
+  /**
+   * Restores every chain of backups the backup metadata of a layout considers restorable, and
+   * resolves every checkpoint as a time range from and to its timestamp in both layouts, restoring
+   * what it resolves to unless that was restored already. A checkpoint the legacy layout resolves
+   * is resolved alike in the streaming layout. A marker after the last backup is only resolved in
+   * the streaming layout, and restored unless its uploaded log does not continue that backup; then
+   * the restore fails rather than leave a gap.
+   */
+  private static void assertEveryRestorePointRestores(final BackedUpPartition partition) {
+    final var restored = new EnumMap<Layout, Set<PartitionRestore>>(Layout.class);
+    for (final var layout : Layout.values()) {
+      final var chains = partition.restorableChains(layout);
+      Statistics.label("restorable chains in the " + layout + " layout").collect(chains.size());
+      for (final var chain : chains) {
+        assertRestoredUpTo(partition, layout, chain.partitionRestore(), chain.restorePoint());
+      }
+      restored.put(
+          layout, chains.stream().map(RestoreChain::partitionRestore).collect(Collectors.toSet()));
+    }
+
+    for (final var checkpoint : partition.checkpoints()) {
+      final var legacy = partition.resolveTimeRange(Layout.LEGACY, checkpoint);
+      final var streaming = partition.resolveTimeRange(Layout.STREAMING, checkpoint);
+      if (partition.isMarkerAfterTheLastBackup(checkpoint)) {
+        final var lastBackup = partition.backups().getLast();
+        Statistics.label("time ranges")
+            .collect(
+                partition.uploadedLogContinues(lastBackup)
+                    ? "marker after the last backup"
+                    : "marker after the last backup, not continued by the uploaded log");
+        assertThat(legacy).describedAs("legacy resolution of %s", checkpoint).isEmpty();
+        assertThat(streaming)
+            .describedAs("streaming resolution of %s", checkpoint)
+            .contains(restoreUpTo(checkpoint, lastBackup));
+        if (partition.uploadedLogContinues(lastBackup)) {
+          assertRestoredUpTo(partition, Layout.STREAMING, streaming.orElseThrow(), checkpoint);
+        } else {
+          assertThatThrownBy(() -> partition.restore(Layout.STREAMING, streaming.orElseThrow()))
+              .describedAs("restore of %s without the log after %s", checkpoint, lastBackup)
+              .isInstanceOf(IllegalStateException.class);
+        }
+      } else if (legacy.isPresent()) {
+        Statistics.label("time ranges").collect("resolved in both layouts");
+        assertThat(streaming)
+            .describedAs("streaming resolution of %s", checkpoint)
+            .isEqualTo(legacy);
+        assertThat(legacy.get().checkpointPosition()).hasValue(checkpoint.position());
+        for (final var layout : Layout.values()) {
+          if (!restored.get(layout).contains(legacy.get())) {
+            assertRestoredUpTo(partition, layout, legacy.get(), checkpoint);
+          }
+        }
+      } else if (streaming.isPresent()) {
+        // backups the uploaded log was verified to connect, although a legacy log has a gap
+        Statistics.label("time ranges").collect("resolved in the streaming layout only");
+        assertThat(streaming.get().checkpointPosition()).hasValue(checkpoint.position());
+        if (!restored.get(Layout.STREAMING).contains(streaming.get())) {
+          assertRestoredUpTo(partition, Layout.STREAMING, streaming.get(), checkpoint);
+        }
+      } else {
+        Statistics.label("time ranges").collect("resolved in neither layout");
+      }
+    }
+  }
+
+  private static void assertRestoredUpTo(
+      final BackedUpPartition partition,
+      final Layout layout,
+      final PartitionRestore restore,
+      final CheckpointRecord restorePoint) {
+    final var description =
+        "restore of backups %s in the %s layout up to %s"
+            .formatted(restore.backupIds(), layout, restorePoint);
+    final Restored restored;
+    try {
+      restored = partition.restore(layout, restore);
+    } catch (final Exception e) {
+      throw new AssertionError(
+          "Expected the %s to succeed, but it failed".formatted(description), e);
+    }
+
+    final var snapshotId =
+        partition
+            .descriptor(layout, partition.checkpoint(restore.backupIds().first()))
+            .snapshotId();
+    assertThat(restored.snapshots())
+        .describedAs("restored snapshot files of %s", description)
+        .isEqualTo(snapshotId.map(id -> Map.of(id, partition.snapshotFiles(id))).orElse(Map.of()));
+    final long snapshotIndex = snapshotId.map(partition::snapshotIndex).orElse(0L);
+    assertThat(restored.entries()).describedAs("restored journal of %s", description).isNotEmpty();
+    assertThat(restored.entries().getFirst().index())
+        .describedAs("first restored index of %s", description)
+        .isLessThanOrEqualTo(snapshotIndex + 1);
     assertThat(restored.entries().getLast().index())
-        .describedAs("last restored index of %s", restore)
+        .describedAs("last restored index of %s", description)
         .isEqualTo(restorePoint.index());
     assertThat(restored.entries())
-        .describedAs("restored entries of %s", restore)
+        .describedAs("restored entries of %s", description)
         .containsExactlyElementsOf(
             partition.written(restored.entries().getFirst().index(), restorePoint.index()));
-    final var snapshotIndex = restore.first().snapshotIndex();
-    assertThat(restored.entries().getFirst().index())
-        .describedAs("first restored index of %s", restore)
-        .isLessThanOrEqualTo(snapshotIndex == null ? 1 : snapshotIndex);
-    final var snapshotId = restore.first().snapshotId();
-    assertThat(restored.snapshotIds())
-        .describedAs("restored snapshots of %s", restore)
-        .containsExactlyElementsOf(snapshotId == null ? Set.of() : Set.of(snapshotId));
+  }
+
+  private static PartitionRestore restoreUpTo(
+      final CheckpointRecord restorePoint, final CheckpointRecord lastBackup) {
+    return new PartitionRestore(
+        new TreeSet<>(Set.of(lastBackup.checkpointId())), OptionalLong.of(restorePoint.position()));
   }
 
   @Provide
-  Arbitrary<List<Operation>> operations() {
+  Arbitrary<History> histories() {
     final var entry =
         Combinators.combine(
                 Arbitraries.integers().between(1, 3),
-                Arbitraries.integers().between(8, 120),
                 Arbitraries.frequency(Tuple.of(9, true), Tuple.of(1, false)))
             .as(Entry::new);
     final var append = entry.list().ofMinSize(1).ofMaxSize(8).map(Append::new);
     final var checkpoint =
         Arbitraries.frequency(Tuple.of(2, true), Tuple.of(1, false)).map(Checkpoint::new);
     final var snapshot = Arbitraries.integers().between(0, 10).map(TakeSnapshot::new);
-    final var compact = Arbitraries.just(new Compact());
-    return Arbitraries.frequencyOf(
-            Tuple.of(5, append.map(Operation.class::cast)),
-            Tuple.of(3, checkpoint.map(Operation.class::cast)),
-            Tuple.of(2, snapshot.map(Operation.class::cast)),
-            Tuple.of(1, compact.map(Operation.class::cast)))
-        .list()
-        .ofMaxSize(50)
-        .withSizeDistribution(RandomDistribution.uniform());
+    final var deletion = Arbitraries.integers().between(0, 20).map(DeleteBackup::new);
+    final var operations =
+        Arbitraries.frequencyOf(
+                Tuple.of(10, append.map(Operation.class::cast)),
+                Tuple.of(6, checkpoint.map(Operation.class::cast)),
+                Tuple.of(4, snapshot.map(Operation.class::cast)),
+                Tuple.of(2, Arbitraries.just(compact())),
+                Tuple.of(2, Arbitraries.just(uploadLog())),
+                Tuple.of(1, deletion.map(Operation.class::cast)))
+            .list()
+            .ofMinSize(10)
+            .ofMaxSize(50)
+            .withSizeDistribution(RandomDistribution.uniform());
+    return operations.flatMap(
+        history ->
+            Arbitraries.frequencyOf(
+                    Tuple.of(2, Arbitraries.just(0)),
+                    Tuple.of(1, Arbitraries.integers().between(1, history.size())))
+                .map(logUploadsStartAt -> new History(logUploadsStartAt, history)));
   }
 
-  sealed interface Operation permits Append, Checkpoint, TakeSnapshot, Compact {}
+  /** Appends one entry per value: a batch of that many records, or one without records for 0. */
+  private static Append append(final int... records) {
+    final var entries = new ArrayList<Entry>();
+    for (final var count : records) {
+      entries.add(new Entry(Math.max(count, 1), count > 0));
+    }
+    return new Append(entries);
+  }
+
+  private static Checkpoint backup() {
+    return new Checkpoint(true);
+  }
+
+  private static Checkpoint marker() {
+    return new Checkpoint(false);
+  }
+
+  private static TakeSnapshot snapshot(final int entriesBeforeEnd) {
+    return new TakeSnapshot(entriesBeforeEnd);
+  }
+
+  private static Compact compact() {
+    return new Compact();
+  }
+
+  private static UploadLog uploadLog() {
+    return new UploadLog();
+  }
+
+  /** How a backup is stored. */
+  enum Layout {
+    /** Every backup holds the files of its snapshot and of the segments after it. */
+    LEGACY,
+    /**
+     * Backups taken after log uploads started refer to the uploaded log and an archived snapshot;
+     * those taken before are in the legacy layout.
+     */
+    STREAMING
+  }
+
+  /**
+   * The operations applied to the partition, which starts uploading its log before the operation at
+   * {@code logUploadsStartAt}, or after the last one.
+   */
+  record History(int logUploadsStartAt, List<Operation> operations) {
+
+    void applyTo(final BackedUpPartition partition) {
+      for (int i = 0; i < operations.size(); i++) {
+        if (i == logUploadsStartAt) {
+          partition.startLogUploads();
+        }
+        partition.apply(operations.get(i));
+      }
+      if (logUploadsStartAt == operations.size()) {
+        partition.startLogUploads();
+      }
+      // the periodic upload holds the log up to the end before the partition is lost
+      partition.apply(uploadLog());
+    }
+  }
+
+  sealed interface Operation
+      permits Append, Checkpoint, TakeSnapshot, Compact, UploadLog, DeleteBackup {}
 
   /** Appends entries to the journal. */
   record Append(List<Entry> entries) implements Operation {}
 
   /**
-   * An entry with an application sequence number some positions after the previous one, as a batch
-   * of records takes several, or without one, as Raft's own entries.
+   * A Raft entry: an application entry holding a batch of records, or a configuration entry without
+   * records and thus without an application sequence number.
    */
-  record Entry(int positions, int size, boolean application) {}
+  record Entry(int records, boolean application) {}
 
   /** Appends a checkpoint record and, for a backup checkpoint, takes a backup at it. */
   record Checkpoint(boolean backup) implements Operation {}
@@ -228,31 +560,42 @@ final class BackupRestoreRoundTripPropertyTest {
   /** Takes a snapshot some entries before the end of the journal, capped as in production. */
   record TakeSnapshot(int entriesBeforeEnd) implements Operation {}
 
-  /** Deletes the segments before the latest snapshot. */
+  /** Deletes the segments before the latest snapshot, but none whose log was not uploaded yet. */
   record Compact() implements Operation {}
 
-  /** An entry of a journal. */
+  /** Uploads the log up to its end, as the log uploader does periodically once started. */
+  record UploadLog() implements Operation {}
+
+  /** Deletes one of the backups taken so far, in both layouts. */
+  record DeleteBackup(int backupSelector) implements Operation {}
+
+  /** An entry of a journal, with its serialized Raft entry in hex. */
   record JournalEntry(long index, long asqn, String data) {}
 
-  /** A checkpoint record in the journal; a backup checkpoint carries what its backup holds. */
+  /**
+   * A checkpoint record in the journal; a backup checkpoint carries what its legacy backup holds.
+   */
   record CheckpointRecord(
       long checkpointId,
       long index,
       long position,
       @Nullable Long firstLogPosition,
-      @Nullable String snapshotId,
       @Nullable Long snapshotIndex) {
 
     boolean isBackup() {
       return firstLogPosition != null;
     }
 
+    Instant timestamp() {
+      return Instant.EPOCH.plusSeconds(checkpointId);
+    }
+
     @Override
     public String toString() {
       return isBackup()
-          ? "backup %d at position %d (first log position %d, snapshot index %s)"
-              .formatted(checkpointId, position, firstLogPosition, snapshotIndex)
-          : "marker %d at position %d".formatted(checkpointId, position);
+          ? "backup %d at index %d, position %d (first log position %d, snapshot index %s)"
+              .formatted(checkpointId, index, position, firstLogPosition, snapshotIndex)
+          : "marker %d at index %d, position %d".formatted(checkpointId, index, position);
     }
   }
 
@@ -261,10 +604,6 @@ final class BackupRestoreRoundTripPropertyTest {
    * the backup metadata uses, and the last is the first backup at or after the restore point.
    */
   record RestoreChain(List<CheckpointRecord> backups, CheckpointRecord restorePoint) {
-
-    CheckpointRecord first() {
-      return backups.getFirst();
-    }
 
     PartitionRestore partitionRestore() {
       final var ids = new TreeSet<Long>();
@@ -278,22 +617,57 @@ final class BackupRestoreRoundTripPropertyTest {
     }
   }
 
-  record Restored(List<JournalEntry> entries, Set<String> snapshotIds) {}
+  /**
+   * A restored partition: its journal and the files of its snapshots, by snapshot ID and file name.
+   */
+  record Restored(List<JournalEntry> entries, Map<String, Map<String, String>> snapshots) {}
 
-  /** A partition's journal, snapshot store and backup service, and the backups taken of it. */
+  /**
+   * What the streaming partition uploads once its log uploads started.
+   *
+   * @param uploadStartIndex the index the uploaded log starts at: the checkpoint record of the
+   *     latest backup when uploads started, or the start of the journal
+   */
+  private record LogUploads(
+      LogUploader logUploader,
+      FileUploadProgress uploadProgress,
+      SnapshotUploader snapshotUploader,
+      StreamingBackupCoordinator coordinator,
+      long uploadStartIndex) {
+
+    long uploadedIndex() {
+      return uploadProgress.current().map(UploadedPosition::index).orElse(0L);
+    }
+  }
+
+  /**
+   * A partition's journal and snapshot store, the backup service and store of each layout, the
+   * uploaders of the streaming layout, and the checkpoints taken.
+   */
   private static final class BackedUpPartition implements AutoCloseable {
+    // a streaming backup that waits for the snapshot store's actor is prepared within a few rounds
+    private static final int MAX_PREPARATION_ROUNDS = 100;
+
     private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
     private final ControlledActorSchedulerExtension scheduler =
         new ControlledActorSchedulerExtension();
+    private final ExecutorService preparationWorker = Executors.newSingleThreadExecutor();
+    private final BackupCompressor compressor =
+        BackupCompressor.create(
+            BackupCompressionBudget.withConcurrency(1), () -> null, 1, "round-trip-compressor-");
+    private final InMemoryObjectStore objectStore = new InMemoryObjectStore();
+    private final Map<Layout, TestRestorableBackupStore> backupStores = new EnumMap<>(Layout.class);
+    private final Map<Layout, BackupService> backupServices = new EnumMap<>(Layout.class);
+    private final Map<Layout, BackupMetadataModel> metadata = new EnumMap<>(Layout.class);
     private final Path root;
     private final Path dataDirectory;
-    private final TestRestorableBackupStore backupStore;
     private final SegmentedJournal journal;
     private final FileBasedSnapshotStore snapshotStore;
-    private final BackupService backupService;
     private final TreeMap<Long, JournalEntry> written = new TreeMap<>();
     private final List<CheckpointRecord> checkpoints = new ArrayList<>();
     private final Map<String, Long> snapshotIndexes = new HashMap<>();
+    private final Map<String, Map<String, String>> snapshotFiles = new HashMap<>();
+    private @Nullable LogUploads logUploads;
     private long lastPosition;
     private long lastSnapshotIndex;
     private long checkpointId;
@@ -303,8 +677,6 @@ final class BackupRestoreRoundTripPropertyTest {
       root = Files.createTempDirectory("backup-round-trip");
       try {
         dataDirectory = Files.createDirectories(root.resolve("data"));
-        backupStore =
-            new TestRestorableBackupStore(Files.createDirectories(root.resolve("backup-store")));
         scheduler.beforeEach(null);
         journal =
             SegmentedJournal.builder(meterRegistry)
@@ -321,19 +693,39 @@ final class BackupRestoreRoundTripPropertyTest {
                 path -> SnapshotFilesInfo.none(),
                 meterRegistry);
         await(scheduler.submitActor(snapshotStore));
-        backupService =
-            new BackupService(
-                BrokerMemberId.from(NODE_ID),
-                new PartitionId("raft", PARTITION_ID),
-                backupStore,
-                snapshotStore,
-                dataDirectory,
-                index -> CompletableFuture.completedFuture(journal.getTailSegments(index)),
-                meterRegistry,
-                (context, entries, source) -> Either.left(WriteFailure.CLOSED),
-                null,
-                null);
-        await(scheduler.submitActor(backupService));
+        for (final var layout : Layout.values()) {
+          final var backupStore =
+              new TestRestorableBackupStore(
+                  Files.createDirectories(root.resolve("backup-store-" + layout)));
+          final var streamingSupport =
+              layout == Layout.LEGACY
+                  ? StreamingBackupSupport.disabled()
+                  : new StreamingBackupSupport(
+                      () -> logUploads != null,
+                      HISTORY,
+                      this::coordinator,
+                      () -> CompletableFuture.completedFuture(null));
+          if (layout == Layout.STREAMING) {
+            backupStore.objectStore = objectStore;
+          }
+          final var backupService =
+              new BackupService(
+                  BrokerMemberId.from(NODE_ID),
+                  new PartitionId("raft", PARTITION_ID),
+                  backupStore,
+                  snapshotStore,
+                  dataDirectory,
+                  index -> CompletableFuture.completedFuture(journal.getTailSegments(index)),
+                  meterRegistry,
+                  (context, entries, source) -> Either.left(WriteFailure.CLOSED),
+                  null,
+                  null,
+                  streamingSupport);
+          await(scheduler.submitActor(backupService));
+          backupStores.put(layout, backupStore);
+          backupServices.put(layout, backupService);
+          metadata.put(layout, new BackupMetadataModel(PARTITION_ID));
+        }
       } catch (final Exception e) {
         FileUtil.deleteFolder(root);
         throw e;
@@ -345,20 +737,122 @@ final class BackupRestoreRoundTripPropertyTest {
         case final Append append -> append.entries().forEach(this::append);
         case final Checkpoint checkpoint -> checkpoint(checkpoint.backup());
         case final TakeSnapshot snapshot -> takeSnapshot(snapshot.entriesBeforeEnd());
-        case final Compact ignored -> journal.deleteUntil(lastSnapshotIndex);
+        case final Compact ignored -> compact();
+        case final UploadLog ignored -> uploadLog();
+        case final DeleteBackup deletion -> deleteBackup(deletion.backupSelector());
       }
+    }
+
+    /**
+     * Starts uploading the log from the latest backup's checkpoint record on, as a broker does once
+     * its log upload interval is set, and archiving every snapshot from the latest one on. The next
+     * backup needs an archived snapshot that the uploaded log continues, so the partition takes one
+     * right before that checkpoint record, as late as the snapshot cap allows.
+     */
+    void startLogUploads() {
+      if (logUploads != null) {
+        return;
+      }
+      final var latestBackup = backups().isEmpty() ? null : backups().getLast();
+      final long uploadStartIndex = latestBackup == null ? 0 : latestBackup.index();
+      if (latestBackup != null) {
+        takeSnapshotAt(latestBackup.index() - 1);
+      }
+      try {
+        final var uploadProgress = FileUploadProgress.open(dataDirectory);
+        final var logUploader =
+            new LogUploader(
+                PARTITION_ID,
+                objectStore,
+                journal::openReader,
+                uploadProgress,
+                uploaded -> {},
+                HISTORY,
+                () -> uploadStartIndex,
+                compressor,
+                Files.createDirectories(root.resolve("upload-scratch")),
+                new LogUploadMetrics(meterRegistry, InstantSource.system()),
+                LogUploader.Options.DEFAULT.withMaxObjectBytes(MAX_UPLOADED_OBJECT_BYTES));
+        final var archive = new SnapshotArchive(objectStore);
+        final var snapshotUploader =
+            new SnapshotUploader(
+                PARTITION_ID,
+                archive,
+                HISTORY,
+                BackupFormatGate.alwaysNewLayout(),
+                SnapshotUploadPolicy.uploadEverySnapshot(),
+                Runnable::run,
+                InstantSource.system(),
+                new SnapshotUploadMetrics(meterRegistry, InstantSource.system()));
+        await(snapshotStore.addSnapshotListener(snapshotUploader));
+        snapshotStore.getLatestSnapshot().ifPresent(snapshotUploader::onNewSnapshot);
+        scheduler.workUntilDone();
+        final var coordinator =
+            new StreamingBackupCoordinator(
+                PARTITION_ID,
+                objectStore,
+                archive,
+                snapshotStore,
+                HISTORY,
+                uploadProgress,
+                position -> CompletableFuture.completedFuture(journal.getLastIndex()),
+                target -> CompletableActorFuture.completed(logUploader.uploadUpTo(target)),
+                snapshotUploader,
+                preparationWorker);
+        logUploads =
+            new LogUploads(
+                logUploader, uploadProgress, snapshotUploader, coordinator, uploadStartIndex);
+      } catch (final IOException e) {
+        throw new UncheckedIOException(e);
+      }
+    }
+
+    /**
+     * Whether the uploaded log continues the given backup: it holds the entry after the backup's
+     * checkpoint record, from which a restore continues the backup's journal.
+     */
+    boolean uploadedLogContinues(final CheckpointRecord backup) {
+      return logUploads != null && backup.index() + 1 >= logUploads.uploadStartIndex();
+    }
+
+    List<CheckpointRecord> checkpoints() {
+      return List.copyOf(checkpoints);
     }
 
     List<CheckpointRecord> backups() {
       return checkpoints.stream().filter(CheckpointRecord::isBackup).toList();
     }
 
+    CheckpointRecord checkpoint(final long checkpointId) {
+      return checkpoints.stream()
+          .filter(checkpoint -> checkpoint.checkpointId() == checkpointId)
+          .findFirst()
+          .orElseThrow();
+    }
+
+    BackupDescriptor descriptor(final Layout layout, final CheckpointRecord backup) {
+      return backupStores
+          .get(layout)
+          .backups
+          .get(new BackupIdentifierImpl(NODE_ID, PARTITION_ID, backup.checkpointId()))
+          .descriptor();
+    }
+
+    boolean isMarkerAfterTheLastBackup(final CheckpointRecord checkpoint) {
+      final var backups = backups();
+      return logUploads != null
+          && !checkpoint.isBackup()
+          && !backups.isEmpty()
+          && checkpoint.checkpointId() > backups.getLast().checkpointId();
+    }
+
     /**
      * Every chain of backups that restores a checkpoint, by the rules of the backup metadata: a
-     * backup continues the previous one if its log starts at most one position after it, and a
-     * restore point lies after the second to last backup, or is the only backup itself.
+     * backup continues the previous one if its log starts at most one position after it, or, for a
+     * backup referring to the uploaded log, if that log continues the previous one; and a restore
+     * point lies after the second to last backup, or is the only backup itself.
      */
-    List<RestoreChain> restorableChains() {
+    List<RestoreChain> restorableChains(final Layout layout) {
       final var backups = backups();
       final var chains = new ArrayList<RestoreChain>();
       for (final var restorePoint : checkpoints) {
@@ -371,8 +865,7 @@ final class BackupRestoreRoundTripPropertyTest {
         }
         final var lastIndex = backups.indexOf(last.get());
         for (int first = lastIndex; first >= 0; first--) {
-          if (first < lastIndex
-              && backups.get(first + 1).firstLogPosition() > backups.get(first).position() + 1) {
+          if (first < lastIndex && !continues(layout, backups.get(first), backups.get(first + 1))) {
             break;
           }
           final var chain = backups.subList(first, lastIndex + 1);
@@ -388,102 +881,237 @@ final class BackupRestoreRoundTripPropertyTest {
       return chains;
     }
 
-    Restored restore(final RestoreChain chain) throws IOException, FlushException {
+    private boolean continues(
+        final Layout layout, final CheckpointRecord previous, final CheckpointRecord next) {
+      if (layout == Layout.STREAMING && descriptor(layout, next).historyId().isPresent()) {
+        return uploadedLogContinues(previous);
+      }
+      return next.firstLogPosition() <= previous.position() + 1;
+    }
+
+    /** Stores each layout's backup metadata, as the backup metadata syncer does. */
+    private void storeBackupMetadata() {
+      for (final var layout : Layout.values()) {
+        final var recorded = metadata.get(layout).metadata();
+        // only a broker uploading its log names the cluster and tenant its log is uploaded under
+        final var stored =
+            layout == Layout.LEGACY
+                ? recorded
+                : new BackupMetadata(
+                    recorded.version(),
+                    recorded.partitionId(),
+                    recorded.lastUpdated(),
+                    recorded.checkpoints(),
+                    recorded.ranges(),
+                    Optional.of(CLUSTER_ID),
+                    Optional.of(TENANT_ID));
+        try {
+          backupStores
+              .get(layout)
+              .storeBackupMetadata(PARTITION_ID, MAPPER.writeValueAsBytes(stored))
+              .join();
+        } catch (final IOException e) {
+          throw new UncheckedIOException(e);
+        }
+      }
+    }
+
+    /**
+     * Resolves a time range from and to the checkpoint's timestamp as the restore of a cluster
+     * without secondary storage does, or empty if the restore validation rejects it.
+     */
+    Optional<PartitionRestore> resolveTimeRange(
+        final Layout layout, final CheckpointRecord checkpoint) {
+      storeBackupMetadata();
+      final var time = checkpoint.timestamp().toString();
+      final var result =
+          new RestoreValidator(PARTITION_COUNT, backupStores.get(layout), null)
+              .validate(
+                  new RestoreRequest(
+                      "default",
+                      new TenantRestoreArguments(
+                          new RestoreParameters(List.of(), time, time), "none", true),
+                      false));
+      if (result.isLeft()) {
+        if (result.getLeft() instanceof RestoreFailure) {
+          return Optional.empty();
+        }
+        throw new AssertionError(
+            "Expected the %s layout to resolve or reject %s".formatted(layout, checkpoint),
+            result.getLeft());
+      }
+      return Optional.of(result.get().partitions().get(PARTITION_ID));
+    }
+
+    Restored restore(final Layout layout, final PartitionRestore restore)
+        throws IOException, FlushException {
       final var directory = Files.createDirectories(root.resolve("restore-" + restores++));
-      final var raftPartition = raftPartition(directory);
       try {
+        final var raftPartition = raftPartition(directory);
         new PartitionRestoreService(
-                backupStore,
+                backupStores.get(layout),
                 raftPartition,
                 NODE_ID,
                 path -> SnapshotFilesInfo.none(),
                 meterRegistry)
-            .restore(chain.partitionRestore(), BackupValidator.none());
-      } catch (final RuntimeException e) {
-        throw new AssertionError("Expected the %s to succeed, but it failed".formatted(chain), e);
-      }
+            .restore(restore, BackupValidator.none());
 
-      final var entries = new ArrayList<JournalEntry>();
-      try (final var restoredJournal =
-              SegmentedJournal.builder(meterRegistry)
-                  .withDirectory(directory.toFile())
-                  .withName(raftPartition.name())
-                  .withMetaStore(new JournalMetaStore.InMemory())
-                  .build();
-          final var reader = restoredJournal.openReader()) {
-        while (reader.hasNext()) {
-          final var record = reader.next();
-          final var data = new byte[record.data().capacity()];
-          record.data().getBytes(0, data);
-          entries.add(
-              new JournalEntry(
-                  record.index(), record.asqn(), new String(data, StandardCharsets.UTF_8)));
+        final var entries = new ArrayList<JournalEntry>();
+        try (final var restoredJournal =
+                SegmentedJournal.builder(meterRegistry)
+                    .withDirectory(directory.toFile())
+                    .withName(raftPartition.name())
+                    // the journal prepares its next segment, which needs no space when reading
+                    .withMaxSegmentSize(MAX_SEGMENT_SIZE)
+                    .withMetaStore(new JournalMetaStore.InMemory())
+                    .build();
+            final var reader = restoredJournal.openReader()) {
+          while (reader.hasNext()) {
+            final var record = reader.next();
+            final var data = new byte[record.data().capacity()];
+            record.data().getBytes(0, data);
+            entries.add(new JournalEntry(record.index(), record.asqn(), hex(data)));
+          }
         }
-      }
-      final var snapshotIds = new TreeSet<String>();
-      final var snapshots = directory.resolve("snapshots");
-      if (Files.exists(snapshots)) {
-        try (final var files = Files.list(snapshots)) {
-          files
-              .filter(Files::isDirectory)
-              .forEach(snapshot -> snapshotIds.add(snapshot.getFileName().toString()));
+        final var snapshots = new HashMap<String, Map<String, String>>();
+        final var snapshotsDirectory = directory.resolve("snapshots");
+        if (Files.exists(snapshotsDirectory)) {
+          try (final var files = Files.list(snapshotsDirectory)) {
+            for (final var snapshot : files.filter(Files::isDirectory).toList()) {
+              snapshots.put(snapshot.getFileName().toString(), filesOf(snapshot));
+            }
+          }
         }
+        return new Restored(entries, snapshots);
+      } finally {
+        FileUtil.deleteFolder(directory);
       }
-      FileUtil.deleteFolder(directory);
-      return new Restored(entries, snapshotIds);
     }
 
     List<JournalEntry> written(final long fromIndex, final long toIndex) {
       return List.copyOf(written.subMap(fromIndex, true, toIndex, true).values());
     }
 
-    private void append(final Entry entry) {
-      final long asqn;
-      if (entry.application()) {
-        asqn = lastPosition + 1;
-        lastPosition += entry.positions();
-      } else {
-        asqn = SegmentedJournal.ASQN_IGNORE;
-      }
-      write(asqn, "entry".repeat(entry.size() / 5));
+    Map<String, String> snapshotFiles(final String snapshotId) {
+      return snapshotFiles.get(snapshotId);
     }
 
-    private long write(final long asqn, final String data) {
-      final var record =
-          journal.append(
-              asqn,
-              new DirectBufferWriter(new UnsafeBuffer(data.getBytes(StandardCharsets.UTF_8))));
-      written.put(record.index(), new JournalEntry(record.index(), asqn, data));
+    long snapshotIndex(final String snapshotId) {
+      return snapshotIndexes.get(snapshotId);
+    }
+
+    private @Nullable StreamingBackupCoordinator coordinator() {
+      return logUploads == null ? null : logUploads.coordinator();
+    }
+
+    private void append(final Entry entry) {
+      if (entry.application()) {
+        final var asqn = lastPosition + 1;
+        lastPosition += entry.records();
+        write(asqn, TestRaftEntries.applicationEntry(asqn, entry.records()));
+      } else {
+        write(SegmentedJournal.ASQN_IGNORE, TestRaftEntries.configurationEntry());
+      }
+    }
+
+    private long write(final long asqn, final byte[] data) {
+      final var record = journal.append(asqn, new DirectBufferWriter(new UnsafeBuffer(data)));
+      written.put(record.index(), new JournalEntry(record.index(), asqn, hex(data)));
       return record.index();
     }
 
     private void checkpoint(final boolean backup) {
       checkpointId++;
       final var position = ++lastPosition;
-      final var index = write(position, "checkpoint " + checkpointId);
+      final var index = write(position, TestRaftEntries.applicationEntry(position, 1));
+      final var timestamp = Instant.EPOCH.plusSeconds(checkpointId);
       if (!backup) {
-        checkpoints.add(new CheckpointRecord(checkpointId, index, position, null, null, null));
+        checkpoints.add(new CheckpointRecord(checkpointId, index, position, null, null));
+        // the broker records the partition count it took the marker with
+        final var marker =
+            new CheckpointEntry(
+                checkpointId,
+                position,
+                timestamp,
+                CheckpointType.MARKER,
+                OptionalLong.empty(),
+                Optional.empty(),
+                OptionalInt.of(PARTITION_COUNT));
+        metadata.values().forEach(layout -> layout.record(marker));
         return;
       }
 
-      final var saved =
-          backupStore.waitForBackup(new BackupIdentifierImpl(NODE_ID, PARTITION_ID, checkpointId));
-      final var taken =
-          backupService.takeBackup(
-              checkpointId,
-              new BackupDescriptorImpl(
-                  position, 1, "test", Instant.EPOCH, CheckpointType.SCHEDULED_BACKUP));
-      await(taken);
-      final Backup savedBackup = saved.join();
-      final var snapshotId = savedBackup.descriptor().snapshotId().orElse(null);
-      checkpoints.add(
+      final var backups = backups();
+      final var previous = backups.isEmpty() ? null : backups.getLast();
+      // a backup records the position of the latest backup it continues
+      final var descriptor =
+          new BackupDescriptorImpl(
+              Optional.empty(),
+              OptionalLong.of(previous == null ? -1 : previous.position()),
+              position,
+              PARTITION_COUNT,
+              "test",
+              timestamp,
+              CheckpointType.SCHEDULED_BACKUP);
+      final var legacy = takeBackup(Layout.LEGACY, descriptor);
+      final var streaming = takeBackup(Layout.STREAMING, descriptor);
+      final var firstLogPosition = legacy.descriptor().firstLogPosition().orElseThrow();
+      final var snapshotId = legacy.descriptor().snapshotId().orElse(null);
+      final var record =
           new CheckpointRecord(
               checkpointId,
               index,
               position,
-              savedBackup.descriptor().firstLogPosition().orElseThrow(),
-              snapshotId,
-              snapshotId == null ? null : snapshotIndexes.get(snapshotId)));
+              firstLogPosition,
+              snapshotId == null ? null : snapshotIndexes.get(snapshotId));
+      metadata
+          .get(Layout.LEGACY)
+          .record(
+              new CheckpointEntry(
+                  checkpointId,
+                  position,
+                  timestamp,
+                  CheckpointType.SCHEDULED_BACKUP,
+                  OptionalLong.of(firstLogPosition)));
+      final var streamed = streaming.descriptor().historyId().isPresent();
+      metadata
+          .get(Layout.STREAMING)
+          .record(
+              new CheckpointEntry(
+                  checkpointId,
+                  position,
+                  timestamp,
+                  CheckpointType.SCHEDULED_BACKUP,
+                  streaming.descriptor().firstLogPosition(),
+                  streamed
+                      ? Optional.of(previous != null && uploadedLogContinues(previous))
+                      : Optional.empty()));
+      checkpoints.add(record);
+    }
+
+    private Backup takeBackup(final Layout layout, final BackupDescriptor descriptor) {
+      final var saved =
+          backupStores
+              .get(layout)
+              .waitForBackup(new BackupIdentifierImpl(NODE_ID, PARTITION_ID, checkpointId));
+      backupServices.get(layout).takeBackup(checkpointId, descriptor);
+      // a streaming backup is prepared on a worker thread, which can wait for an actor
+      for (int round = 0; round < MAX_PREPARATION_ROUNDS && !saved.isDone(); round++) {
+        scheduler.workUntilDone();
+        awaitPreparationWorker();
+      }
+      assertThat(saved).describedAs("backup %d in the %s layout", checkpointId, layout).isDone();
+      return saved.join();
+    }
+
+    private void awaitPreparationWorker() {
+      try {
+        preparationWorker.submit(() -> {}).get(100, TimeUnit.MILLISECONDS);
+      } catch (final TimeoutException e) {
+        // the worker waits for an actor, which the next round runs
+      } catch (final InterruptedException | ExecutionException e) {
+        throw new IllegalStateException(e);
+      }
     }
 
     /**
@@ -526,12 +1154,48 @@ final class BackupRestoreRoundTripPropertyTest {
             }
           });
       final var persisted =
-          transientSnapshot
-              .withLastFollowupEventPosition(processed)
-              .withMaxExportedPosition(processed)
-              .persist();
-      snapshotIndexes.put(await(persisted).getId(), index);
+          await(
+              transientSnapshot
+                  .withLastFollowupEventPosition(processed)
+                  .withMaxExportedPosition(processed)
+                  .persist());
+      snapshotIndexes.put(persisted.getId(), index);
+      try {
+        snapshotFiles.put(persisted.getId(), filesOf(persisted.getPath()));
+      } catch (final IOException e) {
+        throw new UncheckedIOException(e);
+      }
       lastSnapshotIndex = index;
+    }
+
+    private void compact() {
+      final long compactableIndex =
+          logUploads == null
+              ? lastSnapshotIndex
+              : Math.min(lastSnapshotIndex, logUploads.uploadedIndex() + 1);
+      journal.deleteUntil(compactableIndex);
+    }
+
+    private void uploadLog() {
+      if (logUploads != null) {
+        logUploads.logUploader().uploadUpTo(journal.getLastIndex());
+      }
+    }
+
+    private void deleteBackup(final int backupSelector) {
+      final var backups = backups();
+      if (backups.isEmpty()) {
+        return;
+      }
+      final var deleted = backups.get(backupSelector % backups.size());
+      checkpoints.remove(deleted);
+      for (final var layout : Layout.values()) {
+        backupStores
+            .get(layout)
+            .delete(new BackupIdentifierImpl(NODE_ID, PARTITION_ID, deleted.checkpointId()))
+            .join();
+        metadata.get(layout).deleteBackup(deleted.checkpointId());
+      }
     }
 
     private <T> T await(final ActorFuture<T> future) {
@@ -547,16 +1211,42 @@ final class BackupRestoreRoundTripPropertyTest {
       return new RaftPartition(metadata, null, directory.toFile(), meterRegistry);
     }
 
+    private static Map<String, String> filesOf(final Path directory) throws IOException {
+      try (final var files = Files.list(directory)) {
+        return files
+            .filter(Files::isRegularFile)
+            .collect(
+                Collectors.toMap(
+                    file -> file.getFileName().toString(),
+                    file -> {
+                      try {
+                        return hex(Files.readAllBytes(file));
+                      } catch (final IOException e) {
+                        throw new UncheckedIOException(e);
+                      }
+                    }));
+      }
+    }
+
+    private static String hex(final byte[] bytes) {
+      return HexFormat.of().formatHex(bytes);
+    }
+
     @Override
     public void close() throws Exception {
       try {
-        backupService.closeAsync();
+        if (logUploads != null) {
+          logUploads.snapshotUploader().closeAsync();
+        }
+        backupServices.values().forEach(BackupService::closeAsync);
         snapshotStore.closeAsync();
         scheduler.workUntilDone();
         scheduler.afterEach(null);
+        preparationWorker.shutdownNow();
         journal.close();
         meterRegistry.close();
       } finally {
+        compressor.close();
         FileUtil.deleteFolder(root);
       }
     }
