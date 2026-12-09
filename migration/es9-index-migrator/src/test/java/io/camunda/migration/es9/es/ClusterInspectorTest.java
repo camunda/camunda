@@ -10,12 +10,19 @@ package io.camunda.migration.es9.es;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import co.elastic.clients.elasticsearch._types.ShardStatistics;
 import co.elastic.clients.elasticsearch.cat.indices.IndicesRecord;
+import co.elastic.clients.elasticsearch.indices.stats.ShardRouting;
+import co.elastic.clients.elasticsearch.indices.stats.ShardRoutingState;
+import co.elastic.clients.elasticsearch.indices.stats.ShardSequenceNumber;
+import co.elastic.clients.elasticsearch.indices.stats.ShardStats;
 import co.elastic.clients.json.JsonData;
 import co.elastic.clients.json.jackson.JacksonJsonpMapper;
 import java.io.IOException;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -109,5 +116,88 @@ final class ClusterInspectorTest {
     // when / then
     assertThat(ClusterInspector.sizeBytes(null)).isEqualTo(-1);
     assertThat(ClusterInspector.sizeBytes(IndicesRecord.of(r -> r))).isEqualTo(-1);
+  }
+
+  @Test
+  void shouldNotSeeAChangeWhenEveryPrimaryIsWhereItWas() {
+    // given: the replica is ahead on purpose, only the primary counts
+    final var shards = Map.of("0", List.of(replica(9), primary(5)), "1", List.of(primary(7)));
+
+    // when / then
+    assertThat(ClusterInspector.differs(shards, Map.of("0", 5L, "1", 7L))).isFalse();
+  }
+
+  @Test
+  void shouldSeeAChangeWhenAPrimaryMoved() {
+    // given
+    final var shards = Map.of("0", List.of(primary(6)), "1", List.of(primary(7)));
+
+    // when / then
+    assertThat(ClusterInspector.differs(shards, Map.of("0", 5L, "1", 7L))).isTrue();
+  }
+
+  @Test
+  void shouldSeeAChangeWhenTheShardsAreNotTheBaselineShards() {
+    // given
+    final var shards = Map.of("0", List.of(primary(5)));
+
+    // when / then
+    assertThat(ClusterInspector.differs(shards, Map.of("0", 5L, "1", 7L))).isTrue();
+    assertThat(ClusterInspector.differs(shards, Map.of("1", 5L))).isTrue();
+  }
+
+  @Test
+  void shouldSeeAChangeWhenAPrimaryHasNoSequenceNumberAnymore() {
+    // given
+    final var primaryRouting = routing(true);
+    final var noSeqNo = mock(ShardStats.class);
+    when(noSeqNo.routing()).thenReturn(primaryRouting);
+
+    // when / then
+    assertThat(ClusterInspector.differs(Map.of("0", List.of(noSeqNo)), Map.of("0", 5L))).isTrue();
+  }
+
+  @Test
+  void shouldReadTheBaselineOfEveryPrimary() {
+    // given
+    final var shards = Map.of("0", List.of(replica(9), primary(5)), "1", List.of(primary(7)));
+
+    // when / then
+    assertThat(ClusterInspector.baselines(shards, "index")).isEqualTo(Map.of("0", 5L, "1", 7L));
+  }
+
+  @Test
+  void shouldRefuseBaselinesWhenAShardHasNoSequenceNumber() {
+    // given
+    final var primaryRouting = routing(true);
+    final var noSeqNo = mock(ShardStats.class);
+    when(noSeqNo.routing()).thenReturn(primaryRouting);
+
+    // when / then
+    assertThatThrownBy(() -> ClusterInspector.baselines(Map.of("0", List.of(noSeqNo)), "index"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("no sequence number");
+  }
+
+  private static ShardStats primary(final long maxSeqNo) {
+    return shard(true, maxSeqNo);
+  }
+
+  private static ShardStats replica(final long maxSeqNo) {
+    return shard(false, maxSeqNo);
+  }
+
+  private static ShardStats shard(final boolean primary, final long maxSeqNo) {
+    final var stats = mock(ShardStats.class);
+    when(stats.routing()).thenReturn(routing(primary));
+    when(stats.seqNo())
+        .thenReturn(
+            ShardSequenceNumber.of(
+                n -> n.maxSeqNo(maxSeqNo).localCheckpoint(0).globalCheckpoint(0)));
+    return stats;
+  }
+
+  private static ShardRouting routing(final boolean primary) {
+    return ShardRouting.of(r -> r.node("node").primary(primary).state(ShardRoutingState.Started));
   }
 }
