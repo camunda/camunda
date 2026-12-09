@@ -36,6 +36,7 @@ import io.camunda.zeebe.broker.system.partitions.impl.RecoverablePartitionTransi
 import io.camunda.zeebe.broker.transport.commandapi.CommandApiService;
 import io.camunda.zeebe.engine.api.EngineFactory;
 import io.camunda.zeebe.logstreams.log.LogStream;
+import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.scheduler.health.CriticalComponentsHealthMonitor;
@@ -105,6 +106,46 @@ public class ZeebePartitionTest {
     when(ctx.getCommandApiService()).thenReturn(commandApiService);
 
     partition = new ZeebePartition(ctx, transition, List.of(new NoopStartupStep()));
+  }
+
+  @Test
+  public void shouldReportFailuresWhileItsCpuBudgetIsExhausted() throws Exception {
+    // given
+    final var healthy = mock(HealthReport.class);
+    when(healthy.getStatus()).thenReturn(HealthStatus.HEALTHY);
+    when(healthMonitor.getHealthReport()).thenReturn(healthy);
+    final var failure = mock(HealthReport.class);
+    final var failureListener = mock(FailureListener.class);
+    try (final var scheduler = ActorScheduler.newActorScheduler().build()) {
+      scheduler.start();
+      scheduler.cpuBudgetGate().setExhausted(true);
+      assertThat(scheduler.submitActor(partition)).succeedsWithin(Duration.ofSeconds(5));
+      partition.addFailureListener(failureListener);
+
+      // when
+      partition.onFailure(failure);
+
+      // then
+      verify(failureListener, timeout(5_000)).onFailure(failure);
+    }
+  }
+
+  @Test
+  public void shouldHandleRaftRoleChangesWhileItsCpuBudgetIsExhausted() throws Exception {
+    // given
+    try (final var scheduler = ActorScheduler.newActorScheduler().build()) {
+      scheduler.start();
+      scheduler.cpuBudgetGate().setExhausted(true);
+      assertThat(scheduler.submitActor(partition)).succeedsWithin(Duration.ofSeconds(5));
+
+      // when
+      partition.onNewRole(Role.FOLLOWER, 1);
+      partition.onNewRole(Role.LEADER, 2);
+
+      // then
+      verify(transition, timeout(5_000)).toFollower(1);
+      verify(transition, timeout(5_000)).toLeader(2);
+    }
   }
 
   @Test

@@ -142,9 +142,10 @@ public abstract class Actor implements AutoCloseable, AsyncClosable, Concurrency
    * charged.
    *
    * <p>Return {@code false} only if a thread outside the budget waits synchronously on this actor,
-   * or if the actor enforces the budget itself. An actor that keeps running is still charged, which
-   * extends the pause of all other actors. The scheduler may call this from any thread, so the
-   * result must not change.
+   * if the actor reports health that must stay current while the budget is exhausted, or if it
+   * enforces the budget itself. An actor that keeps running is still charged, which extends the
+   * pause of all other actors. The scheduler may call this from any thread, so the result must not
+   * change.
    */
   protected boolean pausesWhenCpuBudgetExhausted() {
     return true;

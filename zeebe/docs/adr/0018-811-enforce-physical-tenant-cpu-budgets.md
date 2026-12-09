@@ -16,8 +16,9 @@ repaid, so it lasts at most the maximum repay time (1 s) plus one sample period 
 charged. Most actors tolerate that delay. An actor opts out by overriding
 `Actor#pausesWhenCpuBudgetExhausted` only if:
 
-1. a thread outside the budget waits synchronously on it, so pausing it would stall that thread; or
-2. it enforces the budget itself.
+1. a thread outside the budget waits synchronously on it, so pausing it would stall that thread;
+2. it reports health that must stay current while the budget is exhausted; or
+3. it enforces the budget itself.
 
 Each opted-out actor is still charged while it runs and so extends the pause of all others, which
 is why the list is kept as short as possible:
@@ -25,11 +26,15 @@ is why the list is kept as short as possible:
 - The snapshot store, by rule 1: Raft's follower thread blocks on it while it receives a snapshot
   (creating the received snapshot, applying each chunk, persisting it). Raft itself runs on
   separate threads and never goes through actor dispatch.
-- The command API request handler, by rule 2: it rejects new commands while the budget is
+- The partition actor, by rule 2: it passes component health reports on to the broker and handles
+  Raft role changes. Debt is only bounded if the opted-out actors use less than the quota; a flood
+  of rejected commands can keep a tenant exhausted for longer. The stream processor then reports
+  itself as blocked, and the broker must see that report instead of a stale healthy one.
+- The command API request handler, by rule 3: it rejects new commands while the budget is
   exhausted.
 
-Partition role changes, the command API service, and the query and admin API handlers are paused
-like any other actor; they see at most the delay above.
+The command API service and the query and admin API handlers are paused like any other actor;
+they see at most the delay above.
 
 Each `ActorScheduler` owns one `CpuBudgetGate`, shared by its CPU and I/O thread groups:
 
@@ -82,9 +87,8 @@ limiter still rejects when its own partition has too many unprocessed commands i
 - Control work is charged if it runs in the tenant thread group, but the gate never stops it. If
   it uses the entire share, the processing path can stay paused. The debt cap bounds the
   repayment time if no further charges arrive; it is not a minimum processing share.
-- Raft role changes reach the partition actor while it is paused, so the partition starts its
-  transition only after the refill. Raft itself is unaffected: a stale leader cannot append
-  entries.
+- The partition actor's transition work is charged to the tenant, and runs while the processing
+  path is paused. Transition steps that wait for a paused actor take until the refill.
 - Making Raft's snapshot install asynchronous would let the snapshot store pause too.
 - The gate covers actor dispatch, not independent JVM or exporter-owned threads. Platform threads
   in the tenant group still count toward its measured CPU time.
