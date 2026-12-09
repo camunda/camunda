@@ -66,7 +66,12 @@ public abstract class Es7MigratedClusterIT {
     try {
       final var url = "http://" + es7.getHttpHostAddress();
       for (final var fixture : fixtures.indices().entrySet()) {
-        http("PUT", url + "/" + fixture.getKey(), "{\"settings\":{\"number_of_replicas\":0}}");
+        http(
+            "PUT",
+            url + "/" + fixture.getKey(),
+            fixtures
+                .definitions()
+                .getOrDefault(fixture.getKey(), "{\"settings\":{\"number_of_replicas\":0}}"));
         if (!fixture.getValue().isEmpty()) {
           http("PUT", url + "/" + fixture.getKey() + "/_doc/1?refresh=true", fixture.getValue());
         }
@@ -188,5 +193,17 @@ public abstract class Es7MigratedClusterIT {
    * @param snapshotIndices the indices pattern of the snapshot
    */
   public record Fixtures(
-      Map<String, String> indices, List<String> streams, String snapshotIndices) {}
+      Map<String, String> indices,
+      List<String> streams,
+      String snapshotIndices,
+      Map<String, String> definitions) {
+
+    /** Fixtures whose indices are created with default settings and mappings. */
+    public Fixtures(
+        final Map<String, String> indices,
+        final List<String> streams,
+        final String snapshotIndices) {
+      this(indices, streams, snapshotIndices, Map.of());
+    }
+  }
 }
