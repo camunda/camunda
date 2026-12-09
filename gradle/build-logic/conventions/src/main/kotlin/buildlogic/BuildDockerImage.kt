@@ -87,7 +87,8 @@ constructor(private val execOperations: ExecOperations, providers: ProviderFacto
       "No container CLI (docker or podman) found on PATH. Install one, or set its location with -Pcontainer.cli."
     }
     val context = contextDirectory.get().asFile
-    val distballPath = context.toPath().relativize(distball.get().asFile.toPath())
+    // The Dockerfile runs on Linux, so the path must use `/` even when Gradle runs on Windows.
+    val distballPath = distball.get().asFile.relativeTo(context).invariantSeparatorsPath
     val baseArgs = base.map { listOf("--build-arg", "BASE=$it") }.getOrElse(emptyList())
     execOperations.exec {
       workingDir = context
