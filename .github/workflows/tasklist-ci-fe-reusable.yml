@@ -137,6 +137,8 @@ jobs:
 
   fe-visual-regression-tests:
     name: Visual regression tests
+    # Temporarily disabled: committed visual baselines bloat the Git history. Re-enable once baselines move to external storage, see https://github.com/camunda/camunda/issues/72857
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
