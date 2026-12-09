@@ -25,7 +25,9 @@ env:
   TEST_OWNER: '@camunda/operate-admin-pod'
 
 jobs:
+  # Temporarily disabled: committed visual baselines bloat the Git history. Re-enable once baselines move to external storage, see https://github.com/camunda/camunda/issues/72857
   test:
+    if: false
     permissions:
       contents: read
       id-token: write # Vault JWT login

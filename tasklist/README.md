@@ -80,6 +80,8 @@ To run these tests locally, follow the steps:
 
 ### Running visual regression tests
 
+> **Note:** Visual regression tests are temporarily disabled in CI and screenshot baselines should not be updated, because committed PNG baselines bloat the Git history. The `update-snapshots` label is disabled too. See [#72857](https://github.com/camunda/camunda/issues/72857).
+
 On Tasklist we use Playwright for visual regression testing. These tests run on every push on every branch through Github Actions.
 
 To run these locally you can follow the steps below:
