@@ -1,8 +1,22 @@
-import buildlogic.projectArtifact
 import buildlogic.ArtifactKind
+import buildlogic.excludedTestGroups
+import buildlogic.projectArtifact
+import io.camunda.gradle.flags.asEnabledFlag
+
 plugins {
   id("buildlogic.server-conventions")
   id("buildlogic.integration-test-module-conventions")
+}
+
+// Every image consumer of the smoke suite carries @ContainerSmokeTest, so a smoke run that
+// excludes the "container" tag has no image consumers left. Such runs are typically on runners
+// without a container CLI, which could not build the image anyway; only this module can make
+// that call, which is why the guard lives here and not in the convention.
+val containerFreeSmokeRun =
+  providers.gradleProperty("smoke-test").asEnabledFlag().get() &&
+    "container" in excludedTestGroups()
+if (!containerFreeSmokeRun) {
+  apply(plugin = "buildlogic.docker-image-test-conventions")
 }
 
 dependencies {

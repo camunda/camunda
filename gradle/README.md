@@ -85,10 +85,31 @@ that changed. `-Pquickly` skips them, like Maven's `-Dquickly`.
 
 # Backend-only archive: does not build fresh frontend assets
 ./gradlew -Pskip.fe.build=true :camunda-zeebe:distZip
+
+# Container image from the distribution tar (default tag camunda/camunda:current-test).
+# distTar is uncompressed.
+# Uses docker or podman, whichever is on PATH (docker wins); force one with -Pcontainer.cli=podman.
+# Fails with a hint if neither CLI is installed.
+./gradlew buildDockerImage -Pdocker.image=camunda/camunda:my-tag
 ```
 
 Always qualify the task with its project: an unqualified `./gradlew distTar` also runs
 `:camunda-optimize:distTar` and builds Optimize.
+
+Gradle builds the Camunda image before `:camunda-zeebe:dockerIt`, `:camunda-testcontainer:test`,
+and the `it` tasks for schema-manager, acceptance, testcontainer, Zeebe integration and Zeebe update
+tests. These tasks use `-Pdocker.image` and rerun when the image changes. In
+[Maven integration CI](../.github/workflows/ci.yml), each test shard that needs the image specifies
+`docker-file` in the matrix. CI builds the image before `mvn verify`; it does not inspect JUnit tags.
+
+The [Zeebe smoke job](../.github/workflows/ci-zeebe.yml) builds the image on Linux and runs the
+whole smoke suite. On Windows and macOS it skips the image build and runs the Maven `smoke-test`
+profile with `-DexcludedGroups=container` to omit `@ContainerSmokeTest` cases. To run that same
+subset with Gradle, without Docker or Podman:
+
+```bash
+./gradlew :zeebe-qa-integration-tests:it -Psmoke-test -PexcludedGroups=container
+```
 
 Frontend builds are triggered by distribution assembly, not by compilation, tests, or a standalone
 webjar `jar` task. An archive built with `-Pskip.fe.build=true` is **not frontend-complete** and must

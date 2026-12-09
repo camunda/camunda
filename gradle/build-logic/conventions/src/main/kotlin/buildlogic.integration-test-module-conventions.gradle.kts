@@ -1,3 +1,4 @@
+import buildlogic.excludedTestGroups
 import io.camunda.gradle.flags.asEnabledFlag
 import org.gradle.api.tasks.testing.Test
 import org.gradle.kotlin.dsl.named
@@ -18,14 +19,7 @@ tasks.named<Test>("it") {
   // -PexcludedGroups (comma-separated tags) the same way Maven's -DexcludedGroups does
   // (used to skip the "container" tag on runners without Docker).
   val smokeTest = providers.gradleProperty("smoke-test").asEnabledFlag().get()
-  val excludedGroups =
-    providers
-      .gradleProperty("excludedGroups")
-      .orNull
-      ?.split(",")
-      ?.map { it.trim() }
-      ?.filter { it.isNotEmpty() }
-      .orEmpty()
+  val excludedGroups = excludedTestGroups()
 
   useJUnitPlatform {
     if (smokeTest) {
