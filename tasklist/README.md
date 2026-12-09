@@ -68,6 +68,9 @@ DATABASE=elasticsearch docker compose -f /config/docker-compose.yml up -d camund
 
 ### Running visual regression tests
 
+> [!IMPORTANT]
+> Visual regression tests are temporarily disabled in CI because the committed baseline PNGs bloat the Git history. Don't add new `toHaveScreenshot` tests, and don't update or commit baseline PNGs. The `update-snapshots` label no longer has any effect. See [#72857](https://github.com/camunda/camunda/issues/72857).
+
 On Tasklist we use Playwright for visual regression testing. These tests run on every push on every branch through Github Actions.
 
 On local machines, visual tests use a [Playwright Server in Docker](https://playwright.dev/docs/docker#remote-connection) to ensure consistent rendering across all environments. In CI, the tests run directly inside the Playwright Docker image without using the remote server connection. The Docker container is started and stopped automatically by Playwright.

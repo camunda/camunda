@@ -256,6 +256,8 @@ import {styles} from '@carbon/elements';
 
 Tests use Vitest with jsdom, `@testing-library/react`, and MSW v2 for API mocking.
 
+Playwright visual regression tests (`e2e-playwright/visual/`, `npm run test:visual`) are temporarily disabled in CI because the committed baseline PNGs bloat the Git history ([#72857](https://github.com/camunda/camunda/issues/72857)). Don't add new `toHaveScreenshot` tests, and don't update or commit baseline PNGs.
+
 ### Custom render
 
 Import `render` from `modules/testing-library`, not from `@testing-library/react` directly. It bundles a pre-configured `userEvent` instance:
