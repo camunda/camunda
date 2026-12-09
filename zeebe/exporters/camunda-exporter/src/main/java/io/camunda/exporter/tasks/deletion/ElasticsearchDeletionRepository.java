@@ -50,6 +50,10 @@ public class ElasticsearchDeletionRepository extends ElasticsearchRepository
   @Override
   public CompletableFuture<Void> deleteDocumentsById(
       final String indexName, final FilterByKeysQuery<String> filter, final Executor executor) {
+    // a query without keys would match every document passing the remaining filters
+    if (filter.isEmpty()) {
+      return CompletableFuture.completedFuture(null);
+    }
     return pipeline.deleteDocumentsById(indexName, filter, executor);
   }
 

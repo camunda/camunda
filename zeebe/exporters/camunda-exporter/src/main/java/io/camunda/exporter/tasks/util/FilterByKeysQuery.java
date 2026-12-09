@@ -42,6 +42,14 @@ public record FilterByKeysQuery<T>(
     return new FilterByKeysQuery<>(keyFieldName, keyValues);
   }
 
+  /**
+   * @return true if there are no key values to match on, meaning a query built from this filter
+   *     would select documents by the inclusion and exclusion filters alone
+   */
+  public boolean isEmpty() {
+    return keysByField.values().stream().allMatch(List::isEmpty);
+  }
+
   public FilterByKeysQuery<T> inclusion(final String fieldName, final String fieldValue) {
     return inclusions(Map.of(fieldName, fieldValue));
   }

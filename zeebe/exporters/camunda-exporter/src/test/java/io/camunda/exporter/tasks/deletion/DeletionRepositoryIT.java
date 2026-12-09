@@ -26,12 +26,17 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.apache.commons.lang3.RandomStringUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 abstract class DeletionRepositoryIT {
   @RegisterExtension protected static SearchDBExtension searchDB = create();
@@ -167,6 +172,40 @@ abstract class DeletionRepositoryIT {
     assertThat(searchClientAdapter.searchAll(indexName, OperationEntity.class))
         .extracting(OperationEntity::getProcessInstanceKey)
         .containsExactly(200L);
+  }
+
+  @ParameterizedTest
+  @MethodSource("filtersWithoutKeys")
+  void shouldNotDeleteAnythingWhenFilterHasNoKeys(final FilterByKeysQuery<String> filter)
+      throws IOException {
+    // given
+    final var indexName = operationTemplate.getFullQualifiedName();
+    final var repository = createRepository();
+    final var first = indexOperation(indexName, 100L);
+    final var second = indexOperation(indexName, 200L);
+    searchClientAdapter.refresh(indexName);
+
+    // when
+    final var result = repository.deleteDocumentsById(indexName, filter, Runnable::run);
+
+    // then
+    assertThat(result).succeedsWithin(REQUEST_TIMEOUT);
+    searchClientAdapter.refresh(indexName);
+    assertThat(searchClientAdapter.searchAll(indexName, OperationEntity.class))
+        .extracting(OperationEntity::getId)
+        .containsExactlyInAnyOrder(first.getId(), second.getId());
+  }
+
+  static Stream<Named<FilterByKeysQuery<String>>> filtersWithoutKeys() {
+    return Stream.of(
+        Named.of("no key fields", FilterByKeysQuery.of(Map.of())),
+        Named.of(
+            "key field without values",
+            FilterByKeysQuery.of(OperationTemplate.PROCESS_INSTANCE_KEY, List.of())),
+        Named.of(
+            "only an inclusion filter",
+            FilterByKeysQuery.<String>of(Map.of())
+                .inclusion(OperationTemplate.PROCESS_INSTANCE_KEY, "100")));
   }
 
   private OperationEntity indexOperation(final String indexName, final long processInstanceKey)
