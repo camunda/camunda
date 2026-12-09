@@ -267,6 +267,7 @@ public class ClusteringRule extends ExternalResource {
 
     // create gateway
     gatewayResource = createGateway();
+    closeables.add(gatewayResource);
 
     // create client
     client = createClient();
@@ -1017,11 +1018,11 @@ public class ClusteringRule extends ExternalResource {
           gateway,
           jobStreamClient,
           brokerClient,
+          clusterTopologyService,
           scheduler,
           () -> cluster.stop().join(),
           meterRegistry::clear,
-          meterRegistry::close,
-          clusterTopologyService);
+          meterRegistry::close);
     }
   }
 
