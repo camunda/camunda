@@ -100,7 +100,6 @@ public final class OptimizeStoreBearerAccessFilter extends OncePerRequestFilter 
     filterChain.doFilter(request, response);
   }
 
-
   @SuppressWarnings("CheckReturnValue")
   private void warnWhenWithoutAccess(final CamundaAuthentication client) {
     final String clientId = client.authenticatedClientId();
