@@ -24,14 +24,21 @@ import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
+import com.github.tomakehurst.wiremock.core.Options;
+import com.github.tomakehurst.wiremock.extension.Parameters;
+import com.github.tomakehurst.wiremock.extension.ServeEventListener;
 import com.github.tomakehurst.wiremock.http.Request;
 import com.github.tomakehurst.wiremock.matching.MatchResult;
 import com.github.tomakehurst.wiremock.matching.ValueMatcher;
 import com.github.tomakehurst.wiremock.stubbing.Scenario;
+import com.github.tomakehurst.wiremock.stubbing.ServeEvent;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
@@ -48,27 +55,46 @@ final class MockAzure implements AutoCloseable {
   private static final String IMDS_TOKEN_PATH = "/metadata/identity/oauth2/token";
   private static final String RESPONSE_TEMPLATE = "response-template";
 
+  /**
+   * A delayed answer holds a container thread throughout its delay, so WireMock's default pool
+   * would queue requests on a host with many cores and cap the concurrency a vault sees below what
+   * the store sends. Sized above the default concurrency limit ({@code 2 × cores}) plus Jetty's own
+   * threads. Asynchronous responses would free those threads instead, but WireMock then reports a
+   * request complete before its delayed answer is sent, so {@link #peakConcurrentRequestsTo} could
+   * not count it.
+   */
+  private static final int CONTAINER_THREADS =
+      Options.DEFAULT_CONTAINER_THREADS + 4 * Runtime.getRuntime().availableProcessors();
+
   private final WireMockServer server;
   private final TestCertificate certificate;
+  private final ConcurrentRequests concurrentRequests;
 
-  private MockAzure(final WireMockServer server, final TestCertificate certificate) {
+  private MockAzure(
+      final WireMockServer server,
+      final TestCertificate certificate,
+      final ConcurrentRequests concurrentRequests) {
     this.server = server;
     this.certificate = certificate;
+    this.concurrentRequests = concurrentRequests;
   }
 
   static MockAzure start(final Path directory) throws Exception {
     final var certificate = TestCertificate.generate(directory);
+    final var concurrentRequests = new ConcurrentRequests();
     final var server =
         new WireMockServer(
             options()
                 .port(0)
                 .httpsPort(0)
+                .containerThreads(CONTAINER_THREADS)
+                .extensions(concurrentRequests)
                 .keystorePath(certificate.keystore().toString())
                 .keystoreType("PKCS12")
                 .keystorePassword(certificate.password())
                 .keyManagerPassword(certificate.password()));
     server.start();
-    return new MockAzure(server, certificate);
+    return new MockAzure(server, certificate, concurrentRequests);
   }
 
   /** A client that sends every call to Azure to this mock, trusting only its certificate. */
@@ -414,13 +440,69 @@ final class MockAzure implements AutoCloseable {
         .toList();
   }
 
+  /**
+   * The most requests {@code host} was serving at once since {@link
+   * #resetPeakConcurrentRequestsTo}, each counted from its arrival until its answer was sent.
+   */
+  int peakConcurrentRequestsTo(final String host) {
+    return concurrentRequests.of(host).peak.get();
+  }
+
+  /** Forgets the peak of {@code host} so far, keeping only the requests still being served. */
+  void resetPeakConcurrentRequestsTo(final String host) {
+    final var inFlight = concurrentRequests.of(host);
+    inFlight.peak.set(inFlight.current.get());
+  }
+
   /** Forgets every stub and recorded request, for the next test. */
   void reset() {
     server.resetAll();
+    concurrentRequests.byHost.clear();
   }
 
   @Override
   public void close() {
     server.stop();
+  }
+
+  /** Counts the requests each host is serving at once, from arrival until the answer is sent. */
+  private static final class ConcurrentRequests implements ServeEventListener {
+
+    private final Map<String, InFlight> byHost = new ConcurrentHashMap<>();
+
+    @Override
+    public String getName() {
+      return "concurrent-requests";
+    }
+
+    @Override
+    public void beforeMatch(final ServeEvent serveEvent, final Parameters parameters) {
+      final var inFlight = of(serveEvent);
+      if (inFlight != null) {
+        inFlight.peak.accumulateAndGet(inFlight.current.incrementAndGet(), Math::max);
+      }
+    }
+
+    @Override
+    public void afterComplete(final ServeEvent serveEvent, final Parameters parameters) {
+      final var inFlight = of(serveEvent);
+      if (inFlight != null) {
+        inFlight.current.decrementAndGet();
+      }
+    }
+
+    private @Nullable InFlight of(final ServeEvent serveEvent) {
+      final String host = serveEvent.getRequest().getHeader(ORIGINAL_HOST);
+      return host == null ? null : of(host);
+    }
+
+    private InFlight of(final String host) {
+      return byHost.computeIfAbsent(host, ignored -> new InFlight());
+    }
+  }
+
+  private static final class InFlight {
+    private final AtomicInteger current = new AtomicInteger();
+    private final AtomicInteger peak = new AtomicInteger();
   }
 }

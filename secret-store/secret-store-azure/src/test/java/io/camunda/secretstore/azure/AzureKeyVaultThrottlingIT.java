@@ -13,9 +13,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import com.azure.core.http.HttpClient;
-import com.azure.core.http.HttpRequest;
-import com.azure.core.http.HttpResponse;
-import com.azure.core.util.Context;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import io.camunda.secretstore.CachingSecretStore;
 import io.camunda.secretstore.ConcurrentSecretStore;
@@ -38,7 +35,6 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -49,7 +45,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import reactor.core.publisher.Mono;
 
 /**
  * Throttles the store over real HTTPS, with a mocked Key Vault ({@link MockAzure}) answering {@code
@@ -265,16 +260,16 @@ final class AzureKeyVaultThrottlingIT {
         IntStream.range(0, partitions)
             .mapToObj(partition -> names("p" + partition, DEFAULT_BATCH_RESOLUTION_LIMIT))
             .toList();
-    final var http = new InFlightVaultRequests(azure.httpClient());
     final var pool = Executors.newVirtualThreadPerTaskExecutor();
     final var callers = Executors.newFixedThreadPool(partitions);
 
     try (final var store =
         new CachingSecretStore(
             new ConcurrentSecretStore(
-                store(http), pool, new Semaphore(DEFAULT_MAX_CONCURRENCY, true)),
+                store(azure.httpClient()), pool, new Semaphore(DEFAULT_MAX_CONCURRENCY, true)),
             new InMemorySecretCache())) {
-      http.resetPeak();
+      // forgets the requests of the store's startup check
+      azure.resetPeakConcurrentRequestsTo(vaultHost);
 
       // when
       final List<Callable<Map<String, SecretResolutionResult>>> resolutions =
@@ -301,15 +296,16 @@ final class AzureKeyVaultThrottlingIT {
       pool.shutdownNow();
     }
 
-    // then — the limit is reached, never exceeded
+    // then — the vault serves as many requests at once as the limit allows, never more
+    final int peak = azure.peakConcurrentRequestsTo(vaultHost);
     LOG.info(
         "Peak concurrent Key Vault requests of one node on a cold cache: {} (max-concurrency {},"
             + " {} partitions resolving {} names each)",
-        http.peak(),
+        peak,
         DEFAULT_MAX_CONCURRENCY,
         partitions,
         DEFAULT_BATCH_RESOLUTION_LIMIT);
-    assertThat(http.peak()).isEqualTo(DEFAULT_MAX_CONCURRENCY);
+    assertThat(peak).isEqualTo(DEFAULT_MAX_CONCURRENCY);
   }
 
   private AzureKeyVaultSecretStore store(final HttpClient httpClient) {
@@ -356,66 +352,4 @@ final class AzureKeyVaultThrottlingIT {
   }
 
   private record Timed<T>(T result, Duration elapsed) {}
-
-  /**
-   * Counts the requests to a vault that are in flight at once, from being sent until their answer
-   * arrives, and keeps the highest count seen.
-   */
-  private static final class InFlightVaultRequests implements HttpClient {
-
-    private final HttpClient delegate;
-    private final AtomicInteger inFlight = new AtomicInteger();
-    private final AtomicInteger peak = new AtomicInteger();
-
-    private InFlightVaultRequests(final HttpClient delegate) {
-      this.delegate = delegate;
-    }
-
-    @Override
-    public Mono<HttpResponse> send(final HttpRequest request) {
-      return send(request, Context.NONE);
-    }
-
-    @Override
-    public Mono<HttpResponse> send(final HttpRequest request, final Context context) {
-      if (!isToVault(request)) {
-        return delegate.send(request, context);
-      }
-      return Mono.defer(
-          () -> {
-            started();
-            return delegate.send(request, context).doFinally(signal -> inFlight.decrementAndGet());
-          });
-    }
-
-    @Override
-    public HttpResponse sendSync(final HttpRequest request, final Context context) {
-      if (!isToVault(request)) {
-        return delegate.sendSync(request, context);
-      }
-      started();
-      try {
-        return delegate.sendSync(request, context);
-      } finally {
-        inFlight.decrementAndGet();
-      }
-    }
-
-    int peak() {
-      return peak.get();
-    }
-
-    /** Forgets the requests of the store's startup check. */
-    void resetPeak() {
-      peak.set(inFlight.get());
-    }
-
-    private void started() {
-      peak.accumulateAndGet(inFlight.incrementAndGet(), Math::max);
-    }
-
-    private static boolean isToVault(final HttpRequest request) {
-      return request.getUrl().getHost().endsWith(RoutedHttpClient.VAULT_DOMAIN);
-    }
-  }
 }
