@@ -55,14 +55,15 @@ public final class MetaStoreStateMachine extends Actor {
   private final WatchRegistry watches;
   private final TreeMap<Long, List<CompletableActorFuture<Void>>> waiters = new TreeMap<>();
 
-  private final Set<CompletableActorFuture<Void>> pending = ConcurrentHashMap.newKeySet();
+  private final Set<CompletableActorFuture<?>> pending = ConcurrentHashMap.newKeySet();
+  private volatile boolean started;
   private volatile boolean closed;
   private volatile StoreState state = StoreState.empty();
   private volatile long appliedIndex;
   private volatile long lastSequence;
   private volatile long appliedTerm;
   private @Nullable RaftLogReader reader;
-  private @Nullable ViewStalledException stalled;
+  private volatile @Nullable ViewStalledException stalled;
 
   public MetaStoreStateMachine(final CommittedLog log) {
     this.log = log;
@@ -72,6 +73,31 @@ public final class MetaStoreStateMachine extends Actor {
   /** The state after the last applied entry; safe to read from any thread. */
   public StoreState state() {
     return state;
+  }
+
+  /** The reason the machine stopped applying the log, or null while it applies it. */
+  public @Nullable ViewStalledException stalled() {
+    return stalled;
+  }
+
+  /** Whether the machine closed, after which every call to it fails. */
+  public boolean isClosed() {
+    return closed;
+  }
+
+  /**
+   * Whether the view is ready: the machine applied the log that the replica had when it started,
+   * and it still applies the log. Until then a read can miss entries of that log. A replica that
+   * leads is ready once it applied the initial entry of its term, so that it does not answer from
+   * the state of an earlier leader.
+   *
+   * <p>Ready does not mean caught up: a follower serves the log it had and applies the rest as it
+   * is committed, and a consumer gets the difference as events on its watches.
+   *
+   * @param leaderTerm the term in which this replica leads, or 0 if it does not lead
+   */
+  public boolean isReady(final long leaderTerm) {
+    return started && !closed && stalled == null && appliedTerm >= leaderTerm;
   }
 
   /**
@@ -140,13 +166,15 @@ public final class MetaStoreStateMachine extends Actor {
   protected void onActorStarting() {
     reader = log.openReader();
     log.addCommitListener(commitListener);
+  }
+
+  @Override
+  protected void onActorStarted() {
+    // replayed after the start completed, so that a long log does not hold up the broker; this
+    // still runs before any job submitted from outside, so reads and watches come after it. An
+    // entry that cannot be applied stalls the view like any later one.
     applyCommitted();
-    final var failure = stalled;
-    if (failure != null) {
-      // an entry that the replica cannot read while it replays the log stops the actor with the
-      // error; a stall after the start is the view that fails its readers instead
-      throw failure;
-    }
+    started = true;
   }
 
   @Override
@@ -166,7 +194,7 @@ public final class MetaStoreStateMachine extends Actor {
    * Fails the request, if no one else has: the closing and a caller that sees the flag compete for
    * it, and a future must not be completed twice.
    */
-  private void failClosed(final CompletableActorFuture<Void> future) {
+  private void failClosed(final CompletableActorFuture<?> future) {
     if (pending.remove(future)) {
       future.completeExceptionally(closedException());
     }
