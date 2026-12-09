@@ -397,7 +397,9 @@ jobs:
           secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 
   operate-fe-visual-regression-tests:
-    if: inputs.runFeTests
+    # Temporarily disabled: committed visual baselines bloat the Git history. Re-enable once baselines move to external storage, see https://github.com/camunda/camunda/issues/72857
+    # Original condition: inputs.runFeTests
+    if: false
     name: "Unit / Front End - Visual Regression [${{ matrix.shardIndex }}/${{ matrix.shardTotal }}]"
     runs-on: ubuntu-latest
     timeout-minutes: 18
@@ -467,7 +469,9 @@ jobs:
           secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 
   operate-fe-visual-regression-merge:
-    if: ${{ !cancelled() && inputs.runFeTests }}
+    # Temporarily disabled: committed visual baselines bloat the Git history. Re-enable once baselines move to external storage, see https://github.com/camunda/camunda/issues/72857
+    # Original condition: ${{ !cancelled() && inputs.runFeTests }}
+    if: false
     needs: [operate-fe-visual-regression-tests]
     name: "Unit / Front End - Visual Regression - Merge Reports"
     runs-on: ubuntu-latest

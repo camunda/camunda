@@ -29,7 +29,7 @@ on:
   workflow_dispatch:
     inputs:
       update-snapshots:
-        description: Re-render the visual baselines and upload them as an artifact instead of running the tests
+        description: "Temporarily disabled (see https://github.com/camunda/camunda/issues/72857): has no effect, the functional E2E tests run instead"
         type: boolean
         default: false
 
@@ -151,21 +151,28 @@ jobs:
 
       # Playwright serves the frontend build, seeds the data and waits for the import itself.
       - name: Run E2E tests
-        if: ${{ !inputs.update-snapshots }}
         working-directory: ./optimize/client
         env:
           FORCE_COLOR: '1'
-        run: yarn e2e
+        # Temporarily runs only the functional `e2e` project instead of `yarn e2e` (which adds `visual`),
+        # and also on `update-snapshots` dispatches (was: if: ${{ !inputs.update-snapshots }}):
+        # committed visual baselines bloat the Git history. Re-enable once baselines move to external storage,
+        # see https://github.com/camunda/camunda/issues/72857
+        run: yarn playwright test --project=e2e
 
       - name: Update visual baselines
-        if: ${{ inputs.update-snapshots }}
+        # Temporarily disabled: committed visual baselines bloat the Git history. Re-enable once baselines move to external storage, see https://github.com/camunda/camunda/issues/72857
+        # Original condition: ${{ inputs.update-snapshots }}
+        if: false
         working-directory: ./optimize/client
         env:
           FORCE_COLOR: '1'
         run: yarn e2e:visual:update
 
       - name: Upload visual baselines
-        if: ${{ inputs.update-snapshots }}
+        # Temporarily disabled: committed visual baselines bloat the Git history. Re-enable once baselines move to external storage, see https://github.com/camunda/camunda/issues/72857
+        # Original condition: ${{ inputs.update-snapshots }}
+        if: false
         uses: ./.github/actions/upload-artifact-with-retry
         with:
           name: optimize-e2e-visual-baselines
