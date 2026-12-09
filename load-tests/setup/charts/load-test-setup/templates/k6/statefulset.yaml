@@ -81,6 +81,10 @@ spec:
             successThreshold: 1
           env:
             {{- include "load-test-setup.k6.env" $root | nindent 12 }}
+            {{- range $name, $value := $test.env }}
+            - name: {{ $name }}
+              value: {{ $value | quote }}
+            {{- end }}
             - name: STATEFULSET_REPLICAS
               value: "{{ $replicas }}"
             - name: K8S_POD_INDEX
