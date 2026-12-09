@@ -60,6 +60,7 @@ public final class MetaStoreStateMachine extends Actor {
   private volatile StoreState state = StoreState.empty();
   private volatile long appliedIndex;
   private volatile long lastSequence;
+  private volatile long appliedTerm;
   private @Nullable RaftLogReader reader;
   private @Nullable ViewStalledException stalled;
 
@@ -88,6 +89,14 @@ public final class MetaStoreStateMachine extends Actor {
    */
   public long lastSequence() {
     return lastSequence;
+  }
+
+  /**
+   * The term of the last entry that was applied, 0 before the first. A leader has applied the
+   * initial entry of its term, and so the whole log before it, when this is its term.
+   */
+  public long appliedTerm() {
+    return appliedTerm;
   }
 
   public WatchRegistry watches() {
@@ -204,12 +213,14 @@ public final class MetaStoreStateMachine extends Actor {
       state = applied.state();
       lastSequence = application.highestPosition();
       appliedIndex = indexed.index();
+      appliedTerm = indexed.term();
       watches.dispatch(applied.changes());
     } else {
       // Raft's own entries, such as a configuration change, are applied as well: the published view
       // accounts for every committed entry, so a reader that awaited the index sees its position
       state = new StoreState(indexed.index(), state.namespaces());
       appliedIndex = indexed.index();
+      appliedTerm = indexed.term();
     }
   }
 
