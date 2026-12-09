@@ -27,10 +27,11 @@ spec:
         app.kubernetes.io/name: "k6-data-read"
         app.kubernetes.io/component: k6
       annotations:
-        checksum/k6-files: 0ba70641d8f0757a10087b9efc2bf2607fe27dd9ae19ab90ab9585b71223de31
+        checksum/k6-files: 655dae73cde266c8f22b6b868e4697d6ecdabec757d06441d523be670e4f0a15
     spec:
       containers:
         - name: k6
+          # Renovate updates this default (see .github/renovate/team-reliability-testing.json5).
           image: europe-west1-docker.pkg.dev/camunda-benchmark/dockerhub/grafana/k6:2.4.0
           imagePullPolicy: IfNotPresent
           command:
@@ -186,10 +187,11 @@ spec:
         app.kubernetes.io/name: "k6-default"
         app.kubernetes.io/component: k6
       annotations:
-        checksum/k6-files: 0ba70641d8f0757a10087b9efc2bf2607fe27dd9ae19ab90ab9585b71223de31
+        checksum/k6-files: 655dae73cde266c8f22b6b868e4697d6ecdabec757d06441d523be670e4f0a15
     spec:
       containers:
         - name: k6
+          # Renovate updates this default (see .github/renovate/team-reliability-testing.json5).
           image: europe-west1-docker.pkg.dev/camunda-benchmark/dockerhub/grafana/k6:2.4.0
           imagePullPolicy: IfNotPresent
           command:
