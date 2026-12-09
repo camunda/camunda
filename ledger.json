@@ -248,10 +248,10 @@
       "Update Element Instance - local update overrides global variable"
     ],
     "last_action": "not_reproduced",
-    "last_reason": "baseline passed all 40 runs; the nightly flake did not reproduce",
-    "last_run": "https://github.com/camunda/camunda/actions/runs/43225015469",
-    "updated_at": "2026-11-12T13:46:42Z",
-    "cooldown_until": "2026-11-15T13:46:42Z"
+    "last_reason": "baseline passed all 80 runs; the nightly flake did not reproduce",
+    "last_run": "https://github.com/camunda/camunda/actions/runs/48244102418",
+    "updated_at": "2026-12-09T06:57:34Z",
+    "cooldown_until": "2026-12-12T06:57:34Z"
   },
   "a2406976": {
     "version": "8.7",
