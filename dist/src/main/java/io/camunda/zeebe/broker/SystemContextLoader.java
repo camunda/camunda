@@ -33,7 +33,7 @@ import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.configuration.ExporterCfg;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
 import io.camunda.zeebe.engine.DefaultEngineFactory;
-import io.camunda.zeebe.engine.api.HubFanout;
+import io.camunda.zeebe.engine.api.FanoutFactories;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.util.jar.ExternalJarLoadException;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -88,7 +88,7 @@ public final class SystemContextLoader {
   private Map<String, IntFunction<Long>> exportedPositionSuppliers = Map.of();
   private SecretStoreRegistries secretStoreRegistries = new SecretStoreRegistries(Map.of());
   private ResolvedDataDirectory resolvedDataDirectory;
-  private FanoutFactory hubFanoutFactory = HubFanout.NOT_CONNECTED;
+  private FanoutFactory hubFanoutFactory = FanoutFactories.NOT_CONNECTED;
 
   public SystemContextLoader withShutdownTimeout(final Duration shutdownTimeout) {
     this.shutdownTimeout = shutdownTimeout;
@@ -220,9 +220,9 @@ public final class SystemContextLoader {
   }
 
   /**
-   * The fan-out client that reads the feed of Hub; {@link HubFanout#NOT_CONNECTED} if the cluster
-   * is not connected to Hub. One factory serves every physical tenant: each hub-managed one reads
-   * the feed of its configured Hub target.
+   * The fan-out client that reads the feed of Hub; {@link FanoutFactories#NOT_CONNECTED} if the
+   * cluster is not connected to Hub. One factory serves every physical tenant: each hub-managed one
+   * reads the feed of its configured Hub target.
    */
   public SystemContextLoader withHubFanoutFactory(final FanoutFactory hubFanoutFactory) {
     this.hubFanoutFactory = hubFanoutFactory;

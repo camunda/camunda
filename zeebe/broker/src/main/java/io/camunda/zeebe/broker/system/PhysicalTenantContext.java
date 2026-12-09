@@ -14,7 +14,7 @@ import io.camunda.security.configuration.EngineSecurityConfig;
 import io.camunda.zeebe.broker.exporter.repo.ExporterRepository;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.engine.api.EngineFactory;
-import io.camunda.zeebe.engine.api.HubFanout;
+import io.camunda.zeebe.engine.api.FanoutFactories;
 import io.camunda.zeebe.util.FeatureFlags;
 import org.jspecify.annotations.Nullable;
 
@@ -39,7 +39,7 @@ import org.jspecify.annotations.Nullable;
  * CPU accounting is enabled.
  *
  * <p>hubFanoutFactory is the fan-out client that reads the feed of Hub, shared by every physical
- * tenant; {@link HubFanout#NOT_CONNECTED} if the cluster is not connected to Hub. Only a
+ * tenant; {@link FanoutFactories#NOT_CONNECTED} if the cluster is not connected to Hub. Only a
  * hub-managed tenant reads it.
  */
 public record PhysicalTenantContext(

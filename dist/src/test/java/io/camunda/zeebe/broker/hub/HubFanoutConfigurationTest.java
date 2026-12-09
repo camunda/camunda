@@ -14,7 +14,7 @@ import io.camunda.configuration.Camunda;
 import io.camunda.configuration.UnifiedConfiguration;
 import io.camunda.fanout.client.FanoutFactory;
 import io.camunda.fanout.client.port.RequestAuthenticator;
-import io.camunda.zeebe.engine.api.HubFanout;
+import io.camunda.zeebe.engine.api.FanoutFactories;
 import java.util.function.BiConsumer;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -81,7 +81,7 @@ final class HubFanoutConfigurationTest {
   @Test
   void shouldRefuseToOpenAnInboxWithoutHub() {
     // when - then
-    assertThatThrownBy(() -> HubFanout.NOT_CONNECTED.inbox("tenant-a"))
+    assertThatThrownBy(() -> FanoutFactories.NOT_CONNECTED.inbox("tenant-a"))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("tenant-a")
         .hasMessageContaining("camunda.hub.base-url");

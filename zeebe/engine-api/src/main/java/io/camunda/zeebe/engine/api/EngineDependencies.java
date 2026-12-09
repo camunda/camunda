@@ -20,7 +20,7 @@ import io.camunda.zeebe.util.FeatureFlags;
  * The collaborators the broker provides to the engine of a partition.
  *
  * @param hubFanoutFactory the fan-out client that reads the feed of Hub; {@link
- *     HubFanout#NOT_CONNECTED} if the cluster is not connected to Hub
+ *     FanoutFactories#NOT_CONNECTED} if the cluster is not connected to Hub
  */
 public record EngineDependencies(
     int partitionCount,

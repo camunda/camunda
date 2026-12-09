@@ -12,7 +12,7 @@ import org.jspecify.annotations.NullMarked;
 
 /** Fan-out factories for the feed of Hub. */
 @NullMarked
-public final class HubFanout {
+public final class FanoutFactories {
 
   /**
    * The fan-out factory of a cluster that is not connected to Hub. It opens no inbox: the
@@ -26,5 +26,5 @@ public final class HubFanout {
                 .formatted(target));
       };
 
-  private HubFanout() {}
+  private FanoutFactories() {}
 }

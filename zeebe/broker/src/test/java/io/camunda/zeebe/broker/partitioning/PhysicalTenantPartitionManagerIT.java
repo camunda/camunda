@@ -35,7 +35,7 @@ import io.camunda.zeebe.broker.test.TestBrokerClientFactory;
 import io.camunda.zeebe.broker.test.TestClusterFactory;
 import io.camunda.zeebe.broker.test.TestEngineFactory;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
-import io.camunda.zeebe.engine.api.HubFanout;
+import io.camunda.zeebe.engine.api.FanoutFactories;
 import io.camunda.zeebe.scheduler.Actor;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.scheduler.ActorScheduler.DefaultActorThreadFactory;
@@ -132,7 +132,7 @@ final class PhysicalTenantPartitionManagerIT {
               new SecretStoreRegistry(Map.of()),
               TestEngineFactory.create(),
               0.01,
-              HubFanout.NOT_CONNECTED);
+              FanoutFactories.NOT_CONNECTED);
       final var context =
           new SystemContext(
               SystemContext.DEFAULT_SHUTDOWN_TIMEOUT,

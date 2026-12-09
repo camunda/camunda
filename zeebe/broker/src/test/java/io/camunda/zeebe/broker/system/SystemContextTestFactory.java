@@ -22,7 +22,7 @@ import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.test.TestEngineFactory;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
-import io.camunda.zeebe.engine.api.HubFanout;
+import io.camunda.zeebe.engine.api.FanoutFactories;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.util.FeatureFlags;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -135,7 +135,7 @@ public final class SystemContextTestFactory {
                 new SecretStoreRegistry(Map.of()),
                 TestEngineFactory.create(),
                 null,
-                HubFanout.NOT_CONNECTED)),
+                FanoutFactories.NOT_CONNECTED)),
         tenantId -> userServices,
         passwordEncoder,
         authConfig -> jwtDecoder,
@@ -204,7 +204,7 @@ public final class SystemContextTestFactory {
                   new SecretStoreRegistry(Map.of()),
                   TestEngineFactory.create(),
                   null,
-                  HubFanout.NOT_CONNECTED));
+                  FanoutFactories.NOT_CONNECTED));
         });
 
     return new SystemContext(

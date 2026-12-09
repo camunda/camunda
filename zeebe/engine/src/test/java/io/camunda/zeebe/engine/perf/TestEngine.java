@@ -11,7 +11,7 @@ import io.camunda.search.clients.SearchClientsProxy;
 import io.camunda.secretstore.SecretStoreRegistry;
 import io.camunda.security.auth.BrokerRequestAuthorizationConverter;
 import io.camunda.security.configuration.EngineSecurityConfigurations;
-import io.camunda.zeebe.engine.api.HubFanout;
+import io.camunda.zeebe.engine.api.FanoutFactories;
 import io.camunda.zeebe.engine.processing.EngineProcessors;
 import io.camunda.zeebe.engine.processing.message.command.SubscriptionCommandSender;
 import io.camunda.zeebe.engine.processing.streamprocessor.JobStreamer;
@@ -113,7 +113,7 @@ public final class TestEngine {
                             new BrokerRequestAuthorizationConverter(
                                 EngineSecurityConfigurations.defaultConfig()),
                             new SecretStoreRegistry(Map.of()),
-                            HubFanout.NOT_CONNECTED)
+                            FanoutFactories.NOT_CONNECTED)
                         .withListener(
                             new ProcessingExporterTransistor(
                                 testStreams.getLogStream(
