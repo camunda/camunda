@@ -111,7 +111,7 @@ public abstract class Es7MigratedClusterIT {
     elasticsearch.start();
     http(
         "PUT",
-        "http://" + elasticsearch.getHttpHostAddress() + "/_snapshot/fixtures",
+        elasticsearchUrl() + "/_snapshot/fixtures",
         "{\"type\":\"fs\",\"settings\":{\"location\":\"" + REPOSITORY_PATH + "\"}}");
     client = ElasticsearchClientFactory.create(environment(elasticsearch));
     return onEs7Result;
@@ -127,12 +127,14 @@ public abstract class Es7MigratedClusterIT {
     }
   }
 
+  protected static String elasticsearchUrl() {
+    return "http://" + elasticsearch.getHttpHostAddress();
+  }
+
   protected static void restore(final String... indices) throws Exception {
     http(
         "POST",
-        "http://"
-            + elasticsearch.getHttpHostAddress()
-            + "/_snapshot/fixtures/all/_restore?wait_for_completion=true",
+        elasticsearchUrl() + "/_snapshot/fixtures/all/_restore?wait_for_completion=true",
         "{\"indices\":\"" + String.join(",", indices) + "\"}");
   }
 

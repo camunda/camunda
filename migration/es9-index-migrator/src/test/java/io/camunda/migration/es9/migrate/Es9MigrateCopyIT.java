@@ -13,6 +13,7 @@ import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.ElasticsearchException;
 import co.elastic.clients.elasticsearch._types.ErrorResponse;
 import co.elastic.clients.elasticsearch._types.ExpandWildcard;
+import co.elastic.clients.elasticsearch.cluster.HealthRequest;
 import co.elastic.clients.elasticsearch.indices.IndexState;
 import co.elastic.clients.elasticsearch.indices.PutMappingRequest;
 import co.elastic.clients.json.JsonpMapper;
@@ -67,7 +68,7 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
 
   @AfterEach
   void removeEverythingTheTestAdded() throws Exception {
-    final var url = "http://" + elasticsearch.getHttpHostAddress();
+    final var url = elasticsearchUrl();
     http("DELETE", url + "/" + DATED + "?ignore_unavailable=true", null);
     http(
         "DELETE",
@@ -221,9 +222,57 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
   }
 
   @Test
+  void shouldCopyAnOverwriteThatIsNotRefreshedYet() throws Exception {
+    // given: an acknowledged overwrite that no refresh has made searchable
+    restore(DATED);
+    final var url = elasticsearchUrl();
+    http("PUT", url + "/" + DATED + "/_settings", "{\"index.refresh_interval\":\"-1\"}");
+    final var id = client.search(r -> r.index(DATED), Map.class).hits().hits().getFirst().id();
+    client.index(i -> i.index(DATED).id(id).document(Map.of("a", "2")));
+
+    // when
+    final var copied = copier().copy(DATED);
+
+    // then
+    assertThat(copied).isTrue();
+    assertThat(client.get(g -> g.index(DATED).id(id), Map.class).source()).containsEntry("a", "2");
+  }
+
+  @Test
+  void shouldKeepWaitingForGreenWhenAWaitSliceRunsOut() throws Exception {
+    // given: the temp copy is yellow for the first wait, so that Elasticsearch answers it with
+    // timed_out=true after the slice, and green again for the second
+    restore(DATED);
+    final var tmp = PreflightChecks.TMP_PREFIX + DATED;
+    final var waits = new AtomicInteger();
+    final var waitingTransport =
+        new HookedTransport(
+            client._transport(),
+            "es/cluster.health",
+            request -> {
+              if (((HealthRequest) request).index().contains(tmp) && waits.incrementAndGet() <= 2) {
+                final var replicas = waits.get() == 1 ? "1" : "0";
+                client
+                    .indices()
+                    .putSettings(p -> p.index(tmp).settings(s -> s.numberOfReplicas(replicas)));
+              }
+            });
+
+    // when
+    final var copied = copier(new ElasticsearchClient(waitingTransport)).copy(DATED);
+
+    // then
+    assertThat(copied).isTrue();
+    assertThat(waits).hasValueGreaterThanOrEqualTo(2);
+    assertThat(createdVersion(state(DATED))).isGreaterThanOrEqualTo(FIRST_ES8_VERSION);
+    assertThat(existing()).containsExactly(DATED);
+  }
+
+  @Test
   void shouldRecordWhatTheSourceNeedsBackInTheMarkerAsTheCopyProgresses() throws Exception {
     // given
     addIlmBlockAndAlias();
+    final var creationDate = String.valueOf(state(DATED).settings().index().creationDate());
     final var tmp = PreflightChecks.TMP_PREFIX + DATED;
     final var writes = new ArrayList<MarkerWrite>();
     final var spyingTransport =
@@ -274,12 +323,16 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
           .isEqualTo("true");
       assertThat(marker.get(TmpCopy.Marker.LIFECYCLE).get("index.lifecycle.name").asText())
           .isEqualTo(POLICY);
+      // the source has no origination date of its own, the clone falls back to its creation date
+      assertThat(
+              marker.get(TmpCopy.Marker.LIFECYCLE).get("index.lifecycle.origination_date").asText())
+          .isEqualTo(creationDate);
     }
   }
 
   /** Gives the restored index an ILM policy, a block and a hidden routed alias. */
   private void addIlmBlockAndAlias() throws Exception {
-    final var url = "http://" + elasticsearch.getHttpHostAddress();
+    final var url = elasticsearchUrl();
     restore(DATED);
     http(
         "PUT",
