@@ -9,6 +9,7 @@ package io.camunda.zeebe.backup.gcs;
 
 import com.google.cloud.BatchResult.Callback;
 import com.google.cloud.ReadChannel;
+import com.google.cloud.WriteChannel;
 import com.google.cloud.storage.Blob;
 import com.google.cloud.storage.BlobId;
 import com.google.cloud.storage.BlobInfo;
@@ -26,8 +27,10 @@ import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.Channels;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
 import java.time.Instant;
@@ -35,6 +38,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -51,7 +57,8 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>The client does not retry unconditional creates, so writes are retried here, within the
  * configured {@link GcsBackupConfig.Retry} budget: at most {@code maxAttempts} calls, and no retry
- * starting after {@code totalTimeout} has passed since the first attempt.
+ * starting after {@code totalTimeout} has passed since the first attempt. Retries back off with
+ * jitter.
  */
 @NullMarked
 final class GcsObjectStore implements ObjectStore {
@@ -62,6 +69,8 @@ final class GcsObjectStore implements ObjectStore {
   private static final int MAX_DELETE_BATCH_SIZE = FileSetManager.MAX_DELETE_BATCH_SIZE;
   private static final int DEFAULT_MAX_WRITE_ATTEMPTS = 5;
   private static final int MAX_CAUSE_DEPTH = 20;
+  private static final int MAX_REPORTED_DELETE_FAILURES = 5;
+  private static final int COPY_BUFFER_SIZE = 256 * 1024;
   private static final Duration MIN_WRITE_RETRY_DELAY = Duration.ofMillis(50);
   private static final Duration MAX_WRITE_RETRY_DELAY = Duration.ofSeconds(2);
 
@@ -100,27 +109,45 @@ final class GcsObjectStore implements ObjectStore {
   public void putFile(final String key, final Path file) {
     ObjectStore.validateKey(key);
     Objects.requireNonNull(file, "file");
-    executeWriteWithRetry(
-        key,
-        () -> {
-          try {
-            final var attributes = Files.readAttributes(file, BasicFileAttributes.class);
-            if (!attributes.isRegularFile()) {
-              throw new IOException("Source path is not a regular file: " + file);
-            }
-            if (attributes.size() <= bufferSize) {
-              // a single request; a resumable upload needs an extra request to start its session
-              client.create(blobInfo(key), Files.readAllBytes(file));
-              return;
-            }
-            // Stream through InputStream so GCS reads the file once in chunked/resumable mode.
-            try (final var inputStream = Files.newInputStream(file)) {
-              client.createFrom(blobInfo(key), inputStream, bufferSize);
-            }
-          } catch (final IOException e) {
-            throw new UncheckedIOException(e);
-          }
-        });
+    try {
+      final var attributes = Files.readAttributes(file, BasicFileAttributes.class);
+      if (!attributes.isRegularFile()) {
+        throw new IOException("Source path is not a regular file: " + file);
+      }
+      if (attributes.size() <= bufferSize) {
+        // a single request; a resumable upload needs an extra request to start its session
+        final var content = Files.readAllBytes(file);
+        executeWriteWithRetry(key, () -> client.create(blobInfo(key), content));
+      } else {
+        putFileResumably(key, file);
+      }
+    } catch (final IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  /**
+   * Streams the file once through a resumable upload session. Only opening the session is retried
+   * here: the client never retries it, since it is a non-idempotent create. Once open, the client
+   * retries every chunk itself ({@code BlobWriteChannelV2} writes chunks as idempotent requests),
+   * so a transient failure does not restart a multi-gigabyte upload from the first byte.
+   */
+  private void putFileResumably(final String key, final Path file) throws IOException {
+    final WriteChannel writer = executeWriteWithRetry(key, () -> client.writer(blobInfo(key)));
+    writer.setChunkSize(bufferSize);
+    try (final var source = FileChannel.open(file, StandardOpenOption.READ)) {
+      final var buffer = ByteBuffer.allocate(Math.min(bufferSize, COPY_BUFFER_SIZE));
+      while (source.read(buffer) >= 0) {
+        buffer.flip();
+        while (buffer.hasRemaining()) {
+          writer.write(buffer);
+        }
+        buffer.clear();
+      }
+    }
+    // Closing finalizes the object, so it is skipped on failure: an unfinished session never
+    // becomes visible, whereas closing would commit a truncated object.
+    writer.close();
   }
 
   @Override
@@ -252,14 +279,19 @@ final class GcsObjectStore implements ObjectStore {
     final var batchIds = new ArrayList<BlobId>(MAX_DELETE_BATCH_SIZE);
     for (final Blob blob :
         client.list(bucket, BlobListOption.prefix(basePath + prefix)).iterateAll()) {
+      // Folder markers created by the console or other tools are not objects of this store: list
+      // skips them, so deletePrefix leaves them in place.
+      if (blob.getName().endsWith("/")) {
+        continue;
+      }
       batchIds.add(blob.getBlobId());
       if (batchIds.size() == MAX_DELETE_BATCH_SIZE) {
-        submitDeleteBatch(batchIds);
+        submitDeleteBatch(prefix, batchIds);
         batchIds.clear();
       }
     }
     if (!batchIds.isEmpty()) {
-      submitDeleteBatch(batchIds);
+      submitDeleteBatch(prefix, batchIds);
     }
   }
 
@@ -298,9 +330,9 @@ final class GcsObjectStore implements ObjectStore {
     }
   }
 
-  private void submitDeleteBatch(final List<BlobId> blobIds) {
+  private void submitDeleteBatch(final String prefix, final List<BlobId> blobIds) {
     final StorageBatch batch = client.batch();
-    final var errors = new ArrayList<StorageException>();
+    final var failures = new ArrayList<DeleteFailure>();
     for (final var blobId : blobIds) {
       batch
           .delete(blobId)
@@ -312,16 +344,32 @@ final class GcsObjectStore implements ObjectStore {
                 @Override
                 public void error(final StorageException exception) {
                   if (exception.getCode() != HTTP_NOT_FOUND) {
-                    errors.add(exception);
+                    failures.add(new DeleteFailure(blobId.getName(), exception));
                   }
                 }
               });
     }
     batch.submit();
-    if (!errors.isEmpty()) {
+    if (!failures.isEmpty()) {
       throw new BatchOperationException(
-          "Failures detected in GCS prefix batch deletion", errors.getFirst()) {};
+          formatDeleteFailures(prefix, failures), failures.getFirst().error()) {};
     }
+  }
+
+  private String formatDeleteFailures(final String prefix, final List<DeleteFailure> failures) {
+    final var sample =
+        failures.stream()
+            .limit(MAX_REPORTED_DELETE_FAILURES)
+            .map(
+                failure ->
+                    "%s (%d: %s)"
+                        .formatted(
+                            failure.name().substring(basePath.length()),
+                            failure.error().getCode(),
+                            failure.error().getMessage()))
+            .collect(Collectors.joining(", "));
+    return "Failed to delete %d objects under prefix '%s': %s"
+        .formatted(failures.size(), prefix, sample);
   }
 
   private StoredObject toStoredObject(final Blob blob) {
@@ -365,7 +413,7 @@ final class GcsObjectStore implements ObjectStore {
    * non-idempotent and refuses to retry even transient keep-alive resets or 5xx responses.
    * ObjectStore writes are last-writer-wins and idempotent, so retry transient StorageExceptions.
    */
-  private void executeWriteWithRetry(final String key, final Runnable writeAction) {
+  private <T> T executeWriteWithRetry(final String key, final Supplier<T> writeAction) {
     final int maxAttempts =
         Math.max(1, writeRetry.maxAttempts().orElse(DEFAULT_MAX_WRITE_ATTEMPTS));
     final var deadline = writeRetry.totalTimeout().map(timeout -> Instant.now().plus(timeout));
@@ -373,8 +421,7 @@ final class GcsObjectStore implements ObjectStore {
 
     for (int attempt = 1; ; attempt++) {
       try {
-        writeAction.run();
-        return;
+        return writeAction.get();
       } catch (final RuntimeException e) {
         if (Thread.currentThread().isInterrupted()) {
           throw interruptedWrite(key, e);
@@ -382,7 +429,11 @@ final class GcsObjectStore implements ObjectStore {
         if (attempt >= maxAttempts || !isRetryableWriteError(e)) {
           throw e;
         }
-        final long sleepMillis = Math.min(delayMillis, MAX_WRITE_RETRY_DELAY.toMillis());
+        // equal jitter, so concurrent writers do not retry in lockstep after a GCS hiccup
+        final long cappedMillis = Math.min(delayMillis, MAX_WRITE_RETRY_DELAY.toMillis());
+        final long halfMillis = Math.max(1L, cappedMillis / 2);
+        final long sleepMillis =
+            halfMillis + ThreadLocalRandom.current().nextLong(cappedMillis - halfMillis + 1);
         if (deadline.isPresent()) {
           final long remainingMillis = Duration.between(Instant.now(), deadline.get()).toMillis();
           if (remainingMillis <= 0 || sleepMillis >= remainingMillis) {
@@ -435,6 +486,8 @@ final class GcsObjectStore implements ObjectStore {
       // best-effort close
     }
   }
+
+  private record DeleteFailure(String name, StorageException error) {}
 
   /** Serves one eagerly probed byte before delegating all subsequent reads to {@code delegate}. */
   private static final class PrefixedInputStream extends InputStream {

@@ -10,18 +10,19 @@ package io.camunda.zeebe.backup.gcs;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.google.api.gax.paging.Page;
 import com.google.cloud.BatchResult.Callback;
 import com.google.cloud.ReadChannel;
+import com.google.cloud.WriteChannel;
 import com.google.cloud.storage.Blob;
 import com.google.cloud.storage.BlobId;
 import com.google.cloud.storage.BlobInfo;
@@ -35,8 +36,8 @@ import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore;
 import io.camunda.zeebe.backup.gcs.GcsBackupConfig.Retry;
 import io.camunda.zeebe.backup.gcs.GcsBackupStoreException.BatchOperationException;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
 import java.net.SocketException;
@@ -44,6 +45,7 @@ import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Semaphore;
@@ -69,7 +71,9 @@ final class GcsObjectStoreTest {
     // given
     final var blobNotFound = mock(Blob.class);
     final var blobForbidden = mock(Blob.class);
+    when(blobNotFound.getName()).thenReturn("base/p/gone");
     when(blobNotFound.getBlobId()).thenReturn(BlobId.of("bucket", "base/p/gone"));
+    when(blobForbidden.getName()).thenReturn("base/p/denied");
     when(blobForbidden.getBlobId()).thenReturn(BlobId.of("bucket", "base/p/denied"));
     final Page<Blob> page = mock(Page.class);
     when(page.iterateAll()).thenReturn(List.of(blobNotFound, blobForbidden));
@@ -101,7 +105,73 @@ final class GcsObjectStoreTest {
     // when / then
     assertThatThrownBy(() -> store.deletePrefix("p/"))
         .isInstanceOf(BatchOperationException.class)
-        .hasRootCauseMessage("Forbidden");
+        .hasRootCauseMessage("Forbidden")
+        .hasMessage("Failed to delete 1 objects under prefix 'p/': p/denied (403: Forbidden)");
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void shouldReportCountAndOnlySampleOfFailedKeysWhenDeletePrefixBatchFails() {
+    // given
+    final var blobs = new ArrayList<Blob>();
+    final var batch = mock(StorageBatch.class);
+    when(client.batch()).thenReturn(batch);
+    for (int i = 0; i < 7; i++) {
+      final var blob = mock(Blob.class);
+      final var blobId = BlobId.of("bucket", "base/p/" + i);
+      when(blob.getName()).thenReturn(blobId.getName());
+      when(blob.getBlobId()).thenReturn(blobId);
+      blobs.add(blob);
+      final StorageBatchResult<Boolean> result = mock(StorageBatchResult.class);
+      doAnswer(
+              inv -> {
+                final Callback<Boolean, StorageException> cb = inv.getArgument(0);
+                cb.error(new StorageException(403, "Forbidden"));
+                return null;
+              })
+          .when(result)
+          .notify(any());
+      when(batch.delete(blobId)).thenReturn(result);
+    }
+    final Page<Blob> page = mock(Page.class);
+    when(page.iterateAll()).thenReturn(blobs);
+    when(client.list(eq("bucket"), any(BlobListOption[].class))).thenReturn(page);
+    final var store = store(DEFAULT_RETRY);
+
+    // when / then
+    assertThatThrownBy(() -> store.deletePrefix("p/"))
+        .isInstanceOf(BatchOperationException.class)
+        .hasMessageStartingWith(
+            "Failed to delete 7 objects under prefix 'p/': p/0 (403: Forbidden)")
+        .hasMessageContaining("p/4 (403: Forbidden)")
+        .hasMessageNotContaining("p/5");
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void shouldNotDeleteFolderMarkersWhenDeletingPrefix() {
+    // given
+    final var folderMarker = mock(Blob.class);
+    final var object = mock(Blob.class);
+    when(folderMarker.getName()).thenReturn("base/p/folder/");
+    when(object.getName()).thenReturn("base/p/object");
+    when(object.getBlobId()).thenReturn(BlobId.of("bucket", "base/p/object"));
+    final Page<Blob> page = mock(Page.class);
+    when(page.iterateAll()).thenReturn(List.of(folderMarker, object));
+    when(client.list(eq("bucket"), any(BlobListOption[].class))).thenReturn(page);
+    final var batch = mock(StorageBatch.class);
+    when(client.batch()).thenReturn(batch);
+    final StorageBatchResult<Boolean> result = mock(StorageBatchResult.class);
+    when(batch.delete(BlobId.of("bucket", "base/p/object"))).thenReturn(result);
+    final var store = store(DEFAULT_RETRY);
+
+    // when
+    store.deletePrefix("p/");
+
+    // then
+    verify(batch).delete(BlobId.of("bucket", "base/p/object"));
+    verify(batch, times(1)).delete(any(BlobId.class));
+    verify(batch).submit();
   }
 
   @Test
@@ -109,6 +179,7 @@ final class GcsObjectStoreTest {
   void shouldSucceedWhenDeletePrefixBatchOnlyEncountersNotFound() {
     // given
     final var blobNotFound = mock(Blob.class);
+    when(blobNotFound.getName()).thenReturn("base/p/gone");
     when(blobNotFound.getBlobId()).thenReturn(BlobId.of("bucket", "base/p/gone"));
     final Page<Blob> page = mock(Page.class);
     when(page.iterateAll()).thenReturn(List.of(blobNotFound));
@@ -221,22 +292,110 @@ final class GcsObjectStoreTest {
   }
 
   @Test
-  void shouldUploadSmallFileWithSingleRequestAndLargeFileResumably(@TempDir final Path tempDir)
+  void shouldUploadFileUpToBufferSizeWithSingleRequestAndRetryIt(@TempDir final Path tempDir)
       throws IOException {
     // given
     final var small = Files.write(tempDir.resolve("small.bin"), new byte[BUFFER_SIZE]);
-    final var large = Files.write(tempDir.resolve("large.bin"), new byte[BUFFER_SIZE + 1]);
+    final var attempts = new AtomicInteger();
+    when(client.create(any(BlobInfo.class), eq(new byte[BUFFER_SIZE])))
+        .thenAnswer(
+            inv -> {
+              if (attempts.incrementAndGet() == 1) {
+                throw new StorageException(503, "transient");
+              }
+              return null;
+            });
     final var store = store(DEFAULT_RETRY);
 
     // when
     store.putFile("small", small);
-    store.putFile("large", large);
 
     // then
-    verify(client).create(any(BlobInfo.class), eq(new byte[BUFFER_SIZE]));
-    verify(client).createFrom(any(BlobInfo.class), any(InputStream.class), eq(BUFFER_SIZE));
-    verify(client, never())
-        .createFrom(any(BlobInfo.class), any(Path.class), any(Storage.BlobWriteOption[].class));
+    assertThat(attempts.get()).isEqualTo(2);
+    verify(client, never()).writer(any(BlobInfo.class), any(Storage.BlobWriteOption[].class));
+  }
+
+  @Test
+  void shouldRejectNonRegularFileWithoutCallingGcs(@TempDir final Path tempDir) {
+    // given
+    final var store = store(DEFAULT_RETRY);
+
+    // when / then
+    assertThatThrownBy(() -> store.putFile("a/b", tempDir))
+        .isInstanceOf(UncheckedIOException.class)
+        .hasMessageContaining("not a regular file");
+    verifyNoInteractions(client);
+  }
+
+  @Test
+  void shouldUploadFileLargerThanBufferSizeInChunksThroughResumableSession(
+      @TempDir final Path tempDir) throws IOException {
+    // given
+    final var payload = new byte[3 * BUFFER_SIZE + 512];
+    for (int i = 0; i < payload.length; i++) {
+      payload[i] = (byte) (i * 31);
+    }
+    final var file = Files.write(tempDir.resolve("large.bin"), payload);
+    final var writer = recordingWriter(new ByteArrayOutputStream());
+    when(client.writer(any(BlobInfo.class), any(Storage.BlobWriteOption[].class)))
+        .thenReturn(writer.channel());
+    final var store = store(DEFAULT_RETRY);
+
+    // when
+    store.putFile("a/large.bin", file);
+
+    // then
+    assertThat(writer.written().toByteArray()).isEqualTo(payload);
+    verify(writer.channel()).setChunkSize(BUFFER_SIZE);
+    verify(writer.channel()).close();
+    verify(client, never()).create(any(BlobInfo.class), any(byte[].class));
+  }
+
+  @Test
+  void shouldRetryOpeningResumableSessionOnTransientError(@TempDir final Path tempDir)
+      throws IOException {
+    // given
+    final var payload = new byte[BUFFER_SIZE + 512];
+    final var file = Files.write(tempDir.resolve("large.bin"), payload);
+    final var writer = recordingWriter(new ByteArrayOutputStream());
+    final var attempts = new AtomicInteger();
+    when(client.writer(any(BlobInfo.class), any(Storage.BlobWriteOption[].class)))
+        .thenAnswer(
+            inv -> {
+              if (attempts.incrementAndGet() == 1) {
+                throw new StorageException(503, "transient");
+              }
+              return writer.channel();
+            });
+    final var store = store(DEFAULT_RETRY);
+
+    // when
+    store.putFile("a/large.bin", file);
+
+    // then
+    assertThat(attempts.get()).isEqualTo(2);
+    assertThat(writer.written().toByteArray()).isEqualTo(payload);
+  }
+
+  @Test
+  void shouldNotRestartUploadFromStartWhenWritingToOpenSessionFails(@TempDir final Path tempDir)
+      throws IOException {
+    // given
+    final var file = Files.write(tempDir.resolve("large.bin"), new byte[BUFFER_SIZE + 512]);
+    final var writer = mock(WriteChannel.class);
+    when(writer.write(any(ByteBuffer.class)))
+        .thenThrow(new StorageException(503, "mid-stream reset"));
+    when(client.writer(any(BlobInfo.class), any(Storage.BlobWriteOption[].class)))
+        .thenReturn(writer);
+    final var store = store(DEFAULT_RETRY);
+
+    // when / then
+    assertThatThrownBy(() -> store.putFile("a/large.bin", file))
+        .isInstanceOf(StorageException.class)
+        .hasMessage("mid-stream reset");
+    verify(client, times(1)).writer(any(BlobInfo.class), any(Storage.BlobWriteOption[].class));
+    verify(writer, times(1)).write(any(ByteBuffer.class));
+    verify(writer, never()).close();
   }
 
   @Test
@@ -332,39 +491,6 @@ final class GcsObjectStoreTest {
   }
 
   @Test
-  void shouldReopenFileStreamFromStartWhenResumableUploadRetriesMidStream(
-      @TempDir final Path tempDir) throws IOException {
-    // given: file larger than BUFFER_SIZE uses client.createFrom(BlobInfo, InputStream, int)
-    final var payload = new byte[BUFFER_SIZE + 512];
-    for (int i = 0; i < payload.length; i++) {
-      payload[i] = (byte) (i * 31);
-    }
-    final var file = Files.write(tempDir.resolve("large.bin"), payload);
-    final var attempts = new AtomicInteger();
-    final var secondAttemptBytes = new AtomicReference<byte[]>();
-    when(client.createFrom(any(BlobInfo.class), any(InputStream.class), anyInt()))
-        .thenAnswer(
-            invocation -> {
-              final InputStream in = invocation.getArgument(1);
-              if (attempts.incrementAndGet() == 1) {
-                // Consume part of the stream before failing with a retryable error.
-                assertThat(in.readNBytes(256)).hasSize(256);
-                throw new StorageException(503, "mid-stream reset");
-              }
-              secondAttemptBytes.set(in.readAllBytes());
-              return null;
-            });
-    final var store = store(DEFAULT_RETRY);
-
-    // when
-    store.putFile("a/large.bin", file);
-
-    // then
-    assertThat(attempts.get()).isEqualTo(2);
-    assertThat(secondAttemptBytes.get()).isEqualTo(payload);
-  }
-
-  @Test
   void shouldScopeBackupStoreObjectStoreUnderStreamingAndPlaceInnerLayerInsideLimiter() {
     // given
     final var config =
@@ -400,7 +526,25 @@ final class GcsObjectStoreTest {
     }
   }
 
+  private static RecordingWriter recordingWriter(final ByteArrayOutputStream written)
+      throws IOException {
+    final var channel = mock(WriteChannel.class);
+    when(channel.write(any(ByteBuffer.class)))
+        .thenAnswer(
+            inv -> {
+              final ByteBuffer buffer = inv.getArgument(0);
+              final int count = buffer.remaining();
+              final var bytes = new byte[count];
+              buffer.get(bytes);
+              written.write(bytes);
+              return count;
+            });
+    return new RecordingWriter(channel, written);
+  }
+
   private GcsObjectStore store(final Retry retry) {
     return new GcsObjectStore(client, "bucket", "base/", BUFFER_SIZE, retry);
   }
+
+  private record RecordingWriter(WriteChannel channel, ByteArrayOutputStream written) {}
 }
