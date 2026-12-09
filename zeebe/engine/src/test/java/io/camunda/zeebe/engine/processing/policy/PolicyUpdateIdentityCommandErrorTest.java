@@ -100,7 +100,8 @@ public final class PolicyUpdateIdentityCommandErrorTest {
                       PolicyUpdateIntent.APPLY_CHUNK,
                       new PolicyUpdateApplyChunkProcessor(
                           policyUpdateState,
-                          new PolicyUpdateBehavior(policyUpdateState, writers.state()),
+                          new PolicyUpdateBehavior(
+                              policyUpdateState, writers, PolicyUpdateOutcomeListener.NOOP),
                           new PolicyUpdateCommandMapper(state),
                           state.getKeyGenerator(),
                           writers))
@@ -108,7 +109,9 @@ public final class PolicyUpdateIdentityCommandErrorTest {
                       ValueType.ROLE,
                       RoleIntent.CREATE,
                       new AbstractIdentityCommandProcessor<RoleRecord>(
-                          new PolicyUpdateBehavior(policyUpdateState, writers.state()), writers) {
+                          new PolicyUpdateBehavior(
+                              policyUpdateState, writers, PolicyUpdateOutcomeListener.NOOP),
+                          writers) {
                         @Override
                         protected void processNewIdentityCommand(
                             final TypedRecord<RoleRecord> command) {

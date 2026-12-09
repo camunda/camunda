@@ -17,6 +17,7 @@ import io.camunda.zeebe.engine.processing.identity.PermissionsBehavior;
 import io.camunda.zeebe.engine.processing.identity.adapter.AuthorizationScopeStateAdapter;
 import io.camunda.zeebe.engine.processing.identity.adapter.MembershipStateAdapter;
 import io.camunda.zeebe.engine.processing.policy.PolicyUpdateBehavior;
+import io.camunda.zeebe.engine.processing.policy.PolicyUpdateOutcomeListener;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.SideEffectWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedRejectionWriter;
@@ -96,7 +97,8 @@ class TenantDeleteProcessorCacheInvalidationTest {
             mock(CommandDistributionBehavior.class),
             authorizationScopeStateAdapter,
             membershipStateAdapter,
-            new PolicyUpdateBehavior(mock(PolicyUpdateState.class), stateWriter));
+            new PolicyUpdateBehavior(
+                mock(PolicyUpdateState.class), writers, PolicyUpdateOutcomeListener.NOOP));
   }
 
   @Test

@@ -9,6 +9,7 @@ package io.camunda.zeebe.engine.processing.policy;
 
 import io.camunda.zeebe.engine.processing.Rejection;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
+import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
 import io.camunda.zeebe.engine.state.immutable.PolicyUpdateState;
 import io.camunda.zeebe.engine.state.policy.PersistedPolicyUpdate;
 import io.camunda.zeebe.protocol.impl.encoding.InternalOperationReference;
@@ -37,11 +38,20 @@ public final class PolicyUpdateBehavior {
 
   private final PolicyUpdateState policyUpdateState;
   private final StateWriter stateWriter;
+  private final PolicyUpdateOutcomeListener outcomeListener;
 
   public PolicyUpdateBehavior(
-      final PolicyUpdateState policyUpdateState, final StateWriter stateWriter) {
+      final PolicyUpdateState policyUpdateState,
+      final Writers writers,
+      final PolicyUpdateOutcomeListener outcomeListener) {
     this.policyUpdateState = policyUpdateState;
-    this.stateWriter = stateWriter;
+    this.outcomeListener = outcomeListener;
+    stateWriter = writers.state();
+  }
+
+  /** The listener that learns how a policy update ended, once that is committed. */
+  public PolicyUpdateOutcomeListener outcomeListener() {
+    return outcomeListener;
   }
 
   /** The metadata for an identity command of the update. */

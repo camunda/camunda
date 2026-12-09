@@ -21,11 +21,30 @@ import io.camunda.zeebe.stream.api.state.KeyGenerator;
 import java.util.Objects;
 import java.util.function.Supplier;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
 @NullMarked
 public final class PolicyUpdateProcessors {
 
   private PolicyUpdateProcessors() {}
+
+  /**
+   * Creates the scheduler that reads the Hub feed, if this physical tenant is managed by Hub. Only
+   * a hub-managed physical tenant reads the feed of Hub.
+   */
+  public static @Nullable HubPolicyUpdateScheduler createHubPolicyScheduler(
+      final EngineConfiguration config,
+      final Supplier<ScheduledTaskState> scheduledTaskStateFactory,
+      final FanoutFactory hubFanoutFactory) {
+    if (!config.isHubManaged()) {
+      return null;
+    }
+    return new HubPolicyUpdateScheduler(
+        scheduledTaskStateFactory,
+        hubFanoutFactory,
+        Objects.requireNonNull(
+            config.getHubTarget(), "Expected a Hub target for a hub-managed tenant"));
+  }
 
   public static void addPolicyUpdateProcessors(
       final TypedRecordProcessors typedRecordProcessors,
@@ -34,22 +53,10 @@ public final class PolicyUpdateProcessors {
       final Writers writers,
       final CommandDistributionBehavior distributionBehavior,
       final PolicyUpdateBehavior policyUpdateBehavior,
-      final Supplier<ScheduledTaskState> scheduledTaskStateFactory,
-      final FanoutFactory hubFanoutFactory,
-      final EngineConfiguration config) {
+      final @Nullable HubPolicyUpdateScheduler hubPolicy) {
     final var policyUpdateState = processingState.getPolicyUpdateState();
     final var commandMapper = new PolicyUpdateCommandMapper(processingState);
-    // only a hub-managed physical tenant reads the feed of Hub
-    final var hubPolicy =
-        config.isHubManaged()
-            ? new HubPolicyUpdateScheduler(
-                scheduledTaskStateFactory,
-                hubFanoutFactory,
-                Objects.requireNonNull(
-                    config.getHubTarget(), "Expected a Hub target for a hub-managed tenant"))
-            : null;
-    final PolicyUpdateOutcomeListener outcomeListener =
-        hubPolicy == null ? PolicyUpdateOutcomeListener.NOOP : hubPolicy.outcomeListener();
+    final var outcomeListener = policyUpdateBehavior.outcomeListener();
     typedRecordProcessors
         .onCommand(
             ValueType.POLICY_UPDATE,
