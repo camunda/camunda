@@ -108,6 +108,8 @@ interpreting v1 offsets or checksums.
   changes and can inspect `bodyFormatVersion` before handing segments to body readers. Body readers
   reject `bodyFormatVersion != 1` with `BackupSegmentException.UnsupportedVersion` (`Scope.BODY`)
   before fetching or decompressing body bytes.
+- **Raft entry evolution:** entry types introduced by a newer `raft-entry-schema.xml` version
+  decode as `RaftEntry.Unknown` and are skipped by record readers (mirroring `MemberType.UNKNOWN`).
 - **Metadata evolution:** additive keys in the metadata KV block are skipped and preserved by v1
   readers.
 - **SBE evolution:** `RecordData` honors SBE `actingBlockLength` and pins its minimum readable fixed
