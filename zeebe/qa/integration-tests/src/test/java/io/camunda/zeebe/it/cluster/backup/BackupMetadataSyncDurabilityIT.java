@@ -18,7 +18,6 @@ import io.camunda.management.backups.StateCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.common.BackupMetadata;
 import io.camunda.zeebe.backup.common.BackupMetadata.CheckpointEntry;
-import io.camunda.zeebe.backup.common.BackupStorePaths;
 import io.camunda.zeebe.backup.filesystem.FilesystemBackupConfig;
 import io.camunda.zeebe.backup.filesystem.FilesystemBackupStore;
 import io.camunda.zeebe.backup.management.BackupMetadataSyncer;
@@ -219,9 +218,7 @@ final class BackupMetadataSyncDurabilityIT {
   }
 
   private Path metadataDirectory() {
-    return backupDir
-        .resolve(BackupStorePaths.METADATA_DIRECTORY_NAME)
-        .resolve(String.valueOf(PARTITION_ID));
+    return backupDir.resolve("metadata").resolve(String.valueOf(PARTITION_ID));
   }
 
   private static double behind(final TestStandaloneBroker broker) {
@@ -243,7 +240,7 @@ final class BackupMetadataSyncDurabilityIT {
     }
 
     Path displacedMetadata() {
-      return displaced.resolve(BackupStorePaths.METADATA_OBJECT_NAME);
+      return displaced.resolve("metadata.json");
     }
 
     @Override
