@@ -204,8 +204,7 @@ client fix ran the build without it, and the result was worthless). Do not use t
 Build one image per arm with the make targets from the build section, each with its own tag, for
 example `IMAGE=REGISTRY/worker:ab-baseline` on the baseline ref and `IMAGE=REGISTRY/worker:ab-fix` on
 the fix ref. Point each cluster at its own tag with `kubectl set image`. Before measuring, run
-`sha256sum /app/libs/camunda-client-java-*.jar` in one pod per arm and expect different hashes (never
-compare file sizes, different clients can have the same byte count).
+`sha256sum /app/libs/camunda-client-java-*.jar` in one pod per arm and expect different hashes.
 
 ### Via manual setup (kubectl, existing image only)
 
