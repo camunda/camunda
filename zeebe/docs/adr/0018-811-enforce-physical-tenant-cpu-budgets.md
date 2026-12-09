@@ -1,0 +1,92 @@
+# Stop tenant processing when its CPU budget is exhausted
+
+**Status**: Proposed (8.11)
+
+**Purpose**: Enforce the physical tenant CPU budget from [ADR 0016](0016-811-physical-tenant-actor-pool-and-cpu-accounting.md)
+without stopping Raft or starving partition control work.
+
+## Decision
+
+For [#71024](https://github.com/camunda/camunda/issues/71024), pause actors at dispatch in the
+existing tenant actor pool, rather than moving control actors to the broker scheduler. This keeps
+tenant attribution and adds no threads.
+
+An actor is paused by default while its pool's budget is exhausted. A pause ends when the debt is
+repaid, so it lasts at most the maximum repay time (1 s) plus one sample period if nothing else is
+charged. Most actors tolerate that delay. An actor opts out by overriding
+`Actor#pausesWhenCpuBudgetExhausted` only if:
+
+1. a thread outside the budget waits synchronously on it, so pausing it would stall that thread; or
+2. it enforces the budget itself.
+
+Each opted-out actor is still charged while it runs and so extends the pause of all others, which
+is why the list is kept as short as possible:
+
+- The snapshot store, by rule 1: Raft's follower thread blocks on it while it receives a snapshot
+  (creating the received snapshot, applying each chunk, persisting it). Raft itself runs on
+  separate threads and never goes through actor dispatch.
+- The command API request handler, by rule 2: it rejects new commands while the budget is
+  exhausted.
+
+Partition role changes, the command API service, and the query and admin API handlers are paused
+like any other actor; they see at most the delay above.
+
+Each `ActorScheduler` owns one `CpuBudgetGate`, shared by its CPU and I/O thread groups:
+
+- While the gate is exhausted, a worker that dequeues a paused actor sets its task aside instead of
+  running it. The task keeps its `QUEUED` state, so new jobs for the actor do not submit it again.
+  Each actor is set aside at most once per exhaustion, because a queue holds actors, not jobs. The
+  queues soon hold only actors that keep running, so we need no second set of queues. A worker
+  that finds no work uses the normal idle strategy, and submissions from other threads wake it as
+  usual.
+- On refill, the gate resubmits the set-aside tasks through the normal submission path and wakes
+  every worker of their thread groups, so that workers that receive no task can steal one.
+- Setting a task aside and refilling take the same lock, so no task is set aside after a refill.
+  Resubmission runs outside the lock.
+- Stopping the scheduler retires the gate: it opens for good, so the scheduler can drain its
+  actors, and late samples cannot close it again.
+
+With `cpu-allocation.mode: none` there is no sampler, so the gate stays open. The cost per dispatch
+is then one volatile read.
+
+The CPU sampler closes a registration's gate when the group has positive debt and opens it when
+the debt is repaid. It refills on the sampler thread, which belongs to no tenant group, so tenants
+are not charged for resubmission. Removing a registration, or closing the sampler, opens its gate.
+A new pool has a new scheduler and gate, so samples of a released pool cannot affect its
+replacement. The root-only `camunda.system.cpu-allocation.sample-period` defaults to 100 ms. It
+controls how often we check the debt; every sample's budget is still actual elapsed time times the
+quota.
+
+On the leader, the command API rejects new commands with `RESOURCE_EXHAUSTED` before consulting
+the log writer. This is tenant-local and independent of the partition request limiter. The
+limiter still rejects when its own partition has too many unprocessed commands in flight.
+
+## Alternatives
+
+- **Separate control and processing queues per worker.** Workers poll the control queues first
+  and skip the processing queues while exhausted. This needs a second wait-and-signal mechanism
+  next to the idle strategy, because both queue sets stay full during exhaustion. It also costs an
+  extra steal sweep on every dispatch, even when the budget is not exhausted.
+- **Move control actors to the broker scheduler.** No dispatch changes, but their CPU would no
+  longer be charged to the tenant.
+
+## Consequences
+
+- Enforcement is sampled and non-preemptive. An actor that is running when the budget is
+  exhausted finishes its current execution. CPU spent between reads and on work already
+  dispatched can exceed a sample's budget. Later samples repay the debt; unused budget does not
+  accumulate. A tenant can stay idle for a whole sample even if it needs only part of that budget
+  to repay its debt. The performance test measures the overshoot per sample and the sustained
+  CPU ratio of continuously backlogged pools whose sizes are proportional to their quotas. This is
+  not a guarantee of proportional throughput across pool sizes and workloads.
+- Control work is charged if it runs in the tenant thread group, but the gate never stops it. If
+  it uses the entire share, the processing path can stay paused. The debt cap bounds the
+  repayment time if no further charges arrive; it is not a minimum processing share.
+- Raft role changes reach the partition actor while it is paused, so the partition starts its
+  transition only after the refill. Raft itself is unaffected: a stale leader cannot append
+  entries.
+- Making Raft's snapshot install asynchronous would let the snapshot store pause too.
+- The gate covers actor dispatch, not independent JVM or exporter-owned threads. Platform threads
+  in the tenant group still count toward its measured CPU time.
+- `isCpuBudgetExhausted()` reads the gate of the scheduler that runs the calling thread. Called
+  from any other thread, it returns `false`.

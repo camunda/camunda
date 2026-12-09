@@ -75,16 +75,20 @@ public final class PhysicalTenantActorSchedulers implements CloseableSilently {
     return new PhysicalTenantActorSchedulers(null, schedulerFactory);
   }
 
+  /** Returns the active dedicated pool, if any. */
+  Optional<TenantScheduler> activePool(final String physicalTenantId) {
+    return Optional.ofNullable(dedicatedSchedulers.get(physicalTenantId));
+  }
+
   /** Returns the group of an active dedicated pool, if any. */
   public Optional<ThreadGroup> threadGroupOf(final String physicalTenantId) {
-    return Optional.ofNullable(dedicatedSchedulers.get(physicalTenantId))
-        .map(TenantScheduler::threadGroup);
+    return activePool(physicalTenantId).map(TenantScheduler::threadGroup);
   }
 
   /**
    * Sets the single pool listener and notifies it of existing pools. Shared schedulers have no pool
    * events. Notifications run outside the lifecycle lock and may arrive out of order; listeners
-   * should read the current group with {@link #threadGroupOf(String)}.
+   * should read the current pool with {@link #activePool(String)}.
    */
   public void setPoolListener(final PoolListener listener) {
     final List<String> existingTenants;

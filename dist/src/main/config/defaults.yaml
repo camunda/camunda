@@ -2176,10 +2176,10 @@ camunda: # Type: io.camunda.configuration.Camunda
       # on startup, changes require a rolling restart, and all brokers must use matching values (brief skew
       # during a rolling restart is tolerated). Ignored when `mode` is `none`. Experimental.
       minimum-share: 0.1 # Type: Double, Env: CAMUNDA_SYSTEM_CPUALLOCATION_MINIMUMSHARE
-      # Controls whether the broker validates CPU shares on startup. With `none` (the default), the broker
-      # ignores shares and its behaviour is unchanged. With `fixed`, startup requires
+      # Controls whether the broker enforces physical tenant CPU budgets. With `none` (the default), the
+      # broker ignores shares and its behaviour is unchanged. With `fixed`, startup requires
       # `camunda.system.actor-pool.enabled=true` and a valid `share` for every physical tenant. This setting
-      # does not yet enforce a CPU limit or change actor pool sizing.
+      # does not change actor pool sizing.
       # This setting is cluster-wide (not overridable per physical tenant) and static: each broker reads it
       # on startup, changes require a rolling restart, and all brokers must use matching values (brief skew
       # during a rolling restart is tolerated). Experimental.

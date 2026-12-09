@@ -11,12 +11,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import io.camunda.cluster.PartitionId;
 import io.camunda.cluster.PhysicalTenantIds;
 import io.camunda.zeebe.broker.test.TestPublishMessageRequest;
+import io.camunda.zeebe.logstreams.impl.LogStreamMetrics;
+import io.camunda.zeebe.logstreams.impl.flowcontrol.FlowControl;
+import io.camunda.zeebe.logstreams.impl.flowcontrol.FlowControl.Rejection;
+import io.camunda.zeebe.logstreams.impl.flowcontrol.RateLimit;
+import io.camunda.zeebe.logstreams.impl.flowcontrol.StabilizingAIMDLimit;
 import io.camunda.zeebe.logstreams.log.LogAppendEntry;
 import io.camunda.zeebe.logstreams.log.LogStreamWriter;
 import io.camunda.zeebe.logstreams.log.LogStreamWriter.WriteFailure;
@@ -27,12 +34,16 @@ import io.camunda.zeebe.protocol.impl.encoding.ExecuteCommandResponse;
 import io.camunda.zeebe.protocol.impl.encoding.ExecuteQueryRequest;
 import io.camunda.zeebe.protocol.record.ErrorCode;
 import io.camunda.zeebe.protocol.record.ValueType;
+import io.camunda.zeebe.protocol.record.intent.ProcessInstanceCreationIntent;
+import io.camunda.zeebe.scheduler.Actor;
+import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.scheduler.testing.ControlledActorSchedulerRule;
 import io.camunda.zeebe.transport.ServerOutput;
 import io.camunda.zeebe.util.Either;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import io.camunda.zeebe.util.buffer.BufferWriter;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import org.agrona.ExpandableArrayBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
@@ -276,6 +287,91 @@ public class CommandApiRequestHandlerTest {
   }
 
   @Test
+  public void shouldRejectWithoutWritingOnlyWhenTheTenantsBudgetIsExhausted() throws Exception {
+    // given
+    try (final var exhausted = ActorScheduler.newActorScheduler().build();
+        final var neighbour = ActorScheduler.newActorScheduler().build()) {
+      exhausted.start();
+      neighbour.start();
+      exhausted.cpuBudgetGate().setExhausted(true);
+      final var exhaustedHandler = new CommandApiRequestHandler(new PartitionId("exhausted", 0));
+      final var neighbourHandler = new CommandApiRequestHandler(new PartitionId("neighbour", 0));
+      final var exhaustedWriter = mock(LogStreamWriter.class);
+      final var neighbourWriter = mock(LogStreamWriter.class);
+      when(neighbourWriter.canWriteEvents(anyInt(), anyInt())).thenReturn(true);
+      when(neighbourWriter.tryWrite(any(WriteContext.class), any(LogAppendEntry.class)))
+          .thenReturn(Either.right(1L));
+      exhausted.submitActor(exhaustedHandler).join();
+      neighbour.submitActor(neighbourHandler).join();
+      exhaustedHandler.addPartition(0, exhaustedWriter);
+      neighbourHandler.addPartition(0, neighbourWriter);
+      final var request =
+          new TestPublishMessageRequest("test", "1").setMessageId("1").setTimeToLive(0);
+      request.serializeValue();
+
+      // when
+      final var rejected = sendRequest(exhaustedHandler, request);
+      sendRequest(neighbourHandler, request);
+
+      // then
+      assertThat(rejected)
+          .succeedsWithin(Duration.ofSeconds(5))
+          .matches(Either::isLeft)
+          .extracting(Either::getLeft)
+          .extracting(ErrorResponse::getErrorCode)
+          .isEqualTo(ErrorCode.RESOURCE_EXHAUSTED);
+      verify(neighbourWriter, timeout(5000))
+          .tryWrite(any(WriteContext.class), any(LogAppendEntry.class));
+      verifyNoInteractions(exhaustedWriter);
+    }
+  }
+
+  @Test
+  public void shouldExhaustOnlyThePausedPartitionsInFlightRequestLimit() throws Exception {
+    // given
+    try (final var paused =
+        ActorScheduler.newActorScheduler()
+            .setCpuBoundActorThreadCount(1)
+            .setIoBoundActorThreadCount(0)
+            .build()) {
+      paused.start();
+      paused.cpuBudgetGate().setExhausted(true);
+      final var limit =
+          StabilizingAIMDLimit.newBuilder().initialLimit(1).minLimit(1).maxLimit(1).build();
+      final var metrics = mock(LogStreamMetrics.class);
+      final var pausedPartition = new FlowControl(metrics, limit, RateLimit.disabled(), 2);
+      final var otherPartition = new FlowControl(metrics, limit, RateLimit.disabled(), 2);
+      final var command = WriteContext.userCommand(ProcessInstanceCreationIntent.CREATE);
+      final var inFlight = pausedPartition.tryAcquire(command, List.of()).get();
+      pausedPartition.registerEntry(1L, inFlight);
+      final var processed = new CompletableFuture<Void>();
+
+      // when - the paused processor cannot mark its in-flight command as processed
+      paused.submitActor(
+          new Actor() {
+            @Override
+            protected void onActorStarted() {
+              pausedPartition.onProcessed(1L);
+              processed.complete(null);
+            }
+          });
+
+      // then
+      assertThat(pausedPartition.tryAcquire(command, List.of()).getLeft())
+          .isEqualTo(Rejection.RequestLimitExhausted);
+      assertThat(otherPartition.tryAcquire(command, List.of()).isRight()).isTrue();
+      assertThat(processed).isNotDone();
+
+      // when
+      paused.cpuBudgetGate().setExhausted(false);
+
+      // then
+      assertThat(processed).succeedsWithin(Duration.ofSeconds(5));
+      assertThat(pausedPartition.tryAcquire(command, List.of()).isRight()).isTrue();
+    }
+  }
+
+  @Test
   public void shouldRejectRequestIfTooLarge() {
     when(logStreamWriter.canWriteEvents(anyInt(), anyInt())).thenReturn(false);
 
@@ -298,12 +394,18 @@ public class CommandApiRequestHandlerTest {
 
   private CompletableFuture<Either<ErrorResponse, ExecuteCommandResponse>> handleRequest(
       final BufferWriter request) {
+    final var future = sendRequest(handler, request);
+    scheduler.workUntilDone();
+    return future;
+  }
+
+  private CompletableFuture<Either<ErrorResponse, ExecuteCommandResponse>> sendRequest(
+      final CommandApiRequestHandler target, final BufferWriter request) {
     final var future = new CompletableFuture<Either<ErrorResponse, ExecuteCommandResponse>>();
     final ServerOutput serverOutput = createServerOutput(future);
     final var requestBuffer = new UnsafeBuffer(new byte[request.getLength()]);
     request.write(requestBuffer, 0);
-    handler.onRequest(serverOutput, 0, 0, requestBuffer, 0, request.getLength());
-    scheduler.workUntilDone();
+    target.onRequest(serverOutput, 0, 0, requestBuffer, 0, request.getLength());
     return future;
   }
 

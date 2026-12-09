@@ -45,6 +45,12 @@ final class CommandApiRequestHandler
   }
 
   @Override
+  protected boolean pausesWhenCpuBudgetExhausted() {
+    // keeps running to reject new commands while the CPU budget is exhausted
+    return false;
+  }
+
+  @Override
   protected ActorFuture<Either<ErrorResponseWriter, CommandApiResponseWriter>> handleAsync(
       final int partitionId,
       final long requestId,
@@ -93,6 +99,12 @@ final class CommandApiRequestHandler
     if (logStreamWriter == null || frozenForTransfer) {
       errorWriter.partitionLeaderMismatch(partitionId);
       return Either.left(errorWriter);
+    }
+
+    if (actor.isCpuBudgetExhausted()) {
+      return Either.left(
+          errorWriter.resourceExhausted(
+              "CPU budget exhausted for partition '%d'.".formatted(partitionId)));
     }
 
     if (processingPaused) {

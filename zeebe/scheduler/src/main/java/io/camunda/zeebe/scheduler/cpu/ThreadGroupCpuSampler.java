@@ -9,6 +9,7 @@ package io.camunda.zeebe.scheduler.cpu;
 
 import com.google.errorprone.annotations.concurrent.GuardedBy;
 import com.sun.management.ThreadMXBean;
+import io.camunda.zeebe.scheduler.CpuBudgetGate;
 import io.camunda.zeebe.util.VisibleForTesting;
 import io.camunda.zeebe.util.logging.ThrottledLogger;
 import java.lang.management.ManagementFactory;
@@ -33,8 +34,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Charges the CPU time of the threads of each registered {@link ThreadGroup}, and of its subgroups,
- * against a CPU budget. It only measures: it stops no work. The broker registers one group per
- * physical tenant; registered groups must not be nested.
+ * against a CPU budget, and closes the {@link CpuBudgetGate} of the group while it has debt. The
+ * broker registers one group per physical tenant; registered groups must not be nested.
  *
  * <p>The budget of a sample is the time since the last sample times the quota of the group. CPU
  * time above the budget is kept as debt, up to what the group repays at its quota within the
@@ -150,6 +151,7 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
           if (!account.matchesRegistration(desired.get(id))) {
             accounts.remove(id);
             accountsByGroup.remove(account.group);
+            account.gate.setExhausted(false);
           }
         });
 
@@ -158,9 +160,7 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
         (id, registration) -> {
           final var account = accounts.get(id);
           if (account == null) {
-            additions.put(
-                id,
-                new Account(registration.group(), registration.cpus(), registration.generation()));
+            additions.put(id, new Account(registration));
           } else {
             account.updateCpus(registration.cpus());
           }
@@ -238,6 +238,7 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
     closed = true;
     desiredRegistrations = EMPTY;
     appliedRegistrations = EMPTY;
+    accounts.values().forEach(account -> account.gate.setExhausted(false));
     accounts.clear();
     accountsByGroup.clear();
     if (executor != null) {
@@ -377,8 +378,10 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
    * @param cpus positive, finite CPU quota in CPUs
    * @param generation incarnation id; unchanged across quota updates, incremented to reset baseline
    *     and debt for a re-registered group
+   * @param gate gate of the scheduler whose threads run in the group; a new gate needs a new
+   *     generation
    */
-  public record Registration(ThreadGroup group, double cpus, long generation) {
+  public record Registration(ThreadGroup group, double cpus, long generation, CpuBudgetGate gate) {
     public Registration {
       validateQuota(group, cpus);
     }
@@ -393,6 +396,7 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
   private final class Account {
     private final ThreadGroup group;
     private final long generation;
+    private final CpuBudgetGate gate;
     private volatile @Nullable CpuUsage usage;
 
     @GuardedBy("ThreadGroupCpuSampler.this")
@@ -413,10 +417,11 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
     @GuardedBy("ThreadGroupCpuSampler.this")
     private long debtNanos;
 
-    private Account(final ThreadGroup group, final double cpus, final long generation) {
-      this.group = group;
-      this.cpus = cpus;
-      this.generation = generation;
+    private Account(final Registration registration) {
+      group = registration.group();
+      cpus = registration.cpus();
+      generation = registration.generation();
+      gate = registration.gate();
     }
 
     private boolean matchesRegistration(final @Nullable Registration registration) {
@@ -472,6 +477,7 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
         debtNanos = Math.clamp(debtNanos + usedNanos - budget, 0, maxDebt);
         usage = new CpuUsage(usedNanos, budget, debtNanos);
         startFrom(readNanos);
+        gate.setExhausted(debtNanos > 0);
       }
     }
   }

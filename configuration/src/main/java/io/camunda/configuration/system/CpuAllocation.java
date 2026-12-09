@@ -15,10 +15,10 @@ import org.jspecify.annotations.Nullable;
 public class CpuAllocation {
 
   /**
-   * Controls whether the broker validates CPU shares on startup. With {@code none} (the default),
-   * the broker ignores shares and its behaviour is unchanged. With {@code fixed}, startup requires
-   * {@code camunda.system.actor-pool.enabled=true} and a valid {@code share} for every physical
-   * tenant. This setting does not yet enforce a CPU limit or change actor pool sizing.
+   * Controls whether the broker enforces physical tenant CPU budgets. With {@code none} (the
+   * default), the broker ignores shares and its behaviour is unchanged. With {@code fixed}, startup
+   * requires {@code camunda.system.actor-pool.enabled=true} and a valid {@code share} for every
+   * physical tenant. This setting does not change actor pool sizing.
    *
    * <p>This setting is cluster-wide (not overridable per physical tenant) and static: each broker
    * reads it on startup, changes require a rolling restart, and all brokers must use matching

@@ -16,10 +16,13 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import io.atomix.cluster.MemberId;
+import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers.TenantScheduler;
 import io.camunda.zeebe.dynamic.config.state.BrokerPartitionState;
 import io.camunda.zeebe.dynamic.config.state.CurrentClusterConfiguration;
 import io.camunda.zeebe.dynamic.config.state.DynamicPartitionConfig;
 import io.camunda.zeebe.dynamic.config.state.PartitionState;
+import io.camunda.zeebe.scheduler.ActorScheduler;
+import io.camunda.zeebe.scheduler.CpuBudgetGate;
 import io.camunda.zeebe.scheduler.cpu.CpuUsage;
 import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler;
 import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler.Registration;
@@ -39,23 +42,23 @@ final class PhysicalTenantCpuAccountingTest {
   private final PhysicalTenantActorSchedulers schedulers =
       mock(PhysicalTenantActorSchedulers.class);
   private final ThreadGroupCpuSampler sampler = mock(ThreadGroupCpuSampler.class);
-  private final ThreadGroup group = new ThreadGroup(TENANT);
+  private final TenantScheduler pool = newPool();
 
   @Test
   void shouldRegisterQuotaFromLocalReplicasAndReconcileOnTopologyChanges() {
     try (final var accounting = accountingWithReplicas(2)) {
-      when(schedulers.threadGroupOf(TENANT)).thenReturn(Optional.of(group));
+      when(schedulers.activePool(TENANT)).thenReturn(Optional.of(pool));
       accounting.onPoolChanged(TENANT);
-      verify(sampler).publishRegistrations(registration(group, 0.5, 1));
+      verify(sampler).publishRegistrations(registration(pool, 0.5, 1));
 
       accounting.onClusterConfigurationUpdated(topologyWithReplicas(3));
-      verify(sampler).publishRegistrations(registration(group, 0.75, 1));
+      verify(sampler).publishRegistrations(registration(pool, 0.75, 1));
 
       accounting.onClusterConfigurationUpdated(topologyWithReplicas(0));
       verify(sampler).publishRegistrations(Map.of());
 
       accounting.onClusterConfigurationUpdated(topologyWithReplicas(1));
-      verify(sampler).publishRegistrations(registration(group, SHARE, 2));
+      verify(sampler).publishRegistrations(registration(pool, SHARE, 2));
     }
   }
 
@@ -66,10 +69,10 @@ final class PhysicalTenantCpuAccountingTest {
       accounting.onClusterConfigurationUpdated(topologyWithReplicas(2));
       verify(sampler).publishRegistrations(Map.of());
 
-      when(schedulers.threadGroupOf(TENANT)).thenReturn(Optional.of(group));
+      when(schedulers.activePool(TENANT)).thenReturn(Optional.of(pool));
       accounting.onPoolChanged(TENANT);
-      verify(sampler).publishRegistrations(registration(group, 0.5, 1));
-      when(schedulers.threadGroupOf(TENANT)).thenReturn(Optional.empty());
+      verify(sampler).publishRegistrations(registration(pool, 0.5, 1));
+      when(schedulers.activePool(TENANT)).thenReturn(Optional.empty());
       accounting.onPoolChanged(TENANT);
       verify(sampler, times(2)).publishRegistrations(Map.of());
 
@@ -81,26 +84,35 @@ final class PhysicalTenantCpuAccountingTest {
   @Test
   void shouldOnlyPublishWhenTheCurrentPoolChanges() {
     // given
-    final var replacement = new ThreadGroup(TENANT);
-    when(schedulers.threadGroupOf(TENANT)).thenReturn(Optional.of(group));
+    final var replacement = newPool();
+    when(schedulers.activePool(TENANT)).thenReturn(Optional.of(pool));
     try (final var accounting = accountingWithReplicas(1)) {
       accounting.onPoolChanged(TENANT);
 
       // when
-      when(schedulers.threadGroupOf(TENANT)).thenReturn(Optional.of(replacement));
+      when(schedulers.activePool(TENANT)).thenReturn(Optional.of(replacement));
       accounting.onPoolChanged(TENANT);
       accounting.onPoolChanged(TENANT);
 
       // then
-      verify(sampler).publishRegistrations(registration(group, SHARE, 1));
+      verify(sampler).publishRegistrations(registration(pool, SHARE, 1));
       verify(sampler).publishRegistrations(registration(replacement, SHARE, 2));
       verifyNoMoreInteractions(sampler);
     }
   }
 
   private static Map<String, Registration> registration(
-      final ThreadGroup group, final double quota, final long generation) {
-    return Map.of(TENANT, new Registration(group, quota, generation));
+      final TenantScheduler pool, final double quota, final long generation) {
+    return Map.of(
+        TENANT,
+        new Registration(pool.threadGroup(), quota, generation, pool.scheduler().cpuBudgetGate()));
+  }
+
+  private static TenantScheduler newPool() {
+    final var scheduler = mock(ActorScheduler.class);
+    final var gate = new CpuBudgetGate();
+    when(scheduler.cpuBudgetGate()).thenReturn(gate);
+    return new TenantScheduler(scheduler, new ThreadGroup(TENANT));
   }
 
   @Test
@@ -117,13 +129,15 @@ final class PhysicalTenantCpuAccountingTest {
   void shouldCloseSamplerAndIgnoreLateNotifications() {
     // given
     final var accounting = accountingWithReplicas(1);
-    when(schedulers.threadGroupOf(TENANT)).thenReturn(Optional.of(group));
+    when(schedulers.activePool(TENANT)).thenReturn(Optional.of(pool));
     accounting.onPoolChanged(TENANT);
-    verify(sampler).publishRegistrations(registration(group, SHARE, 1));
+    verify(sampler).publishRegistrations(registration(pool, SHARE, 1));
+
+    final var latePool = newPool();
 
     // when
     accounting.close();
-    when(schedulers.threadGroupOf(TENANT)).thenReturn(Optional.of(new ThreadGroup(TENANT)));
+    when(schedulers.activePool(TENANT)).thenReturn(Optional.of(latePool));
     accounting.onPoolChanged(TENANT);
     accounting.onClusterConfigurationUpdated(topologyWithReplicas(2));
 

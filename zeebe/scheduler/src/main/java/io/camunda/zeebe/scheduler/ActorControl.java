@@ -356,6 +356,15 @@ public class ActorControl implements ConcurrencyControl {
     return task.getLifecyclePhase();
   }
 
+  /**
+   * Returns whether the CPU budget of the scheduler running the calling thread is exhausted. Must
+   * be called from an actor thread; any other thread sees no budget and gets {@code false}.
+   */
+  public boolean isCpuBudgetExhausted() {
+    final var thread = ActorThread.current();
+    return thread != null && thread.getActorThreadGroup().getCpuBudgetGate().isExhausted();
+  }
+
   public boolean isCalledFromWithinActor(final @Nullable ActorJob job) {
     return job != null && job.getActor() == actor;
   }
