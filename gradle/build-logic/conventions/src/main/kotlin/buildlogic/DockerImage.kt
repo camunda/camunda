@@ -18,8 +18,8 @@ fun Project.dockerImageName(): Provider<String> =
   providers.gradleProperty("docker.image").orElse("camunda/camunda:current-test")
 
 /**
- * Appends the tag Docker would default to anyway, so the value is unambiguous downstream: a
- * colon before the last slash is a registry port, not a tag, so only a colon after it counts.
+ * Appends the tag Docker would default to anyway, so the value is unambiguous downstream: a colon
+ * before the last slash is a registry port, not a tag, so only a colon after it counts.
  */
 fun normalizeImageName(raw: String): String =
   if (raw.substringAfterLast('/').contains(':')) raw else "$raw:latest"
@@ -58,8 +58,8 @@ fun Project.registerBuildDockerImage(
 }
 
 /**
- * Points the container tests of this task at [image] and makes the task wait for it. The id
- * file and the image name are task inputs, so the tests run again when the image changes.
+ * Points the container tests of this task at [image] and makes the task wait for it. The id file
+ * and the image name are task inputs, so the tests run again when the image changes.
  *
  * Does nothing under `-Pquickly`: a Test task is only skipped, its dependencies still run, and
  * building the distribution image is far too expensive to pay for a skipped task.

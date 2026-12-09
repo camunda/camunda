@@ -42,8 +42,8 @@ constructor(private val execOperations: ExecOperations, providers: ProviderFacto
 
   /**
    * `docker` or `podman`; `build` is common to both, unlike `buildx`. Defaults to -Pcontainer.cli,
-   * else whichever of the two is on PATH. When neither is, [build] fails with a hint instead of
-   * an exec "command not found" — after the dist tarball has already been built.
+   * else whichever of the two is on PATH. When neither is, [build] fails with a hint instead of an
+   * exec "command not found" — after the dist tarball has already been built.
    */
   @get:Input abstract val cli: Property<String>
 
@@ -57,11 +57,13 @@ constructor(private val execOperations: ExecOperations, providers: ProviderFacto
     cli.convention(
       providers
         .gradleProperty("container.cli")
-        .orElse(providers.environmentVariable("PATH").map(::firstCliOnPath).orElse(""))
+        .orElse(providers.environmentVariable("PATH").map(::firstCliOnPath).orElse("")),
     )
   }
 
-  /** `docker` or `podman`, whichever is executable on [path] first; empty if neither is installed. */
+  /**
+   * `docker` or `podman`, whichever is executable on [path] first; empty if neither is installed.
+   */
   private fun firstCliOnPath(path: String): String =
     listOf("docker", "podman").firstOrNull { name ->
       path.split(File.pathSeparator).any { File(it, name).canExecute() }
