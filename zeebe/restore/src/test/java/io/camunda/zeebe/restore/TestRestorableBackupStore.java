@@ -15,6 +15,7 @@ import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ListOptions;
 import io.camunda.zeebe.backup.api.NamedFileSet;
+import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.common.BackupImpl;
 import io.camunda.zeebe.backup.common.BackupStatusImpl;
 import io.camunda.zeebe.backup.common.NamedFileSetImpl;
@@ -36,6 +37,10 @@ final class TestRestorableBackupStore implements BackupStore {
   final Map<BackupIdentifier, Backup> backups = new ConcurrentHashMap<>();
   final Map<BackupIdentifier, CompletableFuture<Backup>> waiters = new ConcurrentHashMap<>();
   final Map<Integer, byte[]> metadataByPartition = new ConcurrentHashMap<>();
+
+  /** Holds streaming backup objects; {@code null} for a store that does not expose one. */
+  @Nullable ObjectStore objectStore;
+
   private final @Nullable Path copyDirectory;
 
   /** A store that keeps references to the files of a backup, which must outlive the restore. */
@@ -168,6 +173,11 @@ final class TestRestorableBackupStore implements BackupStore {
   @Override
   public CompletableFuture<Void> verifyConnection() {
     return CompletableFuture.completedFuture(null);
+  }
+
+  @Override
+  public ObjectStore objectStore() {
+    return objectStore == null ? BackupStore.super.objectStore() : objectStore;
   }
 
   private Backup copy(final Backup backup, final Path directory) {

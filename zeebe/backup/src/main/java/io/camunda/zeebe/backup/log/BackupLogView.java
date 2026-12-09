@@ -193,6 +193,20 @@ public final class BackupLogView {
   }
 
   /**
+   * Returns whether {@link #selectSnapshot} may select {@code manifest} for replaying the journal
+   * of {@code historyId} up to {@code checkpointPosition}, so that a snapshot named elsewhere, such
+   * as in a backup descriptor, can be checked by the same rules.
+   */
+  public boolean isEligibleSnapshot(
+      final LogId logId,
+      final UUID historyId,
+      final SnapshotManifest manifest,
+      final long checkpointPosition) {
+    return manifest.isBefore(checkpointPosition)
+        && snapshotsOnLineage(logId, historyId).test(manifest);
+  }
+
+  /**
    * Streams the entries of the journal of {@code historyId} from {@code fromIndex} up to and
    * including the entry whose last record is at {@code untilPosition}, following the lineage across
    * forks. Only entries on the lineage count: records in the part of an ancestor's object beyond
