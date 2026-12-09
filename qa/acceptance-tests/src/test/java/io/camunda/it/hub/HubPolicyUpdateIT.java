@@ -116,6 +116,32 @@ final class HubPolicyUpdateIT {
             });
   }
 
+  @Test
+  void shouldReportAPolicyUpdateWithAMembershipToAMissingGroupAsRejected() {
+    // given
+    final var policyId = "policy-" + UUID.randomUUID();
+    final var missingGroupId = "group-" + UUID.randomUUID();
+    final var userInMissingGroup =
+        new PolicyMembership("GROUP", missingGroupId, "USER", "user-" + UUID.randomUUID());
+    final var group = new PolicyGroup("group-" + UUID.randomUUID(), "Group", null);
+
+    // when the first change set adds a member to a group that does not exist
+    HUB.stubFor(feedEvent(1, delta(policyId, 1, memberships(userInMissingGroup))));
+    HUB.stubFor(feedEvent(2, delta(policyId, 2, groups(group))));
+
+    // then the broker rejects it, as it would reject it again, and the next change set applies
+    await()
+        .atMost(REPORT_TIMEOUT)
+        .untilAsserted(
+            () -> {
+              final var reports = FanoutStubs.reports(HUB, target);
+              assertThat(reports)
+                  .extracting(ApplyReportV1::seq, ApplyReportV1::result)
+                  .containsExactly(tuple(1L, ApplyResult.REJECTED), tuple(2L, ApplyResult.APPLIED));
+              assertThat(reports.getFirst().reason()).contains("NOT_FOUND", missingGroupId);
+            });
+  }
+
   /** The change set as the event with the sequence in the feed of this test's target. */
   private MappingBuilder feedEvent(final long seq, final PolicyChangeSetV1 changeSet) {
     // the client takes an event only if its source is the target it reads the feed of
@@ -147,6 +173,11 @@ final class HubPolicyUpdateIT {
 
   private static PolicyUpserts groups(final PolicyGroup group) {
     return new PolicyUpserts(List.of(), List.of(), List.of(group), List.of(), List.of(), List.of());
+  }
+
+  private static PolicyUpserts memberships(final PolicyMembership... memberships) {
+    return new PolicyUpserts(
+        List.of(), List.of(), List.of(), List.of(), List.of(memberships), List.of());
   }
 
   private static PolicyUpserts roles(final PolicyRole role, final PolicyMembership... memberships) {
