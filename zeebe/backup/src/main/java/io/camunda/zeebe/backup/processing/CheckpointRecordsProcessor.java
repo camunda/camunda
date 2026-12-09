@@ -45,6 +45,7 @@ public final class CheckpointRecordsProcessor
 
   private final BackupManager backupManager;
   private final boolean trackBackupMetadata;
+  private final boolean syncMetadataOnMarker;
 
   @SuppressWarnings("NullAway.Init")
   private CheckpointCreateProcessor checkpointCreateProcessor;
@@ -94,8 +95,22 @@ public final class CheckpointRecordsProcessor
       final MeterRegistry registry,
       final boolean trackBackupMetadata,
       final UploadProgress uploadProgress) {
+    this(backupManager, registry, trackBackupMetadata, uploadProgress, false);
+  }
+
+  /**
+   * @param syncMetadataOnMarker whether creating a marker checkpoint writes the backup metadata;
+   *     only takes effect with {@code trackBackupMetadata}, which records markers in it
+   */
+  public CheckpointRecordsProcessor(
+      final BackupManager backupManager,
+      final MeterRegistry registry,
+      final boolean trackBackupMetadata,
+      final UploadProgress uploadProgress,
+      final boolean syncMetadataOnMarker) {
     this.backupManager = backupManager;
     this.trackBackupMetadata = trackBackupMetadata;
+    this.syncMetadataOnMarker = trackBackupMetadata && syncMetadataOnMarker;
     metrics = new CheckpointMetrics(registry);
     this.uploadProgress = requireNonNull(uploadProgress, "uploadProgress");
   }
@@ -150,11 +165,14 @@ public final class CheckpointRecordsProcessor
     checkpointCreateProcessor =
         new CheckpointCreateProcessor(
             checkpointState,
+            checkpointMetadataState,
+            backupRangeState,
             backupManager,
             scalingInProgressSupplier,
             partitionCountSupplier,
             metrics,
-            checkpointCreatedEventApplier);
+            checkpointCreatedEventApplier,
+            syncMetadataOnMarker);
 
     checkpointConfirmBackupProcessor =
         new CheckpointConfirmBackupProcessor(

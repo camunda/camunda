@@ -25,6 +25,7 @@ import io.camunda.zeebe.backup.upload.SnapshotUploader;
 import io.camunda.zeebe.broker.backup.upload.ClusterHistorySupplier;
 import io.camunda.zeebe.broker.backup.upload.LogUploadService;
 import io.camunda.zeebe.broker.client.api.BrokerTopologyManager;
+import io.camunda.zeebe.broker.system.configuration.backup.BackupCfg;
 import io.camunda.zeebe.broker.system.partitions.PartitionTransitionContext;
 import io.camunda.zeebe.broker.system.partitions.PartitionTransitionStep;
 import io.camunda.zeebe.dynamic.config.state.BrokerState;
@@ -401,14 +402,23 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
 
   private static void installCheckpointProcessor(
       final PartitionTransitionContext context, final BackupManager backupManager) {
-    final var trackBackupMetadata = context.getBrokerCfg().getData().getBackup().isContinuous();
+    final var backupCfg = context.getBrokerCfg().getData().getBackup();
     final CheckpointRecordsProcessor checkpointRecordsProcessor =
         new CheckpointRecordsProcessor(
             backupManager,
             context.getPartitionTransitionMeterRegistry(),
-            trackBackupMetadata,
-            context.getUploadProgress());
+            backupCfg.isContinuous(),
+            context.getUploadProgress(),
+            syncMetadataOnMarker(backupCfg));
     context.setCheckpointProcessor(checkpointRecordsProcessor);
+  }
+
+  /**
+   * Markers are only restorable from continuously uploaded logs, so only then does creating one
+   * publish the backup metadata.
+   */
+  static boolean syncMetadataOnMarker(final BackupCfg backupCfg) {
+    return backupCfg.isContinuous() && backupCfg.getLogUploadInterval() != null;
   }
 
   private boolean shouldInstallOnTransition(final Role newRole, final Role currentRole) {

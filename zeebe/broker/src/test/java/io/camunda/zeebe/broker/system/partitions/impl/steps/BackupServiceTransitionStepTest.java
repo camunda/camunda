@@ -414,6 +414,22 @@ class BackupServiceTransitionStepTest {
     assertThat(BackupServiceTransitionStep.supportsStreamingBackups(version)).isEqualTo(supported);
   }
 
+  @ParameterizedTest
+  @CsvSource({"true, PT5S, true", "true, , false", "false, PT5S, false"})
+  void shouldSyncMetadataOnMarkerOnlyWhenLogsAreUploadedContinuously(
+      final boolean continuous, final Duration logUploadInterval, final boolean expected) {
+    // given
+    final var backupCfg = new BackupCfg();
+    backupCfg.setContinuous(continuous);
+    backupCfg.setLogUploadInterval(logUploadInterval);
+
+    // when
+    final var syncMetadataOnMarker = BackupServiceTransitionStep.syncMetadataOnMarker(backupCfg);
+
+    // then
+    assertThat(syncMetadataOnMarker).isEqualTo(expected);
+  }
+
   @Test
   void shouldReuseStreamingCoordinatorWithinLeadershipTerm() {
     // given
