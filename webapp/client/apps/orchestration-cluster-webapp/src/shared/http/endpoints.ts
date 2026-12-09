@@ -34,6 +34,8 @@ import {
 	type QueryDecisionDefinitionsRequestBody,
 	type QueryDecisionInstancesRequestBody,
 	type DeleteResourceRequestBody,
+	type SuspendProcessDefinitionsRequestBody,
+	type ResumeProcessDefinitionsRequestBody,
 	type CreateDecisionInstancesDeletionBatchOperationRequestBody,
 	type CreateCancellationBatchOperationRequestBody,
 	type CreateModificationBatchOperationRequestBody,
@@ -688,6 +690,22 @@ const endpoints = {
 		new Request(getFullURL(unifiedAPIEndpoints.deleteResource.getUrl({resourceKey})), {
 			...BASE_REQUEST_OPTIONS,
 			method: unifiedAPIEndpoints.deleteResource.method,
+			body: JSON.stringify(body),
+			headers: {'Content-Type': 'application/json'},
+		}),
+
+	suspendProcessDefinitions: (body: SuspendProcessDefinitionsRequestBody) =>
+		new Request(getFullURL(unifiedAPIEndpoints.suspendProcessDefinitions.getUrl()), {
+			...BASE_REQUEST_OPTIONS,
+			method: unifiedAPIEndpoints.suspendProcessDefinitions.method,
+			body: JSON.stringify(body),
+			headers: {'Content-Type': 'application/json'},
+		}),
+
+	resumeProcessDefinitions: (body: ResumeProcessDefinitionsRequestBody) =>
+		new Request(getFullURL(unifiedAPIEndpoints.resumeProcessDefinitions.getUrl()), {
+			...BASE_REQUEST_OPTIONS,
+			method: unifiedAPIEndpoints.resumeProcessDefinitions.method,
 			body: JSON.stringify(body),
 			headers: {'Content-Type': 'application/json'},
 		}),
