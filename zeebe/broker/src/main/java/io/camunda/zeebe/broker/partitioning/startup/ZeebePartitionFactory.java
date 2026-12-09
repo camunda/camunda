@@ -10,6 +10,7 @@ package io.camunda.zeebe.broker.partitioning.startup;
 import io.atomix.cluster.BrokerMemberId;
 import io.atomix.raft.partition.RaftPartition;
 import io.camunda.cluster.PartitionId;
+import io.camunda.fanout.client.FanoutFactory;
 import io.camunda.search.clients.SearchClientsProxy;
 import io.camunda.secretstore.SecretStoreRegistry;
 import io.camunda.security.auth.BrokerRequestAuthorizationConverter;
@@ -116,6 +117,7 @@ public final class ZeebePartitionFactory {
   private final RocksDbResources rocksDbResources;
   private final BackupReadRateLimiter backupReadRateLimiter;
   private final EngineFactory engineFactory;
+  private final FanoutFactory hubFanoutFactory;
   private final OpenTelemetry openTelemetry;
 
   // The tenant's secret store registry, shared across its partitions: the caches are read on job
@@ -148,6 +150,7 @@ public final class ZeebePartitionFactory {
       final SecretStoreRegistry secretStoreRegistry,
       final ClusterBehaviorTracker clusterBehaviorTracker,
       final EngineFactory engineFactory,
+      final FanoutFactory hubFanoutFactory,
       final OpenTelemetry openTelemetry) {
     this.openTelemetry = openTelemetry;
     this.actorSchedulingService = actorSchedulingService;
@@ -172,6 +175,7 @@ public final class ZeebePartitionFactory {
     this.secretStoreRegistry = secretStoreRegistry;
     this.clusterBehaviorTracker = clusterBehaviorTracker;
     this.engineFactory = engineFactory;
+    this.hubFanoutFactory = hubFanoutFactory;
   }
 
   public ZeebePartition constructPartition(
@@ -315,6 +319,7 @@ public final class ZeebePartitionFactory {
         searchClientsProxy,
         brokerRequestAuthorizationConverter,
         secretStoreRegistry,
-        clusterBehaviorTracker);
+        clusterBehaviorTracker,
+        hubFanoutFactory);
   }
 }

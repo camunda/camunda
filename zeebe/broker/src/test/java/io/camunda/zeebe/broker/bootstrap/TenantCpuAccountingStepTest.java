@@ -119,7 +119,7 @@ final class TenantCpuAccountingStepTest {
     when(context.getCpuAllocationConfiguration()).thenReturn(CpuAllocationConfiguration.enabled());
     when(context.getPhysicalTenantIds()).thenReturn(PhysicalTenantIds.DEFAULT);
     when(context.getPhysicalTenantContext(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID))
-        .thenReturn(new PhysicalTenantContext(null, null, null, null, null, null, null, 0.5));
+        .thenReturn(new PhysicalTenantContext(null, null, null, null, null, null, null, 0.5, null));
     when(context.getPhysicalTenantActorSchedulers()).thenReturn(schedulers);
     when(context.getClusterConfigurationService()).thenReturn(configurationService);
     when(context.getClusterServices().getMembershipService().getLocalMember().id())

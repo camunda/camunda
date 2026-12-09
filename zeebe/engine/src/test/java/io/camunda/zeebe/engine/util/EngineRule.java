@@ -18,6 +18,7 @@ import io.camunda.security.configuration.EngineSecurityConfigurations;
 import io.camunda.zeebe.db.DbKey;
 import io.camunda.zeebe.db.DbValue;
 import io.camunda.zeebe.engine.EngineConfiguration;
+import io.camunda.zeebe.engine.api.FanoutFactories;
 import io.camunda.zeebe.engine.processing.EngineProcessors;
 import io.camunda.zeebe.engine.processing.message.command.SubscriptionCommandSender;
 import io.camunda.zeebe.engine.processing.streamprocessor.JobStreamer;
@@ -414,7 +415,8 @@ public final class EngineRule extends ExternalResource {
                         probeNotifier,
                         searchClientsProxy,
                         brokerRequestAuthorizationConverter,
-                        secretStoreRegistry)
+                        secretStoreRegistry,
+                        FanoutFactories.NOT_CONNECTED)
                     .withListener(
                         new ProcessingExporterTransistor(
                             environmentRule.getLogStream(partitionId)));

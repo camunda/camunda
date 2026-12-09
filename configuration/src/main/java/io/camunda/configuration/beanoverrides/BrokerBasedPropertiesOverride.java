@@ -11,6 +11,7 @@ import io.atomix.cluster.messaging.MessagingConfig.CompressionAlgorithm;
 import io.camunda.configuration.Camunda;
 import io.camunda.configuration.Data;
 import io.camunda.configuration.ExporterArgsMergers;
+import io.camunda.configuration.Hub;
 import io.camunda.configuration.Processing;
 import io.camunda.configuration.UnifiedConfiguration;
 import io.camunda.configuration.api.grpc.Interceptor;
@@ -65,6 +66,7 @@ import io.camunda.zeebe.broker.system.configuration.backup.FilesystemBackupStore
 import io.camunda.zeebe.broker.system.configuration.backup.GcsBackupStoreConfig;
 import io.camunda.zeebe.broker.system.configuration.backup.GcsBackupStoreConfig.GcsBackupStoreAuth;
 import io.camunda.zeebe.broker.system.configuration.backup.S3BackupStoreConfig;
+import io.camunda.zeebe.broker.system.configuration.engine.HubCfg;
 import io.camunda.zeebe.broker.system.configuration.engine.StorageOrdinalsCfg;
 import io.camunda.zeebe.broker.system.configuration.partitioning.Scheme;
 import io.camunda.zeebe.broker.system.configuration.partitioning.ZoneAwareCfg;
@@ -280,6 +282,7 @@ public class BrokerBasedPropertiesOverride {
     populateFromValidators(override, camunda);
     populateFromSecretResolution(override, camunda);
     populateFromStorageOrdinals(override, camunda);
+    populateFromHub(override, camunda);
 
     override
         .getExperimental()
@@ -1520,6 +1523,14 @@ public class BrokerBasedPropertiesOverride {
     secretResolutionCfg.setRetryBackoffFactor(engineSecrets.getRetryBackoffFactor());
     secretResolutionCfg.setBatchResolutionLimit(engineSecrets.getBatchResolutionLimit());
     secretResolutionCfg.setWakeDelay(engineSecrets.getWakeDelay());
+  }
+
+  private static void populateFromHub(final BrokerBasedProperties override, final Camunda camunda) {
+    final Hub hub = camunda.getHub();
+    final HubCfg hubCfg = override.getExperimental().getEngine().getHub();
+    hubCfg.setManaged(hub.isManaged());
+    final String target = hub.getTarget();
+    hubCfg.setTarget(target == null || target.isBlank() ? null : target);
   }
 
   private static void populateFromStorageOrdinals(

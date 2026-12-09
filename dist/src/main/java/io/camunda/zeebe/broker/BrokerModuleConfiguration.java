@@ -15,6 +15,7 @@ import io.camunda.application.commons.secrets.SecretStoreRegistries;
 import io.camunda.configuration.UnifiedConfiguration;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
 import io.camunda.db.rdbms.write.RdbmsMapperBundle;
+import io.camunda.fanout.client.FanoutFactory;
 import io.camunda.search.clients.SearchClientsProxy;
 import io.camunda.security.api.context.OidcClaimsProvider;
 import io.camunda.security.api.model.config.AuthenticationConfiguration;
@@ -24,6 +25,7 @@ import io.camunda.service.UserServices;
 import io.camunda.service.registry.ServiceRegistry;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.broker.exporter.repo.ExporterDescriptor;
+import io.camunda.zeebe.broker.hub.HubFanoutConfiguration;
 import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers;
 import io.camunda.zeebe.broker.system.SystemContext;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
@@ -89,6 +91,7 @@ public class BrokerModuleConfiguration implements CloseableSilently {
   private final SecretStoreRegistries secretStoreRegistries;
   private final ResolvedDataDirectory resolvedDataDirectory;
   private final ObjectProvider<SchemaInitializer> schemaInitializer;
+  private final FanoutFactory hubFanoutFactory;
 
   private Broker broker;
 
@@ -117,6 +120,8 @@ public class BrokerModuleConfiguration implements CloseableSilently {
       final SecretStoreRegistries secretStoreRegistries,
       final ResolvedDataDirectory resolvedDataDirectory,
       final ObjectProvider<SchemaInitializer> schemaInitializer,
+      // none without camunda.hub.base-url: the cluster is not connected to Hub
+      final ObjectProvider<FanoutFactory> hubFanoutFactory,
       // Spring Boot provides a bean also when the SDK is disabled; none exists only without its
       // autoconfiguration
       final ObjectProvider<OpenTelemetry> openTelemetry) {
@@ -142,6 +147,7 @@ public class BrokerModuleConfiguration implements CloseableSilently {
     this.secretStoreRegistries = secretStoreRegistries;
     this.resolvedDataDirectory = resolvedDataDirectory;
     this.schemaInitializer = schemaInitializer;
+    this.hubFanoutFactory = HubFanoutConfiguration.fanoutFactory(hubFanoutFactory);
   }
 
   @Bean(destroyMethod = "close")
@@ -178,6 +184,7 @@ public class BrokerModuleConfiguration implements CloseableSilently {
             .withExportedPositionSupplier(rdbmsExportedPositionSuppliers)
             .withSecretStoreRegistries(secretStoreRegistries)
             .withResolvedDataDirectory(resolvedDataDirectory)
+            .withHubFanoutFactory(hubFanoutFactory)
             .createSystemContext();
     springBrokerBridge.registerShutdownHelper(shutdownHelper::initiateShutdown);
     springBrokerBridge.registerSchemaInitializerLookup(schemaInitializerLookupSupplier());

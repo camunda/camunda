@@ -178,6 +178,8 @@ public final class EngineConfiguration {
       DEFAULT_JOBS_INCLUDE_VARIABLES_IN_JOB_COMPLETED_EVENT;
   private boolean enableRpaReexportMigration = DEFAULT_ENABLE_RPA_REEXPORT_MIGRATION;
   private boolean enableProcessDefinitionRestore = DEFAULT_ENABLE_PROCESS_DEFINITION_RESTORE;
+  private boolean hubManaged = false;
+  private @Nullable String hubTarget = null;
   private InputMappingMode inputMappingMode = InputMappingMode.COMBINED;
   private @Nullable InputMappingMode inputComparisonMode = null;
   private OutputMappingMode outputMappingMode = OutputMappingMode.COMBINED;
@@ -813,6 +815,29 @@ public final class EngineConfiguration {
   public EngineConfiguration setEnableProcessDefinitionRestore(
       final boolean enableProcessDefinitionRestore) {
     this.enableProcessDefinitionRestore = enableProcessDefinitionRestore;
+    return this;
+  }
+
+  /**
+   * Whether Hub manages the identity data of the physical tenant: partition 1 reads the feed of Hub
+   * and skips identity setup. A feature flag; nothing about it is stored.
+   */
+  public boolean isHubManaged() {
+    return hubManaged;
+  }
+
+  public EngineConfiguration setHubManaged(final boolean hubManaged) {
+    this.hubManaged = hubManaged;
+    return this;
+  }
+
+  /** The name of the physical tenant in the feed of Hub. */
+  public @Nullable String getHubTarget() {
+    return hubTarget;
+  }
+
+  public EngineConfiguration setHubTarget(final @Nullable String hubTarget) {
+    this.hubTarget = hubTarget;
     return this;
   }
 

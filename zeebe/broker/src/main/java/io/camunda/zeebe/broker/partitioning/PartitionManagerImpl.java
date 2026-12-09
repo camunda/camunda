@@ -16,6 +16,7 @@ import io.atomix.primitive.partition.impl.DefaultPartitionManagementService;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.partition.RaftPartition;
 import io.camunda.cluster.PartitionId;
+import io.camunda.fanout.client.FanoutFactory;
 import io.camunda.search.clients.SearchClientsProxy;
 import io.camunda.secretstore.SecretStoreRegistry;
 import io.camunda.security.auth.BrokerRequestAuthorizationConverter;
@@ -125,6 +126,7 @@ public final class PartitionManagerImpl
       final SecretStoreRegistry secretStoreRegistry,
       final ClusterBehaviorTracker clusterBehaviorTracker,
       final EngineFactory engineFactory,
+      final FanoutFactory hubFanoutFactory,
       final TopologyManagerImpl topologyManager) {
     this.partitionGroup = partitionGroup;
     this.concurrencyControl = concurrencyControl;
@@ -173,6 +175,7 @@ public final class PartitionManagerImpl
             secretStoreRegistry,
             clusterBehaviorTracker,
             engineFactory,
+            hubFanoutFactory,
             openTelemetry);
     managementService =
         new DefaultPartitionManagementService(

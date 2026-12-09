@@ -43,6 +43,7 @@ import io.camunda.zeebe.dynamic.config.state.BrokerPartitionState;
 import io.camunda.zeebe.dynamic.config.state.CurrentClusterConfiguration;
 import io.camunda.zeebe.dynamic.config.state.Mode;
 import io.camunda.zeebe.dynamic.config.state.PartitionGroupConfiguration;
+import io.camunda.zeebe.engine.api.FanoutFactories;
 import io.camunda.zeebe.protocol.impl.encoding.BrokerInfo;
 import io.camunda.zeebe.scheduler.Actor;
 import io.camunda.zeebe.scheduler.ActorScheduler;
@@ -271,7 +272,8 @@ class PartitionManagerStepTest {
               new ExporterRepository(),
               new SecretStoreRegistry(Map.of()),
               TestEngineFactory.create(),
-              null));
+              null,
+              FanoutFactories.NOT_CONNECTED));
       testBrokerStartupContext.setPhysicalTenantContext(
           secondTenantId,
           new PhysicalTenantContext(
@@ -282,7 +284,8 @@ class PartitionManagerStepTest {
               new ExporterRepository(),
               new SecretStoreRegistry(Map.of()),
               TestEngineFactory.create(),
-              null));
+              null,
+              FanoutFactories.NOT_CONNECTED));
 
       final var secondFuture = CONCURRENCY_CONTROL.<BrokerStartupContext>createFuture();
       final var secondStep = new PartitionManagerStep(secondTenantId);
@@ -348,7 +351,8 @@ class PartitionManagerStepTest {
               new ExporterRepository(),
               new SecretStoreRegistry(Map.of()),
               TestEngineFactory.create(),
-              null));
+              null,
+              FanoutFactories.NOT_CONNECTED));
       testBrokerStartupContext.addJobStreamService(PHYSICAL_TENANT_ID, jobStreamService);
 
       // when

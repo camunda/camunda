@@ -111,6 +111,7 @@ public interface PartitionManager {
         physicalTenantContext.secretStoreRegistry(),
         brokerStartupContext.getClusterBehaviorTracker(),
         physicalTenantContext.engineFactory(),
+        physicalTenantContext.hubFanoutFactory(),
         topologyManager);
   }
 

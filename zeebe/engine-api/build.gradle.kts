@@ -7,6 +7,7 @@ dependencies {
   api(project(":zeebe-db"))
   api(project(":camunda-search-client"))
   api(project(":camunda-secret-store-api"))
+  api(libs.io.camunda.fanout.fanout.client)
   api(project(":camunda-security-core"))
   api(project(":zeebe-protocol-impl"))
   implementation(project(":zeebe-bpmn-model"))

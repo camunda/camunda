@@ -63,7 +63,8 @@ public final class DefaultEngineFactory implements EngineFactory {
               dependencies.probeNotifier(),
               dependencies.searchClientsProxy(),
               dependencies.authorizationConverter(),
-              dependencies.secretStoreRegistry());
+              dependencies.secretStoreRegistry(),
+              dependencies.hubFanoutFactory());
         },
         config,
         securityConfig);

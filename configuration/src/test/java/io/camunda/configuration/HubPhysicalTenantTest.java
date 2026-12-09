@@ -11,7 +11,9 @@ import static io.camunda.cluster.PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
+import io.camunda.configuration.beanoverrides.BrokerBasedPropertiesOverride;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
+import io.camunda.zeebe.broker.system.configuration.engine.HubCfg;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -25,6 +27,8 @@ class HubPhysicalTenantTest {
   private static final String TENANT_A = "tenanta";
   private static final String TENANT_PREFIX = "camunda.physical-tenants." + TENANT_A + ".";
   private static final String BASE_URL = "https://hub.example.com";
+  private static final String DEFAULT_TENANT_PREFIX =
+      "camunda.physical-tenants." + DEFAULT_PHYSICAL_TENANT_ID + ".";
 
   private MockEnvironment environment;
 
@@ -50,13 +54,13 @@ class HubPhysicalTenantTest {
     // given
     environment.setProperty("camunda.hub.base-url", BASE_URL);
     environment.setProperty(TENANT_PREFIX + "hub.managed", "true");
+    environment.setProperty(TENANT_PREFIX + "hub.target", "hub-target-a");
 
     // when
     final var resolver = newResolver();
 
     // then
     assertThat(hubOf(resolver, TENANT_A).isManaged()).isTrue();
-    assertThat(hubOf(resolver, TENANT_A).targetOf(TENANT_A)).isEqualTo(TENANT_A);
     assertThat(hubOf(resolver, DEFAULT_PHYSICAL_TENANT_ID).isManaged()).isFalse();
   }
 
@@ -71,21 +75,22 @@ class HubPhysicalTenantTest {
     final var hub = hubOf(newResolver(), TENANT_A);
 
     // then
-    assertThat(hub.targetOf(TENANT_A)).isEqualTo("hub-target-a");
+    assertThat(hub.getTarget()).isEqualTo("hub-target-a");
   }
 
   @Test
   void shouldLetTheDefaultTenantBeHubManaged() {
     // given
     environment.setProperty("camunda.hub.base-url", BASE_URL);
-    environment.setProperty("camunda.physical-tenants.default.hub.managed", "true");
+    environment.setProperty(DEFAULT_TENANT_PREFIX + "hub.managed", "true");
+    environment.setProperty(DEFAULT_TENANT_PREFIX + "hub.target", "hub-target-default");
 
     // when
     final var hub = hubOf(newResolver(), DEFAULT_PHYSICAL_TENANT_ID);
 
     // then
     assertThat(hub.isManaged()).isTrue();
-    assertThat(hub.targetOf(DEFAULT_PHYSICAL_TENANT_ID)).isEqualTo(DEFAULT_PHYSICAL_TENANT_ID);
+    assertThat(hub.getTarget()).isEqualTo("hub-target-default");
   }
 
   @Test
@@ -93,6 +98,8 @@ class HubPhysicalTenantTest {
     // given
     environment.setProperty("camunda.hub.base-url", BASE_URL);
     environment.setProperty("camunda.hub.managed", "true");
+    environment.setProperty(DEFAULT_TENANT_PREFIX + "hub.target", "hub-target-default");
+    environment.setProperty(TENANT_PREFIX + "hub.target", "hub-target-a");
 
     // when
     final var resolver = newResolver();
@@ -107,6 +114,7 @@ class HubPhysicalTenantTest {
     // given
     environment.setProperty("camunda.hub.base-url", BASE_URL);
     environment.setProperty("camunda.hub.managed", "true");
+    environment.setProperty("camunda.hub.target", "hub-target-default");
     environment.setProperty(TENANT_PREFIX + "hub.managed", "false");
 
     // when
@@ -135,24 +143,26 @@ class HubPhysicalTenantTest {
   void shouldRefuseTwoHubManagedTenantsWithTheSameTarget() {
     // given
     environment.setProperty("camunda.hub.base-url", BASE_URL);
-    environment.setProperty("camunda.physical-tenants.default.hub.managed", "true");
+    environment.setProperty(DEFAULT_TENANT_PREFIX + "hub.managed", "true");
+    environment.setProperty(DEFAULT_TENANT_PREFIX + "hub.target", "shared-target");
     environment.setProperty(TENANT_PREFIX + "hub.managed", "true");
-    environment.setProperty(TENANT_PREFIX + "hub.target", DEFAULT_PHYSICAL_TENANT_ID);
+    environment.setProperty(TENANT_PREFIX + "hub.target", "shared-target");
 
     // when - then
     assertThatExceptionOfType(UnifiedConfigurationException.class)
         .isThrownBy(this::newResolver)
         .withMessageContaining("hub.target")
         .withMessageContaining("[" + DEFAULT_PHYSICAL_TENANT_ID + ", " + TENANT_A + "]")
-        .withMessageContaining("'" + DEFAULT_PHYSICAL_TENANT_ID + "'");
+        .withMessageContaining("'shared-target'");
   }
 
   @Test
   void shouldIgnoreTheTargetOfATenantThatHubDoesNotManage() {
     // given
     environment.setProperty("camunda.hub.base-url", BASE_URL);
-    environment.setProperty("camunda.physical-tenants.default.hub.managed", "true");
-    environment.setProperty(TENANT_PREFIX + "hub.target", DEFAULT_PHYSICAL_TENANT_ID);
+    environment.setProperty(DEFAULT_TENANT_PREFIX + "hub.managed", "true");
+    environment.setProperty(DEFAULT_TENANT_PREFIX + "hub.target", "shared-target");
+    environment.setProperty(TENANT_PREFIX + "hub.target", "shared-target");
 
     // when
     final var resolver = newResolver();
@@ -163,9 +173,83 @@ class HubPhysicalTenantTest {
   }
 
   @Test
+  void shouldLetATenantOverrideTheTargetOfTheRoot() {
+    // given
+    environment.setProperty("camunda.hub.base-url", BASE_URL);
+    environment.setProperty("camunda.hub.managed", "true");
+    environment.setProperty("camunda.hub.target", "hub-target-default");
+    environment.setProperty(TENANT_PREFIX + "hub.target", "hub-target-a");
+
+    // when
+    final var resolver = newResolver();
+
+    // then
+    assertThat(hubOf(resolver, DEFAULT_PHYSICAL_TENANT_ID).getTarget())
+        .isEqualTo("hub-target-default");
+    assertThat(hubOf(resolver, TENANT_A).getTarget()).isEqualTo("hub-target-a");
+  }
+
+  @Test
+  void shouldRequireATargetWhenATenantIsHubManaged() {
+    // given
+    environment.setProperty("camunda.hub.base-url", BASE_URL);
+    environment.setProperty(TENANT_PREFIX + "hub.managed", "true");
+
+    // when - then
+    assertThatExceptionOfType(UnifiedConfigurationException.class)
+        .isThrownBy(this::newResolver)
+        .withMessageContaining("'hub.target'")
+        .withMessageContaining("[" + TENANT_A + "]");
+  }
+
+  @Test
+  void shouldRefuseABlankTargetWhenATenantIsHubManaged() {
+    // given
+    environment.setProperty("camunda.hub.base-url", BASE_URL);
+    environment.setProperty(TENANT_PREFIX + "hub.managed", "true");
+    environment.setProperty(TENANT_PREFIX + "hub.target", " ");
+
+    // when - then
+    assertThatExceptionOfType(UnifiedConfigurationException.class)
+        .isThrownBy(this::newResolver)
+        .withMessageContaining("'hub.target'")
+        .withMessageContaining("[" + TENANT_A + "]");
+  }
+
+  @Test
+  void shouldNotRequireATargetWithoutAHubManagedTenant() {
+    // given
+    environment.setProperty("camunda.hub.base-url", BASE_URL);
+
+    // when
+    final var resolver = newResolver();
+
+    // then
+    assertThat(hubOf(resolver, TENANT_A).getTarget()).isNull();
+  }
+
+  @Test
+  void shouldNotRequireATargetForATenantThatOptsOutOfHubManagement() {
+    // given
+    environment.setProperty("camunda.hub.base-url", BASE_URL);
+    environment.setProperty("camunda.hub.managed", "true");
+    environment.setProperty(DEFAULT_TENANT_PREFIX + "hub.target", "hub-target-default");
+    environment.setProperty(TENANT_PREFIX + "hub.managed", "false");
+
+    // when
+    final var resolver = newResolver();
+
+    // then
+    assertThat(hubOf(resolver, TENANT_A).isManaged()).isFalse();
+    assertThat(hubOf(resolver, TENANT_A).getTarget()).isNull();
+    assertThat(hubCfgOf(resolver, TENANT_A).getTarget()).isNull();
+  }
+
+  @Test
   void shouldRequireTheBaseUrlWhenATenantIsHubManaged() {
     // given
     environment.setProperty(TENANT_PREFIX + "hub.managed", "true");
+    environment.setProperty(TENANT_PREFIX + "hub.target", "hub-target-a");
 
     // when - then
     assertThatExceptionOfType(UnifiedConfigurationException.class)
@@ -179,6 +263,7 @@ class HubPhysicalTenantTest {
     // given
     environment.setProperty("camunda.hub.base-url", "hub.example.com");
     environment.setProperty(TENANT_PREFIX + "hub.managed", "true");
+    environment.setProperty(TENANT_PREFIX + "hub.target", "hub-target-a");
 
     // when - then
     assertThatExceptionOfType(UnifiedConfigurationException.class)
@@ -213,6 +298,7 @@ class HubPhysicalTenantTest {
     // given
     environment.setProperty("camunda.hub.base-url", "HTTPS://hub.example.com");
     environment.setProperty(TENANT_PREFIX + "hub.managed", "true");
+    environment.setProperty(TENANT_PREFIX + "hub.target", "hub-target-a");
 
     // when
     final var resolver = newResolver();
@@ -263,6 +349,33 @@ class HubPhysicalTenantTest {
     assertThatExceptionOfType(UnifiedConfigurationException.class)
         .isThrownBy(this::newResolver)
         .withMessageContaining("hub.fanout");
+  }
+
+  @Test
+  void shouldHandTheHubSettingsOfEachTenantToItsBrokerConfig() {
+    // given
+    environment.setProperty("camunda.hub.base-url", BASE_URL);
+    environment.setProperty(TENANT_PREFIX + "hub.managed", "true");
+    environment.setProperty(TENANT_PREFIX + "hub.target", "hub-target-a");
+
+    // when
+    final var resolver = newResolver();
+
+    // then
+    assertThat(hubCfgOf(resolver, TENANT_A))
+        .returns(true, HubCfg::isManaged)
+        .returns("hub-target-a", HubCfg::getTarget);
+    assertThat(hubCfgOf(resolver, DEFAULT_PHYSICAL_TENANT_ID))
+        .returns(false, HubCfg::isManaged)
+        .returns(null, HubCfg::getTarget);
+  }
+
+  private static HubCfg hubCfgOf(
+      final PhysicalTenantResolver resolver, final String physicalTenantId) {
+    return BrokerBasedPropertiesOverride.convert(resolver.forPhysicalTenant(physicalTenantId))
+        .getExperimental()
+        .getEngine()
+        .getHub();
   }
 
   private static Hub hubOf(final PhysicalTenantResolver resolver, final String physicalTenantId) {

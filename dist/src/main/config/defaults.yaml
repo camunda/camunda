@@ -1529,8 +1529,9 @@ camunda: # Type: io.camunda.configuration.Camunda
     # physical tenant that does not set its own value. A feature flag for development: nothing about it is
     # stored, so it may change on any restart.
     managed: false # Type: Boolean, Env: CAMUNDA_HUB_MANAGED
-    # The name of the physical tenant in the feed of Hub. If not set, the physical tenant ID. Every
-    # hub-managed physical tenant needs its own target.
+    # The name of the physical tenant in the feed of Hub. Required for every hub-managed physical tenant,
+    # with no default, and no two of them may share one. Set at the root, it applies to every physical
+    # tenant that does not set its own value.
     target: null # Type: String, Env: CAMUNDA_HUB_TARGET
   
   license: # Type: io.camunda.configuration.License  

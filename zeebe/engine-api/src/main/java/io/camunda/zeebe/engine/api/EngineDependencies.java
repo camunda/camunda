@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.engine.api;
 
+import io.camunda.fanout.client.FanoutFactory;
 import io.camunda.search.clients.SearchClientsProxy;
 import io.camunda.secretstore.SecretStoreRegistry;
 import io.camunda.security.auth.BrokerRequestAuthorizationConverter;
@@ -15,7 +16,12 @@ import io.camunda.zeebe.engine.processing.streamprocessor.JobStreamer;
 import io.camunda.zeebe.engine.processing.streamprocessor.ProbeNotifier;
 import io.camunda.zeebe.util.FeatureFlags;
 
-/** The collaborators the broker provides to the engine of a partition. */
+/**
+ * The collaborators the broker provides to the engine of a partition.
+ *
+ * @param hubFanoutFactory the fan-out client that reads the feed of Hub; {@link
+ *     FanoutFactories#NOT_CONNECTED} if the cluster is not connected to Hub
+ */
 public record EngineDependencies(
     int partitionCount,
     FeatureFlags featureFlags,
@@ -24,4 +30,5 @@ public record EngineDependencies(
     SearchClientsProxy searchClientsProxy,
     BrokerRequestAuthorizationConverter authorizationConverter,
     SecretStoreRegistry secretStoreRegistry,
-    ClusterBehaviorTracker clusterBehaviorTracker) {}
+    ClusterBehaviorTracker clusterBehaviorTracker,
+    FanoutFactory hubFanoutFactory) {}

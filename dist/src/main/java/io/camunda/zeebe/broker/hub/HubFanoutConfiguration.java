@@ -13,12 +13,13 @@ import io.camunda.fanout.client.FanoutFactory;
 import io.camunda.fanout.client.http.HttpFanoutFactory;
 import io.camunda.fanout.client.port.RequestAuthenticator;
 import io.camunda.fanout.protocol.FanoutProtocol;
+import io.camunda.zeebe.engine.api.FanoutFactories;
 import java.net.URI;
 import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -30,7 +31,8 @@ import org.springframework.context.annotation.Configuration;
  */
 @NullMarked
 @Configuration(proxyBeanMethods = false)
-@ConditionalOnProperty("camunda.hub.base-url")
+// blank counts as not set, as in the validation; @ConditionalOnProperty would match a blank value
+@ConditionalOnExpression("!'${camunda.hub.base-url:}'.isBlank()")
 public class HubFanoutConfiguration {
 
   @Bean
@@ -45,6 +47,14 @@ public class HubFanoutConfiguration {
             hub.getFanout().getBackoff(),
             Set.of(FanoutProtocol.POLICY_CHANGE_SET_V1, FanoutProtocol.MANAGEMENT_STATUS_V1));
     return HttpFanoutFactory.create(config, requestAuthenticator(requestAuthenticators));
+  }
+
+  /**
+   * The fan-out factory bean, if there is one. Without {@code camunda.hub.base-url} there is none,
+   * and every physical tenant gets {@link FanoutFactories#NOT_CONNECTED}.
+   */
+  public static FanoutFactory fanoutFactory(final ObjectProvider<FanoutFactory> fanoutFactories) {
+    return fanoutFactories.getIfAvailable(() -> FanoutFactories.NOT_CONNECTED);
   }
 
   /**

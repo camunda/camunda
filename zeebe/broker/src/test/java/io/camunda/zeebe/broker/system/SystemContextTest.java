@@ -43,6 +43,7 @@ import io.camunda.zeebe.broker.system.configuration.partitioning.Scheme;
 import io.camunda.zeebe.broker.test.TestEngineFactory;
 import io.camunda.zeebe.dynamic.config.gossip.ClusterConfigurationGossiperConfig;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
+import io.camunda.zeebe.engine.api.FanoutFactories;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.util.FeatureFlags;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -590,7 +591,8 @@ final class SystemContextTest {
                     new ExporterRepository(),
                     new SecretStoreRegistry(Map.of()),
                     TestEngineFactory.create(),
-                    null)),
+                    null,
+                    FanoutFactories.NOT_CONNECTED)),
             ignored -> mock(UserServices.class),
             mock(PasswordEncoder.class),
             authConfig -> mock(JwtDecoder.class),
@@ -929,7 +931,8 @@ final class SystemContextTest {
                         new ExporterRepository(),
                         new SecretStoreRegistry(Map.of()),
                         TestEngineFactory.create(),
-                        null)));
+                        null,
+                        FanoutFactories.NOT_CONNECTED)));
     return new SystemContext(
         SystemContext.DEFAULT_SHUTDOWN_TIMEOUT,
         brokerCfg,
