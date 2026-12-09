@@ -48,6 +48,20 @@ function listDirs(dir) {
   }
 }
 
+// A fix this agent merged that the nightlies have since caught flaking again.
+//
+// The same predicate the pick job uses to drop such an entry's cooldown, so
+// the two cannot disagree about which tests are back in play. It stops being
+// true as soon as the agent acts: `decide` drops `post_merge` when it records
+// a new PR, and any other outcome moves `last_action` off `open_pr` -- so a
+// regression is re-dispatched once, not every night.
+function isRegression(entry) {
+  return (
+    entry?.last_action === 'open_pr' &&
+    entry?.post_merge?.verdict === 're-flaked'
+  );
+}
+
 // ledger[fp].cooldown_until: a recent attempt failed; leave the test alone.
 export function pick({reportsDir, ledger = {}, max = 3, minScore = 2, now}) {
   const nowMs = Date.parse(now ?? new Date().toISOString());
@@ -122,7 +136,15 @@ export function pick({reportsDir, ledger = {}, max = 3, minScore = 2, now}) {
     if (totals.passed + totals.flaky === 0) continue;
 
     const score = totals.flaky + totals.failed;
-    if (score < minScore) continue;
+    // A fix that did not hold needs less evidence than a fresh suspect. The
+    // floor exists to keep one bad night off the dispatch list, but here the
+    // bad night is the whole finding: the agent already called this test
+    // fixed, a nightly has contradicted it, and the tests it picks flake in a
+    // minority of nights -- so waiting for a second night inside the window
+    // means the most common regression, a single re-flake, is reported in the
+    // channel every morning and never acted on.
+    const regression = isRegression(ledger[entry.fp]);
+    if (score < (regression ? 1 : minScore)) continue;
 
     const cooldownUntil = ledger[entry.fp]?.cooldown_until;
     if (cooldownUntil && Date.parse(cooldownUntil) > nowMs) continue;
@@ -141,12 +163,18 @@ export function pick({reportsDir, ledger = {}, max = 3, minScore = 2, now}) {
       project,
       cells: hitCells.map(([cell]) => cell).sort(),
       score,
+      regression,
       ...totals,
     });
   }
 
+  // Regressions ahead of score: they are admitted at a score a fresh
+  // candidate could not reach, so ranking them by score alone would park them
+  // at the bottom and let the day's loudest new flakes take every slot --
+  // exactly the starvation this change exists to end.
   candidates.sort(
     (a, b) =>
+      Number(b.regression) - Number(a.regression) ||
       b.score - a.score ||
       a.version.localeCompare(b.version) ||
       a.file.localeCompare(b.file) ||

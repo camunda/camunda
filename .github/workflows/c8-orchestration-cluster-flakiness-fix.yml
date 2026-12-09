@@ -294,9 +294,12 @@ jobs:
           {
             echo "### Flaky tests picked"
             echo
-            echo "| version | test | cells | flaky | failed | passed |"
-            echo "|---|---|---|---|---|---|"
-            jq -r '.[] | "| \(.version) | `\(.file)` › \(.titlePath | join(" › ")) | \(.cells | join(", ")) | \(.flaky) | \(.failed) | \(.passed) |"' \
+            # `why` is there for the reader who finds a test dispatched on a
+            # single flaky night: that is a fix of ours the nightlies caught
+            # failing, admitted below the usual floor on purpose.
+            echo "| version | test | cells | flaky | failed | passed | why |"
+            echo "|---|---|---|---|---|---|---|"
+            jq -r '.[] | "| \(.version) | `\(.file)` › \(.titlePath | join(" › ")) | \(.cells | join(", ")) | \(.flaky) | \(.failed) | \(.passed) | \(if .regression then "a merged fix that did not hold" else "" end) |"' \
               "$RUNNER_TEMP/targets.json"
             covered=$(jq -r --rawfile claimed "$RUNNER_TEMP/claimed.txt" '
               ($claimed | split("\n")) as $busy
@@ -942,6 +945,60 @@ jobs:
             echo "reason=$(jq -r .reason <<< "$result")"
           } >> "$GITHUB_OUTPUT"
 
+      # camunda/team-test-automation is internal and this repository is
+      # public, so `uses: camunda/team-test-automation/...` cannot resolve and
+      # fails the whole job at setup, before continue-on-error can apply. Check
+      # the action out here and run it as a local action below.
+      - name: Generate team-test-automation read token
+        id: owner-action-token
+        continue-on-error: true
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@21e0a6167d8da9a1da3d5e186e345c89b638ea3d # generate-github-app-token-from-vault-secrets-2.0.0
+        with:
+          github-app-id-vault-key: GITHUB_APP_ID
+          github-app-id-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
+          github-app-private-key-vault-key: GITHUB_APP_SECRET
+          github-app-private-key-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
+          vault-auth-method: jwt
+          vault-auth-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-auth-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-auth-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+          vault-url: ${{ secrets.VAULT_ADDR }}
+          owner: camunda
+          repositories: team-test-automation
+          read-only: true
+
+      - name: Check out the triage-owner action
+        id: owner-action
+        if: steps.owner-action-token.outcome == 'success'
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: camunda/team-test-automation
+          # main, not a SHA: the assignment data ships inside the action, so a
+          # pin would freeze ownership at whoever held the area that day.
+          ref: main
+          token: ${{ steps.owner-action-token.outputs.token }}
+          path: team-test-automation
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/actions/resolve-triage-owner/
+            /.github/workflows/triage-assignments.json
+
+      # Same roster the nightly fix agent assigns from: whoever holds OC triage
+      # that day owns this PR too, so a bot-opened flaky fix lands on a person
+      # instead of waiting for someone to notice the label.
+      - name: Resolve this area's triage owner
+        id: triage-owner
+        if: steps.owner-action.outcome == 'success'
+        # Best-effort by contract: emits found=false rather than failing, so a
+        # roster that is missing or stale leaves the PR unassigned instead of
+        # turning the run red.
+        continue-on-error: true
+        uses: ./team-test-automation/.github/actions/resolve-triage-owner
+        with:
+          area: oc
+
       - name: Generate GitHub App Token
         id: github-token
         uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@21e0a6167d8da9a1da3d5e186e345c89b638ea3d # generate-github-app-token-from-vault-secrets-2.0.0
@@ -963,6 +1020,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.github-token.outputs.token }}
           REPO: ${{ github.repository }}
+          TRIAGE_OWNER_LOGIN: ${{ steps.triage-owner.outputs.login }}
           ACTION: ${{ steps.final.outputs.action }}
           BEST: ${{ steps.final.outputs.best }}
           REASON: ${{ steps.final.outputs.reason }}
@@ -1073,6 +1131,18 @@ jobs:
               --title "test: stabilize flaky \"${title}\" (${VERSION})" \
               --body-file "$RUNNER_TEMP/pr-body.md" --label flaky-test-fix)
             echo "Opened ${pr_url}"
+
+            # Assignee rather than reviewer: the bot authors these PRs, so a
+            # review request from it is refused as a self-review. Done after
+            # `create` rather than with `--assignee`, because a login the
+            # roster no longer carries would fail the create and lose a fix
+            # that is already validated.
+            if [[ -n "${TRIAGE_OWNER_LOGIN:-}" ]]; then
+              gh pr edit "$pr_url" --repo "$REPO" --add-assignee "$TRIAGE_OWNER_LOGIN" \
+                || echo "::warning::could not assign ${pr_url} to ${TRIAGE_OWNER_LOGIN}"
+            else
+              echo "::warning::no OC triage owner resolved -- PR left unassigned"
+            fi
 
             # A failure-free pass is a proven fix, so it gets the reviewer hold
             # that keeps close-stale-fix-prs off it; it waits for a human rather
