@@ -31,6 +31,9 @@ public class PostRestoreValidator {
     this(memberId, partitionsToRestore, rootDataDirectory, true);
   }
 
+  /**
+   * @param expectTopologyFile whether the caller expects this member to have the topology file
+   */
   public PostRestoreValidator(
       final MemberId memberId,
       final Map<PartitionMetadata, Path> partitionsToRestore,
@@ -43,10 +46,9 @@ public class PostRestoreValidator {
   }
 
   /**
-   * Validates that the restore was successful by checking that partition directories are not empty
-   * and topology file is restored. This is not a comprehensive validation of the restore, for
-   * example it cannot detect partial restores or whether the restored data is correct, but it can
-   * be used as a basic sanity check after the restore process completes.
+   * Checks that restored partition directories are not empty and, if the caller determined that
+   * this member should have the topology file, that the file exists. This is a basic sanity check;
+   * it does not verify that the restore is complete or that the restored data is correct.
    */
   public boolean verifyRestore() {
     for (final var partitionEntry : partitionsToRestore.entrySet()) {
@@ -77,7 +79,7 @@ public class PostRestoreValidator {
   }
 
   private boolean checkTopologyFileIsRestored() {
-    if (expectTopologyFile && memberId.nodeIdx() == 0) {
+    if (expectTopologyFile) {
       final var topologyFile =
           rootDataDirectory.resolve(ClusterConfigurationManagerService.TOPOLOGY_FILE_NAME);
       return topologyFile.toFile().exists() && topologyFile.toFile().isFile();

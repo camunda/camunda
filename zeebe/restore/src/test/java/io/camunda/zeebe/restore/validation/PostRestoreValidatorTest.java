@@ -22,6 +22,8 @@ import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class PostRestoreValidatorTest {
   @TempDir Path dataDirectory;
@@ -69,6 +71,31 @@ class PostRestoreValidatorTest {
 
     // then
     assertThat(result).isFalse();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"0", "us-west_0"})
+  void shouldAllowMissingTopologyFileWhenNotExpected(final String member) {
+    // given
+    final var validator =
+        new PostRestoreValidator(MemberId.from(member), Map.of(), dataDirectory, false);
+
+    // when / then
+    assertThat(validator.verifyRestore()).isTrue();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"us-east_0", "us-east_1"})
+  void shouldRequireTopologyFileWhenExpectedRegardlessOfNodeIndex(final String member)
+      throws IOException {
+    // given
+    final var validator =
+        new PostRestoreValidator(MemberId.from(member), Map.of(), dataDirectory, true);
+
+    // when / then
+    assertThat(validator.verifyRestore()).isFalse();
+    Files.createFile(dataDirectory.resolve(ClusterConfigurationManagerService.TOPOLOGY_FILE_NAME));
+    assertThat(validator.verifyRestore()).isTrue();
   }
 
   @Test
