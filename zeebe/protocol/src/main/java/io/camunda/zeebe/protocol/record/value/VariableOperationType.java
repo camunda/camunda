@@ -167,7 +167,9 @@ public enum VariableOperationType {
   /**
    * The output element variable of a multi-instance inner instance, created with a nil value by the
    * engine. The causing element is the multi-instance body, which has the same element id as the
-   * activity.
+   * activity. If the output element has the same name as the input element or as {@code
+   * loopCounter}, the engine writes no separate output element variable, and the one variable
+   * carries {@link #MULTI_INSTANCE_INPUT_ELEMENT} or {@link #MULTI_INSTANCE_LOOP_COUNTER}.
    */
   MULTI_INSTANCE_OUTPUT_ELEMENT,
 
