@@ -24,6 +24,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.UnaryOperator;
@@ -166,6 +167,33 @@ final class ThreadGroupCpuSamplerTest {
     // then
     assertThat(sampler.usage(GROUP_ID).orElseThrow().usedNanos()).isEqualTo(millis(10));
     assertThat(sampler.usage("group-b").orElseThrow().usedNanos()).isEqualTo(millis(20));
+  }
+
+  @Test
+  void shouldChargeThreadsOutsideTheSamplerConstructionBranch() throws Exception {
+    // given
+    final var constructionGroup =
+        new ThreadGroup(new ThreadGroup("sampler-branch"), "sampler-constructor");
+    final var tenantGroup = new ThreadGroup("sibling-tenant-branch");
+    final var tenantThread = startParkedThread(tenantGroup);
+    final var construction =
+        new FutureTask<>(
+            () ->
+                new ThreadGroupCpuSampler(
+                    PERIOD, MAX_REPAY_TIME, this::fakeCpuNanosOf, 64, () -> nowNanos));
+    startThread(constructionGroup, construction);
+    try (final var nestedSampler = construction.get(10, TimeUnit.SECONDS)) {
+      nestedSampler.publishRegistrations(registration(tenantGroup, 1, 1));
+      nestedSampler.sampleAndApplyRegistrations();
+
+      // when
+      setCpu(tenantThread, millis(30));
+      nowNanos += PERIOD.toNanos();
+      nestedSampler.sampleAndApplyRegistrations();
+
+      // then
+      assertThat(nestedSampler.usage(GROUP_ID)).contains(new CpuUsage(millis(30), millis(100), 0));
+    }
   }
 
   @Test
