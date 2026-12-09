@@ -52,6 +52,9 @@ Tests live under `webapp/client/`, `operate/client/`, `tasklist/client/`. The lo
 
 - Vitest unit test: invoke the `frontend-unit-test` skill for conventions.
 - Playwright: invoke the `frontend-integration-test` skill.
+- Playwright visual regression (`toHaveScreenshot`) jobs are temporarily disabled in CI (see
+  [#72857](https://github.com/camunda/camunda/issues/72857)). Don't fix a visual diff by updating
+  or committing baseline PNGs.
 - Migrated to OC webapp: see `frontend-migrator`.
 
 ### GHA per-job timeout (cancelled job)
