@@ -158,8 +158,7 @@ public final class AdHocSubProcessVariableSourceTest {
     // then only the variable of the activation carries its source
     assertThat(sourceOf(createdVariable(processInstanceKey, "x")))
         .isEqualTo(activationSource(adHocSubProcessInstanceKey));
-    assertThat(createdVariable(processInstanceKey, "result").getValue().getSource().getType())
-        .isNotEqualTo(VariableOperationType.AD_HOC_SUB_PROCESS_ACTIVATION);
+    assertThat(sourceOf(createdVariable(processInstanceKey, "result"))).isEqualTo(NO_SOURCE);
   }
 
   @Test
