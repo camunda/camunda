@@ -35,9 +35,11 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -282,16 +284,24 @@ public final class FilesystemBackupStore implements BackupStore {
         () -> {
           final var metadataDir = metadataBaseDir.resolve(String.valueOf(partitionId));
           final var metadataPath = metadataDir.resolve(METADATA_OBJECT_NAME);
+          // Staged and moved into place, so a failed write keeps the previous metadata readable.
+          final var staged = metadataDir.resolve(METADATA_OBJECT_NAME + "." + UUID.randomUUID());
           try {
             FileUtil.ensureDirectoryExists(metadataDir);
-            Files.write(
+            Files.write(staged, content, StandardOpenOption.CREATE_NEW);
+            FileUtil.flush(staged);
+            Files.move(
+                staged,
                 metadataPath,
-                content,
-                StandardOpenOption.CREATE,
-                StandardOpenOption.SYNC,
-                StandardOpenOption.TRUNCATE_EXISTING);
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING);
             FileUtil.flushDirectory(metadataDir);
           } catch (final IOException e) {
+            try {
+              Files.deleteIfExists(staged);
+            } catch (final IOException suppressed) {
+              e.addSuppressed(suppressed);
+            }
             throw new UncheckedIOException(e);
           }
         },
