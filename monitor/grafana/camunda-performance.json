@@ -2496,7 +2496,7 @@
                         "editorMode": "code",
                         "expr": "histogram_quantile(0.99, sum(rate(zeebe_job_activation_time_seconds_bucket{namespace=~\"$namespace\"}[$__rate_interval])) by (le))",
                         "instant": false,
-                        "legendFormat": "Job activiation latency",
+                        "legendFormat": "Job activation latency",
                         "range": true
                       },
                       "version": "v0"
