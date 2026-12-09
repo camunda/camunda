@@ -8,6 +8,7 @@ Optimize). Read this before adding or fixing a test.
 ```bash
 yarn start-backend   # stack + Optimize backend (separate terminal)
 yarn e2e             # seeds data if needed, then runs the `e2e` and `visual` projects
+                     # (CI runs only `e2e`: visual tests are temporarily disabled, see #72857)
 yarn e2e --project=e2e tests/report.spec.ts -g "incident"   # narrow down
 yarn e2e:lint        # must pass before pushing
 ```
@@ -49,6 +50,7 @@ Env overrides (defaults match `docker-compose.yml`): `E2E_OPTIMIZE_URL`, `E2E_CA
    `optimize-e2e-report`). `error-context.md` next to it contains the page's accessibility tree.
 2. A changed UI label or structure: fix the locator in the page object, not in the spec.
 3. A changed number: check `seed/dataset.ts` and the product behaviour before touching the assertion.
-4. Visual diffs: baselines are rendered on the Linux CI runner. Re-render them by dispatching the
-   "Optimize E2E" workflow with `update-snapshots` and commit the uploaded artifact to
-   `visual/__screenshots__/`. Local runs skip the comparison.
+4. Visual diffs: the `visual` project is temporarily not run in CI and the `update-snapshots`
+   dispatch is disabled, because committed baseline PNGs bloat the Git history (see
+   [#72857](https://github.com/camunda/camunda/issues/72857)). Don't add new `toHaveScreenshot`
+   tests or commit baseline PNGs; cover UI behaviour with functional assertions in `tests/` instead.

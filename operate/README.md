@@ -105,6 +105,11 @@ To set this value permanently, update the `vm.max_map_count` setting in /etc/sys
 
 On Operate we use Playwright for visual regression testing. These tests run on every push on every branch through Github Actions.
 
+> **Note:** Visual regression tests are temporarily disabled in CI because committed baseline
+> screenshots bloat the Git history. Don't add new `toHaveScreenshot` tests or commit baseline
+> PNGs until baselines move to external storage, see
+> [#72857](https://github.com/camunda/camunda/issues/72857).
+
 On local machines, visual tests use a [Playwright Server in Docker](https://playwright.dev/docs/docker#remote-connection) to ensure consistent rendering across all environments. In CI, the tests run directly inside the Playwright Docker image without using the remote server connection. The Docker container is started and stopped automatically by Playwright.
 
 ### Prerequisites
