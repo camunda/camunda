@@ -5,17 +5,17 @@ runs:
   using: composite
   steps:
     - name: Setup Node
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
       with:
         node-version: "20"
     - name: Setup yarn
       run: npm install -g yarn
       shell: bash
     - name: Setup NodeJS
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
       with:
         node-version: "20"
-    - uses: camunda/infra-global-github-actions/setup-yarn-cache@main
+    - uses: camunda/infra-global-github-actions/setup-yarn-cache@9547751e1748d096c559639f012fd6c20315e8ab # setup-yarn-cache-1.0.4
       with:
         directory: ${{ inputs.directory }}
     - name: Install node dependencies

@@ -41,7 +41,7 @@ jobs:
     steps:
       # Setup: checkout branch
       - name: Checkout '${{ inputs.branch }}' branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: refs/heads/${{ inputs.branch }}
           fetch-depth: 0 # fetches all history for all branches and tags
@@ -78,7 +78,7 @@ jobs:
       - name: Import Minimus Secrets
         id: minimus-secrets
         if: steps.is-fork.outputs.is-fork != 'true'
-        uses: hashicorp/vault-action@v3.0.0
+        uses: hashicorp/vault-action@d1720f055e0635fd932a1d2a48f87a666a57906c # v3.0.0
         with:
           url: ${{ secrets.VAULT_ADDR }}
           method: jwt
@@ -90,7 +90,7 @@ jobs:
 
       - name: Login to Minimus Registry
         if: steps.is-fork.outputs.is-fork != 'true'
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: reg.mini.dev
           username: minimus
