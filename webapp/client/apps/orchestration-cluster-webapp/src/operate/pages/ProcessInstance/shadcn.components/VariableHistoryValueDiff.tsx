@@ -9,10 +9,10 @@
 import {useId} from 'react';
 import {useTranslation} from 'react-i18next';
 import {Text} from '@camunda/design-system';
-import {beautifyJSON} from '#/shared/json/beautifyJSON';
 import {CopyButton} from '#/operate/shared/CopyButton/shadcn.components/CopyButton';
 import {DiffEditor} from '#/operate/shared/Editors/shadcn.components/DiffEditor';
 import {RichTextEditor} from '#/operate/shared/Editors/shadcn.components/RichTextEditor';
+import {beautifyJSONPreservingNumbers} from '../beautifyJSONPreservingNumbers';
 import {getDiffEditorHeight} from '../getDiffEditorHeight';
 import {getPreviousValueLabel} from '../getPreviousValueLabel';
 import type {VariableHistoryPreviousValue} from '../VariableHistoryPreviousValue';
@@ -37,8 +37,8 @@ const ColumnHeader: React.FC<{label: string; children: React.ReactNode}> = ({lab
 
 const VariableHistoryValueDiff: React.FC<Props> = ({previousValue, newValue}) => {
 	const {t} = useTranslation();
-	const previousText = previousValue.kind === 'value' ? beautifyJSON(previousValue.value) : '';
-	const newText = beautifyJSON(newValue);
+	const previousText = previousValue.kind === 'value' ? beautifyJSONPreservingNumbers(previousValue.value) : '';
+	const newText = beautifyJSONPreservingNumbers(newValue);
 
 	return (
 		<div className="flex flex-col gap-1">

@@ -17,9 +17,9 @@ import {
 	DialogTitle,
 	Text,
 } from '@camunda/design-system';
-import {beautifyJSON} from '#/shared/json/beautifyJSON';
 import {DiffEditor} from '#/operate/shared/Editors/shadcn.components/DiffEditor';
 import {RichTextEditor} from '#/operate/shared/Editors/shadcn.components/RichTextEditor';
+import {beautifyJSONPreservingNumbers} from '../beautifyJSONPreservingNumbers';
 import {getPreviousValueLabel} from '../getPreviousValueLabel';
 import type {VariableHistoryPreviousValue} from '../VariableHistoryPreviousValue';
 
@@ -66,8 +66,8 @@ const VariableHistoryFullDiffModal: React.FC<Props> = ({title, previousValue, ne
 					</div>
 					{previousValue.kind === 'value' ? (
 						<DiffEditor
-							originalValue={beautifyJSON(previousValue.value)}
-							modifiedValue={beautifyJSON(newValue)}
+							originalValue={beautifyJSONPreservingNumbers(previousValue.value)}
+							modifiedValue={beautifyJSONPreservingNumbers(newValue)}
 							height="60vh"
 							isInlineViewAllowed={false}
 							focusesChanges
@@ -75,7 +75,12 @@ const VariableHistoryFullDiffModal: React.FC<Props> = ({title, previousValue, ne
 					) : (
 						<div className="grid grid-cols-2 gap-4">
 							<div />
-							<RichTextEditor value={beautifyJSON(newValue)} readOnly autoFocus={false} height="60vh" />
+							<RichTextEditor
+								value={beautifyJSONPreservingNumbers(newValue)}
+								readOnly
+								autoFocus={false}
+								height="60vh"
+							/>
 						</div>
 					)}
 				</DialogBody>

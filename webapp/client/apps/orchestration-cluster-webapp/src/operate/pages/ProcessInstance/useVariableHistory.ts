@@ -51,9 +51,13 @@ function useVariableHistory(variableKey: string) {
 	const previousData = previousOrder.error instanceof ForbiddenError ? undefined : previousOrder.data;
 	const data = isForbidden ? undefined : (history.data ?? previousData);
 	const isPreviousOrder = history.data === undefined && data !== undefined;
+	const displayedQuery = isPreviousOrder ? previousOrder : history;
 	const displayedOrder = isPreviousOrder ? oppositeOrder : order;
 	const items = useMemo(() => data?.pages.flatMap((page) => page.items) ?? [], [data]);
 	const lastPage = data?.pages.at(-1);
+	const displayedHasNextPage = displayedQuery.hasNextPage ?? false;
+	const nextPageCursor = displayedHasNextPage ? (lastPage?.page.endCursor ?? null) : null;
+	const isSortPending = (isPreviousOrder || history.isPlaceholderData) && (!history.isError || history.isFetching);
 	const totalItems = lastPage?.page.totalItems ?? 0;
 	const businessObjects = diagram?.businessObjects;
 	const resolveElementName = useCallback(
@@ -126,8 +130,8 @@ function useVariableHistory(variableKey: string) {
 				: null,
 		retry: () => void (history.isFetchNextPageError ? history.fetchNextPage() : history.refetch()),
 		hasNextPage: !isPreviousOrder && history.hasNextPage,
-		nextPageCursor: !isPreviousOrder && history.hasNextPage ? (lastPage?.page.endCursor ?? null) : null,
-		isPlaceholderData: history.isPlaceholderData || isPreviousOrder,
+		nextPageCursor,
+		isPlaceholderData: isSortPending,
 		isFetchingNextPage: history.isFetchingNextPage,
 		fetchNextPage: () => {
 			if (!isPreviousOrder && history.hasNextPage && !history.isFetching && history.error === null) {

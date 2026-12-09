@@ -9,9 +9,9 @@
 import {createPortal} from 'react-dom';
 import {useTranslation} from 'react-i18next';
 import {Modal} from '@carbon/react';
-import {beautifyJSON} from '#/shared/json/beautifyJSON';
 import {DiffEditor} from '#/operate/shared/Editors/DiffEditor';
 import {RichTextEditor} from '#/operate/shared/Editors/RichTextEditor';
+import {beautifyJSONPreservingNumbers} from './beautifyJSONPreservingNumbers';
 import {getPreviousValueLabel} from './getPreviousValueLabel';
 import type {VariableHistoryPreviousValue} from './VariableHistoryPreviousValue';
 import {DiffColumnHeader, DiffColumns, FullDiffContent, Placeholder} from './variableHistory.styled';
@@ -57,8 +57,8 @@ const VariableHistoryFullDiffModal: React.FC<Props> = ({
 				{isOpen &&
 					(previousValue.kind === 'value' ? (
 						<DiffEditor
-							originalValue={beautifyJSON(previousValue.value)}
-							modifiedValue={beautifyJSON(newValue)}
+							originalValue={beautifyJSONPreservingNumbers(previousValue.value)}
+							modifiedValue={beautifyJSONPreservingNumbers(newValue)}
 							height="60vh"
 							isInlineViewAllowed={false}
 							focusesChanges
@@ -66,7 +66,12 @@ const VariableHistoryFullDiffModal: React.FC<Props> = ({
 					) : (
 						<DiffColumns>
 							<div />
-							<RichTextEditor value={beautifyJSON(newValue)} readOnly autoFocus={false} height="60vh" />
+							<RichTextEditor
+								value={beautifyJSONPreservingNumbers(newValue)}
+								readOnly
+								autoFocus={false}
+								height="60vh"
+							/>
 						</DiffColumns>
 					))}
 			</FullDiffContent>

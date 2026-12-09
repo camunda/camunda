@@ -167,6 +167,90 @@ for (const [view, documentsRole, selectedAttribute] of [
 		);
 
 		historyTest(
+			'should resolve the predecessor from the next page boundary after a terminal sort failure',
+			async ({network, openHistory, page}) => {
+				await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+				const oldest: VariableHistoryItem = {
+					...updated,
+					variableHistoryItemKey: '15',
+					timestamp: '2026-01-14T10:00:00Z',
+					value: '{"amount":9007199254740992…',
+					isTruncated: true,
+				};
+				const newest: VariableHistoryItem = {
+					...updated,
+					variableHistoryItemKey: '16',
+					timestamp: '2026-01-15T10:00:00Z',
+					value: '{"amount":9007199254740993}',
+					isTruncated: false,
+				};
+				const newestPadding = Array.from({length: 49}, (_, index) => ({
+					...updated,
+					variableHistoryItemKey: `${65 - index}`,
+					value: `"value-${65 - index}"`,
+					isTruncated: false,
+				}));
+				const oldFullValue = mockGetVariableHistoryItemEndpoint(oldest.variableHistoryItemKey);
+				const initialPage = [...newestPadding, newest];
+				const boundaryLookupFailure = mockQueryVariableHistoryEndpoint({
+					successResponse: new HttpResponse(null, {status: 500}),
+				});
+				const boundaryLookupSuccess = mockQueryVariableHistoryEndpoint({
+					schema: z.object({
+						filter: z.object({variableKey: z.literal(variable.variableKey)}),
+						sort: z.tuple([z.object({field: z.literal('variableHistoryItemKey'), order: z.literal('DESC')})]),
+						page: z.object({after: z.literal('cursor-15'), limit: z.literal(1)}),
+					}),
+					successResponse: HttpResponse.json(
+						createPaginatedResponse({
+							items: [oldest],
+							page: {totalItems: 1, endCursor: null, startCursor: null, hasMoreTotalItems: false},
+						}),
+					),
+					failureResponse: HttpResponse.json({message: 'Unexpected predecessor lookup payload'}, {status: 500}),
+				});
+				network.use(
+					historyPage(initialPage, 51, 'cursor-15'),
+					oldFullValue({successResponse: HttpResponse.json({...oldest, value: '{"amount":9007199254740992}'})}),
+				);
+				await openHistory();
+				await expect(page.getByText('50 of 51 changes')).toBeVisible();
+				const table = page.getByRole('table', {name: 'Changes of order'});
+				network.use(boundaryLookupFailure);
+				await table.getByRole('button', {name: 'Sort by time, currently latest first'}).click();
+				await expect(page.getByText("Couldn't sort the changes. Showing the previous order.")).toBeVisible({
+					timeout: 20_000,
+				});
+				const newestRow = table.getByRole('row').filter({hasText: '{"amount":9007199254740993}'}).first();
+				await newestRow.getByRole('button', {name: 'Expand change'}).click();
+				await expect(table.getByText("Couldn't load this change")).toBeVisible({timeout: 20_000});
+				network.use(boundaryLookupSuccess);
+				await table
+					.getByRole('row')
+					.filter({hasText: "Couldn't load this change"})
+					.getByRole('button', {name: 'Try again'})
+					.click();
+				await expect(table.getByText("Couldn't load this change")).not.toBeVisible();
+				const previousCopy = table
+					.getByRole('group', {name: 'Previous value'})
+					.last()
+					.getByRole('button', {name: 'Copy to clipboard'});
+				const newCopy = table
+					.getByRole('group', {name: 'New value'})
+					.last()
+					.getByRole('button', {name: 'Copy to clipboard'});
+				await previousCopy.click();
+				await expect
+					.poll(() => page.evaluate(() => navigator.clipboard.readText()))
+					.toBe('{"amount":9007199254740992}');
+				await newCopy.click();
+				await expect
+					.poll(() => page.evaluate(() => navigator.clipboard.readText()))
+					.toBe('{"amount":9007199254740993}');
+			},
+		);
+
+		historyTest(
 			'should recover from a failed refresh after showing no recorded changes',
 			async ({network, openHistory, page}) => {
 				network.use(
@@ -212,6 +296,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 		historyTest(
 			'should compare previous and new values, recover a failed truncated read, and open the full diff',
 			async ({network, openHistory, page}) => {
+				await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
 				const mockFullValue = mockGetVariableHistoryItemEndpoint(updated.variableHistoryItemKey);
 				network.use(mockFullValue({successResponse: new HttpResponse(null, {status: 500}), delay: 500}));
 				await openHistory();
@@ -238,9 +323,17 @@ for (const [view, documentsRole, selectedAttribute] of [
 				await expect(previous).toBeVisible();
 				await expect(next).toBeVisible();
 				await expect(table.getByText("Couldn't load this change")).not.toBeVisible();
+				const detailsRow = table
+					.getByRole('row')
+					.filter({has: page.getByRole('button', {name: 'Open full diff'})})
+					.first();
+				await expect(detailsRow).toContainText(created.value);
+				await expect(detailsRow).toContainText('"paid in full"');
 				await expect(table.getByRole('button', {name: 'Copy to clipboard'})).toHaveCount(2);
 				await previous.getByRole('button', {name: 'Copy to clipboard'}).click();
+				await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(created.value);
 				await next.getByRole('button', {name: 'Copy to clipboard'}).click();
+				await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('"paid in full"');
 				await table.getByRole('button', {name: 'Open full diff'}).click();
 				await expect(page.getByRole('dialog', {name: /Change of order by demo/})).toBeVisible();
 				await page.keyboard.press('Escape');
@@ -254,6 +347,118 @@ for (const [view, documentsRole, selectedAttribute] of [
 				await sortButton.click();
 				await expect(sortButton).toBeFocused();
 				await expect(table.getByRole('button', {name: /Sort by time,/})).toBeVisible();
+			},
+		);
+
+		historyTest(
+			'should preserve large integer lexemes in inline and full diff renderers',
+			async ({network, openHistory, page}) => {
+				await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+				const previous: VariableHistoryItem = {
+					...updated,
+					variableHistoryItemKey: '51',
+					timestamp: '2026-01-15T10:00:00Z',
+					value: '{"amount":9007199254740992}',
+					isTruncated: false,
+				};
+				const changed: VariableHistoryItem = {
+					...updated,
+					variableHistoryItemKey: '52',
+					timestamp: '2026-01-16T10:00:00Z',
+					value: '{"amount":9007199254740993}',
+					isTruncated: false,
+				};
+				network.use(historyPage([changed, previous]));
+				await openHistory();
+				const table = page.getByRole('table', {name: 'Changes of order'});
+				await table
+					.getByRole('row')
+					.filter({hasText: 'Variables set'})
+					.first()
+					.getByRole('button', {name: 'Expand change'})
+					.click();
+				const detailsRow = table
+					.getByRole('row')
+					.filter({has: page.getByRole('button', {name: 'Open full diff'})})
+					.first();
+				const previousValue = table.getByRole('group', {name: 'Previous value'}).last();
+				const newValue = table.getByRole('group', {name: 'New value'}).last();
+				await expect(detailsRow).toContainText('9007199254740992');
+				await expect(detailsRow).toContainText('9007199254740993');
+				await previousValue.getByRole('button', {name: 'Copy to clipboard'}).click();
+				await expect
+					.poll(() => page.evaluate(() => navigator.clipboard.readText()))
+					.toBe('{"amount":9007199254740992}');
+				await newValue.getByRole('button', {name: 'Copy to clipboard'}).click();
+				await expect
+					.poll(() => page.evaluate(() => navigator.clipboard.readText()))
+					.toBe('{"amount":9007199254740993}');
+				await table.getByRole('button', {name: 'Open full diff'}).click();
+				const fullDiff = page.getByRole('dialog', {name: /Change of order by demo/});
+				await expect(fullDiff).toBeVisible();
+				await expect(fullDiff).toContainText('9007199254740992');
+				await expect(fullDiff).toContainText('9007199254740993');
+			},
+		);
+
+		historyTest(
+			'should show Not recorded when a non-create change has no predecessor',
+			async ({network, openHistory, page}) => {
+				await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+				const orphanedUpdate: VariableHistoryItem = {
+					...updated,
+					variableHistoryItemKey: '61',
+					timestamp: '2026-01-16T10:00:00Z',
+					operationType: 'UPDATE',
+					value: '{"amount":9007199254740993}',
+					isTruncated: false,
+				};
+				network.use(historyPage([orphanedUpdate], 1, null));
+				await openHistory();
+				const table = page.getByRole('table', {name: 'Changes of order'});
+				await table
+					.getByRole('row')
+					.filter({hasText: 'Variables set'})
+					.first()
+					.getByRole('button', {name: 'Expand change'})
+					.click();
+				const previousValue = table.getByRole('group', {name: 'Previous value'}).last();
+				const newValue = table.getByRole('group', {name: 'New value'}).last();
+				await expect(previousValue.getByText('Not recorded')).toBeVisible();
+				await expect(table.getByText('9007199254740993')).toBeVisible();
+				await newValue.getByRole('button', {name: 'Copy to clipboard'}).click();
+				await expect
+					.poll(() => page.evaluate(() => navigator.clipboard.readText()))
+					.toBe('{"amount":9007199254740993}');
+			},
+		);
+
+		historyTest(
+			'should show a forbidden entry state without retry or full-diff actions',
+			async ({network, openHistory, page}) => {
+				const forbiddenEntry: VariableHistoryItem = {
+					...updated,
+					variableHistoryItemKey: '71',
+					value: '{"amount":9007199254740993…',
+					isTruncated: true,
+				};
+				const getForbiddenItem = mockGetVariableHistoryItemEndpoint(forbiddenEntry.variableHistoryItemKey);
+				network.use(
+					historyPage([forbiddenEntry]),
+					getForbiddenItem({successResponse: new HttpResponse(null, {status: 403})}),
+				);
+				await openHistory();
+				const table = page.getByRole('table', {name: 'Changes of order'});
+				await table
+					.getByRole('row')
+					.filter({hasText: 'Variables set'})
+					.first()
+					.getByRole('button', {name: 'Expand change'})
+					.click();
+
+				await expect(table.getByText("You don't have permission to view this change")).toBeVisible();
+				await expect(table.getByRole('button', {name: 'Try again'})).not.toBeVisible();
+				await expect(table.getByRole('button', {name: 'Open full diff'})).not.toBeVisible();
 			},
 		);
 
