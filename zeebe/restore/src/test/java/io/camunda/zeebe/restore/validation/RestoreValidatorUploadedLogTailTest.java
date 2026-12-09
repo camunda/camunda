@@ -22,8 +22,10 @@ import io.camunda.zeebe.backup.api.BackupDescriptor;
 import io.camunda.zeebe.backup.api.BackupIdentifierWildcard.CheckpointPattern;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
+import io.camunda.zeebe.backup.api.ForwardingObjectStore;
 import io.camunda.zeebe.backup.api.InMemoryObjectStore;
 import io.camunda.zeebe.backup.api.ObjectStore;
+import io.camunda.zeebe.backup.api.StoredObject;
 import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
 import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
 import io.camunda.zeebe.backup.common.BackupIdentifierWildcardImpl;
@@ -49,6 +51,7 @@ import io.camunda.zeebe.restore.TestRaftEntries;
 import io.camunda.zeebe.util.Either;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -56,6 +59,10 @@ import java.util.OptionalLong;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -194,30 +201,148 @@ final class RestoreValidatorUploadedLogTailTest {
   }
 
   @Test
-  void shouldRejectBackupMetadataNamingAnotherClusterThanItsBackup() {
-    // given
-    stubPartition(1, metadata(1, Optional.of("other")), streamingBackup(1));
+  void shouldRestoreToTheLastBackupAgainAfterItWasRestoredIntoANewCluster() throws IOException {
+    // given - a standalone restore without a configured cluster ID started a cluster with a new
+    // ID, which publishes the restored partition's metadata under that ID
+    stubPartition(1, metadata(1, Optional.of("restored-cluster")), streamingBackup(1));
+    uploadLog(1, HISTORY_ID, MARKER_POSITION + 10);
     final var validator = new RestoreValidator(1, backupStore, null);
 
     // when
     final var result = validator.validate(timeRangeRequest());
 
+    // then - neither log is proven to continue the backup, but the backup itself is restorable
+    assertRestoredTo(result, 1, BACKUP_POSITION);
+  }
+
+  @Test
+  void shouldNotReadTheUploadedLogForATimeRangeEndingBeforeTheTrailingMarker() {
+    // given - the uploaded log cannot be read
+    final var failingStore = failingObjectStore();
+    when(backupStore.objectStore()).thenReturn(failingStore);
+    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when
+    final var result =
+        validator.validate(timeRangeRequest(BACKUP_TIME.toString(), BACKUP_TIME.toString()));
+
     // then
+    assertRestoredTo(result, 1, BACKUP_POSITION);
+  }
+
+  @Test
+  void shouldNotReadTheUploadedLogForAnRdbmsRestoreEndingBeforeTheTrailingMarker() {
+    // given - the uploaded log cannot be read
+    final var failingStore = failingObjectStore();
+    when(backupStore.objectStore()).thenReturn(failingStore);
+    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    final var validator = new RestoreValidator(1, backupStore, partition -> BACKUP_POSITION - 20);
+
+    // when
+    final var result =
+        validator.validate(
+            new RestoreRequest(
+                "default",
+                new TenantRestoreArguments(
+                    new RestoreParameters(List.of(), null, BACKUP_TIME.toString()), "rdbms", true),
+                false));
+
+    // then
+    assertRestoredTo(result, 1, BACKUP_POSITION);
+  }
+
+  @Test
+  void shouldNotRestorePastABackupTakenBeforeAScaleUp() throws IOException {
+    // given - one partition was backed up, then the group scaled up to two and took a marker
+    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    uploadLog(1, HISTORY_ID, MARKER_POSITION);
+    final var validator = new RestoreValidator(2, backupStore, null);
+
+    // when
+    final var result = validator.validate(timeRangeRequest());
+
+    // then - restoring the marker on partition 1 alone would wipe partition 2
+    assertRestoredTo(result, 1, BACKUP_POSITION);
+  }
+
+  @Test
+  void shouldReportACorruptUploadedLogAsInconsistent() throws IOException {
+    // given
+    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    final var key = uploadLog(1, HISTORY_ID, MARKER_POSITION);
+    final var corrupt = objectStore.get(key).orElseThrow();
+    corrupt[corrupt.length - 60] ^= 0x01;
+    objectStore.put(key, corrupt);
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when
+    final var result = validator.validate(timeRangeRequest());
+
+    // then - retrying cannot repair it
     assertThat(result.isLeft()).isTrue();
     assertThat(result.getLeft())
         .isInstanceOfSatisfying(
             RestoreFailure.class,
             failure -> assertThat(failure.reason()).isEqualTo(Reason.BACKUPS_INCONSISTENT))
-        .hasMessageContaining(
-            "Cannot restore partition 1 past backup 1: its backup metadata names cluster 'other', but the backup names cluster 'cluster'");
+        .hasStackTraceContaining("is corrupt");
+  }
+
+  @Test
+  void shouldShareOneDeadlineAcrossReadingTheUploadedLogsOfAllPartitions() throws Exception {
+    // given - partition 1's log takes almost the whole timeout to read, partition 2's never ends
+    final var now = new AtomicReference<>(Instant.parse("2026-01-01T12:00:00Z"));
+    final var interrupted = new CountDownLatch(1);
+    final var slowStore =
+        new ForwardingObjectStore(objectStore) {
+          @Override
+          public List<StoredObject> list(
+              final String prefix, final @Nullable String startAfter, final int limit) {
+            if (prefix.contains("/1/")) {
+              now.updateAndGet(instant -> instant.plusMillis(9_800));
+              return super.list(prefix, startAfter, limit);
+            }
+            try {
+              new CountDownLatch(1).await();
+            } catch (final InterruptedException e) {
+              interrupted.countDown();
+              Thread.currentThread().interrupt();
+            }
+            throw new IllegalStateException("interrupted");
+          }
+        };
+    when(backupStore.objectStore()).thenReturn(slowStore);
+    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(2));
+    stubPartition(2, metadata(2, Optional.of(CLUSTER_ID)), streamingBackup(2));
+    uploadLog(1, HISTORY_ID, MARKER_POSITION);
+    final var validator = new RestoreValidator(2, backupStore, null, now::get);
+
+    // when
+    final var started = System.nanoTime();
+    final var result = validator.validate(timeRangeRequest());
+
+    // then - partition 2 only gets what is left of the timeout, and is interrupted when it ends
+    assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
+    assertThat(result.isLeft()).isTrue();
+    assertThat(result.getLeft())
+        .isInstanceOfSatisfying(
+            RestoreFailure.class,
+            failure -> assertThat(failure.reason()).isEqualTo(Reason.BACKUP_STORE_UNAVAILABLE))
+        .hasMessageContaining("Timed out");
+    assertThat(interrupted.await(5, TimeUnit.SECONDS)).isTrue();
+  }
+
+  private static ObjectStore failingObjectStore() {
+    final var failingStore = mock(ObjectStore.class);
+    when(failingStore.list(any(), any(), anyInt()))
+        .thenThrow(new IllegalStateException("access denied"));
+    return failingStore;
   }
 
   @Test
   void shouldFailWhenReadingTheUploadedLogFails() {
     // given - the store denies listing the log, which no retry resolves
-    final var failingStore = mock(ObjectStore.class);
-    when(failingStore.list(any(), any(), anyInt()))
-        .thenThrow(new IllegalStateException("access denied"));
+    final var failingStore = failingObjectStore();
     when(backupStore.objectStore()).thenReturn(failingStore);
     stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
     final var validator = new RestoreValidator(1, backupStore, null);
@@ -256,12 +381,13 @@ final class RestoreValidatorUploadedLogTailTest {
   }
 
   private static RestoreRequest timeRangeRequest() {
+    return timeRangeRequest(BACKUP_TIME.toString(), MARKER_TIME.toString());
+  }
+
+  private static RestoreRequest timeRangeRequest(final String from, final String to) {
     return new RestoreRequest(
         "default",
-        new TenantRestoreArguments(
-            new RestoreParameters(List.of(), BACKUP_TIME.toString(), MARKER_TIME.toString()),
-            "none",
-            true),
+        new TenantRestoreArguments(new RestoreParameters(List.of(), from, to), "none", true),
         false);
   }
 
@@ -339,8 +465,11 @@ final class RestoreValidatorUploadedLogTailTest {
         Optional.empty(), Optional.of(partitionId), CheckpointPattern.of(BACKUP_ID));
   }
 
-  /** Uploads one record per entry, at index and position 1 up to {@code lastPosition}. */
-  private void uploadLog(final int partitionId, final UUID historyId, final long lastPosition)
+  /**
+   * Uploads one record per entry, at index and position 1 up to {@code lastPosition}, and returns
+   * the segment's key.
+   */
+  private String uploadLog(final int partitionId, final UUID historyId, final long lastPosition)
       throws IOException {
     final var logId = new LogId(CLUSTER_ID, TENANT_ID, partitionId);
     objectStore.put(
@@ -355,8 +484,9 @@ final class RestoreValidatorUploadedLogTailTest {
       }
       writer.finish();
     }
-    objectStore.put(
-        BackupSegmentKey.random(logId, historyId, lastPosition).key(), out.toByteArray());
+    final var key = BackupSegmentKey.random(logId, historyId, lastPosition).key();
+    objectStore.put(key, out.toByteArray());
+    return key;
   }
 
   private static byte[] serialize(final BackupMetadata metadata) {

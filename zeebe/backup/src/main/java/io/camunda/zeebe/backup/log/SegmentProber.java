@@ -135,12 +135,13 @@ final class SegmentProber {
       } catch (final InterruptedException e) {
         task.cancel(true);
         Thread.currentThread().interrupt();
-        throw new BackupLogException("Interrupted while probing " + listed.object().key(), e);
+        throw BackupLogException.storeFailure(
+            "Interrupted while probing " + listed.object().key(), e);
       } catch (final ExecutionException e) {
         if (e.getCause() instanceof final RuntimeException runtime) {
           throw runtime;
         }
-        throw new BackupLogException("Failed to probe " + listed.object().key(), e);
+        throw BackupLogException.storeFailure("Failed to probe " + listed.object().key(), e);
       }
     }
 

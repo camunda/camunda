@@ -894,7 +894,7 @@ public final class BackupLogView {
           return;
         }
         if (attempt >= RetryingObjectReader.MAX_ATTEMPTS) {
-          throw new BackupLogException(
+          throw BackupLogException.storeFailure(
               "Failed to read segment %s after %d attempts".formatted(key, attempt), failure);
         }
         reader.backOff(backoff, "read " + key);
@@ -932,7 +932,7 @@ public final class BackupLogView {
         throw e;
       } catch (final IOException | RuntimeException e) {
         if (Thread.currentThread().isInterrupted()) {
-          throw new BackupLogException("Interrupted while reading segment " + key, e);
+          throw BackupLogException.storeFailure("Interrupted while reading segment " + key, e);
         }
         if (e instanceof BackupSegmentException || !RetryingObjectReader.isTransient(e)) {
           throw new BackupLogException("Segment %s is corrupt or unreadable".formatted(key), e);

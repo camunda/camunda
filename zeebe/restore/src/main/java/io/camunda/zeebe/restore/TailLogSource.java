@@ -11,11 +11,11 @@ import io.camunda.zeebe.backup.api.BackupDescriptor;
 import io.camunda.zeebe.backup.common.BackupMetadata;
 import io.camunda.zeebe.backup.segment.LogId;
 import io.camunda.zeebe.backup.upload.DeterministicHistorySupplier;
-import io.camunda.zeebe.restore.RestoreFailure.InvalidState;
-import io.camunda.zeebe.restore.RestoreFailure.Reason;
 import java.util.Optional;
 import java.util.UUID;
 import org.jspecify.annotations.NullMarked;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * The uploaded log a partition's restore streams from past its last backup's checkpoint, up to a
@@ -32,12 +32,20 @@ import org.jspecify.annotations.NullMarked;
 @NullMarked
 public record TailLogSource(LogId logId, UUID historyId) {
 
+  private static final Logger LOG = LoggerFactory.getLogger(TailLogSource.class);
+
   /**
    * Resolves the log uploaded past the given backup, the last of a partition's range, under the
    * cluster and tenant named by the partition's backup metadata or the backup.
    *
-   * @return empty if neither names a cluster and tenant
-   * @throws InvalidState if the backup metadata and the backup name different clusters or tenants
+   * <p>The metadata names another cluster than the backup once the backup was restored into a new
+   * cluster, such as a standalone restore without a configured cluster ID, which generates a new
+   * one: that cluster uploads its log under its own name, starting where the restore ended, while
+   * the backup's log continued in the source cluster. Neither log is proven to continue the backup
+   * as the partition did, so there is no log to restore past the backup from, and the backup itself
+   * stays restorable.
+   *
+   * @return empty if neither names a cluster and tenant, or they name different ones
    */
   public static Optional<TailLogSource> resolve(
       final int partitionId,
@@ -70,11 +78,15 @@ public record TailLogSource(LogId logId, UUID historyId) {
       final int partitionId,
       final long backupId) {
     if (fromMetadata.isPresent() && fromBackup.isPresent() && !fromMetadata.equals(fromBackup)) {
-      throw new InvalidState(
-          Reason.BACKUPS_INCONSISTENT,
-          "Cannot restore partition %d past backup %d: its backup metadata names %s '%s', but the backup names %s '%s'"
-              .formatted(
-                  partitionId, backupId, field, fromMetadata.get(), field, fromBackup.get()));
+      LOG.info(
+          "Not restoring partition {} past backup {}: its backup metadata names {} '{}', but the backup names {} '{}'",
+          partitionId,
+          backupId,
+          field,
+          fromMetadata.get(),
+          field,
+          fromBackup.get());
+      return Optional.empty();
     }
     return fromMetadata.or(() -> fromBackup);
   }

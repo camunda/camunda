@@ -366,7 +366,8 @@ final class BackupLogViewTest {
 
       // when / then
       assertThatThrownBy(() -> streamRange(H0, 1, 10))
-          .isInstanceOf(BackupLogException.class)
+          .isInstanceOfSatisfying(
+              BackupLogException.class, e -> assertThat(e.isStoreFailure()).isFalse())
           .hasMessageContaining("Segment %s is corrupt".formatted(key));
     }
 
@@ -900,7 +901,8 @@ final class BackupLogViewTest {
 
       // when / then
       assertThatThrownBy(() -> view().segmentsCovering(LOG_ID, H0, 1, 10))
-          .isInstanceOf(BackupLogException.class)
+          .isInstanceOfSatisfying(
+              BackupLogException.class, e -> assertThat(e.isStoreFailure()).isTrue())
           .hasMessageContaining("after %d attempt(s)".formatted(RetryingObjectReader.MAX_ATTEMPTS));
       assertThat(sleeps).hasSize(RetryingObjectReader.MAX_ATTEMPTS - 1);
     }

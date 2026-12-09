@@ -753,7 +753,7 @@ public class PartitionRestoreService {
         .orElseThrow(
             () ->
                 new IllegalStateException(
-                    "Expected the backup metadata of partition %d to name the cluster and tenant of the log uploaded after backup %s up to position %d, but it names none"
+                    "Expected the backup metadata of partition %d to name the cluster and tenant of the log uploaded after backup %s up to position %d, but it names none that agree with the backup"
                         .formatted(partitionId, backup.id(), untilPosition)));
   }
 
