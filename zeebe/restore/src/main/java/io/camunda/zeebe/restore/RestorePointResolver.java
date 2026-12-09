@@ -54,13 +54,33 @@ public class RestorePointResolver {
       @Nullable final Instant from,
       @Nullable final Instant to,
       @Nullable final Map<Integer, Long> exportedPositions) {
+    return resolve(metadataByPartition, from, to, exportedPositions, null);
+  }
+
+  /**
+   * Like {@link #resolve(List, Instant, Instant, Map)}, but a partition can also be restored to a
+   * marker checkpoint after the last backup of a range, up to the position its uploaded log tail
+   * covers. Only the range that ends at the tail's backup is extended, up to the first backup or
+   * uncovered marker after it.
+   *
+   * @param uploadedLogTails the uploaded log tail past the last backup of each partition, by
+   *     partition id, or {@code null} if no log is uploaded continuously
+   */
+  public static @NonNull RestorableBackups resolve(
+      @NonNull final List<BackupMetadata> metadataByPartition,
+      @Nullable final Instant from,
+      @Nullable final Instant to,
+      @Nullable final Map<Integer, Long> exportedPositions,
+      @Nullable final Map<Integer, UploadedLogTail> uploadedLogTails) {
     LOG.atDebug().log(
-        "Resolving restore point with from={}, to={}, exportedPositions={}",
+        "Resolving restore point with from={}, to={}, exportedPositions={}, uploadedLogTails={}",
         from,
         to,
-        exportedPositions);
+        exportedPositions,
+        uploadedLogTails);
     final var restorableRanges =
-        findRestorableRangesForPartitions(metadataByPartition, from, exportedPositions);
+        findRestorableRangesForPartitions(
+            metadataByPartition, from, exportedPositions, uploadedLogTails);
     final var commonCheckpoint = findCommonCheckpoint(restorableRanges, exportedPositions, to);
     final var restorableBackups = findRequiredBackups(commonCheckpoint, from, exportedPositions);
     LOG.atDebug().log(
@@ -100,7 +120,10 @@ public class RestorePointResolver {
           }
         }
       }
-      if (backups.getLast().checkpointId() < commonCheckpoint) {
+      final var restorePoint = partitionRestorePoint.entry();
+      final var uploadedLogTail = restorableCheckpoints.uploadedLogTail();
+      if (backups.getLast().checkpointId() < commonCheckpoint
+          && !isCoveredTrailingMarker(backups.getLast(), restorePoint, uploadedLogTail)) {
         throw new InvalidState(
             Reason.BACKUPS_INCONSISTENT,
             String.format(
@@ -115,8 +138,7 @@ public class RestorePointResolver {
       LOG.atDebug()
           .addKeyValue("partition", partitionId)
           .log("Found required backups: requiredBackups={}", backups.size());
-      final var restorePoint = partitionRestorePoint.entry();
-      verifyLogCanEndAtRestorePoint(partitionId, backups, restorePoint);
+      verifyLogCanEndAtRestorePoint(partitionId, backups, restorePoint, uploadedLogTail);
       partitions.put(
           partitionId,
           new PartitionRestore(
@@ -209,22 +231,44 @@ public class RestorePointResolver {
   }
 
   /**
+   * Whether the restore point is a marker after the last backup that the uploaded log tail past
+   * that backup covers, so the restored log continues past the backup's checkpoint up to it.
+   */
+  private static boolean isCoveredTrailingMarker(
+      final CheckpointEntry lastBackup,
+      final CheckpointEntry restorePoint,
+      final @Nullable UploadedLogTail uploadedLogTail) {
+    return uploadedLogTail != null
+        && uploadedLogTail.rangeEndBackupId() == lastBackup.checkpointId()
+        && !restorePoint.checkpointType().shouldCreateBackup()
+        && restorePoint.checkpointId() > lastBackup.checkpointId()
+        && restorePoint.checkpointPosition() > lastBackup.checkpointPosition()
+        && restorePoint.checkpointPosition() <= uploadedLogTail.latestUploadedPosition();
+  }
+
+  /**
    * Sanity check that the partition's restored log can end at the restore point. The log starts at
    * the first backup's snapshot and continues past the second to last backup, so the restore point
    * must be after that backup, or be the only backup itself, whose snapshot can be ahead of any
-   * earlier position.
+   * earlier position. It ends at the last backup, or at a marker after it that the uploaded log
+   * tail covers.
    */
   private static void verifyLogCanEndAtRestorePoint(
       final int partitionId,
       final List<CheckpointEntry> backups,
-      final CheckpointEntry restorePoint) {
+      final CheckpointEntry restorePoint,
+      final @Nullable UploadedLogTail uploadedLogTail) {
     final var position = restorePoint.checkpointPosition();
     final var lastBackupPosition = backups.getLast().checkpointPosition();
     final var lowestPosition =
         backups.size() == 1
             ? lastBackupPosition
             : backups.get(backups.size() - 2).checkpointPosition() + 1;
-    if (position < lowestPosition || position > lastBackupPosition) {
+    final var highestPosition =
+        isCoveredTrailingMarker(backups.getLast(), restorePoint, uploadedLogTail)
+            ? position
+            : lastBackupPosition;
+    if (position < lowestPosition || position > highestPosition) {
       throw new InvalidState(
           Reason.RESTORE_POINT_UNAVAILABLE,
           String.format(
@@ -233,7 +277,7 @@ public class RestorePointResolver {
               restorePoint.checkpointId(),
               position,
               lowestPosition,
-              lastBackupPosition,
+              highestPosition,
               backups.stream().map(CheckpointEntry::checkpointId).toList()));
     }
   }
@@ -274,13 +318,17 @@ public class RestorePointResolver {
   private static @NonNull List<PartitionRanges> findRestorableRangesForPartitions(
       @NonNull final List<BackupMetadata> metadataByPartition,
       @Nullable final Instant from,
-      @Nullable final Map<Integer, Long> exportedPositions) {
+      @Nullable final Map<Integer, Long> exportedPositions,
+      @Nullable final Map<Integer, UploadedLogTail> uploadedLogTails) {
     return metadataByPartition.stream()
         .map(
             entry -> {
               final var exportedPosition =
                   exportedPositions != null ? exportedPositions.get(entry.partitionId()) : null;
-              return findRestorableRangesForPartition(from, exportedPosition, entry);
+              final var uploadedLogTail =
+                  uploadedLogTails != null ? uploadedLogTails.get(entry.partitionId()) : null;
+              return findRestorableRangesForPartition(
+                  from, exportedPosition, uploadedLogTail, entry);
             })
         .toList();
   }
@@ -292,13 +340,16 @@ public class RestorePointResolver {
   private static @NonNull PartitionRanges findRestorableRangesForPartition(
       @Nullable final Instant from,
       @Nullable final Long exportedPosition,
+      @Nullable final UploadedLogTail uploadedLogTail,
       @NonNull final BackupMetadata metadata) {
     final var ranges =
-        findRestorableRanges(from, exportedPosition, metadata).stream()
+        findRestorableRanges(from, exportedPosition, uploadedLogTail, metadata).stream()
             .map(
                 range ->
                     new RestorableCheckpoints(
-                        metadata.partitionId(), findRestorableCheckpointsInRange(metadata, range)))
+                        metadata.partitionId(),
+                        findRestorableCheckpointsInRange(metadata, range),
+                        range.uploadedLogTail()))
             .toList();
     return new PartitionRanges(metadata.partitionId(), ranges);
   }
@@ -407,11 +458,12 @@ public class RestorePointResolver {
   /**
    * Finds the checkpoints the given range can be restored to: those from its start through its end
    * by checkpoint ID, sliced from the partition's checkpoints sorted by ID, so a range never
-   * examines or holds the checkpoints of another one. A marker before the range's first backup
-   * cannot be restored from the range, as that backup's snapshot can be ahead of the marker, and a
-   * backup after a verified gap starts a new range even if its first log position precedes the
-   * previous backup's position, so that backup must not be pulled across the gap. Checkpoints whose
-   * position lies outside the range's log are left out as well.
+   * examines or holds the checkpoints of another one. The end is the range's last backup, or a
+   * marker after it that the range's uploaded log tail covers. A marker before the range's first
+   * backup cannot be restored from the range, as that backup's snapshot can be ahead of the marker,
+   * and a backup after a verified gap starts a new range even if its first log position precedes
+   * the previous backup's position, so that backup must not be pulled across the gap. Checkpoints
+   * whose position lies outside the range's log are left out as well.
    */
   private static @NonNull List<CheckpointEntry> findRestorableCheckpointsInRange(
       @NonNull final BackupMetadata metadata, @NonNull final RestorableRange restorableRange) {
@@ -433,11 +485,13 @@ public class RestorePointResolver {
   /**
    * Finds the ranges that fit the given {@code from} and {@code exportedPosition} criteria, in the
    * order of the partition's ranges, each restored from its first backup whose log covers the
-   * exported position. Throws if none does.
+   * exported position. Throws if none does. A range ends at its last backup, or at the last marker
+   * after it that the uploaded log tail past that backup covers.
    */
   private static @NonNull List<RestorableRange> findRestorableRanges(
       @Nullable final Instant from,
       @Nullable final Long exportedPosition,
+      @Nullable final UploadedLogTail uploadedLogTail,
       @NonNull final BackupMetadata metadata) {
     // An exported position of -1 means nothing has been exported yet, so the backup needs to
     // start from position 1 (the first exportable log entry).
@@ -463,6 +517,11 @@ public class RestorePointResolver {
                             .formatted(
                                 range, metadata.partitionId(), metadata.checkpoints().size()));
                   }
+                  final var rangeTail =
+                      uploadedLogTail != null && uploadedLogTail.rangeEndBackupId() == range.end()
+                          ? uploadedLogTail
+                          : null;
+                  final var effectiveEnd = effectiveRangeEnd(metadata, endInfo, rangeTail);
                   final var restoreStart =
                       effectiveExportedPosition == null
                           ? startInfo
@@ -492,33 +551,37 @@ public class RestorePointResolver {
                             from);
                     return;
                   }
-                  if (from != null && endInfo.checkpointTimestamp().isBefore(from)) {
+                  if (from != null && effectiveEnd.checkpointTimestamp().isBefore(from)) {
                     LOG.atInfo()
                         .addKeyValue("partition", metadata.partitionId())
                         .log(
                             "Skipping range [{}, {}] because it ends at {}, before requested time {}",
                             range.start(),
                             range.end(),
-                            endInfo.checkpointTimestamp(),
+                            effectiveEnd.checkpointTimestamp(),
                             from);
                     return;
                   }
                   if (effectiveExportedPosition != null
-                      && endInfo.checkpointPosition() < effectiveExportedPosition) {
+                      && effectiveEnd.checkpointPosition() < effectiveExportedPosition) {
                     LOG.atInfo()
                         .addKeyValue("partition", metadata.partitionId())
                         .log(
                             "Skipping range [{}, {}] because the last log position {} is before the required exported position {}",
                             range.start(),
                             range.end(),
-                            endInfo.checkpointPosition(),
+                            effectiveEnd.checkpointPosition(),
                             effectiveExportedPosition);
                     return;
                   }
                   LOG.atDebug()
                       .addKeyValue("partition", metadata.partitionId())
-                      .log("Found restorable range [{}, {}]", range.start(), range.end());
-                  consumer.accept(new RestorableRange(restoreStart, endInfo));
+                      .log(
+                          "Found restorable range [{}, {}] ending at checkpoint {}",
+                          range.start(),
+                          range.end(),
+                          effectiveEnd.checkpointId());
+                  consumer.accept(new RestorableRange(restoreStart, effectiveEnd, rangeTail));
                 })
             .toList();
     if (ranges.isEmpty()) {
@@ -557,6 +620,32 @@ public class RestorePointResolver {
     return null;
   }
 
+  /**
+   * The last checkpoint the range ending at {@code rangeEnd} can be restored to: {@code rangeEnd}
+   * itself, or the last of the markers following it whose position the uploaded log tail past it
+   * covers, up to the next backup.
+   */
+  private static @NonNull CheckpointEntry effectiveRangeEnd(
+      @NonNull final BackupMetadata metadata,
+      @NonNull final CheckpointEntry rangeEnd,
+      @Nullable final UploadedLogTail uploadedLogTail) {
+    if (uploadedLogTail == null) {
+      return rangeEnd;
+    }
+    var effectiveEnd = rangeEnd;
+    for (final var checkpoint : metadata.checkpoints()) {
+      if (checkpoint.checkpointId() <= rangeEnd.checkpointId()) {
+        continue;
+      }
+      if (checkpoint.checkpointType().shouldCreateBackup()
+          || checkpoint.checkpointPosition() > uploadedLogTail.latestUploadedPosition()) {
+        break;
+      }
+      effectiveEnd = checkpoint;
+    }
+    return effectiveEnd;
+  }
+
   /** Binary search for a checkpoint entry in a sorted list of checkpoint entries. */
   private static @Nullable CheckpointEntry findCheckpointInfo(
       @NonNull final List<CheckpointEntry> list, final long checkpointId) {
@@ -589,16 +678,36 @@ public class RestorePointResolver {
   }
 
   /**
+   * The last confirmed backup of a partition's latest range and the highest record position of the
+   * log uploaded after it, which a restore can continue the backup's log up to.
+   *
+   * @param rangeEndBackupId the id of the backup that ends the range whose uploaded log was read
+   * @param latestUploadedPosition the highest record position uploaded after that backup
+   */
+  public record UploadedLogTail(long rangeEndBackupId, long latestUploadedPosition) {}
+
+  /**
    * @param start the backup the range is restored from: its first backup, or the first one whose
    *     log covers the required exported position
-   * @param end the range's last checkpoint
+   * @param end the last checkpoint of the range: its last backup, or a marker after it that the
+   *     uploaded log tail covers
+   * @param uploadedLogTail the uploaded log tail past the range's last backup, if it extends the
+   *     range
    */
-  public record RestorableRange(@NonNull CheckpointEntry start, @NonNull CheckpointEntry end) {}
+  public record RestorableRange(
+      @NonNull CheckpointEntry start,
+      @NonNull CheckpointEntry end,
+      @Nullable UploadedLogTail uploadedLogTail) {}
 
   /**
    * @param checkpoints the partition's checkpoints that can be restored, in ascending order
+   * @param uploadedLogTail the uploaded log tail past the last backup of the checkpoints' range, if
+   *     it extends the range
    */
-  public record RestorableCheckpoints(int partitionId, @NonNull List<CheckpointEntry> checkpoints) {
+  public record RestorableCheckpoints(
+      int partitionId,
+      @NonNull List<CheckpointEntry> checkpoints,
+      @Nullable UploadedLogTail uploadedLogTail) {
 
     /**
      * Whether a backup at or before the given checkpoint can be restored from. A restore starts

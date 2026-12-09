@@ -1,0 +1,369 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.zeebe.restore.validation;
+
+import static io.camunda.zeebe.backup.management.BackupMetadataSyncer.MAPPER;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import io.camunda.zeebe.backup.api.BackupDescriptor;
+import io.camunda.zeebe.backup.api.BackupIdentifierWildcard.CheckpointPattern;
+import io.camunda.zeebe.backup.api.BackupStatusCode;
+import io.camunda.zeebe.backup.api.BackupStore;
+import io.camunda.zeebe.backup.api.InMemoryObjectStore;
+import io.camunda.zeebe.backup.api.ObjectStore;
+import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
+import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
+import io.camunda.zeebe.backup.common.BackupIdentifierWildcardImpl;
+import io.camunda.zeebe.backup.common.BackupMetadata;
+import io.camunda.zeebe.backup.common.BackupMetadata.CheckpointEntry;
+import io.camunda.zeebe.backup.common.BackupMetadata.RangeEntry;
+import io.camunda.zeebe.backup.common.BackupStatusImpl;
+import io.camunda.zeebe.backup.segment.BackupSegmentEntry;
+import io.camunda.zeebe.backup.segment.BackupSegmentKey;
+import io.camunda.zeebe.backup.segment.BackupSegmentWriter;
+import io.camunda.zeebe.backup.segment.HistoryManifest;
+import io.camunda.zeebe.backup.segment.LogId;
+import io.camunda.zeebe.backup.upload.DeterministicHistorySupplier;
+import io.camunda.zeebe.dynamic.config.api.ClusterConfigurationManagementRequest.RestoreParameters;
+import io.camunda.zeebe.dynamic.config.api.ClusterConfigurationManagementRequest.RestoreRequest;
+import io.camunda.zeebe.dynamic.config.api.ClusterConfigurationManagementRequest.RestoreResolvedRequest;
+import io.camunda.zeebe.dynamic.config.api.ClusterConfigurationManagementRequest.TenantRestoreArguments;
+import io.camunda.zeebe.dynamic.config.state.PartitionRestore;
+import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
+import io.camunda.zeebe.restore.RestoreFailure;
+import io.camunda.zeebe.restore.RestoreFailure.Reason;
+import io.camunda.zeebe.restore.TestRaftEntries;
+import io.camunda.zeebe.util.Either;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.TreeSet;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Verifies how {@link RestoreValidator} reads the log uploaded past each partition's last backup,
+ * so that a time range can be restored to a marker taken after that backup. It finds the log from
+ * the backup metadata and the backup alone, as a standalone restore does without any cluster
+ * configuration.
+ */
+final class RestoreValidatorUploadedLogTailTest {
+
+  private static final String CLUSTER_ID = "cluster";
+  private static final String TENANT_ID = "tenant";
+  private static final UUID HISTORY_ID = UUID.fromString("01960000-0000-7000-8000-000000000001");
+  private static final Instant BACKUP_TIME = Instant.parse("2026-01-01T10:00:00Z");
+  private static final Instant MARKER_TIME = Instant.parse("2026-01-01T10:05:00Z");
+  private static final long BACKUP_ID = 1;
+  private static final long BACKUP_POSITION = 100;
+  private static final long MARKER_ID = 2;
+  private static final long MARKER_POSITION = 150;
+
+  private final BackupStore backupStore = mock(BackupStore.class);
+  private final InMemoryObjectStore objectStore = new InMemoryObjectStore();
+
+  @BeforeEach
+  void setUp() {
+    when(backupStore.objectStore()).thenReturn(objectStore);
+  }
+
+  @Test
+  void shouldRestoreToAMarkerAfterTheLastBackupWithoutAConfiguredCluster() throws IOException {
+    // given - the validator knows neither the cluster nor the tenant
+    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    uploadLog(1, HISTORY_ID, MARKER_POSITION + 10);
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when
+    final var result = validator.validate(timeRangeRequest());
+
+    // then
+    assertRestoredToMarker(result, 1);
+  }
+
+  @Test
+  void shouldReadTheFirstPartitionsMetadataAndLogOnce() throws IOException {
+    // given
+    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(2));
+    stubPartition(2, metadata(2, Optional.of(CLUSTER_ID)), streamingBackup(2));
+    uploadLog(1, HISTORY_ID, MARKER_POSITION);
+    uploadLog(2, HISTORY_ID, MARKER_POSITION);
+    final var validator = new RestoreValidator(2, backupStore, null);
+
+    // when
+    final var result = validator.validate(timeRangeRequest());
+
+    // then
+    assertRestoredToMarker(result, 2);
+    verify(backupStore, times(1)).loadBackupMetadata(1);
+    verify(backupStore, times(1)).list(rangeEndWildcard(1));
+    verify(backupStore, times(1)).list(rangeEndWildcard(2));
+  }
+
+  @Test
+  void shouldRestoreToAMarkerOfTheRdbmsExportedPastTheLastBackup() throws IOException {
+    // given
+    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    uploadLog(1, HISTORY_ID, MARKER_POSITION);
+    final var validator = new RestoreValidator(1, backupStore, partition -> BACKUP_POSITION + 20);
+
+    // when
+    final var result =
+        validator.validate(
+            new RestoreRequest(
+                "default",
+                new TenantRestoreArguments(
+                    new RestoreParameters(List.of(), null, null), "rdbms", true),
+                false));
+
+    // then
+    assertRestoredToMarker(result, 1);
+  }
+
+  @Test
+  void shouldRestoreToAMarkerAfterALegacyBackupFromTheLogUploadedAfterIt() throws IOException {
+    // given - the backup names no log; the partition uploads its log into the derived history
+    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), legacyBackup());
+    uploadLog(1, DeterministicHistorySupplier.historyId(CLUSTER_ID, TENANT_ID), MARKER_POSITION);
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when
+    final var result = validator.validate(timeRangeRequest());
+
+    // then
+    assertRestoredToMarker(result, 1);
+  }
+
+  @Test
+  void shouldRestoreToTheLegacyBackupWhenNoLogWasUploadedAfterIt() {
+    // given
+    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), legacyBackup());
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when
+    final var result = validator.validate(timeRangeRequest());
+
+    // then - the marker is not restorable, so the closest restorable checkpoint is the backup
+    assertRestoredTo(result, 1, BACKUP_POSITION);
+  }
+
+  @Test
+  void shouldRestoreToTheLastBackupWhenTheMarkerIsNotUploadedYet() throws IOException {
+    // given
+    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    uploadLog(1, HISTORY_ID, MARKER_POSITION - 1);
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when
+    final var result = validator.validate(timeRangeRequest());
+
+    // then
+    assertRestoredTo(result, 1, BACKUP_POSITION);
+  }
+
+  @Test
+  void shouldRestoreToTheLastBackupWhenTheStoreExposesNoObjectStore() {
+    // given
+    doThrow(new UnsupportedOperationException()).when(backupStore).objectStore();
+    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when
+    final var result = validator.validate(timeRangeRequest());
+
+    // then
+    assertRestoredTo(result, 1, BACKUP_POSITION);
+  }
+
+  @Test
+  void shouldRejectBackupMetadataNamingAnotherClusterThanItsBackup() {
+    // given
+    stubPartition(1, metadata(1, Optional.of("other")), streamingBackup(1));
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when
+    final var result = validator.validate(timeRangeRequest());
+
+    // then
+    assertThat(result.isLeft()).isTrue();
+    assertThat(result.getLeft())
+        .isInstanceOfSatisfying(
+            RestoreFailure.class,
+            failure -> assertThat(failure.reason()).isEqualTo(Reason.BACKUPS_INCONSISTENT))
+        .hasMessageContaining(
+            "Cannot restore partition 1 past backup 1: its backup metadata names cluster 'other', but the backup names cluster 'cluster'");
+  }
+
+  @Test
+  void shouldFailWhenReadingTheUploadedLogFails() {
+    // given - the store denies listing the log, which no retry resolves
+    final var failingStore = mock(ObjectStore.class);
+    when(failingStore.list(any(), any(), anyInt()))
+        .thenThrow(new IllegalStateException("access denied"));
+    when(backupStore.objectStore()).thenReturn(failingStore);
+    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when
+    final var result = validator.validate(timeRangeRequest());
+
+    // then - a broken store must not resolve to an earlier restore point
+    assertThat(result.isLeft()).isTrue();
+    assertThat(result.getLeft())
+        .isInstanceOfSatisfying(
+            RestoreFailure.class,
+            failure -> assertThat(failure.reason()).isEqualTo(Reason.BACKUP_STORE_UNAVAILABLE))
+        .hasRootCauseMessage("access denied");
+  }
+
+  private static void assertRestoredToMarker(
+      final Either<Exception, RestoreResolvedRequest> result, final int partitionCount) {
+    assertRestoredTo(result, partitionCount, MARKER_POSITION);
+  }
+
+  private static void assertRestoredTo(
+      final Either<Exception, RestoreResolvedRequest> result,
+      final int partitionCount,
+      final long position) {
+    assertThat(result.isRight())
+        .describedAs(
+            "validation succeeds, but failed with %s", result.isLeft() ? result.getLeft() : null)
+        .isTrue();
+    final var expected =
+        new PartitionRestore(new TreeSet<>(List.of(BACKUP_ID)), OptionalLong.of(position));
+    for (int partition = 1; partition <= partitionCount; partition++) {
+      assertThat(result.get().partitions()).containsEntry(partition, expected);
+    }
+    assertThat(result.get().partitions()).hasSize(partitionCount);
+  }
+
+  private static RestoreRequest timeRangeRequest() {
+    return new RestoreRequest(
+        "default",
+        new TenantRestoreArguments(
+            new RestoreParameters(List.of(), BACKUP_TIME.toString(), MARKER_TIME.toString()),
+            "none",
+            true),
+        false);
+  }
+
+  /** A backup, a marker after it, and a range ending at the backup. */
+  private static BackupMetadata metadata(final int partitionId, final Optional<String> clusterId) {
+    return new BackupMetadata(
+        BackupMetadata.VERSION,
+        partitionId,
+        MARKER_TIME,
+        List.of(
+            new CheckpointEntry(
+                BACKUP_ID,
+                BACKUP_POSITION,
+                BACKUP_TIME,
+                CheckpointType.SCHEDULED_BACKUP,
+                OptionalLong.of(1)),
+            new CheckpointEntry(
+                MARKER_ID,
+                MARKER_POSITION,
+                MARKER_TIME,
+                CheckpointType.MARKER,
+                OptionalLong.empty())),
+        List.of(new RangeEntry(BACKUP_ID, BACKUP_ID)),
+        clusterId,
+        Optional.of(TENANT_ID));
+  }
+
+  private static BackupDescriptor streamingBackup(final int partitionCount) {
+    return new BackupDescriptorImpl(
+        Optional.empty(),
+        OptionalLong.of(1),
+        BACKUP_POSITION,
+        partitionCount,
+        "8.11.0",
+        BACKUP_TIME,
+        CheckpointType.SCHEDULED_BACKUP,
+        Optional.of(HISTORY_ID),
+        Optional.of(CLUSTER_ID),
+        Optional.of(TENANT_ID));
+  }
+
+  private static BackupDescriptor legacyBackup() {
+    return new BackupDescriptorImpl(
+        Optional.empty(),
+        OptionalLong.of(1),
+        BACKUP_POSITION,
+        1,
+        "8.10.0",
+        BACKUP_TIME,
+        CheckpointType.SCHEDULED_BACKUP);
+  }
+
+  private void stubPartition(
+      final int partitionId, final BackupMetadata metadata, final BackupDescriptor descriptor) {
+    when(backupStore.loadBackupMetadata(partitionId))
+        .thenReturn(CompletableFuture.completedFuture(Optional.of(serialize(metadata))));
+    final var status =
+        new BackupStatusImpl(
+            new BackupIdentifierImpl(1, partitionId, BACKUP_ID),
+            Optional.of(descriptor),
+            BackupStatusCode.COMPLETED,
+            Optional.empty(),
+            Optional.empty(),
+            Optional.empty());
+    when(backupStore.list(rangeEndWildcard(partitionId)))
+        .thenReturn(CompletableFuture.completedFuture(List.of(status)));
+    when(backupStore.list(
+            new BackupIdentifierWildcardImpl(
+                Optional.empty(), Optional.empty(), CheckpointPattern.of(BACKUP_ID))))
+        .thenReturn(CompletableFuture.completedFuture(List.of(status)));
+  }
+
+  private static BackupIdentifierWildcardImpl rangeEndWildcard(final int partitionId) {
+    return new BackupIdentifierWildcardImpl(
+        Optional.empty(), Optional.of(partitionId), CheckpointPattern.of(BACKUP_ID));
+  }
+
+  /** Uploads one record per entry, at index and position 1 up to {@code lastPosition}. */
+  private void uploadLog(final int partitionId, final UUID historyId, final long lastPosition)
+      throws IOException {
+    final var logId = new LogId(CLUSTER_ID, TENANT_ID, partitionId);
+    objectStore.put(
+        logId.historyManifestKey(historyId),
+        HistoryManifest.root(historyId, partitionId, BACKUP_TIME).toJson());
+    final var out = new ByteArrayOutputStream();
+    try (final var writer = BackupSegmentWriter.open(out, logId, historyId)) {
+      for (long position = 1; position <= lastPosition; position++) {
+        writer.append(
+            BackupSegmentEntry.create(
+                position, position, TestRaftEntries.applicationEntry(position, 1)));
+      }
+      writer.finish();
+    }
+    objectStore.put(
+        BackupSegmentKey.random(logId, historyId, lastPosition).key(), out.toByteArray());
+  }
+
+  private static byte[] serialize(final BackupMetadata metadata) {
+    try {
+      return MAPPER.writeValueAsBytes(metadata);
+    } catch (final JsonProcessingException e) {
+      throw new RuntimeException(e);
+    }
+  }
+}
