@@ -8,6 +8,7 @@
 package io.camunda.operate.webapp.api.v1.dao.opensearch;
 
 import io.camunda.operate.conditions.OpensearchCondition;
+import io.camunda.operate.entities.ProcessDefinitionState;
 import io.camunda.operate.schema.indices.ProcessIndex;
 import io.camunda.operate.store.opensearch.client.sync.RichOpenSearchClient;
 import io.camunda.operate.webapp.api.v1.dao.ProcessDefinitionDao;
@@ -123,7 +124,8 @@ public class OpensearchProcessDefinitionDao
                   queryDSLWrapper.term(ProcessDefinition.TENANT_ID, filter.getTenantId()),
                   queryDSLWrapper.term(ProcessDefinition.VERSION, filter.getVersion()),
                   queryDSLWrapper.term(ProcessDefinition.VERSION_TAG, filter.getVersionTag()),
-                  queryDSLWrapper.term(ProcessDefinition.KEY, filter.getKey()))
+                  queryDSLWrapper.term(ProcessDefinition.KEY, filter.getKey()),
+                  buildStateQuery(filter.getState()))
               .filter(Objects::nonNull)
               .collect(Collectors.toList());
 
@@ -134,8 +136,22 @@ public class OpensearchProcessDefinitionDao
     return queryDSLWrapper.matchAll();
   }
 
+  private org.opensearch.client.opensearch._types.query_dsl.Query buildStateQuery(
+      final String state) {
+    if (!ProcessDefinitionState.ACTIVE.name().equals(state)) {
+      return queryDSLWrapper.term(ProcessDefinition.STATE, state);
+    }
+    // definitions imported before the state field existed have no state and are active
+    return queryDSLWrapper.or(
+        queryDSLWrapper.term(ProcessDefinition.STATE, state),
+        queryDSLWrapper.not(queryDSLWrapper.exists(ProcessDefinition.STATE)));
+  }
+
   @Override
   protected ProcessDefinition convertInternalToApiResult(final ProcessDefinition internalResult) {
+    if (internalResult.getState() == null) {
+      internalResult.setState(ProcessDefinitionState.ACTIVE.name());
+    }
     return internalResult;
   }
 }
