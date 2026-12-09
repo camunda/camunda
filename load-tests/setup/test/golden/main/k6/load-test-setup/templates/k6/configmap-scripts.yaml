@@ -272,6 +272,8 @@ data:
      *   completes it.
      * - `drainUserTasks` (only if USER_TASK_DRAIN_RATE > 0) works on the oldest unassigned tasks, at
      *   USER_TASK_DRAIN_RATE tries per second. Use it with USER_TASK_ORDER=DESC.
+     * - `apiMix` sends one request per read endpoint per iteration, at API_RATE iterations per
+     *   second. Keys for the GET requests come from the search responses.
      */
   
     const MODEL_FILE = __ENV.MODEL_FILE || "benchmark-process.bpmn";
@@ -324,6 +326,7 @@ data:
       __ENV.USER_TASK_ABANDONED_AFTER_SECONDS || "120",
     );
     const ABANDONED_CHECK_INTERVAL_MS = USER_TASK_USERS * 1000;
+    const API_RATE = parseInt(__ENV.API_RATE || "1");
     // For requests where only the status counts: k6 does not keep the response body.
     const NO_BODY = { responseType: "none" };
   
@@ -372,6 +375,7 @@ data:
           duration: "60d",
         },
         ...drainScenario(USER_TASK_DRAIN_RATE),
+        ...apiMixScenario(API_RATE),
       },
     };
   
@@ -390,6 +394,24 @@ data:
           timeUnit: "1s",
           preAllocatedVUs: Math.max(5, Math.ceil(rate / 5)),
           maxVUs: Math.max(10, rate * 2),
+        },
+      };
+    }
+  
+    /* No scenario if the rate is 0, for example to work down a user task backlog without reads. */
+    export function apiMixScenario(rate) {
+      if (rate <= 0) {
+        return {};
+      }
+      return {
+        apiMix: {
+          exec: "apiMix",
+          executor: "constant-arrival-rate",
+          duration: "60d",
+          rate,
+          timeUnit: "1s",
+          preAllocatedVUs: 5,
+          maxVUs: 10,
         },
       };
     }
@@ -621,6 +643,114 @@ data:
       };
       const parts = value.split("-").map(toSeconds);
       return parts.length === 1 ? [parts[0], parts[0]] : [parts[0], parts[1]];
+    }
+  
+    export function apiMix() {
+      const instances = client.post("/v2/process-instances/search", {
+        filter: { processDefinitionId: PROCESS_ID },
+        sort: [{ field: "startDate", order: "DESC" }],
+        page: { limit: 10 },
+      });
+      const processInstanceKey = firstItem(instances, "processInstanceKey");
+      if (processInstanceKey) {
+        getByKey("/v2/process-instances/{key}", processInstanceKey);
+        getByKey("/v2/process-instances/{key}/sequence-flows", processInstanceKey);
+        getByKey(
+          "/v2/process-instances/{key}/statistics/element-instances",
+          processInstanceKey,
+        );
+  
+        const elements = client.post("/v2/element-instances/search", {
+          filter: { processInstanceKey },
+          sort: [{ field: "startDate", order: "ASC" }],
+          page: { limit: 50 },
+        });
+        const elementInstanceKey = firstItem(elements, "elementInstanceKey");
+        if (elementInstanceKey) {
+          getByKey("/v2/element-instances/{key}", elementInstanceKey);
+        }
+  
+        const variables = client.post("/v2/variables/search", {
+          filter: { processInstanceKey },
+          sort: [{ field: "name", order: "ASC" }],
+          page: { limit: 50 },
+        });
+        const variableKey = firstItem(variables, "variableKey");
+        if (variableKey) {
+          getByKey("/v2/variables/{key}", variableKey);
+        }
+      }
+  
+      const incidents = client.post("/v2/incidents/search", {
+        sort: [{ field: "creationTime", order: "DESC" }],
+        page: { limit: 10 },
+      });
+      const incidentKey = firstItem(incidents, "incidentKey");
+      if (incidentKey) {
+        getByKey("/v2/incidents/{key}", incidentKey);
+      }
+  
+      const definitions = client.post("/v2/process-definitions/search", {
+        filter: { processDefinitionId: PROCESS_ID },
+        page: { limit: 10 },
+      });
+      const processDefinitionKey = firstItem(definitions, "processDefinitionKey");
+      if (processDefinitionKey) {
+        getByKey("/v2/process-definitions/{key}", processDefinitionKey);
+        getByKey("/v2/process-definitions/{key}/xml", processDefinitionKey);
+        checkStatus(
+          client.post(
+            `/v2/process-definitions/${processDefinitionKey}/statistics/element-instances`,
+            { filter: { state: "ACTIVE" } },
+            {
+              tags: {
+                name: "/v2/process-definitions/{key}/statistics/element-instances",
+              },
+            },
+          ),
+          200,
+        );
+      }
+  
+      checkStatus(
+        client.post("/v2/decision-instances/search", {
+          sort: [{ field: "evaluationDate", order: "DESC" }],
+          page: { limit: 10 },
+        }),
+        200,
+      );
+  
+      const tasks = client.post("/v2/user-tasks/search", {
+        filter: { state: "CREATED", processDefinitionId: PROCESS_ID },
+        sort: [{ field: "creationDate", order: "DESC" }],
+        page: { limit: 10 },
+      });
+      const userTaskKey = firstItem(tasks, "userTaskKey");
+      if (userTaskKey) {
+        checkStatus(
+          client.post(
+            `/v2/user-tasks/${userTaskKey}/variables/search`,
+            { page: { limit: 50 } },
+            { tags: { name: "/v2/user-tasks/{key}/variables/search" } },
+          ),
+          200,
+        );
+      }
+    }
+  
+    function getByKey(template, key) {
+      return checkStatus(
+        client.get(template.replace("{key}", key), { tags: { name: template } }),
+        200,
+      );
+    }
+  
+    function firstItem(response, field) {
+      if (!checkStatus(response, 200)) {
+        return undefined;
+      }
+      const items = response.json("items");
+      return items && items.length > 0 ? items[0][field] : undefined;
     }
   
     function checkStatus(response, expected) {

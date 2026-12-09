@@ -352,3 +352,96 @@ describe("drainUserTask", () => {
     });
   });
 });
+
+describe("apiMix", () => {
+  it("should add the API mix only if the rate is above 0", () => {
+    assert.deepEqual(script.apiMixScenario(0), {});
+    assert.deepEqual(script.apiMixScenario(1).apiMix, {
+      exec: "apiMix",
+      executor: "constant-arrival-rate",
+      duration: "60d",
+      rate: 1,
+      timeUnit: "1s",
+      preAllocatedVUs: 5,
+      maxVUs: 10,
+    });
+  });
+
+  it("should use keys from the search responses and group paths by template", () => {
+    // given: the incident search returns nothing.
+    respondWith(
+      items("processInstanceKey", "10"),
+      status(200),
+      status(200),
+      status(200),
+      items("elementInstanceKey", "20"),
+      status(200),
+      items("variableKey", "30"),
+      status(200),
+      items("incidentKey"),
+      items("processDefinitionKey", "40"),
+      status(200),
+      status(200),
+      status(200),
+      status(200),
+      tasks("50"),
+      status(200),
+    );
+
+    // when
+    script.apiMix();
+
+    // then
+    const calls = http.request.mock.calls.map(({ arguments: a }) => [
+      a[0],
+      a[1].replace("http://camunda:8080", ""),
+      a[3].tags.name,
+    ]);
+    assert.deepEqual(calls, [
+      ["POST", "/v2/process-instances/search", "/v2/process-instances/search"],
+      ["GET", "/v2/process-instances/10", "/v2/process-instances/{key}"],
+      [
+        "GET",
+        "/v2/process-instances/10/sequence-flows",
+        "/v2/process-instances/{key}/sequence-flows",
+      ],
+      [
+        "GET",
+        "/v2/process-instances/10/statistics/element-instances",
+        "/v2/process-instances/{key}/statistics/element-instances",
+      ],
+      ["POST", "/v2/element-instances/search", "/v2/element-instances/search"],
+      ["GET", "/v2/element-instances/20", "/v2/element-instances/{key}"],
+      ["POST", "/v2/variables/search", "/v2/variables/search"],
+      ["GET", "/v2/variables/30", "/v2/variables/{key}"],
+      ["POST", "/v2/incidents/search", "/v2/incidents/search"],
+      [
+        "POST",
+        "/v2/process-definitions/search",
+        "/v2/process-definitions/search",
+      ],
+      ["GET", "/v2/process-definitions/40", "/v2/process-definitions/{key}"],
+      [
+        "GET",
+        "/v2/process-definitions/40/xml",
+        "/v2/process-definitions/{key}/xml",
+      ],
+      [
+        "POST",
+        "/v2/process-definitions/40/statistics/element-instances",
+        "/v2/process-definitions/{key}/statistics/element-instances",
+      ],
+      [
+        "POST",
+        "/v2/decision-instances/search",
+        "/v2/decision-instances/search",
+      ],
+      ["POST", "/v2/user-tasks/search", "/v2/user-tasks/search"],
+      [
+        "POST",
+        "/v2/user-tasks/50/variables/search",
+        "/v2/user-tasks/{key}/variables/search",
+      ],
+    ]);
+  });
+});
