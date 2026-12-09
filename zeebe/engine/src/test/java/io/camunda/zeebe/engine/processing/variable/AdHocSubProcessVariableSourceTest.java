@@ -280,6 +280,32 @@ public final class AdHocSubProcessVariableSourceTest {
   }
 
   @Test
+  public void shouldSourceMergedJobVariablesFromActivatedAdHocSubProcessInstance() {
+    // given a multi-instance ad-hoc sub-process that a job drives
+    deployJobDrivenProcess(
+        adHocSubProcess -> {
+          adHocSubProcess.multiInstance(
+              mi -> mi.zeebeInputCollectionExpression("[1,2,3]").zeebeInputElement("item"));
+          adHocSubProcess.serviceTask("A", t -> t.zeebeJobType(taskJobType));
+        });
+    final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+
+    // when the job of one inner instance completes with a variable
+    final var jobs = activateAdHocJob();
+    final long adHocSubProcessInstanceKey = jobs.getJobs().getFirst().getElementInstanceKey();
+    ENGINE
+        .job()
+        .withKey(jobs.getJobKeys().getFirst())
+        .withVariable("x", 1)
+        .withResult(new JobResult())
+        .complete();
+
+    // then the inner instance that the job belongs to causes the variable
+    assertThat(sourceOf(createdVariable(processInstanceKey, "x")))
+        .isEqualTo(jobCompletionSource(adHocSubProcessInstanceKey));
+  }
+
+  @Test
   public void shouldWriteMergedJobVariablesUnderWorkerIdentity() {
     // given
     deployJobDrivenProcess(
