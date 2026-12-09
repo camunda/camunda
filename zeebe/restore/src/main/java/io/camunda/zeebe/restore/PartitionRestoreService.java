@@ -18,8 +18,10 @@ import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.common.BackupIdentifierWildcardImpl;
+import io.camunda.zeebe.backup.common.BackupMetadata;
 import io.camunda.zeebe.backup.log.BackupLogException;
 import io.camunda.zeebe.backup.log.BackupLogView;
+import io.camunda.zeebe.backup.management.BackupMetadataSyncer;
 import io.camunda.zeebe.backup.segment.BackupSegmentEntryView;
 import io.camunda.zeebe.backup.segment.HistoryLineage;
 import io.camunda.zeebe.backup.segment.HistoryLineage.Stretch;
@@ -181,7 +183,20 @@ public class PartitionRestoreService {
             snapshotIndex = moveSnapshotFiles(backup);
           }
           renameLegacyJournalFiles(restoreTarget);
-          copyBetweenCheckpoints(previousBackup, untilPosition, restoreTarget, restoredJournal);
+          // Records the backup's files hold past its checkpoint are not proven to be the log that
+          // continued it, so a marker after it is restored from the log uploaded after it.
+          copyBetweenCheckpoints(
+              previousBackup,
+              Math.min(untilPosition, checkpointPosition),
+              restoreTarget,
+              restoredJournal);
+          if (untilPosition > checkpointPosition) {
+            // only the last backup reaches past its checkpoint, so the run is read after the loop
+            final var uploaded = uploadedLogAfter(backup, untilPosition);
+            run =
+                new StreamedRun(
+                    uploaded.logId(), uploaded.historyId(), backup, backup, untilPosition);
+          }
         }
         previousBackup = backup;
         FileUtil.deleteFolder(restoreTarget);
@@ -714,6 +729,41 @@ public class PartitionRestoreService {
     }
     appender.requireCheckpointsPassed();
     run.restoredThrough(restoredJournal.getLastIndex());
+  }
+
+  /**
+   * The log uploaded after the given legacy backup, from which a restore continues past its
+   * checkpoint up to {@code untilPosition}. A legacy backup does not name the log, so it is
+   * resolved from the partition's backup metadata, like the restore validation does to find how far
+   * it reaches.
+   */
+  private TailLogSource uploadedLogAfter(final Backup backup, final long untilPosition) {
+    final var metadata =
+        backupStore
+            .loadBackupMetadata(partitionId)
+            .join()
+            .map(this::parseBackupMetadata)
+            .orElseThrow(
+                () ->
+                    new IllegalStateException(
+                        "Expected the backup metadata of partition %d to name the log uploaded after backup %s up to position %d, but there is none"
+                            .formatted(partitionId, backup.id(), untilPosition)));
+    return TailLogSource.resolve(
+            partitionId, backup.id().checkpointId(), metadata, backup.descriptor())
+        .orElseThrow(
+            () ->
+                new IllegalStateException(
+                    "Expected the backup metadata of partition %d to name the cluster and tenant of the log uploaded after backup %s up to position %d, but it names none"
+                        .formatted(partitionId, backup.id(), untilPosition)));
+  }
+
+  private BackupMetadata parseBackupMetadata(final byte[] content) {
+    try {
+      return BackupMetadataSyncer.MAPPER.readValue(content, BackupMetadata.class);
+    } catch (final IOException e) {
+      throw new UncheckedIOException(
+          "Failed to parse the backup metadata of partition " + partitionId, e);
+    }
   }
 
   /**
