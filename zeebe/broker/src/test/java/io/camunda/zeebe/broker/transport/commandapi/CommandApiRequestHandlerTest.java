@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -37,7 +38,7 @@ import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceCreationIntent;
 import io.camunda.zeebe.scheduler.Actor;
 import io.camunda.zeebe.scheduler.ActorScheduler;
-import io.camunda.zeebe.scheduler.testing.ControlledActorSchedulerRule;
+import io.camunda.zeebe.scheduler.testing.ControlledActorSchedulerExtension;
 import io.camunda.zeebe.transport.ServerOutput;
 import io.camunda.zeebe.util.Either;
 import io.camunda.zeebe.util.buffer.BufferUtil;
@@ -45,20 +46,23 @@ import io.camunda.zeebe.util.buffer.BufferWriter;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import org.agrona.DirectBuffer;
 import org.agrona.ExpandableArrayBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
-import org.junit.Before;
-import org.junit.Rule;
-import org.junit.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 public class CommandApiRequestHandlerTest {
-  @Rule public final ControlledActorSchedulerRule scheduler = new ControlledActorSchedulerRule();
+  @RegisterExtension
+  final ControlledActorSchedulerExtension scheduler = new ControlledActorSchedulerExtension();
+
   final CommandApiRequestHandler handler =
       new CommandApiRequestHandler(
           new PartitionId(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, 0));
   private LogStreamWriter logStreamWriter;
 
-  @Before
+  @BeforeEach
   public void setup() {
     scheduler.submitActor(handler);
     logStreamWriter = mock(LogStreamWriter.class);
@@ -287,7 +291,8 @@ public class CommandApiRequestHandlerTest {
   }
 
   @Test
-  public void shouldRejectWithoutWritingOnlyWhenTheTenantsBudgetIsExhausted() throws Exception {
+  public void shouldRejectWithoutDecodingOrWritingWhenTheTenantsBudgetIsExhausted()
+      throws Exception {
     // given
     try (final var exhausted = ActorScheduler.newActorScheduler().build();
         final var neighbour = ActorScheduler.newActorScheduler().build()) {
@@ -309,8 +314,11 @@ public class CommandApiRequestHandlerTest {
           new TestPublishMessageRequest("test", "1").setMessageId("1").setTimeToLive(0);
       request.serializeValue();
 
+      final var exhaustedRequest = spy(encodeRequest(request));
+      final int requestLength = request.getLength();
+
       // when
-      final var rejected = sendRequest(exhaustedHandler, request);
+      final var rejected = sendRequest(exhaustedHandler, exhaustedRequest, requestLength);
       sendRequest(neighbourHandler, request);
 
       // then
@@ -322,7 +330,7 @@ public class CommandApiRequestHandlerTest {
           .isEqualTo(ErrorCode.RESOURCE_EXHAUSTED);
       verify(neighbourWriter, timeout(5000))
           .tryWrite(any(WriteContext.class), any(LogAppendEntry.class));
-      verifyNoInteractions(exhaustedWriter);
+      verifyNoInteractions(exhaustedRequest, exhaustedWriter);
     }
   }
 
@@ -401,12 +409,20 @@ public class CommandApiRequestHandlerTest {
 
   private CompletableFuture<Either<ErrorResponse, ExecuteCommandResponse>> sendRequest(
       final CommandApiRequestHandler target, final BufferWriter request) {
+    return sendRequest(target, encodeRequest(request), request.getLength());
+  }
+
+  private CompletableFuture<Either<ErrorResponse, ExecuteCommandResponse>> sendRequest(
+      final CommandApiRequestHandler target, final DirectBuffer request, final int length) {
     final var future = new CompletableFuture<Either<ErrorResponse, ExecuteCommandResponse>>();
-    final ServerOutput serverOutput = createServerOutput(future);
-    final var requestBuffer = new UnsafeBuffer(new byte[request.getLength()]);
-    request.write(requestBuffer, 0);
-    target.onRequest(serverOutput, 0, 0, requestBuffer, 0, request.getLength());
+    target.onRequest(createServerOutput(future), 0, 0, request, 0, length);
     return future;
+  }
+
+  private static UnsafeBuffer encodeRequest(final BufferWriter request) {
+    final var buffer = new UnsafeBuffer(new byte[request.getLength()]);
+    request.write(buffer, 0);
+    return buffer;
   }
 
   private ServerOutput createServerOutput(

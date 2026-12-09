@@ -68,6 +68,12 @@ public abstract class AsyncApiRequestHandler<R extends RequestReader, W extends 
       W responseWriter,
       ErrorResponseWriter errorWriter);
 
+  /** Returns true if the request can proceed to decoding; populates the error otherwise. */
+  protected boolean checkRequestAdmission(
+      final int partitionId, final ErrorResponseWriter errorWriter) {
+    return true;
+  }
+
   @Override
   public final void onRequest(
       final ServerOutput serverOutput,
@@ -86,13 +92,19 @@ public abstract class AsyncApiRequestHandler<R extends RequestReader, W extends 
       final DirectBuffer buffer,
       final int offset,
       final int length) {
+    final var errorResponseWriter = errorResponseWriterSupplier.get();
+    errorResponseWriter.reset();
+
+    if (!checkRequestAdmission(partitionId, errorResponseWriter)) {
+      errorResponseWriter.tryWriteResponse(serverOutput, partitionId, requestId);
+      return;
+    }
+
     final var requestReader = requestReaderSupplier.get();
     final var responseWriter = responseWriterSupplier.get();
-    final var errorResponseWriter = errorResponseWriterSupplier.get();
 
     requestReader.reset();
     responseWriter.reset();
-    errorResponseWriter.reset();
 
     try {
       requestReader.wrap(buffer, offset, length);

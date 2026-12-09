@@ -51,6 +51,13 @@ final class CommandApiRequestHandler
   }
 
   @Override
+  protected boolean checkRequestAdmission(
+      final int partitionId, final ErrorResponseWriter errorWriter) {
+    return !actor.isCpuBudgetExhausted()
+        || getWritableStream(partitionId, errorWriter, true) != null;
+  }
+
+  @Override
   protected ActorFuture<Either<ErrorResponseWriter, CommandApiResponseWriter>> handleAsync(
       final int partitionId,
       final long requestId,
@@ -90,21 +97,10 @@ final class CommandApiRequestHandler
       final CommandApiResponseWriter responseWriter,
       final ErrorResponseWriter errorWriter) {
 
-    if (!isDiskSpaceAvailable) {
-      return Either.left(errorWriter.outOfDiskSpace(partitionId));
-    }
-
-    final var logStreamWriter = leadingStream;
-    // the gateway retries a leader mismatch against the next leader; other errors reach the client
-    if (logStreamWriter == null || frozenForTransfer) {
-      errorWriter.partitionLeaderMismatch(partitionId);
+    final var logStreamWriter =
+        getWritableStream(partitionId, errorWriter, actor.isCpuBudgetExhausted());
+    if (logStreamWriter == null) {
       return Either.left(errorWriter);
-    }
-
-    if (actor.isCpuBudgetExhausted()) {
-      return Either.left(
-          errorWriter.resourceExhausted(
-              "CPU budget exhausted for partition '%d'.".formatted(partitionId)));
     }
 
     if (processingPaused) {
@@ -144,6 +140,28 @@ final class CommandApiRequestHandler
       LOG.error(errorMessage);
       return Either.left(errorWriter.internalError(errorMessage));
     }
+  }
+
+  private @Nullable LogStreamWriter getWritableStream(
+      final int partitionId, final ErrorResponseWriter errorWriter, final boolean budgetExhausted) {
+    if (!isDiskSpaceAvailable) {
+      errorWriter.outOfDiskSpace(partitionId);
+      return null;
+    }
+
+    final var logStreamWriter = leadingStream;
+    // the gateway retries a leader mismatch against the next leader; other errors reach the client
+    if (logStreamWriter == null || frozenForTransfer) {
+      errorWriter.partitionLeaderMismatch(partitionId);
+      return null;
+    }
+
+    if (budgetExhausted) {
+      errorWriter.resourceExhausted(
+          "CPU budget exhausted for partition '%d'.".formatted(partitionId));
+      return null;
+    }
+    return logStreamWriter;
   }
 
   private Either<ErrorResponseWriter, Boolean> writeCommand(
