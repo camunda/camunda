@@ -1,0 +1,173 @@
+# description: Re-applies the version:<tag> labels of a release from the release-notes generator, on demand
+# test location: .github/actions/release-notes/test
+# type: Release
+# owner: @camunda/engineering-operations
+#
+# Support searches issues and pull requests by their version:<tag> label, so a
+# release whose labelling failed or was partial must be fixable without
+# re-running the release. This workflow regenerates the release's labels.json
+# from its tag and adds the label to every issue and delivering pull request
+# that lacks it (#57714).
+#
+# Safe to run any number of times: items that already carry the label are
+# skipped. It never edits the release, posts comments or notifies Slack.
+#
+# Only for releases whose notes come from the generator (8.10 patch releases,
+# see .github/actions/release-notes/GENERATOR.md). Other release lines are
+# still labelled by zcl, with different semantics, so they are refused.
+---
+name: Release notes labels
+
+on:
+  workflow_dispatch:
+    inputs:
+      releaseVersion:
+        description: 'The released version to label, e.g. 8.10.14. Its tag must exist.'
+        type: string
+        required: true
+      releaseBranch:
+        description: 'The branch the release was cut from, as the release workflow named it. Defaults to `release-<releaseVersion>`, the release workflow default.'
+        type: string
+        required: false
+        default: ''
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.releaseVersion }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+permissions: {}
+
+env:
+  TEST_OWNER: '@camunda/engineering-operations'
+
+jobs:
+  # Read-only: regenerates labels.json for the release from its tag.
+  generate:
+    name: Generate release notes
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      id-token: write # Vault JWT login in observe-build-status
+    steps:
+      - name: Validate inputs
+        id: validate
+        env:
+          RELEASE_VERSION: ${{ inputs.releaseVersion }}
+          RELEASE_BRANCH: ${{ inputs.releaseBranch }}
+        run: |
+          if ! [[ "${RELEASE_VERSION}" =~ ^8\.10\.[1-9][0-9]*$ ]]; then
+            echo "::error::${RELEASE_VERSION} is not an 8.10 patch release (8.10.N, N >= 1). Only those get their release notes and labels from the generator; other release lines are still labelled by zcl, with different semantics, so this workflow refuses them."
+            exit 1
+          fi
+          branch="${RELEASE_BRANCH:-release-${RELEASE_VERSION}}"
+          if ! [[ "${branch}" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+            echo "::error::releaseBranch '${branch}' is not a branch name."
+            exit 1
+          fi
+          echo "release-branch=${branch}" >> "$GITHUB_OUTPUT"
+      # The tag, not a branch: it exists for every release, survives the
+      # deletion of the release-* branch, and carries the action code the
+      # release itself ran.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.releaseVersion }}
+          fetch-depth: 0 # Tags and full history — the range walk needs both.
+          persist-credentials: false
+      # The same test release-notes-mode applies to the release branch: the
+      # label writer and a generator that writes release-body.md. Without both,
+      # the release ran on zcl, which labelled it with its own semantics, so
+      # there is nothing for this workflow to re-apply.
+      - name: Check the release used the generator
+        env:
+          RELEASE_VERSION: ${{ inputs.releaseVersion }}
+        run: |
+          action=.github/actions/release-notes
+          if [ ! -f "${action}/src/apply/writer.ts" ] || ! grep -qF 'release-body.md' "${action}/generate/dist/index.js"; then
+            echo "::error::The ${RELEASE_VERSION} tag lacks the release-notes cutover backport, so that release ran on zcl, which labelled it. This workflow only re-applies labels for releases whose notes came from the generator."
+            exit 1
+          fi
+      - name: Generate Changelog (release-notes generator)
+        uses: ./.github/actions/release-notes/generate
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          target-version: ${{ inputs.releaseVersion }}
+          release-branch: ${{ steps.validate.outputs.release-branch }}
+          allow-unattributed: 'true'
+          unattributed-reason: 're-apply labels for ${{ inputs.releaseVersion }} (#57714)'
+          output-dir: release-notes
+      - name: Upload generated release notes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # No run-attempt suffix, so a re-run of `apply` alone still finds it.
+          name: release-notes-${{ inputs.releaseVersion }}
+          path: release-notes/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+      - name: Observe build status
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/observe-build-status
+        with:
+          build_status: ${{ job.status }}
+          secret_vault_address: ${{ secrets.VAULT_ADDR }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+
+  # Writes the labels with GITHUB_TOKEN, scoped here to issue and pull
+  # request writes; label events made with it start no other workflows.
+  # Not continue-on-error: an item left unlabelled turns the run red, and the
+  # job summary lists it.
+  apply:
+    name: Apply version labels
+    needs: [generate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write # delivering PRs get the label too
+      id-token: write # Vault JWT login in observe-build-status
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.releaseVersion }}
+          sparse-checkout: .github/actions
+          persist-credentials: false
+      - name: Download generated release notes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes-${{ inputs.releaseVersion }}
+          path: release-notes
+      - name: Apply version labels
+        uses: ./.github/actions/release-notes/apply
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          input-dir: release-notes
+          dry-run: 'false'
+      - name: Upload apply result
+        if: ${{ always() && !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apply-result-${{ inputs.releaseVersion }}-${{ github.run_attempt }}
+          path: release-notes/apply-result.json
+          if-no-files-found: ignore
+          retention-days: 30
+      - name: Observe build status
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/observe-build-status
+        with:
+          build_status: ${{ job.status }}
+          secret_vault_address: ${{ secrets.VAULT_ADDR }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
