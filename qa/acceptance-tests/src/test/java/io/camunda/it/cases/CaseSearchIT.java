@@ -30,12 +30,8 @@ import java.util.function.Consumer;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.DisabledIfSystemProperty;
 
 @MultiDbTest
-// RDBMS does not read cases yet. Remove this annotation once
-// https://github.com/camunda/camunda/issues/66836 lands.
-@DisabledIfSystemProperty(named = "test.integration.camunda.database.type", matches = "rdbms.*$")
 class CaseSearchIT {
 
   private static final String STAGE_ONE = "stageOne";
