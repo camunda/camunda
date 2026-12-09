@@ -47,6 +47,7 @@ dependencies {
   testImplementation(project(":zeebe-metadata-store-api"))
   testImplementation(project(":zeebe-metadata-store-impl"))
   testImplementation(project(":zeebe-metadata-store-raft"))
+  testImplementation(project(":zeebe-metadata-store-testkit", configuration = "tests"))
   testImplementation(libs.io.zeebe.zeebe.test.container)
   testImplementation(libs.io.zeebe.zeebe.test.container.engine)
   testImplementation(project(":zeebe-atomix-messaging-api"))
