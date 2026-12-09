@@ -139,7 +139,9 @@ Co-located styles and tests mirror the component name (e.g. `DashboardPage.modul
   dark themes.
 - **Visual regression** — Playwright; uses a containerized browser
   (`CONTAINERIZED_BROWSER=true` runs the official `mcr.microsoft.com/playwright`
-  image) for stable rendering across machines.
+  image) for stable rendering across machines. Temporarily disabled in CI:
+  don't add new `toHaveScreenshot` tests, and don't regenerate or commit
+  baseline PNGs, see [#72857](https://github.com/camunda/camunda/issues/72857).
 - **Docs screenshots** — Playwright in the same containerized browser;
   generates the images for docs.camunda.io pages. Run manually, no CI.
 

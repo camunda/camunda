@@ -171,7 +171,7 @@ it('should display process instances', async ({worker}) => {
 
 ## Definition of Done (9 gates)
 
-Run from `webapp/client`. Gates 1–6 are local; 7–9 gate the PR (9 is CI-authoritative — verify locally, never push regenerated snapshots). Use the existing package scripts — gates 1, 2, 6 also run together via `npm run lint`.
+Run from `webapp/client`. Gates 1–6 are local; 7–9 gate the PR (9 is paused while visual regression is disabled in CI, see gate 9). Use the existing package scripts — gates 1, 2, 6 also run together via `npm run lint`.
 
 1. **Prettier** — `npm run lint:prettier`
 2. **ESLint** — `npm run lint:eslint`
@@ -181,7 +181,7 @@ Run from `webapp/client`. Gates 1–6 are local; 7–9 gate the PR (9 is CI-auth
 6. **Knip** — `npm run lint:knip`
 7. **Integration** — `npm run test:integration -w @camunda/orchestration-cluster-webapp`
 8. **a11y** — `npm run test:a11y -w @camunda/orchestration-cluster-webapp`
-9. **Visual** — CI is authoritative; never regenerate snapshots locally.
+9. **Visual** — paused: visual regression is temporarily disabled in CI, see [#72857](https://github.com/camunda/camunda/issues/72857). Skip this gate; don't add new `toHaveScreenshot()` tests, and don't regenerate or commit baseline PNGs.
 
 ## Migration loop
 
@@ -191,7 +191,7 @@ Iterate against feedback signals in three tiers, by cost. Loop on the cheapest t
 |------|-------|-----------------|----------------|
 | **edit** | 1 Prettier · 2 ESLint · 3 Typecheck | after every meaningful edit (seconds) | 5 |
 | **component** | + 4 Unit · 5 Build · 6 Knip | a component is done (minutes) | 5 |
-| **PR** | 7 Integration · 8 a11y · 9 Visual (CI) | before marking ready — drive with `ci-fix-failure` | 3 |
+| **PR** | 7 Integration · 8 a11y · 9 Visual (CI, paused) | before marking ready — drive with `ci-fix-failure` | 3 |
 
 **Stop condition (guardrail).** Each tier loop is bounded. If a tier is not green within its max iterations, **stop and report** — do not keep iterating. A loop with no bound spins forever and burns budget on a problem it cannot converge on; the cap forces escalation to the engineer instead. An iteration that makes zero progress (same failure, same fix attempted) counts double — bail early.
 

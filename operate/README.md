@@ -106,6 +106,8 @@ To set this value permanently, update the `vm.max_map_count` setting in /etc/sys
 
 ## Running visual regression tests
 
+> **Temporarily disabled in CI.** Committed baseline PNGs bloat the Git history. Don't add new `toHaveScreenshot` tests, and don't regenerate or commit baseline PNGs (the `update-snapshots` label workflow is disabled too) until baselines move to external storage, see [#72857](https://github.com/camunda/camunda/issues/72857).
+
 On Operate we use Playwright for visual regression testing. These tests run on every push on every branch through Github Actions.
 
 On local machines, visual tests use a [Playwright Server in Docker](https://playwright.dev/docs/docker#remote-connection) to ensure consistent rendering across all environments. In CI, the tests run directly inside the Playwright Docker image without using the remote server connection. The Docker container is started and stopped automatically by Playwright.
@@ -125,6 +127,8 @@ Inside the client folder:
 Alternatively, you can start Playwright in UI mode by running `npm run test:visual -- --ui`.
 
 ### Updating visual regression screenshots
+
+> **Paused:** don't update or commit screenshots while visual regression is disabled, see [#72857](https://github.com/camunda/camunda/issues/72857).
 
 If you made feature changes and intentionally want to update the UI baseline, run `npm run test:visual -- --update-snapshots`. Be aware that this will update all screenshots, so make sure you only have the changes you want to update in your branch.
 

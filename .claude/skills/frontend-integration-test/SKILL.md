@@ -9,6 +9,8 @@ description: Use when writing, modifying, or debugging Playwright tests in the o
 
 Playwright tests in `@camunda/orchestration-cluster-webapp` cover three categories — integration, visual regression, and accessibility — across 7 Playwright projects. Tests run against the built app served by `vite preview` on port 3003. MSW intercepts HTTP at the network level via `@msw/playwright`, so no real backend is needed.
 
+> **Visual regression is temporarily disabled in CI.** Committed baseline PNGs bloat the Git history. Don't add new `toHaveScreenshot()` tests, and don't regenerate or commit baseline PNGs. The visual steps below are paused until baselines move to external storage, see [#72857](https://github.com/camunda/camunda/issues/72857).
+
 ## Test granularity
 
 Each `test()` spins up a fresh browser context and every `goto()` reboots the full SPA bundle plus MSW
@@ -130,6 +132,8 @@ test('should redirect to the initial page on success', async ({network, page, lo
 ```
 
 ### Visual regression tests (`test/visual/`)
+
+> **Paused:** temporarily disabled in CI. Don't add new tests here, and don't regenerate or commit baseline PNGs. See [#72857](https://github.com/camunda/camunda/issues/72857).
 
 Screenshot comparison via `expect(page).toHaveScreenshot()`. Four projects cover light/dark themes and desktop/tablet viewports. Always use the containerized browser for deterministic rendering.
 
@@ -305,7 +309,7 @@ Run from `webapp/client/apps/orchestration-cluster-webapp/`:
 
 ```bash
 npm run test:integration    # Integration tests (MSW-mocked flows)
-npm run test:visual         # Visual regression (requires Docker for containerized browser)
+npm run test:visual         # Visual regression (requires Docker; paused, disabled in CI, see #72857)
 npm run test:a11y           # Accessibility (light + dark themes)
 ```
 

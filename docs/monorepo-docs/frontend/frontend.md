@@ -17,7 +17,7 @@ Anyone working on the orchestration cluster frontend components.
 - **[Data loading](./data-loading.md)** — TanStack Query + Zod schema patterns.
 - **[Forms](./forms.md)** — form library choice and shared form-agnostic patterns.
 - **[Development process](./development-process/development-process.md)** — pre-flight checklist plus playbooks for new pages, extending pages, and large features.
-- **[Testing](./testing.md)** — unit (Vitest browser), integration (Playwright + MSW), a11y, and visual regression.
+- **[Testing](./testing.md)** — unit (Vitest browser), integration (Playwright + MSW), a11y, and visual regression (temporarily disabled in CI, see [#72857](https://github.com/camunda/camunda/issues/72857)).
 - **[Using AI](./using-ai.md)** — guidelines for AI-assisted frontend work.
 - **[Code reviews](./code-reviews.md)** — what we look for.
 - **[ADRs](./adr/adr.md)** — recorded architecture decisions.

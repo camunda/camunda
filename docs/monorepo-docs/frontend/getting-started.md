@@ -11,7 +11,8 @@ talking to the orchestration-cluster backend on `http://localhost:8080`.
 - **Java** — the backend builds and runs with Maven. Install via
   [SDKMAN](https://sdkman.io) or Homebrew (`brew install openjdk@21`). Check the current version on the project.
 - **Docker** — used by `make env-up` to run Elasticsearch, and by Playwright's
-  containerized browser for visual-regression tests.
+  containerized browser for visual-regression tests (temporarily disabled in
+  CI, see [#72857](https://github.com/camunda/camunda/issues/72857)).
 - **make** — wraps backend startup (`make env-up` / `make env-down`) and VS Code
   config sync (`make vscode-sync-all`). Pre-installed on macOS and most Linux;
   Windows users install via WSL or `choco install make`.
