@@ -107,6 +107,16 @@ final class StreamingSnapshotAndManifestIT {
       createInstances(client, 3);
       final String snapshotBeforeBackup1 =
           partitionsActuator.query().get(PARTITION_ID).snapshotId();
+      if (snapshotBeforeBackup1 != null) {
+        // The log is uploaded from index 1, so backup 1 only references this snapshot once the
+        // background uploader archived it; it never uploads it on demand.
+        await("background SnapshotUploader archives the snapshot taken before backup 1")
+            .atMost(Duration.ofSeconds(30))
+            .untilAsserted(
+                () ->
+                    assertThat(snapshotArchive.getManifest(logId, snapshotBeforeBackup1))
+                        .isPresent());
+      }
 
       // when - take backup 1 without triggering a manual snapshot
       final long backupId1 = takeAndAwaitBackup();
