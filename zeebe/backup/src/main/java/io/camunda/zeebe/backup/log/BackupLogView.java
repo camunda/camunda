@@ -40,6 +40,7 @@ import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import org.agrona.DirectBuffer;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -165,13 +166,10 @@ public final class BackupLogView {
    */
   public Optional<SnapshotManifest> selectSnapshot(
       final LogId logId, final UUID historyId, final long checkpointPosition) {
-    final Map<UUID, HistoryManifest> manifests = new HashMap<>();
-    resolveLineage(logId, historyId, Long.MAX_VALUE, manifests::put);
+    final Predicate<SnapshotManifest> onLineage = snapshotsOnLineage(logId, historyId);
     try {
       return snapshotArchive.newestComplete(
-          logId,
-          manifest ->
-              manifest.isBefore(checkpointPosition) && isOnLineage(manifest, historyId, manifests));
+          logId, manifest -> manifest.isBefore(checkpointPosition) && onLineage.test(manifest));
     } catch (final UncheckedIOException e) {
       // the archive's store retries listing and reading, so only parsing a manifest can fail here
       throw new BackupLogException(
@@ -179,6 +177,19 @@ public final class BackupLogView {
               .formatted(logId.partitionId(), e.getMessage()),
           e);
     }
+  }
+
+  /**
+   * Resolves the lineage of {@code historyId} once and returns whether a snapshot lies on it, as
+   * {@link #selectSnapshot} requires of the snapshots it selects, regardless of its positions
+   * relative to a checkpoint.
+   *
+   * @throws BackupLogException if the lineage cannot be resolved
+   */
+  public Predicate<SnapshotManifest> snapshotsOnLineage(final LogId logId, final UUID historyId) {
+    final Map<UUID, HistoryManifest> manifests = new HashMap<>();
+    resolveLineage(logId, historyId, Long.MAX_VALUE, manifests::put);
+    return manifest -> isOnLineage(manifest, historyId, manifests);
   }
 
   /**
