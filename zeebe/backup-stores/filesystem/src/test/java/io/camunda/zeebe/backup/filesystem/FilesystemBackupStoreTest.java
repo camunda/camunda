@@ -9,8 +9,12 @@ package io.camunda.zeebe.backup.filesystem;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assumptions.assumeThat;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
 
 import io.camunda.zeebe.backup.common.BackupStorePaths;
+import io.camunda.zeebe.util.FileUtil;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -18,7 +22,11 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -97,11 +105,102 @@ final class FilesystemBackupStoreTest {
         .hasValueSatisfying(stored -> assertThat(stored).containsExactly(content));
   }
 
+  @Test
+  void shouldFlushTheBasePathWhenCreatingTheMetadataDirectory() {
+    // given
+    final var basePath = backupDir.resolve("fresh");
+
+    try (final var fileUtil = mockStatic(FileUtil.class, CALLS_REAL_METHODS)) {
+      // when
+      final var freshStore =
+          new FilesystemBackupStore(
+              new FilesystemBackupConfig.Builder().withBasePath(basePath.toString()).build(),
+              new CallingThreadExecutor());
+
+      // then - the metadata directory survives a crash before the first upload
+      fileUtil.verify(() -> FileUtil.flushDirectory(basePath));
+      freshStore.closeAsync().join();
+    }
+  }
+
+  @Test
+  void shouldRetryTheParentFlushOfADirectoryCreatedByAFailedWrite() {
+    // given - flushing the new partition directory into its parent fails once
+    final var metadataBaseDir = backupDir.resolve(BackupStorePaths.METADATA_DIRECTORY_NAME);
+    final var content = "{\"version\":1}".getBytes(StandardCharsets.UTF_8);
+    final var failFlush = new AtomicBoolean(true);
+
+    try (final var fileUtil = mockStatic(FileUtil.class, CALLS_REAL_METHODS)) {
+      fileUtil
+          .when(() -> FileUtil.flushDirectory(metadataBaseDir))
+          .thenAnswer(
+              invocation -> {
+                if (failFlush.getAndSet(false)) {
+                  throw new IOException("flush failed");
+                }
+                return invocation.callRealMethod();
+              });
+      fileUtil.clearInvocations();
+      final var callingThreadStore =
+          new FilesystemBackupStore(
+              new FilesystemBackupConfig.Builder().withBasePath(backupDir.toString()).build(),
+              new CallingThreadExecutor());
+      assertThat(callingThreadStore.storeBackupMetadata(3, content))
+          .failsWithin(Duration.ofSeconds(10));
+      assertThat(Files.isDirectory(metadataBaseDir.resolve("3"))).isTrue();
+
+      // when
+      callingThreadStore.storeBackupMetadata(3, content).join();
+
+      // then - the retry flushes the directory the failed write created before writing into it
+      fileUtil.verify(() -> FileUtil.flushDirectory(metadataBaseDir), times(2));
+      assertThat(callingThreadStore.loadBackupMetadata(3).join())
+          .hasValueSatisfying(stored -> assertThat(stored).containsExactly(content));
+      callingThreadStore.closeAsync().join();
+    }
+  }
+
   private boolean supportsPosixPermissions() throws IOException {
     return Files.getFileStore(backupDir).supportsFileAttributeView(PosixFileAttributeView.class);
   }
 
   private Path metadataDirectory() {
     return backupDir.resolve(BackupStorePaths.METADATA_DIRECTORY_NAME).resolve("1");
+  }
+
+  /** Runs tasks on the calling thread, where the test's static mock of {@link FileUtil} applies. */
+  private static final class CallingThreadExecutor extends AbstractExecutorService {
+    private boolean shutdown;
+
+    @Override
+    public void execute(final Runnable command) {
+      command.run();
+    }
+
+    @Override
+    public void shutdown() {
+      shutdown = true;
+    }
+
+    @Override
+    public List<Runnable> shutdownNow() {
+      shutdown = true;
+      return List.of();
+    }
+
+    @Override
+    public boolean isShutdown() {
+      return shutdown;
+    }
+
+    @Override
+    public boolean isTerminated() {
+      return shutdown;
+    }
+
+    @Override
+    public boolean awaitTermination(final long timeout, final TimeUnit unit) {
+      return true;
+    }
   }
 }
