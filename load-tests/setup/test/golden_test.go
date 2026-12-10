@@ -431,35 +431,38 @@ func TestShouldFailToRenderWithoutTopologyZone(t *testing.T) {
 }
 
 // TestShouldMountCustomModelsIfTheModelsFolderHasFiles makes sure that custom models get to the
-// starter and the workers, and that load tests without custom models do not change. The test
-// covers only main, because only the main starter image deploys models from a file path.
+// starter and the workers, and that load tests without custom models do not change.
 func TestShouldMountCustomModelsIfTheModelsFolderHasFiles(t *testing.T) {
-	const version = "main"
 	modelsConfigMap := filepath.Join("templates", "configmap-models.yaml")
 	loadTesterDeployments := []string{
 		filepath.Join("charts", "load-tester", "templates", "starter.yaml"),
 		filepath.Join("charts", "load-tester", "templates", "workers.yaml"),
 	}
 
-	cases := []struct {
-		name   string
-		models map[string]string
-	}{
-		{name: version + "-without-models"},
-		{
-			name: version + "-with-models",
-			models: map[string]string{
-				"my-process.bpmn":    "<definitions/>",
-				"start-payload.json": `{"a": 1}`,
-			},
-		},
+	type testCase struct {
+		version string
+		name    string
+		models  map[string]string
+	}
+	var cases []testCase
+	for _, version := range versions {
+		cases = append(cases,
+			testCase{version: version, name: version + "-without-models"},
+			testCase{
+				version: version,
+				name:    version + "-with-models",
+				models: map[string]string{
+					"my-process.bpmn":    "<definitions/>",
+					"start-payload.json": `{"a": 1}`,
+				},
+			})
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
 			// given
-			ns := Scaffold(t, version, "c8-golden-models-"+tc.name, "elasticsearch", "false")
+			ns := Scaffold(t, tc.version, "c8-golden-models-"+tc.name, "elasticsearch", "false")
 			defer ns.Cleanup()
 			modelsDir := filepath.Join(ns.Dir, "charts", "load-test-setup", "models")
 			for name, content := range tc.models {
