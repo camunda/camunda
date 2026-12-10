@@ -20,6 +20,7 @@ import io.camunda.zeebe.backup.upload.LogUploader;
 import io.camunda.zeebe.backup.upload.LogUploader.UploadResult;
 import io.camunda.zeebe.backup.upload.UploadGapException;
 import io.camunda.zeebe.scheduler.ActorScheduler;
+import io.camunda.zeebe.scheduler.clock.ControlledActorClock;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.time.InstantSource;
@@ -343,8 +344,13 @@ final class LogUploadServiceTest {
 
   @Test
   void shouldTriggerImmediateFollowUpWhenPeriodicTickFiresDuringSlowUpload() throws Exception {
-    // given - interval 500ms, initialJitter 0; first upload blocks until the next periodic tick
-    // fires and coalesces
+    // given - a pinned clock and no initial jitter; the first upload blocks until the next periodic
+    // tick fired and coalesced
+    final var clock = new ControlledActorClock();
+    clock.pinCurrentTime();
+    final var clockedScheduler = ActorScheduler.newActorScheduler().setActorClock(clock).build();
+    clockedScheduler.start();
+    final var interval = Duration.ofMinutes(1);
     final var commitIndex = new AtomicLong(1L);
     final var targets = new CopyOnWriteArrayList<Long>();
     final var firstUploadStarted = new CountDownLatch(1);
@@ -364,7 +370,7 @@ final class LogUploadServiceTest {
             1,
             uploader,
             metrics,
-            Duration.ofMillis(500),
+            interval,
             commitIndex::get,
             Duration.ofSeconds(5),
             Duration.ofSeconds(5),
@@ -376,25 +382,26 @@ final class LogUploadServiceTest {
             },
             () -> {});
 
-    // when - wait until next periodic tick fires while first upload is still running, then release
-    scheduler.submitActor(service).join();
     try {
+      clockedScheduler.submitActor(service).join();
       assertThat(firstUploadStarted.await(5, TimeUnit.SECONDS)).isTrue();
+
+      // when - the next periodic tick fires while the first upload is still running
+      clock.addTime(interval);
       await("next periodic tick coalesces while first upload is active")
           .atMost(Duration.ofSeconds(5))
           .until(() -> service.isPeriodicPending().join(5, TimeUnit.SECONDS));
       commitIndex.set(2L);
-      final long releaseNanos = System.nanoTime();
       releaseFirstUpload.countDown();
 
-      // then - follow-up runs immediately on completion (well under the 500ms interval)
-      await("coalesced periodic tick runs immediately on completion")
-          .atMost(Duration.ofMillis(350))
-          .untilAsserted(() -> assertThat(targets).contains(2L));
-      assertThat(Duration.ofNanos(System.nanoTime() - releaseNanos))
-          .isLessThan(Duration.ofMillis(400));
+      // then - the follow-up runs on completion without waiting for another interval
+      await("coalesced periodic tick runs on completion")
+          .atMost(Duration.ofSeconds(5))
+          .untilAsserted(() -> assertThat(targets).containsExactly(1L, 2L));
     } finally {
+      releaseFirstUpload.countDown();
       service.closeAsync().join(5, TimeUnit.SECONDS);
+      clockedScheduler.stop().get(10, TimeUnit.SECONDS);
     }
   }
 
