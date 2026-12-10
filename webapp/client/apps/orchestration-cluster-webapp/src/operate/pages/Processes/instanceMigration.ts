@@ -46,7 +46,7 @@ function getSourceSearch({processDefinitionId, processDefinitionVersion, tenantI
 function getInstanceMigrationLocation(processInstance: ProcessInstance) {
 	const handoff = instanceMigrationSchema.parse(processInstance);
 	return linkOptions({
-		to: '/operate/processes',
+		to: '/operate-carbon/processes',
 		search: getSourceSearch(handoff),
 		state: {operateInstanceMigration: handoff},
 	});
