@@ -848,6 +848,37 @@ final class BackupMetadataSyncerTest {
     }
 
     @Test
+    void shouldWriteAtOnceWhenSyncedManuallyWhileBackingOff() throws IOException {
+      // given
+      store(syncer, state(1), List.of());
+      fail(writes.getFirst());
+
+      // when
+      final var synced = syncer.storeLatest();
+
+      // then - the manual sync does not wait for the scheduled retry
+      assertThat(writes).hasSize(2);
+      assertThat(concurrencyControl.scheduledTasks()).isZero();
+
+      // when - its write fails, too
+      fail(writes.get(1));
+
+      // then - the backoff continues where it was
+      assertThat(synced).isCompletedExceptionally();
+      assertThat(retryDelays).containsExactly(500L, 1000L);
+
+      // when
+      final var retried = syncer.storeLatest();
+      succeed(writes.get(2));
+
+      // then
+      assertThat(retried).isCompleted();
+      assertThat(checkpointIds(storedContent)).containsExactly(1L);
+      assertThat(behind()).isZero();
+      assertThat(concurrencyControl.scheduledTasks()).isZero();
+    }
+
+    @Test
     void shouldFailToRewriteTheLatestSnapshotBeforeAnyWasRecorded() {
       // when
       final var synced = syncer.storeLatest();
