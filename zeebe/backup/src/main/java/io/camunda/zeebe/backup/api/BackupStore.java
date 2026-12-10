@@ -31,18 +31,28 @@ public interface BackupStore {
    * Persists an initial {@link BackupStatusCode#IN_PROGRESS} manifest for a backup whose contents
    * or external references are prepared asynchronously before completion. Fails if a manifest
    * already exists for {@code backup.id()}.
+   *
+   * <p>Fails with {@link UnsupportedOperationException} unless the store implements it, so a store
+   * without fenced manifest writes is never mistaken for one that persisted the manifest.
    */
   default CompletableFuture<Void> saveInProgress(final Backup backup) {
-    return CompletableFuture.completedFuture(null);
+    return CompletableFuture.failedFuture(
+        new UnsupportedOperationException(
+            getClass().getName() + " does not support in-progress backup manifests"));
   }
 
   /**
    * Transitions an existing {@link BackupStatusCode#IN_PROGRESS} manifest to {@link
    * BackupStatusCode#COMPLETED} using {@code backup}'s finalized descriptor and file sets. Fails if
    * the manifest does not exist or is no longer {@code IN_PROGRESS}.
+   *
+   * <p>Fails with {@link UnsupportedOperationException} unless the store implements it, so a
+   * completion is never downgraded to an unfenced {@link #save(Backup)}.
    */
   default CompletableFuture<Void> completeInProgress(final Backup backup) {
-    return save(backup);
+    return CompletableFuture.failedFuture(
+        new UnsupportedOperationException(
+            getClass().getName() + " does not support in-progress backup manifests"));
   }
 
   /** Returns the status of the backup */
