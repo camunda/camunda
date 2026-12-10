@@ -69,6 +69,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.agrona.DirectBuffer;
 import org.agrona.ExpandableArrayBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
@@ -302,8 +303,7 @@ final class LogUploadPartitionTransitionStepTest {
     // given - journal compacted to index 50; position 100 is before retained entries (500+)
     final var records = List.of(stubRecord(50L, -1L), stubRecord(51L, 500L), stubRecord(52L, 510L));
     final long startIndex =
-        LogUploadPartitionTransitionStep.resolveInitialStartIndex(
-            100L, () -> new StubJournalReader(records));
+        InitialUploadStartIndex.resolve(100L, () -> new StubJournalReader(records));
     final var emptyStore = mock(ObjectStore.class);
     when(emptyStore.list(
             org.mockito.ArgumentMatchers.anyString(),
@@ -335,8 +335,7 @@ final class LogUploadPartitionTransitionStepTest {
     // given - normal leader failover after UploadProgress already advanced to index 52
     final var records = List.of(stubRecord(50L, -1L), stubRecord(51L, 500L), stubRecord(52L, 510L));
     final long startIndex =
-        LogUploadPartitionTransitionStep.resolveInitialStartIndex(
-            100L, () -> new StubJournalReader(records));
+        InitialUploadStartIndex.resolve(100L, () -> new StubJournalReader(records));
     final var emptyStore = mock(ObjectStore.class);
     when(emptyStore.list(
             org.mockito.ArgumentMatchers.anyString(),
@@ -379,8 +378,7 @@ final class LogUploadPartitionTransitionStepTest {
 
     // when
     final long startIndex =
-        LogUploadPartitionTransitionStep.resolveInitialStartIndex(
-            100L, () -> new StubJournalReader(records));
+        InitialUploadStartIndex.resolve(100L, () -> new StubJournalReader(records));
 
     // then
     assertThat(startIndex).isEqualTo(11L);
@@ -400,6 +398,56 @@ final class LogUploadPartitionTransitionStepTest {
     progress.advance(
         new UploadedPosition(UUID.randomUUID().toString(), 1L, OptionalLong.empty(), true));
     context.setUploadProgress(progress);
+  }
+
+  @Test
+  void shouldNotTakeBackupPositionReadFailureForMissingBackup() {
+    // given - reading the checkpoint state fails once
+    final var records = List.of(stubRecord(10L, -1L), stubRecord(11L, 95L), stubRecord(12L, 120L));
+    final var backupPositionReads = new AtomicInteger();
+    final var startIndex =
+        new InitialUploadStartIndex(
+            () -> {
+              if (backupPositionReads.incrementAndGet() == 1) {
+                throw new IllegalStateException("checkpoint state unavailable");
+              }
+              return 100L;
+            },
+            () -> new StubJournalReader(records));
+
+    // when / then - the failure propagates instead of resolving to "no backup", and is retried
+    assertThatThrownBy(startIndex::getAsLong)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("checkpoint state unavailable");
+    assertThat(startIndex.getAsLong()).isEqualTo(11L);
+  }
+
+  @Test
+  void shouldResolveInitialStartIndexOnlyOnce() {
+    // given
+    final var records = List.of(stubRecord(10L, -1L), stubRecord(11L, 95L), stubRecord(12L, 120L));
+    final var backupPositionReads = new AtomicInteger();
+    final var openedReaders = new AtomicInteger();
+    final var startIndex =
+        new InitialUploadStartIndex(
+            () -> {
+              backupPositionReads.incrementAndGet();
+              return 100L;
+            },
+            () -> {
+              openedReaders.incrementAndGet();
+              return new StubJournalReader(records);
+            });
+
+    // when
+    final long first = startIndex.getAsLong();
+    final long second = startIndex.getAsLong();
+
+    // then - the second upload tick reuses the first resolution
+    assertThat(first).isEqualTo(11L);
+    assertThat(second).isEqualTo(11L);
+    assertThat(backupPositionReads).hasValue(1);
+    assertThat(openedReaders).hasValue(1);
   }
 
   private List<Meter> logUploaderMeters() {
