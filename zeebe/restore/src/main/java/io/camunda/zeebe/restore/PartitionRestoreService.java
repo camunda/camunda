@@ -158,8 +158,9 @@ public class PartitionRestoreService {
               firstLogPosition = backup.descriptor().firstLogPosition();
               restoredJournal.reset(
                   streamStart(backup, streamedLogId, snapshotIndex, firstLogPosition));
-            } else if (lastStreamedRun != null) {
-              requireSameLineage(lastStreamedRun, backup, restoredJournal.getLastIndex());
+            } else {
+              requireLineageHoldsRestoredJournal(
+                  lastStreamedRun, backup, streamedLogId, restoredJournal);
             }
             run =
                 new StreamedRun(
@@ -227,9 +228,85 @@ public class PartitionRestoreService {
   }
 
   /**
+   * Rejects a streaming backup whose history does not hold the entries restored so far. Through the
+   * last entry streamed from an earlier run of streaming backups, both lineages must agree; the
+   * entries restored after that from legacy backups are checked against the backup's history by
+   * {@link #requireLegacyEntriesOnLineage}.
+   */
+  private void requireLineageHoldsRestoredJournal(
+      final @Nullable StreamedRun lastStreamedRun,
+      final Backup backup,
+      final LogId logId,
+      final Journal restoredJournal) {
+    long streamedThroughIndex = 0;
+    if (lastStreamedRun != null) {
+      streamedThroughIndex = lastStreamedRun.restoredThroughIndex();
+      requireSameLineage(lastStreamedRun, backup, streamedThroughIndex);
+    }
+    if (restoredJournal.getLastIndex() > streamedThroughIndex) {
+      requireLegacyEntriesOnLineage(backup, logId, restoredJournal, streamedThroughIndex);
+    }
+  }
+
+  /**
+   * Requires the entries restored from legacy backups after {@code streamedThroughIndex} to equal
+   * the entries the backup's history holds at the same indices, from the first fork of its lineage
+   * among them on. Without this, a history forked at index 2 could continue a legacy journal ending
+   * at index 4 although it replaced entries 3 and 4. Without such a fork, the legacy entries are
+   * only checked by the position the streamed log continues at.
+   */
+  private void requireLegacyEntriesOnLineage(
+      final Backup backup,
+      final LogId logId,
+      final Journal restoredJournal,
+      final long streamedThroughIndex) {
+    final long lastIndex = restoredJournal.getLastIndex();
+    final UUID historyId = backup.descriptor().historyId().orElseThrow();
+    final var logView = streamingBackupReader(backup).logView();
+    final var forkIndex =
+        logView.resolveLineage(logId, historyId, lastIndex).stretches().stream()
+            .skip(1)
+            .mapToLong(Stretch::afterIndex)
+            .filter(index -> index >= streamedThroughIndex && index < lastIndex)
+            .min();
+    if (forkIndex.isEmpty()) {
+      return;
+    }
+    final long fromIndex = Math.max(forkIndex.getAsLong() + 1, restoredJournal.getFirstIndex());
+    try (final var reader = restoredJournal.openReader()) {
+      reader.seek(fromIndex);
+      logView.streamIndexRange(
+          logId,
+          historyId,
+          fromIndex,
+          lastIndex,
+          entry -> {
+            final var restored = reader.next();
+            if (restored.asqn() != entry.asqn() || restored.data().compareTo(entry.data()) != 0) {
+              throw new IllegalStateException(
+                  "Expected backup %s of history %s to continue the journal restored from legacy backups, but its lineage forks at index %d and its entry %d differs from the restored one"
+                      .formatted(backup.id(), historyId, forkIndex.getAsLong(), entry.index()));
+            }
+          });
+    } catch (final BackupLogException e) {
+      throw new IllegalStateException(
+          "Expected backup %s of history %s to hold the entries [%d, %d] restored from legacy backups, as its lineage forks at index %d, but they cannot be read: %s"
+              .formatted(
+                  backup.id(),
+                  historyId,
+                  fromIndex,
+                  lastIndex,
+                  forkIndex.getAsLong(),
+                  e.getMessage()),
+          e);
+    }
+  }
+
+  /**
    * Rejects a streaming backup of another history than the journal restored so far was streamed
-   * from, unless both histories hold the same entries up to the journal's last index: the new
-   * history must fork at or after that index, so it does not replace entries already restored.
+   * from, unless both histories hold the same entries up to {@code restoredLastIndex}, the last
+   * index streamed from it: the new history must fork at or after that index, so it does not
+   * replace entries already restored.
    */
   private void requireSameLineage(
       final StreamedRun previous, final Backup backup, final long restoredLastIndex) {
@@ -612,6 +689,7 @@ public class PartitionRestoreService {
           e);
     }
     appender.requireCheckpointsPassed();
+    run.restoredThrough(restoredJournal.getLastIndex());
   }
 
   /**
@@ -707,6 +785,7 @@ public class PartitionRestoreService {
     private final List<Long> checkpoints = new ArrayList<>();
     private Backup lastBackup;
     private long untilPosition;
+    private long restoredThroughIndex = -1;
 
     private StreamedRun(
         final LogId logId,
@@ -747,6 +826,19 @@ public class PartitionRestoreService {
 
     private long untilPosition() {
       return untilPosition;
+    }
+
+    /** Records that the run's log was restored through {@code index}. */
+    private void restoredThrough(final long index) {
+      restoredThroughIndex = index;
+    }
+
+    /** The last index restored from the run's log. */
+    private long restoredThroughIndex() {
+      if (restoredThroughIndex < 0) {
+        throw new IllegalStateException("Expected the run's log to be restored, but it was not");
+      }
+      return restoredThroughIndex;
     }
 
     /** The checkpoint positions of every backup of the run but the last, in order. */
