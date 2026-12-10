@@ -49,9 +49,15 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 		<Container aria-labelledby={headingId}>
 			<Header>
 				<BackButtonContainer>
-					<Button kind="ghost" size="sm" renderIcon={ArrowLeft} onClick={history.back}>
-						{t('operate.processInstance.variableHistory.back')}
-					</Button>
+					<Button
+						kind="ghost"
+						size="sm"
+						hasIconOnly
+						renderIcon={ArrowLeft}
+						iconDescription={t('operate.processInstance.variableHistory.back')}
+						tooltipPosition="right"
+						onClick={history.back}
+					/>
 				</BackButtonContainer>
 				<Title id={headingId} ref={headingRef} tabIndex={-1}>
 					{t('operate.processInstance.variableHistory.heading', {name: history.name})}
@@ -72,7 +78,13 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 						</>
 					)}
 				</Facts>
-				{history.isVariableLoading && <span role="status">{t('operate.processInstance.variables.loadingValue')}</span>}
+				<span
+					role="status"
+					aria-label={t('operate.processInstance.variableHistory.currentValue')}
+					className={history.isVariableLoading ? undefined : 'cds--visually-hidden'}
+				>
+					{history.isVariableLoading && t('operate.processInstance.variables.loadingValue')}
+				</span>
 				{history.variableError !== null && (
 					<VariableHistoryError title={history.variableError} onRetry={history.retryVariable} />
 				)}
@@ -156,6 +168,7 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 					order={history.order}
 					nextPageCursor={history.nextPageCursor}
 					isPlaceholderData={history.isPlaceholderData}
+					hasElementFilter={history.filterLabel !== null}
 					sortLabel={history.sortLabel}
 					businessObjects={history.businessObjects}
 					resolveElementName={history.resolveElementName}

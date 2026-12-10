@@ -18,26 +18,34 @@ type Params = {
 	order: QuerySortOrder;
 	nextPageCursor: string | null;
 	isPlaceholderData: boolean;
+	isElementFiltered: boolean;
 };
 
-function useVariableHistoryEntry({item, items, order, nextPageCursor, isPlaceholderData}: Params) {
+function useVariableHistoryEntry({item, items, order, nextPageCursor, isPlaceholderData, isElementFiltered}: Params) {
 	const index = items.findIndex(({variableHistoryItemKey}) => variableHistoryItemKey === item.variableHistoryItemKey);
 	const neighbourIndex = order === 'DESC' ? index + 1 : index - 1;
 	const neighbour = index === -1 || neighbourIndex < 0 ? undefined : items[neighbourIndex];
-	const needsSearch =
+	const needsBoundarySearch =
 		!isPlaceholderData && order === 'DESC' && index !== -1 && neighbour === undefined && nextPageCursor !== null;
+	const previousCursor = isElementFiltered
+		? isPlaceholderData
+			? null
+			: item.variableHistoryItemKey
+		: needsBoundarySearch
+			? nextPageCursor
+			: null;
 	const previousSearch = useQuery(
 		previousVariableHistoryItemQuery({
 			variableHistoryItemKey: item.variableHistoryItemKey,
 			variableKey: item.variableKey,
-			after: needsSearch ? nextPageCursor : null,
+			after: previousCursor,
 		}),
 	);
 	const previousItem: VariableHistoryItem | null | undefined = isPlaceholderData
 		? undefined
-		: neighbour !== undefined
+		: !isElementFiltered && neighbour !== undefined
 			? neighbour
-			: needsSearch
+			: previousCursor !== null
 				? previousSearch.data
 				: null;
 	const isCurrentTruncated = !isPlaceholderData && item.isTruncated;
@@ -47,7 +55,7 @@ function useVariableHistoryEntry({item, items, order, nextPageCursor, isPlacehol
 		variableHistoryItemQuery(isPreviousTruncated ? (previousItem?.variableHistoryItemKey ?? null) : null),
 	);
 	const activeQueries = [
-		...(needsSearch ? [previousSearch] : []),
+		...(previousCursor !== null ? [previousSearch] : []),
 		...(isCurrentTruncated ? [current] : []),
 		...(isPreviousTruncated ? [previous] : []),
 	];

@@ -38,6 +38,7 @@ type Props = {
 	order: QuerySortOrder;
 	nextPageCursor: string | null;
 	isPlaceholderData: boolean;
+	hasElementFilter: boolean;
 	sortLabel: string;
 	businessObjects?: BusinessObjects;
 	resolveElementName: (elementId: string) => string;
@@ -52,6 +53,7 @@ const VariableHistoryTable: React.FC<Props> = ({
 	order,
 	nextPageCursor,
 	isPlaceholderData,
+	hasElementFilter,
 	sortLabel,
 	businessObjects,
 	resolveElementName,
@@ -146,6 +148,7 @@ const VariableHistoryTable: React.FC<Props> = ({
 													order={order}
 													nextPageCursor={nextPageCursor}
 													isPlaceholderData={isPlaceholderData}
+													hasElementFilter={hasElementFilter}
 													resolveElementName={resolveElementName}
 												/>
 											</TableExpandedRow>

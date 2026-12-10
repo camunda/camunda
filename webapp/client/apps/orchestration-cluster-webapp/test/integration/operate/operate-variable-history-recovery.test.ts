@@ -63,6 +63,22 @@ const updated: VariableHistoryItem = {
 	value: '"paid…',
 	isTruncated: true,
 };
+const approveUpdate: VariableHistoryItem = {
+	...updated,
+	variableHistoryItemKey: '43',
+	elementId: 'approve-task',
+	elementInstanceKey: '2251799813685397',
+	value: '"approved"',
+	isTruncated: false,
+};
+const reviewUpdate: VariableHistoryItem = {
+	...updated,
+	variableHistoryItemKey: '44',
+	elementId: 'review-task',
+	elementInstanceKey: '2251799813685392',
+	value: '"reviewed"',
+	isTruncated: false,
+};
 
 function historyPage(items: VariableHistoryItem[], totalItems = items.length, endCursor: string | null = null) {
 	return mockQueryVariableHistoryEndpoint({
@@ -247,6 +263,42 @@ for (const [view, documentsRole, selectedAttribute] of [
 				await expect
 					.poll(() => page.evaluate(() => navigator.clipboard.readText()))
 					.toBe('{"amount":9007199254740993}');
+			},
+		);
+
+		historyTest(
+			'should resolve previous value from unfiltered history when viewing an element-filtered list',
+			async ({network, openVariables, page}) => {
+				await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+				const filteredByReview = mockQueryVariableHistoryEndpoint({
+					successResponse: HttpResponse.json(
+						createPaginatedResponse({
+							items: [reviewUpdate],
+							page: {totalItems: 1, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+						}),
+					),
+					once: true,
+				});
+				const predecessorLookup = mockQueryVariableHistoryEndpoint({
+					successResponse: HttpResponse.json(
+						createPaginatedResponse({
+							items: [approveUpdate],
+							page: {totalItems: 1, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+						}),
+					),
+				});
+				network.use(predecessorLookup);
+				network.use(filteredByReview);
+				await openVariables(
+					`?enableVariableHistory=true&variableHistory=${variable.variableKey}&variableHistoryElementId=review-task`,
+				);
+
+				const table = page.getByRole('table', {name: 'Changes of order'});
+				await table.getByRole('button', {name: 'Expand change'}).click();
+				const detailsRow = table.getByRole('row').filter({hasText: 'Previous value'}).first();
+				await expect(detailsRow).toContainText(approveUpdate.value);
+				await expect(detailsRow).toContainText(reviewUpdate.value);
+				await expect(detailsRow.getByText('Not recorded')).toHaveCount(0);
 			},
 		);
 
