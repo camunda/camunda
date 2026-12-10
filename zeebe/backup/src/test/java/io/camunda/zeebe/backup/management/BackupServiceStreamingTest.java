@@ -256,8 +256,10 @@ final class BackupServiceStreamingTest {
 
   @Test
   void shouldConservativelyConfirmNonContiguousWhenReusingCompletedStreamingBackup() {
-    // given - existing COMPLETED streaming backup has historyId present, but contiguity is unknown
+    // given - existing COMPLETED streaming backup, taken by another broker, has historyId present,
+    // but contiguity is unknown
     final var backupId = new BackupIdentifierImpl(0, PARTITION_ID, 5L);
+    final var existingId = new BackupIdentifierImpl(1, PARTITION_ID, 5L);
     final var existingDescriptor =
         new BackupDescriptorImpl(
             Optional.of("50-1-40-35-38"),
@@ -272,7 +274,7 @@ final class BackupServiceStreamingTest {
             Optional.of(TENANT_ID));
     final var existingStatus =
         new BackupStatusImpl(
-            backupId,
+            existingId,
             Optional.of(existingDescriptor),
             BackupStatusCode.COMPLETED,
             Optional.empty(),
@@ -282,6 +284,10 @@ final class BackupServiceStreamingTest {
     final var backupStore = mock(BackupStore.class);
     when(backupStore.list(any()))
         .thenReturn(CompletableFuture.completedFuture(List.of(existingStatus)));
+    when(backupStore.awaitManifestReplication(any()))
+        .thenReturn(CompletableFuture.failedFuture(new IOException("not this manifest")));
+    when(backupStore.awaitManifestReplication(existingId))
+        .thenReturn(CompletableFuture.completedFuture(null));
 
     final var logStreamWriter = mock(LogStreamWriter.class);
     when(logStreamWriter.tryWrite(any(), any(LogAppendEntry.class))).thenReturn(Either.right(100L));
@@ -311,6 +317,62 @@ final class BackupServiceStreamingTest {
     assertThat(confirmRecord.getFirstLogPosition()).isEqualTo(35L);
     assertThat(confirmRecord.getContiguousWithBackupPosition())
         .isEqualTo(CheckpointRecord.NOT_CONTIGUOUS);
+  }
+
+  @Test
+  void shouldNotConfirmReusedCompletedBackupWhoseManifestIsNotReplicated() {
+    // given - an existing COMPLETED streaming backup whose manifest is not verified as replicated
+    final var backupId = new BackupIdentifierImpl(0, PARTITION_ID, 5L);
+    final var existingId = new BackupIdentifierImpl(1, PARTITION_ID, 5L);
+    final var existingDescriptor =
+        new BackupDescriptorImpl(
+            Optional.of("50-1-40-35-38"),
+            OptionalLong.of(35L),
+            100L,
+            1,
+            "8.11.0",
+            T0,
+            CheckpointType.SCHEDULED_BACKUP,
+            Optional.of(HISTORY_ID),
+            Optional.of(CLUSTER_ID),
+            Optional.of(TENANT_ID));
+    final var existingStatus =
+        new BackupStatusImpl(
+            existingId,
+            Optional.of(existingDescriptor),
+            BackupStatusCode.COMPLETED,
+            Optional.empty(),
+            Optional.of(T0),
+            Optional.of(T0));
+    final var backupStore = mock(BackupStore.class);
+    when(backupStore.list(any()))
+        .thenReturn(CompletableFuture.completedFuture(List.of(existingStatus)));
+    when(backupStore.awaitManifestReplication(existingId))
+        .thenReturn(CompletableFuture.failedFuture(new IOException("not replicated")));
+    final var logStreamWriter = mock(LogStreamWriter.class);
+    when(logStreamWriter.tryWrite(any(), any(LogAppendEntry.class))).thenReturn(Either.right(100L));
+    final var service =
+        new BackupServiceImpl(
+            backupStore,
+            logStreamWriter,
+            mock(DbBackupRangeState.class),
+            mock(DbCheckpointMetadataState.class),
+            PARTITION_ID,
+            new SimpleMeterRegistry(),
+            new StreamingBackupSupport(
+                BackupFormatGate.alwaysNewLayout(), HISTORY, () -> null, NOTHING_TO_CLOSE));
+    final var inProgress = mock(InProgressBackup.class);
+    when(inProgress.id()).thenReturn(backupId);
+    when(inProgress.backupDescriptor()).thenReturn(existingDescriptor);
+
+    // when
+    final var future = service.takeBackup(inProgress, new TestConcurrencyControl());
+
+    // then - the backup is not confirmed, so it never enters the restorable backup ranges
+    assertThat(future.isCompletedExceptionally()).isTrue();
+    assertThatThrownBy(future::join).hasRootCauseMessage("not replicated");
+    verify(backupStore, never()).markFailed(any(), any());
+    verifyNoInteractions(logStreamWriter);
   }
 
   @Test
@@ -797,6 +859,8 @@ final class BackupServiceStreamingTest {
                         Optional.empty(),
                         Optional.of(T0),
                         Optional.of(T0))));
+    when(backupStore.awaitManifestReplication(backupId))
+        .thenReturn(CompletableFuture.completedFuture(null));
     final var logStreamWriter = mock(LogStreamWriter.class);
     when(logStreamWriter.tryWrite(any(), any(LogAppendEntry.class))).thenReturn(Either.right(100L));
     final var service = streamingService(backupStore, logStreamWriter, coordinator);
@@ -813,6 +877,54 @@ final class BackupServiceStreamingTest {
     final var confirmRecord = (CheckpointRecord) entryCaptor.getValue().recordValue();
     assertThat(confirmRecord.getFirstLogPosition()).isEqualTo(1L);
     assertThat(confirmRecord.getContiguousWithBackupPosition()).isEqualTo(10L);
+  }
+
+  @Test
+  void shouldNotConfirmBackupWhoseCompletedManifestIsNotReplicatedDespiteFailedCompletion()
+      throws Exception {
+    // given - completing the manifest publishes it, but its response is lost, and the published
+    // manifest is not verified as replicated
+    final var objectStore = new InMemoryObjectStore();
+    objectStore.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    putDummySegment(objectStore, 1L, 50L);
+    final var coordinator = immediateCoordinator(objectStore, position -> completedCommit(50L));
+    final var backupId = new BackupIdentifierImpl(0, PARTITION_ID, 2L);
+    final var completed = new AtomicReference<Backup>();
+    final var backupStore = mock(BackupStore.class);
+    when(backupStore.list(any())).thenReturn(CompletableFuture.completedFuture(List.of()));
+    when(backupStore.saveInProgress(any())).thenReturn(CompletableFuture.completedFuture(null));
+    when(backupStore.completeInProgress(any()))
+        .thenAnswer(
+            invocation -> {
+              completed.set(invocation.getArgument(0));
+              return CompletableFuture.failedFuture(new IOException("response lost"));
+            });
+    when(backupStore.getStatus(backupId))
+        .thenAnswer(
+            invocation ->
+                CompletableFuture.completedFuture(
+                    new BackupStatusImpl(
+                        backupId,
+                        Optional.of(completed.get().descriptor()),
+                        BackupStatusCode.COMPLETED,
+                        Optional.empty(),
+                        Optional.of(T0),
+                        Optional.of(T0))));
+    when(backupStore.awaitManifestReplication(backupId))
+        .thenReturn(CompletableFuture.failedFuture(new IOException("not replicated")));
+    final var logStreamWriter = mock(LogStreamWriter.class);
+    when(logStreamWriter.tryWrite(any(), any(LogAppendEntry.class))).thenReturn(Either.right(100L));
+    final var service = streamingService(backupStore, logStreamWriter, coordinator);
+
+    // when
+    final var future =
+        service.takeBackup(inProgressBackup(backupId, 10L, 40L), new TestConcurrencyControl());
+
+    // then - the backup is not confirmed, so it never enters the restorable backup ranges
+    assertThat(future.isCompletedExceptionally()).isTrue();
+    assertThatThrownBy(future::join).hasRootCauseMessage("not replicated");
+    verify(backupStore, never()).markFailed(any(), any());
+    verifyNoInteractions(logStreamWriter);
   }
 
   @Test

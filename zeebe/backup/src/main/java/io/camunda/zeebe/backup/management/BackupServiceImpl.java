@@ -10,6 +10,7 @@ package io.camunda.zeebe.backup.management;
 import static io.camunda.zeebe.util.Unit.unit;
 import static java.util.Objects.requireNonNull;
 
+import io.camunda.zeebe.backup.api.BackupDescriptor;
 import io.camunda.zeebe.backup.api.BackupIdentifier;
 import io.camunda.zeebe.backup.api.BackupIdentifierWildcard.CheckpointPattern;
 import io.camunda.zeebe.backup.api.BackupRange;
@@ -209,26 +210,17 @@ final class BackupServiceImpl {
         highestStatus == null ? BackupStatusCode.DOES_NOT_EXIST : highestStatus.statusCode();
     switch (existingBackupStatus) {
       case COMPLETED -> {
+        final BackupStatus existing = requireNonNull(highestStatus, "highestStatus");
         LOG.atDebug()
             .addKeyValue("backup", inProgressBackup.id())
             .setMessage("Backup is already completed, will not take a new one")
             .log();
-        if (highestStatus != null && highestStatus.descriptor().isPresent()) {
-          final var existingDescriptor = highestStatus.descriptor().get();
-          // The manifest does not record whether the log continued the previous backup without a
-          // gap. A streaming backup is confirmed as not contiguous, so that a non-application gap
-          // between adjacent record positions never merges ranges. Legacy backups keep reporting
-          // no continuity, so their firstLogPosition boundary check still extends the range.
-          final long contiguousWithBackupPosition =
-              existingDescriptor.historyId().isPresent() ? CheckpointRecord.NOT_CONTIGUOUS : -1L;
-          existingDescriptor
-              .firstLogPosition()
-              .ifPresent(
-                  firstLogPos ->
-                      confirmationInfo.set(
-                          new ConfirmationInfo(firstLogPos, contiguousWithBackupPosition)));
-        }
-        backupSaved.complete(unit());
+        confirmIfReplicated(
+            existing.id(),
+            backupSaved,
+            () ->
+                existing.descriptor().ifPresent(d -> recordReusedConfirmation(d, confirmationInfo)),
+            concurrencyControl);
       }
       case FAILED, IN_PROGRESS -> {
         LOG.atWarn()
@@ -495,13 +487,69 @@ final class BackupServiceImpl {
                     .setCause(completionError)
                     .setMessage("Completing backup failed, but its manifest was completed")
                     .log();
-                confirmationInfo.set(
-                    new ConfirmationInfo(
-                        prepared.firstLogPosition(), prepared.contiguousWithBackupPosition()));
-                backupSaved.complete(unit());
+                confirmIfReplicated(
+                    inProgressBackup.id(),
+                    backupSaved,
+                    () ->
+                        confirmationInfo.set(
+                            new ConfirmationInfo(
+                                prepared.firstLogPosition(),
+                                prepared.contiguousWithBackupPosition())),
+                    concurrencyControl);
               } else {
                 failBackupIfStillInProgress(
                     inProgressBackup, backupSaved, completionError, status, statusError);
+              }
+            },
+            concurrencyControl);
+  }
+
+  /**
+   * A reused backup's manifest does not record whether the log continued the previous backup
+   * without a gap. A streaming backup is confirmed as not contiguous, so that a non-application gap
+   * between adjacent record positions never merges ranges. Legacy backups keep reporting no
+   * continuity, so their firstLogPosition boundary check still extends the range.
+   */
+  private static void recordReusedConfirmation(
+      final BackupDescriptor existingDescriptor,
+      final AtomicReference<ConfirmationInfo> confirmationInfo) {
+    final long contiguousWithBackupPosition =
+        existingDescriptor.historyId().isPresent() ? CheckpointRecord.NOT_CONTIGUOUS : -1L;
+    existingDescriptor
+        .firstLogPosition()
+        .ifPresent(
+            firstLogPos ->
+                confirmationInfo.set(
+                    new ConfirmationInfo(firstLogPos, contiguousWithBackupPosition)));
+  }
+
+  /**
+   * Completes {@code backupSaved}, so that the backup is confirmed, only once the store verified
+   * that the {@code COMPLETED} manifest of {@code completedId} is replicated: a manifest found
+   * completed, rather than completed by this attempt, does not prove that.
+   */
+  private void confirmIfReplicated(
+      final BackupIdentifier completedId,
+      final ActorFuture<Void> backupSaved,
+      final Runnable recordConfirmation,
+      final ConcurrencyControl concurrencyControl) {
+    backupStore
+        .awaitManifestReplication(completedId)
+        .whenCompleteAsync(
+            (ignored, replicationError) -> {
+              if (closed) {
+                backupSaved.completeExceptionally(
+                    new CancellationException("BackupService is closing"));
+              } else if (replicationError != null) {
+                LOG.atWarn()
+                    .addKeyValue("backup", completedId)
+                    .setCause(replicationError)
+                    .setMessage("Backup manifest is completed, but not verified as replicated")
+                    .log();
+                backupSaved.completeExceptionally(unwrapCompletionException(replicationError));
+              } else {
+                recordConfirmation.run();
+                backupSaved.complete(unit());
               }
             },
             concurrencyControl);
