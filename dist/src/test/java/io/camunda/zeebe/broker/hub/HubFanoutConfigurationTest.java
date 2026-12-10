@@ -46,6 +46,22 @@ final class HubFanoutConfigurationTest {
   }
 
   @Test
+  void shouldConnectToHubWithAnApostropheInTheBaseUrl() {
+    // when - then
+    withBaseUrl("https://hub.example.com/o'brien")
+        .run(context -> assertThat(context).hasSingleBean(FanoutFactory.class));
+  }
+
+  @Test
+  void shouldTreatTheBaseUrlAsDataNotAsAnExpression() {
+    // given - would turn the condition false if the value were evaluated as SpEL
+    final var baseUrl = "https://hub.example.com/'.isEmpty()&&'x";
+
+    // when - then
+    withBaseUrl(baseUrl).run(context -> assertThat(context).hasSingleBean(FanoutFactory.class));
+  }
+
+  @Test
   void shouldConnectToHubWithTheStubAuthenticator() {
     // when - then
     withBaseUrl(BASE_URL)
