@@ -21,8 +21,23 @@ public class ExecutableActivity extends ExecutableFlowNode implements Executable
   private final List<DirectBuffer> interruptingIds = new ArrayList<>();
   private final List<DirectBuffer> boundaryElementIds = new ArrayList<>();
 
+  private boolean compensationHandler;
+
   public ExecutableActivity(final String id) {
     super(id);
+  }
+
+  /**
+   * Returns true if this activity is the handler of a compensation boundary event, or the inner
+   * activity of a multi-instance handler. A handler is activated in the flow scope of the
+   * compensation throw event.
+   */
+  public boolean isCompensationHandler() {
+    return compensationHandler;
+  }
+
+  public void markAsCompensationHandler() {
+    compensationHandler = true;
   }
 
   public void attach(final ExecutableBoundaryEvent boundaryEvent) {
