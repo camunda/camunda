@@ -105,13 +105,17 @@ public class RaftPartitionServer implements HealthMonitorable {
     server = buildServer(meterRegistry);
   }
 
-  public CompletableFuture<RaftPartitionServer> bootstrap() {
+  /**
+   * Bootstraps the partition with typed members, so that only some members are voters. See {@link
+   * RaftServer#bootstrap(Map)}.
+   */
+  public CompletableFuture<RaftPartitionServer> bootstrap(final Map<MemberId, Type> members) {
     final RaftStartupMetrics raftStartupMetrics =
         new RaftStartupMetrics(partition.name(), meterRegistry);
     LOGGER.info("Server bootstrapping partition {}", partition.id());
     final long bootstrapStartTime = System.currentTimeMillis();
     return server
-        .bootstrap(partition.members())
+        .bootstrap(members)
         .whenComplete(
             (r, e) -> {
               if (e == null) {
