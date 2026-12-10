@@ -273,14 +273,36 @@ public final class LogUploader {
         }
         final var updated =
             new UploadedPosition(historyId.toString(), lastUploadedIndex, lastPosition, contiguous);
+        final boolean accepted;
         if (resetProgress) {
           uploadProgress.reset(updated);
           resetProgress = false;
+          accepted = true;
         } else {
-          uploadProgress.advance(updated);
+          accepted = uploadProgress.advance(updated);
         }
-        progressListener.accept(updated);
-        latestUploaded = updated;
+        // Report what UploadProgress persisted rather than the update itself: advancing over
+        // recordless entries keeps the previously uploaded position, and an ignored update keeps
+        // the previous progress entirely.
+        final var persisted =
+            uploadProgress.current().filter(p -> p.historyId().equals(historyId.toString()));
+        if (accepted) {
+          latestUploaded = persisted.orElse(updated);
+          lastPosition = latestUploaded.position();
+          progressListener.accept(latestUploaded);
+        } else {
+          latestUploaded =
+              persisted.orElseThrow(
+                  () ->
+                      new IllegalStateException(
+                          "Upload progress of partition %d ignored %s and belongs to another history"
+                              .formatted(partitionId, updated)));
+          LOG.warn(
+              "Upload progress of partition {} ignored {}, keeping {}",
+              partitionId,
+              updated,
+              latestUploaded);
+        }
 
         objectsWritten++;
         totalCompressedBytes += chunk.compressedBytes();

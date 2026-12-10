@@ -387,6 +387,119 @@ final class LogUploaderTest {
   }
 
   @Test
+  void shouldReportPersistedPositionWhenRecordlessObjectFollowsAllowedGap(@TempDir final Path dir) {
+    // given - 1..3 uploaded, then a gap before the recordless entries 7 and 8
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 3; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    for (long i = 4; i <= 8; i++) {
+      journal.appendInitial(i);
+    }
+    final var progress = FileUploadProgress.open(dir.resolve("progress"));
+    defaultUploader(store, journal, progress, dir, Options.DEFAULT).uploadUpTo(3L);
+    journal.compactBefore(7L);
+    final var broadcasts = new ArrayList<UploadedPosition>();
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            store,
+            journal::openReader,
+            progress,
+            broadcasts::add,
+            new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID),
+            () -> 0L,
+            COMPRESSOR,
+            dir.resolve("scratch"),
+            new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
+            Options.DEFAULT.withAllowGaps(true));
+
+    // when
+    final var result = (UploadResult.Uploaded) uploader.uploadUpTo(8L);
+
+    // then - the recordless object keeps the previously uploaded position 30
+    final var persisted = progress.current().orElseThrow();
+    assertThat(persisted.index()).isEqualTo(8L);
+    assertThat(persisted.position()).hasValue(30L);
+    assertThat(result.position()).isEqualTo(persisted);
+    assertThat(broadcasts).containsExactly(persisted);
+  }
+
+  @Test
+  void shouldNotBroadcastIgnoredProgressAndReportPersistedProgress(@TempDir final Path dir) {
+    // given - progress at 1 that ignores every further advance
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 3; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    final var fileProgress = FileUploadProgress.open(dir.resolve("progress"));
+    final var historyId =
+        new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID)
+            .current()
+            .orElseThrow()
+            .historyId()
+            .toString();
+    fileProgress.advance(UploadedPosition.of(historyId, 1L, 10L, true));
+    final var ignoringProgress =
+        new UploadProgress() {
+          @Override
+          public Optional<UploadedPosition> current() {
+            return fileProgress.current();
+          }
+
+          @Override
+          public long clearedAtPosition() {
+            return fileProgress.clearedAtPosition();
+          }
+
+          @Override
+          public boolean advance(final UploadedPosition progress) {
+            return false;
+          }
+
+          @Override
+          public void reset(final UploadedPosition progress) {
+            fileProgress.reset(progress);
+          }
+
+          @Override
+          public void clearAt(final long clearPosition) {
+            fileProgress.clearAt(clearPosition);
+          }
+
+          @Override
+          public void applyReplicated(
+              final UploadedPosition progress, final long clearedAtPosition) {
+            fileProgress.applyReplicated(progress, clearedAtPosition);
+          }
+        };
+    final var broadcasts = new ArrayList<UploadedPosition>();
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            store,
+            journal::openReader,
+            ignoringProgress,
+            broadcasts::add,
+            new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID),
+            () -> 0L,
+            COMPRESSOR,
+            dir.resolve("scratch"),
+            new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
+            Options.DEFAULT);
+
+    // when
+    final var result = (UploadResult.Uploaded) uploader.uploadUpTo(3L);
+
+    // then
+    assertThat(broadcasts).isEmpty();
+    assertThat(result.position()).isEqualTo(fileProgress.current().orElseThrow());
+    assertThat(result.position().index()).isOne();
+  }
+
+  @Test
   void shouldNeverReadJournalOrCallStoreInsideCompression(@TempDir final Path dir) {
     // given
     final var store = new InMemoryObjectStore();
