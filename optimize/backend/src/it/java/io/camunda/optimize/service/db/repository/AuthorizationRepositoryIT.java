@@ -14,6 +14,7 @@ import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.PermissionType;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -93,6 +94,54 @@ public class AuthorizationRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     // then
     assertThat(authorizationRepository.get(deleted.id())).isEmpty();
     assertThat(authorizationRepository.getAll()).containsExactly(kept);
+  }
+
+  @Test
+  void shouldReadOnlyTheGrantsOfTheGivenOwnersOnTheResourceType() {
+    // given
+    final AuthorizationDto userGrant = componentAccess(uniqueId(), "optimize");
+    final AuthorizationDto roleGrant =
+        grant(AuthorizationOwnerType.ROLE, "admin", AuthorizationResourceType.COMPONENT);
+    final AuthorizationDto otherUserGrant =
+        grant(AuthorizationOwnerType.USER, "other", AuthorizationResourceType.COMPONENT);
+    final AuthorizationDto sameIdOtherOwnerType =
+        grant(AuthorizationOwnerType.GROUP, "demo", AuthorizationResourceType.COMPONENT);
+    final AuthorizationDto otherResourceType =
+        grant(AuthorizationOwnerType.USER, "demo", AuthorizationResourceType.TENANT);
+    for (final AuthorizationDto authorization :
+        Set.of(userGrant, roleGrant, otherUserGrant, sameIdOtherOwnerType, otherResourceType)) {
+      authorizationRepository.upsert(authorization);
+    }
+
+    // when
+    final var grants =
+        authorizationRepository.getByOwners(
+            AuthorizationResourceType.COMPONENT,
+            Map.of(
+                AuthorizationOwnerType.USER, Set.of("demo"),
+                AuthorizationOwnerType.ROLE, Set.of("admin"),
+                AuthorizationOwnerType.MAPPING_RULE, Set.of()));
+
+    // then
+    assertThat(grants).containsExactlyInAnyOrder(userGrant, roleGrant);
+  }
+
+  @Test
+  void shouldReadNoGrantsWithoutOwners() {
+    // given
+    authorizationRepository.upsert(componentAccess(uniqueId(), "optimize"));
+
+    // when / then
+    assertThat(authorizationRepository.getByOwners(AuthorizationResourceType.COMPONENT, Map.of()))
+        .isEmpty();
+  }
+
+  private static AuthorizationDto grant(
+      final AuthorizationOwnerType ownerType,
+      final String ownerId,
+      final AuthorizationResourceType resourceType) {
+    return new AuthorizationDto(
+        uniqueId(), ownerType, ownerId, resourceType, "optimize", Set.of(PermissionType.ACCESS));
   }
 
   private static AuthorizationDto componentAccess(final String id, final String resourceId) {
