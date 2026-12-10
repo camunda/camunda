@@ -97,6 +97,20 @@ final class IntentEncodingDecodingTest {
         .isSameAs(ProbeBatchIntent.ACTIVATE);
   }
 
+  @Test
+  void shouldIdentifyStorageOrdinalCommandsAndEvents() {
+    // when
+    final Set<StorageOrdinalManagementIntent> events =
+        Stream.of(StorageOrdinalManagementIntent.values())
+            .filter(Intent::isEvent)
+            .collect(Collectors.toSet());
+
+    // then
+    assertThat(events).containsExactly(StorageOrdinalManagementIntent.ORDINAL_ROLLED_OVER);
+    assertThat(Intent.fromProtocolValue(ValueType.STORAGE_ORDINAL, "ROLLOVER_ORDINAL"))
+        .isSameAs(StorageOrdinalManagementIntent.ROLLOVER_ORDINAL);
+  }
+
   private static Stream<ParameterSet> parameters() {
     final List<ParameterSet> result = new ArrayList<>();
     result.addAll(buildParameterSets(AgentDefinitionIntent.class, AgentDefinitionIntent::from));
@@ -214,6 +228,9 @@ final class IntentEncodingDecodingTest {
     result.addAll(buildParameterSets(SignalIntent.class, SignalIntent::from));
     result.addAll(
         buildParameterSets(SignalSubscriptionIntent.class, SignalSubscriptionIntent::from));
+    result.addAll(
+        buildParameterSets(
+            StorageOrdinalManagementIntent.class, StorageOrdinalManagementIntent::from));
     result.addAll(buildParameterSets(TenantIntent.class, TenantIntent::from));
     result.addAll(
         buildParameterSets(ElementInstanceWalkIntent.class, ElementInstanceWalkIntent::from));
