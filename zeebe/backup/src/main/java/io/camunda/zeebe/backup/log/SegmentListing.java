@@ -37,7 +37,9 @@ import org.slf4j.LoggerFactory;
  * <p>When the footer of an object is needed, the footers of the following listed objects ending by
  * the index the caller selects up to are read ahead in parallel, at most {@value
  * RetryingObjectReader#MAX_PARALLEL_FOOTER_FETCHES} at a time. Only the footers of examined objects
- * are waited for, so a selection never depends on reading objects it does not examine.
+ * are waited for, so a selection never depends on reading objects it does not examine. A listing
+ * without an index to select up to reads no footers ahead, as it cannot tell which of them will be
+ * examined.
  */
 final class SegmentListing {
 
@@ -223,8 +225,8 @@ final class SegmentListing {
   /**
    * Returns the footer outcome of {@code first}, which heads the listed objects. If its footer was
    * not read ahead, starts reading it together with the footers of the following objects ending by
-   * {@code untilIndex}, while fewer than {@value RetryingObjectReader#MAX_PARALLEL_FOOTER_FETCHES}
-   * reads run, and waits for the first only.
+   * a bounded {@code untilIndex}, while fewer than {@value
+   * RetryingObjectReader#MAX_PARALLEL_FOOTER_FETCHES} reads run, and waits for the first only.
    */
   private FooterOutcome probe(final Listed first) {
     final var readAhead = probedFooters.get(first.object().key());
@@ -235,6 +237,11 @@ final class SegmentListing {
   private CompletableFuture<FooterOutcome> startFooterReads(final Listed first) {
     final var firstRead = startFooterRead(first);
     footerReads.removeIf(CompletableFuture::isDone);
+    if (untilIndex == Long.MAX_VALUE) {
+      // without an end, reads ahead may be of objects never examined, yet hold the only store
+      // permit or block a direct executor
+      return firstRead;
+    }
     for (final Listed next : listed) {
       if (footerReads.size() >= RetryingObjectReader.MAX_PARALLEL_FOOTER_FETCHES
           || next.key().lastIndex() > untilIndex) {

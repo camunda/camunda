@@ -794,33 +794,36 @@ final class BackupLogViewTest {
     }
 
     @Test
-    void shouldReachTargetPositionWithoutWaitingForFootersReadAhead() throws Exception {
-      // given - the footer read of the object after the target hangs, but is read ahead
+    @Timeout(value = 30, threadMode = ThreadMode.SEPARATE_THREAD)
+    void shouldReachTargetPositionWithoutReadingFootersAheadWithOnePermit() {
+      // given - reading the footer of the object after the target would hang while it holds the
+      // only store permit
       putRoot(memory, H0);
       final var log = entries(1, 1, 20, 0);
       put(memory, H0, log.subList(0, 10), BROKER);
       final var later = put(memory, H0, log.subList(10, 20), BROKER);
-      final var laterRead = new CountDownLatch(1);
+      final var laterReads = new AtomicInteger();
       final var releaseLater = new CountDownLatch(1);
       store.onFooterReadOf(
           later,
           () -> {
-            laterRead.countDown();
+            laterReads.incrementAndGet();
             awaitQuietly(releaseLater);
           });
+      final var limited = new ConcurrencyLimitingObjectStore(store, new Semaphore(1));
       final List<BackupSegmentEntry> streamed = new CopyOnWriteArrayList<>();
 
       try {
         // when
         final var stream =
             CompletableFuture.runAsync(
-                () -> view().streamUntilPosition(LOG_ID, H0, 1, 10, collectInto(streamed)));
+                () ->
+                    view(limited, 1_000)
+                        .streamUntilPosition(LOG_ID, H0, 1, 10, collectInto(streamed)));
 
         // then
         assertThat(stream).succeedsWithin(Duration.ofSeconds(5));
-        assertThat(laterRead.await(5, TimeUnit.SECONDS))
-            .describedAs("the later footer was read ahead")
-            .isTrue();
+        assertThat(laterReads).hasValue(0);
         assertThat(streamed).containsExactlyElementsOf(log.subList(0, 10));
       } finally {
         releaseLater.countDown();
