@@ -335,6 +335,100 @@ public class CommandApiRequestHandlerTest {
   }
 
   @Test
+  public void shouldReturnLeaderMismatchWithoutDecodingWhenNotLeaderAndBudgetIsExhausted()
+      throws Exception {
+    // given
+    try (final var exhausted = ActorScheduler.newActorScheduler().build()) {
+      exhausted.start();
+      exhausted.cpuBudgetGate().setExhausted(true);
+      final var exhaustedHandler = new CommandApiRequestHandler(new PartitionId("exhausted", 0));
+      exhausted.submitActor(exhaustedHandler).join();
+      final var request =
+          new TestPublishMessageRequest("test", "1").setMessageId("1").setTimeToLive(0);
+      request.serializeValue();
+      final var spiedRequest = spy(encodeRequest(request));
+
+      // when
+      final var rejected = sendRequest(exhaustedHandler, spiedRequest, request.getLength());
+
+      // then
+      assertThat(rejected)
+          .succeedsWithin(Duration.ofSeconds(5))
+          .matches(Either::isLeft)
+          .extracting(Either::getLeft)
+          .extracting(ErrorResponse::getErrorCode)
+          .isEqualTo(ErrorCode.PARTITION_LEADER_MISMATCH);
+      verifyNoInteractions(spiedRequest);
+    }
+  }
+
+  @Test
+  public void shouldReturnLeaderMismatchWithoutDecodingWhenFrozenForTransferAndBudgetIsExhausted()
+      throws Exception {
+    // given
+    try (final var exhausted = ActorScheduler.newActorScheduler().build()) {
+      exhausted.start();
+      exhausted.cpuBudgetGate().setExhausted(true);
+      final var exhaustedHandler = new CommandApiRequestHandler(new PartitionId("exhausted", 0));
+      final var exhaustedWriter = mock(LogStreamWriter.class);
+      exhausted.submitActor(exhaustedHandler).join();
+      exhaustedHandler.addPartition(0, exhaustedWriter);
+      exhaustedHandler.onTransferFreeze(true);
+      final var request =
+          new TestPublishMessageRequest("test", "1").setMessageId("1").setTimeToLive(0);
+      request.serializeValue();
+      final var spiedRequest = spy(encodeRequest(request));
+
+      // when
+      final var rejected = sendRequest(exhaustedHandler, spiedRequest, request.getLength());
+
+      // then
+      assertThat(rejected)
+          .succeedsWithin(Duration.ofSeconds(5))
+          .matches(Either::isLeft)
+          .extracting(Either::getLeft)
+          .extracting(ErrorResponse::getErrorCode)
+          .isEqualTo(ErrorCode.PARTITION_LEADER_MISMATCH);
+      verifyNoInteractions(spiedRequest, exhaustedWriter);
+    }
+  }
+
+  @Test
+  public void shouldReturnOutOfDiskSpaceWithoutDecodingWhenOutOfDiskSpaceAndBudgetIsExhausted()
+      throws Exception {
+    // given
+    try (final var exhausted = ActorScheduler.newActorScheduler().build()) {
+      exhausted.start();
+      exhausted.cpuBudgetGate().setExhausted(true);
+      final var exhaustedHandler = new CommandApiRequestHandler(new PartitionId("exhausted", 0));
+      final var exhaustedWriter = mock(LogStreamWriter.class);
+      exhausted.submitActor(exhaustedHandler).join();
+      exhaustedHandler.addPartition(0, exhaustedWriter);
+      exhaustedHandler.onDiskSpaceNotAvailable();
+      final var request =
+          new TestPublishMessageRequest("test", "1").setMessageId("1").setTimeToLive(0);
+      request.serializeValue();
+      final var spiedRequest = spy(encodeRequest(request));
+
+      // when
+      final var rejected = sendRequest(exhaustedHandler, spiedRequest, request.getLength());
+
+      // then
+      assertThat(rejected)
+          .succeedsWithin(Duration.ofSeconds(5))
+          .matches(Either::isLeft)
+          .extracting(Either::getLeft)
+          .satisfies(
+              error -> {
+                assertThat(error.getErrorCode()).isEqualTo(ErrorCode.RESOURCE_EXHAUSTED);
+                assertThat(BufferUtil.bufferAsString(error.getErrorData()))
+                    .contains("out of disk space");
+              });
+      verifyNoInteractions(spiedRequest, exhaustedWriter);
+    }
+  }
+
+  @Test
   public void shouldExhaustOnlyThePausedPartitionsInFlightRequestLimit() throws Exception {
     // given
     try (final var paused =
