@@ -76,7 +76,9 @@ public final class ProcessProcessor implements BpmnElementContainerProcessor<Exe
     this.asyncRequestState = asyncRequestState;
     this.suspensionState = suspensionState;
     this.suspensionMetrics = suspensionMetrics;
-    resumedWriter = new ProcessInstanceResumedWriter(stateWriter, asyncRequestState);
+    resumedWriter =
+        new ProcessInstanceResumedWriter(
+            stateWriter, asyncRequestState, bpmnBehaviors.caseBehavior());
   }
 
   @Override

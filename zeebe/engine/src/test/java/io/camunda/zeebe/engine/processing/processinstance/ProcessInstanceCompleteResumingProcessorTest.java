@@ -17,6 +17,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.camunda.zeebe.engine.metrics.SuspensionMetrics;
+import io.camunda.zeebe.engine.processing.cases.CaseBehavior;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedRejectionWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
@@ -42,6 +43,7 @@ public final class ProcessInstanceCompleteResumingProcessorTest {
   private StateWriter stateWriter;
   private TypedRejectionWriter rejectionWriter;
   private SuspensionMetrics suspensionMetrics;
+  private CaseBehavior caseBehavior;
   private ProcessInstanceCompleteResumingProcessor processor;
 
   @BeforeEach
@@ -51,6 +53,7 @@ public final class ProcessInstanceCompleteResumingProcessorTest {
     stateWriter = mock(StateWriter.class);
     rejectionWriter = mock(TypedRejectionWriter.class);
     suspensionMetrics = mock(SuspensionMetrics.class);
+    caseBehavior = mock(CaseBehavior.class);
 
     final var writers = mock(Writers.class);
     when(writers.state()).thenReturn(stateWriter);
@@ -62,7 +65,8 @@ public final class ProcessInstanceCompleteResumingProcessorTest {
             suspensionState,
             mock(AsyncRequestState.class),
             writers,
-            suspensionMetrics);
+            suspensionMetrics,
+            caseBehavior);
 
     // default: the common case of an active instance still marked RESUMING
     when(suspensionState.getSuspensionState(PROCESS_INSTANCE_KEY))
@@ -82,6 +86,7 @@ public final class ProcessInstanceCompleteResumingProcessorTest {
     verify(stateWriter)
         .appendFollowUpEvent(
             eq(PROCESS_INSTANCE_KEY), eq(ProcessInstanceIntent.RESUMED), eq(record));
+    verify(caseBehavior).resumeCase(PROCESS_INSTANCE_KEY);
     verify(rejectionWriter, never()).appendRejection(any(), any(), any());
   }
 
@@ -94,6 +99,7 @@ public final class ProcessInstanceCompleteResumingProcessorTest {
 
     // then
     verify(stateWriter, never()).appendFollowUpEvent(anyLong(), any(), any());
+    verify(caseBehavior, never()).resumeCase(anyLong());
     verify(rejectionWriter).appendRejection(any(), eq(RejectionType.INVALID_STATE), any());
   }
 
@@ -108,6 +114,7 @@ public final class ProcessInstanceCompleteResumingProcessorTest {
 
     // then
     verify(stateWriter, never()).appendFollowUpEvent(anyLong(), any(), any());
+    verify(caseBehavior, never()).resumeCase(anyLong());
     final var reasonCaptor = ArgumentCaptor.forClass(String.class);
     verify(rejectionWriter)
         .appendRejection(any(), eq(RejectionType.INVALID_STATE), reasonCaptor.capture());
@@ -126,6 +133,7 @@ public final class ProcessInstanceCompleteResumingProcessorTest {
 
     // then
     verify(stateWriter, never()).appendFollowUpEvent(anyLong(), any(), any());
+    verify(caseBehavior, never()).resumeCase(anyLong());
     verify(rejectionWriter).appendRejection(any(), eq(RejectionType.INVALID_STATE), any());
   }
 
@@ -141,6 +149,7 @@ public final class ProcessInstanceCompleteResumingProcessorTest {
 
     // then
     verify(stateWriter, never()).appendFollowUpEvent(anyLong(), any(), any());
+    verify(caseBehavior, never()).resumeCase(anyLong());
     verify(rejectionWriter).appendRejection(any(), eq(RejectionType.INVALID_STATE), any());
   }
 

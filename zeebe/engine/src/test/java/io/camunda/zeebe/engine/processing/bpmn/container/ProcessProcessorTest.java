@@ -51,6 +51,7 @@ public final class ProcessProcessorTest {
   private SuspensionMetrics suspensionMetrics;
   private SuspensionState suspensionState;
   private StateWriter stateWriter;
+  private CaseBehavior caseBehavior;
   private BpmnElementContext context;
   private ExecutableProcess element;
   private ProcessProcessor processor;
@@ -71,7 +72,8 @@ public final class ProcessProcessorTest {
         .thenReturn(mock(BpmnCompensationSubscriptionBehaviour.class));
     when(bpmnBehaviors.incidentBehavior()).thenReturn(mock(BpmnIncidentBehavior.class));
     when(bpmnBehaviors.jobBehavior()).thenReturn(mock(BpmnJobBehavior.class));
-    when(bpmnBehaviors.caseBehavior()).thenReturn(mock(CaseBehavior.class));
+    caseBehavior = mock(CaseBehavior.class);
+    when(bpmnBehaviors.caseBehavior()).thenReturn(caseBehavior);
 
     stateTransitionBehavior = mock(BpmnStateTransitionBehavior.class);
     suspensionMetrics = mock(SuspensionMetrics.class);
@@ -127,6 +129,7 @@ public final class ProcessProcessorTest {
     verify(stateWriter, times(expected))
         .appendFollowUpEvent(eq(PROCESS_INSTANCE_KEY), eq(ProcessInstanceIntent.RESUMED), any());
     verify(suspensionMetrics, times(expected)).instanceResumed();
+    verify(caseBehavior, times(expected)).resumeCase(PROCESS_INSTANCE_KEY);
   }
 
   @ParameterizedTest
@@ -143,6 +146,7 @@ public final class ProcessProcessorTest {
     verify(stateWriter, times(expected))
         .appendFollowUpEvent(eq(PROCESS_INSTANCE_KEY), eq(ProcessInstanceIntent.RESUMED), any());
     verify(suspensionMetrics, times(expected)).instanceResumed();
+    verify(caseBehavior, times(expected)).resumeCase(PROCESS_INSTANCE_KEY);
   }
 
   /** Every marker state, plus no marker at all. */

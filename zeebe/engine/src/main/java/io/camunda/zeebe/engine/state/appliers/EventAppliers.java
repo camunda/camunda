@@ -1014,8 +1014,8 @@ public final class EventAppliers implements EventApplier {
   private void registerCaseAppliers(final MutableProcessingState state) {
     register(CaseIntent.CREATED, new CaseCreatedApplier(state));
     register(CaseIntent.BUSINESS_ID_ASSIGNED, new CaseBusinessIdAssignedApplier(state));
-    register(CaseIntent.SUSPENDED, NOOP_EVENT_APPLIER);
-    register(CaseIntent.RESUMED, NOOP_EVENT_APPLIER);
+    register(CaseIntent.SUSPENDED, new CaseSuspendedApplier(state));
+    register(CaseIntent.RESUMED, new CaseResumedApplier(state));
     register(CaseIntent.COMPLETED, new CaseCompletedApplier(state));
     register(CaseIntent.TERMINATED, new CaseTerminatedApplier(state));
     register(CaseStageIntent.CREATED, new CaseStageCreatedApplier(state));

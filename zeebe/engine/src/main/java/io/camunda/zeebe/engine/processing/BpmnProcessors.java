@@ -15,6 +15,7 @@ import io.camunda.zeebe.engine.processing.adhocsubprocess.AdHocSubProcessInstruc
 import io.camunda.zeebe.engine.processing.bpmn.BpmnStreamProcessor;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnBehaviors;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnJobActivationBehavior;
+import io.camunda.zeebe.engine.processing.cases.CaseBehavior;
 import io.camunda.zeebe.engine.processing.conditional.ConditionalSubscriptionTriggerProcessor;
 import io.camunda.zeebe.engine.processing.distribution.CommandDistributionBehavior;
 import io.camunda.zeebe.engine.processing.identity.authorization.CslAuthorizationCheck;
@@ -116,7 +117,8 @@ public final class BpmnProcessors {
         transientProcessMessageSubscriptionState,
         clock,
         suspensionMetrics,
-        keyGenerator);
+        keyGenerator,
+        bpmnBehaviors.caseBehavior());
     addBufferedCommandProcessor(writers, typedRecordProcessors, processingState, suspensionMetrics);
 
     final var bpmnStreamProcessor =
@@ -205,7 +207,8 @@ public final class BpmnProcessors {
       final TransientPendingSubscriptionState transientProcessMessageSubscriptionState,
       final InstantSource clock,
       final SuspensionMetrics suspensionMetrics,
-      final KeyGenerator keyGenerator) {
+      final KeyGenerator keyGenerator,
+      final CaseBehavior caseBehavior) {
     typedRecordProcessors.onCommand(
         ValueType.PROCESS_INSTANCE,
         ProcessInstanceIntent.CANCEL,
@@ -233,7 +236,8 @@ public final class BpmnProcessors {
             processingState.getSuspensionState(),
             processingState.getAsyncRequestState(),
             writers,
-            suspensionMetrics));
+            suspensionMetrics,
+            caseBehavior));
     typedRecordProcessors.onCommand(
         ValueType.PROCESS_INSTANCE,
         ProcessInstanceIntent.SUSPEND,
@@ -259,7 +263,8 @@ public final class BpmnProcessors {
             processingState.getElementInstanceState(),
             processingState.getSuspensionState(),
             suspensionVisitors,
-            suspensionMetrics));
+            suspensionMetrics,
+            caseBehavior));
   }
 
   private static void addBufferedCommandProcessor(
