@@ -8,9 +8,11 @@
 package io.camunda.secretstore.azure;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.security.cert.X509Certificate;
+import java.util.Properties;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
@@ -41,19 +43,15 @@ import org.testcontainers.utility.DockerImageName;
  * </ul>
  *
  * <p>The image is a third-party community image, so it is pinned by immutable {@code @sha256}
- * digest rather than a floating tag. The {@code -ubi10-minimal} variant is used as it is published
- * for both amd64 and arm64, while the plain version tag is amd64 only. When bumping the emulator
- * version, update the digest and the tag in the comment below together.
+ * digest rather than a floating tag, in {@code version.lowkey-vault.container} in {@code
+ * parent/pom.xml}, which Renovate keeps up to date.
  */
 final class LowkeyVaultContainer extends GenericContainer<LowkeyVaultContainer> {
 
   static final String VAULT_HOST = "camunda-it" + RoutedHttpClient.VAULT_DOMAIN;
 
-  // nagyesta/lowkey-vault:7.4.30-ubi10-minimal (multi-arch index digest)
-  private static final DockerImageName IMAGE =
-      DockerImageName.parse(
-          "nagyesta/lowkey-vault"
-              + "@sha256:360f25173aaa0da6bb2417a69a107af1a733c5bb6c67f9b74f3fda65331f0240");
+  private static final String VERSIONS_FILE = "/secret-store-azure-testcontainers.properties";
+  private static final DockerImageName IMAGE = DockerImageName.parse(lowkeyVaultImage());
 
   /** Vault and management API, over HTTPS. */
   private static final int HTTPS_PORT = 8443;
@@ -119,5 +117,29 @@ final class LowkeyVaultContainer extends GenericContainer<LowkeyVaultContainer> 
     } catch (final IOException e) {
       throw new UncheckedIOException(e);
     }
+  }
+
+  /**
+   * Returns the pinned Lowkey image, which resource filtering writes into {@value #VERSIONS_FILE}
+   * from the {@code version.lowkey-vault.container} property in {@code parent/pom.xml}.
+   */
+  private static String lowkeyVaultImage() {
+    final Properties properties = new Properties();
+    try (final InputStream in = LowkeyVaultContainer.class.getResourceAsStream(VERSIONS_FILE)) {
+      if (in == null) {
+        throw new IllegalStateException(VERSIONS_FILE + " is not on the classpath");
+      }
+      properties.load(in);
+    } catch (final IOException e) {
+      throw new UncheckedIOException("Failed to read " + VERSIONS_FILE, e);
+    }
+
+    final String image = properties.getProperty("lowkey-vault.image");
+    if (image == null || image.contains("${")) {
+      // unresolved placeholder: the sources were used without the build having filtered them
+      throw new IllegalStateException(
+          "lowkey-vault.image in " + VERSIONS_FILE + " is unresolved; run a build first");
+    }
+    return image;
   }
 }

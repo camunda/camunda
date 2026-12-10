@@ -1,3 +1,5 @@
+import buildlogic.filterMavenResources
+
 plugins { id("buildlogic.server-conventions") }
 
 dependencies {
@@ -22,3 +24,12 @@ dependencies {
 }
 
 description = "Camunda Secret Store Azure Key Vault Implementation"
+
+tasks.named<ProcessResources>("processTestResources") {
+  filterMavenResources(
+    this,
+    "secretStoreAzureTestResourceTokens",
+    mapOf("version.lowkey-vault.container" to libs.versions.parent.lowkey.vault.container.get()),
+    matching = "secret-store-azure-testcontainers.properties",
+  )
+}
