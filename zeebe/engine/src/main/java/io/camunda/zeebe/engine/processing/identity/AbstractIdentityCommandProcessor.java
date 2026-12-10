@@ -25,6 +25,8 @@ import org.jspecify.annotations.NullMarked;
  * early:
  *
  * <ul>
+ *   <li>While Hub manages the physical tenant, a command that is not part of a policy update is
+ *       rejected before {@link #processNewIdentityCommand} sees it.
  *   <li>A command of a policy update that already ended is rejected before {@link
  *       #processNewIdentityCommand} sees it.
  *   <li>{@link #rejectNewCommand} rejects the policy update of the command.
@@ -56,6 +58,11 @@ public abstract class AbstractIdentityCommandProcessor<T extends UnifiedRecordVa
 
   @Override
   public final void processNewCommand(final TypedRecord<T> command) {
+    final var notFromHub = policyUpdateBehavior.checkWrittenByHub(command);
+    if (notFromHub.isPresent()) {
+      reject(command, notFromHub.get().type(), notFromHub.get().reason());
+      return;
+    }
     final var rejection = policyUpdateBehavior.checkUpdateIsOpen(command);
     if (rejection.isPresent()) {
       rejectionWriter.appendRejection(command, rejection.get().type(), rejection.get().reason());

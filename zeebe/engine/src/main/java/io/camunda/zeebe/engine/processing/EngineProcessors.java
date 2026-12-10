@@ -298,7 +298,8 @@ public final class EngineProcessors {
 
     final var permissionsBehavior = new PermissionsBehavior(processingState, cslCheck);
     final var policyUpdateBehavior =
-        new PolicyUpdateBehavior(processingState.getPolicyUpdateState(), writers.state());
+        new PolicyUpdateBehavior(
+            processingState.getPolicyUpdateState(), writers.state(), config.isHubManaged());
 
     final BpmnBehaviorsImpl bpmnBehaviors =
         createBehaviors(
