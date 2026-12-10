@@ -44,6 +44,7 @@ import io.camunda.gateway.protocol.model.GlobalTaskListenerSearchQueryFilterRequ
 import io.camunda.gateway.protocol.model.GroupFilterFields;
 import io.camunda.gateway.protocol.model.IncidentProcessInstanceStatisticsByDefinitionFilter;
 import io.camunda.gateway.protocol.model.MappingRuleFilterFields;
+import io.camunda.gateway.protocol.model.ProcessDefinitionFilterFields;
 import io.camunda.gateway.protocol.model.ProcessDefinitionVariableNameFilter;
 import io.camunda.gateway.protocol.model.ProcessInstanceFilterFields;
 import io.camunda.gateway.protocol.model.ResourceFilter;
@@ -624,25 +625,44 @@ public class SearchQueryFilterMapper {
     final List<String> validationErrors = new ArrayList<>();
     if (filter != null) {
       ofNullable(filter.getIsLatestVersion()).ifPresent(builder::isLatestVersion);
-      ofNullable(filter.getProcessDefinitionKey())
-          .map(mapKeyToLong("processDefinitionKey", validationErrors))
-          .ifPresent(builder::processDefinitionKeys);
-      ofNullable(filter.getName()).map(mapToStringOperations()).ifPresent(builder::nameOperations);
-      ofNullable(filter.getResourceName()).ifPresent(builder::resourceNames);
-      ofNullable(filter.getVersion()).ifPresent(builder::versions);
-      ofNullable(filter.getVersionTag()).ifPresent(builder::versionTags);
-      ofNullable(filter.getProcessDefinitionId())
-          .map(mapToStringOperations())
-          .ifPresent(builder::processDefinitionIdOperations);
-      ofNullable(filter.getTenantId()).ifPresent(builder::tenantIds);
-      ofNullable(filter.getHasStartForm()).ifPresent(builder::hasStartForm);
-      ofNullable(filter.getState())
-          .map(state -> ProcessDefinitionState.valueOf(state.name()))
-          .ifPresent(builder::state);
+      applyProcessDefinitionFilterFields(builder, filter, validationErrors);
+      if (filter.get$Or() != null) {
+        for (final ProcessDefinitionFilterFields or : filter.get$Or()) {
+          final var orBuilder = FilterBuilders.processDefinition();
+          applyProcessDefinitionFilterFields(orBuilder, or, validationErrors);
+          final var orFilter = orBuilder.build();
+          if (orFilter.equals(FilterBuilders.processDefinition().build())) {
+            validationErrors.add(ERROR_MESSAGE_AT_LEAST_ONE_FIELD.formatted("$or entry fields"));
+          } else {
+            builder.addOrOperation(orFilter);
+          }
+        }
+      }
     }
     return validationErrors.isEmpty()
         ? Either.right(builder.build())
         : Either.left(validationErrors);
+  }
+
+  private static void applyProcessDefinitionFilterFields(
+      final ProcessDefinitionFilter.Builder builder,
+      final ProcessDefinitionFilterFields filter,
+      final List<String> validationErrors) {
+    ofNullable(filter.getProcessDefinitionKey())
+        .map(mapKeyToLong("processDefinitionKey", validationErrors))
+        .ifPresent(builder::processDefinitionKeys);
+    ofNullable(filter.getName()).map(mapToStringOperations()).ifPresent(builder::nameOperations);
+    ofNullable(filter.getResourceName()).ifPresent(builder::resourceNames);
+    ofNullable(filter.getVersion()).ifPresent(builder::versions);
+    ofNullable(filter.getVersionTag()).ifPresent(builder::versionTags);
+    ofNullable(filter.getProcessDefinitionId())
+        .map(mapToStringOperations())
+        .ifPresent(builder::processDefinitionIdOperations);
+    ofNullable(filter.getTenantId()).ifPresent(builder::tenantIds);
+    ofNullable(filter.getHasStartForm()).ifPresent(builder::hasStartForm);
+    ofNullable(filter.getState())
+        .map(state -> ProcessDefinitionState.valueOf(state.name()))
+        .ifPresent(builder::state);
   }
 
   static @Nullable OffsetDateTime toOffsetDateTime(final @Nullable String text) {

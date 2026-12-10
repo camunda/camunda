@@ -775,21 +775,15 @@ components:
             - $ref: '#/components/schemas/ProcessDefinitionFilter'
           description: The process definition search filters.
 
-    ProcessDefinitionFilter:
-      description: Process definition search filter.
+    ProcessDefinitionFilterFields:
+      description: |
+        Fields that can be used as top-level filters and inside a `$or` group of the process definition search filter.
       type: object
       properties:
         name:
           allOf:
             - $ref: 'filters.yaml#/components/schemas/StringFilterProperty'
           description: Name of this process definition.
-        isLatestVersion:
-          description: |
-            Whether to only return the latest version of each process definition.
-            When using this filter, pagination functionality is limited, you can only paginate forward using `after` and `limit`.
-            The response contains no `startCursor` in the `page`, and requests ignore the `from` and `before` in the `page`.
-            When using this filter, sorting is limited to `processDefinitionId` and `tenantId` fields only.
-          type: boolean
         resourceName:
           description: Resource name of this process definition.
           type: string
@@ -834,6 +828,47 @@ components:
       x-properties-added-in-version:
         - propertyName: "state"
           addedInVersion: "8.10"
+
+    ProcessDefinitionFilter:
+      description: Process definition search filter.
+      allOf:
+        - $ref: '#/components/schemas/ProcessDefinitionFilterFields'
+        - type: object
+          properties:
+            isLatestVersion:
+              description: |
+                Whether to only return the latest version of each process definition.
+                When using this filter, pagination functionality is limited, you can only paginate forward using `after` and `limit`.
+                The response contains no `startCursor` in the `page`, and requests ignore the `from` and `before` in the `page`.
+                When using this filter, sorting is limited to `processDefinitionId` and `tenantId` fields only.
+              type: boolean
+            $or:
+              description: |
+                Defines a list of alternative filter groups combined using OR logic. Each object in the array is evaluated independently, and the filter matches if any one of them is satisfied.
+                Each group must contain at least one field.
+
+                Top-level fields and the `$or` clause are combined using AND logic, meaning (top-level filters) AND (any of the `$or` filters) must match.
+
+                When used together with `isLatestVersion`, the filters are applied first and the latest version is then picked among the matching process definitions.
+                <br>
+                <em>Example:</em>
+
+                ```json
+                {
+                  "isLatestVersion": true,
+                  "$or": [
+                    { "processDefinitionId": { "$like": "*invoice*" } },
+                    { "name": { "$like": "*invoice*" } }
+                  ]
+                }
+                ```
+                This matches process definitions whose <code>processDefinitionId</code> or <code>name</code> contains <em>invoice</em>.
+              type: array
+              items:
+                $ref: '#/components/schemas/ProcessDefinitionFilterFields'
+          x-properties-added-in-version:
+            - propertyName: "$or"
+              addedInVersion: "8.11"
 
     ProcessDefinitionSearchQueryResult:
       type: object
