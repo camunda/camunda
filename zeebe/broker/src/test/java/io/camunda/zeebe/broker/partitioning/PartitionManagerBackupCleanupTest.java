@@ -20,6 +20,7 @@ import io.atomix.cluster.ClusterMembershipService;
 import io.atomix.primitive.partition.PartitionMetadata;
 import io.atomix.raft.partition.RaftPartition;
 import io.camunda.cluster.PartitionId;
+import io.camunda.fanout.client.FanoutFactory;
 import io.camunda.secretstore.SecretStoreRegistry;
 import io.camunda.security.auth.BrokerRequestAuthorizationConverter;
 import io.camunda.security.configuration.EngineSecurityConfig;
@@ -372,6 +373,7 @@ final class PartitionManagerBackupCleanupTest {
         mock(SecretStoreRegistry.class),
         mock(ClusterBehaviorTracker.class),
         mock(EngineFactory.class),
+        mock(FanoutFactory.class),
         mock(TopologyManagerImpl.class));
   }
 }
