@@ -25,16 +25,17 @@ import io.atomix.raft.protocol.LeadershipTransferResultRequest;
 import io.atomix.raft.roles.LeaderRole;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * One accepted coordinated leadership transfer, sequenced from freezing the partition to reporting
- * the result to the coordinator: pause, wait for the desired leader to catch up, promote it, then
- * resume and report. A fresh attempt is created per accepted transfer, so no state can leak from
- * one transfer into the next.
+ * One leadership transfer, sequenced from freezing the partition to reporting the result: pause,
+ * wait for the desired leader to catch up, promote it, then resume and report. The result goes to
+ * the rebalancing coordinator for a coordinated transfer, or to the leader itself for a hand-off. A
+ * fresh attempt is created per transfer, so no state can leak from one transfer into the next.
  *
  * <p>Each step runs as a {@link TransferPhase}; role and pause events are forwarded to the phase
  * currently in flight, and every terminal outcome converges on {@link #finish}.
@@ -81,9 +82,9 @@ import org.slf4j.LoggerFactory;
  * </pre>
  *
  * <p>Every outcome above lands in {@link #finish}, which undoes both sides of the pause before
- * reporting to the coordinator (but only while this node is still the leader) - once leadership has
- * moved, the step-down will already have exited the pause. {@link #onPauseDeadlineExpired} leaves
- * that to the step-down for the same reason.
+ * reporting the result (but only while this node is still the leader) - once leadership has moved,
+ * the step-down will already have exited the pause. {@link #onPauseDeadlineExpired} leaves that to
+ * the step-down for the same reason.
  */
 @NullMarked
 final class LeadershipTransferAttempt {
@@ -92,9 +93,8 @@ final class LeadershipTransferAttempt {
   private final RaftContext raft;
   private final LeaderRole leader;
   private final MemberId desiredLeader;
-  private final MemberId coordinator;
-  private final long correlationId;
   private final RebalanceConfiguration configuration;
+  private final Consumer<LeadershipTransferResult> resultListener;
   private final Runnable finishListener;
   private long startMs;
   private boolean finished;
@@ -106,13 +106,32 @@ final class LeadershipTransferAttempt {
       final LeadershipTransferInitiateRequest request,
       final RebalanceConfiguration configuration,
       final Runnable finishListener) {
+    this(
+        raft,
+        leader,
+        request.desiredLeader(),
+        configuration,
+        finishListener,
+        result -> reportToCoordinator(raft, request, result));
+  }
+
+  /**
+   * @param resultListener receives the outcome once the attempt finished and, if this node is still
+   *     leader, resumed the partition
+   */
+  LeadershipTransferAttempt(
+      final RaftContext raft,
+      final LeaderRole leader,
+      final MemberId desiredLeader,
+      final RebalanceConfiguration configuration,
+      final Runnable finishListener,
+      final Consumer<LeadershipTransferResult> resultListener) {
     this.raft = raft;
     this.leader = leader;
-    desiredLeader = request.desiredLeader();
-    coordinator = request.coordinator();
-    correlationId = request.correlationId();
+    this.desiredLeader = desiredLeader;
     this.configuration = configuration;
     this.finishListener = finishListener;
+    this.resultListener = resultListener;
   }
 
   void start() {
@@ -226,16 +245,19 @@ final class LeadershipTransferAttempt {
     finishListener.run();
     if (!leader.isRunning()) {
       // the step-down that ended this leader already lifted the freeze
-      reportResult(result);
+      resultListener.accept(result);
       return;
     }
-    resume().whenComplete((ignored, resumeError) -> reportResult(result));
+    // the broker completes the unfreeze on its own thread, so return to the Raft thread first
+    resume()
+        .whenCompleteAsync(
+            (ignored, resumeError) -> resultListener.accept(result), raft.getThreadContext());
   }
 
   private void abandon(final LeadershipTransferResult result) {
     finished = true;
     finishListener.run();
-    reportResult(result);
+    resultListener.accept(result);
   }
 
   /** How long the partition may stay frozen before the watchdog treats the transfer as stuck. */
@@ -243,13 +265,17 @@ final class LeadershipTransferAttempt {
     return configuration.pauseBudget(raft.getHeartbeatInterval());
   }
 
-  private void reportResult(final LeadershipTransferResult result) {
+  private static void reportToCoordinator(
+      final RaftContext raft,
+      final LeadershipTransferInitiateRequest request,
+      final LeadershipTransferResult result) {
+    final var coordinator = request.coordinator();
     final var notification =
         LeadershipTransferResultRequest.builder()
             .withLeader(raft.getCluster().getLocalMember().memberId())
-            .withDesiredLeader(desiredLeader)
+            .withDesiredLeader(request.desiredLeader())
             .withResult(result)
-            .withCorrelationId(correlationId)
+            .withCorrelationId(request.correlationId())
             .build();
     raft.getProtocol()
         .leadershipTransferResult(coordinator, notification)

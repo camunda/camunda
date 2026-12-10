@@ -272,6 +272,50 @@ public class ZeebePartitionTest {
   }
 
   @Test
+  public void shouldFreezeWithoutPausingFailedStreamProcessor() {
+    // given - a processor that failed, e.g. on a record from a newer broker version, cannot be
+    // paused anymore
+    final var logStream = mock(LogStream.class);
+    when(ctx.getLogStream()).thenReturn(logStream);
+    final var streamProcessor = mock(StreamProcessor.class);
+    when(ctx.getStreamProcessor()).thenReturn(streamProcessor);
+    when(streamProcessor.isFailed()).thenReturn(true);
+    schedulerRule.submitActor(partition);
+    schedulerRule.workUntilDone();
+
+    // when
+    final ActorFuture<Long> frozenSince = partition.freezeForTransfer(Duration.ofSeconds(5));
+    schedulerRule.workUntilDone();
+
+    // then
+    assertThat(frozenSince).succeedsWithin(Duration.ofSeconds(5));
+    verify(streamProcessor, never()).pauseProcessing();
+    verify(logStream).pauseWrites();
+  }
+
+  @Test
+  public void shouldResumeWithoutResumingFailedStreamProcessor() {
+    // given
+    final var logStream = mock(LogStream.class);
+    when(ctx.getLogStream()).thenReturn(logStream);
+    final var streamProcessor = mock(StreamProcessor.class);
+    when(ctx.getStreamProcessor()).thenReturn(streamProcessor);
+    when(streamProcessor.isFailed()).thenReturn(true);
+    when(ctx.shouldProcess()).thenReturn(true);
+    schedulerRule.submitActor(partition);
+    schedulerRule.workUntilDone();
+
+    // when
+    final ActorFuture<Void> resume = partition.unfreezeAfterTransfer();
+    schedulerRule.workUntilDone();
+
+    // then
+    assertThat(resume).succeedsWithin(Duration.ofSeconds(5));
+    verify(streamProcessor, never()).resumeProcessing();
+    verify(logStream).resumeWrites();
+  }
+
+  @Test
   public void shouldClearTransferPauseAndResumeAdmissionOnResume() {
     // given
     final var logStream = mock(LogStream.class);

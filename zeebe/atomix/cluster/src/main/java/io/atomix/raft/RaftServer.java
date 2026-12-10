@@ -447,10 +447,10 @@ public interface RaftServer {
   CompletableFuture<Void> disallowCampaigning();
 
   /**
-   * Hands leadership over to the given member without a rebalancing coordinator: it is sent
-   * TimeoutNow until it takes over. If it does not, or a coordinated transfer is already running,
-   * this server steps down instead, so it is no longer leader once the future completes. Does
-   * nothing if this server is not the leader.
+   * Hands leadership over to the given member without a rebalancing coordinator: writes are frozen
+   * until it has caught up, then it is sent TimeoutNow until it takes over. If it does not, or a
+   * coordinated transfer is already running, this server steps down instead, so it is no longer
+   * leader once the future completes. Does nothing if this server is not the leader.
    *
    * @param target the member that should become leader
    * @return a future with the outcome of the promotion, {@link
