@@ -54,7 +54,28 @@ public record BackupMetadata(
       @JsonProperty("checkpointTimestamp") Instant checkpointTimestamp,
       @JsonProperty("checkpointType") CheckpointType checkpointType,
       @JsonProperty("firstLogPosition") @JsonInclude(Include.NON_ABSENT)
-          OptionalLong firstLogPosition) {
+          OptionalLong firstLogPosition,
+      @JsonProperty("contiguous") @JsonInclude(Include.NON_ABSENT) Optional<Boolean> contiguous) {
+
+    public CheckpointEntry {
+      firstLogPosition = firstLogPosition == null ? OptionalLong.empty() : firstLogPosition;
+      contiguous = contiguous == null ? Optional.empty() : contiguous;
+    }
+
+    public CheckpointEntry(
+        final long checkpointId,
+        final long checkpointPosition,
+        final Instant checkpointTimestamp,
+        final CheckpointType checkpointType,
+        final OptionalLong firstLogPosition) {
+      this(
+          checkpointId,
+          checkpointPosition,
+          checkpointTimestamp,
+          checkpointType,
+          firstLogPosition,
+          Optional.empty());
+    }
 
     /**
      * Returns the first log position if present, or -1 if not. -1 is the value for {@link
@@ -63,6 +84,17 @@ public record BackupMetadata(
     @JsonIgnore
     public long getFirstLogPositionOrDefault() {
       return firstLogPosition.orElse(-1L);
+    }
+
+    /**
+     * Whether range contiguity with the previous backup was explicitly established independently of
+     * {@code firstLogPosition} (e.g., streaming backups where {@code firstLogPosition} reflects a
+     * newer standalone snapshot boundary while continuous {@code .seg} objects bridge from the
+     * previous backup).
+     */
+    @JsonIgnore
+    public boolean isExplicitlyContiguous() {
+      return Boolean.TRUE.equals(contiguous.orElse(null));
     }
   }
 

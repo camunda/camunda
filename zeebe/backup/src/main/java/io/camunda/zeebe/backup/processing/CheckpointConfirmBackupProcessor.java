@@ -51,14 +51,19 @@ public class CheckpointConfirmBackupProcessor {
     final var latestBackupId = checkpointState.getLatestBackupId();
     if (latestBackupId < checkpointId) {
       LOG.debug("Confirming backup for checkpoint {}", checkpointId);
-      backupConfirmedApplier.apply(checkpointRecord, record.getTimestamp());
+      final int recordVersion =
+          checkpointRecord.getContiguousWithBackupPosition() > 0
+              ? CheckpointBackupConfirmedApplier.CONTIGUOUS_RECORD_VERSION
+              : RecordMetadata.DEFAULT_RECORD_VERSION;
+      backupConfirmedApplier.apply(checkpointRecord, record.getTimestamp(), recordVersion);
       resultBuilder.appendRecord(
           record.getKey(),
           checkpointRecord,
           new RecordMetadata()
               .recordType(RecordType.EVENT)
               .valueType(ValueType.CHECKPOINT)
-              .intent(CheckpointIntent.CONFIRMED_BACKUP));
+              .intent(CheckpointIntent.CONFIRMED_BACKUP)
+              .recordVersion(recordVersion));
 
       final var checkpoints = checkpointMetadataState.getAllCheckpoints();
       final var ranges = backupRangeState.getAllRanges();
