@@ -10,6 +10,9 @@ package io.camunda.exporter.tasks.deletion;
 import static io.camunda.zeebe.protocol.record.value.StorageOrdinalRelated.MAIN_INDEX;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import co.elastic.clients.elasticsearch.ElasticsearchAsyncClient;
+import co.elastic.clients.elasticsearch.core.BulkRequest;
+import co.elastic.clients.elasticsearch.core.BulkResponse;
 import io.camunda.exporter.ExporterResourceProvider;
 import io.camunda.exporter.config.ConnectionTypes;
 import io.camunda.exporter.config.ExporterConfiguration;
@@ -27,14 +30,19 @@ import io.camunda.webapps.schema.entities.listview.ProcessInstanceForListViewEnt
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.TestInstance.Lifecycle;
 import org.junit.jupiter.api.TestTemplate;
+import org.opensearch.client.opensearch.OpenSearchAsyncClient;
 
 @TestInstance(Lifecycle.PER_CLASS)
 class ProcessInstanceDeleterJobIT extends BackgroundTaskIT<ProcessInstanceDeleterJob> {
   private static final int STORAGE_ORDINAL1 = 1;
   private static final int STORAGE_ORDINAL2 = 2;
+  private static final int SUB_BATCH_SIZE = 10;
 
   @TestTemplate
   void shouldDeleteLoneProcessInstance(
@@ -578,6 +586,75 @@ class ProcessInstanceDeleterJobIT extends BackgroundTaskIT<ProcessInstanceDelete
   }
 
   @TestTemplate
+  void shouldDeleteRemainingDescendantsAfterDescendantDeleteFailed(
+      final ExporterConfiguration config, final SearchClientAdapter client) throws Exception {
+    config.getHistory().getRetention().getDeleter().setDocumentBatchSize(SUB_BATCH_SIZE);
+    // documents are deleted in order of their id as a string; keeping the ids the same length makes
+    // that the creation order, so the root lands in the first sub-batch, which is where deleting it
+    // together with its descendants would put it
+    ID_GENERATOR.updateAndGet(id -> Math.max(id, 1_000_000L));
+    withTask(
+        config,
+        (job, resourceProvider) -> {
+          // given
+          final var listViewTemplate =
+              resourceProvider.getIndexTemplateDescriptor(ListViewTemplate.class);
+
+          final var root =
+              processInstanceForListViewEntity("2020-01-01T00:00:00+00:00", STORAGE_ORDINAL1);
+          root.setRootProcessInstanceKey(root.getKey());
+          final List<ProcessInstanceForListViewEntity> descendants = new ArrayList<>();
+          for (var i = 0; i < 25; i++) {
+            final var child =
+                processInstanceForListViewEntity("2020-01-01T00:00:00+00:00", STORAGE_ORDINAL1);
+            child.setRootProcessInstanceKey(root.getKey());
+            child.setParentProcessInstanceKey(root.getKey());
+            descendants.add(child);
+          }
+
+          store(listViewTemplate, STORAGE_ORDINAL1, client, root);
+          for (final var descendant : descendants) {
+            store(listViewTemplate, STORAGE_ORDINAL1, client, descendant);
+          }
+          client.refresh(testPrefix);
+
+          // and - the second sub-batch deleted from the list view index fails
+          final var listViewIndex =
+              targetIndexLocator.locateOrdinalIndex(listViewTemplate, STORAGE_ORDINAL1).name();
+          final var failingRepository =
+              createDeletionRepositoryFailingSecondSubBatch(
+                  config, resourceProvider, listViewIndex);
+          final var failingJob = createDeleterJob(resourceProvider, failingRepository);
+
+          // when
+          final var failed = failingJob.execute();
+
+          // then - only the first sub-batch is deleted, and the root that selects the batch remains
+          assertThat(failed).failsWithin(EXECUTE_TIMEOUT);
+          client.refresh(testPrefix);
+          verifyExists(listViewTemplate, STORAGE_ORDINAL1, client, root);
+          final var deletedDescendants = descendants.subList(0, SUB_BATCH_SIZE);
+          final var remainingDescendants = descendants.subList(SUB_BATCH_SIZE, descendants.size());
+          for (final var descendant : deletedDescendants) {
+            verifyDeleted(listViewTemplate, STORAGE_ORDINAL1, client, descendant);
+          }
+          for (final var descendant : remainingDescendants) {
+            verifyExists(listViewTemplate, STORAGE_ORDINAL1, client, descendant);
+          }
+
+          // when - the next run selects the root again
+          final var deleted = job.execute();
+
+          // then
+          assertThat(deleted).succeedsWithin(EXECUTE_TIMEOUT).isEqualTo(1);
+          for (final var descendant : descendants) {
+            verifyDeleted(listViewTemplate, STORAGE_ORDINAL1, client, descendant);
+          }
+          verifyDeleted(listViewTemplate, STORAGE_ORDINAL1, client, root);
+        });
+  }
+
+  @TestTemplate
   void shouldHaveProcessInstanceDependentEntitiesSpecifiedInTests(
       final ExporterConfiguration config, final SearchClientAdapter client) throws Exception {
     verifyDependentEntitiesSpecifiedInTests(config);
@@ -657,6 +734,12 @@ class ProcessInstanceDeleterJobIT extends BackgroundTaskIT<ProcessInstanceDelete
   protected ProcessInstanceDeleterJob createBackgroundTask(
       final ExporterConfiguration config, final ExporterResourceProvider resourceProvider) {
 
+    return createDeleterJob(resourceProvider, createDeletionRepository(config, resourceProvider));
+  }
+
+  private ProcessInstanceDeleterJob createDeleterJob(
+      final ExporterResourceProvider resourceProvider,
+      final DeletionRepository deletionRepository) {
     final var listViewTemplate =
         resourceProvider.getIndexTemplateDescriptor(ListViewTemplate.class);
     final var dependantTemplates =
@@ -664,8 +747,6 @@ class ProcessInstanceDeleterJobIT extends BackgroundTaskIT<ProcessInstanceDelete
             .filter(ProcessInstanceDependant.class::isInstance)
             .map(ProcessInstanceDependant.class::cast)
             .toList();
-
-    final var deletionRepository = createDeletionRepository(config, resourceProvider);
 
     return new ProcessInstanceDeleterJob(
         new TargetIndexLocator(),
@@ -703,5 +784,65 @@ class ProcessInstanceDeleterJobIT extends BackgroundTaskIT<ProcessInstanceDelete
               exporterMetrics,
               LOGGER));
     }
+  }
+
+  /**
+   * Creates a repository whose search client fails the second bulk delete sent to the given index.
+   * Each sub-batch of the deletion is one search followed by one bulk delete.
+   */
+  private DeletionRepository createDeletionRepositoryFailingSecondSubBatch(
+      final ExporterConfiguration config,
+      final ExporterResourceProvider resourceProvider,
+      final String index) {
+    final var subBatches = new AtomicInteger();
+    final Predicate<String> isSecondSubBatch =
+        bulkIndex -> index.equals(bulkIndex) && subBatches.incrementAndGet() == 2;
+
+    if (ConnectionTypes.isElasticSearch(config.getConnect().getType())) {
+      final var client = createAsyncESClient(config);
+      final var failingClient =
+          new ElasticsearchAsyncClient(client._transport(), client._transportOptions()) {
+            @Override
+            public CompletableFuture<BulkResponse> bulk(final BulkRequest request) {
+              return isSecondSubBatch.test(request.operations().getFirst().delete().index())
+                  ? simulatedFailure()
+                  : super.bulk(request);
+            }
+          };
+      return closeLater(
+          new ElasticsearchDeletionRepository(
+              PARTITION_ID,
+              config.getHistory(),
+              resourceProvider,
+              failingClient,
+              executor,
+              exporterMetrics,
+              LOGGER));
+    }
+
+    final var client = createOSAsyncClient(config);
+    final var failingClient =
+        new OpenSearchAsyncClient(client._transport(), client._transportOptions()) {
+          @Override
+          public CompletableFuture<org.opensearch.client.opensearch.core.BulkResponse> bulk(
+              final org.opensearch.client.opensearch.core.BulkRequest request) throws IOException {
+            return isSecondSubBatch.test(request.operations().getFirst().delete().index())
+                ? simulatedFailure()
+                : super.bulk(request);
+          }
+        };
+    return closeLater(
+        new OpensearchDeletionRepository(
+            PARTITION_ID,
+            config.getHistory(),
+            resourceProvider,
+            failingClient,
+            executor,
+            exporterMetrics,
+            LOGGER));
+  }
+
+  private static <T> CompletableFuture<T> simulatedFailure() {
+    return CompletableFuture.failedFuture(new IllegalStateException("simulated failure"));
   }
 }
