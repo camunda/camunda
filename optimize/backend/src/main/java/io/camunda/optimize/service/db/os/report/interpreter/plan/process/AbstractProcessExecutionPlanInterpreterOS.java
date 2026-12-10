@@ -137,7 +137,11 @@ public abstract class AbstractProcessExecutionPlanInterpreterOS
     return createDefinitionQuery(definitionDto).filter(filterQueries).build().toQuery();
   }
 
-  /** Scopes the query to one report definition: its key, versions and tenants. */
+  /**
+   * Scopes the query to one report definition: its key, versions and tenants, read from the process
+   * instance index fields. A subclass that queries another index must override this, or the scoping
+   * silently runs on process instance field names.
+   */
   protected BoolQuery.Builder createDefinitionQuery(final ReportDataDefinitionDto definitionDto) {
     return DefinitionQueryUtilOS.createDefinitionQuery(
         definitionDto.getKey(),

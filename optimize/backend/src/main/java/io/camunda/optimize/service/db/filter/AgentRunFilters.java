@@ -22,7 +22,10 @@ import java.util.List;
  */
 public final class AgentRunFilters {
 
-  public static final List<Class<? extends ProcessFilterDto<?>>> SUPPORTED_FILTERS =
+  // Each filter listed here must also be applied by AgentRunQueryFilterEnhancerES and
+  // AgentRunQueryFilterEnhancerOS. Otherwise it passes validation and the report silently ignores
+  // it.
+  private static final List<Class<? extends ProcessFilterDto<?>>> SUPPORTED_FILTERS =
       List.of(InstanceEndDateFilterDto.class, CompletedInstancesOnlyFilterDto.class);
 
   private AgentRunFilters() {}

@@ -8,7 +8,6 @@
 package io.camunda.optimize.service.db.es.filter;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import co.elastic.clients.elasticsearch._types.query_dsl.BoolQuery;
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
@@ -16,7 +15,6 @@ import io.camunda.optimize.dto.optimize.query.report.single.process.filter.Proce
 import io.camunda.optimize.dto.optimize.query.report.single.process.filter.util.ProcessFilterBuilder;
 import io.camunda.optimize.service.db.filter.FilterContext;
 import io.camunda.optimize.service.db.schema.index.AgentRunIndex;
-import io.camunda.optimize.service.exceptions.OptimizeValidationException;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
@@ -72,18 +70,6 @@ class AgentRunQueryFilterEnhancerESTest {
   void shouldAddNoFilterWhenNoneIsRequested() {
     // when / then
     assertThat(filterQueries(List.of())).isEmpty();
-  }
-
-  @Test
-  void shouldRejectFiltersOnFieldsAgentRunsDoNotHave() {
-    // given
-    final List<ProcessFilterDto<?>> filters =
-        ProcessFilterBuilder.filter().runningInstancesOnly().add().buildList();
-
-    // when / then
-    assertThatThrownBy(() -> filterQueries(filters))
-        .isInstanceOf(OptimizeValidationException.class)
-        .hasMessageContaining("RunningInstancesOnlyFilterDto");
   }
 
   private List<Query> filterQueries(final List<ProcessFilterDto<?>> filters) {

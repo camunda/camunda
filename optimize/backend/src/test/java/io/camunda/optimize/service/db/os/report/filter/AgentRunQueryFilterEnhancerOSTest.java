@@ -8,13 +8,11 @@
 package io.camunda.optimize.service.db.os.report.filter;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.optimize.dto.optimize.query.report.single.process.filter.ProcessFilterDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.filter.util.ProcessFilterBuilder;
 import io.camunda.optimize.service.db.filter.FilterContext;
 import io.camunda.optimize.service.db.schema.index.AgentRunIndex;
-import io.camunda.optimize.service.exceptions.OptimizeValidationException;
 import jakarta.json.stream.JsonGenerator;
 import java.io.StringWriter;
 import java.time.OffsetDateTime;
@@ -75,18 +73,6 @@ class AgentRunQueryFilterEnhancerOSTest {
   void shouldAddNoFilterWhenNoneIsRequested() {
     // when / then
     assertThat(underTest.filterQueries(List.of(), FILTER_CONTEXT)).isEmpty();
-  }
-
-  @Test
-  void shouldRejectFiltersOnFieldsAgentRunsDoNotHave() {
-    // given
-    final List<ProcessFilterDto<?>> filters =
-        ProcessFilterBuilder.filter().runningInstancesOnly().add().buildList();
-
-    // when / then
-    assertThatThrownBy(() -> underTest.filterQueries(filters, FILTER_CONTEXT))
-        .isInstanceOf(OptimizeValidationException.class)
-        .hasMessageContaining("RunningInstancesOnlyFilterDto");
   }
 
   private static String toJson(final Query query) {

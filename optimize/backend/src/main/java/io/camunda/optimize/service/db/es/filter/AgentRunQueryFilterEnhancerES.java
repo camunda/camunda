@@ -28,7 +28,6 @@ public class AgentRunQueryFilterEnhancerES implements QueryFilterEnhancerES<Proc
       final BoolQuery.Builder query,
       final List<ProcessFilterDto<?>> filters,
       final FilterContext filterContext) {
-    AgentRunFilters.validate(filters);
     DateFilterQueryUtilES.addFilters(
         query,
         AgentRunFilters.endDateFilters(filters),

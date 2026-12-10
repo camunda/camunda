@@ -29,7 +29,6 @@ public class AgentRunQueryFilterEnhancerOS implements QueryFilterEnhancerOS<Proc
   @Override
   public List<Query> filterQueries(
       final List<ProcessFilterDto<?>> filters, final FilterContext filterContext) {
-    AgentRunFilters.validate(filters);
     final List<Query> queries =
         new ArrayList<>(
             DateFilterQueryUtilOS.filterQueries(
