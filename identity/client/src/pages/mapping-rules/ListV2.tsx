@@ -48,7 +48,9 @@ const List: FC = () => {
     mappingRuleSearchResults?.page?.totalItems,
   );
 
-  const [addMappingRule, addMappingRuleModal] = useModal(AddModal, noop);
+  const [addMappingRule, addMappingRuleModal] = useModal(AddModal, () =>
+    startPolling(1),
+  );
   const [editMappingRule, editMappingRuleModal] = useEntityModal(
     EditModal,
     noop,

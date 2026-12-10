@@ -66,7 +66,7 @@ const AuthorizationList: FC<AuthorizationListProps> = ({
 
   const [addAuthorization, addAuthorizationModal] = useEntityModal(
     AddModal,
-    reload,
+    () => startPolling(1),
     {
       isOIDC,
       isCamundaGroupsEnabled,

@@ -49,7 +49,7 @@ const List: FC = () => {
   );
 
   const noop = () => {};
-  const [addUser, addUserModal] = useModal(AddModal, noop);
+  const [addUser, addUserModal] = useModal(AddModal, () => startPolling(1));
   const [editUser, editUserModal] = useEntityModal(EditModal, noop);
   const [deleteUser, deleteUserModal] = useEntityModal(DeleteModal, () =>
     startPolling(-1),

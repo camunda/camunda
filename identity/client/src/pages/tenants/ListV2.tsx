@@ -56,9 +56,13 @@ const List: FC<ListProps> = ({ isOIDC }) => {
     tenantSearchResults?.page?.totalItems,
   );
 
-  const [addTenant, addTenantModal] = useModal(AddModal, noop, {
-    isOIDC,
-  });
+  const [addTenant, addTenantModal] = useModal(
+    AddModal,
+    () => startPolling(1),
+    {
+      isOIDC,
+    },
+  );
   const [editTenant, editTenantModal] = useEntityModal(EditModal, noop);
   const [deleteTenant, deleteTenantModal] = useEntityModal(DeleteModal, () =>
     startPolling(-1),

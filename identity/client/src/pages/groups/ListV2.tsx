@@ -61,7 +61,7 @@ const List: FC = () => {
     groupSearchResults?.page?.totalItems,
   );
 
-  const [addGroup, addModal] = useModal(AddModal, noop);
+  const [addGroup, addModal] = useModal(AddModal, () => startPolling(1));
   const [updateGroup, editModal] = useEntityModal(EditModal, noop);
   const [deleteGroup, deleteModal] = useEntityModal(DeleteModal, () =>
     startPolling(-1),

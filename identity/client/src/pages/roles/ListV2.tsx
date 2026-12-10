@@ -65,7 +65,7 @@ const List: FC<ListProps> = ({ defaultRoleIds }) => {
     roles?.page?.totalItems,
   );
 
-  const [addRole, addRoleModal] = useModal(AddModal, noop);
+  const [addRole, addRoleModal] = useModal(AddModal, () => startPolling(1));
   const [editRole, editRoleModal] = useEntityModal(EditModal, noop);
   const [deleteRole, deleteRoleModal] = useEntityModal(DeleteModal, () =>
     startPolling(-1),

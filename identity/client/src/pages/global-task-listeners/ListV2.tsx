@@ -45,7 +45,7 @@ const List: FC = () => {
 
   const [addGlobalTaskListener, addGlobalTaskListenerModal] = useModal(
     AddModal,
-    noop,
+    () => startPolling(1),
   );
   const [editGlobalTaskListener, editGlobalTaskListenerModal] = useEntityModal(
     EditModal,
