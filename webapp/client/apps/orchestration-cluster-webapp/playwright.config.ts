@@ -122,6 +122,26 @@ export default defineConfig<{enableOperateDesignSystem: boolean}>({
 			},
 		},
 		{
+			name: 'a11y-carbon-light',
+			testMatch: 'a11y/**/*.test.ts',
+			use: {
+				...devices['Desktop Chrome'],
+				colorScheme: 'light',
+				viewport: FULL_HD_VIEWPORT,
+				enableOperateDesignSystem: false,
+			},
+		},
+		{
+			name: 'a11y-carbon-dark',
+			testMatch: 'a11y/**/*.test.ts',
+			use: {
+				...devices['Desktop Chrome'],
+				colorScheme: 'dark',
+				viewport: FULL_HD_VIEWPORT,
+				enableOperateDesignSystem: false,
+			},
+		},
+		{
 			name: 'integration',
 			testMatch: 'integration/**/*.test.ts',
 			use: {
