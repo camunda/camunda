@@ -13,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.camunda.zeebe.config.DefinitionSuspenderProperties;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class DefinitionSuspensionMeterTest {
@@ -75,5 +76,20 @@ class DefinitionSuspensionMeterTest {
     // when / then
     assertThatThrownBy(() -> DefinitionSuspensionMeter.versionModel(model, "target", 1))
         .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void shouldFanOutEachInstanceByTheConfiguredCounts() {
+    // when
+    final var variables =
+        DefinitionSuspensionMeter.instanceVariables("2099-01-01T00:00:00Z", 2, 3, 1, 4, "c1-i7");
+
+    // then
+    assertThat(variables)
+        .containsEntry("timerDate", "2099-01-01T00:00:00Z")
+        .containsEntry("jobs", List.of(0, 1))
+        .containsEntry("subs", List.of("c1-i7-0", "c1-i7-1", "c1-i7-2"))
+        .containsEntry("userTasks", List.of(0))
+        .containsEntry("timers", List.of(0, 1, 2, 3));
   }
 }

@@ -14,6 +14,7 @@ import io.camunda.client.CamundaClient;
 import io.camunda.client.api.search.enums.ProcessInstanceState;
 import io.camunda.process.test.impl.containers.CamundaContainer;
 import io.camunda.zeebe.config.DefinitionSuspenderProperties;
+import io.camunda.zeebe.config.DefinitionSuspenderProperties.SuspendMode;
 import io.camunda.zeebe.suspender.DefinitionSuspensionMeter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -119,6 +120,49 @@ class DefinitionSuspensionMeterIT {
     assertThat(batchItems("suspend", "completed")).isEqualTo(100);
     assertThat(changedVersions("suspend")).isEqualTo(50);
     assertThat(changedVersions("resume")).isEqualTo(50);
+  }
+
+  @Test
+  void shouldSuspendAndResumeTheInstancesByBatchOperationWithoutTheDefinition() {
+    // given
+    final var cfg = singleCycle();
+    cfg.setSuspendMode(SuspendMode.INSTANCES);
+
+    // when
+    startMeter(cfg);
+
+    // then
+    awaitBatchItems("resume", "completed", INSTANCE_COUNT);
+    assertThat(batchItems("suspend", "completed")).isEqualTo(INSTANCE_COUNT);
+    assertThat(changedVersions("suspend")).isEqualTo(-1);
+  }
+
+  @Test
+  void shouldSuspendHeavyInstancesAndCancelThemAfterTheCycle() {
+    // given
+    final var cfg = singleCycle();
+    cfg.setBpmnPath("bpmn/definition_suspend_heavy_target.bpmn");
+    cfg.setProcessId("definitionSuspendHeavyTarget");
+    cfg.setInstanceCount(5);
+    cfg.setFillRate(5);
+    cfg.setJobCount(2);
+    cfg.setSubscriptionCount(2);
+    cfg.setTimerCount(10);
+    cfg.setRecreateEachCycle(true);
+    cfg.setSettle(Duration.ofSeconds(1));
+
+    // when
+    startMeter(cfg);
+
+    // then
+    awaitBatchItems("resume", "completed", 5);
+    assertThat(batchItems("suspend", "completed")).isEqualTo(5);
+    await()
+        .atMost(Duration.ofMinutes(1))
+        .untilAsserted(
+            () ->
+                assertThat(countInstances(cfg.getProcessId(), ProcessInstanceState.TERMINATED))
+                    .isGreaterThanOrEqualTo(5));
   }
 
   /** A cycle whose settle outlasts the test, so the meter runs it only once. */

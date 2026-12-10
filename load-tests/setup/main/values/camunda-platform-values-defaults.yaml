@@ -157,9 +157,11 @@ orchestration:
             - READ_PROCESS_INSTANCE
             - READ_PROCESS_DEFINITION
             # Definition suspend/resume load test (load-tester.definition-suspender.*): suspending
-            # or resuming a definition with its instances also takes SUSPEND_PROCESS_INSTANCE.
+            # or resuming a definition with its instances also takes SUSPEND_PROCESS_INSTANCE, and
+            # the heavy scenario cancels its instances at the end of each cycle.
             - SUSPEND_PROCESS_DEFINITION
             - SUSPEND_PROCESS_INSTANCE
+            - CANCEL_PROCESS_INSTANCE
         # Definition suspend/resume load test: the instances are suspended and resumed by a batch
         # operation, which the client must be allowed to create and read.
         - ownerType: CLIENT

@@ -131,7 +131,21 @@ load-tester:
     enabled: ${LOAD_TESTER_DEFINITION_SUSPENDER_ENABLED:false}
     # false = baseline arm: the same cycle without suspending anything
     suspend-enabled: ${LOAD_TESTER_DEFINITION_SUSPENDER_SUSPEND_ENABLED:true}
+    # DEFINITION = suspend the definition (with its instances, see include-process-instances);
+    # INSTANCES = process instance batch operation over the active instances, definition untouched
+    suspend-mode: ${LOAD_TESTER_DEFINITION_SUSPENDER_SUSPEND_MODE:DEFINITION}
     include-process-instances: ${LOAD_TESTER_DEFINITION_SUSPENDER_INCLUDE_PROCESS_INSTANCES:true}
+    # OWN = deploy and create instances of bpmn-path; STARTER = the starter's process and instances
+    target: ${LOAD_TESTER_DEFINITION_SUSPENDER_TARGET:OWN}
+    bpmn-path: ${LOAD_TESTER_DEFINITION_SUSPENDER_BPMN_PATH:bpmn/definition_suspend_target.bpmn}
+    process-id: ${LOAD_TESTER_DEFINITION_SUSPENDER_PROCESS_ID:definitionSuspendTarget}
+    # cancel the created instances at the end of each cycle and create new ones in the next
+    recreate-each-cycle: ${LOAD_TESTER_DEFINITION_SUSPENDER_RECREATE_EACH_CYCLE:false}
+    # fan-out per instance, for models that use it (bpmn/definition_suspend_heavy_target.bpmn)
+    job-count: ${LOAD_TESTER_DEFINITION_SUSPENDER_JOB_COUNT:0}
+    subscription-count: ${LOAD_TESTER_DEFINITION_SUSPENDER_SUBSCRIPTION_COUNT:0}
+    user-task-count: ${LOAD_TESTER_DEFINITION_SUSPENDER_USER_TASK_COUNT:0}
+    timer-count: ${LOAD_TESTER_DEFINITION_SUSPENDER_TIMER_COUNT:0}
     version-count: ${LOAD_TESTER_DEFINITION_SUSPENDER_VERSION_COUNT:1}
     # versions deployed per second at startup, and instances created per second in the first
     # cycle: kept low so the setup loads the cluster gradually instead of in a burst

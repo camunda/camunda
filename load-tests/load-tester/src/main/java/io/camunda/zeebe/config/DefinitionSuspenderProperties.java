@@ -18,7 +18,14 @@ public class DefinitionSuspenderProperties {
 
   private boolean enabled = false;
   private boolean suspendEnabled = true;
+  private SuspendMode suspendMode = SuspendMode.DEFINITION;
   private boolean includeProcessInstances = true;
+  private Target target = Target.OWN;
+  private boolean recreateEachCycle = false;
+  private int jobCount = 0;
+  private int subscriptionCount = 0;
+  private int userTaskCount = 0;
+  private int timerCount = 0;
   private String bpmnPath = "bpmn/definition_suspend_target.bpmn";
   private String processId = "definitionSuspendTarget";
   private int versionCount = 1;
@@ -50,6 +57,62 @@ public class DefinitionSuspenderProperties {
 
   public void setSuspendEnabled(final boolean suspendEnabled) {
     this.suspendEnabled = suspendEnabled;
+  }
+
+  public SuspendMode getSuspendMode() {
+    return suspendMode;
+  }
+
+  public void setSuspendMode(final SuspendMode suspendMode) {
+    this.suspendMode = suspendMode;
+  }
+
+  public Target getTarget() {
+    return target;
+  }
+
+  public void setTarget(final Target target) {
+    this.target = target;
+  }
+
+  public boolean isRecreateEachCycle() {
+    return recreateEachCycle;
+  }
+
+  public void setRecreateEachCycle(final boolean recreateEachCycle) {
+    this.recreateEachCycle = recreateEachCycle;
+  }
+
+  public int getJobCount() {
+    return jobCount;
+  }
+
+  public void setJobCount(final int jobCount) {
+    this.jobCount = jobCount;
+  }
+
+  public int getSubscriptionCount() {
+    return subscriptionCount;
+  }
+
+  public void setSubscriptionCount(final int subscriptionCount) {
+    this.subscriptionCount = subscriptionCount;
+  }
+
+  public int getUserTaskCount() {
+    return userTaskCount;
+  }
+
+  public void setUserTaskCount(final int userTaskCount) {
+    this.userTaskCount = userTaskCount;
+  }
+
+  public int getTimerCount() {
+    return timerCount;
+  }
+
+  public void setTimerCount(final int timerCount) {
+    this.timerCount = timerCount;
   }
 
   public boolean isIncludeProcessInstances() {
@@ -191,5 +254,24 @@ public class DefinitionSuspenderProperties {
   /** Expected time to create the given number of instances at {@link #getFillRate()}. */
   public Duration fillDuration(final int count) {
     return Duration.ofMillis((long) Math.ceil(count * 1000.0 / Math.max(1, fillRate)));
+  }
+
+  /** How the instances are suspended and resumed. */
+  public enum SuspendMode {
+    /** Suspends the definition, with its instances unless include-process-instances is off. */
+    DEFINITION,
+    /**
+     * Suspends the active instances with a process instance batch operation, leaving the definition
+     * active, like the instance suspension load test did.
+     */
+    INSTANCES
+  }
+
+  /** Which process the meter suspends. */
+  public enum Target {
+    /** A process the meter deploys and creates instances of itself. */
+    OWN,
+    /** The starter's process, with the instances the starter creates. */
+    STARTER
   }
 }
