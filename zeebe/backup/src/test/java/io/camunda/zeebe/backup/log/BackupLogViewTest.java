@@ -1533,6 +1533,35 @@ final class BackupLogViewTest {
     }
 
     @Test
+    void shouldStartForkedHistoryWithinItsOwnStretch() {
+      // given - H1, forked at index 20, uploaded one segment holding entries 11 to 40
+      putRoot(memory, H0);
+      putFork(memory, H1, H0, 20);
+      put(memory, H1, entries(11, 11, 30, 1), BROKER);
+
+      // when
+      final long start = view().streamStartTowardPosition(LOG_ID, H1, 25, 35);
+
+      // then
+      assertThat(start).isEqualTo(21);
+    }
+
+    @Test
+    void shouldWalkIntoParentForPositionBeforeForkHeldByChildSegment() {
+      // given
+      putRoot(memory, H0);
+      putFork(memory, H1, H0, 20);
+      put(memory, H0, entries(1, 1, 30, 0), BROKER);
+      put(memory, H1, entries(11, 11, 30, 1), BROKER);
+
+      // when
+      final long start = view().streamStartTowardPosition(LOG_ID, H1, 15, 35);
+
+      // then
+      assertThat(start).isEqualTo(1);
+    }
+
+    @Test
     void shouldNotReadObjectsEndingAfterTheObjectHoldingMaxIndex() {
       // given
       putRoot(memory, H0);

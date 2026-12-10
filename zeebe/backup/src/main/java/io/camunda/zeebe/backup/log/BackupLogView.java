@@ -224,7 +224,8 @@ public final class BackupLogView {
     if (maxIndex < 1) {
       throw new IllegalArgumentException("Expected maxIndex >= 1, but got " + maxIndex);
     }
-    final var stretches = resolveLineage(logId, historyId, maxIndex).stretches();
+    final Map<UUID, HistoryManifest> manifests = new HashMap<>();
+    final var stretches = resolveLineage(logId, historyId, maxIndex, manifests::put).stretches();
     final var walk = new StartWalk(logId);
     long index = maxIndex;
     long earliestIndex = maxIndex;
@@ -247,14 +248,39 @@ public final class BackupLogView {
                         current.historyId(), logId.partitionId(), position, maxIndex, index));
       }
       final var footer = found.footer();
-      earliestIndex = footer.indices().first();
-      if (footer.positions().isPresent() && footer.positions().get().first() <= position) {
+      // entries up to the fork index belong to the parent's stretch, even if this object holds them
+      earliestIndex = Math.max(footer.indices().first(), current.afterIndex() + 1);
+      if (holdsRecordsFrom(footer, current, manifests.get(current.historyId()), position)) {
         return earliestIndex;
       }
       index = earliestIndex - 1;
       throughLastIndex = OptionalLong.of(footer.indices().last());
     }
     return earliestIndex;
+  }
+
+  /**
+   * Whether the entries of {@code stretch} that the object of {@code footer} holds include a record
+   * at or before {@code position}. If the object also holds entries up to the fork index, the
+   * records of the stretch continue right after the fork position, which the object's own first
+   * position does not tell.
+   */
+  private static boolean holdsRecordsFrom(
+      final BackupSegmentFooter footer,
+      final Stretch stretch,
+      final @Nullable HistoryManifest manifest,
+      final long position) {
+    if (footer.positions().isEmpty()) {
+      return false;
+    }
+    final var positions = footer.positions().get();
+    if (footer.indices().first() > stretch.afterIndex()) {
+      return positions.first() <= position;
+    }
+    // only a fork's stretch starts after an index an object can hold
+    final long forkPosition =
+        ((HistoryManifest.Fork) Objects.requireNonNull(manifest)).forkPosition();
+    return positions.last() > forkPosition && forkPosition + 1 <= position;
   }
 
   /**
