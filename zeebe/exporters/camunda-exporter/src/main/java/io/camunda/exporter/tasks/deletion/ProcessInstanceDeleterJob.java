@@ -9,6 +9,7 @@ package io.camunda.exporter.tasks.deletion;
 
 import io.camunda.exporter.index.TargetIndexLocator;
 import io.camunda.exporter.metrics.CamundaExporterMetrics;
+import io.camunda.exporter.tasks.retention.ProcessInstanceRetentionBatch;
 import io.camunda.exporter.tasks.util.FilterByKeysQuery;
 import io.camunda.webapps.schema.descriptors.IndexTemplateDescriptor;
 import io.camunda.webapps.schema.descriptors.ProcessInstanceDependant;
@@ -17,8 +18,10 @@ import io.camunda.zeebe.exporter.common.tasks.BackgroundTask;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.function.Function;
 import org.slf4j.Logger;
 
 public class ProcessInstanceDeleterJob implements BackgroundTask {
@@ -28,6 +31,7 @@ public class ProcessInstanceDeleterJob implements BackgroundTask {
   private final TargetIndexLocator targetIndexLocator;
   private final DeletionRepository deletionRepository;
   private final TemplateDeletes processInstanceDeletes;
+  private final TemplateDeletes descendentProcessInstanceDeletes;
   private final List<TemplateDeletes> dependantDeletes;
   private final CamundaExporterMetrics metrics;
   private final Logger logger;
@@ -45,9 +49,13 @@ public class ProcessInstanceDeleterJob implements BackgroundTask {
     this.deletionRepository = deletionRepository;
     processInstanceDeletes =
         new TemplateDeletes(listViewTemplate, PROCESS_INSTANCE_FILTER, Map.of());
+    descendentProcessInstanceDeletes =
+        new TemplateDeletes(
+            listViewTemplate,
+            ProcessInstanceRetentionBatch::createListViewDescendantProcessInstanceFilterForBatch);
     dependantDeletes = new ArrayList<>(processInstanceDependants.size() + 1);
     for (final var dependant : processInstanceDependants) {
-      dependantDeletes.add(new TemplateDeletes(dependant, Map.of(), Map.of()));
+      dependantDeletes.add(new TemplateDeletes(dependant));
     }
     // we can delete the non-process instance documents at the same time as the other dependent
     // docs.
@@ -71,6 +79,14 @@ public class ProcessInstanceDeleterJob implements BackgroundTask {
     }
 
     return deleteDependants(batch)
+        .thenComposeAsync(
+            // Deletes the descendant process instances of the batch's root process instances, but
+            // not the root process instances themselves. We need to ensure that the root process
+            // instances are deleted last, otherwise if we have a partial failure during we could
+            // end up with dangling descendant process instances that cannot be deleted as we no
+            // longer see the root process instance in the index.
+            ignore -> delete(descendentProcessInstanceDeletes, batch),
+            executor)
         .thenComposeAsync(
             // only delete the process instances after all dependants have been deleted, to avoid
             // orphaned documents
@@ -98,19 +114,49 @@ public class ProcessInstanceDeleterJob implements BackgroundTask {
   private CompletableFuture<Void> delete(
       final TemplateDeletes deletes, final ProcessInstanceDeletionBatch batch) {
 
+    final var maybeFilter = deletes.createFilter(batch);
+    if (maybeFilter.isEmpty()) {
+      return CompletableFuture.completedFuture(null);
+    }
+    final var filter = maybeFilter.get();
     final var storageOrdinal = batch.storageOrdinal();
     final var template = deletes.template();
     final var index = targetIndexLocator.locateOrdinalIndex(template, storageOrdinal);
-    return deletionRepository.deleteDocumentsById(
-        index.name(), deletes.createFilter(batch), executor);
+    return deletionRepository.deleteDocumentsById(index.name(), filter, executor);
   }
 
   record TemplateDeletes(
       IndexTemplateDescriptor template,
+      Function<ProcessInstanceDeletionBatch, Optional<FilterByKeysQuery<String>>> createFilter,
       Map<String, String> inclusions,
       Map<String, String> exclusions) {
-    FilterByKeysQuery<String> createFilter(final ProcessInstanceDeletionBatch batch) {
-      return batch.createFilterForBatch(template).inclusions(inclusions).exclusions(exclusions);
+
+    public TemplateDeletes(final IndexTemplateDescriptor template) {
+      this(template, Map.of(), Map.of());
+    }
+
+    public TemplateDeletes(
+        final IndexTemplateDescriptor template,
+        final Function<ProcessInstanceDeletionBatch, Optional<FilterByKeysQuery<String>>>
+            createFilter) {
+      this(template, createFilter, Map.of(), Map.of());
+    }
+
+    public TemplateDeletes(
+        final IndexTemplateDescriptor template,
+        final Map<String, String> inclusions,
+        final Map<String, String> exclusions) {
+      this(
+          template,
+          batch -> Optional.of(batch.createFilterForBatch(template)),
+          inclusions,
+          exclusions);
+    }
+
+    Optional<FilterByKeysQuery<String>> createFilter(final ProcessInstanceDeletionBatch batch) {
+      return createFilter
+          .apply(batch)
+          .map(filter -> filter.inclusions(inclusions).exclusions(exclusions));
     }
   }
 }
