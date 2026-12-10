@@ -58,6 +58,9 @@ import org.slf4j.LoggerFactory;
  *   <li>Checks {@link ObjectStore} for the true latest uploaded index before declaring an {@link
  *       UploadGapException} so a new leader that caught up via Raft snapshot transfer while missing
  *       {@link UploadProgress} broadcasts resumes seamlessly without false gaps.
+ *   <li>Advances {@link UploadProgress} to an uploaded or recovered segment only once {@link
+ *       ObjectStore#awaitReplication} confirms it and its history manifest, so compaction never
+ *       releases the only copy of entries the store has not replicated yet.
  *   <li>Compresses each frame inside one {@link BackupCompressor#compress} call, never across
  *       journal reads or object-store network I/O, so a broker-wide compression permit and a native
  *       zstd frame are only held while that frame is encoded into local staging. Staged segments
@@ -121,6 +124,7 @@ public final class LogUploader {
 
   private final ReentrantLock uploadLock = new ReentrantLock();
   private @Nullable UUID manifestVerifiedForHistory;
+  private @Nullable UUID manifestReplicatedForHistory;
   private @Nullable KnownContinuity knownContinuity;
 
   public LogUploader(
@@ -343,6 +347,7 @@ public final class LogUploader {
                 continuity,
                 raftEntryReader);
         final BackupSegmentFooter footer = chunk.footer();
+        awaitReplication(logId, historyId, chunk.key());
 
         lastUploadedIndex = footer.indices().last();
         if (footer.positions().isPresent()) {
@@ -487,6 +492,7 @@ public final class LogUploader {
         findLatestUploadedInStore(logId, historyId, journalFirstIndex, knownNonContiguous);
     if (storeLatest.isPresent() && storeLatest.get().index() >= journalFirstIndex - 1L) {
       final var storeTail = storeLatest.get();
+      awaitReplication(logId, historyId, storeTail.segmentKey());
       final Continuity continuity =
           rememberContinuity(
               historyId, storeTail.continuity().supersededBy(confirmedCheckpointIndex));
@@ -689,6 +695,7 @@ public final class LogUploader {
     // highest-indexed valid decodable tail segment and, if recordless, continue backward without
     // a fixed lookback cap until a record position is found.
     BackupSegment tailSegment = null;
+    String tailSegmentKey = null;
     OptionalLong latestPosition = OptionalLong.empty();
     for (int pageIdx = pageStartAfters.size() - 1; pageIdx >= 0; pageIdx--) {
       final List<ListedSegment> pageSegments =
@@ -707,6 +714,7 @@ public final class LogUploader {
         }
         if (tailSegment == null) {
           tailSegment = opened.get();
+          tailSegmentKey = pageSegments.get(i).object().key();
         }
         final var positions = opened.get().footer().positions();
         if (positions.isPresent()) {
@@ -718,7 +726,7 @@ public final class LogUploader {
         break;
       }
     }
-    if (tailSegment == null) {
+    if (tailSegment == null || tailSegmentKey == null) {
       return Optional.empty();
     }
 
@@ -732,7 +740,7 @@ public final class LogUploader {
     } else {
       continuity = Continuity.CONTIGUOUS;
     }
-    return Optional.of(new StoreTail(latestIndex, latestPosition, continuity));
+    return Optional.of(new StoreTail(tailSegmentKey, latestIndex, latestPosition, continuity));
   }
 
   private static List<ListedSegment> extractMatchingSegments(
@@ -801,6 +809,20 @@ public final class LogUploader {
   }
 
   /**
+   * Waits until the store replicated {@code segmentKey} and, unless this uploader already awaited
+   * it, the history manifest. Each segment is awaited before the next one is uploaded, so awaiting
+   * a recovered store tail also covers the segments before it.
+   */
+  private void awaitReplication(final LogId logId, final UUID historyId, final String segmentKey) {
+    if (historyId.equals(manifestReplicatedForHistory)) {
+      objectStore.awaitReplication(List.of(segmentKey));
+      return;
+    }
+    objectStore.awaitReplication(List.of(logId.historyManifestKey(historyId), segmentKey));
+    manifestReplicatedForHistory = historyId;
+  }
+
+  /**
    * Seeks to {@code index}, failing if the journal no longer holds it because compaction or a reset
    * moved its head past it after the upload start was resolved. Uploading from the new head would
    * silently skip the entries in between while still advancing the progress as contiguous.
@@ -853,7 +875,7 @@ public final class LogUploader {
           writeChunkFrames(reader, firstIndex, targetIndex, writer, raftEntryReader);
       final String key = BackupSegmentKey.random(logId, historyId, footer.indices().last()).key();
       staging.uploadTo(objectStore, key);
-      return new ChunkResult(footer, staging.size());
+      return new ChunkResult(key, footer, staging.size());
     }
   }
 
@@ -1183,7 +1205,8 @@ public final class LogUploader {
       boolean requiresHistoryReset) {}
 
   /** The latest uploaded segment found in the store. */
-  private record StoreTail(long index, OptionalLong position, Continuity continuity) {}
+  private record StoreTail(
+      String segmentKey, long index, OptionalLong position, Continuity continuity) {}
 
   /** The resolved continuity of {@code historyId}'s uploads. */
   private record KnownContinuity(UUID historyId, Continuity continuity) {}
@@ -1252,5 +1275,5 @@ public final class LogUploader {
 
   private record BufferedEntry(long index, UnsafeBuffer serializedRecord) {}
 
-  private record ChunkResult(BackupSegmentFooter footer, long compressedBytes) {}
+  private record ChunkResult(String key, BackupSegmentFooter footer, long compressedBytes) {}
 }

@@ -49,6 +49,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
@@ -626,6 +627,132 @@ final class LogUploaderTest {
         .hasMessageContaining("cleared at position 500");
     assertThat(progress.current()).isEmpty();
     assertThat(broadcasts).isEmpty();
+  }
+
+  @Test
+  void shouldAwaitSegmentAndManifestReplicationBeforeAdvancingProgress(@TempDir final Path dir) {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    journal.appendApplication(1, 10, 1_000L);
+    final var progress = FileUploadProgress.open(dir.resolve("progress"));
+    final var awaited = new ArrayList<List<String>>();
+    final var progressWhileAwaiting = new ArrayList<Optional<UploadedPosition>>();
+    final var recordingStore =
+        new ForwardingObjectStore(store) {
+          @Override
+          public void awaitReplication(final Collection<String> keys) {
+            awaited.add(List.copyOf(keys));
+            progressWhileAwaiting.add(progress.current());
+            super.awaitReplication(keys);
+          }
+        };
+    final var uploader = defaultUploader(recordingStore, journal, progress, dir, Options.DEFAULT);
+    final var historyId =
+        new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID).current().orElseThrow().historyId();
+    final var logId = new LogId(CLUSTER_ID, TENANT_ID, PARTITION_ID);
+
+    // when
+    uploader.uploadUpTo(1L);
+    journal.appendApplication(2, 20, 2_000L);
+    uploader.uploadUpTo(2L);
+
+    // then - the manifest is awaited with the first segment only, each before progress covers it
+    final var segmentKeys =
+        store.list(logId.segmentsPrefix(historyId), null, 100).stream()
+            .map(StoredObject::key)
+            .toList();
+    assertThat(awaited)
+        .containsExactly(
+            List.of(logId.historyManifestKey(historyId), segmentKeys.get(0)),
+            List.of(segmentKeys.get(1)));
+    assertThat(progressWhileAwaiting.get(0)).isEmpty();
+    assertThat(progressWhileAwaiting.get(1))
+        .get()
+        .extracting(UploadedPosition::index)
+        .isEqualTo(1L);
+    assertThat(progress.current()).get().extracting(UploadedPosition::index).isEqualTo(2L);
+  }
+
+  @Test
+  void shouldNotAdvanceProgressWhenReplicationAwaitFails(@TempDir final Path dir) {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    journal.appendApplication(1, 10, 1_000L);
+    final var progress = FileUploadProgress.open(dir.resolve("progress"));
+    final var replicationFails = new AtomicBoolean(true);
+    final var awaited = new ArrayList<List<String>>();
+    final var failingStore =
+        new ForwardingObjectStore(store) {
+          @Override
+          public void awaitReplication(final Collection<String> keys) {
+            awaited.add(List.copyOf(keys));
+            if (replicationFails.get()) {
+              throw new IllegalStateException("simulated replication timeout");
+            }
+            super.awaitReplication(keys);
+          }
+        };
+    final var uploader = defaultUploader(failingStore, journal, progress, dir, Options.DEFAULT);
+    final var historyId =
+        new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID).current().orElseThrow().historyId();
+    final var manifestKey =
+        new LogId(CLUSTER_ID, TENANT_ID, PARTITION_ID).historyManifestKey(historyId);
+
+    // when / then
+    assertThatThrownBy(() -> uploader.uploadUpTo(1L)).hasMessage("simulated replication timeout");
+    assertThat(progress.current()).isEmpty();
+
+    // when - replication recovers
+    replicationFails.set(false);
+    final var result = uploader.uploadUpTo(1L);
+
+    // then - the uploaded segment is recovered from the store, awaiting the manifest again as its
+    // replication was never confirmed
+    assertThat(result).isEqualTo(new UploadResult.UpToDate(1L));
+    assertThat(progress.current()).get().extracting(UploadedPosition::index).isEqualTo(1L);
+    assertThat(awaited).hasSize(2).allSatisfy(keys -> assertThat(keys).startsWith(manifestKey));
+  }
+
+  @Test
+  void shouldAwaitRecoveredStoreTailAndManifestReplicationBeforeRecordingProgress(
+      @TempDir final Path dir) {
+    // given - 1..3 uploaded by a previous leader
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 3; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    defaultUploader(
+            store, journal, FileUploadProgress.open(dir.resolve("p1")), dir, Options.DEFAULT)
+        .uploadUpTo(3L);
+    final var progress = FileUploadProgress.open(dir.resolve("p2"));
+    final var awaited = new ArrayList<List<String>>();
+    final var progressWhileAwaiting = new ArrayList<Optional<UploadedPosition>>();
+    final var recordingStore =
+        new ForwardingObjectStore(store) {
+          @Override
+          public void awaitReplication(final Collection<String> keys) {
+            awaited.add(List.copyOf(keys));
+            progressWhileAwaiting.add(progress.current());
+            super.awaitReplication(keys);
+          }
+        };
+    final var historyId =
+        new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID).current().orElseThrow().historyId();
+    final var logId = new LogId(CLUSTER_ID, TENANT_ID, PARTITION_ID);
+
+    // when
+    final var result =
+        defaultUploader(recordingStore, journal, progress, dir, Options.DEFAULT).uploadUpTo(3L);
+
+    // then
+    final var tailKey = store.list(logId.segmentsPrefix(historyId), null, 100).getLast().key();
+    assertThat(result).isEqualTo(new UploadResult.UpToDate(3L));
+    assertThat(awaited).containsExactly(List.of(logId.historyManifestKey(historyId), tailKey));
+    assertThat(progressWhileAwaiting).containsExactly(Optional.empty());
+    assertThat(progress.current()).get().extracting(UploadedPosition::index).isEqualTo(3L);
   }
 
   @Test
