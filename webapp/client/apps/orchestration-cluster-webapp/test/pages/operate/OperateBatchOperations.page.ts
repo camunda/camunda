@@ -11,9 +11,11 @@ import {BasePage} from '#/pages/BasePage';
 
 class OperateBatchOperationsPage extends BasePage {
 	readonly batchOperationsUrl = '/operate/batch-operations';
+	readonly #isDesignSystem: boolean;
 
-	constructor(page: Page) {
+	constructor(page: Page, isDesignSystem: boolean) {
 		super(page);
+		this.#isDesignSystem = isDesignSystem;
 	}
 
 	async goto() {
@@ -29,11 +31,17 @@ class OperateBatchOperationsPage extends BasePage {
 	}
 
 	get emptyState() {
-		return this.page.getByText('No batch operations yet');
+		if (this.#isDesignSystem) {
+			return this.page.getByText('No batch operations yet');
+		}
+		return this.page.getByText('No batch operations found');
 	}
 
 	get pageIndicator() {
-		return this.page.getByText('Page 1 of 3');
+		if (this.#isDesignSystem) {
+			return this.page.getByText('Page 1 of 3');
+		}
+		return this.page.getByRole('combobox', {name: 'Items per page:'});
 	}
 
 	cellByText(text: string) {
