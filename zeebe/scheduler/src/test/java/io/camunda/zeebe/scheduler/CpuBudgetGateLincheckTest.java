@@ -33,33 +33,24 @@ import org.junit.jupiter.api.parallel.Isolated;
 @Isolated
 public final class CpuBudgetGateLincheckTest {
 
-  private final ActorScheduler.ActorSchedulerBuilder builder =
-      new ActorScheduler.ActorSchedulerBuilder();
-  private final CpuBudgetGate gate = builder.getCpuBudgetGate();
+  private final CpuBudgetGate gate =
+      new ActorScheduler.ActorSchedulerBuilder().getCpuBudgetGate();
   private final AtomicLong seq = new AtomicLong();
   private final ConcurrentLinkedQueue<ActorTask> pending = new ConcurrentLinkedQueue<>();
   private final ConcurrentLinkedQueue<ActorTask> dispatched = new ConcurrentLinkedQueue<>();
-  private final RecordingThreadGroup cpuGroup =
-      new RecordingThreadGroup("cpu", builder, pending, seq);
-  private final RecordingThreadGroup ioGroup =
-      new RecordingThreadGroup("io", builder, pending, seq);
+  private final LincheckThreadGroup cpuGroup = new LincheckThreadGroup("cpu", pending, seq);
+  private final LincheckThreadGroup ioGroup = new LincheckThreadGroup("io", pending, seq);
   private final ActorTask nonPausableTask;
   private final List<ActorTask> allTasks;
   private final AtomicBoolean retired = new AtomicBoolean();
 
   public CpuBudgetGateLincheckTest() {
-    final ActorTask cpuTask1 = scheduledTask(new PausableActor("cpu-1"), cpuGroup);
-    final ActorTask cpuTask2 = scheduledTask(new PausableActor("cpu-2"), cpuGroup);
-    final ActorTask ioTask = scheduledTask(new PausableActor("io-1"), ioGroup);
-    nonPausableTask = scheduledTask(new NonPausableActor("control"), cpuGroup);
+    final ActorTask cpuTask1 = cpuGroup.scheduledTask(new Actor("cpu-1") {});
+    final ActorTask cpuTask2 = cpuGroup.scheduledTask(new Actor("cpu-2") {});
+    final ActorTask ioTask = ioGroup.scheduledTask(new Actor("io-1") {});
+    nonPausableTask = cpuGroup.scheduledTask(new NonPausingActor("control"));
     allTasks = List.of(cpuTask1, cpuTask2, ioTask, nonPausableTask);
     pending.addAll(allTasks);
-  }
-
-  private static ActorTask scheduledTask(final Actor actor, final ActorThreadGroup group) {
-    final ActorTask task = new ActorTask(actor);
-    task.onTaskScheduled(group);
-    return task;
   }
 
   @Operation
@@ -151,7 +142,7 @@ public final class CpuBudgetGateLincheckTest {
     }
   }
 
-  private static void assertWokenAfterResubmit(final RecordingThreadGroup group) {
+  private static void assertWokenAfterResubmit(final LincheckThreadGroup group) {
     final long lastSubmit = group.lastSubmitSeq.get();
     final long lastWake = group.lastWakeSeq.get();
     if (lastSubmit > 0 && lastWake <= lastSubmit) {
@@ -174,48 +165,32 @@ public final class CpuBudgetGateLincheckTest {
         .check(CpuBudgetGateLincheckTest.class);
   }
 
-  private static final class RecordingThreadGroup extends ActorThreadGroup {
+  private static final class LincheckThreadGroup extends RecordingActorThreadGroup {
     private final ConcurrentLinkedQueue<ActorTask> queue;
     private final AtomicLong seq;
     private final AtomicLong lastSubmitSeq = new AtomicLong();
     private final AtomicLong lastWakeSeq = new AtomicLong();
 
-    private RecordingThreadGroup(
+    private LincheckThreadGroup(
         final String name,
-        final ActorScheduler.ActorSchedulerBuilder builder,
         final ConcurrentLinkedQueue<ActorTask> queue,
         final AtomicLong seq) {
-      super(name, 0, builder, "lincheck");
+      super(name);
       this.queue = queue;
       this.seq = seq;
     }
 
     @Override
     public void submit(final ActorTask actorTask) {
+      super.submit(actorTask);
       queue.add(actorTask);
       lastSubmitSeq.accumulateAndGet(seq.incrementAndGet(), Math::max);
     }
 
     @Override
     void wakeAll() {
+      super.wakeAll();
       lastWakeSeq.accumulateAndGet(seq.incrementAndGet(), Math::max);
-    }
-  }
-
-  private static final class PausableActor extends Actor {
-    private PausableActor(final String name) {
-      super(name);
-    }
-  }
-
-  private static final class NonPausableActor extends Actor {
-    private NonPausableActor(final String name) {
-      super(name);
-    }
-
-    @Override
-    protected boolean pausesWhenCpuBudgetExhausted() {
-      return false;
     }
   }
 }

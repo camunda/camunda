@@ -47,7 +47,7 @@ final class ActorSchedulerCpuBudgetTest {
       final var paused = scheduler.submitActor(new Actor() {}, hints);
       final var timerRan = new CompletableFuture<Boolean>();
       final var control =
-          new ControlActor() {
+          new NonPausingActor("control") {
             @Override
             protected void onActorStarted() {
               actor.schedule(
@@ -232,12 +232,5 @@ final class ActorSchedulerCpuBudgetTest {
     }
     assertThat(CompletableFuture.allOf(running.toArray(CompletableFuture[]::new)))
         .succeedsWithin(TIMEOUT);
-  }
-
-  private abstract static class ControlActor extends Actor {
-    @Override
-    protected boolean pausesWhenCpuBudgetExhausted() {
-      return false;
-    }
   }
 }
