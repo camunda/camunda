@@ -14,6 +14,7 @@ import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import io.camunda.zeebe.clusterbehavior.ClusterBehavior.Comparison;
 import io.camunda.zeebe.util.SemanticVersion;
 import java.util.stream.IntStream;
+import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -25,6 +26,27 @@ final class ClusterBehaviorTest {
 
   private static int[] range(final int fromInclusive, final int toExclusive) {
     return IntStream.range(fromInclusive, toExclusive).toArray();
+  }
+
+  private static ClusterBehavior behavior(
+      final int major, final int minor, final int patch, final int... ordinals) {
+    return ClusterBehavior.ofOrdinals(
+        new SemanticVersion(major, minor, patch, null, null), ordinals);
+  }
+
+  private static void assertLowerThan(
+      final SoftAssertions softly,
+      final String description,
+      final ClusterBehavior lower,
+      final ClusterBehavior greater) {
+    softly
+        .assertThat(ClusterBehavior.compare(lower, greater))
+        .as("%s, lower compared with greater", description)
+        .isEqualTo(Comparison.LOWER);
+    softly
+        .assertThat(ClusterBehavior.compare(greater, lower))
+        .as("%s, greater compared with lower", description)
+        .isEqualTo(Comparison.GREATER);
   }
 
   private static int[] concat(final int[] a, final int... b) {
@@ -212,16 +234,24 @@ final class ClusterBehaviorTest {
   }
 
   @Test
-  void shouldIgnoreTheVersionInEqualsAndHashCode() {
+  void shouldNotBeEqualToASetWithADifferentVersion() {
     // when
     final var v1 = ClusterBehavior.ofOrdinals(V1, 0, 2);
     final var v2 = ClusterBehavior.ofOrdinals(V2, 0, 2);
 
     // then
-    assertThat(v1)
-        .as("sets with the same ordinals and different versions")
-        .isEqualTo(v2)
-        .hasSameHashCodeAs(v2);
+    assertThat(v1).as("same ordinals and different versions").isNotEqualTo(v2);
+    assertThat(v2).as("same ordinals and different versions, swapped").isNotEqualTo(v1);
+  }
+
+  @Test
+  void shouldBeEqualToASetWithTheSameVersion() {
+    // when the same ordinals in another order
+    final var a = ClusterBehavior.ofOrdinals(V1, 0, 2);
+    final var b = ClusterBehavior.ofOrdinals(V1, 2, 0);
+
+    // then
+    assertThat(a).as("same ordinals and same version").isEqualTo(b).hasSameHashCodeAs(b);
   }
 
   @Test
@@ -455,16 +485,129 @@ final class ClusterBehaviorTest {
   }
 
   @Test
-  void shouldIgnoreTheVersionInTheComparison() {
-    // given
-    final var v1 = ClusterBehavior.ofOrdinals(V1, 0, 2);
-    final var v2 = ClusterBehavior.ofOrdinals(V2, 0, 2);
+  void shouldOrderBehaviorsWithTheSameSetByVersion() {
+    // given the same set with two versions
+    final var older = ClusterBehavior.ofOrdinals(V1, 0, 2);
+    final var newer = ClusterBehavior.ofOrdinals(V2, 0, 2);
+
+    // when, then
+    assertSoftly(
+        softly -> {
+          softly
+              .assertThat(ClusterBehavior.compare(newer, older))
+              .as("same set, the first version is newer")
+              .isEqualTo(Comparison.GREATER);
+          softly
+              .assertThat(ClusterBehavior.compare(older, newer))
+              .as("same set, the first version is older")
+              .isEqualTo(Comparison.LOWER);
+        });
+  }
+
+  @Test
+  void shouldBeEqualWhenTheSetAndTheVersionAreTheSame() {
+    // given the same ordinals in another order
+    final var a = ClusterBehavior.ofOrdinals(V1, 0, 2);
+    final var b = ClusterBehavior.ofOrdinals(V1, 2, 0);
 
     // when
-    final var comparison = ClusterBehavior.compare(v1, v2);
+    final var comparison = ClusterBehavior.compare(a, b);
 
     // then
-    assertThat(comparison).as("same ordinals with different versions").isEqualTo(Comparison.EQUAL);
+    assertThat(comparison).as("same set and same version").isEqualTo(Comparison.EQUAL);
+  }
+
+  @Test
+  void shouldOrderAKnownVersionAfterAnUnknownVersion() {
+    // given
+    final var unknown = ClusterBehavior.ofOrdinals(ClusterBehavior.UNKNOWN_VERSION, 0, 2);
+    final var known = ClusterBehavior.ofOrdinals(V1, 0, 2);
+
+    // when, then
+    assertSoftly(
+        softly -> {
+          softly
+              .assertThat(ClusterBehavior.compare(known, unknown))
+              .as("same set, only the first version is known")
+              .isEqualTo(Comparison.GREATER);
+          softly
+              .assertThat(ClusterBehavior.compare(unknown, known))
+              .as("same set, only the second version is known")
+              .isEqualTo(Comparison.LOWER);
+          softly
+              .assertThat(ClusterBehavior.compare(unknown, unknown))
+              .as("same set, both versions are unknown")
+              .isEqualTo(Comparison.EQUAL);
+        });
+  }
+
+  @Test
+  void shouldOrderTheEmptyBehaviorBeforeTheOneOfAFreshCluster() {
+    // given a fresh cluster whose version is known and which has no capability, and the empty
+    // behavior with an unknown version
+    final var fresh = ClusterBehavior.of(V1);
+    final var empty = ClusterBehavior.empty();
+
+    // when, then
+    assertSoftly(
+        softly -> {
+          softly
+              .assertThat(ClusterBehavior.compare(fresh, empty))
+              .as("both have no capability, only the first version is known")
+              .isEqualTo(Comparison.GREATER);
+          softly
+              .assertThat(ClusterBehavior.compare(empty, fresh))
+              .as("both have no capability, only the second version is known")
+              .isEqualTo(Comparison.LOWER);
+        });
+  }
+
+  @Test
+  void shouldNotLetTheVersionBreakAnIncomparableTie() {
+    // given sets that each have a capability the other lacks, with different versions
+    final var newer = behavior(8, 13, 0, 1, 2);
+    final var older = behavior(8, 12, 1, 1, 3);
+
+    // when, then
+    assertSoftly(
+        softly -> {
+          softly
+              .assertThat(ClusterBehavior.compare(newer, older))
+              .as("the first has the newer version")
+              .isEqualTo(Comparison.INCOMPARABLE);
+          softly
+              .assertThat(ClusterBehavior.compare(older, newer))
+              .as("the first has the older version")
+              .isEqualTo(Comparison.INCOMPARABLE);
+        });
+  }
+
+  @Test
+  void shouldOrderBehaviorsByTheirSetsAndThenByTheirVersions() {
+    // given the orderings of the proposal, each as an older and a newer behavior
+    final var a1 = behavior(8, 12, 1, 1, 2, 3);
+    final var a2 = behavior(8, 13, 1, 1, 2, 3, 4);
+    final var b1 = behavior(8, 12, 0, 1, 2);
+    final var b2 = behavior(8, 12, 1, 1, 2, 3);
+    final var c1 = behavior(8, 12, 1, 1, 2, 3);
+    final var c2 = behavior(8, 12, 2, 1, 2, 3);
+    final var d1 = behavior(8, 12, 1, 1, 2, 3);
+    final var d2 = behavior(8, 13, 0, 1, 2, 3);
+    // edge case: 8.12.3 has capability 4, which 8.13.0 lacks. An upgrade from 8.13.0 to 8.12.3 is
+    // theoretically possible, and the set decides, so 8.12.3 is greater although its version is
+    // lower
+    final var e1 = behavior(8, 13, 0, 1, 2, 3);
+    final var e2 = behavior(8, 12, 3, 1, 2, 3, 4);
+
+    // when, then
+    assertSoftly(
+        softly -> {
+          assertLowerThan(softly, "a: the set grows with a new minor", a1, a2);
+          assertLowerThan(softly, "b: the set grows with a patch", b1, b2);
+          assertLowerThan(softly, "c: same set, newer patch", c1, c2);
+          assertLowerThan(softly, "d: same set, newer minor", d1, d2);
+          assertLowerThan(softly, "e: the set decides, not the older minor", e1, e2);
+        });
   }
 
   @Test

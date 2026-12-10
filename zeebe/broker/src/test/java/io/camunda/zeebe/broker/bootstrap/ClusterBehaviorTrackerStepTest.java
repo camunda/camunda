@@ -77,11 +77,11 @@ class ClusterBehaviorTrackerStepTest {
       await().until(startupFuture::isDone);
 
       // then
+      final var binaryVersion = VersionUtil.getSemanticVersion().orElseThrow().withoutPreRelease();
       final var tracker = testBrokerStartupContext.getClusterBehaviorTracker();
       assertThat(tracker).isNotNull();
       assertThat(tracker.supported())
-          .isEqualTo(
-              ClusterBehavior.of(ClusterBehavior.UNKNOWN_VERSION, CapabilityCatalog.values()));
+          .isEqualTo(ClusterBehavior.of(binaryVersion, CapabilityCatalog.values()));
     }
 
     @Test
@@ -140,9 +140,6 @@ class ClusterBehaviorTrackerStepTest {
       // then
       final var tracker = testBrokerStartupContext.getClusterBehaviorTracker();
       assertThat(tracker.enabled()).isEqualTo(ClusterBehavior.empty());
-      // equals ignores the behavior version, so this tells the empty set apart from the supported
-      // set while the catalog has no entries
-      assertThat(tracker.enabled().behaviorVersion()).isEqualTo(ClusterBehavior.UNKNOWN_VERSION);
     }
   }
 
