@@ -30,8 +30,16 @@ public sealed class CorruptedJournalException extends UnrecoverableException {
   /** A record the journal should contain reads back as the end of its written data. */
   public static final class MissingRecord extends CorruptedJournalException {
 
-    public MissingRecord(final String message) {
+    private final long index;
+
+    public MissingRecord(final long index, final String message) {
       super(message);
+      this.index = index;
+    }
+
+    /** The index of the record that cannot be read. */
+    public long index() {
+      return index;
     }
   }
 }
