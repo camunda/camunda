@@ -751,6 +751,90 @@ final class LogUploaderTest {
             });
   }
 
+  @Test
+  void shouldReportGapWhenReaderSegmentIsDeletedBeforeCheckingForEntriesToUpload(
+      @TempDir final Path dir) {
+    // given - 1..3 uploaded; a new leader's store recovery races with compaction up to 8, which
+    // deletes the segment its reader then seeks into
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 10; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    defaultUploader(
+            store, journal, FileUploadProgress.open(dir.resolve("p1")), dir, Options.DEFAULT)
+        .uploadUpTo(3L);
+    final var compacted = new AtomicBoolean(false);
+    final var compactingStore =
+        new ForwardingObjectStore(store) {
+          @Override
+          public List<StoredObject> list(
+              final String prefix, final @Nullable String startAfter, final int limit) {
+            if (compacted.compareAndSet(false, true)) {
+              journal.compactBefore(8L);
+            }
+            return super.list(prefix, startAfter, limit);
+          }
+        };
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            compactingStore,
+            () -> new DeletedSegmentReader(journal),
+            FileUploadProgress.open(dir.resolve("p2")),
+            ignored -> {},
+            new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID),
+            () -> 0L,
+            COMPRESSOR,
+            dir.resolve("scratch"),
+            new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
+            Options.DEFAULT);
+
+    // when / then - running out of entries at 4 is no sign of being caught up
+    assertThatThrownBy(() -> uploader.uploadUpTo(10L))
+        .isInstanceOfSatisfying(
+            UploadGapException.class,
+            gap -> {
+              assertThat(gap.expectedNextIndex()).isEqualTo(4L);
+              assertThat(gap.journalFirstIndex()).isEqualTo(8L);
+            });
+  }
+
+  @Test
+  void shouldReportGapWhenReaderSegmentIsDeletedAfterUploadingObject(@TempDir final Path dir) {
+    // given - the journal is compacted up to 6 while the first segment is written, deleting the
+    // segment the reader then seeks into for the next object
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 10; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L, 200);
+    }
+    final var progress = FileUploadProgress.open(dir.resolve("progress"));
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            compactingOnFirstSegmentWrite(journal, 6L),
+            () -> new DeletedSegmentReader(journal),
+            progress,
+            ignored -> {},
+            new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID),
+            () -> 0L,
+            COMPRESSOR,
+            dir.resolve("scratch"),
+            new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
+            Options.DEFAULT.withMaxObjectBytes(300));
+
+    // when / then - the entries removed after the first object surface as a gap
+    assertThatThrownBy(() -> uploader.uploadUpTo(10L))
+        .isInstanceOfSatisfying(
+            UploadGapException.class,
+            gap -> {
+              final long uploadedIndex = progress.current().orElseThrow().index();
+              assertThat(uploadedIndex).isLessThan(5L);
+              assertThat(gap.expectedNextIndex()).isEqualTo(uploadedIndex + 1L);
+              assertThat(gap.journalFirstIndex()).isEqualTo(6L);
+            });
+  }
+
   /**
    * Returns a store that compacts {@code journal} up to {@code newFirstIndex} on a segment write.
    */
@@ -2388,6 +2472,83 @@ final class LogUploaderTest {
     }
   }
 
+  /**
+   * Models a reader whose segment compaction deleted right after it sought into it: seeking to a
+   * compacted index still lands on it, but there is no next entry until it seeks to the head.
+   */
+  private static final class DeletedSegmentReader extends ForwardingJournalReader {
+    private static final long NONE = -1L;
+    private final FakeJournal journal;
+    private long deletedIndex = NONE;
+
+    DeletedSegmentReader(final FakeJournal journal) {
+      super(journal.openReader());
+      this.journal = journal;
+    }
+
+    @Override
+    public long seek(final long index) {
+      if (index < journal.firstIndex()) {
+        deletedIndex = index;
+        return index;
+      }
+      deletedIndex = NONE;
+      return super.seek(index);
+    }
+
+    @Override
+    public long seekToFirst() {
+      deletedIndex = NONE;
+      return super.seekToFirst();
+    }
+
+    @Override
+    public long seekToLast() {
+      deletedIndex = NONE;
+      return super.seekToLast();
+    }
+
+    @Override
+    public long seekToAsqn(final long asqn) {
+      deletedIndex = NONE;
+      return super.seekToAsqn(asqn);
+    }
+
+    @Override
+    public long seekToAsqn(final long asqn, final long indexUpperBound) {
+      deletedIndex = NONE;
+      return super.seekToAsqn(asqn, indexUpperBound);
+    }
+
+    @Override
+    public long getNextIndex() {
+      return deletedIndex != NONE ? deletedIndex : super.getNextIndex();
+    }
+
+    @Override
+    public long bytesUntilEnd() {
+      return deletedIndex != NONE ? 0L : super.bytesUntilEnd();
+    }
+
+    @Override
+    public long bytesUntilIndex(final long inclusiveEndIndex) {
+      return deletedIndex != NONE ? 0L : super.bytesUntilIndex(inclusiveEndIndex);
+    }
+
+    @Override
+    public boolean hasNext() {
+      return deletedIndex == NONE && super.hasNext();
+    }
+
+    @Override
+    public JournalRecord next() {
+      if (deletedIndex != NONE) {
+        throw new NoSuchElementException("Segment of index " + deletedIndex + " was deleted");
+      }
+      return super.next();
+    }
+  }
+
   /** Lightweight in-memory journal producing real SBE-encoded Raft/RecordData entries. */
   private static final class FakeJournal {
     private final TreeMap<Long, BackupSegmentEntry> entries = new TreeMap<>();
@@ -2415,6 +2576,10 @@ final class LogUploaderTest {
 
     int entrySize(final long index) {
       return entries.get(index).serializedRecord().capacity();
+    }
+
+    long firstIndex() {
+      return entries.isEmpty() ? firstIndex : entries.firstKey();
     }
 
     JournalReader openReader() {

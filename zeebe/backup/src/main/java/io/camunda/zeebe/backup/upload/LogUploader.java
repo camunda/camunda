@@ -311,7 +311,7 @@ public final class LogUploader {
       seekExactly(reader, nextIndexToUpload);
       if (!journalHasEntries
           || nextIndexToUpload > targetIndex
-          || !reader.hasNext()
+          || !hasEntryAt(reader, nextIndexToUpload)
           || reader.getNextIndex() > targetIndex) {
         return new UploadResult.UpToDate(start.resumeAfterIndex());
       }
@@ -327,7 +327,7 @@ public final class LogUploader {
       long totalCompressedBytes = 0L;
       UploadedPosition latestUploaded = null;
 
-      while (reader.hasNext() && reader.getNextIndex() <= targetIndex) {
+      while (hasEntryAt(reader, lastUploadedIndex + 1L) && reader.getNextIndex() <= targetIndex) {
         final ChunkResult chunk =
             stageAndUploadChunk(
                 reader,
@@ -767,6 +767,22 @@ public final class LogUploader {
     if (nextIndex > index) {
       throw new JournalHeadMovedException(index, nextIndex);
     }
+  }
+
+  /**
+   * Returns whether the reader, positioned at {@code index}, has an entry to read. A reader whose
+   * segment compaction deleted after seeking has no next entry either, so running out of entries
+   * only means the upload is caught up if the journal head has not moved past {@code index}.
+   */
+  private static boolean hasEntryAt(final JournalReader reader, final long index) {
+    if (reader.hasNext()) {
+      return true;
+    }
+    final long firstIndex = reader.seekToFirst();
+    if (firstIndex > index) {
+      throw new JournalHeadMovedException(index, firstIndex);
+    }
+    return false;
   }
 
   private ChunkResult stageAndUploadChunk(
