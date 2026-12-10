@@ -135,6 +135,10 @@ public final class ClusterRestore {
     final Map<String, Integer> restoredPartitionCounts = new HashMap<>();
     final var wholeCluster = partitionRestoresPerTenant.keySet().containsAll(targets.keySet());
     final var recreateTopology = shouldRewriteTopologyFile(targetDataPolicy, wholeCluster);
+    // The brokers start the partitions from a recreated topology. A kept topology can hold other
+    // members, for example after a membership change.
+    final var raftMembersSource =
+        recreateTopology ? RaftMembersSource.TARGET_TOPOLOGY : RaftMembersSource.BACKED_UP_LOG;
     // A recreated topology places the partitions of the backups, so their data has to be restored
     // to the brokers it places them on; otherwise the existing placement of the configuration holds
     final var placementPartitionCounts =
@@ -169,7 +173,8 @@ public final class ClusterRestore {
                     placementPartitionCounts,
                     physicalTenantId),
                 target.backupStore().get(),
-                meterRegistry)) {
+                meterRegistry,
+                raftMembersSource)) {
           manager.restore(entry.getValue(), validateConfig);
           restoredPartitionCounts.put(physicalTenantId, entry.getValue().size());
         }
