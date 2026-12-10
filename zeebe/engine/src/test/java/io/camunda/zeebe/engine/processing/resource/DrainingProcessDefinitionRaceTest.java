@@ -80,6 +80,30 @@ public class DrainingProcessDefinitionRaceTest {
                 .exists())
         .describedAs("an instance whose creation was accepted must be activated")
         .isTrue();
+
+    // when - the original instance completes
+    engine.job().ofInstance(runningInstanceKey).withType(JOB_TYPE).complete();
+
+    // then - the definition stays draining while the accepted instance is still running
+    assertThat(
+            RecordingExporter.<Boolean>expectNoMatchingRecords(
+                records ->
+                    RecordingExporter.processRecords()
+                        .withIntent(ProcessIntent.DELETED)
+                        .withProcessDefinitionKey(processDefinitionKey)
+                        .exists()))
+        .isFalse();
+
+    // when - the accepted instance completes
+    engine.job().ofInstance(createdInstanceKey).withType(JOB_TYPE).complete();
+
+    // then - the drain finishes and the definition is deleted
+    assertThat(
+            RecordingExporter.processRecords()
+                .withIntent(ProcessIntent.DELETED)
+                .withProcessDefinitionKey(processDefinitionKey)
+                .exists())
+        .isTrue();
   }
 
   @Test
