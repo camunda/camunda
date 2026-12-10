@@ -9,6 +9,9 @@ package io.camunda.zeebe.backup.filesystem;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mockStatic;
 
 import io.atomix.cluster.BrokerMemberId;
 import io.camunda.zeebe.backup.api.Backup;
@@ -108,6 +111,30 @@ class ManifestManagerTest {
     assertThat(manifestPath).hasBinaryContent(olderBrokerContent);
     try (final var files = Files.list(manifestPath.getParent())) {
       assertThat(files.map(path -> path.getFileName().toString())).containsExactly("manifest.json");
+    }
+  }
+
+  @Test
+  void shouldFailToCreateManifestWithoutHardLinksInsteadOfWritingItInPlace() throws IOException {
+    // given - a file system that cannot hard-link the written manifest into place
+    final var manifestDirectory = tempDir.resolve("0/42/1337");
+    try (final var files = mockStatic(Files.class, CALLS_REAL_METHODS)) {
+      files
+          .when(() -> Files.createLink(any(), any()))
+          .thenThrow(new UnsupportedOperationException("hard links"));
+
+      // when / then
+      assertThatThrownBy(this::createInitialManifest)
+          .isInstanceOf(UncheckedIOException.class)
+          .hasMessageContaining("Unable to write manifest")
+          .rootCause()
+          .isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    // then - neither a manifest that readers could see partially written nor the temporary file
+    // is left behind
+    try (final var remaining = Files.list(manifestDirectory)) {
+      assertThat(remaining).isEmpty();
     }
   }
 

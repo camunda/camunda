@@ -33,7 +33,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.channels.FileChannel;
 import java.nio.file.FileAlreadyExistsException;
-import java.nio.file.FileSystemException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
@@ -88,8 +87,8 @@ public final class ManifestManager {
    * Brokers that predate the partition lock create manifests without taking it, so checking for an
    * existing manifest and publishing this one must be a single filesystem operation: the fully
    * written temporary file is hard-linked to the manifest path, which fails if a manifest exists.
-   * Where hard links are not supported, the manifest is created in place with {@code CREATE_NEW}:
-   * still create-only, but readers may observe a partially written manifest, as with older brokers.
+   * Where hard links are not supported, creating the manifest fails rather than exposing a
+   * partially written manifest to readers.
    */
   private void writeNewManifest(final Manifest manifest) {
     final var path = manifestPath(manifest);
@@ -101,11 +100,11 @@ public final class ManifestManager {
       Files.write(temporary, content, StandardOpenOption.CREATE_NEW, StandardOpenOption.SYNC);
       try {
         Files.createLink(path, temporary);
-      } catch (final FileAlreadyExistsException e) {
-        throw e;
-      } catch (final UnsupportedOperationException | FileSystemException e) {
-        LOGGER.debug("Cannot hard-link manifest {}, creating it in place", path, e);
-        Files.write(path, content, StandardOpenOption.CREATE_NEW, StandardOpenOption.SYNC);
+      } catch (final UnsupportedOperationException e) {
+        throw new IOException(
+            "Cannot create manifest %s: the file system does not support hard links"
+                .formatted(path),
+            e);
       }
       FileUtil.flushDirectory(directory);
     } catch (final FileAlreadyExistsException e) {
