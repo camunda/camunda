@@ -54,14 +54,14 @@ public class ProcessZeebeRecordProcessor {
 
   public void processDeploymentRecord(final Record record, final BatchRequest batchRequest)
       throws PersistenceException {
-    final Process process = (Process) record.getValue();
+    final var intent = record.getIntent();
     // DELETED is written per partition; FULLY_DELETED once the definition is gone on all of them.
-    if (record.getIntent() == ProcessIntent.CREATED) {
-      persistProcess(process, batchRequest);
-    } else if (record.getIntent() == ProcessIntent.DRAINING) {
-      updateState(process, ProcessDefinitionState.DRAINING, batchRequest);
-    } else if (record.getIntent() == ProcessIntent.FULLY_DELETED) {
-      updateState(process, ProcessDefinitionState.DELETED, batchRequest);
+    if (intent == ProcessIntent.CREATED) {
+      persistProcess((Process) record.getValue(), batchRequest);
+    } else if (intent == ProcessIntent.DRAINING) {
+      updateState((Process) record.getValue(), ProcessDefinitionState.DRAINING, batchRequest);
+    } else if (intent == ProcessIntent.FULLY_DELETED) {
+      updateState((Process) record.getValue(), ProcessDefinitionState.DELETED, batchRequest);
     }
   }
 

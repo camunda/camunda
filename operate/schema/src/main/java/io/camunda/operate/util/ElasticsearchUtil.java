@@ -392,7 +392,7 @@ public abstract class ElasticsearchUtil {
 
   // Operate's delete operation removes the process before its state change is imported
   private static boolean isMissingProcess(final BulkItemResponse responseItem) {
-    return responseItem.getIndex().contains("-" + ProcessIndex.INDEX_NAME + "-")
+    return ProcessIndex.isProcessIndex(responseItem.getIndex())
         && responseItem.getFailure().getStatus().equals(RestStatus.NOT_FOUND)
         && responseItem.getFailure().getMessage().contains("document_missing_exception");
   }

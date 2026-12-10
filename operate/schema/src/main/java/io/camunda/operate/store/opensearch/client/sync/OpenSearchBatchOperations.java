@@ -65,7 +65,7 @@ public class OpenSearchBatchOperations extends OpenSearchSyncOperation {
 
   // Operate's delete operation removes the process before its state change is imported
   private static boolean isMissingProcess(final BulkResponseItem responseItem) {
-    return responseItem.index().contains("-" + ProcessIndex.INDEX_NAME + "-")
+    return ProcessIndex.isProcessIndex(responseItem.index())
         && responseItem.status() == 404
         && "document_missing_exception".equals(responseItem.error().type());
   }

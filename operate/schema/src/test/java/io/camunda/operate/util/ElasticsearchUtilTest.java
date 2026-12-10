@@ -8,6 +8,7 @@
 package io.camunda.operate.util;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
@@ -16,18 +17,26 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.camunda.operate.exceptions.PersistenceException;
 import io.camunda.operate.schema.templates.TemplateDescriptor;
 import io.camunda.operate.util.ElasticsearchUtil.QueryType;
 import java.io.IOException;
 import java.util.Map;
 import org.apache.lucene.search.TotalHits;
+import org.elasticsearch.ElasticsearchException;
+import org.elasticsearch.action.DocWriteRequest.OpType;
+import org.elasticsearch.action.bulk.BulkItemResponse;
+import org.elasticsearch.action.bulk.BulkRequest;
+import org.elasticsearch.action.bulk.BulkResponse;
 import org.elasticsearch.action.get.GetRequest;
 import org.elasticsearch.action.get.GetResponse;
 import org.elasticsearch.action.search.ClearScrollRequest;
 import org.elasticsearch.action.search.SearchRequest;
 import org.elasticsearch.action.search.SearchResponse;
 import org.elasticsearch.action.search.SearchScrollRequest;
+import org.elasticsearch.action.update.UpdateRequest;
 import org.elasticsearch.client.RestHighLevelClient;
+import org.elasticsearch.rest.RestStatus;
 import org.elasticsearch.search.SearchHit;
 import org.elasticsearch.search.SearchHits;
 import org.junit.jupiter.api.BeforeEach;
@@ -202,6 +211,49 @@ class ElasticsearchUtilTest {
         ArgumentCaptor.forClass(ClearScrollRequest.class);
     verify(esClient).clearScroll(clearCaptor.capture(), any());
     assertThat(clearCaptor.getValue().getScrollIds()).containsExactly("scroll-id-2");
+  }
+
+  @Test
+  void shouldIgnoreMissingProcessDocument() throws IOException {
+    // given
+    givenBulkFailsWithDocumentMissing("acme-process-process-8.3.0_");
+
+    // when / then
+    assertThatCode(
+            () ->
+                ElasticsearchUtil.processBulkRequest(
+                    esClient, bulkUpdate("acme-process-process-8.3.0_"), Long.MAX_VALUE))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
+  void shouldFailOnMissingDocumentOfOtherIndexWhenPrefixContainsProcess() throws IOException {
+    // given
+    givenBulkFailsWithDocumentMissing("acme-process-list-view-8.3.0_");
+
+    // when / then
+    assertThatThrownBy(
+            () ->
+                ElasticsearchUtil.processBulkRequest(
+                    esClient, bulkUpdate("acme-process-list-view-8.3.0_"), Long.MAX_VALUE))
+        .isInstanceOf(PersistenceException.class);
+  }
+
+  private BulkRequest bulkUpdate(final String index) {
+    return new BulkRequest().add(new UpdateRequest(index, DOC_ID).doc(Map.of("state", "DRAINING")));
+  }
+
+  private void givenBulkFailsWithDocumentMissing(final String index) throws IOException {
+    // shaped like a parsed server response, which carries the error type in the message
+    final var cause =
+        new ElasticsearchException(
+            "Elasticsearch exception [type=document_missing_exception, reason=[123]: document missing]");
+    final var failure =
+        new BulkItemResponse.Failure(index, "_doc", DOC_ID, cause, RestStatus.NOT_FOUND);
+    when(esClient.bulk(any(BulkRequest.class), any()))
+        .thenReturn(
+            new BulkResponse(
+                new BulkItemResponse[] {BulkItemResponse.failure(0, OpType.UPDATE, failure)}, 1));
   }
 
   private void givenSearchReturns(final SearchHit... hits) throws IOException {
