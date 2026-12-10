@@ -169,5 +169,8 @@ public interface MutableProcessingState extends ProcessingState {
   @Override
   MutableCaseState getCaseState();
 
+  @Override
+  MutableStorageOrdinalManagementState getStorageOrdinalManagementState();
+
   KeyGenerator getKeyGenerator();
 }
