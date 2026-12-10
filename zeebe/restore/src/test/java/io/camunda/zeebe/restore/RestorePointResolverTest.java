@@ -21,12 +21,17 @@ import io.camunda.zeebe.backup.upload.HistorySupplier.HistoryInfo;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import io.camunda.zeebe.restore.RestoreFailure.Reason;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.AbstractList;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.RandomAccess;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
@@ -1350,6 +1355,89 @@ final class RestorePointResolverTest {
         .hasMessageContaining("the exporter position 150 is not covered by the first remaining");
   }
 
+  @Test
+  void shouldRestoreMarkersOnlyFromTheRangeTheyFollowABackupIn() {
+    // given - after a verified gap, the second range starts from a backup sharing the first range's
+    // old snapshot, so its log also holds marker 2, which has no backup before it in that range
+    final var backup1 = entry(1, 100, day(1), CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(1));
+    final var marker2 = entry(2, 150, day(2), CheckpointType.MARKER, OptionalLong.empty());
+    final var backup3 =
+        entry(3, 200, day(3), CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(101));
+    final var backup4 = entry(4, 300, day(4), CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(1));
+    final var marker5 = entry(5, 350, day(5), CheckpointType.MARKER, OptionalLong.empty());
+    final var backup6 =
+        entry(6, 400, day(6), CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(301));
+    final var meta =
+        metadata(
+            1,
+            List.of(backup1, marker2, backup3, backup4, marker5, backup6),
+            List.of(new RangeEntry(1, 3), new RangeEntry(4, 6)));
+
+    // when
+    final var toMarker2 = RestorePointResolver.resolve(List.of(meta), null, day(2), null);
+    final var toMarker5 = RestorePointResolver.resolve(List.of(meta), null, day(5), null);
+
+    // then - each marker is restored from the backups of the range it follows a backup in
+    assertThat(toMarker2.globalCheckpointId()).isEqualTo(2);
+    assertThat(toMarker2.partitions().get(1).backupIds()).containsExactly(1L, 3L);
+    assertThat(toMarker2.partitions().get(1).checkpointPosition()).hasValue(150);
+    assertThat(toMarker5.globalCheckpointId()).isEqualTo(5);
+    assertThat(toMarker5.partitions().get(1).backupIds()).containsExactly(4L, 6L);
+    assertThat(toMarker5.partitions().get(1).checkpointPosition()).hasValue(350);
+  }
+
+  @Test
+  void shouldReadCheckpointsLinearlyWhenManyRangesShareAnOldSnapshot() {
+    // given - 500 ranges after verified gaps, each of a backup sharing the old snapshot at
+    // position 1, two markers, and a backup continuing it, so every range's log holds every
+    // earlier checkpoint
+    final int rangeCount = 500;
+    final List<CheckpointEntry> entries = new ArrayList<>();
+    final List<RangeEntry> ranges = new ArrayList<>();
+    for (int range = 0; range < rangeCount; range++) {
+      final long first = 4L * range + 1;
+      entries.add(
+          entry(
+              first, first * 10, day(first), CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(1)));
+      entries.add(
+          entry(
+              first + 1,
+              (first + 1) * 10,
+              day(first + 1),
+              CheckpointType.MARKER,
+              OptionalLong.empty()));
+      entries.add(
+          entry(
+              first + 2,
+              (first + 2) * 10,
+              day(first + 2),
+              CheckpointType.MARKER,
+              OptionalLong.empty()));
+      entries.add(
+          entry(
+              first + 3,
+              (first + 3) * 10,
+              day(first + 3),
+              CheckpointType.SCHEDULED_BACKUP,
+              OptionalLong.of(first * 10 + 1)));
+      ranges.add(new RangeEntry(first, first + 3));
+    }
+    final var checkpoints = new CountingCheckpoints(entries);
+    final var meta = metadata(1, checkpoints, ranges);
+
+    // when
+    final var result = RestorePointResolver.resolve(List.of(meta), null, null, null);
+
+    // then - each range reads only its own checkpoints, far fewer than every checkpoint per range
+    assertThat(result.globalCheckpointId()).isEqualTo(2_000);
+    assertThat(result.partitions().get(1).backupIds()).containsExactly(1_997L, 2_000L);
+    assertThat(checkpoints.reads()).isLessThan(rangeCount * entries.size() / 10);
+  }
+
+  private static Instant day(final long day) {
+    return Instant.parse("2025-01-01T00:00:00Z").plus(Duration.ofDays(day));
+  }
+
   private static CheckpointEntry entry(
       final long id,
       final long position,
@@ -1376,5 +1464,32 @@ final class RestorePointResolverTest {
       final List<CheckpointEntry> checkpoints,
       final List<RangeEntry> ranges) {
     return new BackupMetadata(1, partitionId, Instant.EPOCH, checkpoints, ranges);
+  }
+
+  /** The checkpoints of a partition, counting how often an entry is read. */
+  private static final class CountingCheckpoints extends AbstractList<CheckpointEntry>
+      implements RandomAccess {
+
+    private final List<CheckpointEntry> checkpoints;
+    private final AtomicInteger reads = new AtomicInteger();
+
+    private CountingCheckpoints(final List<CheckpointEntry> checkpoints) {
+      this.checkpoints = checkpoints;
+    }
+
+    int reads() {
+      return reads.get();
+    }
+
+    @Override
+    public CheckpointEntry get(final int index) {
+      reads.incrementAndGet();
+      return checkpoints.get(index);
+    }
+
+    @Override
+    public int size() {
+      return checkpoints.size();
+    }
   }
 }
