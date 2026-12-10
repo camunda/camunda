@@ -202,6 +202,52 @@ class SegmentedJournalReader implements JournalReader {
   }
 
   @Override
+  public long bytesUntilIndex(final long inclusiveEndIndex) {
+    if (inclusiveEndIndex == Long.MAX_VALUE) {
+      return bytesUntilEnd();
+    }
+    final var stamp = journal.acquireReadlock();
+    try {
+      if (getNextIndex() > inclusiveEndIndex || !currentSegment.isOpen()) {
+        return 0L;
+      }
+      long bytes = 0L;
+      Segment segment = currentSegment;
+      long startOffset = currentReader.getOffsetInSegment();
+      while (segment != null) {
+        final Segment next = journal.getNextSegment(segment.index());
+        if (next != null && next.index() <= inclusiveEndIndex) {
+          bytes += Math.max(0L, (long) segment.appendedBytes() - startOffset);
+          segment = next;
+          startOffset = 0L;
+        } else {
+          final long endOffset = offsetAfterIndex(segment, inclusiveEndIndex);
+          bytes += Math.max(0L, endOffset - startOffset);
+          break;
+        }
+      }
+      return Math.max(0L, bytes);
+    } finally {
+      journal.releaseReadlock(stamp);
+    }
+  }
+
+  /**
+   * Returns the offset right after the record with {@code inclusiveEndIndex} in {@code segment}.
+   * The segment's appended bytes are no shortcut: a concurrent append can advance them before the
+   * last index.
+   */
+  private static long offsetAfterIndex(final Segment segment, final long inclusiveEndIndex) {
+    final SegmentReader probe = segment.createReader();
+    try {
+      probe.seek(inclusiveEndIndex + 1L);
+      return probe.getOffsetInSegment();
+    } finally {
+      probe.close();
+    }
+  }
+
+  @Override
   public void close() {
     currentReader.close();
     journal.closeReader(this);

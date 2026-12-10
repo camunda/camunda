@@ -276,6 +276,56 @@ class SegmentedJournalReaderTest {
     assertThat(reader.bytesUntilEnd()).isEqualTo((long) (total - seekIndex + 1) * entrySize);
   }
 
+  @Test
+  void shouldCountBytesUntilIndexWithinSegment() {
+    // given
+    final int entrySize = FrameUtil.getLength() + getSerializedSize(data);
+    for (int i = 1; i <= ENTRIES_PER_SEGMENT; i++) {
+      journal.append(i, recordDataWriter);
+    }
+    reader.seek(2);
+
+    // when
+    final long bytes = reader.bytesUntilIndex(3);
+
+    // then
+    assertThat(bytes).isEqualTo(2L * entrySize);
+  }
+
+  @Test
+  void shouldCountBytesUntilIndexAcrossSegmentsIgnoringLaterRecords() {
+    // given
+    final int entrySize = FrameUtil.getLength() + getSerializedSize(data);
+    final int total = ENTRIES_PER_SEGMENT * 3;
+    for (int i = 1; i <= total; i++) {
+      journal.append(i, recordDataWriter);
+    }
+    reader.seek(2);
+    final long endIndex = ENTRIES_PER_SEGMENT * 2L + 1L;
+
+    // when
+    final long bytes = reader.bytesUntilIndex(endIndex);
+
+    // then
+    assertThat(bytes).isEqualTo((endIndex - 1L) * entrySize);
+    assertThat(reader.bytesUntilIndex(Long.MAX_VALUE)).isEqualTo(reader.bytesUntilEnd());
+  }
+
+  @Test
+  void shouldReturnZeroBytesUntilIndexWhenReaderIsPastIt() {
+    // given
+    for (int i = 1; i <= ENTRIES_PER_SEGMENT; i++) {
+      journal.append(i, recordDataWriter);
+    }
+    reader.seek(3);
+
+    // when
+    final long bytes = reader.bytesUntilIndex(2);
+
+    // then
+    assertThat(bytes).isZero();
+  }
+
   private int getSerializedSize(final DirectBuffer data) {
     final var record = new RecordData(Long.MAX_VALUE, Long.MAX_VALUE, data);
     final var serializer = new SBESerializer();
