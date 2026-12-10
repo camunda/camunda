@@ -13,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.camunda.optimize.dto.optimize.access.GroupDto;
 import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
+import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
 import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.service.exceptions.conflict.OptimizeConflictException;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
@@ -75,6 +76,21 @@ class GroupAdminServiceTest {
   }
 
   @Test
+  void shouldNotInheritTheRoleMembershipsLeftBehindByADeletedGroupWithTheSameId() {
+    // given a role membership that outlived its group, as one racing the group's deletion can
+    service.createGroup(new GroupDto("devs", "Devs", null));
+    roles.upsert(new RoleDto("ops", "Ops", null));
+    roles.addMember("ops", new RoleMemberDto(EntityType.GROUP, "devs"));
+    groups.delete("devs");
+
+    // when
+    service.createGroup(new GroupDto("devs", "Devs", null));
+
+    // then
+    assertThat(roles.getMembers("ops")).isEmpty();
+  }
+
+  @Test
   void shouldKeepTheGrantsOfAnExistingGroupWhenCreatingItAgain() {
     // given
     service.createGroup(new GroupDto("devs", "Devs", null));
@@ -96,8 +112,7 @@ class GroupAdminServiceTest {
     service.addMember("devs", EntityType.USER, "alice");
     authorizationService.grant(AuthorizationOwnerType.GROUP, "devs", "optimize");
     roles.upsert(new RoleDto("ops", "Ops", null));
-    roles.addMember(
-        "ops", new io.camunda.optimize.dto.optimize.access.RoleMemberDto(EntityType.GROUP, "devs"));
+    roles.addMember("ops", new RoleMemberDto(EntityType.GROUP, "devs"));
 
     // when
     service.deleteGroup("devs");

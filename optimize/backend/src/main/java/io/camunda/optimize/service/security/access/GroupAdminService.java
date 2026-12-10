@@ -69,6 +69,7 @@ public class GroupAdminService {
       throw new OptimizeConflictException("Group '" + group.groupId() + "' already exists");
     }
     authorizationAdminService.deleteAllOf(AuthorizationOwnerType.GROUP, group.groupId());
+    removeRoleMemberships(group.groupId());
     if (!groupRepository.insertIfAbsent(group)) {
       throw new OptimizeConflictException("Group '" + group.groupId() + "' already exists");
     }
@@ -83,12 +84,16 @@ public class GroupAdminService {
     getGroup(groupId);
     adminHolders.requireOtherHolderWhenDeleting(EntityType.GROUP, groupId);
     authorizationAdminService.deleteAllOf(AuthorizationOwnerType.GROUP, groupId);
+    removeRoleMemberships(groupId);
+    groupRepository.delete(groupId);
+  }
+
+  private void removeRoleMemberships(final String groupId) {
     roleRepository
         .getRoleIdsOfMembers(EntityType.GROUP, List.of(groupId))
         .forEach(
             roleId ->
                 roleRepository.removeMember(roleId, new RoleMemberDto(EntityType.GROUP, groupId)));
-    groupRepository.delete(groupId);
   }
 
   public List<GroupMemberDto> getMembers(final String groupId) {
