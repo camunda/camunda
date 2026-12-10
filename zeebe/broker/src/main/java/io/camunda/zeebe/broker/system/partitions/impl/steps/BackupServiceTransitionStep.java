@@ -36,9 +36,11 @@ import io.micrometer.core.instrument.Tags;
 import java.time.InstantSource;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -271,11 +273,15 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
   /**
    * Creates the partition's single {@link BackupFormatGate}: new backups use the streaming layout
    * only while this leader runs continuous log uploads and every broker supports the layout. The
-   * checkpoint snapshot reservation and the backup service share it, so both make the same choice.
+   * checkpoint snapshot reservation and the backup service share it, so both make the same choice,
+   * and it remembers the broker versions it observed across the partition's leader transitions.
    */
   public static BackupFormatGate streamingBackupFormatGate(
       final PartitionTransitionContext context) {
-    return () -> context.getLogUploadService() != null && clusterSupportsStreamingBackups(context);
+    final Map<MemberId, String> observedVersions = new ConcurrentHashMap<>();
+    return () ->
+        context.getLogUploadService() != null
+            && clusterSupportsStreamingBackups(context, observedVersions);
   }
 
   /**
@@ -284,10 +290,17 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
    * semantics and ignore {@code CheckpointRecord.contiguousWithBackupPosition}, and the backup
    * format must not change before every broker is upgraded. Streaming layout therefore stays
    * inactive unless every broker of the cluster configuration that has not left the cluster, and
-   * every replica of this partition, is live in the topology with a version that supports it. An
-   * unknown configuration, an offline broker, or an unknown version keeps the gate closed.
+   * every replica of this partition, supports it. An unknown configuration keeps the gate closed.
+   *
+   * <p>A broker's version is the one it reports in the live topology, recorded in {@code
+   * observedVersions}, or else the one recorded when it was last live: a verified upgrade does not
+   * end with an outage, so an offline upgraded broker keeps the gate open. A broker never observed
+   * live keeps it closed, and brokers that are no longer configured, for example because they left
+   * the cluster, are forgotten, so a broker re-added under the same ID must report its version
+   * again.
    */
-  static boolean clusterSupportsStreamingBackups(final PartitionTransitionContext context) {
+  static boolean clusterSupportsStreamingBackups(
+      final PartitionTransitionContext context, final Map<MemberId, String> observedVersions) {
     final var brokerClient = context.getBrokerClient();
     final var topologyManager = brokerClient != null ? brokerClient.getTopologyManager() : null;
     final var configuration =
@@ -317,16 +330,27 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
     final Set<String> groups = new LinkedHashSet<>();
     groups.add(context.partitionId().group());
     groups.addAll(configuration.partitionGroups().keySet());
+    observedVersions.keySet().retainAll(brokers);
+    @Nullable MemberId unsupportedBroker = null;
+    @Nullable String unsupportedVersion = null;
     for (final var broker : brokers) {
-      final var version = liveBrokerVersion(topologyManager, groups, broker);
-      if (!supportsStreamingBackups(version)) {
-        LOG.debug(
-            "Deferring streaming backup layout on partition {}: broker {} reports version {}",
-            context.getPartitionId(),
-            broker,
-            version);
-        return false;
+      final var liveVersion = liveBrokerVersion(topologyManager, groups, broker);
+      if (liveVersion != null) {
+        observedVersions.put(broker, liveVersion);
       }
+      final var version = liveVersion != null ? liveVersion : observedVersions.get(broker);
+      if (unsupportedBroker == null && !supportsStreamingBackups(version)) {
+        unsupportedBroker = broker;
+        unsupportedVersion = version;
+      }
+    }
+    if (unsupportedBroker != null) {
+      LOG.debug(
+          "Deferring streaming backup layout on partition {}: broker {} reports version {}",
+          context.getPartitionId(),
+          unsupportedBroker,
+          unsupportedVersion);
+      return false;
     }
     return true;
   }

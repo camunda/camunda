@@ -59,10 +59,12 @@ import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
@@ -98,6 +100,7 @@ class BackupServiceTransitionStepTest {
 
   @Mock RaftPartition raftPartition;
   BackupServiceTransitionStep step;
+  final Map<MemberId, String> observedVersions = new ConcurrentHashMap<>();
 
   @BeforeEach
   void setup() {
@@ -233,13 +236,15 @@ class BackupServiceTransitionStepTest {
     transitionContext.setBrokerClient(null);
 
     // when / then
-    assertThat(BackupServiceTransitionStep.clusterSupportsStreamingBackups(transitionContext))
+    assertThat(
+            BackupServiceTransitionStep.clusterSupportsStreamingBackups(
+                transitionContext, observedVersions))
         .isFalse();
   }
 
   @Test
   void shouldKeepStreamingGateClosedUntilEveryConfiguredReplicaReportsSupportedVersion() {
-    // given - replicas 1 and 2 are configured; replica 2 is offline and absent from the topology
+    // given - replicas 1 and 2 are configured; replica 2 was never seen live in the topology
     final var topology = givenTopology();
     final var replica1 = BrokerMemberId.from(MemberId.from("1"));
     final var replica2 = BrokerMemberId.from(MemberId.from("2"));
@@ -247,17 +252,23 @@ class BackupServiceTransitionStepTest {
     when(topology.getBrokerVersion(replica2)).thenReturn(null);
 
     // when / then
-    assertThat(BackupServiceTransitionStep.clusterSupportsStreamingBackups(transitionContext))
+    assertThat(
+            BackupServiceTransitionStep.clusterSupportsStreamingBackups(
+                transitionContext, observedVersions))
         .isFalse();
 
     // when - replica 2 comes back on a version without the new confirmation semantics
     when(topology.getBrokerVersion(replica2)).thenReturn("8.11.0-alpha2");
-    assertThat(BackupServiceTransitionStep.clusterSupportsStreamingBackups(transitionContext))
+    assertThat(
+            BackupServiceTransitionStep.clusterSupportsStreamingBackups(
+                transitionContext, observedVersions))
         .isFalse();
 
     // when - every configured replica supports streaming backups
     when(topology.getBrokerVersion(replica2)).thenReturn("8.11.0");
-    assertThat(BackupServiceTransitionStep.clusterSupportsStreamingBackups(transitionContext))
+    assertThat(
+            BackupServiceTransitionStep.clusterSupportsStreamingBackups(
+                transitionContext, observedVersions))
         .isTrue();
   }
 
@@ -272,17 +283,95 @@ class BackupServiceTransitionStepTest {
     when(topology.getBrokerVersion(broker2)).thenReturn("8.10.0");
 
     // when / then
-    assertThat(BackupServiceTransitionStep.clusterSupportsStreamingBackups(transitionContext))
+    assertThat(
+            BackupServiceTransitionStep.clusterSupportsStreamingBackups(
+                transitionContext, observedVersions))
         .isFalse();
 
-    // when - broker 2 is offline
+    // when - broker 2 goes offline, last seen on an unsupported version
     when(topology.getBrokerVersion(broker2)).thenReturn(null);
-    assertThat(BackupServiceTransitionStep.clusterSupportsStreamingBackups(transitionContext))
+    assertThat(
+            BackupServiceTransitionStep.clusterSupportsStreamingBackups(
+                transitionContext, observedVersions))
         .isFalse();
 
     // when - broker 2 is upgraded as well
     when(topology.getBrokerVersion(broker2)).thenReturn("8.11.0-alpha3");
-    assertThat(BackupServiceTransitionStep.clusterSupportsStreamingBackups(transitionContext))
+    assertThat(
+            BackupServiceTransitionStep.clusterSupportsStreamingBackups(
+                transitionContext, observedVersions))
+        .isTrue();
+  }
+
+  @Test
+  void shouldKeepStreamingGateOpenWhileAnUpgradedBrokerIsOffline() {
+    // given - every configured broker was seen live on a supported version
+    final var topology = givenTopology();
+    final var broker2 = BrokerMemberId.from(MemberId.from("2"));
+    when(topology.getBrokerVersion(BrokerMemberId.from(MemberId.from("1")))).thenReturn("8.11.0");
+    when(topology.getBrokerVersion(broker2)).thenReturn("8.11.0");
+    assertThat(
+            BackupServiceTransitionStep.clusterSupportsStreamingBackups(
+                transitionContext, observedVersions))
+        .isTrue();
+
+    // when - broker 2 goes offline
+    when(topology.getBrokerVersion(broker2)).thenReturn(null);
+
+    // then - its verified upgrade still holds
+    assertThat(
+            BackupServiceTransitionStep.clusterSupportsStreamingBackups(
+                transitionContext, observedVersions))
+        .isTrue();
+
+    // when - broker 2 comes back on an unsupported version
+    when(topology.getBrokerVersion(broker2)).thenReturn("8.10.0");
+
+    // then
+    assertThat(
+            BackupServiceTransitionStep.clusterSupportsStreamingBackups(
+                transitionContext, observedVersions))
+        .isFalse();
+  }
+
+  @Test
+  void shouldForgetVersionOfBrokerThatLeftTheCluster() {
+    // given - broker 2, which replicates no partition of this leader, was seen live on a supported
+    // version
+    when(raftPartition.members()).thenReturn(Set.of(MemberId.from("1")));
+    final var topology = givenTopology();
+    final var broker2 = BrokerMemberId.from(MemberId.from("2"));
+    when(topology.getBrokerVersion(BrokerMemberId.from(MemberId.from("1")))).thenReturn("8.11.0");
+    when(topology.getBrokerVersion(broker2)).thenReturn("8.11.0");
+    assertThat(
+            BackupServiceTransitionStep.clusterSupportsStreamingBackups(
+                transitionContext, observedVersions))
+        .isTrue();
+
+    // when - broker 2 leaves the cluster
+    when(topology.getBrokerVersion(broker2)).thenReturn(null);
+    givenBroker2State(BrokerState.initializeAsActive().setState(BrokerState.State.LEFT));
+    assertThat(
+            BackupServiceTransitionStep.clusterSupportsStreamingBackups(
+                transitionContext, observedVersions))
+        .isTrue();
+
+    // when - a broker is added again under the same ID, but has not reported its version yet
+    givenBroker2State(BrokerState.uninitialized());
+
+    // then
+    assertThat(
+            BackupServiceTransitionStep.clusterSupportsStreamingBackups(
+                transitionContext, observedVersions))
+        .isFalse();
+
+    // when - it reports a supported version
+    when(topology.getBrokerVersion(broker2)).thenReturn("8.11.0");
+
+    // then
+    assertThat(
+            BackupServiceTransitionStep.clusterSupportsStreamingBackups(
+                transitionContext, observedVersions))
         .isTrue();
   }
 
@@ -463,6 +552,19 @@ class BackupServiceTransitionStepTest {
     when(topologyManager.getTopology(transitionContext.partitionId().group())).thenReturn(topology);
     transitionContext.setBrokerClient(brokerClient);
     return topology;
+  }
+
+  private void givenBroker2State(final BrokerState broker2State) {
+    final var topologyManager =
+        Objects.requireNonNull(transitionContext.getBrokerClient()).getTopologyManager();
+    when(topologyManager.getClusterConfiguration())
+        .thenReturn(
+            CurrentClusterConfiguration.init()
+                .updateGlobalConfiguration(
+                    global ->
+                        global
+                            .addMember(MemberId.from("1"), BrokerState.initializeAsActive())
+                            .addMember(MemberId.from("2"), broker2State)));
   }
 
   private static void setUpStreamingLeader(
