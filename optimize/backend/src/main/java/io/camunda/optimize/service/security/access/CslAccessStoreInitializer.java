@@ -27,10 +27,6 @@ import io.camunda.security.api.model.config.initialization.ConfiguredGroup;
 import io.camunda.security.api.model.config.initialization.ConfiguredRole;
 import io.camunda.security.api.model.config.initialization.InitializationConfiguration;
 import io.camunda.security.spring.CamundaSecurityLibraryProperties;
-import io.camunda.security.validation.AuthorizationValidator;
-import io.camunda.security.validation.GroupValidator;
-import io.camunda.security.validation.IdentifierValidator;
-import io.camunda.security.validation.RoleValidator;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -70,28 +66,21 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
   private final GroupRepository groupRepository;
   private final MappingRuleRepository mappingRuleRepository;
   private final AuthorizationRepository authorizationRepository;
-  private final RoleValidator roleValidator;
-  private final GroupValidator groupValidator;
-  private final AuthorizationValidator authorizationValidator;
+  private final AccessStoreValidation validation;
 
   public CslAccessStoreInitializer(
       final CamundaSecurityLibraryProperties securityProperties,
       final RoleRepository roleRepository,
       final GroupRepository groupRepository,
       final MappingRuleRepository mappingRuleRepository,
-      final AuthorizationRepository authorizationRepository) {
+      final AuthorizationRepository authorizationRepository,
+      final AccessStoreValidation validation) {
     this.securityProperties = securityProperties;
     this.roleRepository = roleRepository;
     this.groupRepository = groupRepository;
     this.mappingRuleRepository = mappingRuleRepository;
     this.authorizationRepository = authorizationRepository;
-    final IdentifierValidator identifierValidator =
-        new IdentifierValidator(
-            securityProperties.getCompiledIdValidationPattern(),
-            securityProperties.getCompiledGroupIdValidationPattern());
-    roleValidator = new RoleValidator(identifierValidator);
-    groupValidator = new GroupValidator(identifierValidator);
-    authorizationValidator = new AuthorizationValidator(identifierValidator);
+    this.validation = validation;
   }
 
   @Override
@@ -108,18 +97,18 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
   private void validate(final InitializationConfiguration initialization) {
     final List<String> violations = new ArrayList<>();
     for (final ConfiguredRole role : initialization.getRoles()) {
-      violations.addAll(roleValidator.validate(role.roleId(), role.name()));
-      violations.addAll(validateMembers(role.users(), EntityType.USER));
-      violations.addAll(validateMembers(role.clients(), EntityType.CLIENT));
-      violations.addAll(validateMembers(role.groups(), EntityType.GROUP));
-      violations.addAll(validateMembers(role.mappingRules(), EntityType.MAPPING_RULE));
+      violations.addAll(validation.validateRole(role.roleId(), role.name()));
+      violations.addAll(validation.validateMembers(role.users(), EntityType.USER));
+      violations.addAll(validation.validateMembers(role.clients(), EntityType.CLIENT));
+      violations.addAll(validation.validateMembers(role.groups(), EntityType.GROUP));
+      violations.addAll(validation.validateMembers(role.mappingRules(), EntityType.MAPPING_RULE));
     }
     for (final ConfiguredGroup group : initialization.getGroups()) {
-      violations.addAll(groupValidator.validate(group.groupId(), group.name()));
-      violations.addAll(validateMembers(group.users(), EntityType.USER));
-      violations.addAll(validateMembers(group.clients(), EntityType.CLIENT));
-      violations.addAll(validateMembers(group.mappingRules(), EntityType.MAPPING_RULE));
-      violations.addAll(validateMembers(group.roles(), EntityType.ROLE));
+      violations.addAll(validation.validateGroup(group.groupId(), group.name()));
+      violations.addAll(validation.validateMembers(group.users(), EntityType.USER));
+      violations.addAll(validation.validateMembers(group.clients(), EntityType.CLIENT));
+      violations.addAll(validation.validateMembers(group.mappingRules(), EntityType.MAPPING_RULE));
+      violations.addAll(validation.validateMembers(group.roles(), EntityType.ROLE));
     }
     // only the member kinds: like the Orchestration Cluster, default role member ids stay unchecked
     initialization
@@ -135,7 +124,7 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
               // Optimize's message first: CSL's suggests a property, which components lack
               requireComponentResourceId(authorization);
               violations.addAll(
-                  authorizationValidator.validate(
+                  validation.validateAuthorization(
                       authorization.ownerId(),
                       authorization.ownerType(),
                       authorization.resourceType(),
@@ -148,13 +137,6 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
           "Invalid camunda.security.initialization configuration: "
               + String.join("; ", violations));
     }
-  }
-
-  private List<String> validateMembers(
-      final Collection<String> memberIds, final EntityType memberType) {
-    return memberIds == null
-        ? List.of()
-        : roleValidator.validateMembers(List.copyOf(memberIds), memberType);
   }
 
   private void applyInitializationConfig(final InitializationConfiguration initialization) {
