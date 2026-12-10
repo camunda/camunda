@@ -10,9 +10,14 @@ It bundles the four steps every build-cache consumer repeated verbatim:
 
 1. Detect fork PRs (via [`is-fork`](../is-fork)) and skip Vault/WIF auth entirely
    when running on one, since secrets aren't available there.
-2. Fetch the `monorepo-build-cache-sa` service account from Vault (WIF provider +
-   service account, no long-lived key).
-3. Authenticate via `google-github-actions/auth` using Workload Identity Federation.
+2. Fetch the service account at `secret-path` from Vault (WIF provider +
+   service account, no long-lived key) via
+   [`vault-action-with-retry`](../vault-action-with-retry), up to three attempts.
+3. Authenticate via `google-github-actions/auth` using Workload Identity Federation,
+   up to three attempts. An attempt only counts as successful once its credentials
+   file exists ([`check-credentials.sh`](check-credentials.sh)): the auth step can
+   exit successfully without writing one, which would silently leave `gcloud` on
+   the runner's own identity.
 4. Install the gcloud CLI via `google-github-actions/setup-gcloud`.
 
 After this action runs, the caller issues its own `gcloud storage` command
@@ -41,11 +46,12 @@ Always set `timeout-minutes` (e.g. `3`) on the call site.
 
 ### Inputs
 
-|      Input      |                     Description                     | Required | Default |
-|-----------------|-----------------------------------------------------|----------|---------|
-| vault-addr      | Vault address (`secrets.VAULT_ADDR`)                | true     |         |
-| vault-role-id   | Vault AppRole role id (`secrets.VAULT_ROLE_ID`)     | true     |         |
-| vault-secret-id | Vault AppRole secret id (`secrets.VAULT_SECRET_ID`) | true     |         |
+|       Input        |                                 Description                                 | Required | Default |
+|--------------------|-----------------------------------------------------------------------------|----------|---------|
+| vault-addr         | Vault address (`secrets.VAULT_ADDR`)                                        | true     |         |
+| vault-jwt-role     | Vault JWT role (`secrets.VAULT_JWT_ROLE`); the job needs `id-token: write`  | false    |         |
+| vault-jwt-path     | Vault JWT auth backend path (`secrets.VAULT_JWT_PATH`)                      | false    |         |
+| vault-jwt-audience | GitHub OIDC audience for the Vault JWT login (`secrets.VAULT_JWT_AUDIENCE`) | false    |         |
 
 ### Outputs
 
@@ -59,7 +65,7 @@ jobs:
   consume-distball:
     permissions:
       contents: read
-      id-token: write  # required for WIF auth
+      id-token: write  # required for WIF auth and the Vault JWT login
     steps:
       - uses: actions/checkout@v6
       - name: Authenticate to GCS build-cache
@@ -67,8 +73,9 @@ jobs:
         uses: ./.github/actions/gcs-build-cache-auth
         with:
           vault-addr: ${{ secrets.VAULT_ADDR }}
-          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
-          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+          vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
       - name: Download distball from GCS
         shell: bash
         run: |

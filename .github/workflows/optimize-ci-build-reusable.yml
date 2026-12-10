@@ -42,9 +42,15 @@ defaults:
 jobs:
   build:
     name: Build
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      - uses: camunda/infra-global-github-actions/start-build-monitor@9547751e1748d096c559639f012fd6c20315e8ab # start-build-monitor-1.0.2
+        continue-on-error: true
+
       # Setup: checkout branch
       - name: Checkout '${{ inputs.branch }}' branch
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -82,8 +88,9 @@ jobs:
           maven-cache-key-modifier: optimize
           time-zone: Europe/Berlin
           vault-address: ${{ secrets.VAULT_ADDR }}
-          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
-          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+          vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           minimus: true
 
       #########################################################################
@@ -128,3 +135,14 @@ jobs:
             REVISION=${{ env.GIT_COMMIT_HASH }}
           tags: ${{ env.IMAGE_TAG }}
           push: ${{ inputs.pushDocker }}
+
+      - name: Observe build status
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/observe-build-status
+        with:
+          build_status: ${{ job.status }}
+          secret_vault_address: ${{ secrets.VAULT_ADDR }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}

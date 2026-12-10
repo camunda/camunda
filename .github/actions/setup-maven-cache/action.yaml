@@ -42,7 +42,7 @@ runs:
       # `aether.connector.requestTimeout` is a socket read timeout (max silence between packets), not a total download time.
       # `aether.connector.http.retryHandler.serviceUnavailable` lists the HTTP status codes Maven retries, up to
       #     `retryHandler.count` times with a 5s, 10s, 15s, ... backoff. The default is 429,503, so a short Nexus
-      #     502 or 504 failed the build at once.
+      #     500, 502, 503 & 504 failed the build at once, including them here makes Maven retry them.
       run: |
         tee .mvn/maven.config <<EOF
         --errors
@@ -52,7 +52,7 @@ runs:
         -D aether.connector.http.connectionMaxTtl=120
         -D aether.connector.http.reuseConnections=${{ inputs.maven-wagon-http-pool }}
         -D aether.connector.http.retryHandler.count=5
-        -D aether.connector.http.retryHandler.serviceUnavailable=429,502,503,504
+        -D aether.connector.http.retryHandler.serviceUnavailable=429,500,502,503,504
         -D aether.enhancedLocalRepository.split=true
         -D aether.enhancedLocalRepository.splitRemote=true
         -D aether.syncContext.named.nameMapper=file-gav
@@ -67,6 +67,8 @@ runs:
         # it matters for caching as absolute paths on self-hosted and GitHub runners differ
         # self-hosted: `/runner/` vs gh-hosted: `/home/runner`
         KEY_PREFIX: ${{ runner.environment }}-${{ runner.os }}-mvn-${{ inputs.maven-cache-key-modifier }}
+        # Fall back to the busy `shared` slot when LRU evicts a low-traffic one
+        FALLBACK_KEY_PREFIX: ${{ runner.environment }}-${{ runner.os }}-mvn-shared
       shell: sh
       run: |
         maven_version=$(./mvnw --version | head -n 1 | sed "s/Apache Maven \([[:digit:]]\.[[:digit:]]\.[[:digit:]]\).*/\1/g")
@@ -80,15 +82,17 @@ runs:
           echo "MAVEN_CACHE_PATH=~/.m2/repository/cached/releases/" >> $GITHUB_ENV
           echo "MAVEN_CACHE_KEY=${KEY_PREFIX}-${HASH_FILES}" >> $GITHUB_ENV
           echo "MAVEN_CACHE_KEY_PREFIX=${KEY_PREFIX}" >> $GITHUB_ENV
+          echo "MAVEN_CACHE_FALLBACK_KEY_PREFIX=${FALLBACK_KEY_PREFIX}" >> $GITHUB_ENV
         else
           echo "MAVEN_CACHE_PATH=~/.m2/repository/" >> $GITHUB_ENV
           echo "MAVEN_CACHE_KEY=${KEY_PREFIX}-full-${HASH_FILES}" >> $GITHUB_ENV
           echo "MAVEN_CACHE_KEY_PREFIX=${KEY_PREFIX}-full" >> $GITHUB_ENV
+          echo "MAVEN_CACHE_FALLBACK_KEY_PREFIX=${FALLBACK_KEY_PREFIX}-full" >> $GITHUB_ENV
         fi
 
       # Check if PR contains a label to disable the cache
     - name: Check if cache is enabled
-      uses: camunda/infra-global-github-actions/is-cache-enabled@main
+      uses: camunda/infra-global-github-actions/is-cache-enabled@f7e888c5b7d9220bb4a549306c1cbaf798670d0e # is-cache-enabled-1.0.0
       id: is-cache-enabled
 
     - name: Detect branch type
@@ -117,6 +121,7 @@ runs:
         key: ${{ env.MAVEN_CACHE_KEY }}
         restore-keys: |
           ${{ env.MAVEN_CACHE_KEY_PREFIX }}
+          ${{ env.MAVEN_CACHE_FALLBACK_KEY_PREFIX }}
 
     - name: Restore maven cache
       # Restore cache (but don't save it) if we're not on main or stable/* branches and cache is enabled
@@ -130,3 +135,4 @@ runs:
         key: ${{ env.MAVEN_CACHE_KEY }}
         restore-keys: |
           ${{ env.MAVEN_CACHE_KEY_PREFIX }}
+          ${{ env.MAVEN_CACHE_FALLBACK_KEY_PREFIX }}

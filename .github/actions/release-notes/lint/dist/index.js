@@ -2,133 +2,6 @@
 /******/ 	"use strict";
 /******/ 	var __webpack_modules__ = ({
 
-/***/ 573:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.GithubCommentApi = exports.OPT_OUT_LINE = exports.GATE_DOCS_URL = exports.STICKY_MARKER = void 0;
-exports.renderStickyComment = renderStickyComment;
-exports.syncStickyComment = syncStickyComment;
-const github_1 = __nccwpck_require__(631);
-const parser_1 = __nccwpck_require__(883);
-/**
- * The single sticky PR comment the gate maintains — one per PR, upserted by
- * a hidden marker so re-runs never stack duplicates. Split like the resolver:
- * render + upsert are pure/injectable; only GithubCommentApi touches the
- * network (plain fetch, no octokit).
- */
-/** Never change — how every future run finds the comment it already posted. */
-exports.STICKY_MARKER = '<!-- release-notes-pr-gate -->';
-/** Where the comment sends authors for the full list of causes and fixes. */
-exports.GATE_DOCS_URL = 'https://camunda.github.io/camunda/ci/#release-notes-pr-gate';
-/** The template's opt-out line. The parser matches OPT_OUT_PHRASE anywhere
- *  after the ticked box, so the label may extend it; a test pins that. */
-exports.OPT_OUT_LINE = '- [ ] This PR does not need a linked issue (no tracked issue, or it is tracked in another repository)';
-/** What a failing link check should look like, shown only when that check
- *  fails. The placeholder is deliberately not a number: pasted unchanged it
- *  matches nothing, whereas `#1234` would link a real, unrelated issue. */
-function linkExample(code) {
-    if (code === 'pr-ref-in-section') {
-        return 'Replace the PR number with the issue it tracks (a PR number is never accepted here):\n\n```md\n'
-            + `## ${parser_1.SECTION_HEADING}\n\ncloses #<issue-number>\n\`\`\`\n`;
-    }
-    if (code === 'unlinked-undeclared') {
-        return `Expected format in the PR description:\n\n\`\`\`md\n## ${parser_1.SECTION_HEADING}\n\ncloses #<issue-number>\n\n${exports.OPT_OUT_LINE}\n\`\`\`\n\n`
-            + '- `closes #<issue-number>` when this PR fully resolves the issue, or `relates to #<issue-number>` when it is one of several PRs for it.\n'
-            + '- No tracked issue (hotfix, dep bump, CI/refactor)? Tick the checkbox instead.\n';
-    }
-    return null;
-}
-/** Deliberately terse: the reasons name the exact fix; everything else (why
- *  the rule exists, rollout state) lives behind GATE_DOCS_URL. */
-function renderStickyComment(gate) {
-    if (gate.outcome === 'pass') {
-        return `${exports.STICKY_MARKER}\n### ✅ Release-notes checks passed\n`;
-    }
-    const blocks = gate.checks
-        .filter((check) => check.outcome === 'fail')
-        .map((check) => `**${check.label}**\n${check.reasons.map((reason) => `- ${reason}`).join('\n')}`)
-        .join('\n\n');
-    // A backport hop's reasons already speak to the marker; the section example would be noise.
-    const example = gate.link.outcome === 'fail' && gate.deliveryPath === 'direct' ? linkExample(gate.link.code) : null;
-    const footer = `[Causes and fixes](${exports.GATE_DOCS_URL}) · fix this to turn the check green`;
-    return `${exports.STICKY_MARKER}\n### ❌ Release-notes checks\n\n${blocks}\n\n${example ? `${example}\n` : ''}${footer}\n`;
-}
-/** fail: update or create. pass: update to the resolved body if a comment
- *  already exists (the PR failed earlier), else do nothing — a PR that never
- *  failed stays comment-free. */
-async function syncStickyComment(api, gate) {
-    const existing = (await api.list()).find((comment) => comment.body.includes(exports.STICKY_MARKER));
-    const body = renderStickyComment(gate);
-    if (gate.outcome === 'fail') {
-        if (existing) {
-            await api.update(existing.id, body);
-            return 'updated';
-        }
-        await api.create(body);
-        return 'created';
-    }
-    if (existing) {
-        await api.update(existing.id, body);
-        return 'resolved';
-    }
-    return 'noop';
-}
-/** issue-comments API over plain fetch. Uses GITHUB_TOKEN with
- *  `pull-requests: write` — nothing reacts to this comment as an event, so
- *  no App identity or Vault secrets are needed to post it. */
-class GithubCommentApi {
-    issueNumber;
-    repoUrl;
-    headers;
-    constructor(token, owner, repo, issueNumber) {
-        this.issueNumber = issueNumber;
-        this.repoUrl = (0, github_1.repoApiUrl)(owner, repo);
-        this.headers = (0, github_1.githubHeaders)(token, { json: true });
-    }
-    /** Fetch most-recently-updated first, stopping as soon as a page contains
-     *  the sticky marker — every run touches it, keeping it near the top. */
-    async list() {
-        const perPage = 100;
-        const all = [];
-        for (let page = 1;; page++) {
-            const res = await fetch(`${this.repoUrl}/issues/${this.issueNumber}/comments?per_page=${perPage}&page=${page}&sort=updated&direction=desc`, { headers: this.headers });
-            if (!res.ok)
-                throw new Error(`GitHub API ${res.status} listing comments on #${this.issueNumber}`);
-            const batch = (await res.json());
-            all.push(...batch);
-            if (batch.some((comment) => comment.body.includes(exports.STICKY_MARKER)))
-                break;
-            if (batch.length < perPage)
-                break;
-        }
-        return all;
-    }
-    async create(body) {
-        const res = await fetch(`${this.repoUrl}/issues/${this.issueNumber}/comments`, {
-            method: 'POST',
-            headers: this.headers,
-            body: JSON.stringify({ body }),
-        });
-        if (!res.ok)
-            throw new Error(`GitHub API ${res.status} creating comment on #${this.issueNumber}`);
-    }
-    async update(commentId, body) {
-        const res = await fetch(`${this.repoUrl}/issues/comments/${commentId}`, {
-            method: 'PATCH',
-            headers: this.headers,
-            body: JSON.stringify({ body }),
-        });
-        if (!res.ok)
-            throw new Error(`GitHub API ${res.status} updating comment ${commentId}`);
-    }
-}
-exports.GithubCommentApi = GithubCommentApi;
-
-
-/***/ }),
-
 /***/ 155:
 /***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
 
@@ -317,8 +190,8 @@ exports.summary = new Summary();
 
 
 /**
- * Shared GitHub REST plumbing for the three fetch-based adapters (resolver,
- * comment, labels): one definition of auth/headers/retry, previously copied
+ * Shared GitHub REST plumbing for the fetch-based adapters (resolver, review,
+ * labels): one definition of auth/headers/retry, previously copied
  * into each. Stays octokit-free — a handful of endpoints, not a client.
  *
  * `retryableStatus`/`backoffMs`/`MAX_RETRIES` are also reused by resolve/index.ts
@@ -444,7 +317,7 @@ exports.syncNoIssueLabel = syncNoIssueLabel;
 const github_1 = __nccwpck_require__(631);
 /**
  * Syncs the display-only `no-issue` label to the PR-issue-link check only
- * (not title). Best-effort like the sticky comment: a sync failure never
+ * (not title). Best-effort like the blocking review: a sync failure never
  * fails the gate, and it runs regardless of `enforce` — informational, not
  * a blocking mechanism.
  */
@@ -471,7 +344,8 @@ async function syncNoIssueLabel(api, gate) {
         await api.remove(exports.NO_ISSUE_LABEL);
     return action;
 }
-/** issue-labels API over plain fetch — same rationale as GithubCommentApi. */
+/** issue-labels API over `fetchWithRetry`, like GithubReviewApi: throttles and
+ *  5xx back off, while the 404/422 this adapter handles return at once. */
 class GithubLabelApi {
     issueNumber;
     repoUrl;
@@ -482,15 +356,14 @@ class GithubLabelApi {
         this.headers = (0, github_1.githubHeaders)(token, { json: true });
     }
     async list() {
-        // No pagination (unlike GithubCommentApi): GitHub caps an issue/PR at 100
+        // No pagination (unlike GithubReviewApi): GitHub caps an issue/PR at 100
         // labels, so a single per_page=100 page is always the complete set.
-        const res = await fetch(`${this.repoUrl}/issues/${this.issueNumber}/labels?per_page=100`, {
+        const res = await (0, github_1.fetchJsonWithRetry)(`${this.repoUrl}/issues/${this.issueNumber}/labels?per_page=100`, {
             headers: this.headers,
         });
         if (!res.ok)
             throw new Error(`GitHub API ${res.status} listing labels on #${this.issueNumber}`);
-        const data = (await res.json());
-        return data.map((label) => label.name);
+        return res.data.map((label) => label.name);
     }
     async add(label) {
         const res = await this.postLabel(label);
@@ -507,7 +380,7 @@ class GithubLabelApi {
             throw new Error(`GitHub API ${res.status} adding label "${label}" to #${this.issueNumber}`);
     }
     async remove(label) {
-        const res = await fetch(`${this.repoUrl}/issues/${this.issueNumber}/labels/${encodeURIComponent(label)}`, {
+        const res = await (0, github_1.fetchWithRetry)(`${this.repoUrl}/issues/${this.issueNumber}/labels/${encodeURIComponent(label)}`, {
             method: 'DELETE',
             headers: this.headers,
         });
@@ -517,14 +390,14 @@ class GithubLabelApi {
         }
     }
     postLabel(label) {
-        return fetch(`${this.repoUrl}/issues/${this.issueNumber}/labels`, {
+        return (0, github_1.fetchWithRetry)(`${this.repoUrl}/issues/${this.issueNumber}/labels`, {
             method: 'POST',
             headers: this.headers,
             body: JSON.stringify({ labels: [label] }),
         });
     }
     async ensureLabelExists(label) {
-        const res = await fetch(`${this.repoUrl}/labels`, {
+        const res = await (0, github_1.fetchWithRetry)(`${this.repoUrl}/labels`, {
             method: 'POST',
             headers: this.headers,
             body: JSON.stringify({ name: label, color: exports.NO_ISSUE_LABEL_COLOR, description: exports.NO_ISSUE_LABEL_DESCRIPTION }),
@@ -578,11 +451,11 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", ({ value: true }));
-const comment_1 = __nccwpck_require__(573);
 const gate_1 = __nccwpck_require__(155);
 const core = __importStar(__nccwpck_require__(93));
 const labels_1 = __nccwpck_require__(855);
 const resolver_1 = __nccwpck_require__(306);
+const review_1 = __nccwpck_require__(732);
 /**
  * PR-gate lint entrypoint. Enforcing in the workflow (`enforce: 'true'`);
  * `enforce=false` remains available as a warn-only mode.
@@ -600,7 +473,8 @@ const resolver_1 = __nccwpck_require__(306);
 async function run() {
     const token = core.getInput('token', { required: true });
     const enforce = core.getBooleanInput('enforce');
-    const canWrite = core.getBooleanInput('can-write'); // false on fork PRs — reads still work, only the two writes below are skipped
+    const blockingReview = core.getBooleanInput('blocking-review');
+    const canWrite = core.getBooleanInput('can-write'); // false on fork PRs — reads still work, only the writes below are skipped
     const prNumberInput = core.getInput('pr-number').trim();
     const prNumber = Number(prNumberInput);
     if (!Number.isInteger(prNumber) || prNumber <= 0) {
@@ -609,6 +483,7 @@ async function run() {
     }
     const [owner, repo] = (process.env.GITHUB_REPOSITORY ?? '/').split('/');
     const resolver = new resolver_1.GithubResolver(token, owner ?? '', repo ?? '');
+    let authorLogin;
     let gate; // a transient API error respects `enforce` too — in warn-only mode a blip can't turn a green check red
     try {
         const pull = await resolver.fetchPull(prNumber);
@@ -616,6 +491,7 @@ async function run() {
             core.info(`PR #${prNumber} could not be fetched; nothing to lint.`);
             return;
         }
+        authorLogin = pull.authorLogin;
         gate = await (0, gate_1.evaluateGate)(resolver, {
             body: pull.body,
             title: pull.title,
@@ -640,22 +516,12 @@ async function run() {
     const summaryLines = gate.checks.map((check) => `${check.outcome === 'pass' ? '✅' : '❌'} ${check.label}: ${check.reasons.join(' ')}`);
     await core.summary.addHeading(heading, 3).addList(summaryLines).write();
     if (!canWrite) {
-        core.info('Fork pull request: no write token available, so the sticky comment and no-issue label are skipped.');
+        core.info('Fork pull request: no write token available, so the blocking review and no-issue label are skipped.');
     }
     else {
         // Independent, so run concurrently. Each is best-effort — a sync failure
         // is logged and never fails the gate.
         await Promise.allSettled([
-            (async () => {
-                try {
-                    const comments = new comment_1.GithubCommentApi(token, owner ?? '', repo ?? '', prNumber);
-                    const action = await (0, comment_1.syncStickyComment)(comments, gate);
-                    core.info(`Sticky comment: ${action}.`);
-                }
-                catch (err) {
-                    core.warning(`Sticky comment sync failed (non-fatal): ${err instanceof Error ? err.message : String(err)}`);
-                }
-            })(),
             (async () => {
                 try {
                     const labels = new labels_1.GithubLabelApi(token, owner ?? '', repo ?? '', prNumber);
@@ -665,6 +531,23 @@ async function run() {
                 }
                 catch (err) {
                     core.warning(`Label sync failed (non-fatal): ${err instanceof Error ? err.message : String(err)}`);
+                }
+            })(),
+            (async () => {
+                if (!blockingReview)
+                    return;
+                if ((0, review_1.isBotAuthoredPull)(authorLogin)) {
+                    core.info('PR authored by github-actions[bot]: GitHub does not let it review its own PR, so no blocking review is filed.');
+                    core.setOutput('review-action', 'skipped');
+                    return;
+                }
+                try {
+                    const action = await (0, review_1.syncBlockingReview)(new review_1.GithubReviewApi(token, owner ?? '', repo ?? '', prNumber), gate);
+                    core.setOutput('review-action', action);
+                    core.info(`Blocking review: ${action}.`);
+                }
+                catch (err) {
+                    core.warning(`Blocking review sync failed (non-fatal): ${err instanceof Error ? err.message : String(err)}`);
                 }
             })(),
         ]);
@@ -717,6 +600,17 @@ const OWNER_REPO = String.raw `([A-Za-z0-9][\w.-]*\/[A-Za-z0-9][\w.-]*)`;
 const SHORTHAND = new RegExp(KW + `(?:${OWNER_REPO})?#(\\d+)`, 'gi');
 // Full GitHub URLs: ".../owner/repo/issues/12" or ".../pull/12".
 const URL = new RegExp(KW + String.raw `https?:\/\/github\.com\/${OWNER_REPO}\/(?:issues|pull)\/(\d+)`, 'gi');
+/** "Backport of #N" is a marker however it is phrased ("Manual backport of",
+ *  "This is a manual backport of"), except in prose ABOUT a backport: right
+ *  after "the" ("the backport of #N", "the 8.8 backport of #N") or a negation
+ *  ("not a backport of #N", "isn't a ..."), on the same line, with at most
+ *  one token between — one not ending a clause, so "Fixes the flake. Backport
+ *  of #N" is still a marker. */
+const PROSE_BEFORE_BACKPORT = /(?:\bthe|\bnot\s+a|\bisn['’]t\s+a)(?:\s+\S*[^\s.,;:!?])?\s*$/i;
+function isProse(text, index) {
+    const lineStart = text.lastIndexOf('\n', index - 1) + 1;
+    return PROSE_BEFORE_BACKPORT.test(text.slice(lineStart, index));
+}
 function kindOf(keyword) {
     if (keyword && BACKPORT.test(keyword))
         return 'backport';
@@ -746,9 +640,15 @@ function parseRefs(text) {
         if (seen.has(match.index))
             return;
         seen.add(match.index);
-        const keyword = match[1] ? match[1].toLowerCase().replace(/\s+/g, ' ') : null;
+        let keyword = match[1] ? match[1].toLowerCase().replace(/\s+/g, ' ') : null;
+        let raw = match[0].trim();
+        if (keyword !== null && BACKPORT.test(keyword) && isProse(text, match.index)) {
+            // Demoted to the bare ref it would be without the keyword.
+            keyword = null;
+            raw = raw.slice(match[1].length).replace(/^[\s:]+/, '');
+        }
         refs.push({
-            raw: match[0].trim(),
+            raw,
             number: Number(num),
             repo: repo ?? null,
             keyword,
@@ -1014,6 +914,206 @@ exports.GithubResolver = GithubResolver;
 
 /***/ }),
 
+/***/ 732:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.GithubReviewApi = exports.OPT_OUT_LINE = exports.GATE_DOCS_URL = exports.REVIEW_BOT_LOGIN = exports.REVIEW_MARKER = void 0;
+exports.renderBlockingReview = renderBlockingReview;
+exports.renderResolvedReview = renderResolvedReview;
+exports.isBotAuthoredPull = isBotAuthoredPull;
+exports.syncBlockingReview = syncBlockingReview;
+const github_1 = __nccwpck_require__(631);
+const parser_1 = __nccwpck_require__(883);
+/**
+ * The blocking review the gate files while a PR cannot be attributed, so the
+ * required-reviews rule keeps the merge button disabled without adding a
+ * second required status check next to Unified CI's `check-results`. The
+ * review body carries the failing reasons and the fix.
+ *
+ * Pure decide/sync logic on an injected API, plus a fetch adapter. The
+ * bot only ever sends REQUEST_CHANGES and dismisses its own review — never
+ * APPROVE, because an approval could count towards the human approval the
+ * rulesets require.
+ */
+/** Never change — how every future run finds the review it already filed. */
+exports.REVIEW_MARKER = '<!-- release-notes-pr-gate-review -->';
+/** The identity GITHUB_TOKEN reviews are filed under. */
+exports.REVIEW_BOT_LOGIN = 'github-actions[bot]';
+/** Where the review sends authors for the full list of causes and fixes. */
+exports.GATE_DOCS_URL = 'https://camunda.github.io/camunda/ci/#release-notes-pr-gate';
+/** The template's opt-out line. The parser matches OPT_OUT_PHRASE anywhere
+ *  after the ticked box, so the label may extend it; a test pins that. */
+exports.OPT_OUT_LINE = '- [ ] This PR does not need a linked issue (no tracked issue, or it is tracked in another repository)';
+const DISMISS_MESSAGE = 'Release-notes checks pass now.';
+const SUPERSEDED_MESSAGE = 'Superseded by an updated review.';
+/** What a failing link check should look like, shown only when that check
+ *  fails. The placeholder is deliberately not a number: pasted unchanged it
+ *  matches nothing, whereas `#1234` would link a real, unrelated issue. */
+function linkExample(code) {
+    if (code === 'pr-ref-in-section') {
+        return 'Replace the PR number with the issue it tracks (a PR number is never accepted here):\n\n```md\n'
+            + `## ${parser_1.SECTION_HEADING}\n\ncloses #<issue-number>\n\`\`\`\n`;
+    }
+    if (code === 'unlinked-undeclared') {
+        return `Expected format in the PR description:\n\n\`\`\`md\n## ${parser_1.SECTION_HEADING}\n\ncloses #<issue-number>\n\n${exports.OPT_OUT_LINE}\n\`\`\`\n\n`
+            + '- `closes #<issue-number>` when this PR fully resolves the issue, or `relates to #<issue-number>` when it is one of several PRs for it.\n'
+            + '- No tracked issue (hotfix, dep bump, CI/refactor)? Tick the checkbox instead.\n';
+    }
+    return null;
+}
+/** Deliberately terse: the reasons name the exact fix; everything else (why
+ *  the rule exists, rollout state) lives behind GATE_DOCS_URL. */
+function renderBlockingReview(gate) {
+    const blocks = gate.checks
+        .filter((check) => check.outcome === 'fail')
+        .map((check) => `**${check.label}**\n${check.reasons.map((reason) => `- ${reason}`).join('\n')}`)
+        .join('\n\n');
+    // A backport hop's reasons already speak to the marker; the section example would be noise.
+    const example = gate.link.outcome === 'fail' && gate.deliveryPath === 'direct' ? linkExample(gate.link.code) : null;
+    const footer = `[Causes and fixes](${exports.GATE_DOCS_URL}) · this review clears itself once the check passes`;
+    return `${exports.REVIEW_MARKER}\n### ❌ Release-notes checks\n\n${blocks}\n\n${example ? `${example}\n` : ''}${footer}\n`;
+}
+/** What a review says once the check passes and it is dismissed: the failure
+ *  text must not stay readable on a review that is collapsed but still in the
+ *  timeline. */
+function renderResolvedReview() {
+    return `${exports.REVIEW_MARKER}\n### ✅ Release-notes checks passed\n\nThe issue is resolved; this review was dismissed automatically.\n`;
+}
+/** GitHub refuses a review from the PR's own author (422), and the bot is the
+ *  author of PRs that workflows open with the plain GITHUB_TOKEN. */
+function isBotAuthoredPull(authorLogin) {
+    return authorLogin === exports.REVIEW_BOT_LOGIN;
+}
+function isOwnActiveReview(review) {
+    return review.state === 'CHANGES_REQUESTED' && review.authorLogin === exports.REVIEW_BOT_LOGIN && review.body.includes(exports.REVIEW_MARKER);
+}
+const errorText = (err) => (err instanceof Error ? err.message : String(err));
+/** fail: keep exactly one active review carrying the current reasons — file
+ *  it, edit it in place, or (if GitHub refuses the edit) file a replacement and
+ *  then dismiss the old one. The newest active review is the one kept.
+ *  pass: dismiss the bot's own active review(s), then mark each dismissed one
+ *  resolved; a PR that never failed gets nothing. A review whose dismissal
+ *  fails is left untouched — it still blocks, so it keeps its failure text —
+ *  and is reported after every review has been tried.
+ *  Only CHANGES_REQUESTED reviews count as active, so a review dismissed by
+ *  hand is replaced on the next failing run: dismissal is never a permanent
+ *  bypass. */
+async function syncBlockingReview(api, gate) {
+    const active = (await api.list()).filter(isOwnActiveReview);
+    if (gate.outcome === 'pass') {
+        if (active.length === 0)
+            return 'noop';
+        const failures = [];
+        for (const review of active) {
+            try {
+                await api.dismiss(review.id, DISMISS_MESSAGE);
+            }
+            catch (err) {
+                failures.push(errorText(err));
+                continue;
+            }
+            // GitHub accepts a body edit on a dismissed review. Best-effort: the
+            // block is already lifted, a stale note is only cosmetic.
+            await api.update(review.id, renderResolvedReview()).catch(() => undefined);
+        }
+        if (failures.length > 0)
+            throw new Error(`could not dismiss ${failures.length} review(s): ${failures.join('; ')}`);
+        return 'dismissed';
+    }
+    const body = renderBlockingReview(gate);
+    const current = active[active.length - 1];
+    if (!current) {
+        await api.requestChanges(body);
+        return 'requested';
+    }
+    // Two runs racing can leave two active reviews; keep the newest. A refused
+    // dismissal of an extra must not stop the kept review from being updated.
+    const extras = active.slice(0, -1);
+    for (const extra of extras)
+        await api.dismiss(extra.id, SUPERSEDED_MESSAGE).catch(() => undefined);
+    if (current.body.trim() === body.trim())
+        return extras.length > 0 ? 'updated' : 'noop';
+    try {
+        await api.update(current.id, body);
+        return 'updated';
+    }
+    catch {
+        // File the replacement first: if it fails, the old review keeps blocking.
+        await api.requestChanges(body);
+        try {
+            await api.dismiss(current.id, SUPERSEDED_MESSAGE);
+        }
+        catch (err) {
+            // The replacement is the newest, so the next run keeps it and retries this dismissal.
+            throw new Error(`filed the replacement review but could not dismiss the superseded one: ${errorText(err)}`);
+        }
+        return 'refiled';
+    }
+}
+/** pull-request reviews API over `fetchWithRetry` (backoff on throttles and
+ *  5xx; a 422 returns at once, which the refile fallback relies on). Uses
+ *  GITHUB_TOKEN with `pull-requests: write`; dismissing needs the actor on the
+ *  ruleset's dismissal allowlist when "Restrict who can dismiss reviews" is on. */
+class GithubReviewApi {
+    prNumber;
+    pullUrl;
+    headers;
+    constructor(token, owner, repo, prNumber) {
+        this.prNumber = prNumber;
+        this.pullUrl = `${(0, github_1.repoApiUrl)(owner, repo)}/pulls/${prNumber}`;
+        this.headers = (0, github_1.githubHeaders)(token, { json: true });
+    }
+    async list() {
+        const perPage = 100;
+        const all = [];
+        for (let page = 1;; page++) {
+            const res = await (0, github_1.fetchJsonWithRetry)(`${this.pullUrl}/reviews?per_page=${perPage}&page=${page}`, { headers: this.headers });
+            if (!res.ok)
+                throw new Error(`GitHub API ${res.status} listing reviews on #${this.prNumber}`);
+            const batch = res.data;
+            all.push(...batch.map((review) => ({ id: review.id, state: review.state, body: review.body ?? '', authorLogin: review.user?.login ?? null })));
+            if (batch.length < perPage)
+                break;
+        }
+        return all;
+    }
+    async requestChanges(body) {
+        // A retried POST may file a duplicate if the first one landed; the next
+        // sync keeps the newest active review and dismisses the extra.
+        const res = await (0, github_1.fetchWithRetry)(`${this.pullUrl}/reviews`, {
+            method: 'POST',
+            headers: this.headers,
+            body: JSON.stringify({ event: 'REQUEST_CHANGES', body }),
+        });
+        if (!res.ok)
+            throw new Error(`GitHub API ${res.status} requesting changes on #${this.prNumber}`);
+    }
+    async update(id, body) {
+        const res = await (0, github_1.fetchWithRetry)(`${this.pullUrl}/reviews/${id}`, {
+            method: 'PUT',
+            headers: this.headers,
+            body: JSON.stringify({ body }),
+        });
+        if (!res.ok)
+            throw new Error(`GitHub API ${res.status} updating review ${id} on #${this.prNumber}`);
+    }
+    async dismiss(id, message) {
+        const res = await (0, github_1.fetchWithRetry)(`${this.pullUrl}/reviews/${id}/dismissals`, {
+            method: 'PUT',
+            headers: this.headers,
+            body: JSON.stringify({ message }),
+        });
+        if (!res.ok)
+            throw new Error(`GitHub API ${res.status} dismissing review ${id} on #${this.prNumber}`);
+    }
+}
+exports.GithubReviewApi = GithubReviewApi;
+
+
+/***/ }),
+
 /***/ 150:
 /***/ ((__unused_webpack_module, exports) => {
 
@@ -1049,7 +1149,7 @@ exports.HEADER_MAX = 120;
 // `type` + optional `(scope)` + optional `!` + `: ` + subject. Mirrors the
 // conventional-commit header shape config-conventional parses.
 const HEADER = /^(?<type>[^\s():!]+)(?<scope>\([^)]*\))?!?:[ ](?<subject>.+)$/;
-/** Wraps a title fragment before it goes into the sticky comment — the gate
+/** Wraps a title fragment before it goes into the review body — the gate
  *  posts with a write token, so a raw `@mention` would notify via the bot. */
 function code(value) {
     return `\`${(value ?? '').replace(/`/g, '')}\``;

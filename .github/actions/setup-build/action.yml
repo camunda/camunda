@@ -69,11 +69,14 @@ inputs:
   vault-address:
     description: Vault URL to retrieve secrets from
     required: false
-  vault-role-id:
-    description: Vault Role ID to use
+  vault-jwt-role:
+    description: 'Vault JWT role; the job needs id-token: write'
     required: false
-  vault-secret-id:
-    description: Vault Secret ID to use
+  vault-jwt-path:
+    description: 'Vault JWT auth backend path'
+    required: false
+  vault-jwt-audience:
+    description: 'GitHub OIDC audience for the Vault JWT login'
     required: false
 
 outputs: {}
@@ -143,9 +146,10 @@ runs:
     uses: ./.github/actions/vault-action-with-retry
     with:
       url: ${{ inputs.vault-address }}
-      method: approle
-      roleId: ${{ inputs.vault-role-id }}
-      secretId: ${{ inputs.vault-secret-id }}
+      method: jwt
+      path: ${{ inputs.vault-jwt-path }}
+      role: ${{ inputs.vault-jwt-role }}
+      jwtGithubAudience: ${{ inputs.vault-jwt-audience }}
       secrets: |
         secret/data/github.com/organizations/camunda NEXUS_PSW | ci-account-password;
         secret/data/github.com/organizations/camunda NEXUS_USR | ci-account-username;
@@ -239,7 +243,7 @@ runs:
   # success -- so a mirror outage cannot fail an otherwise-ready runner.
   - name: Install tzdata
     if: inputs.time-zone != '' && runner.os == 'Linux'
-    uses: ./.github/actions/apt-install
+    uses: camunda/infra-global-github-actions/apt-install@9547751e1748d096c559639f012fd6c20315e8ab # apt-install-1.0.1
     with:
       packages: tzdata
       no-install-recommends: "false"

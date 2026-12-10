@@ -29,7 +29,7 @@ on:
   workflow_dispatch:
     inputs:
       update-snapshots:
-        description: Re-render the visual baselines and upload them as an artifact instead of running the tests
+        description: "Temporarily disabled (see https://github.com/camunda/camunda/issues/72857): has no effect, the functional E2E tests run instead"
         type: boolean
         default: false
 
@@ -59,12 +59,13 @@ jobs:
     name: "E2E / Self-Managed"
     runs-on: gcp-perf-core-8-default
     timeout-minutes: 30
-    permissions: { }
+    permissions:
+      id-token: write # Vault JWT login
     env:
       TEST_TYPE: E2E
 
     steps:
-      - uses: camunda/infra-global-github-actions/start-build-monitor@95c6f97de08ce6befa8e1b222140676204d792fb # main
+      - uses: camunda/infra-global-github-actions/start-build-monitor@08f6922ee1aeb45b5270ff62ce582fa7d85428a1 # main
       - name: Checkout code
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
@@ -87,8 +88,9 @@ jobs:
           maven-cache-key-modifier: optimize-e2e-smoke
           time-zone: Europe/Berlin
           vault-address: ${{ secrets.VAULT_ADDR }}
-          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
-          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+          vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 
       # Built before the backend, which serves this build to clients without a session (e.g. login).
       - name: Build frontend
@@ -101,14 +103,26 @@ jobs:
         working-directory: ./optimize/client
         run: yarn e2e:lint
 
+      # `timeout` runs inside the sudo'd root process tree so a slow mirror is cut off and retried.
+      # If nick-fields/retry timed out apt-get itself, it would crash with `kill EPERM` instead of
+      # retrying (https://github.com/nick-fields/retry/issues/124, INC-9306).
+      - name: Install Playwright browser OS dependencies
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          max_attempts: 3
+          retry_wait_seconds: 15
+          timeout_seconds: 250
+          shell: bash
+          command: cd optimize/client && sudo timeout 240 env "PATH=$PATH" npx playwright install-deps chromium
+
       - name: Install Playwright browser
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
         with:
           max_attempts: 3
           retry_wait_seconds: 15
-          timeout_minutes: 6
+          timeout_minutes: 3
           shell: bash
-          command: cd optimize/client && npx playwright install --with-deps chromium
+          command: cd optimize/client && npx playwright install chromium
 
       - name: Start services (Camunda, Keycloak, Identity and Elasticsearch)
         uses: ./.github/actions/compose
@@ -137,21 +151,28 @@ jobs:
 
       # Playwright serves the frontend build, seeds the data and waits for the import itself.
       - name: Run E2E tests
-        if: ${{ !inputs.update-snapshots }}
         working-directory: ./optimize/client
         env:
           FORCE_COLOR: '1'
-        run: yarn e2e
+        # Temporarily runs only the functional `e2e` project instead of `yarn e2e` (which adds `visual`),
+        # and also on `update-snapshots` dispatches (was: if: ${{ !inputs.update-snapshots }}):
+        # committed visual baselines bloat the Git history. Re-enable once baselines move to external storage,
+        # see https://github.com/camunda/camunda/issues/72857
+        run: yarn playwright test --project=e2e
 
       - name: Update visual baselines
-        if: ${{ inputs.update-snapshots }}
+        # Temporarily disabled: committed visual baselines bloat the Git history. Re-enable once baselines move to external storage, see https://github.com/camunda/camunda/issues/72857
+        # Original condition: ${{ inputs.update-snapshots }}
+        if: false
         working-directory: ./optimize/client
         env:
           FORCE_COLOR: '1'
         run: yarn e2e:visual:update
 
       - name: Upload visual baselines
-        if: ${{ inputs.update-snapshots }}
+        # Temporarily disabled: committed visual baselines bloat the Git history. Re-enable once baselines move to external storage, see https://github.com/camunda/camunda/issues/72857
+        # Original condition: ${{ inputs.update-snapshots }}
+        if: false
         uses: ./.github/actions/upload-artifact-with-retry
         with:
           name: optimize-e2e-visual-baselines
@@ -188,6 +209,7 @@ jobs:
         uses: ./.github/actions/observe-build-status
         with:
           build_status: ${{ job.status }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
