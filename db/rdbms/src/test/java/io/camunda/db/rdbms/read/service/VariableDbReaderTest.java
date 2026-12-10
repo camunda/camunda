@@ -43,7 +43,7 @@ class VariableDbReaderTest {
     final ResourceAccessChecks resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(
-                RequiredAuthorization.of(a -> a.readProcessInstance().read())),
+                RequiredAuthorization.of(a -> a.processDefinition().readProcessInstance())),
             TenantCheck.disabled());
 
     final var items = variableDbReader.search(query, resourceAccessChecks).items();

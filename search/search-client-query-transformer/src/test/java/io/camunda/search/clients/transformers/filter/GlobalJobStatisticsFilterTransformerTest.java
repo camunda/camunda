@@ -16,7 +16,6 @@ import io.camunda.search.clients.query.SearchTermQuery;
 import io.camunda.search.clients.query.SearchTermsQuery;
 import io.camunda.search.filter.FilterBuilders;
 import io.camunda.security.core.auth.RequiredAuthorization;
-import io.camunda.security.core.auth.RequiredAuthorization.Builder;
 import io.camunda.security.core.authz.AuthorizationCheck;
 import io.camunda.security.core.authz.ResourceAccessChecks;
 import io.camunda.security.core.authz.TenantCheck;
@@ -179,7 +178,7 @@ class GlobalJobStatisticsFilterTransformerTest extends AbstractTransformerTest {
     // given
     final var fromTime = OffsetDateTime.of(2024, 1, 15, 10, 0, 0, 0, ZoneOffset.UTC);
     final var authorization =
-        RequiredAuthorization.of(a -> a.readJobMetric().resourceIds(List.of("1", "2")));
+        RequiredAuthorization.of(a -> a.system().readJobMetric().resourceIds(List.of("1", "2")));
     final var authorizationCheck = AuthorizationCheck.enabled(authorization);
     final var resourceAccessChecks =
         ResourceAccessChecks.of(authorizationCheck, TenantCheck.disabled());
@@ -200,7 +199,7 @@ class GlobalJobStatisticsFilterTransformerTest extends AbstractTransformerTest {
   void shouldReturnNonMatchWhenNoResourceIdsProvided() {
     // given
     final var fromTime = OffsetDateTime.of(2024, 1, 15, 10, 0, 0, 0, ZoneOffset.UTC);
-    final var authorization = RequiredAuthorization.of(Builder::readJobMetric);
+    final var authorization = RequiredAuthorization.of(a -> a.system().readJobMetric());
     final var authorizationCheck = AuthorizationCheck.enabled(authorization);
     final var resourceAccessChecks =
         ResourceAccessChecks.of(authorizationCheck, TenantCheck.disabled());

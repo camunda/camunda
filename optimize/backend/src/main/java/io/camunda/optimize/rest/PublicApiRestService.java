@@ -208,9 +208,10 @@ public class PublicApiRestService {
       if (provider == null) {
         return UNKNOWN_CLIENT_ID;
       }
-      final var authentication = provider.getCamundaAuthentication();
       final String clientId =
-          authentication == null ? null : authentication.authenticatedClientId();
+          provider.hasAuthentication()
+              ? provider.getCamundaAuthentication().authenticatedClientId()
+              : null;
       if (clientId != null && !clientId.isBlank()) {
         return clientId;
       }

@@ -8,6 +8,7 @@
 package io.camunda.zeebe.engine.processing.identity;
 
 import io.camunda.security.api.model.authz.AuthorizationRejection;
+import io.camunda.security.api.model.authz.AuthorizationScope;
 import io.camunda.zeebe.engine.processing.Rejection;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import java.util.stream.Collectors;
@@ -32,7 +33,8 @@ public final class AuthorizationRejectionMapper {
       case AuthorizationRejection.Tenant t ->
           new Rejection(RejectionType.FORBIDDEN, TENANT_MSG.formatted(t.tenantId()));
       case AuthorizationRejection.Permission p ->
-          p.resourceId().equals("*")
+          // A denied check with no resource ID gets the message without resource identifiers.
+          p.resourceId() == null || AuthorizationScope.WILDCARD_CHAR.equals(p.resourceId())
               ? new Rejection(
                   RejectionType.FORBIDDEN,
                   FORBIDDEN_MSG.formatted(p.permissionType(), p.resourceType()))

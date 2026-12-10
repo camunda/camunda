@@ -150,8 +150,10 @@ public class SessionService implements ConfigurationReloadable {
    */
   private static Optional<String> cslAuthenticatedPrincipalId(
       final CamundaAuthenticationProvider provider) {
-    return Optional.ofNullable(provider.getCamundaAuthentication())
-        .flatMap(SessionService::authenticatedPrincipalId);
+    if (!provider.hasAuthentication()) {
+      return Optional.empty();
+    }
+    return authenticatedPrincipalId(provider.getCamundaAuthentication());
   }
 
   private static Optional<String> authenticatedPrincipalId(
