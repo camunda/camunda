@@ -122,6 +122,7 @@ final class BackupLogViewPropertyTest {
   private record GeneratedLog(
       List<UUID> histories,
       long[] forkIndex,
+      long[] forkPosition,
       List<BackupSegmentEntry> journal,
       List<Integer> recordCounts,
       List<GeneratedSnapshot> snapshots) {
@@ -148,12 +149,18 @@ final class BackupLogViewPropertyTest {
 
     /**
      * Membership derived from the generated fork chain: history {@code h} spans {@code
-     * [forkIndex[h], forkIndex[h + 1]]}, and untagged snapshots belong to the root's span.
+     * [forkIndex[h], forkIndex[h + 1]]}, and untagged snapshots belong to the root's span. The
+     * snapshot's state must not reach past the fork position of any later history.
      */
     private boolean isOnLineage(final GeneratedSnapshot snapshot) {
       final int history = Math.max(snapshot.history(), 0);
       final long from = snapshot.history() < 0 ? 0 : forkIndex[history];
       final long through = history + 1 < histories.size() ? forkIndex[history + 1] : Long.MAX_VALUE;
+      for (int later = history + 1; later < histories.size(); later++) {
+        if (snapshot.processedPosition() > forkPosition[later]) {
+          return false;
+        }
+      }
       return from <= snapshot.index() && snapshot.index() <= through;
     }
 
@@ -162,6 +169,7 @@ final class BackupLogViewPropertyTest {
       final int historyCount = 1 + random.nextInt(4);
       final List<UUID> histories = new ArrayList<>();
       final long[] forkIndex = new long[historyCount];
+      final long[] forkPosition = new long[historyCount];
       final long[] endIndex = new long[historyCount];
       final List<List<BackupSegmentEntry>> uploaded = new ArrayList<>();
       final List<BackupSegmentEntry> lineage = new ArrayList<>();
@@ -180,10 +188,10 @@ final class BackupLogViewPropertyTest {
             lineage.removeLast();
             lineageRecordCounts.removeLast();
           }
-          final long forkPosition =
+          forkPosition[j] =
               lineage.stream().mapToLong(BackupLogViewPropertyTest::lastPosition).max().orElse(0);
           TestBackupLog.putFork(
-              memory, historyId, histories.get(j - 1), forkIndex[j], forkPosition);
+              memory, historyId, histories.get(j - 1), forkIndex[j], forkPosition[j]);
         }
         final boolean last = j == historyCount - 1;
         final int length = random.nextInt(25) + (last && forkIndex[j] == 0 ? 1 : 0);
@@ -222,7 +230,8 @@ final class BackupLogViewPropertyTest {
             history < 0 ? Optional.empty() : Optional.of(histories.get(history)));
         snapshots.add(new GeneratedSnapshot(snapshotId, history, index, processed));
       }
-      return new GeneratedLog(histories, forkIndex, lineage, lineageRecordCounts, snapshots);
+      return new GeneratedLog(
+          histories, forkIndex, forkPosition, lineage, lineageRecordCounts, snapshots);
     }
 
     /**

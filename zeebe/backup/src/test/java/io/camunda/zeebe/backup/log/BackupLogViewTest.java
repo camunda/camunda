@@ -221,6 +221,24 @@ final class BackupLogViewTest {
     }
 
     @Test
+    void shouldRejectAncestorSnapshotHoldingStatePastForkPosition() {
+      // given
+      putRoot(memory, H0);
+      putFork(memory, H1, H0, 100, 100);
+      putSnapshot(memory, "90-1-150-150", 90, 150, Optional.of(H0));
+      putSnapshot(memory, "85-1-150-150", 85, 150, Optional.empty());
+      putSnapshot(memory, "80-1-100-100", 80, 100, Optional.empty());
+
+      // when
+      final var onFork = view().selectSnapshot(LOG_ID, H1, 1_000);
+      final var onRoot = view().selectSnapshot(LOG_ID, H0, 1_000);
+
+      // then
+      assertThat(onFork).map(SnapshotManifest::snapshotId).contains("80-1-100-100");
+      assertThat(onRoot).map(SnapshotManifest::snapshotId).contains("90-1-150-150");
+    }
+
+    @Test
     void shouldRejectSnapshotNotBeforeCheckpointPosition() {
       // given
       putRoot(memory, H0);

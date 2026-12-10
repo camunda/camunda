@@ -26,12 +26,15 @@ import io.camunda.zeebe.backup.upload.SnapshotArchive;
 import java.io.IOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.concurrent.Executor;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import org.agrona.DirectBuffer;
 import org.jspecify.annotations.Nullable;
@@ -94,6 +97,14 @@ public final class BackupLogView {
    */
   public HistoryLineage resolveLineage(
       final LogId logId, final UUID historyId, final long throughIndex) {
+    return resolveLineage(logId, historyId, throughIndex, (id, manifest) -> {});
+  }
+
+  private HistoryLineage resolveLineage(
+      final LogId logId,
+      final UUID historyId,
+      final long throughIndex,
+      final BiConsumer<UUID, HistoryManifest> loaded) {
     Objects.requireNonNull(logId, "logId");
     Objects.requireNonNull(historyId, "historyId");
     if (throughIndex < 0) {
@@ -104,7 +115,13 @@ public final class BackupLogView {
           historyId,
           logId.partitionId(),
           throughIndex,
-          (id, partitionId) -> loadHistoryManifest(logId, id));
+          (id, partitionId) -> {
+            final var manifest = loadHistoryManifest(logId, id);
+            if (manifest != null) {
+              loaded.accept(id, manifest);
+            }
+            return manifest;
+          });
     } catch (final IOException | IllegalStateException e) {
       throw new BackupLogException(
           "Cannot resolve the lineage of history %s on partition %d: %s"
@@ -120,18 +137,23 @@ public final class BackupLogView {
    *
    * <p>A snapshot tagged with a history must have its index within that history's stretch of the
    * lineage, both fork boundaries included. A snapshot without a history tag cannot prove which
-   * fork it was taken on, so it is only eligible within the lineage's root history stretch.
+   * fork it was taken on, so it is only eligible within the lineage's root history stretch. The
+   * snapshot's processed, last follow-up event, and maximum exported positions must not exceed the
+   * fork position of any later stretch: a snapshot taken before a fork index may still hold state
+   * from records the fork abandoned.
    */
   public Optional<SnapshotManifest> selectSnapshot(
       final LogId logId, final UUID historyId, final long checkpointPosition) {
-    final var lineage = resolveLineage(logId, historyId, Long.MAX_VALUE);
+    final Map<UUID, HistoryManifest> manifests = new HashMap<>();
+    final var lineage = resolveLineage(logId, historyId, Long.MAX_VALUE, manifests::put);
     return reader.retrying(
         "list the archived snapshots of partition " + logId.partitionId(),
         () ->
             snapshotArchive.newestComplete(
                 logId,
                 manifest ->
-                    manifest.isBefore(checkpointPosition) && isOnLineage(manifest, lineage)));
+                    manifest.isBefore(checkpointPosition)
+                        && isOnLineage(manifest, lineage, manifests)));
   }
 
   /**
@@ -295,18 +317,45 @@ public final class BackupLogView {
   }
 
   private static boolean isOnLineage(
-      final SnapshotManifest manifest, final HistoryLineage lineage) {
+      final SnapshotManifest manifest,
+      final HistoryLineage lineage,
+      final Map<UUID, HistoryManifest> manifests) {
+    final var stretches = lineage.stretches();
+    final int stretch = stretchOf(manifest, stretches);
+    if (stretch < 0) {
+      return false;
+    }
+    for (int later = stretch + 1; later < stretches.size(); later++) {
+      // every stretch after the first was resolved from a fork manifest
+      final var fork =
+          (HistoryManifest.Fork)
+              Objects.requireNonNull(manifests.get(stretches.get(later).historyId()));
+      final long forkPosition = fork.forkPosition();
+      if (manifest.processedPosition() > forkPosition
+          || manifest.lastFollowupEventPosition() > forkPosition
+          || manifest.maxExportedPosition() > forkPosition) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** The position in {@code stretches} of the stretch holding the snapshot, or {@code -1}. */
+  private static int stretchOf(final SnapshotManifest manifest, final List<Stretch> stretches) {
     final long index = manifest.index();
     if (manifest.historyId().isEmpty()) {
-      return index <= lineage.stretches().getFirst().throughIndex();
+      return index <= stretches.getFirst().throughIndex() ? 0 : -1;
     }
     final UUID snapshotHistory = manifest.historyId().get();
-    return lineage.stretches().stream()
-        .anyMatch(
-            stretch ->
-                stretch.historyId().equals(snapshotHistory)
-                    && stretch.afterIndex() <= index
-                    && index <= stretch.throughIndex());
+    for (int i = 0; i < stretches.size(); i++) {
+      final var stretch = stretches.get(i);
+      if (stretch.historyId().equals(snapshotHistory)
+          && stretch.afterIndex() <= index
+          && index <= stretch.throughIndex()) {
+        return i;
+      }
+    }
+    return -1;
   }
 
   private @Nullable HistoryManifest loadHistoryManifest(final LogId logId, final UUID historyId)
