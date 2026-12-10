@@ -134,9 +134,9 @@ const VariableHistoryTable: React.FC<Props> = ({
 		[t, sortLabel, businessObjects, resolveElementName],
 	);
 	const expansion = useCallback(
-		(row: VariableHistoryItem) => (
+		(item: VariableHistoryItem) => (
 			<VariableHistoryEntryDetails
-				item={row}
+				item={item}
 				items={items}
 				order={order}
 				nextPageCursor={nextPageCursor}
@@ -153,9 +153,8 @@ const VariableHistoryTable: React.FC<Props> = ({
 		<DataTable<VariableHistoryItem>
 			columns={columns}
 			data={items}
-			getRowId={(row) => row.variableHistoryItemKey}
+			getRowId={(item) => item.variableHistoryItemKey}
 			expansion={expansion}
-			getRowCanExpand={() => true}
 			expandRowLabel={t('operate.processInstance.variableHistory.expandRow')}
 			collapseRowLabel={t('operate.processInstance.variableHistory.collapseRow')}
 			aria-label={t('operate.processInstance.variableHistory.list', {name: variableName})}
@@ -163,11 +162,7 @@ const VariableHistoryTable: React.FC<Props> = ({
 			borderless
 			fillHeight
 			caption={markerCaption}
-			className={
-				markerInHeader
-					? '[&_caption[data-slot=table-caption]]:caption-top [&_caption[data-slot=table-caption]]:mt-0 [&_caption[data-slot=table-caption]]:mb-4'
-					: undefined
-			}
+			className={markerInHeader ? '[&_caption]:caption-top [&_caption]:mt-0 [&_caption]:mb-4' : undefined}
 			loading={isLoading}
 			sorting={{manual: true, sortState: [{id: 'time', desc: order === 'DESC'}], onSortingChange: onSort}}
 			infiniteScroll={{root: 'self', hasNextPage, isFetchingNextPage, onLoadNext}}

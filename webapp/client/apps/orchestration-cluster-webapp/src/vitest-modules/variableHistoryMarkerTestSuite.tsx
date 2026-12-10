@@ -195,9 +195,9 @@ function mockHistory(worker: SetupWorker, ascendingItems: VariableHistoryItem[])
 	);
 }
 
-function mockFilteredAndOldestDescending(
+function mockFilteredAndOldest(
 	worker: SetupWorker,
-	schema: z.ZodType,
+	filteredSchema: z.ZodType,
 	filteredItems: VariableHistoryItem[],
 	oldestUnfilteredItem: VariableHistoryItem,
 	options: {waitForOldestResponse?: boolean; oldestResponseGate?: OldestResponseGate} = {},
@@ -208,37 +208,7 @@ function mockFilteredAndOldestDescending(
 		http.post(endpoints.queryVariableHistory.getUrl(), async ({request}) => {
 			const payload = await request.json();
 
-			if (schema.safeParse(payload).success) {
-				if (options.waitForOldestResponse) {
-					await oldestResponseGate.promise;
-				}
-				return historyResponse(filteredItems);
-			}
-
-			if (oldestUnfilteredSchema.safeParse(payload).success) {
-				oldestResponseGate.resolve();
-				return historyResponse([oldestUnfilteredItem]);
-			}
-
-			return HttpResponse.json({}, {status: 400});
-		}),
-	);
-}
-
-function mockFilteredAndOldestAscending(
-	worker: SetupWorker,
-	schema: z.ZodType,
-	filteredItems: VariableHistoryItem[],
-	oldestUnfilteredItem: VariableHistoryItem,
-	options: {waitForOldestResponse?: boolean; oldestResponseGate?: OldestResponseGate} = {},
-) {
-	const oldestResponseGate = options.oldestResponseGate ?? createOldestResponseGate();
-
-	worker.use(
-		http.post(endpoints.queryVariableHistory.getUrl(), async ({request}) => {
-			const payload = await request.json();
-
-			if (schema.safeParse(payload).success) {
+			if (filteredSchema.safeParse(payload).success) {
 				if (options.waitForOldestResponse) {
 					await oldestResponseGate.promise;
 				}
@@ -418,7 +388,7 @@ function runVariableHistoryMarkerTestSuite({
 			async ({search, descendingSchema, mockElement}, {worker}) => {
 				mockVariables(worker);
 				mockElement(worker);
-				mockFilteredAndOldestDescending(worker, descendingSchema, [], updated);
+				mockFilteredAndOldest(worker, descendingSchema, [], updated);
 
 				const screen = await renderVariables({search});
 				await expect.element(screen.getByRole('heading', {name: 'History of order'})).toBeVisible();
@@ -455,7 +425,7 @@ function runVariableHistoryMarkerTestSuite({
 				mockVariables(worker);
 				mockElement(worker);
 				const oldestResponseGate = createOldestResponseGate();
-				mockFilteredAndOldestDescending(worker, descendingSchema, [newerFilteredUpdate, olderFilteredUpdate], created, {
+				mockFilteredAndOldest(worker, descendingSchema, [newerFilteredUpdate, olderFilteredUpdate], created, {
 					waitForOldestResponse: true,
 					oldestResponseGate,
 				});
@@ -467,7 +437,7 @@ function runVariableHistoryMarkerTestSuite({
 				await expect.element(screen.getByRole('row').nth(2)).toMatchTextContent('older-filtered-change');
 				await expect.element(screen.getByText('Earlier changes not recorded')).not.toBeInTheDocument();
 
-				mockFilteredAndOldestAscending(worker, ascendingSchema, [olderFilteredUpdate, newerFilteredUpdate], created, {
+				mockFilteredAndOldest(worker, ascendingSchema, [olderFilteredUpdate, newerFilteredUpdate], created, {
 					waitForOldestResponse: true,
 					oldestResponseGate,
 				});
@@ -507,13 +477,13 @@ function runVariableHistoryMarkerTestSuite({
 			async ({search, descendingSchema, ascendingSchema, mockElement}, {worker}) => {
 				mockVariables(worker);
 				mockElement(worker);
-				mockFilteredAndOldestDescending(worker, descendingSchema, [reviewed], updated);
+				mockFilteredAndOldest(worker, descendingSchema, [reviewed], updated);
 
 				const screen = await renderVariables({search});
 				await expect.element(screen.getByRole('heading', {name: 'History of order'})).toBeVisible();
 				await expect.element(screen.getByText('Earlier changes not recorded')).toBeVisible();
 
-				mockFilteredAndOldestAscending(worker, ascendingSchema, [reviewed], updated);
+				mockFilteredAndOldest(worker, ascendingSchema, [reviewed], updated);
 				await userEvent.click(screen.getByRole('button', {name: 'Sort by time, currently latest first'}));
 
 				await expect.element(screen.getByText('Earlier changes not recorded')).toBeVisible();
