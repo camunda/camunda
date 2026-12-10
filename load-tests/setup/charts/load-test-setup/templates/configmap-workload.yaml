@@ -1,0 +1,10 @@
+{{- $workload := .Files.Glob "workload/*.{bpmn,dmn,form,json}" }}
+{{- if $workload }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: load-test-workload
+data:
+  {{- $workload.AsConfig | nindent 2 }}
+{{- end }}
