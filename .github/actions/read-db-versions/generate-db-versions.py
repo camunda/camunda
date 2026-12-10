@@ -8,6 +8,7 @@ Run manually for testing:
 """
 
 import json
+import re
 import sys
 
 import yaml
@@ -21,14 +22,39 @@ def version_slug(v):
     return v.replace(".", "_").replace("-", "_")
 
 
-def min_max(versions):
-    """Return [first, last], deduplicated (single-entry lists return one item)."""
-    return list(dict.fromkeys([versions[0], versions[-1]]))
+# A list entry carrying a trailing `# LTS` comment, e.g.  - '3.6.0'  # LTS ...
+_LTS_ENTRY = re.compile(r"""^\s*-\s*(?:&\w+\s+)?["']?([^"'\s#]+)["']?\s*#\s*LTS\b""")
+
+
+def lts_versions(text):
+    """Return the set of versions flagged with a trailing `# LTS` comment.
+
+    YAML parsers drop comments, so the flag is read from the raw file text.
+    """
+    found = set()
+    for line in text.splitlines():
+        if (m := _LTS_ENTRY.match(line)):
+            found.add(m.group(1))
+        elif re.match(r"^\s*-\s.*#\s*lts\b", line, re.IGNORECASE):
+            # A flag that silently stops matching would downgrade CI coverage.
+            raise ValueError(f"Unrecognised LTS flag, expected `- 'x.y.z'  # LTS`: {line.strip()}")
+    return found
+
+
+def min_max(versions, always=frozenset()):
+    """Return the first and last entry plus every entry in `always`, in list order.
+
+    Deduplicated: single-entry lists return one item.
+    """
+    keep = {versions[0], versions[-1]} | set(always)
+    return [v for v in dict.fromkeys(versions) if v in keep]
 
 
 def main():
     with open(".ci/db-versions.yml") as f:
-        versions = yaml.safe_load(f)
+        text = f.read()
+    versions = yaml.safe_load(text)
+    lts = lts_versions(text)
 
     # ── Search database versions ──────────────────────────────────────────────
     es9_versions = versions["elasticsearch"]["es9"]
@@ -43,12 +69,14 @@ def main():
 
     # ── ES/OS matrix (zeebe-search-integration-tests.yml) ──────────────────────
     # Min and max version to test for each major series — oldest supported minor to
-    # catch regressions, newest to validate against the latest release. Intermediate
-    # versions are skipped to keep CI costs proportional to supported minors.
+    # catch regressions, newest to validate against the latest release. Entries
+    # flagged `# LTS` in db-versions.yml are always tested as well, because we
+    # support them for as long as upstream does. Other intermediate versions are
+    # skipped to keep CI costs proportional to supported minors.
     # database-type encodes both the DB family and the version for test filtering.
     es_os_matrix = {"include": []}
 
-    for v in min_max(es9_versions):
+    for v in min_max(es9_versions, lts):
         es_os_matrix["include"].append({
             "database-name":          f"Elasticsearch {v}",
             "database-type":          f"elasticsearch9_{version_slug(v)}",
@@ -57,7 +85,7 @@ def main():
             "it-database-type":       "es",
         })
 
-    for v in min_max(os2_versions):
+    for v in min_max(os2_versions, lts):
         es_os_matrix["include"].append({
             "database-name":          f"OpenSearch {v}",
             "database-type":          f"opensearch2_{version_slug(v)}",
@@ -66,7 +94,7 @@ def main():
             "it-database-type":       "os",
         })
 
-    for v in min_max(os3_versions):
+    for v in min_max(os3_versions, lts):
         es_os_matrix["include"].append({
             "database-name":          f"OpenSearch {v}",
             "database-type":          f"opensearch3_{version_slug(v)}",

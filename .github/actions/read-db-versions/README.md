@@ -18,7 +18,7 @@ multiple workflow files.
 | `opensearch-2`       | Latest supported OpenSearch 2 minor version                                        |
 | `opensearch-3`       | Latest supported OpenSearch 3 minor version                                        |
 | `saas`               | Elasticsearch version that should be deployed to SaaS environments for this branch |
-| `es-os-matrix`       | JSON matrix covering min/max version to test for ES and OS major series            |
+| `es-os-matrix`       | JSON matrix: min/max of each ES and OS series, plus `# LTS` entries                |
 | `ci-database-matrix` | JSON matrix with one entry per DB major for CI integration tests                   |
 | `rdbms-matrix`       | JSON matrix of all RDBMS versions (PostgreSQL, MySQL, MariaDB, MSSQL, Oracle)      |
 

@@ -3,7 +3,8 @@
 # Single source of truth for all database versions tested in CI and deployed to SaaS.
 # Versions are specified as Docker image tags. Earlier versions *must* be listed before
 # later versions so that the last entry in each list resolves to the newest supported minor.
-# A trailing `# LTS` comment flags longer upstream support — don't remove that entry early.
+# A trailing `# LTS` comment flags a long-term support release: don't remove that entry
+# early, and the es-os-matrix (search integration tests) covers it besides the min and max.
 #
 # ── Renovate coverage ────────────────────────────────────────────────────────────
 #   A `# renovate:` comment keeps that entry current automatically. Entries without
@@ -31,7 +32,7 @@ elasticsearch:
 opensearch:
   os2:
     # renovate: datasource=docker depName=opensearchproject/opensearch
-    - '2.19.8'
+    - '2.19.8'  # LTS - don't remove before EOL: https://opensearch.org/blog/bridging-the-gap-recapping-the-launch-of-opensearch-long-term-support-lts/
   os3:
     # renovate: datasource=docker depName=opensearchproject/opensearch
     - '3.6.0'  # LTS - don't remove before EOL: https://opensearch.org/blog/bridging-the-gap-recapping-the-launch-of-opensearch-long-term-support-lts/
