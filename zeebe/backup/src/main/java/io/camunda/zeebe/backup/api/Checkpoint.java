@@ -7,15 +7,38 @@
  */
 package io.camunda.zeebe.backup.api;
 
+import io.camunda.zeebe.protocol.impl.record.value.management.CheckpointRecord;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 
+/**
+ * @param numberOfPartitions the number of partitions the group had when the checkpoint was created,
+ *     or {@link CheckpointRecord#UNKNOWN_NUMBER_OF_PARTITIONS} if it was not recorded
+ */
 public record Checkpoint(
     CheckpointType checkpointType,
     long checkpointId,
     long checkpointTimestamp,
     long checkpointPosition,
     long firstLogPosition,
-    boolean contiguous) {
+    boolean contiguous,
+    int numberOfPartitions) {
+
+  public Checkpoint(
+      final CheckpointType checkpointType,
+      final long checkpointId,
+      final long checkpointTimestamp,
+      final long checkpointPosition,
+      final long firstLogPosition,
+      final boolean contiguous) {
+    this(
+        checkpointType,
+        checkpointId,
+        checkpointTimestamp,
+        checkpointPosition,
+        firstLogPosition,
+        contiguous,
+        CheckpointRecord.UNKNOWN_NUMBER_OF_PARTITIONS);
+  }
 
   public Checkpoint(
       final CheckpointType checkpointType,

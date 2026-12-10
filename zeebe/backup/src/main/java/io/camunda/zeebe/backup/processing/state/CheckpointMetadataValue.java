@@ -11,7 +11,9 @@ import io.camunda.zeebe.db.DbValue;
 import io.camunda.zeebe.msgpack.UnpackedObject;
 import io.camunda.zeebe.msgpack.property.BooleanProperty;
 import io.camunda.zeebe.msgpack.property.EnumProperty;
+import io.camunda.zeebe.msgpack.property.IntegerProperty;
 import io.camunda.zeebe.msgpack.property.LongProperty;
+import io.camunda.zeebe.protocol.impl.record.value.management.CheckpointRecord;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import org.jspecify.annotations.Nullable;
 
@@ -29,14 +31,17 @@ public final class CheckpointMetadataValue extends UnpackedObject implements DbV
       new EnumProperty<>("checkpointType", CheckpointType.class);
   private final LongProperty firstLogPositionProperty = new LongProperty("firstLogPosition", -1L);
   private final BooleanProperty contiguousProperty = new BooleanProperty("contiguous", false);
+  private final IntegerProperty numberOfPartitionsProperty =
+      new IntegerProperty("numberOfPartitions", CheckpointRecord.UNKNOWN_NUMBER_OF_PARTITIONS);
 
   public CheckpointMetadataValue() {
-    super(5);
+    super(6);
     declareProperty(checkpointPositionProperty)
         .declareProperty(checkpointTimestampProperty)
         .declareProperty(checkpointTypeProperty)
         .declareProperty(firstLogPositionProperty)
-        .declareProperty(contiguousProperty);
+        .declareProperty(contiguousProperty)
+        .declareProperty(numberOfPartitionsProperty);
   }
 
   public long getCheckpointPosition() {
@@ -81,6 +86,19 @@ public final class CheckpointMetadataValue extends UnpackedObject implements DbV
 
   public CheckpointMetadataValue setContiguous(final boolean contiguous) {
     contiguousProperty.setValue(contiguous);
+    return this;
+  }
+
+  /**
+   * The number of partitions the group had when the checkpoint was created, or {@link
+   * CheckpointRecord#UNKNOWN_NUMBER_OF_PARTITIONS} if it was not recorded.
+   */
+  public int getNumberOfPartitions() {
+    return numberOfPartitionsProperty.getValue();
+  }
+
+  public CheckpointMetadataValue setNumberOfPartitions(final int numberOfPartitions) {
+    numberOfPartitionsProperty.setValue(numberOfPartitions);
     return this;
   }
 }

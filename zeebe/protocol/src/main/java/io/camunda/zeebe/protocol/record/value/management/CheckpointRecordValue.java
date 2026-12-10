@@ -57,4 +57,13 @@ public interface CheckpointRecordValue extends RecordValue {
   default long getContiguousWithBackupPosition() {
     return -1L;
   }
+
+  /**
+   * @return the number of partitions the partition group had when the checkpoint was created;
+   *     {@code 0} if it was created while scaling, or for legacy records
+   */
+  @Value.Default
+  default int getNumberOfPartitions() {
+    return 0;
+  }
 }
