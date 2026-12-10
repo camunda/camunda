@@ -21,6 +21,7 @@ import io.camunda.zeebe.backup.upload.FileUploadProgress;
 import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.broker.PartitionListener;
 import io.camunda.zeebe.broker.PartitionRaftListener;
+import io.camunda.zeebe.broker.backup.upload.ClusterHistorySupplier;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.broker.clustering.ClusterServices;
 import io.camunda.zeebe.broker.exporter.repo.ExporterRepository;
@@ -308,7 +309,13 @@ public final class ZeebePartitionFactory {
         snapshotStore,
         runtimeDirectory,
         new AtomixRecordEntrySupplierImpl(raftPartition.getServer()),
-        zeebeDb -> new DbPositionSupplier(zeebeDb, backupCfg, uploadProgress),
+        zeebeDb ->
+            new DbPositionSupplier(
+                zeebeDb,
+                backupCfg,
+                uploadProgress,
+                ClusterHistorySupplier.of(
+                    () -> clusterConfigurationService, raftPartition.id().group())),
         concurrencyControl);
   }
 

@@ -15,9 +15,9 @@ import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.backup.common.TracingObjectStore;
 import io.camunda.zeebe.backup.metrics.MeteredObjectStore;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointState;
-import io.camunda.zeebe.backup.upload.DeterministicHistorySupplier;
 import io.camunda.zeebe.backup.upload.LogUploadMetrics;
 import io.camunda.zeebe.backup.upload.LogUploader;
+import io.camunda.zeebe.broker.backup.upload.ClusterHistorySupplier;
 import io.camunda.zeebe.broker.backup.upload.LogUploadService;
 import io.camunda.zeebe.broker.backup.upload.RaftJournalReaderAdapter;
 import io.camunda.zeebe.broker.system.partitions.PartitionTransitionContext;
@@ -36,7 +36,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.InstantSource;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
@@ -126,16 +125,9 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
         context.getRaftPartition().dataDirectory().toPath().resolve(SCRATCH_DIR_NAME);
     cleanStaleScratchFiles(scratchDirectory);
 
-    final Supplier<Optional<String>> clusterIdSupplier =
-        () -> {
-          final var configService = context.getClusterConfigurationService();
-          if (configService == null) {
-            return Optional.empty();
-          }
-          return configService.getCurrentClusterConfiguration().clusterId();
-        };
     final var historySupplier =
-        new DeterministicHistorySupplier(clusterIdSupplier, context.partitionId().group());
+        ClusterHistorySupplier.of(
+            context::getClusterConfigurationService, context.partitionId().group());
 
     final Supplier<JournalReader> readerSupplier =
         () ->

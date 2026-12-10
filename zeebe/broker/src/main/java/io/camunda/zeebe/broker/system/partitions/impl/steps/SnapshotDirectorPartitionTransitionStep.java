@@ -8,6 +8,7 @@
 package io.camunda.zeebe.broker.system.partitions.impl.steps;
 
 import io.atomix.raft.RaftServer.Role;
+import io.camunda.zeebe.broker.backup.upload.ClusterHistorySupplier;
 import io.camunda.zeebe.broker.logstreams.state.DbPositionSupplier;
 import io.camunda.zeebe.broker.system.partitions.PartitionTransitionContext;
 import io.camunda.zeebe.broker.system.partitions.PartitionTransitionStep;
@@ -67,7 +68,12 @@ public final class SnapshotDirectorPartitionTransitionStep implements PartitionT
               processingMode,
               snapshotPeriod,
               flushLog,
-              new DbPositionSupplier(zeebeDb, backupCfg, context.getUploadProgress()));
+              new DbPositionSupplier(
+                  zeebeDb,
+                  backupCfg,
+                  context.getUploadProgress(),
+                  ClusterHistorySupplier.of(
+                      context::getClusterConfigurationService, context.partitionId().group())));
 
       // The returned future must not complete until the director has been published on the
       // context. Otherwise the next transition step (SnapshotAfterMigrationTransitionStep) can
