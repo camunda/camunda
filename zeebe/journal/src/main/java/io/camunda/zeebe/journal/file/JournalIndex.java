@@ -30,7 +30,18 @@ interface JournalIndex {
    * @param record the record that should be indexed
    * @param position the position of the given index
    */
-  void index(JournalRecord record, int position);
+  default void index(final JournalRecord record, final int position) {
+    index(record.index(), record.asqn(), position);
+  }
+
+  /**
+   * Indexes the record with the given index and ASQN at its position within a segment
+   *
+   * @param index the index of the record
+   * @param asqn the ASQN of the record
+   * @param position the position of the record within its segment
+   */
+  void index(long index, long asqn, int position);
 
   /**
    * Looks up the position of the given index.

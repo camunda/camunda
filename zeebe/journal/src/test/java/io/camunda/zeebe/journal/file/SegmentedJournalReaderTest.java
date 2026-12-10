@@ -8,7 +8,9 @@
 package io.camunda.zeebe.journal.file;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.camunda.zeebe.journal.CorruptedJournalException;
 import io.camunda.zeebe.journal.JournalReader;
 import io.camunda.zeebe.journal.JournalRecord;
 import io.camunda.zeebe.journal.record.RecordData;
@@ -19,9 +21,12 @@ import io.camunda.zeebe.util.buffer.BufferWriter;
 import io.camunda.zeebe.util.buffer.DirectBufferWriter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -422,6 +427,58 @@ class SegmentedJournalReaderTest {
       releasePacer.countDown();
     }
     assertThat(read).succeedsWithin(Duration.ofSeconds(5)).isEqualTo(readIndex);
+  }
+
+  @Test
+  void shouldSeekPastRecordsWithoutVerifyingTheirPayloads() throws IOException {
+    // given - record 2's payload no longer matches its checksum, so reading it fails
+    for (int i = 1; i <= ENTRIES_PER_SEGMENT; i++) {
+      journal.append(i, recordDataWriter);
+    }
+    corruptLastPayloadByte(2);
+
+    // when - seeking past record 2 only skips it
+    reader.seek(3);
+    final long indexAfterIndexSeek = reader.next().index();
+    reader.seekToAsqn(3);
+    final long indexAfterAsqnSeek = reader.next().index();
+
+    // then
+    assertThat(indexAfterIndexSeek).isEqualTo(3);
+    assertThat(indexAfterAsqnSeek).isEqualTo(3);
+    reader.seek(2);
+    assertThatThrownBy(reader::next).isInstanceOf(CorruptedJournalException.class);
+  }
+
+  @Test
+  void shouldCountBytesUntilIndexWithoutVerifyingPayloads() throws IOException {
+    // given - record 2's payload no longer matches its checksum, so reading it fails
+    final int entrySize = FrameUtil.getLength() + getSerializedSize(data);
+    for (int i = 1; i <= ENTRIES_PER_SEGMENT; i++) {
+      journal.append(i, recordDataWriter);
+    }
+    corruptLastPayloadByte(2);
+    reader.seekToFirst();
+
+    // when
+    final long bytes = reader.bytesUntilIndex(3);
+
+    // then
+    assertThat(bytes).isEqualTo(3L * entrySize);
+  }
+
+  /** Flips the last payload byte of the given record in the first segment's file. */
+  private void corruptLastPayloadByte(final long index) throws IOException {
+    final int entrySize = FrameUtil.getLength() + getSerializedSize(data);
+    final var segment = journal.getFirstSegment();
+    final long position = segment.descriptor().encodingLength() + index * entrySize - 1;
+    try (final var channel =
+        FileChannel.open(
+            segment.file().file(), StandardOpenOption.READ, StandardOpenOption.WRITE)) {
+      final var original = ByteBuffer.allocate(1);
+      channel.read(original, position);
+      channel.write(ByteBuffer.wrap(new byte[] {(byte) ~original.get(0)}), position);
+    }
   }
 
   private int getSerializedSize(final DirectBuffer data) {

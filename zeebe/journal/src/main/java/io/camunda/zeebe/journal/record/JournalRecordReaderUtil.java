@@ -38,6 +38,45 @@ public final class JournalRecordReaderUtil {
   }
 
   /**
+   * Moves {@code buffer} past the record at its current position, like {@link #read}, but reads
+   * only the record's metadata and the index and ASQN at the start of its data. The payload is
+   * neither read nor checksummed, so skipping a record never pulls its payload pages from disk;
+   * whoever reads the record later verifies its checksum.
+   *
+   * @return the skipped record's index and ASQN; its data must not be read
+   */
+  public RecordData skip(final ByteBuffer buffer, final long expectedIndex) {
+    buffer.mark();
+    if (buffer.position() + serializer.getMetadataLength() > buffer.limit()) {
+      throw new CorruptedJournalException(
+          "Expected to skip a record, but reached the end of the segment.");
+    }
+
+    final int startPosition = buffer.position();
+    final UnsafeBuffer directBuffer = new UnsafeBuffer(buffer.slice());
+    final RecordMetadata metadata = serializer.readMetadata(directBuffer, 0);
+    final int metadataLength = serializer.getMetadataLength(directBuffer, 0);
+    final int recordLength = metadata.length();
+    if (startPosition + metadataLength + recordLength > buffer.limit()) {
+      throw new CorruptedJournalException(
+          String.format(
+              "Expected to skip a record at position %d, with metadata %s, but reached the end of the segment.",
+              startPosition, metadata));
+    }
+
+    final RecordData record = serializer.readData(directBuffer, metadataLength);
+    if (expectedIndex != record.index()) {
+      buffer.reset();
+      throw new InvalidIndex(
+          String.format(
+              "Expected to skip a record with next index %d, but found %d",
+              expectedIndex, record.index()));
+    }
+    buffer.position(startPosition + metadataLength + recordLength);
+    return record;
+  }
+
+  /**
    * Reads the JournalRecord in the buffer at the current position. After the methods returns, the
    * position of {@code buffer} will be advanced to the next record.
    */
