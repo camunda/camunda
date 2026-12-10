@@ -356,7 +356,10 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
     if (pendingOpen != null) {
       // The exporter is already being enabled and its open is still pending, e.g. its target is
       // unreachable. Await that open instead of reporting completion before the exporter runs.
-      pendingOpen.onComplete((nothing, error) -> exporterEnabled.completeWith(pendingOpen));
+      // Complete directly rather than via the actor: when closing settles the pending open, an
+      // actor-bound callback would no longer run and this enable would never complete.
+      pendingOpen.onComplete(
+          (nothing, error) -> exporterEnabled.completeWith(pendingOpen), Runnable::run);
       return;
     }
 
