@@ -183,6 +183,12 @@ public final class StreamingBackupCoordinator {
    * PrepareHandle} whose {@link PrepareHandle#cancel()} interrupts any active worker under lock and
    * whose {@link PrepareHandle#workerExited()} settles only once all worker I/O and snapshot
    * reservations have exited.
+   *
+   * <p>{@code descriptor.firstLogPosition()} is not the backup's own first log position: as {@code
+   * CheckpointCreateProcessor} creates the descriptor with {@link
+   * BackupDescriptorImpl#from(io.camunda.zeebe.protocol.record.Record, long, int)}, it holds the
+   * checkpoint position of the previous confirmed backup, or a non-positive value if there is none.
+   * The prepared backup's descriptor carries its own first log position instead.
    */
   public PrepareHandle startPrepare(
       final BackupIdentifier backupId, final BackupDescriptor descriptor) {
