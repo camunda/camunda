@@ -1125,6 +1125,7 @@ public final class StreamingBackupCoordinator {
     private final List<CompletableFuture<Void>> pendingReleases = new ArrayList<>();
 
     private boolean cancelled;
+    private boolean flushing;
     private boolean workerSubmitted;
     private boolean workerStarted;
     private @Nullable CompletableFuture<Long> commitFuture;
@@ -1179,30 +1180,52 @@ public final class StreamingBackupCoordinator {
           });
     }
 
+    /**
+     * Starts the log flush unless a {@link #checkpointCommitted()} listener already cancelled the
+     * preparation. While the flush runs, cancellation leaves completing {@link #workerExited()} to
+     * the flush callback, so it never completes before the flush it started has settled.
+     */
     private void flushLogUpTo(final long targetIndex) {
+      synchronized (lock) {
+        if (cancelled) {
+          return;
+        }
+        flushing = true;
+      }
+
       final ActorFuture<LogUploader.UploadResult> flushFuture;
       try {
         flushFuture =
             Objects.requireNonNull(
                 logFlusher.uploadUpTo(targetIndex), "logFlusher returned null future");
       } catch (final Throwable t) {
+        synchronized (lock) {
+          flushing = false;
+        }
         failBeforeWorker(t);
         return;
       }
 
+      // Not the calling actor: if it closes before the flush completes, an actor-bound callback
+      // would be discarded and workerExited() would never complete.
       flushFuture.onComplete(
           (uploadResult, flushErr) -> {
+            final boolean wasCancelled;
             synchronized (lock) {
-              if (cancelled) {
-                return;
-              }
+              flushing = false;
+              wasCancelled = cancelled;
+            }
+            if (wasCancelled) {
+              workerExited.complete(null);
+              return;
             }
             if (flushErr != null) {
               failBeforeWorker(flushErr);
               return;
             }
             submitWorker(targetIndex, uploadResult);
-          });
+          },
+          Runnable::run);
     }
 
     private void submitWorker(final long targetIndex, final LogUploader.UploadResult uploadResult) {
@@ -1299,7 +1322,7 @@ public final class StreamingBackupCoordinator {
           // runWorker finishes and clears workerThread.
           workerThread.interrupt();
         }
-        completeImmediately = !workerSubmitted;
+        completeImmediately = !workerSubmitted && !flushing;
       }
       final var cancellation = new CancellationException("Streaming backup cancelled");
       checkpointCommitted.completeExceptionally(cancellation);
