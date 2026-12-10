@@ -21,6 +21,7 @@ import AddModal from "src/pages/tenants/modalsV2/AddModal";
 import EditModal from "src/pages/tenants/modalsV2/EditModal";
 import DeleteModal from "src/pages/tenants/modalsV2/DeleteModal";
 import PageEmptyState from "src/components/layoutV2/PageEmptyState";
+import { useListPollingReload } from "src/utility/hooks/useListPollingReload";
 import { isDefaultTenant } from "src/pages/tenants/defaultTenant";
 import type { Tenant } from "@camunda/camunda-api-zod-schemas/8.10";
 
@@ -48,11 +49,24 @@ const List: FC<ListProps> = ({ isOIDC }) => {
     }),
   });
 
-  const [addTenant, addTenantModal] = useModal(AddModal, noop, {
-    isOIDC,
-  });
+  const { startPolling } = useListPollingReload(
+    reload,
+    tenantSearchResults?.items ?? [],
+    "tenantId",
+    tenantSearchResults?.page?.totalItems,
+  );
+
+  const [addTenant, addTenantModal] = useModal(
+    AddModal,
+    () => startPolling(1),
+    {
+      isOIDC,
+    },
+  );
   const [editTenant, editTenantModal] = useEntityModal(EditModal, noop);
-  const [deleteTenant, deleteTenantModal] = useEntityModal(DeleteModal, noop);
+  const [deleteTenant, deleteTenantModal] = useEntityModal(DeleteModal, () =>
+    startPolling(-1),
+  );
 
   const showDetails = ({ tenantId }: Tenant) => navigate(`${tenantId}`);
 

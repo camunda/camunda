@@ -21,6 +21,7 @@ import AddModal from "src/pages/users/modalsV2/AddModal";
 import EditModal from "src/pages/users/modalsV2/EditModal";
 import DeleteModal from "src/pages/users/modalsV2/DeleteModal";
 import PageEmptyState from "src/components/layoutV2/PageEmptyState";
+import { useListPollingReload } from "src/utility/hooks/useListPollingReload";
 import type { User } from "@camunda/camunda-api-zod-schemas/8.10";
 
 const List: FC = () => {
@@ -40,10 +41,19 @@ const List: FC = () => {
       items: data.items.map((user) => ({ ...user, id: user.username })),
     }),
   });
+  const { startPolling } = useListPollingReload(
+    reload,
+    userSearchResults?.items ?? [],
+    "username",
+    userSearchResults?.page?.totalItems,
+  );
+
   const noop = () => {};
-  const [addUser, addUserModal] = useModal(AddModal, noop);
+  const [addUser, addUserModal] = useModal(AddModal, () => startPolling(1));
   const [editUser, editUserModal] = useEntityModal(EditModal, noop);
-  const [deleteUser, deleteUserModal] = useEntityModal(DeleteModal, noop);
+  const [deleteUser, deleteUserModal] = useEntityModal(DeleteModal, () =>
+    startPolling(-1),
+  );
 
   const showDetails = ({ username }: User) => navigate(`${username}`);
 

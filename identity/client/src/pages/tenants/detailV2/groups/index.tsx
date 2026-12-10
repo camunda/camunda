@@ -19,6 +19,8 @@ import DeleteModal from "src/pages/tenants/detailV2/groups/DeleteModal";
 import { GroupKeys } from "src/utility/api/groups";
 import { useEnrichedGroups } from "src/components/global/useEnrichGroups";
 import TabEmptyState from "src/components/layoutV2/TabEmptyState";
+import { useListPollingReload } from "src/utility/hooks/useListPollingReload";
+import { useClampPageNumber } from "src/utility/api";
 
 type GroupsProps = {
   tenantId: string;
@@ -28,7 +30,7 @@ type GroupsProps = {
 const Groups: FC<GroupsProps> = ({ tenantId, isCamundaGroupsEnabled }) => {
   const { t } = useTranslate("tenants");
 
-  const { groups, loading, success, reload, paginationProps } =
+  const { groups, loading, success, reload, paginationProps, isFetching } =
     useEnrichedGroups(
       "tenants",
       getGroupsByTenantId,
@@ -39,7 +41,20 @@ const Groups: FC<GroupsProps> = ({ tenantId, isCamundaGroupsEnabled }) => {
     );
   const noop = () => {};
 
-  const isGroupsEmpty = !groups || groups.length === 0;
+  useClampPageNumber(
+    paginationProps.page,
+    paginationProps.setPageNumber,
+    paginationProps.page.totalItems,
+    isFetching,
+  );
+
+  const isGroupsEmpty = !paginationProps.page.totalItems;
+  const { startPolling } = useListPollingReload(
+    reload,
+    groups,
+    "groupId",
+    paginationProps.page.totalItems,
+  );
   const [assignGroups, assignGroupsModal] = useEntityModal(
     isCamundaGroupsEnabled ? AssignGroupsModal : AssignGroupModal,
     noop,
@@ -50,7 +65,7 @@ const Groups: FC<GroupsProps> = ({ tenantId, isCamundaGroupsEnabled }) => {
   const openAssignModal = () => assignGroups({ tenantId });
   const [unassignGroup, unassignGroupModal] = useEntityModal(
     DeleteModal,
-    noop,
+    () => startPolling(-1),
     {
       tenant: tenantId,
     },

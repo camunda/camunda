@@ -20,6 +20,7 @@ import { UserKeys } from "src/utility/api/users";
 import { useEnrichedUsers } from "src/components/global/useEnrichUsers";
 import TabEmptyState from "src/components/layoutV2/TabEmptyState";
 import { useListPollingReload } from "src/utility/hooks/useListPollingReload";
+import { useClampPageNumber } from "src/utility/api";
 
 type MembersProps = {
   roleId: string;
@@ -29,14 +30,15 @@ type MembersProps = {
 const Members: FC<MembersProps> = ({ roleId, isOIDC }) => {
   const { t } = useTranslate("roles");
 
-  const { users, loading, success, reload, paginationProps } = useEnrichedUsers(
-    "roles",
-    getMembersByRole,
-    {
-      roleId,
-    },
-    isOIDC,
-  );
+  const { users, loading, success, reload, paginationProps, isFetching } =
+    useEnrichedUsers(
+      "roles",
+      getMembersByRole,
+      {
+        roleId,
+      },
+      isOIDC,
+    );
   const { startPolling } = useListPollingReload(
     reload,
     users,
@@ -44,7 +46,14 @@ const Members: FC<MembersProps> = ({ roleId, isOIDC }) => {
     paginationProps.page.totalItems,
   );
 
-  const isUsersListEmpty = !users || users?.length === 0;
+  useClampPageNumber(
+    paginationProps.page,
+    paginationProps.setPageNumber,
+    paginationProps.page.totalItems,
+    isFetching,
+  );
+
+  const isUsersListEmpty = !paginationProps.page.totalItems;
   const [assignUsers, assignUsersModal] = useEntityModal(
     isOIDC ? AssignMemberModal : AssignMembersModal,
     () => {},

@@ -10,7 +10,7 @@ import { FC } from "react";
 import { Trash2 } from "@camunda/design-system/icons";
 import useTranslate from "src/utility/localization";
 import { useQuery } from "@tanstack/react-query";
-import { usePagination } from "src/utility/api";
+import { useClampPageNumber, usePagination } from "src/utility/api";
 import { tenantQueries } from "src/utility/api/tenants/queries";
 import EntityList from "src/components/entityListV2";
 import { useEntityModal } from "src/components/modalV2";
@@ -19,6 +19,7 @@ import DeleteModal from "src/pages/tenants/detailV2/clients/DeleteModal";
 import AssignClientsModal from "src/pages/tenants/detailV2/clients/AssignClientsModal";
 import TabEmptyState from "src/components/layoutV2/TabEmptyState";
 import type { Tenant } from "@camunda/camunda-api-zod-schemas/8.10";
+import { useListPollingReload } from "src/utility/hooks/useListPollingReload";
 
 type ClientsProps = {
   tenantId: Tenant["tenantId"];
@@ -34,6 +35,7 @@ const Clients: FC<ClientsProps> = ({ tenantId }) => {
     isLoading: loading,
     isSuccess: success,
     refetch: reload,
+    isFetching,
   } = useQuery({
     ...tenantQueries.clients(tenantId, pageParams),
     select: (data) => ({
@@ -42,8 +44,22 @@ const Clients: FC<ClientsProps> = ({ tenantId }) => {
     }),
   });
 
+  useClampPageNumber(
+    page,
+    paginationCallbacks.setPageNumber,
+    clients?.page?.totalItems,
+    isFetching,
+  );
+
   const assignedClients =
     clients && Array.isArray(clients.items) ? clients.items : [];
+
+  const { startPolling } = useListPollingReload(
+    reload,
+    assignedClients,
+    "clientId",
+    clients?.page?.totalItems,
+  );
 
   const [assignClient, assignClientModal] = useEntityModal(
     AssignClientsModal,
@@ -52,7 +68,7 @@ const Clients: FC<ClientsProps> = ({ tenantId }) => {
   const openAssignModal = () => assignClient(tenantId);
   const [unassignClient, unassignClientModal] = useEntityModal(
     DeleteModal,
-    noop,
+    () => startPolling(-1),
     { tenantId },
   );
 
@@ -72,7 +88,7 @@ const Clients: FC<ClientsProps> = ({ tenantId }) => {
       />
     );
 
-  if (success && assignedClients.length === 0)
+  if (success && !clients?.page?.totalItems)
     return (
       <>
         <TabEmptyState

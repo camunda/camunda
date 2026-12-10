@@ -18,6 +18,7 @@ import { ErrorInlineNotification } from "src/components/notificationsV2/InlineNo
 import DeleteModal from "src/pages/groups/detailV2/roles/DeleteModal";
 import AssignRolesModal from "src/pages/groups/detailV2/roles/AssignRolesModal";
 import TabEmptyState from "src/components/layoutV2/TabEmptyState";
+import { useListPollingReload } from "src/utility/hooks/useListPollingReload";
 
 type RolesProps = {
   groupId: string;
@@ -50,6 +51,12 @@ const Roles: FC<RolesProps> = ({ groupId }) => {
   );
 
   const isRolesListEmpty = !roles || roles.page.totalItems === 0;
+  const { startPolling } = useListPollingReload(
+    reload,
+    roles?.items ?? [],
+    "roleId",
+    roles?.page?.totalItems,
+  );
 
   const [assignRoles, assignRolesModal] = useEntityModal(
     AssignRolesModal,
@@ -59,9 +66,13 @@ const Roles: FC<RolesProps> = ({ groupId }) => {
     },
   );
   const openAssignModal = () => assignRoles({ id: groupId });
-  const [unassignRole, unassignRoleModal] = useEntityModal(DeleteModal, noop, {
-    groupId,
-  });
+  const [unassignRole, unassignRoleModal] = useEntityModal(
+    DeleteModal,
+    () => startPolling(-1),
+    {
+      groupId,
+    },
+  );
 
   if (!loading && !success)
     return (

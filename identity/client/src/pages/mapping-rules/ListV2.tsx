@@ -20,6 +20,7 @@ import AddModal from "src/pages/mapping-rules/modalsV2/AddModal";
 import DeleteModal from "src/pages/mapping-rules/modalsV2/DeleteModal";
 import EditModal from "src/pages/mapping-rules/modalsV2/EditModal";
 import PageEmptyState from "src/components/layoutV2/PageEmptyState";
+import { useListPollingReload } from "src/utility/hooks/useListPollingReload";
 
 const List: FC = () => {
   const { t } = useTranslate("mappingRules");
@@ -40,14 +41,23 @@ const List: FC = () => {
     }),
   });
 
-  const [addMappingRule, addMappingRuleModal] = useModal(AddModal, noop);
+  const { startPolling } = useListPollingReload(
+    reload,
+    mappingRuleSearchResults?.items ?? [],
+    "mappingRuleId",
+    mappingRuleSearchResults?.page?.totalItems,
+  );
+
+  const [addMappingRule, addMappingRuleModal] = useModal(AddModal, () =>
+    startPolling(1),
+  );
   const [editMappingRule, editMappingRuleModal] = useEntityModal(
     EditModal,
     noop,
   );
   const [deleteMappingRule, deleteMappingRuleModal] = useEntityModal(
     DeleteModal,
-    noop,
+    () => startPolling(-1),
   );
 
   useClampPageNumber(

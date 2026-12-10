@@ -20,6 +20,7 @@ import { GroupKeys } from "src/utility/api/groups";
 import { useEnrichedGroups } from "src/components/global/useEnrichGroups";
 import TabEmptyState from "src/components/layoutV2/TabEmptyState";
 import { useListPollingReload } from "src/utility/hooks/useListPollingReload";
+import { useClampPageNumber } from "src/utility/api";
 
 type GroupsProps = {
   roleId: string;
@@ -29,7 +30,7 @@ type GroupsProps = {
 const Groups: FC<GroupsProps> = ({ roleId, isCamundaGroupsEnabled }) => {
   const { t } = useTranslate("roles");
 
-  const { groups, loading, success, reload, paginationProps } =
+  const { groups, loading, success, reload, paginationProps, isFetching } =
     useEnrichedGroups(
       "roles",
       getGroupsByRoleId,
@@ -39,7 +40,14 @@ const Groups: FC<GroupsProps> = ({ roleId, isCamundaGroupsEnabled }) => {
       isCamundaGroupsEnabled,
     );
 
-  const isGroupsEmpty = !groups || groups.length === 0;
+  useClampPageNumber(
+    paginationProps.page,
+    paginationProps.setPageNumber,
+    paginationProps.page.totalItems,
+    isFetching,
+  );
+
+  const isGroupsEmpty = !paginationProps.page.totalItems;
   const { startPolling } = useListPollingReload(
     reload,
     groups,

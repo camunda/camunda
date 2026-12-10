@@ -18,6 +18,7 @@ import { ErrorInlineNotification } from "src/components/notificationsV2/InlineNo
 import DeleteModal from "src/pages/groups/detailV2/mapping-rules/DeleteModal";
 import AssignMappingRulesModal from "src/pages/groups/detailV2/mapping-rules/AssignMappingRulesModal.tsx";
 import TabEmptyState from "src/components/layoutV2/TabEmptyState";
+import { useListPollingReload } from "src/utility/hooks/useListPollingReload";
 
 type MappingRulesProps = {
   groupId: string;
@@ -51,6 +52,12 @@ const MappingRules: FC<MappingRulesProps> = ({ groupId }) => {
 
   const isMappingRulesListEmpty =
     !mappingRules || mappingRules.page.totalItems === 0;
+  const { startPolling } = useListPollingReload(
+    reload,
+    mappingRules?.items ?? [],
+    "mappingRuleId",
+    mappingRules?.page?.totalItems,
+  );
 
   const [assignMappingRules, assignMappingRulesModal] = useEntityModal(
     AssignMappingRulesModal,
@@ -62,7 +69,7 @@ const MappingRules: FC<MappingRulesProps> = ({ groupId }) => {
   const openAssignModal = () => assignMappingRules({ id: groupId });
   const [unassignMappingRule, unassignMappingRuleModal] = useEntityModal(
     DeleteModal,
-    noop,
+    () => startPolling(-1),
     {
       groupId,
     },
