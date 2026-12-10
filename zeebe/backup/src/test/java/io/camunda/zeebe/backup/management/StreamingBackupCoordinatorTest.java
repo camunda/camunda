@@ -29,6 +29,7 @@ import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
 import io.camunda.zeebe.backup.common.BoundedVirtualThreadExecutor;
 import io.camunda.zeebe.backup.management.StreamingBackupCoordinator.PreparedBackup;
 import io.camunda.zeebe.backup.segment.BackupSegmentEntry;
+import io.camunda.zeebe.backup.segment.BackupSegmentFooter;
 import io.camunda.zeebe.backup.segment.BackupSegmentKey;
 import io.camunda.zeebe.backup.segment.BackupSegmentWriter;
 import io.camunda.zeebe.backup.segment.LogId;
@@ -92,6 +93,8 @@ final class StreamingBackupCoordinatorTest {
   private static final String CLUSTER_ID = "cluster-alpha";
   private static final String TENANT_ID = "default";
   private static final UUID HISTORY_ID = UUID.fromString("11111111-2222-3333-4444-555555555555");
+  private static final UUID OTHER_HISTORY_ID =
+      UUID.fromString("66666666-7777-8888-9999-000000000000");
   private static final LogId LOG_ID = new LogId(CLUSTER_ID, TENANT_ID, PARTITION_ID);
   private static final Instant T0 = Instant.parse("2026-04-01T12:00:00Z");
   private static final HistorySupplier HISTORY =
@@ -1299,6 +1302,157 @@ final class StreamingBackupCoordinatorTest {
     }
   }
 
+  @Test
+  void shouldCoverTailThroughLaterEndingRollupThatStartsEarlier() throws Exception {
+    // given - the segment ending right after the required index starts after the snapshot, but a
+    // rollup ending later covers the whole tail
+    final var backing = new InMemoryObjectStore();
+    final List<String> awaitedKeys = new ArrayList<>();
+    final ObjectStore store =
+        new ForwardingObjectStore(backing) {
+          @Override
+          public void awaitReplication(final Collection<String> keys) {
+            awaitedKeys.addAll(keys);
+            super.awaitReplication(keys);
+          }
+        };
+    final var archive = new SnapshotArchive(store, InstantSource.fixed(T0));
+    backing.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    putApplicationSegment(backing, 51L, 100L, 51L);
+    final String rollup = putApplicationSegment(backing, 1L, 150L, 1L);
+    archive.uploadIfAbsent(
+        LOG_ID, createSnapshot("40-1-40-35-38", 40L, 1L, 40L, 35L, 38L), Optional.of(HISTORY_ID));
+    final var snapshotStore = mock(PersistedSnapshotStore.class);
+    when(snapshotStore.getAvailableSnapshots())
+        .thenReturn(CompletableActorFuture.completed(Set.of()));
+    final var coordinator =
+        coordinator(
+            store,
+            archive,
+            snapshotStore,
+            UploadedPosition.of(HISTORY_ID.toString(), 150L, 150L, true),
+            90L);
+
+    // when
+    final PreparedBackup prepared =
+        coordinator
+            .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 1L), descriptor(-1L, 85L))
+            .join();
+
+    // then
+    assertThat(prepared.backup().descriptor().snapshotId()).contains("40-1-40-35-38");
+    assertThat(awaitedKeys).contains(rollup);
+  }
+
+  @Test
+  void shouldBoundSegmentListingByNewestArchivedSnapshotWithoutLeaderHints() throws Exception {
+    // given - no background uploader and no earlier backup on this leader, as after a failover
+    final var backing = new InMemoryObjectStore();
+    final List<String> listStartAfters = new ArrayList<>();
+    final List<String> footerReads = new ArrayList<>();
+    final ObjectStore spyStore =
+        new ForwardingObjectStore(backing) {
+          @Override
+          public List<StoredObject> list(
+              final String prefix, final String startAfter, final int limit) {
+            if (prefix.equals(LOG_ID.segmentsPrefix(HISTORY_ID))) {
+              listStartAfters.add(String.valueOf(startAfter));
+            }
+            return super.list(prefix, startAfter, limit);
+          }
+
+          @Override
+          public Optional<byte[]> getRange(final String key, final long offset, final int length) {
+            footerReads.add(key);
+            return super.getRange(key, offset, length);
+          }
+        };
+    final var archive = new SnapshotArchive(spyStore, InstantSource.fixed(T0));
+    backing.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    final String seg1 = putApplicationSegment(backing, 1L, 25L, 1L);
+    final String seg2 = putApplicationSegment(backing, 26L, 40L, 26L);
+    final String seg3 = putApplicationSegment(backing, 41L, 70L, 41L);
+    putApplicationSegment(backing, 71L, 120L, 71L);
+    archive.uploadIfAbsent(
+        LOG_ID, createSnapshot("70-1-80-75-78", 70L, 1L, 80L, 75L, 78L), Optional.of(HISTORY_ID));
+    final var coordinator =
+        coordinator(
+            spyStore,
+            archive,
+            mock(PersistedSnapshotStore.class),
+            UploadedPosition.of(HISTORY_ID.toString(), 120L, 120L, true),
+            110L);
+
+    // when
+    final PreparedBackup prepared =
+        coordinator
+            .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 1L), descriptor(-1L, 100L))
+            .join();
+
+    // then - listing never started at the beginning of the history
+    assertThat(prepared.backup().descriptor().snapshotId()).contains("70-1-80-75-78");
+    assertThat(listStartAfters).isNotEmpty().doesNotContain("null");
+    assertThat(footerReads).doesNotContain(seg1, seg2, seg3);
+  }
+
+  @Test
+  void shouldSkipCorruptSegmentAndCoverTailFromValidAlternative() throws Exception {
+    // given - a corrupt object sorts after a valid segment ending at the same index
+    final var store = new InMemoryObjectStore();
+    final var archive = new SnapshotArchive(store, InstantSource.fixed(T0));
+    store.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    putApplicationSegment(store, 41L, 120L, 41L);
+    store.put(
+        new BackupSegmentKey(LOG_ID, HISTORY_ID, 120L, "ffffffffffff").key(),
+        new byte[BackupSegmentFooter.LENGTH * 2]);
+    archive.uploadIfAbsent(
+        LOG_ID, createSnapshot("40-1-40-35-38", 40L, 1L, 40L, 35L, 38L), Optional.of(HISTORY_ID));
+    final var coordinator =
+        coordinator(
+            store,
+            archive,
+            mock(PersistedSnapshotStore.class),
+            UploadedPosition.of(HISTORY_ID.toString(), 120L, 120L, true),
+            110L);
+
+    // when
+    final PreparedBackup prepared =
+        coordinator
+            .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 1L), descriptor(-1L, 100L))
+            .join();
+
+    // then
+    assertThat(prepared.backup().descriptor().snapshotId()).contains("40-1-40-35-38");
+  }
+
+  @Test
+  void shouldNotAcceptSegmentWhoseFooterBelongsToAnotherHistory() throws Exception {
+    // given - the only segment covering the tail was written for another history
+    final var store = new InMemoryObjectStore();
+    store.put(
+        new BackupSegmentKey(LOG_ID, HISTORY_ID, 120L, "ffffffffffff").key(),
+        applicationSegmentBytes(OTHER_HISTORY_ID, 41L, 120L, 41L));
+
+    // when / then
+    assertThatThrownBy(() -> prepareWithArchivedSnapshotAt40(store).join())
+        .isInstanceOf(CompletionException.class)
+        .hasCauseInstanceOf(SnapshotNotFoundException.class);
+  }
+
+  @Test
+  void shouldNotAcceptSegmentWhoseFooterEndsAtAnotherIndexThanItsKey() throws Exception {
+    // given - the only segment covering the tail is listed under a key ending at another index
+    final var store = new InMemoryObjectStore();
+    store.put(
+        new BackupSegmentKey(LOG_ID, HISTORY_ID, 120L, "ffffffffffff").key(),
+        applicationSegmentBytes(HISTORY_ID, 41L, 130L, 41L));
+
+    // when / then
+    assertThatThrownBy(() -> prepareWithArchivedSnapshotAt40(store).join())
+        .isInstanceOf(CompletionException.class)
+        .hasCauseInstanceOf(SnapshotNotFoundException.class);
+  }
+
   private static void awaitUninterruptibly(final CountDownLatch latch) {
     boolean interrupted = false;
     while (true) {
@@ -1334,8 +1488,16 @@ final class StreamingBackupCoordinatorTest {
       final long lastIndex,
       final long firstPosition)
       throws IOException {
+    final String key = BackupSegmentKey.random(LOG_ID, HISTORY_ID, lastIndex).key();
+    store.put(key, applicationSegmentBytes(HISTORY_ID, firstIndex, lastIndex, firstPosition));
+    return key;
+  }
+
+  private static byte[] applicationSegmentBytes(
+      final UUID historyId, final long firstIndex, final long lastIndex, final long firstPosition)
+      throws IOException {
     final var baos = new ByteArrayOutputStream();
-    try (final var writer = BackupSegmentWriter.open(baos, LOG_ID, HISTORY_ID)) {
+    try (final var writer = BackupSegmentWriter.open(baos, LOG_ID, historyId)) {
       long pos = firstPosition;
       for (long idx = firstIndex; idx <= lastIndex; idx++) {
         writer.append(BackupSegmentEntry.create(idx, pos, encodeApplicationRaftEntry(pos, pos)));
@@ -1343,9 +1505,50 @@ final class StreamingBackupCoordinatorTest {
       }
       writer.finish();
     }
-    final String key = BackupSegmentKey.random(LOG_ID, HISTORY_ID, lastIndex).key();
-    store.put(key, baos.toByteArray());
-    return key;
+    return baos.toByteArray();
+  }
+
+  /**
+   * Prepares a backup of checkpoint position 100 (committed at index 110) whose tail after the
+   * archived snapshot at index 40 must be covered by the segments already in {@code store}.
+   */
+  private CompletableFuture<PreparedBackup> prepareWithArchivedSnapshotAt40(
+      final InMemoryObjectStore store) throws IOException {
+    final var archive = new SnapshotArchive(store, InstantSource.fixed(T0));
+    store.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    archive.uploadIfAbsent(
+        LOG_ID, createSnapshot("40-1-40-35-38", 40L, 1L, 40L, 35L, 38L), Optional.of(HISTORY_ID));
+    final var snapshotStore = mock(PersistedSnapshotStore.class);
+    when(snapshotStore.getAvailableSnapshots())
+        .thenReturn(CompletableActorFuture.completed(Set.of()));
+    return coordinator(
+            store,
+            archive,
+            snapshotStore,
+            UploadedPosition.of(HISTORY_ID.toString(), 120L, 120L, true),
+            110L)
+        .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 1L), descriptor(-1L, 100L));
+  }
+
+  private static StreamingBackupCoordinator coordinator(
+      final ObjectStore store,
+      final SnapshotArchive archive,
+      final PersistedSnapshotStore snapshotStore,
+      final UploadedPosition uploaded,
+      final long commitIndex) {
+    return new StreamingBackupCoordinator(
+        PARTITION_ID,
+        store,
+        archive,
+        snapshotStore,
+        HISTORY,
+        new StubUploadProgress(uploaded),
+        () -> commitIndex,
+        target ->
+            CompletableActorFuture.completed(
+                new LogUploader.UploadResult.UpToDate(uploaded.index())),
+        null,
+        Runnable::run);
   }
 
   private static byte[] encodeApplicationRaftEntry(final long lowestAsqn, final long highestAsqn) {

@@ -37,6 +37,7 @@ import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
@@ -54,6 +55,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.FutureTask;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -290,6 +293,7 @@ public final class StreamingBackupCoordinator {
     final @Nullable ReplicatedInterval replicated = replicatedIntervalFor(history.historyId());
     final Optional<SnapshotManifest> cachedSnapshot =
         cachedEligibleSnapshot(history.historyId(), checkpointPosition);
+    final var archivedSnapshots = new ArchivedSnapshots(logId);
 
     final var segmentTail =
         SegmentTailAnalyzer.open(
@@ -297,7 +301,13 @@ public final class StreamingBackupCoordinator {
             logId,
             history.historyId(),
             requiredIndex,
-            listingStartIndex(cachedSnapshot, replicated, requiredIndex));
+            listingStartIndex(
+                cachedSnapshot,
+                replicated,
+                () ->
+                    newestEligibleArchivedIndex(
+                        archivedSnapshots.get(), history.historyId(), checkpointPosition),
+                requiredIndex));
     final @Nullable SnapshotManifest selectedSnapshot =
         selectOrUploadSnapshot(
             logId,
@@ -306,6 +316,7 @@ public final class StreamingBackupCoordinator {
             requiredIndex,
             segmentTail,
             cachedSnapshot,
+            archivedSnapshots,
             releases);
 
     final long standaloneStartIndex =
@@ -392,11 +403,14 @@ public final class StreamingBackupCoordinator {
   /**
    * Lowest segment index the backup is expected to need: the tail after the snapshot the background
    * uploader already archived, or the segments after the last replicated backup of this leader.
-   * Without either hint, listing starts at the beginning of the history.
+   * Without either hint, for example right after a failover, the tail after the newest archived
+   * snapshot the backup can use bounds it instead, and only without any listing starts at the
+   * beginning of the history.
    */
   private static long listingStartIndex(
       final Optional<SnapshotManifest> cachedSnapshot,
       final @Nullable ReplicatedInterval replicated,
+      final Supplier<OptionalLong> newestEligibleArchivedIndex,
       final long requiredIndex) {
     long start = Long.MAX_VALUE;
     if (cachedSnapshot.isPresent()) {
@@ -406,9 +420,22 @@ public final class StreamingBackupCoordinator {
       start = Math.min(start, replicated.lastIndex() + 1L);
     }
     if (start == Long.MAX_VALUE) {
-      return 1L;
+      final OptionalLong archivedIndex = newestEligibleArchivedIndex.get();
+      if (archivedIndex.isEmpty()) {
+        return 1L;
+      }
+      start = archivedIndex.getAsLong() + 1L;
     }
     return Math.max(1L, Math.min(start, requiredIndex));
+  }
+
+  private static OptionalLong newestEligibleArchivedIndex(
+      final List<ArchivedSnapshot> archived, final UUID historyId, final long checkpointPosition) {
+    return archived.stream()
+        .map(ArchivedSnapshot::manifest)
+        .filter(manifest -> isEligibleManifest(manifest, historyId, checkpointPosition))
+        .mapToLong(SnapshotManifest::index)
+        .findFirst();
   }
 
   private @Nullable SnapshotManifest selectOrUploadSnapshot(
@@ -418,6 +445,7 @@ public final class StreamingBackupCoordinator {
       final long requiredIndex,
       final SegmentTailAnalyzer segmentTail,
       final Optional<SnapshotManifest> cachedSnapshot,
+      final ArchivedSnapshots archivedSnapshots,
       final ReleaseTracker releases) {
     final UUID historyId = history.historyId();
 
@@ -431,8 +459,7 @@ public final class StreamingBackupCoordinator {
 
     // Archive scan: reuse the newest complete archived snapshot preceding checkpointPosition whose
     // log tail is completely covered by uploaded segments.
-    final List<ArchivedSnapshot> archived = snapshotArchive.listComplete(logId);
-    for (final ArchivedSnapshot candidate : archived) {
+    for (final ArchivedSnapshot candidate : archivedSnapshots.get()) {
       final SnapshotManifest manifest = candidate.manifest();
       if (isEligibleManifest(manifest, historyId, checkpointPosition)
           && snapshotCoversTail(manifest.index(), requiredIndex, segmentTail)) {
@@ -678,43 +705,47 @@ public final class StreamingBackupCoordinator {
   }
 
   /**
-   * Incrementally scans {@code .seg} footers backwards from the covering tail at {@code
-   * requiredIndex}, computing the exact maximal gap-free index suffix {@code [coveredStart,
-   * requiredIndex]} without reading footers past what each query needs.
+   * Proves which index suffix {@code [coveredStart, requiredIndex]} the uploaded {@code .seg}
+   * objects of one history cover without a gap, reading footers lazily as queries need lower
+   * coverage.
    *
-   * <p>Listing starts after a lower index bound (the archived snapshot or last replicated backup
-   * this leader already knows about) and only lists the older part of the history once a query
-   * needs coverage below that bound.
+   * <p>Coverage starts at a segment containing {@code requiredIndex} and extends downwards through
+   * segments ending at or right below the lowest covered index. When no lower segment connects,
+   * segments ending after {@code requiredIndex} are tried as well, since one that ends later can
+   * still start lower, for example a rollup of the segments around it. Segments whose footer cannot
+   * be read or does not match its key are skipped, so they only break coverage if no valid
+   * alternative covers their range.
+   *
+   * <p>Lower segments are walked one listing page at a time: first those above the listing bound
+   * (the archived snapshot or last replicated backup this leader knows about), and only once a
+   * query needs coverage below it, the older history.
    */
   private static final class SegmentTailAnalyzer {
 
     private final ObjectStore objectStore;
-    private final String segmentsPrefix;
+    private final UUID historyId;
     private final long requiredIndex;
-    private final @Nullable String listingStartAfter;
+    private final AscendingSegments segmentsEndingFromRequiredIndex;
+    private final DescendingSegments segmentsEndingBelowRequiredIndex;
     private final List<ScannedSegment> contiguousSegments = new ArrayList<>();
 
-    private List<IndexedSegment> segments;
-    private boolean olderSegmentsListed;
-    private int nextScanIndex;
+    private @Nullable IndexedSegment unconnectedLowerSegment;
     private boolean foundTop;
-    private boolean gapHit;
+    private boolean exhausted;
     private long coveredStart;
     private OptionalLong earliestCoveredPosition = OptionalLong.empty();
 
     private SegmentTailAnalyzer(
         final ObjectStore objectStore,
-        final String segmentsPrefix,
-        final List<IndexedSegment> segments,
+        final UUID historyId,
         final long requiredIndex,
-        final @Nullable String listingStartAfter) {
+        final AscendingSegments segmentsEndingFromRequiredIndex,
+        final DescendingSegments segmentsEndingBelowRequiredIndex) {
       this.objectStore = objectStore;
-      this.segmentsPrefix = segmentsPrefix;
-      this.segments = segments;
+      this.historyId = historyId;
       this.requiredIndex = requiredIndex;
-      this.listingStartAfter = listingStartAfter;
-      olderSegmentsListed = listingStartAfter == null;
-      nextScanIndex = segments.size() - 1;
+      this.segmentsEndingFromRequiredIndex = segmentsEndingFromRequiredIndex;
+      this.segmentsEndingBelowRequiredIndex = segmentsEndingBelowRequiredIndex;
       coveredStart = requiredIndex + 1L;
     }
 
@@ -725,52 +756,31 @@ public final class StreamingBackupCoordinator {
         final long requiredIndex,
         final long listingStartIndex) {
       final String segmentsPrefix = logId.segmentsPrefix(historyId);
-      // The greatest possible key of a segment ending at listingStartIndex - 1, so listing resumes
-      // with the first segment that can contain listingStartIndex.
-      final @Nullable String startAfter =
-          listingStartIndex > 1L
-              ? new BackupSegmentKey(logId, historyId, listingStartIndex - 1L, "ffffffffffff").key()
-              : null;
-      final List<IndexedSegment> listed = new ArrayList<>();
-      long coveringLastIndex = -1L;
-      String pageStartAfter = startAfter;
-
-      while (true) {
-        final List<StoredObject> page =
-            objectStore.list(segmentsPrefix, pageStartAfter, LIST_PAGE_SIZE);
-        if (page.isEmpty()) {
-          break;
-        }
-        boolean pastRequiredRange = false;
-        for (final StoredObject obj : page) {
-          final Optional<BackupSegmentKey> parsed = BackupSegmentKey.tryParse(obj.key());
-          if (parsed.isEmpty()) {
-            continue;
-          }
-          final long segLastIndex = parsed.get().lastIndex();
-          if (coveringLastIndex >= 0L && segLastIndex > coveringLastIndex) {
-            pastRequiredRange = true;
-            break;
-          }
-          listed.add(new IndexedSegment(obj, segLastIndex));
-          if (coveringLastIndex < 0L && segLastIndex >= requiredIndex) {
-            coveringLastIndex = segLastIndex;
-          }
-        }
-        if (pastRequiredRange || page.size() < LIST_PAGE_SIZE) {
-          break;
-        }
-        pageStartAfter = page.getLast().key();
-      }
-
-      if (coveringLastIndex < 0L) {
-        final long latestListedIndex = listed.isEmpty() ? 0L : listed.getLast().lastIndex();
+      final String lastKeyBelowRequiredIndex =
+          greatestKeyEndingAt(logId, historyId, requiredIndex - 1L);
+      final var segmentsEndingFromRequiredIndex =
+          new AscendingSegments(objectStore, segmentsPrefix, lastKeyBelowRequiredIndex);
+      if (segmentsEndingFromRequiredIndex.peek() == null) {
         throw new IllegalStateException(
-            "Uploaded segments in object store reach index %d, below required checkpoint index %d"
-                .formatted(latestListedIndex, requiredIndex));
+            "No uploaded segment in object store reaches required checkpoint index %d"
+                .formatted(requiredIndex));
       }
+      final long boundIndex = Math.min(listingStartIndex, requiredIndex);
+      final @Nullable String listingBound =
+          boundIndex > 1L ? greatestKeyEndingAt(logId, historyId, boundIndex - 1L) : null;
       return new SegmentTailAnalyzer(
-          objectStore, segmentsPrefix, listed, requiredIndex, startAfter);
+          objectStore,
+          historyId,
+          requiredIndex,
+          segmentsEndingFromRequiredIndex,
+          new DescendingSegments(
+              objectStore, segmentsPrefix, listingBound, lastKeyBelowRequiredIndex));
+    }
+
+    /** The greatest possible key of a segment ending at {@code lastIndex}. */
+    private static String greatestKeyEndingAt(
+        final LogId logId, final UUID historyId, final long lastIndex) {
+      return new BackupSegmentKey(logId, historyId, lastIndex, "ffffffffffff").key();
     }
 
     boolean coversFrom(final long requiredStartIndex) {
@@ -787,16 +797,15 @@ public final class StreamingBackupCoordinator {
     }
 
     void extendUntilPositionOrBeginning(final long minIndexToCover, final long requiredPosition) {
-      while (!gapHit) {
+      while (!exhausted) {
         final boolean indexSatisfied = foundTop && coveredStart <= minIndexToCover;
         final boolean positionSatisfied =
             earliestCoveredPosition.isPresent()
                 && earliestCoveredPosition.getAsLong() <= requiredPosition;
-        if ((indexSatisfied && (positionSatisfied || coveredStart <= 1L))
-            || !hasUnscannedSegment()) {
+        if (indexSatisfied && (positionSatisfied || coveredStart <= 1L)) {
           break;
         }
-        stepBackward();
+        scanNextCandidate();
       }
     }
 
@@ -819,125 +828,88 @@ public final class StreamingBackupCoordinator {
 
     List<String> segmentKeysCoveringFrom(final long startIndex) {
       extendToIndex(startIndex);
-      final List<String> keys = new ArrayList<>();
-      for (int i = contiguousSegments.size() - 1; i >= 0; i--) {
-        final ScannedSegment seg = contiguousSegments.get(i);
-        if (seg.footer().indices().last() >= startIndex) {
-          keys.add(seg.object().key());
-        }
-      }
-      return keys;
+      return contiguousSegmentKeys(seg -> seg.footer().indices().last() >= startIndex);
     }
 
     List<String> segmentKeysSincePositionOrIndex(
         final long previousBackupPosition, final long standaloneStartIndex) {
-      // Find the earliest contiguous segment whose entries extend past previousBackupPosition
-      // (or cover standaloneStartIndex). Any segment strictly before that boundary only carries
-      // records already replicated by previousBackupPosition.
-      int boundaryCursor = contiguousSegments.size();
-      for (int i = 0; i < contiguousSegments.size(); i++) {
-        final ScannedSegment seg = contiguousSegments.get(i);
+      // The highest segment whose records all lie at or before previousBackupPosition, and every
+      // segment ending at or before it, only carry records the previous backup already replicated.
+      long replicatedUpToIndex = Long.MIN_VALUE;
+      for (final ScannedSegment seg : contiguousSegments) {
         final var positions = seg.footer().positions();
         if (positions.isPresent() && positions.get().last() <= previousBackupPosition) {
-          boundaryCursor = i;
-          break;
+          replicatedUpToIndex = Math.max(replicatedUpToIndex, seg.footer().indices().last());
         }
       }
+      final long boundary = replicatedUpToIndex;
+      return contiguousSegmentKeys(
+          seg ->
+              seg.footer().indices().last() >= standaloneStartIndex
+                  || seg.footer().indices().last() > boundary);
+    }
 
-      final List<String> keys = new ArrayList<>();
-      for (int i = contiguousSegments.size() - 1; i >= 0; i--) {
-        final ScannedSegment seg = contiguousSegments.get(i);
-        final boolean neededForStandalone = seg.footer().indices().last() >= standaloneStartIndex;
-        final boolean neededAfterPreviousBackup = i < boundaryCursor;
-        if (neededForStandalone || neededAfterPreviousBackup) {
-          keys.add(seg.object().key());
-        }
-      }
-      return keys;
+    private List<String> contiguousSegmentKeys(final Predicate<ScannedSegment> needed) {
+      return contiguousSegments.stream()
+          .filter(needed)
+          .sorted(Comparator.comparingLong(seg -> seg.footer().indices().last()))
+          .map(seg -> seg.object().key())
+          .toList();
     }
 
     private void extendToIndex(final long targetLowerIndex) {
-      while (!gapHit && (!foundTop || coveredStart > targetLowerIndex) && hasUnscannedSegment()) {
-        stepBackward();
+      while (!exhausted && (!foundTop || coveredStart > targetLowerIndex)) {
+        scanNextCandidate();
       }
     }
 
-    /**
-     * Returns whether another listed segment can be scanned, listing the segments below the initial
-     * listing bound the first time the scan needs to go past it.
-     */
-    private boolean hasUnscannedSegment() {
-      if (nextScanIndex >= 0) {
-        return true;
-      }
-      if (olderSegmentsListed) {
-        return false;
-      }
-      olderSegmentsListed = true;
-      final List<IndexedSegment> older = listOlderSegments();
-      if (older.isEmpty()) {
-        return false;
-      }
-      // Every segment listed so far was already scanned, so only the older ones remain to scan.
-      segments = older;
-      nextScanIndex = older.size() - 1;
-      return true;
-    }
-
-    private List<IndexedSegment> listOlderSegments() {
-      final String bound = Objects.requireNonNull(listingStartAfter, "listingStartAfter");
-      final List<IndexedSegment> older = new ArrayList<>();
-      String pageStartAfter = null;
-      while (true) {
-        final List<StoredObject> page =
-            objectStore.list(segmentsPrefix, pageStartAfter, LIST_PAGE_SIZE);
-        for (final StoredObject obj : page) {
-          if (obj.key().compareTo(bound) > 0) {
-            return older;
-          }
-          BackupSegmentKey.tryParse(obj.key())
-              .ifPresent(key -> older.add(new IndexedSegment(obj, key.lastIndex())));
-        }
-        if (page.size() < LIST_PAGE_SIZE) {
-          return older;
-        }
-        pageStartAfter = page.getLast().key();
-      }
-    }
-
-    private void stepBackward() {
-      final IndexedSegment seg = segments.get(nextScanIndex);
+    /** Reads the footer of the next candidate that could extend the coverage downwards. */
+    private void scanNextCandidate() {
       if (!foundTop) {
-        if (seg.lastIndex() < requiredIndex) {
-          gapHit = true;
+        final @Nullable IndexedSegment top = segmentsEndingFromRequiredIndex.next();
+        if (top == null) {
+          exhausted = true;
           return;
         }
-      } else if (seg.lastIndex() < coveredStart - 1L) {
-        // segments is ordered ascending by lastIndex, so no earlier segment can reach
-        // coveredStart - 1.
-        gapHit = true;
+        final @Nullable BackupSegmentFooter footer = readValidatedFooter(top);
+        if (footer != null && footer.indices().first() <= requiredIndex) {
+          foundTop = true;
+          coveredStart = footer.indices().first();
+          addContiguous(top, footer);
+        }
         return;
       }
 
-      nextScanIndex--;
-      final BackupSegmentFooter footer = readFooter(seg.object());
-      final long segFirst = footer.indices().first();
-      final long segLast = footer.indices().last();
-      if (!foundTop) {
-        if (segLast < requiredIndex) {
-          gapHit = true;
-          return;
+      final @Nullable IndexedSegment lower =
+          unconnectedLowerSegment != null
+              ? unconnectedLowerSegment
+              : segmentsEndingBelowRequiredIndex.next();
+      unconnectedLowerSegment = null;
+      if (lower != null && lower.lastIndex() >= coveredStart - 1L) {
+        final @Nullable BackupSegmentFooter footer = readValidatedFooter(lower);
+        if (footer != null) {
+          coveredStart = Math.min(coveredStart, footer.indices().first());
+          addContiguous(lower, footer);
         }
-        foundTop = true;
-        coveredStart = segFirst;
-      } else {
-        if (segLast < coveredStart - 1L) {
-          gapHit = true;
-          return;
-        }
-        coveredStart = Math.min(coveredStart, segFirst);
+        return;
       }
 
+      // No lower segment reaches the covered range; one ending after the required index may still
+      // start lower and bridge the gap, after which the unconnected lower segment is tried again.
+      unconnectedLowerSegment = lower;
+      final @Nullable IndexedSegment later = segmentsEndingFromRequiredIndex.next();
+      if (later == null) {
+        exhausted = true;
+        return;
+      }
+      final @Nullable BackupSegmentFooter footer = readValidatedFooter(later);
+      if (footer != null && footer.indices().first() < coveredStart) {
+        coveredStart = footer.indices().first();
+        addContiguous(later, footer);
+      }
+    }
+
+    private void addContiguous(final IndexedSegment seg, final BackupSegmentFooter footer) {
       contiguousSegments.add(new ScannedSegment(seg.object(), footer));
       if (footer.positions().isPresent()) {
         final long firstPos = footer.positions().get().first();
@@ -948,22 +920,184 @@ public final class StreamingBackupCoordinator {
       }
     }
 
-    private BackupSegmentFooter readFooter(final StoredObject segmentObject) {
-      final long offset = Math.max(0L, segmentObject.size() - BackupSegmentFooter.LENGTH);
-      final int length = (int) (segmentObject.size() - offset);
-      final byte[] tail =
-          objectStore
-              .getRange(segmentObject.key(), offset, length)
-              .orElseThrow(
-                  () ->
-                      new UncheckedIOException(
-                          new IOException(
-                              "Segment object disappeared during backup: " + segmentObject.key())));
-      try {
-        return BackupSegmentFooter.decode(tail);
-      } catch (final IOException e) {
-        throw new UncheckedIOException("Failed to decode footer of " + segmentObject.key(), e);
+    /**
+     * Reads the footer of {@code seg}, or returns {@code null} if the object disappeared, is
+     * unreadable, or its footer does not belong to the listed key.
+     */
+    private @Nullable BackupSegmentFooter readValidatedFooter(final IndexedSegment seg) {
+      final StoredObject object = seg.object();
+      if (object.size() < BackupSegmentFooter.LENGTH) {
+        LOG.warn("Ignoring truncated segment '{}' ({} bytes)", object.key(), object.size());
+        return null;
       }
+      final Optional<byte[]> tail =
+          objectStore.getRange(
+              object.key(), object.size() - BackupSegmentFooter.LENGTH, BackupSegmentFooter.LENGTH);
+      if (tail.isEmpty()) {
+        LOG.debug("Ignoring segment '{}' that disappeared during backup", object.key());
+        return null;
+      }
+      final BackupSegmentFooter footer;
+      try {
+        footer = BackupSegmentFooter.decode(tail.get());
+      } catch (final IOException e) {
+        LOG.warn("Ignoring segment '{}' with unreadable footer", object.key(), e);
+        return null;
+      }
+      if (!footer.historyId().equals(historyId) || footer.indices().last() != seg.lastIndex()) {
+        LOG.warn(
+            "Ignoring segment '{}' whose footer does not match its key (history={}, lastIndex={})",
+            object.key(),
+            footer.historyId(),
+            footer.indices().last());
+        return null;
+      }
+      return footer;
+    }
+  }
+
+  /** Segments listed after a key in ascending key order, one listing page at a time. */
+  private static final class AscendingSegments {
+
+    private final ObjectStore objectStore;
+    private final String segmentsPrefix;
+    private final ArrayDeque<IndexedSegment> page = new ArrayDeque<>();
+    private String startAfter;
+    private boolean listedAll;
+
+    private AscendingSegments(
+        final ObjectStore objectStore, final String segmentsPrefix, final String startAfter) {
+      this.objectStore = objectStore;
+      this.segmentsPrefix = segmentsPrefix;
+      this.startAfter = startAfter;
+    }
+
+    @Nullable IndexedSegment peek() {
+      while (page.isEmpty() && !listedAll) {
+        final List<StoredObject> listed =
+            objectStore.list(segmentsPrefix, startAfter, LIST_PAGE_SIZE);
+        listedAll = listed.size() < LIST_PAGE_SIZE;
+        if (!listed.isEmpty()) {
+          startAfter = listed.getLast().key();
+        }
+        for (final StoredObject obj : listed) {
+          BackupSegmentKey.tryParse(obj.key())
+              .ifPresent(key -> page.addLast(new IndexedSegment(obj, key.lastIndex())));
+        }
+      }
+      return page.peekFirst();
+    }
+
+    @Nullable IndexedSegment next() {
+      peek();
+      return page.pollFirst();
+    }
+  }
+
+  /**
+   * Segments up to a key in descending key order, holding one listing page at a time. Listing only
+   * goes forward, so each key range is first listed to record where its pages start, and then its
+   * pages are listed again from the highest down. The range above the listing bound is walked
+   * first, and the older history below it only once a caller asks for more.
+   */
+  private static final class DescendingSegments {
+
+    private final ObjectStore objectStore;
+    private final String segmentsPrefix;
+    private final ArrayDeque<KeyRange> remainingRanges = new ArrayDeque<>();
+    private final List<@Nullable String> remainingPageStarts = new ArrayList<>();
+    private final ArrayDeque<IndexedSegment> page = new ArrayDeque<>();
+    private @Nullable String upperInclusive;
+
+    private DescendingSegments(
+        final ObjectStore objectStore,
+        final String segmentsPrefix,
+        final @Nullable String listingBound,
+        final String upperInclusive) {
+      this.objectStore = objectStore;
+      this.segmentsPrefix = segmentsPrefix;
+      remainingRanges.addLast(new KeyRange(listingBound, upperInclusive));
+      if (listingBound != null) {
+        remainingRanges.addLast(new KeyRange(null, listingBound));
+      }
+    }
+
+    @Nullable IndexedSegment next() {
+      while (page.isEmpty()) {
+        if (!remainingPageStarts.isEmpty()) {
+          listPage(remainingPageStarts.removeLast());
+        } else if (!remainingRanges.isEmpty()) {
+          recordPageStarts(remainingRanges.removeFirst());
+        } else {
+          return null;
+        }
+      }
+      return page.pollLast();
+    }
+
+    private void recordPageStarts(final KeyRange range) {
+      upperInclusive = range.upperInclusive();
+      @Nullable String startAfter = range.lowerExclusive();
+      while (true) {
+        final List<StoredObject> listed =
+            objectStore.list(segmentsPrefix, startAfter, LIST_PAGE_SIZE);
+        if (listed.isEmpty() || listed.getFirst().key().compareTo(range.upperInclusive()) > 0) {
+          return;
+        }
+        remainingPageStarts.add(startAfter);
+        if (listed.size() < LIST_PAGE_SIZE
+            || listed.getLast().key().compareTo(range.upperInclusive()) >= 0) {
+          return;
+        }
+        startAfter = listed.getLast().key();
+      }
+    }
+
+    /**
+     * Lists the keys after {@code startAfter} that were not walked yet, i.e. up to the upper key.
+     */
+    private void listPage(final @Nullable String startAfter) {
+      final @Nullable String upper = upperInclusive;
+      upperInclusive = startAfter;
+      if (upper == null) {
+        return;
+      }
+      @Nullable String listFrom = startAfter;
+      while (true) {
+        final List<StoredObject> listed =
+            objectStore.list(segmentsPrefix, listFrom, LIST_PAGE_SIZE);
+        for (final StoredObject obj : listed) {
+          if (obj.key().compareTo(upper) > 0) {
+            return;
+          }
+          BackupSegmentKey.tryParse(obj.key())
+              .ifPresent(key -> page.addLast(new IndexedSegment(obj, key.lastIndex())));
+        }
+        if (listed.size() < LIST_PAGE_SIZE) {
+          return;
+        }
+        listFrom = listed.getLast().key();
+      }
+    }
+
+    private record KeyRange(@Nullable String lowerExclusive, String upperInclusive) {}
+  }
+
+  /** Lists the complete archived snapshots of a preparation at most once, and only if needed. */
+  private final class ArchivedSnapshots {
+
+    private final LogId logId;
+    private @Nullable List<ArchivedSnapshot> listed;
+
+    private ArchivedSnapshots(final LogId logId) {
+      this.logId = logId;
+    }
+
+    List<ArchivedSnapshot> get() {
+      if (listed == null) {
+        listed = snapshotArchive.listComplete(logId);
+      }
+      return listed;
     }
   }
 
