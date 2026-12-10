@@ -14,7 +14,6 @@ type Props = {
 };
 
 const VariableHistoryProvider: React.FC<Props> = ({children}) => {
-	const returnFocusToRef = useRef<string | null>(null);
 	const [origin, setOrigin] = useState<VariableHistoryOrigin | null>(null);
 	const [previewElementId, setPreviewElementId] = useState<string | null>(null);
 	const hoverPreviewRef = useRef<{ownerId: string; elementId: string} | null>(null);
@@ -57,7 +56,6 @@ const VariableHistoryProvider: React.FC<Props> = ({children}) => {
 	}, []);
 	const value = useMemo(
 		() => ({
-			returnFocusToRef,
 			origin,
 			setOrigin,
 			previewElementId,

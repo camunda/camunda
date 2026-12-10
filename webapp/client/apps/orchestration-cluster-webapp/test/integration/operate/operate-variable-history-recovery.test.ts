@@ -275,7 +275,11 @@ for (const [view, documentsRole, selectedAttribute] of [
 					mockGetElementInstanceEndpoint({
 						successResponse: HttpResponse.json(collapsedSubprocessElementInstance),
 					}),
-					historyPage([collapsedSubprocessUpdate, created]),
+					historyPage([
+						collapsedSubprocessUpdate,
+						{...updated, elementId: 'subProcess_endEvent', elementInstanceKey: '900112'},
+						created,
+					]),
 				);
 				const historyButton = page.getByRole('button', {name: 'View history of order'});
 				const historyTable = page.getByRole('table', {name: 'Changes of order'});
@@ -306,6 +310,19 @@ for (const [view, documentsRole, selectedAttribute] of [
 				await expect(childPlanePreview).toBeVisible();
 				await historyElementButton.focus();
 				await expect(childPlanePreview).toBeVisible();
+
+				const heading = page.getByRole('heading', {name: 'History of order'});
+				const parentButton = historyTable.getByRole('button', {name: 'submit application', exact: true});
+				await heading.focus();
+				await parentButton.hover();
+				await expect(collapsedPlanePreview).toBeVisible();
+				await expect(page).toHaveURL(/(?:[?&])elementInstanceKey=(?:%22)?900111(?:%22)?(?:&|$)/);
+				await heading.hover();
+				await expect(innerElement).toBeVisible();
+				await parentButton.focus();
+				await expect(collapsedPlanePreview).toBeVisible();
+				await heading.focus();
+				await expect(innerElement).toBeVisible();
 
 				await page.getByRole('button', {name: 'Back to variables'}).click();
 				await expect(historyButton).toBeFocused();

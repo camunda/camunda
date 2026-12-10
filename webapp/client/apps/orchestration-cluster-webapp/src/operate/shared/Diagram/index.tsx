@@ -37,6 +37,7 @@ type Props = {
 	hasOuterBorderOnSelection?: boolean;
 	onElementDoubleClick?: OnElementDoubleClick;
 	customElementClasses?: [elementId: string, className: string][];
+	historyPreviewElementId?: string | null;
 	download?: {xml: string; filename: string};
 };
 
@@ -83,6 +84,7 @@ function Diagram({
 	hasOuterBorderOnSelection = true,
 	onElementDoubleClick,
 	customElementClasses,
+	historyPreviewElementId,
 	download,
 }: Props) {
 	const {t} = useTranslation();
@@ -128,6 +130,7 @@ function Diagram({
 				nonSelectableNodeTooltipText,
 				hasOuterBorderOnSelection,
 				customElementClasses,
+				historyPreviewElementId,
 			});
 
 			if (mounted) {
@@ -152,6 +155,7 @@ function Diagram({
 		hasOuterBorderOnSelection,
 		resetMinimap,
 		customElementClasses,
+		historyPreviewElementId,
 	]);
 
 	useLayoutEffect(() => {

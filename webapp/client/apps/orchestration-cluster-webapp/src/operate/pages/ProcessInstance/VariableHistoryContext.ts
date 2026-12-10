@@ -24,7 +24,6 @@ type VariableHistoryOrigin = {
 };
 
 type VariableHistoryContextValue = {
-	returnFocusToRef: React.RefObject<string | null>;
 	origin: VariableHistoryOrigin | null;
 	setOrigin: (origin: VariableHistoryOrigin | null) => void;
 	previewElementId: string | null;
