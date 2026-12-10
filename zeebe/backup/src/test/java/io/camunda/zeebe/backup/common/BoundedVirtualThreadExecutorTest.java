@@ -111,6 +111,43 @@ final class BoundedVirtualThreadExecutorTest {
   }
 
   @Test
+  void shouldNotRetainRemovedQueuedTasks() throws Exception {
+    // given - the only slot is blocked
+    final var started = new CountDownLatch(1);
+    final var release = new CountDownLatch(1);
+    final var removedRan = new AtomicBoolean(false);
+    try (final var executor = new BoundedVirtualThreadExecutor("test-bounded-remove-", 1)) {
+      executor.execute(
+          () -> {
+            started.countDown();
+            try {
+              release.await(5, TimeUnit.SECONDS);
+            } catch (final InterruptedException e) {
+              Thread.currentThread().interrupt();
+            }
+          });
+      assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+
+      // when - repeated tasks queue behind it and are removed again
+      for (int i = 0; i < 50; i++) {
+        final Runnable task = () -> removedRan.set(true);
+        executor.execute(task);
+        assertThat(executor.remove(task)).isTrue();
+      }
+
+      // then - none is retained, and none runs once the slot frees up
+      assertThat(executor.queuedTaskCount()).isZero();
+      release.countDown();
+      final var drained = new CountDownLatch(1);
+      executor.execute(drained::countDown);
+      assertThat(drained.await(5, TimeUnit.SECONDS)).isTrue();
+      assertThat(removedRan).isFalse();
+    } finally {
+      release.countDown();
+    }
+  }
+
+  @Test
   void shouldNotCarryInterruptIntoNextQueuedTask() throws Exception {
     // given - the first task leaves its thread interrupted and a second task is queued behind it
     final var firstStarted = new CountDownLatch(1);

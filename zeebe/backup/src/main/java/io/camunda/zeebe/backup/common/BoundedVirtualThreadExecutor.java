@@ -28,7 +28,8 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>{@link #close()} rejects new tasks and cancels queued tasks that are {@link Future}s (so their
  * completion hooks run) without starting them. It neither interrupts nor waits for running tasks;
- * their owners cancel and await them.
+ * their owners cancel and await them. Owners cancelling a queued task {@link #remove(Runnable)} it,
+ * so cancelled tasks never pile up behind blocked workers.
  */
 public final class BoundedVirtualThreadExecutor implements Executor, AutoCloseable {
 
@@ -69,6 +70,25 @@ public final class BoundedVirtualThreadExecutor implements Executor, AutoCloseab
         running--;
       }
       throw e;
+    }
+  }
+
+  /**
+   * Removes {@code task} if it still waits for a free slot, so it never runs and is no longer
+   * retained.
+   *
+   * @return whether {@code task} was queued
+   */
+  public boolean remove(final Runnable task) {
+    synchronized (lock) {
+      return queued.remove(task);
+    }
+  }
+
+  /** The number of tasks waiting for a free slot. */
+  public int queuedTaskCount() {
+    synchronized (lock) {
+      return queued.size();
     }
   }
 

@@ -1099,6 +1099,51 @@ final class StreamingBackupCoordinatorTest {
   }
 
   @Test
+  void shouldDropCancelledQueuedPreparationsFromTheExecutor() throws Exception {
+    // given - the only worker slot is blocked, for example by a preparation stuck on store I/O
+    final var store = new InMemoryObjectStore();
+    final var executor = new BoundedVirtualThreadExecutor("test-cancel-queued-", 1);
+    final var blockerStarted = new CountDownLatch(1);
+    final var releaseBlocker = new CountDownLatch(1);
+    try {
+      executor.execute(
+          () -> {
+            blockerStarted.countDown();
+            awaitUninterruptibly(releaseBlocker);
+          });
+      assertThat(blockerStarted.await(5, TimeUnit.SECONDS)).isTrue();
+      final var coordinator =
+          new StreamingBackupCoordinator(
+              PARTITION_ID,
+              store,
+              new SnapshotArchive(store, InstantSource.fixed(T0)),
+              mock(PersistedSnapshotStore.class),
+              HISTORY,
+              new StubUploadProgress(UploadedPosition.of(HISTORY_ID.toString(), 25L, 20L, true)),
+              () -> 25L,
+              target ->
+                  CompletableActorFuture.completed(new LogUploader.UploadResult.UpToDate(25L)),
+              null,
+              executor);
+
+      // when - repeated backups queue behind the blocked worker and are cancelled
+      for (long checkpointId = 1; checkpointId <= 50; checkpointId++) {
+        final var handle =
+            coordinator.startPrepare(
+                new BackupIdentifierImpl(0, PARTITION_ID, checkpointId), descriptor(-1L, 20L));
+        handle.cancel();
+        assertThat(handle.workerExited()).isDone();
+      }
+
+      // then - no cancelled preparation is retained by the executor
+      assertThat(executor.queuedTaskCount()).isZero();
+    } finally {
+      releaseBlocker.countDown();
+      executor.close();
+    }
+  }
+
+  @Test
   void shouldReleaseReservationGrantedAfterCancellationBeforeWorkerExits() throws Exception {
     // given - the snapshot store has not granted the reservation when the backup is cancelled
     final var store = new InMemoryObjectStore();

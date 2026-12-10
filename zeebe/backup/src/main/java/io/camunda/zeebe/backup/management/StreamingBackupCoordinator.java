@@ -13,6 +13,7 @@ import io.camunda.zeebe.backup.api.BackupIdentifier;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
 import io.camunda.zeebe.backup.common.BackupImpl;
+import io.camunda.zeebe.backup.common.BoundedVirtualThreadExecutor;
 import io.camunda.zeebe.backup.common.NamedFileSetImpl;
 import io.camunda.zeebe.backup.log.BackupLogView;
 import io.camunda.zeebe.backup.log.BackupLogView.UploadedSegment;
@@ -1063,6 +1064,10 @@ public final class StreamingBackupCoordinator {
       }
       if (toCancelTask != null) {
         toCancelTask.cancel(false);
+        if (workerExecutor instanceof final BoundedVirtualThreadExecutor bounded) {
+          // a cancelled task never runs; queued behind blocked workers it would only pile up
+          bounded.remove(toCancelTask);
+        }
       }
       if (completeImmediately) {
         workerExited.complete(null);
