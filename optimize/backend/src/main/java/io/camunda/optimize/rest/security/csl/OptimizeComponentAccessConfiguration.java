@@ -92,6 +92,20 @@ public class OptimizeComponentAccessConfiguration {
   }
 
   /**
+   * Guards the access admin API with ACCESS on {@code optimize-admin}, when the access store
+   * decides access. Added after the request binding, so a session's access token is readable.
+   */
+  @Bean
+  @Conditional(CslAccessStoreCondition.class)
+  public SecurityHeadersCustomizer adminAccessFilter(
+      final AuthorizationCheckPort authorizationCheckPort,
+      final CamundaAuthenticationProvider authenticationProvider) {
+    final var filter =
+        new OptimizeAdminAccessFilter(authenticationProvider, authorizationCheckPort);
+    return http -> http.addFilterAfter(filter, AuthorizationFilter.class);
+  }
+
+  /**
    * Adds the component check to every chain, so a session-authenticated API call is checked as
    * well, and binds the chain's request so the check can read the session's access token. Both
    * filters are {@code OncePerRequestFilter}s and the same instances on every chain, so each runs

@@ -12,6 +12,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
@@ -21,19 +22,24 @@ import io.camunda.security.api.model.authz.AuthorizationRejection;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.PermissionType;
 import io.camunda.security.core.port.in.AuthorizationCheckPort;
-import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.FilterChain;
 import jakarta.servlet.http.HttpServletResponse;
+import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 
-class OptimizeAdminAccessInterceptorTest {
+class OptimizeAdminAccessFilterTest {
 
   private final CamundaAuthenticationProvider authenticationProvider =
       mock(CamundaAuthenticationProvider.class);
   private final AuthorizationCheckPort checkPort = mock(AuthorizationCheckPort.class);
-  private final OptimizeAdminAccessInterceptor interceptor =
-      new OptimizeAdminAccessInterceptor(authenticationProvider, checkPort);
-  private final HttpServletRequest request = mock(HttpServletRequest.class);
-  private final HttpServletResponse response = mock(HttpServletResponse.class);
+  private final OptimizeAdminAccessFilter filter =
+      new OptimizeAdminAccessFilter(authenticationProvider, checkPort);
+  private final MockHttpServletRequest request =
+      new MockHttpServletRequest("GET", "/api/admin/roles");
+  private final MockHttpServletResponse response = new MockHttpServletResponse();
+  private final FilterChain chain = mock(FilterChain.class);
   private final CamundaAuthentication authentication = mock(CamundaAuthentication.class);
 
   @Test
@@ -42,8 +48,11 @@ class OptimizeAdminAccessInterceptorTest {
     when(authenticationProvider.getCamundaAuthentication()).thenReturn(authentication);
     when(checkPort.check(any(CamundaAuthentication.class), any())).thenReturn(Either.right(null));
 
+    // when
+    filter.doFilter(request, response, chain);
+
     // then
-    assertThat(interceptor.preHandle(request, response, new Object())).isTrue();
+    verify(chain).doFilter(request, response);
   }
 
   @Test
@@ -53,7 +62,7 @@ class OptimizeAdminAccessInterceptorTest {
     when(checkPort.check(any(CamundaAuthentication.class), any())).thenReturn(Either.right(null));
 
     // when
-    interceptor.preHandle(request, response, new Object());
+    filter.doFilter(request, response, chain);
 
     // then
     verify(checkPort)
@@ -61,7 +70,7 @@ class OptimizeAdminAccessInterceptorTest {
             any(CamundaAuthentication.class),
             argThat(
                 required ->
-                    required.resourceIds().equals(java.util.List.of("optimize-admin"))
+                    required.resourceIds().equals(List.of("optimize-admin"))
                         && required.resourceType() == AuthorizationResourceType.COMPONENT
                         && required.permissionType() == PermissionType.ACCESS));
   }
@@ -76,9 +85,12 @@ class OptimizeAdminAccessInterceptorTest {
                 new AuthorizationRejection.Permission(
                     AuthorizationResourceType.COMPONENT, PermissionType.ACCESS, "optimize-admin")));
 
+    // when
+    filter.doFilter(request, response, chain);
+
     // then
-    assertThat(interceptor.preHandle(request, response, new Object())).isFalse();
-    verify(response).sendError(HttpServletResponse.SC_FORBIDDEN);
+    assertThat(response.getStatus()).isEqualTo(HttpServletResponse.SC_FORBIDDEN);
+    verifyNoInteractions(chain);
   }
 
   @Test
@@ -86,8 +98,37 @@ class OptimizeAdminAccessInterceptorTest {
     // given
     when(authenticationProvider.getCamundaAuthentication()).thenReturn(null);
 
+    // when
+    filter.doFilter(request, response, chain);
+
     // then
-    assertThat(interceptor.preHandle(request, response, new Object())).isFalse();
-    verify(response).sendError(HttpServletResponse.SC_UNAUTHORIZED);
+    assertThat(response.getStatus()).isEqualTo(HttpServletResponse.SC_UNAUTHORIZED);
+    verifyNoInteractions(chain);
+  }
+
+  @Test
+  void shouldCheckARequestWhoseAdminSegmentIsEncoded() throws Exception {
+    // given
+    final var encoded = new MockHttpServletRequest("GET", "/api/ad%6din/roles");
+    when(authenticationProvider.getCamundaAuthentication()).thenReturn(null);
+
+    // when
+    filter.doFilter(encoded, response, chain);
+
+    // then
+    assertThat(response.getStatus()).isEqualTo(HttpServletResponse.SC_UNAUTHORIZED);
+  }
+
+  @Test
+  void shouldLeaveOtherPathsAlone() throws Exception {
+    // given
+    final var other = new MockHttpServletRequest("GET", "/api/report");
+
+    // when
+    filter.doFilter(other, response, chain);
+
+    // then
+    verify(chain).doFilter(other, response);
+    verifyNoInteractions(authenticationProvider, checkPort);
   }
 }

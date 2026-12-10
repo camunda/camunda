@@ -65,6 +65,7 @@ class OptimizeComponentAccessConfigurationTest {
               // then the filters ask it, and /me is fed from it
               assertThat(context.getBean(AuthorizationCheckPort.class)).isSameAs(cslCheckPort);
               assertThat(context).hasBean("storeAuthorizedComponentsPort");
+              assertThat(context).hasBean("adminAccessFilter");
             });
   }
 
