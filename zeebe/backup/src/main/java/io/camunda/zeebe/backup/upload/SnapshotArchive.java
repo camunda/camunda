@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.backup.upload;
 
+import io.camunda.zeebe.backup.api.ForwardingObjectStore;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.StoredObject;
 import io.camunda.zeebe.backup.segment.LogId;
@@ -105,9 +106,12 @@ public final class SnapshotArchive {
     this(objectStore, InstantSource.system());
   }
 
-  /** Coordinates uploads and deletes with every other archive on the same {@code objectStore}. */
+  /**
+   * Coordinates uploads and deletes with every other archive on the same underlying object store,
+   * looking through {@link ForwardingObjectStore} decorators.
+   */
   public SnapshotArchive(final ObjectStore objectStore, final InstantSource clock) {
-    this(objectStore, clock, objectStore);
+    this(objectStore, clock, unwrap(objectStore));
   }
 
   /**
@@ -124,6 +128,14 @@ public final class SnapshotArchive {
 
   static int compareManifests(final SnapshotManifest a, final SnapshotManifest b) {
     return MANIFEST_ORDER.compare(a, b);
+  }
+
+  private static ObjectStore unwrap(final ObjectStore store) {
+    ObjectStore root = store;
+    while (root instanceof final ForwardingObjectStore forwarding) {
+      root = forwarding.delegate();
+    }
+    return root;
   }
 
   private static SharedCoordinator coordinatorFor(final Object coordinationKey) {
