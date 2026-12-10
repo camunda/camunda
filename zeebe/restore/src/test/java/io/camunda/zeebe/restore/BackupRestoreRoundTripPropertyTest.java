@@ -1291,9 +1291,10 @@ final class BackupRestoreRoundTripPropertyTest {
 
     /**
      * Records the backup in the layout's metadata as the checkpoint appliers do with its
-     * confirmation: it is explicitly contiguous if it was verified to continue the latest backup.
-     * That must be what the test expects of the layout: a streaming backup continues the previous
-     * one if the uploaded log holds its checkpoint record, a legacy backup is never verified.
+     * confirmation: it is explicitly contiguous if it was verified to continue the latest backup,
+     * and starts a new range if it was verified not to. That must be what the test expects of the
+     * layout: a streaming backup continues the previous one if the uploaded log holds its
+     * checkpoint record, a legacy backup is never verified.
      */
     private void recordConfirmedBackup(
         final Layout layout,
@@ -1309,14 +1310,14 @@ final class BackupRestoreRoundTripPropertyTest {
               "backup %d in the %s layout confirmed as continuing the backup at position %d",
               checkpointId, layout, confirmation.contiguousWithBackupPosition())
           .isEqualTo(expectedContiguous);
-      model.record(
+      model.recordConfirmedBackup(
           new CheckpointEntry(
               checkpointId,
               position,
               timestamp,
               CheckpointType.SCHEDULED_BACKUP,
-              OptionalLong.of(confirmation.firstLogPosition()),
-              contiguous ? Optional.of(true) : Optional.empty()));
+              OptionalLong.of(confirmation.firstLogPosition())),
+          confirmation.contiguousWithBackupPosition());
     }
 
     private Backup takeBackup(final Layout layout, final BackupDescriptor descriptor) {
