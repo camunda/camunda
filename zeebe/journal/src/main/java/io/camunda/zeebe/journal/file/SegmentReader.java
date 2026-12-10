@@ -120,13 +120,34 @@ final class SegmentReader implements Iterator<JournalRecord> {
     // indexed before. So we try to index them during the seek.
     final boolean shouldIndex = !this.index.hasIndexed(index);
 
-    // only the target record is read; the ones before it are skipped without touching payloads
     while (getNextIndex() < index && hasNext()) {
       final var nextPosition = buffer.position();
-      final var skipped = skipNext();
+      final var nextEntry = next();
       if (shouldIndex) {
-        this.index.index(skipped.index(), skipped.asqn(), nextPosition);
+        this.index.index(nextEntry, nextPosition);
       }
+    }
+  }
+
+  /**
+   * Moves past the record with {@code inclusiveEndIndex}, or to the end of the segment if it ends
+   * before, only to measure the bytes up to it. Records are skipped by their metadata, so neither
+   * their payloads nor their ASQNs are verified, which is why nothing is indexed on the way.
+   */
+  void skipToAfter(final long inclusiveEndIndex) {
+    checkSegmentOpen();
+    reset();
+
+    final var position = index.lookup(inclusiveEndIndex);
+    if (position != null
+        && position.index() >= segment.index()
+        && position.index() <= segment.lastIndex()) {
+      buffer.position(position.position());
+      currentIndex = position.index() - 1;
+    }
+
+    while (getNextIndex() <= inclusiveEndIndex && hasNext()) {
+      skipNext();
     }
   }
 

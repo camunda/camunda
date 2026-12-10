@@ -31,8 +31,10 @@ import org.agrona.concurrent.UnsafeBuffer;
  * tail is cached and decremented as entries are read, refreshing on seeks and every {@value
  * #DISTANCE_REFRESH_BYTES} bytes read rather than scanning journal segments on every entry.
  *
- * <p>Only {@link #next()} is charged: seeks and the distance probe skip journal records by their
- * metadata without reading their payloads.
+ * <p>Only {@link #next()} is charged. Seeks read and verify the records they pass from the nearest
+ * journal index entry without charging them, so every ASQN they index or position on is
+ * checksummed; the distance probe skips journal records by their metadata without reading their
+ * payloads.
  */
 public final class RaftJournalReaderAdapter implements JournalReader {
 

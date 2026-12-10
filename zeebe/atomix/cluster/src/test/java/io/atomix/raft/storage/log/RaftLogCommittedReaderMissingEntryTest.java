@@ -231,7 +231,7 @@ class RaftLogCommittedReaderMissingEntryTest {
   }
 
   @Test
-  void shouldSeekToAsqnWithoutReadingPayloadsOfTheEntriesItChecks() throws IOException {
+  void shouldReportCorruptedEntriesThatSeekToAsqnPasses() throws IOException {
     // given - every entry's ASQN is its index, and the payloads of entries 2 and 3 no longer match
     // their checksums, so reading them fails
     appendEntries(1);
@@ -239,12 +239,8 @@ class RaftLogCommittedReaderMissingEntryTest {
     corruptPayloadAppendedBy(() -> appendEntries(1));
     raftLog.setCommitIndex(3);
 
-    // when - checking that the seek did not stop at a missing entry skips entries 2 and 3
-    final long index = reader.seekToAsqn(2);
-
-    // then
-    assertThat(index).isEqualTo(2);
-    assertThatThrownBy(reader::next).isInstanceOf(CorruptedJournalException.class);
+    // when / then - the seek verifies the entries whose ASQNs it positions on
+    assertThatThrownBy(() -> reader.seekToAsqn(2)).isInstanceOf(CorruptedJournalException.class);
   }
 
   @Test

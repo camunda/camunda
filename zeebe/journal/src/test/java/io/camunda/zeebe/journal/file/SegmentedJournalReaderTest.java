@@ -441,13 +441,15 @@ class SegmentedJournalReaderTest {
   @ValueSource(ints = {-5, Integer.MAX_VALUE - 10})
   void shouldReportNegativeOrOverflowingPayloadLengthAsCorruptionOnSkip(final int length)
       throws IOException {
-    // given - seeking to record 2 skips record 1
+    // given - measuring the bytes until record 1 skips it
     journal.append(1, recordDataWriter);
     journal.append(2, recordDataWriter);
     overwritePayloadLength(1, length);
+    reader.seekToFirst();
 
     // when / then
-    assertThatThrownBy(() -> reader.seek(2)).isInstanceOf(CorruptedJournalException.class);
+    assertThatThrownBy(() -> reader.bytesUntilIndex(1))
+        .isInstanceOf(CorruptedJournalException.class);
   }
 
   @Test
@@ -487,24 +489,44 @@ class SegmentedJournalReaderTest {
   }
 
   @Test
-  void shouldSeekPastRecordsWithoutVerifyingTheirPayloads() throws IOException {
-    // given - record 2's payload no longer matches its checksum, so reading it fails
+  void shouldDetectCorruptedAsqnOfRecordPassedWhenSeekingToIndex() throws IOException {
+    // given - record 3's ASQN was lowered, so it no longer matches its checksum
     for (int i = 1; i <= ENTRIES_PER_SEGMENT; i++) {
       journal.append(i, recordDataWriter);
     }
-    corruptLastPayloadByte(2);
+    overwriteAsqn(3, 1L);
 
-    // when - seeking past record 2 only skips it
-    reader.seek(3);
-    final long indexAfterIndexSeek = reader.next().index();
-    reader.seekToAsqn(3);
-    final long indexAfterAsqnSeek = reader.next().index();
+    // when / then - seeking past record 3 verifies it instead of indexing its ASQN
+    assertThatThrownBy(() -> reader.seek(4)).isInstanceOf(CorruptedJournalException.class);
+  }
+
+  @Test
+  void shouldDetectCorruptedAsqnWhenSeekingToAsqn() throws IOException {
+    // given - record 3's ASQN was lowered to 1, so it no longer matches its checksum
+    for (int i = 1; i <= ENTRIES_PER_SEGMENT; i++) {
+      journal.append(i, recordDataWriter);
+    }
+    overwriteAsqn(3, 1L);
+
+    // when / then - the corrupted ASQN is reported instead of positioning the reader on record 3
+    assertThatThrownBy(() -> reader.seekToAsqn(2)).isInstanceOf(CorruptedJournalException.class);
+  }
+
+  @Test
+  void shouldCountBytesUntilIndexWithoutVerifyingAsqns() throws IOException {
+    // given - record 3's ASQN no longer matches its checksum, so reading it fails
+    final int entrySize = FrameUtil.getLength() + getSerializedSize(data);
+    for (int i = 1; i <= ENTRIES_PER_SEGMENT; i++) {
+      journal.append(i, recordDataWriter);
+    }
+    overwriteAsqn(3, 1L);
+    reader.seekToFirst();
+
+    // when
+    final long bytes = reader.bytesUntilIndex(3);
 
     // then
-    assertThat(indexAfterIndexSeek).isEqualTo(3);
-    assertThat(indexAfterAsqnSeek).isEqualTo(3);
-    reader.seek(2);
-    assertThatThrownBy(reader::next).isInstanceOf(CorruptedJournalException.class);
+    assertThat(bytes).isEqualTo(3L * entrySize);
   }
 
   @Test
@@ -537,6 +559,23 @@ class SegmentedJournalReaderTest {
     try (final var channel = FileChannel.open(segment.file().file(), StandardOpenOption.WRITE)) {
       final var encoded = ByteBuffer.allocate(Integer.BYTES).order(ByteOrder.LITTLE_ENDIAN);
       channel.write(encoded.putInt(0, length), position);
+    }
+  }
+
+  /** Overwrites the ASQN of the given record in the first segment without updating its checksum. */
+  private void overwriteAsqn(final long index, final long asqn) throws IOException {
+    final int entrySize = FrameUtil.getLength() + getSerializedSize(data);
+    final var segment = journal.getFirstSegment();
+    final long position =
+        segment.descriptor().encodingLength()
+            + (index - 1) * entrySize
+            + FrameUtil.getLength()
+            + new SBESerializer().getMetadataLength()
+            + MessageHeaderEncoder.ENCODED_LENGTH
+            + RecordDataEncoder.asqnEncodingOffset();
+    try (final var channel = FileChannel.open(segment.file().file(), StandardOpenOption.WRITE)) {
+      final var encoded = ByteBuffer.allocate(Long.BYTES).order(ByteOrder.LITTLE_ENDIAN);
+      channel.write(encoded.putLong(0, asqn), position);
     }
   }
 
