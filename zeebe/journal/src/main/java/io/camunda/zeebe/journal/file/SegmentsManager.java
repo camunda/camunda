@@ -13,7 +13,9 @@ import static java.util.Objects.requireNonNull;
 import io.camunda.zeebe.journal.CorruptedJournalException;
 import io.camunda.zeebe.journal.JournalException;
 import io.camunda.zeebe.journal.JournalException.OutOfDiskSpace;
+import io.camunda.zeebe.journal.JournalException.SyncFailed;
 import io.camunda.zeebe.journal.JournalMetaStore;
+import io.camunda.zeebe.journal.StickyFlushFailure;
 import io.camunda.zeebe.util.logging.ThrottledLogger;
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
@@ -58,7 +60,6 @@ final class SegmentsManager implements AutoCloseable {
   // never has a gap
   private final Queue<Segment> segmentsToDelete = new ConcurrentLinkedQueue<>();
   private CompletableFuture<Void> pendingDeletion = CompletableFuture.completedFuture(null);
-
   private final JournalMetrics journalMetrics;
   private final JournalIndex journalIndex;
   private final int maxSegmentSize;
@@ -68,6 +69,7 @@ final class SegmentsManager implements AutoCloseable {
   private final JournalMetaStore metaStore;
   private final Executor deletionExecutor;
   private final Supplier<ExecutorService> preparationExecutors;
+  private final StickyFlushFailure flushFailure;
   private @Nullable ExecutorService bgIoExecutor;
 
   private volatile @Nullable Segment currentSegment;
@@ -81,7 +83,8 @@ final class SegmentsManager implements AutoCloseable {
       final JournalMetrics journalMetrics,
       final JournalMetaStore metaStore,
       final Executor deletionExecutor,
-      final Supplier<ExecutorService> preparationExecutors) {
+      final Supplier<ExecutorService> preparationExecutors,
+      final StickyFlushFailure flushFailure) {
     this.name = checkNotNull(name, "name cannot be null");
     this.journalIndex = journalIndex;
     this.maxSegmentSize = maxSegmentSize;
@@ -91,6 +94,7 @@ final class SegmentsManager implements AutoCloseable {
     this.metaStore = metaStore;
     this.deletionExecutor = deletionExecutor;
     this.preparationExecutors = preparationExecutors;
+    this.flushFailure = flushFailure;
   }
 
   @Override
@@ -134,6 +138,10 @@ final class SegmentsManager implements AutoCloseable {
         bgIoExecutor);
     bgIoExecutor = null;
     currentSegment = null;
+  }
+
+  StickyFlushFailure flushFailure() {
+    return flushFailure;
   }
 
   @Nullable Segment getCurrentSegment() {
@@ -180,6 +188,11 @@ final class SegmentsManager implements AutoCloseable {
       try {
         return preparedSegment.join().initializeForUse(index, lastWrittenAsqn, journalMetrics);
       } catch (final CompletionException e) {
+        if (e.getCause() instanceof final SyncFailed syncFailed) {
+          // creating the segment again would sync the same directory again, which may succeed
+          // without writing what failed to sync; the failure is recorded already
+          throw syncFailed;
+        }
         LOG.error("Failed to acquire next segment, retrying synchronously now.", e);
       }
     }
@@ -273,19 +286,43 @@ final class SegmentsManager implements AutoCloseable {
   }
 
   private @Nullable Void onDeletionFailed(final Throwable error) {
-    LOG.error(
-        "{} - Failed to delete segment {}. The next compaction tries again.",
-        name,
-        segmentsToDelete.peek(),
-        error);
+    final var cause = error instanceof CompletionException ? error.getCause() : error;
+    if (cause instanceof SyncFailed) {
+      LOG.error(
+          "{} - Failed to delete segment {}. No segment is deleted anymore.",
+          name,
+          segmentsToDelete.peek(),
+          cause);
+    } else {
+      LOG.error(
+          "{} - Failed to delete segment {}. The next compaction tries again.",
+          name,
+          segmentsToDelete.peek(),
+          cause);
+    }
     return null;
   }
 
   private void deleteQueuedSegments() {
+    final var previousFailure = flushFailure.get();
+    if (previousFailure != null) {
+      // deleting another segment would sync the same directory again, which may succeed without
+      // persisting the rename that failed to sync; this also stops compactions queued before the
+      // failure, and the deletion when closing
+      throw new SyncFailed(
+          "Expected to delete compacted segments, but a previous sync failed", previousFailure);
+    }
+
     Segment segment;
     while ((segment = segmentsToDelete.peek()) != null) {
       LOG.trace("{} - Deleting segment: {}", name, segment);
-      journalMetrics.observeSegmentDeletion(segment::delete);
+      try {
+        journalMetrics.observeSegmentDeletion(segment::delete);
+      } catch (final SyncFailed e) {
+        // the deletion runs in the background, where nothing else would notice the failure
+        flushFailure.record(e);
+        throw e;
+      }
       segmentsToDelete.remove();
       journalMetrics.decPendingSegmentDeletions();
     }
@@ -508,7 +545,14 @@ final class SegmentsManager implements AutoCloseable {
 
   private UninitializedSegment createUninitializedSegment(final SegmentDescriptor descriptor) {
     final var segmentFile = SegmentFile.createSegmentFile(name, directory, descriptor.id());
-    return segmentLoader.createUninitializedSegment(segmentFile, descriptor, journalIndex);
+    try {
+      return segmentLoader.createUninitializedSegment(segmentFile, descriptor, journalIndex);
+    } catch (final SyncFailed e) {
+      // nothing requests the prepared segment until the current one is full, so record the
+      // failure now instead of letting writes continue until then
+      flushFailure.record(e);
+      throw e;
+    }
   }
 
   private Segment createSegment(final SegmentDescriptor descriptor, final long lastWrittenAsqn) {
@@ -518,6 +562,10 @@ final class SegmentsManager implements AutoCloseable {
       // callers compact on out of disk space and retry at once, before the deletion frees space
       try {
         deleteQueuedSegmentsNow();
+      } catch (final SyncFailed deletionFailure) {
+        // the journal must fail, which callers would miss if it hid behind out of disk space
+        deletionFailure.addSuppressed(e);
+        throw deletionFailure;
       } catch (final RuntimeException deletionError) {
         // callers handle out of disk space in a special way, so the type must not change
         e.addSuppressed(deletionError);

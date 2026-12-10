@@ -8,6 +8,7 @@
 package io.camunda.zeebe.journal.file;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.zeebe.journal.CheckedJournalException.FlushException;
 import io.camunda.zeebe.journal.JournalException;
@@ -35,12 +36,17 @@ import org.mockito.Mockito;
 /**
  * Runs random sequences of journal operations against a simple model of the log, with faults: the
  * disk runs full and empties again, flushing the journal directory fails, which fails a segment
- * deletion after its file was renamed, and the node restarts gracefully or crashes. After every
- * operation, the journal must hold exactly the entries of the model.
+ * creation or deletion after its file was created or renamed, and the node restarts gracefully or
+ * crashes. After every operation, the journal must hold exactly the entries of the model.
  *
  * <p>The model knows what must survive: everything up to the last flushed index survives a crash,
  * an operation that fails for lack of disk space changes nothing, and a crash never undoes a reset
  * that returned. A crash opens a new journal on a {@link JournalCrash}.
+ *
+ * <p>The model also knows that a failed sync is fatal: once any sync failed, the journal rejects
+ * every write and flush, as a retried sync could succeed without writing what failed. The node then
+ * fail-stops, as Raft does when it fails the partition, and comes back from what is on disk, like
+ * after a crash. A full disk is not a failed sync, and the journal keeps working after it.
  *
  * <p>A reader follows the log like Raft's readers do, so that a deleted segment it holds stays
  * mapped: if an append ever goes to a deleted segment, it then fails the property instead of
@@ -111,6 +117,11 @@ final class SegmentedJournalModelPropertyTest {
       for (final var operation : operations) {
         // when
         operation.apply(node);
+        // a sync that failed on this thread without failing the operation, e.g. a deletion
+        if (node.hasFailedSync()) {
+          node.failStop();
+          node.model.recoverTo(node.journal.getFirstIndex(), node.journal.getLastIndex());
+        }
 
         // then - the journal holds exactly the entries of the model
         node.assertMatchesModel(operation);
@@ -139,7 +150,9 @@ final class SegmentedJournalModelPropertyTest {
     @Override
     public void apply(final Node node) {
       for (int i = 0; i < count; i++) {
-        node.append();
+        if (!node.append()) {
+          return;
+        }
       }
     }
   }
@@ -147,7 +160,16 @@ final class SegmentedJournalModelPropertyTest {
   private record Flush() implements Operation {
     @Override
     public void apply(final Node node) throws FlushException {
-      node.journal.flush();
+      try {
+        node.journal.flush();
+      } catch (final FlushException e) {
+        assertThat(node.hasFailedSync())
+            .describedAs("a sync failed, so the flush may fail: %s", e)
+            .isTrue();
+        node.failStop();
+        node.model.recoverTo(node.journal.getFirstIndex(), node.journal.getLastIndex());
+        return;
+      }
       node.model.flushAll();
     }
   }
@@ -167,11 +189,16 @@ final class SegmentedJournalModelPropertyTest {
         node.journal.deleteAfter(index);
       } catch (final JournalException e) {
         // with a concurrent reader, the truncation also creates a segment
-        assertThat(node.disk.full || node.disk.directoryFlushFails)
-            .describedAs("disk is full or flushing fails, so the truncation may fail: %s", e)
+        final boolean syncFailed = node.hasFailedSync();
+        assertThat(node.disk.full || syncFailed)
+            .describedAs("disk is full or a sync failed, so the truncation may fail: %s", e)
             .isTrue();
         // Raft stops using the journal after a failed truncation, until the node restarts
-        node.restart();
+        if (syncFailed) {
+          node.failStop();
+        } else {
+          node.restart();
+        }
         node.model.recoverFromFailedTruncation(
             index, node.journal.getFirstIndex(), node.journal.getLastIndex());
         return;
@@ -188,6 +215,7 @@ final class SegmentedJournalModelPropertyTest {
         return;
       }
       final long index = node.model.indexAt(fraction);
+      // the deletion runs on this thread, where a failed sync is recorded without failing here
       node.journal.deleteUntil(index);
       // whole segments are deleted, so the journal decides where it starts now
       node.model.compactTo(node.journal.getFirstIndex(), index);
@@ -202,10 +230,12 @@ final class SegmentedJournalModelPropertyTest {
       try {
         node.journal.reset(index);
       } catch (final JournalException e) {
-        assertThat(node.disk.full || node.disk.directoryFlushFails)
-            .describedAs("disk is full or flushing fails, so the reset may fail: %s", e)
+        final boolean syncFailed = node.hasFailedSync();
+        assertThat(node.disk.full || syncFailed)
+            .describedAs("disk is full or a sync failed, so the reset may fail: %s", e)
             .isTrue();
-        if (node.disk.directoryFlushFails) {
+        if (syncFailed) {
+          node.failStop();
           // deleting old segments may have failed after some were renamed
           node.model.recoverFromFailedReset(
               index, node.journal.getFirstIndex(), node.journal.getLastIndex());
@@ -259,18 +289,15 @@ final class SegmentedJournalModelPropertyTest {
   private record Crash() implements Operation {
     @Override
     public void apply(final Node node) {
-      final var crash =
-          JournalCrash.capture(node.directory, node.factory.metaStore(), node.nextCrashDirectory());
-      node.closeJournal();
-      node.directory = crash.root();
-      node.open(crash.metaStore());
+      node.crash();
       node.model.recoverTo(node.journal.getFirstIndex(), node.journal.getLastIndex());
     }
   }
 
   /**
    * The disk the journal writes to; when full, no segment can be allocated, and when flushing the
-   * directory fails, creating or deleting a segment fails after its file was created or renamed.
+   * directory fails, creating or deleting a segment fails after its file was created or renamed,
+   * which fails every later write to the journal.
    */
   private static final class Disk {
     private boolean full;
@@ -418,6 +445,7 @@ final class SegmentedJournalModelPropertyTest {
     private int crashes;
     private Path directory;
     private TestJournalFactory factory;
+    private SegmentsManager segments;
     private SegmentedJournal journal;
     private JournalReader follower;
     private JournalReader concurrentReader;
@@ -437,27 +465,65 @@ final class SegmentedJournalModelPropertyTest {
           new TestJournalFactory(
               ENTRY_DATA_FORMAT.formatted(0), ENTRIES_PER_SEGMENT, disk.allocator());
       JournalCrash.copyLastFlushedIndex(lastFlushedIndex, factory.metaStore());
-      journal =
-          factory.journal(
-              factory.directSegmentsManager(
-                  directory, factory.segmentLoader(), factory.metaStore()));
+      segments =
+          factory.directSegmentsManager(directory, factory.segmentLoader(), factory.metaStore());
+      journal = factory.journal(segments);
       follower = journal.openReader();
       follow();
     }
 
-    void append() {
+    /** Returns false if the append failed and the node had to fail-stop. */
+    boolean append() {
       final var data = ENTRY_DATA_FORMAT.formatted(++written);
       try {
         model.append(
             JournalEntry.of(journal.append(new DirectBufferWriter(BufferUtil.wrapString(data)))));
       } catch (final JournalException e) {
         // only a roll-over can fail, and it creates the next segment before using it
-        assertThat(disk.full || disk.directoryFlushFails)
-            .describedAs("disk is full or flushing fails, so the append may fail: %s", e)
+        final boolean syncFailed = hasFailedSync();
+        assertThat(disk.full || syncFailed)
+            .describedAs("disk is full or a sync failed, so the append may fail: %s", e)
             .isTrue();
-        return;
+        if (syncFailed) {
+          failStop();
+          model.recoverTo(journal.getFirstIndex(), journal.getLastIndex());
+        }
+        return !syncFailed;
       }
       follow();
+      return true;
+    }
+
+    /** Whether the journal recorded a failed sync, which makes it reject all writes. */
+    boolean hasFailedSync() {
+      return segments.flushFailure().get() != null;
+    }
+
+    /**
+     * Fails the node like Raft fails a partition after a failed sync: the journal must be stuck,
+     * and the node comes back from what is on disk. The caller recovers the model.
+     */
+    void failStop() {
+      assertThat(hasFailedSync()).describedAs("a sync failed").isTrue();
+      assertThatThrownBy(() -> journal.flush())
+          .describedAs("flushing after a failed sync")
+          .isInstanceOf(FlushException.class);
+      assertThatThrownBy(
+              () ->
+                  journal.append(
+                      new DirectBufferWriter(
+                          BufferUtil.wrapString(ENTRY_DATA_FORMAT.formatted(++written)))))
+          .describedAs("appending after a failed sync")
+          .isInstanceOf(JournalException.SyncFailed.class);
+      crash();
+    }
+
+    /** Opens a new journal on what a crash leaves on disk, without closing the journal first. */
+    void crash() {
+      final var crash = JournalCrash.capture(directory, factory.metaStore(), nextCrashDirectory());
+      closeJournal();
+      directory = crash.root();
+      open(crash.metaStore());
     }
 
     /** Lets the follower read to the end, so that it holds the last segment. */
