@@ -16,6 +16,7 @@ import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
+import java.lang.ref.WeakReference;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -85,11 +86,17 @@ public final class SnapshotArchive {
   private static final Comparator<ArchivedSnapshot> NEWEST_FIRST =
       Comparator.comparing(ArchivedSnapshot::manifest, MANIFEST_ORDER).reversed();
 
-  private static final Map<Object, OperationCoordinator> COORDINATORS = new WeakHashMap<>();
+  /**
+   * Registry of coordinators by coordination key. The map holds keys weakly, and a {@link
+   * CoordinatorRegistration} only references its key weakly, so an entry is reclaimed once no
+   * archive uses it. Every archive holds the registered key instance strongly, so an equal key can
+   * never be collected and replaced by a second coordinator while an archive still uses the first.
+   */
+  private static final Map<Object, CoordinatorRegistration> COORDINATORS = new WeakHashMap<>();
 
   private final ObjectStore objectStore;
   private final InstantSource clock;
-  private final OperationCoordinator coordinator;
+  private final SharedCoordinator coordination;
 
   public SnapshotArchive(final ObjectStore objectStore) {
     this(objectStore, InstantSource.system());
@@ -109,16 +116,28 @@ public final class SnapshotArchive {
       final ObjectStore objectStore, final InstantSource clock, final Object coordinationKey) {
     this.objectStore = Objects.requireNonNull(objectStore, "objectStore");
     this.clock = Objects.requireNonNull(clock, "clock");
-    coordinator = coordinatorFor(Objects.requireNonNull(coordinationKey, "coordinationKey"));
+    coordination = coordinatorFor(Objects.requireNonNull(coordinationKey, "coordinationKey"));
   }
 
   static int compareManifests(final SnapshotManifest a, final SnapshotManifest b) {
     return MANIFEST_ORDER.compare(a, b);
   }
 
-  private static OperationCoordinator coordinatorFor(final Object coordinationKey) {
+  private static SharedCoordinator coordinatorFor(final Object coordinationKey) {
     synchronized (COORDINATORS) {
-      return COORDINATORS.computeIfAbsent(coordinationKey, ignored -> new OperationCoordinator());
+      final CoordinatorRegistration existing = COORDINATORS.get(coordinationKey);
+      if (existing != null) {
+        final Object registeredKey = existing.registeredKey().get();
+        if (registeredKey != null) {
+          return new SharedCoordinator(registeredKey, existing.coordinator());
+        }
+      }
+      // Absent, or its key was collected after the lookup: register this key instance instead
+      final var coordinator = new OperationCoordinator();
+      COORDINATORS.put(
+          coordinationKey,
+          new CoordinatorRegistration(new WeakReference<>(coordinationKey), coordinator));
+      return new SharedCoordinator(coordinationKey, coordinator);
     }
   }
 
@@ -136,8 +155,10 @@ public final class SnapshotArchive {
 
     final String snapshotId = snapshot.getId();
     final String manifestKey = logId.snapshotManifestKey(snapshotId);
-    return coordinator.upload(
-        manifestKey, () -> uploadIfAbsentCoordinated(logId, snapshot, historyId, manifestKey));
+    return coordination
+        .coordinator()
+        .upload(
+            manifestKey, () -> uploadIfAbsentCoordinated(logId, snapshot, historyId, manifestKey));
   }
 
   private UploadResult uploadIfAbsentCoordinated(
@@ -298,12 +319,14 @@ public final class SnapshotArchive {
     Objects.requireNonNull(logId, "logId");
     Objects.requireNonNull(snapshotId, "snapshotId");
     final String manifestKey = logId.snapshotManifestKey(snapshotId);
-    coordinator.delete(
-        manifestKey,
-        () -> {
-          objectStore.delete(manifestKey);
-          objectStore.deletePrefix(logId.snapshotPrefix(snapshotId));
-        });
+    coordination
+        .coordinator()
+        .delete(
+            manifestKey,
+            () -> {
+              objectStore.delete(manifestKey);
+              objectStore.deletePrefix(logId.snapshotPrefix(snapshotId));
+            });
   }
 
   /**
@@ -394,6 +417,16 @@ public final class SnapshotArchive {
       files = Map.copyOf(Objects.requireNonNull(files, "files"));
     }
   }
+
+  /** Registry value; must not reference its key strongly, or the weak registry never shrinks. */
+  private record CoordinatorRegistration(
+      WeakReference<Object> registeredKey, OperationCoordinator coordinator) {}
+
+  /**
+   * An archive's coordinator together with the registered key instance it was found under, which
+   * keeps that registry entry alive for as long as the archive is reachable.
+   */
+  private record SharedCoordinator(Object registeredKey, OperationCoordinator coordinator) {}
 
   /**
    * Coordinates per-snapshot uploads and deletions across {@link SnapshotArchive} instances sharing

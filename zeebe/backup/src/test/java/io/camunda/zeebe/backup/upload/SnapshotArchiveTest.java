@@ -22,6 +22,7 @@ import io.camunda.zeebe.backup.upload.SnapshotArchive.UploadResult;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -643,6 +644,83 @@ final class SnapshotArchiveTest {
     }
   }
 
+  @Test
+  void shouldKeepSharingCoordinatorForEqualKeyAfterOtherKeyInstancesAreCollected()
+      throws Exception {
+    // given - an upload is in flight on an archive whose equal-by-value coordination key is
+    // referenced by nothing but that archive
+    final var backing = new InMemoryObjectStore();
+    final var firstPutStarted = new CountDownLatch(1);
+    final var releaseFirstPut = new CountDownLatch(1);
+    final var filePuts = new AtomicInteger();
+    final ObjectStore gatedStore =
+        new ForwardingObjectStore(backing) {
+          @Override
+          public void putFile(final String key, final Path file) {
+            filePuts.incrementAndGet();
+            firstPutStarted.countDown();
+            try {
+              releaseFirstPut.await(5, TimeUnit.SECONDS);
+            } catch (final InterruptedException e) {
+              Thread.currentThread().interrupt();
+            }
+            super.putFile(key, file);
+          }
+        };
+    final var firstKeyRef = new AtomicReference<WeakReference<CoordinationKey>>();
+    final var archiveA = archiveWithOwnKeyInstance(gatedStore, "equal-key", firstKeyRef);
+    final var snapshot =
+        createSnapshot("100-1-50-200-0", 100L, 1L, 50L, 40L, 45L, Map.of("000001.sst", "abc"), "c");
+
+    final var pool = Executors.newSingleThreadExecutor();
+    final var secondCaller =
+        new Thread(
+            () -> {
+              // when - after a GC, a second archive with a distinct but equal key uploads too
+              for (int i = 0; i < 10 && firstKeyRef.get().get() != null; i++) {
+                System.gc();
+                LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
+              }
+              new SnapshotArchive(
+                      gatedStore, InstantSource.fixed(FIXED_NOW), new CoordinationKey("equal-key"))
+                  .uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID));
+            },
+            "equal-key-snapshot-upload");
+    try {
+      final var firstFuture =
+          pool.submit(() -> archiveA.uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID)));
+      assertThat(firstPutStarted.await(5, TimeUnit.SECONDS)).isTrue();
+      secondCaller.start();
+
+      // then - the second archive waits for the active upload instead of uploading concurrently
+      awaitBlockedOnActiveOperation(secondCaller);
+      releaseFirstPut.countDown();
+      firstFuture.get(5, TimeUnit.SECONDS);
+      secondCaller.join(TimeUnit.SECONDS.toMillis(5));
+      assertThat(filePuts.get()).isEqualTo(2);
+      assertThat(firstKeyRef.get().get())
+          .describedAs("the coordination key stays reachable through its archive")
+          .isNotNull();
+    } finally {
+      releaseFirstPut.countDown();
+      pool.shutdownNow();
+      secondCaller.interrupt();
+      secondCaller.join(TimeUnit.SECONDS.toMillis(5));
+    }
+  }
+
+  /**
+   * Creates the key inside this method so that, once it returns, only the archive can reference it.
+   */
+  private static SnapshotArchive archiveWithOwnKeyInstance(
+      final ObjectStore store,
+      final String keyValue,
+      final AtomicReference<WeakReference<CoordinationKey>> keyRef) {
+    final var key = new CoordinationKey(keyValue);
+    keyRef.set(new WeakReference<>(key));
+    return new SnapshotArchive(store, InstantSource.fixed(FIXED_NOW), key);
+  }
+
   /**
    * Waits until {@code caller} is parked on the active operation's future inside {@link
    * SnapshotArchive}, so releasing the gate afterwards proves the caller joined or waited for that
@@ -686,4 +764,6 @@ final class SnapshotArchiveTest {
         .checksum(checksumContent)
         .build();
   }
+
+  private record CoordinationKey(String value) {}
 }
