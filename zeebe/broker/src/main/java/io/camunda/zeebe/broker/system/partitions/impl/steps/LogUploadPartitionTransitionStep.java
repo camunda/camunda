@@ -33,12 +33,14 @@ import io.opentelemetry.api.OpenTelemetry;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.InstantSource;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -62,9 +64,19 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
   private static final Logger LOG = LoggerFactory.getLogger(LogUploadPartitionTransitionStep.class);
 
   private final BackupReadRateLimiter readRateLimiter;
+  private final UnaryOperator<Duration> initialTickDelay;
 
   public LogUploadPartitionTransitionStep(final BackupReadRateLimiter readRateLimiter) {
+    this(readRateLimiter, LogUploadService.INITIAL_JITTER);
+  }
+
+  /**
+   * @param initialTickDelay maps the upload interval to the delay before the first periodic upload
+   */
+  LogUploadPartitionTransitionStep(
+      final BackupReadRateLimiter readRateLimiter, final UnaryOperator<Duration> initialTickDelay) {
     this.readRateLimiter = Objects.requireNonNull(readRateLimiter, "readRateLimiter");
+    this.initialTickDelay = Objects.requireNonNull(initialTickDelay, "initialTickDelay");
   }
 
   @Override
@@ -157,6 +169,7 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
             metrics,
             logUploadInterval,
             () -> context.getRaftPartition().getServer().getCommitIndex(),
+            initialTickDelay,
             objectStore);
 
     final var submitted =

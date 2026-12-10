@@ -72,6 +72,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.UnaryOperator;
 import java.util.stream.LongStream;
 import org.agrona.DirectBuffer;
 import org.agrona.ExpandableArrayBuffer;
@@ -82,6 +83,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 final class LogUploadPartitionTransitionStepTest {
+
+  /** Keeps the first periodic upload from running during a test, so only explicit uploads run. */
+  private static final UnaryOperator<Duration> NO_PERIODIC_UPLOAD_DURING_TEST =
+      interval -> Duration.ofHours(1);
 
   private ActorScheduler scheduler;
   private BackupCompressor compressor;
@@ -115,7 +120,9 @@ final class LogUploadPartitionTransitionStepTest {
     context.setBackupCompressor(compressor);
     context.setPartitionTransitionMeterRegistry(new SimpleMeterRegistry());
 
-    step = new LogUploadPartitionTransitionStep(BackupReadRateLimiter.unlimited());
+    step =
+        new LogUploadPartitionTransitionStep(
+            BackupReadRateLimiter.unlimited(), NO_PERIODIC_UPLOAD_DURING_TEST);
   }
 
   @AfterEach
@@ -254,9 +261,12 @@ final class LogUploadPartitionTransitionStepTest {
     context.setBackupStore(backupStore);
     context.getBrokerCfg().getData().getBackup().setLogUploadInterval(Duration.ofMillis(20));
     givenUploadsListTheObjectStore();
+    final var periodicStep =
+        new LogUploadPartitionTransitionStep(
+            BackupReadRateLimiter.unlimited(), interval -> Duration.ZERO);
 
     // when
-    step.transitionTo(context, 1L, Role.LEADER).join();
+    periodicStep.transitionTo(context, 1L, Role.LEADER).join();
 
     // then - the first periodic upload finds no object store, and uploads stop without counting
     // errors or entering an outage

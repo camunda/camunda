@@ -29,6 +29,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.LongSupplier;
+import java.util.function.UnaryOperator;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -58,6 +59,10 @@ public final class LogUploadService extends Actor {
 
   public static final Duration DEFAULT_DRAIN_TIMEOUT = Duration.ofSeconds(10);
 
+  /** Delays the first periodic upload by a uniform random fraction of the upload interval. */
+  public static final UnaryOperator<Duration> INITIAL_JITTER =
+      interval -> OutageBackoff.initialJitter(interval, ThreadLocalRandom.current());
+
   private static final Logger LOG = LoggerFactory.getLogger(LogUploadService.class);
 
   private final int partitionId;
@@ -68,7 +73,7 @@ public final class LogUploadService extends Actor {
   private final LongSupplier commitIndexSupplier;
   private final OutageBackoff backoff;
   private final Duration drainTimeout;
-  private final Random random;
+  private final UnaryOperator<Duration> initialTickDelay;
   private final AutoCloseable onClose;
 
   private final AtomicBoolean closedOrClosing = new AtomicBoolean(false);
@@ -93,9 +98,31 @@ public final class LogUploadService extends Actor {
         metrics,
         logUploadInterval,
         commitIndexSupplier,
+        INITIAL_JITTER,
+        onClose);
+  }
+
+  /**
+   * @param initialTickDelay maps the upload interval to the delay before the first periodic upload;
+   *     {@link #INITIAL_JITTER} desynchronizes the periodic uploads of all partitions
+   */
+  public LogUploadService(
+      final int partitionId,
+      final LogUploader uploader,
+      final LogUploadMetrics metrics,
+      final Duration logUploadInterval,
+      final LongSupplier commitIndexSupplier,
+      final UnaryOperator<Duration> initialTickDelay,
+      final AutoCloseable onClose) {
+    this(
+        partitionId,
+        uploader,
+        metrics,
+        logUploadInterval,
+        commitIndexSupplier,
         OutageBackoff.DEFAULT_MAX_BACKOFF,
         DEFAULT_DRAIN_TIMEOUT,
-        ThreadLocalRandom.current(),
+        initialTickDelay,
         onClose);
   }
 
@@ -109,6 +136,28 @@ public final class LogUploadService extends Actor {
       final Duration drainTimeout,
       final Random random,
       final AutoCloseable onClose) {
+    this(
+        partitionId,
+        uploader,
+        metrics,
+        logUploadInterval,
+        commitIndexSupplier,
+        maxBackoff,
+        drainTimeout,
+        interval -> OutageBackoff.initialJitter(interval, random),
+        onClose);
+  }
+
+  private LogUploadService(
+      final int partitionId,
+      final LogUploader uploader,
+      final LogUploadMetrics metrics,
+      final Duration logUploadInterval,
+      final LongSupplier commitIndexSupplier,
+      final Duration maxBackoff,
+      final Duration drainTimeout,
+      final UnaryOperator<Duration> initialTickDelay,
+      final AutoCloseable onClose) {
     super(buildActorName("LogUploader", partitionId));
     this.partitionId = partitionId;
     this.uploader = Objects.requireNonNull(uploader, "uploader");
@@ -118,13 +167,13 @@ public final class LogUploadService extends Actor {
     this.commitIndexSupplier = Objects.requireNonNull(commitIndexSupplier, "commitIndexSupplier");
     backoff = new OutageBackoff(logUploadInterval, maxBackoff);
     this.drainTimeout = Objects.requireNonNull(drainTimeout, "drainTimeout");
-    this.random = Objects.requireNonNull(random, "random");
+    this.initialTickDelay = Objects.requireNonNull(initialTickDelay, "initialTickDelay");
     this.onClose = Objects.requireNonNull(onClose, "onClose");
   }
 
   @Override
   protected void onActorStarted() {
-    final Duration initialDelay = OutageBackoff.initialJitter(logUploadInterval, random);
+    final Duration initialDelay = initialTickDelay.apply(logUploadInterval);
     LOG.debug(
         "Started continuous log uploader for partition {} (interval={}, initialDelay={})",
         partitionId,
