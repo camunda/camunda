@@ -89,7 +89,7 @@ test.describe('Operate Decision Instance DS (/operate/decisions/:id)', () => {
 		await operateDecisionInstancePage.goto(DECISION_INSTANCE_ID);
 
 		await expect(operateDecisionInstancePage.instanceHeader).toContainText(DECISION_INSTANCE_ID);
-		await expect(page).toHaveTitle(`Operate: Decision instance ${DECISION_INSTANCE_ID} of Invoice Classification`);
+		await operateDecisionInstancePage.expectTitle(DECISION_INSTANCE_ID, 'Invoice Classification');
 		await expect(operateDecisionInstancePage.decisionTableLabel).toBeVisible();
 		await expect(operateDecisionInstancePage.evaluatedStateOverlay).toBeVisible();
 		await expect(page.getByRole('tab', {name: 'Inputs and outputs'})).toBeVisible();
@@ -136,7 +136,12 @@ test.describe('Operate Decision Instance DS (/operate/decisions/:id)', () => {
 		network,
 		page,
 		operateDecisionInstancePage,
+		enableOperateDesignSystem,
 	}) => {
+		test.skip(
+			!enableOperateDesignSystem,
+			'Long evaluation failures are collapsed behind a Show full message toggle only in the DS decision panel',
+		);
 		network.use(
 			mockGetDecisionInstanceEndpoint({
 				successResponse: HttpResponse.json(
@@ -160,7 +165,14 @@ test.describe('Operate Decision Instance DS (/operate/decisions/:id)', () => {
 		await expect(page.getByRole('button', {name: 'Show full message'})).toBeVisible();
 	});
 
-	test('should fit the whole DRD into the panel again after resizing it', async ({operateDecisionInstancePage}) => {
+	test('should fit the whole DRD into the panel again after resizing it', async ({
+		operateDecisionInstancePage,
+		enableOperateDesignSystem,
+	}) => {
+		test.skip(
+			!enableOperateDesignSystem,
+			'Carbon DRD zoom controls have no accessible name, so the zoom-in button cannot be targeted by role',
+		);
 		await operateDecisionInstancePage.goto(DECISION_INSTANCE_ID);
 		const decision = operateDecisionInstancePage.drdPanel.getByRole('button', {name: 'invoiceClassification'});
 		await expect(decision).toBeInViewport({ratio: 1});
@@ -179,7 +191,12 @@ test.describe('Operate Decision Instance DS (/operate/decisions/:id)', () => {
 	test('should keep the inputs, outputs and header reachable next to the DRD panel on a narrow screen', async ({
 		page,
 		operateDecisionInstancePage,
+		enableOperateDesignSystem,
 	}) => {
+		test.skip(
+			!enableOperateDesignSystem,
+			'DS variables panel stacks Outputs below Inputs on narrow screens; the Carbon panel keeps them side by side',
+		);
 		await page.setViewportSize({width: 1024, height: 768});
 		await operateDecisionInstancePage.goto(DECISION_INSTANCE_ID);
 		await expect(operateDecisionInstancePage.drdPanel).toBeVisible();
