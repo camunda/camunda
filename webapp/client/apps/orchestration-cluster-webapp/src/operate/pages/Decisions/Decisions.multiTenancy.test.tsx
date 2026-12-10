@@ -59,7 +59,7 @@ function renderDecisionsPage(searchParams?: Record<string, string>) {
 	const query = `?${new URLSearchParams({evaluated: 'true', failed: 'true', ...searchParams}).toString()}`;
 	return renderWithRouter(DecisionsHarness, {
 		path: '/operate-carbon/decisions',
-		initialEntry: `/operate/decisions${query}`,
+		initialEntry: `/operate-carbon/decisions${query}`,
 	});
 }
 

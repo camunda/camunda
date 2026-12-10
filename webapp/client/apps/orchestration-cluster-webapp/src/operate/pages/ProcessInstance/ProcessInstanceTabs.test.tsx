@@ -82,7 +82,7 @@ function renderTabs({
 
 	return renderWithRouter(Tabs, {
 		path: '/operate-carbon/processes/$processInstanceId/$',
-		initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/${initialEntry}`,
+		initialEntry: `/operate-carbon/processes/${PROCESS_INSTANCE_ID}/${initialEntry}`,
 	});
 }
 
@@ -103,7 +103,9 @@ describe('<ProcessInstanceTabs />', () => {
 
 		await expect.element(screen.getByRole('link', {name: 'Operations Log'})).toHaveAttribute('aria-current', 'page');
 		await expect.element(screen.getByRole('link', {name: 'Variables'})).not.toHaveAttribute('aria-current');
-		expect(screen.router.state.location.pathname).toBe(`/operate/processes/${PROCESS_INSTANCE_ID}/operations-log`);
+		expect(screen.router.state.location.pathname).toBe(
+			`/operate-carbon/processes/${PROCESS_INSTANCE_ID}/operations-log`,
+		);
 	});
 
 	it('should show Instance History when the layout requests it', async ({worker}) => {
@@ -111,7 +113,7 @@ describe('<ProcessInstanceTabs />', () => {
 		const screen = await renderTabs({initialEntry: 'history', isHistoryTabVisible: true});
 
 		await expect.element(screen.getByRole('link', {name: 'Instance History'})).toHaveAttribute('aria-current', 'page');
-		expect(screen.router.state.location.pathname).toBe(`/operate/processes/${PROCESS_INSTANCE_ID}/history`);
+		expect(screen.router.state.location.pathname).toBe(`/operate-carbon/processes/${PROCESS_INSTANCE_ID}/history`);
 	});
 
 	it('should show the process incidents count and keep the selected tab while navigating', async ({worker}) => {
@@ -127,7 +129,7 @@ describe('<ProcessInstanceTabs />', () => {
 
 		await expect
 			.poll(() => screen.router.state.location.pathname)
-			.toBe(`/operate/processes/${PROCESS_INSTANCE_ID}/variables`);
+			.toBe(`/operate-carbon/processes/${PROCESS_INSTANCE_ID}/variables`);
 		await expect.element(screen.getByRole('link', {name: 'Variables'})).toHaveAttribute('aria-current', 'page');
 	});
 
@@ -152,7 +154,7 @@ describe('<ProcessInstanceTabs />', () => {
 
 		await expect
 			.poll(() => screen.router.state.location.pathname)
-			.toBe(`/operate/processes/${PROCESS_INSTANCE_ID}/details`);
+			.toBe(`/operate-carbon/processes/${PROCESS_INSTANCE_ID}/details`);
 		expect(screen.router.state.location.search).toEqual({elementId: 'user-task', tenant: 'tenant-a'});
 		await expect.element(screen.getByRole('link', {name: /Incidents/})).not.toBeInTheDocument();
 	});
@@ -195,7 +197,7 @@ describe('<ProcessInstanceTabs />', () => {
 		await expect(
 			expect
 				.poll(() => screen.router.state.location.pathname, {timeout: 1000})
-				.toBe(`/operate/processes/${PROCESS_INSTANCE_ID}/details`),
+				.toBe(`/operate-carbon/processes/${PROCESS_INSTANCE_ID}/details`),
 		).rejects.toThrow();
 		await expect.element(screen.getByRole('link', {name: 'Incidents 0'})).toHaveAttribute('aria-current', 'page');
 	});
@@ -206,7 +208,7 @@ describe('<ProcessInstanceTabs />', () => {
 
 		await expect
 			.poll(() => screen.router.state.location.pathname)
-			.toBe(`/operate/processes/${PROCESS_INSTANCE_ID}/variables`);
+			.toBe(`/operate-carbon/processes/${PROCESS_INSTANCE_ID}/variables`);
 		expect(screen.router.state.location.search).toEqual({tenant: 'tenant-a'});
 	});
 
@@ -239,7 +241,7 @@ describe('<ProcessInstanceTabs />', () => {
 
 		await expect
 			.poll(() => screen.router.state.location.pathname)
-			.toBe(`/operate/processes/${PROCESS_INSTANCE_ID}/variables`);
+			.toBe(`/operate-carbon/processes/${PROCESS_INSTANCE_ID}/variables`);
 		expect(screen.router.state.location.search).toEqual({tenant: 'tenant-a'});
 	});
 
@@ -253,6 +255,6 @@ describe('<ProcessInstanceTabs />', () => {
 
 		await expect
 			.poll(() => screen.router.state.location.pathname)
-			.toBe(`/operate/processes/${PROCESS_INSTANCE_ID}/details`);
+			.toBe(`/operate-carbon/processes/${PROCESS_INSTANCE_ID}/details`);
 	});
 });

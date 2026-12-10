@@ -422,7 +422,7 @@ describe('<ProcessOperations /> definition suspension', () => {
 		await expect.element(screen.getByText('Version 2 suspended', {exact: true})).toBeVisible();
 		await expect.element(screen.getByText('No version of this process is active', {exact: true})).toBeVisible();
 		await userEvent.click(screen.getByRole('button', {name: 'Go to operation details'}));
-		expect(screen.router.state.location.pathname).toBe(`/operate/batch-operations/${BATCH_OPERATION_KEY}`);
+		expect(screen.router.state.location.pathname).toBe(`/operate-carbon/batch-operations/${BATCH_OPERATION_KEY}`);
 	});
 
 	it.for([
@@ -621,7 +621,7 @@ describe('<ProcessOperations /> definition suspension', () => {
 		await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
 		const warning = screen.getByRole('alertdialog', {name: /confirm batch operation status/});
 		await userEvent.click(warning.getByRole('button', {name: 'Go to operation details'}));
-		expect(screen.router.state.location.pathname).toBe(`/operate/batch-operations/${BATCH_OPERATION_KEY}`);
+		expect(screen.router.state.location.pathname).toBe(`/operate-carbon/batch-operations/${BATCH_OPERATION_KEY}`);
 	});
 
 	it('should not report the old definition or batch after logout', async ({worker}) => {

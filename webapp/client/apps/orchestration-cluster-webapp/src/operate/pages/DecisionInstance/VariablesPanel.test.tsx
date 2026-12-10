@@ -38,7 +38,7 @@ function PanelOnRoute() {
 function renderPanel() {
 	return renderWithRouter(PanelOnRoute, {
 		path: ROUTE,
-		initialEntry: `/operate/decisions/${TABLE_ID}`,
+		initialEntry: `/operate-carbon/decisions/${TABLE_ID}`,
 	});
 }
 
@@ -69,7 +69,7 @@ describe('<VariablesPanel />', () => {
 							<PanelOnRoute />
 						</div>
 					),
-					{path: ROUTE, initialEntry: `/operate/decisions/${TABLE_ID}`},
+					{path: ROUTE, initialEntry: `/operate-carbon/decisions/${TABLE_ID}`},
 				);
 				const container = screen.getByTestId('resizable-panel-container');
 				const panel = screen.getByRole('region', {name: `${side} variables`});

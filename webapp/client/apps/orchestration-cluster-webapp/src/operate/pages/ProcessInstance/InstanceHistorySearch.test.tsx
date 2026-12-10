@@ -154,7 +154,7 @@ async function scrollToStart(scroller: () => HTMLElement) {
 function render(search = '', modification = false) {
 	return renderWithRouter(() => <Harness modification={modification} />, {
 		path,
-		initialEntry: `/operate/processes/${instance.processInstanceKey}/variables${search ? `?${search}` : ''}`,
+		initialEntry: `/operate-carbon/processes/${instance.processInstanceKey}/variables${search ? `?${search}` : ''}`,
 	});
 }
 

@@ -30,7 +30,7 @@ import {Header} from './Header';
 import {decisionInstanceQuery} from './decisionInstance.queries';
 
 const DECISION_INSTANCE_ID = '4294980768';
-const INITIAL_ENTRY = `/operate/decisions/${DECISION_INSTANCE_ID}`;
+const INITIAL_ENTRY = `/operate-carbon/decisions/${DECISION_INSTANCE_ID}`;
 const decisionInstance = createDecisionInstance({decisionEvaluationInstanceKey: DECISION_INSTANCE_ID});
 
 describe.each([

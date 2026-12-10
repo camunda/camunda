@@ -142,7 +142,7 @@ function renderDetails({
 
 	return renderWithRouter(Details, {
 		path: '/operate-carbon/processes/$processInstanceId/details',
-		initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/details${search}`,
+		initialEntry: `/operate-carbon/processes/${PROCESS_INSTANCE_ID}/details${search}`,
 	});
 }
 

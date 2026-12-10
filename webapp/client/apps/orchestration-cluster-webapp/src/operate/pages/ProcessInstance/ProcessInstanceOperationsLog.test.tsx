@@ -76,7 +76,7 @@ function renderOperationsLog(search = '') {
 
 	return renderWithRouter(OperationsLog, {
 		path: '/operate-carbon/processes/$processInstanceId/operations-log',
-		initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/operations-log${search}`,
+		initialEntry: `/operate-carbon/processes/${PROCESS_INSTANCE_ID}/operations-log${search}`,
 	});
 }
 

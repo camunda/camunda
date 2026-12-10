@@ -59,7 +59,7 @@ const PROCESS_XML_WITHOUT_CALL_ACTIVITY =
 function renderPage() {
 	return renderWithRouter(() => <ProcessInstance processInstanceId={PROCESS_INSTANCE_ID} search={{}} />, {
 		path: '/operate-carbon/processes/$processInstanceId/variables',
-		initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/variables`,
+		initialEntry: `/operate-carbon/processes/${PROCESS_INSTANCE_ID}/variables`,
 	});
 }
 
@@ -101,7 +101,7 @@ function ModificationPage() {
 function renderModificationPage() {
 	return renderWithRouter(ModificationPage, {
 		path: '/operate-carbon/processes/$processInstanceId/$',
-		initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/variables?elementId=user-task`,
+		initialEntry: `/operate-carbon/processes/${PROCESS_INSTANCE_ID}/variables?elementId=user-task`,
 	});
 }
 
@@ -224,7 +224,7 @@ describe('<ProcessInstance />', () => {
 		}
 		const screen = await renderWithRouter(SelectionPage, {
 			path: '/operate-carbon/processes/$processInstanceId/variables',
-			initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/variables`,
+			initialEntry: `/operate-carbon/processes/${PROCESS_INSTANCE_ID}/variables`,
 		});
 		await expect.element(screen.getByTestId('instance-header')).toBeVisible();
 
@@ -272,7 +272,7 @@ describe('<ProcessInstance />', () => {
 		);
 		const screen = await renderWithRouter(HistoryPage, {
 			path: '/operate-carbon/processes/$processInstanceId/variables',
-			initialEntry: `/operate/processes/${instance.processInstanceKey}/variables?elementId=task-1&elementInstanceKey=2251799813685281&anchorElementId=task-1&isMultiInstanceBody=true&isPlaceholder=false&tenantId=tenant-a`,
+			initialEntry: `/operate-carbon/processes/${instance.processInstanceKey}/variables?elementId=task-1&elementInstanceKey=2251799813685281&anchorElementId=task-1&isMultiInstanceBody=true&isPlaceholder=false&tenantId=tenant-a`,
 		});
 		await expect.element(screen.getByRole('button', {name: 'Reset diagram zoom'})).toBeVisible();
 		await expect.element(screen.getByRole('treeitem', {name: 'My Process'})).toBeVisible();
@@ -322,7 +322,7 @@ describe('<ProcessInstance />', () => {
 		);
 		const screen = await renderWithRouter(SelectionPage, {
 			path: '/operate-carbon/processes/$processInstanceId/variables',
-			initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/variables?elementId=user-task`,
+			initialEntry: `/operate-carbon/processes/${PROCESS_INSTANCE_ID}/variables?elementId=user-task`,
 		});
 		await expect
 			.poll(() => screen.queryClient.getQueryState(['processInstance', PROCESS_INSTANCE_ID])?.status)
@@ -330,7 +330,7 @@ describe('<ProcessInstance />', () => {
 		await expect.element(screen.getByTestId('instance-header-skeleton')).toBeVisible();
 
 		await screen.router.navigate({to: '.', search: {elementId: 'call-activity'}});
-		expect(screen.router.state.location.pathname).toBe(`/operate/processes/${PROCESS_INSTANCE_ID}/variables`);
+		expect(screen.router.state.location.pathname).toBe(`/operate-carbon/processes/${PROCESS_INSTANCE_ID}/variables`);
 		releaseXml();
 
 		await expect
@@ -569,7 +569,7 @@ describe('<ProcessInstance />', () => {
 			});
 			await expect
 				.poll(() => screen.router.state.location.pathname)
-				.toBe(`/operate/processes/${PROCESS_INSTANCE_ID}/incidents`);
+				.toBe(`/operate-carbon/processes/${PROCESS_INSTANCE_ID}/incidents`);
 			await expect.element(screen.getByRole('dialog', {name: 'Leave Modification Mode'})).not.toBeInTheDocument();
 
 			void screen.router.navigate({
@@ -582,7 +582,7 @@ describe('<ProcessInstance />', () => {
 
 			await expect.element(screen.getByRole('dialog', {name: 'Leave Modification Mode'})).not.toBeInTheDocument();
 			await expect.element(screen.getByRole('button', {name: 'Discard All'})).toBeVisible();
-			expect(screen.router.state.location.pathname).toBe(`/operate/processes/${PROCESS_INSTANCE_ID}/incidents`);
+			expect(screen.router.state.location.pathname).toBe(`/operate-carbon/processes/${PROCESS_INSTANCE_ID}/incidents`);
 		});
 
 		it('should not restore modification mode when returning to a left instance', async ({worker}) => {

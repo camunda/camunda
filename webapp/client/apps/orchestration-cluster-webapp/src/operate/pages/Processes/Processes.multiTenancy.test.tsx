@@ -58,7 +58,7 @@ function renderProcessesPage(searchParams?: Record<string, string>) {
 	const query = searchParams ? `?${new URLSearchParams(searchParams).toString()}` : '';
 	return renderWithRouter(ProcessesHarness, {
 		path: '/operate-carbon/processes',
-		initialEntry: `/operate/processes${query}`,
+		initialEntry: `/operate-carbon/processes${query}`,
 	});
 }
 

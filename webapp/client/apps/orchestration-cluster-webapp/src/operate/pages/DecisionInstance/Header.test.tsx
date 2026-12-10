@@ -20,7 +20,7 @@ import {formatEvaluationDate} from '#/operate/shared/utils/formatEvaluationDate'
 const DECISION_INSTANCE_ID = '123567';
 
 function renderHeader({
-	initialEntry = `/operate/decisions/${DECISION_INSTANCE_ID}`,
+	initialEntry = `/operate-carbon/decisions/${DECISION_INSTANCE_ID}`,
 	basepath,
 }: {initialEntry?: string; basepath?: string} = {}) {
 	return renderWithRouter(() => <Header decisionEvaluationInstanceKey={DECISION_INSTANCE_ID} onOpenDrd={() => {}} />, {
@@ -94,7 +94,7 @@ describe('<Header />', () => {
 					name: `View process instance ${decisionInstance.processInstanceKey}`,
 				}),
 			)
-			.toHaveAttribute('href', `/operate/processes/${decisionInstance.processInstanceKey}`);
+			.toHaveAttribute('href', `/operate-carbon/processes/${decisionInstance.processInstanceKey}`);
 	});
 
 	it('should display a failed evaluation state', async ({worker}) => {
@@ -120,7 +120,7 @@ describe('<Header />', () => {
 
 		const screen = await renderHeader({
 			basepath: '/camunda',
-			initialEntry: `/camunda/operate/decisions/${DECISION_INSTANCE_ID}`,
+			initialEntry: `/camunda/operate-carbon/decisions/${DECISION_INSTANCE_ID}`,
 		});
 
 		await expect
@@ -129,7 +129,7 @@ describe('<Header />', () => {
 					name: `View process instance ${decisionInstance.processInstanceKey}`,
 				}),
 			)
-			.toHaveAttribute('href', `/camunda/operate/processes/${decisionInstance.processInstanceKey}`);
+			.toHaveAttribute('href', `/camunda/operate-carbon/processes/${decisionInstance.processInstanceKey}`);
 		await expect
 			.element(
 				screen.getByRole('link', {
@@ -138,7 +138,7 @@ describe('<Header />', () => {
 			)
 			.toHaveAttribute(
 				'href',
-				'/camunda/operate/decisions?decisionDefinitionId=invoiceClassification&decisionDefinitionVersion=1&evaluated=true&failed=true',
+				'/camunda/operate-carbon/decisions?decisionDefinitionId=invoiceClassification&decisionDefinitionVersion=1&evaluated=true&failed=true',
 			);
 	});
 
