@@ -717,6 +717,10 @@ final class BackupSegmentWriterTest {
   }
 
   private static boolean isLibraryObject(final Object value) {
+    // constants hold no buffers, and java.lang.Enum's fields are not accessible
+    if (value instanceof Enum<?>) {
+      return false;
+    }
     final var name = value.getClass().getName();
     return name.startsWith("io.camunda.") || name.startsWith("org.agrona.");
   }

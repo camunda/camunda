@@ -295,30 +295,32 @@ final class BackupLogViewTest {
     }
 
     @Test
-    void shouldFailWhenTargetPositionIsSkipped() {
+    void shouldRejectPositionGapBetweenEntriesOfSegment() {
       // given
       putRoot(memory, H0);
-      put(memory, H0, List.of(entry(1, 1, 2, 0, 8), entry(2, 5, 1, 0, 8)), BROKER);
+      final var key = put(memory, H0, List.of(entry(1, 1, 2, 0, 8), entry(2, 5, 1, 0, 8)), BROKER);
 
       // when / then
       assertThatThrownBy(() -> view().streamUntilPosition(LOG_ID, H0, 1, 3, entry -> {}))
           .isInstanceOf(BackupLogException.class)
-          .hasMessageContaining("Expected a record at position 3")
-          .hasMessageContaining("entry 2 holds positions 5 to 5");
+          .hasMessageContaining(key + " is corrupt")
+          .rootCause()
+          .hasMessageContaining("consecutive record positions at index 2, but got 5 after 2");
     }
 
     @Test
-    void shouldFailWhenTargetPositionIsSkippedInsideEntry() {
+    void shouldRejectPositionGapInsideEntry() {
       // given
       putRoot(memory, H0);
-      put(memory, H0, List.of(entryWithPositions(1, 1, 5)), BROKER);
+      final var key = put(memory, H0, List.of(entryWithPositions(1, 1, 5)), BROKER);
       final List<BackupSegmentEntry> streamed = new ArrayList<>();
 
       // when / then
       assertThatThrownBy(() -> view().streamUntilPosition(LOG_ID, H0, 1, 3, collectInto(streamed)))
           .isInstanceOf(BackupLogException.class)
-          .hasMessageContaining("Expected a record at position 3")
-          .hasMessageContaining("entry 1 holds positions 1 to 5");
+          .hasMessageContaining(key + " is corrupt")
+          .rootCause()
+          .hasMessageContaining("consecutive record positions at index 1, but got 5 after 1");
       assertThat(streamed).isEmpty();
     }
 
@@ -883,6 +885,21 @@ final class BackupLogViewTest {
       assertThatThrownBy(() -> streamRange(view(), H0, 1, 10))
           .isInstanceOf(BackupLogException.class)
           .hasMessageContaining("entry 6 starts at position 3 after position 5");
+    }
+
+    @Test
+    void shouldRejectPositionGapAcrossSegments() {
+      // given
+      putRoot(memory, H0);
+      put(memory, H0, entries(1, 1, 5, 0), BROKER);
+      put(memory, H0, List.of(entry(6, -1, 0, 0, 8)), BROKER);
+      put(memory, H0, entries(7, 7, 5, 0), BROKER);
+
+      // when / then
+      assertThatThrownBy(() -> streamRange(view(), H0, 1, 11))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("consecutive record positions")
+          .hasMessageContaining("entry 7 starts at position 7 after position 5");
     }
   }
 
