@@ -55,6 +55,7 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.LongStream;
 import org.jspecify.annotations.Nullable;
@@ -1024,6 +1025,77 @@ final class BackupMetadataSyncerTest {
           .withThrowableThat()
           .withMessageContaining("the stream processor has not recorded any yet");
       assertThat(writes).isEmpty();
+    }
+
+    @Test
+    void shouldRetryWhenReadingTheHistoryToSerializeFails() throws IOException {
+      // given - reading the history fails once
+      final var historyReads = new AtomicInteger();
+      final var historyFailingOnce =
+          new BackupMetadataSyncer(
+              1,
+              store,
+              registry,
+              () -> {
+                if (historyReads.incrementAndGet() == 1) {
+                  throw new IllegalStateException("history unavailable");
+                }
+                return Optional.empty();
+              },
+              concurrencyControl);
+
+      // when
+      final var stored =
+          historyFailingOnce.store(new BackupMetadataSnapshot(++revision, state(1), List.of()));
+
+      // then - the caller fails at once, and the snapshot is retried after the backoff
+      assertThat(stored)
+          .failsWithin(Duration.ZERO)
+          .withThrowableThat()
+          .withMessageContaining("history unavailable");
+      assertThat(writes).isEmpty();
+      assertThat(failedSyncs()).isOne();
+      assertThat(behind()).isOne();
+      assertThat(retryDelays).containsExactly(500L);
+
+      // when
+      concurrencyControl.runAll();
+      succeed(writes.getFirst());
+
+      // then
+      assertThat(checkpointIds(storedContent)).containsExactly(1L);
+      assertThat(behind()).isZero();
+    }
+
+    @Test
+    void shouldRetryWithANewerSnapshotWhenSerializingTheLatestFails() throws IOException {
+      // given - a snapshot whose checkpoints cannot be read
+      final var unreadable = mock(BackupMetadataSnapshot.class);
+      when(unreadable.revision()).thenReturn(++revision);
+      when(unreadable.checkpoints()).thenThrow(new IllegalStateException("unreadable"));
+      final var failed = syncer.store(unreadable);
+
+      // when - a newer snapshot arrives during the backoff
+      final var stored = syncer.store(new BackupMetadataSnapshot(++revision, state(1), List.of()));
+      concurrencyControl.runAll();
+      succeed(writes.getFirst());
+
+      // then
+      assertThat(failed).isCompletedExceptionally();
+      assertThat(failedSyncs()).isOne();
+      assertThat(stored).isCompleted();
+      assertThat(writes).hasSize(1);
+      assertThat(checkpointIds(storedContent)).containsExactly(1L);
+      assertThat(behind()).isZero();
+    }
+
+    private double failedSyncs() {
+      return registry
+          .get(BackupMetadataSyncerMetricsDoc.METADATA_SYNC_TOTAL.getName())
+          .tag("result", "failed")
+          .tag("partition", "1")
+          .counter()
+          .count();
     }
 
     private void succeed(final Write write) {
