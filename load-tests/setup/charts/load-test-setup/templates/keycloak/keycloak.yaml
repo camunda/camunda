@@ -79,12 +79,10 @@ spec:
                   values:
                     - {{ $value | quote }}
                 {{- end }}
-                {{- if $.Values.topologyZone }}
                 - key: topology.kubernetes.io/zone
                   operator: In
                   values:
                     - {{ $.Values.topologyZone | quote }}
-                {{- end }}
     {{- end }}
     {{- with .Values.keycloak.tolerations }}
     tolerations:

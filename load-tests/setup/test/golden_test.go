@@ -400,6 +400,33 @@ func TestShouldIgnoreCommandLineEnableOptimizeWhenStorageIsNone(t *testing.T) {
 	}
 }
 
+// TestShouldFailToRenderWithoutTopologyZone checks that the load-test-setup chart requires a zone.
+func TestShouldFailToRenderWithoutTopologyZone(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			t.Parallel()
+
+			// given
+			ns := Scaffold(t, version, "c8-golden-no-zone-"+version, "elasticsearch", "false")
+			defer ns.Cleanup()
+
+			// when
+			cmd := exec.Command(
+				"make",
+				"template-load-test-setup",
+				"template_output_dir="+t.TempDir(),
+				"additional_load_test_setup_configuration=--set topologyZone=",
+			)
+			cmd.Dir = ns.Dir
+			out, err := cmd.CombinedOutput()
+
+			// then
+			require.Error(t, err, "expected the render to fail without a zone:\n%s", string(out))
+			require.Contains(t, string(out), "topologyZone is required")
+		})
+	}
+}
+
 // TestShouldRejectUnsupportedDualRegionConfigurations checks that the Makefile refuses dual region
 // combinations it cannot deploy before anything is provisioned. The workflow validates its own
 // inputs, but a manual `make install dual_region=true ...` only goes through common.mk. The
