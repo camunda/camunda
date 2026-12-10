@@ -8,6 +8,7 @@
 package io.camunda.zeebe.backup.processing;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -1417,6 +1418,52 @@ final class CheckpointRecordsProcessorTest {
     assertThat(published.getValue().checkpoints())
         .extracting(Checkpoint::checkpointId)
         .containsExactly(1L, 10L);
+  }
+
+  @Test
+  void shouldNotPublishMarkerWhoseTransactionWasRolledBack() throws Exception {
+    // given
+    final var context = createContext(executor, zeebedb);
+    final var syncProcessor =
+        new CheckpointRecordsProcessor(
+            backupManager, context.getMeterRegistry(), true, UploadProgress.empty(), true);
+    syncProcessor.setScalingInProgressSupplier(scalingInProgress::get);
+    syncProcessor.setPartitionCountSupplier(dynamicPartitionCount::get);
+    syncProcessor.init(context);
+    syncProcessor.onRecovered(mock(ReadonlyStreamProcessorContext.class));
+    syncProcessor
+        .process(createCommand(1L, CheckpointType.MARKER), new MockProcessingResultBuilder())
+        .getPostCommitTasks()
+        .forEach(PostCommitTask::flush);
+
+    // marker 2 is processed, but its transaction is rolled back and the command rejected
+    final var rolledBack = createCommand(2L, CheckpointType.MARKER);
+    final var transaction = context.getTransactionContext().getCurrentTransaction();
+    transaction.run(() -> syncProcessor.process(rolledBack, new MockProcessingResultBuilder()));
+    transaction.rollback();
+    assertThatThrownBy(
+            () ->
+                syncProcessor.onProcessingError(
+                    new IllegalStateException("write failed"),
+                    rolledBack,
+                    new MockProcessingResultBuilder()))
+        .isInstanceOf(RuntimeException.class);
+
+    // when
+    syncProcessor
+        .process(createCommand(3L, CheckpointType.MARKER), new MockProcessingResultBuilder())
+        .getPostCommitTasks()
+        .forEach(PostCommitTask::flush);
+
+    // then - the published markers match the state
+    final var published = ArgumentCaptor.forClass(BackupMetadataSnapshot.class);
+    verify(backupManager, times(3)).syncMetadata(published.capture());
+    assertThat(published.getValue().checkpoints())
+        .extracting(Checkpoint::checkpointId)
+        .containsExactly(1L, 3L);
+    assertThat(checkpointMetadataState.getAllCheckpoints())
+        .extracting(Checkpoint::checkpointId)
+        .containsExactly(1L, 3L);
   }
 
   @Test
