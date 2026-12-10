@@ -65,6 +65,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.jspecify.annotations.Nullable;
@@ -494,31 +495,46 @@ final class RestoreValidatorUploadedLogTailTest {
   }
 
   @Test
-  void shouldCancelTheBackupLookupOfAProbeAtTheDeadline() throws Exception {
-    // given - the lookup of partition 1's backup never completes
+  void shouldHoldTheLookupPermitOfATimedOutProbeUntilTheStoreCompletesTheLookup() throws Exception {
+    // given - the lookup of partition 1's backup does not complete until the test completes it
     stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    uploadLog(1, HISTORY_ID, MARKER_POSITION);
     final var pendingLookup = new CompletableFuture<Collection<BackupStatus>>();
-    final var lookupCompleted = new CountDownLatch(1);
-    pendingLookup.whenComplete((statuses, failure) -> lookupCompleted.countDown());
     when(backupStore.list(rangeEndWildcard(1))).thenReturn(pendingLookup);
-    // every read after the first one finds the deadline 200ms away
+    // while expiring, every read after the first one of a request finds the deadline 200ms away
     final var start = Instant.parse("2026-01-01T12:00:00Z");
+    final var expiring = new AtomicBoolean(true);
     final var reads = new AtomicInteger();
     final var validator =
         new RestoreValidator(
             1,
             backupStore,
             null,
-            () -> reads.getAndIncrement() == 0 ? start : start.plusMillis(9_800));
+            () -> expiring.get() && reads.getAndIncrement() > 0 ? start.plusMillis(9_800) : start);
 
-    // when
+    // when - as many requests as there are permits time out waiting for the lookup
+    for (int request = 0; request < 8; request++) {
+      reads.set(0);
+      assertThat(validator.validate(timeRangeRequest()).getLeft())
+          .hasMessageContaining("Timed out");
+    }
+    reads.set(0);
+    final var blocked = validator.validate(timeRangeRequest());
+
+    // then - the store keeps running the lookups, which hold every permit, so the next request
+    // times out without starting another one
+    assertThat(blocked.getLeft()).hasMessageContaining("Timed out");
+    assertThat(pendingLookup).isNotCancelled();
+    verify(backupStore, times(8)).list(rangeEndWildcard(1));
+
+    // when - the store completes the lookups
+    pendingLookup.complete(List.of(completedStatus(1, BACKUP_ID, streamingBackup(1))));
+    expiring.set(false);
     final var result = validator.validate(timeRangeRequest());
 
-    // then - the store is told to stop the lookup nobody waits for anymore
-    assertThat(result.isLeft()).isTrue();
-    assertThat(result.getLeft()).hasMessageContaining("Timed out");
-    assertThat(lookupCompleted.await(5, TimeUnit.SECONDS)).isTrue();
-    assertThat(pendingLookup).isCancelled();
+    // then - their permits are free again
+    assertRestoredToMarker(result, 1);
+    verify(backupStore, times(9)).list(rangeEndWildcard(1));
   }
 
   private static ObjectStore failingObjectStore() {
@@ -743,20 +759,24 @@ final class RestoreValidatorUploadedLogTailTest {
 
   private void stubBackup(
       final int partitionId, final long backupId, final BackupDescriptor descriptor) {
-    final var status =
-        new BackupStatusImpl(
-            new BackupIdentifierImpl(1, partitionId, backupId),
-            Optional.of(descriptor),
-            BackupStatusCode.COMPLETED,
-            Optional.empty(),
-            Optional.empty(),
-            Optional.empty());
+    final var status = completedStatus(partitionId, backupId, descriptor);
     when(backupStore.list(backupWildcard(partitionId, backupId)))
         .thenReturn(CompletableFuture.completedFuture(List.of(status)));
     when(backupStore.list(
             new BackupIdentifierWildcardImpl(
                 Optional.empty(), Optional.empty(), CheckpointPattern.of(backupId))))
         .thenReturn(CompletableFuture.completedFuture(List.of(status)));
+  }
+
+  private static BackupStatus completedStatus(
+      final int partitionId, final long backupId, final BackupDescriptor descriptor) {
+    return new BackupStatusImpl(
+        new BackupIdentifierImpl(1, partitionId, backupId),
+        Optional.of(descriptor),
+        BackupStatusCode.COMPLETED,
+        Optional.empty(),
+        Optional.empty(),
+        Optional.empty());
   }
 
   private static BackupIdentifierWildcardImpl rangeEndWildcard(final int partitionId) {
