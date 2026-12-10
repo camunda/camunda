@@ -120,15 +120,16 @@ public interface JournalReader extends Iterator<JournalRecord>, AutoCloseable {
 
   /**
    * Returns the total bytes of journal records between the reader's current position and {@code
-   * inclusiveEndIndex} (inclusive), ignoring any records after {@code inclusiveEndIndex}, e.g.
-   * uncommitted ones.
+   * inclusiveEndIndex} (inclusive). Implementations that can bound the count, e.g. {@code
+   * SegmentedJournalReader}, override this to ignore any records after {@code inclusiveEndIndex},
+   * e.g. uncommitted ones; the default implementation does not bound the count and returns the
+   * {@link #bytesUntilEnd()} upper bound instead.
    *
-   * <p>The same thread-confinement caveat as for {@link #bytesUntilEnd()} applies. The default
-   * implementation does not bound the count and returns {@link #bytesUntilEnd()}.
+   * <p>The same thread-confinement caveat as for {@link #bytesUntilEnd()} applies.
    *
    * @param inclusiveEndIndex the index of the last record to count
-   * @return the bytes from the reader's current position through {@code inclusiveEndIndex}
-   *     (non-negative)
+   * @return the bytes from the reader's current position through {@code inclusiveEndIndex}, or
+   *     through the end of the journal for the default implementation (non-negative)
    */
   default long bytesUntilIndex(final long inclusiveEndIndex) {
     return bytesUntilEnd();
