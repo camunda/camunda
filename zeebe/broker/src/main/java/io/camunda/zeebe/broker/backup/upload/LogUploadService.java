@@ -204,12 +204,14 @@ public final class LogUploadService extends Actor {
       result.completeExceptionally(e);
       return result;
     }
+    // Completing the thread-safe result must not depend on the calling actor staying open.
     submitted.onComplete(
         (ignored, err) -> {
           if (err != null && !result.isDone()) {
             result.completeExceptionally(err);
           }
-        });
+        },
+        Runnable::run);
     return result;
   }
 
