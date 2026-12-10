@@ -1,0 +1,1502 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.zeebe.backup.management;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import io.atomix.raft.storage.serializer.ApplicationEntryEncoder;
+import io.atomix.raft.storage.serializer.EntryType;
+import io.atomix.raft.storage.serializer.MessageHeaderEncoder;
+import io.atomix.raft.storage.serializer.RaftLogEntryEncoder;
+import io.camunda.zeebe.backup.api.Backup;
+import io.camunda.zeebe.backup.api.ForwardingObjectStore;
+import io.camunda.zeebe.backup.api.InMemoryObjectStore;
+import io.camunda.zeebe.backup.api.ObjectStore;
+import io.camunda.zeebe.backup.api.StoredObject;
+import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
+import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
+import io.camunda.zeebe.backup.common.BoundedVirtualThreadExecutor;
+import io.camunda.zeebe.backup.management.StreamingBackupCoordinator.PreparedBackup;
+import io.camunda.zeebe.backup.segment.BackupSegmentEntry;
+import io.camunda.zeebe.backup.segment.BackupSegmentKey;
+import io.camunda.zeebe.backup.segment.BackupSegmentWriter;
+import io.camunda.zeebe.backup.segment.LogId;
+import io.camunda.zeebe.backup.segment.SnapshotManifest;
+import io.camunda.zeebe.backup.upload.BackupFormatGate;
+import io.camunda.zeebe.backup.upload.HistorySupplier;
+import io.camunda.zeebe.backup.upload.HistorySupplier.HistoryInfo;
+import io.camunda.zeebe.backup.upload.LogUploader;
+import io.camunda.zeebe.backup.upload.SnapshotArchive;
+import io.camunda.zeebe.backup.upload.SnapshotUploadMetrics;
+import io.camunda.zeebe.backup.upload.SnapshotUploadPolicy;
+import io.camunda.zeebe.backup.upload.SnapshotUploader;
+import io.camunda.zeebe.backup.upload.TestPersistedSnapshot;
+import io.camunda.zeebe.backup.upload.UploadProgress;
+import io.camunda.zeebe.backup.upload.UploadedPosition;
+import io.camunda.zeebe.log.format.framing.DataFrameDescriptor;
+import io.camunda.zeebe.log.format.framing.LogEntryDescriptor;
+import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
+import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
+import io.camunda.zeebe.protocol.impl.record.value.variable.VariableRecord;
+import io.camunda.zeebe.protocol.record.RecordType;
+import io.camunda.zeebe.protocol.record.ValueType;
+import io.camunda.zeebe.protocol.record.intent.VariableIntent;
+import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
+import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
+import io.camunda.zeebe.snapshots.PersistedSnapshotStore;
+import io.camunda.zeebe.snapshots.SnapshotException.SnapshotNotFoundException;
+import io.camunda.zeebe.snapshots.SnapshotReservation;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.time.InstantSource;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import org.agrona.ExpandableArrayBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+final class StreamingBackupCoordinatorTest {
+
+  private static final int PARTITION_ID = 1;
+  private static final String CLUSTER_ID = "cluster-alpha";
+  private static final String TENANT_ID = "default";
+  private static final UUID HISTORY_ID = UUID.fromString("11111111-2222-3333-4444-555555555555");
+  private static final LogId LOG_ID = new LogId(CLUSTER_ID, TENANT_ID, PARTITION_ID);
+  private static final Instant T0 = Instant.parse("2026-04-01T12:00:00Z");
+  private static final HistorySupplier HISTORY =
+      () -> Optional.of(new HistoryInfo(CLUSTER_ID, TENANT_ID, HISTORY_ID, T0));
+
+  @TempDir Path tempDir;
+
+  @Test
+  void shouldPrepareLightweightManifestReusingArchivedSnapshotAndAwaitingReplication()
+      throws Exception {
+    // given
+    final var backing = new InMemoryObjectStore();
+    final List<String> awaitedKeys = new ArrayList<>();
+    final ObjectStore spyStore =
+        new ForwardingObjectStore(backing) {
+          @Override
+          public void awaitReplication(final Collection<String> keys) {
+            awaitedKeys.addAll(keys);
+            super.awaitReplication(keys);
+          }
+        };
+    final var archive = new SnapshotArchive(spyStore, InstantSource.fixed(T0));
+    final var snapshot = createSnapshot("50-1-40-35-38", 50L, 1L, 40L, 35L, 38L);
+    archive.uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID));
+
+    final String historyKey = LOG_ID.historyManifestKey(HISTORY_ID);
+    backing.put(historyKey, "{}".getBytes(StandardCharsets.UTF_8));
+    final String segBeforePrevBackup = putApplicationSegment(backing, 1L, 25L, 1L);
+    final String segIntervening = putApplicationSegment(backing, 26L, 40L, 26L);
+    final String segAtSnap = putApplicationSegment(backing, 41L, 70L, 41L);
+    final String segCoveringCheckpoint = putApplicationSegment(backing, 71L, 120L, 71L);
+    final String segPastCheckpoint = putApplicationSegment(backing, 121L, 200L, 121L);
+
+    final var uploadProgress =
+        new StubUploadProgress(UploadedPosition.of(HISTORY_ID.toString(), 120L, 120L, true));
+    final var snapshotStore = mock(PersistedSnapshotStore.class);
+    final var coordinator =
+        new StreamingBackupCoordinator(
+            PARTITION_ID,
+            spyStore,
+            archive,
+            snapshotStore,
+            HISTORY,
+            uploadProgress,
+            () -> 110L,
+            target -> CompletableActorFuture.completed(new LogUploader.UploadResult.UpToDate(120L)),
+            null,
+            Runnable::run);
+
+    final var backupId = new BackupIdentifierImpl(0, PARTITION_ID, 2L);
+    final var inputDescriptor =
+        new BackupDescriptorImpl(
+            Optional.empty(),
+            OptionalLong.of(25L),
+            100L,
+            3,
+            "8.11.0",
+            T0,
+            CheckpointType.SCHEDULED_BACKUP);
+
+    // when
+    final PreparedBackup prepared = coordinator.prepare(backupId, inputDescriptor).join();
+
+    // then
+    verifyNoInteractions(snapshotStore);
+    final Backup backup = prepared.backup();
+    assertThat(backup.snapshot().files()).isEmpty();
+    assertThat(backup.segments().files()).isEmpty();
+    assertThat(backup.descriptor().snapshotId()).contains("50-1-40-35-38");
+    assertThat(backup.descriptor().firstLogPosition()).hasValue(35L);
+    assertThat(backup.descriptor().historyId()).contains(HISTORY_ID);
+    assertThat(backup.descriptor().clusterId()).contains(CLUSTER_ID);
+    assertThat(backup.descriptor().tenantId()).contains(TENANT_ID);
+    assertThat(prepared.firstLogPosition()).isEqualTo(35L);
+    assertThat(prepared.contiguous()).isTrue();
+
+    // Intervening segments between previous backup (pos 25) and snapshot (index 50) MUST be
+    // awaited too, while segments ending at/before previous backup (pos <= 25) or past checkpoint
+    // are skipped.
+    assertThat(awaitedKeys)
+        .contains(historyKey)
+        .containsAll(
+            SnapshotArchive.objectKeys(
+                LOG_ID, archive.getManifest(LOG_ID, "50-1-40-35-38").orElseThrow()))
+        .contains(segIntervening, segAtSnap, segCoveringCheckpoint)
+        .doesNotContain(segBeforePrevBackup, segPastCheckpoint);
+  }
+
+  @Test
+  void shouldFallbackToUploadingLocalSnapshotWhenArchiveHasNone() throws Exception {
+    // given
+    final var backing = new InMemoryObjectStore();
+    final List<String> awaitedKeys = new ArrayList<>();
+    final ObjectStore spyStore =
+        new ForwardingObjectStore(backing) {
+          @Override
+          public void awaitReplication(final Collection<String> keys) {
+            awaitedKeys.addAll(keys);
+            super.awaitReplication(keys);
+          }
+        };
+    final var clock = InstantSource.fixed(T0);
+    final var archive = new SnapshotArchive(spyStore, clock);
+    final var registry = new SimpleMeterRegistry();
+    final var snapshotMetrics = new SnapshotUploadMetrics(registry, clock);
+    final var uploader =
+        new SnapshotUploader(
+            PARTITION_ID,
+            archive,
+            HISTORY,
+            BackupFormatGate.alwaysNewLayout(),
+            SnapshotUploadPolicy.uploadEverySnapshot(),
+            Runnable::run,
+            clock,
+            snapshotMetrics);
+
+    backing.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    // the uploaded log does not start at index 1, so a snapshot is required
+    putDummySegment(backing, 30L, 100L);
+
+    final var localSnap = createSnapshot("50-1-40-30-35", 50L, 1L, 40L, 30L, 35L);
+    final var snapshotStore = mock(PersistedSnapshotStore.class);
+    when(snapshotStore.getAvailableSnapshots())
+        .thenReturn(CompletableActorFuture.completed(Set.of(localSnap)));
+
+    final var uploadProgress =
+        new StubUploadProgress(UploadedPosition.of(HISTORY_ID.toString(), 100L, 90L, true));
+    final var coordinator =
+        new StreamingBackupCoordinator(
+            PARTITION_ID,
+            spyStore,
+            archive,
+            snapshotStore,
+            HISTORY,
+            uploadProgress,
+            () -> 90L,
+            target -> CompletableActorFuture.completed(new LogUploader.UploadResult.UpToDate(100L)),
+            uploader,
+            Runnable::run);
+
+    final var backupId = new BackupIdentifierImpl(0, PARTITION_ID, 1L);
+    final var descriptor =
+        new BackupDescriptorImpl(
+            Optional.empty(),
+            OptionalLong.of(-1L),
+            80L,
+            1,
+            "8.11.0",
+            T0,
+            CheckpointType.MANUAL_BACKUP);
+
+    // when
+    final PreparedBackup prepared = coordinator.prepare(backupId, descriptor).join();
+
+    // then
+    assertThat(archive.getManifest(LOG_ID, "50-1-40-30-35")).isPresent();
+    assertThat(localSnap.activeReservations()).isZero();
+    assertThat(uploader.latestUploaded()).isPresent();
+    assertThat(snapshotMetrics.uploadedObjectCount()).isEqualTo(1.0);
+    assertThat(prepared.backup().descriptor().snapshotId()).contains("50-1-40-30-35");
+    assertThat(prepared.firstLogPosition()).isEqualTo(30L);
+    assertThat(prepared.contiguous()).isFalse();
+    assertThat(awaitedKeys).contains(LOG_ID.snapshotManifestKey("50-1-40-30-35"));
+    registry.close();
+  }
+
+  @Test
+  void shouldSucceedWithoutSnapshotWhenPartitionHasNoSnapshotsYet() throws Exception {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var archive = new SnapshotArchive(store, InstantSource.fixed(T0));
+    store.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    putDummySegment(store, 1L, 25L);
+
+    final var snapshotStore = mock(PersistedSnapshotStore.class);
+    when(snapshotStore.getAvailableSnapshots())
+        .thenReturn(CompletableActorFuture.completed(Set.of()));
+
+    final var uploadProgress =
+        new StubUploadProgress(UploadedPosition.of(HISTORY_ID.toString(), 25L, 20L, true));
+    final var coordinator =
+        new StreamingBackupCoordinator(
+            PARTITION_ID,
+            store,
+            archive,
+            snapshotStore,
+            HISTORY,
+            uploadProgress,
+            () -> 25L,
+            target -> CompletableActorFuture.completed(new LogUploader.UploadResult.UpToDate(25L)),
+            null,
+            Runnable::run);
+
+    final var descriptor =
+        new BackupDescriptorImpl(
+            Optional.empty(),
+            OptionalLong.of(-1L),
+            20L,
+            1,
+            "8.11.0",
+            T0,
+            CheckpointType.MANUAL_BACKUP);
+
+    // when
+    final PreparedBackup prepared =
+        coordinator.prepare(new BackupIdentifierImpl(0, PARTITION_ID, 1L), descriptor).join();
+
+    // then
+    assertThat(prepared.backup().descriptor().snapshotId()).isEmpty();
+    assertThat(prepared.firstLogPosition()).isEqualTo(1L);
+    assertThat(prepared.backup().snapshot().files()).isEmpty();
+    assertThat(prepared.backup().segments().files()).isEmpty();
+  }
+
+  @Test
+  void shouldFailWhenUploadIsDeferredBecauseClusterIdIsMissing() {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var coordinator =
+        new StreamingBackupCoordinator(
+            PARTITION_ID,
+            store,
+            new SnapshotArchive(store),
+            mock(PersistedSnapshotStore.class),
+            Optional::empty,
+            UploadProgress.empty(),
+            () -> 10L,
+            target -> CompletableActorFuture.completed(LogUploader.UploadResult.Deferred.INSTANCE),
+            null,
+            Runnable::run);
+    final var descriptor =
+        new BackupDescriptorImpl(
+            Optional.empty(),
+            OptionalLong.of(-1L),
+            10L,
+            1,
+            "8.11.0",
+            T0,
+            CheckpointType.MANUAL_BACKUP);
+
+    // when / then
+    assertThatThrownBy(
+            () ->
+                coordinator
+                    .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 1L), descriptor)
+                    .join())
+        .isInstanceOf(CompletionException.class)
+        .hasCauseInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("cluster identity");
+  }
+
+  @Test
+  void shouldFailWhenAwaitReplicationThrows() throws Exception {
+    // given
+    final var backing = new InMemoryObjectStore();
+    backing.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    putDummySegment(backing, 1L, 30L);
+    final ObjectStore failingReplication =
+        new ForwardingObjectStore(backing) {
+          @Override
+          public void awaitReplication(final Collection<String> keys) {
+            throw new UncheckedIOException(new IOException("replication timed out"));
+          }
+        };
+    final var snapshotStore = mock(PersistedSnapshotStore.class);
+    when(snapshotStore.getAvailableSnapshots())
+        .thenReturn(CompletableActorFuture.completed(Set.of()));
+
+    final var coordinator =
+        new StreamingBackupCoordinator(
+            PARTITION_ID,
+            failingReplication,
+            new SnapshotArchive(failingReplication),
+            snapshotStore,
+            HISTORY,
+            new StubUploadProgress(UploadedPosition.of(HISTORY_ID.toString(), 30L, 25L, true)),
+            () -> 30L,
+            target -> CompletableActorFuture.completed(new LogUploader.UploadResult.UpToDate(30L)),
+            null,
+            Runnable::run);
+    final var descriptor =
+        new BackupDescriptorImpl(
+            Optional.empty(),
+            OptionalLong.of(-1L),
+            20L,
+            1,
+            "8.11.0",
+            T0,
+            CheckpointType.MANUAL_BACKUP);
+
+    // when / then
+    assertThatThrownBy(
+            () ->
+                coordinator
+                    .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 1L), descriptor)
+                    .join())
+        .isInstanceOf(CompletionException.class)
+        .hasCauseInstanceOf(UncheckedIOException.class)
+        .hasMessageContaining("replication timed out");
+  }
+
+  @Test
+  void shouldFailWhenNoSnapshotPrecedesCheckpointAndSegmentsStartPastIndexOne() throws Exception {
+    // given
+    final var store = new InMemoryObjectStore();
+    store.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    putDummySegment(store, 50L, 100L);
+
+    final var futureSnapshot = createSnapshot("90-1-85-80-82", 90L, 1L, 85L, 80L, 82L);
+    final var snapshotStore = mock(PersistedSnapshotStore.class);
+    when(snapshotStore.getAvailableSnapshots())
+        .thenReturn(CompletableActorFuture.completed(Set.of(futureSnapshot)));
+
+    final var coordinator =
+        new StreamingBackupCoordinator(
+            PARTITION_ID,
+            store,
+            new SnapshotArchive(store),
+            snapshotStore,
+            HISTORY,
+            new StubUploadProgress(UploadedPosition.of(HISTORY_ID.toString(), 100L, 90L, true)),
+            () -> 100L,
+            target -> CompletableActorFuture.completed(new LogUploader.UploadResult.UpToDate(100L)),
+            null,
+            Runnable::run);
+    final var descriptor =
+        new BackupDescriptorImpl(
+            Optional.empty(),
+            OptionalLong.of(-1L),
+            60L,
+            1,
+            "8.11.0",
+            T0,
+            CheckpointType.MANUAL_BACKUP);
+
+    // when / then
+    assertThatThrownBy(
+            () ->
+                coordinator
+                    .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 1L), descriptor)
+                    .join())
+        .isInstanceOf(CompletionException.class)
+        .hasCauseInstanceOf(SnapshotNotFoundException.class);
+  }
+
+  @Test
+  void shouldMarkContiguousFalseAfterUploadGap() throws Exception {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var archive = new SnapshotArchive(store, InstantSource.fixed(T0));
+    store.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    putDummySegment(store, 1L, 100L);
+    final var snapshotStore = mock(PersistedSnapshotStore.class);
+    when(snapshotStore.getAvailableSnapshots())
+        .thenReturn(CompletableActorFuture.completed(Set.of()));
+
+    final var coordinator =
+        new StreamingBackupCoordinator(
+            PARTITION_ID,
+            store,
+            archive,
+            snapshotStore,
+            HISTORY,
+            new StubUploadProgress(UploadedPosition.of(HISTORY_ID.toString(), 100L, 90L, false)),
+            () -> 100L,
+            target -> CompletableActorFuture.completed(new LogUploader.UploadResult.UpToDate(100L)),
+            null,
+            Runnable::run);
+    final var descriptor =
+        new BackupDescriptorImpl(
+            Optional.empty(),
+            OptionalLong.of(20L),
+            80L,
+            1,
+            "8.11.0",
+            T0,
+            CheckpointType.SCHEDULED_BACKUP);
+
+    // when
+    final PreparedBackup prepared =
+        coordinator.prepare(new BackupIdentifierImpl(0, PARTITION_ID, 2L), descriptor).join();
+
+    // then
+    assertThat(prepared.contiguous()).isFalse();
+  }
+
+  @Test
+  void shouldComputeFirstLogPositionFromSnapshotBoundaries() {
+    // given
+    final var withExporters =
+        new SnapshotManifest(
+            "s1", 50L, 1L, 100L, 80L, 95L, 100L, Optional.of(HISTORY_ID), T0, List.of());
+    final var withoutExporters =
+        new SnapshotManifest(
+            "s2", 50L, 1L, 100L, -1L, -1L, 100L, Optional.of(HISTORY_ID), T0, List.of());
+    final var indexZeroUninitializedExporter =
+        new SnapshotManifest(
+            "s0", 0L, 1L, 100L, 0L, 0L, 100L, Optional.of(HISTORY_ID), T0, List.of());
+
+    // when / then
+    assertThat(StreamingBackupCoordinator.computeFirstLogPosition(null)).isEqualTo(1L);
+    assertThat(StreamingBackupCoordinator.computeFirstLogPosition(indexZeroUninitializedExporter))
+        .isEqualTo(1L);
+    assertThat(StreamingBackupCoordinator.computeFirstLogPosition(withExporters)).isEqualTo(80L);
+    assertThat(StreamingBackupCoordinator.computeFirstLogPosition(withoutExporters))
+        .isEqualTo(100L);
+  }
+
+  @Test
+  void shouldSkipSnapshotWhoseLogTailHasGapAndSelectValidNewerSnapshot() throws Exception {
+    // given - streaming enabled after legacy backup: segments start at index 100.
+    // An archived snapshot at index 50 has a missing tail [51..99], while snapshot at index 110
+    // has a complete tail [111..150].
+    final var store = new InMemoryObjectStore();
+    final var archive = new SnapshotArchive(store, InstantSource.fixed(T0));
+    final var snapWithGap = createSnapshot("50-1-45-40-42", 50L, 1L, 45L, 40L, 42L);
+    final var snapValid = createSnapshot("110-1-105-100-102", 110L, 1L, 105L, 100L, 102L);
+    archive.uploadIfAbsent(LOG_ID, snapWithGap, Optional.of(HISTORY_ID));
+    archive.uploadIfAbsent(LOG_ID, snapValid, Optional.of(HISTORY_ID));
+    store.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    putApplicationSegment(store, 100L, 150L, 100L);
+
+    final var coordinator =
+        new StreamingBackupCoordinator(
+            PARTITION_ID,
+            store,
+            archive,
+            mock(PersistedSnapshotStore.class),
+            HISTORY,
+            new StubUploadProgress(UploadedPosition.of(HISTORY_ID.toString(), 150L, 150L, true)),
+            () -> 150L,
+            target -> CompletableActorFuture.completed(new LogUploader.UploadResult.UpToDate(150L)),
+            null,
+            Runnable::run);
+
+    // when
+    final var prepared =
+        coordinator
+            .prepare(
+                new BackupIdentifierImpl(0, PARTITION_ID, 2L),
+                new BackupDescriptorImpl(
+                    Optional.empty(),
+                    OptionalLong.of(-1L),
+                    140L,
+                    1,
+                    "8.11.0",
+                    T0,
+                    CheckpointType.MANUAL_BACKUP))
+            .join();
+
+    // then - picks valid snapshot 110 instead of broken snapshot 50
+    assertThat(prepared.backup().descriptor().snapshotId()).contains("110-1-105-100-102");
+  }
+
+  @Test
+  void shouldFailWhenOnlyAvailableSnapshotHasGapInUploadedLogTail() throws Exception {
+    // given - only snapshot is at index 50, but uploaded segments start at index 100 (missing
+    // 51..99)
+    final var store = new InMemoryObjectStore();
+    final var archive = new SnapshotArchive(store, InstantSource.fixed(T0));
+    final var snapWithGap = createSnapshot("50-1-45-40-42", 50L, 1L, 45L, 40L, 42L);
+    archive.uploadIfAbsent(LOG_ID, snapWithGap, Optional.of(HISTORY_ID));
+    store.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    putApplicationSegment(store, 100L, 150L, 100L);
+
+    final var snapshotStore = mock(PersistedSnapshotStore.class);
+    when(snapshotStore.getAvailableSnapshots())
+        .thenReturn(CompletableActorFuture.completed(Set.of(snapWithGap)));
+
+    final var coordinator =
+        new StreamingBackupCoordinator(
+            PARTITION_ID,
+            store,
+            archive,
+            snapshotStore,
+            HISTORY,
+            new StubUploadProgress(UploadedPosition.of(HISTORY_ID.toString(), 150L, 150L, true)),
+            () -> 150L,
+            target -> CompletableActorFuture.completed(new LogUploader.UploadResult.UpToDate(150L)),
+            null,
+            Runnable::run);
+
+    // when / then
+    assertThatThrownBy(
+            () ->
+                coordinator
+                    .prepare(
+                        new BackupIdentifierImpl(0, PARTITION_ID, 2L),
+                        new BackupDescriptorImpl(
+                            Optional.empty(),
+                            OptionalLong.of(-1L),
+                            140L,
+                            1,
+                            "8.11.0",
+                            T0,
+                            CheckpointType.MANUAL_BACKUP))
+                    .join())
+        .isInstanceOf(CompletionException.class)
+        .hasCauseInstanceOf(SnapshotNotFoundException.class);
+  }
+
+  @Test
+  void shouldRestoreContiguityOnSubsequentGapFreeBackupAfterEarlierUploadGap() throws Exception {
+    // given - gap deleted indices 51..99 between backup 1 (pos 50) and backup 2 (pos 150),
+    // leaving UploadProgress.contiguous == false. Then gap-free segments 151..250 follow for B3.
+    final var store = new InMemoryObjectStore();
+    final var archive = new SnapshotArchive(store, InstantSource.fixed(T0));
+    store.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    putApplicationSegment(store, 1L, 50L, 1L);
+    // Gap at 51..99
+    putApplicationSegment(store, 100L, 150L, 100L);
+    final var snap2 = createSnapshot("110-1-110-110-110", 110L, 1L, 110L, 110L, 110L);
+    archive.uploadIfAbsent(LOG_ID, snap2, Optional.of(HISTORY_ID));
+
+    final var progress =
+        new StubUploadProgress(UploadedPosition.of(HISTORY_ID.toString(), 150L, 150L, false));
+    final var coordinator =
+        new StreamingBackupCoordinator(
+            PARTITION_ID,
+            store,
+            archive,
+            mock(PersistedSnapshotStore.class),
+            HISTORY,
+            progress,
+            () -> progress.current().orElseThrow().index(),
+            target ->
+                CompletableActorFuture.completed(
+                    new LogUploader.UploadResult.UpToDate(
+                        progress.current().orElseThrow().index())),
+            null,
+            Runnable::run);
+
+    // when - backup 2 spans the gap [51..99] after backup 1 (previousBackupPosition = 50)
+    final var backup2 =
+        coordinator
+            .prepare(
+                new BackupIdentifierImpl(0, PARTITION_ID, 2L),
+                new BackupDescriptorImpl(
+                    Optional.empty(),
+                    OptionalLong.of(50L),
+                    140L,
+                    1,
+                    "8.11.0",
+                    T0,
+                    CheckpointType.SCHEDULED_BACKUP))
+            .join();
+
+    // then - backup 2 starts a new range (not contiguous with backup 1)
+    assertThat(backup2.contiguous()).isFalse();
+
+    // when - gap-free uploads continue with a newer snapshot past backup 2's checkpoint (140),
+    // even though UploadProgress still carries contiguous=false from the historical gap
+    putApplicationSegment(store, 151L, 250L, 151L);
+    final var snap3 = createSnapshot("200-1-200-200-200", 200L, 1L, 200L, 200L, 200L);
+    archive.uploadIfAbsent(LOG_ID, snap3, Optional.of(HISTORY_ID));
+    progress.advance(UploadedPosition.of(HISTORY_ID.toString(), 250L, 250L, false));
+
+    final var backup3 =
+        coordinator
+            .prepare(
+                new BackupIdentifierImpl(0, PARTITION_ID, 3L),
+                new BackupDescriptorImpl(
+                    Optional.empty(),
+                    OptionalLong.of(140L),
+                    240L,
+                    1,
+                    "8.11.0",
+                    T0,
+                    CheckpointType.SCHEDULED_BACKUP))
+            .join();
+
+    // then - backup 3 is provably contiguous with backup 2, and its first log position is the
+    // first record of the retained segment that holds the snapshot's tail
+    assertThat(backup3.contiguous()).isTrue();
+    assertThat(backup3.contiguousWithBackupPosition()).isEqualTo(140L);
+    assertThat(backup3.firstLogPosition()).isEqualTo(151L);
+  }
+
+  @Test
+  void shouldAwaitCheckpointCommitBeforeFlushingLogUploader() throws Exception {
+    // given - checkpoint at position 100 is not yet committed when prepare() starts
+    final var store = new InMemoryObjectStore();
+    store.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    putApplicationSegment(store, 1L, 100L, 1L);
+
+    final var snapshotStore = mock(PersistedSnapshotStore.class);
+    when(snapshotStore.getAvailableSnapshots())
+        .thenReturn(CompletableActorFuture.completed(Set.of()));
+
+    final var commitFuture = new CompletableFuture<Long>();
+    final var flushedTarget = new AtomicLong(-1L);
+    final var uploadProgress =
+        new StubUploadProgress(UploadedPosition.of(HISTORY_ID.toString(), 50L, 50L, true));
+
+    final var coordinator =
+        new StreamingBackupCoordinator(
+            PARTITION_ID,
+            store,
+            new SnapshotArchive(store, InstantSource.fixed(T0)),
+            snapshotStore,
+            HISTORY,
+            uploadProgress,
+            pos -> commitFuture,
+            target -> {
+              flushedTarget.set(target);
+              uploadProgress.advance(
+                  UploadedPosition.of(HISTORY_ID.toString(), target, target, true));
+              return CompletableActorFuture.completed(
+                  new LogUploader.UploadResult.UpToDate(target));
+            },
+            null,
+            Runnable::run);
+
+    // when
+    final var prepareFuture =
+        coordinator.prepare(
+            new BackupIdentifierImpl(0, PARTITION_ID, 1L),
+            new BackupDescriptorImpl(
+                Optional.empty(),
+                OptionalLong.of(-1L),
+                100L,
+                1,
+                "8.11.0",
+                T0,
+                CheckpointType.MANUAL_BACKUP));
+
+    // then - does not flush prematurely before commit arrives
+    assertThat(prepareFuture.isDone()).isFalse();
+    assertThat(flushedTarget.get()).isEqualTo(-1L);
+
+    // when - Raft commits index 100 covering position 100
+    commitFuture.complete(100L);
+    final var prepared = prepareFuture.join();
+
+    // then
+    assertThat(flushedTarget.get()).isEqualTo(100L);
+    assertThat(prepared.backup().descriptor().checkpointPosition()).isEqualTo(100L);
+  }
+
+  @Test
+  void shouldCoalesceFallbackSnapshotUploadWithConcurrentBackgroundSnapshotUploader()
+      throws Exception {
+    // given - background SnapshotUploader and StreamingBackupCoordinator use distinct
+    // SnapshotArchive instances over separate ForwardingObjectStore decorators on the same backing
+    // store, mirroring MeteredObjectStore("snapshot-uploader") vs
+    // MeteredObjectStore("backup-service").
+    final var backing = new InMemoryObjectStore();
+    backing.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    // the uploaded log does not start at index 1, so a snapshot is required
+    putApplicationSegment(backing, 30L, 100L, 30L);
+
+    final var uploadStarted = new CountDownLatch(1);
+    final var allowUploadFinish = new CountDownLatch(1);
+    final var sstPutCount = new AtomicInteger();
+
+    final ObjectStore uploaderStore =
+        new ForwardingObjectStore(backing) {
+          @Override
+          public void putFile(final String key, final Path file) {
+            if (key.endsWith(".sst")) {
+              sstPutCount.incrementAndGet();
+              uploadStarted.countDown();
+              try {
+                allowUploadFinish.await(5, TimeUnit.SECONDS);
+              } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+              }
+            }
+            super.putFile(key, file);
+          }
+        };
+    final ObjectStore coordinatorStore =
+        new ForwardingObjectStore(backing) {
+          @Override
+          public void putFile(final String key, final Path file) {
+            if (key.endsWith(".sst")) {
+              sstPutCount.incrementAndGet();
+            }
+            super.putFile(key, file);
+          }
+        };
+
+    final var localSnap = createSnapshot("50-1-40-30-35", 50L, 1L, 40L, 30L, 35L);
+    final var snapshotStore = mock(PersistedSnapshotStore.class);
+    when(snapshotStore.getAvailableSnapshots())
+        .thenReturn(CompletableActorFuture.completed(Set.of(localSnap)));
+
+    final ExecutorService bgPool = Executors.newSingleThreadExecutor();
+    final ExecutorService coordPool = Executors.newSingleThreadExecutor();
+    final var registry = new SimpleMeterRegistry();
+    final var snapshotUploader =
+        new SnapshotUploader(
+            PARTITION_ID,
+            new SnapshotArchive(uploaderStore, InstantSource.fixed(T0)),
+            HISTORY,
+            BackupFormatGate.alwaysNewLayout(),
+            SnapshotUploadPolicy.uploadEverySnapshot(),
+            bgPool,
+            InstantSource.fixed(T0),
+            new SnapshotUploadMetrics(registry, InstantSource.fixed(T0)));
+    try {
+      snapshotUploader.onNewSnapshot(localSnap);
+      assertThat(uploadStarted.await(5, TimeUnit.SECONDS)).isTrue();
+
+      final var coordinator =
+          new StreamingBackupCoordinator(
+              PARTITION_ID,
+              coordinatorStore,
+              new SnapshotArchive(coordinatorStore, InstantSource.fixed(T0)),
+              snapshotStore,
+              HISTORY,
+              new StubUploadProgress(UploadedPosition.of(HISTORY_ID.toString(), 100L, 90L, true)),
+              () -> 100L,
+              target ->
+                  CompletableActorFuture.completed(new LogUploader.UploadResult.UpToDate(100L)),
+              snapshotUploader,
+              coordPool);
+
+      // when - streaming backup starts while background upload of the exact same snapshot is in
+      // flight
+      final var prepareFuture =
+          coordinator.prepare(
+              new BackupIdentifierImpl(0, PARTITION_ID, 1L),
+              new BackupDescriptorImpl(
+                  Optional.empty(),
+                  OptionalLong.of(-1L),
+                  80L,
+                  1,
+                  "8.11.0",
+                  T0,
+                  CheckpointType.MANUAL_BACKUP));
+
+      allowUploadFinish.countDown();
+      final var prepared = prepareFuture.get(10, TimeUnit.SECONDS);
+
+      // then - snapshot file was uploaded only ONCE across both paths
+      assertThat(prepared.backup().descriptor().snapshotId()).contains("50-1-40-30-35");
+      assertThat(sstPutCount.get()).isEqualTo(1);
+    } finally {
+      snapshotUploader.closeAsync().get(5, TimeUnit.SECONDS);
+      bgPool.shutdownNow();
+      coordPool.shutdownNow();
+      registry.close();
+    }
+  }
+
+  @Test
+  void shouldDeriveFirstLogPositionFromRetainedSegmentWhenSnapshotIndexIsCapped() throws Exception {
+    // given - upload progress capped the snapshot at index 50 while its processed and exported
+    // positions are already at 400/380, so the retained tail starts well before them
+    final var store = new InMemoryObjectStore();
+    final var archive = new SnapshotArchive(store, InstantSource.fixed(T0));
+    store.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    putApplicationSegment(store, 1L, 40L, 1L);
+    putApplicationSegment(store, 41L, 500L, 41L);
+    archive.uploadIfAbsent(
+        LOG_ID,
+        createSnapshot("50-1-400-380-0", 50L, 1L, 400L, 380L, 390L),
+        Optional.of(HISTORY_ID));
+    final var coordinator =
+        new StreamingBackupCoordinator(
+            PARTITION_ID,
+            store,
+            archive,
+            mock(PersistedSnapshotStore.class),
+            HISTORY,
+            new StubUploadProgress(UploadedPosition.of(HISTORY_ID.toString(), 500L, 500L, true)),
+            () -> 450L,
+            target -> CompletableActorFuture.completed(new LogUploader.UploadResult.UpToDate(500L)),
+            null,
+            Runnable::run);
+
+    // when
+    final PreparedBackup prepared =
+        coordinator
+            .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 1L), descriptor(-1L, 450L))
+            .join();
+
+    // then - the segment holding index 51 starts at position 41, not at the metadata position 380
+    assertThat(prepared.backup().descriptor().snapshotId()).contains("50-1-400-380-0");
+    assertThat(prepared.firstLogPosition()).isEqualTo(41L);
+    assertThat(prepared.backup().descriptor().firstLogPosition()).hasValue(41L);
+  }
+
+  @Test
+  void shouldNotClaimLaggingExporterPositionsBeforeTheUploadedLog() throws Exception {
+    // given - log uploads started at index 30 (position 36), after the snapshot at index 29 whose
+    // lagging exporter still needs position 10; records 10..35 were never uploaded
+    final var store = new InMemoryObjectStore();
+    final var archive = new SnapshotArchive(store, InstantSource.fixed(T0));
+    store.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    putApplicationSegment(store, 30L, 40L, 36L);
+    archive.uploadIfAbsent(
+        LOG_ID, createSnapshot("29-1-35-10-35", 29L, 1L, 35L, 10L, 35L), Optional.of(HISTORY_ID));
+    final var coordinator =
+        new StreamingBackupCoordinator(
+            PARTITION_ID,
+            store,
+            archive,
+            mock(PersistedSnapshotStore.class),
+            HISTORY,
+            new StubUploadProgress(UploadedPosition.of(HISTORY_ID.toString(), 40L, 46L, true)),
+            () -> 34L,
+            target -> CompletableActorFuture.completed(new LogUploader.UploadResult.UpToDate(40L)),
+            null,
+            Runnable::run);
+
+    // when - the previous backup's checkpoint position 25 lies in the never uploaded records
+    final PreparedBackup prepared =
+        coordinator
+            .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 4L), descriptor(25L, 40L))
+            .join();
+
+    // then - the backup only claims the uploaded log, so it cannot bridge the gap to position 25
+    assertThat(prepared.backup().descriptor().snapshotId()).contains("29-1-35-10-35");
+    assertThat(prepared.firstLogPosition()).isEqualTo(36L);
+    assertThat(prepared.backup().descriptor().firstLogPosition()).hasValue(36L);
+    assertThat(prepared.contiguous()).isFalse();
+  }
+
+  @Test
+  void shouldClaimAndAwaitLaggingExporterPositionsCoveredByTheUploadedLog() throws Exception {
+    // given - the uploaded log covers the lagging exporter position 10 of the snapshot at index 29
+    final var backing = new InMemoryObjectStore();
+    final List<String> awaitedKeys = new ArrayList<>();
+    final ObjectStore spyStore =
+        new ForwardingObjectStore(backing) {
+          @Override
+          public void awaitReplication(final Collection<String> keys) {
+            awaitedKeys.addAll(keys);
+            super.awaitReplication(keys);
+          }
+        };
+    final var archive = new SnapshotArchive(spyStore, InstantSource.fixed(T0));
+    backing.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    final String segBeforeExporter = putApplicationSegment(backing, 1L, 9L, 1L);
+    final String segLaggingExporter = putApplicationSegment(backing, 10L, 29L, 10L);
+    final String segTail = putApplicationSegment(backing, 30L, 40L, 36L);
+    archive.uploadIfAbsent(
+        LOG_ID, createSnapshot("29-1-35-10-35", 29L, 1L, 35L, 10L, 35L), Optional.of(HISTORY_ID));
+    final var coordinator =
+        new StreamingBackupCoordinator(
+            PARTITION_ID,
+            spyStore,
+            archive,
+            mock(PersistedSnapshotStore.class),
+            HISTORY,
+            new StubUploadProgress(UploadedPosition.of(HISTORY_ID.toString(), 40L, 46L, true)),
+            () -> 34L,
+            target -> CompletableActorFuture.completed(new LogUploader.UploadResult.UpToDate(40L)),
+            null,
+            Runnable::run);
+
+    // when
+    final PreparedBackup prepared =
+        coordinator
+            .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 1L), descriptor(-1L, 40L))
+            .join();
+
+    // then - the lagging exporter prefix is claimed and its segment replicated before confirming
+    assertThat(prepared.firstLogPosition()).isEqualTo(10L);
+    assertThat(prepared.backup().descriptor().firstLogPosition()).hasValue(10L);
+    assertThat(awaitedKeys).contains(segLaggingExporter, segTail).doesNotContain(segBeforeExporter);
+  }
+
+  @Test
+  void shouldSkipLocalSnapshotUploadWhenUploadedLogCoversFromIndexOne() throws Exception {
+    // given - no archived snapshot, but the uploaded log is complete from index 1
+    final var store = new InMemoryObjectStore();
+    final var archive = new SnapshotArchive(store, InstantSource.fixed(T0));
+    store.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    putApplicationSegment(store, 1L, 100L, 1L);
+    final var snapshotStore = mock(PersistedSnapshotStore.class);
+    final var coordinator =
+        new StreamingBackupCoordinator(
+            PARTITION_ID,
+            store,
+            archive,
+            snapshotStore,
+            HISTORY,
+            new StubUploadProgress(UploadedPosition.of(HISTORY_ID.toString(), 100L, 100L, true)),
+            () -> 90L,
+            target -> CompletableActorFuture.completed(new LogUploader.UploadResult.UpToDate(100L)),
+            null,
+            Runnable::run);
+
+    // when
+    final PreparedBackup prepared =
+        coordinator
+            .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 1L), descriptor(-1L, 80L))
+            .join();
+
+    // then - restorable from index 1 without uploading a local snapshot
+    verifyNoInteractions(snapshotStore);
+    assertThat(archive.listComplete(LOG_ID)).isEmpty();
+    assertThat(prepared.backup().descriptor().snapshotId()).isEmpty();
+    assertThat(prepared.firstLogPosition()).isEqualTo(1L);
+  }
+
+  @Test
+  void shouldReleaseReservationGrantedAfterCancellationBeforeWorkerExits() throws Exception {
+    // given - the snapshot store has not granted the reservation when the backup is cancelled
+    final var store = new InMemoryObjectStore();
+    store.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    putDummySegment(store, 30L, 100L);
+    final var reserving = new CompletableActorFuture<SnapshotReservation>();
+    final var reserveRequested = new CountDownLatch(1);
+    final var localSnapshot =
+        spy(
+            TestPersistedSnapshot.builder(tempDir, "50-1-40-30-35", 50L, 1L)
+                .positions(40L, 30L, 35L)
+                .reservationFuture(reserving)
+                .build());
+    doAnswer(
+            invocation -> {
+              reserveRequested.countDown();
+              return invocation.callRealMethod();
+            })
+        .when(localSnapshot)
+        .reserve();
+    final var snapshotStore = mock(PersistedSnapshotStore.class);
+    when(snapshotStore.getAvailableSnapshots())
+        .thenReturn(CompletableActorFuture.completed(Set.of(localSnapshot)));
+    final ExecutorService workerExecutor = Executors.newSingleThreadExecutor();
+    try {
+      final var coordinator =
+          new StreamingBackupCoordinator(
+              PARTITION_ID,
+              store,
+              new SnapshotArchive(store, InstantSource.fixed(T0)),
+              snapshotStore,
+              HISTORY,
+              new StubUploadProgress(UploadedPosition.of(HISTORY_ID.toString(), 100L, 90L, true)),
+              () -> 90L,
+              target ->
+                  CompletableActorFuture.completed(new LogUploader.UploadResult.UpToDate(100L)),
+              null,
+              workerExecutor);
+      final var handle =
+          coordinator.startPrepare(
+              new BackupIdentifierImpl(0, PARTITION_ID, 1L), descriptor(-1L, 80L));
+      assertThat(reserveRequested.await(5, TimeUnit.SECONDS)).isTrue();
+
+      // when - cancellation interrupts the worker waiting for the reservation
+      handle.cancel();
+      // the worker task has returned once a task queued behind it on the same thread ran
+      workerExecutor.submit(() -> {}).get(5, TimeUnit.SECONDS);
+
+      // then - the worker is not considered exited while the reservation is still pending
+      assertThat(handle.workerExited()).isNotDone();
+
+      // when - the snapshot store grants the reservation late
+      final var releasing = new CompletableActorFuture<Void>();
+      final var released = new AtomicInteger();
+      reserving.complete(
+          () -> {
+            released.incrementAndGet();
+            return releasing;
+          });
+
+      // then - the late reservation is released, and the worker exits once the release completes
+      assertThat(released).hasValue(1);
+      assertThat(handle.workerExited()).isNotDone();
+      releasing.complete(null);
+      assertThat(handle.workerExited()).isDone();
+    } finally {
+      workerExecutor.shutdownNow();
+    }
+  }
+
+  @Test
+  void shouldBoundSegmentListingByArchivedSnapshotAndExpandOnlyWhenOlderCoverageIsNeeded()
+      throws Exception {
+    // given - the background uploader already archived the snapshot at index 70, whose exporter
+    // positions all lie in the log tail after it
+    final var backing = new InMemoryObjectStore();
+    final List<String> listStartAfters = new ArrayList<>();
+    final List<String> footerReads = new ArrayList<>();
+    final ObjectStore spyStore =
+        new ForwardingObjectStore(backing) {
+          @Override
+          public List<io.camunda.zeebe.backup.api.StoredObject> list(
+              final String prefix, final String startAfter, final int limit) {
+            if (prefix.equals(LOG_ID.segmentsPrefix(HISTORY_ID))) {
+              listStartAfters.add(String.valueOf(startAfter));
+            }
+            return super.list(prefix, startAfter, limit);
+          }
+
+          @Override
+          public Optional<byte[]> getRange(final String key, final long offset, final int length) {
+            footerReads.add(key);
+            return super.getRange(key, offset, length);
+          }
+        };
+    final var clock = InstantSource.fixed(T0);
+    final var archive = new SnapshotArchive(spyStore, clock);
+    backing.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    final String seg1 = putApplicationSegment(backing, 1L, 25L, 1L);
+    final String seg2 = putApplicationSegment(backing, 26L, 40L, 26L);
+    final String seg3 = putApplicationSegment(backing, 41L, 70L, 41L);
+    putApplicationSegment(backing, 71L, 120L, 71L);
+    final var registry = new SimpleMeterRegistry();
+    final var uploader =
+        new SnapshotUploader(
+            PARTITION_ID,
+            archive,
+            HISTORY,
+            BackupFormatGate.alwaysNewLayout(),
+            SnapshotUploadPolicy.uploadEverySnapshot(),
+            Runnable::run,
+            clock,
+            new SnapshotUploadMetrics(registry, clock));
+    uploader.recordUploadedExternally(
+        archive.uploadIfAbsent(
+            LOG_ID,
+            createSnapshot("70-1-80-75-78", 70L, 1L, 80L, 75L, 78L),
+            Optional.of(HISTORY_ID)),
+        java.time.Duration.ZERO);
+    final var progress =
+        new StubUploadProgress(UploadedPosition.of(HISTORY_ID.toString(), 120L, 120L, false));
+    final var coordinator =
+        new StreamingBackupCoordinator(
+            PARTITION_ID,
+            spyStore,
+            archive,
+            mock(PersistedSnapshotStore.class),
+            HISTORY,
+            progress,
+            () -> 110L,
+            target -> CompletableActorFuture.completed(new LogUploader.UploadResult.UpToDate(120L)),
+            uploader,
+            Runnable::run);
+
+    try {
+      // when - first backup only needs the tail after the archived snapshot
+      final PreparedBackup first =
+          coordinator
+              .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 1L), descriptor(-1L, 100L))
+              .join();
+
+      // then - listing started after the snapshot index and never read older footers
+      assertThat(first.backup().descriptor().snapshotId()).contains("70-1-80-75-78");
+      assertThat(listStartAfters).doesNotContain("null");
+      assertThat(footerReads).doesNotContain(seg1, seg2, seg3);
+
+      // when - after an upload gap, continuity with a backup at position 30 needs older segments
+      listStartAfters.clear();
+      final PreparedBackup second =
+          coordinator
+              .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 2L), descriptor(30L, 105L))
+              .join();
+
+      // then - the scan expanded once to the older segments to prove continuity
+      assertThat(listStartAfters).contains("null");
+      assertThat(second.contiguousWithBackupPosition()).isEqualTo(30L);
+      assertThat(footerReads).contains(seg2, seg3).doesNotContain(seg1);
+    } finally {
+      registry.close();
+    }
+  }
+
+  @Test
+  void shouldNotClaimContinuityThroughLogReplicatedOnlyByOverlappingLaterBackup() throws Exception {
+    // given - ten-entry segments where index equals position, and snapshots at 40, 120, and 200
+    final var backing = new InMemoryObjectStore();
+    final List<String> awaited = new ArrayList<>();
+    final ObjectStore recordingStore =
+        new ForwardingObjectStore(backing) {
+          @Override
+          public void awaitReplication(final java.util.Collection<String> keys) {
+            awaited.addAll(keys);
+          }
+        };
+    final var archive = new SnapshotArchive(recordingStore, InstantSource.fixed(T0));
+    backing.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    final List<String> segments = new ArrayList<>();
+    for (long first = 1L; first <= 241L; first += 10L) {
+      segments.add(putApplicationSegment(backing, first, first + 9L, first));
+    }
+    for (final long index : List.of(40L, 120L, 200L)) {
+      archive.uploadIfAbsent(
+          LOG_ID,
+          createSnapshot(
+              "%d-1-%d-%d-%d".formatted(index, index, index, index),
+              index,
+              1L,
+              index,
+              index,
+              index),
+          Optional.of(HISTORY_ID));
+    }
+    final var coordinator =
+        new StreamingBackupCoordinator(
+            PARTITION_ID,
+            recordingStore,
+            archive,
+            mock(PersistedSnapshotStore.class),
+            HISTORY,
+            new StubUploadProgress(UploadedPosition.of(HISTORY_ID.toString(), 250L, 250L, true)),
+            position -> CompletableFuture.completedFuture(position),
+            target ->
+                CompletableActorFuture.completed(new LogUploader.UploadResult.UpToDate(target)),
+            null,
+            Runnable::run);
+
+    // when - B2 (checkpoint 130) prepares before B1 (checkpoint 60) is confirmed, so it only
+    // replicates the tail after the snapshot at 120; then B1 prepares and is confirmed
+    coordinator
+        .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 2L), descriptor(-1L, 130L))
+        .join();
+    coordinator.prepare(new BackupIdentifierImpl(0, PARTITION_ID, 1L), descriptor(-1L, 60L)).join();
+    awaited.clear();
+    final PreparedBackup backup3 =
+        coordinator
+            .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 3L), descriptor(60L, 240L))
+            .join();
+
+    // then - continuity with B1 awaits the log between B1 and B2 instead of trusting B2's range
+    assertThat(backup3.contiguousWithBackupPosition()).isEqualTo(60L);
+    assertThat(awaited).contains(segments.get(6), segments.get(11), segments.get(12));
+  }
+
+  @Test
+  void shouldBoundConcurrentPreparationsAndAwaitInterruptedWorkersOnCancel() throws Exception {
+    // given - every preparation worker blocks in its first segment listing
+    final var backing = new InMemoryObjectStore();
+    backing.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    putDummySegment(backing, 1L, 25L);
+    final var listing = new AtomicInteger();
+    final var peakListing = new AtomicInteger();
+    final var twoListing = new CountDownLatch(2);
+    final var threeListing = new CountDownLatch(3);
+    final var twoInterrupted = new CountDownLatch(2);
+    final var allowWorkersToExit = new CountDownLatch(1);
+    final ObjectStore blockingStore =
+        new ForwardingObjectStore(backing) {
+          @Override
+          public List<StoredObject> list(
+              final String prefix, final @Nullable String startAfter, final int limit) {
+            peakListing.accumulateAndGet(listing.incrementAndGet(), Math::max);
+            twoListing.countDown();
+            threeListing.countDown();
+            try {
+              new CountDownLatch(1).await();
+              return super.list(prefix, startAfter, limit);
+            } catch (final InterruptedException e) {
+              twoInterrupted.countDown();
+              awaitUninterruptibly(allowWorkersToExit);
+              throw new UncheckedIOException(new IOException("interrupted", e));
+            } finally {
+              listing.decrementAndGet();
+            }
+          }
+        };
+    final var snapshotStore = mock(PersistedSnapshotStore.class);
+    when(snapshotStore.getAvailableSnapshots())
+        .thenReturn(CompletableActorFuture.completed(Set.of()));
+    final var executor = new BoundedVirtualThreadExecutor("test-prepare-", 2);
+    try {
+      final var coordinator =
+          new StreamingBackupCoordinator(
+              PARTITION_ID,
+              blockingStore,
+              new SnapshotArchive(blockingStore, InstantSource.fixed(T0)),
+              snapshotStore,
+              HISTORY,
+              new StubUploadProgress(UploadedPosition.of(HISTORY_ID.toString(), 25L, 20L, true)),
+              () -> 25L,
+              target ->
+                  CompletableActorFuture.completed(new LogUploader.UploadResult.UpToDate(25L)),
+              null,
+              executor);
+
+      // when - a burst of four backups is prepared
+      final List<StreamingBackupCoordinator.PrepareHandle> handles = new ArrayList<>();
+      for (long checkpointId = 1; checkpointId <= 4; checkpointId++) {
+        handles.add(
+            coordinator.startPrepare(
+                new BackupIdentifierImpl(0, PARTITION_ID, checkpointId), descriptor(-1L, 20L)));
+      }
+
+      // then - only two workers run; the others wait without blocking on the store
+      assertThat(twoListing.await(5, TimeUnit.SECONDS)).isTrue();
+      assertThat(threeListing.await(200, TimeUnit.MILLISECONDS)).isFalse();
+
+      // when - the partition closes and cancels every preparation
+      handles.forEach(StreamingBackupCoordinator.PrepareHandle::cancel);
+
+      // then - queued preparations exit at once, running ones only once their worker left I/O
+      assertThat(twoInterrupted.await(5, TimeUnit.SECONDS)).isTrue();
+      assertThat(handles.stream().filter(h -> h.workerExited().isDone())).hasSize(2);
+
+      allowWorkersToExit.countDown();
+      CompletableFuture.allOf(
+              handles.stream()
+                  .map(StreamingBackupCoordinator.PrepareHandle::workerExited)
+                  .toArray(CompletableFuture[]::new))
+          .get(5, TimeUnit.SECONDS);
+      assertThat(peakListing).hasValue(2);
+      assertThat(listing).hasValue(0);
+    } finally {
+      allowWorkersToExit.countDown();
+      executor.close();
+    }
+  }
+
+  private static void awaitUninterruptibly(final CountDownLatch latch) {
+    boolean interrupted = false;
+    while (true) {
+      try {
+        if (latch.await(5, TimeUnit.SECONDS)) {
+          break;
+        }
+        throw new IllegalStateException("Timed out waiting for test latch");
+      } catch (final InterruptedException e) {
+        interrupted = true;
+      }
+    }
+    if (interrupted) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
+  private static BackupDescriptorImpl descriptor(
+      final long previousBackupPosition, final long checkpointPosition) {
+    return new BackupDescriptorImpl(
+        Optional.empty(),
+        OptionalLong.of(previousBackupPosition),
+        checkpointPosition,
+        1,
+        "8.11.0",
+        T0,
+        CheckpointType.SCHEDULED_BACKUP);
+  }
+
+  private String putApplicationSegment(
+      final InMemoryObjectStore store,
+      final long firstIndex,
+      final long lastIndex,
+      final long firstPosition)
+      throws IOException {
+    final var baos = new ByteArrayOutputStream();
+    try (final var writer = BackupSegmentWriter.open(baos, LOG_ID, HISTORY_ID)) {
+      long pos = firstPosition;
+      for (long idx = firstIndex; idx <= lastIndex; idx++) {
+        writer.append(BackupSegmentEntry.create(idx, pos, encodeApplicationRaftEntry(pos, pos)));
+        pos++;
+      }
+      writer.finish();
+    }
+    final String key = BackupSegmentKey.random(LOG_ID, HISTORY_ID, lastIndex).key();
+    store.put(key, baos.toByteArray());
+    return key;
+  }
+
+  private static byte[] encodeApplicationRaftEntry(final long lowestAsqn, final long highestAsqn) {
+    final byte[] appData = encodeSingleRawRecord(lowestAsqn);
+    final var buffer = new ExpandableArrayBuffer();
+    final var header = new MessageHeaderEncoder();
+    final var raft = new RaftLogEntryEncoder();
+    header
+        .wrap(buffer, 0)
+        .blockLength(RaftLogEntryEncoder.BLOCK_LENGTH)
+        .templateId(RaftLogEntryEncoder.TEMPLATE_ID)
+        .schemaId(RaftLogEntryEncoder.SCHEMA_ID)
+        .version(RaftLogEntryEncoder.SCHEMA_VERSION);
+    raft.wrap(buffer, header.encodedLength()).term(1).type(EntryType.ApplicationEntry);
+    final int offset = header.encodedLength() + raft.encodedLength();
+    final var application = new ApplicationEntryEncoder();
+    header
+        .wrap(buffer, offset)
+        .blockLength(ApplicationEntryEncoder.BLOCK_LENGTH)
+        .templateId(ApplicationEntryEncoder.TEMPLATE_ID)
+        .schemaId(ApplicationEntryEncoder.SCHEMA_ID)
+        .version(ApplicationEntryEncoder.SCHEMA_VERSION);
+    application
+        .wrap(buffer, offset + header.encodedLength())
+        .lowestAsqn(lowestAsqn)
+        .highestAsqn(highestAsqn)
+        .putApplicationData(appData, 0, appData.length);
+    final int length = offset + header.encodedLength() + application.encodedLength();
+    final byte[] bytes = new byte[length];
+    buffer.getBytes(0, bytes);
+    return bytes;
+  }
+
+  private static byte[] encodeSingleRawRecord(final long position) {
+    final var buffer = new ExpandableArrayBuffer();
+    final var metadata =
+        new RecordMetadata()
+            .recordType(RecordType.EVENT)
+            .valueType(ValueType.VARIABLE)
+            .intent(VariableIntent.CREATED);
+    final int message = DataFrameDescriptor.messageOffset(0);
+    LogEntryDescriptor.setVersion(buffer, message);
+    LogEntryDescriptor.skipProcessing(buffer, message, false);
+    LogEntryDescriptor.zeroReserved(buffer, message);
+    LogEntryDescriptor.setPosition(buffer, message, position);
+    LogEntryDescriptor.setSourceEventPosition(buffer, message, -1);
+    LogEntryDescriptor.setKey(buffer, message, position);
+    LogEntryDescriptor.setTimestamp(buffer, message, T0.toEpochMilli());
+    final int metadataLength = metadata.write(buffer, LogEntryDescriptor.metadataOffset(message));
+    LogEntryDescriptor.setMetadataLength(buffer, message, metadataLength);
+    final var value =
+        new VariableRecord()
+            .setName(new UnsafeBuffer("v".getBytes(StandardCharsets.UTF_8)))
+            .setValue(new UnsafeBuffer(MsgPackConverter.convertToMsgPack("\"x\"")))
+            .setScopeKey(position)
+            .setProcessInstanceKey(position)
+            .setProcessDefinitionKey(position)
+            .setBpmnProcessId(new UnsafeBuffer("proc".getBytes(StandardCharsets.UTF_8)));
+    final int valueLength =
+        value.write(buffer, LogEntryDescriptor.valueOffset(message, metadataLength));
+    final int framedLength =
+        DataFrameDescriptor.framedLength(
+            LogEntryDescriptor.headerLength(metadataLength) + valueLength);
+    DataFrameDescriptor.write(buffer, 0, framedLength);
+    final int end = DataFrameDescriptor.alignedLength(framedLength);
+    final byte[] bytes = new byte[end];
+    buffer.getBytes(0, bytes);
+    return bytes;
+  }
+
+  private String putDummySegment(
+      final InMemoryObjectStore store, final long firstIndex, final long lastIndex)
+      throws IOException {
+    final var baos = new ByteArrayOutputStream();
+    final byte[] initialEntry = encodeInitialRaftEntry();
+    try (final var writer = BackupSegmentWriter.open(baos, LOG_ID, HISTORY_ID)) {
+      for (long idx = firstIndex; idx <= lastIndex; idx++) {
+        writer.append(BackupSegmentEntry.create(idx, -1L, initialEntry));
+      }
+      writer.finish();
+    }
+    final String key = BackupSegmentKey.random(LOG_ID, HISTORY_ID, lastIndex).key();
+    store.put(key, baos.toByteArray());
+    return key;
+  }
+
+  private static byte[] encodeInitialRaftEntry() {
+    final var buffer = new ExpandableArrayBuffer();
+    final var header = new MessageHeaderEncoder();
+    final var raft = new RaftLogEntryEncoder();
+    header
+        .wrap(buffer, 0)
+        .blockLength(RaftLogEntryEncoder.BLOCK_LENGTH)
+        .templateId(RaftLogEntryEncoder.TEMPLATE_ID)
+        .schemaId(RaftLogEntryEncoder.SCHEMA_ID)
+        .version(RaftLogEntryEncoder.SCHEMA_VERSION);
+    raft.wrap(buffer, header.encodedLength()).term(1).type(EntryType.InitialEntry);
+    final byte[] bytes = new byte[header.encodedLength() + raft.encodedLength()];
+    buffer.getBytes(0, bytes);
+    return bytes;
+  }
+
+  private TestPersistedSnapshot createSnapshot(
+      final String id,
+      final long index,
+      final long term,
+      final long processedPosition,
+      final long minExportedPosition,
+      final long maxExportedPosition)
+      throws IOException {
+    return TestPersistedSnapshot.builder(tempDir, id, index, term)
+        .positions(processedPosition, minExportedPosition, maxExportedPosition)
+        .build();
+  }
+
+  private static final class StubUploadProgress implements UploadProgress {
+    private UploadedPosition current;
+
+    private StubUploadProgress(final UploadedPosition initial) {
+      current = initial;
+    }
+
+    @Override
+    public Optional<UploadedPosition> current() {
+      return Optional.ofNullable(current);
+    }
+
+    @Override
+    public boolean advance(final UploadedPosition progress) {
+      current = progress;
+      return true;
+    }
+
+    @Override
+    public void reset(final UploadedPosition progress) {
+      current = progress;
+    }
+
+    @Override
+    public long clearedAtPosition() {
+      return NO_CLEAR_POSITION;
+    }
+
+    @Override
+    public void clearAt(final long clearPosition) {
+      current = null;
+    }
+
+    @Override
+    public void applyReplicated(final UploadedPosition progress, final long clearedAtPosition) {
+      current = progress;
+    }
+  }
+}

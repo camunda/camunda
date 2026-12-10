@@ -28,6 +28,11 @@ public abstract class ForwardingObjectStore implements ObjectStore {
     this.delegate = Objects.requireNonNull(delegate, "delegate");
   }
 
+  /** Returns the underlying {@link ObjectStore} wrapped by this decorator. */
+  public final ObjectStore delegate() {
+    return delegate;
+  }
+
   @Override
   public void put(final String key, final byte[] content) {
     delegate.put(key, content);
