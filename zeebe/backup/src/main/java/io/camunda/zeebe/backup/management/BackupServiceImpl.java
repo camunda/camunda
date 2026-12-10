@@ -355,6 +355,12 @@ final class BackupServiceImpl {
                     new CancellationException("BackupService is closing"));
                 return;
               }
+              final @Nullable Throwable commitError = failureOf(handle.checkpointCommitted());
+              if (commitError != null) {
+                failBeforeSavingInProgress(
+                    inProgressBackup, backupSaved, unwrapCompletionException(commitError));
+                return;
+              }
               final @Nullable Throwable saveError = failureOf(inProgressSaved);
               if (saveError != null) {
                 failToSaveInProgress(
@@ -378,6 +384,23 @@ final class BackupServiceImpl {
                   confirmationInfo);
             },
             concurrencyControl);
+  }
+
+  /**
+   * Fails a backup whose checkpoint was not proven committed, so no {@code IN_PROGRESS} manifest
+   * was written. It is not marked failed either: the checkpoint may never have been committed, and
+   * a {@code FAILED} manifest would then block a later attempt at the same backup after a failover.
+   */
+  private static void failBeforeSavingInProgress(
+      final InProgressBackup inProgressBackup,
+      final ActorFuture<Void> backupSaved,
+      final Throwable commitError) {
+    LOG.atWarn()
+        .addKeyValue("backup", inProgressBackup.id())
+        .setCause(commitError)
+        .setMessage("Backup failed before its checkpoint was committed, writing no manifest")
+        .log();
+    backupSaved.completeExceptionally(commitError);
   }
 
   /**

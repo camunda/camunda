@@ -435,6 +435,35 @@ final class BackupServiceStreamingTest {
   }
 
   @Test
+  void shouldNotMarkBackupFailedWhenCheckpointCommitProbeFails() throws Exception {
+    // given - probing whether the checkpoint was committed fails, so it may never be committed
+    final var objectStore = new InMemoryObjectStore();
+    final var coordinator =
+        immediateCoordinator(
+            objectStore,
+            position -> CompletableFuture.failedFuture(new IOException("probe failed")));
+
+    final var backupStore = mock(BackupStore.class);
+    when(backupStore.list(any())).thenReturn(CompletableFuture.completedFuture(List.of()));
+    when(backupStore.markFailed(any(), any()))
+        .thenReturn(CompletableFuture.completedFuture(BackupStatusCode.FAILED));
+    final var logStreamWriter = mock(LogStreamWriter.class);
+    final var service = streamingService(backupStore, logStreamWriter, coordinator);
+    final var backupId = new BackupIdentifierImpl(0, PARTITION_ID, 2L);
+
+    // when
+    final var future =
+        service.takeBackup(inProgressBackup(backupId, 10L, 40L), new TestConcurrencyControl());
+
+    // then - no FAILED manifest blocks a later attempt at the backup after a failover
+    assertThat(future.isCompletedExceptionally()).isTrue();
+    assertThatThrownBy(future::join).hasRootCauseMessage("probe failed");
+    verify(backupStore, never()).saveInProgress(any());
+    verify(backupStore, never()).markFailed(any(), any());
+    verifyNoInteractions(logStreamWriter);
+  }
+
+  @Test
   void shouldNotMarkBackupFailedWhenAnotherAttemptCreatedTheManifest() throws Exception {
     // given - another attempt created the manifest after this attempt listed no backup
     final var objectStore = new InMemoryObjectStore();
