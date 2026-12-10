@@ -8,7 +8,12 @@
 
 import i18n from 'i18next';
 import {z} from 'zod';
-import {smartTransformValue, type VariableCondition} from './variableConditions';
+import {
+	parseVariableJson,
+	smartTransformValue,
+	stringifyVariableJson,
+	type VariableCondition,
+} from './variableConditions';
 
 const jsonConditionSchema = z.strictObject({
 	name: z.string().min(1, {error: () => i18n.t('operate.processes.variableFilter.nameRequired')}),
@@ -55,7 +60,7 @@ function toJsonEntry({name, operator, value}: VariableCondition) {
 }
 
 function serializeConditions(conditions: VariableCondition[]) {
-	return JSON.stringify(conditions.filter(({name, value}) => name !== '' || value !== '').map(toJsonEntry), null, 2);
+	return stringifyVariableJson(conditions.filter(({name, value}) => name !== '' || value !== '').map(toJsonEntry), 2);
 }
 
 function fromJsonEntry({name, value}: z.infer<typeof jsonConditionSchema>): VariableCondition | string {
@@ -72,7 +77,7 @@ function fromJsonEntry({name, value}: z.infer<typeof jsonConditionSchema>): Vari
 		return {name, operator: 'contains', value: value.$like.replace(/^\*/, '').replace(/\*$/, '')};
 	}
 	if ('$in' in value) {
-		return {name, operator: 'oneOf', value: JSON.stringify(value.$in)};
+		return {name, operator: 'oneOf', value: stringifyVariableJson(value.$in)};
 	}
 	if ('$exists' in value) {
 		return {name, operator: value.$exists ? 'exists' : 'doesNotExist', value: ''};
@@ -92,7 +97,7 @@ function formatZodError(error: z.ZodError) {
 function parseConditionsJson(text: string): ParseResult {
 	let raw: unknown;
 	try {
-		raw = JSON.parse(text.trim() || '[]');
+		raw = parseVariableJson(text.trim() || '[]');
 	} catch {
 		return {ok: false, error: i18n.t('operate.processes.variableFilter.invalidJson')};
 	}
