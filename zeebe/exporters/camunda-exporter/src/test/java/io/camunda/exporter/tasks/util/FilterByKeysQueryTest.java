@@ -33,6 +33,15 @@ class FilterByKeysQueryTest {
   }
 
   @Test
+  void shouldDefaultToEmptyExcludedKeys() {
+    // given
+    final var filter = FilterByKeysQuery.of(Map.of("processInstanceKey", List.of("1")));
+
+    // when/then
+    assertThat(filter.excludedKeysByField()).isEmpty();
+  }
+
+  @Test
   void shouldCreateKeysByFieldWhenUsingSingleFieldConstructor() {
     // given
     final var filter = FilterByKeysQuery.of("processInstanceKey", List.of("1"));
@@ -95,5 +104,22 @@ class FilterByKeysQueryTest {
 
     // when/then
     assertThat(filter.isEmpty()).isFalse();
+  }
+
+  @Test
+  void shouldAddExcludedKeys() {
+    // given
+    final var filter =
+        FilterByKeysQuery.of("rootProcessInstanceKey", List.of("1", "2"))
+            .exclusion("joinRelation", "activity");
+
+    // when
+    final var newFilter = filter.excludingKeys("processInstanceKey", List.of("1", "2"));
+
+    // then
+    assertThat(newFilter.excludedKeysByField())
+        .isEqualTo(Map.of("processInstanceKey", List.of("1", "2")));
+    assertThat(newFilter.keysByField()).isEqualTo(filter.keysByField());
+    assertThat(newFilter.exclusionFilters()).isEqualTo(filter.exclusionFilters());
   }
 }
