@@ -1593,6 +1593,22 @@ final class BackupLogViewTest {
       assertThat(laterReads).isEmpty();
     }
 
+    @Test
+    void shouldReachBackThroughRollupHoldingObjectsFoundOnLaterSteps() {
+      // given - rollups [61, 70] and [1, 70] replaced every broker object but [51, 60]
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 70, 0);
+      put(memory, H0, log.subList(60, 70), ROLLUP, "000000000000");
+      put(memory, H0, log, ROLLUP, "000000000001");
+      put(memory, H0, log.subList(50, 60), BROKER);
+
+      // when
+      final long start = view().streamStartTowardPosition(LOG_ID, H0, 25, 70);
+
+      // then
+      assertThat(start).isEqualTo(1);
+    }
+
     /** Stores objects with corrupt footers and returns the keys whose footer is read later. */
     private List<String> corruptObjectsEndingAt(final long... lastIndices) {
       final List<String> read = new CopyOnWriteArrayList<>();
