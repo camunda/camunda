@@ -16,6 +16,7 @@ import io.atomix.raft.RaftApplicationEntryCommittedPositionListener;
 import io.atomix.raft.storage.log.IndexedRaftLogEntry;
 import io.atomix.raft.storage.log.RaftLogReader;
 import io.atomix.raft.storage.log.entry.ApplicationEntry;
+import io.camunda.zeebe.journal.CorruptedJournalException;
 import java.util.ArrayList;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -110,6 +111,27 @@ final class RaftCommitAwaiterTest {
 
       // then
       assertThat(future).isCompletedWithValue(25L);
+    }
+  }
+
+  @Test
+  void shouldFailWaiterWhenCommittedLogIsCorrupted() {
+    // given
+    final var corruption = new CorruptedJournalException("checksum mismatch");
+    final var reader = mock(RaftLogReader.class);
+    when(reader.seekToAsqn(100L)).thenThrow(corruption);
+    final var listenerRef = new AtomicReference<RaftApplicationEntryCommittedPositionListener>();
+
+    try (final var awaiter =
+        new RaftCommitAwaiter(
+            () -> 25L, () -> reader, Runnable::run, listenerRef::set, ignored -> {})) {
+      // when
+      final var future = awaiter.awaitCommitIndexForPosition(100L);
+
+      // then - the waiter fails instead of waiting for a commit it cannot prove
+      assertThat(future).isCompletedExceptionally();
+      listenerRef.get().onCommit(100L);
+      assertThatThrownBy(future::join).hasCause(corruption);
     }
   }
 

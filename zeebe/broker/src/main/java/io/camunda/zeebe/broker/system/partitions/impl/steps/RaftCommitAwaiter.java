@@ -12,6 +12,7 @@ import io.atomix.raft.partition.impl.RaftPartitionServer;
 import io.atomix.raft.storage.log.IndexedRaftLogEntry;
 import io.atomix.raft.storage.log.RaftLogReader;
 import io.camunda.zeebe.backup.management.StreamingBackupCoordinator.CommitAwaiter;
+import io.camunda.zeebe.journal.CorruptedJournalException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -116,7 +117,14 @@ final class RaftCommitAwaiter implements CommitAwaiter, AutoCloseable {
       return;
     }
     final long checkpointPosition = waiter.checkpointPosition();
-    final long alreadyCommittedIndex = findCommittedIndexCovering(checkpointPosition);
+    final long alreadyCommittedIndex;
+    try {
+      alreadyCommittedIndex = findCommittedIndexCovering(checkpointPosition);
+    } catch (final CorruptedJournalException e) {
+      removeWaiter(waiter);
+      waiter.future().completeExceptionally(e);
+      return;
+    }
     if (alreadyCommittedIndex >= 0L) {
       final long resolvedIndex = Math.max(alreadyCommittedIndex, commitIndexSupplier.getAsLong());
       synchronized (lock) {
@@ -192,6 +200,9 @@ final class RaftCommitAwaiter implements CommitAwaiter, AutoCloseable {
         }
       }
       return -1L;
+    } catch (final CorruptedJournalException e) {
+      // A corrupted log cannot prove the commit; waiting for the listener would hang the backup.
+      throw e;
     } catch (final RuntimeException e) {
       LOG.debug(
           "Failed to probe committed Raft log for position {}; waiting for commit listener",
