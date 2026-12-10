@@ -32,7 +32,7 @@ const EMPTY_ITEMS_RESPONSE = HttpResponse.json(createQueryBatchOperationItemsRes
 function renderPage() {
 	return renderWithRouter(() => <BatchOperation batchOperationKey={BATCH_OPERATION_KEY} />, {
 		path: '/operate-carbon/batch-operations/$batchOperationKey',
-		initialEntry: `/operate/batch-operations/${BATCH_OPERATION_KEY}`,
+		initialEntry: `/operate-carbon/batch-operations/${BATCH_OPERATION_KEY}`,
 	});
 }
 
@@ -185,7 +185,7 @@ describe('<BatchOperation />', () => {
 		const secondVisit = await renderPage();
 
 		await expect.element(secondVisit.getByRole('heading', {name: 'Cancel Process Instance'})).toBeVisible();
-		expect(secondVisit.router.state.location.pathname).toBe(`/operate/batch-operations/${BATCH_OPERATION_KEY}`);
+		expect(secondVisit.router.state.location.pathname).toBe(`/operate-carbon/batch-operations/${BATCH_OPERATION_KEY}`);
 		expect(notificationsStore.notifications).toEqual([]);
 	});
 
@@ -209,9 +209,7 @@ describe('<BatchOperation />', () => {
 			}),
 		);
 
-		await expect
-			.poll(() => screen.router.state.location.pathname, {timeout: 8000})
-			.toBe('/operate-carbon/batch-operations');
+		await expect.poll(() => screen.router.state.location.pathname, {timeout: 8000}).toBe('/operate/batch-operations');
 		await expect
 			.poll(() => notificationsStore.notifications, {timeout: 8000})
 			.toEqual([

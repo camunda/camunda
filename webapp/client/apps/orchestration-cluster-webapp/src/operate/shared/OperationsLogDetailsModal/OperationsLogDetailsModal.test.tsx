@@ -96,7 +96,7 @@ describe('<OperationsLogDetailsModal />', () => {
 			await expect.element(screen.getByRole('dialog')).toMatchTextContent('This operation is part of a batch.');
 			await expect
 				.element(screen.getByRole('link', {name: 'View batch operation details.'}))
-				.toHaveAttribute('href', `${expectedPathPrefix}/operate/batch-operations/batch-123`);
+				.toHaveAttribute('href', `${expectedPathPrefix}/operate-carbon/batch-operations/batch-123`);
 		},
 	);
 
@@ -116,10 +116,10 @@ describe('<OperationsLogDetailsModal />', () => {
 			await expect.element(screen.getByText(/process instances/)).toBeVisible();
 			await expect
 				.element(screen.getByRole('link').filter({hasText: 'batch-456'}))
-				.toHaveAttribute('href', `${expectedPathPrefix}/operate/batch-operations/batch-456`);
+				.toHaveAttribute('href', `${expectedPathPrefix}/operate-carbon/batch-operations/batch-456`);
 			await expect
 				.element(screen.getByRole('link').filter({hasText: 'View batch operation details'}))
-				.toHaveAttribute('href', `${expectedPathPrefix}/operate/batch-operations/batch-456`);
+				.toHaveAttribute('href', `${expectedPathPrefix}/operate-carbon/batch-operations/batch-456`);
 		},
 	);
 
@@ -136,7 +136,7 @@ describe('<OperationsLogDetailsModal />', () => {
 
 			await expect
 				.element(screen.getByRole('link').filter({hasText: 'View batch operation details'}))
-				.toHaveAttribute('href', `${expectedPathPrefix}/operate/batch-operations/null`);
+				.toHaveAttribute('href', `${expectedPathPrefix}/operate-carbon/batch-operations/null`);
 		},
 	);
 
@@ -154,7 +154,7 @@ describe('<OperationsLogDetailsModal />', () => {
 
 			await expect
 				.element(screen.getByRole('link', {name: 'View process instance 2251799813685250'}))
-				.toHaveAttribute('href', `${expectedPathPrefix}/operate/processes/2251799813685250`);
+				.toHaveAttribute('href', `${expectedPathPrefix}/operate-carbon/processes/2251799813685250`);
 		},
 	);
 
@@ -172,7 +172,7 @@ describe('<OperationsLogDetailsModal />', () => {
 
 			await expect
 				.element(screen.getByRole('link', {name: 'View process instance 2251799813685250'}))
-				.toHaveAttribute('href', `${expectedPathPrefix}/operate/processes/2251799813685250`);
+				.toHaveAttribute('href', `${expectedPathPrefix}/operate-carbon/processes/2251799813685250`);
 		},
 	);
 
@@ -190,7 +190,7 @@ describe('<OperationsLogDetailsModal />', () => {
 
 			await expect
 				.element(screen.getByRole('link', {name: 'View decision instance 2251799813685250'}))
-				.toHaveAttribute('href', `${expectedPathPrefix}/operate/decisions/2251799813685250`);
+				.toHaveAttribute('href', `${expectedPathPrefix}/operate-carbon/decisions/2251799813685250`);
 		},
 	);
 

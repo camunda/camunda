@@ -63,7 +63,7 @@ function renderMappings(Tab: typeof InputMappingsTab, elementId: string) {
 
 	return renderWithRouter(Mappings, {
 		path: '/operate-carbon/processes/$processInstanceId/$',
-		initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/mappings${elementId === '' ? '' : `?elementId=${elementId}`}`,
+		initialEntry: `/operate-carbon/processes/${PROCESS_INSTANCE_ID}/mappings${elementId === '' ? '' : `?elementId=${elementId}`}`,
 	});
 }
 

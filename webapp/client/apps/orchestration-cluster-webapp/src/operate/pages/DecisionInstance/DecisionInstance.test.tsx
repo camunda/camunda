@@ -68,7 +68,7 @@ function renderPage() {
 		),
 		{
 			path: '/operate-carbon/decisions/$decisionInstanceId',
-			initialEntry: `/operate/decisions/${DECISION_INSTANCE_ID}`,
+			initialEntry: `/operate-carbon/decisions/${DECISION_INSTANCE_ID}`,
 		},
 	);
 }
@@ -100,7 +100,7 @@ describe('<DecisionInstance />', () => {
 			),
 			{
 				path: '/operate-carbon/decisions/$decisionInstanceId',
-				initialEntry: `/operate/decisions/${DECISION_INSTANCE_ID}`,
+				initialEntry: `/operate-carbon/decisions/${DECISION_INSTANCE_ID}`,
 			},
 		);
 
@@ -125,7 +125,7 @@ describe('<DecisionInstance />', () => {
 			),
 			{
 				path: '/operate-carbon/decisions/$decisionInstanceId',
-				initialEntry: `/operate/decisions/${DECISION_INSTANCE_ID}`,
+				initialEntry: `/operate-carbon/decisions/${DECISION_INSTANCE_ID}`,
 			},
 		);
 

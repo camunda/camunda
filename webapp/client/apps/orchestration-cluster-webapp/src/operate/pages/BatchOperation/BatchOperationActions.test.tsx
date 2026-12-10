@@ -34,7 +34,7 @@ import {BatchOperationActions} from './BatchOperationActions';
 
 const BATCH_OPERATION_KEY = 'batch-op-1';
 const PATH = '/operate-carbon/batch-operations/$batchOperationKey';
-const INITIAL_ENTRY = `/operate/batch-operations/${BATCH_OPERATION_KEY}`;
+const INITIAL_ENTRY = `/operate-carbon/batch-operations/${BATCH_OPERATION_KEY}`;
 
 async function renderWithSharedRouter(queryClient: QueryClient, batchOperationState: BatchOperationState) {
 	const rootRoute = createRootRouteWithContext<{queryClient: QueryClient}>()({component: () => <Outlet />});
@@ -303,7 +303,7 @@ describe('<BatchOperationActions />', () => {
 					subtitle: 'Batch operation not found. It may have already completed or failed.',
 				}),
 			]);
-		expect(screen.router.state.location.pathname).toBe(`/operate/batch-operations/${BATCH_OPERATION_KEY}`);
+		expect(screen.router.state.location.pathname).toBe(`/operate-carbon/batch-operations/${BATCH_OPERATION_KEY}`);
 	});
 
 	it('should show a permission warning without waiting out the poll when the confirming read is forbidden', async ({
@@ -427,7 +427,7 @@ describe('<BatchOperationActions />', () => {
 		const screen = await renderActions('ACTIVE');
 		await userEvent.click(screen.getByRole('button', {name: 'Suspend'}));
 
-		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate-carbon/batch-operations');
+		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate/batch-operations');
 		await expect
 			.poll(() => notificationsStore.notifications)
 			.toEqual([

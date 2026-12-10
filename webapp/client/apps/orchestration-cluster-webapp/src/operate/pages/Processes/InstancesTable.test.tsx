@@ -57,7 +57,7 @@ function renderInstancesTable(search: ProcessesSearch = BASE_SEARCH, basepath = 
 				<Notifications />
 			</div>
 		),
-		{path: '/operate-carbon/processes', basepath, initialEntry: `${basepath}/operate/processes`},
+		{path: '/operate-carbon/processes', basepath, initialEntry: `${basepath}/operate-carbon/processes`},
 	);
 }
 
@@ -1031,10 +1031,10 @@ describe('<InstancesTable />', () => {
 
 		await expect
 			.element(screen.getByRole('link', {name: 'View instance 1', exact: true}))
-			.toHaveAttribute('href', '/camunda/operate/processes/1');
+			.toHaveAttribute('href', '/camunda/operate-carbon/processes/1');
 		await expect
 			.element(screen.getByRole('link', {name: 'View parent instance 99'}))
-			.toHaveAttribute('href', '/camunda/operate/processes/99');
+			.toHaveAttribute('href', '/camunda/operate-carbon/processes/99');
 		await expect.element(screen.getByText('None')).toBeVisible();
 	});
 

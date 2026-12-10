@@ -288,7 +288,7 @@ describe('<InstancesTable />', () => {
 
 			await expect
 				.element(screen.getByRole('link', {name: 'View process instance 2251799813685250'}))
-				.toHaveAttribute('href', `${expectedPathPrefix}/operate/processes/2251799813685250`);
+				.toHaveAttribute('href', `${expectedPathPrefix}/operate-carbon/processes/2251799813685250`);
 		},
 	);
 
@@ -312,7 +312,7 @@ describe('<InstancesTable />', () => {
 
 			await expect
 				.element(screen.getByRole('link', {name: 'View decision instance 2251799813702856-1'}))
-				.toHaveAttribute('href', `${expectedPathPrefix}/operate/decisions/2251799813702856-1`);
+				.toHaveAttribute('href', `${expectedPathPrefix}/operate-carbon/decisions/2251799813702856-1`);
 		},
 	);
 

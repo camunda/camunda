@@ -97,7 +97,7 @@ function renderIncidents(search = '', processInstance: Partial<ProcessInstance> 
 
 	return renderWithRouter(Incidents, {
 		path: '/operate-carbon/processes/$processInstanceId/incidents',
-		initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/incidents${search}`,
+		initialEntry: `/operate-carbon/processes/${PROCESS_INSTANCE_ID}/incidents${search}`,
 	});
 }
 

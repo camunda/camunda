@@ -138,7 +138,7 @@ function Page({nextInstanceState, modificationState, ...props}: PageProps) {
 function renderPage(props: PageProps = {}, search = '') {
 	return renderWithRouter(() => <Page {...props} />, {
 		path: '/operate-carbon/processes/$processInstanceId/details',
-		initialEntry: `/operate/processes/${INSTANCE_ID}/details${search}`,
+		initialEntry: `/operate-carbon/processes/${INSTANCE_ID}/details${search}`,
 	});
 }
 
@@ -166,7 +166,7 @@ async function renderPageWithPendingInstance(loader: Promise<void>, basepath: st
 	const router = createRouter({
 		routeTree: rootRoute.addChildren([instanceRoute]),
 		history: createMemoryHistory({
-			initialEntries: [`${basepath}/operate/processes/${INSTANCE_ID}/details?elementId=task_1`],
+			initialEntries: [`${basepath}/operate-carbon/processes/${INSTANCE_ID}/details?elementId=task_1`],
 		}),
 		basepath,
 		defaultPendingMinMs: 0,
@@ -508,7 +508,7 @@ describe('<InstanceDiagram />', () => {
 		expect(processInstanceSearchSchema.parse(screen.router.state.location.search).elementId).toBeUndefined();
 
 		await userEvent.dblClick(document.querySelector<SVGElement>('[data-element-id="call_1"]')!);
-		expect(screen.router.state.location.pathname).toBe(`/operate/processes/${INSTANCE_ID}/details`);
+		expect(screen.router.state.location.pathname).toBe(`/operate-carbon/processes/${INSTANCE_ID}/details`);
 	});
 
 	it('should synchronize selection and clear the instance key when the selected node is clicked', async ({worker}) => {
@@ -707,7 +707,9 @@ describe('<InstanceDiagram />', () => {
 		await expect
 			.poll(() => screen.queryClient.getQueryState(['instanceDiagramDrilldownElement', INSTANCE_ID, 'call_1'])?.status)
 			.toBe('success');
-		await expect.poll(() => screen.router.history.location.pathname).toBe('/camunda/operate/processes/child-1/details');
+		await expect
+			.poll(() => screen.router.history.location.pathname)
+			.toBe('/camunda/operate-carbon/processes/child-1/details');
 		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate-carbon/processes/child-1/details');
 		expect(processInstanceSearchSchema.parse(screen.router.state.location.search).elementId).toBeUndefined();
 		await expect.poll(() => screen.queryClient.isFetching()).toBe(0);
@@ -771,7 +773,7 @@ describe('<InstanceDiagram />', () => {
 
 			await expect.poll(() => notificationsStore.notifications.map(({title}) => title)).toContain(message);
 			await expect.poll(() => shape?.classList.contains('op-drilldown-loading')).toBe(false);
-			expect(screen.router.state.location.pathname).toBe(`/operate/processes/${INSTANCE_ID}/details`);
+			expect(screen.router.state.location.pathname).toBe(`/operate-carbon/processes/${INSTANCE_ID}/details`);
 		},
 	);
 
@@ -810,7 +812,7 @@ describe('<InstanceDiagram />', () => {
 			});
 			await expect
 				.poll(() => screen.router.history.location.pathname)
-				.toBe(`${basepath}/operate/processes/instance-2/details`);
+				.toBe(`${basepath}/operate-carbon/processes/instance-2/details`);
 			await expect.element(screen.getByRole('button', {name: 'Reset diagram zoom'})).toBeVisible();
 			await userEvent.dblClick(document.querySelector<SVGElement>('[data-element-id="call_1"]')!);
 
@@ -851,13 +853,13 @@ describe('<InstanceDiagram />', () => {
 		{
 			name: 'selecting a different element',
 			act: () => userEvent.click(document.querySelector<SVGElement>('[data-element-id="task_1"]')!),
-			expectedPathname: `/operate/processes/${INSTANCE_ID}/details`,
+			expectedPathname: `/operate-carbon/processes/${INSTANCE_ID}/details`,
 			expectedSearch: {elementId: 'task_1'},
 		},
 		{
 			name: 'navigating to a different selection',
 			act: ({router}: LoadedPage) => router.navigate({to: '.', search: {elementId: 'task_1'}}),
-			expectedPathname: `/operate/processes/${INSTANCE_ID}/details`,
+			expectedPathname: `/operate-carbon/processes/${INSTANCE_ID}/details`,
 			expectedSearch: {elementId: 'task_1'},
 		},
 		{

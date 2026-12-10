@@ -104,7 +104,7 @@ function renderPage(search = DEFAULT_SEARCH) {
 				<Notifications />
 			</>
 		),
-		{path: '/operate-carbon/processes', initialEntry: `/operate/processes?${search}`},
+		{path: '/operate-carbon/processes', initialEntry: `/operate-carbon/processes?${search}`},
 	);
 }
 

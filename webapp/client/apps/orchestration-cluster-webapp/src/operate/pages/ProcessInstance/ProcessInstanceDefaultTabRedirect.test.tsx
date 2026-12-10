@@ -55,12 +55,12 @@ it('should refetch failed waiting statistics on retry without polling', async ({
 			),
 			{
 				path: '/operate-carbon/processes/$processInstanceId',
-				initialEntry: `/operate/processes/${processInstanceId}?customHint=focus#diagram`,
+				initialEntry: `/operate-carbon/processes/${processInstanceId}?customHint=focus#diagram`,
 			},
 		);
 
 		await expect.element(screen.getByRole('heading', {name: 'Something went wrong'})).toBeVisible();
-		expect(screen.router.state.location.pathname).toBe(`/operate/processes/${processInstanceId}`);
+		expect(screen.router.state.location.pathname).toBe(`/operate-carbon/processes/${processInstanceId}`);
 		expect(requests).toHaveBeenCalledTimes(1);
 
 		worker.use(

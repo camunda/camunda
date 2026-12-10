@@ -21,7 +21,7 @@ const DECISION_INSTANCE_ID = '123567';
 function renderHeader() {
 	return renderWithRouter(() => <Header decisionEvaluationInstanceKey={DECISION_INSTANCE_ID} onOpenDrd={() => {}} />, {
 		path: '/operate-carbon/decisions/$decisionInstanceId',
-		initialEntry: `/operate/decisions/${DECISION_INSTANCE_ID}`,
+		initialEntry: `/operate-carbon/decisions/${DECISION_INSTANCE_ID}`,
 	});
 }
 
