@@ -1,4 +1,4 @@
-# Storage ordinal lifecycle is tracked per ordinal and enforced by the exporter
+# The exporter tracks storage ordinal lifecycles and deletes finished ordinals' indices
 
 **DRI**: Data Layer team
 

@@ -74,7 +74,7 @@ ADR for that domain is written.
   partition 1's exporter with forward-only optimistic-concurrency
   transitions; the engine's "ordinal finished" record starts retention, and a
   background job deletes an ordinal's indices only once no ordinal-controlled
-  root entity is non-terminal, sweeping template-recreated indices
+  root entity is unfinished, sweeping template-recreated indices
   (camunda/camunda#56060).
 - `security/002-tenant-access-provider-ownership-and-seam.md` — CSL `core` owns
   the concrete tenant-access provider and the `TenantOwnedEntity` contract; a
