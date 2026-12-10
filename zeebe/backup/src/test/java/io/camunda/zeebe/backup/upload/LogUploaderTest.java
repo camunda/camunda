@@ -715,6 +715,72 @@ final class LogUploaderTest {
     }
   }
 
+  @Test
+  void shouldStopWaitingForRunningUploadWhenInterrupted(@TempDir final Path dir) throws Exception {
+    // given - a first upload blocks on its first store write
+    final var journal = new FakeJournal();
+    journal.appendApplication(1, 10, 1_000L);
+    final var writeEntered = new CountDownLatch(1);
+    final var releaseWrite = new CountDownLatch(1);
+    final var blockingStore =
+        wrappingStore(
+            new InMemoryObjectStore(),
+            new AtomicInteger(),
+            () -> {
+              writeEntered.countDown();
+              try {
+                releaseWrite.await(10, TimeUnit.SECONDS);
+              } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+              }
+            });
+    final var uploader =
+        defaultUploader(
+            blockingStore,
+            journal,
+            FileUploadProgress.open(dir.resolve("progress")),
+            dir,
+            Options.DEFAULT);
+    final var firstResult = new AtomicReference<UploadResult>();
+    final var first = Thread.ofPlatform().start(() -> firstResult.set(uploader.uploadUpTo(1L)));
+    try {
+      assertThat(writeEntered.await(5, TimeUnit.SECONDS)).isTrue();
+      final var thrown = new AtomicReference<Throwable>();
+      final var interruptedFlag = new AtomicBoolean(false);
+      final var waiter =
+          Thread.ofPlatform()
+              .start(
+                  () -> {
+                    try {
+                      uploader.uploadUpTo(1L);
+                    } catch (final Throwable t) {
+                      thrown.set(t);
+                      interruptedFlag.set(Thread.currentThread().isInterrupted());
+                    }
+                  });
+      awaitCondition(
+          () ->
+              waiter.getState() == Thread.State.WAITING
+                  || waiter.getState() == Thread.State.BLOCKED,
+          java.time.Duration.ofSeconds(5));
+
+      // when
+      waiter.interrupt();
+      waiter.join(5_000L);
+
+      // then - the waiter left promptly while the first upload still runs
+      assertThat(waiter.isAlive()).isFalse();
+      assertThat(first.isAlive()).isTrue();
+      assertThat(thrown.get()).isInstanceOf(UncheckedIOException.class);
+      assertThat(thrown.get().getCause()).isInstanceOf(InterruptedIOException.class);
+      assertThat(interruptedFlag.get()).isTrue();
+    } finally {
+      releaseWrite.countDown();
+      first.join(5_000L);
+    }
+    assertThat(firstResult.get()).isInstanceOf(UploadResult.Uploaded.class);
+  }
+
   /** Waits interruptibly and boundedly, so closing the compressor can always stop the task. */
   private static Void awaitRelease(final CompletableFuture<Void> release) throws IOException {
     try {

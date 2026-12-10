@@ -24,6 +24,7 @@ import io.camunda.zeebe.journal.JournalRecord;
 import io.camunda.zeebe.log.format.RaftEntry;
 import io.camunda.zeebe.log.format.RaftEntryReader;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -33,6 +34,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.UUID;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
@@ -107,7 +109,7 @@ public final class LogUploader {
   private final Options options;
   private final int listPageSize;
 
-  private final Object uploadLock = new Object();
+  private final ReentrantLock uploadLock = new ReentrantLock();
   private @Nullable UUID manifestVerifiedForHistory;
 
   public LogUploader(
@@ -177,14 +179,33 @@ public final class LogUploader {
    * after each uploaded object.
    *
    * <p>Serialized per partition via an internal lock so periodic ticks and on-demand backup catchup
-   * never race.
+   * never race. A caller waiting for another upload to finish stops waiting when interrupted.
+   *
+   * @throws UncheckedIOException wrapping an {@link InterruptedIOException} if the calling thread
+   *     is interrupted, with its interrupt flag kept set
    */
   public UploadResult uploadUpTo(final long targetIndex) {
     if (targetIndex < 0L) {
       throw new IllegalArgumentException("Expected non-negative targetIndex, got " + targetIndex);
     }
-    synchronized (uploadLock) {
+    lockUploadInterruptibly();
+    try {
       return uploadUpToLocked(targetIndex);
+    } finally {
+      uploadLock.unlock();
+    }
+  }
+
+  private void lockUploadInterruptibly() {
+    try {
+      uploadLock.lockInterruptibly();
+    } catch (final InterruptedException e) {
+      Thread.currentThread().interrupt();
+      final var interrupted =
+          new InterruptedIOException(
+              "Interrupted while waiting for the running log upload of partition " + partitionId);
+      interrupted.initCause(e);
+      throw new UncheckedIOException(interrupted);
     }
   }
 
