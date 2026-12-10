@@ -8,6 +8,7 @@ This is a small overview of the contents of the different modules:
 * `auth` authentication and authorization components shared by broker and gateway
 * `atomix` contains transport, membership, and consensus algorithms
 * `backup` abstracts how primary storage backups are handled in Zeebe
+* `backup-segment` standalone `.seg` v1 streaming-backup codec, object-store key layout, and history/snapshot manifests
 * `backup-stores` implementations for different backup stores
 * `backup-stores/azure` Microsoft Azure Blob Storage backup store implementation
 * `backup-stores/common` shared abstractions for backup store implementations

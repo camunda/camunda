@@ -25,6 +25,7 @@ import org.agrona.concurrent.UnsafeBuffer;
  */
 public final class JournalRecordReader {
 
+  private static final DirectBuffer EMPTY_BUFFER = new UnsafeBuffer(new byte[0]);
   private static final int RECORD_DATA_V0_BLOCK_LENGTH =
       RecordDataDecoder.asqnEncodingOffset() + RecordDataDecoder.asqnEncodingLength();
 
@@ -67,6 +68,20 @@ public final class JournalRecordReader {
     }
     dataOffset = dataHeaderOffset + RecordDataDecoder.dataHeaderLength();
     return this;
+  }
+
+  /**
+   * Detaches this reader from the last wrapped buffer so it no longer references the caller's
+   * memory. The reader stays reusable; {@link #data()} is empty until the next {@link
+   * #wrap(DirectBuffer)}.
+   */
+  public void reset() {
+    header.wrap(EMPTY_BUFFER, 0);
+    recordData.wrap(EMPTY_BUFFER, 0, 0, 0);
+    data.wrap(EMPTY_BUFFER);
+    index = 0;
+    asqn = 0;
+    dataOffset = 0;
   }
 
   /** The journal index of the last wrapped record. */

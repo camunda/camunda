@@ -28,6 +28,7 @@ import io.atomix.raft.storage.log.entry.SerializedApplicationEntry;
 import io.atomix.raft.storage.serializer.ConfigurationEntryDecoder.NewMembersDecoder;
 import io.atomix.raft.storage.serializer.ConfigurationEntryDecoder.OldMembersDecoder;
 import io.camunda.zeebe.journal.file.RecordDataEncoder;
+import io.camunda.zeebe.log.format.MalformedLogEntryException;
 import io.camunda.zeebe.log.format.RaftEntry;
 import io.camunda.zeebe.log.format.RaftEntryReader;
 import io.camunda.zeebe.util.SbeUtil;
@@ -176,6 +177,10 @@ public class RaftEntrySBESerializer implements RaftEntrySerializer {
                   toRaftMembers(config.newMembers()),
                   toRaftMembers(config.oldMembers())));
       case final RaftEntry.Initial initial -> new RaftLogEntry(initial.term(), new InitialEntry());
+      // a Raft node must not replicate or apply an entry type it cannot interpret
+      case final RaftEntry.Unknown unknown ->
+          throw new MalformedLogEntryException(
+              "Unsupported Raft entry type %d".formatted(unknown.rawType()));
     };
   }
 
