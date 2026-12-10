@@ -317,6 +317,22 @@ final class BackupLogViewTest {
       assertThat(streamed).containsExactlyElementsOf(expected);
     }
 
+    @Test
+    void shouldRejectRootWhoseFirstRecordIsNotAtPositionOne() {
+      // given - the root's first entry holds no records, and its first record is at position 20
+      putRoot(memory, H0);
+      put(
+          memory,
+          H0,
+          List.of(entry(1, -1, 0, 0, 8), entry(2, 20, 1, 0, 8), entry(3, 21, 1, 0, 8)),
+          BROKER);
+
+      // when / then
+      assertThatThrownBy(() -> streamRange(view(), H0, 1, 3))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("entry 2 starts at position 20 after position 0");
+    }
+
     @ParameterizedTest
     @ValueSource(longs = {99, 101})
     void shouldRejectPositionGapRightAfterForkWhenNoRecordWasPassedOnBefore(final long fromIndex) {

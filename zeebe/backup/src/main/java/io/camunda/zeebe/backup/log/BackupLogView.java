@@ -600,6 +600,7 @@ public final class BackupLogView {
     private final byte[] digestChunk = new byte[DIGEST_CHUNK_LENGTH];
     private long nextIndex;
     private long lastPassedPosition = -1;
+    private boolean recordPassed;
     private boolean targetReached;
 
     private LogStream(
@@ -618,11 +619,14 @@ public final class BackupLogView {
         final Map<UUID, HistoryManifest> manifests,
         final long toIndex) {
       for (final Stretch stretch : lineage.stretches()) {
-        if (nextIndex == stretch.afterIndex() + 1
-            && manifests.get(stretch.historyId()) instanceof final HistoryManifest.Fork fork
-            && lastPassedPosition < 0) {
-          // no record was passed on yet, so the fork tells where the next record must continue
-          lastPassedPosition = fork.forkPosition();
+        if (nextIndex == stretch.afterIndex() + 1 && !recordPassed) {
+          // no record was passed on yet, so the start of the history tells where the next record
+          // must continue: after the fork position, or after position 0 at the root's first index
+          lastPassedPosition =
+              switch (Objects.requireNonNull(manifests.get(stretch.historyId()))) {
+                case final HistoryManifest.Fork fork -> fork.forkPosition();
+                case HistoryManifest.Root ignored -> 0;
+              };
         }
         final long lastIndex = Math.min(stretch.throughIndex(), toIndex);
         if (nextIndex > lastIndex) {
@@ -829,6 +833,7 @@ public final class BackupLogView {
       nextIndex = entry.index() + 1;
       if (hasRecords) {
         lastPassedPosition = entryLastPosition;
+        recordPassed = true;
         targetReached = lastPassedPosition == untilPosition;
       }
     }
