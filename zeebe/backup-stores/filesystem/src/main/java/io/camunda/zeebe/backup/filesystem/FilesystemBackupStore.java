@@ -40,8 +40,10 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -71,7 +73,10 @@ public final class FilesystemBackupStore implements BackupStore {
   private final ManifestManager manifestManager;
   private final FilesystemBackupConfig config;
   private final Path rangesDir;
+  private final Path basePath;
   private final Path metadataBaseDir;
+  // Directories below basePath whose own entry was flushed into their parent after creation.
+  private final Set<Path> durableDirectories = ConcurrentHashMap.newKeySet();
   private final Path streamingDir;
   private final ReentrantLock objectStoreLock = new ReentrantLock();
   private volatile @Nullable FilesystemObjectStore objectStore;
@@ -88,13 +93,14 @@ public final class FilesystemBackupStore implements BackupStore {
     final var contentsDir = Path.of(config.basePath()).resolve(CONTENTS_DIRECTORY_NAME);
     final var manifestsDir = Path.of(config.basePath()).resolve(MANIFESTS_DIRECTORY_NAME);
     rangesDir = Path.of(config.basePath()).resolve(RANGES_PATH);
-    metadataBaseDir = Path.of(config.basePath()).resolve(METADATA_DIRECTORY_NAME);
+    basePath = Path.of(config.basePath());
+    metadataBaseDir = basePath.resolve(METADATA_DIRECTORY_NAME);
     streamingDir = Path.of(config.basePath()).resolve(STREAMING_DIRECTORY_NAME);
     try {
       FileUtil.ensureDirectoryExists(contentsDir);
       FileUtil.ensureDirectoryExists(manifestsDir);
       FileUtil.ensureDirectoryExists(rangesDir);
-      FileUtil.ensureDirectoryExists(metadataBaseDir);
+      createDirectoriesDurably(metadataBaseDir);
     } catch (final IOException e) {
       throw new UncheckedIOException(
           "Unable to create backup directory structure; do you have the right permissions or configuration?",
@@ -310,17 +316,18 @@ public final class FilesystemBackupStore implements BackupStore {
   }
 
   /**
-   * Creates {@code directory} and its missing parents, flushing the parent of every directory
-   * created, so a crash cannot lose a new directory together with the files written into it.
+   * Creates {@code directory}, below {@link #basePath}, and its missing parents, flushing the
+   * parent of each of them, so a crash cannot lose a new directory together with the files written
+   * into it. A directory counts as durable only once its parent was flushed by this store, so a
+   * flush that failed after the directory was created, or a directory created elsewhere, is flushed
+   * on the next call.
    */
-  private static void createDirectoriesDurably(final Path directory) throws IOException {
-    if (Files.isDirectory(directory)) {
+  private void createDirectoriesDurably(final Path directory) throws IOException {
+    if (directory.equals(basePath) || durableDirectories.contains(directory)) {
       return;
     }
-    final var parent = directory.getParent();
-    if (parent != null) {
-      createDirectoriesDurably(parent);
-    }
+    final var parent = FileUtil.requireParent(directory);
+    createDirectoriesDurably(parent);
     try {
       Files.createDirectory(directory);
     } catch (final FileAlreadyExistsException e) {
@@ -328,10 +335,8 @@ public final class FilesystemBackupStore implements BackupStore {
         throw e;
       }
     }
-    // also when another writer created it, which may not have flushed the parent yet
-    if (parent != null) {
-      FileUtil.flushDirectory(parent);
-    }
+    FileUtil.flushDirectory(parent);
+    durableDirectories.add(directory);
   }
 
   @Override
