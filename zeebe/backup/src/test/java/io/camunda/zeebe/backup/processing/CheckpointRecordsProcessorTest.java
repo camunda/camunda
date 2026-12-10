@@ -642,6 +642,28 @@ final class CheckpointRecordsProcessorTest {
     }
   }
 
+  @ParameterizedTest
+  @ValueSource(longs = {-1L, 0L})
+  void shouldWriteContiguousConfirmationWithoutVerifiedContinuityAsRecordVersionOne(
+      final long contiguousWithBackupPosition) {
+    // given - a confirmation that is contiguous by its first log position only, as every backup
+    // taken without streaming is
+    givenLatestBackupWithRange(state, backupRangeState, 5, 50);
+    final var command =
+        confirmBackupCommand(10, 100, 51)
+            .setContiguousWithBackupPosition(contiguousWithBackupPosition);
+
+    // when
+    processor.process(
+        new MockTypedCheckpointRecord(
+            100, 0, CheckpointIntent.CONFIRM_BACKUP, RecordType.COMMAND, command),
+        resultBuilder);
+
+    // then - replicas that ignore the record version replay it the same, so it stays version 1
+    assertThat(confirmedBackupEvent().recordVersion()).isEqualTo(1);
+    assertThat(backupRangeState.getAllRanges()).containsExactly(new BackupRange(5, 10));
+  }
+
   @Test
   void shouldProcessAndReplayLegacyConfirmationAsRecordVersionOne() throws Exception {
     // given - a confirmation without verified continuity whose first log position leaves a gap
