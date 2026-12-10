@@ -103,11 +103,11 @@ final class RaftCommitAwaiter implements CommitAwaiter {
       runningTasks++;
     }
 
-    waiter.future().whenComplete((ignored, err) -> removeWaiter(waiter));
+    waiter.future().whenComplete((ignored, err) -> claim(waiter));
 
     // Re-check committed log entries in case checkpointPosition was already committed before this
     // listener observed any commit callbacks (e.g. immediately after leader transition/replay).
-    runTask(() -> probeCommittedLog(waiter), error -> waiter.future().completeExceptionally(error));
+    runTask(() -> probeCommittedLog(waiter), error -> failIfClaimed(waiter, error));
 
     return waiter.future();
   }
@@ -125,11 +125,11 @@ final class RaftCommitAwaiter implements CommitAwaiter {
         alreadyCommittedIndex = findCommittedIndexCovering(waiter);
       } catch (final CorruptedJournalException e) {
         // A corrupted log cannot prove the commit; waiting for the listener would hang the backup.
-        waiter.future().completeExceptionally(e);
+        failIfClaimed(waiter, e);
         return;
       } catch (final RuntimeException e) {
         if (attempt >= MAX_PROBE_ATTEMPTS) {
-          waiter.future().completeExceptionally(e);
+          failIfClaimed(waiter, e);
           return;
         }
         LOG.debug(
@@ -138,12 +138,16 @@ final class RaftCommitAwaiter implements CommitAwaiter {
       }
       if (alreadyCommittedIndex >= 0L) {
         final long resolvedIndex = Math.max(alreadyCommittedIndex, commitIndexSupplier.getAsLong());
+        final boolean claimed;
         synchronized (lock) {
           if (checkpointPosition > latestCommittedPosition) {
             latestCommittedPosition = checkpointPosition;
           }
+          claimed = waiters.remove(waiter);
         }
-        waiter.future().complete(resolvedIndex);
+        if (claimed) {
+          waiter.future().complete(resolvedIndex);
+        }
       }
       return;
     }
@@ -241,9 +245,21 @@ final class RaftCommitAwaiter implements CommitAwaiter {
     }
   }
 
-  private void removeWaiter(final Waiter waiter) {
+  /**
+   * Claims the right to complete {@code waiter} by removing it from {@link #waiters}. Commit
+   * notifications and {@link #closeAsync()} claim the waiters they remove there as well, so once
+   * one of them claimed a waiter, for example a commit notification that completes it on the
+   * executor later, no failing probe can complete it differently first.
+   */
+  private boolean claim(final Waiter waiter) {
     synchronized (lock) {
-      waiters.remove(waiter);
+      return waiters.remove(waiter);
+    }
+  }
+
+  private void failIfClaimed(final Waiter waiter, final Throwable error) {
+    if (claim(waiter)) {
+      waiter.future().completeExceptionally(error);
     }
   }
 

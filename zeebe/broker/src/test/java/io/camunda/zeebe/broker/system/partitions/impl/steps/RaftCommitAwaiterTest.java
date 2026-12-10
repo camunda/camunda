@@ -255,6 +255,34 @@ final class RaftCommitAwaiterTest {
   }
 
   @Test
+  void shouldCompleteWaiterClaimedByCommitNotificationDespiteFailingProbe() {
+    // given - every read of the committed log fails, and the probe has not run yet
+    final var reader = mock(RaftLogReader.class);
+    when(reader.hasNext()).thenReturn(true);
+    when(reader.next()).thenThrow(new NoSuchElementException("compacted"));
+    final var listenerRef = new AtomicReference<RaftApplicationEntryCommittedPositionListener>();
+    final var tasks = new ArrayDeque<Runnable>();
+
+    final var awaiter =
+        new RaftCommitAwaiter(() -> 25L, () -> reader, tasks::add, listenerRef::set, ignored -> {});
+    try {
+      final var future = awaiter.awaitCommitIndexForPosition(100L);
+      final Runnable probe = tasks.removeFirst();
+
+      // when - Raft notifies the commit before the probe runs and fails
+      listenerRef.get().onCommit(100L);
+      probe.run();
+
+      // then - the observed commit is not overridden by the failed probe
+      assertThat(future).isNotDone();
+      tasks.removeFirst().run();
+      assertThat(future).isCompletedWithValue(25L);
+    } finally {
+      awaiter.closeAsync();
+    }
+  }
+
+  @Test
   void shouldFailWaiterWhenProbeKeepsFailing() {
     // given - every read of the committed log fails
     final var failure = new NoSuchElementException("compacted");
