@@ -30,7 +30,7 @@ const AttachmentsContainer = styled.div`
 	}
 `;
 
-const AttachmentsLabel = styled.h6`
+const AttachmentsLabel = styled.h4`
 	font-size: var(--cds-label-01-font-size);
 	font-weight: var(--cds-label-01-font-weight);
 	line-height: var(--cds-label-01-line-height);
