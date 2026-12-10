@@ -93,6 +93,10 @@ public final class LogUploader {
   private static final int ENTRY_FRAME_OVERHEAD_BYTES = BackupSegmentWriter.ENTRY_HEADER_LENGTH;
 
   private static final int LIST_PAGE_SIZE = 1000;
+
+  /** The highest random suffix of a segment key, so its key sorts last among those of its index. */
+  private static final String LAST_SEGMENT_KEY_RAND = "ffffffffffff";
+
   private static final int MAX_LAG_TIMESTAMP_SCAN_ENTRIES = 64;
   private static final Logger LOG = LoggerFactory.getLogger(LogUploader.class);
 
@@ -356,7 +360,8 @@ public final class LogUploader {
     // store before declaring a gap.
     final boolean switchingHistory = anyLocal.isPresent() && local.isEmpty();
     final boolean knownNonContiguous = local.isPresent() && !local.get().contiguous();
-    final var storeLatest = findLatestUploadedInStore(logId, historyId, knownNonContiguous);
+    final var storeLatest =
+        findLatestUploadedInStore(logId, historyId, journalFirstIndex, knownNonContiguous);
     if (storeLatest.isPresent() && storeLatest.get().index() >= journalFirstIndex - 1L) {
       final var recovered = storeLatest.get();
       LOG.info(
@@ -426,14 +431,44 @@ public final class LogUploader {
     return new StartState(journalFirstIndex - 1L, OptionalLong.empty(), false, switchingHistory);
   }
 
+  /**
+   * Finds the latest uploaded position in the store, listing only segments that end at or after
+   * {@code journalFirstIndex - 1} first: only those let uploads resume without a gap, so a failover
+   * on a long-lived history does not list its whole past. Falls back to listing the whole history
+   * if that finds no segment (to report the gap against the true store tail) or only segments
+   * without records (to look further back for the uploaded position).
+   */
   private Optional<UploadedPosition> findLatestUploadedInStore(
-      final LogId logId, final UUID historyId, final boolean knownNonContiguous) {
+      final LogId logId,
+      final UUID historyId,
+      final long journalFirstIndex,
+      final boolean knownNonContiguous) {
+    if (journalFirstIndex >= 2L) {
+      // Sorts after every key of a segment ending at journalFirstIndex - 2, and before every key
+      // of a segment ending at journalFirstIndex - 1.
+      final String startAfter =
+          new BackupSegmentKey(logId, historyId, journalFirstIndex - 2L, LAST_SEGMENT_KEY_RAND)
+              .key();
+      final var bounded =
+          findLatestUploadedInStore(logId, historyId, startAfter, knownNonContiguous);
+      if (bounded.isPresent() && bounded.get().position().isPresent()) {
+        return bounded;
+      }
+    }
+    return findLatestUploadedInStore(logId, historyId, null, knownNonContiguous);
+  }
+
+  private Optional<UploadedPosition> findLatestUploadedInStore(
+      final LogId logId,
+      final UUID historyId,
+      final @Nullable String firstStartAfter,
+      final boolean knownNonContiguous) {
     final String prefix = logId.segmentsPrefix(historyId);
     // Record only one pagination cursor per page (1000 objects) and retain only the current page's
     // matching descriptors so heap stays O(LIST_PAGE_SIZE) even for long-lived histories.
     final List<@Nullable String> pageStartAfters = new ArrayList<>();
     List<ListedSegment> currentPage = List.of();
-    String startAfter = null;
+    String startAfter = firstStartAfter;
     while (true) {
       final List<StoredObject> page = objectStore.list(prefix, startAfter, listPageSize);
       if (page.isEmpty()) {

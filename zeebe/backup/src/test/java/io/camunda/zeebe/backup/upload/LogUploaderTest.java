@@ -339,6 +339,47 @@ final class LogUploaderTest {
   }
 
   @Test
+  void shouldListOnlySegmentsFromJournalHeadWhenRecoveringFromStore(@TempDir final Path dir) {
+    // given - 1..10 uploaded as one segment each, then the journal is compacted up to 8
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    final var writer =
+        defaultUploader(
+            store, journal, FileUploadProgress.open(dir.resolve("p1")), dir, Options.DEFAULT);
+    for (long i = 1; i <= 10; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+      writer.uploadUpTo(i);
+    }
+    journal.compactBefore(8L);
+    final var startAfters = new ArrayList<@Nullable String>();
+    final var listedIndices = new ArrayList<Long>();
+    final var listingStore =
+        new ForwardingObjectStore(store) {
+          @Override
+          public List<StoredObject> list(
+              final String prefix, final @Nullable String startAfter, final int limit) {
+            startAfters.add(startAfter);
+            final var listed = super.list(prefix, startAfter, limit);
+            listed.forEach(o -> listedIndices.add(BackupSegmentKey.parse(o.key()).lastIndex()));
+            return listed;
+          }
+        };
+    final var recoveredProgress = FileUploadProgress.open(dir.resolve("p2"));
+
+    // when
+    final var result =
+        defaultUploader(listingStore, journal, recoveredProgress, dir, Options.DEFAULT)
+            .uploadUpTo(10L);
+
+    // then
+    assertThat(result).isEqualTo(new UploadResult.UpToDate(10L));
+    assertThat(recoveredProgress.current().orElseThrow().position()).hasValue(100L);
+    assertThat(startAfters).isNotEmpty().doesNotContainNull();
+    assertThat(listedIndices).isNotEmpty().allSatisfy(index -> assertThat(index).isGreaterThan(6L));
+    assertThat(listedIndices).contains(7L);
+  }
+
+  @Test
   void shouldFailWithUploadGapExceptionWhenGapDetectedInContinuousMode(@TempDir final Path dir) {
     // given - upload 1..3 then compact away 4..6
     final var store = new InMemoryObjectStore();
