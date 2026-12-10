@@ -7,11 +7,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -380,31 +380,23 @@ func TestInstallLoadTestSetupKeepsMakefileFlagsWhenAdditionalConfigurationIsProv
 	}
 }
 
-// TestShouldLabelTheNamespaceAtCreation checks that the namespace gets the labels of the chart
-// before the install. If the install fails, the TTL cleanup and the delete workflow still find it.
+// TestShouldSetADeadlineOnTheNamespaceAtCreation checks that the namespace gets the deadline of
+// today before the install. If the install fails, the TTL cleanup still deletes the namespace.
 // Stubs replace kubectl and helm: kubectl records its calls, and helm fails like a broken install.
-func TestShouldLabelTheNamespaceAtCreation(t *testing.T) {
+func TestShouldSetADeadlineOnTheNamespaceAtCreation(t *testing.T) {
 	for _, version := range versions {
 		t.Run(version, func(t *testing.T) {
 			t.Parallel()
 
 			// given
-			ns := Scaffold(t, version, "c8-golden-namespace-labels-"+version, "elasticsearch", "false")
+			ns := Scaffold(t, version, "c8-golden-namespace-deadline-"+version, "elasticsearch", "false")
 			defer ns.Cleanup()
-			values, err := os.ReadFile(filepath.Join(ns.Dir, "load-test-setup-values.yaml"))
-			require.NoError(t, err)
-			author := regexp.MustCompile(`(?m)^author: "(.*)"$`).FindSubmatch(values)
-			deadline := regexp.MustCompile(`(?m)^deadlineDate: "(.*)"$`).FindSubmatch(values)
-			require.NotNil(t, author)
-			require.NotNil(t, deadline)
-
 			stubs := t.TempDir()
 			log := filepath.Join(stubs, "calls.log")
 			writeStub(t, stubs, "kubectl", `echo "kubectl $*" >> "$STUB_LOG"
 case "$1" in
   get) exit 1 ;;
-  create) if [ "$2" = namespace ]; then printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: %s\n' "$3"; else cat >> "$STUB_LOG"; fi ;;
-  label) shift 6; printf '  labels: %s\n' "$*"; cat ;;
+  apply) cat >> "$STUB_LOG" ;;
 esac`)
 			writeStub(t, stubs, "helm", `echo "helm $*" >> "$STUB_LOG"; exit 1`)
 
@@ -421,10 +413,9 @@ esac`)
 			install := strings.Index(string(calls), "helm upgrade load-test-setup")
 			require.NotEqual(t, -1, install, "expected an install step:\n%s", calls)
 			beforeInstall := string(calls[:install])
-			require.Contains(t, beforeInstall, "kubectl create -f -")
-			require.Contains(t, beforeInstall, "camunda.io/purpose=load-test")
-			require.Contains(t, beforeInstall, "camunda.io/created-by="+string(author[1]))
-			require.Contains(t, beforeInstall, "deadline-date="+string(deadline[1]))
+			require.Contains(t, beforeInstall, "kubectl apply -f -")
+			require.Contains(t, beforeInstall, "name: "+ns.Name)
+			require.Contains(t, beforeInstall, `deadline-date: "`+time.Now().Format("2006-01-02")+`"`)
 		})
 	}
 }

@@ -350,18 +350,15 @@ template: generate-physical-tenant-values
 template-stable: generate-physical-tenant-values
 endif
 
-# Reads a root key of load-test-setup-values.yaml, without quotes and without a trailing comment.
-read_setup_value = awk '/^$(1):/ {sub(/^$(1):[[:space:]]*/, ""); sub(/[[:space:]]*\#.*$$/, ""); print; exit}' load-test-setup-values.yaml | tr -d "\"'"
-
 # Fail fast if the namespace TTL deadline (read from load-test-setup-values.yaml,
 # the single source of truth) is today or in the past — the TTL cleanup
 # workflow will delete the namespace and undo the install. To extend, edit
 # `deadlineDate` in load-test-setup-values.yaml and `make install-load-test-setup`.
 .PHONY: check-deadline
 check-deadline:
-	@deadline_date=$$($(call read_setup_value,deadlineDate)); \
-	if ! echo "$$deadline_date" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}$$'; then \
-		echo "ERROR: deadlineDate in load-test-setup-values.yaml is not a YYYY-MM-DD date: '$$deadline_date'."; \
+	@deadline_date=$$(awk -F'"' '/^[[:space:]]*deadlineDate:/ {print $$2; exit}' load-test-setup-values.yaml); \
+	if [ -z "$$deadline_date" ]; then \
+		echo "ERROR: could not parse deadlineDate from load-test-setup-values.yaml."; \
 		exit 1; \
 	fi; \
 	today=$$(date +%Y-%m-%d); \
@@ -379,23 +376,24 @@ check-deadline:
 # secrets on a non-existent namespace (instead of "not found"), which stop Helm
 # prematurely with an error instead of proceeding with the creation of a new
 # namespace.
-# The namespace gets the labels of the chart at creation (see templates/namespace.yaml). If the
-# install fails later, the TTL cleanup and the delete workflow still find the namespace.
-# check-deadline makes sure that the deadline is set and in the future.
+# The namespace gets the deadline of today at creation, so that the TTL cleanup deletes it if the
+# install fails. The chart then sets the real deadline (see templates/namespace.yaml).
+today := $(shell date +%Y-%m-%d)
+define create_namespace_body
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: $(namespace)
+  labels:
+    deadline-date: "$(today)"
+endef
+export create_namespace_body
+
 .PHONY: create-namespace
-create-namespace: check-deadline
+create-namespace:
 	@echo "Making sure the namespace $(namespace) exists..."
 	@# Sleep a bit to let Kubernetes finish the creation of the namespace and make it fully consistent for read and write operations.
-	author=$$($(call read_setup_value,author)); \
-	deadline_date=$$($(call read_setup_value,deadlineDate)); \
-	kubectl get namespace "$(namespace)" > /dev/null 2>&1 || ( \
-		kubectl create namespace "$(namespace)" --dry-run=client -o yaml \
-		| kubectl label --local -f - -o yaml \
-			camunda.io/purpose=load-test \
-			"camunda.io/created-by=$$author" \
-			"deadline-date=$$deadline_date" \
-		| kubectl create -f - \
-		&& sleep 1)
+	@kubectl get namespace "$(namespace)" > /dev/null 2>&1 || (echo "$$create_namespace_body" | kubectl apply -f - && sleep 1)
 
 ifneq ($(install_storage_target),)
 # Install secondary storage based on configuration
