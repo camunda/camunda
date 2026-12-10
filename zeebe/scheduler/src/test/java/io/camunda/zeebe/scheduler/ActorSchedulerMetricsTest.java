@@ -17,6 +17,7 @@ import io.micrometer.core.instrument.Tags;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.Test;
 
@@ -148,6 +149,36 @@ final class ActorSchedulerMetricsTest {
             .isEmpty();
         assertThat(registry.find(metric.getName()).tags(streamProcessorTags("pt2")).meters())
             .hasSize(1);
+      }
+    } finally {
+      registry.close();
+    }
+  }
+
+  @Test
+  void shouldTagContextOnlyPhysicalTenantActors() throws Exception {
+    // given
+    final var registry = new SimpleMeterRegistry();
+    try (final var scheduler = newScheduler("broker", registry)) {
+      scheduler.start();
+      final var first =
+          new Actor("BackupRetention", null, Map.of(Actor.ACTOR_PROP_PHYSICAL_TENANT, "pt1")) {};
+      final var second =
+          new Actor("BackupRetention", null, Map.of(Actor.ACTOR_PROP_PHYSICAL_TENANT, "pt2")) {};
+
+      // when
+      assertThat(scheduler.submitActor(first)).succeedsWithin(Duration.ofSeconds(10));
+      assertThat(scheduler.submitActor(second)).succeedsWithin(Duration.ofSeconds(10));
+
+      // then
+      final var firstTags =
+          Tags.of("scheduler", "broker", "actorName", "BackupRetention", "physicalTenant", "pt1");
+      final var secondTags =
+          Tags.of("scheduler", "broker", "actorName", "BackupRetention", "physicalTenant", "pt2");
+      for (final var metric :
+          new ActorMetricsDoc[] {EXECUTION_LATENCY, EXECUTION_COUNT, JOB_QUEUE_LENGTH}) {
+        assertThat(registry.find(metric.getName()).tags(firstTags).meters()).hasSize(1);
+        assertThat(registry.find(metric.getName()).tags(secondTags).meters()).hasSize(1);
       }
     } finally {
       registry.close();

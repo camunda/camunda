@@ -36,7 +36,6 @@ public abstract class Actor implements AutoCloseable, AsyncClosable, Concurrency
   protected final ActorControl actor = new ActorControl(this);
   private final Map<String, String> context;
   private final String name;
-  private final @Nullable String physicalTenant;
 
   /**
    * Creates a new actor with name and context derived from the given parameters.
@@ -55,7 +54,6 @@ public abstract class Actor implements AutoCloseable, AsyncClosable, Concurrency
       @Nullable final Map<String, String> additionalContext) {
     final var actorName = Objects.requireNonNullElse(name, getClass().getSimpleName());
     this.name = partitionId != null ? buildActorName(actorName, partitionId.number()) : actorName;
-    physicalTenant = partitionId != null ? partitionId.group() : null;
     context = buildContext(this.name, partitionId, additionalContext);
   }
 
@@ -108,7 +106,7 @@ public abstract class Actor implements AutoCloseable, AsyncClosable, Concurrency
   }
 
   @Nullable String getPhysicalTenant() {
-    return physicalTenant;
+    return context.get(ACTOR_PROP_PHYSICAL_TENANT);
   }
 
   /**
