@@ -26,6 +26,7 @@ import io.camunda.zeebe.journal.JournalReader;
 import io.camunda.zeebe.scheduler.SchedulingHints;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
+import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tags;
 import io.opentelemetry.api.OpenTelemetry;
@@ -129,8 +130,9 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
             new RaftJournalReaderAdapter(
                 context.getRaftPartition().getServer().openReader(), readRateLimiter);
 
-    final var initialStartIndex =
-        new InitialUploadStartIndex(latestBackupPosition(context), readerSupplier);
+    final var initialStart =
+        new InitialUploadStartIndex(
+            latestBackupPosition(context), latestSnapshotIndex(context), readerSupplier);
 
     final var metrics = new LogUploadMetrics(meterRegistry, InstantSource.system());
     final var progressBroadcaster = context.getUploadProgressBroadcaster();
@@ -142,7 +144,7 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
             context.getUploadProgress(),
             ignored -> progressBroadcaster.broadcastCurrent(),
             historySupplier,
-            initialStartIndex,
+            initialStart,
             compressor,
             scratchDirectory,
             metrics,
@@ -185,6 +187,15 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
       return () -> -1L;
     }
     return () -> new DbCheckpointState(zeebeDb, zeebeDb.createContext()).getLatestBackupPosition();
+  }
+
+  /** Reads the latest snapshot's index without going through the snapshot store's actor. */
+  private static LongSupplier latestSnapshotIndex(final PartitionTransitionContext context) {
+    final var snapshotStore = context.getPersistedSnapshotStore();
+    if (snapshotStore == null) {
+      return () -> 0L;
+    }
+    return () -> snapshotStore.getLatestSnapshot().map(PersistedSnapshot::getIndex).orElse(0L);
   }
 
   private static void cleanStaleScratchFiles(final Path scratchDirectory) {

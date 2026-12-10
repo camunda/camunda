@@ -38,6 +38,7 @@ import io.camunda.zeebe.backup.upload.DeterministicHistorySupplier;
 import io.camunda.zeebe.backup.upload.FileUploadProgress;
 import io.camunda.zeebe.backup.upload.LogUploadMetrics;
 import io.camunda.zeebe.backup.upload.LogUploader;
+import io.camunda.zeebe.backup.upload.LogUploader.InitialUploadStart;
 import io.camunda.zeebe.backup.upload.UploadGapException;
 import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.backup.upload.UploadedPosition;
@@ -71,6 +72,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.LongStream;
 import org.agrona.DirectBuffer;
 import org.agrona.ExpandableArrayBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
@@ -335,8 +337,8 @@ final class LogUploadPartitionTransitionStepTest {
   void shouldFailWithUploadGapWhenInitialBackupCheckpointWasCompacted(@TempDir final Path dir) {
     // given - journal compacted to index 50; position 100 is before retained entries (500+)
     final var records = List.of(stubRecord(50L, -1L), stubRecord(51L, 500L), stubRecord(52L, 510L));
-    final long startIndex =
-        InitialUploadStartIndex.resolve(100L, () -> new StubJournalReader(records));
+    final var initialStart =
+        InitialUploadStartIndex.resolve(100L, 0L, () -> new StubJournalReader(records));
     final var emptyStore = mock(ObjectStore.class);
     when(emptyStore.list(
             org.mockito.ArgumentMatchers.anyString(),
@@ -351,14 +353,14 @@ final class LogUploadPartitionTransitionStepTest {
             FileUploadProgress.open(dir.resolve("progress")),
             ignored -> {},
             new DeterministicHistorySupplier("cluster-1", "default"),
-            () -> startIndex,
+            () -> initialStart,
             compressor,
             dir.resolve("scratch"),
             new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
             LogUploader.Options.DEFAULT);
 
     // when / then
-    assertThat(startIndex).isEqualTo(49L);
+    assertThat(initialStart).isEqualTo(InitialUploadStart.of(49L));
     assertThatThrownBy(() -> uploader.uploadUpTo(52L)).isInstanceOf(UploadGapException.class);
   }
 
@@ -367,8 +369,8 @@ final class LogUploadPartitionTransitionStepTest {
       @TempDir final Path dir) {
     // given - normal leader failover after UploadProgress already advanced to index 52
     final var records = List.of(stubRecord(50L, -1L), stubRecord(51L, 500L), stubRecord(52L, 510L));
-    final long startIndex =
-        InitialUploadStartIndex.resolve(100L, () -> new StubJournalReader(records));
+    final var initialStart =
+        InitialUploadStartIndex.resolve(100L, 0L, () -> new StubJournalReader(records));
     final var emptyStore = mock(ObjectStore.class);
     when(emptyStore.list(
             org.mockito.ArgumentMatchers.anyString(),
@@ -391,7 +393,7 @@ final class LogUploadPartitionTransitionStepTest {
             alreadyAdvanced,
             ignored -> {},
             new DeterministicHistorySupplier("cluster-1", "default"),
-            () -> startIndex,
+            () -> initialStart,
             compressor,
             dir.resolve("scratch-failover"),
             new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
@@ -406,15 +408,87 @@ final class LogUploadPartitionTransitionStepTest {
 
   @Test
   void shouldReturnRetainedCheckpointIndexWhenApplicationEntryCoversInitialBackupPosition() {
-    // given
+    // given - the latest snapshot lies past the checkpoint
     final var records = List.of(stubRecord(10L, -1L), stubRecord(11L, 95L), stubRecord(12L, 120L));
 
     // when
-    final long startIndex =
-        InitialUploadStartIndex.resolve(100L, () -> new StubJournalReader(records));
+    final var initialStart =
+        InitialUploadStartIndex.resolve(100L, 12L, () -> new StubJournalReader(records));
 
     // then
-    assertThat(startIndex).isEqualTo(11L);
+    assertThat(initialStart).isEqualTo(InitialUploadStart.of(11L));
+  }
+
+  @Test
+  void shouldStartRightAfterLatestSnapshotWhenItPrecedesTheCheckpoint() {
+    // given - a backup taken without log uploads at index 120, the latest snapshot at 50
+    final var records = applicationEntries(51L, 140L);
+
+    // when
+    final var initialStart =
+        InitialUploadStartIndex.resolve(1_200L, 50L, () -> new StubJournalReader(records));
+
+    // then
+    assertThat(initialStart).isEqualTo(new InitialUploadStart(51L, 120L));
+  }
+
+  @Test
+  void shouldStartAtJournalHeadWithoutLocalSnapshot() {
+    // given
+    final var records = applicationEntries(1L, 140L);
+
+    // when
+    final var initialStart =
+        InitialUploadStartIndex.resolve(1_200L, 0L, () -> new StubJournalReader(records));
+
+    // then
+    assertThat(initialStart).isEqualTo(new InitialUploadStart(1L, 120L));
+  }
+
+  @Test
+  void shouldStartAtPreHeadIndexWhenCheckpointBeforeSnapshotWasCompacted() {
+    // given - the checkpoint at index 30 was compacted together with the snapshot's log
+    final var records = applicationEntries(51L, 140L);
+
+    // when
+    final var initialStart =
+        InitialUploadStartIndex.resolve(300L, 50L, () -> new StubJournalReader(records));
+
+    // then - starting before the journal head makes the uploader report the gap
+    assertThat(initialStart).isEqualTo(InitialUploadStart.of(50L));
+  }
+
+  @Test
+  void shouldStartAtRetainedCheckpointWhenItPrecedesTheSnapshot() {
+    // given
+    final var records = applicationEntries(1L, 140L);
+
+    // when
+    final var initialStart =
+        InitialUploadStartIndex.resolve(300L, 50L, () -> new StubJournalReader(records));
+
+    // then
+    assertThat(initialStart).isEqualTo(InitialUploadStart.of(30L));
+  }
+
+  @Test
+  void shouldNotStartBeforeJournalHeadWhenSnapshotIndexIsStale() {
+    // given - compaction after a newer snapshot already moved the journal head past 50 + 1
+    final var records = applicationEntries(131L, 140L);
+
+    // when
+    final var initialStart =
+        InitialUploadStartIndex.resolve(1_400L, 50L, () -> new StubJournalReader(records));
+
+    // then - no false gap before the head
+    assertThat(initialStart).isEqualTo(new InitialUploadStart(131L, 140L));
+  }
+
+  /**
+   * Application entries from {@code first} to {@code last}, each at position {@code 10 * index}.
+   */
+  private static List<JournalRecord> applicationEntries(final long first, final long last) {
+    return LongStream.rangeClosed(first, last).mapToObj(i -> stubRecord(i, i * 10L)).toList();
   }
 
   /**
@@ -438,7 +512,7 @@ final class LogUploadPartitionTransitionStepTest {
     // given - reading the checkpoint state fails once
     final var records = List.of(stubRecord(10L, -1L), stubRecord(11L, 95L), stubRecord(12L, 120L));
     final var backupPositionReads = new AtomicInteger();
-    final var startIndex =
+    final var initialStart =
         new InitialUploadStartIndex(
             () -> {
               if (backupPositionReads.incrementAndGet() == 1) {
@@ -446,13 +520,37 @@ final class LogUploadPartitionTransitionStepTest {
               }
               return 100L;
             },
+            () -> 12L,
             () -> new StubJournalReader(records));
 
     // when / then - the failure propagates instead of resolving to "no backup", and is retried
-    assertThatThrownBy(startIndex::getAsLong)
+    assertThatThrownBy(initialStart::get)
         .isInstanceOf(IllegalStateException.class)
         .hasMessage("checkpoint state unavailable");
-    assertThat(startIndex.getAsLong()).isEqualTo(11L);
+    assertThat(initialStart.get()).isEqualTo(InitialUploadStart.of(11L));
+  }
+
+  @Test
+  void shouldRetryLatestSnapshotReadFailure() {
+    // given - reading the latest snapshot fails once
+    final var records = applicationEntries(1L, 140L);
+    final var snapshotReads = new AtomicInteger();
+    final var initialStart =
+        new InitialUploadStartIndex(
+            () -> 1_200L,
+            () -> {
+              if (snapshotReads.incrementAndGet() == 1) {
+                throw new IllegalStateException("snapshot store unavailable");
+              }
+              return 50L;
+            },
+            () -> new StubJournalReader(records));
+
+    // when / then - the failure is not kept, so the next upload resolves the snapshot tail
+    assertThatThrownBy(initialStart::get)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("snapshot store unavailable");
+    assertThat(initialStart.get()).isEqualTo(new InitialUploadStart(51L, 120L));
   }
 
   @Test
@@ -460,12 +558,17 @@ final class LogUploadPartitionTransitionStepTest {
     // given
     final var records = List.of(stubRecord(10L, -1L), stubRecord(11L, 95L), stubRecord(12L, 120L));
     final var backupPositionReads = new AtomicInteger();
+    final var snapshotReads = new AtomicInteger();
     final var openedReaders = new AtomicInteger();
-    final var startIndex =
+    final var initialStart =
         new InitialUploadStartIndex(
             () -> {
               backupPositionReads.incrementAndGet();
               return 100L;
+            },
+            () -> {
+              snapshotReads.incrementAndGet();
+              return 12L;
             },
             () -> {
               openedReaders.incrementAndGet();
@@ -473,13 +576,14 @@ final class LogUploadPartitionTransitionStepTest {
             });
 
     // when
-    final long first = startIndex.getAsLong();
-    final long second = startIndex.getAsLong();
+    final var first = initialStart.get();
+    final var second = initialStart.get();
 
     // then - the second upload tick reuses the first resolution
-    assertThat(first).isEqualTo(11L);
-    assertThat(second).isEqualTo(11L);
+    assertThat(first).isEqualTo(InitialUploadStart.of(11L));
+    assertThat(second).isEqualTo(InitialUploadStart.of(11L));
     assertThat(backupPositionReads).hasValue(1);
+    assertThat(snapshotReads).hasValue(1);
     assertThat(openedReaders).hasValue(1);
   }
 
