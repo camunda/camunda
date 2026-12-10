@@ -7,7 +7,7 @@
  */
 package io.camunda.optimize.rest;
 
-import static io.camunda.optimize.rest.security.csl.OptimizeAdminAccessInterceptor.ADMIN_PATH;
+import static io.camunda.optimize.tomcat.OptimizeResourceConstants.REST_API_PATH;
 
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
 import io.camunda.optimize.service.security.access.AuthorizationAdminService;
@@ -26,8 +26,10 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @Conditional(CslAccessStoreCondition.class)
-@RequestMapping(ADMIN_PATH + "/authorizations")
+@RequestMapping(REST_API_PATH + AuthorizationAdminRestService.AUTHORIZATION_ADMIN_PATH)
 public class AuthorizationAdminRestService {
+
+  public static final String AUTHORIZATION_ADMIN_PATH = "/admin/authorizations";
 
   private final AuthorizationAdminService service;
 
