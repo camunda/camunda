@@ -6,20 +6,12 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {useEffect, useId} from 'react';
+import {useId} from 'react';
 import {useVariableHistoryContext} from './useVariableHistoryContext';
 
 function useVariableHistoryElementPreview(elementId: string) {
 	const {setPreviewHover, setPreviewFocus} = useVariableHistoryContext();
 	const ownerId = useId();
-
-	useEffect(
-		() => () => {
-			setPreviewHover(ownerId, null);
-			setPreviewFocus(ownerId, null);
-		},
-		[ownerId, setPreviewFocus, setPreviewHover],
-	);
 
 	const showOnHover = () => {
 		setPreviewHover(ownerId, elementId);

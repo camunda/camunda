@@ -50,6 +50,11 @@ const VariableHistoryProvider: React.FC<Props> = ({children}) => {
 		},
 		[syncPreview],
 	);
+	const clearPreview = useCallback(() => {
+		hoverPreviewRef.current = null;
+		focusPreviewRef.current = null;
+		setPreviewElementId(null);
+	}, []);
 	const value = useMemo(
 		() => ({
 			returnFocusToRef,
@@ -58,13 +63,13 @@ const VariableHistoryProvider: React.FC<Props> = ({children}) => {
 			previewElementId,
 			setPreviewHover,
 			setPreviewFocus,
+			clearPreview,
 			expandedRows,
 			setExpandedRows,
 			scrollPositionRef,
 		}),
-		[origin, previewElementId, setPreviewFocus, setPreviewHover, expandedRows],
+		[origin, previewElementId, setPreviewFocus, setPreviewHover, clearPreview, expandedRows],
 	);
-
 	return <VariableHistoryContext value={value}>{children}</VariableHistoryContext>;
 };
 

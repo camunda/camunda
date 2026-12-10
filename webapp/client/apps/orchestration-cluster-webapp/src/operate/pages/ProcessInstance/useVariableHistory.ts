@@ -21,7 +21,7 @@ import {variableHistoryQuery, variableScopeElementInstanceQuery} from './variabl
 import {useVariableHistoryContext} from './useVariableHistoryContext';
 
 function useVariableHistory(variableKey: string) {
-	const {setExpandedRows, scrollPositionRef, returnFocusToRef, origin} = useVariableHistoryContext();
+	const {setExpandedRows, scrollPositionRef, returnFocusToRef, origin, clearPreview} = useVariableHistoryContext();
 	const {t} = useTranslation();
 	const navigate = useNavigate();
 	const {processInstanceId, processInstance, search} = useProcessInstancePage();
@@ -190,6 +190,7 @@ function useVariableHistory(variableKey: string) {
 		back: () => {
 			setExpandedRows(null);
 			scrollPositionRef.current = null;
+			clearPreview();
 			const originSelection = origin?.variableKey === variableKey ? origin.selection : {};
 			returnFocusToRef.current = variableKey;
 			void navigate({

@@ -6,12 +6,14 @@
  * except in compliance with the Camunda License 1.0.
  */
 
+import {readFileSync} from 'node:fs';
 import type {VariableHistoryItem} from '@camunda/camunda-api-zod-schemas/8.11';
 import type {Locator, Page} from '@playwright/test';
 import {HttpResponse, http} from 'msw';
 import {z} from 'zod';
 import {test, expect} from '#/pw-modules/test-extend';
 import {createDocumentReference} from '#/shared-test-modules/api-mocks/documents';
+import {createElementInstance} from '#/shared-test-modules/api-mocks/element-instances';
 import {createProcessInstance} from '#/shared-test-modules/api-mocks/process-instances';
 import {createPaginatedResponse} from '#/shared-test-modules/api-mocks/shared';
 import {createVariable} from '#/shared-test-modules/api-mocks/variables';
@@ -93,6 +95,28 @@ const reviewUpdate: VariableHistoryItem = {
 	value: '"reviewed"',
 	isTruncated: false,
 };
+const collapsedSubprocessXml = readFileSync(
+	new URL(
+		'../../../../../../../qa/c8-orchestration-cluster-e2e-test-suite/resources/collapsedSubprocess.bpmn',
+		import.meta.url,
+	),
+	'utf8',
+);
+const collapsedSubprocessUpdate: VariableHistoryItem = {
+	...updated,
+	variableHistoryItemKey: '46',
+	timestamp: '2026-01-15T15:00:00Z',
+	elementId: 'Activity_04hk2q7',
+	elementInstanceKey: '900111',
+	value: '"checked"',
+	isTruncated: false,
+};
+const collapsedSubprocessElementInstance = createElementInstance({
+	elementId: 'Activity_04hk2q7',
+	elementName: 'fill form',
+	elementInstanceKey: collapsedSubprocessUpdate.elementInstanceKey ?? '900111',
+	state: 'COMPLETED',
+});
 
 async function expectAfterRetries(page: Page, error: Locator) {
 	await expect
@@ -248,6 +272,53 @@ for (const [view, documentsRole, selectedAttribute] of [
 				await expect(history).toBeFocused();
 				await expect(search).toHaveValue('ord');
 				await expect(documents).toHaveAttribute(selectedAttribute, 'true');
+			},
+		);
+
+		historyTest(
+			'should preview collapsed subprocess history rows and restore the originating plane on back',
+			async ({network, openVariables, page}) => {
+				network.use(
+					mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(collapsedSubprocessXml)}),
+					mockGetElementInstanceEndpoint({
+						successResponse: HttpResponse.json(collapsedSubprocessElementInstance),
+					}),
+					historyPage([collapsedSubprocessUpdate, created]),
+				);
+				const historyButton = page.getByRole('button', {name: 'View history of order'});
+				const historyTable = page.getByRole('table', {name: 'Changes of order'});
+				const historyElementButton = historyTable.getByRole('button', {name: 'fill form', exact: true});
+				const collapsedPlanePreview = page.locator(
+					'.djs-element.op-history-preview:visible[data-element-id="subProcess_endEvent"]',
+				);
+				const childPlanePreview = page.locator(
+					'.djs-element.op-history-preview:visible[data-element-id="Activity_04hk2q7"]',
+				);
+				const outerElement = page.locator('.djs-shape[data-element-id="subProcess_endEvent"]');
+				const innerElement = page.locator('.djs-shape[data-element-id="Activity_04hk2q7"]');
+
+				await openVariables('?enableVariableHistory=true');
+				await expect(outerElement).toBeVisible();
+				await expect(innerElement).not.toBeVisible();
+
+				await historyButton.click();
+				await historyElementButton.hover();
+				await expect(collapsedPlanePreview).toBeVisible();
+				await historyElementButton.focus();
+				await expect(collapsedPlanePreview).toBeVisible();
+
+				await historyElementButton.click();
+				await expect(page).toHaveURL(/(?:[?&])elementInstanceKey=(?:%22)?900111(?:%22)?(?:&|$)/);
+				await expect(innerElement).toBeVisible();
+				await historyElementButton.hover();
+				await expect(childPlanePreview).toBeVisible();
+				await historyElementButton.focus();
+				await expect(childPlanePreview).toBeVisible();
+
+				await page.getByRole('button', {name: 'Back to variables'}).click();
+				await expect(historyButton).toBeFocused();
+				await expect(outerElement).toBeVisible();
+				await expect(innerElement).not.toBeVisible();
 			},
 		);
 

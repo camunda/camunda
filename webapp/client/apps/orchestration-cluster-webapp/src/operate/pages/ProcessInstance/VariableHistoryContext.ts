@@ -30,6 +30,7 @@ type VariableHistoryContextValue = {
 	previewElementId: string | null;
 	setPreviewHover: (ownerId: string, elementId: string | null) => void;
 	setPreviewFocus: (ownerId: string, elementId: string | null) => void;
+	clearPreview: () => void;
 	expandedRows: {variableKey: string; rowKeys: string[]} | null;
 	setExpandedRows: (expandedRows: {variableKey: string; rowKeys: string[]} | null) => void;
 	scrollPositionRef: React.RefObject<{variableKey: string; listKey: string; scrollTop: number} | null>;
