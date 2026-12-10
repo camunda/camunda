@@ -283,6 +283,7 @@ public final class LogUploader {
     // Read before the progress and any store I/O, so progress uploaded before a concurrent clear is
     // never recorded after it.
     final long clearWatermark = uploadProgress.clearedAtPosition();
+    dropProgressOfOtherHistory(historyId, clearWatermark);
 
     try (final JournalReader reader = readerSupplier.get()) {
       final var raftEntryReader = new RaftEntryReader();
@@ -398,6 +399,25 @@ public final class LogUploader {
       return new UploadResult.Uploaded(latestUploaded, objectsWritten, totalCompressedBytes);
     } catch (final IOException e) {
       throw new UncheckedIOException("Failed to upload backup log for partition " + partitionId, e);
+    }
+  }
+
+  /**
+   * Drops progress of another history as soon as {@code historyId} is active. That progress does
+   * not cover this history's log, so it must not cap compaction until this history uploads, e.g.
+   * during idle runs or while the store is unreachable.
+   */
+  private void dropProgressOfOtherHistory(final UUID historyId, final long clearWatermark) {
+    final String activeHistoryId = historyId.toString();
+    final var otherHistory =
+        uploadProgress.current().filter(p -> !p.historyId().equals(activeHistoryId));
+    if (otherHistory.isPresent()
+        && uploadProgress.clearIfMismatchedHistoryAndClearedAt(activeHistoryId, clearWatermark)) {
+      LOG.info(
+          "Dropped upload progress {} of partition {} on switching to history {}",
+          otherHistory.get(),
+          partitionId,
+          historyId);
     }
   }
 

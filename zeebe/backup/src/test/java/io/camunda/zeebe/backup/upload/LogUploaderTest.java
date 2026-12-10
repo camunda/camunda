@@ -1203,6 +1203,95 @@ final class LogUploaderTest {
   }
 
   @Test
+  void shouldDropOtherHistoryProgressOnSwitchWithNothingToUpload(@TempDir final Path dir) {
+    // given - 1..5 uploaded in history 1; history 2 starts uploading after the journal's end
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 5; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    final var currentHistory =
+        new AtomicReference<>(
+            new HistorySupplier.HistoryInfo(
+                CLUSTER_ID, TENANT_ID, UUID.randomUUID(), Instant.EPOCH));
+    final var initialStart = new AtomicReference<>(InitialUploadStart.FROM_HEAD);
+    final var progress = FileUploadProgress.open(dir.resolve("progress"));
+    progress.clearAt(500L);
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            store,
+            journal::openReader,
+            progress,
+            ignored -> {},
+            () -> Optional.of(currentHistory.get()),
+            initialStart::get,
+            COMPRESSOR,
+            dir.resolve("scratch"),
+            new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
+            Options.DEFAULT);
+    uploader.uploadUpTo(5L);
+    currentHistory.set(
+        new HistorySupplier.HistoryInfo(CLUSTER_ID, TENANT_ID, UUID.randomUUID(), Instant.EPOCH));
+    initialStart.set(new InitialUploadStart(6L, 0L));
+
+    // when
+    final var result = uploader.uploadUpTo(5L);
+
+    // then - history 1's progress no longer caps compaction
+    assertThat(result).isInstanceOf(UploadResult.UpToDate.class);
+    assertThat(progress.current()).isEmpty();
+    assertThat(progress.clearedAtPosition()).isEqualTo(500L);
+  }
+
+  @Test
+  void shouldDropOtherHistoryProgressOnSwitchBeforeStoreLookupFails(@TempDir final Path dir) {
+    // given - 1..3 uploaded in history 1, then the store becomes unreachable
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 3; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    final var storeDown = new AtomicBoolean(false);
+    final var store =
+        new ForwardingObjectStore(new InMemoryObjectStore()) {
+          @Override
+          public List<StoredObject> list(
+              final String prefix, final @Nullable String startAfter, final int limit) {
+            if (storeDown.get()) {
+              throw new IllegalStateException("simulated store outage");
+            }
+            return super.list(prefix, startAfter, limit);
+          }
+        };
+    final var currentHistory =
+        new AtomicReference<>(
+            new HistorySupplier.HistoryInfo(
+                CLUSTER_ID, TENANT_ID, UUID.randomUUID(), Instant.EPOCH));
+    final var progress = FileUploadProgress.open(dir.resolve("progress"));
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            store,
+            journal::openReader,
+            progress,
+            ignored -> {},
+            () -> Optional.of(currentHistory.get()),
+            () -> 0L,
+            COMPRESSOR,
+            dir.resolve("scratch"),
+            new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
+            Options.DEFAULT);
+    uploader.uploadUpTo(3L);
+    currentHistory.set(
+        new HistorySupplier.HistoryInfo(CLUSTER_ID, TENANT_ID, UUID.randomUUID(), Instant.EPOCH));
+    storeDown.set(true);
+
+    // when / then
+    assertThatThrownBy(() -> uploader.uploadUpTo(3L)).hasMessage("simulated store outage");
+    assertThat(progress.current()).isEmpty();
+  }
+
+  @Test
   void shouldRestoreInterruptFlagAndUnlockWhenInterruptedWaitingForCompressionBudget(
       @TempDir final Path dir) throws Exception {
     // given - another compressor holds the only permit of the shared budget
