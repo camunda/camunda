@@ -323,6 +323,7 @@ function runVariableHistoryMarkerTestSuite({
 		});
 
 		it('should keep the marker visible when sort fails but previous-order rows stay on screen', async ({worker}) => {
+			vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']}).setTimerTickMode('nextTimerAsync');
 			mockVariables(worker);
 			worker.use(
 				mockQueryVariableHistoryEndpoint({
@@ -336,6 +337,7 @@ function runVariableHistoryMarkerTestSuite({
 			await expect.element(screen.getByText('Earlier changes not recorded')).toBeVisible();
 
 			await userEvent.click(screen.getByRole('button', {name: 'Sort by time, currently latest first'}));
+			await vi.advanceTimersByTimeAsync(7000);
 
 			await expect.element(screen.getByText('Earlier changes not recorded')).toBeVisible();
 			await expect.element(screen.getByText("Couldn't sort the changes. Showing the previous order.")).toBeVisible();
