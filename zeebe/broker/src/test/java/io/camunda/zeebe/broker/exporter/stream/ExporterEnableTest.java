@@ -543,7 +543,7 @@ public class ExporterEnableTest {
         .atMost(Duration.ofSeconds(30))
         .untilAsserted(() -> assertThat(exporter2.getExportedRecords()).hasSize(1));
     final var inOrder = inOrder(exporter2);
-    inOrder.verify(exporter2).open(any());
+    inOrder.verify(exporter2, times(5)).open(any());
     inOrder.verify(exporter2).export(any());
   }
 
