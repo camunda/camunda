@@ -7,14 +7,10 @@
  */
 
 import {createFileRoute, notFound} from '@tanstack/react-router';
-import {operateRouteGuard} from '#/operate/shared/OperateRouteGuard/operateRouteGuard';
 
-const Route = createFileRoute('/_shadcn/_auth/operate/$')({
-	...operateRouteGuard,
-	head: () => ({meta: [{title: 'Operate - Camunda'}]}),
-	beforeLoad: async (ctx) => {
-		await operateRouteGuard.beforeLoad(ctx);
-		throw notFound();
+const Route = createFileRoute('/_carbon/_auth/operate/$')({
+	beforeLoad: () => {
+		throw notFound({routeId: '/_carbon/_auth/operate'});
 	},
 });
 

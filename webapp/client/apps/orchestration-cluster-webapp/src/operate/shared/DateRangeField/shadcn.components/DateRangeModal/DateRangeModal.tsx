@@ -108,7 +108,8 @@ const DateRangeModal: React.FC<Props> = ({defaultValues, onApply, onCancel, titl
 										// Without this, react-day-picker v10 treats a click against an existing
 										// complete range as moving one boundary instead of starting a fresh
 										// selection, so a single click would otherwise fill both dates/times
-										// at once (enabling Apply) instead of requiring a second click.
+										// at once (enabling Apply) instead of requiring a second click like
+										// the Carbon picker did.
 										resetOnSelect
 										selected={selectedRange}
 										defaultMonth={selectedRange.from}

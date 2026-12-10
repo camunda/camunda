@@ -11,7 +11,7 @@
 /*
  * Utility-only Tailwind layer (no preflight/base reset, no project-wide
  * source scanning) so ComposedCell's arbitrary-variant hide rule compiles in
- * tests without disturbing the rest of the component tree in this project.
+ * tests without disturbing Carbon-based components that share this project.
  */
 @import 'tailwindcss/theme.css' theme(reference);
 @import 'tailwindcss/utilities.css' layer(utilities);

@@ -9,8 +9,8 @@
 import {Badge, Tooltip, TooltipContent, TooltipTrigger} from '@camunda/design-system';
 import {Timer} from '@camunda/design-system/icons';
 
-// Supports both the current `-start`/`-end` and deprecated
-// `-left`/`-right`/`-top`/`-bottom` values, since consumers
+// Mirrors Carbon's `PopoverAlignment` (both the current `-start`/`-end` and
+// the deprecated `-left`/`-right`/`-top`/`-bottom` values), since consumers
 // of this component still pass the deprecated variants (e.g. `bottom-right`).
 type Align =
 	| 'top'

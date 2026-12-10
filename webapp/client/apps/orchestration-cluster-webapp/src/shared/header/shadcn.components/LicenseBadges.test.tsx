@@ -7,7 +7,6 @@
  */
 
 import {render} from 'vitest-browser-react';
-import {userEvent} from 'vitest/browser';
 import {afterEach, describe, expect, vi} from 'vitest';
 import {it} from '#/vitest-modules/test-extend';
 import {createLicense} from '#/shared-test-modules/api-mocks/license';
@@ -23,28 +22,13 @@ describe('license note', () => {
 			<LicenseBadges license={createLicense({validLicense: false, isCommercial: false, expiresAt: null})} />,
 		);
 
-		await userEvent.click(screen.getByRole('button', {name: 'Non-production license'}));
-
+		await expect.element(screen.getByText('Non-production license', {exact: true})).toBeVisible();
 		await expect
-			.element(screen.getByRole('link', {name: 'terms & conditions page'}))
-			.toHaveAttribute('href', 'https://legal.camunda.com/#self-managed-non-production-terms');
-		await expect
-			.element(screen.getByRole('link', {name: 'contact sales'}))
-			.toHaveAttribute('href', 'https://camunda.com/contact/');
-	});
-
-	it('should open the license details from the keyboard', async () => {
-		vi.useFakeTimers();
-		vi.setSystemTime(new Date('2026-01-02T00:00:00.000Z'));
-		const screen = await render(
-			<LicenseBadges license={createLicense({isCommercial: false, expiresAt: '2026-01-01T00:00:00.000Z'})} />,
-		);
-
-		await userEvent.tab();
-		await expect.element(screen.getByRole('button', {name: 'Non-commercial license - expired'})).toHaveFocus();
-		await userEvent.keyboard('{Enter}');
-
-		await expect.element(screen.getByText('To continue using all features, renew your license.')).toBeVisible();
+			.element(screen.getByText('Non-production license', {exact: true}))
+			.toHaveAttribute(
+				'title',
+				'Non-production license. For production usage details, visit our terms & conditions page or contact our sales team.',
+			);
 	});
 
 	it('should not show license note in SaaS environment', async () => {

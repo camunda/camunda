@@ -10,7 +10,6 @@ import {useEffect} from 'react';
 import {reaction} from 'mobx';
 import {toast} from '@camunda/design-system';
 import {notificationsStore, type Notification} from '#/shared/notifications/notifications.store';
-import {useRelativeDate} from '#/shared/notifications/useRelativeDate';
 
 const toastByKind = {
 	error: toast.error,
@@ -21,29 +20,17 @@ const toastByKind = {
 	'warning-alt': toast.warning,
 } satisfies Record<Notification['kind'], typeof toast.info>;
 
-const ToastDescription: React.FC<{subtitle?: string; date: number}> = ({subtitle, date}) => {
-	const relativeDate = useRelativeDate(date);
-
-	return (
-		<>
-			{subtitle === undefined ? null : <span className="block">{subtitle}</span>}
-			<span className="block">{relativeDate}</span>
-		</>
-	);
-};
-
 const showToast = ({
 	kind,
 	title,
 	subtitle,
-	date,
 	isActionable,
 	actionButtonLabel,
 	onActionButtonClick,
 	hideNotification,
 }: Notification) =>
 	toastByKind[kind](title, {
-		description: <ToastDescription subtitle={subtitle} date={date} />,
+		description: subtitle,
 		duration: Infinity,
 		onDismiss: hideNotification,
 		action: isActionable ? {label: actionButtonLabel ?? '', onClick: () => onActionButtonClick?.()} : undefined,

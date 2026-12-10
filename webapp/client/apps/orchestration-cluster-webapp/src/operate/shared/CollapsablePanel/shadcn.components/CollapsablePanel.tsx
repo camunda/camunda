@@ -61,7 +61,7 @@ const CollapsablePanel = forwardRef<HTMLDivElement, Props>(
 				aria-label={label}
 				ref={collapsablePanelRef}
 				data-testid={isCollapsed ? 'collapsed-panel' : 'expanded-panel'}
-				// The whole collapsed rail expands the panel; the icon button stays the keyboard target.
+				// The whole collapsed rail expands the panel, matching the Carbon panel; the icon button stays the keyboard target.
 				onClick={isCollapsed ? onToggle : undefined}
 				className={cn(
 					isCollapsed && 'cursor-pointer',

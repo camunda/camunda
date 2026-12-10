@@ -16,14 +16,14 @@ import {LicenseBadges} from './LicenseBadges';
 const HeaderBadges: React.FC = () => {
 	const {clusters} = useC3Profile();
 	const {data: license} = useSuspenseQuery(queries.getLicense());
-	const isBelowMd = useMediaQuery('(width < 48rem)');
+	const isBelowLg = useMediaQuery('(width < 64rem)');
 	const {clusterId} = getBootConfig();
 	const stage = clusters?.find(({uuid}) => uuid === clusterId)?.labels?.camunda?.[0] ?? '';
 
 	return (
 		<div className="flex items-center gap-2">
 			<EnvironmentBadge stage={stage} />
-			{isBelowMd ? null : <LicenseBadges license={license} />}
+			{isBelowLg ? null : <LicenseBadges license={license} />}
 		</div>
 	);
 };
