@@ -163,7 +163,7 @@ function renderPage(search = SEARCH) {
 				<Notifications />
 			</>
 		),
-		{path: '/operate-carbon/processes', initialEntry: `/operate/processes?${search}`},
+		{path: '/operate-carbon/processes', initialEntry: `/operate-carbon/processes?${search}`},
 	);
 }
 
@@ -1021,7 +1021,7 @@ describe('Processes migration', () => {
 			processDefinitionVersion: 1,
 			tenantId: 'tenant-a',
 		});
-		const INSTANCE_PATH = `/operate/processes/${INSTANCE.processInstanceKey}`;
+		const INSTANCE_PATH = `/operate-carbon/processes/${INSTANCE.processInstanceKey}`;
 		const SOURCE_SEARCH = {
 			active: true,
 			incidents: true,
