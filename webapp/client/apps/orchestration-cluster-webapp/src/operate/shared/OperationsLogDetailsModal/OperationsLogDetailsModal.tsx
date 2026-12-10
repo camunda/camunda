@@ -71,6 +71,7 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 		auditLog.decisionDefinitionId,
 	);
 	const detailsData = mapToCellDetailsData(t, auditLog);
+	const copyLabel = t('operate.shared.copyButton.copyToClipboard');
 
 	return (
 		<Modal
@@ -122,7 +123,7 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 							) : (
 								<IconText>
 									<ActorIcon auditLog={auditLog} />
-									<CodeSnippet type="inline" wrapText>
+									<CodeSnippet type="inline" wrapText aria-label={`${copyLabel} ${auditLog.actorId}`}>
 										{auditLog.actorId}
 									</CodeSnippet>
 								</IconText>
@@ -130,7 +131,7 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 							{auditLog.agentElementId && (
 								<IconTextWithTopMargin>
 									<AiAgentIcon />
-									<CodeSnippet type="inline" wrapText>
+									<CodeSnippet type="inline" wrapText aria-label={`${copyLabel} ${auditLog.agentElementId}`}>
 										{auditLog.agentElementId}
 									</CodeSnippet>
 								</IconTextWithTopMargin>
@@ -140,7 +141,7 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 									{auditLog.inboundChannelType === 'MCP' ? <McpIcon data-testid="mcp-icon" /> : <Channels />}
 									<span>
 										{t('operate.operationsLog.modal.inboundChannel')}{' '}
-										<CodeSnippet type="inline" wrapText>
+										<CodeSnippet type="inline" wrapText aria-label={`${copyLabel} ${auditLog.inboundChannelType}`}>
 											{auditLog.inboundChannelType}
 										</CodeSnippet>
 									</span>
@@ -151,7 +152,7 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 									<Tools />
 									<span>
 										{t('operate.operationsLog.modal.inboundChannelToolName')}{' '}
-										<CodeSnippet type="inline" wrapText>
+										<CodeSnippet type="inline" wrapText aria-label={`${copyLabel} ${auditLog.inboundChannelToolName}`}>
 											{auditLog.inboundChannelToolName}
 										</CodeSnippet>
 									</span>
@@ -258,7 +259,9 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 										<BatchJob />
 										{t('operate.operationsLog.modal.multiple')}{' '}
 										{formatBatchTitle(t, auditLog.batchOperationType ?? undefined)}
-										<CodeSnippet type="inline">{auditLog.batchOperationKey}</CodeSnippet>
+										<CodeSnippet type="inline" aria-label={`${copyLabel} ${auditLog.batchOperationKey}`}>
+											{auditLog.batchOperationKey}
+										</CodeSnippet>
 									</IconText>
 								</FirstColumn>
 								<SecondColumn>
