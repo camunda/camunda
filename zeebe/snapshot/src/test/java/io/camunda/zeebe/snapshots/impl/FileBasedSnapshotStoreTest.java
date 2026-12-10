@@ -12,6 +12,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
 
 import io.camunda.zeebe.scheduler.testing.ActorSchedulerRule;
+import io.camunda.zeebe.snapshots.PersistedSnapshot;
+import io.camunda.zeebe.snapshots.PersistedSnapshotListener;
 import io.camunda.zeebe.snapshots.SnapshotCopyUtil;
 import io.camunda.zeebe.snapshots.SnapshotException.SnapshotNotFoundException;
 import io.camunda.zeebe.snapshots.SnapshotFileInfoProvider;
@@ -34,6 +36,7 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.CRC32C;
 import org.junit.Before;
 import org.junit.Rule;
@@ -537,6 +540,35 @@ public class FileBasedSnapshotStoreTest {
     assertThat(snapshotStore.getAvailableSnapshots().join()).containsExactly(newSnapshot);
     assertThat(reservedSnapshot.getPath()).doesNotExist();
     assertThat(snapshotStore.getCompactionBound().join()).isEqualTo(newSnapshot.getIndex());
+  }
+
+  @Test
+  public void shouldNotifyListenersWhenReleasingSupersededSnapshotChangesCompactionBound() {
+    // given
+    final var reservedSnapshot = takeTransientSnapshot(1, snapshotStore).persist().join();
+    final var reservation = reservedSnapshot.reserve().join();
+    takeTransientSnapshot(2, snapshotStore).persist().join();
+    final var compactionBoundChanges = new AtomicInteger();
+    snapshotStore
+        .addSnapshotListener(
+            new PersistedSnapshotListener() {
+              @Override
+              public void onNewSnapshot(final PersistedSnapshot newPersistedSnapshot) {}
+
+              @Override
+              public void onCompactionBoundChanged() {
+                compactionBoundChanges.incrementAndGet();
+              }
+            })
+        .join();
+    assertThat(snapshotStore.getCompactionBound().join()).isEqualTo(1L);
+
+    // when
+    reservation.release().join();
+
+    // then - the release runs the listener on the snapshot actor before it completes
+    assertThat(compactionBoundChanges).hasValue(1);
+    assertThat(snapshotStore.getCompactionBound().join()).isEqualTo(2L);
   }
 
   @Test

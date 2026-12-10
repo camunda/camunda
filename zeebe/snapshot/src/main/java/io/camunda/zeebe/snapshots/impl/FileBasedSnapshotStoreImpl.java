@@ -326,12 +326,14 @@ public final class FileBasedSnapshotStoreImpl {
   }
 
   public ActorFuture<Long> getCompactionBound() {
-    return actor.call(
-        () ->
-            availableSnapshots.stream()
-                .map(PersistedSnapshot::getCompactionBound)
-                .min(Long::compareTo)
-                .orElse(0L));
+    return actor.call(this::compactionBound);
+  }
+
+  private long compactionBound() {
+    return availableSnapshots.stream()
+        .map(PersistedSnapshot::getCompactionBound)
+        .min(Long::compareTo)
+        .orElse(0L);
   }
 
   public ActorFuture<Void> abortPendingSnapshots() {
@@ -670,7 +672,8 @@ public final class FileBasedSnapshotStoreImpl {
   /**
    * Deletes a snapshot that was superseded while reserved: {@link #deleteOlderSnapshots} skipped
    * it, and without a newer snapshot being persisted an idle partition would otherwise retain it
-   * and its compaction bound indefinitely.
+   * and its compaction bound indefinitely. Listeners are told when the compaction bound moves, as
+   * no new snapshot notification would make them read it again.
    */
   private void onLastReservationReleased(final FileBasedSnapshot snapshot) {
     final var latest = currentSnapshot.get();
@@ -678,7 +681,11 @@ public final class FileBasedSnapshotStoreImpl {
         && !latest.getId().equals(snapshot.getId())
         && availableSnapshots.contains(snapshot)) {
       LOGGER.debug("Deleting superseded snapshot {} after its last reservation", snapshot.getId());
+      final long previousCompactionBound = compactionBound();
       snapshot.delete();
+      if (compactionBound() != previousCompactionBound) {
+        listeners.forEach(PersistedSnapshotListener::onCompactionBoundChanged);
+      }
     }
   }
 
