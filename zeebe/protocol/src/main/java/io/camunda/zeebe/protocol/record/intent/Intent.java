@@ -130,6 +130,7 @@ public interface Intent {
     map.put(ValueType.SECRET_REFERENCE, SecretReferenceIntent.class);
     map.put(ValueType.SIGNAL, SignalIntent.class);
     map.put(ValueType.SIGNAL_SUBSCRIPTION, SignalSubscriptionIntent.class);
+    map.put(ValueType.STORAGE_ORDINAL, StorageOrdinalIntent.class);
     map.put(ValueType.TENANT, TenantIntent.class);
     map.put(ValueType.TIMER, TimerIntent.class);
     map.put(ValueType.USAGE_METRIC, UsageMetricIntent.class);
