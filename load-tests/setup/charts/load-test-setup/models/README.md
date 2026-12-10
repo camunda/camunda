@@ -3,6 +3,9 @@
 Use this folder to run a custom process with the generic load test images. You do not need to
 build a custom image.
 
+This needs a starter image that deploys models from a file path: `main`, or 8.8 and later after
+the backport. 8.7 does not support it.
+
 Put process models (`.bpmn`, `.dmn`, `.form`) and payloads (`.json`) in this folder. The chart
 puts them into the `load-test-models` ConfigMap and mounts it at `/models` in the starter and the
 workers. A ConfigMap holds at most 1 MiB.
@@ -18,10 +21,12 @@ make install \
   --set load-tester.workers.worker.payloadPath=/models/worker-payload.json"
 ```
 
-The starter and the workers read the files only at startup. After you change a file, restart them:
+The starter and the workers read the files only at startup. After you change a file, run
+`make install-load-test-setup` again to update the ConfigMap. Then restart the starter and each
+worker deployment, for example:
 
 ```shell
-kubectl rollout restart deployment starter worker
+kubectl -n <namespace> rollout restart deployment starter worker
 ```
 
 The models use index 0 of `global.extraVolumes` and `global.extraVolumeMounts`. Use index 1 or
