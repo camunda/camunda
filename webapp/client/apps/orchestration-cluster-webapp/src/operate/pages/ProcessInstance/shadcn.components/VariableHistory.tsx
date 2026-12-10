@@ -8,10 +8,11 @@
 
 import {useEffect, useRef} from 'react';
 import {useTranslation} from 'react-i18next';
-import {Button, Heading} from '@camunda/design-system';
-import {ArrowLeft} from '@camunda/design-system/icons';
+import {Badge, Button, Heading, IconButton} from '@camunda/design-system';
+import {ArrowLeft, Filter, X} from '@camunda/design-system/icons';
 import {DataLoadErrorAlert} from '#/operate/shared/DataLoadErrorAlert/shadcn.components/DataLoadErrorAlert';
 import {useVariableHistory} from '../useVariableHistory';
+import {useVariableHistoryFilterFocus} from '../useVariableHistoryFilterFocus';
 import {VariableHistoryTable} from './VariableHistoryTable';
 
 const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
@@ -19,6 +20,11 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 	const headingRef = useRef<HTMLHeadingElement>(null);
 	const history = useVariableHistory(variableKey);
 	const headingId = `variable-history-${variableKey}`;
+	const filterFocus = useVariableHistoryFilterFocus({
+		headingRef,
+		filterBySelection: history.filterBySelection,
+		removeFilter: history.removeFilter,
+	});
 
 	useEffect(() => {
 		headingRef.current?.focus();
@@ -74,6 +80,43 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 				{history.countLabel !== null && (
 					<p className="m-0 text-xs text-neutral-foreground-subtle">{history.countLabel}</p>
 				)}
+				{(history.filterLabel !== null || history.selectionLabel !== null) && (
+					<div className="flex flex-wrap items-center gap-2">
+						{history.filterLabel !== null && (
+							<span className="flex min-w-0 items-center gap-0.5">
+								<Badge variant="info" className="max-w-full min-w-0">
+									<span className="truncate">
+										{t('operate.processInstance.variableHistory.filteredBy', {element: history.filterLabel})}
+									</span>
+								</Badge>
+								<IconButton
+									ref={filterFocus.removeFilterButtonRef}
+									variant="ghost"
+									size="xs"
+									icon={X}
+									label={t('operate.processInstance.variableHistory.removeElementFilter', {
+										element: history.filterLabel,
+									})}
+									onClick={filterFocus.removeFilter}
+								/>
+							</span>
+						)}
+						{history.selectionLabel !== null && (
+							<Button
+								ref={filterFocus.filterButtonRef}
+								variant="ghost"
+								size="sm"
+								className="max-w-full"
+								onClick={filterFocus.filterBySelection}
+							>
+								<Filter aria-hidden />
+								<span className="truncate">
+									{t('operate.processInstance.variableHistory.filterByElement', {element: history.selectionLabel})}
+								</span>
+							</Button>
+						)}
+					</div>
+				)}
 			</header>
 			{history.isForbidden ? (
 				<DataLoadErrorAlert
@@ -95,11 +138,15 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 							order={history.order}
 							nextPageCursor={history.nextPageCursor}
 							isPlaceholderData={history.isPlaceholderData}
+							hasElementFilter={history.hasElementFilter}
 							sortLabel={history.sortLabel}
 							isLoading={history.isLoading}
 							hasNextPage={history.hasNextPage}
 							isFetchingNextPage={history.isFetchingNextPage}
+							filterLabel={history.filterLabel}
+							businessObjects={history.businessObjects}
 							resolveElementName={history.resolveElementName}
+							onRemoveFilter={filterFocus.removeFilter}
 							onSort={history.toggleSort}
 							onLoadNext={history.fetchNextPage}
 						/>

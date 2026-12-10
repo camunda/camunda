@@ -18,27 +18,42 @@ import {ForbiddenError} from '#/shared/errors';
 import {endpoints} from '#/shared/http/endpoints';
 import {POLLING_INTERVAL_MS, instanceRequest} from './processInstance.queries';
 import {variableQueryKeys} from './variables.queries';
+import {PARENT_CALL_ACTIVITY_INPUT} from './getVariableHistoryElementId';
 
 const VARIABLE_HISTORY_PAGE_SIZE = 50;
 
 function variableHistoryQuery({
 	processInstanceKey,
 	variableKey,
+	elementFilter,
 	order,
 	isPolling,
 }: {
 	processInstanceKey: string;
 	variableKey: string;
+	elementFilter: {elementId?: string; elementInstanceKey?: string};
 	order: QuerySortOrder;
 	isPolling: boolean;
 }) {
 	return infiniteQueryOptions({
-		queryKey: [...variableQueryKeys.instanceVariables(processInstanceKey), 'history', variableKey, order] as const,
+		queryKey: [
+			...variableQueryKeys.instanceVariables(processInstanceKey),
+			'history',
+			variableKey,
+			elementFilter,
+			order,
+		] as const,
 		queryFn: ({pageParam, signal}) =>
 			instanceRequest<QueryVariableHistoryResponseBody>(
 				endpoints.queryVariableHistory({
 					truncateValues: true,
-					filter: {variableKey},
+					filter: {
+						variableKey,
+						...elementFilter,
+						...(elementFilter.elementId !== undefined && elementFilter.elementInstanceKey === undefined
+							? {variableOperationType: {$neq: PARENT_CALL_ACTIVITY_INPUT}}
+							: {}),
+					},
 					sort: [{field: 'variableHistoryItemKey', order}],
 					page:
 						pageParam === null
@@ -107,6 +122,36 @@ function previousVariableHistoryItemQuery({
 	});
 }
 
+function variableHistoryAnchorCursorQuery({
+	variableHistoryItemKey,
+	variableKey,
+	resolve,
+}: {
+	variableHistoryItemKey: string;
+	variableKey: string;
+	resolve: boolean;
+}) {
+	return queryOptions<string | null>({
+		queryKey: ['variableHistoryAnchorCursor', variableKey, variableHistoryItemKey, resolve] as const,
+		queryFn: !resolve
+			? skipToken
+			: async ({signal}) => {
+					const response = await instanceRequest<QueryVariableHistoryResponseBody>(
+						endpoints.queryVariableHistory({
+							truncateValues: true,
+							filter: {variableKey, variableHistoryItemKey},
+							sort: [{field: 'variableHistoryItemKey', order: 'DESC'}],
+							page: {limit: 1},
+						}),
+						signal,
+					);
+					return response.items.length === 0 ? null : response.page.endCursor;
+				},
+		staleTime: Infinity,
+		retry: (failureCount, error) => !(error instanceof ForbiddenError) && failureCount < 3,
+	});
+}
+
 function variableScopeElementInstanceQuery(elementInstanceKey: string | null) {
 	return queryOptions({
 		queryKey: ['variableHistoryScope', elementInstanceKey] as const,
@@ -119,6 +164,7 @@ function variableScopeElementInstanceQuery(elementInstanceKey: string | null) {
 }
 
 export {
+	variableHistoryAnchorCursorQuery,
 	variableHistoryQuery,
 	variableHistoryItemQuery,
 	previousVariableHistoryItemQuery,

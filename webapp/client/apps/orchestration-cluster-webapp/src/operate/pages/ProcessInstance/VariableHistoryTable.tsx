@@ -20,12 +20,15 @@ import {
 	TableRow,
 } from '@carbon/react';
 import type {QuerySortOrder, VariableHistoryItem} from '@camunda/camunda-api-zod-schemas/8.11';
+import type {BusinessObjects} from 'bpmn-js/lib/NavigatedViewer';
 import {InfiniteScroller} from '#/operate/shared/InfiniteScroller/InfiniteScroller';
 import {formatTimestamp} from '#/operate/shared/utils/formatTimestamp';
 import {getVariableHistoryActor} from './getVariableHistoryActor';
 import {getVariableOperationLabel} from './getVariableOperationLabel';
 import {useVariableHistoryViewState} from './useVariableHistoryViewState';
 import {VariableHistoryEntryDetails} from './VariableHistoryEntryDetails';
+import {getVariableHistoryElementId} from './getVariableHistoryElementId';
+import {VariableHistoryElement} from './VariableHistoryElement';
 import {ScrollContainer, SecondaryLine, TwoLines, ValueCellPreview} from './variableHistory.styled';
 
 type Props = {
@@ -35,7 +38,9 @@ type Props = {
 	order: QuerySortOrder;
 	nextPageCursor: string | null;
 	isPlaceholderData: boolean;
+	hasElementFilter: boolean;
 	sortLabel: string;
+	businessObjects?: BusinessObjects;
 	resolveElementName: (elementId: string) => string;
 	onSort: () => void;
 	onVerticalScrollEndReach: () => void;
@@ -48,7 +53,9 @@ const VariableHistoryTable: React.FC<Props> = ({
 	order,
 	nextPageCursor,
 	isPlaceholderData,
+	hasElementFilter,
 	sortLabel,
+	businessObjects,
 	resolveElementName,
 	onSort,
 	onVerticalScrollEndReach,
@@ -109,7 +116,13 @@ const VariableHistoryTable: React.FC<Props> = ({
 											aria-label={expandLabel}
 											expandIconDescription={expandLabel}
 										>
-											<TableCell>{item.elementId ?? '—'}</TableCell>
+											<TableCell>
+												<VariableHistoryElement
+													elementId={getVariableHistoryElementId(item)}
+													elementInstanceKey={item.elementInstanceKey}
+													businessObjects={businessObjects}
+												/>
+											</TableCell>
 											<TableCell>
 												<TwoLines>
 													<span>{actor.name}</span>
@@ -135,6 +148,7 @@ const VariableHistoryTable: React.FC<Props> = ({
 													order={order}
 													nextPageCursor={nextPageCursor}
 													isPlaceholderData={isPlaceholderData}
+													hasElementFilter={hasElementFilter}
 													resolveElementName={resolveElementName}
 												/>
 											</TableExpandedRow>

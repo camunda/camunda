@@ -25,6 +25,7 @@ type Props = {
 	order: QuerySortOrder;
 	nextPageCursor: string | null;
 	isPlaceholderData: boolean;
+	hasElementFilter: boolean;
 	resolveElementName: (elementId: string) => string;
 };
 
@@ -34,12 +35,20 @@ const VariableHistoryEntryDetails: React.FC<Props> = ({
 	order,
 	nextPageCursor,
 	isPlaceholderData,
+	hasElementFilter,
 	resolveElementName,
 }) => {
 	const {t} = useTranslation();
 	const [isFullDiffOpen, setIsFullDiffOpen] = useState(false);
 	const fullDiffButtonRef = useRef<HTMLButtonElement>(null);
-	const entry = useVariableHistoryEntry({item, items, order, nextPageCursor, isPlaceholderData});
+	const entry = useVariableHistoryEntry({
+		item,
+		items,
+		order,
+		nextPageCursor,
+		isPlaceholderData,
+		isElementFiltered: hasElementFilter,
+	});
 
 	if (entry.status === 'loading') {
 		return <InlineLoading description={t('operate.processInstance.variableHistory.loadingChange')} />;

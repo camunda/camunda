@@ -8,11 +8,12 @@
 
 import {useEffect, useRef} from 'react';
 import {useTranslation} from 'react-i18next';
-import {Button, DataTableSkeleton} from '@carbon/react';
-import {ArrowLeft} from '@carbon/react/icons';
+import {Button, DataTableSkeleton, IconButton, Tag} from '@carbon/react';
+import {ArrowLeft, Close, Filter} from '@carbon/react/icons';
 import {EmptyMessage} from '#/operate/shared/EmptyMessage/EmptyMessage';
 import {ErrorMessage} from '#/operate/shared/ErrorMessage/ErrorMessage';
 import {useVariableHistory} from './useVariableHistory';
+import {useVariableHistoryFilterFocus} from './useVariableHistoryFilterFocus';
 import {VariableHistoryTable} from './VariableHistoryTable';
 import {VariableHistoryError} from './VariableHistoryError';
 import {
@@ -20,6 +21,8 @@ import {
 	Container,
 	Count,
 	Facts,
+	FilterChip,
+	FilterControls,
 	Header,
 	MessageContainer,
 	Title,
@@ -31,6 +34,11 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 	const headingRef = useRef<HTMLHeadingElement>(null);
 	const history = useVariableHistory(variableKey);
 	const headingId = `variable-history-${variableKey}`;
+	const filterFocus = useVariableHistoryFilterFocus({
+		headingRef,
+		filterBySelection: history.filterBySelection,
+		removeFilter: history.removeFilter,
+	});
 
 	useEffect(() => {
 		headingRef.current?.focus();
@@ -80,6 +88,39 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 					<VariableHistoryError title={history.variableError} onRetry={history.retryVariable} />
 				)}
 				{history.countLabel !== null && <Count>{history.countLabel}</Count>}
+				{(history.filterLabel !== null || history.selectionLabel !== null) && (
+					<FilterControls>
+						{history.filterLabel !== null && (
+							<FilterChip>
+								<Tag type="gray" size="sm">
+									{t('operate.processInstance.variableHistory.filteredBy', {element: history.filterLabel})}
+								</Tag>
+								<IconButton
+									ref={filterFocus.removeFilterButtonRef}
+									kind="ghost"
+									size="sm"
+									label={t('operate.processInstance.variableHistory.removeElementFilter', {
+										element: history.filterLabel,
+									})}
+									onClick={filterFocus.removeFilter}
+								>
+									<Close />
+								</IconButton>
+							</FilterChip>
+						)}
+						{history.selectionLabel !== null && (
+							<Button
+								ref={filterFocus.filterButtonRef}
+								kind="ghost"
+								size="sm"
+								renderIcon={Filter}
+								onClick={filterFocus.filterBySelection}
+							>
+								{t('operate.processInstance.variableHistory.filterByElement', {element: history.selectionLabel})}
+							</Button>
+						)}
+					</FilterControls>
+				)}
 			</Header>
 			{history.isForbidden ? (
 				<MessageContainer>
@@ -102,10 +143,21 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 				<DataTableSkeleton columnCount={6} rowCount={5} showHeader={false} showToolbar={false} />
 			) : history.items.length === 0 ? (
 				<MessageContainer>
-					<EmptyMessage
-						message={t('operate.processInstance.variableHistory.emptyHeading')}
-						additionalInfo={t('operate.processInstance.variableHistory.emptyDescription')}
-					/>
+					{history.filterLabel === null ? (
+						<EmptyMessage
+							message={t('operate.processInstance.variableHistory.emptyHeading')}
+							additionalInfo={t('operate.processInstance.variableHistory.emptyDescription')}
+						/>
+					) : (
+						<>
+							<EmptyMessage
+								message={t('operate.processInstance.variableHistory.emptyFiltered', {element: history.filterLabel})}
+							/>
+							<Button kind="tertiary" size="sm" onClick={filterFocus.removeFilter}>
+								{t('operate.processInstance.variableHistory.removeFilter')}
+							</Button>
+						</>
+					)}
 				</MessageContainer>
 			) : (
 				<VariableHistoryTable
@@ -115,7 +167,9 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 					order={history.order}
 					nextPageCursor={history.nextPageCursor}
 					isPlaceholderData={history.isPlaceholderData}
+					hasElementFilter={history.hasElementFilter}
 					sortLabel={history.sortLabel}
+					businessObjects={history.businessObjects}
 					resolveElementName={history.resolveElementName}
 					onSort={history.toggleSort}
 					onVerticalScrollEndReach={history.fetchNextPage}

@@ -6,15 +6,19 @@
  * except in compliance with the Camunda License 1.0.
  */
 
+import {readFileSync} from 'node:fs';
 import type {VariableHistoryItem} from '@camunda/camunda-api-zod-schemas/8.11';
 import {HttpResponse, http} from 'msw';
 import {z} from 'zod';
 import {test, expect} from '#/pw-modules/test-extend';
 import {createDocumentReference} from '#/shared-test-modules/api-mocks/documents';
+import {createElementInstance} from '#/shared-test-modules/api-mocks/element-instances';
 import {createProcessInstance} from '#/shared-test-modules/api-mocks/process-instances';
 import {createPaginatedResponse} from '#/shared-test-modules/api-mocks/shared';
 import {createVariable} from '#/shared-test-modules/api-mocks/variables';
 import {
+	mockGetElementInstanceEndpoint,
+	mockGetProcessDefinitionXmlEndpoint,
 	mockGetProcessInstanceEndpoint,
 	mockGetVariableEndpoint,
 	mockGetVariableHistoryItemEndpoint,
@@ -63,6 +67,52 @@ const updated: VariableHistoryItem = {
 	value: '"paid…',
 	isTruncated: true,
 };
+const firstReviewUpdate: VariableHistoryItem = {
+	...updated,
+	variableHistoryItemKey: '43',
+	timestamp: '2026-01-15T12:00:00Z',
+	elementId: 'review-task',
+	elementInstanceKey: '2251799813685392',
+	value: '"created"',
+	isTruncated: false,
+};
+const approveUpdate: VariableHistoryItem = {
+	...updated,
+	variableHistoryItemKey: '44',
+	timestamp: '2026-01-15T13:00:00Z',
+	elementId: 'approve-task',
+	elementInstanceKey: '2251799813685397',
+	value: '"approved"',
+	isTruncated: false,
+};
+const reviewUpdate: VariableHistoryItem = {
+	...updated,
+	variableHistoryItemKey: '45',
+	timestamp: '2026-01-15T14:00:00Z',
+	elementId: 'review-task',
+	elementInstanceKey: '2251799813685392',
+	value: '"reviewed"',
+	isTruncated: false,
+};
+const collapsedSubprocessXml = readFileSync(
+	new URL('../../fixtures/operate/collapsedSubprocess.bpmn', import.meta.url),
+	'utf8',
+);
+const collapsedSubprocessUpdate: VariableHistoryItem = {
+	...updated,
+	variableHistoryItemKey: '46',
+	timestamp: '2026-01-15T15:00:00Z',
+	elementId: 'Activity_04hk2q7',
+	elementInstanceKey: '900111',
+	value: '"checked"',
+	isTruncated: false,
+};
+const collapsedSubprocessElementInstance = createElementInstance({
+	elementId: 'Activity_04hk2q7',
+	elementName: 'fill form',
+	elementInstanceKey: collapsedSubprocessUpdate.elementInstanceKey ?? '900111',
+	state: 'COMPLETED',
+});
 
 function historyPage(items: VariableHistoryItem[], totalItems = items.length, endCursor: string | null = null) {
 	return mockQueryVariableHistoryEndpoint({
@@ -143,8 +193,142 @@ for (const [view, documentsRole, selectedAttribute] of [
 		);
 
 		historyTest(
+			'should preserve filters and trigger focus after applying and removing an element filter from history',
+			async ({expectAfterRetries, network, openVariables, page}) => {
+				const document = {...variable, value: JSON.stringify(createDocumentReference())};
+				let selectedFilterRequestCount = 0;
+				network.use(
+					mockQueryVariablesEndpoint({
+						successResponse: HttpResponse.json(createPaginatedResponse({items: [document]})),
+					}),
+					mockGetVariableEndpoint({successResponse: HttpResponse.json(document)}),
+					mockGetProcessDefinitionXmlEndpoint({
+						successResponse: HttpResponse.text(
+							'<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"><process id="my-process"><userTask id="review-task"/><userTask id="approve-task"/></process></definitions>',
+						),
+					}),
+					http.post('*/v2/variables/history/search', async ({request}) => {
+						const payload = (await request.json()) as {
+							filter?: {variableKey?: string; elementId?: string; elementInstanceKey?: string};
+						};
+						if (
+							payload.filter?.variableKey === variable.variableKey &&
+							payload.filter?.elementInstanceKey === reviewUpdate.elementInstanceKey
+						) {
+							selectedFilterRequestCount++;
+							if (selectedFilterRequestCount <= 4) {
+								return new HttpResponse(null, {status: 500});
+							}
+							return HttpResponse.json(
+								createPaginatedResponse({
+									items: [reviewUpdate, firstReviewUpdate],
+									page: {totalItems: 2, endCursor: null, startCursor: null, hasMoreTotalItems: false},
+								}),
+							);
+						}
+						return HttpResponse.json(
+							createPaginatedResponse({
+								items: [reviewUpdate, approveUpdate, created],
+								page: {totalItems: 3, endCursor: null, startCursor: null, hasMoreTotalItems: false},
+							}),
+						);
+					}),
+					mockGetElementInstanceEndpoint({
+						successResponse: new HttpResponse(null, {status: 500}),
+					}),
+				);
+				const search = page.getByRole('searchbox', {name: 'Search variables by name'});
+				const documents = page.getByRole(documentsRole, {name: 'Documents', exact: true});
+				const history = page.getByRole('button', {name: 'View history of order'});
+
+				await openVariables('?enableVariableHistory=true');
+				await search.fill('ord');
+				await documents.click();
+				await history.click();
+				await page.getByRole('button', {name: 'review-task'}).click();
+				await page.getByRole('button', {name: 'Show only changes at review-task'}).click();
+				await expectAfterRetries(page.getByRole('button', {name: 'Try again'}));
+				await page.getByRole('button', {name: 'Try again'}).click();
+				const removeFilter = page.getByRole('button', {name: /Remove filter:/});
+				await expect(removeFilter).toBeVisible();
+				await removeFilter.click();
+				await expect(page.getByRole('button', {name: /Remove filter:/})).toHaveCount(0);
+				await expect(page.getByRole('button', {name: 'View history of order'})).toHaveCount(0);
+				await page.getByRole('button', {name: 'Back to variables'}).click();
+
+				await expect(history).toBeFocused();
+				await expect(search).toHaveValue('ord');
+				await expect(documents).toHaveAttribute(selectedAttribute, 'true');
+			},
+		);
+
+		historyTest(
+			'should preview collapsed subprocess history rows and restore the originating plane on back',
+			async ({network, openVariables, page}) => {
+				network.use(
+					mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(collapsedSubprocessXml)}),
+					mockGetElementInstanceEndpoint({
+						successResponse: HttpResponse.json(collapsedSubprocessElementInstance),
+					}),
+					historyPage([
+						collapsedSubprocessUpdate,
+						{...updated, elementId: 'subProcess_endEvent', elementInstanceKey: '900112'},
+						created,
+					]),
+				);
+				const historyButton = page.getByRole('button', {name: 'View history of order'});
+				const historyTable = page.getByRole('table', {name: 'Changes of order'});
+				const historyElementButton = historyTable.getByRole('button', {name: 'fill form', exact: true});
+				const collapsedPlanePreview = page.locator(
+					'.djs-element.op-history-preview:visible[data-element-id="subProcess_endEvent"]',
+				);
+				const childPlanePreview = page.locator(
+					'.djs-element.op-history-preview:visible[data-element-id="Activity_04hk2q7"]',
+				);
+				const outerElement = page.locator('.djs-shape[data-element-id="subProcess_endEvent"]');
+				const innerElement = page.locator('.djs-shape[data-element-id="Activity_04hk2q7"]');
+
+				await openVariables('?enableVariableHistory=true');
+				await expect(outerElement).toBeVisible();
+				await expect(innerElement).not.toBeVisible();
+
+				await historyButton.click();
+				await historyElementButton.hover();
+				await expect(collapsedPlanePreview).toBeVisible();
+				await historyElementButton.focus();
+				await expect(collapsedPlanePreview).toBeVisible();
+
+				await historyElementButton.click();
+				await expect(page).toHaveURL(/(?:[?&])elementInstanceKey=(?:%22)?900111(?:%22)?(?:&|$)/);
+				await expect(innerElement).toBeVisible();
+				await historyElementButton.hover();
+				await expect(childPlanePreview).toBeVisible();
+				await historyElementButton.focus();
+				await expect(childPlanePreview).toBeVisible();
+
+				const heading = page.getByRole('heading', {name: 'History of order'});
+				const parentButton = historyTable.getByRole('button', {name: 'submit application', exact: true});
+				await parentButton.hover();
+				await expect(collapsedPlanePreview).toBeVisible();
+				await expect(historyElementButton).toBeFocused();
+				await expect(page).toHaveURL(/(?:[?&])elementInstanceKey=(?:%22)?900111(?:%22)?(?:&|$)/);
+				await heading.hover();
+				await expect(innerElement).toBeVisible();
+				await parentButton.focus();
+				await expect(collapsedPlanePreview).toBeVisible();
+				await heading.focus();
+				await expect(innerElement).toBeVisible();
+
+				await page.getByRole('button', {name: 'Back to variables'}).click();
+				await expect(historyButton).toBeFocused();
+				await expect(outerElement).toBeVisible();
+				await expect(innerElement).not.toBeVisible();
+			},
+		);
+
+		historyTest(
 			'should retain the visible order and keyboard focus when sorting fails',
-			async ({network, openHistory, page}) => {
+			async ({expectAfterRetries, network, openHistory, page}) => {
 				await openHistory();
 				const table = page.getByRole('table', {name: 'Changes of order'});
 				const firstChange = table.getByRole('row').nth(1);
@@ -153,9 +337,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 				const sort = table.getByRole('button', {name: 'Sort by time, currently latest first'});
 				await sort.click();
 
-				await expect(page.getByText("Couldn't sort the changes. Showing the previous order.")).toBeVisible({
-					timeout: 20_000,
-				});
+				await expectAfterRetries(page.getByText("Couldn't sort the changes. Showing the previous order."));
 				await expect(sort).toBeFocused();
 				await expect(firstChange).toContainText('Variables set');
 				network.use(historyPage([created, updated]));
@@ -168,7 +350,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 
 		historyTest(
 			'should resolve the predecessor from the next page boundary after a terminal sort failure',
-			async ({network, openHistory, page}) => {
+			async ({expectAfterRetries, network, openHistory, page}) => {
 				await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
 				const oldest: VariableHistoryItem = {
 					...updated,
@@ -218,12 +400,10 @@ for (const [view, documentsRole, selectedAttribute] of [
 				const table = page.getByRole('table', {name: 'Changes of order'});
 				network.use(boundaryLookupFailure);
 				await table.getByRole('button', {name: 'Sort by time, currently latest first'}).click();
-				await expect(page.getByText("Couldn't sort the changes. Showing the previous order.")).toBeVisible({
-					timeout: 20_000,
-				});
+				await expectAfterRetries(page.getByText("Couldn't sort the changes. Showing the previous order."));
 				const newestRow = table.getByRole('row').filter({hasText: '{"amount":9007199254740993}'}).first();
 				await newestRow.getByRole('button', {name: 'Expand change'}).click();
-				await expect(table.getByText("Couldn't load this change")).toBeVisible({timeout: 20_000});
+				await expectAfterRetries(table.getByText("Couldn't load this change"));
 				network.use(boundaryLookupSuccess);
 				await table
 					.getByRole('row')
@@ -247,6 +427,131 @@ for (const [view, documentsRole, selectedAttribute] of [
 				await expect
 					.poll(() => page.evaluate(() => navigator.clipboard.readText()))
 					.toBe('{"amount":9007199254740993}');
+			},
+		);
+
+		historyTest(
+			'should resolve previous value from unfiltered history when viewing an element-filtered list',
+			async ({network, openVariables, page}) => {
+				await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+				const filteredVariable = createVariable({
+					variableKey: '9011',
+					name: 'order-filtered',
+					value: reviewUpdate.value,
+					scopeKey: PROCESS_INSTANCE_ID,
+					processInstanceKey: PROCESS_INSTANCE_ID,
+				});
+				const filteredFirstReviewUpdate = {
+					...firstReviewUpdate,
+					variableHistoryItemKey: '143',
+					variableKey: filteredVariable.variableKey,
+					name: filteredVariable.name,
+				};
+				const filteredApproveUpdate = {
+					...approveUpdate,
+					variableHistoryItemKey: '144',
+					variableKey: filteredVariable.variableKey,
+					name: filteredVariable.name,
+				};
+				const filteredReviewUpdate = {
+					...reviewUpdate,
+					variableHistoryItemKey: '145',
+					variableKey: filteredVariable.variableKey,
+					name: filteredVariable.name,
+				};
+				const parentInput: VariableHistoryItem = {
+					...created,
+					variableKey: filteredVariable.variableKey,
+					variableHistoryItemKey: '142',
+					name: filteredVariable.name,
+					elementId: 'review-task',
+					elementInstanceKey: '2251799813685900',
+					variableOperationType: 'CALL_ACTIVITY_INPUT',
+					value: '"copied from parent"',
+				};
+				const changes = [filteredReviewUpdate, filteredApproveUpdate, filteredFirstReviewUpdate, parentInput];
+				const requestSchema = z.object({
+					filter: z
+						.object({
+							variableKey: z.literal(filteredVariable.variableKey),
+							elementId: z.string().optional(),
+							variableHistoryItemKey: z.string().optional(),
+							variableOperationType: z.object({$neq: z.literal('CALL_ACTIVITY_INPUT')}).optional(),
+						})
+						.strict(),
+					sort: z.tuple([z.object({field: z.literal('variableHistoryItemKey'), order: z.enum(['ASC', 'DESC'])})]),
+					page: z.object({after: z.string().optional(), limit: z.number()}),
+				});
+				const cursorFor = (item: VariableHistoryItem) => `issued-cursor-${item.variableHistoryItemKey}`;
+				network.use(
+					mockQueryVariablesEndpoint({
+						successResponse: HttpResponse.json(createPaginatedResponse({items: [filteredVariable]})),
+					}),
+					mockGetVariableEndpoint({successResponse: HttpResponse.json(filteredVariable)}),
+					http.post('*/v2/variables/history/search', async ({request}) => {
+						const parsed = requestSchema.safeParse(await request.json());
+						if (!parsed.success) {
+							return HttpResponse.json({message: 'Unexpected history query'}, {status: 400});
+						}
+						const query = parsed.data;
+						const {
+							filter,
+							page: {after, limit},
+						} = query;
+						if (new URL(request.url).searchParams.get('truncateValues') !== String(after === undefined)) {
+							return HttpResponse.json({message: 'Unexpected value projection'}, {status: 400});
+						}
+						const matches = changes.filter(
+							(item) =>
+								(filter.elementId === undefined || item.elementId === filter.elementId) &&
+								(filter.variableHistoryItemKey === undefined ||
+									item.variableHistoryItemKey === filter.variableHistoryItemKey) &&
+								(filter.variableOperationType === undefined ||
+									item.variableOperationType !== filter.variableOperationType.$neq),
+						);
+						if (query.sort[0].order === 'ASC') matches.reverse();
+						const offset = after === undefined ? 0 : matches.findIndex((item) => cursorFor(item) === after) + 1;
+						if (after !== undefined && offset === 0) {
+							return HttpResponse.json({message: 'Unknown cursor'}, {status: 400});
+						}
+						const items = matches.slice(offset, offset + limit);
+						const last = items.at(-1);
+						return HttpResponse.json(
+							createPaginatedResponse({
+								items,
+								page: {
+									totalItems: matches.length,
+									startCursor: null,
+									endCursor: last ? cursorFor(last) : null,
+									hasMoreTotalItems: false,
+								},
+							}),
+						);
+					}),
+				);
+				await openVariables(
+					`?enableVariableHistory=true&variableHistory=${filteredVariable.variableKey}&variableHistoryElementId=review-task`,
+				);
+
+				const table = page.getByRole('table', {name: 'Changes of order-filtered', exact: true});
+				await expect(page.getByRole('button', {name: 'Remove filter: review-task'})).toBeVisible();
+				await expect(page.getByText('2 of 2 changes', {exact: true})).toBeVisible();
+				await expect(table.getByText(parentInput.value, {exact: true})).toHaveCount(0);
+				await expect(table.getByRole('button', {name: 'Collapse change'})).toHaveCount(0);
+				const filteredRow = table.getByRole('row').filter({hasText: filteredReviewUpdate.value}).first();
+				await filteredRow.getByRole('button', {name: 'Expand change'}).click();
+				const detailsRow = table.getByRole('row').filter({hasText: 'Previous value'}).first();
+				await expect(detailsRow).toContainText(filteredApproveUpdate.value);
+				await expect(detailsRow).toContainText(filteredReviewUpdate.value);
+				await expect(detailsRow).not.toContainText(filteredFirstReviewUpdate.value);
+				await expect(detailsRow.getByText('Not recorded')).toHaveCount(0);
+				await filteredRow.getByRole('button', {name: 'Collapse change'}).click();
+				await table
+					.getByRole('row')
+					.filter({hasText: filteredFirstReviewUpdate.value})
+					.getByRole('button', {name: 'Expand change'})
+					.click();
+				await expect(detailsRow).toContainText(parentInput.value);
 			},
 		);
 

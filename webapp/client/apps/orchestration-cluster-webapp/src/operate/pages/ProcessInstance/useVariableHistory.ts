@@ -21,10 +21,23 @@ import {variableHistoryQuery, variableScopeElementInstanceQuery} from './variabl
 import {useVariableHistoryContext} from './useVariableHistoryContext';
 
 function useVariableHistory(variableKey: string) {
-	const {setExpandedRows, scrollPositionRef} = useVariableHistoryContext();
+	const {setExpandedRows, scrollPositionRef, origin, clearPreview} = useVariableHistoryContext();
 	const {t} = useTranslation();
 	const navigate = useNavigate();
 	const {processInstanceId, processInstance, search} = useProcessInstancePage();
+	const {variableHistoryElementId, variableHistoryElementInstanceKey, elementId: selectedElementId} = search;
+	const selectedElementInstanceKey = search.elementInstanceKey;
+	const hasElementFilter = variableHistoryElementId !== undefined || variableHistoryElementInstanceKey !== undefined;
+	const elementFilter =
+		variableHistoryElementInstanceKey !== undefined
+			? {elementInstanceKey: variableHistoryElementInstanceKey}
+			: variableHistoryElementId !== undefined
+				? {elementId: variableHistoryElementId}
+				: {};
+	const isSelectionFiltered =
+		selectedElementInstanceKey === undefined
+			? variableHistoryElementInstanceKey === undefined && variableHistoryElementId === selectedElementId
+			: variableHistoryElementInstanceKey === selectedElementInstanceKey;
 	const order = search.variableHistorySort ?? 'DESC';
 	const isPolling = isInstanceRunning(processInstance);
 	const variable = useQuery({...variableQuery(variableKey), refetchInterval: isPolling ? POLLING_INTERVAL_MS : false});
@@ -33,15 +46,17 @@ function useVariableHistory(variableKey: string) {
 	const scopeKey = currentVariable?.scopeKey ?? null;
 	const isGlobal = scopeKey === processInstanceId;
 	const scopeElementInstance = useQuery(variableScopeElementInstanceQuery(isGlobal ? null : scopeKey));
+	const filterElementInstance = useQuery(variableScopeElementInstanceQuery(variableHistoryElementInstanceKey ?? null));
 	const {data: diagram} = useDiagramXml(processInstance.processDefinitionKey);
 	const history = useInfiniteQuery(
-		variableHistoryQuery({processInstanceKey: processInstanceId, variableKey, order, isPolling}),
+		variableHistoryQuery({processInstanceKey: processInstanceId, variableKey, elementFilter, order, isPolling}),
 	);
 	const oppositeOrder = order === 'DESC' ? 'ASC' : 'DESC';
 	const previousOrder = useInfiniteQuery({
 		...variableHistoryQuery({
 			processInstanceKey: processInstanceId,
 			variableKey,
+			elementFilter,
 			order: oppositeOrder,
 			isPolling: false,
 		}),
@@ -65,6 +80,14 @@ function useVariableHistory(variableKey: string) {
 		[businessObjects],
 	);
 	const scopeElementId = scopeElementInstance.data?.elementId;
+	const filterLabel =
+		variableHistoryElementInstanceKey !== undefined
+			? filterElementInstance.data === undefined
+				? variableHistoryElementInstanceKey
+				: resolveElementName(filterElementInstance.data.elementId)
+			: variableHistoryElementId === undefined
+				? null
+				: resolveElementName(variableHistoryElementId);
 
 	return {
 		name: currentVariable?.name ?? items[0]?.name ?? '',
@@ -114,6 +137,32 @@ function useVariableHistory(variableKey: string) {
 			});
 		},
 		items,
+		hasElementFilter,
+		filterLabel,
+		selectionLabel:
+			selectedElementId === undefined || isSelectionFiltered ? null : resolveElementName(selectedElementId),
+		filterBySelection: () => {
+			if (selectedElementId !== undefined) {
+				void navigate({
+					to: '.',
+					search: (current) => ({
+						...current,
+						variableHistoryElementId: selectedElementInstanceKey === undefined ? selectedElementId : undefined,
+						variableHistoryElementInstanceKey: selectedElementInstanceKey,
+					}),
+				});
+			}
+		},
+		removeFilter: () =>
+			void navigate({
+				to: '.',
+				search: (current) => ({
+					...current,
+					variableHistoryElementId: undefined,
+					variableHistoryElementInstanceKey: undefined,
+				}),
+			}),
+		businessObjects,
 		resolveElementName,
 		isLoading: data === undefined && history.isLoading,
 		isForbidden,
@@ -141,12 +190,17 @@ function useVariableHistory(variableKey: string) {
 		back: () => {
 			setExpandedRows(null);
 			scrollPositionRef.current = null;
+			clearPreview();
+			const originSelection = origin?.variableKey === variableKey ? origin.selection : {};
 			void navigate({
 				to: '.',
 				search: (current) => ({
 					...current,
 					variableHistory: undefined,
 					variableHistorySort: undefined,
+					variableHistoryElementId: undefined,
+					variableHistoryElementInstanceKey: undefined,
+					...originSelection,
 				}),
 			});
 		},

@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {expect, test as base} from '@playwright/test';
+import {expect, test as base, type Locator} from '@playwright/test';
 import {defineNetworkFixture, type NetworkFixture} from '@msw/playwright';
 import type {AnyHandler} from 'msw';
 import {HttpNetworkFrame} from 'msw/experimental';
@@ -56,6 +56,7 @@ type Fixtures = {
 	isProcessInstanceHelperHidden: boolean;
 	network: NetworkFixture;
 	makeAxeBuilder: () => AxeBuilder;
+	expectAfterRetries: (locator: Locator) => Promise<void>;
 	loginPage: LoginPage;
 	tasklistLoginPage: TasklistLoginPage;
 	tasklistIndexPage: TasklistIndexPage;
@@ -102,6 +103,15 @@ const test = base.extend<Fixtures>({
 		// TODO: drop the exclusion once https://github.com/camunda/design-system/issues/1114 is fixed
 		const makeAxeBuilder = () => new AxeBuilder({page}).exclude('[data-slot="user-menu-trigger"]');
 		await use(makeAxeBuilder);
+	},
+	expectAfterRetries: async ({page}, use) => {
+		await page.clock.install();
+		await use(async (locator) => {
+			await expect(async () => {
+				await page.clock.fastForward(5000);
+				await expect(locator).toBeVisible({timeout: 250});
+			}).toPass();
+		});
 	},
 	loginPage: async ({page}, use) => {
 		await use(new LoginPage(page));

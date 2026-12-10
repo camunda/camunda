@@ -13,12 +13,12 @@ import {Braces} from '@camunda/design-system/icons';
 import {useProcessInstanceElementSelection} from '../useProcessInstanceElementSelection';
 import {useProcessInstancePage} from '../useProcessInstancePage';
 import {useProcessInstanceModification} from '../useProcessInstanceModification';
-import {useVariableScope} from '../useVariableScope';
 import {variablesQuery} from '../variables.queries';
 import {VariablesError} from './VariablesError';
 import {VariablesForm} from './VariablesForm';
 import {VariableHistory} from './VariableHistory';
 import {VariableHistoryPanel} from '../VariableHistoryPanel';
+import {useVariableListScope} from '../useVariableListScope';
 
 const CenteredMessage: React.FC<{heading: string; description: string}> = ({heading, description}) => (
 	<div className="flex h-full items-center justify-center">
@@ -31,12 +31,13 @@ const VariablesList: React.FC = () => {
 	const {processInstanceId} = useProcessInstancePage();
 	const {isFetchingElementError, refetchElement} = useProcessInstanceElementSelection();
 	const {isModificationModeEnabled} = useProcessInstanceModification();
-	const {scopeKey, isPlaceholder, hasNoContent, hasMultipleInstances, canQuery} = useVariableScope();
+	const {scopeKey, isPlaceholder, hasNoContent, hasMultipleInstances, canQuery, ignoreElementSelectionError} =
+		useVariableListScope();
 	const {data, error, isError, isLoading, refetch} = useInfiniteQuery(
 		variablesQuery({processInstanceKey: processInstanceId, scopeKey: canQuery ? scopeKey : null}),
 	);
 
-	if ((canQuery && isError) || isFetchingElementError) {
+	if ((canQuery && isError) || (isFetchingElementError && !ignoreElementSelectionError)) {
 		return (
 			<VariablesError error={error} onRetry={() => void (isFetchingElementError ? refetchElement() : refetch())} />
 		);
@@ -73,7 +74,7 @@ const VariablesList: React.FC = () => {
 		);
 	}
 
-	const isPending = scopeKey === null || isLoading || data === undefined;
+	const isPending = isLoading || data === undefined;
 
 	return (
 		<div className="relative flex h-full flex-col">

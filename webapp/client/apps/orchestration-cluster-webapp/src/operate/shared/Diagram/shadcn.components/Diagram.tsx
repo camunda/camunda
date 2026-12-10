@@ -61,6 +61,7 @@ type Props = {
 	hasOuterBorderOnSelection?: boolean;
 	onElementDoubleClick?: OnElementDoubleClick;
 	customElementClasses?: [elementId: string, className: string][];
+	historyPreviewElementId?: string | null;
 	download?: {xml: string; filename: string};
 	onRenderError?: (error: unknown) => void;
 	ariaLabel?: string;
@@ -146,6 +147,7 @@ function Diagram({
 	hasOuterBorderOnSelection = true,
 	onElementDoubleClick,
 	customElementClasses,
+	historyPreviewElementId,
 	download,
 	onRenderError,
 	ariaLabel,
@@ -484,6 +486,7 @@ function Diagram({
 					nonSelectableNodeTooltipText,
 					hasOuterBorderOnSelection,
 					customElementClasses,
+					historyPreviewElementId,
 				});
 			} catch (error) {
 				// A failed import leaves the viewer holding the broken XML, so every render after it needs a fresh viewer.
@@ -517,6 +520,7 @@ function Diagram({
 		resetMinimap,
 		customElementClasses,
 		acquireViewer,
+		historyPreviewElementId,
 	]);
 
 	useLayoutEffect(() => {

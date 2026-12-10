@@ -13,20 +13,21 @@ import {EmptyMessage} from '#/operate/shared/EmptyMessage/EmptyMessage';
 import {useProcessInstanceElementSelection} from './useProcessInstanceElementSelection';
 import {useProcessInstancePage} from './useProcessInstancePage';
 import {useProcessInstanceModification} from './useProcessInstanceModification';
-import {useVariableScope} from './useVariableScope';
 import {variablesQuery} from './variables.queries';
 import {VariablesError} from './VariablesError';
 import {VariablesForm} from './VariablesForm';
 import {VariableHistory} from './VariableHistory';
 import {VariableHistoryPanel} from './VariableHistoryPanel';
 import {Content, EmptyMessageContainer} from './variables.styled';
+import {useVariableListScope} from './useVariableListScope';
 
 const VariablesList: React.FC = () => {
 	const {t} = useTranslation();
 	const {processInstanceId} = useProcessInstancePage();
 	const {isFetchingElementError} = useProcessInstanceElementSelection();
 	const {isModificationModeEnabled} = useProcessInstanceModification();
-	const {scopeKey, isPlaceholder, hasNoContent, hasMultipleInstances, canQuery} = useVariableScope();
+	const {scopeKey, isPlaceholder, hasNoContent, hasMultipleInstances, canQuery, ignoreElementSelectionError} =
+		useVariableListScope();
 	const {data, error, isError, isLoading} = useInfiniteQuery(
 		variablesQuery({processInstanceKey: processInstanceId, scopeKey: canQuery ? scopeKey : null}),
 	);
@@ -37,7 +38,7 @@ const VariablesList: React.FC = () => {
 		</EmptyMessageContainer>
 	);
 
-	if ((canQuery && isError) || isFetchingElementError) {
+	if ((canQuery && isError) || (isFetchingElementError && !ignoreElementSelectionError)) {
 		return <VariablesError error={error} />;
 	}
 
@@ -63,7 +64,7 @@ const VariablesList: React.FC = () => {
 		);
 	}
 
-	const isPending = scopeKey === null || isLoading || data === undefined;
+	const isPending = isLoading || data === undefined;
 
 	return (
 		<Content>

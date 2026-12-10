@@ -46,6 +46,7 @@ type RenderOptions = {
 	nonSelectableNodeTooltipText?: string;
 	hasOuterBorderOnSelection: boolean;
 	customElementClasses?: [elementId: string, className: string][];
+	historyPreviewElementId?: string | null;
 };
 
 function deepEqual(a: unknown, b: unknown): boolean {
@@ -82,6 +83,8 @@ class BpmnJS {
 	#overlaysData: OverlayData[] = [];
 	#hasOuterBorderOnSelection = false;
 	#rootElement?: BpmnElement;
+	#historyPlanes?: {origin: BpmnElement; base: BpmnElement; restoreOnClose: boolean};
+	#switchingHistoryRoot = false;
 	#customElementClasses: [elementId: string, className: string][] = [];
 	#overlaysByType = new Map<string, OverlayEntry[]>();
 
@@ -117,6 +120,7 @@ class BpmnJS {
 		this.#hasOuterBorderOnSelection = false;
 		this.#customElementClasses = [];
 		this.#rootElement = undefined;
+		this.#historyPlanes = undefined;
 		this.#overlaysByType.clear();
 		this.onOverlayChange?.([]);
 
@@ -144,6 +148,7 @@ class BpmnJS {
 			nonSelectableNodeTooltipText,
 			hasOuterBorderOnSelection,
 			customElementClasses: unfilteredCustomElementClasses = [],
+			historyPreviewElementId,
 		} = options;
 
 		if (this.#navigatedViewer === null) {
@@ -165,6 +170,13 @@ class BpmnJS {
 
 		if (this.#rootElement === undefined) {
 			return;
+		}
+		if (historyPreviewElementId !== undefined) {
+			this.#historyPlanes ??= {origin: this.#rootElement, base: this.#rootElement, restoreOnClose: false};
+		} else if (this.#historyPlanes !== undefined) {
+			const {origin, base, restoreOnClose} = this.#historyPlanes;
+			this.#historyPlanes = undefined;
+			this.#showHistoryRoot(restoreOnClose && !selectedElementIds?.length ? origin : base);
 		}
 
 		if (!deepEqual(this.#selectableElements, selectableElements)) {
@@ -216,7 +228,11 @@ class BpmnJS {
 
 					if (canvas !== undefined) {
 						const selectedElementIdRootElement = canvas.findRoot(elementId);
-						if (
+						if (selectedElementIdRootElement !== undefined && this.#historyPlanes !== undefined) {
+							this.#historyPlanes.restoreOnClose ||= selectedElementIdRootElement !== this.#historyPlanes.base;
+							this.#historyPlanes.base = selectedElementIdRootElement;
+							this.#showHistoryRoot(selectedElementIdRootElement);
+						} else if (
 							selectedElementIdRootElement !== undefined &&
 							this.#rootElement?.id !== selectedElementIdRootElement.id
 						) {
@@ -250,6 +266,10 @@ class BpmnJS {
 			this.#highlightedElementIds = highlightedElementIds;
 		}
 
+		const preview = this.#visibleHistoryPreview(historyPreviewElementId);
+		if (preview !== undefined) {
+			customElementClasses.push([preview, 'op-history-preview']);
+		}
 		if (!deepEqual(this.#customElementClasses, customElementClasses)) {
 			this.#customElementClasses.forEach(([elementId, className]) => {
 				this.#removeMarker(elementId, className);
@@ -422,9 +442,49 @@ class BpmnJS {
 		}
 	};
 
+	#showHistoryRoot(root: BpmnElement) {
+		const canvas = this.#navigatedViewer?.get('canvas');
+		if (canvas === undefined || canvas.getRootElement() === root) {
+			return;
+		}
+		this.#switchingHistoryRoot = true;
+		try {
+			canvas.setRootElement(root);
+		} finally {
+			this.#switchingHistoryRoot = false;
+		}
+	}
+
+	#visibleHistoryPreview(id: string | null | undefined) {
+		const planes = this.#historyPlanes;
+		const canvas = this.#navigatedViewer?.get('canvas');
+		const registry = this.#navigatedViewer?.get('elementRegistry');
+		if (planes === undefined || canvas === undefined || registry === undefined) {
+			return undefined;
+		}
+		const target = id === null || id === undefined ? undefined : registry.get(id);
+		for (let model = target?.businessObject; model?.id; model = model.$parent) {
+			const shape = registry.get(model.id);
+			if (shape?.parent && canvas.findRoot(shape.id) === planes.base) {
+				this.#showHistoryRoot(planes.base);
+				return shape.id;
+			}
+		}
+		const targetRoot = target && canvas.findRoot(target.id);
+		if (targetRoot !== undefined) {
+			this.#showHistoryRoot(targetRoot);
+			return target?.id;
+		}
+		this.#showHistoryRoot(planes.base);
+		return undefined;
+	}
+
 	#handleRootChange = () => {
 		this.#rootElement = this.#navigatedViewer?.get('canvas')?.getRootElement();
-		if (this.#rootElement !== undefined) {
+		if (this.#rootElement !== undefined && !this.#switchingHistoryRoot) {
+			if (this.#historyPlanes !== undefined) {
+				this.#historyPlanes = {origin: this.#rootElement, base: this.#rootElement, restoreOnClose: false};
+			}
 			this.onRootChange?.(this.#rootElement.businessObject.id);
 		}
 	};

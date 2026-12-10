@@ -8,13 +8,16 @@
 
 import {useCallback, useMemo} from 'react';
 import {useTranslation} from 'react-i18next';
-import {DataTable, EmptyState, type DataTableColumn} from '@camunda/design-system';
+import {Button, DataTable, EmptyState, type DataTableColumn} from '@camunda/design-system';
 import {History} from '@camunda/design-system/icons';
 import type {QuerySortOrder, VariableHistoryItem} from '@camunda/camunda-api-zod-schemas/8.11';
+import type {BusinessObjects} from 'bpmn-js/lib/NavigatedViewer';
 import {formatTimestamp} from '#/operate/shared/utils/formatTimestamp';
 import {getVariableHistoryActor} from '../getVariableHistoryActor';
 import {getVariableOperationLabel} from '../getVariableOperationLabel';
+import {getVariableHistoryElementId} from '../getVariableHistoryElementId';
 import {VariableHistoryEntryDetails} from './VariableHistoryEntryDetails';
+import {VariableHistoryElement} from './VariableHistoryElement';
 
 type Props = {
 	variableName: string;
@@ -22,11 +25,15 @@ type Props = {
 	order: QuerySortOrder;
 	nextPageCursor: string | null;
 	isPlaceholderData: boolean;
+	hasElementFilter: boolean;
 	sortLabel: string;
 	isLoading: boolean;
 	hasNextPage: boolean;
 	isFetchingNextPage: boolean;
+	filterLabel: string | null;
+	businessObjects?: BusinessObjects;
 	resolveElementName: (elementId: string) => string;
+	onRemoveFilter: () => void;
 	onSort: () => void;
 	onLoadNext: () => void;
 };
@@ -37,11 +44,15 @@ const VariableHistoryTable: React.FC<Props> = ({
 	order,
 	nextPageCursor,
 	isPlaceholderData,
+	hasElementFilter,
 	sortLabel,
 	isLoading,
 	hasNextPage,
 	isFetchingNextPage,
+	filterLabel,
+	businessObjects,
 	resolveElementName,
+	onRemoveFilter,
 	onSort,
 	onLoadNext,
 }) => {
@@ -51,7 +62,13 @@ const VariableHistoryTable: React.FC<Props> = ({
 			{
 				id: 'element',
 				header: t('operate.processInstance.variableHistory.columns.element'),
-				cell: ({row}) => <span className="text-sm wrap-anywhere">{row.original.elementId ?? '—'}</span>,
+				cell: ({row}) => (
+					<VariableHistoryElement
+						elementId={getVariableHistoryElementId(row.original)}
+						elementInstanceKey={row.original.elementInstanceKey}
+						businessObjects={businessObjects}
+					/>
+				),
 			},
 			{
 				id: 'actor',
@@ -104,7 +121,7 @@ const VariableHistoryTable: React.FC<Props> = ({
 				},
 			},
 		],
-		[t, sortLabel, resolveElementName],
+		[t, sortLabel, businessObjects, resolveElementName],
 	);
 	const expansion = useCallback(
 		(item: VariableHistoryItem) => (
@@ -114,10 +131,11 @@ const VariableHistoryTable: React.FC<Props> = ({
 				order={order}
 				nextPageCursor={nextPageCursor}
 				isPlaceholderData={isPlaceholderData}
+				hasElementFilter={hasElementFilter}
 				resolveElementName={resolveElementName}
 			/>
 		),
-		[items, order, nextPageCursor, isPlaceholderData, resolveElementName],
+		[items, order, nextPageCursor, isPlaceholderData, hasElementFilter, resolveElementName],
 	);
 
 	return (
@@ -136,13 +154,27 @@ const VariableHistoryTable: React.FC<Props> = ({
 			sorting={{manual: true, sortState: [{id: 'time', desc: order === 'DESC'}], onSortingChange: onSort}}
 			infiniteScroll={{root: 'self', hasNextPage, isFetchingNextPage, onLoadNext}}
 			emptyState={
-				<EmptyState
-					size="sm"
-					headingLevel={4}
-					icon={<History aria-hidden />}
-					heading={t('operate.processInstance.variableHistory.emptyHeading')}
-					description={t('operate.processInstance.variableHistory.emptyDescription')}
-				/>
+				filterLabel === null ? (
+					<EmptyState
+						size="sm"
+						headingLevel={4}
+						icon={<History aria-hidden />}
+						heading={t('operate.processInstance.variableHistory.emptyHeading')}
+						description={t('operate.processInstance.variableHistory.emptyDescription')}
+					/>
+				) : (
+					<EmptyState
+						size="sm"
+						headingLevel={4}
+						icon={<History aria-hidden />}
+						heading={t('operate.processInstance.variableHistory.emptyFiltered', {element: filterLabel})}
+						action={
+							<Button variant="secondary" size="sm" onClick={onRemoveFilter}>
+								{t('operate.processInstance.variableHistory.removeFilter')}
+							</Button>
+						}
+					/>
+				)
 			}
 		/>
 	);

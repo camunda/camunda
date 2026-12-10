@@ -10,7 +10,12 @@ import {useQuery} from '@tanstack/react-query';
 import type {QuerySortOrder, VariableHistoryItem} from '@camunda/camunda-api-zod-schemas/8.11';
 import {ForbiddenError} from '#/shared/errors';
 import type {VariableHistoryPreviousValue} from './VariableHistoryPreviousValue';
-import {previousVariableHistoryItemQuery, variableHistoryItemQuery} from './variableHistory.queries';
+import {useProcessInstancePage} from './useProcessInstancePage';
+import {
+	previousVariableHistoryItemQuery,
+	variableHistoryAnchorCursorQuery,
+	variableHistoryItemQuery,
+} from './variableHistory.queries';
 
 type Params = {
 	item: VariableHistoryItem;
@@ -18,28 +23,49 @@ type Params = {
 	order: QuerySortOrder;
 	nextPageCursor: string | null;
 	isPlaceholderData: boolean;
+	isElementFiltered: boolean;
 };
 
-function useVariableHistoryEntry({item, items, order, nextPageCursor, isPlaceholderData}: Params) {
+function useVariableHistoryEntry({item, items, order, nextPageCursor, isPlaceholderData, isElementFiltered}: Params) {
+	const {search} = useProcessInstancePage();
+	const hasElementFilterInSearch =
+		search.variableHistoryElementId !== undefined || search.variableHistoryElementInstanceKey !== undefined;
 	const index = items.findIndex(({variableHistoryItemKey}) => variableHistoryItemKey === item.variableHistoryItemKey);
 	const neighbourIndex = order === 'DESC' ? index + 1 : index - 1;
 	const neighbour = index === -1 || neighbourIndex < 0 ? undefined : items[neighbourIndex];
-	const needsSearch =
+	const needsBoundarySearch =
 		!isPlaceholderData && order === 'DESC' && index !== -1 && neighbour === undefined && nextPageCursor !== null;
+	const shouldResolveFromUnfiltered = (isElementFiltered || hasElementFilterInSearch) && !isPlaceholderData;
+	const anchorCursorSearch = useQuery(
+		variableHistoryAnchorCursorQuery({
+			variableHistoryItemKey: item.variableHistoryItemKey,
+			variableKey: item.variableKey,
+			resolve: shouldResolveFromUnfiltered,
+		}),
+	);
+	const isAnchorPending =
+		shouldResolveFromUnfiltered && !anchorCursorSearch.isError && anchorCursorSearch.data === undefined;
+	const previousCursor = isElementFiltered
+		? (anchorCursorSearch.data ?? null)
+		: needsBoundarySearch
+			? nextPageCursor
+			: null;
 	const previousSearch = useQuery(
 		previousVariableHistoryItemQuery({
 			variableHistoryItemKey: item.variableHistoryItemKey,
 			variableKey: item.variableKey,
-			after: needsSearch ? nextPageCursor : null,
+			after: previousCursor,
 		}),
 	);
 	const previousItem: VariableHistoryItem | null | undefined = isPlaceholderData
 		? undefined
-		: neighbour !== undefined
-			? neighbour
-			: needsSearch
-				? previousSearch.data
-				: null;
+		: isAnchorPending
+			? undefined
+			: !isElementFiltered && neighbour !== undefined
+				? neighbour
+				: previousCursor !== null
+					? previousSearch.data
+					: null;
 	const isCurrentTruncated = !isPlaceholderData && item.isTruncated;
 	const isPreviousTruncated = previousItem?.isTruncated ?? false;
 	const current = useQuery(variableHistoryItemQuery(isCurrentTruncated ? item.variableHistoryItemKey : null));
@@ -47,7 +73,8 @@ function useVariableHistoryEntry({item, items, order, nextPageCursor, isPlacehol
 		variableHistoryItemQuery(isPreviousTruncated ? (previousItem?.variableHistoryItemKey ?? null) : null),
 	);
 	const activeQueries = [
-		...(needsSearch ? [previousSearch] : []),
+		...(shouldResolveFromUnfiltered ? [anchorCursorSearch] : []),
+		...(previousCursor !== null ? [previousSearch] : []),
 		...(isCurrentTruncated ? [current] : []),
 		...(isPreviousTruncated ? [previous] : []),
 	];

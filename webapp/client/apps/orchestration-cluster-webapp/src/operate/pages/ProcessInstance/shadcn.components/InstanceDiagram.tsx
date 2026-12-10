@@ -31,6 +31,8 @@ import {useInstanceDiagramOverlays} from '../useInstanceDiagramOverlays';
 import {useProcessInstanceModification} from '../useProcessInstanceModification';
 import {useInstanceDiagramModification} from '../useInstanceDiagramModification';
 import {InstanceHistoryContext} from '../useInstanceHistory';
+import {useVariableHistoryDiagramPreview} from '../useVariableHistoryContext';
+import './variableHistoryPreview.css';
 import {InstanceDiagramOverlays} from './InstanceDiagramOverlays';
 import {anchorStateOverlaysToCorners} from '#/operate/shared/StateOverlay/shadcn.components/anchorStateOverlaysToCorners';
 import {ModificationDropdown} from './ModificationDropdown';
@@ -45,6 +47,7 @@ const InstanceDiagram: React.FC = () => {
 		state: modificationState,
 		dispatch: dispatchModification,
 	} = useProcessInstanceModification();
+	const historyPreviewElementId = useVariableHistoryDiagramPreview(isModificationModeEnabled);
 	const navigate = useNavigate();
 	const router = useRouter();
 	const queryClient = useQueryClient();
@@ -390,6 +393,7 @@ const InstanceDiagram: React.FC = () => {
 						highlightedSequenceFlows={highlightedSequenceFlows}
 						highlightedElementIds={highlightedElementIds}
 						customElementClasses={customElementClasses}
+						historyPreviewElementId={historyPreviewElementId}
 						onElementDoubleClick={(elementId) => void handleDrillDown(elementId)}
 						onRenderError={() => setFailedXml(diagram.xml)}
 					>
