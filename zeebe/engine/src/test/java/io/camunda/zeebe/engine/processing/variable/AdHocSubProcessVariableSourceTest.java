@@ -202,7 +202,7 @@ public final class AdHocSubProcessVariableSourceTest {
         .withResult(jobResultActivating("A", Map.of("x", 1)))
         .complete(WORKER);
 
-    // then the engine's command is not a client's activation
+    // then the variable names the job completion of the ad-hoc sub-process
     final var variable = createdVariable(processInstanceKey, "x");
     assertThat(variable.getValue().getScopeKey())
         .isEqualTo(innerInstanceKeyOf(processInstanceKey, "A"));
