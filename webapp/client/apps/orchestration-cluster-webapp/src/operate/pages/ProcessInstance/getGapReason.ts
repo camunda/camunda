@@ -15,6 +15,7 @@ function getGapReason(
 	t: TFunction,
 	language: string,
 	configuration: GetSystemConfigurationResponseBody['variableHistory'],
+	resolvedLanguage?: string,
 ): string {
 	const unrecordedSources = SOURCES.filter((source) => configuration?.[source] === false);
 
@@ -22,7 +23,7 @@ function getGapReason(
 		return t('operate.processInstance.variableHistory.gapReasonNoSourceNamed');
 	}
 
-	const sources = new Intl.ListFormat(language, {type: 'conjunction'}).format(
+	const sources = new Intl.ListFormat(resolvedLanguage ?? language, {type: 'conjunction'}).format(
 		unrecordedSources.map((source) => t(`operate.processInstance.variableHistory.sources.${source}`)),
 	);
 
