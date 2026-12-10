@@ -65,6 +65,9 @@ public enum VariableOperationType {
   /**
    * A job completion. This includes job-based script and business rule tasks, and the job result of
    * an ad-hoc sub-process.
+   *
+   * <p>For an ad-hoc sub-process job, the causing element is the ad-hoc sub-process. This holds for
+   * the job variables and for the variables of the activities that the job result activates.
    */
   JOB_COMPLETION,
 
@@ -88,8 +91,8 @@ public enum VariableOperationType {
    * listener. The causing element is the element that owns the listener. For a {@code beforeAll}
    * listener, that is the multi-instance body.
    *
-   * <p>If a suspension of the process instance delays the completion, the variables carry the
-   * identity of the request that resumes the instance.
+   * <p>If a suspension of the process instance delays the completion, the variables carry no
+   * identity, because the engine writes the buffered command without one.
    */
   EXECUTION_LISTENER_COMPLETION,
 

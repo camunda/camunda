@@ -55,9 +55,7 @@ public class AdHocSubProcessInstructionActivateProcessor
   private final ProcessState processState;
   private final CslAuthorizationCheck cslCheck;
   private final BpmnAdHocSubProcessBehavior bpmnAdHocSubProcessBehavior;
-  private final VariableSourceRecord activationSource =
-      new VariableSourceRecord().setType(VariableOperationType.AD_HOC_SUB_PROCESS_ACTIVATION);
-  private final VariableSourceRecord noSource = VariableSourceRecord.none();
+  private final VariableSourceRecord source = new VariableSourceRecord();
 
   public AdHocSubProcessInstructionActivateProcessor(
       final Writers writers,
@@ -197,13 +195,15 @@ public class AdHocSubProcessInstructionActivateProcessor
       final TypedRecord<AdHocSubProcessInstructionRecord> command,
       final ElementInstance adHocSubProcessInstance,
       final ExecutableAdHocSubProcess adHocSubProcess) {
-    if (command.isInternalCommand()) {
-      // The engine writes this command for the job result of an ad-hoc sub-process, so its
-      // variables are not a client's activation.
-      return noSource;
-    }
+    // JobCompleteProcessor writes this command for the job result of an ad-hoc sub-process. It is
+    // the only engine writer, and only a client's command carries request metadata.
+    final var type =
+        command.isInternalCommand()
+            ? VariableOperationType.JOB_COMPLETION
+            : VariableOperationType.AD_HOC_SUB_PROCESS_ACTIVATION;
     // The id buffer of the deployed element does not change while the variables are written.
-    return activationSource
+    return source
+        .setType(type)
         .setElementInstanceKey(adHocSubProcessInstance.getKey())
         .setElementId(adHocSubProcess.getId());
   }

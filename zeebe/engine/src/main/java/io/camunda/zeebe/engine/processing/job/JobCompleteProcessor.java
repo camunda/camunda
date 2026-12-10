@@ -42,6 +42,7 @@ import io.camunda.zeebe.protocol.impl.record.value.job.JobRecord;
 import io.camunda.zeebe.protocol.impl.record.value.job.JobResultActivateElement;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceBusinessIdRecord;
 import io.camunda.zeebe.protocol.impl.record.value.usertask.UserTaskRecord;
+import io.camunda.zeebe.protocol.impl.record.value.variable.VariableSourceRecord;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.intent.AdHocSubProcessInstructionIntent;
 import io.camunda.zeebe.protocol.record.intent.AgentHistoryIntent;
@@ -51,6 +52,7 @@ import io.camunda.zeebe.protocol.record.intent.UserTaskIntent;
 import io.camunda.zeebe.protocol.record.value.JobKind;
 import io.camunda.zeebe.protocol.record.value.JobListenerEventType;
 import io.camunda.zeebe.protocol.record.value.JobRecordValue.JobResultActivateElementValue;
+import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.stream.api.ProcessingSession;
 import io.camunda.zeebe.stream.api.records.TypedRecord;
 import io.camunda.zeebe.util.Either;
@@ -141,6 +143,8 @@ public final class JobCompleteProcessor
   private final AgentDefinitionBehavior agentDefinitionBehavior;
   private final VariableBehavior variableBehavior;
   private final ProcessInstanceBusinessIdAssignmentBehavior businessIdAssignmentBehavior;
+  private final VariableSourceRecord jobCompletionSource =
+      new VariableSourceRecord().setType(VariableOperationType.JOB_COMPLETION);
 
   private final StateWriter stateWriter;
   private final TypedCommandWriter commandWriter;
@@ -393,6 +397,8 @@ public final class JobCompleteProcessor
                       .setElementId(element.getElementId())
                       .setVariables(element.getVariablesBuffer()));
 
+      // The variables of this internal command get JOB_COMPLETION. Another engine writer of
+      // ACTIVATE needs its own type in the activate processor.
       commandWriter.appendFollowUpCommand(
           jobRecord.getElementInstanceKey(),
           AdHocSubProcessInstructionIntent.ACTIVATE,
@@ -423,13 +429,22 @@ public final class JobCompleteProcessor
           targetAdHocSubProcessInstanceValue.getStorageOrdinal(),
           targetAdHocSubProcessInstanceValue.getBpmnProcessIdBuffer(),
           targetAdHocSubProcessInstanceValue.getTenantId(),
-          completingJobRecord.getVariablesBuffer());
+          completingJobRecord.getVariablesBuffer(),
+          jobCompletionSourceOf(targetAdHocSubProcess));
     } catch (final ValidationException e) {
       throw new IllegalArgumentException(
           "Failed to propagate job variables to ad-hoc sub-process instance %d"
               .formatted(targetAdHocSubProcess.getKey()),
           e);
     }
+  }
+
+  private VariableSourceRecord jobCompletionSourceOf(final ElementInstance adHocSubProcess) {
+    // The element instance is a copy of the state, so its id buffer does not change while the
+    // variables are written. The job record is a shared state value and has no stable buffer.
+    return jobCompletionSource
+        .setElementInstanceKey(adHocSubProcess.getKey())
+        .setElementId(adHocSubProcess.getValue().getElementIdBuffer());
   }
 
   private Either<Rejection, JobRecord>

@@ -21,6 +21,7 @@ import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.VariableIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
+import io.camunda.zeebe.protocol.record.value.JobBatchRecordValue;
 import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.protocol.record.value.VariableRecordValue;
 import io.camunda.zeebe.test.util.Strings;
@@ -28,7 +29,6 @@ import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.function.Consumer;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.assertj.core.groups.Tuple;
@@ -40,7 +40,8 @@ import org.junit.Test;
  * Checks the source of the variables that activate the activities of an ad-hoc sub-process. A
  * client decides the value of its variables, so their source names the activation and the ad-hoc
  * sub-process that it addresses. The engine writes the same command for the job result of an ad-hoc
- * sub-process, and those variables keep an unknown source.
+ * sub-process. Those variables, and the job variables merged into the ad-hoc sub-process, name the
+ * job completion instead.
  */
 public final class AdHocSubProcessVariableSourceTest {
 
@@ -54,6 +55,9 @@ public final class AdHocSubProcessVariableSourceTest {
    */
   private static final String CLIENT = "test-user";
 
+  /** A job worker that completes the job of an ad-hoc sub-process, with request metadata. */
+  private static final String WORKER = "test-worker";
+
   /** The source of a missing operation: no type, no causing element. */
   private static final Tuple NO_SOURCE = tuple(VariableOperationType.UNKNOWN, -1L, "");
 
@@ -63,6 +67,7 @@ public final class AdHocSubProcessVariableSourceTest {
 
   private final String processId = Strings.newRandomValidBpmnId();
   private final String taskJobType = Strings.newRandomValidBpmnId();
+  private final String adHocJobType = Strings.newRandomValidBpmnId();
 
   @Test
   public void shouldSourceActivationVariablesFromAdHocSubProcessActivation() {
@@ -181,44 +186,139 @@ public final class AdHocSubProcessVariableSourceTest {
   }
 
   @Test
-  public void shouldKeepUnknownSourceOfVariablesThatJobResultActivates() {
+  public void shouldSourceVariablesThatJobResultActivatesFromJobCompletion() {
     // given an ad-hoc sub-process that a job drives
-    final var jobType = UUID.randomUUID().toString();
-    ENGINE
-        .deployment()
-        .withXmlResource(
-            Bpmn.createExecutableProcess(processId)
-                .startEvent()
-                .adHocSubProcess(
-                    AD_HOC_SUB_PROCESS_ID,
-                    adHocSubProcess ->
-                        adHocSubProcess.serviceTask("A", t -> t.zeebeJobType(taskJobType)))
-                .zeebeJobType(jobType)
-                .endEvent()
-                .done())
-        .deploy();
+    deployJobDrivenProcess(
+        adHocSubProcess -> adHocSubProcess.serviceTask("A", t -> t.zeebeJobType(taskJobType)));
     final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+    final long adHocSubProcessInstanceKey = adHocSubProcessInstanceKey(processInstanceKey);
 
-    // when the job result activates an element with variables
-    final var jobKey =
-        ENGINE.jobs().withType(jobType).activate().getValue().getJobKeys().getFirst();
-    final var jobResult =
-        new JobResult()
-            .setActivateElements(
-                List.of(
-                    new JobResultActivateElement()
-                        .setElementId("A")
-                        .setVariables(
-                            new UnsafeBuffer(MsgPackConverter.convertToMsgPack(Map.of("x", 1))))))
-            .setCompletionConditionFulfilled(false)
-            .setCancelRemainingInstances(false);
-    ENGINE.job().withKey(jobKey).withResult(jobResult).complete();
+    // when a worker completes the job with a result that activates an element with variables, as
+    // a gateway command with request metadata
+    final var jobKey = activateAdHocJob().getJobKeys().getFirst();
+    ENGINE
+        .job()
+        .withKey(jobKey)
+        .withResult(jobResultActivating("A", Map.of("x", 1)))
+        .complete(WORKER);
 
-    // then the engine's command is not a client's activation
+    // then the variable names the job completion of the ad-hoc sub-process
     final var variable = createdVariable(processInstanceKey, "x");
     assertThat(variable.getValue().getScopeKey())
         .isEqualTo(innerInstanceKeyOf(processInstanceKey, "A"));
-    assertThat(sourceOf(variable)).isEqualTo(NO_SOURCE);
+    assertThat(sourceOf(variable)).isEqualTo(jobCompletionSource(adHocSubProcessInstanceKey));
+  }
+
+  @Test
+  public void shouldSourceVariablesThatJobResultActivatesFromActivatedAdHocSubProcessInstance() {
+    // given a multi-instance ad-hoc sub-process that a job drives
+    deployJobDrivenProcess(
+        adHocSubProcess -> {
+          adHocSubProcess.multiInstance(
+              mi -> mi.zeebeInputCollectionExpression("[1,2,3]").zeebeInputElement("item"));
+          adHocSubProcess.serviceTask("A", t -> t.zeebeJobType(taskJobType));
+        });
+    final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+
+    // when the job of one inner instance activates an element with variables
+    final var jobs = activateAdHocJob();
+    final long adHocSubProcessInstanceKey = jobs.getJobs().getFirst().getElementInstanceKey();
+    ENGINE
+        .job()
+        .withKey(jobs.getJobKeys().getFirst())
+        .withResult(jobResultActivating("A", Map.of("x", 1)))
+        .complete();
+
+    // then the inner instance that the job belongs to causes the variable
+    final var variable = createdVariable(processInstanceKey, "x");
+    assertThat(sourceOf(variable)).isEqualTo(jobCompletionSource(adHocSubProcessInstanceKey));
+  }
+
+  @Test
+  public void shouldWriteVariablesThatJobResultActivatesUnderWorkerIdentity() {
+    // given
+    deployJobDrivenProcess(
+        adHocSubProcess -> adHocSubProcess.serviceTask("A", t -> t.zeebeJobType(taskJobType)));
+    final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+
+    // when
+    final var jobKey = activateAdHocJob().getJobKeys().getFirst();
+    ENGINE
+        .job()
+        .withKey(jobKey)
+        .withResult(jobResultActivating("A", Map.of("x", 1)))
+        .complete(WORKER);
+
+    // then the actor of the history can name the worker
+    assertThat(createdVariable(processInstanceKey, "x").getAuthorizations())
+        .containsEntry(Authorization.AUTHORIZED_USERNAME, WORKER);
+  }
+
+  @Test
+  public void shouldSourceMergedJobVariablesFromJobCompletion() {
+    // given an ad-hoc sub-process that a job drives, and a variable that exists already
+    deployJobDrivenProcess(
+        adHocSubProcess -> adHocSubProcess.serviceTask("A", t -> t.zeebeJobType(taskJobType)));
+    final long processInstanceKey =
+        ENGINE.processInstance().ofBpmnProcessId(processId).withVariable("existing", 1).create();
+    final long adHocSubProcessInstanceKey = adHocSubProcessInstanceKey(processInstanceKey);
+
+    // when the job completes with a new and an existing variable
+    final var jobKey = activateAdHocJob().getJobKeys().getFirst();
+    ENGINE
+        .job()
+        .withKey(jobKey)
+        .withVariables(Map.of("created", 1, "existing", 2))
+        .withResult(new JobResult())
+        .complete();
+
+    // then both name the job completion and the ad-hoc sub-process
+    assertThat(sourceOf(createdVariable(processInstanceKey, "created")))
+        .isEqualTo(jobCompletionSource(adHocSubProcessInstanceKey));
+    assertThat(sourceOf(updatedVariable(processInstanceKey, "existing")))
+        .isEqualTo(jobCompletionSource(adHocSubProcessInstanceKey));
+  }
+
+  @Test
+  public void shouldSourceMergedJobVariablesFromActivatedAdHocSubProcessInstance() {
+    // given a multi-instance ad-hoc sub-process that a job drives
+    deployJobDrivenProcess(
+        adHocSubProcess -> {
+          adHocSubProcess.multiInstance(
+              mi -> mi.zeebeInputCollectionExpression("[1,2,3]").zeebeInputElement("item"));
+          adHocSubProcess.serviceTask("A", t -> t.zeebeJobType(taskJobType));
+        });
+    final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+
+    // when the job of one inner instance completes with a variable
+    final var jobs = activateAdHocJob();
+    final long adHocSubProcessInstanceKey = jobs.getJobs().getFirst().getElementInstanceKey();
+    ENGINE
+        .job()
+        .withKey(jobs.getJobKeys().getFirst())
+        .withVariable("x", 1)
+        .withResult(new JobResult())
+        .complete();
+
+    // then the inner instance that the job belongs to causes the variable
+    assertThat(sourceOf(createdVariable(processInstanceKey, "x")))
+        .isEqualTo(jobCompletionSource(adHocSubProcessInstanceKey));
+  }
+
+  @Test
+  public void shouldWriteMergedJobVariablesUnderWorkerIdentity() {
+    // given
+    deployJobDrivenProcess(
+        adHocSubProcess -> adHocSubProcess.serviceTask("A", t -> t.zeebeJobType(taskJobType)));
+    final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+
+    // when
+    final var jobKey = activateAdHocJob().getJobKeys().getFirst();
+    ENGINE.job().withKey(jobKey).withVariable("x", 1).withResult(new JobResult()).complete(WORKER);
+
+    // then the actor of the history can name the worker
+    assertThat(createdVariable(processInstanceKey, "x").getAuthorizations())
+        .containsEntry(Authorization.AUTHORIZED_USERNAME, WORKER);
   }
 
   private void deployProcess(final Consumer<AdHocSubProcessBuilder> modifier) {
@@ -231,6 +331,35 @@ public final class AdHocSubProcessVariableSourceTest {
                 .endEvent()
                 .done())
         .deploy();
+  }
+
+  private void deployJobDrivenProcess(final Consumer<AdHocSubProcessBuilder> modifier) {
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .adHocSubProcess(AD_HOC_SUB_PROCESS_ID, modifier)
+                .zeebeJobType(adHocJobType)
+                .endEvent()
+                .done())
+        .deploy();
+  }
+
+  private JobBatchRecordValue activateAdHocJob() {
+    return ENGINE.jobs().withType(adHocJobType).activate().getValue();
+  }
+
+  private static JobResult jobResultActivating(
+      final String elementId, final Map<String, Object> variables) {
+    return new JobResult()
+        .setActivateElements(
+            List.of(
+                new JobResultActivateElement()
+                    .setElementId(elementId)
+                    .setVariables(new UnsafeBuffer(MsgPackConverter.convertToMsgPack(variables)))))
+        .setCompletionConditionFulfilled(false)
+        .setCancelRemainingInstances(false);
   }
 
   private static long adHocSubProcessInstanceKey(final long processInstanceKey) {
@@ -252,7 +381,17 @@ public final class AdHocSubProcessVariableSourceTest {
 
   private static Record<VariableRecordValue> createdVariable(
       final long processInstanceKey, final String name) {
-    return RecordingExporter.variableRecords(VariableIntent.CREATED)
+    return variable(VariableIntent.CREATED, processInstanceKey, name);
+  }
+
+  private static Record<VariableRecordValue> updatedVariable(
+      final long processInstanceKey, final String name) {
+    return variable(VariableIntent.UPDATED, processInstanceKey, name);
+  }
+
+  private static Record<VariableRecordValue> variable(
+      final VariableIntent intent, final long processInstanceKey, final String name) {
+    return RecordingExporter.variableRecords(intent)
         .withProcessInstanceKey(processInstanceKey)
         .withName(name)
         .getFirst();
@@ -263,6 +402,11 @@ public final class AdHocSubProcessVariableSourceTest {
         VariableOperationType.AD_HOC_SUB_PROCESS_ACTIVATION,
         adHocSubProcessInstanceKey,
         AD_HOC_SUB_PROCESS_ID);
+  }
+
+  private static Tuple jobCompletionSource(final long adHocSubProcessInstanceKey) {
+    return tuple(
+        VariableOperationType.JOB_COMPLETION, adHocSubProcessInstanceKey, AD_HOC_SUB_PROCESS_ID);
   }
 
   private static Tuple sourceOf(final Record<VariableRecordValue> record) {
