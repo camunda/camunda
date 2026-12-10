@@ -27,6 +27,24 @@ public interface BackupStore {
   /** Saves the backup to the backup storage. */
   CompletableFuture<Void> save(Backup backup);
 
+  /**
+   * Persists an initial {@link BackupStatusCode#IN_PROGRESS} manifest for a backup whose contents
+   * or external references are prepared asynchronously before completion. Fails if a manifest
+   * already exists for {@code backup.id()}.
+   */
+  default CompletableFuture<Void> saveInProgress(final Backup backup) {
+    return CompletableFuture.completedFuture(null);
+  }
+
+  /**
+   * Transitions an existing {@link BackupStatusCode#IN_PROGRESS} manifest to {@link
+   * BackupStatusCode#COMPLETED} using {@code backup}'s finalized descriptor and file sets. Fails if
+   * the manifest does not exist or is no longer {@code IN_PROGRESS}.
+   */
+  default CompletableFuture<Void> completeInProgress(final Backup backup) {
+    return save(backup);
+  }
+
   /** Returns the status of the backup */
   CompletableFuture<BackupStatus> getStatus(BackupIdentifier id);
 

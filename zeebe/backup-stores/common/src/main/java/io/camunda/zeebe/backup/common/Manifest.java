@@ -105,6 +105,12 @@ public sealed interface Manifest {
 
     CompletedManifest complete();
 
+    /**
+     * Completes this manifest with {@code backup}'s finalized descriptor and file sets, keeping the
+     * original creation time.
+     */
+    CompletedManifest complete(Backup backup);
+
     FailedManifest fail(final String failureReason);
 
     DeletedManifest delete();
