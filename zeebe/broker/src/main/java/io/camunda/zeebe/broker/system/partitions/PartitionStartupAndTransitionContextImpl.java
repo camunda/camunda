@@ -124,8 +124,8 @@ public class PartitionStartupAndTransitionContextImpl
   private BackupCompressor backupCompressor;
   private UploadProgress uploadProgress = UploadProgress.empty();
   private UploadProgressDistributionService uploadProgressDistributionService;
-  private LogUploadService logUploadService;
-  private SnapshotUploader snapshotUploader;
+  private volatile LogUploadService logUploadService;
+  private volatile SnapshotUploader snapshotUploader;
   private BackupFormatGate backupFormatGate = BackupFormatGate.alwaysLegacy();
   private AdminApiRequestHandler adminApiService;
   private PartitionAdminAccess adminAccess;
