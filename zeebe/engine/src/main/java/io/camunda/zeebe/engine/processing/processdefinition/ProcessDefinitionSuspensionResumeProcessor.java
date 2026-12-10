@@ -22,6 +22,7 @@ import io.camunda.zeebe.engine.state.immutable.ProcessingState;
 import io.camunda.zeebe.protocol.impl.record.value.processdefinition.ProcessDefinitionSuspensionRecord;
 import io.camunda.zeebe.protocol.record.intent.ProcessDefinitionSuspensionIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessIntent;
+import io.camunda.zeebe.protocol.record.value.BatchOperationType;
 import io.camunda.zeebe.protocol.record.value.ProcessDefinitionSuspensionOutcome;
 import io.camunda.zeebe.stream.api.records.TypedRecord;
 import io.camunda.zeebe.stream.api.state.KeyGenerator;
@@ -39,6 +40,13 @@ import org.jspecify.annotations.NullMarked;
  * DistributionQueue#DEPLOYMENT} queue, behind the deployments and suspensions of these versions.
  * The response doesn't wait for the other partitions, so they still treat the version as suspended
  * until they have applied the distributed command.
+ *
+ * <p>With {@code includeProcessInstances}, the caller also needs the permissions to suspend the
+ * instances and to create a batch operation, and the response carries the key of the batch
+ * operation that resumes every suspended instance of the resolved versions that are now active,
+ * including versions that already were, and of draining versions. The command is then always
+ * distributed, and the batch operation is created once every partition applied it (see {@link
+ * ProcessDefinitionSuspensionBehavior#createInstanceSuspensionBatchOperation}).
  */
 @NullMarked
 public final class ProcessDefinitionSuspensionResumeProcessor
@@ -62,6 +70,7 @@ public final class ProcessDefinitionSuspensionResumeProcessor
     behavior =
         new ProcessDefinitionSuspensionBehavior(
             processingState,
+            keyGenerator,
             writers,
             cslCheck,
             tenantCheck,
@@ -83,12 +92,27 @@ public final class ProcessDefinitionSuspensionResumeProcessor
     }
 
     final var value = command.getValue();
-    final long key = keyGenerator.nextKey();
+    if (value.isIncludeProcessInstances()) {
+      final var permitted = behavior.checkInstancePermissions(command);
+      if (permitted.isLeft()) {
+        behavior.reject(command, permitted.getLeft());
+        return;
+      }
+    }
+
+    final long key = behavior.nextRequestKey(value);
     final int changedVersions =
         behavior.withStartEventHandover(value, () -> resumeVersions(value, resolved.get()));
+    final var instanceBatchOperation =
+        behavior.createInstanceSuspensionBatchOperation(
+            value, BatchOperationType.RESUME_PROCESS_INSTANCE);
 
     stateWriter.appendFollowUpEvent(key, ProcessDefinitionSuspensionIntent.RESUMED, value);
-    if (changedVersions > 0) {
+    // an unchanged request is distributed too, so that its batch waits until an earlier
+    // resumption still on its way is applied everywhere
+    if (instanceBatchOperation.isPresent()) {
+      behavior.distribute(key, command, instanceBatchOperation.get());
+    } else if (changedVersions > 0) {
       behavior.distribute(key, command);
     }
     responseWriter.writeAcceptedResponseOnCommand(
