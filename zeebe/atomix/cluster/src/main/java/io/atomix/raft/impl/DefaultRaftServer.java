@@ -176,7 +176,14 @@ public class DefaultRaftServer implements RaftServer {
   @Override
   public CompletableFuture<Void> stepDown() {
     return CompletableFuture.runAsync(
-        () -> context.transition(Role.FOLLOWER), context.getThreadContext());
+        () -> {
+          // a passive member has no election timer and cannot lead, so there is nothing to step
+          // down from; a transition to follower would let it campaign
+          if (context.getCluster().getLocalMember().getType() == Type.ACTIVE) {
+            context.transition(Role.FOLLOWER);
+          }
+        },
+        context.getThreadContext());
   }
 
   /** Starts the server. */

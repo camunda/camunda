@@ -264,7 +264,14 @@ public final class SystemPartition extends Actor implements HealthMonitorable, F
 
   @Override
   public void addFailureListener(final FailureListener failureListener) {
-    healthMonitor.addFailureListener(failureListener);
+    // like a data partition: the listener gets the current report on registration, so a change
+    // between the broker reading the health and registering is not missed
+    actor.run(
+        () -> {
+          healthMonitor.addFailureListener(failureListener);
+          // the same dispatch as for a change, so DEAD is unrecoverable and UNKNOWN is ignored
+          failureListener.onHealthReport(healthMonitor.getHealthReport());
+        });
   }
 
   @Override

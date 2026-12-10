@@ -19,11 +19,13 @@ import io.atomix.raft.impl.RaftContext;
 import io.atomix.raft.partition.RaftPartitionConfig;
 import io.atomix.raft.protocol.ConfigureRequest;
 import io.atomix.raft.protocol.JoinRequest;
+import io.atomix.raft.protocol.LeadershipTransferInitiateRequest;
 import io.atomix.raft.protocol.PollRequest;
 import io.atomix.raft.protocol.RaftResponse.Status;
 import io.atomix.raft.protocol.ReconfigureRequest;
 import io.atomix.raft.protocol.TestRaftProtocolFactory;
 import io.atomix.raft.protocol.TestRaftServerProtocol;
+import io.atomix.raft.protocol.TransferRequest;
 import io.atomix.raft.protocol.VersionedAppendRequest;
 import io.atomix.raft.roles.LeaderRole;
 import io.atomix.raft.snapshot.TestSnapshotStore;
@@ -2240,6 +2242,137 @@ final class ReconfigurationTest {
 
     private Map<MemberId, Type> newMembers() {
       return Map.of(id1, Type.ACTIVE, id2, Type.ACTIVE);
+    }
+  }
+
+  /** A passive member has no vote, so no path may make it a candidate or the leader. */
+  @Nested
+  final class PassiveMemberLeadership {
+
+    @Test
+    void shouldRejectAnointOfPassiveMember(@TempDir final Path tmp) {
+      // given
+      final var servers = startWithPassiveMember(tmp);
+      final var leader = getLeaderServer(servers.subList(0, 2)).orElseThrow();
+      final var passive = servers.get(2);
+
+      // when
+      final var anointed = passive.anoint();
+
+      // then
+      assertThat(anointed)
+          .failsWithin(Duration.ofSeconds(5))
+          .withThrowableOfType(ExecutionException.class)
+          .withCauseInstanceOf(IllegalStateException.class);
+      assertThat(passive.getRole()).isEqualTo(RaftServer.Role.PASSIVE);
+      assertThat(leader.isLeader()).isTrue();
+    }
+
+    @Test
+    void shouldKeepPassiveMemberPassiveOnStepDown(@TempDir final Path tmp) {
+      // given
+      final var servers = startWithPassiveMember(tmp);
+      final var passive = servers.get(2);
+
+      // when
+      final var steppedDown = passive.stepDown();
+
+      // then
+      assertThat(steppedDown).succeedsWithin(Duration.ofSeconds(5));
+      assertThat(passive.getRole()).isEqualTo(RaftServer.Role.PASSIVE);
+    }
+
+    @Test
+    void shouldNotBecomeCandidateWhileDemotedAndStillFollower(@TempDir final Path tmp) {
+      // given a follower whose demotion is appended: its type changed, its role still is FOLLOWER
+      final var servers = startWithPassiveMember(tmp);
+      final var leader = getLeaderServer(servers.subList(0, 2)).orElseThrow();
+      final var follower = servers.get(0) == leader ? servers.get(1) : servers.get(0);
+      final var context = follower.getContext();
+
+      // when a poll or a timeout-now would make it a candidate
+      CompletableFuture.runAsync(
+              () -> {
+                ((DefaultRaftMember) context.getCluster().getLocalMember())
+                    .update(Type.PASSIVE, Instant.now());
+                context.transition(RaftServer.Role.CANDIDATE);
+              },
+              context.getThreadContext())
+          .join();
+
+      // then
+      assertThat(follower.getRole()).isEqualTo(RaftServer.Role.FOLLOWER);
+    }
+
+    @Test
+    void shouldRejectTransferToPassiveMember(@TempDir final Path tmp) {
+      // given
+      final var servers = startWithPassiveMember(tmp);
+      final var leader = getLeaderServer(servers.subList(0, 2)).orElseThrow();
+
+      // when
+      final var response =
+          protocolFactory
+              .newServerProtocol(MemberId.from("test-client"))
+              .transfer(
+                  leader.cluster().getLocalMember().memberId(),
+                  TransferRequest.builder().withMember(MemberId.from("3")).build());
+
+      // then
+      assertThat(response)
+          .succeedsWithin(Duration.ofSeconds(5))
+          .satisfies(
+              transferResponse -> {
+                assertThat(transferResponse.status()).isEqualTo(Status.ERROR);
+                assertThat(transferResponse.error().type())
+                    .isEqualTo(RaftError.Type.ILLEGAL_MEMBER_STATE);
+              });
+      assertThat(leader.isLeader()).isTrue();
+    }
+
+    @Test
+    void shouldRejectCoordinatedTransferToPassiveMember(@TempDir final Path tmp) {
+      // given
+      final var servers = startWithPassiveMember(tmp);
+      final var leader = getLeaderServer(servers.subList(0, 2)).orElseThrow();
+
+      // when
+      final var response =
+          protocolFactory
+              .newServerProtocol(MemberId.from("test-client"))
+              .leadershipTransferInitiate(
+                  leader.cluster().getLocalMember().memberId(),
+                  LeadershipTransferInitiateRequest.builder()
+                      .withDesiredLeader(MemberId.from("3"))
+                      .withCoordinator(MemberId.from("coordinator"))
+                      .withCoordinatorConfigVersion(1)
+                      .withCorrelationId(1)
+                      .build());
+
+      // then
+      assertThat(response)
+          .succeedsWithin(Duration.ofSeconds(5))
+          .satisfies(
+              initiateResponse ->
+                  assertThat(initiateResponse.rejectionReason())
+                      .isEqualTo(LeadershipTransferResult.NOT_MEMBER));
+      assertThat(leader.isLeader()).isTrue();
+    }
+
+    /** Starts a cluster [1A, 2A] that member 3 joins as a PASSIVE member. */
+    private List<RaftServer> startWithPassiveMember(final Path tmp) {
+      final var id1 = MemberId.from("1");
+      final var id2 = MemberId.from("2");
+      final var id3 = MemberId.from("3");
+      final var m1 = createServer(tmp, StaticClusterMembershipService.of(id1, id2, id3));
+      final var m2 = createServer(tmp, StaticClusterMembershipService.of(id2, id1, id3));
+      CompletableFuture.allOf(m1.bootstrap(id1, id2), m2.bootstrap(id1, id2)).join();
+      assertThat(appendEntry(awaitLeader(m1, m2)).commit()).succeedsWithin(Duration.ofSeconds(5));
+
+      final var m3 = createServer(tmp, StaticClusterMembershipService.of(id3, id1, id2));
+      assertThat(m3.join(Type.PASSIVE, List.of(id1, id2, id3)))
+          .succeedsWithin(Duration.ofSeconds(30));
+      return List.of(m1, m2, m3);
     }
   }
 }

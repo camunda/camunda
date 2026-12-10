@@ -740,6 +740,18 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
       return;
     }
 
+    // A demotion takes effect on the member type when its configuration entry is appended, while
+    // the role changes only when it commits. In between, a poll or a timeout-now would make a
+    // member
+    // that has lost its vote a candidate, so every path to the candidate role is checked here.
+    if (role == Role.CANDIDATE && cluster.getLocalMember().getType() != RaftMember.Type.ACTIVE) {
+      LOGGER.warn(
+          "Expected to transition to CANDIDATE with an ACTIVE local member, but it is {}; staying {}",
+          cluster.getLocalMember().getType(),
+          this.role.role());
+      return;
+    }
+
     LOGGER.info(
         "Transitioning to {}: term={}, lastFlushedIdx={}, commitIdx={}",
         role,
