@@ -13,7 +13,7 @@ import static io.camunda.zeebe.test.util.testcontainers.TestSearchContainers.cre
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.application.commons.rdbms.RdbmsDataSources;
-import io.camunda.configuration.data.secondarystorage.Rdbms;
+import io.camunda.configuration.Rdbms;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.sql.SQLException;
 import java.util.Map;
