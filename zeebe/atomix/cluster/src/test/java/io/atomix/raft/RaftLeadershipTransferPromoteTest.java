@@ -263,6 +263,31 @@ public class RaftLeadershipTransferPromoteTest {
         .isEqualTo(RaftServer.Role.LEADER);
   }
 
+  @Test
+  public void shouldGiveUpAtOnceWhenTheTargetMayNotCampaign() throws Exception {
+    // given
+    raftRule.appendEntries(10);
+    final var leader = raftRule.getLeader().orElseThrow();
+    final var driver = new CoordinatedTransferDriver(raftRule, leader);
+    final var target = driver.followerOutsideCoordinator();
+    final var sends = countTimeoutNow(leader);
+    target.disallowCampaigning().join();
+
+    // when
+    final var ack = driver.initiate(target);
+
+    // then
+    assertThat(ack.accepted()).isTrue();
+    assertThat(driver.reportedResult())
+        .succeedsWithin(Duration.ofSeconds(15))
+        .extracting(LeadershipTransferResultRequest::result)
+        .isEqualTo(LeadershipTransferResult.CAMPAIGNING_DISALLOWED);
+    assertThat(sends.sum())
+        .as("the target keeps refusing until it restarts, so there is no point in retrying")
+        .isEqualTo(1);
+    assertThat(leader.getRole()).isEqualTo(RaftServer.Role.LEADER);
+  }
+
   private static void rejectTimeoutNow(final RaftServer member) {
     ((TestRaftServerProtocol) member.getContext().getProtocol())
         .registerTimeoutNowHandler(
