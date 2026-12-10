@@ -7,11 +7,11 @@
  */
 package io.camunda.optimize.rest;
 
-import static io.camunda.optimize.rest.security.csl.OptimizeAdminAccessInterceptor.ADMIN_PATH;
+import static io.camunda.optimize.tomcat.OptimizeResourceConstants.REST_API_PATH;
 
 import io.camunda.optimize.dto.optimize.access.GroupDto;
 import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
-import io.camunda.optimize.rest.security.csl.OptimizeAdminAccessInterceptor;
+import io.camunda.optimize.rest.security.csl.OptimizeAdminAccessFilter;
 import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
 import io.camunda.optimize.service.security.access.GroupAdminService;
 import io.camunda.security.api.model.authz.EntityType;
@@ -32,14 +32,16 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Manages the groups of Optimize's access store and their members.
  *
- * <p>Every call requires {@code optimize-admin}, enforced by {@link
- * OptimizeAdminAccessInterceptor}. Not documented until the store becomes the default.
+ * <p>Every call requires {@code optimize-admin}, enforced by {@link OptimizeAdminAccessFilter}. Not
+ * documented until the store becomes the default.
  */
 @RestController
 @Conditional(CslAccessStoreCondition.class)
 @ConditionalOnExpression("'${camunda.security.authentication.oidc.groups-claim:}'.isBlank()")
-@RequestMapping(ADMIN_PATH + "/groups")
+@RequestMapping(REST_API_PATH + GroupAdminRestService.GROUP_ADMIN_PATH)
 public class GroupAdminRestService {
+
+  public static final String GROUP_ADMIN_PATH = "/admin/groups";
 
   private final GroupAdminService service;
 
