@@ -458,7 +458,8 @@ public final class BackupMetadataSyncer implements AutoCloseable {
 
   private static Optional<BackupMetadata> parse(final byte[] bytes) {
     try {
-      return Optional.of(MAPPER.readValue(bytes, BackupMetadata.class));
+      // a stored JSON null parses to null, which counts as no metadata like unparsable content
+      return Optional.ofNullable(MAPPER.readValue(bytes, BackupMetadata.class));
     } catch (final IOException e) {
       LOG.warn("Failed to parse backup metadata", e);
       return Optional.empty();
