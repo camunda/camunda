@@ -148,7 +148,7 @@ jobs:
 
       - name: Camunda Download Center - Upload artifacts in own (minor) release
         if: ${{ !inputs.dryRun }}
-        uses: camunda/infra-global-github-actions/download-center-upload@08f6922ee1aeb45b5270ff62ce582fa7d85428a1 # main
+        uses: camunda/infra-global-github-actions/download-center-upload@d54c4bb50dbcbf50e5ba177db504b8b97ce20a8d # main
         with:
           gcp_credentials: ${{ steps.secrets.outputs.GCP_CREDENTIALS_NAME }}
           version: ${{ steps.vars.outputs.minor }}
@@ -157,7 +157,7 @@ jobs:
 
       - name: Camunda Download Center - Upload artifacts in Camunda apps version
         if: ${{ !inputs.dryRun }}
-        uses: camunda/infra-global-github-actions/download-center-upload@08f6922ee1aeb45b5270ff62ce582fa7d85428a1 # main
+        uses: camunda/infra-global-github-actions/download-center-upload@d54c4bb50dbcbf50e5ba177db504b8b97ce20a8d # main
         with:
           gcp_credentials: ${{ steps.secrets.outputs.GCP_CREDENTIALS_NAME }}
           version: ${{ inputs.camundaVersion }}
@@ -230,7 +230,7 @@ jobs:
     steps:
       - name: Generate GitHub token
         id: github-token
-        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@08f6922ee1aeb45b5270ff62ce582fa7d85428a1 # main
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@d54c4bb50dbcbf50e5ba177db504b8b97ce20a8d # main
         with:
           github-app-id-vault-key: MONOREPO_DEVOPS_AUTOMATION_APP_ID
           github-app-id-vault-path: secret/data/products/camunda/ci/camunda
@@ -268,7 +268,7 @@ jobs:
         id: merge-queue
         if: ${{ steps.find-pr.outputs.pr_number != '' }}
         continue-on-error: true
-        uses: camunda/infra-global-github-actions/ensure-pr-passes-merge-queue@08f6922ee1aeb45b5270ff62ce582fa7d85428a1 # main
+        uses: camunda/infra-global-github-actions/ensure-pr-passes-merge-queue@d54c4bb50dbcbf50e5ba177db504b8b97ce20a8d # main
         with:
           pr-number: ${{ steps.find-pr.outputs.pr_number }}
           app-token: ${{ steps.github-token.outputs.token }}
