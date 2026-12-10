@@ -62,18 +62,24 @@ public final class SnapshotArchive {
 
   /**
    * Orders manifests like {@link io.camunda.zeebe.snapshots.SnapshotId#compareTo}: by index, then
-   * numeric processed position, then numeric (minimum) exported position. Term and snapshot ID only
-   * break remaining ties, because snapshot IDs do not sort numerically as strings ({@code
-   * 1000-1-500-99-0} is lexicographically greater than {@code 1000-1-500-100-0}).
+   * numeric processed position, then numeric (minimum) exported position, then term. Snapshot IDs
+   * do not sort numerically as strings ({@code 1000-1-500-99-0} is lexicographically greater than
+   * {@code 1000-1-500-100-0}), so they only break the final tie.
+   *
+   * <p>Snapshots that tie on all of these are equal-progress snapshots, e.g. a forced snapshot that
+   * differs only in its checksum suffix. The maximum exported position and the last follow-up event
+   * position only grow as a partition makes progress, so they order such snapshots by creation
+   * where they differ. Snapshots that also tie on those restore to the same log position, and the
+   * snapshot ID decides between them. The upload time is deliberately ignored: an older snapshot
+   * whose upload finishes after a newer one must not overtake it.
    */
   private static final Comparator<SnapshotManifest> MANIFEST_ORDER =
       Comparator.comparingLong(SnapshotManifest::index)
           .thenComparingLong(SnapshotManifest::processedPosition)
           .thenComparingLong(SnapshotManifest::minExportedPosition)
           .thenComparingLong(SnapshotManifest::term)
-          // Equal-progress snapshots differ only in their checksum suffix, which is not
-          // chronological, so the upload time decides before the ID breaks remaining ties.
-          .thenComparing(SnapshotManifest::uploadedAt)
+          .thenComparingLong(SnapshotManifest::maxExportedPosition)
+          .thenComparingLong(SnapshotManifest::lastFollowupEventPosition)
           .thenComparing(SnapshotManifest::snapshotId);
 
   private static final Comparator<ArchivedSnapshot> NEWEST_FIRST =
@@ -187,7 +193,7 @@ public final class SnapshotArchive {
   /**
    * Lists all complete archived snapshots for {@code logId} (those with a valid {@code
    * manifest.json}), ordered newest first by {@code (index, processedPosition, minExportedPosition,
-   * term, snapshotId)}.
+   * term, maxExportedPosition, lastFollowupEventPosition, snapshotId)}.
    */
   public List<ArchivedSnapshot> listComplete(final LogId logId) {
     Objects.requireNonNull(logId, "logId");
