@@ -267,6 +267,25 @@ public final class CamundaUserTaskDisplayNameTest {
   }
 
   @Test
+  public void shouldKeepEmojiClusterWithinLimit() {
+    final long pik =
+        createInstance(
+            b -> b.zeebeDisplayNameExpression("text"), Map.of("text", "Approve " + FAMILY));
+
+    assertThat(displayNameOf(pik)).isEqualTo("Approve " + FAMILY);
+  }
+
+  @Test
+  public void shouldReturnOnlyEllipsisWhenEmojiClusterExceedsLimit() {
+    // a chain of 200 person emojis joined by zero width joiners is a single grapheme cluster
+    final String longCluster = "👩‍".repeat(199) + "👩";
+    final long pik =
+        createInstance(b -> b.zeebeDisplayNameExpression("text"), Map.of("text", longCluster));
+
+    assertThat(displayNameOf(pik)).isEqualTo("...");
+  }
+
+  @Test
   public void shouldTruncateLargeVariable() {
     final long pik =
         createInstance(
