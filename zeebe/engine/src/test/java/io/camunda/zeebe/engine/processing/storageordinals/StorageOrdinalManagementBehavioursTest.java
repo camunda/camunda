@@ -1,0 +1,80 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.zeebe.engine.processing.storageordinals;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import io.camunda.zeebe.engine.processing.storageordinals.rollover.FixedStorageOrdinalRolloverStrategy;
+import io.camunda.zeebe.engine.processing.storageordinals.rollover.StorageOrdinalRolloverStrategy;
+import io.camunda.zeebe.engine.state.storageordinal.PersistedStorageOrdinal;
+import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
+import java.time.Instant;
+import java.time.InstantSource;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+final class StorageOrdinalManagementBehavioursTest {
+
+  private static final long NOW = 5000L;
+
+  private final StorageOrdinalRolloverStrategy strategy =
+      new FixedStorageOrdinalRolloverStrategy(List.of(11, 22));
+  private final StorageOrdinalManagementBehaviours behaviours =
+      new StorageOrdinalManagementBehaviours(
+          List.of(strategy), InstantSource.fixed(Instant.ofEpochMilli(NOW)));
+
+  @Test
+  void shouldCreateActiveStorageOrdinalIssuedByStrategy() {
+    // when
+    final var record = behaviours.createStorageOrdinal(strategy, 11);
+
+    // then
+    assertThat(record.getStorageOrdinal()).isEqualTo(11);
+    assertThat(record.getCreatedAt()).isEqualTo(NOW);
+    assertThat(record.getTransitionedAt()).isEqualTo(NOW);
+    assertThat(record.getStatus()).isEqualTo(StorageOrdinalStatus.ACTIVE);
+    assertThat(record.getIssuedByStrategy()).isEqualTo(strategy.getShortCode());
+    assertThat(record.getIssuedByStrategyScope()).isEqualTo(strategy.getScopeId());
+    assertThat(record.getClosedByStrategy()).isEmpty();
+  }
+
+  @Test
+  void shouldWrapPersistedStorageOrdinalIntoRecord() {
+    // given
+    final var persisted =
+        new PersistedStorageOrdinal()
+            .setStorageOrdinal(7)
+            .setCreatedAt(1000L)
+            .setStatus(StorageOrdinalStatus.CLOSED)
+            .setStatusTransitionedAt(2000L)
+            .setIssuedByStrategy("fixed")
+            .setIssuedByStrategyScope("global")
+            .setClosedByStrategy("manual");
+
+    // when
+    final var record = behaviours.wrap(persisted);
+
+    // then
+    assertThat(record.getStorageOrdinal()).isEqualTo(7);
+    assertThat(record.getCreatedAt()).isEqualTo(1000L);
+    assertThat(record.getStatus()).isEqualTo(StorageOrdinalStatus.CLOSED);
+    assertThat(record.getTransitionedAt()).isEqualTo(2000L);
+    assertThat(record.getIssuedByStrategy()).isEqualTo("fixed");
+    assertThat(record.getIssuedByStrategyScope()).isEqualTo("global");
+    assertThat(record.getClosedByStrategy()).isEqualTo("manual");
+  }
+
+  @Test
+  void shouldReturnConfiguredStrategies() {
+    // when
+    final var strategies = behaviours.getRolloverStrategies();
+
+    // then
+    assertThat(strategies).containsExactly(strategy);
+  }
+}
