@@ -60,8 +60,8 @@ public final class BackupApiRequestHandlerStep implements PartitionTransitionSte
       final PartitionTransitionContext context,
       final ActorFuture<Void> installed,
       final LogStreamWriter logStreamWriter) {
-    final var isBackupEnabled =
-        !context.getBrokerCfg().getData().getBackup().getStore().equals(BackupStoreType.NONE);
+    final var backupCfg = context.getBrokerCfg().getData().getBackup();
+    final var isBackupEnabled = !backupCfg.getStore().equals(BackupStoreType.NONE);
     final var checkpointState =
         new DbCheckpointState(context.getZeebeDb(), context.getZeebeDb().createContext());
     final var checkpointMetadataState =
@@ -80,7 +80,8 @@ public final class BackupApiRequestHandlerStep implements PartitionTransitionSte
             context.getPersistedSnapshotStore(),
             () -> snapshotDirector.forceSnapshot(),
             context.partitionId(),
-            isBackupEnabled);
+            isBackupEnabled,
+            context.getBackupFormatGate());
     context.getActorSchedulingService().submitActor(requestHandler).onComplete(installed);
     installed.onComplete(
         (ignore, error) -> {

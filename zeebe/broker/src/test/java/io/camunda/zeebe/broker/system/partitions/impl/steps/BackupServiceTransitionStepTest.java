@@ -11,18 +11,28 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.atomix.cluster.BrokerMemberId;
 import io.atomix.cluster.MemberId;
 import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.partition.RaftPartition;
+import io.atomix.raft.partition.impl.RaftPartitionServer;
 import io.camunda.zeebe.backup.api.BackupManager;
 import io.camunda.zeebe.backup.api.BackupStore;
+import io.camunda.zeebe.backup.api.ObjectStore;
+import io.camunda.zeebe.backup.api.ObjectStoreLayer;
 import io.camunda.zeebe.backup.management.NoopBackupManager;
 import io.camunda.zeebe.backup.processing.CheckpointRecordsProcessor;
+import io.camunda.zeebe.broker.backup.upload.LogUploadService;
+import io.camunda.zeebe.broker.client.api.BrokerClient;
+import io.camunda.zeebe.broker.client.api.BrokerClusterState;
+import io.camunda.zeebe.broker.client.api.BrokerTopologyManager;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.configuration.ClusterCfg;
+import io.camunda.zeebe.broker.system.configuration.backup.BackupCfg;
 import io.camunda.zeebe.broker.system.partitions.TestPartitionTransitionContext;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.PartitionTransitionTestArgumentProviders.TransitionsThatShouldCloseService;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.PartitionTransitionTestArgumentProviders.TransitionsThatShouldDoNothing;
@@ -33,14 +43,17 @@ import io.camunda.zeebe.logstreams.log.LogStreamWriter.WriteFailure;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
+import io.camunda.zeebe.snapshots.PersistedSnapshotStore;
 import io.camunda.zeebe.util.Either;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Answers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -80,6 +93,8 @@ class BackupServiceTransitionStepTest {
     transitionContext.setZeebeDb(zeebeDb);
 
     lenient().when(brokerCfg.getCluster().getPartitionsCount()).thenReturn(3);
+    // continuous log uploads are off unless a test enables them
+    lenient().when(brokerCfg.getData().getBackup().getLogUploadInterval()).thenReturn(null);
     lenient()
         .when(raftPartition.members())
         .thenReturn(Set.of(MemberId.from("1"), MemberId.from("2")));
@@ -193,6 +208,117 @@ class BackupServiceTransitionStepTest {
     assertThat(transitionContext.getCheckpointProcessor())
         .isNotNull()
         .isNotEqualTo(recordsProcessorPreviousRole);
+  }
+
+  @Test
+  void shouldKeepStreamingGateClosedWhileTopologyIsUnknown() {
+    // given - no broker client topology is available yet
+    transitionContext.setBrokerClient(null);
+
+    // when / then
+    assertThat(BackupServiceTransitionStep.clusterSupportsStreamingBackups(transitionContext))
+        .isFalse();
+  }
+
+  @Test
+  void shouldKeepStreamingGateClosedUntilEveryConfiguredReplicaReportsSupportedVersion() {
+    // given - replicas 1 and 2 are configured; replica 2 is offline and absent from the topology
+    final var topology = givenTopology();
+    final var replica1 = BrokerMemberId.from(MemberId.from("1"));
+    final var replica2 = BrokerMemberId.from(MemberId.from("2"));
+    when(topology.getBrokerVersion(replica1)).thenReturn("8.11.0-alpha3");
+    when(topology.getBrokerVersion(replica2)).thenReturn(null);
+
+    // when / then
+    assertThat(BackupServiceTransitionStep.clusterSupportsStreamingBackups(transitionContext))
+        .isFalse();
+
+    // when - replica 2 comes back on a version without the new confirmation semantics
+    when(topology.getBrokerVersion(replica2)).thenReturn("8.11.0-alpha2");
+    assertThat(BackupServiceTransitionStep.clusterSupportsStreamingBackups(transitionContext))
+        .isFalse();
+
+    // when - every configured replica supports streaming backups
+    when(topology.getBrokerVersion(replica2)).thenReturn("8.11.0");
+    assertThat(BackupServiceTransitionStep.clusterSupportsStreamingBackups(transitionContext))
+        .isTrue();
+  }
+
+  @Test
+  void shouldOpenSharedFormatGateOnlyWhileContinuousLogUploadsRun() {
+    // given - every configured replica supports streaming backups
+    final var topology = givenTopology();
+    when(topology.getBrokerVersion(BrokerMemberId.from(MemberId.from("1")))).thenReturn("8.11.0");
+    when(topology.getBrokerVersion(BrokerMemberId.from(MemberId.from("2")))).thenReturn("8.11.0");
+    final var gate = BackupServiceTransitionStep.streamingBackupFormatGate(transitionContext);
+
+    // when / then - without a log upload service the checkpoint must not skip its reservation
+    assertThat(gate.useNewLayout()).isFalse();
+
+    // when
+    transitionContext.setLogUploadService(mock(LogUploadService.class));
+
+    // then
+    assertThat(gate.useNewLayout()).isTrue();
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "8.10.2, false",
+    "8.11.0-alpha2, false",
+    "8.11.0-alpha2-rc3, false",
+    "8.11.0-alpha3-rc1, true",
+    "8.11.0-alpha3, true",
+    "8.11.0-SNAPSHOT, true",
+    "8.11.0, true",
+    "8.11.1, true",
+    "8.12.0-alpha1, true",
+    "not-a-version, false",
+  })
+  void shouldOnlySupportStreamingBackupsFromAlpha3PrereleaseBoundary(
+      final String version, final boolean supported) {
+    assertThat(BackupServiceTransitionStep.supportsStreamingBackups(version)).isEqualTo(supported);
+  }
+
+  @Test
+  void shouldReuseStreamingCoordinatorWithinLeadershipTerm() {
+    // given
+    final var backupCfg = new BackupCfg();
+    backupCfg.setLogUploadInterval(Duration.ofSeconds(5));
+    when(brokerCfg.getData().getBackup()).thenReturn(backupCfg);
+    final var rawObjectStore = mock(ObjectStore.class);
+    when(backupStore.objectStore(any()))
+        .thenAnswer(call -> call.<ObjectStoreLayer>getArgument(0).wrap(rawObjectStore));
+    when(raftPartition.getServer()).thenReturn(mock(RaftPartitionServer.class));
+    transitionContext.setPersistedSnapshotStore(mock(PersistedSnapshotStore.class));
+    transitionContext.setLogUploadService(mock(LogUploadService.class));
+
+    try (final var support =
+        BackupServiceTransitionStep.createStreamingBackupSupport(transitionContext)) {
+      // when
+      final var first = support.coordinator();
+      final var second = support.coordinator();
+
+      // then - consecutive backups share the coordinator and its replicated log interval
+      assertThat(first).isNotNull().isSameAs(second);
+      assertThat(support.formatGate()).isSameAs(transitionContext.getBackupFormatGate());
+
+      // when - the log upload service is reinstalled
+      transitionContext.setLogUploadService(mock(LogUploadService.class));
+
+      // then
+      assertThat(support.coordinator()).isNotNull().isNotSameAs(first);
+    }
+  }
+
+  private BrokerClusterState givenTopology() {
+    final var brokerClient = mock(BrokerClient.class);
+    final var topologyManager = mock(BrokerTopologyManager.class);
+    final var topology = mock(BrokerClusterState.class);
+    when(brokerClient.getTopologyManager()).thenReturn(topologyManager);
+    when(topologyManager.getTopology(transitionContext.partitionId().group())).thenReturn(topology);
+    transitionContext.setBrokerClient(brokerClient);
+    return topology;
   }
 
   private void transitionTo(final Role role) {

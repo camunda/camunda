@@ -120,7 +120,8 @@ public final class InterPartitionCommandServiceStep implements PartitionTransiti
             context.getPersistedSnapshotStore(),
             snapshotTrigger(context),
             checkpointState,
-            receivingSubjects);
+            receivingSubjects,
+            context.getBackupFormatGate());
     context
         .getActorSchedulingService()
         .submitActor(receiver)

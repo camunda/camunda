@@ -7,20 +7,61 @@
  */
 package io.camunda.zeebe.broker.system.partitions.impl.steps;
 
+import io.atomix.cluster.BrokerMemberId;
 import io.atomix.raft.RaftServer.Role;
 import io.camunda.zeebe.backup.api.BackupManager;
+import io.camunda.zeebe.backup.common.BoundedVirtualThreadExecutor;
 import io.camunda.zeebe.backup.management.BackupService;
 import io.camunda.zeebe.backup.management.NoopBackupManager;
+import io.camunda.zeebe.backup.management.StreamingBackupCoordinator;
+import io.camunda.zeebe.backup.management.StreamingBackupSupport;
 import io.camunda.zeebe.backup.processing.CheckpointRecordsProcessor;
 import io.camunda.zeebe.backup.processing.state.DbBackupRangeState;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointMetadataState;
+import io.camunda.zeebe.backup.upload.BackupFormatGate;
+import io.camunda.zeebe.backup.upload.DeterministicHistorySupplier;
+import io.camunda.zeebe.backup.upload.SnapshotArchive;
+import io.camunda.zeebe.backup.upload.SnapshotUploader;
+import io.camunda.zeebe.broker.backup.upload.LogUploadService;
 import io.camunda.zeebe.broker.system.partitions.PartitionTransitionContext;
 import io.camunda.zeebe.broker.system.partitions.PartitionTransitionStep;
 import io.camunda.zeebe.scheduler.SchedulingHints;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
+import io.camunda.zeebe.util.SemanticVersion;
+import io.micrometer.core.instrument.Tags;
+import java.time.InstantSource;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public final class BackupServiceTransitionStep implements PartitionTransitionStep {
+
+  /**
+   * Caps the streaming backup preparation workers running at once on one partition.
+   *
+   * <p>Each worker blocks on object store I/O (segment listing pages of up to 1,000 keys, footer
+   * reads, {@code awaitReplication}) one request at a time and holds at most one snapshot
+   * reservation for an on-demand snapshot upload. A burst of checkpoints therefore uses at most
+   * {@code 4} virtual threads, {@code 4} concurrent store requests, and {@code 4} snapshot
+   * reservations per led partition; across a broker that is {@code 4 x ledPartitions} workers,
+   * while their store requests stay within the store's shared {@code
+   * ConcurrencyLimitingObjectStore} permits. Further preparations wait as queued tasks holding no
+   * thread, permit, or reservation; there is at most one per in-progress backup, which the backup
+   * service already tracks.
+   */
+  static final int MAX_CONCURRENT_PREPARATIONS = 4;
+
+  static final Tags BACKUP_SERVICE_METRIC_TAGS = Tags.of("component", "backup-service");
+
+  /** First release whose brokers replay streaming backup confirmations consistently. */
+  static final SemanticVersion MIN_STREAMING_BACKUP_VERSION =
+      new SemanticVersion(8, 11, 0, "alpha3", null);
+
+  private static final Logger LOG = LoggerFactory.getLogger(BackupServiceTransitionStep.class);
 
   @Override
   public ActorFuture<Void> prepareTransition(
@@ -106,6 +147,7 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
     final var backupRangeState = new DbBackupRangeState(zeebeDb, zeebeDb.createContext());
     final var checkpointMetadataState =
         new DbCheckpointMetadataState(zeebeDb, zeebeDb.createContext());
+    final var streamingSupport = createStreamingBackupSupport(context);
 
     final BackupService backupManager =
         new BackupService(
@@ -118,7 +160,8 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
             context.getPartitionTransitionMeterRegistry(),
             context.getLogStream().newLogStreamWriter(),
             backupRangeState,
-            checkpointMetadataState);
+            checkpointMetadataState,
+            streamingSupport);
 
     final ActorFuture<Void> installed = context.getConcurrencyControl().createFuture();
     context
@@ -130,10 +173,162 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
                 context.setBackupManager(backupManager);
                 installed.complete(null);
               } else {
+                streamingSupport.close();
                 installed.completeExceptionally(error);
               }
             });
     return installed;
+  }
+
+  static StreamingBackupSupport createStreamingBackupSupport(
+      final PartitionTransitionContext context) {
+    final Supplier<Optional<String>> clusterIdSupplier =
+        () -> {
+          final var configService = context.getClusterConfigurationService();
+          if (configService == null) {
+            return Optional.empty();
+          }
+          return configService.getCurrentClusterConfiguration().clusterId();
+        };
+    final var historySupplier =
+        new DeterministicHistorySupplier(clusterIdSupplier, context.partitionId().group());
+
+    final var logUploadInterval =
+        context.getBrokerCfg().getData().getBackup().getLogUploadInterval();
+    if (logUploadInterval == null) {
+      return new StreamingBackupSupport(
+          context.getBackupFormatGate(), historySupplier, () -> null, () -> {});
+    }
+
+    final LayeredObjectStore objectStore;
+    try {
+      objectStore =
+          LayeredObjectStore.open(
+              context.getBackupStore(),
+              context.getPartitionTransitionMeterRegistry(),
+              context.getOpenTelemetry(),
+              BACKUP_SERVICE_METRIC_TAGS);
+    } catch (final UnsupportedOperationException e) {
+      LOG.warn(
+          "Falling back to legacy backup layout on partition {}: backup store does not expose an ObjectStore",
+          context.getPartitionId(),
+          e);
+      return new StreamingBackupSupport(
+          context.getBackupFormatGate(), historySupplier, () -> null, () -> {});
+    }
+
+    final var snapshotArchive = new SnapshotArchive(objectStore.store(), InstantSource.system());
+    final var commitAwaiter = new RaftCommitAwaiter(context.getRaftPartition().getServer());
+    final BackupFormatGate formatGate = context.getBackupFormatGate();
+    final var prepareExecutor =
+        new BoundedVirtualThreadExecutor(
+            "zeebe-backup-prepare-p" + context.getPartitionId() + "-", MAX_CONCURRENT_PREPARATIONS);
+
+    // One coordinator per leadership term (this support's lifetime) keeps its replicated log
+    // interval across consecutive backups; it is only rebuilt if the log upload wiring it uses
+    // changes.
+    final var termCoordinator = new AtomicReference<@Nullable TermCoordinator>();
+    return new StreamingBackupSupport(
+        formatGate,
+        historySupplier,
+        () -> {
+          final var logUploadService = context.getLogUploadService();
+          if (logUploadService == null) {
+            return null;
+          }
+          final var snapshotUploader = context.getSnapshotUploader();
+          final var cached = termCoordinator.get();
+          if (cached != null
+              && cached.logUploadService() == logUploadService
+              && cached.snapshotUploader() == snapshotUploader) {
+            return cached.coordinator();
+          }
+          final var coordinator =
+              new StreamingBackupCoordinator(
+                  context.getPartitionId(),
+                  objectStore.store(),
+                  snapshotArchive,
+                  context.getPersistedSnapshotStore(),
+                  historySupplier,
+                  context.getUploadProgress(),
+                  commitAwaiter,
+                  logUploadService::uploadUpTo,
+                  snapshotUploader,
+                  prepareExecutor);
+          termCoordinator.set(new TermCoordinator(logUploadService, snapshotUploader, coordinator));
+          return coordinator;
+        },
+        () -> {
+          prepareExecutor.close();
+          commitAwaiter.close();
+          objectStore.metrics().close();
+        });
+  }
+
+  /**
+   * Creates the partition's single {@link BackupFormatGate}: new backups use the streaming layout
+   * only while this leader runs continuous log uploads and every replica supports the layout. The
+   * checkpoint snapshot reservation and the backup service share it, so both make the same choice.
+   */
+  public static BackupFormatGate streamingBackupFormatGate(
+      final PartitionTransitionContext context) {
+    return () -> context.getLogUploadService() != null && clusterSupportsStreamingBackups(context);
+  }
+
+  /**
+   * Guards streaming backup layout activation during rolling upgrades. Replicas older than {@link
+   * #MIN_STREAMING_BACKUP_VERSION} replay {@code CONFIRMED_BACKUP} with legacy boundary-only range
+   * semantics and ignore {@code CheckpointRecord.contiguousWithBackupPosition}, so streaming layout
+   * stays inactive unless every configured replica of this partition, including offline ones, is
+   * known in the topology with a version that supports it. Unknown topology or versions keep the
+   * gate closed.
+   */
+  static boolean clusterSupportsStreamingBackups(final PartitionTransitionContext context) {
+    final var brokerClient = context.getBrokerClient();
+    final var topologyManager = brokerClient != null ? brokerClient.getTopologyManager() : null;
+    final var topology =
+        topologyManager != null ? topologyManager.getTopology(context.partitionId().group()) : null;
+    final var replicas = context.getRaftPartition().members();
+    if (topology == null || replicas.isEmpty()) {
+      LOG.debug(
+          "Deferring streaming backup layout on partition {}: topology or replicas are unknown",
+          context.getPartitionId());
+      return false;
+    }
+    for (final var replica : replicas) {
+      final var version = topology.getBrokerVersion(BrokerMemberId.from(replica));
+      if (!supportsStreamingBackups(version)) {
+        LOG.debug(
+            "Deferring streaming backup layout on partition {}: replica {} reports version {}",
+            context.getPartitionId(),
+            replica,
+            version);
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Whether a broker version implements the streaming backup confirmation semantics: {@link
+   * #MIN_STREAMING_BACKUP_VERSION} and later, including its release candidates, and {@code
+   * -SNAPSHOT} development builds of the same minor or later. Earlier 8.11 alphas do not.
+   */
+  static boolean supportsStreamingBackups(final @Nullable String version) {
+    if (version == null || version.isBlank()) {
+      return false;
+    }
+    final var parsed = SemanticVersion.parse(version);
+    if (parsed.isEmpty()) {
+      return false;
+    }
+    final var semanticVersion = parsed.get();
+    if (semanticVersion.compareTo(MIN_STREAMING_BACKUP_VERSION) >= 0) {
+      return true;
+    }
+    return "SNAPSHOT".equals(semanticVersion.preRelease())
+        && semanticVersion.major() == MIN_STREAMING_BACKUP_VERSION.major()
+        && semanticVersion.minor() == MIN_STREAMING_BACKUP_VERSION.minor();
   }
 
   private static void installCheckpointProcessor(
@@ -153,4 +348,9 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
         || (newRole == Role.FOLLOWER && currentRole != Role.CANDIDATE)
         || (newRole == Role.CANDIDATE && currentRole != Role.FOLLOWER);
   }
+
+  private record TermCoordinator(
+      LogUploadService logUploadService,
+      @Nullable SnapshotUploader snapshotUploader,
+      StreamingBackupCoordinator coordinator) {}
 }

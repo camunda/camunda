@@ -1,0 +1,183 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.zeebe.broker.system.partitions.impl.steps;
+
+import io.atomix.raft.RaftApplicationEntryCommittedPositionListener;
+import io.atomix.raft.partition.impl.RaftPartitionServer;
+import io.atomix.raft.storage.log.IndexedRaftLogEntry;
+import io.atomix.raft.storage.log.RaftLogReader;
+import io.camunda.zeebe.backup.management.StreamingBackupCoordinator.CommitAwaiter;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
+import java.util.function.LongSupplier;
+import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Waits until Raft commits at least a target application record position before returning a
+ * committed Raft log index covering that position.
+ *
+ * <p>Because {@code StreamProcessor} processes uncommitted entries on the leader, {@code
+ * CheckpointCreateProcessor} can invoke {@code takeBackup} before Raft has committed the checkpoint
+ * record. Awaiting commit via {@link RaftApplicationEntryCommittedPositionListener} (with a
+ * committed-log fallback for already-committed positions) prevents normal replication lag from
+ * failing streaming backups.
+ */
+final class RaftCommitAwaiter implements CommitAwaiter, AutoCloseable {
+
+  private static final Logger LOG = LoggerFactory.getLogger(RaftCommitAwaiter.class);
+
+  private final LongSupplier commitIndexSupplier;
+  private final Supplier<RaftLogReader> committedReaderSupplier;
+  private final Consumer<RaftApplicationEntryCommittedPositionListener> unregisterListener;
+  private final RaftApplicationEntryCommittedPositionListener listener = this::onCommittedPosition;
+
+  private final Object lock = new Object();
+  private final Set<Waiter> waiters = new HashSet<>();
+  private long latestCommittedPosition = -1L;
+  private boolean closed;
+
+  RaftCommitAwaiter(final RaftPartitionServer server) {
+    this(
+        server::getCommitIndex,
+        server::openReader,
+        server::addCommittedEntryListener,
+        server::removeCommittedEntryListener);
+  }
+
+  RaftCommitAwaiter(
+      final LongSupplier commitIndexSupplier,
+      final Supplier<RaftLogReader> committedReaderSupplier,
+      final Consumer<RaftApplicationEntryCommittedPositionListener> registerListener,
+      final Consumer<RaftApplicationEntryCommittedPositionListener> unregisterListener) {
+    this.commitIndexSupplier = Objects.requireNonNull(commitIndexSupplier, "commitIndexSupplier");
+    this.committedReaderSupplier =
+        Objects.requireNonNull(committedReaderSupplier, "committedReaderSupplier");
+    this.unregisterListener = Objects.requireNonNull(unregisterListener, "unregisterListener");
+    Objects.requireNonNull(registerListener, "registerListener").accept(listener);
+  }
+
+  @Override
+  public CompletableFuture<Long> awaitCommitIndexForPosition(final long checkpointPosition) {
+    if (checkpointPosition <= 0L) {
+      return CompletableFuture.completedFuture(Math.max(0L, commitIndexSupplier.getAsLong()));
+    }
+
+    final Waiter waiter;
+    synchronized (lock) {
+      if (closed) {
+        return CompletableFuture.failedFuture(
+            new CancellationException("RaftCommitAwaiter is closed"));
+      }
+      if (latestCommittedPosition >= checkpointPosition) {
+        return CompletableFuture.completedFuture(Math.max(0L, commitIndexSupplier.getAsLong()));
+      }
+      waiter = new Waiter(checkpointPosition, new CompletableFuture<>());
+      waiters.add(waiter);
+    }
+
+    waiter.future().whenComplete((ignored, err) -> removeWaiter(waiter));
+
+    // Re-check committed log entries in case checkpointPosition was already committed before this
+    // listener observed any commit callbacks (e.g. immediately after leader transition/replay).
+    final long alreadyCommittedIndex = findCommittedIndexCovering(checkpointPosition);
+    if (alreadyCommittedIndex >= 0L) {
+      final long resolvedIndex = Math.max(alreadyCommittedIndex, commitIndexSupplier.getAsLong());
+      synchronized (lock) {
+        if (checkpointPosition > latestCommittedPosition) {
+          latestCommittedPosition = checkpointPosition;
+        }
+        waiters.remove(waiter);
+      }
+      waiter.future().complete(resolvedIndex);
+    }
+
+    return waiter.future();
+  }
+
+  @Override
+  public void close() {
+    final List<Waiter> toCancel;
+    synchronized (lock) {
+      if (closed) {
+        return;
+      }
+      closed = true;
+      toCancel = new ArrayList<>(waiters);
+      waiters.clear();
+    }
+    try {
+      unregisterListener.accept(listener);
+    } catch (final RuntimeException e) {
+      LOG.debug("Failed to unregister Raft commit listener", e);
+    }
+    final var cancelled = new CancellationException("RaftCommitAwaiter is closed");
+    for (final Waiter waiter : toCancel) {
+      waiter.future().completeExceptionally(cancelled);
+    }
+  }
+
+  private void onCommittedPosition(final long committedPosition) {
+    final long commitIndex = Math.max(0L, commitIndexSupplier.getAsLong());
+    final List<Waiter> ready = new ArrayList<>();
+    synchronized (lock) {
+      if (committedPosition > latestCommittedPosition) {
+        latestCommittedPosition = committedPosition;
+      }
+      if (closed || waiters.isEmpty()) {
+        return;
+      }
+      final var it = waiters.iterator();
+      while (it.hasNext()) {
+        final Waiter waiter = it.next();
+        if (latestCommittedPosition >= waiter.checkpointPosition()) {
+          ready.add(waiter);
+          it.remove();
+        }
+      }
+    }
+    for (final Waiter waiter : ready) {
+      waiter.future().complete(commitIndex);
+    }
+  }
+
+  private void removeWaiter(final Waiter waiter) {
+    synchronized (lock) {
+      waiters.remove(waiter);
+    }
+  }
+
+  private long findCommittedIndexCovering(final long checkpointPosition) {
+    try (final RaftLogReader reader = committedReaderSupplier.get()) {
+      reader.seekToAsqn(checkpointPosition);
+      while (reader.hasNext()) {
+        final IndexedRaftLogEntry entry = reader.next();
+        if (entry.isApplicationEntry()
+            && entry.getApplicationEntry().highestPosition() >= checkpointPosition) {
+          return entry.index();
+        }
+      }
+      return -1L;
+    } catch (final RuntimeException e) {
+      LOG.debug(
+          "Failed to probe committed Raft log for position {}; waiting for commit listener",
+          checkpointPosition,
+          e);
+      return -1L;
+    }
+  }
+
+  private record Waiter(long checkpointPosition, CompletableFuture<Long> future) {}
+}
