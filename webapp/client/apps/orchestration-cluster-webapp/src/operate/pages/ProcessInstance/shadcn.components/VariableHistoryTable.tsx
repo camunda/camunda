@@ -39,10 +39,6 @@ type Props = {
 	onLoadNext: () => void;
 };
 
-type HistoryEntryRow = {kind: 'entry'; item: VariableHistoryItem};
-type GapMarkerRow = {kind: 'gap-marker'; rowId: string; gapReason: string};
-type HistoryRow = HistoryEntryRow | GapMarkerRow;
-
 const VariableHistoryTable: React.FC<Props> = ({
 	variableName,
 	items,
@@ -63,47 +59,32 @@ const VariableHistoryTable: React.FC<Props> = ({
 	onLoadNext,
 }) => {
 	const {t} = useTranslation();
-	const rows = useMemo<HistoryRow[]>(() => {
-		const entryRows = items.map((item) => ({kind: 'entry', item}) satisfies HistoryEntryRow);
+	const markerCaption = useMemo(
+		() =>
+			gapReason === null ? undefined : (
+				<Alert variant="info" title={t('operate.processInstance.variableHistory.gapHeading')} description={gapReason} />
+			),
+		[gapReason, t],
+	);
 
-		if (gapReason === null) {
-			return entryRows;
-		}
-
-		const marker = {kind: 'gap-marker', rowId: `gap-marker-${order}`, gapReason} satisfies GapMarkerRow;
-
-		return order === 'ASC' ? [marker, ...entryRows] : [...entryRows, marker];
-	}, [items, order, gapReason]);
-
-	const columns: DataTableColumn<HistoryRow>[] = useMemo(
+	const columns: DataTableColumn<VariableHistoryItem>[] = useMemo(
 		() => [
 			{
 				id: 'element',
 				header: t('operate.processInstance.variableHistory.columns.element'),
-				cell: ({row}) =>
-					row.original.kind === 'entry' ? (
-						<VariableHistoryElement
-							elementId={getVariableHistoryElementId(row.original.item)}
-							elementInstanceKey={row.original.item.elementInstanceKey}
-							businessObjects={businessObjects}
-						/>
-					) : (
-						<Alert
-							variant="info"
-							title={t('operate.processInstance.variableHistory.gapHeading')}
-							description={row.original.gapReason}
-						/>
-					),
+				cell: ({row}) => (
+					<VariableHistoryElement
+						elementId={getVariableHistoryElementId(row.original)}
+						elementInstanceKey={row.original.elementInstanceKey}
+						businessObjects={businessObjects}
+					/>
+				),
 			},
 			{
 				id: 'actor',
 				header: t('operate.processInstance.variableHistory.columns.actor'),
 				cell: ({row}) => {
-					if (row.original.kind !== 'entry') {
-						return null;
-					}
-
-					const actor = getVariableHistoryActor(row.original.item, {t, getElementName: resolveElementName});
+					const actor = getVariableHistoryActor(row.original, {t, getElementName: resolveElementName});
 					return (
 						<span className="flex flex-col text-sm">
 							<span className="wrap-anywhere">{actor.name}</span>
@@ -118,11 +99,7 @@ const VariableHistoryTable: React.FC<Props> = ({
 				id: 'operation',
 				header: t('operate.processInstance.variableHistory.columns.operation'),
 				cell: ({row}) => (
-					<span className="text-sm">
-						{row.original.kind === 'entry'
-							? getVariableOperationLabel(t, row.original.item.variableOperationType)
-							: null}
-					</span>
+					<span className="text-sm">{getVariableOperationLabel(t, row.original.variableOperationType)}</span>
 				),
 			},
 			{
@@ -130,9 +107,7 @@ const VariableHistoryTable: React.FC<Props> = ({
 				header: t('operate.processInstance.variableHistory.columns.value'),
 				cell: ({row}) => (
 					<div className="min-w-36">
-						<span className="line-clamp-3 w-0 min-w-full font-mono text-xs wrap-anywhere">
-							{row.original.kind === 'entry' ? row.original.item.value : null}
-						</span>
+						<span className="line-clamp-3 w-0 min-w-full font-mono text-xs wrap-anywhere">{row.original.value}</span>
 					</div>
 				),
 			},
@@ -146,11 +121,7 @@ const VariableHistoryTable: React.FC<Props> = ({
 					</>
 				),
 				cell: ({row}) => {
-					if (row.original.kind !== 'entry') {
-						return null;
-					}
-
-					const [date, time] = formatTimestamp(row.original.item.timestamp).split(' ');
+					const [date, time] = formatTimestamp(row.original.timestamp).split(' ');
 					return (
 						<span className="flex flex-col text-sm whitespace-nowrap">
 							<span>{date}</span>
@@ -163,34 +134,40 @@ const VariableHistoryTable: React.FC<Props> = ({
 		[t, sortLabel, businessObjects, resolveElementName],
 	);
 	const expansion = useCallback(
-		(row: HistoryRow) =>
-			row.kind !== 'entry' ? null : (
-				<VariableHistoryEntryDetails
-					item={row.item}
-					items={items}
-					order={order}
-					nextPageCursor={nextPageCursor}
-					isPlaceholderData={isPlaceholderData}
-					hasElementFilter={hasElementFilter}
-					resolveElementName={resolveElementName}
-				/>
-			),
+		(row: VariableHistoryItem) => (
+			<VariableHistoryEntryDetails
+				item={row}
+				items={items}
+				order={order}
+				nextPageCursor={nextPageCursor}
+				isPlaceholderData={isPlaceholderData}
+				hasElementFilter={hasElementFilter}
+				resolveElementName={resolveElementName}
+			/>
+		),
 		[items, order, nextPageCursor, isPlaceholderData, hasElementFilter, resolveElementName],
 	);
+	const markerInHeader = markerCaption !== undefined && order === 'ASC';
 
 	return (
-		<DataTable<HistoryRow>
+		<DataTable<VariableHistoryItem>
 			columns={columns}
-			data={rows}
-			getRowId={(row) => (row.kind === 'entry' ? row.item.variableHistoryItemKey : row.rowId)}
+			data={items}
+			getRowId={(row) => row.variableHistoryItemKey}
 			expansion={expansion}
-			getRowCanExpand={(row) => row.kind === 'entry'}
+			getRowCanExpand={() => true}
 			expandRowLabel={t('operate.processInstance.variableHistory.expandRow')}
 			collapseRowLabel={t('operate.processInstance.variableHistory.collapseRow')}
 			aria-label={t('operate.processInstance.variableHistory.list', {name: variableName})}
 			size="sm"
 			borderless
 			fillHeight
+			caption={markerCaption}
+			className={
+				markerInHeader
+					? '[&_caption[data-slot=table-caption]]:caption-top [&_caption[data-slot=table-caption]]:mt-0 [&_caption[data-slot=table-caption]]:mb-4'
+					: undefined
+			}
 			loading={isLoading}
 			sorting={{manual: true, sortState: [{id: 'time', desc: order === 'DESC'}], onSortingChange: onSort}}
 			infiniteScroll={{root: 'self', hasNextPage, isFetchingNextPage, onLoadNext}}

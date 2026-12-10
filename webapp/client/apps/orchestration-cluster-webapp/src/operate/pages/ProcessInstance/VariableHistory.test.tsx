@@ -7,7 +7,7 @@
  */
 
 import {clearSessionState, storeSessionState} from '#/shared/browser-storage/session-storage';
-import {runVariableHistoryMarkerTestSuite} from './variableHistoryMarkerTestSuite.test';
+import {runVariableHistoryMarkerTestSuite} from '#/vitest-modules/variableHistoryMarkerTestSuite';
 
 storeSessionState('enabledFeatureFlags', ['variableHistory']);
 const {ProcessInstanceVariables} = await import('./ProcessInstanceVariables');

@@ -30,9 +30,9 @@ import {createSystemConfiguration} from '#/shared-test-modules/api-mocks/system-
 import {createQueryVariablesByUserTaskResponse, createVariable} from '#/shared-test-modules/api-mocks/variables';
 import {BPMN_XML} from '#/shared-test-modules/api-mocks/process-definition-xmls';
 import {clearSessionState, storeSessionState} from '#/shared/browser-storage/session-storage';
-import {ProcessInstancePageProvider} from './ProcessInstancePageProvider';
-import {processInstanceSearchSchema} from './processInstanceSearch';
-import {initialModificationState} from './modifications/modificationReducer';
+import {ProcessInstancePageProvider} from '#/operate/pages/ProcessInstance/ProcessInstancePageProvider';
+import {processInstanceSearchSchema} from '#/operate/pages/ProcessInstance/processInstanceSearch';
+import {initialModificationState} from '#/operate/pages/ProcessInstance/modifications/modificationReducer';
 
 const PROCESS_INSTANCE_ID = '2251799813685280';
 const VARIABLE_KEY = '9001';
