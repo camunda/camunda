@@ -19,6 +19,7 @@ import io.camunda.zeebe.backup.api.BackupRangeStatus;
 import io.camunda.zeebe.backup.api.BackupStatus;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
+import io.camunda.zeebe.backup.api.Checkpoint;
 import io.camunda.zeebe.backup.api.ListOptions;
 import io.camunda.zeebe.backup.api.ManifestAlreadyExistsException;
 import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
@@ -48,7 +49,9 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -973,11 +976,48 @@ final class BackupServiceImpl {
           if (error != null) {
             future.completeExceptionally(error);
           } else {
-            buildRangeStatuses(future, snapshot.ranges());
+            future.complete(rangeStatuses(snapshot));
           }
         },
         executor);
     return future;
+  }
+
+  /**
+   * Resolves the boundaries of the snapshot's ranges from the snapshot's own checkpoints, so the
+   * response describes exactly the metadata written, even if the state changed since.
+   */
+  private static List<BackupRangeStatus> rangeStatuses(final BackupMetadataSnapshot snapshot) {
+    final var checkpoints = new HashMap<Long, Checkpoint>();
+    snapshot
+        .checkpoints()
+        .forEach(checkpoint -> checkpoints.put(checkpoint.checkpointId(), checkpoint));
+    final var result = new ArrayList<BackupRangeStatus>(snapshot.ranges().size());
+    for (final var range : snapshot.ranges()) {
+      final var first = checkpoints.get(range.start());
+      final var last = checkpoints.get(range.end());
+      if (first == null || last == null) {
+        LOG.atWarn()
+            .addKeyValue("rangeStart", range.start())
+            .addKeyValue("rangeEnd", range.end())
+            .addKeyValue("firstMetaPresent", first != null)
+            .addKeyValue("lastMetaPresent", last != null)
+            .setMessage("Checkpoint metadata missing for range boundary, skipping range")
+            .log();
+        continue;
+      }
+      result.add(new BackupRangeStatus(toCheckpointInfo(first), toCheckpointInfo(last)));
+    }
+    return result;
+  }
+
+  private static BackupRangeStatus.CheckpointInfo toCheckpointInfo(final Checkpoint checkpoint) {
+    return new BackupRangeStatus.CheckpointInfo(
+        checkpoint.checkpointId(),
+        checkpoint.checkpointPosition(),
+        checkpoint.checkpointTimestamp(),
+        checkpoint.checkpointType(),
+        checkpoint.firstLogPosition());
   }
 
   private void buildRangeStatuses(
