@@ -90,6 +90,7 @@ final class BulkIndexRequest {
   private static final String CONTIGUOUS_WITH_BACKUP_POSITION_PROPERTY =
       "contiguousWithBackupPosition";
   private static final String PROCESS_IDS_PROPERTY = "bpmnProcessIds";
+  private static final String NUMBER_OF_PARTITIONS_PROPERTY = "numberOfPartitions";
   private final List<IndexOperation> operations = new ArrayList<>();
   private BulkIndexAction lastIndexedMetadata;
   private int memoryUsageBytes = 0;
@@ -273,6 +274,10 @@ final class BulkIndexRequest {
   })
   private static final class ProcessInstanceMixin {}
 
-  @JsonIgnoreProperties({CONTIGUOUS_WITH_BACKUP_POSITION_PROPERTY})
+  /**
+   * Strips the checkpoint properties added in 8.11: the strict checkpoint index of the previous
+   * version does not declare them, and updating the template does not update existing indices.
+   */
+  @JsonIgnoreProperties({CONTIGUOUS_WITH_BACKUP_POSITION_PROPERTY, NUMBER_OF_PARTITIONS_PROPERTY})
   private static final class CheckpointMixin {}
 }
