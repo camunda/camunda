@@ -410,6 +410,21 @@ class SegmentedJournalReaderTest {
     assertThat(chargedBytes).hasValue(0L);
   }
 
+  @Test
+  void shouldFailOnPayloadLengthPastAppendedBytesWithoutChargingReadPacer() throws IOException {
+    // given - record 1's metadata claims a payload that fits the preallocated segment, but runs
+    // past the bytes appended to it
+    final int entrySize = FrameUtil.getLength() + getSerializedSize(data);
+    journal.append(1, recordDataWriter);
+    overwritePayloadLength(1, 2 * entrySize);
+    final var chargedBytes = new AtomicLong();
+    reader.setReadPacer(1, chargedBytes::addAndGet);
+
+    // when / then - the corruption is reported before any of the claimed bytes are charged
+    assertThatThrownBy(reader::next).isInstanceOf(CorruptedJournalException.class);
+    assertThat(chargedBytes).hasValue(0L);
+  }
+
   @ParameterizedTest
   @ValueSource(ints = {-5, Integer.MAX_VALUE - 10})
   void shouldReportNegativeOrOverflowingPayloadLengthAsCorruptionOnRead(final int length)

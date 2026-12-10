@@ -26,18 +26,21 @@ public final class JournalRecordReaderUtil {
 
   /**
    * Returns the payload length stored in the metadata of the record at {@code position}, without
-   * reading the payload or moving {@code buffer}. Returns 0 if the metadata does not fit before the
-   * buffer's limit, or if the stored length is negative or runs past it: such a corrupt length is
+   * reading the payload or moving {@code buffer}. Returns 0 if the metadata does not fit before
+   * {@code limit}, or if the stored length is negative or runs past it: such a corrupt length is
    * reported by reading the record rather than charged to a read pacer first.
+   *
+   * @param limit the end of the written bytes, at most the buffer's limit
    */
-  public int peekPayloadLength(final ByteBuffer buffer, final int position) {
-    if (position + serializer.getMetadataLength() > buffer.limit()) {
+  public int peekPayloadLength(final ByteBuffer buffer, final int position, final int limit) {
+    final int end = Math.min(limit, buffer.limit());
+    if ((long) position + serializer.getMetadataLength() > end) {
       return 0;
     }
-    final var metadataBuffer = new UnsafeBuffer(buffer, position, buffer.limit() - position);
+    final var metadataBuffer = new UnsafeBuffer(buffer, position, end - position);
     final int length = serializer.readMetadata(metadataBuffer, 0).length();
     final long bytesAfterMetadata =
-        (long) buffer.limit() - position - serializer.getMetadataLength(metadataBuffer, 0);
+        (long) end - position - serializer.getMetadataLength(metadataBuffer, 0);
     return length < 0 || length > bytesAfterMetadata ? 0 : length;
   }
 
