@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -377,6 +378,53 @@ func TestInstallLoadTestSetupKeepsMakefileFlagsWhenAdditionalConfigurationIsProv
 			)
 		})
 	}
+}
+
+// TestShouldSetADeadlineOnTheNamespaceAtCreation checks that the namespace gets the deadline of
+// today before the install. If the install fails, the TTL cleanup still deletes the namespace.
+// Stubs replace kubectl and helm: kubectl records its calls, and helm fails like a broken install.
+func TestShouldSetADeadlineOnTheNamespaceAtCreation(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			t.Parallel()
+
+			// given
+			ns := Scaffold(t, version, "c8-golden-namespace-deadline-"+version, "elasticsearch", "false")
+			defer ns.Cleanup()
+			stubs := t.TempDir()
+			log := filepath.Join(stubs, "calls.log")
+			writeStub(t, stubs, "kubectl", `echo "kubectl $*" >> "$STUB_LOG"
+case "$1" in
+  get) exit 1 ;;
+  create) cat >> "$STUB_LOG" ;;
+esac`)
+			writeStub(t, stubs, "helm", `echo "helm $*" >> "$STUB_LOG"; exit 1`)
+
+			// when
+			cmd := exec.Command("make", "install-load-test-setup")
+			cmd.Dir = ns.Dir
+			cmd.Env = append(os.Environ(), "PATH="+stubs+":"+os.Getenv("PATH"), "STUB_LOG="+log)
+			out, err := cmd.CombinedOutput()
+
+			// then
+			require.Error(t, err, "expected the stub helm to fail the install:\n%s", string(out))
+			calls, readErr := os.ReadFile(log)
+			require.NoError(t, readErr)
+			install := strings.Index(string(calls), "helm upgrade load-test-setup")
+			require.NotEqual(t, -1, install, "expected an install step:\n%s", calls)
+			beforeInstall := string(calls[:install])
+			require.Contains(t, beforeInstall, "kubectl create -f -")
+			require.Contains(t, beforeInstall, "name: "+ns.Name)
+			require.Contains(t, beforeInstall, `deadline-date: "`+time.Now().Format("2006-01-02")+`"`)
+		})
+	}
+}
+
+// writeStub writes an executable shell script with the given body.
+func writeStub(t *testing.T, dir, name, body string) {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	require.NoError(t, os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o755))
 }
 
 // TestShouldIgnoreCommandLineEnableOptimizeWhenStorageIsNone simulates stable-branch
