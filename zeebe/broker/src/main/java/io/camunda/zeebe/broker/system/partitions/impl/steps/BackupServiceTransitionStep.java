@@ -57,9 +57,12 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
 
   static final Tags BACKUP_SERVICE_METRIC_TAGS = Tags.of("component", "backup-service");
 
-  /** First release whose brokers replay streaming backup confirmations consistently. */
+  /**
+   * First release candidate of the first release, 8.11.0-alpha3, whose brokers replay streaming
+   * backup confirmations consistently.
+   */
   static final SemanticVersion MIN_STREAMING_BACKUP_VERSION =
-      new SemanticVersion(8, 11, 0, "alpha3", null);
+      new SemanticVersion(8, 11, 0, "alpha3-rc1", null);
 
   private static final Logger LOG = LoggerFactory.getLogger(BackupServiceTransitionStep.class);
 
@@ -305,8 +308,9 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
 
   /**
    * Whether a broker version implements the streaming backup confirmation semantics: {@link
-   * #MIN_STREAMING_BACKUP_VERSION} and later, including its release candidates, and {@code
-   * -SNAPSHOT} development builds of the same minor or later. Earlier 8.11 alphas do not.
+   * #MIN_STREAMING_BACKUP_VERSION} and later, comparing alpha and release candidate numbers
+   * numerically, and {@code -SNAPSHOT} development builds of the same minor or later. Earlier 8.11
+   * alphas do not.
    */
   static boolean supportsStreamingBackups(final @Nullable String version) {
     if (version == null || version.isBlank()) {
@@ -317,7 +321,9 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
       return false;
     }
     final var semanticVersion = parsed.get();
-    if (semanticVersion.compareTo(MIN_STREAMING_BACKUP_VERSION) >= 0) {
+    if (SemanticVersion.ALPHA_AND_RELEASE_CANDIDATE_COMPARATOR.compare(
+            semanticVersion, MIN_STREAMING_BACKUP_VERSION)
+        >= 0) {
       return true;
     }
     return "SNAPSHOT".equals(semanticVersion.preRelease())

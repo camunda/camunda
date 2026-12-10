@@ -268,10 +268,13 @@ class BackupServiceTransitionStepTest {
   @ParameterizedTest
   @CsvSource({
     "8.10.2, false",
+    "8.10.9, false",
     "8.11.0-alpha2, false",
     "8.11.0-alpha2-rc3, false",
     "8.11.0-alpha3-rc1, true",
     "8.11.0-alpha3, true",
+    "8.11.0-alpha10, true",
+    "8.11.0-alpha10-rc1, true",
     "8.11.0-SNAPSHOT, true",
     "8.11.0, true",
     "8.11.1, true",
