@@ -67,7 +67,6 @@ import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.OptionalLong;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -87,11 +86,10 @@ final class LogUploadPartitionTransitionStepTest {
   private BackupCompressor compressor;
   private TestPartitionTransitionContext context;
   private LogUploadPartitionTransitionStep step;
-  private Path partitionDir;
+  private RaftLogReader raftReader;
 
   @BeforeEach
   void setUp(@TempDir final Path partitionDir) {
-    this.partitionDir = partitionDir;
     scheduler = ActorScheduler.newActorScheduler().build();
     scheduler.start();
     compressor =
@@ -100,7 +98,7 @@ final class LogUploadPartitionTransitionStepTest {
 
     final var raftPartition = mock(RaftPartition.class);
     final var raftServer = mock(RaftPartitionServer.class);
-    final var raftReader = mock(RaftLogReader.class);
+    raftReader = mock(RaftLogReader.class);
     when(raftPartition.dataDirectory()).thenReturn(partitionDir.toFile());
     when(raftPartition.getServer()).thenReturn(raftServer);
     when(raftServer.openReader()).thenReturn(raftReader);
@@ -188,7 +186,7 @@ final class LogUploadPartitionTransitionStepTest {
                 LogUploader.STAGING_FILE_PREFIX + "stale" + LogUploader.STAGING_FILE_SUFFIX));
     final Path unrelated = Files.createFile(scratchDir.resolve("keep-me.txt"));
 
-    givenUploadsListTheObjectStore(partitionDir);
+    givenUploadsListTheObjectStore();
 
     // when - transition to LEADER
     step.transitionTo(context, 1L, Role.LEADER).join();
@@ -227,7 +225,7 @@ final class LogUploadPartitionTransitionStepTest {
         .thenAnswer(call -> call.<ObjectStoreLayer>getArgument(0).wrap(rawObjectStore));
     context.setBackupStore(backupStore);
     context.getBrokerCfg().getData().getBackup().setLogUploadInterval(Duration.ofSeconds(10));
-    givenUploadsListTheObjectStore(partitionDir);
+    givenUploadsListTheObjectStore();
 
     // when
     step.transitionTo(context, 1L, Role.LEADER).join();
@@ -254,7 +252,7 @@ final class LogUploadPartitionTransitionStepTest {
         .thenThrow(new UnsupportedOperationException("no object store"));
     context.setBackupStore(backupStore);
     context.getBrokerCfg().getData().getBackup().setLogUploadInterval(Duration.ofMillis(20));
-    givenUploadsListTheObjectStore(partitionDir);
+    givenUploadsListTheObjectStore();
 
     // when
     step.transitionTo(context, 1L, Role.LEADER).join();
@@ -492,19 +490,17 @@ final class LogUploadPartitionTransitionStepTest {
   }
 
   /**
-   * Makes an upload consult the object store: with a known cluster ID and local progress of another
-   * history, the uploader lists the store to look for uploaded segments of the current history.
+   * Makes an upload consult the object store: with a known cluster ID, no upload progress, and a
+   * journal compacted past its first index, the uploader lists the store to look for uploaded
+   * segments of its history.
    */
-  private void givenUploadsListTheObjectStore(final Path dir) {
+  private void givenUploadsListTheObjectStore() {
     final var configurationService = mock(ClusterConfigurationService.class);
     final var configuration = mock(CurrentClusterConfiguration.class);
     when(configurationService.getCurrentClusterConfiguration()).thenReturn(configuration);
     when(configuration.clusterId()).thenReturn(Optional.of("cluster-1"));
     context.setClusterConfigurationService(configurationService);
-    final var progress = FileUploadProgress.open(dir.resolve("upload-progress"));
-    progress.advance(
-        new UploadedPosition(UUID.randomUUID().toString(), 1L, OptionalLong.empty(), true));
-    context.setUploadProgress(progress);
+    when(raftReader.reset()).thenReturn(5L);
   }
 
   @Test
