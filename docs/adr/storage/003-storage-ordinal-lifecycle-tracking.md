@@ -30,15 +30,19 @@ Elasticsearch and OpenSearch only.
 ## Decision
 
 **D1. Each ordinal's lifecycle is one document in a dedicated index per physical tenant.**
-The document is keyed by the ordinal and records its state (`ACTIVE`, `DELETE_PENDING`,
-`DELETING`, `DELETED`), `finishedAt` and `deleteAfter`. The index is a plain index under the
+The document is keyed by the ordinal and records its state (`ACTIVE`, `FINISHED`,
+`DELETE_PENDING`, `DELETING`, `DELETED`) and `finishedAt`. The index is a plain index under the
 tenant's prefix; it is never ordinal-suffixed and never archived. Physical tenants never share
 indices, so no tenant dimension is needed in the key.
 
 **D2. The engine owns the lifecycle; the exporter only records it.**
-A single cluster-wide engine record declaring an ordinal finished moves it to
-`DELETE_PENDING`. The engine tracks partitions; the exporter neither tracks per-partition
-state nor infers completion itself.
+Two cluster-wide engine records drive it (names to be confirmed). "Ordinal finished" moves the
+ordinal to `FINISHED` and records `finishedAt`; this is mainly informational, but lets readers
+see which ordinals are closed. "Ordinal retention elapsed" follows once the retention period has
+passed and moves it to `DELETE_PENDING`. We assume the engine sends each record only after every
+relevant partition has confirmed it, so the exporter neither tracks per-partition state, infers
+completion, nor calculates retention itself. That confirmation covers the engine's processing,
+not exporting; exporter lag is left to D5.
 
 **D3. Only partition 1's exporter writes, using forward-only transitions under optimistic
 concurrency.**
@@ -47,16 +51,17 @@ Every write is a transition from one state to a later one, conditioned on `if_se
 no-op. This keeps writes correct under replay and during leader-change overlap. The write
 completes before the triggering record's position is acknowledged, so a crash cannot lose it.
 
-**D4. Retention is per physical tenant, reusing the archiver's history retention, measured from
-the engine's `finishedAt` timestamp.**
-Engine timestamps keep `deleteAfter` deterministic under replay, independent of broker clocks.
+**D4. The engine times retention; the exporter never calculates a deletion time.**
+The engine uses the existing history retention settings, the same ones the archiver uses. An
+ordinal becomes eligible for deletion only on the "ordinal retention elapsed" record, so deletion
+timing is deterministic under replay and independent of the exporter's clock.
 
 **D5. Deletion is a partition-1 background job guarded by the data itself.**
-The job claims an eligible ordinal by moving it to `DELETING`, then verifies that the ordinal's
-indices contain no unfinished root entity (one not yet completed, cancelled or failed) for any
-ordinal-controlled root type — process instances in list-view, batch operations, and any root
-type added later, each of which must declare this check. Because each partition exports its log
-in order, a root entity stored as finished implies its earlier records on that partition were
+The job claims a `DELETE_PENDING` ordinal by moving it to `DELETING`, then verifies that the
+ordinal's indices contain no unfinished root entity (one not yet completed, cancelled or failed)
+for any ordinal-controlled root type — process instances in list-view, batch operations, and any
+root type added later, each of which must declare this check. Because each partition exports its
+log in order, a root entity stored as finished implies its earlier records on that partition were
 stored in the same flush or before it, so the check also holds back deletion while an exporter
 lags. The exception is a flush that partly failed: bulk items succeed independently and the
 exporter writes entities in first-insertion order, so the finished root can be stored while an
@@ -75,22 +80,26 @@ re-apply D3, and an interrupted deletion resumes under D5.
 ## Alternatives considered
 
 - **Per-partition export acknowledgements.** Each partition's exporter confirms it has exported
-  an ordinal, via engine drain markers or an export-position watermark. Rejected: the
-  expected partition set must be captured consistently with dynamic partition scaling, adding
-  engine protocol, while D5's data check gives the same protection except for an exporter that
-  lags, or keeps failing a flush, beyond the retention period. A persistence barrier before
-  deletion would need the same per-partition tracking.
+  an ordinal, via engine drain markers or an export-position watermark, on top of the engine's
+  processing confirmation in D2. Rejected: it adds engine protocol that must stay consistent
+  with dynamic partition scaling, while D5's data check gives the same protection except for
+  an exporter that lags, or keeps failing a flush, beyond the retention period. A persistence
+  barrier before deletion would need the same per-partition tracking.
+- **The exporter calculates `deleteAfter` from `finishedAt`.** Rejected: it splits lifecycle
+  decisions between the engine and the exporter, where one owner keeps them, and the
+  retention they depend on, in one place.
 - **Preventing index recreation at write time.** An exporter write guard backed by a
   deleted-ordinal cache, tombstone aliases, or explicit index creation instead of templates.
   Rejected for now as more machinery than the orphan sweep in D5 requires.
 
 ## Consequences
 
-- The engine must provide a cluster-wide "ordinal finished" record and guarantee that no
-  records for an ordinal are written after it; the exporter's correctness depends on this
+- The engine must provide the "ordinal finished" and "ordinal retention elapsed" records, send
+  them only after every relevant partition has confirmed, and guarantee that no records for an
+  ordinal are written after "ordinal finished"; the exporter's correctness depends on this
   contract.
 - Root types written directly as finished, such as standalone decision instances, give the D5
-  check nothing to observe, so for them retention alone covers exporter lag.
+  check nothing to observe, so for them the engine's retention delay alone covers exporter lag.
 - An exporter that lags, or keeps failing a flush, for longer than the retention period can
   still cause premature deletion or short-lived recreated indices; this is accepted as it is
   already a broker-level incident (the log cannot be compacted).
