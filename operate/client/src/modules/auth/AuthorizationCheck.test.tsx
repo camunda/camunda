@@ -13,11 +13,7 @@ import {AuthenticationCheck} from './AuthenticationCheck';
 import {QueryClientProvider} from '@tanstack/react-query';
 import {getMockQueryClient} from 'modules/react-query/mockQueryClient';
 import {Paths} from 'modules/Routes';
-import {
-  createProcessDefinition,
-  createUser,
-  searchResult,
-} from 'modules/testUtils';
+import {createUser} from 'modules/testUtils';
 import {mockMe} from 'modules/mocks/api/v2/me';
 import {mockServer} from 'modules/mock-server/node';
 import {http, HttpResponse} from 'msw';
@@ -60,9 +56,12 @@ const mockCsrfProtectedServer = () => {
     ),
     http.post(endpoints.queryProcessDefinitions.getUrl(), ({request}) =>
       request.headers.get('X-CSRF-TOKEN') === CSRF_TOKEN
-        ? HttpResponse.json(
-            searchResult([createProcessDefinition({name: 'Order process'})]),
-          )
+        ? HttpResponse.json({
+            items: [
+              {processDefinitionKey: '2251799813685249', name: 'Order process'},
+            ],
+            page: {totalItems: 1},
+          })
         : new HttpResponse(null, {status: 401}),
     ),
   );
