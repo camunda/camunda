@@ -65,8 +65,9 @@ IT classes: same filter on the `it` task.
 ## Properties
 
 - `-PuseMavenLocal`: add Maven Local to resolution. Only when needed.
-- `-Ptest.max.forks=N`: test JVM forks. Keep the default `1`: forks of one task share a port
-  range and can hit bind failures. Update this once per-worker port isolation is merged.
+- `-Ptest.max.forks=N`: overrides test JVM forks. The default is `1`, except for
+  `:zeebe-workflow-engine:test`, which defaults to `2`. Tests that bind fixed ports can still
+  collide when run concurrently.
 - `-Ptest.jvm.maxheap=6g` (default `2g`), `-Pparallel.tests`, `-Pjunit.thread.count=N`.
 - `-Pjacoco`: JaCoCo coverage for `test` only, report in `build/reports/jacoco/test/`. Off by default.
 - `-PincludeSlowTests`, `-PincludePerformanceTests`, `-PincludeStraceTests`,

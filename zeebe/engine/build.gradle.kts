@@ -79,4 +79,8 @@ dependencies {
 
 testJvmHeap.set("4g")
 
+tasks.test {
+  maxParallelForks = providers.gradleProperty("test.max.forks").map(String::toInt).getOrElse(2)
+}
+
 description = "Zeebe Workflow Engine"

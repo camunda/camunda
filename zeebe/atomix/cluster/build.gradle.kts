@@ -68,6 +68,7 @@ dependencies {
   testImplementation(libs.org.hamcrest.hamcrest)
   testImplementation(project(":zeebe-test-util"))
   testImplementation(libs.org.awaitility.awaitility)
+  testImplementation(libs.org.apache.logging.log4j.log4j.api)
   testImplementation(libs.org.jmock.jmock) {
     exclude(group = "net.bytebuddy", module = "byte-buddy")
   }
