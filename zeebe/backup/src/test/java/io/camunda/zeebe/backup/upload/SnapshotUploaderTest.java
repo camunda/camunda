@@ -1176,6 +1176,42 @@ final class SnapshotUploaderTest {
   }
 
   @Test
+  void shouldAgeByNewestSnapshotWhenItIsObservedAfterALaterArchivedOlderSnapshot()
+      throws Exception {
+    // given - the newer snapshot was archived at T0, the older one only 60s later
+    final var store = new InMemoryObjectStore();
+    final var clock = new MutableClock(T0);
+    final var archive = new SnapshotArchive(store, clock);
+    final var newer =
+        archive.uploadIfAbsent(
+            LOG_ID, createSnapshot("200-1-60-200-0", 200L, 1L), Optional.of(HISTORY_ID));
+    clock.advance(Duration.ofSeconds(60));
+    final var older =
+        archive.uploadIfAbsent(
+            LOG_ID, createSnapshot("100-1-50-100-0", 100L, 1L), Optional.of(HISTORY_ID));
+    final var metrics = new SnapshotUploadMetrics(meterRegistry, clock);
+    final var uploader =
+        new SnapshotUploader(
+            PARTITION_ID,
+            archive,
+            HISTORY,
+            BackupFormatGate.alwaysNewLayout(),
+            SnapshotUploadPolicy.uploadEverySnapshot(),
+            Runnable::run,
+            clock,
+            metrics);
+    uploader.recordUploadedExternally(older, Duration.ofMillis(10));
+
+    // when - a fresh uploader observes the newer snapshot only after the older one
+    uploader.recordUploadedExternally(newer, Duration.ofMillis(10));
+    clock.advance(Duration.ofSeconds(10));
+
+    // then - the age follows the newest snapshot's archive time, not the older snapshot's
+    assertThat(uploader.latestUploaded()).contains(newer.manifest());
+    assertThat(metrics.uploadedAgeSeconds()).isEqualTo(70.0);
+  }
+
+  @Test
   void shouldKeepAgeOfNewestSnapshotWhenOlderSnapshotUploadsInBackgroundLater() throws Exception {
     // given - an on-demand upload archived the newer snapshot at T0
     final var store = new InMemoryObjectStore();

@@ -244,11 +244,10 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
   public void recordUploadedExternally(final UploadResult result, final Duration duration) {
     Objects.requireNonNull(result, "result");
     Objects.requireNonNull(duration, "duration");
-    final boolean newest;
     synchronized (lock) {
-      newest = updateLatestLocked(result.manifest());
+      updateLatestLocked(result.manifest());
     }
-    recordUploadMetrics(result, duration, newest);
+    metrics.recordUploaded(result.uploadedBytes(), result.alreadyPresent(), duration);
   }
 
   /** Returns the newest snapshot manifest uploaded or observed by this uploader, if any. */
@@ -589,9 +588,8 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
           archive.uploadIfAbsent(logId, snapshot, Optional.of(history.historyId()));
       final Duration elapsed = Duration.ofNanos(Math.max(0L, System.nanoTime() - startNanos));
       final int previousUploadErrors;
-      final boolean newest;
       synchronized (lock) {
-        newest = updateLatestLocked(result.manifest());
+        updateLatestLocked(result.manifest());
         previousUploadErrors = consecutiveUploadErrors;
         consecutiveUploadErrors = 0;
       }
@@ -601,7 +599,7 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
             partitionId,
             previousUploadErrors);
       }
-      recordUploadMetrics(result, elapsed, newest);
+      metrics.recordUploaded(result.uploadedBytes(), result.alreadyPresent(), elapsed);
       LOG.debug(
           "Archived snapshot {} for partition {} (alreadyPresent={}, bytes={})",
           snapshot.getId(),
@@ -739,27 +737,19 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
     completion.complete(null);
   }
 
-  /** Returns whether {@code manifest} became the newest uploaded manifest. */
-  private boolean updateLatestLocked(final SnapshotManifest manifest) {
+  /**
+   * Tracks the newest uploaded manifest and ages the gauge by its upload time. A late upload of an
+   * older snapshot does not make the newest archived snapshot any fresher, and a newer snapshot
+   * archived before an already observed older one makes it older. The age reference moves under the
+   * lock so that it follows the same selection order as {@link #latestUploaded}.
+   */
+  private void updateLatestLocked(final SnapshotManifest manifest) {
     if (lastUploadedAt == null || manifest.uploadedAt().isAfter(lastUploadedAt)) {
       lastUploadedAt = manifest.uploadedAt();
     }
     if (latestUploaded == null || SnapshotArchive.compareManifests(manifest, latestUploaded) >= 0) {
       latestUploaded = manifest;
-      return true;
-    }
-    return false;
-  }
-
-  /**
-   * Counts every transfer, but moves the age reference only for the newest manifest: a late upload
-   * of an older snapshot does not make the newest archived snapshot any fresher.
-   */
-  private void recordUploadMetrics(
-      final UploadResult result, final Duration duration, final boolean newest) {
-    metrics.recordUploaded(result.uploadedBytes(), result.alreadyPresent(), duration);
-    if (newest) {
-      metrics.recordNewestUploadedAt(result.manifest().uploadedAt());
+      metrics.recordNewestUploadedAt(manifest.uploadedAt());
     }
   }
 

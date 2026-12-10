@@ -79,12 +79,13 @@ public final class SnapshotUploadMetrics implements AutoCloseable {
   }
 
   /**
-   * Moves the age reference to the upload time of the newest archived snapshot. Never moves it
+   * Sets the age reference to the upload time of the newest archived snapshot. The newest snapshot
+   * may have been archived before a previously recorded older one, so the reference can move
    * backwards.
    */
   public void recordNewestUploadedAt(final Instant uploadedAt) {
     Objects.requireNonNull(uploadedAt, "uploadedAt");
-    lastUploadedAtMillis.accumulateAndGet(uploadedAt.toEpochMilli(), Math::max);
+    lastUploadedAtMillis.set(uploadedAt.toEpochMilli());
   }
 
   public void recordError() {
