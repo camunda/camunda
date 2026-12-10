@@ -21,7 +21,12 @@ final class AzureTestSupport {
    * not the store's, so on a host that sets one it would skip the test's IMDS.
    */
   static final List<String> MANAGED_IDENTITY_SOURCES =
-      List.of("IDENTITY_ENDPOINT", "IDENTITY_HEADER", "MSI_ENDPOINT", "IMDS_ENDPOINT");
+      List.of(
+          "IDENTITY_ENDPOINT",
+          "IDENTITY_HEADER",
+          "MSI_ENDPOINT",
+          "IMDS_ENDPOINT",
+          "AZURE_POD_IDENTITY_AUTHORITY_HOST");
 
   private AzureTestSupport() {}
 

@@ -100,8 +100,6 @@ final class AzureKeyVaultSecretStoreIT {
    */
   private static final Duration CALL_TIMEOUT = Duration.ofSeconds(30);
 
-  private static final Duration ATTEMPT_TIMEOUT = Duration.ofSeconds(10);
-
   @Container private static final LowkeyVaultContainer LOWKEY = new LowkeyVaultContainer();
 
   // neither holds resources of its own: both share reactor-netty's global connection pool
@@ -353,7 +351,8 @@ final class AzureKeyVaultSecretStoreIT {
         final var store = store(prefix, null, 0, unreachable)) {
 
       // then — the startup check only warns, and the failure surfaces on the first real call
-      assertThat(startupLog.messagesAt(Level.WARN)).isNotEmpty();
+      assertThat(startupLog.messagesAt(Level.WARN))
+          .anySatisfy(message -> assertThat(message).contains("the vault is unreachable"));
       assertThatThrownBy(store::list).isInstanceOf(SecretStoreUnavailableException.class);
     }
   }
@@ -392,7 +391,8 @@ final class AzureKeyVaultSecretStoreIT {
             null,
             maxRetries,
             CALL_TIMEOUT,
-            ATTEMPT_TIMEOUT);
+            // unused: the store applies it only to an HTTP client of its own
+            AzureKeyVaultStoreConfig.DEFAULT_ATTEMPT_TIMEOUT);
     return AzureKeyVaultSecretStore.fromConfig(
         "pt-" + shortId(),
         "default",
