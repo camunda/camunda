@@ -14,6 +14,7 @@ import io.camunda.zeebe.backup.common.BackupMetadata;
 import io.camunda.zeebe.backup.common.BackupMetadata.CheckpointEntry;
 import io.camunda.zeebe.backup.common.BackupMetadata.RangeEntry;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
+import io.camunda.zeebe.restore.RestoreFailure.InvalidState;
 import io.camunda.zeebe.restore.RestorePointModel.Rejected;
 import io.camunda.zeebe.restore.RestorePointModel.Resolved;
 import io.camunda.zeebe.restore.RestorePointResolver.RestorableBackups;
@@ -82,11 +83,27 @@ final class RestorePointResolverPropertyTest {
                 from,
                 to,
                 exportedPositions)
-            .isInstanceOf(IllegalStateException.class);
+            .isInstanceOfSatisfying(
+                InvalidState.class,
+                failure ->
+                    assertThat(failure.reason()).isEqualTo(failureReason(rejected.reason())));
       }
     }
     Statistics.label("partitions").collect(metadata.size());
     Statistics.label("ranges on partition 1").collect(metadata.getFirst().ranges().size());
+  }
+
+  /**
+   * The reason the resolver names for a rejection of the model: backups that are gap free and cover
+   * the restore point but cannot restore it leave it unavailable, while gaps or a missing backup
+   * after a restorable checkpoint make the backups inconsistent.
+   */
+  private static RestoreFailure.Reason failureReason(final RestorePointModel.Reason rejection) {
+    return switch (rejection) {
+      case NO_RANGE, NO_RESTORE_POINT, START_PAST_EXPORTED, LOG_CANNOT_END ->
+          RestoreFailure.Reason.RESTORE_POINT_UNAVAILABLE;
+      case NO_BACKUP_AFTER, GAP -> RestoreFailure.Reason.BACKUPS_INCONSISTENT;
+    };
   }
 
   /**
