@@ -62,8 +62,8 @@ const VariablesFormContent: React.FC<Props> = ({onSubmit, scopeKey, status}) => 
 							size="sm"
 							headingLevel={3}
 							icon={<Braces aria-hidden />}
-							heading={t('operate.processInstance.variables.emptyHeading')}
-							description={t('operate.processInstance.variables.emptyDescription')}
+							heading={t('operate.processInstance.ds.variables.emptyHeading')}
+							description={t('operate.processInstance.ds.variables.emptyDescription')}
 						/>
 					</div>
 				)}

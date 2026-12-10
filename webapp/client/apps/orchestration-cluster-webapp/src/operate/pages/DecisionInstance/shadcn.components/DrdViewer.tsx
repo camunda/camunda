@@ -166,7 +166,7 @@ function DrdViewer({
 					variant="secondary"
 					size="sm"
 					icon={ZoomIn}
-					label={t('operate.decisionInstance.drd.zoomIn')}
+					label={t('operate.decisionInstance.ds.drd.zoomIn')}
 					tooltipSide="right"
 					onClick={() => viewerRef.current?.zoomIn()}
 				/>
@@ -174,7 +174,7 @@ function DrdViewer({
 					variant="secondary"
 					size="sm"
 					icon={ZoomOut}
-					label={t('operate.decisionInstance.drd.zoomOut')}
+					label={t('operate.decisionInstance.ds.drd.zoomOut')}
 					tooltipSide="right"
 					onClick={() => viewerRef.current?.zoomOut()}
 				/>
@@ -182,7 +182,7 @@ function DrdViewer({
 					variant="secondary"
 					size="sm"
 					icon={Scan}
-					label={t('operate.decisionInstance.drd.resetZoom')}
+					label={t('operate.decisionInstance.ds.drd.resetZoom')}
 					tooltipSide="right"
 					onClick={() => viewerRef.current?.fit()}
 				/>

@@ -75,7 +75,7 @@ const DecisionInstanceError: React.FC<Props> = ({error, decisionInstanceId, onRe
 			{errorKind === 'forbidden' ? (
 				<EmptyState
 					icon={<img src={permissionDeniedIconUrl} alt="" />}
-					heading={t('operate.decisionInstance.forbidden.heading')}
+					heading={t('operate.decisionInstance.ds.forbidden.heading')}
 					description={t('operate.decisionInstance.forbidden.description')}
 					link={{
 						label: t('operate.decisionInstance.forbidden.learnMoreLink'),

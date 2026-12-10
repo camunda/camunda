@@ -1207,6 +1207,64 @@
 				"drainingDescriptionVersion": "Diese Version der Prozessdefinition ist zur Löschung vorgesehen und wird automatisch entfernt, sobald alle ihre laufenden Instanzen abgeschlossen sind."
 			},
 			"processes": {
+				"ds": {
+					"filters": {
+						"searchByName": "Nach Prozessname suchen",
+						"selectVersion": "Prozessversion auswählen",
+						"searchByElement": "Nach Prozesselement suchen",
+						"batchOperationKey": "Batch-Operation-Schlüssel",
+						"endDateRange": "Enddatumsbereich",
+						"errorMessage": "Fehlermeldung",
+						"finishedInstances": "Abgeschlossene Instanzen",
+						"instancesStates": "Instanzstatus",
+						"parentProcessInstanceKey": "Schlüssel der übergeordneten Prozessinstanz",
+						"processInstanceKey": "Prozessinstanz-Schlüssel",
+						"removeFilter": "Filter entfernen: {{label}}",
+						"runningInstances": "Laufende Instanzen",
+						"startDateRange": "Startdatumsbereich"
+					},
+					"instancesTable": {
+						"title": "Prozessinstanzen",
+						"panelLabel": "Bereich Prozessinstanzen",
+						"processInstanceKey": "Prozessinstanz-Schlüssel",
+						"parentProcessInstanceKey": "Übergeordneter Prozessinstanz-Schlüssel",
+						"versionTag": "Versions-Tag",
+						"startDate": "Startdatum",
+						"endDate": "Enddatum",
+						"operationState": "Vorgangsstatus",
+						"operationStateLoading": "Vorgangsstatus werden geladen",
+						"emptyMessage": "Keine Instanzen entsprechen diesen Filtern",
+						"emptyAdditionalInfo": "Wählen Sie mindestens einen Instanzstatus aus, um Ergebnisse zu sehen",
+						"emptyFilteredDescription": "Ändern Sie die Filter oder setzen Sie sie zurück, um mehr Instanzen zu sehen.",
+						"emptyNoStateHeading": "Instanzstatus auswählen",
+						"emptyDefaultHeading": "Noch keine laufenden Instanzen",
+						"emptyDefaultDescription": "Instanzen erscheinen hier, sobald ein Prozess startet. Um abgeschlossene Instanzen zu sehen, wählen Sie sie in den Filtern aus."
+					},
+					"toolbar": {
+						"selectAll": "Alle Instanzen auswählen",
+						"selected": "{{total}} Instanzen ausgewählt",
+						"selected_other": "{{total}} Instanzen ausgewählt",
+						"selected_one": "{{total}} Instanz ausgewählt"
+					},
+					"diagramPanel": {
+						"ariaLabel": "Diagrammbereich",
+						"multipleTenantsSelected": "Prozess \"{{name}}\" ist in mehreren Mandanten vorhanden",
+						"multipleVersionsSelected": "Für den Prozess \"{{name}}\" ist mehr als eine Version ausgewählt",
+						"noProcessSelected": "Prozess auswählen",
+						"selectProcessInFilters": "Um ein Diagramm zu sehen, wählen Sie einen Prozess im Filterbereich aus",
+						"selectSingleTenant": "Um ein Diagramm zu sehen, wählen Sie einen einzelnen Mandanten aus",
+						"selectSingleVersion": "Um ein Diagramm zu sehen, wählen Sie eine einzelne Version aus"
+					},
+					"diagramHeader": {
+						"copyButtonDescription": "Prozess-ID / Klicken zum Kopieren",
+						"copyButtonTitle": "Prozess-ID kopieren: {{id}}"
+					},
+					"migration": {
+						"noElementsHeading": "Keine Elemente zum Mappen",
+						"noElementsDescription": "Der Quellprozess enthält keine mappbaren Elemente oder Sequenzflüsse. Beenden Sie die Migration und wählen Sie einen anderen Prozess aus.",
+						"selectTargetDescription": "Wählen Sie ein Ziel aus, um dessen Diagramm anzuzeigen und die Quellelemente zu mappen."
+					}
+				},
 				"migration": {
 					"migrate": "Migrieren",
 					"selectSource": "Um die Migration zu starten, wählen Sie zuerst einen Prozess und eine Version aus.",
@@ -1266,10 +1324,7 @@
 					"summaryMapping": "Die unten aufgeführten Elemente und Sequenzflüsse werden von der Quelle auf der linken Seite dem Ziel auf der rechten Seite zugeordnet.",
 					"confirmationTitle": "Migrationsbestätigung",
 					"confirmationLabel": "Geben Sie MIGRATE zur Bestätigung ein",
-					"confirmationInvalid": "Der Wert muss MIGRATE entsprechen",
-					"noElementsHeading": "Keine Elemente zum Mappen",
-					"noElementsDescription": "Der Quellprozess enthält keine mappbaren Elemente oder Sequenzflüsse. Beenden Sie die Migration und wählen Sie einen anderen Prozess aus.",
-					"selectTargetDescription": "Wählen Sie ein Ziel aus, um dessen Diagramm anzuzeigen und die Quellelemente zu mappen."
+					"confirmationInvalid": "Der Wert muss MIGRATE entsprechen"
 				},
 				"batchModification": {
 					"frameTitle": "Batch-Änderungsmodus",
@@ -1322,11 +1377,11 @@
 					"resume": "Fortsetzen",
 					"discard": "Verwerfen",
 					"bulkActionsLabel": "Massenaktionen",
-					"selectAll": "Alle Instanzen auswählen",
+					"selectAll": "Alle Elemente auswählen",
 					"selectRow": "Instanz {{key}} auswählen",
-					"selected": "{{total}} Instanzen ausgewählt",
-					"selected_other": "{{total}} Instanzen ausgewählt",
-					"selected_one": "{{total}} Instanz ausgewählt",
+					"selected": "{{total}} Elemente ausgewählt",
+					"selected_other": "{{total}} Elemente ausgewählt",
+					"selected_one": "{{total}} Element ausgewählt",
 					"heading": "Operation anwenden",
 					"apply": "Anwenden",
 					"confirm": "{{total}} Instanzen für die Operation „{{action}}“ ausgewählt.",
@@ -1404,7 +1459,7 @@
 				"filters": {
 					"processSection": "Prozess",
 					"name": "Name",
-					"searchByName": "Nach Prozessname suchen",
+					"searchByName": "Nach Prozessnamen suchen",
 					"version": "Version",
 					"selectVersion": "Prozessversion auswählen",
 					"allVersions": "Alle Versionen",
@@ -1432,7 +1487,7 @@
 					"hasRetriesLeft": "Fehlgeschlagener Job mit verbleibenden Wiederholungen",
 					"startDateRange": "Startdatumsbereich",
 					"endDateRange": "Enddatumsbereich",
-					"removeFilter": "Filter entfernen: {{label}}",
+					"removeFilter": "Filter {{label}} entfernen",
 					"startDatePopoverTitle": "Instanzen nach Startdatum filtern",
 					"endDatePopoverTitle": "Instanzen nach Enddatum filtern"
 				},
@@ -1448,7 +1503,7 @@
 					"startDate": "Startdatum",
 					"endDate": "Enddatum",
 					"operationState": "Vorgangsstatus",
-					"operationStateLoading": "Vorgangsstatus werden geladen",
+					"operationStateLoading": "Wird geladen...",
 					"operationFailed": "Operation fehlgeschlagen",
 					"failureDetails": "Fehlerdetails",
 					"expandFailure": "Fehlerdetails für Instanz {{key}} anzeigen",
@@ -1467,15 +1522,11 @@
 					"viewInstance": "Instanz {{key}} anzeigen",
 					"viewParentInstance": "Übergeordnete Instanz {{key}} anzeigen",
 					"none": "Keine",
-					"emptyMessage": "Keine Instanzen entsprechen diesen Filtern",
+					"emptyMessage": "Es gibt keine Instanzen, die diesem Filtersatz entsprechen",
 					"emptyAdditionalInfo": "Wählen Sie mindestens einen Instanzstatus aus, um Ergebnisse zu sehen",
 					"tableLabel": "Prozessinstanzen",
 					"errorTitle": "Daten konnten nicht abgerufen werden",
-					"errorDescription": "Beim Laden der Instanzen ist ein Fehler aufgetreten. Versuchen Sie es erneut.",
-					"emptyFilteredDescription": "Ändern Sie die Filter oder setzen Sie sie zurück, um mehr Instanzen zu sehen.",
-					"emptyNoStateHeading": "Instanzstatus auswählen",
-					"emptyDefaultHeading": "Noch keine laufenden Instanzen",
-					"emptyDefaultDescription": "Instanzen erscheinen hier, sobald ein Prozess startet. Um abgeschlossene Instanzen zu sehen, wählen Sie sie in den Filtern aus."
+					"errorDescription": "Beim Laden der Instanzen ist ein Fehler aufgetreten. Versuchen Sie es erneut."
 				},
 				"diagramHeader": {
 					"title": "Prozess",
@@ -1537,7 +1588,7 @@
 					"selectSingleVersion": "Um ein Diagramm zu sehen, wählen Sie eine einzelne Version aus",
 					"multipleTenantsSelected": "Prozess \"{{name}}\" ist in mehreren Mandanten vorhanden",
 					"selectSingleTenant": "Um ein Diagramm zu sehen, wählen Sie einen einzelnen Mandanten aus",
-					"noProcessSelected": "Prozess auswählen",
+					"noProcessSelected": "Es ist kein Prozess ausgewählt",
 					"selectProcessInFilters": "Um ein Diagramm zu sehen, wählen Sie einen Prozess im Filterbereich aus",
 					"processNotFoundTitle": "Prozess konnte nicht gefunden werden",
 					"ariaLabel": "Diagrammbereich"
@@ -1551,7 +1602,7 @@
 				},
 				"diagramHeader": {
 					"title": "Entscheidung",
-					"copyButtonDescription": "Entscheidungs-ID / klicken zum Kopieren"
+					"copyButtonDescription": "Entscheidungs-ID / Klicken zum Kopieren"
 				},
 				"diagramPanel": {
 					"multipleVersionsSelected": "Für die Entscheidung \"{{name}}\" ist mehr als eine Version ausgewählt",
@@ -1559,7 +1610,7 @@
 					"selectSingleVersion": "Um eine Entscheidungstabelle oder einen literalen Ausdruck zu sehen, wählen Sie eine einzelne Version aus",
 					"multipleTenantsSelected": "Die Entscheidung \"{{name}}\" ist in mehr als einem Mandanten vorhanden",
 					"selectSingleTenant": "Um eine Entscheidungstabelle oder einen literalen Ausdruck zu sehen, wählen Sie einen einzelnen Mandanten aus",
-					"noDecisionSelected": "Entscheidung auswählen",
+					"noDecisionSelected": "Es ist keine Entscheidung ausgewählt",
 					"selectDecisionInFilters": "Um eine Entscheidungstabelle oder einen literalen Ausdruck zu sehen, wählen Sie eine Entscheidung im Filterbereich aus",
 					"decisionNotFoundTitle": "Entscheidung konnte nicht gefunden werden"
 				},
@@ -1580,8 +1631,7 @@
 					"businessId": "Geschäfts-ID",
 					"evaluationDateRange": "Auswertungsdatumsbereich",
 					"evaluationDatePopoverTitle": "Entscheidungen nach Auswertungsdatum filtern",
-					"removeFilter": "Filter „{{label}}“ entfernen",
-					"versionDisabledReason": "Wählen Sie zuerst eine Entscheidung aus, um eine Version auszuwählen"
+					"removeFilter": "Filter „{{label}}“ entfernen"
 				},
 				"instancesTable": {
 					"title": "Entscheidungsinstanzen",
@@ -1619,12 +1669,10 @@
 					"deleteModalBodyTruncated": "{{count}}+ Instanzen für die Löschoperation ausgewählt. Dies löscht die ausgewählten Entscheidungsinstanzen und ihren Verlauf dauerhaft. Dies kann nicht widerrufen werden.",
 					"deleteSuccessTitle": "Die Batch-Operation „{{operationType}}“ wurde gestartet",
 					"deleteSuccessSubtitle": "Sie können den Fortschritt auf der Seite Batch-Operationen verfolgen",
-					"deleteSuccessActionLabel": "Zu den Operationsdetails",
-					"instanceSelected": "{{count}} Instanz ausgewählt",
-					"instancesSelected": "{{count}} Instanzen ausgewählt"
+					"deleteSuccessActionLabel": "Zu den Operationsdetails"
 				},
 				"definitionDeletion": {
-					"buttonTitle": "DRD \"{{name}}\" und alle Entscheidungsinstanzen löschen",
+					"buttonTitle": "Entscheidungsdefinition \"{{name}} - Version {{version}}\" löschen",
 					"loadingMessage": "Entscheidungsdefinition wird gelöscht",
 					"title": "DRD löschen",
 					"description": "Sie sind dabei, das folgende DRD zu löschen:",
@@ -1635,8 +1683,50 @@
 					"documentation": "Weitere Informationen zum Löschen einer Entscheidungsdefinition",
 					"details": "DRD-Details",
 					"drdName": "DRD-Name",
-					"successTitle": "Operation erstellt",
-					"buttonLabel": "DRD löschen"
+					"successTitle": "Operation erstellt"
+				},
+				"ds": {
+					"diagramHeader": {
+						"copyButtonDescription": "Entscheidungs-ID / klicken zum Kopieren"
+					},
+					"definitionDeletion": {
+						"buttonLabel": "DRD löschen",
+						"buttonTitle": "DRD \"{{name}}\" und alle Entscheidungsinstanzen löschen",
+						"details": "DRD-Details"
+					},
+					"diagramPanel": {
+						"multipleTenantsSelected": "Die Entscheidung \"{{name}}\" ist in mehr als einem Mandanten vorhanden",
+						"multipleVersionsSelected": "Für die Entscheidung \"{{name}}\" ist mehr als eine Version ausgewählt",
+						"ariaLabel": "Entscheidungsbereich",
+						"noDecisionSelected": "Entscheidung auswählen",
+						"selectDecisionInFilters": "Um eine Entscheidungstabelle oder einen literalen Ausdruck zu sehen, wählen Sie eine Entscheidung im Filterbereich aus",
+						"selectSingleTenant": "Um eine Entscheidungstabelle oder einen literalen Ausdruck zu sehen, wählen Sie einen einzelnen Mandanten aus",
+						"selectSingleVersion": "Um eine Entscheidungstabelle oder einen literalen Ausdruck zu sehen, wählen Sie eine einzelne Version aus"
+					},
+					"filters": {
+						"decisionInstanceKey": "Entscheidungsinstanzschlüssel",
+						"evaluationDateRange": "Auswertungsdatumsbereich",
+						"instancesStates": "Instanzstatus",
+						"processInstanceKey": "Prozessinstanzschlüssel",
+						"removeFilter": "Filter „{{label}}“ entfernen",
+						"searchByName": "Nach Entscheidungsname suchen",
+						"selectVersion": "Entscheidungsversion auswählen",
+						"versionDisabledReason": "Wählen Sie zuerst eine Entscheidung aus, um eine Version auszuwählen"
+					},
+					"instancesTable": {
+						"decisionInstanceKey": "Entscheidungsinstanzschlüssel",
+						"emptyAdditionalInfo": "Um Ergebnisse zu sehen, wählen Sie mindestens einen Instanzstatus aus",
+						"emptyMessage": "Es gibt keine Instanzen, die diesem Filter entsprechen",
+						"evaluationDate": "Auswertungsdatum",
+						"processInstanceKey": "Prozessinstanzschlüssel",
+						"title": "Entscheidungsinstanzen"
+					},
+					"toolbar": {
+						"deleteSuccessSubtitle": "Sie können den Fortschritt auf der Seite Batch-Operationen verfolgen",
+						"deleteSuccessActionLabel": "Zu den Operationsdetails",
+						"instanceSelected": "{{count}} Instanz ausgewählt",
+						"instancesSelected": "{{count}} Instanzen ausgewählt"
+					}
 				}
 			},
 			"decisionInstance": {
@@ -1649,13 +1739,7 @@
 					"resize": "Größe des DRD-Bereichs ändern",
 					"maximize": "DRD-Bereich maximieren",
 					"minimize": "DRD-Bereich minimieren",
-					"close": "DRD-Bereich schließen",
-					"zoomIn": "Vergrößern",
-					"zoomOut": "Verkleinern",
-					"resetZoom": "Zoom zurücksetzen",
-					"unavailableTitle": "Kein Diagramm verfügbar",
-					"unavailableInfo": "Diese Entscheidung ist nicht Teil eines Entscheidungsanforderungsdiagramms.",
-					"content": "Inhalt des Entscheidungsanforderungsdiagramms"
+					"close": "DRD-Bereich schließen"
 				},
 				"variablesPanel": {
 					"tabsLabel": "Registerkarten des Variablenbereichs",
@@ -1670,12 +1754,7 @@
 					"rule": "Regel",
 					"noInput": "Keine Eingabe verfügbar, da die Auswertung fehlgeschlagen ist",
 					"noOutput": "Keine Ausgabe verfügbar, da die Auswertung fehlgeschlagen ist",
-					"noResult": "Kein Ergebnis verfügbar, da die Auswertung fehlgeschlagen ist",
-					"loadingResult": "Ergebnis wird geladen",
-					"noResultHeading": "Kein Ergebnis verfügbar",
-					"noInputHeading": "Keine Eingabe verfügbar",
-					"noOutputHeading": "Keine Ausgabe verfügbar",
-					"evaluationFailedDescription": "Die Auswertung ist fehlgeschlagen. Prüfen Sie die Fehlermeldung oben und die Entscheidungsdefinition."
+					"noResult": "Kein Ergebnis verfügbar, da die Auswertung fehlgeschlagen ist"
 				},
 				"header": {
 					"decisionInstanceKeyColumn": "Entscheidungsinstanzschlüssel",
@@ -1691,18 +1770,107 @@
 					"openDrdButton": "Entscheidungsanforderungsdiagramm öffnen"
 				},
 				"forbidden": {
-					"heading": "Sie haben keine Berechtigung, diese Informationen anzuzeigen",
+					"heading": "403 - Sie haben keine Berechtigung, diese Informationen anzuzeigen",
 					"description": "Wenden Sie sich an Ihren Administrator, um Zugriff zu erhalten.",
 					"learnMoreLink": "Mehr über Berechtigungen erfahren"
 				},
 				"panel": {
 					"label": "Entscheidungspanel",
-					"unknownEvaluationFailure": "Die Auswertung ist aus einem unbekannten Grund fehlgeschlagen. Prüfen Sie die Eingabewerte und die Entscheidungsdefinition.",
-					"expandFailure": "Vollständige Meldung anzeigen",
-					"collapseFailure": "Meldung einklappen"
+					"unknownEvaluationFailure": "Auswertung ist mit einem unbekannten Fehler fehlgeschlagen"
+				},
+				"ds": {
+					"title": "Operate Entscheidungsinstanz",
+					"pageTitle": "Operate: Entscheidungsinstanz {{decisionInstanceId}} von {{name}}",
+					"drd": {
+						"title": "Entscheidungsanforderungsdiagramm",
+						"resize": "Größe des DRD-Bereichs ändern",
+						"maximize": "DRD-Bereich maximieren",
+						"minimize": "DRD-Bereich minimieren",
+						"close": "DRD-Bereich schließen",
+						"zoomIn": "Vergrößern",
+						"zoomOut": "Verkleinern",
+						"resetZoom": "Zoom zurücksetzen",
+						"unavailableTitle": "Kein Diagramm verfügbar",
+						"unavailableInfo": "Diese Entscheidung ist nicht Teil eines Entscheidungsanforderungsdiagramms.",
+						"content": "Inhalt des Entscheidungsanforderungsdiagramms"
+					},
+					"header": {
+						"decisionInstanceKeyColumn": "Entscheidungsinstanzschlüssel",
+						"evaluationDateColumn": "Auswertungsdatum",
+						"processInstanceColumn": "Prozessinstanzschlüssel",
+						"openDrdButton": "Entscheidungsanforderungsdiagramm öffnen"
+					},
+					"variablesPanel": {
+						"tabsLabel": "Registerkarten des Variablenbereichs",
+						"inputsAndOutputs": "Eingaben und Ausgaben",
+						"loadingResult": "Ergebnis wird geladen",
+						"noResultHeading": "Kein Ergebnis verfügbar",
+						"noInputHeading": "Keine Eingabe verfügbar",
+						"noOutputHeading": "Keine Ausgabe verfügbar",
+						"evaluationFailedDescription": "Die Auswertung ist fehlgeschlagen. Prüfen Sie die Fehlermeldung oben und die Entscheidungsdefinition."
+					},
+					"forbidden": {
+						"heading": "Sie haben keine Berechtigung, diese Informationen anzuzeigen"
+					},
+					"panel": {
+						"unknownEvaluationFailure": "Die Auswertung ist aus einem unbekannten Grund fehlgeschlagen. Prüfen Sie die Eingabewerte und die Entscheidungsdefinition.",
+						"expandFailure": "Vollständige Meldung anzeigen",
+						"collapseFailure": "Meldung einklappen"
+					}
 				}
 			},
 			"processInstance": {
+				"ds": {
+					"forbidden": {
+						"heading": "Sie haben keine Berechtigung, diese Informationen anzuzeigen"
+					},
+					"incidents": {
+						"noMatchesHeading": "Keine Incidents entsprechen diesen Fehlertypen",
+						"noMatchesDescription": "Setzen Sie den Fehlertyp-Filter zurück, um alle Incidents zu sehen.",
+						"emptyHeading": "Keine offenen Incidents",
+						"emptyDescription": "Incidents erscheinen hier, wenn ein Element dieser Instanz fehlschlägt.",
+						"noElementIncidentsHeading": "Keine Incidents für dieses Element",
+						"noElementIncidentsDescription": "Wählen Sie ein anderes Element aus oder heben Sie die Auswahl auf, um alle Incidents zu sehen."
+					},
+					"operationsLog": {
+						"multiInstanceHeading": "Eine einzelne Elementinstanz auswählen",
+						"noInstancesHeading": "Dieses Element wurde noch nicht ausgeführt",
+						"noInstancesDescription": "Operationen erscheinen hier, sobald das Element ausgeführt wird. Wählen Sie ein anderes Element im Instanzverlauf aus.",
+						"emptyHeading": "Noch keine Operationen",
+						"emptyDescription": "Operationen an dieser Instanz, etwa Wiederholungen oder Variablenänderungen, erscheinen hier.",
+						"noMatchesHeading": "Keine Operationen entsprechen diesen Filtern",
+						"noMatchesDescription": "Ändern Sie den Filter für Operationstyp oder Entitätstyp, um mehr Operationen zu sehen."
+					},
+					"listeners": {
+						"emptyAllHeading": "Keine Listener an diesem Element",
+						"emptyTaskHeading": "Keine User-Task-Listener an diesem Element",
+						"emptyExecutionHeading": "Keine Ausführungs-Listener an diesem Element",
+						"emptyDescription": "Wählen Sie ein anderes Element im Diagramm aus, um dessen Listener anzuzeigen."
+					},
+					"variables": {
+						"emptyHeading": "Dieses Element hat keine Variablen",
+						"emptyDescription": "Variablen erscheinen hier, sobald das Element sie setzt. Wählen Sie ein anderes Element aus, um dessen Variablen anzuzeigen.",
+						"multiInstanceDescription": "Wählen Sie im Instanzverlauf eine einzelne Elementinstanz aus, um die Variablen anzuzeigen.",
+						"noSearchResultsHeading": "Keine Variablen entsprechen Ihrer Suche",
+						"noSearchResultsDescription": "Ändern oder löschen Sie den Suchbegriff, um weitere Variablen anzuzeigen.",
+						"noDocumentsHeading": "Noch keine Dokumentvariablen",
+						"noDocumentsDescription": "Dokumentvariablen erscheinen hier, sobald die Instanz Dokumente erhält."
+					},
+					"mappings": {
+						"noInputHeading": "Keine Input-Mappings definiert",
+						"noInputDescription": "Definieren Sie Input-Mappings für dieses Element im Prozessmodell, um Variablen in dessen Scope zu übernehmen.",
+						"noOutputHeading": "Keine Output-Mappings definiert",
+						"noOutputDescription": "Definieren Sie Output-Mappings für dieses Element im Prozessmodell, um Variablen aus dessen Scope zu übertragen."
+					},
+					"details": {
+						"noElementHeading": "Kein Element ausgewählt",
+						"noElementDescription": "Wählen Sie ein Element im Diagramm aus, um dessen Details anzuzeigen.",
+						"multiInstanceDescription": "Wählen Sie im Instanzverlauf eine einzelne Elementinstanz aus, um die Details anzuzeigen."
+					},
+					"diagram": {
+						"noDiagramDescription": "Die Prozessdefinition enthält kein Diagramm. Prüfen Sie das Modell im Modeler."
+					}
+				},
 				"history": {
 					"title": "Instanzhistorie",
 					"tabs": "Prozessinstanz-Registerkarten",
@@ -1765,8 +1933,7 @@
 					"moreAgents_one": "+ {{count}} weiterer aktiver Agent",
 					"moreAgents_other": "+ {{count}} weitere aktive Agenten",
 					"calledProcessError": "Aufgerufene Instanzen konnten nicht ermittelt werden",
-					"calledDecisionError": "Aufgerufene Entscheidungsinstanzen konnten nicht ermittelt werden",
-					"noDiagramDescription": "Die Prozessdefinition enthält kein Diagramm. Prüfen Sie das Modell im Modeler."
+					"calledDecisionError": "Aufgerufene Entscheidungsinstanzen konnten nicht ermittelt werden"
 				},
 				"title": "Operate Prozessinstanz",
 				"operations": {
@@ -1811,7 +1978,7 @@
 					"none": "Keine"
 				},
 				"forbidden": {
-					"heading": "Sie haben keine Berechtigung, diese Informationen anzuzeigen",
+					"heading": "403 - Sie haben keine Berechtigung, diese Informationen anzuzeigen",
 					"description": "Wenden Sie sich an Ihren Administrator, um Zugriff zu erhalten.",
 					"learnMoreLink": "Mehr über Berechtigungen erfahren"
 				},
@@ -1824,14 +1991,7 @@
 						"entityKey": "Entitätsschlüssel",
 						"result": "Ergebnis"
 					},
-					"list": "Operationsprotokoll-Liste",
-					"multiInstanceHeading": "Eine einzelne Elementinstanz auswählen",
-					"noInstancesHeading": "Dieses Element wurde noch nicht ausgeführt",
-					"noInstancesDescription": "Operationen erscheinen hier, sobald das Element ausgeführt wird. Wählen Sie ein anderes Element im Instanzverlauf aus.",
-					"emptyHeading": "Noch keine Operationen",
-					"emptyDescription": "Operationen an dieser Instanz, etwa Wiederholungen oder Variablenänderungen, erscheinen hier.",
-					"noMatchesHeading": "Keine Operationen entsprechen diesen Filtern",
-					"noMatchesDescription": "Ändern Sie den Filter für Operationstyp oder Entitätstyp, um mehr Operationen zu sehen."
+					"list": "Operationsprotokoll-Liste"
 				},
 				"variables": {
 					"search": "Variablen nach Namen suchen",
@@ -1882,14 +2042,7 @@
 						"duplicateName": "Name muss eindeutig sein",
 						"invalidValue": "Wert muss JSON sein",
 						"emptyValue": "Wert muss ausgefüllt sein"
-					},
-					"emptyHeading": "Dieses Element hat keine Variablen",
-					"emptyDescription": "Variablen erscheinen hier, sobald das Element sie setzt. Wählen Sie ein anderes Element aus, um dessen Variablen anzuzeigen.",
-					"multiInstanceDescription": "Wählen Sie im Instanzverlauf eine einzelne Elementinstanz aus, um die Variablen anzuzeigen.",
-					"noSearchResultsHeading": "Keine Variablen entsprechen Ihrer Suche",
-					"noSearchResultsDescription": "Ändern oder löschen Sie den Suchbegriff, um weitere Variablen anzuzeigen.",
-					"noDocumentsHeading": "Noch keine Dokumentvariablen",
-					"noDocumentsDescription": "Dokumentvariablen erscheinen hier, sobald die Instanz Dokumente erhält."
+					}
 				},
 				"details": {
 					"title": "Details",
@@ -2014,10 +2167,7 @@
 						"cacheWriteTokens": "Cache-Schreiben: {{value}}",
 						"outputTokens": "Ausgabe: {{value}}",
 						"outputTokensWithReasoning": "{{output}} ({{value}} Reasoning)"
-					},
-					"noElementHeading": "Kein Element ausgewählt",
-					"noElementDescription": "Wählen Sie ein Element im Diagramm aus, um dessen Details anzuzeigen.",
-					"multiInstanceDescription": "Wählen Sie im Instanzverlauf eine einzelne Elementinstanz aus, um die Details anzuzeigen."
+					}
 				},
 				"mappings": {
 					"inputTitle": "Eingabezuordnungen werden beim Modellieren des Diagramms definiert.",
@@ -2031,11 +2181,7 @@
 					"localVariableName": "Name der lokalen Variable",
 					"processVariableName": "Name der Prozessvariable",
 					"assignmentValue": "Wert der Variablenzuweisung",
-					"loading": "Zuweisungen werden geladen",
-					"noInputHeading": "Keine Input-Mappings definiert",
-					"noInputDescription": "Definieren Sie Input-Mappings für dieses Element im Prozessmodell, um Variablen in dessen Scope zu übernehmen.",
-					"noOutputHeading": "Keine Output-Mappings definiert",
-					"noOutputDescription": "Definieren Sie Output-Mappings für dieses Element im Prozessmodell, um Variablen aus dessen Scope zu übertragen."
+					"loading": "Zuweisungen werden geladen"
 				},
 				"listeners": {
 					"filter": {
@@ -2053,11 +2199,7 @@
 					"emptyAll": "Dieses Element hat weder Ausführungs-Listener noch Benutzeraufgaben-Listener",
 					"emptyTask": "Dieses Element hat keine Benutzeraufgaben-Listener",
 					"emptyExecution": "Dieses Element hat keine Ausführungs-Listener",
-					"loading": "Listener werden geladen",
-					"emptyAllHeading": "Keine Listener an diesem Element",
-					"emptyTaskHeading": "Keine User-Task-Listener an diesem Element",
-					"emptyExecutionHeading": "Keine Ausführungs-Listener an diesem Element",
-					"emptyDescription": "Wählen Sie ein anderes Element im Diagramm aus, um dessen Listener anzuzeigen."
+					"loading": "Listener werden geladen"
 				},
 				"modification": {
 					"pageHeading": "Operate Prozessinstanz - Änderungsmodus",
@@ -2189,13 +2331,7 @@
 						"RESOURCE_NOT_FOUND": "Ressource nicht gefunden.",
 						"AD_HOC_SUB_PROCESS_NO_RETRIES": "Fehler im Ad-hoc-Subprozess (keine Wiederholungen mehr).",
 						"SECRET_RESOLUTION_ERROR": "Fehler beim Auflösen des Secrets."
-					},
-					"noMatchesHeading": "Keine Incidents entsprechen diesen Fehlertypen",
-					"noMatchesDescription": "Setzen Sie den Fehlertyp-Filter zurück, um alle Incidents zu sehen.",
-					"emptyHeading": "Keine offenen Incidents",
-					"emptyDescription": "Incidents erscheinen hier, wenn ein Element dieser Instanz fehlschlägt.",
-					"noElementIncidentsHeading": "Keine Incidents für dieses Element",
-					"noElementIncidentsDescription": "Wählen Sie ein anderes Element aus oder heben Sie die Auswahl auf, um alle Incidents zu sehen."
+					}
 				}
 			},
 			"operations": {
@@ -2221,8 +2357,8 @@
 				"emptyState": {
 					"noItemsTitle": "Noch keine Einträge im Operationsprotokoll",
 					"noItemsDescription": "Vorgänge, die Sie in der Benutzeroberfläche oder über die API ausführen, werden hier angezeigt.",
-					"noResultsTitle": "Keine Operationen entsprechen diesen Filtern",
-					"noResultsDescription": "Ändern Sie die Filter oder setzen Sie sie zurück, um mehr Operationen zu sehen."
+					"noResultsTitle": "Kein Operationsprotokoll gefunden",
+					"noResultsDescription": "Passen Sie Ihre Filter an oder schauen Sie später noch einmal nach."
 				},
 				"filters": {
 					"tenant": "Mandant",
@@ -2290,6 +2426,12 @@
 				},
 				"notifications": {
 					"fetchFailed": "Audit-Protokolle konnten nicht abgerufen werden"
+				},
+				"ds": {
+					"emptyState": {
+						"noResultsTitle": "Keine Operationen entsprechen diesen Filtern",
+						"noResultsDescription": "Ändern Sie die Filter oder setzen Sie sie zurück, um mehr Operationen zu sehen."
+					}
 				}
 			},
 			"batchOperations": {
@@ -2321,8 +2463,10 @@
 				"pageSelectLabel_other": "Seite von {{count}} Seiten",
 				"pageText": "Seite {{page}}",
 				"pageOf": "Seite {{page}} von {{count}}",
-				"emptyHeading": "Noch keine Stapeloperationen",
-				"emptyDescription": "Wählen Sie auf der Seite „Prozesse“ oder „Entscheidungen“ Instanzen aus und wenden Sie eine Aktion an, um eine Stapeloperation zu starten."
+				"ds": {
+					"emptyHeading": "Noch keine Stapeloperationen",
+					"emptyDescription": "Wählen Sie auf der Seite „Prozesse“ oder „Entscheidungen“ Instanzen aus und wenden Sie eine Aktion an, um eine Stapeloperation zu starten."
+				}
 			},
 			"batchOperation": {
 				"title": "Stapeloperationen",
@@ -2355,16 +2499,21 @@
 					"viewProcessInstance": "Prozessinstanz {{key}} anzeigen",
 					"failureReason": "Fehlerursache:",
 					"failureDetails": "Fehlerdetails",
-					"expandFailure": "Fehlerdetails anzeigen",
+					"expandFailure": "Fehlerdetails für Element {{key}} anzeigen",
 					"emptyMessage": "Keine Elemente gefunden",
 					"retryHint": "Die Elemente sind möglicherweise nicht mehr aktuell. Versuchen Sie erneut, sie zu laden.",
 					"retry": "Erneut versuchen",
-					"retrying": "Elemente werden erneut geladen",
-					"tableLabel": "Elemente der Batch-Operation",
-					"collapseFailure": "Fehlerdetails ausblenden",
-					"itemStatusPrefix": "Status des Elements",
-					"emptyHeading": "Noch keine Elemente",
-					"emptyDescription": "Elemente erscheinen hier, sobald die Batch-Operation sie verarbeitet."
+					"retrying": "Elemente werden erneut geladen"
+				},
+				"ds": {
+					"itemsTable": {
+						"tableLabel": "Elemente der Batch-Operation",
+						"expandFailure": "Fehlerdetails anzeigen",
+						"collapseFailure": "Fehlerdetails ausblenden",
+						"itemStatusPrefix": "Status des Elements",
+						"emptyHeading": "Noch keine Elemente",
+						"emptyDescription": "Elemente erscheinen hier, sobald die Batch-Operation sie verarbeitet."
+					}
 				},
 				"actions": {
 					"suspend": "Pausieren",
@@ -2656,7 +2805,17 @@
 				"sortableTable": {
 					"sortBy": "Sortieren nach {{label}}"
 				},
-				"clearFilters": "Filter zurücksetzen"
+				"ds": {
+					"operations": {
+						"retryTitle": "Instanz {{processInstanceKey}} wiederholen",
+						"cancelTitle": "Instanz {{processInstanceKey}} abbrechen",
+						"modifyTitle": "Instanz {{processInstanceKey}} ändern",
+						"deleteTitle": "Instanz {{processInstanceKey}} löschen",
+						"suspendTitle": "Instanz {{processInstanceKey}} anhalten",
+						"resumeTitle": "Instanz {{processInstanceKey}} fortsetzen"
+					},
+					"clearFilters": "Filter zurücksetzen"
+				}
 			}
 		}
 	}

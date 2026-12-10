@@ -84,7 +84,7 @@ function useProcessBulkActions({selection, isSubmitting, onSubmit, migration, mo
 					? []
 					: [migrateAction.disabledReason]),
 			];
-	const selectedLabel = t('operate.processes.toolbar.selected', {count: selectedCount, total});
+	const selectedLabel = t('operate.processes.ds.toolbar.selected', {count: selectedCount, total});
 	const unavailableText = unavailableReasons.join(' ');
 	// Reasons stay out of the visible bar but remain available on hover and to screen readers.
 	const selectionText = (

@@ -25,8 +25,7 @@ import {
 } from '#/shared-test-modules/mock-handlers';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
 import {authenticationStore} from '#/shared/auth/authentication.store';
-import {Notifications} from '#/shared/notifications/shadcn.components/Notifications';
-import {ThemeProvider} from '#/shared/theme/shadcn.components/ThemeProvider';
+import {Notifications} from '#/shared/notifications/components/Notifications';
 import {ProcessInstanceContext} from '#/operate/pages/ProcessInstance/useProcessInstancePage';
 import {processInstanceQuery} from '#/operate/pages/ProcessInstance/processInstance.queries';
 import {ProcessInstanceOperations} from './ProcessInstanceOperations';
@@ -40,14 +39,12 @@ function renderOperations(instance: ProcessInstance) {
 			refetchInterval: false,
 		});
 		return (
-			<ThemeProvider>
-				<ProcessInstanceContext
-					value={{processInstanceId: instance.processInstanceKey, processInstance: data, search: {}, selection: {}}}
-				>
-					<ProcessInstanceOperations />
-					<Notifications />
-				</ProcessInstanceContext>
-			</ThemeProvider>
+			<ProcessInstanceContext
+				value={{processInstanceId: instance.processInstanceKey, processInstance: data, search: {}, selection: {}}}
+			>
+				<ProcessInstanceOperations />
+				<Notifications />
+			</ProcessInstanceContext>
 		);
 	}
 	return renderWithRouter(Preview, {
@@ -110,7 +107,7 @@ describe('<ProcessInstanceOperations /> (DS)', () => {
 		const screen = await renderOperations(createInstance(state, hasIncident));
 
 		await expect
-			.element(screen.getByRole('button', {name: `${action} instance ${PROCESS_INSTANCE_KEY}`, exact: true}))
+			.element(screen.getByRole('button', {name: `${action} Instance ${PROCESS_INSTANCE_KEY}`}))
 			.toBeEnabled();
 	});
 
@@ -137,10 +134,10 @@ describe('<ProcessInstanceOperations /> (DS)', () => {
 			const screen = await renderOperations(createInstance(state, hasIncident));
 
 			await expect
-				.element(screen.getByRole('button', {name: `${shown} instance ${PROCESS_INSTANCE_KEY}`, exact: true}))
+				.element(screen.getByRole('button', {name: `${shown} Instance ${PROCESS_INSTANCE_KEY}`}))
 				.toBeEnabled();
 			await expect
-				.element(screen.getByRole('button', {name: `${action} instance ${PROCESS_INSTANCE_KEY}`, exact: true}))
+				.element(screen.getByRole('button', {name: `${action} Instance ${PROCESS_INSTANCE_KEY}`}))
 				.not.toBeInTheDocument();
 		},
 	);
@@ -150,7 +147,7 @@ describe('<ProcessInstanceOperations /> (DS)', () => {
 		const activeScreen = await renderOperations(active);
 
 		await expect
-			.element(activeScreen.getByRole('button', {name: `Migrate instance ${active.processInstanceKey}`, exact: true}))
+			.element(activeScreen.getByRole('button', {name: `Migrate Instance ${active.processInstanceKey}`}))
 			.toBeEnabled();
 		await cleanup();
 
@@ -158,9 +155,7 @@ describe('<ProcessInstanceOperations /> (DS)', () => {
 		const completedScreen = await renderOperations(completed);
 
 		await expect
-			.element(
-				completedScreen.getByRole('button', {name: `Migrate instance ${completed.processInstanceKey}`, exact: true}),
-			)
+			.element(completedScreen.getByRole('button', {name: `Migrate Instance ${completed.processInstanceKey}`}))
 			.not.toBeInTheDocument();
 	});
 
@@ -168,9 +163,7 @@ describe('<ProcessInstanceOperations /> (DS)', () => {
 		const instance = createInstance('ACTIVE');
 		const screen = await renderOperations(instance);
 
-		await userEvent.click(
-			screen.getByRole('button', {name: `Migrate instance ${instance.processInstanceKey}`, exact: true}),
-		);
+		await userEvent.click(screen.getByRole('button', {name: `Migrate Instance ${instance.processInstanceKey}`}));
 		await expect.element(screen.getByRole('dialog', {name: 'Migrate process instance versions'})).toBeVisible();
 		await userEvent.click(screen.getByRole('button', {name: 'Cancel'}));
 
@@ -185,13 +178,11 @@ describe('<ProcessInstanceOperations /> (DS)', () => {
 		);
 		const screen = await renderOperations(instance);
 
-		await userEvent.click(
-			screen.getByRole('button', {name: `Suspend instance ${instance.processInstanceKey}`, exact: true}),
-		);
+		await userEvent.click(screen.getByRole('button', {name: `Suspend Instance ${instance.processInstanceKey}`}));
 
 		await expect.element(screen.getByText('Instance suspended')).toBeVisible();
 		await expect
-			.element(screen.getByRole('button', {name: `Resume instance ${instance.processInstanceKey}`, exact: true}))
+			.element(screen.getByRole('button', {name: `Resume Instance ${instance.processInstanceKey}`}))
 			.toBeEnabled();
 	});
 
@@ -200,9 +191,7 @@ describe('<ProcessInstanceOperations /> (DS)', () => {
 		worker.use(mockGetProcessInstanceCallHierarchyEndpoint({successResponse: HttpResponse.json([])}));
 		const screen = await renderOperations(instance);
 
-		await userEvent.click(
-			screen.getByRole('button', {name: `Cancel instance ${instance.processInstanceKey}`, exact: true}),
-		);
+		await userEvent.click(screen.getByRole('button', {name: `Cancel Instance ${instance.processInstanceKey}`}));
 		await userEvent.click(screen.getByRole('button', {name: 'Cancel', exact: true}));
 		await expect.element(screen.getByRole('button', {name: 'Apply'})).not.toBeInTheDocument();
 
@@ -210,9 +199,7 @@ describe('<ProcessInstanceOperations /> (DS)', () => {
 			mockCancelProcessInstanceEndpoint({successResponse: new HttpResponse(null, {status: 204})}),
 			mockGetProcessInstanceEndpoint({successResponse: HttpResponse.json({...instance, state: 'TERMINATED'})}),
 		);
-		await userEvent.click(
-			screen.getByRole('button', {name: `Cancel instance ${instance.processInstanceKey}`, exact: true}),
-		);
+		await userEvent.click(screen.getByRole('button', {name: `Cancel Instance ${instance.processInstanceKey}`}));
 		await userEvent.click(screen.getByRole('button', {name: 'Apply'}));
 
 		await expect.element(screen.getByText('Instance is scheduled for cancellation')).toBeVisible();
@@ -274,7 +261,7 @@ describe('<ProcessInstanceOperations /> (DS)', () => {
 		const screen = await renderOperations(instance);
 
 		await expect
-			.element(screen.getByRole('button', {name: `Delete instance ${instance.processInstanceKey}`, exact: true}))
+			.element(screen.getByRole('button', {name: `Delete Instance ${instance.processInstanceKey}`}))
 			.toBeEnabled();
 		await expect.element(screen.getByRole('button', {name: 'Actions'})).not.toBeInTheDocument();
 	});

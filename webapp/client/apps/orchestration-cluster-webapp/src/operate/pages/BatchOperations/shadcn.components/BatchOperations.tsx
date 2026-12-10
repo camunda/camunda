@@ -139,8 +139,8 @@ const BatchOperations: React.FC<Props> = ({page, pageSize, sort}) => {
 	) : (
 		<EmptyState
 			icon={<Layers aria-hidden />}
-			heading={t('operate.batchOperations.emptyHeading')}
-			description={t('operate.batchOperations.emptyDescription')}
+			heading={t('operate.batchOperations.ds.emptyHeading')}
+			description={t('operate.batchOperations.ds.emptyDescription')}
 		/>
 	);
 
