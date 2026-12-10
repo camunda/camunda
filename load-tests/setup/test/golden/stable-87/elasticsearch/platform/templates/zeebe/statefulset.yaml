@@ -183,7 +183,6 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       nodeSelector:
-        component: benchmark-n2-standard-8
         topology.kubernetes.io/zone: europe-west1-c
 # yamllint disable
       affinity:
@@ -199,9 +198,9 @@ spec:
 # yamllint enable
       tolerations:
         - effect: NoSchedule
-          key: nodepool
+          key: load-test
           operator: Equal
-          value: n2-standard-8
+          value: default
   volumeClaimTemplates:
     - apiVersion: v1
       kind: PersistentVolumeClaim

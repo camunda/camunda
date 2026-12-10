@@ -149,6 +149,11 @@ spec:
               mountPath: /data
       nodeSelector:
         topology.kubernetes.io/zone: "europe-west1-b"
+      tolerations:
+        - effect: NoSchedule
+          key: load-test
+          operator: Equal
+          value: default
       volumes:
         - name: k6-scripts
           configMap:
@@ -308,6 +313,11 @@ spec:
               mountPath: /data
       nodeSelector:
         topology.kubernetes.io/zone: "europe-west1-b"
+      tolerations:
+        - effect: NoSchedule
+          key: load-test
+          operator: Equal
+          value: default
       volumes:
         - name: k6-scripts
           configMap:

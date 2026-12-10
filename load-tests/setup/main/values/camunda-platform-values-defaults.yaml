@@ -31,7 +31,6 @@ global:
   # Default node configuration for all the components, unless specific
   # reconfigured.
   nodeSelector:
-    component: benchmark-n2-standard-4
     topology.kubernetes.io/zone: __AVAILABILITY_ZONE__
 
   identity:
@@ -89,9 +88,9 @@ identity:
     - name: IDENTITY_LOG_APPENDER
       value: Stackdriver
   tolerations:
-    - key: nodepool
+    - key: load-test
       operator: Equal
-      value: n2-standard-4
+      value: default
       effect: NoSchedule
 
 connectors:
@@ -109,9 +108,9 @@ connectors:
     - name: CONNECTORS_LOG_APPENDER
       value: stackdriver
   tolerations:
-    - key: nodepool
+    - key: load-test
       operator: Equal
-      value: n2-standard-4
+      value: default
       effect: NoSchedule
 
 webModeler:
@@ -191,7 +190,7 @@ orchestration:
   # Resources of the orchestration cluster
   # CUSTOMIZATION: cluster sizing baseline, 4 CPU and 4Gi with request = limit (a Guaranteed pod, as customers run it).
   # 3 CPU is throttled 50 to 90% and reaches about 450 PI/s, 4 CPU reaches about 695 PI/s (as fast as 6 CPU).
-  # 4 CPU do not fit on n2-standard-4 nodes, so the brokers run on n2-standard-8 nodes.
+  # The scheduler places the brokers on any load test node with 4 CPU and 4Gi free.
   resources:
     requests:
       cpu: 4000m
@@ -201,13 +200,12 @@ orchestration:
       memory: 4Gi
 
   nodeSelector:
-    component: benchmark-n2-standard-8
     topology.kubernetes.io/zone: __AVAILABILITY_ZONE__
 
   tolerations:
-    - key: nodepool
+    - key: load-test
       operator: Equal
-      value: n2-standard-8
+      value: default
       effect: NoSchedule
 
   ## @param core.pvcSize defines the persistent volume claim size, which is used by each broker pod https://kubernetes.io/docs/concepts/storage/persistent-volumes/#persistentvolumeclaims
