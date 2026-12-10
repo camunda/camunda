@@ -19,6 +19,7 @@ import java.lang.management.ManagementFactory;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -42,6 +43,7 @@ final class ThreadGroupCpuSamplerTest {
   private static final Duration MAX_REPAY_TIME = Duration.ofSeconds(1);
 
   private final Map<Long, Long> fakeCpuNanos = new ConcurrentHashMap<>();
+  private final Map<ThreadGroup, CpuBudgetGate> gatesByGroup = new IdentityHashMap<>();
   private final CountDownLatch release = new CountDownLatch(1);
   private final List<Thread> threads = new ArrayList<>();
   private long nowNanos;
@@ -604,9 +606,15 @@ final class ThreadGroupCpuSamplerTest {
     }
   }
 
-  private static Map<String, Registration> registration(
+  private Map<String, Registration> registration(
       final ThreadGroup group, final double quota, final long generation) {
-    return Map.of(GROUP_ID, new Registration(group, quota, generation, new CpuBudgetGate()));
+    return Map.of(
+        GROUP_ID,
+        new Registration(
+            group,
+            quota,
+            generation,
+            gatesByGroup.computeIfAbsent(group, ignored -> new CpuBudgetGate())));
   }
 
   @Test

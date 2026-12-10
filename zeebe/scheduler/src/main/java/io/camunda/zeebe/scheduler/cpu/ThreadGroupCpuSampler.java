@@ -20,6 +20,7 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
@@ -383,6 +384,8 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
    */
   public record Registration(ThreadGroup group, double cpus, long generation, CpuBudgetGate gate) {
     public Registration {
+      Objects.requireNonNull(group, "group");
+      Objects.requireNonNull(gate, "gate");
       validateQuota(group, cpus);
     }
   }
@@ -427,7 +430,8 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
     private boolean matchesRegistration(final @Nullable Registration registration) {
       return registration != null
           && registration.group() == group
-          && registration.generation() == generation;
+          && registration.generation() == generation
+          && registration.gate() == gate;
     }
 
     private void updateCpus(final double newCpus) {
