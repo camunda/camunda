@@ -10,8 +10,10 @@ package io.camunda.zeebe.util.micrometer;
 import io.camunda.zeebe.util.CloseableSilently;
 import io.micrometer.core.instrument.Clock;
 import io.micrometer.core.instrument.DistributionSummary;
+import io.micrometer.core.instrument.FunctionCounter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Tag;
 import io.micrometer.core.instrument.Tags;
 import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.Timer.Builder;
@@ -23,6 +25,7 @@ import java.util.ArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongConsumer;
 import java.util.function.Supplier;
+import java.util.function.ToDoubleFunction;
 import org.jspecify.annotations.Nullable;
 
 /** Collection of disparate convenience methods for Micrometer. */
@@ -108,11 +111,40 @@ public final class MicrometerUtil {
         .serviceLevelObjectives(documentation.getDistributionSLOs());
   }
 
+  /** Returns a function counter builder pre-configured based on the given documentation. */
+  public static <T> FunctionCounter.Builder<T> buildFunctionCounter(
+      final ExtendedMeterDocumentation documentation,
+      final T state,
+      final ToDoubleFunction<T> f,
+      final Tag... tags) {
+    return FunctionCounter.builder(documentation.getName(), state, f)
+        .description(documentation.getDescription())
+        .baseUnit(documentation.getBaseUnit())
+        .tags(Tags.of(tags));
+  }
+
   /** Returns a gauge builder pre-configured based on the given documentation. */
   public static <T extends Number> Gauge.Builder<Supplier<T>> buildGauge(
-      final ExtendedMeterDocumentation documentation, final Supplier<T> valueSupplier) {
+      final ExtendedMeterDocumentation documentation,
+      final Supplier<T> valueSupplier,
+      final Tag... tags) {
     return Gauge.builder(documentation.getName(), valueSupplier)
         .description(documentation.getDescription())
+        .baseUnit(documentation.getBaseUnit())
+        .tags(Tags.of(tags))
+        .strongReference(true);
+  }
+
+  /** Returns a gauge builder pre-configured based on the given documentation. */
+  public static <T> Gauge.Builder<T> buildGauge(
+      final ExtendedMeterDocumentation documentation,
+      final T state,
+      final ToDoubleFunction<T> f,
+      final Tag... tags) {
+    return Gauge.builder(documentation.getName(), state, f)
+        .description(documentation.getDescription())
+        .baseUnit(documentation.getBaseUnit())
+        .tags(Tags.of(tags))
         .strongReference(true);
   }
 
