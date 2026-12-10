@@ -44,7 +44,6 @@ import java.util.Random;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -57,7 +56,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -110,7 +109,7 @@ final class S3ObjectStoreTest {
     Files.write(file, new byte[1024]);
     when(client.putObject(any(Consumer.class), any(AsyncRequestBody.class)))
         .thenReturn(CompletableFuture.completedFuture(PutObjectResponse.builder().build()));
-    final var store = store(1024, 512, 2);
+    final var store = store(1024, 512);
 
     // when
     store.putFile("seg/small.seg", file);
@@ -161,7 +160,7 @@ final class S3ObjectStoreTest {
               return CompletableFuture.completedFuture(
                   CompleteMultipartUploadResponse.builder().build());
             });
-    final var store = store(1024, 1000, 2);
+    final var store = store(1024, 1000);
 
     // when
     store.putFile("seg/large.seg", file);
@@ -213,7 +212,7 @@ final class S3ObjectStoreTest {
               return CompletableFuture.completedFuture(
                   AbortMultipartUploadResponse.builder().build());
             });
-    final var store = store(1024, 1000, 2);
+    final var store = store(1024, 1000);
 
     // when / then
     assertThatThrownBy(() -> store.putFile("seg/fail.seg", file))
@@ -248,8 +247,7 @@ final class S3ObjectStoreTest {
             limiter,
             Optional.empty(),
             16 * 1024,
-            8 * 1024,
-            2);
+            8 * 1024);
 
     // when - putStagedFile bypasses limiter; putFile charges limiter
     store.putStagedFile("seg/hot.seg", file);
@@ -262,30 +260,20 @@ final class S3ObjectStoreTest {
   }
 
   @Test
-  @Timeout(30)
-  void shouldFailFastWhenPartFailsWhileEarlierPartIsStalled(@TempDir final Path tempDir)
-      throws IOException {
+  void shouldNotStartLaterPartsAfterPartFails(@TempDir final Path tempDir) throws IOException {
     // given
-    final var file = tempDir.resolve("stalled.bin");
+    final var file = tempDir.resolve("fail-first.bin");
     Files.write(file, new byte[2500]);
     when(client.createMultipartUpload(any(Consumer.class)))
         .thenReturn(
             CompletableFuture.completedFuture(
-                CreateMultipartUploadResponse.builder().uploadId("upload-stalled").build()));
-    final var stalledPart = new CompletableFuture<UploadPartResponse>();
+                CreateMultipartUploadResponse.builder().uploadId("upload-fail-first").build()));
     final var startedParts = new ConcurrentLinkedQueue<Integer>();
-    final var part1Started = new CountDownLatch(1);
     when(client.uploadPart(any(Consumer.class), any(AsyncRequestBody.class)))
         .thenAnswer(
             invocation -> {
-              final var request = uploadPartRequest(invocation.getArgument(0));
-              startedParts.add(request.partNumber());
-              if (request.partNumber() == 1) {
-                part1Started.countDown();
-                return stalledPart;
-              }
-              part1Started.await();
-              return CompletableFuture.failedFuture(new RuntimeException("boom on part 2"));
+              startedParts.add(uploadPartRequest(invocation.getArgument(0)).partNumber());
+              return CompletableFuture.failedFuture(new RuntimeException("boom on part 1"));
             });
     when(client.abortMultipartUpload(any(Consumer.class)))
         .thenReturn(
@@ -294,16 +282,15 @@ final class S3ObjectStoreTest {
         .thenReturn(
             CompletableFuture.failedFuture(
                 NoSuchUploadException.builder().message("gone").build()));
-    final var store = store(1024, 1000, 2);
+    final var store = store(1024, 1000);
 
     // when
-    assertThatThrownBy(() -> store.putFile("seg/stalled.seg", file))
+    assertThatThrownBy(() -> store.putFile("seg/fail-first.seg", file))
         .isInstanceOf(RuntimeException.class)
-        .hasMessage("boom on part 2");
+        .hasMessage("boom on part 1");
 
     // then
-    assertThat(stalledPart).isCancelled();
-    assertThat(startedParts).containsExactlyInAnyOrder(1, 2);
+    assertThat(startedParts).containsExactly(1);
     final var order = inOrder(client);
     order.verify(client).abortMultipartUpload(any(Consumer.class));
     order.verify(client).listParts(any(Consumer.class));
@@ -331,7 +318,7 @@ final class S3ObjectStoreTest {
         .thenReturn(
             CompletableFuture.completedFuture(
                 ListPartsResponse.builder().parts(List.of()).build()));
-    final var store = store(1024, 1000, 2);
+    final var store = store(1024, 1000);
 
     // when
     assertThatThrownBy(() -> store.putFile("seg/leftover.seg", file)).hasMessage("boom");
@@ -485,8 +472,7 @@ final class S3ObjectStoreTest {
             BackupReadRateLimiter.of(1L << 40),
             Optional.empty(),
             1024,
-            1000,
-            4);
+            1000);
 
     try {
       // when
@@ -500,50 +486,52 @@ final class S3ObjectStoreTest {
     }
   }
 
-  @Test
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
   @Timeout(30)
-  void shouldUploadStagedMultipartPartsConcurrently(@TempDir final Path tempDir)
-      throws IOException {
-    // given - no part completes before two parts are in flight
-    final var file = Files.write(tempDir.resolve("staged.bin"), randomBytes(4000));
-    final var started = new AtomicInteger();
+  void shouldUploadUnthrottledMultipartPartsOneAtATime(
+      final boolean staged, @TempDir final Path tempDir) throws IOException {
+    // given
+    final var file = Files.write(tempDir.resolve("unthrottled.bin"), randomBytes(4000));
     final var inFlight = new AtomicInteger();
     final var maxInFlight = new AtomicInteger();
-    final var twoPartsInFlight = new CompletableFuture<Void>();
     stubMultipartUpload();
     when(client.uploadPart(any(Consumer.class), any(AsyncRequestBody.class)))
         .thenAnswer(
             invocation -> {
               final var request = uploadPartRequest(invocation.getArgument(0));
               maxInFlight.accumulateAndGet(inFlight.incrementAndGet(), Math::max);
-              if (started.incrementAndGet() == 2) {
-                twoPartsInFlight.complete(null);
-              }
-              return twoPartsInFlight.thenApply(
-                  ignored -> {
+              return CompletableFuture.supplyAsync(
+                  () -> {
                     inFlight.decrementAndGet();
                     return UploadPartResponse.builder().eTag("e" + request.partNumber()).build();
-                  });
+                  },
+                  CompletableFuture.delayedExecutor(10, TimeUnit.MILLISECONDS));
             });
     final var store =
-        new S3ObjectStore(
-            client,
-            BUCKET,
-            BASE_PATH,
-            ReplicationAwaiter.NONE,
-            BackupReadRateLimiter.of(1L << 40),
-            Optional.empty(),
-            1024,
-            1000,
-            4);
+        staged
+            ? new S3ObjectStore(
+                client,
+                BUCKET,
+                BASE_PATH,
+                ReplicationAwaiter.NONE,
+                BackupReadRateLimiter.of(1L << 40),
+                Optional.empty(),
+                1024,
+                1000)
+            : store(1024, 1000);
 
     try {
-      // when
-      store.putStagedFile("seg/staged.seg", file);
+      // when - putStagedFile bypasses the limiter, putFile on an unlimited store never had one
+      if (staged) {
+        store.putStagedFile("seg/unthrottled.seg", file);
+      } else {
+        store.putFile("seg/unthrottled.seg", file);
+      }
 
       // then
       verify(client, times(4)).uploadPart(any(Consumer.class), any(AsyncRequestBody.class));
-      assertThat(maxInFlight.get()).isGreaterThanOrEqualTo(2);
+      assertThat(maxInFlight).hasValue(1);
     } finally {
       store.close();
     }
@@ -596,8 +584,7 @@ final class S3ObjectStoreTest {
             countingLimiter(bytesRead),
             Optional.of(Duration.ofMinutes(1)),
             1024,
-            1000,
-            2);
+            1000);
 
     try {
       // when
@@ -826,17 +813,6 @@ final class S3ObjectStoreTest {
     verify(client, never()).headObject(any(Consumer.class));
   }
 
-  @ParameterizedTest
-  @CsvSource({"1,2", "2,2", "3,3", "4,4", "8,8", "32,8"})
-  void shouldScaleDefaultPartConcurrencyWithAvailableProcessors(
-      final int cpus, final int expected) {
-    // when
-    final int concurrency = S3ObjectUploader.defaultMaxPartConcurrency(cpus);
-
-    // then
-    assertThat(concurrency).isEqualTo(expected);
-  }
-
   @Test
   void shouldReplayRateLimitedSinglePutBodyWhenSdkRetries(@TempDir final Path tempDir)
       throws Exception {
@@ -854,8 +830,7 @@ final class S3ObjectStoreTest {
             limiter,
             Optional.empty(),
             payload.length,
-            payload.length,
-            2);
+            payload.length);
     when(client.putObject(any(Consumer.class), any(AsyncRequestBody.class)))
         .thenAnswer(
             invocation -> {
@@ -890,8 +865,7 @@ final class S3ObjectStoreTest {
             limiter,
             Optional.empty(),
             partSize,
-            partSize,
-            2);
+            partSize);
     when(client.createMultipartUpload(any(Consumer.class)))
         .thenReturn(
             CompletableFuture.completedFuture(
@@ -926,12 +900,10 @@ final class S3ObjectStoreTest {
   private S3ObjectStore store() {
     return store(
         S3ObjectUploader.DEFAULT_MULTIPART_THRESHOLD_BYTES,
-        S3ObjectUploader.DEFAULT_MULTIPART_PART_SIZE_BYTES,
-        S3ObjectUploader.defaultMaxPartConcurrency());
+        S3ObjectUploader.DEFAULT_MULTIPART_PART_SIZE_BYTES);
   }
 
-  private S3ObjectStore store(
-      final long multipartThreshold, final long partSize, final int partConcurrency) {
+  private S3ObjectStore store(final long multipartThreshold, final long partSize) {
     return new S3ObjectStore(
         client,
         BUCKET,
@@ -940,8 +912,7 @@ final class S3ObjectStoreTest {
         BackupReadRateLimiter.unlimited(),
         Optional.empty(),
         multipartThreshold,
-        partSize,
-        partConcurrency);
+        partSize);
   }
 
   private void stubMultipartUpload() {

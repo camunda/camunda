@@ -95,8 +95,7 @@ final class S3ObjectStore implements ObjectStore {
         readRateLimiter,
         apiCallTimeout,
         S3ObjectUploader.DEFAULT_MULTIPART_THRESHOLD_BYTES,
-        S3ObjectUploader.DEFAULT_MULTIPART_PART_SIZE_BYTES,
-        S3ObjectUploader.defaultMaxPartConcurrency());
+        S3ObjectUploader.DEFAULT_MULTIPART_PART_SIZE_BYTES);
   }
 
   S3ObjectStore(
@@ -107,8 +106,7 @@ final class S3ObjectStore implements ObjectStore {
       final BackupReadRateLimiter readRateLimiter,
       final Optional<Duration> apiCallTimeout,
       final long multipartThresholdBytes,
-      final long multipartPartSizeBytes,
-      final int maxPartConcurrency) {
+      final long multipartPartSizeBytes) {
     this.client = Objects.requireNonNull(client, "client");
     this.bucket = Objects.requireNonNull(bucket, "bucket");
     this.basePath = Objects.requireNonNull(basePath, "basePath");
@@ -120,8 +118,7 @@ final class S3ObjectStore implements ObjectStore {
             readRateLimiter,
             apiCallTimeout,
             multipartThresholdBytes,
-            multipartPartSizeBytes,
-            maxPartConcurrency);
+            multipartPartSizeBytes);
   }
 
   /** Stops rate-limited uploads that are still reading local files. */
