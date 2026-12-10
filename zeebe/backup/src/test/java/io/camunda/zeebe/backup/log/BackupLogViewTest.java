@@ -1734,6 +1734,50 @@ final class BackupLogViewTest {
       assertThat(start).isEqualTo(29);
     }
 
+    @Test
+    void shouldFailNamingInvalidObjectNoValidOneReplacesInWalkedWindow() {
+      // given - only an object of another log holds entries 21 to 30, so a later window stops
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 80, 0);
+      for (int from = 0; from < 80; from += 10) {
+        if (from == 20) {
+          memory.put(
+              new BackupSegmentKey(LOG_ID, H0, 30, "000000000000").key(),
+              segment(new LogId("cluster", "tenant", 2), H0, log.subList(20, 30), BROKER, 1024));
+        } else {
+          put(memory, H0, log.subList(from, from + 10), BROKER);
+        }
+      }
+
+      // when / then
+      assertThatThrownBy(() -> view().streamStartTowardPosition(LOG_ID, H0, 15, 80))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("but entry 30 is missing; ignored an invalid segment");
+    }
+
+    @Test
+    void shouldWalkBackThroughInvalidObjectReplacedByRollup() {
+      // given - an object of another log holds entries 21 to 30, and a rollup holds them too
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 80, 0);
+      for (int from = 0; from < 80; from += 10) {
+        if (from == 20) {
+          memory.put(
+              new BackupSegmentKey(LOG_ID, H0, 30, "000000000000").key(),
+              segment(new LogId("cluster", "tenant", 2), H0, log.subList(20, 30), BROKER, 1024));
+        } else {
+          put(memory, H0, log.subList(from, from + 10), BROKER);
+        }
+      }
+      put(memory, H0, log.subList(10, 40), ROLLUP);
+
+      // when
+      final long start = view().streamStartTowardPosition(LOG_ID, H0, 15, 80);
+
+      // then
+      assertThat(start).isEqualTo(11);
+    }
+
     /** Stores objects with corrupt footers and returns the keys whose footer is read later. */
     private List<String> corruptObjectsEndingAt(final long... lastIndices) {
       final List<String> read = new CopyOnWriteArrayList<>();
@@ -2357,6 +2401,100 @@ final class BackupLogViewTest {
 
       // when / then
       assertThat(view().segmentsCoveringBackTo(LOG_ID, H0, 11, 1)).isEmpty();
+    }
+  }
+
+  @Nested
+  final class HasContiguousCoverageBackTo {
+
+    @Test
+    void shouldCoverBackToObjectHoldingPositionInLogarithmicallyManyListings() {
+      // given - eight objects of ten entries, each entry holding the record at its index
+      final var log = entries(1, 1, 80, 0);
+      for (int from = 0; from < 80; from += 10) {
+        put(memory, H0, log.subList(from, from + 10), BROKER);
+      }
+
+      // when
+      final boolean covered = view().hasContiguousCoverageBackTo(LOG_ID, H0, 80, 15);
+
+      // then - windows [80, 80], [61, 70], [41, 60], [1, 40] are listed once each
+      assertThat(covered).isTrue();
+      assertThat(store.listCalls()).isEqualTo(4);
+    }
+
+    @Test
+    void shouldNotCoverPastMissingObject() {
+      // given - entries 21 to 30 were never uploaded
+      final var log = entries(1, 1, 80, 0);
+      for (int from = 0; from < 80; from += 10) {
+        if (from != 20) {
+          put(memory, H0, log.subList(from, from + 10), BROKER);
+        }
+      }
+
+      // when / then
+      assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 80, 15)).isFalse();
+    }
+
+    @Test
+    void shouldNotCoverWhenLogStartsAfterPosition() {
+      // given
+      final var log = entries(1, 101, 30, 0);
+      put(memory, H0, log.subList(0, 10), BROKER);
+      put(memory, H0, log.subList(10, 30), BROKER);
+
+      // when / then
+      assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 30, 100)).isFalse();
+    }
+
+    @Test
+    void shouldFailWhenNoValidObjectReplacesInvalidOneAtGap() {
+      // given - only an object of another log holds entries 21 to 30
+      final var log = entries(1, 1, 80, 0);
+      for (int from = 0; from < 80; from += 10) {
+        if (from == 20) {
+          memory.put(
+              new BackupSegmentKey(LOG_ID, H0, 30, "000000000000").key(),
+              segment(new LogId("cluster", "tenant", 2), H0, log.subList(20, 30), BROKER, 1024));
+        } else {
+          put(memory, H0, log.subList(from, from + 10), BROKER);
+        }
+      }
+
+      // when / then
+      assertThatThrownBy(() -> view().hasContiguousCoverageBackTo(LOG_ID, H0, 80, 15))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("but entry 30 is missing; ignored an invalid segment")
+          .hasCauseInstanceOf(BackupLogException.class);
+    }
+
+    @Test
+    void shouldCoverThroughInvalidObjectReplacedByRollup() {
+      // given - an object of another log holds entries 21 to 30, and a rollup holds them too
+      final var log = entries(1, 1, 80, 0);
+      for (int from = 0; from < 80; from += 10) {
+        if (from == 20) {
+          memory.put(
+              new BackupSegmentKey(LOG_ID, H0, 30, "000000000000").key(),
+              segment(new LogId("cluster", "tenant", 2), H0, log.subList(20, 30), BROKER, 1024));
+        } else {
+          put(memory, H0, log.subList(from, from + 10), BROKER);
+        }
+      }
+      put(memory, H0, log.subList(10, 40), ROLLUP);
+
+      // when / then
+      assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 80, 15)).isTrue();
+    }
+
+    @Test
+    void shouldNotCoverWhenNoObjectHoldsTheIndex() {
+      // given
+      put(memory, H0, entries(1, 1, 10, 0), BROKER);
+
+      // when / then
+      assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 11, 1)).isFalse();
     }
   }
 

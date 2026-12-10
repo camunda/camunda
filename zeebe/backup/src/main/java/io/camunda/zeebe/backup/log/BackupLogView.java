@@ -244,7 +244,7 @@ public final class BackupLogView {
       final long stretchStart = current.afterIndex() + 1;
       final var manifest = manifests.get(current.historyId());
       final boolean holdsMaxIndex = index == maxIndex;
-      final var walk =
+      final var coverage =
           walkBack(
               logId,
               current.historyId(),
@@ -257,18 +257,26 @@ public final class BackupLogView {
                           && footer.indices().first() <= maxIndex
                           && footer.indices().last() >= maxIndex
                           && recordsFollowFromAtMostPosition(
-                              logId, stretches, stretchIndex, manifests, footer, position));
-      if (walk.segments().isEmpty()) {
-        throw missingEntry(logId, current.historyId(), position, maxIndex, index);
+                              logId, stretches, stretchIndex, manifests, footer, position),
+              null);
+      final var earliest = coverage.earliest();
+      if (earliest == null) {
+        throw missingEntry(
+            logId, current.historyId(), position, maxIndex, index, coverage.ignoredInvalid());
       }
       // entries up to the fork index belong to the parent's stretch, even if an object holds them
-      final long earliestIndex =
-          Math.max(walk.segments().getFirst().footer().indices().first(), stretchStart);
-      if (walk.reachedTarget()) {
+      final long earliestIndex = Math.max(earliest.indices().first(), stretchStart);
+      if (coverage.reachedTarget()) {
         return earliestIndex;
       }
       if (earliestIndex > stretchStart) {
-        throw missingEntry(logId, current.historyId(), position, maxIndex, earliestIndex - 1);
+        throw missingEntry(
+            logId,
+            current.historyId(),
+            position,
+            maxIndex,
+            earliestIndex - 1,
+            coverage.ignoredInvalid());
       }
       index = current.afterIndex();
     }
@@ -280,13 +288,25 @@ public final class BackupLogView {
       final UUID historyId,
       final long position,
       final long maxIndex,
-      final long missingIndex) {
-    return new BackupLogException(
+      final long missingIndex,
+      final @Nullable BackupLogException ignoredInvalid) {
+    return withIgnoredInvalid(
         missingIndex == maxIndex
             ? "Expected the log of history %s on partition %d to hold index %d, but it is missing"
                 .formatted(historyId, logId.partitionId(), maxIndex)
             : "Expected the log of history %s on partition %d to hold every entry from position %d through index %d, but entry %d is missing"
-                .formatted(historyId, logId.partitionId(), position, maxIndex, missingIndex));
+                .formatted(historyId, logId.partitionId(), position, maxIndex, missingIndex),
+        ignoredInvalid);
+  }
+
+  /** Names why an invalid object was ignored, as it may have held the missing entries. */
+  private static BackupLogException withIgnoredInvalid(
+      final String message, final @Nullable BackupLogException ignoredInvalid) {
+    return ignoredInvalid == null
+        ? new BackupLogException(message)
+        : new BackupLogException(
+            message + "; ignored an invalid segment: " + ignoredInvalid.getMessage(),
+            ignoredInvalid);
   }
 
   /**
@@ -507,83 +527,153 @@ public final class BackupLogView {
     if (toIndex < 1) {
       throw new IllegalArgumentException("Expected toIndex >= 1, but got " + toIndex);
     }
-    return walkBack(
-            logId,
-            historyId,
-            1,
-            toIndex,
-            footer -> footer.positions().filter(held -> held.first() <= position).isPresent())
-        .segments();
+    final List<UploadedSegment> covering = new ArrayList<>();
+    walkBack(logId, historyId, 1, toIndex, holdsRecordAtOrBefore(position), covering);
+    return List.copyOf(covering);
+  }
+
+  /**
+   * Returns whether the uploaded objects of {@code historyId} alone hold every entry without a gap
+   * from one holding a record at or before {@code position} through {@code toIndex}, walking back
+   * like {@link #segmentsCoveringBackTo}. Only the earliest object found is kept, so memory does
+   * not grow with the number of objects walked. Returns false if no valid object holds {@code
+   * toIndex}, or the walk reaches index 1 or a gap first.
+   *
+   * @throws BackupLogException if the store keeps failing, or an invalid object was ignored where
+   *     the walk reaches a gap, as it may have held the missing entries
+   */
+  public boolean hasContiguousCoverageBackTo(
+      final LogId logId, final UUID historyId, final long toIndex, final long position) {
+    Objects.requireNonNull(logId, "logId");
+    Objects.requireNonNull(historyId, "historyId");
+    if (toIndex < 1) {
+      throw new IllegalArgumentException("Expected toIndex >= 1, but got " + toIndex);
+    }
+    final var coverage =
+        walkBack(logId, historyId, 1, toIndex, holdsRecordAtOrBefore(position), null);
+    if (coverage.reachedTarget()) {
+      return true;
+    }
+    final var ignoredInvalid = coverage.ignoredInvalid();
+    if (ignoredInvalid != null) {
+      final var earliest = coverage.earliest();
+      final long missingIndex = earliest == null ? toIndex : earliest.indices().first() - 1;
+      throw missingEntry(logId, historyId, position, toIndex, missingIndex, ignoredInvalid);
+    }
+    return false;
+  }
+
+  private static Predicate<BackupSegmentFooter> holdsRecordAtOrBefore(final long position) {
+    return footer -> footer.positions().filter(held -> held.first() <= position).isPresent();
   }
 
   /**
    * Walks the objects of {@code historyId} back from {@code toIndex} to the latest object {@code
    * isTarget} accepts, or else to {@code fromIndex} or to the first index after a gap; see {@link
-   * #segmentsCoveringBackTo}. Objects starting before {@code fromIndex} may be returned, but no
-   * window starts before it.
+   * #segmentsCoveringBackTo}. Objects starting before {@code fromIndex} may be found, but no window
+   * starts before it.
+   *
+   * <p>Each window is reduced while it is listed, so only the earliest object found is kept, unless
+   * {@code collected} is given: the objects found, from the target on, are then added to it in
+   * index order.
    */
-  private BackwardWalk walkBack(
+  private BackwardCoverage walkBack(
       final LogId logId,
       final UUID historyId,
       final long fromIndex,
       final long toIndex,
-      final Predicate<BackupSegmentFooter> isTarget) {
-    final List<UploadedSegment> covering = new ArrayList<>();
+      final Predicate<BackupSegmentFooter> isTarget,
+      final @Nullable List<UploadedSegment> collected) {
+    BackupSegmentFooter earliest = null;
     long end = toIndex;
     long windowLength = 1;
     while (end >= fromIndex) {
       final long windowStart = Math.max(fromIndex, end - windowLength + 1);
-      final var window = runEndingAt(logId, historyId, windowStart, end);
-      if (window.isEmpty()) {
-        break;
+      final List<UploadedSegment> windowObjects = new ArrayList<>();
+      final var window =
+          runEndingAt(
+              logId,
+              historyId,
+              windowStart,
+              end,
+              isTarget,
+              collected == null ? null : windowObjects);
+      if (collected != null) {
+        collected.addAll(0, windowObjects);
       }
-      covering.addAll(0, window);
-      for (int i = window.size() - 1; i >= 0; i--) {
-        if (isTarget.test(window.get(i).footer())) {
-          return new BackwardWalk(List.copyOf(covering.subList(i, covering.size())), true);
-        }
+      final var windowEarliest = window.earliest();
+      if (windowEarliest == null) {
+        return new BackwardCoverage(earliest, false, window.ignoredInvalid());
       }
-      final long coveredFrom = window.getFirst().footer().indices().first();
-      if (coveredFrom > windowStart) {
-        // the window has a gap right before the objects found
-        break;
+      if (window.reachedTarget() || windowEarliest.indices().first() > windowStart) {
+        // the window holds the target, or has a gap right before the objects found
+        return window;
       }
-      windowLength = toIndex - coveredFrom + 1;
-      end = coveredFrom - 1;
+      earliest = windowEarliest;
+      windowLength = toIndex - earliest.indices().first() + 1;
+      end = earliest.indices().first() - 1;
     }
-    return new BackwardWalk(List.copyOf(covering), false);
+    return new BackwardCoverage(earliest, false, null);
   }
 
   /**
-   * Returns the gap-free objects holding {@code [start, end]}, or, if there is a gap, those holding
-   * the entries after the last gap through {@code end}; empty if no valid object holds {@code end}.
+   * Reduces the gap-free objects holding {@code [start, end]}, or, if there is a gap, those holding
+   * the entries after the last gap through {@code end}, to the latest one {@code isTarget} accepts,
+   * or else to the first one; no earliest object if no valid object holds {@code end}. If {@code
+   * kept} is given, the objects from the one reduced to on are added to it in index order.
    */
-  private List<UploadedSegment> runEndingAt(
-      final LogId logId, final UUID historyId, final long start, final long end) {
+  private BackwardCoverage runEndingAt(
+      final LogId logId,
+      final UUID historyId,
+      final long start,
+      final long end,
+      final Predicate<BackupSegmentFooter> isTarget,
+      final @Nullable List<UploadedSegment> kept) {
     var listing = coverageListing(logId, historyId, start, end);
     try {
-      final List<UploadedSegment> run = new ArrayList<>();
+      BackupSegmentFooter runStart = null;
+      BackupSegmentFooter latestTarget = null;
+      BackupLogException ignoredInvalid = null;
       for (long next = start; next <= end; ) {
         switch (listing.select(next, candidate -> opensAsProbed(logId, candidate))) {
           case Selection.Found found -> {
             final var footer = found.segment().footer();
-            run.add(new UploadedSegment(found.segment().object().key(), footer));
+            final boolean target = isTarget.test(footer);
+            if (runStart == null) {
+              runStart = footer;
+            }
+            if (target) {
+              latestTarget = footer;
+            }
+            if (kept != null) {
+              if (target) {
+                kept.clear();
+              }
+              kept.add(new UploadedSegment(found.segment().object().key(), footer));
+            }
             next = footer.indices().last() + 1;
           }
           case Selection.Missing missing -> {
             // the listing examined every later object, so continue with a new one from where the
             // last run their footers cover starts, past every earlier gap
+            ignoredInvalid = missing.firstInvalid();
+            runStart = null;
+            latestTarget = null;
+            if (kept != null) {
+              kept.clear();
+            }
             next = missing.lastRunFrom();
-            run.clear();
             listing.close();
             if (next > end) {
-              return List.of();
+              return new BackwardCoverage(null, false, ignoredInvalid);
             }
             listing = coverageListing(logId, historyId, next, end);
           }
         }
       }
-      return run;
+      return latestTarget != null
+          ? new BackwardCoverage(latestTarget, true, ignoredInvalid)
+          : new BackwardCoverage(runStart, false, ignoredInvalid);
     } finally {
       listing.close();
     }
@@ -1167,19 +1257,20 @@ public final class BackupLogView {
     /** Names why the first invalid object was ignored, as it may have held the missing entries. */
     private static BackupLogException noValidSegment(
         final String message, final Selection.Missing missing) {
-      final var invalid = missing.firstInvalid();
-      return invalid == null
-          ? new BackupLogException(message)
-          : new BackupLogException(
-              message + "; ignored an invalid segment: " + invalid.getMessage(), invalid);
+      return withIgnoredInvalid(message, missing.firstInvalid());
     }
   }
 
   /**
-   * The objects found walking back, in index order; {@code reachedTarget} tells whether the first
-   * of them is the target the walk looked for.
+   * What a backward walk reduced the objects it found to: the earliest object of the gap-free run
+   * ending where it started, which {@code reachedTarget} tells is the target the walk looked for,
+   * or none if no valid object holds where it started. {@code ignoredInvalid} tells why an invalid
+   * object was ignored at the gap the run starts after, if it does.
    */
-  private record BackwardWalk(List<UploadedSegment> segments, boolean reachedTarget) {}
+  private record BackwardCoverage(
+      @Nullable BackupSegmentFooter earliest,
+      boolean reachedTarget,
+      @Nullable BackupLogException ignoredInvalid) {}
 
   /**
    * Entries {@code [fromIndex, untilIndex)} read again from another object, which must digest to
