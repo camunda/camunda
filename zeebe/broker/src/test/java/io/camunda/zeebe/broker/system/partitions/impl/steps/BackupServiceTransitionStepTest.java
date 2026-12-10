@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -22,8 +23,7 @@ import io.atomix.raft.partition.RaftPartition;
 import io.atomix.raft.partition.impl.RaftPartitionServer;
 import io.camunda.zeebe.backup.api.BackupManager;
 import io.camunda.zeebe.backup.api.BackupStore;
-import io.camunda.zeebe.backup.api.ObjectStore;
-import io.camunda.zeebe.backup.api.ObjectStoreLayer;
+import io.camunda.zeebe.backup.management.BackupService;
 import io.camunda.zeebe.backup.management.NoopBackupManager;
 import io.camunda.zeebe.backup.processing.CheckpointRecordsProcessor;
 import io.camunda.zeebe.broker.backup.upload.LogUploadService;
@@ -45,6 +45,8 @@ import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
 import io.camunda.zeebe.snapshots.PersistedSnapshotStore;
 import io.camunda.zeebe.util.Either;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Set;
@@ -286,9 +288,6 @@ class BackupServiceTransitionStepTest {
     final var backupCfg = new BackupCfg();
     backupCfg.setLogUploadInterval(Duration.ofSeconds(5));
     when(brokerCfg.getData().getBackup()).thenReturn(backupCfg);
-    final var rawObjectStore = mock(ObjectStore.class);
-    when(backupStore.objectStore(any()))
-        .thenAnswer(call -> call.<ObjectStoreLayer>getArgument(0).wrap(rawObjectStore));
     when(raftPartition.getServer()).thenReturn(mock(RaftPartitionServer.class));
     transitionContext.setPersistedSnapshotStore(mock(PersistedSnapshotStore.class));
     transitionContext.setLogUploadService(mock(LogUploadService.class));
@@ -309,6 +308,26 @@ class BackupServiceTransitionStepTest {
       // then
       assertThat(support.coordinator()).isNotNull().isNotSameAs(first);
     }
+  }
+
+  @Test
+  void shouldNotFailLeaderTransitionWhenObjectStoreIsUnavailable() {
+    // given - continuous log uploads are on, but the backup volume is unavailable
+    setUpCurrentRole(Role.FOLLOWER);
+    final var backupCfg = new BackupCfg();
+    backupCfg.setLogUploadInterval(Duration.ofSeconds(5));
+    when(brokerCfg.getData().getBackup()).thenReturn(backupCfg);
+    lenient()
+        .when(backupStore.objectStore(any()))
+        .thenThrow(new UncheckedIOException(new IOException("backup volume is read-only")));
+    when(raftPartition.getServer()).thenReturn(mock(RaftPartitionServer.class));
+
+    // when
+    transitionTo(Role.LEADER);
+
+    // then - the backup service is installed; only a streaming backup opens the object store
+    assertThat(transitionContext.getBackupManager()).isInstanceOf(BackupService.class);
+    verify(backupStore, never()).objectStore(any());
   }
 
   private BrokerClusterState givenTopology() {

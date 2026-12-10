@@ -54,11 +54,10 @@ import org.slf4j.LoggerFactory;
  * log-upload-interval} is configured and a {@link BackupStore} is active, together with a
  * background {@link SnapshotUploader} listening for new local snapshots. Without {@code
  * log-upload-interval} (the default), it never touches the object store, so no {@code .seg},
- * history manifest, or snapshot objects are written. With it, the log upload object store is only
- * opened by the first upload, so an unavailable backup store fails that upload instead of the
- * transition to leader. The snapshot uploader opens its object store view during the transition,
- * because its {@link SnapshotArchive} coordinates uploads on the underlying store, and is skipped
- * if the backup store does not expose an object store.
+ * history manifest, or snapshot objects are written. With it, the log and snapshot upload object
+ * stores are only opened by their first upload, so an unavailable backup store fails that upload
+ * instead of the transition to leader. The snapshot uploader's {@link SnapshotArchive} coordinates
+ * uploads on the backup store itself, so it never needs the store opened up front.
  *
  * <p>Snapshot uploads run on a per-partition virtual-thread-per-task executor. Resource bound per
  * broker: at most one active snapshot upload thread per led partition ({@link SnapshotUploader}'s
@@ -219,7 +218,7 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
             objectStore);
 
     final var snapshotStore = context.getPersistedSnapshotStore();
-    final SnapshotUploader snapshotUploader =
+    final @Nullable SnapshotUploader snapshotUploader =
         snapshotStore != null
             ? createSnapshotUploader(context, backupStore, meterRegistry, historySupplier)
             : null;
@@ -302,29 +301,25 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
   }
 
   /**
-   * Builds the partition's background snapshot uploader on its own {@link LayeredObjectStore} (so
-   * snapshot I/O is metered and traced inside the store's concurrency limit, tagged separately from
-   * log uploads) and its own virtual-thread-per-task executor. Closing the uploader shuts the
-   * executor down and removes only the uploader's meters; it never closes the shared backup store.
-   * Returns {@code null} if the backup store does not expose an object store.
+   * Builds the partition's background snapshot uploader on its own lazily opened {@link
+   * LayeredObjectStore} (so snapshot I/O is metered and traced inside the store's concurrency
+   * limit, tagged separately from log uploads) and its own virtual-thread-per-task executor. If the
+   * backup store does not expose an object store, the first upload stops the uploader. Closing the
+   * uploader shuts the executor down and removes only the uploader's meters; it never closes the
+   * shared backup store.
    */
-  private static @Nullable SnapshotUploader createSnapshotUploader(
+  private static SnapshotUploader createSnapshotUploader(
       final PartitionTransitionContext context,
       final BackupStore backupStore,
       final MeterRegistry meterRegistry,
       final HistorySupplier historySupplier) {
-    final LayeredObjectStore objectStore;
-    try {
-      objectStore =
-          LayeredObjectStore.open(
-              backupStore, meterRegistry, context.getOpenTelemetry(), SNAPSHOT_METRIC_TAGS);
-    } catch (final UnsupportedOperationException e) {
-      LOG.warn(
-          "Skipping background snapshot uploads on partition {}: backup store does not expose an ObjectStore",
-          context.getPartitionId(),
-          e);
-      return null;
-    }
+    final var openTelemetry = context.getOpenTelemetry();
+    final var objectStore =
+        new LazyLayeredObjectStore(
+            context.getPartitionId(),
+            () ->
+                LayeredObjectStore.open(
+                    backupStore, meterRegistry, openTelemetry, SNAPSHOT_METRIC_TAGS));
     final var metrics = new SnapshotUploadMetrics(meterRegistry, InstantSource.system());
     final var executor =
         Executors.newThreadPerTaskExecutor(
@@ -333,7 +328,7 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
                 .factory());
     return new SnapshotUploader(
         context.getPartitionId(),
-        new SnapshotArchive(objectStore.store(), InstantSource.system()),
+        new SnapshotArchive(objectStore, InstantSource.system(), backupStore),
         historySupplier,
         BackupFormatGate.alwaysNewLayout(),
         SnapshotUploadPolicy.uploadEverySnapshot(),
@@ -344,7 +339,7 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
           // shutdown(), not close(): this callback may run on the executor's last worker thread
           executor.shutdown();
           metrics.close();
-          closeQuietly(objectStore.metrics());
+          closeQuietly(objectStore);
         });
   }
 

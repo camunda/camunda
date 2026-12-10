@@ -64,7 +64,9 @@ import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import io.camunda.zeebe.snapshots.PersistedSnapshotListener;
 import io.camunda.zeebe.snapshots.PersistedSnapshotStore;
+import io.camunda.zeebe.snapshots.SnapshotMetadata;
 import io.camunda.zeebe.snapshots.SnapshotReservation;
+import io.camunda.zeebe.snapshots.impl.FileBasedSnapshotId;
 import io.micrometer.core.instrument.Meter;
 import io.micrometer.core.instrument.MockClock;
 import io.micrometer.core.instrument.Timer;
@@ -78,6 +80,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.InstantSource;
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.OptionalLong;
@@ -541,15 +544,24 @@ final class LogUploadPartitionTransitionStepTest {
         new PartitionScopedBackupStore(backupStore, new PartitionBackupCoordinator()));
     context.setPersistedSnapshotStore(snapshotStore);
     context.getBrokerCfg().getData().getBackup().setLogUploadInterval(Duration.ofSeconds(1));
+    givenUploadsListTheObjectStore();
 
     // when - transition to LEADER
     step.transitionTo(context, 1L, Role.LEADER).join();
 
+    // then - the snapshot upload store is only opened by the first snapshot upload
+    assertThat(snapshotUploaderMeters()).isEmpty();
+    verify(backupStore, never()).objectStore(any());
+
+    // when - a snapshot is persisted
+    final var reservation = mock(SnapshotReservation.class);
+    when(reservation.release()).thenReturn(CompletableActorFuture.completed(null));
+    context.getSnapshotUploader().onNewSnapshot(archivableSnapshot("100-1-50-200-0", reservation));
+
     // then - the snapshot uploader gets its own meters placed inside the store's layer hook, so
-    // snapshot I/O is metered inside the store's concurrency limit, never around it; the log
-    // upload store is only opened by the first upload
+    // snapshot I/O is metered inside the store's concurrency limit, never around it
+    verify(reservation, timeout(5_000)).release();
     assertThat(snapshotUploaderMeters()).isNotEmpty();
-    verify(backupStore, times(1)).objectStore(any());
     verify(backupStore, never()).objectStore();
 
     // when - step down to FOLLOWER
@@ -562,12 +574,15 @@ final class LogUploadPartitionTransitionStepTest {
   }
 
   @Test
-  void shouldSkipSnapshotUploaderWhenBackupStoreExposesNoObjectStore() {
-    // given
+  void shouldNotFailLeaderTransitionWhenSnapshotObjectStoreIsUnavailable() {
+    // given - opening the object store fails, e.g. while the backup volume is unavailable
     final var backupStore = mock(BackupStore.class);
     when(backupStore.objectStore(any()))
-        .thenThrow(new UnsupportedOperationException("no object store"));
+        .thenThrow(new UncheckedIOException(new IOException("backup volume is read-only")));
     final var snapshotStore = mock(PersistedSnapshotStore.class);
+    when(snapshotStore.addSnapshotListener(any()))
+        .thenReturn(CompletableActorFuture.completed(true));
+    when(snapshotStore.getLatestSnapshot()).thenReturn(Optional.empty());
     context.setBackupStore(backupStore);
     context.setPersistedSnapshotStore(snapshotStore);
     context.getBrokerCfg().getData().getBackup().setLogUploadInterval(Duration.ofSeconds(10));
@@ -575,10 +590,41 @@ final class LogUploadPartitionTransitionStepTest {
     // when
     step.transitionTo(context, 1L, Role.LEADER).join();
 
-    // then - the transition succeeds with log uploads only, which stop on their first upload
+    // then - both uploaders are installed without opening the store
     assertThat(context.getLogUploadService()).isNotNull();
-    assertThat(context.getSnapshotUploader()).isNull();
-    verify(snapshotStore, never()).addSnapshotListener(any());
+    assertThat(context.getSnapshotUploader()).isNotNull();
+    verify(snapshotStore).addSnapshotListener(context.getSnapshotUploader());
+    verify(backupStore, never()).objectStore(any());
+  }
+
+  @Test
+  void shouldStopSnapshotUploadsWhenBackupStoreExposesNoObjectStore() {
+    // given
+    final var backupStore = mock(BackupStore.class);
+    when(backupStore.objectStore(any()))
+        .thenThrow(new UnsupportedOperationException("no object store"));
+    final var snapshotStore = mock(PersistedSnapshotStore.class);
+    when(snapshotStore.addSnapshotListener(any()))
+        .thenReturn(CompletableActorFuture.completed(true));
+    when(snapshotStore.getLatestSnapshot()).thenReturn(Optional.empty());
+    context.setBackupStore(backupStore);
+    context.setPersistedSnapshotStore(snapshotStore);
+    context.getBrokerCfg().getData().getBackup().setLogUploadInterval(Duration.ofSeconds(10));
+    givenUploadsListTheObjectStore();
+
+    // when
+    step.transitionTo(context, 1L, Role.LEADER).join();
+    final var reservation = mock(SnapshotReservation.class);
+    when(reservation.release()).thenReturn(CompletableActorFuture.completed(null));
+    context.getSnapshotUploader().onNewSnapshot(archivableSnapshot("100-1-50-200-0", reservation));
+
+    // then - the first snapshot upload asks for the object store once, releases the snapshot
+    // instead of retrying it, and later snapshots are no longer reserved
+    verify(reservation, timeout(5_000)).release();
+    verify(backupStore).objectStore(any());
+    final var laterSnapshot = archivableSnapshot("200-1-60-200-0", reservation);
+    context.getSnapshotUploader().onNewSnapshot(laterSnapshot);
+    verify(laterSnapshot, never()).reserve();
   }
 
   @Test
@@ -868,6 +914,18 @@ final class LogUploadPartitionTransitionStepTest {
               return registration.get();
             });
     return snapshotStore;
+  }
+
+  /** A snapshot without files whose reservation is granted immediately. */
+  private static PersistedSnapshot archivableSnapshot(
+      final String snapshotId, final SnapshotReservation reservation) {
+    final var snapshot = mock(PersistedSnapshot.class);
+    when(snapshot.snapshotId()).thenReturn(FileBasedSnapshotId.ofFileName(snapshotId).getOrThrow());
+    when(snapshot.getId()).thenReturn(snapshotId);
+    when(snapshot.getMetadata()).thenReturn(mock(SnapshotMetadata.class));
+    when(snapshot.files()).thenReturn(Map.of());
+    when(snapshot.reserve()).thenReturn(CompletableActorFuture.completed(reservation));
+    return snapshot;
   }
 
   private static BackupStore layeringBackupStore(final ObjectStore rawObjectStore) {

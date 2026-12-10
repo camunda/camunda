@@ -31,6 +31,7 @@ import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.util.SemanticVersion;
 import io.micrometer.core.instrument.Tags;
 import java.time.InstantSource;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
@@ -200,24 +201,20 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
           context.getBackupFormatGate(), historySupplier, () -> null, () -> {});
     }
 
-    final LayeredObjectStore objectStore;
-    try {
-      objectStore =
-          LayeredObjectStore.open(
-              context.getBackupStore(),
-              context.getPartitionTransitionMeterRegistry(),
-              context.getOpenTelemetry(),
-              BACKUP_SERVICE_METRIC_TAGS);
-    } catch (final UnsupportedOperationException e) {
-      LOG.warn(
-          "Falling back to legacy backup layout on partition {}: backup store does not expose an ObjectStore",
-          context.getPartitionId(),
-          e);
-      return new StreamingBackupSupport(
-          context.getBackupFormatGate(), historySupplier, () -> null, () -> {});
-    }
-
-    final var snapshotArchive = new SnapshotArchive(objectStore.store(), InstantSource.system());
+    // Opened by the first streaming backup, so an unavailable backup store fails that backup
+    // instead of the transition to leader. The archive coordinates on the backup store, which the
+    // snapshot uploader's archive shares, without opening the object store.
+    final var backupStore = Objects.requireNonNull(context.getBackupStore(), "backupStore");
+    final var meterRegistry = context.getPartitionTransitionMeterRegistry();
+    final var openTelemetry = context.getOpenTelemetry();
+    final var objectStore =
+        new LazyLayeredObjectStore(
+            context.getPartitionId(),
+            () ->
+                LayeredObjectStore.open(
+                    backupStore, meterRegistry, openTelemetry, BACKUP_SERVICE_METRIC_TAGS));
+    final var snapshotArchive =
+        new SnapshotArchive(objectStore, InstantSource.system(), backupStore);
     final BackupFormatGate formatGate = context.getBackupFormatGate();
     final var prepareExecutor =
         new BoundedVirtualThreadExecutor(
@@ -247,7 +244,7 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
           final var coordinator =
               new StreamingBackupCoordinator(
                   context.getPartitionId(),
-                  objectStore.store(),
+                  objectStore,
                   snapshotArchive,
                   context.getPersistedSnapshotStore(),
                   historySupplier,
@@ -262,7 +259,7 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
         () -> {
           prepareExecutor.close();
           commitAwaiter.close();
-          objectStore.metrics().close();
+          objectStore.close();
         });
   }
 
