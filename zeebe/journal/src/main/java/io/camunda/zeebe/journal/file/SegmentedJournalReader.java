@@ -111,6 +111,19 @@ class SegmentedJournalReader implements JournalReader {
     }
   }
 
+  @Override
+  public long skipNext() {
+    final var stamp = journal.acquireReadlock();
+    try {
+      if (!unsafeHasNext()) {
+        throw new NoSuchElementException();
+      }
+      return currentReader.skipNext().asqn();
+    } finally {
+      journal.releaseReadlock(stamp);
+    }
+  }
+
   private JournalRecord unsafeNext() throws NoSuchElementException {
     if (!unsafeHasNext()) {
       throw new NoSuchElementException();

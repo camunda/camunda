@@ -110,6 +110,18 @@ public interface JournalReader extends Iterator<JournalRecord>, AutoCloseable {
   long getNextIndex();
 
   /**
+   * Moves past the next record like {@link #next()}. Implementations that can, e.g. {@code
+   * SegmentedJournalReader}, read only the record's index and ASQN, so its payload is neither read
+   * nor verified; the default implementation reads the whole record.
+   *
+   * @return the skipped record's ASQN
+   * @throws java.util.NoSuchElementException if there is no next record
+   */
+  default long skipNext() {
+    return next().asqn();
+  }
+
+  /**
    * Returns the total bytes of journal records between the reader's current position and the end of
    * the journal.
    *

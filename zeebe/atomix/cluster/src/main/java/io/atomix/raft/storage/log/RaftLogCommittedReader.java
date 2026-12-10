@@ -16,6 +16,8 @@
  */
 package io.atomix.raft.storage.log;
 
+import static io.camunda.zeebe.journal.file.SegmentedJournal.ASQN_IGNORE;
+
 import io.atomix.raft.storage.serializer.RaftEntrySBESerializer;
 import io.atomix.raft.storage.serializer.RaftEntrySerializer;
 import io.camunda.zeebe.journal.CorruptedJournalException;
@@ -99,10 +101,12 @@ public class RaftLogCommittedReader implements RaftLogReader {
    * Reads the same entries again to tell the two apart.
    *
    * <p>The reader that does so is itself left behind when the log is compacted or reset while it
-   * reads, so where it stops is looked up once more with a new reader.
+   * reads, so where it stops is looked up once more with a new reader. That reader only skips
+   * entries by their ASQN, the lowest position of an application entry: reading their payloads
+   * would bypass the read pacer of this reader.
    */
   private void failIfSeekStoppedAtMissingEntry(final long asqn, final long commitIndex) {
-    try (final var probe = log.openUncommittedReader()) {
+    try (final var probe = log.openJournalReader()) {
       long index = probe.seek(nextIndex);
       while (index <= commitIndex) {
         if (!probe.hasNext()) {
@@ -111,11 +115,11 @@ public class RaftLogCommittedReader implements RaftLogReader {
           }
           return;
         }
-        final var entry = probe.next();
-        if (entry.isApplicationEntry() && entry.getApplicationEntry().lowestPosition() > asqn) {
+        final long entryAsqn = probe.skipNext();
+        if (entryAsqn != ASQN_IGNORE && entryAsqn > asqn) {
           return;
         }
-        index = entry.index() + 1;
+        index = probe.getNextIndex();
       }
     } catch (final NoSuchElementException e) {
       // compacted or reset between hasNext and next, so nothing is missing

@@ -26,6 +26,7 @@ import io.atomix.raft.storage.log.entry.RaftLogEntry;
 import io.atomix.raft.storage.log.entry.SerializedApplicationEntry;
 import io.camunda.zeebe.journal.CorruptedJournalException;
 import io.camunda.zeebe.journal.JournalMetaStore.InMemory;
+import io.camunda.zeebe.journal.JournalReader;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
@@ -230,6 +231,23 @@ class RaftLogCommittedReaderMissingEntryTest {
   }
 
   @Test
+  void shouldSeekToAsqnWithoutReadingPayloadsOfTheEntriesItChecks() throws IOException {
+    // given - every entry's ASQN is its index, and the payloads of entries 2 and 3 no longer match
+    // their checksums, so reading them fails
+    appendEntries(1);
+    corruptPayloadAppendedBy(() -> appendEntries(1));
+    corruptPayloadAppendedBy(() -> appendEntries(1));
+    raftLog.setCommitIndex(3);
+
+    // when - checking that the seek did not stop at a missing entry skips entries 2 and 3
+    final long index = reader.seekToAsqn(2);
+
+    // then
+    assertThat(index).isEqualTo(2);
+    assertThatThrownBy(reader::next).isInstanceOf(CorruptedJournalException.class);
+  }
+
+  @Test
   void shouldSeekToLastCommittedEntryWhenAsqnIsNotCommittedYet() throws IOException {
     // given - every entry's ASQN is its index
     appendEntries(3);
@@ -397,23 +415,24 @@ class RaftLogCommittedReaderMissingEntryTest {
     final var compactingLog = spy(raftLog);
     doAnswer(
             openReader -> {
-              final var probe = spy((RaftLogReader) openReader.callRealMethod());
+              final var probe = spy((JournalReader) openReader.callRealMethod());
               doAnswer(
-                      next -> {
-                        final var entry = (IndexedRaftLogEntry) next.callRealMethod();
-                        if (entry.index() == lastIndexOfCompactedSegment) {
-                          // when - the segment is compacted after its last entry was read, so
+                      skipNext -> {
+                        final long index = probe.getNextIndex();
+                        final var asqn = (long) skipNext.callRealMethod();
+                        if (index == lastIndexOfCompactedSegment) {
+                          // when - the segment is compacted after its last entry was skipped, so
                           // the next entry is the first one the log still has
                           assertThat(raftLog.deleteUntil(400)).isTrue();
                         }
-                        return entry;
+                        return asqn;
                       })
                   .when(probe)
-                  .next();
+                  .skipNext();
               return probe;
             })
         .when(compactingLog)
-        .openUncommittedReader();
+        .openJournalReader();
 
     try (final var seekingReader = compactingLog.openCommittedReaderFailingOnMissingEntries()) {
       // then
@@ -543,6 +562,22 @@ class RaftLogCommittedReaderMissingEntryTest {
       while (zeros.hasRemaining()) {
         channel.write(zeros, from + zeros.position());
       }
+    }
+  }
+
+  /**
+   * Flips the last non-zero byte of what the given action appends, which lies in the payload of the
+   * last appended entry.
+   */
+  private void corruptPayloadAppendedBy(final Runnable append) throws IOException {
+    final var segment = onlySegment();
+    append.run();
+    final long position = endOfData(segment) - 1;
+    try (final var channel =
+        FileChannel.open(segment, StandardOpenOption.READ, StandardOpenOption.WRITE)) {
+      final var original = ByteBuffer.allocate(1);
+      channel.read(original, position);
+      channel.write(ByteBuffer.wrap(new byte[] {(byte) ~original.get(0)}), position);
     }
   }
 

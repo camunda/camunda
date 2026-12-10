@@ -27,6 +27,7 @@ import io.atomix.raft.storage.serializer.RaftEntrySBESerializer;
 import io.atomix.raft.storage.serializer.RaftEntrySerializer;
 import io.camunda.zeebe.journal.CheckedJournalException.FlushException;
 import io.camunda.zeebe.journal.Journal;
+import io.camunda.zeebe.journal.JournalReader;
 import io.camunda.zeebe.journal.JournalRecord;
 import io.camunda.zeebe.journal.SegmentInfo;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -89,6 +90,11 @@ public final class RaftLog implements Closeable {
   public RaftLogReader openCommittedReaderFailingOnMissingEntries() {
     return new RaftLogCommittedReader(
         this, new RaftLogUncommittedReader(journal.openReader()), true);
+  }
+
+  /** Opens a reader on the underlying journal, which can skip entries without reading them. */
+  JournalReader openJournalReader() {
+    return journal.openReader();
   }
 
   void onMissingCommittedEntry() {
