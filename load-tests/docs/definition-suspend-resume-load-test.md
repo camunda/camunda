@@ -18,7 +18,7 @@ This branch is never merged. Run it from the branch (see [How to run](#how-to-ru
 |---|---|---|---|---|
 | **S1** | How long does suspending and resuming ~100k running instances take, and how much does it slow down other load? | 1 | 100k | 0 |
 | **S2** | The same, when some suspended instances have buffered commands to drain on resume, under creation load. | 1 | 100k | 1,000 |
-| **S3** | How do suspend and resume scale with many versions? | 1k, 5k, 10k | 10 per version | 0 |
+| **S3** | How do suspend and resume scale with many versions? | 1k, 5k, 10k | 2 per version | 0 |
 
 S2 uses timers for the buffered commands. A timer that comes due while its instance is suspended
 fires once, and its trigger is buffered until resume. That gives an exact count per cycle. 1,000
@@ -46,9 +46,10 @@ preempted spot VMs cause failovers that reset the broker counters and add droppe
 `DefinitionSuspensionMeter` runs inside the starter, gated by
 `load-tester.definition-suspender.enabled`. At startup it deploys `version-count` versions of
 `bpmn/definition_suspend_target.bpmn` (start → timer catch event with due date `=timerDate` →
-end). Each version differs only in the process name. Then it runs cycles:
+end), `deploy-rate` (2) per second. Each version differs only in the process name. Then it runs
+cycles:
 
-1. **Fill:** the first cycle creates `instance-count` instances at `fill-rate` per second,
+1. **Fill:** the first cycle creates `instance-count` instances at `fill-rate` (100) per second,
    round-robin over the versions. Their timers never come due during the test, so they stay
    alive and every cycle suspends the same instances again. In S2, `buffered-timer-count` of them
    get a timer that comes due during the hold. Those complete after the resume, and each later
@@ -76,6 +77,22 @@ without anything being buffered.
 The client needs `SUSPEND_PROCESS_DEFINITION` and `SUSPEND_PROCESS_INSTANCE` on process
 definitions, and `CREATE_BATCH_OPERATION_SUSPEND_PROCESS_INSTANCE` and `READ` on batch
 operations. This branch adds them to `setup/main/values/camunda-platform-values-defaults.yaml`.
+
+## Setup phase
+
+Deploying and creating everything is spread out over a long setup phase, so it loads the cluster
+gradually instead of in a burst. It counts as the first cycle's lead-in, before the 15 min quiet
+period:
+
+| Run | Deploy (2 per second) | Create (100 per second) |
+|---|---|---|
+| S1, S2: 1 version, 100k instances | - | ~17 min |
+| S3: 1k versions, 2k instances | ~8 min | ~20 s |
+| S3: 5k versions, 10k instances | ~42 min | ~2 min |
+| S3: 10k versions, 20k instances | ~83 min | ~3.5 min |
+
+Leave the cluster alone until `definition_suspender_phase` shows the first suspend (4). Don't
+compare the setup phase against the baseline: both arms go through it the same way.
 
 ## How to run
 
@@ -112,12 +129,11 @@ run defsusp-s2-b "$s2 --set $P.include-process-instances=true"
 
 ### S3: many versions
 
-10 instances per version. Deploying the versions takes a while before the first cycle (phase 1
-of `definition_suspender_phase`).
+2 instances per version. See the setup phase above for how long deploying takes.
 
 ```bash
 for v in 1000 5000 10000; do
-  s3="--set $P.version-count=$v --set $P.instance-count=$((v * 10))"
+  s3="--set $P.version-count=$v --set $P.instance-count=$((v * 2))"
   run "defsusp-s3-$v-a" "$s3 --set $P.suspend-enabled=false"
   run "defsusp-s3-$v-b" "$s3 --set $P.include-process-instances=true"
 done
