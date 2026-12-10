@@ -66,14 +66,20 @@ import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.VariableIntent;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
+import io.camunda.zeebe.scheduler.testing.ActorSchedulerExtension;
+import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import io.camunda.zeebe.snapshots.PersistedSnapshotStore;
+import io.camunda.zeebe.snapshots.SnapshotCopyUtil;
 import io.camunda.zeebe.snapshots.SnapshotException.SnapshotNotFoundException;
+import io.camunda.zeebe.snapshots.SnapshotFilesInfo;
 import io.camunda.zeebe.snapshots.SnapshotReservation;
+import io.camunda.zeebe.snapshots.impl.FileBasedSnapshotStore;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.InstantSource;
@@ -98,6 +104,7 @@ import org.agrona.ExpandableArrayBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
 final class StreamingBackupCoordinatorTest {
@@ -114,6 +121,9 @@ final class StreamingBackupCoordinatorTest {
       () -> Optional.of(new HistoryInfo(CLUSTER_ID, TENANT_ID, HISTORY_ID, T0));
 
   @TempDir Path tempDir;
+
+  @RegisterExtension
+  private final ActorSchedulerExtension actorScheduler = new ActorSchedulerExtension(1, 1, null);
 
   @Test
   void shouldPrepareLightweightManifestReusingArchivedSnapshotAndAwaitingReplication()
@@ -1056,6 +1066,49 @@ final class StreamingBackupCoordinatorTest {
   }
 
   @Test
+  void shouldUploadReceivedBootstrapSnapshotMissingFromAvailableSnapshots() throws Exception {
+    // given - a member of a scaled up partition received the bootstrap snapshot, which its store
+    // reports as the latest snapshot but not among its available snapshots
+    final var senderStore = startSnapshotStore("sender");
+    final var receiverStore = startSnapshotStore("receiver");
+    final var bootstrap =
+        senderStore
+            .copyForBootstrap(takeSnapshot(senderStore), SnapshotCopyUtil::copyAllFiles)
+            .join();
+    final var receiving = receiverStore.newReceivedSnapshot(bootstrap.getId()).join();
+    try (final var chunks = bootstrap.newChunkReader()) {
+      while (chunks.hasNext()) {
+        receiving.apply(chunks.next()).join();
+      }
+    }
+    final var received = receiving.persist().join();
+    assertThat(received.isBootstrap()).isTrue();
+    assertThat(receiverStore.getAvailableSnapshots().join()).isEmpty();
+
+    final var store = new InMemoryObjectStore();
+    final var archive = new SnapshotArchive(store, InstantSource.fixed(T0));
+    store.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    putApplicationSegment(store, 1L, 100L, 1L);
+    final var coordinator =
+        coordinator(
+            store,
+            archive,
+            receiverStore,
+            UploadedPosition.of(HISTORY_ID.toString(), 100L, 100L, true),
+            90L);
+
+    // when
+    final PreparedBackup prepared =
+        coordinator
+            .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 1L), descriptor(-1L, 80L))
+            .join();
+
+    // then - the bootstrap state is part of the backup instead of being lost on restore
+    assertThat(prepared.backup().descriptor().snapshotId()).contains(received.getId());
+    assertThat(archive.getManifest(LOG_ID, received.getId())).isPresent();
+  }
+
+  @Test
   void shouldOnlySelectUntaggedSnapshotsOnTheLineageOfAForkedHistory() throws Exception {
     // given - the active history forked from a root history at index 100 and position 100, and
     // untagged archived snapshots may have been taken on the branch the fork abandoned
@@ -1878,6 +1931,35 @@ final class StreamingBackupCoordinatorTest {
             .anyMatch(frame -> frame.getClassName().equals(CompletableFuture.class.getName()))
         && frames.stream()
             .anyMatch(frame -> frame.getClassName().startsWith(SnapshotArchive.class.getName()));
+  }
+
+  private FileBasedSnapshotStore startSnapshotStore(final String name) {
+    final var snapshotStore =
+        new FileBasedSnapshotStore(
+            0,
+            PARTITION_ID,
+            tempDir.resolve(name),
+            snapshotPath -> SnapshotFilesInfo.none(),
+            new SimpleMeterRegistry());
+    actorScheduler.submitActor(snapshotStore).join();
+    return snapshotStore;
+  }
+
+  private static PersistedSnapshot takeSnapshot(final FileBasedSnapshotStore snapshotStore) {
+    final var transientSnapshot =
+        snapshotStore.newTransientSnapshot(10L, 1L, 10L, 10L, false).get();
+    transientSnapshot
+        .take(
+            path -> {
+              try {
+                Files.createDirectories(path);
+                Files.writeString(path.resolve("000001.sst"), "sst");
+              } catch (final IOException e) {
+                throw new UncheckedIOException(e);
+              }
+            })
+        .join();
+    return transientSnapshot.persist().join();
   }
 
   private static void awaitUninterruptibly(final CountDownLatch latch) {

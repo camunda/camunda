@@ -437,8 +437,7 @@ public final class StreamingBackupCoordinator {
     // tail is covered, even if the uploaded log covers it from index 1: a partition created by
     // scaling up starts from a bootstrap snapshot whose state the log does not hold. Concurrent
     // uploads of the same snapshot coalesce inside SnapshotArchive.
-    final Set<PersistedSnapshot> localSnapshots =
-        awaitActorFuture(snapshotStore.getAvailableSnapshots());
+    final List<PersistedSnapshot> localSnapshots = localSnapshots();
     final List<PersistedSnapshot> qualifyingLocals =
         localSnapshots.stream()
             .filter(snapshot -> isLocalSnapshotBefore(snapshot, checkpointPosition))
@@ -483,6 +482,23 @@ public final class StreamingBackupCoordinator {
     // Without any qualifying snapshot, only a log uploaded continuously from index 1 makes the
     // backup restorable, which the caller verifies.
     return null;
+  }
+
+  /**
+   * The snapshots of the local store, including a received bootstrap snapshot: the store reports it
+   * as its latest snapshot, but not among its available snapshots.
+   */
+  private List<PersistedSnapshot> localSnapshots() {
+    final Set<PersistedSnapshot> available =
+        awaitActorFuture(snapshotStore.getAvailableSnapshots());
+    final List<PersistedSnapshot> snapshots = new ArrayList<>(available);
+    snapshotStore
+        .getLatestSnapshot()
+        .filter(
+            latest ->
+                available.stream().noneMatch(snapshot -> snapshot.getId().equals(latest.getId())))
+        .ifPresent(snapshots::add);
+    return snapshots;
   }
 
   /**
