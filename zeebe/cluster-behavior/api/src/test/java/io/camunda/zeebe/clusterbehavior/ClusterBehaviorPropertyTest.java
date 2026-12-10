@@ -128,15 +128,38 @@ final class ClusterBehaviorPropertyTest {
   }
 
   @Property
-  void shouldBeEqualWhateverTheOrderOfTheOrdinalsAndTheVersion(
+  void shouldBeEqualExactlyWhenTheComparisonIsEqual(
+      @ForAll("pairs") final Tuple2<Set<Integer>, Set<Integer>> pair,
+      @ForAll("versionPairs") final Tuple2<SemanticVersion, SemanticVersion> versions) {
+    // given
+    final var a = ofOrdinalSet(versions.get1(), pair.get1());
+    final var b = ofOrdinalSet(versions.get2(), pair.get2());
+
+    // when
+    final boolean equal = a.equals(b);
+    final var comparison = ClusterBehavior.compare(a, b);
+
+    // then
+    assertThat(equal)
+        .as(
+            "equals of %s %s and %s %s, compared as %s",
+            versions.get1(), pair.get1(), versions.get2(), pair.get2(), comparison)
+        .isEqualTo(comparison == Comparison.EQUAL);
+    if (equal) {
+      assertThat(a).as("equal behaviors").hasSameHashCodeAs(b);
+    }
+  }
+
+  @Property
+  void shouldBeEqualWhateverTheOrderOfTheOrdinals(
       @ForAll("setsInAnyOrder") final Tuple2<Set<Integer>, List<Integer>> setAndOrdinals) {
-    // given the same ordinals in another order, with duplicates and another version
+    // given the same ordinals in another order, with duplicates
     final var set = ofOrdinalSet(V1, setAndOrdinals.get1());
 
     // when
     final var shuffled =
         ClusterBehavior.ofOrdinals(
-            V2, setAndOrdinals.get2().stream().mapToInt(Integer::intValue).toArray());
+            V1, setAndOrdinals.get2().stream().mapToInt(Integer::intValue).toArray());
 
     // then
     assertThat(shuffled)

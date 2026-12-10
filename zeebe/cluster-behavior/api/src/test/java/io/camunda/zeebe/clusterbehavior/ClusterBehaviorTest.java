@@ -234,16 +234,24 @@ final class ClusterBehaviorTest {
   }
 
   @Test
-  void shouldIgnoreTheVersionInEqualsAndHashCode() {
+  void shouldNotBeEqualToASetWithADifferentVersion() {
     // when
     final var v1 = ClusterBehavior.ofOrdinals(V1, 0, 2);
     final var v2 = ClusterBehavior.ofOrdinals(V2, 0, 2);
 
     // then
-    assertThat(v1)
-        .as("sets with the same ordinals and different versions")
-        .isEqualTo(v2)
-        .hasSameHashCodeAs(v2);
+    assertThat(v1).as("same ordinals and different versions").isNotEqualTo(v2);
+    assertThat(v2).as("same ordinals and different versions, swapped").isNotEqualTo(v1);
+  }
+
+  @Test
+  void shouldBeEqualToASetWithTheSameVersion() {
+    // when the same ordinals in another order
+    final var a = ClusterBehavior.ofOrdinals(V1, 0, 2);
+    final var b = ClusterBehavior.ofOrdinals(V1, 2, 0);
+
+    // then
+    assertThat(a).as("same ordinals and same version").isEqualTo(b).hasSameHashCodeAs(b);
   }
 
   @Test

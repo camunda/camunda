@@ -28,16 +28,17 @@ import org.jspecify.annotations.Nullable;
  *       trailing zero words are dropped.
  * </ul>
  *
- * <p>This canonical form means that behaviors with the same set have identical set fields (they can
- * still differ in the behavior version). The other values ({@code lastSupportedCapability}, {@code
- * firstWord}, {@code lastWord}) are derived from these. A cluster behavior keeps ordinals that the
- * {@link CapabilityCatalog} of this binary does not list.
+ * <p>This canonical form means that equal behaviors have identical fields. The other values ({@code
+ * lastSupportedCapability}, {@code firstWord}, {@code lastWord}) are derived from these. A cluster
+ * behavior keeps ordinals that the {@link CapabilityCatalog} of this binary does not list.
  *
  * <p>The behavior version is a semantic version without pre-release and build metadata (it is only
- * meaningful for a released version). It is never used for gating and is not part of {@link
- * #equals(Object)} and {@link #hashCode()}, which compare the set only. {@link #compare} uses it
- * only to order two behaviors that have the same set. {@link #UNKNOWN_VERSION} stands for a version
- * that is not known and orders before every known one.
+ * meaningful for a released version). It is never used for gating. {@link #equals(Object)} and
+ * {@link #hashCode()} compare the set and the behavior version, so two behaviors are equal exactly
+ * when {@link #compare} returns {@link Comparison#EQUAL}. {@link #compare} uses the version only to
+ * order two behaviors that have the same set. To check only the capabilities, use {@link
+ * #isSuperset}. {@link #UNKNOWN_VERSION} stands for a version that is not known and orders before
+ * every known one.
  */
 public final class ClusterBehavior {
 
@@ -290,12 +291,14 @@ public final class ClusterBehavior {
       return false;
     }
     return firstUnsupportedCapability == that.firstUnsupportedCapability
-        && Arrays.equals(capabilityBitmask, that.capabilityBitmask);
+        && Arrays.equals(capabilityBitmask, that.capabilityBitmask)
+        && behaviorVersion.equals(that.behaviorVersion);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(firstUnsupportedCapability, Arrays.hashCode(capabilityBitmask));
+    return Objects.hash(
+        firstUnsupportedCapability, Arrays.hashCode(capabilityBitmask), behaviorVersion);
   }
 
   @Override
