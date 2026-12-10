@@ -119,6 +119,24 @@ test.describe('Operate Carbon default', () => {
 		expect(new URL(newTab.url()).pathname).toBe('/operate/processes');
 		await newTab.close();
 	});
+
+	test('should apply the theme chosen in the user menu and keep it on reload', async ({page}) => {
+		// given
+		await page.goto('/operate/decisions');
+		await page.getByRole('button', {name: /User menu/}).click();
+
+		// when
+		await page.getByRole('radio', {name: 'Dark'}).click();
+
+		// then
+		await expect.poll(() => page.evaluate(() => document.documentElement.dataset['carbonTheme'])).toBe('g100');
+
+		// when
+		await page.reload();
+
+		// then
+		await expect.poll(() => page.evaluate(() => document.documentElement.dataset['carbonTheme'])).toBe('g100');
+	});
 });
 
 test.describe('Operate Design System flag', () => {
