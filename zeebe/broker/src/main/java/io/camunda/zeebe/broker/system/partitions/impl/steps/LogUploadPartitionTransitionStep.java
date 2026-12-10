@@ -12,8 +12,14 @@ import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.common.BackupCompressor;
 import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointState;
+import io.camunda.zeebe.backup.upload.BackupFormatGate;
+import io.camunda.zeebe.backup.upload.HistorySupplier;
 import io.camunda.zeebe.backup.upload.LogUploadMetrics;
 import io.camunda.zeebe.backup.upload.LogUploader;
+import io.camunda.zeebe.backup.upload.SnapshotArchive;
+import io.camunda.zeebe.backup.upload.SnapshotUploadMetrics;
+import io.camunda.zeebe.backup.upload.SnapshotUploadPolicy;
+import io.camunda.zeebe.backup.upload.SnapshotUploader;
 import io.camunda.zeebe.broker.backup.upload.ClusterHistorySupplier;
 import io.camunda.zeebe.broker.backup.upload.LogUploadService;
 import io.camunda.zeebe.broker.backup.upload.RaftJournalReaderAdapter;
@@ -26,6 +32,7 @@ import io.camunda.zeebe.scheduler.SchedulingHints;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tags;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -33,6 +40,8 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.InstantSource;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
@@ -42,10 +51,21 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Installs a one-shot {@link LogUploadService} actor on partition leadership when {@code
- * log-upload-interval} is configured and a {@link BackupStore} is active. Without {@code
- * log-upload-interval} (the default), it never touches the object store, so no {@code .seg} or
- * history manifest objects are written. With it, the object store is only opened by the first
- * upload, so a backup store that is unavailable never fails the transition to leader.
+ * log-upload-interval} is configured and a {@link BackupStore} is active, together with a
+ * background {@link SnapshotUploader} listening for new local snapshots. Without {@code
+ * log-upload-interval} (the default), it never touches the object store, so no {@code .seg},
+ * history manifest, or snapshot objects are written. With it, the log upload object store is only
+ * opened by the first upload, so an unavailable backup store fails that upload instead of the
+ * transition to leader. The snapshot uploader opens its object store view during the transition,
+ * because its {@link SnapshotArchive} coordinates uploads on the underlying store, and is skipped
+ * if the backup store does not expose an object store.
+ *
+ * <p>Snapshot uploads run on a per-partition virtual-thread-per-task executor. Resource bound per
+ * broker: at most one active snapshot upload thread per led partition ({@link SnapshotUploader}'s
+ * single-flight drain loop never submits a second drain while one runs), each holding at most one
+ * permit of the store's shared {@code ConcurrencyLimitingObjectStore} while it does I/O, so
+ * concurrent snapshot requests are {@code min(ledPartitions, storePermits)}. RocksDB {@code .sst}
+ * files are uploaded verbatim, so snapshot uploads never use the {@link BackupCompressor}.
  *
  * <p>Ordered after {@link BackupStoreTransitionStep} and {@link UploadProgressTransitionStep} so
  * leader startup has store and progress replication ready, and step-down tears down and drains
@@ -57,6 +77,7 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
 
   static final String SCRATCH_DIR_NAME = "backup-upload-scratch";
   static final Tags METRIC_TAGS = Tags.of("component", "log-uploader");
+  static final Tags SNAPSHOT_METRIC_TAGS = Tags.of("component", "snapshot-uploader");
 
   private static final Logger LOG = LoggerFactory.getLogger(LogUploadPartitionTransitionStep.class);
 
@@ -82,17 +103,52 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
     if (service != null) {
       service.cancelInFlight();
     }
+    final var snapshotUploader = context.getSnapshotUploader();
+    if (snapshotUploader != null) {
+      snapshotUploader.closeAsync();
+    }
   }
 
   @Override
   public ActorFuture<Void> prepareTransition(
       final PartitionTransitionContext context, final long term, final Role targetRole) {
     final var service = context.getLogUploadService();
-    if (service != null) {
-      context.setLogUploadService(null);
-      return service.closeAsync();
+    final var snapshotUploader = context.getSnapshotUploader();
+    context.setLogUploadService(null);
+    context.setSnapshotUploader(null);
+
+    final CompletableFuture<Void> snapshotClosed;
+    if (snapshotUploader != null) {
+      final var snapshotStore = context.getPersistedSnapshotStore();
+      if (snapshotStore != null) {
+        snapshotStore.removeSnapshotListener(snapshotUploader);
+      }
+      snapshotClosed = snapshotUploader.closeAsync();
+    } else {
+      snapshotClosed = CompletableFuture.completedFuture(null);
     }
-    return CompletableActorFuture.completed(null);
+
+    if (service == null && snapshotUploader == null) {
+      return CompletableActorFuture.completed(null);
+    }
+
+    final ActorFuture<Void> serviceClosed =
+        service != null ? service.closeAsync() : CompletableActorFuture.completed(null);
+    final ActorFuture<Void> allClosed = context.getConcurrencyControl().createFuture();
+    serviceClosed.onComplete(
+        (ignored, serviceErr) ->
+            snapshotClosed.whenCompleteAsync(
+                (ignoredSnap, snapErr) -> {
+                  if (serviceErr != null) {
+                    allClosed.completeExceptionally(serviceErr);
+                  } else if (snapErr != null) {
+                    allClosed.completeExceptionally(snapErr);
+                  } else {
+                    allClosed.complete(null);
+                  }
+                },
+                context.getConcurrencyControl()));
+    return allClosed;
   }
 
   @Override
@@ -162,6 +218,12 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
             initialTickDelay,
             objectStore);
 
+    final var snapshotStore = context.getPersistedSnapshotStore();
+    final SnapshotUploader snapshotUploader =
+        snapshotStore != null
+            ? createSnapshotUploader(context, backupStore, meterRegistry, historySupplier)
+            : null;
+
     final var submitted =
         context.getActorSchedulingService().submitActor(service, SchedulingHints.ioBound());
     final ActorFuture<Void> installed = context.getConcurrencyControl().createFuture();
@@ -170,7 +232,44 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
           if (err != null) {
             metrics.close();
             closeQuietly(objectStore);
+            if (snapshotUploader != null) {
+              snapshotUploader.closeAsync();
+            }
             installed.completeExceptionally(err);
+          } else if (snapshotUploader != null) {
+            context.setLogUploadService(service);
+            context.setSnapshotUploader(snapshotUploader);
+            // Await asynchronous listener registration before querying getLatestSnapshot() so a
+            // snapshot persisted concurrently cannot slip between the two calls, and propagate
+            // registration failures cleanly.
+            final ActorFuture<Boolean> registered;
+            try {
+              registered =
+                  Objects.requireNonNull(
+                      snapshotStore.addSnapshotListener(snapshotUploader),
+                      "addSnapshotListener returned null future");
+            } catch (final Throwable t) {
+              context.setLogUploadService(null);
+              context.setSnapshotUploader(null);
+              snapshotUploader.closeAsync();
+              service.closeAsync();
+              installed.completeExceptionally(t);
+              return;
+            }
+            registered.onComplete(
+                (added, listenerErr) -> {
+                  if (listenerErr != null) {
+                    context.setLogUploadService(null);
+                    context.setSnapshotUploader(null);
+                    snapshotUploader.closeAsync();
+                    service.closeAsync();
+                    installed.completeExceptionally(listenerErr);
+                  } else {
+                    snapshotStore.getLatestSnapshot().ifPresent(snapshotUploader::onNewSnapshot);
+                    installed.complete(null);
+                  }
+                },
+                context.getConcurrencyControl());
           } else {
             context.setLogUploadService(service);
             installed.complete(null);
@@ -182,6 +281,53 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
   @Override
   public String getName() {
     return "LogUploader";
+  }
+
+  /**
+   * Builds the partition's background snapshot uploader on its own {@link LayeredObjectStore} (so
+   * snapshot I/O is metered and traced inside the store's concurrency limit, tagged separately from
+   * log uploads) and its own virtual-thread-per-task executor. Closing the uploader shuts the
+   * executor down and removes only the uploader's meters; it never closes the shared backup store.
+   * Returns {@code null} if the backup store does not expose an object store.
+   */
+  private static @Nullable SnapshotUploader createSnapshotUploader(
+      final PartitionTransitionContext context,
+      final BackupStore backupStore,
+      final MeterRegistry meterRegistry,
+      final HistorySupplier historySupplier) {
+    final LayeredObjectStore objectStore;
+    try {
+      objectStore =
+          LayeredObjectStore.open(
+              backupStore, meterRegistry, context.getOpenTelemetry(), SNAPSHOT_METRIC_TAGS);
+    } catch (final UnsupportedOperationException e) {
+      LOG.warn(
+          "Skipping background snapshot uploads on partition {}: backup store does not expose an ObjectStore",
+          context.getPartitionId(),
+          e);
+      return null;
+    }
+    final var metrics = new SnapshotUploadMetrics(meterRegistry, InstantSource.system());
+    final var executor =
+        Executors.newThreadPerTaskExecutor(
+            Thread.ofVirtual()
+                .name("zeebe-snapshot-upload-p" + context.getPartitionId() + "-", 0)
+                .factory());
+    return new SnapshotUploader(
+        context.getPartitionId(),
+        new SnapshotArchive(objectStore.store(), InstantSource.system()),
+        historySupplier,
+        BackupFormatGate.alwaysNewLayout(),
+        SnapshotUploadPolicy.uploadEverySnapshot(),
+        executor,
+        InstantSource.system(),
+        metrics,
+        () -> {
+          // shutdown(), not close(): this callback may run on the executor's last worker thread
+          executor.shutdown();
+          metrics.close();
+          closeQuietly(objectStore.metrics());
+        });
   }
 
   private static LongSupplier latestBackupPosition(final PartitionTransitionContext context) {
@@ -227,11 +373,11 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
     }
   }
 
-  private static void closeQuietly(final LazyLayeredObjectStore store) {
+  private static void closeQuietly(final AutoCloseable store) {
     try {
       store.close();
-    } catch (final RuntimeException e) {
-      LOG.debug("Failed to close the log upload object store after failed actor startup", e);
+    } catch (final Exception e) {
+      LOG.debug("Failed to close an uploader's object store meters", e);
     }
   }
 
