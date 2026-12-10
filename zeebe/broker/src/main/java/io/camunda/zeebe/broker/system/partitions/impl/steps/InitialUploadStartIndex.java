@@ -23,12 +23,13 @@ import org.jspecify.annotations.Nullable;
  * restore needs on top of that snapshot, instead of only being restorable from a snapshot taken
  * after the checkpoint.
  *
- * <p>Resolved on first use, on the upload worker, and kept for the rest of the leadership, so later
- * uploads neither read the checkpoint state nor scan the journal again. A failure to read the
- * backup position, the latest snapshot, or the journal is not kept: it fails the upload, which
- * retries under its outage backoff. Treating such a failure as "no backup" would start a new
- * history at the journal head and mark it contiguous, even if records after the backup were already
- * compacted.
+ * <p>Resolved on the upload worker, and kept while the latest backup position stays the same, so
+ * later uploads only read that position instead of scanning the journal again. A newer backup is
+ * resolved again: while uploads have no progress yet, its retained checkpoint may supersede a gap
+ * that the compacted checkpoint of an older backup cannot. A failure to read the backup position,
+ * the latest snapshot, or the journal is not kept: it fails the upload, which retries under its
+ * outage backoff. Treating such a failure as "no backup" would start a new history at the journal
+ * head and mark it contiguous, even if records after the backup were already compacted.
  */
 final class InitialUploadStartIndex implements Supplier<InitialUploadStart> {
 
@@ -36,7 +37,7 @@ final class InitialUploadStartIndex implements Supplier<InitialUploadStart> {
   private final LongSupplier latestSnapshotIndex;
   private final Supplier<JournalReader> readerSupplier;
 
-  private @Nullable InitialUploadStart resolved;
+  private @Nullable ResolvedStart resolved;
 
   /**
    * @param latestBackupPosition reads the checkpoint position of the latest backup, or a
@@ -56,12 +57,14 @@ final class InitialUploadStartIndex implements Supplier<InitialUploadStart> {
 
   @Override
   public synchronized InitialUploadStart get() {
-    if (resolved == null) {
+    final long backupPosition = latestBackupPosition.getAsLong();
+    if (resolved == null || resolved.backupPosition() != backupPosition) {
       resolved =
-          resolve(
-              latestBackupPosition.getAsLong(), latestSnapshotIndex.getAsLong(), readerSupplier);
+          new ResolvedStart(
+              backupPosition,
+              resolve(backupPosition, latestSnapshotIndex.getAsLong(), readerSupplier));
     }
-    return resolved;
+    return resolved.start();
   }
 
   static InitialUploadStart resolve(
@@ -104,4 +107,6 @@ final class InitialUploadStartIndex implements Supplier<InitialUploadStart> {
     // segments already cover past journalFirstIndex.
     return journalFirstIndex > 1L ? journalFirstIndex - 1L : 0L;
   }
+
+  private record ResolvedStart(long backupPosition, InitialUploadStart start) {}
 }

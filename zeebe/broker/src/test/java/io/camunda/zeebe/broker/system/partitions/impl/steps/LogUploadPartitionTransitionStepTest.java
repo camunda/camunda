@@ -71,6 +71,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.LongStream;
 import org.agrona.DirectBuffer;
 import org.agrona.ExpandableArrayBuffer;
@@ -550,7 +551,7 @@ final class LogUploadPartitionTransitionStepTest {
   }
 
   @Test
-  void shouldResolveInitialStartIndexOnlyOnce() {
+  void shouldResolveInitialStartIndexOncePerBackupPosition() {
     // given
     final var records = List.of(stubRecord(10L, -1L), stubRecord(11L, 95L), stubRecord(12L, 120L));
     final var backupPositionReads = new AtomicInteger();
@@ -575,12 +576,30 @@ final class LogUploadPartitionTransitionStepTest {
     final var first = initialStart.get();
     final var second = initialStart.get();
 
-    // then - the second upload tick reuses the first resolution
+    // then - the second upload tick reuses the first resolution of the same backup position
     assertThat(first).isEqualTo(InitialUploadStart.of(11L));
     assertThat(second).isEqualTo(InitialUploadStart.of(11L));
-    assertThat(backupPositionReads).hasValue(1);
+    assertThat(backupPositionReads).hasValue(2);
     assertThat(snapshotReads).hasValue(1);
     assertThat(openedReaders).hasValue(1);
+  }
+
+  @Test
+  void shouldResolveInitialStartIndexAgainOnceNewerBackupIsConfirmed() {
+    // given - the latest backup's checkpoint at position 100 was compacted; the journal holds
+    // 50..52
+    final var records = List.of(stubRecord(50L, -1L), stubRecord(51L, 500L), stubRecord(52L, 510L));
+    final var backupPosition = new AtomicLong(100L);
+    final var initialStart =
+        new InitialUploadStartIndex(
+            backupPosition::get, () -> 0L, () -> new StubJournalReader(records));
+    assertThat(initialStart.get()).isEqualTo(InitialUploadStart.of(49L));
+
+    // when - a newer backup is confirmed at position 510, retained at index 52
+    backupPosition.set(510L);
+
+    // then - its retained checkpoint can supersede the gap
+    assertThat(initialStart.get()).isEqualTo(new InitialUploadStart(50L, 52L));
   }
 
   private List<Meter> logUploaderMeters() {
