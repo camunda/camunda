@@ -7,16 +7,23 @@
  */
 package io.camunda.zeebe.engine.processing.policy.hub;
 
+import static io.camunda.zeebe.engine.processing.policy.hub.PolicyChangeSets.changeSet;
 import static io.camunda.zeebe.engine.processing.policy.hub.PolicyChangeSets.delta;
 import static io.camunda.zeebe.engine.processing.policy.hub.PolicyChangeSets.noDeletions;
 import static io.camunda.zeebe.engine.processing.policy.hub.PolicyChangeSets.noUpserts;
+import static io.camunda.zeebe.engine.processing.policy.hub.PolicyChangeSets.tenants;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.fanout.protocol.model.ApplyReportV1;
 import io.camunda.fanout.protocol.model.ApplyResult;
 import io.camunda.fanout.protocol.model.LifecycleState;
+import io.camunda.fanout.protocol.model.PolicyChangeSetKind;
+import io.camunda.fanout.protocol.model.PolicyTenant;
 import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.protocol.Protocol;
+import io.camunda.zeebe.protocol.record.intent.TenantIntent;
+import io.camunda.zeebe.test.util.record.RecordingExporter;
+import java.util.UUID;
 import org.awaitility.Awaitility;
 import org.junit.Rule;
 import org.junit.Test;
@@ -32,14 +39,31 @@ public final class HubUpdateSchedulerTest {
   @Rule public final EngineRule engine = InMemoryHub.managedBy(hub, EngineRule.singlePartition());
 
   @Test
-  public void shouldReportTheFirstPolicyChangeSetOfTheFeedAsApplied() {
+  public void shouldApplyAPolicyChangeSetAndReportItAsApplied() {
+    // given
+    final var tenantId = "tenant-" + UUID.randomUUID();
+
     // when
-    hub.send(1, delta(noUpserts(), noDeletions()));
+    hub.send(1, delta(tenants(new PolicyTenant(tenantId, "Tenant", null)), noDeletions()));
 
     // then
     final var report = awaitReport(1);
     assertThat(report.result()).isEqualTo(ApplyResult.APPLIED);
     assertThat(report.lifecycleState()).isEqualTo(LifecycleState.MANAGED);
+    assertThat(
+            RecordingExporter.tenantRecords(TenantIntent.CREATED).withTenantId(tenantId).exists())
+        .isTrue();
+  }
+
+  @Test
+  public void shouldReportAPolicyChangeSetThatCannotBeAppliedAsRejected() {
+    // when
+    hub.send(1, changeSet(PolicyChangeSetKind.SNAPSHOT, noUpserts(), noDeletions()));
+
+    // then
+    final var report = awaitReport(1);
+    assertThat(report.result()).isEqualTo(ApplyResult.REJECTED);
+    assertThat(report.reason()).contains("SNAPSHOT");
   }
 
   @Test
@@ -75,12 +99,30 @@ public final class HubUpdateSchedulerTest {
     assertThat(hub.acknowledged()).containsExactly(2L);
   }
 
+  @Test
+  public void shouldContinueAfterTheLastFinishedChangeSetOnceTheEngineRestarts() {
+    // given two change sets the engine finished
+    hub.send(1, delta(noUpserts(), noDeletions()));
+    hub.send(2, delta(noUpserts(), noDeletions()));
+    awaitReport(2);
+    engine.stop();
+    hub.send(3, delta(noUpserts(), noDeletions()));
+
+    // when
+    engine.start();
+
+    // then the new inbox starts with the report of the last finished change set, and answers the
+    // next one
+    assertThat(awaitReport(3).result()).isEqualTo(ApplyResult.APPLIED);
+    assertThat(hub.reports()).extracting(ApplyReportV1::seq).containsExactly(1L, 2L, 2L, 3L);
+  }
+
   /** Moves the clock until the scheduler reported the change set. */
   private ApplyReportV1 awaitReport(final long seqNo) {
     Awaitility.await()
         .untilAsserted(
             () -> {
-              engine.increaseTime(HubUpdateScheduler.POLL_INTERVAL);
+              engine.increaseTime(HubPolicyUpdateSender.POLL_INTERVAL);
               assertThat(hub.report(seqNo)).isPresent();
             });
     return hub.report(seqNo).orElseThrow();
@@ -91,7 +133,7 @@ public final class HubUpdateSchedulerTest {
     Awaitility.await()
         .untilAsserted(
             () -> {
-              engine.increaseTime(HubUpdateScheduler.POLL_INTERVAL);
+              engine.increaseTime(HubPolicyUpdateSender.POLL_INTERVAL);
               assertThat(hub.acknowledged()).contains(seqNo);
             });
   }

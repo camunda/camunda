@@ -14,10 +14,12 @@ import io.camunda.zeebe.engine.processing.policy.hub.HubUpdateScheduler;
 import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessors;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
 import io.camunda.zeebe.engine.state.immutable.ProcessingState;
+import io.camunda.zeebe.engine.state.immutable.ScheduledTaskState;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.PolicyUpdateIntent;
 import io.camunda.zeebe.stream.api.state.KeyGenerator;
 import java.util.Objects;
+import java.util.function.Supplier;
 import org.jspecify.annotations.NullMarked;
 
 @NullMarked
@@ -31,6 +33,7 @@ public final class PolicyUpdateProcessors {
       final KeyGenerator keyGenerator,
       final Writers writers,
       final CommandDistributionBehavior distributionBehavior,
+      final Supplier<ScheduledTaskState> scheduledTaskStateFactory,
       final FanoutFactory hubFanoutFactory,
       final EngineConfiguration config) {
     final var policyUpdateState = processingState.getPolicyUpdateState();
@@ -64,6 +67,7 @@ public final class PolicyUpdateProcessors {
     if (config.isHubManaged()) {
       typedRecordProcessors.withListener(
           new HubUpdateScheduler(
+              scheduledTaskStateFactory,
               hubFanoutFactory,
               Objects.requireNonNull(
                   config.getHubTarget(), "Expected a Hub target for a hub-managed tenant")));
