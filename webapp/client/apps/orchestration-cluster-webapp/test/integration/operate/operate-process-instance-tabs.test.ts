@@ -75,7 +75,7 @@ test.describe('Process instance tabs', () => {
 		);
 
 		await operatePreviewProcessInstancePage.goto(INSTANCE.processInstanceKey, '/listeners');
-		await expect(operatePreviewProcessInstancePage.tab('Listeners')).toHaveAttribute('aria-selected', 'true');
+		await operatePreviewProcessInstancePage.expectTabSelected('Listeners');
 		await operatePreviewProcessInstancePage.listenersList
 			.getByRole('cell', {name: '9049', exact: true})
 			.scrollIntoViewIfNeeded();
@@ -104,7 +104,7 @@ test.describe('Process instance tabs', () => {
 
 		await operatePreviewProcessInstancePage.goto(INSTANCE.processInstanceKey, '/input-mappings?elementId=task-1');
 
-		await expect(operatePreviewProcessInstancePage.tab('Input Mappings')).toHaveAttribute('aria-selected', 'true');
+		await operatePreviewProcessInstancePage.expectTabSelected('Input Mappings');
 		await expect(page.getByText('localOrderId')).toBeVisible();
 		await expect(banner).toBeVisible();
 
@@ -130,7 +130,7 @@ test.describe('Process instance tabs', () => {
 			'/operations-log?tenantId=tenant-a&operationType=CANCEL',
 		);
 
-		await expect(operatePreviewProcessInstancePage.tab('Operations Log')).toHaveAttribute('aria-selected', 'true');
+		await operatePreviewProcessInstancePage.expectTabSelected('Operations Log');
 		await expect(
 			operatePreviewProcessInstancePage.operationsLogTable.getByRole('cell', {name: 'Cancel', exact: true}),
 		).toBeVisible();
@@ -149,8 +149,8 @@ test.describe('Process instance tabs', () => {
 		await expect(page).toHaveURL(
 			new RegExp(`/operate/processes/${INSTANCE.processInstanceKey}/operations-log\\?.*tenantId=tenant-a`),
 		);
-		await expect(operatePreviewProcessInstancePage.tab('Operations Log')).toHaveAttribute('aria-selected', 'true');
-		await expect(page.getByRole('heading', {name: 'No operations yet'})).toBeVisible();
+		await operatePreviewProcessInstancePage.expectTabSelected('Operations Log');
+		await expect(operatePreviewProcessInstancePage.operationsLogEmptyState).toBeVisible();
 	});
 
 	test('should fall back from the hidden incidents tab to variables on direct entry and keep the tenant', async ({
@@ -160,7 +160,7 @@ test.describe('Process instance tabs', () => {
 		await operatePreviewProcessInstancePage.goto(INSTANCE.processInstanceKey, '/incidents?tenantId=tenant-a');
 
 		await expect(page).toHaveURL(`/operate/processes/${INSTANCE.processInstanceKey}/variables?tenantId=tenant-a`);
-		await expect(operatePreviewProcessInstancePage.variablesTab).toHaveAttribute('aria-selected', 'true');
+		await operatePreviewProcessInstancePage.expectTabSelected('Variables');
 		await expect(operatePreviewProcessInstancePage.tabPanel).toBeVisible();
 	});
 });
