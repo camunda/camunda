@@ -15,6 +15,7 @@ import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
 import io.camunda.zeebe.backup.common.BackupImpl;
 import io.camunda.zeebe.backup.common.NamedFileSetImpl;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
@@ -103,6 +104,40 @@ public interface CompletingInProgressBackup {
     assertThat(status.failureReason()).hasValue("leader changed");
   }
 
+  @ParameterizedTest
+  @MethodSource("provideBackups")
+  default void completingWithSnapshotFilesIsRejected(final Backup backup) {
+    // given
+    getStore().saveInProgress(backup).join();
+    final var withSnapshotFiles =
+        withFiles(backup, Map.of("snapshot-file", Path.of("snapshot-file")), Map.of());
+
+    // when / then - completing only writes the manifest, so it must not publish unuploaded files
+    assertThat(getStore().completeInProgress(withSnapshotFiles))
+        .failsWithin(Duration.ofSeconds(10))
+        .withThrowableOfType(Throwable.class)
+        .withCauseExactlyInstanceOf(IllegalArgumentException.class);
+    assertThat(getStore().getStatus(backup.id()).join().statusCode())
+        .isEqualTo(BackupStatusCode.IN_PROGRESS);
+  }
+
+  @ParameterizedTest
+  @MethodSource("provideBackups")
+  default void completingWithSegmentFilesIsRejected(final Backup backup) {
+    // given
+    getStore().saveInProgress(backup).join();
+    final var withSegmentFiles =
+        withFiles(backup, Map.of(), Map.of("segment-file", Path.of("segment-file")));
+
+    // when / then - completing only writes the manifest, so it must not publish unuploaded files
+    assertThat(getStore().completeInProgress(withSegmentFiles))
+        .failsWithin(Duration.ofSeconds(10))
+        .withThrowableOfType(Throwable.class)
+        .withCauseExactlyInstanceOf(IllegalArgumentException.class);
+    assertThat(getStore().getStatus(backup.id()).join().statusCode())
+        .isEqualTo(BackupStatusCode.IN_PROGRESS);
+  }
+
   /** The backup as completed once preparation selected its snapshot and log boundary. */
   static Backup finalized(final Backup backup) {
     final var descriptor = backup.descriptor();
@@ -121,5 +156,16 @@ public interface CompletingInProgressBackup {
             Optional.of("default")),
         new NamedFileSetImpl(Map.of()),
         new NamedFileSetImpl(Map.of()));
+  }
+
+  /** The finalized backup, but carrying the given snapshot and segment files. */
+  private static Backup withFiles(
+      final Backup backup, final Map<String, Path> snapshot, final Map<String, Path> segments) {
+    final var finalized = finalized(backup);
+    return new BackupImpl(
+        finalized.id(),
+        finalized.descriptor(),
+        new NamedFileSetImpl(snapshot),
+        new NamedFileSetImpl(segments));
   }
 }

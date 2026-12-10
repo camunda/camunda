@@ -39,6 +39,7 @@ import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
 import io.camunda.zeebe.backup.common.BackupImpl;
 import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore;
+import io.camunda.zeebe.backup.common.InProgressCompletion;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.BackupDeletionIncomplete;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.BackupInInvalidStateException;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.BackupReadException;
@@ -380,6 +381,10 @@ public final class S3BackupStore implements BackupStore {
    */
   @Override
   public CompletableFuture<Void> completeInProgress(final Backup backup) {
+    return InProgressCompletion.withoutFiles(backup, () -> completeInProgressManifest(backup));
+  }
+
+  private CompletableFuture<Void> completeInProgressManifest(final Backup backup) {
     final var deadline = replicationAwaiter.deadline();
     return readVersionedManifest(backup.id())
         .thenComposeAsync(current -> completeIfUnchanged(current, backup))
