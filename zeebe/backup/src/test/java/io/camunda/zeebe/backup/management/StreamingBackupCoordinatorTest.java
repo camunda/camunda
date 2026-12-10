@@ -1123,6 +1123,7 @@ final class StreamingBackupCoordinatorTest {
     final var backing = new InMemoryObjectStore();
     final List<String> listStartAfters = new ArrayList<>();
     final List<String> footerReads = new ArrayList<>();
+    final List<String> awaited = new ArrayList<>();
     final ObjectStore spyStore =
         new ForwardingObjectStore(backing) {
           @Override
@@ -1138,6 +1139,12 @@ final class StreamingBackupCoordinatorTest {
           public Optional<byte[]> getRange(final String key, final long offset, final int length) {
             footerReads.add(key);
             return super.getRange(key, offset, length);
+          }
+
+          @Override
+          public void awaitReplication(final Collection<String> keys) {
+            awaited.addAll(keys);
+            super.awaitReplication(keys);
           }
         };
     final var clock = InstantSource.fixed(T0);
@@ -1192,17 +1199,65 @@ final class StreamingBackupCoordinatorTest {
       assertThat(footerReads).doesNotContain(seg1, seg2, seg3);
 
       // when - after an upload gap, continuity with a backup at position 30 needs older segments
+      awaited.clear();
       final PreparedBackup second =
           coordinator
               .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 2L), descriptor(30L, 105L))
               .join();
 
-      // then - the scan expanded only down to the segment holding the previous checkpoint
+      // then - the proven suffix expanded only down to the segment holding the previous
+      // checkpoint, although the listing window ending before the tail may read older footers
       assertThat(second.contiguousWithBackupPosition()).isEqualTo(30L);
-      assertThat(footerReads).contains(seg2, seg3).doesNotContain(seg1);
+      assertThat(footerReads).contains(seg2, seg3);
+      assertThat(awaited).contains(seg2, seg3).doesNotContain(seg1);
     } finally {
       registry.close();
     }
+  }
+
+  @Test
+  void shouldProveContinuityAcrossManySegmentsWithLogarithmicListings() throws Exception {
+    // given - after a failover, the previous checkpoint lies 300 two-entry segments back
+    final var backing = new InMemoryObjectStore();
+    final var segmentListings = new AtomicInteger();
+    final ObjectStore countingStore =
+        new ForwardingObjectStore(backing) {
+          @Override
+          public List<StoredObject> list(
+              final String prefix, final @Nullable String startAfter, final int limit) {
+            if (prefix.equals(LOG_ID.segmentsPrefix(HISTORY_ID))) {
+              segmentListings.incrementAndGet();
+            }
+            return super.list(prefix, startAfter, limit);
+          }
+        };
+    final var archive = new SnapshotArchive(countingStore, InstantSource.fixed(T0));
+    backing.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    for (long first = 1L; first < 600L; first += 2L) {
+      putApplicationSegment(backing, first, first + 1L, first);
+    }
+    archive.uploadIfAbsent(
+        LOG_ID,
+        createSnapshot("590-1-590-590-590", 590L, 1L, 590L, 590L, 590L),
+        Optional.of(HISTORY_ID));
+    final var coordinator =
+        coordinator(
+            countingStore,
+            archive,
+            mock(PersistedSnapshotStore.class),
+            UploadedPosition.of(HISTORY_ID.toString(), 600L, 600L, true),
+            598L);
+
+    // when
+    final PreparedBackup prepared =
+        coordinator
+            .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 2L), descriptor(5L, 595L))
+            .join();
+
+    // then - the walk back to position 5 lists the history a logarithmic number of times instead
+    // of once per segment
+    assertThat(prepared.contiguousWithBackupPosition()).isEqualTo(5L);
+    assertThat(segmentListings).hasValueLessThan(20);
   }
 
   @Test

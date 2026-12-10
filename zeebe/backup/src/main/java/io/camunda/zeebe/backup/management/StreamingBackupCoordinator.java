@@ -39,6 +39,7 @@ import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -679,7 +680,7 @@ public final class StreamingBackupCoordinator {
 
   /**
    * The gap-free suffix {@code [coveredStart, requiredIndex]} of one history's uploaded log that
-   * {@link BackupLogView#segmentsCovering} proved so far, extended downwards only as queries need.
+   * {@link BackupLogView} proved so far, extended downwards only as queries need.
    *
    * <p>Coverage is monotonic: if {@code [start, requiredIndex]} is covered, so is every suffix of
    * it, and if it is not, neither is any longer range. Queries thus only prove the range between
@@ -690,8 +691,10 @@ public final class StreamingBackupCoordinator {
     private final LogId logId;
     private final UUID historyId;
     private final List<UploadedSegment> segments = new ArrayList<>();
+    private final Set<String> segmentKeys = new HashSet<>();
     private long coveredStart;
     private long uncoveredThrough;
+    private long earliestCoveredPosition = Long.MAX_VALUE;
 
     private UploadedTail(final LogId logId, final UUID historyId, final long requiredIndex) {
       this.logId = logId;
@@ -712,11 +715,22 @@ public final class StreamingBackupCoordinator {
         uncoveredThrough = start;
         return false;
       }
-      for (final UploadedSegment segment : covering.get()) {
-        segments.add(segment);
-        coveredStart = Math.min(coveredStart, segment.footer().indices().first());
-      }
+      covering.get().forEach(this::add);
       return true;
+    }
+
+    private void add(final UploadedSegment segment) {
+      if (!segmentKeys.add(segment.key())) {
+        return;
+      }
+      segments.add(segment);
+      coveredStart = Math.min(coveredStart, segment.footer().indices().first());
+      segment
+          .footer()
+          .positions()
+          .ifPresent(
+              positions ->
+                  earliestCoveredPosition = Math.min(earliestCoveredPosition, positions.first()));
     }
 
     long coveredStart() {
@@ -724,22 +738,32 @@ public final class StreamingBackupCoordinator {
     }
 
     OptionalLong earliestCoveredPosition() {
-      return earliestPosition(segment -> true);
+      return earliestCoveredPosition == Long.MAX_VALUE
+          ? OptionalLong.empty()
+          : OptionalLong.of(earliestCoveredPosition);
     }
 
     /**
      * Extends the covered suffix downwards until it holds {@code position}, starts at index 1, or
-     * meets a gap.
+     * meets a gap, walking the uploaded log back with a single {@link
+     * BackupLogView#segmentsCoveringBackTo} call.
      */
     void extendUntilPosition(final long position) {
-      while (coveredStart > 1L) {
-        final OptionalLong earliest = earliestCoveredPosition();
-        final long previousStart = coveredStart;
-        if ((earliest.isPresent() && earliest.getAsLong() <= position)
-            || !coversFrom(previousStart - 1L)
-            || coveredStart >= previousStart) {
-          return;
-        }
+      final long toIndex = coveredStart - 1L;
+      if (toIndex < 1L || toIndex <= uncoveredThrough || earliestCoveredPosition <= position) {
+        return;
+      }
+      final List<UploadedSegment> extension =
+          backupLogView.segmentsCoveringBackTo(logId, historyId, toIndex, position);
+      if (extension.isEmpty()) {
+        uncoveredThrough = toIndex;
+        return;
+      }
+      extension.forEach(this::add);
+      if (coveredStart > 1L && earliestCoveredPosition > position) {
+        // the walk stopped at a gap right before the extended suffix, and as a covered start,
+        // coveredStart lies past every start known not to be covered
+        uncoveredThrough = coveredStart - 1L;
       }
     }
 
