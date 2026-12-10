@@ -29,9 +29,8 @@ public final class AuthorizationProcessors {
       final CommandDistributionBehavior distributionBehavior,
       final CslAuthorizationCheck cslCheck,
       final EngineSecurityConfig securityConfig,
-      final AuthorizationScopeStateAdapter authorizationScopeStateAdapter) {
-    final var policyUpdateBehavior =
-        new PolicyUpdateBehavior(processingState.getPolicyUpdateState(), writers.state());
+      final AuthorizationScopeStateAdapter authorizationScopeStateAdapter,
+      final PolicyUpdateBehavior policyUpdateBehavior) {
     typedRecordProcessors.onCommand(
         ValueType.AUTHORIZATION,
         AuthorizationIntent.CREATE,

@@ -32,10 +32,10 @@ public final class PolicyUpdateProcessors {
       final Writers writers,
       final CommandDistributionBehavior distributionBehavior,
       final FanoutFactory hubFanoutFactory,
-      final EngineConfiguration config) {
+      final EngineConfiguration config,
+      final PolicyUpdateBehavior policyUpdateBehavior) {
     final var policyUpdateState = processingState.getPolicyUpdateState();
     final var commandMapper = new PolicyUpdateCommandMapper(processingState);
-    final var policyUpdateBehavior = new PolicyUpdateBehavior(policyUpdateState, writers.state());
     typedRecordProcessors
         .onCommand(
             ValueType.POLICY_UPDATE,

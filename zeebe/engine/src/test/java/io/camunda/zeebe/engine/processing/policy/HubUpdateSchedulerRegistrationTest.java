@@ -64,7 +64,8 @@ final class HubUpdateSchedulerRegistrationTest {
         mock(Writers.class, Answers.RETURNS_MOCKS),
         mock(CommandDistributionBehavior.class),
         FanoutFactories.NOT_CONNECTED,
-        config);
+        config,
+        mock(PolicyUpdateBehavior.class));
     return processors;
   }
 }
