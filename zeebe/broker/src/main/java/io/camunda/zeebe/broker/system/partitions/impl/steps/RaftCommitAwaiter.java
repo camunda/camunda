@@ -114,8 +114,9 @@ final class RaftCommitAwaiter implements CommitAwaiter {
 
   /**
    * Reads the committed log once more after a failed read, because compaction can remove entries
-   * while a reader iterates over them. A read that keeps failing fails the waiter instead of
-   * leaving it to a commit notification, which never arrives on an idle partition.
+   * while a reader iterates over them, or leave a reader behind that then ends early without an
+   * error. A read that keeps failing fails the waiter instead of leaving it to a commit
+   * notification, which never arrives on an idle partition.
    */
   private void probeCommittedLog(final Waiter waiter) {
     final long checkpointPosition = waiter.checkpointPosition();
@@ -263,17 +264,32 @@ final class RaftCommitAwaiter implements CommitAwaiter {
     }
   }
 
-  /** Stops reading once the waiter is done, for example because it was cancelled on close. */
+  /**
+   * Reads the committed log for an entry holding {@code waiter}'s checkpoint position, stopping
+   * once the waiter is done, for example because it was cancelled on close.
+   *
+   * @return the entry's index, or {@code -1} if the log does not hold it yet
+   * @throws IllegalStateException if the reader was left behind, for example by compaction, and
+   *     ended before the commit index without an error
+   */
   private long findCommittedIndexCovering(final Waiter waiter) {
     final long checkpointPosition = waiter.checkpointPosition();
+    // a reader that is not left behind reads at least through the commit index read before it
+    final long commitIndex = commitIndexSupplier.getAsLong();
     try (final RaftLogReader reader = committedReaderSupplier.get()) {
-      reader.seekToAsqn(checkpointPosition);
+      long nextIndex = reader.seekToAsqn(checkpointPosition);
       while (!waiter.future().isDone() && reader.hasNext()) {
         final IndexedRaftLogEntry entry = reader.next();
         if (entry.isApplicationEntry()
             && entry.getApplicationEntry().highestPosition() >= checkpointPosition) {
           return entry.index();
         }
+        nextIndex = entry.index() + 1;
+      }
+      if (!waiter.future().isDone() && nextIndex <= commitIndex) {
+        throw new IllegalStateException(
+            "Committed Raft log reader ended at index %d before commit index %d"
+                .formatted(nextIndex, commitIndex));
       }
       return -1L;
     }

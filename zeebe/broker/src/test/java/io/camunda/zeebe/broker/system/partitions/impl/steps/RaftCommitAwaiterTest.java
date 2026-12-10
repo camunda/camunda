@@ -9,6 +9,7 @@ package io.camunda.zeebe.broker.system.partitions.impl.steps;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -41,8 +42,7 @@ final class RaftCommitAwaiterTest {
     // given
     final var commitIndex = new AtomicLong(10L);
     final var listenerRef = new AtomicReference<RaftApplicationEntryCommittedPositionListener>();
-    final var emptyReader = mock(RaftLogReader.class);
-    when(emptyReader.hasNext()).thenReturn(false);
+    final var emptyReader = committedReaderEndingAt(10L);
 
     final var awaiter =
         new RaftCommitAwaiter(
@@ -159,8 +159,7 @@ final class RaftCommitAwaiterTest {
   @Test
   void shouldCompleteWaiterOnExecutorInsteadOfCommitListenerThread() {
     // given - the probe finds nothing, so the waiter waits for a commit notification
-    final var emptyReader = mock(RaftLogReader.class);
-    when(emptyReader.hasNext()).thenReturn(false);
+    final var emptyReader = committedReaderEndingAt(25L);
     final var listenerRef = new AtomicReference<RaftApplicationEntryCommittedPositionListener>();
     final var tasks = new ArrayDeque<Runnable>();
 
@@ -255,6 +254,30 @@ final class RaftCommitAwaiterTest {
   }
 
   @Test
+  void shouldRetryProbeWhenCompactionLeavesReaderBehind() {
+    // given - compaction leaves the first reader behind at index 20, so it ends without an error
+    // before the commit index 25, which holds the checkpoint committed before the awaiter listened
+    final var leftBehindReader = mock(RaftLogReader.class);
+    when(leftBehindReader.seekToAsqn(100L)).thenReturn(20L);
+    when(leftBehindReader.hasNext()).thenReturn(false);
+    final var readers =
+        new ArrayDeque<>(List.of(leftBehindReader, committedReaderCovering(100L, 25L)));
+
+    final var awaiter =
+        new RaftCommitAwaiter(
+            () -> 25L, readers::poll, Runnable::run, ignored -> {}, ignored -> {});
+    try {
+      // when
+      final var future = awaiter.awaitCommitIndexForPosition(100L);
+
+      // then - the commit is proven without another commit notification
+      assertThat(future).isCompletedWithValue(25L);
+    } finally {
+      awaiter.closeAsync();
+    }
+  }
+
+  @Test
   void shouldCompleteWaiterClaimedByCommitNotificationDespiteFailingProbe() {
     // given - every read of the committed log fails, and the probe has not run yet
     final var reader = mock(RaftLogReader.class);
@@ -314,6 +337,14 @@ final class RaftCommitAwaiterTest {
     }
   }
 
+  /** A reader of a committed log that ends at {@code commitIndex}, before any checkpoint. */
+  private static RaftLogReader committedReaderEndingAt(final long commitIndex) {
+    final var reader = mock(RaftLogReader.class);
+    when(reader.seekToAsqn(anyLong())).thenReturn(commitIndex + 1);
+    when(reader.hasNext()).thenReturn(false);
+    return reader;
+  }
+
   private static RaftLogReader committedReaderCovering(final long position, final long index) {
     final var reader = mock(RaftLogReader.class);
     final var entry = mock(IndexedRaftLogEntry.class);
@@ -331,8 +362,7 @@ final class RaftCommitAwaiterTest {
   void shouldCancelPendingWaitersAndUnregisterListenerOnClose() {
     // given
     final var unregistered = new AtomicBoolean(false);
-    final var emptyReader = mock(RaftLogReader.class);
-    when(emptyReader.hasNext()).thenReturn(false);
+    final var emptyReader = committedReaderEndingAt(5L);
 
     final var awaiter =
         new RaftCommitAwaiter(
