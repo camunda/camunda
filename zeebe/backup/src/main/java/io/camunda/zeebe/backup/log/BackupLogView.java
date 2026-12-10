@@ -9,6 +9,7 @@ package io.camunda.zeebe.backup.log;
 
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.log.RetryingObjectReader.Sleeper;
+import io.camunda.zeebe.backup.log.SegmentListing.InvalidSegments;
 import io.camunda.zeebe.backup.log.SegmentListing.Listed;
 import io.camunda.zeebe.backup.log.SegmentListing.Probed;
 import io.camunda.zeebe.backup.log.SegmentListing.Selection;
@@ -26,6 +27,7 @@ import io.camunda.zeebe.backup.upload.SnapshotArchive;
 import java.io.IOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -41,8 +43,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Read-only view of the streaming backup log of a partition stored in an {@link ObjectStore}:
- * resolves history lineages, selects the snapshot to restore, and streams verified journal entries
- * across history forks.
+ * resolves history lineages, selects the snapshot to restore, streams verified journal entries
+ * across history forks, and finds the uploaded objects covering an index range of one history.
  *
  * <p>Every object whose entries are streamed is first opened with its footer, metadata, and
  * embedded {@link LogId} verified, then read to its end and checked entry by entry with {@link
@@ -71,7 +73,15 @@ public final class BackupLogView {
   private final int listPageSize;
 
   public BackupLogView(final ObjectStore objectStore) {
-    this(objectStore, DEFAULT_LIST_PAGE_SIZE, Thread::startVirtualThread, Thread::sleep);
+    this(objectStore, Thread::startVirtualThread);
+  }
+
+  /**
+   * Creates a view reading segment footers in parallel on {@code footerExecutor}; a direct executor
+   * keeps every store read on the calling thread, so no read outlives an interrupted call.
+   */
+  public BackupLogView(final ObjectStore objectStore, final Executor footerExecutor) {
+    this(objectStore, DEFAULT_LIST_PAGE_SIZE, footerExecutor, Thread::sleep);
   }
 
   BackupLogView(
@@ -234,6 +244,42 @@ public final class BackupLogView {
   }
 
   /**
+   * Returns the uploaded objects of {@code historyId} alone that together hold every entry of
+   * {@code [fromIndex, toIndex]}, in index order, or empty if no valid object holds one of them.
+   * Only footers are read, not entries, so this proves that the range was uploaded without a gap,
+   * not that the objects' bodies are intact.
+   *
+   * <p>Listing starts at the first object that can hold {@code fromIndex}. For each next index, the
+   * object holding it with the lowest last index is chosen, so objects overlapping a rollup, such
+   * as {@code [51, 100]} inside {@code [1, 150]}, never hide it. Objects that are too short for a
+   * footer, have a corrupt footer, or have a footer not matching their key are ignored, like ones
+   * deleted while listing.
+   *
+   * @throws BackupLogException if the store keeps failing
+   */
+  public Optional<List<UploadedSegment>> segmentsCovering(
+      final LogId logId, final UUID historyId, final long fromIndex, final long toIndex) {
+    Objects.requireNonNull(logId, "logId");
+    Objects.requireNonNull(historyId, "historyId");
+    if (fromIndex < 1 || toIndex < fromIndex) {
+      throw new IllegalArgumentException(
+          "Expected 1 <= fromIndex <= toIndex, but got [%d, %d]".formatted(fromIndex, toIndex));
+    }
+    final var listing =
+        new SegmentListing(reader, logId, historyId, fromIndex, listPageSize, InvalidSegments.SKIP);
+    final List<UploadedSegment> segments = new ArrayList<>();
+    for (long next = fromIndex; next <= toIndex; ) {
+      if (!(listing.select(next) instanceof final Selection.Found found)) {
+        return Optional.empty();
+      }
+      final var footer = found.segment().footer();
+      segments.add(new UploadedSegment(found.segment().object().key(), footer));
+      next = footer.indices().last() + 1;
+    }
+    return Optional.of(List.copyOf(segments));
+  }
+
+  /**
    * Lists the history once, front to back, holding only the latest page with segments and the probe
    * of the newest segment holding records on an earlier page, then reads the newest segment holding
    * records. Listed again from the start if a segment that may hold the latest records is deleted
@@ -312,6 +358,7 @@ public final class BackupLogView {
         footer =
             reader
                 .footer(segment.object())
+                .footer()
                 .map(found -> SegmentListing.requireMatchingFooter(segment, found, historyId));
       } catch (final BackupLogException e) {
         if (Thread.currentThread().isInterrupted()) {
@@ -471,7 +518,8 @@ public final class BackupLogView {
     }
 
     private SegmentListing newListing(final UUID historyId) {
-      return new SegmentListing(reader, logId, historyId, nextIndex, listPageSize);
+      return new SegmentListing(
+          reader, logId, historyId, nextIndex, listPageSize, InvalidSegments.FAIL);
     }
 
     /**
@@ -519,7 +567,8 @@ public final class BackupLogView {
     private Probed replacementFor(
         final UUID historyId, final Probed vanished, final long passFrom) {
       final long from = Math.max(passFrom, nextIndex - 1);
-      final var listing = new SegmentListing(reader, logId, historyId, from, listPageSize);
+      final var listing =
+          new SegmentListing(reader, logId, historyId, from, listPageSize, InvalidSegments.FAIL);
       if (!(listing.select(
               from,
               candidate -> candidate.isRollup() && candidate.footer().indices().first() <= passFrom)
@@ -691,6 +740,14 @@ public final class BackupLogView {
             "Segment %s holds different entries [%d, %d] than the deleted segment they were already passed on from"
                 .formatted(key, fromIndex, untilIndex - 1));
       }
+    }
+  }
+
+  /** An uploaded {@code .seg} object and its footer, which matches its key. */
+  public record UploadedSegment(String key, BackupSegmentFooter footer) {
+    public UploadedSegment {
+      Objects.requireNonNull(key, "key");
+      Objects.requireNonNull(footer, "footer");
     }
   }
 
