@@ -30,6 +30,7 @@ import io.camunda.zeebe.broker.backup.upload.LogUploadService;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.broker.client.api.BrokerClusterState;
 import io.camunda.zeebe.broker.client.api.BrokerTopologyManager;
+import io.camunda.zeebe.broker.partitioning.topology.ClusterConfigurationService;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.configuration.ClusterCfg;
 import io.camunda.zeebe.broker.system.configuration.backup.BackupCfg;
@@ -307,6 +308,22 @@ class BackupServiceTransitionStepTest {
 
       // then
       assertThat(support.coordinator()).isNotNull().isNotSameAs(first);
+    } finally {
+      assertThat(support.closeAsync()).succeedsWithin(Duration.ofSeconds(5));
+    }
+  }
+
+  @Test
+  void shouldReportNoHistoryBeforeClusterConfigurationIsKnown() {
+    // given - the configuration service has not received a cluster configuration yet
+    final var configurationService = mock(ClusterConfigurationService.class);
+    when(configurationService.getCurrentClusterConfiguration()).thenReturn(null);
+    transitionContext.setClusterConfigurationService(configurationService);
+
+    final var support = BackupServiceTransitionStep.createStreamingBackupSupport(transitionContext);
+    try {
+      // when / then
+      assertThat(support.historySupplier().current()).isEmpty();
     } finally {
       assertThat(support.closeAsync()).succeedsWithin(Duration.ofSeconds(5));
     }

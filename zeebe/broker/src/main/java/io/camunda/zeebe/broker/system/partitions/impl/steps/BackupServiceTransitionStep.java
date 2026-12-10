@@ -19,9 +19,9 @@ import io.camunda.zeebe.backup.processing.CheckpointRecordsProcessor;
 import io.camunda.zeebe.backup.processing.state.DbBackupRangeState;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointMetadataState;
 import io.camunda.zeebe.backup.upload.BackupFormatGate;
-import io.camunda.zeebe.backup.upload.DeterministicHistorySupplier;
 import io.camunda.zeebe.backup.upload.SnapshotArchive;
 import io.camunda.zeebe.backup.upload.SnapshotUploader;
+import io.camunda.zeebe.broker.backup.upload.ClusterHistorySupplier;
 import io.camunda.zeebe.broker.backup.upload.LogUploadService;
 import io.camunda.zeebe.broker.system.partitions.PartitionTransitionContext;
 import io.camunda.zeebe.broker.system.partitions.PartitionTransitionStep;
@@ -32,10 +32,8 @@ import io.camunda.zeebe.util.SemanticVersion;
 import io.micrometer.core.instrument.Tags;
 import java.time.InstantSource;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -184,16 +182,9 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
 
   static StreamingBackupSupport createStreamingBackupSupport(
       final PartitionTransitionContext context) {
-    final Supplier<Optional<String>> clusterIdSupplier =
-        () -> {
-          final var configService = context.getClusterConfigurationService();
-          if (configService == null) {
-            return Optional.empty();
-          }
-          return configService.getCurrentClusterConfiguration().clusterId();
-        };
     final var historySupplier =
-        new DeterministicHistorySupplier(clusterIdSupplier, context.partitionId().group());
+        ClusterHistorySupplier.of(
+            context::getClusterConfigurationService, context.partitionId().group());
 
     final var logUploadInterval =
         context.getBrokerCfg().getData().getBackup().getLogUploadInterval();
