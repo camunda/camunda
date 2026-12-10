@@ -62,7 +62,9 @@ public class RestorePointResolver {
    * Like {@link #resolve(List, Instant, Instant, Map)}, but a partition can also be restored to a
    * marker checkpoint after the last backup of a range, up to the position its uploaded log tail
    * covers. Only the range that ends at the tail's backup is extended, up to the first backup, or
-   * marker that is uncovered or was not taken with the backup's partition count, after it.
+   * marker that is uncovered or was taken with another partition count than the backup, after it.
+   * Markers that recorded no partition count are never restored to past the backup, but do not end
+   * the range either.
    *
    * @param uploadedLogTails the uploaded log tail past the last backup of each partition, by
    *     partition id, or {@code null} if no log is uploaded continuously
@@ -251,6 +253,8 @@ public class RestorePointResolver {
    * it covers, taken while the group had exactly the partitions of the backup the tail continues. A
    * marker taken after a scale-up would wipe the partitions the backup does not hold, and one that
    * recorded no partition count, as while scaling or on an older broker, cannot prove otherwise.
+   * Since partitions are never removed, a later marker taken with the backup's partition count
+   * still proves that the group had no other partitions up to it.
    */
   private static boolean continuesTail(
       final CheckpointEntry checkpoint, final UploadedLogTail uploadedLogTail) {
@@ -262,6 +266,16 @@ public class RestorePointResolver {
       final CheckpointEntry checkpoint, final int numberOfPartitions) {
     return !checkpoint.checkpointType().shouldCreateBackup()
         && checkpoint.numberOfPartitions().equals(OptionalInt.of(numberOfPartitions));
+  }
+
+  /**
+   * Whether {@code checkpoint} is a marker that recorded no partition count, as one taken while
+   * scaling or by a broker before 8.11. It cannot be restored to past a backup, but a later marker
+   * that recorded one still can.
+   */
+  private static boolean isUncountedMarker(final CheckpointEntry checkpoint) {
+    return !checkpoint.checkpointType().shouldCreateBackup()
+        && checkpoint.numberOfPartitions().isEmpty();
   }
 
   /**
@@ -477,16 +491,18 @@ public class RestorePointResolver {
    * Finds the checkpoints the given range can be restored to: those from its start through its end
    * by checkpoint ID, sliced from the partition's checkpoints sorted by ID, so a range never
    * examines or holds the checkpoints of another one. The end is the range's last backup, or a
-   * marker after it that the range's uploaded log tail covers. A marker before the range's first
-   * backup cannot be restored from the range, as that backup's snapshot can be ahead of the marker,
-   * and a backup after a verified gap starts a new range even if its first log position precedes
-   * the previous backup's position, so that backup must not be pulled across the gap. Checkpoints
-   * whose position lies outside the range's log are left out as well.
+   * marker after it that the range's uploaded log tail covers; markers past the last backup must
+   * also {@link #continuesTail continue} the tail. A marker before the range's first backup cannot
+   * be restored from the range, as that backup's snapshot can be ahead of the marker, and a backup
+   * after a verified gap starts a new range even if its first log position precedes the previous
+   * backup's position, so that backup must not be pulled across the gap. Checkpoints whose position
+   * lies outside the range's log are left out as well.
    */
   private static @NonNull List<CheckpointEntry> findRestorableCheckpointsInRange(
       @NonNull final BackupMetadata metadata, @NonNull final RestorableRange restorableRange) {
     final var start = restorableRange.start();
     final var end = restorableRange.end();
+    final var uploadedLogTail = restorableRange.uploadedLogTail();
     final var checkpoints = metadata.checkpoints();
     final var inRange =
         checkpoints.subList(
@@ -496,7 +512,10 @@ public class RestorePointResolver {
         .filter(
             checkpoint ->
                 checkpoint.checkpointPosition() >= start.getFirstLogPositionOrDefault()
-                    && checkpoint.checkpointPosition() <= end.checkpointPosition())
+                    && checkpoint.checkpointPosition() <= end.checkpointPosition()
+                    && (uploadedLogTail == null
+                        || checkpoint.checkpointId() <= uploadedLogTail.rangeEndBackupId()
+                        || continuesTail(checkpoint, uploadedLogTail)))
         .toList();
   }
 
@@ -599,10 +618,10 @@ public class RestorePointResolver {
 
   /**
    * Whether a restore could continue the partition's latest range past its last backup with the log
-   * uploaded after that backup: {@link #resolve} can start a restore from the range, and the
-   * checkpoint following its last backup is a marker taken with {@code numberOfPartitions}
-   * partitions. Only then can that log change what the partition is restored to, so only then does
-   * it have to be read.
+   * uploaded after that backup: {@link #resolve} can start a restore from the range, and the first
+   * checkpoint following its last backup that is not a marker without a partition count is a marker
+   * taken with {@code numberOfPartitions} partitions. Only then can that log change what the
+   * partition is restored to, so only then does it have to be read.
    *
    * @param from the lower time bound of the restore, if any
    * @param exportedPosition the partition's exported position, if the restore keeps secondary
@@ -625,6 +644,7 @@ public class RestorePointResolver {
     }
     return metadata.checkpoints().stream()
         .filter(checkpoint -> checkpoint.checkpointId() > latestRange.end())
+        .filter(checkpoint -> !isUncountedMarker(checkpoint))
         .findFirst()
         .filter(next -> isMarkerTakenWith(next, numberOfPartitions))
         .isPresent();
@@ -659,7 +679,9 @@ public class RestorePointResolver {
   /**
    * The last checkpoint the range ending at {@code rangeEnd} can be restored to: {@code rangeEnd}
    * itself, or the last of the markers following it that {@link #continuesTail continue} the
-   * uploaded log tail past it, up to the next backup or the first marker that does not.
+   * uploaded log tail past it, up to the next backup or the first other marker that does not.
+   * Markers that recorded no partition count are passed over: they are not restored to, but a later
+   * marker can be.
    */
   private static @NonNull CheckpointEntry effectiveRangeEnd(
       @NonNull final BackupMetadata metadata,
@@ -670,7 +692,7 @@ public class RestorePointResolver {
     }
     var effectiveEnd = rangeEnd;
     for (final var checkpoint : metadata.checkpoints()) {
-      if (checkpoint.checkpointId() <= rangeEnd.checkpointId()) {
+      if (checkpoint.checkpointId() <= rangeEnd.checkpointId() || isUncountedMarker(checkpoint)) {
         continue;
       }
       if (!continuesTail(checkpoint, uploadedLogTail)) {
