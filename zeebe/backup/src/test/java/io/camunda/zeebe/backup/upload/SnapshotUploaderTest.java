@@ -16,10 +16,14 @@ import io.camunda.zeebe.backup.segment.LogId;
 import io.camunda.zeebe.backup.upload.HistorySupplier.HistoryInfo;
 import io.camunda.zeebe.backup.upload.SnapshotArchive.UploadResult;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
+import io.camunda.zeebe.scheduler.testing.ActorSchedulerExtension;
+import io.camunda.zeebe.snapshots.SnapshotFilesInfo;
 import io.camunda.zeebe.snapshots.SnapshotReservation;
+import io.camunda.zeebe.snapshots.impl.FileBasedSnapshotStore;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -40,6 +44,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
 final class SnapshotUploaderTest {
@@ -52,6 +57,9 @@ final class SnapshotUploaderTest {
       () -> Optional.of(new HistoryInfo("cluster-1", "default", HISTORY_ID, T0));
 
   @TempDir Path tempDir;
+
+  @RegisterExtension
+  private final ActorSchedulerExtension actorScheduler = new ActorSchedulerExtension(1, 1, null);
 
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
   private final ExecutorService executor = Executors.newSingleThreadExecutor();
@@ -1140,6 +1148,56 @@ final class SnapshotUploaderTest {
     // then
     assertThat(snapshot.activeReservations()).isZero();
     assertThat(uploader.closeAsync()).isCompleted();
+  }
+
+  @Test
+  void shouldCloseWhenSnapshotStoreActorClosesBeforeReserving() throws Exception {
+    // given - a real snapshot whose store actor closes before it can run the reservation job
+    final var snapshotStore =
+        new FileBasedSnapshotStore(
+            0,
+            PARTITION_ID,
+            tempDir.resolve("store"),
+            snapshotPath -> SnapshotFilesInfo.none(),
+            meterRegistry);
+    actorScheduler.submitActor(snapshotStore).join();
+    final var transientSnapshot =
+        snapshotStore.newTransientSnapshot(100L, 1L, 50L, 40L, false).get();
+    transientSnapshot
+        .take(
+            path -> {
+              try {
+                Files.createDirectories(path);
+                Files.writeString(path.resolve("000001.sst"), "sst");
+              } catch (final IOException e) {
+                throw new UncheckedIOException(e);
+              }
+            })
+        .join();
+    final var snapshot = transientSnapshot.persist().join();
+    snapshotStore.closeAsync().join();
+
+    final var store = new InMemoryObjectStore();
+    final var clock = new MutableClock(T0);
+    final var archive = new SnapshotArchive(store, clock);
+    final var metrics = new SnapshotUploadMetrics(meterRegistry, clock);
+    final var uploader =
+        new SnapshotUploader(
+            PARTITION_ID,
+            archive,
+            HISTORY,
+            BackupFormatGate.alwaysNewLayout(),
+            SnapshotUploadPolicy.uploadEverySnapshot(),
+            Runnable::run,
+            clock,
+            metrics);
+
+    // when
+    uploader.onNewSnapshot(snapshot);
+
+    // then - the failed reservation does not keep close waiting for its callback
+    assertThat(uploader.closeAsync()).succeedsWithin(Duration.ofSeconds(5));
+    assertThat(archive.listComplete(LOG_ID)).isEmpty();
   }
 
   @Test
