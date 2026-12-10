@@ -274,6 +274,83 @@ class UserTaskTransformerTest {
   }
 
   @Nested
+  class DisplayNameTests {
+
+    @Test
+    void shouldTransformStaticDisplayName() {
+      final var userTask =
+          transformZeebeUserTask(
+              processWithUserTask(b -> b.zeebeUserTask().zeebeDisplayName("Review order")));
+
+      final var displayName = userTask.getUserTaskProperties().getDisplayName();
+      assertThat(displayName.isStatic()).isTrue();
+      assertThat(displayName.getExpression()).isEqualTo("Review order");
+    }
+
+    @Test
+    void shouldKeepQuotesInStaticDisplayName() {
+      final var userTask =
+          transformZeebeUserTask(
+              processWithUserTask(b -> b.zeebeUserTask().zeebeDisplayName("Say \"hi\"")));
+
+      final var displayName = userTask.getUserTaskProperties().getDisplayName();
+      assertThat(displayName.isStatic()).isTrue();
+      assertThat(displayName.getExpression()).isEqualTo("Say \"hi\"");
+    }
+
+    @Test
+    void shouldTransformDisplayNameExpression() {
+      final var userTask =
+          transformZeebeUserTask(
+              processWithUserTask(
+                  b -> b.zeebeUserTask().zeebeDisplayNameExpression("\"Order \" + orderNumber")));
+
+      final var displayName = userTask.getUserTaskProperties().getDisplayName();
+      assertThat(displayName.isStatic()).isFalse();
+      assertThat(displayName.isValid()).isTrue();
+      assertThat(displayName.getExpression()).isEqualTo("\"Order \" + orderNumber");
+    }
+
+    @Test
+    void shouldTransformDisplayNameWithSyntaxError() {
+      final var userTask =
+          transformZeebeUserTask(
+              processWithUserTask(b -> b.zeebeUserTask().zeebeDisplayNameExpression("a & b")));
+
+      assertThat(userTask.getUserTaskProperties().getDisplayName().isValid()).isFalse();
+    }
+
+    @Test
+    void shouldNotSetDisplayNameWithoutDefinition() {
+      final var userTask = transformZeebeUserTask(processWithUserTask(b -> b.zeebeUserTask()));
+
+      assertThat(userTask.getUserTaskProperties().getDisplayName()).isNull();
+    }
+
+    @ParameterizedTest
+    @MethodSource("blankDisplayNames")
+    void shouldNotSetBlankDisplayName(final String blank) {
+      final var userTask =
+          transformZeebeUserTask(
+              processWithUserTask(b -> b.zeebeUserTask().zeebeDisplayName(blank)));
+
+      assertThat(userTask.getUserTaskProperties().getDisplayName()).isNull();
+    }
+
+    static Stream<String> blankDisplayNames() {
+      return Stream.of("", "   ");
+    }
+
+    @Test
+    void shouldIgnoreDisplayNameOfJobWorkerUserTask() {
+      final var userTask =
+          transformUserTask(processWithUserTask(b -> b.zeebeDisplayName("ignored")));
+
+      assertThat(userTask).isNotNull();
+    }
+  }
+
+  @Nested
   @TestInstance(TestInstance.Lifecycle.PER_CLASS)
   class ZeebeTaskListenerTests {
 

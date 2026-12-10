@@ -153,6 +153,11 @@ public record ExpressionLabel(@Nullable String kind, @Nullable String target) {
     return new ExpressionLabel("timer date expression", event(eventId));
   }
 
+  /** Labels an expression as the display name expression of a user task. */
+  public static ExpressionLabel displayNameExpression(final DirectBuffer userTaskId) {
+    return new ExpressionLabel("display name expression", userTask(userTaskId));
+  }
+
   /** Labels an expression as the due date expression of a user task. */
   public static ExpressionLabel dueDateExpression(final DirectBuffer userTaskId) {
     return new ExpressionLabel("due date expression", userTask(userTaskId));

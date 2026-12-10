@@ -22,6 +22,7 @@ import io.camunda.zeebe.engine.processing.deployment.model.element.TaskListener;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedResponseWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
+import io.camunda.zeebe.engine.processing.usertask.DisplayNameTruncator;
 import io.camunda.zeebe.engine.state.deployment.PersistedForm;
 import io.camunda.zeebe.engine.state.globallistener.GlobalListenersState;
 import io.camunda.zeebe.engine.state.immutable.AsyncRequestState;
@@ -45,6 +46,7 @@ import io.camunda.zeebe.protocol.record.value.ErrorType;
 import io.camunda.zeebe.protocol.record.value.GlobalListenerRecordValue;
 import io.camunda.zeebe.stream.api.state.KeyGenerator;
 import io.camunda.zeebe.util.Either;
+import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.time.InstantSource;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
@@ -163,7 +165,48 @@ public final class BpmnUserTaskBehavior {
         .flatMap(
             p ->
                 evaluatePriorityExpression(userTaskProps.getPriority(), scopeKey, tenantId)
-                    .map(p::priority));
+                    .map(p::priority))
+        // last and infallible: a failing display name must never raise an incident
+        .map(
+            p ->
+                p.displayName(
+                    evaluateDisplayName(userTaskProps.getDisplayName(), element, context)));
+  }
+
+  /**
+   * Evaluates the display name. A failure is logged and results in no display name, because it must
+   * neither prevent the user task from being created nor raise an incident.
+   */
+  private String evaluateDisplayName(
+      final Expression displayName,
+      final ExecutableUserTask element,
+      final BpmnElementContext context) {
+    if (displayName == null) {
+      return null;
+    }
+    if (displayName.isStatic()) {
+      // use the literal as written; static expressions would type "123" or "true" as non-strings
+      return DisplayNameTruncator.truncate(displayName.getExpression());
+    }
+
+    return expressionBehavior
+        .evaluateStringExpression(
+            displayName,
+            context.getElementInstanceKey(),
+            context.getTenantId(),
+            ExpressionLabel.displayNameExpression(element.getId()))
+        .fold(
+            failure -> {
+              LOGGER.debug(
+                  "Failed to evaluate the display name of user task '{}' in process '{}' (process instance key {}, element instance key {}); the user task is created without a display name. {}",
+                  BufferUtil.bufferAsString(element.getId()),
+                  BufferUtil.bufferAsString(context.getBpmnProcessId()),
+                  context.getProcessInstanceKey(),
+                  context.getElementInstanceKey(),
+                  failure.getMessage());
+              return null;
+            },
+            DisplayNameTruncator::truncate);
   }
 
   public UserTaskRecord createNewUserTask(
@@ -206,6 +249,7 @@ public final class BpmnUserTaskBehavior {
             .setElementInstanceKey(context.getElementInstanceKey())
             .setTenantId(context.getTenantId())
             .setPriority(userTaskProperties.getPriority())
+            .setDisplayName(userTaskProperties.getDisplayName())
             .setCreationTimestamp(clock.millis())
             .setTags(getTagsFromProcessInstance(context))
             .setRootProcessInstanceKey(context.getRootProcessInstanceKey())
@@ -653,6 +697,7 @@ public final class BpmnUserTaskBehavior {
     private String assignee;
     private List<String> candidateGroups;
     private List<String> candidateUsers;
+    private String displayName;
     private String dueDate;
     private String externalFormReference;
     private String followUpDate;
@@ -683,6 +728,15 @@ public final class BpmnUserTaskBehavior {
 
     public UserTaskProperties candidateUsers(final List<String> candidateUsers) {
       this.candidateUsers = candidateUsers;
+      return this;
+    }
+
+    public String getDisplayName() {
+      return getOrEmpty(displayName);
+    }
+
+    public UserTaskProperties displayName(final String displayName) {
+      this.displayName = displayName;
       return this;
     }
 
