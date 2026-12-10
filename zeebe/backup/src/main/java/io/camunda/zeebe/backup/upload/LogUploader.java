@@ -833,7 +833,7 @@ public final class LogUploader {
         if (!trailingNonApp.isEmpty()) {
           final long firstTrailingIndex = trailingNonApp.getFirst().index();
           trailingNonApp.clear();
-          reader.seek(firstTrailingIndex);
+          seekExactly(reader, firstTrailingIndex);
         }
         return Objects.requireNonNull(compressBatch(writer, frameBatch, true));
       }

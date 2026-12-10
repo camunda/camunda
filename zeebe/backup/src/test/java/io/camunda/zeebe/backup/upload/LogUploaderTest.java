@@ -660,6 +660,56 @@ final class LogUploaderTest {
   }
 
   @Test
+  void shouldReportGapWhenJournalHeadMovesPastTrailingEntriesBeforeSeekingBack(
+      @TempDir final Path dir) {
+    // given - [App(1), Initial(2), Initial(3), App(4)] with a confirmed checkpoint at 1; the object
+    // up to 3 ends on App(1), and the journal is compacted up to 4 as the uploader seeks back to
+    // the trailing Initial(2)
+    final var journal = new FakeJournal();
+    journal.appendApplication(1, 10, 1_000L);
+    journal.appendInitial(2);
+    journal.appendInitial(3);
+    journal.appendApplication(4, 40, 4_000L);
+    final var compacted = new AtomicBoolean(false);
+    final var progress = FileUploadProgress.open(dir.resolve("progress"));
+    final var store = new InMemoryObjectStore();
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            store,
+            () ->
+                new ForwardingJournalReader(journal.openReader()) {
+                  @Override
+                  public long seek(final long index) {
+                    if (index == 2L && compacted.compareAndSet(false, true)) {
+                      journal.compactBefore(4L);
+                    }
+                    return super.seek(index);
+                  }
+                },
+            progress,
+            ignored -> {},
+            new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID),
+            () -> 1L,
+            COMPRESSOR,
+            dir.resolve("scratch"),
+            new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
+            Options.DEFAULT);
+
+    // when / then - the trailing entries skipped by the compaction surface as a gap instead of the
+    // upload continuing from the new head as if contiguous
+    assertThatThrownBy(() -> uploader.uploadUpTo(3L))
+        .isInstanceOfSatisfying(
+            UploadGapException.class,
+            gap -> {
+              assertThat(gap.expectedNextIndex()).isLessThanOrEqualTo(2L);
+              assertThat(gap.journalFirstIndex()).isEqualTo(4L);
+            });
+    assertThat(compacted).isTrue();
+    assertThat(progress.current().map(UploadedPosition::index).orElse(0L)).isLessThanOrEqualTo(1L);
+  }
+
+  @Test
   void shouldReportGapWhenJournalHeadMovesPastTargetWhileResolvingStart(@TempDir final Path dir) {
     // given - 1..3 uploaded; a new leader's store recovery races with compaction up to 8
     final var store = new InMemoryObjectStore();
