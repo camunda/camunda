@@ -19,6 +19,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
@@ -33,7 +35,8 @@ import org.slf4j.LoggerFactory;
  * CheckpointCreateProcessor} can invoke {@code takeBackup} before Raft has committed the checkpoint
  * record. Awaiting commit via {@link RaftApplicationEntryCommittedPositionListener} (with a
  * committed-log fallback for already-committed positions) prevents normal replication lag from
- * failing streaming backups.
+ * failing streaming backups. The fallback reads the log on a caller-supplied executor, so the
+ * blocking read never runs on the actor that asks for the commit index.
  */
 final class RaftCommitAwaiter implements CommitAwaiter, AutoCloseable {
 
@@ -41,6 +44,7 @@ final class RaftCommitAwaiter implements CommitAwaiter, AutoCloseable {
 
   private final LongSupplier commitIndexSupplier;
   private final Supplier<RaftLogReader> committedReaderSupplier;
+  private final Executor probeExecutor;
   private final Consumer<RaftApplicationEntryCommittedPositionListener> unregisterListener;
   private final RaftApplicationEntryCommittedPositionListener listener = this::onCommittedPosition;
 
@@ -49,10 +53,11 @@ final class RaftCommitAwaiter implements CommitAwaiter, AutoCloseable {
   private long latestCommittedPosition = -1L;
   private boolean closed;
 
-  RaftCommitAwaiter(final RaftPartitionServer server) {
+  RaftCommitAwaiter(final RaftPartitionServer server, final Executor probeExecutor) {
     this(
         server::getCommitIndex,
         server::openReader,
+        probeExecutor,
         server::addCommittedEntryListener,
         server::removeCommittedEntryListener);
   }
@@ -60,11 +65,13 @@ final class RaftCommitAwaiter implements CommitAwaiter, AutoCloseable {
   RaftCommitAwaiter(
       final LongSupplier commitIndexSupplier,
       final Supplier<RaftLogReader> committedReaderSupplier,
+      final Executor probeExecutor,
       final Consumer<RaftApplicationEntryCommittedPositionListener> registerListener,
       final Consumer<RaftApplicationEntryCommittedPositionListener> unregisterListener) {
     this.commitIndexSupplier = Objects.requireNonNull(commitIndexSupplier, "commitIndexSupplier");
     this.committedReaderSupplier =
         Objects.requireNonNull(committedReaderSupplier, "committedReaderSupplier");
+    this.probeExecutor = Objects.requireNonNull(probeExecutor, "probeExecutor");
     this.unregisterListener = Objects.requireNonNull(unregisterListener, "unregisterListener");
     Objects.requireNonNull(registerListener, "registerListener").accept(listener);
   }
@@ -92,6 +99,23 @@ final class RaftCommitAwaiter implements CommitAwaiter, AutoCloseable {
 
     // Re-check committed log entries in case checkpointPosition was already committed before this
     // listener observed any commit callbacks (e.g. immediately after leader transition/replay).
+    try {
+      probeExecutor.execute(() -> probeCommittedLog(waiter));
+    } catch (final RejectedExecutionException e) {
+      LOG.debug(
+          "Could not probe committed Raft log for position {}; waiting for commit listener",
+          checkpointPosition,
+          e);
+    }
+
+    return waiter.future();
+  }
+
+  private void probeCommittedLog(final Waiter waiter) {
+    if (waiter.future().isDone()) {
+      return;
+    }
+    final long checkpointPosition = waiter.checkpointPosition();
     final long alreadyCommittedIndex = findCommittedIndexCovering(checkpointPosition);
     if (alreadyCommittedIndex >= 0L) {
       final long resolvedIndex = Math.max(alreadyCommittedIndex, commitIndexSupplier.getAsLong());
@@ -103,8 +127,6 @@ final class RaftCommitAwaiter implements CommitAwaiter, AutoCloseable {
       }
       waiter.future().complete(resolvedIndex);
     }
-
-    return waiter.future();
   }
 
   @Override

@@ -16,8 +16,10 @@ import io.atomix.raft.RaftApplicationEntryCommittedPositionListener;
 import io.atomix.raft.storage.log.IndexedRaftLogEntry;
 import io.atomix.raft.storage.log.RaftLogReader;
 import io.atomix.raft.storage.log.entry.ApplicationEntry;
+import java.util.ArrayList;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
@@ -34,7 +36,7 @@ final class RaftCommitAwaiterTest {
 
     try (final var awaiter =
         new RaftCommitAwaiter(
-            commitIndex::get, () -> emptyReader, listenerRef::set, ignored -> {})) {
+            commitIndex::get, () -> emptyReader, Runnable::run, listenerRef::set, ignored -> {})) {
       // when
       final var future = awaiter.awaitCommitIndexForPosition(100L);
 
@@ -68,7 +70,8 @@ final class RaftCommitAwaiterTest {
     when(appEntry.highestPosition()).thenReturn(105L);
 
     try (final var awaiter =
-        new RaftCommitAwaiter(commitIndex::get, () -> reader, ignored -> {}, ignored -> {})) {
+        new RaftCommitAwaiter(
+            commitIndex::get, () -> reader, Runnable::run, ignored -> {}, ignored -> {})) {
       // when
       final var future = awaiter.awaitCommitIndexForPosition(100L);
 
@@ -76,6 +79,51 @@ final class RaftCommitAwaiterTest {
       assertThat(future.isDone()).isTrue();
       assertThat(future.join()).isEqualTo(25L);
     }
+  }
+
+  @Test
+  void shouldProbeCommittedLogOnProbeExecutorInsteadOfCallingThread() {
+    // given
+    final var reader = committedReaderCovering(100L, 25L);
+    final var openedReaders = new AtomicInteger();
+    final var probes = new ArrayList<Runnable>();
+
+    try (final var awaiter =
+        new RaftCommitAwaiter(
+            () -> 25L,
+            () -> {
+              openedReaders.incrementAndGet();
+              return reader;
+            },
+            probes::add,
+            ignored -> {},
+            ignored -> {})) {
+      // when
+      final var future = awaiter.awaitCommitIndexForPosition(100L);
+
+      // then - the calling thread neither reads the log nor completes the waiter
+      assertThat(openedReaders).hasValue(0);
+      assertThat(future).isNotDone();
+
+      // when
+      probes.getFirst().run();
+
+      // then
+      assertThat(future).isCompletedWithValue(25L);
+    }
+  }
+
+  private static RaftLogReader committedReaderCovering(final long position, final long index) {
+    final var reader = mock(RaftLogReader.class);
+    final var entry = mock(IndexedRaftLogEntry.class);
+    final var appEntry = mock(ApplicationEntry.class);
+    when(reader.hasNext()).thenReturn(true, false);
+    when(reader.next()).thenReturn(entry);
+    when(entry.isApplicationEntry()).thenReturn(true);
+    when(entry.getApplicationEntry()).thenReturn(appEntry);
+    when(entry.index()).thenReturn(index);
+    when(appEntry.highestPosition()).thenReturn(position);
+    return reader;
   }
 
   @Test
@@ -87,7 +135,11 @@ final class RaftCommitAwaiterTest {
 
     final var awaiter =
         new RaftCommitAwaiter(
-            () -> 5L, () -> emptyReader, ignored -> {}, ignored -> unregistered.set(true));
+            () -> 5L,
+            () -> emptyReader,
+            Runnable::run,
+            ignored -> {},
+            ignored -> unregistered.set(true));
     final var pending = awaiter.awaitCommitIndexForPosition(50L);
 
     // when

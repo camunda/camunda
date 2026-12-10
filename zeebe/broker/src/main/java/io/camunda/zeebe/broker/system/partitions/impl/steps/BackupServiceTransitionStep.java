@@ -218,11 +218,12 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
     }
 
     final var snapshotArchive = new SnapshotArchive(objectStore.store(), InstantSource.system());
-    final var commitAwaiter = new RaftCommitAwaiter(context.getRaftPartition().getServer());
     final BackupFormatGate formatGate = context.getBackupFormatGate();
     final var prepareExecutor =
         new BoundedVirtualThreadExecutor(
             "zeebe-backup-prepare-p" + context.getPartitionId() + "-", MAX_CONCURRENT_PREPARATIONS);
+    final var commitAwaiter =
+        new RaftCommitAwaiter(context.getRaftPartition().getServer(), prepareExecutor);
 
     // One coordinator per leadership term (this support's lifetime) keeps its replicated log
     // interval across consecutive backups; it is only rebuilt if the log upload wiring it uses
