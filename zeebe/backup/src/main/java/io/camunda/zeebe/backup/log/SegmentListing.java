@@ -34,12 +34,13 @@ import org.slf4j.LoggerFactory;
  * does not grow with the length of the history. Keys that are not canonical segment keys of this
  * log and history are ignored. Selection does not depend on how keys are split into pages.
  *
- * <p>When the footer of an object is needed, the footers of the following listed objects ending by
- * the index the caller selects up to are read ahead in parallel, at most {@value
- * RetryingObjectReader#MAX_PARALLEL_FOOTER_FETCHES} at a time. Only the footers of examined objects
- * are waited for, so a selection never depends on reading objects it does not examine. A listing
- * without an index to select up to reads no footers ahead, as it cannot tell which of them will be
- * examined. {@link #close()} cancels the footer reads read ahead that have not started yet.
+ * <p>When the footer of an object is needed, a listing that reads ahead also reads the footers of
+ * the following listed objects ending by the index the caller selects up to in parallel, at most
+ * {@value RetryingObjectReader#MAX_PARALLEL_FOOTER_FETCHES} at a time. Only the footers of examined
+ * objects are waited for, so a selection never depends on reading objects it does not examine. A
+ * caller that may stop before the index it selects up to, such as one streaming up to a position,
+ * reads no footers ahead, as it cannot tell which of them will be examined. {@link #close()}
+ * cancels the footer reads read ahead that have not started yet.
  */
 final class SegmentListing implements AutoCloseable {
 
@@ -54,6 +55,7 @@ final class SegmentListing implements AutoCloseable {
   private final String prefix;
   private final int pageSize;
   private final long untilIndex;
+  private final boolean readAhead;
   private final InvalidSegments invalidSegments;
   private final ArrayDeque<Listed> listed = new ArrayDeque<>();
   private final Map<String, CompletableFuture<FooterOutcome>> probedFooters = new HashMap<>();
@@ -72,11 +74,13 @@ final class SegmentListing implements AutoCloseable {
       final long fromIndex,
       final long untilIndex,
       final int pageSize,
-      final InvalidSegments invalidSegments) {
+      final InvalidSegments invalidSegments,
+      final boolean readAhead) {
     this.reader = reader;
     this.logId = logId;
     this.historyId = historyId;
     this.untilIndex = untilIndex;
+    this.readAhead = readAhead;
     this.pageSize = pageSize;
     this.invalidSegments = invalidSegments;
     prefix = logId.segmentsPrefix(historyId);
@@ -241,8 +245,8 @@ final class SegmentListing implements AutoCloseable {
 
   /**
    * Returns the footer outcome of {@code first}, which heads the listed objects. If its footer was
-   * not read ahead, starts reading it together with the footers of the following objects ending by
-   * a bounded {@code untilIndex}, while fewer than {@value
+   * not read ahead, starts reading it together with, if this listing reads ahead, the footers of
+   * the following objects ending by {@code untilIndex}, while fewer than {@value
    * RetryingObjectReader#MAX_PARALLEL_FOOTER_FETCHES} reads run, and waits for the first only.
    */
   private FooterOutcome probe(final Listed first) {
@@ -254,9 +258,9 @@ final class SegmentListing implements AutoCloseable {
   private CompletableFuture<FooterOutcome> startFooterReads(final Listed first) {
     final var firstRead = startFooterRead(first);
     footerReads.removeIf(CompletableFuture::isDone);
-    if (untilIndex == Long.MAX_VALUE) {
-      // without an end, reads ahead may be of objects never examined, yet hold the only store
-      // permit or block a direct executor
+    if (!readAhead) {
+      // reads ahead may be of objects never examined, yet hold the only store permit or block a
+      // direct executor
       return firstRead;
     }
     for (final Listed next : listed) {

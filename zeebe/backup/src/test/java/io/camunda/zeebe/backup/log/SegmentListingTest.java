@@ -38,7 +38,7 @@ final class SegmentListingTest {
     // when
     final Selection selection;
     try (final var listing =
-        new SegmentListing(reader, LOG_ID, HISTORY, 81, 110, 1_000, InvalidSegments.FAIL)) {
+        new SegmentListing(reader, LOG_ID, HISTORY, 81, 110, 1_000, InvalidSegments.FAIL, true)) {
       selection = listing.select(81);
     }
 

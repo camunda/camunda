@@ -832,6 +832,46 @@ final class BackupLogViewTest {
     }
 
     @Test
+    @Timeout(value = 30, threadMode = ThreadMode.SEPARATE_THREAD)
+    void shouldReachTargetPositionInAncestorWithoutReadingFootersAheadWithOnePermit() {
+      // given - the target lies in the first object of the parent, whose stretch ends at the fork
+      // index; reading the footer of the parent's later object would hang while it holds the only
+      // store permit
+      putRoot(memory, H0);
+      putFork(memory, H1, H0, 20);
+      final var log = entries(1, 1, 20, 0);
+      put(memory, H0, log.subList(0, 10), BROKER);
+      final var later = put(memory, H0, log.subList(10, 20), BROKER);
+      put(memory, H1, entries(21, 21, 10, 1), BROKER);
+      final var laterReads = new AtomicInteger();
+      final var releaseLater = new CountDownLatch(1);
+      store.onFooterReadOf(
+          later,
+          () -> {
+            laterReads.incrementAndGet();
+            awaitQuietly(releaseLater);
+          });
+      final var limited = new ConcurrencyLimitingObjectStore(store, new Semaphore(1));
+      final List<BackupSegmentEntry> streamed = new CopyOnWriteArrayList<>();
+
+      try {
+        // when
+        final var stream =
+            CompletableFuture.runAsync(
+                () ->
+                    view(limited, 1_000)
+                        .streamUntilPosition(LOG_ID, H1, 1, 10, collectInto(streamed)));
+
+        // then
+        assertThat(stream).succeedsWithin(Duration.ofSeconds(5));
+        assertThat(laterReads).hasValue(0);
+        assertThat(streamed).containsExactlyElementsOf(log.subList(0, 10));
+      } finally {
+        releaseLater.countDown();
+      }
+    }
+
+    @Test
     void shouldNotReadFootersAheadForAbandonedStream() {
       // given - the first footer is read on the calling thread, while reads ahead stay queued
       putRoot(memory, H0);

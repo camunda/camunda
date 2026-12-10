@@ -386,7 +386,7 @@ public final class BackupLogView {
   private SegmentListing coverageListing(
       final LogId logId, final UUID historyId, final long fromIndex, final long toIndex) {
     return new SegmentListing(
-        reader, logId, historyId, fromIndex, toIndex, listPageSize, InvalidSegments.SKIP);
+        reader, logId, historyId, fromIndex, toIndex, listPageSize, InvalidSegments.SKIP, true);
   }
 
   /**
@@ -669,7 +669,22 @@ public final class BackupLogView {
 
     private SegmentListing newListing(final UUID historyId, final long lastIndex) {
       return new SegmentListing(
-          reader, logId, historyId, nextIndex, lastIndex, listPageSize, InvalidSegments.FAIL);
+          reader,
+          logId,
+          historyId,
+          nextIndex,
+          lastIndex,
+          listPageSize,
+          InvalidSegments.FAIL,
+          readsAhead());
+    }
+
+    /**
+     * Streaming up to a position reads no footers ahead: the target may lie in an earlier object
+     * than the last index to stream, even one ending before a fork index.
+     */
+    private boolean readsAhead() {
+      return untilPosition == NO_TARGET_POSITION;
     }
 
     /**
@@ -719,7 +734,14 @@ public final class BackupLogView {
       final long from = Math.max(passFrom, nextIndex - 1);
       try (final var listing =
           new SegmentListing(
-              reader, logId, historyId, from, lastIndex, listPageSize, InvalidSegments.FAIL)) {
+              reader,
+              logId,
+              historyId,
+              from,
+              lastIndex,
+              listPageSize,
+              InvalidSegments.FAIL,
+              readsAhead())) {
         if (!(listing.select(
                 from,
                 candidate ->
