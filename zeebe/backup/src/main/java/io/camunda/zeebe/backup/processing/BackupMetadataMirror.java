@@ -12,7 +12,6 @@ import io.camunda.zeebe.backup.api.BackupRange;
 import io.camunda.zeebe.backup.api.Checkpoint;
 import io.camunda.zeebe.backup.processing.state.DbBackupRangeState;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointMetadataState;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.function.LongSupplier;
 import org.jspecify.annotations.Nullable;
@@ -23,9 +22,10 @@ import org.jspecify.annotations.Nullable;
  * change. Handing the snapshot to a post-commit task publishes exactly the committed state of that
  * record, without the backup actor reading the live state.
  *
- * <p>A created marker is appended to the previous snapshot with one point lookup, so frequent
- * markers do not scan the retained checkpoints; rarer changes, which may rewrite ranges, read the
- * whole state again. Confined to the stream processor.
+ * <p>A created marker is appended to the previous snapshot with one point lookup, sharing its
+ * checkpoints and ranges, so frequent markers neither scan nor copy the retained checkpoints; they
+ * are only put together when the snapshot is written. Rarer changes, which may rewrite ranges, read
+ * the whole state again. Confined to the stream processor.
  *
  * <p>The previous snapshot reflects the last processed record, which is only committed if its
  * transaction is. The stream processor offers no hook on rollback, but it hands every failed
@@ -74,10 +74,7 @@ final class BackupMetadataMirror {
                     new IllegalStateException(
                         "Expected checkpoint %d to be added, but it is not in the state"
                             .formatted(checkpointId)));
-    final List<Checkpoint> checkpoints = new ArrayList<>(previous.checkpoints().size() + 1);
-    checkpoints.addAll(previous.checkpoints());
-    checkpoints.add(added);
-    return publish(checkpoints, previous.ranges());
+    return publish(previous.withCheckpoint(nextRevision.getAsLong(), added));
   }
 
   /**
@@ -90,7 +87,11 @@ final class BackupMetadataMirror {
 
   private BackupMetadataSnapshot publish(
       final List<Checkpoint> checkpoints, final List<BackupRange> ranges) {
-    current = new BackupMetadataSnapshot(nextRevision.getAsLong(), checkpoints, ranges);
-    return current;
+    return publish(new BackupMetadataSnapshot(nextRevision.getAsLong(), checkpoints, ranges));
+  }
+
+  private BackupMetadataSnapshot publish(final BackupMetadataSnapshot snapshot) {
+    current = snapshot;
+    return snapshot;
   }
 }
