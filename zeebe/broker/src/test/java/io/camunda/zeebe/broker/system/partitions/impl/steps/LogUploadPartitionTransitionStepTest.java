@@ -9,8 +9,13 @@ package io.camunda.zeebe.broker.system.partitions.impl.steps;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import io.atomix.raft.RaftServer.Role;
@@ -27,6 +32,7 @@ import io.camunda.zeebe.backup.api.ObjectStoreLayer;
 import io.camunda.zeebe.backup.common.BackupCompressionBudget;
 import io.camunda.zeebe.backup.common.BackupCompressor;
 import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
+import io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore;
 import io.camunda.zeebe.backup.upload.DeterministicHistorySupplier;
 import io.camunda.zeebe.backup.upload.FileUploadProgress;
 import io.camunda.zeebe.backup.upload.LogUploadMetrics;
@@ -40,7 +46,12 @@ import io.camunda.zeebe.journal.JournalReader;
 import io.camunda.zeebe.journal.JournalRecord;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
+import io.micrometer.core.instrument.Meter;
+import io.micrometer.core.instrument.MockClock;
+import io.micrometer.core.instrument.Timer;
+import io.micrometer.core.instrument.simple.SimpleConfig;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.opentelemetry.api.OpenTelemetry;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -48,6 +59,8 @@ import java.time.InstantSource;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.OptionalLong;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import org.agrona.DirectBuffer;
 import org.agrona.ExpandableArrayBuffer;
@@ -103,17 +116,23 @@ final class LogUploadPartitionTransitionStepTest {
   }
 
   @Test
-  void shouldSkipWhenLogUploadIntervalIsDisabled() {
+  void shouldNeverTouchObjectStoreWhenLogUploadIntervalIsDisabled() {
     // given - logUploadInterval is null by default
     final var backupStore = mock(BackupStore.class);
-    when(backupStore.objectStore()).thenReturn(mock(ObjectStore.class));
+    final var objectStore = mock(ObjectStore.class);
+    when(backupStore.objectStore()).thenReturn(objectStore);
+    when(backupStore.objectStore(any()))
+        .thenAnswer(call -> call.<ObjectStoreLayer>getArgument(0).wrap(objectStore));
     context.setBackupStore(backupStore);
 
     // when
     step.transitionTo(context, 1L, Role.LEADER).join();
 
-    // then
+    // then - no uploader exists that could ever write .seg or history manifest objects
     assertThat(context.getLogUploadService()).isNull();
+    verify(backupStore, never()).objectStore();
+    verify(backupStore, never()).objectStore(any());
+    verifyNoInteractions(objectStore);
   }
 
   @Test
@@ -159,9 +178,10 @@ final class LogUploadPartitionTransitionStepTest {
     // when - transition to LEADER
     step.transitionTo(context, 1L, Role.LEADER).join();
 
-    // then - installs service, forwards objectStore, removes stale spill only
+    // then - installs service with its meters, forwards objectStore, removes stale spill only
     assertThat(scopedStore.objectStore()).isSameAs(rawObjectStore);
     assertThat(context.getLogUploadService()).isNotNull();
+    assertThat(logUploaderMeters()).isNotEmpty();
     assertThat(stale).doesNotExist();
     assertThat(unrelated).exists();
 
@@ -169,12 +189,70 @@ final class LogUploadPartitionTransitionStepTest {
     step.onNewRaftRole(context, Role.FOLLOWER);
     step.prepareTransition(context, 2L, Role.FOLLOWER).join();
 
-    // then - service closed and cleared
+    // then - service closed and cleared, its meters removed, and the shared store left open
     assertThat(context.getLogUploadService()).isNull();
+    assertThat(logUploaderMeters()).isEmpty();
+    verify(backupStore, never()).closeAsync();
+    assertThat(scopedStore.objectStore()).isSameAs(rawObjectStore);
 
     // when / then - closed PartitionScopedBackupStore rejects objectStore() access
     scopedStore.closeAsync().join();
     assertThatThrownBy(scopedStore::objectStore).isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void shouldMeterObjectStoreInsideConcurrencyLimitExcludingPermitWait() throws Exception {
+    // given - a store owning a single-permit concurrency limit whose backend PUT takes 5 ms
+    final var clock = new MockClock();
+    final var registry = new SimpleMeterRegistry(SimpleConfig.DEFAULT, clock);
+    final var rawObjectStore = mock(ObjectStore.class);
+    doAnswer(
+            call -> {
+              clock.add(Duration.ofMillis(5));
+              return null;
+            })
+        .when(rawObjectStore)
+        .put(any(), any());
+    final var permits = new Semaphore(1, true);
+    final var backupStore = mock(BackupStore.class);
+    when(backupStore.objectStore(any()))
+        .thenAnswer(
+            call ->
+                ConcurrencyLimitingObjectStore.layer(permits)
+                    .wrap(call.<ObjectStoreLayer>getArgument(0).wrap(rawObjectStore)));
+    final var layered =
+        LogUploadPartitionTransitionStep.LayeredObjectStore.open(
+            backupStore, registry, OpenTelemetry.noop());
+
+    // when - a PUT waits 10 s for the permit before reaching the backend
+    permits.acquire();
+    final var put =
+        CompletableFuture.runAsync(
+            () -> layered.store().put("key", new byte[] {1}),
+            runnable -> Thread.ofPlatform().start(runnable));
+    await("PUT waits for the permit").until(permits::hasQueuedThreads);
+    final double inflightWhileWaiting =
+        registry
+            .get("zeebe.backup.object.store.inflight")
+            .tags(LogUploadPartitionTransitionStep.METRIC_TAGS)
+            .tag("operation", "put")
+            .gauge()
+            .value();
+    clock.add(Duration.ofSeconds(10));
+    permits.release();
+    put.get(5, TimeUnit.SECONDS);
+
+    // then - neither the in-flight gauge nor the duration include the permit wait
+    final Timer duration =
+        registry
+            .get("zeebe.backup.object.store.request.duration")
+            .tags(LogUploadPartitionTransitionStep.METRIC_TAGS)
+            .tag("operation", "put")
+            .timer();
+    assertThat(inflightWhileWaiting).isZero();
+    assertThat(duration.count()).isOne();
+    assertThat(duration.totalTime(TimeUnit.MILLISECONDS)).isEqualTo(5.0);
+    layered.metrics().close();
   }
 
   @Test
@@ -264,6 +342,16 @@ final class LogUploadPartitionTransitionStepTest {
 
     // then
     assertThat(startIndex).isEqualTo(11L);
+  }
+
+  private List<Meter> logUploaderMeters() {
+    return context
+        .getPartitionTransitionMeterRegistry()
+        .find("zeebe.backup.object.store.inflight")
+        .tags(LogUploadPartitionTransitionStep.METRIC_TAGS)
+        .meters()
+        .stream()
+        .toList();
   }
 
   private static JournalRecord stubRecord(final long index, final long asqn) {

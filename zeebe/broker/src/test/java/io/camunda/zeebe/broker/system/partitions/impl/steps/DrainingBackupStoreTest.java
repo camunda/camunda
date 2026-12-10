@@ -22,6 +22,8 @@ import io.camunda.zeebe.backup.api.BackupStatus;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ListOptions;
+import io.camunda.zeebe.backup.api.ObjectStore;
+import io.camunda.zeebe.backup.api.ObjectStoreLayer;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -60,6 +62,21 @@ final class DrainingBackupStoreTest {
   @MethodSource("passThroughOperations")
   void shouldForwardOperationAndMirrorDelegateResult(final PassThrough<?> operation) {
     assertForwardsAndMirrorsResult(operation);
+  }
+
+  @Test
+  void shouldForwardObjectStoreLayerToDelegate() {
+    // given
+    final ObjectStoreLayer layer = delegateStore -> delegateStore;
+    final var layered = mock(ObjectStore.class);
+    when(delegate.objectStore(layer)).thenReturn(layered);
+
+    // when
+    final var objectStore = draining.objectStore(layer);
+
+    // then - the delegate places the layer inside its own concurrency limiting
+    assertThat(objectStore).isSameAs(layered);
+    verify(delegate, never()).objectStore();
   }
 
   @Test
