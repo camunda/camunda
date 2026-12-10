@@ -168,6 +168,57 @@ final class RestorePointResolverPropertyTest {
   }
 
   /**
+   * A marker after the last backup taken with another partition count than that backup, or with
+   * none, ends the range at the backup: restoring the marker could wipe partitions the backup does
+   * not hold. The generated histories take such markers, but rarely restore past a backup to one.
+   */
+  @Example
+  void shouldNotContinueARangeToAMarkerTakenWithAnotherPartitionCount() {
+    for (final var markerPartitions :
+        List.of(MarkerPartitions.UNKNOWN, MarkerPartitions.SCALED_UP)) {
+      // given - a backup taken with one partition, and a marker after it the uploaded log covers
+      final var backup =
+          new CheckpointEntry(1, 100, START, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(1));
+      final var marker =
+          new CheckpointEntry(
+              2,
+              150,
+              START.plusSeconds(10),
+              CheckpointType.MARKER,
+              OptionalLong.empty(),
+              Optional.empty(),
+              markerPartitions.numberOfPartitions(1));
+      final var metadata =
+          List.of(
+              new BackupMetadata(
+                  BackupMetadata.VERSION,
+                  1,
+                  START,
+                  List.of(backup, marker),
+                  List.of(new RangeEntry(1, 1))));
+      final var uploadedLogTails = Map.of(1, new UploadedLogTail(1, 200, 1));
+
+      // when
+      final var expected =
+          RestorePointModel.resolve(
+              metadata, START, marker.checkpointTimestamp(), null, uploadedLogTails);
+
+      // then
+      assertThat(expected)
+          .describedAs("a marker taken with %s partitions", markerPartitions)
+          .isInstanceOfSatisfying(
+              Resolved.class,
+              resolved -> {
+                assertThat(resolved.backups().globalCheckpointId()).isEqualTo(1);
+                assertThat(
+                        RestorePointResolver.resolve(
+                            metadata, START, marker.checkpointTimestamp(), null, uploadedLogTails))
+                    .isEqualTo(resolved.backups());
+              });
+    }
+  }
+
+  /**
    * Checks what makes a resolved restore usable, independent of which restore point was chosen:
    * every partition restores consecutive, gap free backups it holds, and its restored log ends at
    * the restore point as that partition recorded it: at or before its last backup, or at a marker
