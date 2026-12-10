@@ -45,6 +45,8 @@ public class DefinitionSuspenderProperties {
   private Duration batchTimeout = Duration.ofMinutes(30);
   private int startEventRate = 0;
   private Duration startMessageTtl = Duration.ofMinutes(1);
+  private Duration deployProbeInterval = Duration.ZERO;
+  private Duration deployProbeTimeout = Duration.ofMinutes(5);
 
   public boolean isEnabled() {
     return enabled;
@@ -285,6 +287,28 @@ public class DefinitionSuspenderProperties {
 
   public void setStartMessageTtl(final Duration startMessageTtl) {
     this.startMessageTtl = startMessageTtl;
+  }
+
+  /**
+   * How often to deploy a new version of a small probe process and time until it is usable on every
+   * partition. Deployments share their distribution queue with definition suspend and resume. 0
+   * deploys none.
+   */
+  public Duration getDeployProbeInterval() {
+    return deployProbeInterval;
+  }
+
+  public void setDeployProbeInterval(final Duration deployProbeInterval) {
+    this.deployProbeInterval = deployProbeInterval;
+  }
+
+  /** How long a probe deployment may take to become usable on every partition. */
+  public Duration getDeployProbeTimeout() {
+    return deployProbeTimeout;
+  }
+
+  public void setDeployProbeTimeout(final Duration deployProbeTimeout) {
+    this.deployProbeTimeout = deployProbeTimeout;
   }
 
   /** Expected time to create the given number of instances at {@link #getFillRate()}. */

@@ -36,6 +36,7 @@ import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -111,6 +112,7 @@ public class DefinitionSuspensionMeter implements AutoCloseable {
   private final AtomicInteger cycles = new AtomicInteger();
   private volatile List<Long> versionKeys = List.of();
   private volatile StartEventProbe startEventProbe;
+  private DeploymentProbe deploymentProbe;
   private Counter createdInstances;
   private Counter fillErrors;
   private Counter visibilityTimeouts;
@@ -184,6 +186,16 @@ public class DefinitionSuspensionMeter implements AutoCloseable {
       executor.execute(this::resumeLeftoverSuspension);
     }
     executor.scheduleWithFixedDelay(this::cycle, 0, 1, TimeUnit.MILLISECONDS);
+    if (cfg.getDeployProbeInterval().isPositive()) {
+      deploymentProbe =
+          new DeploymentProbe(
+              registry,
+              queryClient,
+              cfg.getDeployProbeInterval(),
+              cfg.getDeployProbeTimeout(),
+              () -> Phase.values()[phase.get()].name().toLowerCase(Locale.ROOT));
+      deploymentProbe.start();
+    }
   }
 
   /**
@@ -797,6 +809,9 @@ public class DefinitionSuspensionMeter implements AutoCloseable {
     final StartEventProbe probe = startEventProbe;
     if (probe != null) {
       probe.close();
+    }
+    if (deploymentProbe != null) {
+      deploymentProbe.close();
     }
   }
 

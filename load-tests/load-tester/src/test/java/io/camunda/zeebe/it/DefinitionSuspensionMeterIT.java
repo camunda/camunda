@@ -196,6 +196,30 @@ class DefinitionSuspensionMeterIT {
     assertThat(registry.find("definition_suspender_start_duplicates_total").counter()).isNull();
   }
 
+  @Test
+  void shouldTimeUntilNewDeploymentsAreUsableWhileSuspending() {
+    // given
+    final var cfg = singleCycle();
+    cfg.setHoldDuration(Duration.ofSeconds(15));
+    cfg.setDeployProbeInterval(Duration.ofSeconds(2));
+
+    // when
+    startMeter(cfg);
+
+    // then
+    await()
+        .atMost(Duration.ofMinutes(2))
+        .untilAsserted(
+            () ->
+                assertThat(
+                        registry.find("definition_suspender_deploy_probe_usable_duration").timers())
+                    .extracting(t -> t.getId().getTag("phase"))
+                    .contains("holding"));
+    assertThat(registry.find("definition_suspender_deploy_probe_timeouts_total").counter())
+        .isNull();
+    assertThat(registry.find("definition_suspender_deploy_probe_errors_total").counter()).isNull();
+  }
+
   /** A cycle whose settle outlasts the test, so the meter runs it only once. */
   private DefinitionSuspenderProperties singleCycle() {
     final var cfg = new DefinitionSuspenderProperties();

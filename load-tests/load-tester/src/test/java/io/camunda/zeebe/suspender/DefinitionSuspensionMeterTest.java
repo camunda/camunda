@@ -103,4 +103,18 @@ class DefinitionSuspensionMeterTest {
     assertThat(StartEventProbe.versionLabel(versionKeys, 22L)).isEqualTo("v2");
     assertThat(StartEventProbe.versionLabel(versionKeys, 33L)).isEqualTo("other");
   }
+
+  @Test
+  void shouldNameEachProbeDeploymentDifferently() {
+    // given
+    final var model = "<bpmn:process id=\"definitionSuspendDeployProbe\" isExecutable=\"true\">";
+
+    // when
+    final var probe = DeploymentProbe.probeModel(model, "p42");
+
+    // then
+    assertThat(probe)
+        .isEqualTo(
+            "<bpmn:process id=\"definitionSuspendDeployProbe\" name=\"p42\" isExecutable=\"true\">");
+  }
 }
