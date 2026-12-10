@@ -112,7 +112,7 @@ public final class LogUploader {
   private final UploadProgress uploadProgress;
   private final Consumer<UploadedPosition> progressListener;
   private final HistorySupplier historySupplier;
-  private final LongSupplier initialStartIndexSupplier;
+  private final Supplier<InitialUploadStart> initialStartSupplier;
   private final BackupCompressor compressor;
   private final Path scratchDirectory;
   private final LogUploadMetrics metrics;
@@ -142,7 +142,33 @@ public final class LogUploader {
         uploadProgress,
         progressListener,
         historySupplier,
-        initialStartIndexSupplier,
+        initialStartOf(initialStartIndexSupplier),
+        compressor,
+        scratchDirectory,
+        metrics,
+        options);
+  }
+
+  public LogUploader(
+      final int partitionId,
+      final ObjectStore objectStore,
+      final Supplier<JournalReader> readerSupplier,
+      final UploadProgress uploadProgress,
+      final Consumer<UploadedPosition> progressListener,
+      final HistorySupplier historySupplier,
+      final Supplier<InitialUploadStart> initialStartSupplier,
+      final BackupCompressor compressor,
+      final Path scratchDirectory,
+      final LogUploadMetrics metrics,
+      final Options options) {
+    this(
+        partitionId,
+        objectStore,
+        readerSupplier,
+        uploadProgress,
+        progressListener,
+        historySupplier,
+        initialStartSupplier,
         compressor,
         scratchDirectory,
         metrics,
@@ -157,7 +183,7 @@ public final class LogUploader {
       final UploadProgress uploadProgress,
       final Consumer<UploadedPosition> progressListener,
       final HistorySupplier historySupplier,
-      final LongSupplier initialStartIndexSupplier,
+      final Supplier<InitialUploadStart> initialStartSupplier,
       final BackupCompressor compressor,
       final Path scratchDirectory,
       final LogUploadMetrics metrics,
@@ -175,13 +201,19 @@ public final class LogUploader {
     this.uploadProgress = Objects.requireNonNull(uploadProgress, "uploadProgress");
     this.progressListener = Objects.requireNonNull(progressListener, "progressListener");
     this.historySupplier = Objects.requireNonNull(historySupplier, "historySupplier");
-    this.initialStartIndexSupplier =
-        Objects.requireNonNull(initialStartIndexSupplier, "initialStartIndexSupplier");
+    this.initialStartSupplier =
+        Objects.requireNonNull(initialStartSupplier, "initialStartSupplier");
     this.compressor = Objects.requireNonNull(compressor, "compressor");
     this.scratchDirectory = Objects.requireNonNull(scratchDirectory, "scratchDirectory");
     this.metrics = Objects.requireNonNull(metrics, "metrics");
     this.options = Objects.requireNonNull(options, "options");
     this.listPageSize = listPageSize;
+  }
+
+  private static Supplier<InitialUploadStart> initialStartOf(
+      final LongSupplier initialStartIndexSupplier) {
+    Objects.requireNonNull(initialStartIndexSupplier, "initialStartIndexSupplier");
+    return () -> InitialUploadStart.of(initialStartIndexSupplier.getAsLong());
   }
 
   /**
@@ -251,14 +283,14 @@ public final class LogUploader {
 
     try (final JournalReader reader = readerSupplier.get()) {
       final var raftEntryReader = new RaftEntryReader();
-      // Resolve the checkpoint index before reading the journal head: a checkpoint index resolved
+      // Resolve the initial start before reading the journal head: a checkpoint index resolved
       // to the pre-head sentinel is then always below the head, so only a retained checkpoint
       // entry can be at or after it (see confirmedCheckpointIndex).
-      final long initialStartIndex = initialStartIndexSupplier.getAsLong();
+      final InitialUploadStart initialStart = initialStart();
       final long journalFirstIndex = reader.seekToFirst();
       final boolean journalHasEntries = reader.hasNext();
       final var lagProbe =
-          new LagProbe(reader, raftEntryReader, journalFirstIndex, initialStartIndex, targetIndex);
+          new LagProbe(reader, raftEntryReader, journalFirstIndex, initialStart, targetIndex);
 
       // Publish lag and upload-held bytes from local progress before performing any store I/O so
       // an initial outage immediately reflects the committed backlog and its true record age.
@@ -268,12 +300,11 @@ public final class LogUploader {
       if (!journalHasEntries
           && journalFirstIndex <= 1L
           && uploadProgress.current().isEmpty()
-          && initialStartIndex <= 1L) {
+          && initialStart.uploadStartIndex() <= 1L) {
         return new UploadResult.UpToDate(0L);
       }
 
-      final StartState start =
-          resolveStartState(logId, historyId, journalFirstIndex, initialStartIndex);
+      final StartState start = resolveStartState(logId, historyId, journalFirstIndex, initialStart);
       final long nextIndexToUpload = start.resumeAfterIndex() + 1L;
       // Refine lag and held metrics after resolving start state (e.g. after store recovery).
       lagProbe.record(nextIndexToUpload, start.lastPosition());
@@ -368,25 +399,27 @@ public final class LogUploader {
     try (final JournalReader reader = readerSupplier.get()) {
       final long journalFirstIndex = reader.seekToFirst();
       // The history is unknown while deferred, so any local progress is the best lag estimate.
-      new LagProbe(
-              reader,
-              new RaftEntryReader(),
-              journalFirstIndex,
-              initialStartIndexSupplier.getAsLong(),
-              targetIndex)
+      new LagProbe(reader, new RaftEntryReader(), journalFirstIndex, initialStart(), targetIndex)
           .recordFromLocalProgress(uploadProgress.current());
     } catch (final RuntimeException e) {
       LOG.debug("Failed to refresh deferred upload lag metrics on partition {}", partitionId, e);
     }
   }
 
+  private InitialUploadStart initialStart() {
+    return Objects.requireNonNull(initialStartSupplier.get(), "initialStart");
+  }
+
   private StartState resolveStartState(
       final LogId logId,
       final UUID historyId,
       final long journalFirstIndex,
-      final long suggestedStart) {
+      final InitialUploadStart initialStart) {
+    final long uploadStartIndex = initialStart.uploadStartIndex();
     final long confirmedCheckpointIndex =
-        confirmedCheckpointIndex(suggestedStart, journalFirstIndex);
+        confirmedCheckpointIndex(initialStart.confirmedCheckpointIndex(), journalFirstIndex);
+    // Where uploads start when this history has no uploads yet; never before the journal head.
+    final long freshStartIndex = Math.max(journalFirstIndex, uploadStartIndex);
     final var anyLocal = uploadProgress.current();
     final var local = anyLocal.filter(p -> p.historyId().equals(historyId.toString()));
     if (local.isPresent() && local.get().index() >= journalFirstIndex - 1L) {
@@ -439,20 +472,19 @@ public final class LogUploader {
     if (storeLatest.isPresent()) {
       final long storeIndex = storeLatest.get().index();
       // If uploads were previously disabled (clearing local progress) and a newer confirmed backup
-      // checkpoint now exists at or past the compacted journal start, honor that newer checkpoint
-      // as the restart boundary. The gap after the stale store tail lies before that checkpoint,
-      // so uploads from it on are contiguous.
-      if (local.isEmpty()
-          && suggestedStart > storeIndex + 1L
-          && suggestedStart >= journalFirstIndex) {
+      // checkpoint is still retained in the journal, restart from the initial upload start. The
+      // gap after the stale store tail lies before that checkpoint, so uploads from it on are
+      // contiguous.
+      if (local.isEmpty() && confirmedCheckpointIndex >= freshStartIndex) {
         LOG.info(
-            "Resuming log uploads on partition {} from newer confirmed backup checkpoint index {} (stale store tail was {}, journal starts at {})",
+            "Resuming log uploads on partition {} from index {} before newer confirmed backup checkpoint index {} (stale store tail was {}, journal starts at {})",
             partitionId,
-            suggestedStart,
+            freshStartIndex,
+            confirmedCheckpointIndex,
             storeIndex,
             journalFirstIndex);
         return new StartState(
-            suggestedStart - 1L, OptionalLong.empty(), Continuity.CONTIGUOUS, switchingHistory);
+            freshStartIndex - 1L, OptionalLong.empty(), Continuity.CONTIGUOUS, switchingHistory);
       }
       return handleVerifiedGap(
           historyId,
@@ -473,21 +505,23 @@ public final class LogUploader {
           confirmedCheckpointIndex);
     }
 
-    // No segments exist in this history yet; start at the last confirmed backup checkpoint index
-    // (or journalFirstIndex when no prior backup exists). If the checkpoint index was already
-    // compacted out of the journal, surface the gap instead of silently skipping it.
-    if (suggestedStart > 0L && suggestedStart < journalFirstIndex) {
+    // No segments exist in this history yet; start at the initial upload start index (or
+    // journalFirstIndex when no prior backup exists). If compaction already removed entries from it
+    // on that no retained confirmed checkpoint supersedes, surface the gap instead of silently
+    // skipping it.
+    if (uploadStartIndex > 0L
+        && uploadStartIndex < journalFirstIndex
+        && confirmedCheckpointIndex < journalFirstIndex) {
       return handleVerifiedGap(
           historyId,
-          suggestedStart,
+          uploadStartIndex,
           journalFirstIndex,
           OptionalLong.empty(),
           switchingHistory,
           confirmedCheckpointIndex);
     }
-    final long startIndex = Math.max(journalFirstIndex, suggestedStart);
     return new StartState(
-        startIndex - 1L, OptionalLong.empty(), Continuity.CONTIGUOUS, switchingHistory);
+        freshStartIndex - 1L, OptionalLong.empty(), Continuity.CONTIGUOUS, switchingHistory);
   }
 
   private StartState handleVerifiedGap(
@@ -517,15 +551,13 @@ public final class LogUploader {
 
   /**
    * Returns the latest confirmed backup's checkpoint index if the journal still holds its entry, or
-   * 0. Only a retained checkpoint entry is trusted: once compacted, the initial start index is a
+   * 0. Only a retained checkpoint entry is trusted: once compacted, the checkpoint index is a
    * pre-head sentinel that may be past the real checkpoint, and with it past a gap the checkpoint
    * does not supersede.
    */
   private static long confirmedCheckpointIndex(
-      final long initialStartIndex, final long journalFirstIndex) {
-    return initialStartIndex > 0L && initialStartIndex >= journalFirstIndex
-        ? initialStartIndex
-        : 0L;
+      final long checkpointIndex, final long journalFirstIndex) {
+    return checkpointIndex > 0L && checkpointIndex >= journalFirstIndex ? checkpointIndex : 0L;
   }
 
   /**
@@ -881,31 +913,31 @@ public final class LogUploader {
     private final JournalReader reader;
     private final RaftEntryReader raftEntryReader;
     private final long journalFirstIndex;
-    private final long initialStartIndex;
+    private final InitialUploadStart initialStart;
     private final long targetIndex;
 
     private LagProbe(
         final JournalReader reader,
         final RaftEntryReader raftEntryReader,
         final long journalFirstIndex,
-        final long initialStartIndex,
+        final InitialUploadStart initialStart,
         final long targetIndex) {
       this.reader = reader;
       this.raftEntryReader = raftEntryReader;
       this.journalFirstIndex = journalFirstIndex;
-      this.initialStartIndex = initialStartIndex;
+      this.initialStart = initialStart;
       this.targetIndex = targetIndex;
     }
 
     /**
-     * Records lag and held bytes from {@code localProgress}, or from the initial backup checkpoint
-     * (or journal head) when no applicable local progress exists.
+     * Records lag and held bytes from {@code localProgress}, or from the initial upload start (or
+     * journal head) when no applicable local progress exists.
      */
     private void recordFromLocalProgress(final Optional<UploadedPosition> localProgress) {
       final long nextIndexToUpload =
           localProgress
               .map(local -> local.index() + 1L)
-              .orElse(Math.max(journalFirstIndex, initialStartIndex));
+              .orElse(Math.max(journalFirstIndex, initialStart.uploadStartIndex()));
       final OptionalLong lastUploadedPosition =
           localProgress.map(UploadedPosition::position).orElse(OptionalLong.empty());
       record(nextIndexToUpload, lastUploadedPosition);
@@ -945,7 +977,8 @@ public final class LogUploader {
       }
       // Without an uploaded record position, compaction falls back to the initial backup checkpoint
       // boundary (or journal head when no prior backup exists).
-      final long fallbackBoundary = Math.max(journalFirstIndex, initialStartIndex);
+      final long fallbackBoundary =
+          Math.max(journalFirstIndex, initialStart.confirmedCheckpointIndex());
       if (fallbackBoundary >= nextIndexToUpload) {
         return lagBytes;
       }
@@ -984,6 +1017,30 @@ public final class LogUploader {
         }
       }
       return OptionalLong.empty();
+    }
+  }
+
+  /**
+   * Where a partition starts uploading when neither {@link UploadProgress} nor the object store
+   * holds uploads of its history, and which confirmed backup checkpoint the log before it belongs
+   * to. Starting before the checkpoint, e.g. after the latest local snapshot, also uploads the log
+   * a restore needs on top of that snapshot.
+   *
+   * @param uploadStartIndex the first index to upload, or 0 to start at the journal head. If the
+   *     journal no longer holds it, the entries in between are a gap unless the journal still holds
+   *     the confirmed checkpoint entry.
+   * @param confirmedCheckpointIndex the index of the latest confirmed backup's checkpoint entry, a
+   *     pre-head index if compaction already removed it, or 0 if there is no confirmed backup. A
+   *     retained checkpoint entry supersedes earlier compaction gaps.
+   */
+  public record InitialUploadStart(long uploadStartIndex, long confirmedCheckpointIndex) {
+
+    /** No confirmed backup: uploads start at the journal head. */
+    public static final InitialUploadStart FROM_HEAD = new InitialUploadStart(0L, 0L);
+
+    /** Starts uploading at the confirmed checkpoint {@code index} itself. */
+    public static InitialUploadStart of(final long index) {
+      return new InitialUploadStart(index, index);
     }
   }
 

@@ -26,6 +26,7 @@ import io.camunda.zeebe.backup.segment.BackupSegmentFooter;
 import io.camunda.zeebe.backup.segment.BackupSegmentKey;
 import io.camunda.zeebe.backup.segment.HistoryManifest;
 import io.camunda.zeebe.backup.segment.LogId;
+import io.camunda.zeebe.backup.upload.LogUploader.InitialUploadStart;
 import io.camunda.zeebe.backup.upload.LogUploader.Options;
 import io.camunda.zeebe.backup.upload.LogUploader.UploadResult;
 import io.camunda.zeebe.journal.JournalReader;
@@ -1459,6 +1460,132 @@ final class LogUploaderTest {
     assertThat(result.position().contiguous()).isFalse();
   }
 
+  @Test
+  void shouldStartUploadsFromScratchAtUploadStartBeforeConfirmedCheckpoint(@TempDir final Path dir)
+      throws IOException {
+    // given - the journal holds 51..125, e.g. after a snapshot at 50; the latest confirmed
+    // checkpoint is at 120, but uploads start right after the snapshot
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    for (long i = 51; i <= 125; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    final var uploader =
+        uploaderWithInitialStart(
+            store,
+            journal,
+            FileUploadProgress.open(dir.resolve("progress")),
+            dir,
+            new InitialUploadStart(51L, 120L),
+            Options.DEFAULT);
+
+    // when
+    final var result = (UploadResult.Uploaded) uploader.uploadUpTo(125L);
+
+    // then
+    assertThat(result.position().index()).isEqualTo(125L);
+    assertThat(result.position().contiguous()).isTrue();
+    final var historyId =
+        new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID).current().orElseThrow().historyId();
+    assertThat(readAllEntries(store, new LogId(CLUSTER_ID, TENANT_ID, PARTITION_ID), historyId))
+        .extracting(BackupSegmentEntry::index)
+        .first()
+        .isEqualTo(51L);
+  }
+
+  @Test
+  void shouldSupersedeRecoveredGapWithConfirmedCheckpointRatherThanUploadStart(
+      @TempDir final Path dir) {
+    // given - uploads of 51..55 and, after compacting away 56..59, of 60..100 non-contiguously
+    final var store = new InMemoryObjectStore();
+    final var gapJournal = new FakeJournal();
+    for (long i = 51; i <= 100; i++) {
+      gapJournal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    final var gapUploader =
+        defaultUploader(
+            store,
+            gapJournal,
+            FileUploadProgress.open(dir.resolve("gap")),
+            dir,
+            Options.DEFAULT.withAllowGaps(true));
+    gapUploader.uploadUpTo(55L);
+    gapJournal.compactBefore(60L);
+    final var afterGap = (UploadResult.Uploaded) gapUploader.uploadUpTo(100L);
+    assertThat(afterGap.position().contiguous()).isFalse();
+    // a new leader without local progress still holds 51..125 and the confirmed checkpoint at 120
+    final var journal = new FakeJournal();
+    for (long i = 51; i <= 125; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    final var progress = FileUploadProgress.open(dir.resolve("progress"));
+    final var uploader =
+        uploaderWithInitialStart(
+            store,
+            journal,
+            progress,
+            dir,
+            new InitialUploadStart(51L, 120L),
+            Options.DEFAULT.withAllowGaps(true));
+
+    // when
+    final var result = (UploadResult.Uploaded) uploader.uploadUpTo(125L);
+
+    // then - the checkpoint at 120 lies after the gap's end at 60, the upload start at 51 does not
+    assertThat(result.position().index()).isEqualTo(125L);
+    assertThat(result.position().contiguous()).isTrue();
+    assertThat(progress.current().orElseThrow().contiguous()).isTrue();
+  }
+
+  @Test
+  void shouldStartAtJournalHeadWithoutGapWhenOnlyEntriesBeforeRetainedCheckpointWereCompacted(
+      @TempDir final Path dir) {
+    // given - uploads should start at 51, but compaction already removed 51..59; the journal still
+    // holds the confirmed checkpoint entry at 120
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    for (long i = 51; i <= 125; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    journal.compactBefore(60L);
+    final var uploader =
+        uploaderWithInitialStart(
+            store,
+            journal,
+            FileUploadProgress.open(dir.resolve("progress")),
+            dir,
+            new InitialUploadStart(51L, 120L),
+            Options.DEFAULT);
+
+    // when
+    final var result = (UploadResult.Uploaded) uploader.uploadUpTo(125L);
+
+    // then - the compacted entries precede the checkpoint, so they are no gap
+    assertThat(result.position().index()).isEqualTo(125L);
+    assertThat(result.position().contiguous()).isTrue();
+  }
+
+  private static LogUploader uploaderWithInitialStart(
+      final ObjectStore store,
+      final FakeJournal journal,
+      final UploadProgress progress,
+      final Path dir,
+      final InitialUploadStart initialStart,
+      final Options options) {
+    return new LogUploader(
+        PARTITION_ID,
+        store,
+        journal::openReader,
+        progress,
+        ignored -> {},
+        new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID),
+        () -> initialStart,
+        COMPRESSOR,
+        dir.resolve("scratch"),
+        new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
+        options);
+  }
+
   /** Uploads 1..3 and, after compacting away 4..6, 7..10 with gaps allowed. */
   private static void uploadAcrossGapUpTo10(
       final ObjectStore store, final UploadProgress progress, final Path dir) {
@@ -1974,7 +2101,7 @@ final class LogUploaderTest {
             recoveredProgress,
             ignored -> {},
             history,
-            () -> 0L,
+            () -> InitialUploadStart.FROM_HEAD,
             COMPRESSOR,
             dir.resolve("scratch"),
             new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
