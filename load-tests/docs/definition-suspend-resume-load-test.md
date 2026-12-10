@@ -14,42 +14,64 @@ This branch is never merged. Run it from the branch (see [How to run](#how-to-ru
 
 ## Scenarios
 
-| | Question | Target instances | Timers come due |
-|---|---|---|---|
-| **S1** | How long does suspending ~100k running instances take, and how much does it slow down other load? | 100k, waiting on a timer | after the cycle, so the instances complete on their own |
-| **S2** | How long does resume take when the timers of the suspended instances came due during the hold, under creation load? | 100k, waiting on a timer | during the hold: their triggers buffer and are drained on resume |
+| | Question | Versions | Instances | Buffered timers per cycle |
+|---|---|---|---|---|
+| **S1** | How long does suspending and resuming ~100k running instances take, and how much does it slow down other load? | 1 | 100k | 0 |
+| **S2** | The same, when some suspended instances have buffered commands to drain on resume, under creation load. | 1 | 100k | 1,000 |
+| **S3** | How do suspend and resume scale with many versions? | 1k, 5k, 10k | 10 per version | 0 |
+
+S2 uses timers for the buffered commands. A timer that comes due while its instance is suspended
+fires once, and its trigger is buffered until resume. That gives an exact count per cycle. 1,000
+is 1% of the instances with one buffered command each. That's a realistic amount for one definition, not
+the worst case the instance suspension load tests already covered.
+
+In S3, 10,000 versions is expected to be rejected as too large: the JMH batch size test found the
+limit between 5,000 and 10,000. The run shows where it lands on a cluster, and that a rejection
+changes nothing.
 
 Each scenario runs as parallel arms on separate clusters, started together:
 
-- **A, baseline:** `suspend-enabled=false`. Same cycle and the same instances and timers, but
-  nothing is suspended.
+- **A, baseline:** `suspend-enabled=false`. Same versions, instances and timers, nothing is
+  suspended. In S2 the timers then simply fire during the hold.
 - **B, with instances:** `suspend-enabled=true`, `include-process-instances=true`.
 - **C, definition only (S1 only, optional):** `include-process-instances=false`. Shows what
   suspending the definition costs without the batch operation.
 
 Victim load is the `realistic` scenario in every arm. Optimize and the read benchmarks are off,
-since they load secondary storage for reasons unrelated to this test.
+since they load secondary storage for reasons unrelated to this test. Use `stable-vms=true`:
+preempted spot VMs cause failovers that reset the broker counters and add dropped requests.
 
 ## How the harness works
 
 `DefinitionSuspensionMeter` runs inside the starter, gated by
-`load-tester.definition-suspender.enabled`. It deploys `bpmn/definition_suspend_target.bpmn`
-(start → timer catch event with due date `=timerDate` → end) and then runs a cycle:
+`load-tester.definition-suspender.enabled`. At startup it deploys `version-count` versions of
+`bpmn/definition_suspend_target.bpmn` (start → timer catch event with due date `=timerDate` →
+end). Each version differs only in the process name. Then it runs cycles:
 
-1. **Fill:** creates `instance-count` instances at `fill-rate` per second.
+1. **Fill:** the first cycle creates `instance-count` instances at `fill-rate` per second,
+   round-robin over the versions. Their timers never come due during the test, so they stay
+   alive and every cycle suspends the same instances again. In S2, `buffered-timer-count` of them
+   get a timer that comes due during the hold. Those complete after the resume, and each later
+   cycle creates that many new ones with timers due in its own hold.
 2. **Wait for visibility:** waits until secondary storage shows the newest instance of every
    partition. A partition exports in order, so then all instances are there. The batch operation
    reads its items from secondary storage and misses anything not yet exported.
-3. **Suspend:** at the planned time (`instance-count / fill-rate + fill-margin` after the cycle
-   start), suspends the definition and waits for the batch operation to finish.
-4. **Hold** for `hold-duration`, counted from the suspend command.
-5. **Resume:** resumes the definition and waits for the batch operation to finish.
-6. **Settle** for `settle`, then idle for `cycle-gap` before the next cycle.
+3. **Quiet:** waits until `quiet-before-suspend` (15 min) after the planned end of the creation.
+   Creating many instances loads the cluster on its own. This keeps that load out of the suspend
+   window, as the instance suspension load tests showed was needed.
+4. **Suspend:** suspends the definition by BPMN process ID, so all versions, and waits for the
+   batch operation to finish.
+5. **Hold** for `hold-duration` (15 min), counted from the suspend command. In S2 the timers come
+   due `buffered-timer-offset` (5 min) after the planned suspend, spread over
+   `buffered-timer-spread` (1 min).
+6. **Resume:** resumes the definition and waits for the batch operation to finish.
+7. **Settle** for `settle` (15 min), then the next cycle starts.
 
-The timers come due `timer-offset` after the planned suspend, spread evenly over `timer-spread`.
-The due dates are fixed when the instances are created. If the suspend goes out late (logged,
-and in `definition_suspender_suspend_delay`), the timers don't move with it, so keep `fill-margin`
-large enough.
+The buffered timers' due dates are fixed when the instances are created. If the suspend goes out
+late (logged, and in `definition_suspender_suspend_delay`), the timers don't move with it.
+`buffered-timer-offset` must be longer than the suspend batch duration measured in S1. Otherwise
+some timers come due before the batch has suspended their instance, and those instances complete
+without anything being buffered.
 
 The client needs `SUSPEND_PROCESS_DEFINITION` and `SUSPEND_PROCESS_INSTANCE` on process
 definitions, and `CREATE_BATCH_OPERATION_SUSPEND_PROCESS_INSTANCE` and `READ` on batch
@@ -57,71 +79,75 @@ operations. This branch adds them to `setup/main/values/camunda-platform-values-
 
 ## How to run
 
-Run S1 first: its suspend batch duration tells you how large `timer-offset` must be in S2.
-
-### S1: suspend with ~100k running instances
-
-Per cycle: fill for ~3.5 min, wait for visibility, plus the 2 min `fill-margin`. Then suspend,
-hold 10 min, resume, settle 5 min. The timers come due 30 to 40 min after the suspend, after the
-resume and while the meter is idle in its 30 min gap. So the 100k instances complete before the
-next fill, at about 170 per second.
+Run S1 first: its suspend batch duration tells you whether the 5 min `buffered-timer-offset` of S2
+is long enough. One cycle takes about 50 min after the first fill (15 min quiet, 15 min hold,
+15 min settle, plus the batch durations). Collect at least three cycles.
 
 ```bash
 R=65622-saas-definition-suspend-resume
-s1=(--set global.extraConfig.load-tester.definition-suspender.enabled=true
-    --set global.extraConfig.load-tester.definition-suspender.timer-offset=30m
-    --set global.extraConfig.load-tester.definition-suspender.timer-spread=10m
-    --set global.extraConfig.load-tester.definition-suspender.cycle-gap=30m)
+P=global.extraConfig.load-tester.definition-suspender
 common=(-f ref=$R -f scenario=realistic -f ttl=1 -f enable-optimize=false
         -f perform-read-benchmarks=false -f stable-vms=true)
-for arm in a-baseline:suspend-enabled=false b-instances:include-process-instances=true \
-           c-definition:include-process-instances=false; do
-  gh workflow run camunda-load-test.yml --ref $R -f name="defsusp-s1-${arm%%:*}" "${common[@]}" \
-    -f load-test-load="${s1[*]} --set global.extraConfig.load-tester.definition-suspender.${arm#*:}"
-done
+run() { # run <name> <extra --set flags>
+  gh workflow run camunda-load-test.yml --ref $R -f name="$1" "${common[@]}" \
+    -f load-test-load="--set $P.enabled=true $2"
+}
 ```
 
-### S2: resume with timers that came due while suspended
-
-The same cycle, but the timers come due 5 to 7 min after the suspend, inside the 10 min hold.
-On resume, the engine drains the buffered timer triggers of all 100k instances, while the
-`realistic` load keeps creating instances. Set `timer-offset` above the suspend batch duration
-measured in S1: an instance whose timer comes due before the batch suspends it simply completes
-and is missing from the drain.
+### S1: suspend and resume ~100k running instances
 
 ```bash
-s2=(--set global.extraConfig.load-tester.definition-suspender.enabled=true
-    --set global.extraConfig.load-tester.definition-suspender.timer-offset=5m
-    --set global.extraConfig.load-tester.definition-suspender.timer-spread=2m)
-for arm in a-baseline:suspend-enabled=false b-instances:include-process-instances=true; do
-  gh workflow run camunda-load-test.yml --ref $R -f name="defsusp-s2-${arm%%:*}" "${common[@]}" \
-    -f load-test-load="${s2[*]} --set global.extraConfig.load-tester.definition-suspender.${arm#*:}"
+run defsusp-s1-a "--set $P.suspend-enabled=false"
+run defsusp-s1-b "--set $P.include-process-instances=true"
+run defsusp-s1-c "--set $P.include-process-instances=false"
+```
+
+### S2: resume with buffered timer triggers
+
+```bash
+s2="--set $P.buffered-timer-count=1000"
+run defsusp-s2-a "$s2 --set $P.suspend-enabled=false"
+run defsusp-s2-b "$s2 --set $P.include-process-instances=true"
+```
+
+### S3: many versions
+
+10 instances per version. Deploying the versions takes a while before the first cycle (phase 1
+of `definition_suspender_phase`).
+
+```bash
+for v in 1000 5000 10000; do
+  s3="--set $P.version-count=$v --set $P.instance-count=$((v * 10))"
+  run "defsusp-s3-$v-a" "$s3 --set $P.suspend-enabled=false"
+  run "defsusp-s3-$v-b" "$s3 --set $P.include-process-instances=true"
 done
 ```
 
-The runs loop until the namespace is deleted or `ttl` expires. Collect at least three cycles,
-then tear down with `kubectl delete namespace c8-defsusp-s1-a-baseline` (and so on).
+The runs loop until the namespace is deleted or `ttl` expires. Tear down with
+`kubectl delete namespace c8-defsusp-s1-a` (and so on).
 
 ## What to read
 
-Harness metrics on the starter, all tagged `op=suspend|resume` where it applies:
+Harness metrics on the starter, tagged `op=suspend|resume` where it applies:
 
 | Metric | Meaning |
 |---|---|
-| `definition_suspender_phase` | Current phase (0 idle, 1 filling, 2 waiting for visibility, 3 suspending, 4 holding, 5 resuming, 6 settling). Use it to align the other panels. |
+| `definition_suspender_phase` | Current phase (0 idle, 1 deploying, 2 filling, 3 waiting before suspend, 4 suspending, 5 holding, 6 resuming, 7 settling). Use it to align the other panels. |
 | `definition_suspender_command_duration` | Latency of the suspend or resume command itself. |
+| `definition_suspender_changed_versions` | Versions the last command changed. Equals `version-count`. |
 | `definition_suspender_batch_duration` | From sending the command until the batch operation shows as finished. This includes distributing the command to all partitions and exporting the result. |
 | `definition_suspender_batch_engine_duration` | Start to end date of the batch operation, as reported by the API. |
-| `definition_suspender_batch_items{outcome}` | Total, completed and failed items of the last batch operation. Total should equal `instance-count`. |
+| `definition_suspender_batch_items{outcome}` | Total, completed and failed items of the last batch operation. Total equals the live instances. |
 | `definition_suspender_visibility_lag` | Time until secondary storage showed the last created instance. |
 | `definition_suspender_suspend_delay` | How much later than planned the suspend went out. |
-| `definition_suspender_*_timeouts_total`, `_fill_errors_total`, `_errors_total` | Should stay at 0. |
+| `definition_suspender_errors_total` | Rejected or failed commands. Expected for 10k versions in S3, 0 otherwise. |
+| `definition_suspender_*_timeouts_total`, `_fill_errors_total` | Should stay at 0. |
 
 Cluster-side, compare arm B (and C) against A in the same phase windows:
 
 - Victim throughput and latency of the `realistic` processes, and the gateway's
   `RESOURCE_EXHAUSTED` rate.
 - `zeebe_process_definition_suspension_events_total` (suspended and resumed versions).
-- Batch operation and buffered-command metrics, `zeebe_buffered_commands_events_total` in S2:
-  buffered ≈ drained, dropped = 0.
+- Batch operation metrics, and in S2 `zeebe_buffered_commands_events_total`: buffered ≈ drained
+  ≈ `buffered-timer-count` per cycle, dropped = 0.
 - Exporter lag and secondary storage write rate during the batch operations.
