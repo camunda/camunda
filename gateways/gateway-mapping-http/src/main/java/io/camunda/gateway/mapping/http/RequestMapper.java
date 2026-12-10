@@ -16,6 +16,7 @@ import static io.camunda.gateway.mapping.http.validator.DocumentValidator.valida
 import static io.camunda.gateway.mapping.http.validator.DocumentValidator.validateDocumentMetadata;
 import static io.camunda.gateway.mapping.http.validator.ElementRequestValidator.validateVariableRequest;
 import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_EMPTY_ATTRIBUTE;
+import static io.camunda.gateway.mapping.http.validator.JobRequestValidator.validateJobActivationCancellationRequest;
 import static io.camunda.gateway.mapping.http.validator.JobRequestValidator.validateJobActivationRequest;
 import static io.camunda.gateway.mapping.http.validator.JobRequestValidator.validateJobBatchUpdateRequest;
 import static io.camunda.gateway.mapping.http.validator.JobRequestValidator.validateJobCompletionRequest;
@@ -51,6 +52,7 @@ import io.camunda.gateway.protocol.model.DecisionEvaluationInstruction;
 import io.camunda.gateway.protocol.model.DeleteResourceRequest;
 import io.camunda.gateway.protocol.model.DocumentLinkRequest;
 import io.camunda.gateway.protocol.model.DocumentMetadata;
+import io.camunda.gateway.protocol.model.JobActivationCancellationRequest;
 import io.camunda.gateway.protocol.model.JobActivationRequest;
 import io.camunda.gateway.protocol.model.JobBatchUpdateRequest;
 import io.camunda.gateway.protocol.model.JobCompletionRequest;
@@ -817,7 +819,15 @@ public class RequestMapper {
         getStringOrEmpty(activationRequest, JobActivationRequest::getWorker),
         getStringListOrEmpty(activationRequest, JobActivationRequest::getFetchVariable),
         getLongOrZero(activationRequest, JobActivationRequest::getRequestTimeout),
-        getBooleanOrDefault(activationRequest, JobActivationRequest::getWithLease, false));
+        getBooleanOrDefault(activationRequest, JobActivationRequest::getWithLease, false),
+        activationRequest.getWorkerInstanceId());
+  }
+
+  public static Either<ProblemDetail, String> toJobActivationCancellationRequest(
+      final JobActivationCancellationRequest cancellationRequest) {
+    return getResult(
+        validateJobActivationCancellationRequest(cancellationRequest),
+        cancellationRequest::getWorkerInstanceId);
   }
 
   public static <R> Map<String, Object> getMapOrEmpty(
