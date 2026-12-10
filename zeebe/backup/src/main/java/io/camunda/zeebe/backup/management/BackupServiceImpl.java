@@ -19,6 +19,7 @@ import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.Checkpoint;
 import io.camunda.zeebe.backup.api.ListOptions;
+import io.camunda.zeebe.backup.api.ManifestAlreadyExistsException;
 import io.camunda.zeebe.backup.common.BackupIdentifierWildcardImpl;
 import io.camunda.zeebe.backup.common.BackupImpl;
 import io.camunda.zeebe.backup.common.NamedFileSetImpl;
@@ -343,7 +344,8 @@ final class BackupServiceImpl {
               }
               final @Nullable Throwable saveError = failureOf(inProgressSaved);
               if (saveError != null) {
-                failBackup(inProgressBackup, backupSaved, unwrapCompletionException(saveError));
+                failToSaveInProgress(
+                    inProgressBackup, backupSaved, unwrapCompletionException(saveError));
                 return;
               }
               final @Nullable Throwable prepareError = failureOf(handle.result());
@@ -363,6 +365,28 @@ final class BackupServiceImpl {
                   confirmationInfo);
             },
             concurrencyControl);
+  }
+
+  /**
+   * A manifest that already existed belongs to another attempt at the same backup, which must not
+   * be marked as failed by this one. Any other failure leaves it unknown whether this attempt's
+   * write landed, so the manifest is marked failed rather than left {@code IN_PROGRESS} without an
+   * owner.
+   */
+  private void failToSaveInProgress(
+      final InProgressBackup inProgressBackup,
+      final ActorFuture<Void> backupSaved,
+      final Throwable saveError) {
+    if (saveError instanceof ManifestAlreadyExistsException) {
+      LOG.atWarn()
+          .addKeyValue("backup", inProgressBackup.id())
+          .setCause(saveError)
+          .setMessage("Backup manifest was created by another attempt, leaving it as it is")
+          .log();
+      backupSaved.completeExceptionally(saveError);
+    } else {
+      failBackup(inProgressBackup, backupSaved, saveError);
+    }
   }
 
   private void completeStreamingBackup(

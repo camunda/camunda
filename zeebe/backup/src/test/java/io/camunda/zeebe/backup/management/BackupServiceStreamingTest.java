@@ -8,6 +8,7 @@
 package io.camunda.zeebe.backup.management;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -27,6 +28,7 @@ import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.Checkpoint;
 import io.camunda.zeebe.backup.api.ForwardingObjectStore;
 import io.camunda.zeebe.backup.api.InMemoryObjectStore;
+import io.camunda.zeebe.backup.api.ManifestAlreadyExistsException;
 import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
 import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
 import io.camunda.zeebe.backup.common.BackupMetadata;
@@ -422,6 +424,40 @@ final class BackupServiceStreamingTest {
     // then - the manifest is marked FAILED instead of staying IN_PROGRESS without an owner
     assertThat(future.isCompletedExceptionally()).isTrue();
     verify(backupStore).markFailed(eq(backupId), any());
+    verify(backupStore, never()).completeInProgress(any());
+    verifyNoInteractions(logStreamWriter);
+  }
+
+  @Test
+  void shouldNotMarkBackupFailedWhenAnotherAttemptCreatedTheManifest() throws Exception {
+    // given - another attempt created the manifest after this attempt listed no backup
+    final var objectStore = new InMemoryObjectStore();
+    objectStore.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    putDummySegment(objectStore, 1L, 50L);
+    final var coordinator = immediateCoordinator(objectStore, position -> completedCommit(50L));
+    final var backupId = new BackupIdentifierImpl(0, PARTITION_ID, 2L);
+    final var conflict =
+        new ManifestAlreadyExistsException(backupId, new IllegalStateException("exists"));
+
+    final var backupStore = mock(BackupStore.class);
+    when(backupStore.list(any())).thenReturn(CompletableFuture.completedFuture(List.of()));
+    when(backupStore.saveInProgress(any())).thenReturn(CompletableFuture.failedFuture(conflict));
+    when(backupStore.markFailed(any(), any()))
+        .thenReturn(CompletableFuture.completedFuture(BackupStatusCode.FAILED));
+    when(backupStore.getStatus(backupId))
+        .thenReturn(
+            CompletableFuture.completedFuture(status(backupId, BackupStatusCode.IN_PROGRESS)));
+    final var logStreamWriter = mock(LogStreamWriter.class);
+    final var service = streamingService(backupStore, logStreamWriter, coordinator);
+
+    // when
+    final var future =
+        service.takeBackup(inProgressBackup(backupId, 10L, 40L), new TestConcurrencyControl());
+
+    // then - this attempt fails, but leaves the other attempt's manifest untouched
+    assertThat(future.isCompletedExceptionally()).isTrue();
+    assertThatThrownBy(future::join).hasRootCauseMessage("exists");
+    verify(backupStore, never()).markFailed(any(), any());
     verify(backupStore, never()).completeInProgress(any());
     verifyNoInteractions(logStreamWriter);
   }
