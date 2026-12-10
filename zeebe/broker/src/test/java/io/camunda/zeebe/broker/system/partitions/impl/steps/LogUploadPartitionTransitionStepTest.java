@@ -41,6 +41,7 @@ import io.camunda.zeebe.backup.upload.LogUploader;
 import io.camunda.zeebe.backup.upload.UploadGapException;
 import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.backup.upload.UploadedPosition;
+import io.camunda.zeebe.broker.backup.upload.ObjectStoreUnsupportedException;
 import io.camunda.zeebe.broker.partitioning.topology.ClusterConfigurationService;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.partitions.TestPartitionTransitionContext;
@@ -241,6 +242,38 @@ final class LogUploadPartitionTransitionStepTest {
         .withMessage("backup volume is read-only");
     assertThat(service.uploadUpTo(1L)).succeedsWithin(Duration.ofSeconds(10));
     verify(backupStore, times(2)).objectStore(any());
+  }
+
+  @Test
+  void shouldStopPeriodicUploadsWhenBackupStoreExposesNoObjectStore() {
+    // given
+    final var backupStore = mock(BackupStore.class);
+    when(backupStore.objectStore(any()))
+        .thenThrow(new UnsupportedOperationException("no object store"));
+    context.setBackupStore(backupStore);
+    context.getBrokerCfg().getData().getBackup().setLogUploadInterval(Duration.ofMillis(20));
+    givenUploadsListTheObjectStore(partitionDir);
+
+    // when
+    step.transitionTo(context, 1L, Role.LEADER).join();
+
+    // then - the first periodic upload finds no object store, and uploads stop without counting
+    // errors or entering an outage
+    final var registry = context.getPartitionTransitionMeterRegistry();
+    await("first periodic upload asks for the object store")
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> verify(backupStore).objectStore(any()));
+    await("no outage or upload errors follow")
+        .during(Duration.ofMillis(300))
+        .atMost(Duration.ofSeconds(5))
+        .until(
+            () ->
+                registry.get("zeebe.backup.log.upload.errors").counter().count() == 0
+                    && registry.get("zeebe.backup.log.upload.outage").gauge().value() == 0);
+    assertThat(context.getLogUploadService().uploadUpTo(1L))
+        .failsWithin(Duration.ofSeconds(10))
+        .withThrowableThat()
+        .withCauseInstanceOf(ObjectStoreUnsupportedException.class);
   }
 
   @Test

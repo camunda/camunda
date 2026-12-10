@@ -18,6 +18,7 @@ import static org.mockito.Mockito.when;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.ObjectStoreLayer;
+import io.camunda.zeebe.broker.backup.upload.ObjectStoreUnsupportedException;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.LogUploadPartitionTransitionStep.LayeredObjectStore;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.opentelemetry.api.OpenTelemetry;
@@ -56,9 +57,10 @@ final class LazyLayeredObjectStoreTest {
 
     // when / then
     assertThatThrownBy(() -> store.delete("first"))
-        .isInstanceOf(UnsupportedOperationException.class);
+        .isInstanceOf(ObjectStoreUnsupportedException.class)
+        .hasRootCauseMessage("no object store");
     assertThatThrownBy(() -> store.delete("second"))
-        .isInstanceOf(UnsupportedOperationException.class);
+        .isInstanceOf(ObjectStoreUnsupportedException.class);
     verify(backupStore, times(1)).objectStore(any());
   }
 

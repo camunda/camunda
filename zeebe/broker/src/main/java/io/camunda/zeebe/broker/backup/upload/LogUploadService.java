@@ -47,10 +47,12 @@ import org.slf4j.LoggerFactory;
  *
  * <p>On object-store failures, retries back off exponentially up to {@link
  * OutageBackoff#DEFAULT_MAX_BACKOFF}, logging once on outage entry, once on initial gap detection,
- * and once on recovery while updating {@link LogUploadMetrics}. On role step-down or shutdown,
- * pending timers and queued requests are failed, the active run's thread is interrupted, and actor
- * closure waits for actual worker exit (logging a warning if exit exceeds {@code drainTimeout})
- * before closing {@code onClose}.
+ * and once on recovery while updating {@link LogUploadMetrics}. If the backup store does not expose
+ * an object store at all ({@link ObjectStoreUnsupportedException}), periodic uploads stop for good
+ * after one warning instead of retrying; on-demand requests still fail with that exception. On role
+ * step-down or shutdown, pending timers and queued requests are failed, the active run's thread is
+ * interrupted, and actor closure waits for actual worker exit (logging a warning if exit exceeds
+ * {@code drainTimeout}) before closing {@code onClose}.
  */
 public final class LogUploadService extends Actor {
 
@@ -74,6 +76,7 @@ public final class LogUploadService extends Actor {
   private @Nullable ActiveRun activeRun;
   private @Nullable ScheduledTimer nextTickTimer;
   private boolean periodicPending;
+  private boolean periodicUploadsStopped;
   private boolean gapLogged;
   private volatile boolean closing;
 
@@ -222,6 +225,10 @@ public final class LogUploadService extends Actor {
     return actor.call(() -> periodicPending);
   }
 
+  ActorFuture<Boolean> isPeriodicUploadsStopped() {
+    return actor.call(() -> periodicUploadsStopped);
+  }
+
   private void beginClosing() {
     closedOrClosing.set(true);
     closing = true;
@@ -234,7 +241,7 @@ public final class LogUploadService extends Actor {
   }
 
   private void scheduleNextTick(final Duration delay) {
-    if (closing) {
+    if (closing || periodicUploadsStopped) {
       return;
     }
     cancelNextTick();
@@ -247,7 +254,7 @@ public final class LogUploadService extends Actor {
 
   private void onPeriodicTimerFired() {
     nextTickTimer = null;
-    if (closing) {
+    if (closing || periodicUploadsStopped) {
       return;
     }
     periodicPending = true;
@@ -330,6 +337,10 @@ public final class LogUploadService extends Actor {
     if (cause instanceof CancellationException && closing) {
       return;
     }
+    if (cause instanceof ObjectStoreUnsupportedException) {
+      stopPeriodicUploads(cause);
+      return;
+    }
     periodicPending = false;
     cancelNextTick();
     metrics.recordError();
@@ -369,6 +380,15 @@ public final class LogUploadService extends Actor {
       }
     }
     scheduleNextTick(outcome.retryDelay());
+  }
+
+  private void stopPeriodicUploads(final Throwable cause) {
+    periodicPending = false;
+    cancelNextTick();
+    if (!periodicUploadsStopped) {
+      periodicUploadsStopped = true;
+      LOG.warn("Stopping periodic backup log uploads on partition {}", partitionId, cause);
+    }
   }
 
   private void cancelNextTick() {
