@@ -23,7 +23,6 @@ import io.camunda.zeebe.backup.upload.HistorySupplier;
 import io.camunda.zeebe.backup.upload.HistorySupplier.HistoryInfo;
 import io.camunda.zeebe.backup.upload.LogUploader;
 import io.camunda.zeebe.backup.upload.SnapshotArchive;
-import io.camunda.zeebe.backup.upload.SnapshotArchive.ArchivedSnapshot;
 import io.camunda.zeebe.backup.upload.SnapshotUploader;
 import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.backup.upload.UploadedPosition;
@@ -417,14 +416,15 @@ public final class StreamingBackupCoordinator {
       return cachedSnapshot.get();
     }
 
-    // Archive scan: reuse the newest complete archived snapshot preceding checkpointPosition whose
-    // log tail is completely covered by uploaded segments.
-    for (final ArchivedSnapshot candidate : snapshotArchive.listComplete(logId)) {
-      final SnapshotManifest manifest = candidate.manifest();
-      if (isEligibleManifest(manifest, historyId, checkpointPosition)
-          && snapshotCoversTail(manifest.index(), requiredIndex, segmentTail)) {
-        return manifest;
-      }
+    // Archive scan: reuse the newest complete archived snapshot preceding checkpointPosition if
+    // uploaded segments completely cover its log tail. Older snapshots have longer tails, so if
+    // the newest one's tail is not covered, neither is theirs.
+    final Optional<SnapshotManifest> newestArchived =
+        snapshotArchive.newestComplete(
+            logId, manifest -> isEligibleManifest(manifest, historyId, checkpointPosition));
+    if (newestArchived.isPresent()
+        && snapshotCoversTail(newestArchived.get().index(), requiredIndex, segmentTail)) {
+      return newestArchived.get();
     }
 
     // Without a qualifying archived snapshot, a log uploaded continuously from index 1 is a

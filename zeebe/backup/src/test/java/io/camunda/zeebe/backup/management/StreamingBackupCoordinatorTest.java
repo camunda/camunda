@@ -9,6 +9,7 @@ package io.camunda.zeebe.backup.management;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -552,13 +553,15 @@ final class StreamingBackupCoordinatorTest {
   void shouldSkipSnapshotWhoseLogTailHasGapAndSelectValidNewerSnapshot() throws Exception {
     // given - streaming enabled after legacy backup: segments start at index 100.
     // An archived snapshot at index 50 has a missing tail [51..99], while snapshot at index 110
-    // has a complete tail [111..150].
+    // has a complete tail [111..150]. The snapshot at index 145 is past the checkpoint.
     final var store = new InMemoryObjectStore();
-    final var archive = new SnapshotArchive(store, InstantSource.fixed(T0));
+    final var archive = spy(new SnapshotArchive(store, InstantSource.fixed(T0)));
     final var snapWithGap = createSnapshot("50-1-45-40-42", 50L, 1L, 45L, 40L, 42L);
     final var snapValid = createSnapshot("110-1-105-100-102", 110L, 1L, 105L, 100L, 102L);
+    final var snapPastCheckpoint = createSnapshot("145-1-145-145-145", 145L, 1L, 145L, 145L, 145L);
     archive.uploadIfAbsent(LOG_ID, snapWithGap, Optional.of(HISTORY_ID));
     archive.uploadIfAbsent(LOG_ID, snapValid, Optional.of(HISTORY_ID));
+    archive.uploadIfAbsent(LOG_ID, snapPastCheckpoint, Optional.of(HISTORY_ID));
     store.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
     putApplicationSegment(store, 100L, 150L, 100L);
 
@@ -590,8 +593,10 @@ final class StreamingBackupCoordinatorTest {
                     CheckpointType.MANUAL_BACKUP))
             .join();
 
-    // then - picks valid snapshot 110 instead of broken snapshot 50
+    // then - picks valid snapshot 110 instead of broken snapshot 50, reading only the newest
+    // eligible one instead of listing every archived snapshot
     assertThat(prepared.backup().descriptor().snapshotId()).contains("110-1-105-100-102");
+    verify(archive, never()).listComplete(any());
   }
 
   @Test
