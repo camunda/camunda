@@ -623,6 +623,22 @@ final class SequentialRebalanceRunnerTest {
   }
 
   @Test
+  void shouldCompleteAtOnceWhenTheDesiredLeaderMayNotCampaign() {
+    // given
+    leaders.computeIfAbsent(GROUP, ignored -> new HashMap<>()).put(1, MEMBER_1);
+    final var rebalance = start(groupConfiguration(GROUP, Map.of(MEMBER_1, 1, MEMBER_2, 2)));
+    transfers.accept();
+
+    // when - no late takeover to wait for, the desired leader keeps refusing until it restarts
+    transfers.report(LeadershipTransferResult.CAMPAIGNING_DISALLOWED);
+
+    // then
+    assertThat(rebalance.partition(0).progress()).isEqualTo(PartitionRebalanceProgress.COMPLETED);
+    assertThat(rebalance.partition(0).outcome())
+        .isEqualTo(PartitionRebalanceOutcome.CAMPAIGNING_DISALLOWED);
+  }
+
+  @Test
   void
       shouldRecordTransferredWhenTheDesiredLeaderAppearsWithinTheElectionTimeoutAfterTimeoutNowExhaustion() {
     // given

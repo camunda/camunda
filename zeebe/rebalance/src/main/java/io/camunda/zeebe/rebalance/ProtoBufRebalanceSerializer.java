@@ -313,6 +313,7 @@ public final class ProtoBufRebalanceSerializer implements RebalanceRequestsSeria
       case REPLICATION_TIMED_OUT -> Rebalance.PartitionRebalance.Outcome.REPLICATION_TIMED_OUT;
       case TIMEOUT_NOW_EXHAUSTED -> Rebalance.PartitionRebalance.Outcome.TIMEOUT_NOW_EXHAUSTED;
       case LEADER_CHANGED -> Rebalance.PartitionRebalance.Outcome.LEADER_CHANGED;
+      case CAMPAIGNING_DISALLOWED -> Rebalance.PartitionRebalance.Outcome.CAMPAIGNING_DISALLOWED;
       case NO_LEADER -> Rebalance.PartitionRebalance.Outcome.NO_LEADER;
       case NO_RESPONSE -> Rebalance.PartitionRebalance.Outcome.NO_RESPONSE;
       case CANCELLED -> Rebalance.PartitionRebalance.Outcome.CANCELLED;
@@ -342,6 +343,7 @@ public final class ProtoBufRebalanceSerializer implements RebalanceRequestsSeria
       case REPLICATION_TIMED_OUT -> PartitionRebalanceOutcome.REPLICATION_TIMED_OUT;
       case TIMEOUT_NOW_EXHAUSTED -> PartitionRebalanceOutcome.TIMEOUT_NOW_EXHAUSTED;
       case LEADER_CHANGED -> PartitionRebalanceOutcome.LEADER_CHANGED;
+      case CAMPAIGNING_DISALLOWED -> PartitionRebalanceOutcome.CAMPAIGNING_DISALLOWED;
       case NO_LEADER -> PartitionRebalanceOutcome.NO_LEADER;
       case NO_RESPONSE -> PartitionRebalanceOutcome.NO_RESPONSE;
       case CANCELLED -> PartitionRebalanceOutcome.CANCELLED;

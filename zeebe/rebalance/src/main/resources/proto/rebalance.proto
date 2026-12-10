@@ -117,6 +117,7 @@ message PartitionRebalance {
     CANCELLED = 18;
     PHYSICAL_TENANT_DISABLED = 19;
     PHYSICAL_TENANT_RECOVERING = 20;
+    CAMPAIGNING_DISALLOWED = 21;
   }
 
   // The partition group the partition belongs to; partition ids are unique only within a group.

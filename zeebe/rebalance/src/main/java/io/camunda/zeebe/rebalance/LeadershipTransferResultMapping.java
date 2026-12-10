@@ -35,6 +35,7 @@ final class LeadershipTransferResultMapping {
       case REPLICATION_TIMED_OUT -> PartitionRebalanceOutcome.REPLICATION_TIMED_OUT;
       case TIMEOUT_NOW_EXHAUSTED -> PartitionRebalanceOutcome.TIMEOUT_NOW_EXHAUSTED;
       case LEADER_CHANGED -> PartitionRebalanceOutcome.LEADER_CHANGED;
+      case CAMPAIGNING_DISALLOWED -> PartitionRebalanceOutcome.CAMPAIGNING_DISALLOWED;
     };
   }
 }

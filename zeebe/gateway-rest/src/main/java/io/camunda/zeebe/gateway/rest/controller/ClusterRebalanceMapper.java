@@ -144,6 +144,8 @@ final class ClusterRebalanceMapper {
       case TIMEOUT_NOW_EXHAUSTED ->
           ClusterRebalanceOperationPartition.ResultEnum.TIMEOUT_NOW_EXHAUSTED;
       case LEADER_CHANGED -> ClusterRebalanceOperationPartition.ResultEnum.LEADER_CHANGED;
+      case CAMPAIGNING_DISALLOWED ->
+          ClusterRebalanceOperationPartition.ResultEnum.CAMPAIGNING_DISALLOWED;
       case NO_LEADER -> ClusterRebalanceOperationPartition.ResultEnum.NO_LEADER;
       case NO_RESPONSE -> ClusterRebalanceOperationPartition.ResultEnum.NO_RESPONSE;
       case CANCELLED -> ClusterRebalanceOperationPartition.ResultEnum.CANCELLED;
