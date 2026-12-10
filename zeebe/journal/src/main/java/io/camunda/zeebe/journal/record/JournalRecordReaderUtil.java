@@ -12,25 +12,29 @@ import io.camunda.zeebe.journal.JournalException.InvalidIndex;
 import io.camunda.zeebe.journal.JournalRecord;
 import io.camunda.zeebe.journal.util.ChecksumGenerator;
 import java.nio.ByteBuffer;
-import java.util.function.IntConsumer;
 import org.agrona.concurrent.UnsafeBuffer;
-import org.jspecify.annotations.Nullable;
 
 /** Common methods used by SegmentWriter and SegmentReader to read records from a buffer. */
 public final class JournalRecordReaderUtil {
 
   private final JournalRecordSerializer serializer;
   private final ChecksumGenerator checksumGenerator = new ChecksumGenerator();
-  private int readPacerChunkBytes;
-  private @Nullable IntConsumer readPacer;
 
   public JournalRecordReaderUtil(final JournalRecordSerializer serializer) {
     this.serializer = serializer;
   }
 
-  public void setReadPacer(final int chunkSizeBytes, final @Nullable IntConsumer beforeChunkRead) {
-    readPacerChunkBytes = chunkSizeBytes;
-    readPacer = beforeChunkRead;
+  /**
+   * Returns the payload length stored in the metadata of the record at {@code position}, without
+   * reading the payload or moving {@code buffer}. Returns 0 if the metadata does not fit before the
+   * buffer's limit.
+   */
+  public int peekPayloadLength(final ByteBuffer buffer, final int position) {
+    if (position + serializer.getMetadataLength() > buffer.limit()) {
+      return 0;
+    }
+    final var metadataBuffer = new UnsafeBuffer(buffer, position, buffer.limit() - position);
+    return serializer.readMetadata(metadataBuffer, 0).length();
   }
 
   /**
@@ -65,22 +69,9 @@ public final class JournalRecordReaderUtil {
               buffer.position(), metadata));
     }
 
-    // verify checksum (pacing payload page faults in bounded chunks when a read pacer is active)
-    final long checksum;
-    try {
-      checksum =
-          readPacer != null && readPacerChunkBytes > 0
-              ? checksumGenerator.compute(
-                  buffer,
-                  startPosition + metadataLength,
-                  recordLength,
-                  readPacerChunkBytes,
-                  readPacer)
-              : checksumGenerator.compute(buffer, startPosition + metadataLength, recordLength);
-    } catch (final RuntimeException e) {
-      buffer.reset();
-      throw e;
-    }
+    // verify checksum
+    final long checksum =
+        checksumGenerator.compute(buffer, startPosition + metadataLength, recordLength);
 
     if (checksum != metadata.checksum()) {
       buffer.reset();

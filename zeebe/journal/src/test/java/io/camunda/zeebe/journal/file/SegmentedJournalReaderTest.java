@@ -22,6 +22,12 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.agrona.CloseHelper;
 import org.agrona.DirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
@@ -324,6 +330,59 @@ class SegmentedJournalReaderTest {
 
     // then
     assertThat(bytes).isZero();
+  }
+
+  @Test
+  void shouldPaceNextRecordPayloadInChunksBeforeReadingIt() {
+    // given
+    journal.append(1, recordDataWriter);
+    final List<Integer> chunks = new ArrayList<>();
+    reader.setReadPacer(3, chunks::add);
+
+    // when
+    final var record = reader.next();
+
+    // then
+    assertThat(record.index()).isOne();
+    assertThat(chunks).isNotEmpty().allSatisfy(chunk -> assertThat(chunk).isBetween(1, 3));
+    assertThat(chunks.stream().mapToInt(Integer::intValue).sum())
+        .isEqualTo(getSerializedSize(data) - new SBESerializer().getMetadataLength());
+  }
+
+  @Test
+  void shouldNotBlockCompactionWhileReadPacerWaits() throws InterruptedException {
+    // given - a reader in the second segment whose pacer blocks until released
+    for (int i = 1; i <= ENTRIES_PER_SEGMENT * 2; i++) {
+      journal.append(i, recordDataWriter);
+    }
+    final long readIndex = ENTRIES_PER_SEGMENT + 1;
+    reader.seek(readIndex);
+    final var pacerEntered = new CountDownLatch(1);
+    final var releasePacer = new CountDownLatch(1);
+    reader.setReadPacer(
+        1024,
+        bytes -> {
+          pacerEntered.countDown();
+          try {
+            releasePacer.await();
+          } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+          }
+        });
+    final var read = CompletableFuture.supplyAsync(() -> reader.next().index());
+
+    try {
+      assertThat(pacerEntered.await(10, TimeUnit.SECONDS)).isTrue();
+
+      // when - compaction takes the journal's write lock while the pacer waits
+      final var compacted = CompletableFuture.supplyAsync(() -> journal.deleteUntil(readIndex));
+
+      // then
+      assertThat(compacted).succeedsWithin(Duration.ofSeconds(5)).isEqualTo(true);
+    } finally {
+      releasePacer.countDown();
+    }
+    assertThat(read).succeedsWithin(Duration.ofSeconds(5)).isEqualTo(readIndex);
   }
 
   private int getSerializedSize(final DirectBuffer data) {

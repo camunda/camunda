@@ -76,11 +76,37 @@ class SegmentedJournalReader implements JournalReader {
 
   @Override
   public JournalRecord next() {
+    final var pacer = readPacer;
+    if (pacer != null) {
+      paceNextRecord(pacer);
+    }
     final var stamp = journal.acquireReadlock();
     try {
       return unsafeNext();
     } finally {
       journal.releaseReadlock(stamp);
+    }
+  }
+
+  /**
+   * Charges the next record's payload to the read pacer before reading it. The pacer may block, so
+   * it runs without the journal's read lock: a writer waiting for the lock, such as compaction on
+   * the Raft thread, would otherwise wait for the pacer too. The record may change before it is
+   * read, e.g. by a truncation, in which case the charge is only an estimate.
+   */
+  private void paceNextRecord(final IntConsumer pacer) {
+    final int payloadLength;
+    final var stamp = journal.acquireReadlock();
+    try {
+      payloadLength = unsafeHasNext() ? currentReader.peekNextPayloadLength() : 0;
+    } finally {
+      journal.releaseReadlock(stamp);
+    }
+    int paced = 0;
+    while (paced < payloadLength) {
+      final int chunk = Math.min(readPacerChunkBytes, payloadLength - paced);
+      pacer.accept(chunk);
+      paced += chunk;
     }
   }
 
@@ -239,8 +265,7 @@ class SegmentedJournalReader implements JournalReader {
   @Override
   public void setReadPacer(final int chunkSizeBytes, final @Nullable IntConsumer beforeChunkRead) {
     readPacerChunkBytes = chunkSizeBytes;
-    readPacer = beforeChunkRead;
-    currentReader.setReadPacer(chunkSizeBytes, beforeChunkRead);
+    readPacer = chunkSizeBytes > 0 ? beforeChunkRead : null;
   }
 
   /**
@@ -381,8 +406,5 @@ class SegmentedJournalReader implements JournalReader {
     currentReader.close();
     currentSegment = nextSegment;
     currentReader = currentSegment.createReader();
-    if (readPacer != null) {
-      currentReader.setReadPacer(readPacerChunkBytes, readPacer);
-    }
   }
 }

@@ -137,8 +137,10 @@ public interface JournalReader extends Iterator<JournalRecord>, AutoCloseable {
   }
 
   /**
-   * Installs an optional pacer invoked in chunks of at most {@code chunkSizeBytes} immediately
-   * before reading record payload bytes from disk. Pass {@code null} to disable pacing.
+   * Installs an optional pacer invoked before each record is read, with the record's payload length
+   * split into chunks of at most {@code chunkSizeBytes}. The pacer may block: it never runs while
+   * the reader holds a journal lock. Pass {@code null} or a non-positive {@code chunkSizeBytes} to
+   * disable pacing.
    */
   default void setReadPacer(
       final int chunkSizeBytes, final @Nullable IntConsumer beforeChunkRead) {}
