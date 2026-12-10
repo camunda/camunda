@@ -1303,6 +1303,37 @@ final class StreamingBackupCoordinatorTest {
   }
 
   @Test
+  void shouldNotClaimContinuityWhenRaftEntriesBetweenAdjacentPositionsAreMissing()
+      throws Exception {
+    // given - the previous checkpoint is the record at index 50; indices 51..55 held only
+    // non-application entries and are missing, so the next uploaded record position is adjacent
+    final var store = new InMemoryObjectStore();
+    final var archive = new SnapshotArchive(store, InstantSource.fixed(T0));
+    store.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    putApplicationSegment(store, 1L, 50L, 1L);
+    putApplicationSegment(store, 56L, 120L, 51L);
+    archive.uploadIfAbsent(
+        LOG_ID, createSnapshot("80-1-75-70-72", 80L, 1L, 75L, 70L, 72L), Optional.of(HISTORY_ID));
+    final var coordinator =
+        coordinator(
+            store,
+            archive,
+            mock(PersistedSnapshotStore.class),
+            UploadedPosition.of(HISTORY_ID.toString(), 120L, 115L, true),
+            110L);
+
+    // when
+    final PreparedBackup prepared =
+        coordinator
+            .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 2L), descriptor(50L, 100L))
+            .join();
+
+    // then
+    assertThat(prepared.backup().descriptor().snapshotId()).contains("80-1-75-70-72");
+    assertThat(prepared.contiguous()).isFalse();
+  }
+
+  @Test
   void shouldCoverTailThroughLaterEndingRollupThatStartsEarlier() throws Exception {
     // given - the segment ending right after the required index starts after the snapshot, but a
     // rollup ending later covers the whole tail

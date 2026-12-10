@@ -615,16 +615,17 @@ public final class StreamingBackupCoordinator {
     }
 
     // First backup on this leader (e.g. after failover) or after an earlier log-upload gap:
-    // inspect the proven gap-free suffix ending at requiredIndex back to previousBackupPosition + 1
-    // so both contiguity (even after a prior gap was already isolated by an earlier backup) and
-    // intervening replication dependencies are determined from object-store ground truth.
-    final long requiredNextPosition = previousBackupPosition + 1L;
-    segmentTail.extendUntilPositionOrBeginning(standaloneStartIndex, requiredNextPosition);
+    // inspect the proven gap-free suffix ending at requiredIndex back to the previous checkpoint
+    // record so both contiguity (even after a prior gap was already isolated by an earlier backup)
+    // and intervening replication dependencies are determined from object-store ground truth. The
+    // suffix must contain that record itself: a suffix starting right at the next record position
+    // could still miss non-application Raft entries written between the two records.
+    segmentTail.extendUntilPositionOrBeginning(standaloneStartIndex, previousBackupPosition);
 
     final OptionalLong earliestCoveredPos = segmentTail.earliestCoveredPosition();
     final boolean contiguous;
     if (earliestCoveredPos.isPresent()) {
-      contiguous = earliestCoveredPos.getAsLong() <= requiredNextPosition;
+      contiguous = earliestCoveredPos.getAsLong() <= previousBackupPosition;
     } else {
       // Only non-application entries exist in the segment chain (no record positions in footers).
       contiguous = uploaderContiguous && segmentTail.coversFrom(1L);
