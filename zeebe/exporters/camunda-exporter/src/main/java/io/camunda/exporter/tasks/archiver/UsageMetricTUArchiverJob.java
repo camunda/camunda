@@ -8,10 +8,9 @@
 package io.camunda.exporter.tasks.archiver;
 
 import io.camunda.exporter.metrics.CamundaExporterMetrics;
+import io.camunda.exporter.tasks.util.FilterByKeysQuery;
 import io.camunda.webapps.schema.descriptors.IndexTemplateDescriptor;
 import io.camunda.webapps.schema.descriptors.template.UsageMetricTUTemplate;
-import java.util.List;
-import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import org.slf4j.Logger;
@@ -52,9 +51,9 @@ public class UsageMetricTUArchiverJob extends ArchiverJob<ArchiveBatch.BasicArch
   }
 
   @Override
-  protected Map<String, List<String>> createIdsByFieldMap(
+  protected FilterByKeysQuery<String> createFilterForBatch(
       final IndexTemplateDescriptor templateDescriptor,
       final ArchiveBatch.BasicArchiveBatch batch) {
-    return Map.of(UsageMetricTUTemplate.ID, batch.ids());
+    return FilterByKeysQuery.of(UsageMetricTUTemplate.ID, batch.ids());
   }
 }

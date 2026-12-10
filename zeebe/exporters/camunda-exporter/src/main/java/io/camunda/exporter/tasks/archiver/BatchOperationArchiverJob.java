@@ -9,13 +9,13 @@ package io.camunda.exporter.tasks.archiver;
 
 import io.camunda.exporter.metrics.CamundaExporterMetrics;
 import io.camunda.exporter.tasks.archiver.ArchiveBatch.BasicArchiveBatch;
+import io.camunda.exporter.tasks.util.FilterByKeysQuery;
 import io.camunda.webapps.schema.descriptors.BatchOperationDependant;
 import io.camunda.webapps.schema.descriptors.IndexTemplateDescriptor;
 import io.camunda.webapps.schema.descriptors.template.BatchOperationTemplate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import org.apache.commons.lang3.StringUtils;
@@ -72,7 +72,7 @@ public class BatchOperationArchiverJob extends ArchiverJob<ArchiveBatch.BasicArc
   }
 
   @Override
-  protected Map<String, List<String>> createIdsByFieldMap(
+  protected FilterByKeysQuery<String> createFilterForBatch(
       final IndexTemplateDescriptor templateDescriptor, final BasicArchiveBatch batch) {
     final String field;
     final List<String> ids;
@@ -97,7 +97,7 @@ public class BatchOperationArchiverJob extends ArchiverJob<ArchiveBatch.BasicArc
         throw new IllegalArgumentException(
             "Unsupported template descriptor: " + templateDescriptor.getClass().getName());
     }
-    return Map.of(field, ids);
+    return FilterByKeysQuery.of(field, ids);
   }
 
   private CompletableFuture<Void> archiveBatchDependants(final BasicArchiveBatch batch) {

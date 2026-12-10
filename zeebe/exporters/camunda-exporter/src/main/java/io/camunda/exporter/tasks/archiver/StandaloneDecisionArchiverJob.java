@@ -9,12 +9,12 @@ package io.camunda.exporter.tasks.archiver;
 
 import io.camunda.exporter.metrics.CamundaExporterMetrics;
 import io.camunda.exporter.tasks.archiver.ArchiveBatch.BasicArchiveBatch;
+import io.camunda.exporter.tasks.util.FilterByKeysQuery;
 import io.camunda.webapps.schema.descriptors.DecisionInstanceDependant;
 import io.camunda.webapps.schema.descriptors.IndexTemplateDescriptor;
 import io.camunda.webapps.schema.descriptors.template.DecisionInstanceTemplate;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import org.slf4j.Logger;
@@ -77,12 +77,12 @@ public class StandaloneDecisionArchiverJob extends ArchiverJob<BasicArchiveBatch
   }
 
   @Override
-  protected Map<String, List<String>> createIdsByFieldMap(
+  protected FilterByKeysQuery<String> createFilterForBatch(
       final IndexTemplateDescriptor templateDescriptor, final BasicArchiveBatch batch) {
     if (templateDescriptor instanceof DecisionInstanceTemplate) {
-      return Map.of(DecisionInstanceTemplate.ID, batch.ids());
+      return FilterByKeysQuery.of(DecisionInstanceTemplate.ID, batch.ids());
     } else if (templateDescriptor instanceof final DecisionInstanceDependant did) {
-      return Map.of(did.getDecisionDependantField(), batch.ids());
+      return FilterByKeysQuery.of(did.getDecisionDependantField(), batch.ids());
     }
     throw new IllegalArgumentException(
         "Unsupported template descriptor: " + templateDescriptor.getClass().getName());
