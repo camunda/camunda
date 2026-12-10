@@ -26,6 +26,7 @@ import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
 import io.camunda.zeebe.backup.common.BackupMetadata;
 import io.camunda.zeebe.backup.common.BackupMetadata.CheckpointEntry;
 import io.camunda.zeebe.backup.common.BackupMetadata.RangeEntry;
+import io.camunda.zeebe.backup.management.BackupConfirmationRecorder;
 import io.camunda.zeebe.backup.management.BackupService;
 import io.camunda.zeebe.backup.management.StreamingBackupCoordinator;
 import io.camunda.zeebe.backup.management.StreamingBackupSupport;
@@ -40,6 +41,7 @@ import io.camunda.zeebe.backup.upload.SnapshotArchive;
 import io.camunda.zeebe.backup.upload.SnapshotUploadMetrics;
 import io.camunda.zeebe.backup.upload.SnapshotUploadPolicy;
 import io.camunda.zeebe.backup.upload.SnapshotUploader;
+import io.camunda.zeebe.backup.upload.UploadGapException;
 import io.camunda.zeebe.backup.upload.UploadedPosition;
 import io.camunda.zeebe.dynamic.config.api.ClusterConfigurationManagementRequest.RestoreParameters;
 import io.camunda.zeebe.dynamic.config.api.ClusterConfigurationManagementRequest.RestoreRequest;
@@ -48,16 +50,15 @@ import io.camunda.zeebe.dynamic.config.state.PartitionRestore;
 import io.camunda.zeebe.journal.CheckedJournalException.FlushException;
 import io.camunda.zeebe.journal.JournalMetaStore;
 import io.camunda.zeebe.journal.file.SegmentedJournal;
-import io.camunda.zeebe.logstreams.log.LogStreamWriter.WriteFailure;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import io.camunda.zeebe.restore.PartitionRestoreService.BackupValidator;
+import io.camunda.zeebe.restore.RestoreFailure.Reason;
 import io.camunda.zeebe.restore.validation.RestoreValidator;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.scheduler.testing.ControlledActorSchedulerExtension;
 import io.camunda.zeebe.snapshots.SnapshotFilesInfo;
 import io.camunda.zeebe.snapshots.impl.FileBasedSnapshotStore;
-import io.camunda.zeebe.util.Either;
 import io.camunda.zeebe.util.FileUtil;
 import io.camunda.zeebe.util.buffer.DirectBufferWriter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -68,6 +69,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HexFormat;
@@ -90,6 +92,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Assume;
 import net.jqwik.api.Combinators;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
@@ -267,6 +270,40 @@ final class BackupRestoreRoundTripPropertyTest {
     }
   }
 
+  /**
+   * A history the property does not generate: the latest backup was deleted after compaction
+   * removed the checkpoint record of the backup before it, so log uploads would start at a record
+   * the journal no longer holds. The uploader rejects the gap rather than upload a log that does
+   * not continue that backup.
+   */
+  @Example
+  void shouldRejectLogUploadsStartingAtACompactedBackup() throws Exception {
+    try (final var partition = new BackedUpPartition()) {
+      // given - backup 1, a few segments of entries, backup 2, then a snapshot before backup 2
+      final var entries = new int[60];
+      Arrays.fill(entries, 3);
+      List.of(
+              append(2),
+              backup(),
+              append(entries),
+              backup(),
+              snapshot(0),
+              compact(),
+              new DeleteBackup(1))
+          .forEach(partition::apply);
+      assertThat(partition.backups())
+          .extracting(CheckpointRecord::checkpointId)
+          .containsExactly(1L);
+      assertThat(partition.holdsLatestBackupCheckpoint()).isFalse();
+
+      // when
+      partition.startLogUploads();
+
+      // then
+      assertThatThrownBy(() -> partition.apply(uploadLog())).isInstanceOf(UploadGapException.class);
+    }
+  }
+
   @Example
   void shouldRestoreEntriesWithoutRecordsBetweenBackups() throws Exception {
     try (final var partition = new BackedUpPartition()) {
@@ -344,10 +381,10 @@ final class BackupRestoreRoundTripPropertyTest {
   /**
    * Restores every chain of backups the backup metadata of a layout considers restorable, and
    * resolves every checkpoint as a time range from and to its timestamp in both layouts, restoring
-   * what it resolves to unless that was restored already. A checkpoint the legacy layout resolves
-   * is resolved alike in the streaming layout. A marker after the last backup is only resolved in
-   * the streaming layout, and restored unless its uploaded log does not continue that backup; then
-   * the restore fails rather than leave a gap.
+   * what it resolves to unless that was restored already. Every backup resolves in both layouts. A
+   * checkpoint the legacy layout resolves is resolved alike in the streaming layout. A marker after
+   * the last backup is only resolved in the streaming layout, and restored unless its uploaded log
+   * does not continue that backup; then the restore fails rather than leave a gap.
    */
   private static void assertEveryRestorePointRestores(final BackedUpPartition partition) {
     final var restored = new EnumMap<Layout, Set<PartitionRestore>>(Layout.class);
@@ -364,6 +401,11 @@ final class BackupRestoreRoundTripPropertyTest {
     for (final var checkpoint : partition.checkpoints()) {
       final var legacy = partition.resolveTimeRange(Layout.LEGACY, checkpoint);
       final var streaming = partition.resolveTimeRange(Layout.STREAMING, checkpoint);
+      if (checkpoint.isBackup()) {
+        // a backup restores on its own, so a time range at it always resolves
+        assertThat(legacy).describedAs("legacy resolution of %s", checkpoint).isPresent();
+        assertThat(streaming).describedAs("streaming resolution of %s", checkpoint).isPresent();
+      }
       if (partition.isMarkerAfterTheLastBackup(checkpoint)) {
         final var lastBackup = partition.backups().getLast();
         Statistics.label("time ranges")
@@ -523,22 +565,29 @@ final class BackupRestoreRoundTripPropertyTest {
 
   /**
    * The operations applied to the partition, which starts uploading its log before the operation at
-   * {@code logUploadsStartAt}, or after the last one.
+   * {@code logUploadsStartAt}, or after the last one. Only histories in which the partition still
+   * holds the latest backup's checkpoint record then are generated, as the uploaded log starts at
+   * it (see {@link #shouldRejectLogUploadsStartingAtACompactedBackup()}).
    */
   record History(int logUploadsStartAt, List<Operation> operations) {
 
     void applyTo(final BackedUpPartition partition) {
       for (int i = 0; i < operations.size(); i++) {
         if (i == logUploadsStartAt) {
-          partition.startLogUploads();
+          startLogUploads(partition);
         }
         partition.apply(operations.get(i));
       }
       if (logUploadsStartAt == operations.size()) {
-        partition.startLogUploads();
+        startLogUploads(partition);
       }
       // the periodic upload holds the log up to the end before the partition is lost
       partition.apply(uploadLog());
+    }
+
+    private static void startLogUploads(final BackedUpPartition partition) {
+      Assume.that(partition.holdsLatestBackupCheckpoint());
+      partition.startLogUploads();
     }
   }
 
@@ -658,6 +707,8 @@ final class BackupRestoreRoundTripPropertyTest {
     private final InMemoryObjectStore objectStore = new InMemoryObjectStore();
     private final Map<Layout, TestRestorableBackupStore> backupStores = new EnumMap<>(Layout.class);
     private final Map<Layout, BackupService> backupServices = new EnumMap<>(Layout.class);
+    private final Map<Layout, BackupConfirmationRecorder> confirmations =
+        new EnumMap<>(Layout.class);
     private final Map<Layout, BackupMetadataModel> metadata = new EnumMap<>(Layout.class);
     private final Path root;
     private final Path dataDirectory;
@@ -708,6 +759,7 @@ final class BackupRestoreRoundTripPropertyTest {
           if (layout == Layout.STREAMING) {
             backupStore.objectStore = objectStore;
           }
+          final var confirmationRecorder = new BackupConfirmationRecorder();
           final var backupService =
               new BackupService(
                   BrokerMemberId.from(NODE_ID),
@@ -717,13 +769,14 @@ final class BackupRestoreRoundTripPropertyTest {
                   dataDirectory,
                   index -> CompletableFuture.completedFuture(journal.getTailSegments(index)),
                   meterRegistry,
-                  (context, entries, source) -> Either.left(WriteFailure.CLOSED),
+                  confirmationRecorder,
                   null,
                   null,
                   streamingSupport);
           await(scheduler.submitActor(backupService));
           backupStores.put(layout, backupStore);
           backupServices.put(layout, backupService);
+          confirmations.put(layout, confirmationRecorder);
           metadata.put(layout, new BackupMetadataModel(PARTITION_ID));
         }
       } catch (final Exception e) {
@@ -805,6 +858,15 @@ final class BackupRestoreRoundTripPropertyTest {
       } catch (final IOException e) {
         throw new UncheckedIOException(e);
       }
+    }
+
+    /**
+     * Whether the journal still holds the checkpoint record of the latest backup, at which log
+     * uploads start, or there is no backup yet.
+     */
+    boolean holdsLatestBackupCheckpoint() {
+      final var backups = backups();
+      return backups.isEmpty() || backups.getLast().index() >= journal.getFirstIndex();
     }
 
     /**
@@ -918,7 +980,8 @@ final class BackupRestoreRoundTripPropertyTest {
 
     /**
      * Resolves a time range from and to the checkpoint's timestamp as the restore of a cluster
-     * without secondary storage does, or empty if the restore validation rejects it.
+     * without secondary storage does, or empty if the backups do not cover it. Any other failure
+     * fails the property, as the generated backups are consistent and the store is reachable.
      */
     Optional<PartitionRestore> resolveTimeRange(
         final Layout layout, final CheckpointRecord checkpoint) {
@@ -933,11 +996,13 @@ final class BackupRestoreRoundTripPropertyTest {
                           new RestoreParameters(List.of(), time, time), "none", true),
                       false));
       if (result.isLeft()) {
-        if (result.getLeft() instanceof RestoreFailure) {
+        if (result.getLeft() instanceof final RestoreFailure failure
+            && failure.reason() == Reason.RESTORE_POINT_UNAVAILABLE) {
           return Optional.empty();
         }
         throw new AssertionError(
-            "Expected the %s layout to resolve or reject %s".formatted(layout, checkpoint),
+            "Expected the %s layout to resolve %s or find it unavailable"
+                .formatted(layout, checkpoint),
             result.getLeft());
       }
       return Optional.of(result.get().partitions().get(PARTITION_ID));
@@ -1064,29 +1129,44 @@ final class BackupRestoreRoundTripPropertyTest {
               position,
               firstLogPosition,
               snapshotId == null ? null : snapshotIndexes.get(snapshotId));
-      metadata
-          .get(Layout.LEGACY)
-          .record(
-              new CheckpointEntry(
-                  checkpointId,
-                  position,
-                  timestamp,
-                  CheckpointType.SCHEDULED_BACKUP,
-                  OptionalLong.of(firstLogPosition)));
       final var streamed = streaming.descriptor().historyId().isPresent();
-      metadata
-          .get(Layout.STREAMING)
-          .record(
-              new CheckpointEntry(
-                  checkpointId,
-                  position,
-                  timestamp,
-                  CheckpointType.SCHEDULED_BACKUP,
-                  streaming.descriptor().firstLogPosition(),
-                  streamed
-                      ? Optional.of(previous != null && uploadedLogContinues(previous))
-                      : Optional.empty()));
+      recordConfirmedBackup(Layout.LEGACY, position, timestamp, false);
+      recordConfirmedBackup(
+          Layout.STREAMING,
+          position,
+          timestamp,
+          streamed && previous != null && uploadedLogContinues(previous));
       checkpoints.add(record);
+    }
+
+    /**
+     * Records the backup in the layout's metadata as the checkpoint appliers do with its
+     * confirmation: it is explicitly contiguous if it was verified to continue the latest backup.
+     * That must be what the test expects of the layout: a streaming backup continues the previous
+     * one if the uploaded log does, a legacy backup is never verified.
+     */
+    private void recordConfirmedBackup(
+        final Layout layout,
+        final long position,
+        final Instant timestamp,
+        final boolean expectedContiguous) {
+      final var confirmation = confirmations.get(layout).confirmation(checkpointId).orElseThrow();
+      final var model = metadata.get(layout);
+      final var contiguous =
+          model.isVerifiedContinuation(confirmation.contiguousWithBackupPosition());
+      assertThat(contiguous)
+          .describedAs(
+              "backup %d in the %s layout confirmed as continuing the backup at position %d",
+              checkpointId, layout, confirmation.contiguousWithBackupPosition())
+          .isEqualTo(expectedContiguous);
+      model.record(
+          new CheckpointEntry(
+              checkpointId,
+              position,
+              timestamp,
+              CheckpointType.SCHEDULED_BACKUP,
+              OptionalLong.of(confirmation.firstLogPosition()),
+              contiguous ? Optional.of(true) : Optional.empty()));
     }
 
     private Backup takeBackup(final Layout layout, final BackupDescriptor descriptor) {

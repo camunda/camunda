@@ -152,9 +152,16 @@ final class RestorePointResolverPropertyTest {
           .extracting(CheckpointEntry::checkpointId)
           .containsExactlyElementsOf(restore.backupIds());
       for (int i = 1; i < backups.size(); i++) {
-        assertThat(backups.get(i).getFirstLogPositionOrDefault())
-            .describedAs("first log position of backup %d", backups.get(i).checkpointId())
-            .isLessThanOrEqualTo(backups.get(i - 1).checkpointPosition() + 1);
+        assertThat(RestorePointModel.continues(backups.get(i), backups.get(i - 1)))
+            .describedAs(
+                "backup %d continues backup %d",
+                backups.get(i).checkpointId(), backups.get(i - 1).checkpointId())
+            .isTrue();
+        if (backups.get(i).getFirstLogPositionOrDefault()
+            > backups.get(i - 1).checkpointPosition() + 1) {
+          Statistics.label("restored backups")
+              .collect("explicitly contiguous past the previous checkpoint");
+        }
       }
       final var lastBackup = backups.getLast();
       if (restorePoint.checkpointId() > lastBackup.checkpointId()) {
@@ -196,7 +203,8 @@ final class RestorePointResolverPropertyTest {
                 Arbitraries.integers().between(1, 40),
                 Arbitraries.integers().between(0, 59),
                 Arbitraries.frequency(Tuple.of(5, true), Tuple.of(1, false)),
-                Arbitraries.oneOf(Arbitraries.just(0), Arbitraries.integers().between(0, 100)))
+                Arbitraries.oneOf(Arbitraries.just(0), Arbitraries.integers().between(0, 100)),
+                Arbitraries.frequency(Tuple.of(2, false), Tuple.of(1, true)))
             .as(PartitionEvent::new);
     final var checkpoint =
         Combinators.combine(
@@ -313,16 +321,26 @@ final class RestorePointResolverPropertyTest {
   /**
    * What a partition does up to a checkpoint: write some records, record the checkpoint a little
    * later than the others, and compact part of its log. A partition that misses the checkpoint, or
-   * whose backup fails, records nothing.
+   * whose backup fails, records nothing. A streaming backup is verified to continue the previous
+   * backup through the uploaded log, so its first log position, that of its own snapshot, may lie
+   * past the previous backup's checkpoint.
    */
   record PartitionEvent(
-      int recordsWritten, int secondsLate, boolean recorded, int percentCompacted) {
+      int recordsWritten,
+      int secondsLate,
+      boolean recorded,
+      int percentCompacted,
+      boolean streaming) {
 
     @Override
     public String toString() {
-      return "(%d records, %ds late, %s, %d%% compacted)"
+      return "(%d records, %ds late, %s, %d%% compacted%s)"
           .formatted(
-              recordsWritten, secondsLate, recorded ? "recorded" : "missed", percentCompacted);
+              recordsWritten,
+              secondsLate,
+              recorded ? "recorded" : "missed",
+              percentCompacted,
+              streaming ? ", streaming" : "");
     }
   }
 
@@ -415,7 +433,7 @@ final class RestorePointResolverPropertyTest {
               time.plusSeconds(event.secondsLate()),
               type,
               backup ? OptionalLong.of(firstLogPosition) : OptionalLong.empty(),
-              Optional.empty(),
+              backup && event.streaming() ? Optional.of(true) : Optional.empty(),
               backup ? OptionalInt.empty() : markerPartitionCount));
     }
 

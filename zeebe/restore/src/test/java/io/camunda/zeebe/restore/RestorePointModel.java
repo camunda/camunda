@@ -50,10 +50,11 @@ import org.jspecify.annotations.Nullable;
  *       these ranges. Without {@code to}, the latest restore point is chosen; with it, the one
  *       closest to {@code to} as the first partition recorded it, the earlier one on a tie.
  *   <li>A partition restores the backups of its log up to the first one at or after the restore
- *       point, and they have to be gap free. It starts from the first backup at or after {@code
- *       from}, but no later than the last backup at or before the restore point; without {@code
- *       from}, from the last backup at or before the exported position, else the first. With both,
- *       the starting backup has to be at or before the exported position.
+ *       point, and they have to be gap free: each one was verified to continue the previous one, or
+ *       its log starts at most one position after it. It starts from the first backup at or after
+ *       {@code from}, but no later than the last backup at or before the restore point; without
+ *       {@code from}, from the last backup at or before the exported position, else the first. With
+ *       both, the starting backup has to be at or before the exported position.
  *   <li>The restored log ends at the restore point, so it has to lie after the second to last
  *       backup, or be the only backup itself. A marker after the range's last backup is restored
  *       from that backup on, continued with the uploaded log.
@@ -188,8 +189,7 @@ final class RestorePointModel {
             .filter(backup -> backup.checkpointId() <= lastBackup.get().checkpointId())
             .toList();
     for (int i = 1; i < needed.size(); i++) {
-      if (needed.get(i).getFirstLogPositionOrDefault()
-          > needed.get(i - 1).checkpointPosition() + 1) {
+      if (!continues(needed.get(i), needed.get(i - 1))) {
         return new Rejected(
             Reason.GAP,
             "gap between backups %d and %d"
@@ -243,6 +243,16 @@ final class RestorePointModel {
     final var ids = new TreeSet<Long>();
     restored.forEach(backup -> ids.add(backup.checkpointId()));
     return new PartitionResolved(new PartitionRestore(ids, OptionalLong.of(position)));
+  }
+
+  /**
+   * Whether {@code backup} continues {@code previous} without a gap: it was verified to continue
+   * it, as a streaming backup whose first log position is its own snapshot's is, or its log starts
+   * at most one position after it.
+   */
+  static boolean continues(final CheckpointEntry backup, final CheckpointEntry previous) {
+    return backup.isExplicitlyContiguous()
+        || backup.getFirstLogPositionOrDefault() <= previous.checkpointPosition() + 1;
   }
 
   private static List<CheckpointEntry> backups(final List<CheckpointEntry> checkpoints) {
