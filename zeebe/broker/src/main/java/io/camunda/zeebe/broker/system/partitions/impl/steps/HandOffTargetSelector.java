@@ -13,7 +13,6 @@ import io.atomix.cluster.MemberId;
 import io.camunda.zeebe.protocol.impl.encoding.BrokerInfo;
 import io.camunda.zeebe.protocol.impl.record.VersionInfo;
 import java.util.Collection;
-import java.util.Comparator;
 import java.util.Optional;
 
 /**
@@ -21,11 +20,6 @@ import java.util.Optional;
  * leadership to: one that runs at least the version that wrote the record.
  */
 final class HandOffTargetSelector {
-
-  private static final Comparator<VersionInfo> VERSION_ORDER =
-      Comparator.comparingInt(VersionInfo::getMajorVersion)
-          .thenComparingInt(VersionInfo::getMinorVersion)
-          .thenComparingInt(VersionInfo::getPatchVersion);
 
   private HandOffTargetSelector() {}
 
@@ -63,6 +57,6 @@ final class HandOffTargetSelector {
     if (brokerInfo == null) {
       return false;
     }
-    return VERSION_ORDER.compare(VersionInfo.parse(brokerInfo.getVersion()), requiredVersion) >= 0;
+    return VersionInfo.parse(brokerInfo.getVersion()).compareTo(requiredVersion) >= 0;
   }
 }
