@@ -32,7 +32,7 @@ spec:
         camunda.io/purpose: load-test
       annotations:
         
-        checksum/saas-credentials: 1cd2ef3654227a4ff38f31b8828b697f210c55da37cfd505db67614436dd5800
+        checksum/saas-credentials: 5ac8503ef87ac037d4d15cd42f49cb60d4b86eda3346e582e3f5760ed3995246
     spec:
       imagePullSecrets:
         - name: harbor-registry
