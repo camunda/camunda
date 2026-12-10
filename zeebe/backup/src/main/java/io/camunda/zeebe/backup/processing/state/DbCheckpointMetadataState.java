@@ -60,13 +60,34 @@ public final class DbCheckpointMetadataState {
       final long checkpointTimestamp,
       final CheckpointType checkpointType,
       final long firstLogPosition) {
+    addBackupCheckpoint(
+        checkpointId,
+        checkpointPosition,
+        checkpointTimestamp,
+        checkpointType,
+        firstLogPosition,
+        false);
+  }
+
+  /**
+   * Adds a new checkpoint entry when a backup is created, recording whether range continuity with
+   * the preceding backup was explicitly established independently of {@code firstLogPosition}.
+   */
+  public void addBackupCheckpoint(
+      final long checkpointId,
+      final long checkpointPosition,
+      final long checkpointTimestamp,
+      final CheckpointType checkpointType,
+      final long firstLogPosition,
+      final boolean contiguous) {
     checkpointIdKey.wrapLong(checkpointId);
     metadataValue.reset();
     metadataValue
         .setCheckpointPosition(checkpointPosition)
         .setCheckpointTimestamp(checkpointTimestamp)
         .setCheckpointType(checkpointType)
-        .setFirstLogPosition(firstLogPosition);
+        .setFirstLogPosition(firstLogPosition)
+        .setContiguous(contiguous);
     checkpointsColumnFamily.insert(checkpointIdKey, metadataValue);
   }
 
@@ -93,7 +114,8 @@ public final class DbCheckpointMetadataState {
                     key.getValue(),
                     value.getCheckpointTimestamp(),
                     value.getCheckpointPosition(),
-                    value.getFirstLogPosition())));
+                    value.getFirstLogPosition(),
+                    value.isContiguous())));
     return result;
   }
 
