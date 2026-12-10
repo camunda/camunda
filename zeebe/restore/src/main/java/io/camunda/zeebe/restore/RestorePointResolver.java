@@ -537,14 +537,19 @@ public class RestorePointResolver {
                             from);
                     return;
                   }
-                  if (from != null && effectiveEnd.checkpointTimestamp().isBefore(from)) {
+                  // Backups are stamped when confirmed, markers when taken, so a marker taken while
+                  // the range's last backup was uploaded is stamped before it. Continuing the range
+                  // must not end it earlier than its last backup.
+                  final var endTimestamp =
+                      latest(endInfo.checkpointTimestamp(), effectiveEnd.checkpointTimestamp());
+                  if (from != null && endTimestamp.isBefore(from)) {
                     LOG.atInfo()
                         .addKeyValue("partition", metadata.partitionId())
                         .log(
                             "Skipping range [{}, {}] because it ends at {}, before requested time {}",
                             range.start(),
                             range.end(),
-                            effectiveEnd.checkpointTimestamp(),
+                            endTimestamp,
                             from);
                     return;
                   }
@@ -646,6 +651,11 @@ public class RestorePointResolver {
    */
   private static @Nullable Long effectiveExportedPosition(@Nullable final Long exportedPosition) {
     return exportedPosition != null && exportedPosition < 0 ? Long.valueOf(1L) : exportedPosition;
+  }
+
+  private static @NonNull Instant latest(
+      @NonNull final Instant first, @NonNull final Instant second) {
+    return first.isAfter(second) ? first : second;
   }
 
   /**
