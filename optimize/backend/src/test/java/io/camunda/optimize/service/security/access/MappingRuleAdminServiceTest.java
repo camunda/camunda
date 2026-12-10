@@ -79,6 +79,24 @@ class MappingRuleAdminServiceTest {
   }
 
   @Test
+  void shouldNotInheritTheMembershipsLeftBehindByADeletedMappingRuleWithTheSameId() {
+    // given memberships that outlived their mapping rule, as ones racing its deletion can
+    service.createMappingRule(new MappingRuleDto("mr", "groups", "ops", "Ops"));
+    roles.upsert(new RoleDto("ops", "Ops", null));
+    roles.addMember("ops", new RoleMemberDto(EntityType.MAPPING_RULE, "mr"));
+    groups.upsert(new GroupDto("devs", "Devs", null));
+    groups.addMember("devs", new GroupMemberDto(EntityType.MAPPING_RULE, "mr"));
+    mappingRules.delete("mr");
+
+    // when
+    service.createMappingRule(new MappingRuleDto("mr", "groups", "ops", "Ops"));
+
+    // then
+    assertThat(roles.getMembers("ops")).isEmpty();
+    assertThat(groups.getMembers("devs")).isEmpty();
+  }
+
+  @Test
   void shouldKeepTheGrantsOfAnExistingMappingRuleWhenCreatingItAgain() {
     // given
     service.createMappingRule(new MappingRuleDto("mr", "groups", "ops", "Ops"));

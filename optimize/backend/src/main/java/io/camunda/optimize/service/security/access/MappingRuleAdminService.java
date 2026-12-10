@@ -71,9 +71,9 @@ public class MappingRuleAdminService {
       throw new OptimizeConflictException(
           "Mapping rule '" + mappingRule.mappingRuleId() + "' already exists");
     }
-    // a grant racing a delete of this id can outlive it; a new mapping rule must not inherit it
     authorizationAdminService.deleteAllOf(
         AuthorizationOwnerType.MAPPING_RULE, mappingRule.mappingRuleId());
+    removeMemberships(mappingRule.mappingRuleId());
     if (!mappingRuleRepository.insertIfAbsent(mappingRule)) {
       throw new OptimizeConflictException(
           "Mapping rule '" + mappingRule.mappingRuleId() + "' already exists");
@@ -89,6 +89,11 @@ public class MappingRuleAdminService {
     getMappingRule(mappingRuleId);
     adminHolders.requireOtherHolderWhenDeleting(EntityType.MAPPING_RULE, mappingRuleId);
     authorizationAdminService.deleteAllOf(AuthorizationOwnerType.MAPPING_RULE, mappingRuleId);
+    removeMemberships(mappingRuleId);
+    mappingRuleRepository.delete(mappingRuleId);
+  }
+
+  private void removeMemberships(final String mappingRuleId) {
     roleRepository
         .getRoleIdsOfMembers(EntityType.MAPPING_RULE, List.of(mappingRuleId))
         .forEach(
@@ -101,7 +106,6 @@ public class MappingRuleAdminService {
             groupId ->
                 groupRepository.removeMember(
                     groupId, new GroupMemberDto(EntityType.MAPPING_RULE, mappingRuleId)));
-    mappingRuleRepository.delete(mappingRuleId);
   }
 
   private static void requireNotBlank(final String value, final String field) {
