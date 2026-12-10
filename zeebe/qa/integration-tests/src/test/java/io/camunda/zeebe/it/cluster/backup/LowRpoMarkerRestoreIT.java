@@ -87,7 +87,7 @@ final class LowRpoMarkerRestoreIT {
         broker, backupDir, PARTITION_COUNT, history.from(), history.marker().checkpointTimestamp());
 
     // then
-    assertOnlyInstancesRestored(broker, history.createdUntilMarker());
+    assertOnlyInstancesRestored(broker, history.createdUntilMarker(), history.createdAfterMarker());
   }
 
   @Test
@@ -120,7 +120,7 @@ final class LowRpoMarkerRestoreIT {
                     .allMatch(state -> state == PartitionStateCode.ACTIVE));
 
     // then
-    assertOnlyInstancesRestored(broker, history.createdUntilMarker());
+    assertOnlyInstancesRestored(broker, history.createdUntilMarker(), history.createdAfterMarker());
   }
 
   /**
@@ -132,6 +132,7 @@ final class LowRpoMarkerRestoreIT {
     final List<Long> createdUntilMarker = new ArrayList<>();
     final Instant from;
     final CheckpointEntry marker;
+    final List<Long> createdAfterMarker;
     try (final var client = broker.newClientBuilder().build()) {
       deployProcess(client);
       createdUntilMarker.addAll(createInstances(client, PARTITION_COUNT));
@@ -140,12 +141,12 @@ final class LowRpoMarkerRestoreIT {
 
       createdUntilMarker.addAll(createInstances(client, PARTITION_COUNT));
       marker = awaitUploadedMarkerAfter(store, PARTITION_COUNT, latestCheckpointId(backupActuator));
-      createInstances(client, PARTITION_COUNT);
+      createdAfterMarker = createInstances(client, PARTITION_COUNT);
     }
     assertThat(backupActuator.list())
         .describedAs("no backup is taken after the first one")
         .hasSize(1);
-    return new History(from, marker, createdUntilMarker);
+    return new History(from, marker, createdUntilMarker, createdAfterMarker);
   }
 
   private static void awaitChangeCompletes(
@@ -164,6 +165,11 @@ final class LowRpoMarkerRestoreIT {
    * @param from a time after the backup, before the marker
    * @param marker the marker after the backup, as partition 1 took it
    * @param createdUntilMarker the instances created before the marker
+   * @param createdAfterMarker the instances created after the marker
    */
-  private record History(Instant from, CheckpointEntry marker, List<Long> createdUntilMarker) {}
+  private record History(
+      Instant from,
+      CheckpointEntry marker,
+      List<Long> createdUntilMarker,
+      List<Long> createdAfterMarker) {}
 }
