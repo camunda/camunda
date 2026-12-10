@@ -76,4 +76,6 @@ listOf("compileClasspath", "runtimeClasspath").forEach { configName ->
       )
     }
   tasks.named("check") { dependsOn(checkTask) }
+  // the Gradle CI gate only runs testClasses, so the allowlist must be part of it too
+  tasks.named("testClasses") { dependsOn(checkTask) }
 }

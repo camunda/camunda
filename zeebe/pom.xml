@@ -64,6 +64,7 @@
     <module>journal</module>
     <module>scheduler</module>
     <module>backup</module>
+    <module>backup-segment</module>
     <module>backup-stores/testkit</module>
     <module>backup-stores/s3</module>
     <module>backup-stores/gcs</module>
