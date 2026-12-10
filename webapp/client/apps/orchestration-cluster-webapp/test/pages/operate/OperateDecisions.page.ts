@@ -68,6 +68,51 @@ class OperateDecisionsPage extends BasePage {
 		return this.page.getByRole('dialog');
 	}
 
+	get evaluationDateRangeField() {
+		if (this.#isDesignSystem) {
+			return this.page.getByRole('group', {name: 'Evaluation date range'});
+		}
+		return this.page.getByRole('textbox', {name: 'Evaluation Date Range'});
+	}
+
+	get evaluationDateRangeTrigger() {
+		if (this.#isDesignSystem) {
+			return this.evaluationDateRangeField.getByRole('button', {name: /^Evaluation date range/});
+		}
+		return this.page.getByRole('button', {name: 'Open date range modal'});
+	}
+
+	get evaluationDatePicker() {
+		if (this.#isDesignSystem) {
+			return this.page.getByRole('grid').first();
+		}
+		return this.page.getByRole('dialog', {name: 'Filter decisions by evaluation date'});
+	}
+
+	async selectRow(name: string) {
+		const checkbox = this.page.getByRole('checkbox', {name});
+		if (this.#isDesignSystem) {
+			await checkbox.click();
+			return;
+		}
+		await checkbox.check({force: true});
+	}
+
+	get bulkActionBarSelector() {
+		if (this.#isDesignSystem) {
+			return '[data-slot="data-table-batch-actions"]';
+		}
+		return '.cds--batch-actions';
+	}
+
+	async expectOneInstanceSelected() {
+		if (this.#isDesignSystem) {
+			await expect(this.page.getByRole('toolbar', {name: 'Bulk actions'})).toContainText('1 instance selected');
+			return;
+		}
+		await expect(this.page.getByRole('group', {name: 'data table toolbar'})).toContainText('1 item selected');
+	}
+
 	get instancesTableScrollContainer() {
 		return this.page.locator('[data-slot="table-container"]').filter({has: this.instancesTable});
 	}
