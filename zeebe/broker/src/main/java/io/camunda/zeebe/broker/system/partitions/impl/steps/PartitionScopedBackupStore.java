@@ -73,6 +73,11 @@ final class PartitionScopedBackupStore implements BackupStore {
   }
 
   @Override
+  public CompletableFuture<Void> awaitManifestReplication(final BackupIdentifier id) {
+    return admit(() -> delegate.awaitManifestReplication(id));
+  }
+
+  @Override
   public CompletableFuture<BackupStatus> getStatus(final BackupIdentifier id) {
     return admit(() -> delegate.getStatus(id));
   }

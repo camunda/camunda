@@ -92,6 +92,11 @@ final class DrainingBackupStore implements BackupStore {
   }
 
   @Override
+  public CompletableFuture<Void> awaitManifestReplication(final BackupIdentifier id) {
+    return track(() -> delegate.awaitManifestReplication(id));
+  }
+
+  @Override
   public CompletableFuture<BackupStatus> getStatus(final BackupIdentifier id) {
     return track(() -> delegate.getStatus(id));
   }

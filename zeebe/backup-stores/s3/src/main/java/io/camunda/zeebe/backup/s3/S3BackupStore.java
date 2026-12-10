@@ -422,6 +422,37 @@ public final class S3BackupStore implements BackupStore {
   }
 
   /**
+   * When {@link S3BackupConfig#waitForReplication()} is enabled, awaits the replication of the
+   * backup's manifest, which must be {@code COMPLETED}, and fails like a completion would if it
+   * does not replicate in time or is replaced while its replication is awaited, see {@link
+   * #expectStillInPlace}. Unlike a completion, never marks the backup as failed.
+   */
+  @Override
+  public CompletableFuture<Void> awaitManifestReplication(final BackupIdentifier id) {
+    if (!config.waitForReplication()) {
+      return CompletableFuture.completedFuture(null);
+    }
+    final var deadline = replicationAwaiter.deadline();
+    return readVersionedManifest(id)
+        .thenApply(current -> expectCompleted(id, current))
+        .thenComposeAsync(
+            completed ->
+                replicationAwaiter
+                    .awaitReplication(List.of(manifestKey(completed.manifest())), deadline)
+                    .thenComposeAsync(ignored -> expectStillInPlace(completed)));
+  }
+
+  private static WrittenManifest<CompletedBackupManifest> expectCompleted(
+      final BackupIdentifier id, final VersionedManifest current) {
+    if (!(current.manifest() instanceof final CompletedBackupManifest completed)) {
+      throw new BackupInInvalidStateException(
+          "Expected manifest of backup %s to be COMPLETED to await its replication, but it is %s"
+              .formatted(id, current.manifest().statusCode()));
+    }
+    return new WrittenManifest<>(completed, current.eTag());
+  }
+
+  /**
    * Fails unless {@code completed} is still the manifest of its backup, as identified by its ETag.
    * The bucket reports the replication status of whichever manifest is current, so a manifest that
    * replaced the completed one while its replication was awaited, for example one marked as failed

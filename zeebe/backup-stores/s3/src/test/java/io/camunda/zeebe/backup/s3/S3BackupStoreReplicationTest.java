@@ -651,6 +651,115 @@ final class S3BackupStoreReplicationTest {
     assertThat(store.getStatus(backup.id()).join().statusCode()).isEqualTo(replacement);
   }
 
+  @Test
+  void shouldNotAwaitManifestReplicationWhenNotWaitingForReplication() {
+    // given
+    store =
+        new S3BackupStore(new S3BackupConfig.Builder().withBucketName("bucket").build(), client);
+    final var backup = TestBackupProvider.manifestOnlyBackup();
+
+    // when
+    final var awaited = store.awaitManifestReplication(backup.id());
+
+    // then - neither the manifest nor its replication status is read
+    assertThat(awaited).succeedsWithin(WAIT);
+    verify(client, never()).getObject(any(Consumer.class), any(AsyncResponseTransformer.class));
+    verify(client, never()).headObject(any(Consumer.class));
+  }
+
+  @Test
+  void shouldAwaitReplicationOfCompletedManifest() {
+    // given
+    store = storeWaitingForReplication(WAIT);
+    final var backup = TestBackupProvider.manifestOnlyBackup();
+    store.saveInProgress(backup).join();
+    store.completeInProgress(CompletingInProgressBackup.finalized(backup)).join();
+    final var manifestKey = manifests.keySet().iterator().next();
+    polls.clear();
+    replication =
+        (key, previousPolls) ->
+            previousPolls < 2 ? ReplicationStatus.PENDING : ReplicationStatus.COMPLETED;
+
+    // when
+    final var awaited = store.awaitManifestReplication(backup.id());
+
+    // then - the manifest is polled until it is reported as replicated
+    assertThat(awaited).succeedsWithin(WAIT);
+    assertThat(polls).containsExactly(Map.entry(manifestKey, 3));
+  }
+
+  @Test
+  void shouldFailAwaitingReplicationOfManifestWithoutReplicationStatus() {
+    // given - no replication rule covers the completed manifest
+    store = storeWaitingForReplication(WAIT);
+    final var backup = TestBackupProvider.manifestOnlyBackup();
+    store.saveInProgress(backup).join();
+    store.completeInProgress(CompletingInProgressBackup.finalized(backup)).join();
+    replication = (key, previousPolls) -> null;
+
+    // when
+    final var awaited = store.awaitManifestReplication(backup.id());
+
+    // then - the backup is not marked as failed
+    assertThat(awaited)
+        .failsWithin(WAIT)
+        .withThrowableThat()
+        .havingCause()
+        .isInstanceOf(BackupReplicationFailed.class)
+        .withMessageContaining("has no replication status");
+    assertThat(store.getStatus(backup.id()).join().statusCode())
+        .isEqualTo(BackupStatusCode.COMPLETED);
+  }
+
+  @Test
+  void shouldFailAwaitingReplicationOfManifestNotCompleted() {
+    // given
+    store = storeWaitingForReplication(WAIT);
+    final var backup = TestBackupProvider.manifestOnlyBackup();
+    store.saveInProgress(backup).join();
+
+    // when
+    final var awaited = store.awaitManifestReplication(backup.id());
+
+    // then
+    assertThat(awaited)
+        .failsWithin(WAIT)
+        .withThrowableThat()
+        .havingCause()
+        .isInstanceOf(BackupInInvalidStateException.class)
+        .withMessageContaining("IN_PROGRESS");
+    verify(client, never()).headObject(any(Consumer.class));
+  }
+
+  @Test
+  void shouldFailAwaitingReplicationOfManifestReplacedWhileAwaitingIt() {
+    // given - the completed manifest is marked as failed before the bucket reports the key as
+    // replicated
+    store = storeWaitingForReplication(WAIT);
+    final var backup = TestBackupProvider.manifestOnlyBackup();
+    store.saveInProgress(backup).join();
+    store.completeInProgress(CompletingInProgressBackup.finalized(backup)).join();
+    replication =
+        (key, previousPolls) -> {
+          if (key.endsWith("manifest.json")) {
+            manifests.computeIfPresent(
+                key, (ignored, manifest) -> replaced(manifest, BackupStatusCode.FAILED));
+          }
+          return ReplicationStatus.COMPLETED;
+        };
+
+    // when
+    final var awaited = store.awaitManifestReplication(backup.id());
+
+    // then - the replicated replacement does not count as the completed manifest replicating
+    assertThat(awaited)
+        .failsWithin(WAIT)
+        .withThrowableThat()
+        .havingCause()
+        .isInstanceOf(BackupInInvalidStateException.class);
+    assertThat(store.getStatus(backup.id()).join().statusCode()).isEqualTo(BackupStatusCode.FAILED);
+  }
+
   private S3BackupStore storeWaitingForReplication(final Duration timeout) {
     final var config =
         new S3BackupConfig.Builder()

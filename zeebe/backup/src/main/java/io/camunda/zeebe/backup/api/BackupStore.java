@@ -58,6 +58,14 @@ public interface BackupStore {
             getClass().getName() + " does not support in-progress backup manifests"));
   }
 
+  /**
+   * Verifies that a completed backup manifest has been replicated when the store requires
+   * replication confirmation. Stores without replication tracking complete immediately.
+   */
+  default CompletableFuture<Void> awaitManifestReplication(final BackupIdentifier id) {
+    return CompletableFuture.completedFuture(null);
+  }
+
   /** Returns the status of the backup */
   CompletableFuture<BackupStatus> getStatus(BackupIdentifier id);
 
