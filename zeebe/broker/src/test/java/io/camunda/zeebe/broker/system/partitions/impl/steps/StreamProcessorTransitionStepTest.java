@@ -8,6 +8,7 @@
 package io.camunda.zeebe.broker.system.partitions.impl.steps;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.inOrder;
@@ -17,19 +18,28 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.atomix.cluster.ClusterMembershipService;
+import io.atomix.cluster.Member;
+import io.atomix.cluster.MemberId;
 import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.partition.RaftPartition;
+import io.camunda.cluster.PartitionId;
+import io.camunda.cluster.PhysicalTenantIds;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.partitions.TestPartitionTransitionContext;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.PartitionTransitionTestArgumentProviders.TransitionsThatShouldCloseService;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.PartitionTransitionTestArgumentProviders.TransitionsThatShouldDoNothing;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.PartitionTransitionTestArgumentProviders.TransitionsThatShouldInstallService;
 import io.camunda.zeebe.logstreams.log.LogStream;
+import io.camunda.zeebe.protocol.impl.encoding.BrokerInfo;
+import io.camunda.zeebe.protocol.impl.record.VersionInfo;
 import io.camunda.zeebe.scheduler.testing.TestActorFuture;
 import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
 import io.camunda.zeebe.stream.impl.StreamProcessor;
 import io.camunda.zeebe.stream.impl.StreamProcessorBuilder;
 import io.camunda.zeebe.util.health.HealthMonitor;
+import java.util.List;
+import java.util.Properties;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -41,12 +51,14 @@ class StreamProcessorTransitionStepTest {
 
   private static final TestConcurrencyControl TEST_CONCURRENCY_CONTROL =
       new TestConcurrencyControl();
+  private static final VersionInfo RECORD_VERSION = new VersionInfo(8, 11, 0);
 
   TestPartitionTransitionContext transitionContext = new TestPartitionTransitionContext();
   final StreamProcessorBuilder streamProcessorBuilder = spy(StreamProcessorBuilder.class);
   final StreamProcessor streamProcessor = mock(StreamProcessor.class);
   final StreamProcessor streamProcessorFromPrevRole = mock(StreamProcessor.class);
 
+  private final ClusterMembershipService membershipService = mock(ClusterMembershipService.class);
   private StreamProcessorTransitionStep step;
 
   @BeforeEach
@@ -54,6 +66,10 @@ class StreamProcessorTransitionStepTest {
     transitionContext.setLogStream(mock(LogStream.class));
     transitionContext.setComponentHealthMonitor(mock(HealthMonitor.class));
     transitionContext.setConcurrencyControl(TEST_CONCURRENCY_CONTROL);
+    final var localMember = mock(Member.class);
+    when(localMember.id()).thenReturn(MemberId.from("0"));
+    when(membershipService.getLocalMember()).thenReturn(localMember);
+    transitionContext.setMembershipService(membershipService);
 
     doReturn(streamProcessor).when(streamProcessorBuilder).build();
 
@@ -168,13 +184,13 @@ class StreamProcessorTransitionStepTest {
   @Test
   void shouldDisallowCampaigningThenStepDownWhenStillLeaderInTheStreamProcessorsTerm() {
     // given
-    final var raftPartition = mock(RaftPartition.class);
+    final var raftPartition = raftPartitionWithReplicas();
     when(raftPartition.getRole()).thenReturn(Role.LEADER);
     when(raftPartition.term()).thenReturn(5L);
     transitionContext.setRaftPartition(raftPartition);
 
     // when
-    StreamProcessorTransitionStep.onRecordFromNewerVersion(transitionContext, 5L);
+    StreamProcessorTransitionStep.onRecordFromNewerVersion(transitionContext, 5L, RECORD_VERSION);
 
     // then
     final var inOrder = inOrder(raftPartition);
@@ -185,13 +201,13 @@ class StreamProcessorTransitionStepTest {
   @Test
   void shouldOnlyDisallowCampaigningWhenTermHasMovedOn() {
     // given
-    final var raftPartition = mock(RaftPartition.class);
+    final var raftPartition = raftPartitionWithReplicas();
     when(raftPartition.getRole()).thenReturn(Role.LEADER);
     when(raftPartition.term()).thenReturn(6L);
     transitionContext.setRaftPartition(raftPartition);
 
     // when
-    StreamProcessorTransitionStep.onRecordFromNewerVersion(transitionContext, 5L);
+    StreamProcessorTransitionStep.onRecordFromNewerVersion(transitionContext, 5L, RECORD_VERSION);
 
     // then
     verify(raftPartition).disallowCampaigning();
@@ -205,17 +221,73 @@ class StreamProcessorTransitionStepTest {
       mode = EnumSource.Mode.EXCLUDE)
   void shouldOnlyDisallowCampaigningWhenNoLongerLeader(final Role role) {
     // given
-    final var raftPartition = mock(RaftPartition.class);
+    final var raftPartition = raftPartitionWithReplicas();
     when(raftPartition.getRole()).thenReturn(role);
     when(raftPartition.term()).thenReturn(5L);
     transitionContext.setRaftPartition(raftPartition);
 
     // when
-    StreamProcessorTransitionStep.onRecordFromNewerVersion(transitionContext, 5L);
+    StreamProcessorTransitionStep.onRecordFromNewerVersion(transitionContext, 5L, RECORD_VERSION);
 
     // then
     verify(raftPartition).disallowCampaigning();
     verify(raftPartition, never()).stepDown();
+  }
+
+  @Test
+  void shouldHandLeadershipOverToReplicaRunningTheRecordsVersion() {
+    // given
+    final var raftPartition = raftPartitionWithReplicas(MemberId.from("0"), MemberId.from("1"));
+    when(raftPartition.getRole()).thenReturn(Role.LEADER);
+    when(raftPartition.term()).thenReturn(5L);
+    transitionContext.setRaftPartition(raftPartition);
+    registerReplica(MemberId.from("1"), "8.11.0");
+
+    // when
+    StreamProcessorTransitionStep.onRecordFromNewerVersion(transitionContext, 5L, RECORD_VERSION);
+
+    // then
+    final var inOrder = inOrder(raftPartition);
+    inOrder.verify(raftPartition).disallowCampaigning();
+    inOrder.verify(raftPartition).handOffLeadershipTo(MemberId.from("1"));
+    verify(raftPartition, never()).stepDown();
+  }
+
+  @Test
+  void shouldStepDownWhenNoReplicaRunsTheRecordsVersion() {
+    // given
+    final var raftPartition = raftPartitionWithReplicas(MemberId.from("0"), MemberId.from("1"));
+    when(raftPartition.getRole()).thenReturn(Role.LEADER);
+    when(raftPartition.term()).thenReturn(5L);
+    transitionContext.setRaftPartition(raftPartition);
+    registerReplica(MemberId.from("1"), "8.10.13");
+
+    // when
+    StreamProcessorTransitionStep.onRecordFromNewerVersion(transitionContext, 5L, RECORD_VERSION);
+
+    // then
+    verify(raftPartition).stepDown();
+    verify(raftPartition, never()).handOffLeadershipTo(any());
+  }
+
+  private RaftPartition raftPartitionWithReplicas(final MemberId... replicas) {
+    final var raftPartition = mock(RaftPartition.class);
+    when(raftPartition.id())
+        .thenReturn(new PartitionId(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, 1));
+    when(raftPartition.members()).thenReturn(List.of(replicas));
+    return raftPartition;
+  }
+
+  private void registerReplica(final MemberId id, final String version) {
+    final var brokerInfo = new BrokerInfo(Integer.parseInt(id.id()), null, "localhost:26501");
+    brokerInfo.setVersion(version);
+    brokerInfo.setPartitionGroup(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID);
+    final var properties = new Properties();
+    brokerInfo.writeIntoProperties(properties);
+    final var member = mock(Member.class);
+    when(member.isReachable()).thenReturn(true);
+    when(member.properties()).thenReturn(properties);
+    when(membershipService.getMember(id)).thenReturn(member);
   }
 
   private void transitionTo(final Role role) {

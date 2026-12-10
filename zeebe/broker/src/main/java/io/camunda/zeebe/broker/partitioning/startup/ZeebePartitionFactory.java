@@ -238,6 +238,7 @@ public final class ZeebePartitionFactory {
             openTelemetry);
     context.setDynamicPartitionConfig(initialPartitionConfig);
     context.setClusterConfigurationService(clusterConfigurationService);
+    context.setMembershipService(membershipService);
 
     final PartitionTransition newTransitionBehavior =
         new PartitionTransitionImpl(generateTransitionSteps());
