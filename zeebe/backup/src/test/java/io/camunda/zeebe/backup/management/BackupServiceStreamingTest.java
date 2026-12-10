@@ -82,6 +82,8 @@ import org.agrona.ExpandableArrayBuffer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mockito;
@@ -506,6 +508,9 @@ final class BackupServiceStreamingTest {
     final var logStreamWriter = mock(LogStreamWriter.class);
     final var service = streamingService(backupStore, logStreamWriter, coordinator);
     final var backupId = new BackupIdentifierImpl(0, PARTITION_ID, 2L);
+    when(backupStore.getStatus(backupId))
+        .thenReturn(
+            CompletableFuture.completedFuture(status(backupId, BackupStatusCode.IN_PROGRESS)));
 
     // when
     final var future =
@@ -514,6 +519,42 @@ final class BackupServiceStreamingTest {
     // then - the manifest is marked FAILED instead of staying IN_PROGRESS without an owner
     assertThat(future.isCompletedExceptionally()).isTrue();
     verify(backupStore).markFailed(eq(backupId), any());
+    verify(backupStore, never()).completeInProgress(any());
+    verifyNoInteractions(logStreamWriter);
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = BackupStatusCode.class,
+      names = {"DOES_NOT_EXIST", "DELETED", "COMPLETED", "FAILED"})
+  void shouldNotMarkBackupFailedWhenInitialManifestWriteFailsAfterItsManifestMovedOn(
+      final BackupStatusCode statusCode) throws Exception {
+    // given - the IN_PROGRESS write landed, but its response is lost only after the backup was
+    // deleted, completed, or failed
+    final var objectStore = new InMemoryObjectStore();
+    objectStore.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    putDummySegment(objectStore, 1L, 50L);
+    final var coordinator = immediateCoordinator(objectStore, position -> completedCommit(50L));
+    final var backupId = new BackupIdentifierImpl(0, PARTITION_ID, 2L);
+    final var backupStore = mock(BackupStore.class);
+    when(backupStore.list(any())).thenReturn(CompletableFuture.completedFuture(List.of()));
+    when(backupStore.saveInProgress(any()))
+        .thenReturn(CompletableFuture.failedFuture(new IOException("response lost")));
+    when(backupStore.getStatus(backupId))
+        .thenReturn(CompletableFuture.completedFuture(status(backupId, statusCode)));
+    when(backupStore.markFailed(any(), any()))
+        .thenReturn(CompletableFuture.completedFuture(BackupStatusCode.FAILED));
+    final var logStreamWriter = mock(LogStreamWriter.class);
+    final var service = streamingService(backupStore, logStreamWriter, coordinator);
+
+    // when
+    final var future =
+        service.takeBackup(inProgressBackup(backupId, 10L, 40L), new TestConcurrencyControl());
+
+    // then - the backup fails without recreating or overwriting its manifest as FAILED
+    assertThat(future.isCompletedExceptionally()).isTrue();
+    assertThatThrownBy(future::join).hasRootCauseMessage("response lost");
+    verify(backupStore, never()).markFailed(any(), any());
     verify(backupStore, never()).completeInProgress(any());
     verifyNoInteractions(logStreamWriter);
   }

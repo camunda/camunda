@@ -368,7 +368,10 @@ final class BackupServiceImpl {
               final @Nullable Throwable saveError = failureOf(inProgressSaved);
               if (saveError != null) {
                 failToSaveInProgress(
-                    inProgressBackup, backupSaved, unwrapCompletionException(saveError));
+                    inProgressBackup,
+                    backupSaved,
+                    unwrapCompletionException(saveError),
+                    concurrencyControl);
                 return;
               }
               final @Nullable Throwable prepareError = failureOf(handle.result());
@@ -410,13 +413,14 @@ final class BackupServiceImpl {
   /**
    * A manifest that already existed belongs to another attempt at the same backup, which must not
    * be marked as failed by this one. Any other failure leaves it unknown whether this attempt's
-   * write landed, so the manifest is marked failed rather than left {@code IN_PROGRESS} without an
-   * owner.
+   * write landed, so a manifest still in progress is marked failed rather than left without an
+   * owner, while one that was deleted, completed, or failed since is left as it is.
    */
   private void failToSaveInProgress(
       final InProgressBackup inProgressBackup,
       final ActorFuture<Void> backupSaved,
-      final Throwable saveError) {
+      final Throwable saveError,
+      final ConcurrencyControl concurrencyControl) {
     if (saveError instanceof ManifestAlreadyExistsException) {
       LOG.atWarn()
           .addKeyValue("backup", inProgressBackup.id())
@@ -425,7 +429,7 @@ final class BackupServiceImpl {
           .log();
       backupSaved.completeExceptionally(saveError);
     } else {
-      failBackup(inProgressBackup, backupSaved, saveError);
+      failBackupIfStillInProgress(inProgressBackup, backupSaved, saveError, concurrencyControl);
     }
   }
 
@@ -529,9 +533,15 @@ final class BackupServiceImpl {
     backupStore
         .getStatus(inProgressBackup.id())
         .whenCompleteAsync(
-            (status, statusError) ->
+            (status, statusError) -> {
+              if (closed) {
+                backupSaved.completeExceptionally(
+                    new CancellationException("BackupService is closing"));
+              } else {
                 failBackupIfStillInProgress(
-                    inProgressBackup, backupSaved, error, status, statusError),
+                    inProgressBackup, backupSaved, error, status, statusError);
+              }
+            },
             concurrencyControl);
   }
 
