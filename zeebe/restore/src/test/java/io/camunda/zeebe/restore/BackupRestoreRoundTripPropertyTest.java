@@ -119,7 +119,8 @@ import org.jspecify.annotations.Nullable;
  * original journal, not with the other layout: it must hold the original entries up to the restore
  * point and start early enough for the snapshot it restored, whose files are the original ones. A
  * checkpoint both layouts can resolve is resolved alike; a marker after the last backup is only
- * resolved in the streaming layout, whose uploaded log holds it.
+ * resolved in the streaming layout, if its uploaded log holds every entry from that backup's
+ * checkpoint record on.
  *
  * <p>The journal, snapshot store, backup services, log and snapshot uploaders, restore validation
  * and restore service are the real ones. The actors run on a controlled scheduler, driven by the
@@ -423,6 +424,67 @@ final class BackupRestoreRoundTripPropertyTest {
   }
 
   /**
+   * A history the property generates: log uploads start at backup 2, which is deleted, so the
+   * uploaded log starts at backup 2's checkpoint record and misses the records between it and
+   * backup 1. The restore validation withholds the log past backup 1, so the marker after it does
+   * not resolve, and a restore forced up to it fails rather than leave a gap.
+   */
+  @Example
+  void shouldNotResolveAMarkerAfterTheLastBackupWhoseUploadedLogMissesEntriesAfterIt()
+      throws Exception {
+    try (final var partition = new BackedUpPartition()) {
+      // given
+      new History(
+              4, List.of(append(1), backup(), append(2), backup(), new DeleteBackup(1), marker()))
+          .applyTo(partition);
+      final var backups = partition.backups();
+      assertThat(backups).extracting(CheckpointRecord::checkpointId).containsExactly(1L);
+      final var backup = backups.getFirst();
+      final var marker = partition.checkpoints().getLast();
+      assertThat(partition.uploadedLogContinues(backup)).isFalse();
+
+      // when
+      final var legacy = partition.resolveTimeRange(Layout.LEGACY, marker);
+      final var streaming = partition.resolveTimeRange(Layout.STREAMING, marker);
+
+      // then
+      assertThat(legacy).isEmpty();
+      assertThat(streaming).isEmpty();
+      assertThatThrownBy(() -> partition.restore(Layout.STREAMING, restoreUpTo(marker, backup)))
+          .isInstanceOf(IllegalStateException.class);
+      assertEveryRestorePointRestores(partition);
+    }
+  }
+
+  /**
+   * Log uploads start at backup 2, right after backup 1, and backup 2 is deleted. The uploaded log
+   * continues backup 1's journal, but starts after its checkpoint record, so the restore validation
+   * cannot rule out a missing entry without records right after it and does not resolve the marker
+   * past backup 1.
+   */
+  @Example
+  void shouldNotResolveAMarkerAfterTheLastBackupWhoseUploadedLogStartsAfterItsCheckpoint()
+      throws Exception {
+    try (final var partition = new BackedUpPartition()) {
+      // given
+      new History(3, List.of(append(1), backup(), backup(), new DeleteBackup(1), marker()))
+          .applyTo(partition);
+      final var backup = partition.backups().getLast();
+      final var marker = partition.checkpoints().getLast();
+      assertThat(backup.checkpointId()).isEqualTo(1L);
+      assertThat(partition.uploadedLogContinues(backup)).isTrue();
+      assertThat(partition.validationCoversUploadedLogAfter(backup)).isFalse();
+
+      // when
+      final var streaming = partition.resolveTimeRange(Layout.STREAMING, marker);
+
+      // then
+      assertThat(streaming).isEmpty();
+      assertEveryRestorePointRestores(partition);
+    }
+  }
+
+  /**
    * The shortened form of a history the property generated (seed -8980317855216734882): log uploads
    * start at backup 2, after a snapshot whose processed position is right after backup 1, and
    * backup 2 is deleted. The streaming backup 4 refers to that snapshot, but its uploaded log only
@@ -574,8 +636,11 @@ final class BackupRestoreRoundTripPropertyTest {
    * streaming metadata does not record those backups in one range, as when the log between them was
    * never uploaded or a backup was not verified to continue the previous one; then the streaming
    * layout does not resolve it. A marker after the last backup is only resolved in the streaming
-   * layout, and restored unless its uploaded log does not continue that backup; then the restore
-   * fails rather than leave a gap.
+   * layout, and only if the restore validation finds that the uploaded log holds every entry from
+   * that backup's checkpoint record on; it then restores. Otherwise the validation withholds the
+   * log, even if it physically continues the backup, as it cannot tell entries without records
+   * between them from none; and a restore forced up to the marker fails rather than leave a gap if
+   * the log does not continue the backup.
    */
   private static void assertEveryRestorePointRestores(final BackedUpPartition partition) {
     final var restored = new EnumMap<Layout, Set<PartitionRestore>>(Layout.class);
@@ -604,19 +669,23 @@ final class BackupRestoreRoundTripPropertyTest {
       }
       if (partition.isMarkerAfterTheLastBackup(checkpoint)) {
         final var lastBackup = partition.backups().getLast();
-        Statistics.label("time ranges")
-            .collect(
-                partition.uploadedLogContinues(lastBackup)
-                    ? "marker after the last backup"
-                    : "marker after the last backup, not continued by the uploaded log");
         assertThat(legacy).describedAs("legacy resolution of %s", checkpoint).isEmpty();
-        assertThat(streaming)
-            .describedAs("streaming resolution of %s", checkpoint)
-            .contains(restoreUpTo(checkpoint, lastBackup));
-        if (partition.uploadedLogContinues(lastBackup)) {
+        if (partition.validationCoversUploadedLogAfter(lastBackup)) {
+          Statistics.label("time ranges").collect("marker after the last backup");
+          assertThat(streaming)
+              .describedAs("streaming resolution of %s", checkpoint)
+              .contains(restoreUpTo(checkpoint, lastBackup));
           assertRestoredUpTo(partition, Layout.STREAMING, streaming.orElseThrow(), checkpoint);
+        } else if (partition.uploadedLogContinues(lastBackup)) {
+          Statistics.label("time ranges")
+              .collect("marker after the last backup, without its checkpoint uploaded");
+          assertThat(streaming).describedAs("streaming resolution of %s", checkpoint).isEmpty();
         } else {
-          assertThatThrownBy(() -> partition.restore(Layout.STREAMING, streaming.orElseThrow()))
+          Statistics.label("time ranges")
+              .collect("marker after the last backup, not continued by the uploaded log");
+          assertThat(streaming).describedAs("streaming resolution of %s", checkpoint).isEmpty();
+          assertThatThrownBy(
+                  () -> partition.restore(Layout.STREAMING, restoreUpTo(checkpoint, lastBackup)))
               .describedAs("restore of %s without the log after %s", checkpoint, lastBackup)
               .isInstanceOf(IllegalStateException.class);
         }
@@ -1132,6 +1201,17 @@ final class BackupRestoreRoundTripPropertyTest {
      */
     boolean uploadedLogHoldsCheckpointOf(final CheckpointRecord backup) {
       return logUploads != null && backup.index() >= logUploads.uploadStartIndex();
+    }
+
+    /**
+     * Whether the restore validation restores the uploaded log past the given backup: it holds
+     * every entry from the backup's checkpoint record on, as the uploaded objects do once they
+     * start at or before that record. Unlike {@link #uploadedLogContinues}, a log starting right
+     * after the record does not do, as the validation cannot tell from positions alone whether
+     * entries without records follow the checkpoint.
+     */
+    boolean validationCoversUploadedLogAfter(final CheckpointRecord backup) {
+      return uploadedLogHoldsCheckpointOf(backup);
     }
 
     List<CheckpointRecord> checkpoints() {
