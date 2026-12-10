@@ -105,6 +105,14 @@ worker completes the jobs and records which version started each instance. Befor
 resume, the harness notes which version should hold the start events afterwards; the first
 instance that version starts on a partition gives the handover duration on that partition.
 
+Every scenario also runs a deployment probe (`deploy-probe-interval`, 30 s). Definition suspend
+and resume are distributed to the other partitions in the same queue as deployments, so a
+deployment sent while a suspend or resume still waits for every partition to acknowledge reaches
+them only after it. The deploy command answers before that distribution, so the probe deploys a
+new version of a small process, then keeps creating instances of it until every partition has
+started one. A partition the deployment hasn't reached yet rejects the creation. The time until
+then is tagged with the meter's phase when the deployment was sent; arm A gives the baseline.
+
 The buffered timers' due dates are fixed when the instances are created. If the suspend goes out
 late (logged, and in `definition_suspender_suspend_delay`), the timers don't move with it.
 `buffered-timer-offset` must be longer than the suspend batch duration. Otherwise some timers come
@@ -182,7 +190,7 @@ Adds two authorizations for the load-test client after the five the default valu
 `settle=0s`: the next cycle's 5 min wait is the gap after the resume.
 
 ```text
---set global.extraConfig.load-tester.definition-suspender.enabled=true --set global.extraConfig.load-tester.definition-suspender.target=STARTER --set global.extraConfig.load-tester.definition-suspender.quiet-before-suspend=5m --set global.extraConfig.load-tester.definition-suspender.hold-duration=5m --set global.extraConfig.load-tester.definition-suspender.settle=0s
+--set global.extraConfig.load-tester.definition-suspender.enabled=true --set global.extraConfig.load-tester.definition-suspender.target=STARTER --set global.extraConfig.load-tester.definition-suspender.quiet-before-suspend=5m --set global.extraConfig.load-tester.definition-suspender.hold-duration=5m --set global.extraConfig.load-tester.definition-suspender.settle=0s --set global.extraConfig.load-tester.definition-suspender.deploy-probe-interval=30s
 ```
 
 ### H: heavy instances (arms A, B, C)
@@ -191,7 +199,7 @@ In arm A the timers fire during the hold instead of being buffered. Check the su
 duration in B and C against the 5 min `buffered-timer-offset`.
 
 ```text
---set global.extraConfig.load-tester.definition-suspender.enabled=true --set global.extraConfig.load-tester.definition-suspender.bpmn-path=bpmn/definition_suspend_heavy_target.bpmn --set global.extraConfig.load-tester.definition-suspender.process-id=definitionSuspendHeavyTarget --set global.extraConfig.load-tester.definition-suspender.instance-count=100 --set global.extraConfig.load-tester.definition-suspender.fill-rate=1 --set global.extraConfig.load-tester.definition-suspender.job-count=4 --set global.extraConfig.load-tester.definition-suspender.subscription-count=4 --set global.extraConfig.load-tester.definition-suspender.timer-count=200 --set global.extraConfig.load-tester.definition-suspender.buffered-timer-count=100 --set global.extraConfig.load-tester.definition-suspender.buffered-timer-offset=5m --set global.extraConfig.load-tester.definition-suspender.buffered-timer-spread=1m --set global.extraConfig.load-tester.definition-suspender.recreate-each-cycle=true --set global.extraConfig.load-tester.definition-suspender.quiet-before-suspend=15m --set global.extraConfig.load-tester.definition-suspender.hold-duration=15m --set global.extraConfig.load-tester.definition-suspender.settle=15m
+--set global.extraConfig.load-tester.definition-suspender.enabled=true --set global.extraConfig.load-tester.definition-suspender.bpmn-path=bpmn/definition_suspend_heavy_target.bpmn --set global.extraConfig.load-tester.definition-suspender.process-id=definitionSuspendHeavyTarget --set global.extraConfig.load-tester.definition-suspender.instance-count=100 --set global.extraConfig.load-tester.definition-suspender.fill-rate=1 --set global.extraConfig.load-tester.definition-suspender.job-count=4 --set global.extraConfig.load-tester.definition-suspender.subscription-count=4 --set global.extraConfig.load-tester.definition-suspender.timer-count=200 --set global.extraConfig.load-tester.definition-suspender.buffered-timer-count=100 --set global.extraConfig.load-tester.definition-suspender.buffered-timer-offset=5m --set global.extraConfig.load-tester.definition-suspender.buffered-timer-spread=1m --set global.extraConfig.load-tester.definition-suspender.recreate-each-cycle=true --set global.extraConfig.load-tester.definition-suspender.quiet-before-suspend=15m --set global.extraConfig.load-tester.definition-suspender.hold-duration=15m --set global.extraConfig.load-tester.definition-suspender.settle=15m --set global.extraConfig.load-tester.definition-suspender.deploy-probe-interval=30s
 ```
 
 ### V: many versions (1k and 5k: arms A, C; 10k: arm C)
@@ -199,21 +207,21 @@ duration in B and C against the 5 min `buffered-timer-offset`.
 2 instances per version. See the setup phase above for how long deploying takes.
 
 ```text
---set global.extraConfig.load-tester.definition-suspender.enabled=true --set global.extraConfig.load-tester.definition-suspender.version-count=1000 --set global.extraConfig.load-tester.definition-suspender.instance-count=2000 --set global.extraConfig.load-tester.definition-suspender.deploy-rate=2 --set global.extraConfig.load-tester.definition-suspender.fill-rate=100 --set global.extraConfig.load-tester.definition-suspender.quiet-before-suspend=15m --set global.extraConfig.load-tester.definition-suspender.hold-duration=15m --set global.extraConfig.load-tester.definition-suspender.settle=15m
+--set global.extraConfig.load-tester.definition-suspender.enabled=true --set global.extraConfig.load-tester.definition-suspender.version-count=1000 --set global.extraConfig.load-tester.definition-suspender.instance-count=2000 --set global.extraConfig.load-tester.definition-suspender.deploy-rate=2 --set global.extraConfig.load-tester.definition-suspender.fill-rate=100 --set global.extraConfig.load-tester.definition-suspender.quiet-before-suspend=15m --set global.extraConfig.load-tester.definition-suspender.hold-duration=15m --set global.extraConfig.load-tester.definition-suspender.settle=15m --set global.extraConfig.load-tester.definition-suspender.deploy-probe-interval=30s
 ```
 
 ```text
---set global.extraConfig.load-tester.definition-suspender.enabled=true --set global.extraConfig.load-tester.definition-suspender.version-count=5000 --set global.extraConfig.load-tester.definition-suspender.instance-count=10000 --set global.extraConfig.load-tester.definition-suspender.deploy-rate=2 --set global.extraConfig.load-tester.definition-suspender.fill-rate=100 --set global.extraConfig.load-tester.definition-suspender.quiet-before-suspend=15m --set global.extraConfig.load-tester.definition-suspender.hold-duration=15m --set global.extraConfig.load-tester.definition-suspender.settle=15m
+--set global.extraConfig.load-tester.definition-suspender.enabled=true --set global.extraConfig.load-tester.definition-suspender.version-count=5000 --set global.extraConfig.load-tester.definition-suspender.instance-count=10000 --set global.extraConfig.load-tester.definition-suspender.deploy-rate=2 --set global.extraConfig.load-tester.definition-suspender.fill-rate=100 --set global.extraConfig.load-tester.definition-suspender.quiet-before-suspend=15m --set global.extraConfig.load-tester.definition-suspender.hold-duration=15m --set global.extraConfig.load-tester.definition-suspender.settle=15m --set global.extraConfig.load-tester.definition-suspender.deploy-probe-interval=30s
 ```
 
 ```text
---set global.extraConfig.load-tester.definition-suspender.enabled=true --set global.extraConfig.load-tester.definition-suspender.version-count=10000 --set global.extraConfig.load-tester.definition-suspender.instance-count=20000 --set global.extraConfig.load-tester.definition-suspender.deploy-rate=2 --set global.extraConfig.load-tester.definition-suspender.fill-rate=100 --set global.extraConfig.load-tester.definition-suspender.quiet-before-suspend=15m --set global.extraConfig.load-tester.definition-suspender.hold-duration=15m --set global.extraConfig.load-tester.definition-suspender.settle=15m
+--set global.extraConfig.load-tester.definition-suspender.enabled=true --set global.extraConfig.load-tester.definition-suspender.version-count=10000 --set global.extraConfig.load-tester.definition-suspender.instance-count=20000 --set global.extraConfig.load-tester.definition-suspender.deploy-rate=2 --set global.extraConfig.load-tester.definition-suspender.fill-rate=100 --set global.extraConfig.load-tester.definition-suspender.quiet-before-suspend=15m --set global.extraConfig.load-tester.definition-suspender.hold-duration=15m --set global.extraConfig.load-tester.definition-suspender.settle=15m --set global.extraConfig.load-tester.definition-suspender.deploy-probe-interval=30s
 ```
 
 ### S: start event handover (arms A, C latest version only)
 
 ```text
---set global.extraConfig.load-tester.definition-suspender.enabled=true --set global.extraConfig.load-tester.definition-suspender.bpmn-path=bpmn/definition_suspend_start_events.bpmn --set global.extraConfig.load-tester.definition-suspender.process-id=definitionSuspendStartEvents --set global.extraConfig.load-tester.definition-suspender.version-count=2 --set global.extraConfig.load-tester.definition-suspender.instance-count=0 --set global.extraConfig.load-tester.definition-suspender.start-event-rate=10 --set global.extraConfig.load-tester.definition-suspender.start-message-ttl=1m --set global.extraConfig.load-tester.definition-suspender.quiet-before-suspend=15m --set global.extraConfig.load-tester.definition-suspender.hold-duration=15m --set global.extraConfig.load-tester.definition-suspender.settle=15m
+--set global.extraConfig.load-tester.definition-suspender.enabled=true --set global.extraConfig.load-tester.definition-suspender.bpmn-path=bpmn/definition_suspend_start_events.bpmn --set global.extraConfig.load-tester.definition-suspender.process-id=definitionSuspendStartEvents --set global.extraConfig.load-tester.definition-suspender.version-count=2 --set global.extraConfig.load-tester.definition-suspender.instance-count=0 --set global.extraConfig.load-tester.definition-suspender.start-event-rate=10 --set global.extraConfig.load-tester.definition-suspender.start-message-ttl=1m --set global.extraConfig.load-tester.definition-suspender.quiet-before-suspend=15m --set global.extraConfig.load-tester.definition-suspender.hold-duration=15m --set global.extraConfig.load-tester.definition-suspender.settle=15m --set global.extraConfig.load-tester.definition-suspender.deploy-probe-interval=30s
 ```
 
 ## What to read
@@ -232,6 +240,9 @@ Harness metrics on the starter, tagged `op=suspend|resume` where it applies:
 | `definition_suspender_suspend_delay` | How much later than planned the suspend went out. |
 | `definition_suspender_errors_total` | Rejected or failed commands. Expected for 10k versions in V, 0 otherwise. |
 | `definition_suspender_*_timeouts_total`, `_fill_errors_total` | Should stay at 0. |
+| `definition_suspender_deploy_probe_usable_duration{phase}` | Time from sending a probe deployment until every partition started an instance of it, by the phase it was sent in. Compare suspending, holding and resuming against the same phases in arm A. |
+| `definition_suspender_deploy_probe_command_duration{phase}` | Latency of the deploy command itself, which answers before the distribution. |
+| `definition_suspender_deploy_probe_rejections_total`, `_timeouts_total`, `_errors_total` | Creations rejected because the deployment hadn't reached the partition yet (expected, more while blocked), and deployments not usable within `deploy-probe-timeout` (5 min) or failed (should stay at 0). |
 | `definition_suspender_handover_duration{op,type}` | S: per partition, time from the suspend or resume command until the version that should now hold the start events starts an instance. Includes the job activation and, for the timer, up to its 10 s cycle. The maximum over partitions is the full handover. |
 | `definition_suspender_start_events_total{type,version}` | S: instances started per start event type and version (v1, v2). Shows when the starts move to v1 and back. |
 | `definition_suspender_start_triggers_total{type}`, `_start_trigger_errors_total` | S: messages, signals and conditions sent, and those that failed. Started ≈ sent for messages; signals and conditions sent during a handover gap may start nothing. |
@@ -245,6 +256,8 @@ Cluster-side, compare arms B and C against A in the same phase windows:
   `RESOURCE_EXHAUSTED` rate.
 - `zeebe_process_definition_suspension_events_total` (suspended and resumed versions, arm C).
 - In S, message subscription and timer metrics around the handover.
+- Pending and in-flight command distributions of the `DEPLOYMENT` queue, next to the deployment
+  probe.
 - Batch operation metrics, and in H `zeebe_buffered_commands_events_total`: buffered ≈ drained
   ≈ 20,000 per cycle (100 instances × 200 timers), dropped = 0.
 - Exporter lag and secondary storage write rate during the batch operations.
