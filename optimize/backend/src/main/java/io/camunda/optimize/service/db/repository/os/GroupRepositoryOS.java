@@ -22,6 +22,7 @@ import static io.camunda.optimize.service.db.schema.index.GroupIndex.MEMBER_TYPE
 import io.camunda.optimize.dto.optimize.access.GroupDto;
 import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
 import io.camunda.optimize.service.db.os.OptimizeOpenSearchClient;
+import io.camunda.optimize.service.db.os.writer.OpenSearchWriterUtil;
 import io.camunda.optimize.service.db.repository.GroupRepository;
 import io.camunda.optimize.service.util.configuration.condition.OpenSearchCondition;
 import io.camunda.security.api.model.authz.EntityType;
@@ -90,7 +91,7 @@ public class GroupRepositoryOS implements GroupRepository {
       index(group, OpType.Create);
       return true;
     } catch (final RuntimeException e) {
-      if (MappingRuleRepositoryOS.isConflict(e)) {
+      if (OpenSearchWriterUtil.isConflict(e)) {
         return false;
       }
       throw e;

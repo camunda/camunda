@@ -39,14 +39,15 @@ class GroupAdminServiceTest {
           groups,
           mappingRules,
           adminHolders,
-          new CamundaSecurityLibraryProperties());
+          new CamundaSecurityLibraryProperties(),
+          new AccessAdminValidation(new CamundaSecurityLibraryProperties()));
   private final GroupAdminService service =
       new GroupAdminService(
           groups,
           roles,
           authorizationService,
           adminHolders,
-          new AccessIdentifierValidator(new CamundaSecurityLibraryProperties()));
+          new AccessAdminValidation(new CamundaSecurityLibraryProperties()));
 
   @Test
   void shouldRejectCreatingAGroupTwice() {
