@@ -419,6 +419,10 @@ public class RaftPartitionServer implements HealthMonitorable {
     return server.stepDown();
   }
 
+  public CompletableFuture<Void> disallowCampaigning() {
+    return server.disallowCampaigning();
+  }
+
   public CompletableFuture<RaftServer> anoint() {
     return server.anoint();
   }
