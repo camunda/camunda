@@ -27,6 +27,7 @@ import io.camunda.security.api.model.config.initialization.ConfiguredGroup;
 import io.camunda.security.api.model.config.initialization.ConfiguredRole;
 import io.camunda.security.api.model.config.initialization.InitializationConfiguration;
 import io.camunda.security.spring.CamundaSecurityLibraryProperties;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
@@ -65,24 +66,77 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
   private final GroupRepository groupRepository;
   private final MappingRuleRepository mappingRuleRepository;
   private final AuthorizationRepository authorizationRepository;
+  private final AccessStoreValidation validation;
 
   public CslAccessStoreInitializer(
       final CamundaSecurityLibraryProperties securityProperties,
       final RoleRepository roleRepository,
       final GroupRepository groupRepository,
       final MappingRuleRepository mappingRuleRepository,
-      final AuthorizationRepository authorizationRepository) {
+      final AuthorizationRepository authorizationRepository,
+      final AccessStoreValidation validation) {
     this.securityProperties = securityProperties;
     this.roleRepository = roleRepository;
     this.groupRepository = groupRepository;
     this.mappingRuleRepository = mappingRuleRepository;
     this.authorizationRepository = authorizationRepository;
+    this.validation = validation;
   }
 
   @Override
   public void afterSingletonsInstantiated() {
+    validate(securityProperties.getInitialization());
     applyInitializationConfig(securityProperties.getInitialization());
     verifyAdminExists();
+  }
+
+  /**
+   * Applies the Orchestration Cluster's checks to what Optimize stores, before anything is written,
+   * so a configuration the Orchestration Cluster rejects is not partly seeded here.
+   */
+  private void validate(final InitializationConfiguration initialization) {
+    final List<String> violations = new ArrayList<>();
+    for (final ConfiguredRole role : initialization.getRoles()) {
+      violations.addAll(validation.validateRole(role.roleId(), role.name()));
+      violations.addAll(validation.validateMembers(role.users(), EntityType.USER));
+      violations.addAll(validation.validateMembers(role.clients(), EntityType.CLIENT));
+      violations.addAll(validation.validateMembers(role.groups(), EntityType.GROUP));
+      violations.addAll(validation.validateMembers(role.mappingRules(), EntityType.MAPPING_RULE));
+    }
+    for (final ConfiguredGroup group : initialization.getGroups()) {
+      violations.addAll(validation.validateGroup(group.groupId(), group.name()));
+      violations.addAll(validation.validateMembers(group.users(), EntityType.USER));
+      violations.addAll(validation.validateMembers(group.clients(), EntityType.CLIENT));
+      violations.addAll(validation.validateMembers(group.mappingRules(), EntityType.MAPPING_RULE));
+      violations.addAll(validation.validateMembers(group.roles(), EntityType.ROLE));
+    }
+    // only the member kinds: like the Orchestration Cluster, default role member ids stay unchecked
+    initialization
+        .getDefaultRoles()
+        .getOrDefault(ADMIN_ROLE_ID, Map.of())
+        .keySet()
+        .forEach(CslAccessStoreInitializer::adminMemberType);
+    initialization.getAuthorizations().stream()
+        .filter(
+            authorization -> authorization.resourceType() == AuthorizationResourceType.COMPONENT)
+        .forEach(
+            authorization -> {
+              // Optimize's message first: CSL's suggests a property, which components lack
+              requireComponentResourceId(authorization);
+              violations.addAll(
+                  validation.validateAuthorization(
+                      authorization.ownerId(),
+                      authorization.ownerType(),
+                      authorization.resourceType(),
+                      authorization.resourceId(),
+                      authorization.resourcePropertyName(),
+                      authorization.permissions()));
+            });
+    if (!violations.isEmpty()) {
+      throw new OptimizeConfigurationException(
+          "Invalid camunda.security.initialization configuration: "
+              + String.join("; ", violations));
+    }
   }
 
   private void applyInitializationConfig(final InitializationConfiguration initialization) {
@@ -265,6 +319,16 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
   }
 
   private static AuthorizationDto toAuthorization(final ConfiguredAuthorization configured) {
+    requireComponentResourceId(configured);
+    return initializedAuthorization(
+        configured.ownerType(),
+        configured.ownerId(),
+        configured.resourceType(),
+        configured.resourceId(),
+        Set.copyOf(configured.permissions()));
+  }
+
+  private static void requireComponentResourceId(final ConfiguredAuthorization configured) {
     if (configured.hasResourcePropertyName()) {
       throw new OptimizeConfigurationException(
           String.format(
@@ -280,12 +344,6 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
                   + ".authorizations: set resourceId to a component, or to * for every component.",
               configured.ownerType(), configured.ownerId()));
     }
-    return initializedAuthorization(
-        configured.ownerType(),
-        configured.ownerId(),
-        configured.resourceType(),
-        configured.resourceId(),
-        Set.copyOf(configured.permissions()));
   }
 
   /**
