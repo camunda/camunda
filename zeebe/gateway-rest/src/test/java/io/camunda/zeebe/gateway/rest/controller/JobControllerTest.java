@@ -3035,4 +3035,112 @@ public class JobControllerTest extends RestControllerTest {
 
     verifyNoInteractions(jobServices);
   }
+
+  @Test
+  void shouldPassWorkerInstanceIdOfActivationRequest() {
+    // given
+    final ArgumentCaptor<ActivateJobsRequest> requestCaptor =
+        ArgumentCaptor.forClass(ActivateJobsRequest.class);
+    when(responseObserverProvider.apply(any()))
+        .thenAnswer(
+            invocation -> {
+              final CompletableFuture<ResponseEntity<Object>> future = invocation.getArgument(0);
+              future.complete(
+                  ResponseEntity.ok()
+                      .body(JobActivationResult.Builder.create().jobs(List.of()).build()));
+              return Mockito.mock(JobActivationRequestResponseObserver.class);
+            });
+    Mockito.doNothing()
+        .when(jobServices)
+        .activateJobs(requestCaptor.capture(), any(), any(), any());
+
+    final var request =
+        """
+        {
+          "type": "test-job",
+          "maxJobsToActivate": 10,
+          "timeout": 5000,
+          "workerInstanceId": "worker-1"
+        }""";
+
+    // when
+    webClient
+        .post()
+        .uri(JOBS_BASE_URL + "/activation")
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isOk();
+
+    // then
+    assertThat(requestCaptor.getValue().workerInstanceId()).isEqualTo("worker-1");
+  }
+
+  @Test
+  void shouldCancelJobActivations() {
+    // given
+    final var request =
+        """
+        {
+          "workerInstanceId": "0b8e3a0e-4c5c-4cf3-9d6c-7b0b0a5d5b1e"
+        }""";
+
+    // when
+    webClient
+        .post()
+        .uri(JOBS_BASE_URL + "/activation/cancellation")
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isNoContent();
+
+    // then
+    Mockito.verify(jobServices)
+        .cancelJobActivations(eq("0b8e3a0e-4c5c-4cf3-9d6c-7b0b0a5d5b1e"), any());
+  }
+
+  @ParameterizedTest
+  @MethodSource("invalidWorkerInstanceIds")
+  void shouldRejectCancelJobActivationsWithInvalidWorkerInstanceId(
+      final String request, final String expectedDetail) {
+    // given
+    final var expectedBody =
+        """
+        {
+          "type": "about:blank",
+          "status": 400,
+          "title": "INVALID_ARGUMENT",
+          "detail": "%s",
+          "instance": "%s"
+        }"""
+            .formatted(expectedDetail, JOBS_BASE_URL + "/activation/cancellation");
+
+    // when/then
+    webClient
+        .post()
+        .uri(JOBS_BASE_URL + "/activation/cancellation")
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .json(expectedBody, JsonCompareMode.STRICT);
+
+    verifyNoInteractions(jobServices);
+  }
+
+  static Stream<Arguments> invalidWorkerInstanceIds() {
+    return Stream.of(
+        Arguments.of("{}", "No workerInstanceId provided."),
+        Arguments.of(
+            "{\"workerInstanceId\": \"%s\"}".formatted("a".repeat(65)),
+            "The provided workerInstanceId exceeds the limit of 64 characters."),
+        Arguments.of(
+            "{\"workerInstanceId\": \"worker 1\"}",
+            "The provided workerInstanceId contains illegal characters. It must match the"
+                + " pattern '^[A-Za-z0-9._:\\\\-]+$'."));
+  }
 }
