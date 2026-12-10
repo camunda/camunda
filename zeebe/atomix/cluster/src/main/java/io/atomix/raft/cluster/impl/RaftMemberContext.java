@@ -685,7 +685,8 @@ public final class RaftMemberContext {
       stoppedAt = reader.seek(index);
     } catch (final MissingRecord e) {
       raftLog.failIfCommittedEntryIsMissing(e.index());
-      throw e;
+      // the reader stops before an uncommitted entry, an end of the log that hasNextEntry accepts
+      return null;
     }
 
     // a PASSIVE member's committed reader stops at a missing entry without failing
