@@ -24,6 +24,7 @@ import io.camunda.zeebe.backup.segment.BackupSegmentKey;
 import io.camunda.zeebe.backup.segment.HistoryManifest;
 import io.camunda.zeebe.backup.segment.LogId;
 import io.camunda.zeebe.backup.upload.DeterministicHistorySupplier;
+import io.camunda.zeebe.backup.upload.FileUploadProgress;
 import io.camunda.zeebe.backup.upload.UploadedPosition;
 import io.camunda.zeebe.broker.Broker;
 import io.camunda.zeebe.broker.system.partitions.ZeebePartition;
@@ -47,6 +48,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.util.unit.DataSize;
@@ -259,30 +261,95 @@ final class ContinuousLogUploadIT {
                     .isGreaterThanOrEqualTo(posAfterOutageWrites);
               });
 
-      final List<StoredObject> allSegments =
-          objectStore.list(logId.segmentsPrefix(historyId), null, 1000);
-      assertThat(allSegments).isNotEmpty();
+      assertSegmentsAreGapFree(objectStore, logId, historyId);
+    } finally {
+      fsStore.closeAsync().join();
+    }
+  }
 
-      final List<Long> allIndices = new ArrayList<>();
-      for (final StoredObject obj : allSegments) {
-        final var key = BackupSegmentKey.tryParse(obj.key()).orElseThrow();
-        final var segment =
-            BackupSegment.open(
-                obj.size(),
-                (offset, length) ->
-                    objectStore.getRange(obj.key(), offset, Math.toIntExact(length)).orElseThrow());
-        assertThat(segment.footer().indices().last()).isEqualTo(key.lastIndex());
-        try (final var cursor = segment.openEntriesFrom(0L)) {
-          for (var view = cursor.next(); view != null; view = cursor.next()) {
-            allIndices.add(view.index());
-          }
-        }
+  @Test
+  void shouldRecoverFromStoreTailOnFailoverToFollowersWithoutUploadProgress() throws Exception {
+    // given - uploads run and every replica received the leader's UploadProgress
+    final var fsStore =
+        FilesystemBackupStore.of(
+            new FilesystemBackupConfig.Builder().withBasePath(backupDir.toString()).build());
+    try {
+      final ObjectStore objectStore = fsStore.objectStore();
+      final String tenantId = PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID;
+      final var logId = new LogId(clusterId, tenantId, 1);
+      final UUID historyId = DeterministicHistorySupplier.historyId(clusterId, tenantId);
+      try (final CamundaClient client = cluster.newClientBuilder().build()) {
+        client
+            .newDeployResourceCommand()
+            .addProcessModel(
+                Bpmn.createExecutableProcess("missed-progress-it").startEvent().endEvent().done(),
+                "missed-progress-it.bpmn")
+            .send()
+            .join();
+        createInstances(client, "missed-progress-it", 5);
       }
-      final List<Long> distinctSorted = allIndices.stream().distinct().sorted().toList();
-      assertThat(distinctSorted).isNotEmpty();
-      final long firstIdx = distinctSorted.getFirst();
-      final long lastIdx = distinctSorted.getLast();
-      assertThat(distinctSorted).hasSize(Math.toIntExact(lastIdx - firstIdx + 1L));
+      await("every replica holds the uploaded progress")
+          .atMost(Duration.ofSeconds(30))
+          .untilAsserted(
+              () -> {
+                final long processedPos = processedPosition(cluster.leaderForPartition(1));
+                for (final var broker : cluster.brokers().values()) {
+                  final var progress = partitionOne(broker).getUploadProgress().current();
+                  assertThat(progress).isPresent();
+                  assertThat(progress.get().position().orElseThrow())
+                      .isGreaterThanOrEqualTo(processedPos);
+                }
+              });
+      final var oldLeader = cluster.leaderForPartition(1);
+      final UploadedPosition beforeFailover =
+          partitionOne(oldLeader).getUploadProgress().current().orElseThrow();
+      final List<TestStandaloneBroker> followers =
+          cluster.brokers().values().stream()
+              .filter(broker -> !broker.nodeId().equals(oldLeader.nodeId()))
+              .toList();
+
+      // when - the followers restart without the broadcast UploadProgress, as if they missed every
+      // broadcast, and the leader fails, so one of them is elected
+      for (final var follower : followers) {
+        final Path partitionDirectory = partitionDirectory(follower);
+        follower.stop();
+        FileUploadProgress.deleteFiles(partitionDirectory);
+      }
+      oldLeader.stop();
+      followers.forEach(TestStandaloneBroker::start);
+      final var newLeaderRef = new AtomicReference<TestStandaloneBroker>();
+      await("a follower without UploadProgress is elected")
+          .atMost(Duration.ofSeconds(60))
+          .ignoreExceptions()
+          .untilAsserted(
+              () -> {
+                final var elected = cluster.leaderForPartition(1);
+                assertThat(elected.nodeId()).isNotEqualTo(oldLeader.nodeId());
+                newLeaderRef.set(elected);
+              });
+      final var newLeader = newLeaderRef.get();
+      try (final CamundaClient client = newLeader.newClientBuilder().build()) {
+        createInstances(client, "missed-progress-it", 5);
+      }
+
+      // then - the new leader recovers from the object store tail and resumes contiguously
+      await("new leader resumes uploads contiguously from the store tail")
+          .atMost(Duration.ofSeconds(30))
+          .untilAsserted(
+              () -> {
+                final var progress = partitionOne(newLeader).getUploadProgress().current();
+                assertThat(progress).isPresent();
+                assertThat(progress.get().historyId()).isEqualTo(historyId.toString());
+                assertThat(progress.get().index()).isGreaterThan(beforeFailover.index());
+                assertThat(progress.get().contiguous()).isTrue();
+                assertThat(progress.get().position().orElseThrow())
+                    .isGreaterThanOrEqualTo(processedPosition(newLeader));
+              });
+      assertThat(isUploadOutage(newLeader)).isFalse();
+      assertSegmentsAreGapFree(objectStore, logId, historyId);
+
+      oldLeader.start();
+      cluster.awaitCompleteTopology();
     } finally {
       fsStore.closeAsync().join();
     }
@@ -397,6 +464,52 @@ final class ContinuousLogUploadIT {
         .atMost(Duration.ofSeconds(30))
         .untilAsserted(
             () -> assertThat(processedPosition(leader)).isGreaterThan(processedWhilePaused));
+  }
+
+  private static void createInstances(
+      final CamundaClient client, final String processId, final int count) {
+    for (int i = 0; i < count; i++) {
+      client.newCreateInstanceCommand().bpmnProcessId(processId).latestVersion().send().join();
+    }
+  }
+
+  /** Asserts that the history's segments decode and together cover a gap-free index range. */
+  private static void assertSegmentsAreGapFree(
+      final ObjectStore objectStore, final LogId logId, final UUID historyId) throws Exception {
+    final List<StoredObject> allSegments =
+        objectStore.list(logId.segmentsPrefix(historyId), null, 1000);
+    assertThat(allSegments).isNotEmpty();
+
+    final List<Long> allIndices = new ArrayList<>();
+    for (final StoredObject obj : allSegments) {
+      final var key = BackupSegmentKey.tryParse(obj.key()).orElseThrow();
+      final var segment =
+          BackupSegment.open(
+              obj.size(),
+              (offset, length) ->
+                  objectStore.getRange(obj.key(), offset, Math.toIntExact(length)).orElseThrow());
+      assertThat(segment.footer().indices().last()).isEqualTo(key.lastIndex());
+      try (final var cursor = segment.openEntriesFrom(0L)) {
+        for (var view = cursor.next(); view != null; view = cursor.next()) {
+          allIndices.add(view.index());
+        }
+      }
+    }
+    final List<Long> distinctSorted = allIndices.stream().distinct().sorted().toList();
+    assertThat(distinctSorted).isNotEmpty();
+    final long firstIdx = distinctSorted.getFirst();
+    final long lastIdx = distinctSorted.getLast();
+    assertThat(distinctSorted).hasSize(Math.toIntExact(lastIdx - firstIdx + 1L));
+  }
+
+  private static Path partitionDirectory(final TestStandaloneBroker broker) {
+    return broker
+        .bean(Broker.class)
+        .getBrokerContext()
+        .getPartitionManager()
+        .getRaftPartition(1)
+        .dataDirectory()
+        .toPath();
   }
 
   /** Publishes messages with a 4 KiB variable each, filling journal segments quickly. */
