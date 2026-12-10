@@ -743,6 +743,9 @@ public final class BpmnJobBehavior {
     if (formKey != null && !formKey.isEmpty()) {
       headers.put(Protocol.USER_TASK_FORM_KEY_HEADER_NAME, formKey);
     }
+    // Only the engine sets this header, from the element's linked resources: job workers trust it
+    // to name resources the process may use, so a task header of that name must not reach the job.
+    headers.remove(Protocol.LINKED_RESOURCES_HEADER_NAME);
     if (linkedResources != null && !linkedResources.isEmpty()) {
       try {
         final String linkedResourcesJson = OBJECT_MAPPER.writeValueAsString(linkedResources);
