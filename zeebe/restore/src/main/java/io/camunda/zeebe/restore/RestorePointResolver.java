@@ -240,12 +240,15 @@ public class RestorePointResolver {
 
   /**
    * Sanity check that the backups are actually contiguous. This should already be the case because
-   * they are all from the same range, but it doesn't hurt to double-check.
+   * they are all from the same range, but it doesn't hurt to double-check. Streaming-layout backups
+   * record explicit range contiguity independently of their standalone {@code firstLogPosition}
+   * snapshot boundary, so explicit contiguity is honored while legacy backups retain strict
+   * boundary checking.
    */
   private static void verifyBackupContiguity(
       @NonNull final CheckpointEntry checkpoint,
       @NonNull final List<CheckpointEntry> previousBackups) {
-    if (previousBackups.isEmpty()) {
+    if (previousBackups.isEmpty() || checkpoint.isExplicitlyContiguous()) {
       return;
     }
 

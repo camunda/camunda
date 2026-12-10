@@ -729,6 +729,34 @@ final class RestorePointResolverTest {
   }
 
   @Test
+  void shouldAcceptExplicitlyContiguousStreamingBackupWithNewerStandaloneFirstLogPosition() {
+    // given - streaming backup cp2 has standalone firstLogPosition=400 > cp1.checkpointPosition+1,
+    // but explicit range contiguity was confirmed when cp2 was committed.
+    final var t1 = Instant.parse("2025-01-01T00:00:00Z");
+    final var t2 = Instant.parse("2025-01-02T00:00:00Z");
+
+    final var cp1 = entry(1, 100, t1, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(50));
+    final var cp2 =
+        new CheckpointEntry(
+            2,
+            500,
+            t2,
+            CheckpointType.SCHEDULED_BACKUP,
+            OptionalLong.of(400),
+            java.util.Optional.of(true));
+
+    final var meta = metadata(1, List.of(cp1, cp2), List.of(new RangeEntry(1, 2)));
+
+    // when
+    final var result = RestorePointResolver.resolve(List.of(meta), null, null, Map.of());
+
+    // then
+    assertThat(result.globalCheckpointId()).isEqualTo(2);
+    assertThat(result.partitions().get(1).backupIds())
+        .containsExactly(cp1.checkpointId(), cp2.checkpointId());
+  }
+
+  @Test
   void shouldThrowWhenBackupsHaveDataGap() {
     // given – two backup checkpoints with a gap: cp2.firstLogPosition (300) >
     // cp1.checkpointPosition
