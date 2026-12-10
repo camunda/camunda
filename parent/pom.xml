@@ -954,6 +954,12 @@
         <version>${version.camunda-fanout}</version>
       </dependency>
 
+      <dependency>
+        <groupId>io.camunda.fanout</groupId>
+        <artifactId>fanout-client-test</artifactId>
+        <version>${version.camunda-fanout}</version>
+      </dependency>
+
       <!-- fanout-protocol and the MCP SDK bring different versions -->
       <dependency>
         <groupId>com.networknt</groupId>

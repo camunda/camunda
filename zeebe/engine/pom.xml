@@ -66,7 +66,8 @@
       <artifactId>camunda-security-library-validation</artifactId>
     </dependency>
 
-    <!-- the engine only uses the generated models, not the JSON reader and writer -->
+    <!-- the engine only uses the generated models, not the JSON reader and writer; joni stays, so
+      tests that validate events get it at the version fanout-protocol pins -->
     <dependency>
       <groupId>io.camunda.fanout</groupId>
       <artifactId>fanout-protocol</artifactId>
@@ -78,10 +79,6 @@
         <exclusion>
           <groupId>com.networknt</groupId>
           <artifactId>json-schema-validator</artifactId>
-        </exclusion>
-        <exclusion>
-          <groupId>org.jruby.joni</groupId>
-          <artifactId>joni</artifactId>
         </exclusion>
       </exclusions>
     </dependency>
@@ -212,6 +209,26 @@
     </dependency>
 
     <!-- TEST DEPENDENCIES -->
+    <dependency>
+      <groupId>io.camunda.fanout</groupId>
+      <artifactId>fanout-client-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <!-- the in-memory feed of fanout-client-test writes and validates the events with the JSON
+      writer of fanout-protocol, whose dependencies are excluded from the main classpath -->
+    <dependency>
+      <groupId>tools.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>com.networknt</groupId>
+      <artifactId>json-schema-validator</artifactId>
+      <scope>test</scope>
+    </dependency>
+
     <dependency>
       <groupId>io.camunda</groupId>
       <artifactId>zeebe-scheduler</artifactId>
@@ -410,6 +427,11 @@
               requires it at runtime, so it must stay on the compile scope -->
             <dependency>org.msgpack:msgpack-core</dependency>
           </ignoredNonTestScopedDependencies>
+          <usedDependencies>
+            <!-- needed at test runtime by the in-memory feed of fanout-client-test -->
+            <dependency>tools.jackson.core:jackson-databind</dependency>
+            <dependency>com.networknt:json-schema-validator</dependency>
+          </usedDependencies>
         </configuration>
       </plugin>
     </plugins>
