@@ -39,6 +39,8 @@ import io.camunda.zeebe.broker.system.partitions.impl.steps.PartitionTransitionT
 import io.camunda.zeebe.broker.system.partitions.impl.steps.PartitionTransitionTestArgumentProviders.TransitionsThatShouldDoNothing;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.PartitionTransitionTestArgumentProviders.TransitionsThatShouldInstallService;
 import io.camunda.zeebe.db.ZeebeDb;
+import io.camunda.zeebe.dynamic.config.state.BrokerState;
+import io.camunda.zeebe.dynamic.config.state.CurrentClusterConfiguration;
 import io.camunda.zeebe.logstreams.log.LogStream;
 import io.camunda.zeebe.logstreams.log.LogStreamWriter.WriteFailure;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
@@ -248,6 +250,31 @@ class BackupServiceTransitionStepTest {
   }
 
   @Test
+  void shouldKeepStreamingGateClosedUntilEveryConfiguredBrokerReportsSupportedVersion() {
+    // given - the partition's only replica is upgraded, but broker 2 of the cluster is not
+    when(raftPartition.members()).thenReturn(Set.of(MemberId.from("1")));
+    final var topology = givenTopology();
+    final var broker1 = BrokerMemberId.from(MemberId.from("1"));
+    final var broker2 = BrokerMemberId.from(MemberId.from("2"));
+    when(topology.getBrokerVersion(broker1)).thenReturn("8.11.0-alpha3");
+    when(topology.getBrokerVersion(broker2)).thenReturn("8.10.0");
+
+    // when / then
+    assertThat(BackupServiceTransitionStep.clusterSupportsStreamingBackups(transitionContext))
+        .isFalse();
+
+    // when - broker 2 is offline
+    when(topology.getBrokerVersion(broker2)).thenReturn(null);
+    assertThat(BackupServiceTransitionStep.clusterSupportsStreamingBackups(transitionContext))
+        .isFalse();
+
+    // when - broker 2 is upgraded as well
+    when(topology.getBrokerVersion(broker2)).thenReturn("8.11.0-alpha3");
+    assertThat(BackupServiceTransitionStep.clusterSupportsStreamingBackups(transitionContext))
+        .isTrue();
+  }
+
+  @Test
   void shouldOpenSharedFormatGateOnlyWhileContinuousLogUploadsRun() {
     // given - every configured replica supports streaming backups
     final var topology = givenTopology();
@@ -352,11 +379,20 @@ class BackupServiceTransitionStepTest {
     verify(backupStore, never()).objectStore(any());
   }
 
+  /** Returns the live topology of a cluster configured with brokers 1 and 2. */
   private BrokerClusterState givenTopology() {
     final var brokerClient = mock(BrokerClient.class);
     final var topologyManager = mock(BrokerTopologyManager.class);
     final var topology = mock(BrokerClusterState.class);
     when(brokerClient.getTopologyManager()).thenReturn(topologyManager);
+    when(topologyManager.getClusterConfiguration())
+        .thenReturn(
+            CurrentClusterConfiguration.init()
+                .updateGlobalConfiguration(
+                    global ->
+                        global
+                            .addMember(MemberId.from("1"), BrokerState.initializeAsActive())
+                            .addMember(MemberId.from("2"), BrokerState.initializeAsActive())));
     when(topologyManager.getTopology(transitionContext.partitionId().group())).thenReturn(topology);
     transitionContext.setBrokerClient(brokerClient);
     return topology;

@@ -8,6 +8,7 @@
 package io.camunda.zeebe.broker.system.partitions.impl.steps;
 
 import io.atomix.cluster.BrokerMemberId;
+import io.atomix.cluster.MemberId;
 import io.atomix.raft.RaftServer.Role;
 import io.camunda.zeebe.backup.api.BackupManager;
 import io.camunda.zeebe.backup.common.BoundedVirtualThreadExecutor;
@@ -23,15 +24,20 @@ import io.camunda.zeebe.backup.upload.SnapshotArchive;
 import io.camunda.zeebe.backup.upload.SnapshotUploader;
 import io.camunda.zeebe.broker.backup.upload.ClusterHistorySupplier;
 import io.camunda.zeebe.broker.backup.upload.LogUploadService;
+import io.camunda.zeebe.broker.client.api.BrokerTopologyManager;
 import io.camunda.zeebe.broker.system.partitions.PartitionTransitionContext;
 import io.camunda.zeebe.broker.system.partitions.PartitionTransitionStep;
+import io.camunda.zeebe.dynamic.config.state.BrokerState;
 import io.camunda.zeebe.scheduler.SchedulingHints;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.util.SemanticVersion;
 import io.micrometer.core.instrument.Tags;
 import java.time.InstantSource;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 import org.jspecify.annotations.Nullable;
@@ -264,7 +270,7 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
 
   /**
    * Creates the partition's single {@link BackupFormatGate}: new backups use the streaming layout
-   * only while this leader runs continuous log uploads and every replica supports the layout. The
+   * only while this leader runs continuous log uploads and every broker supports the layout. The
    * checkpoint snapshot reservation and the backup service share it, so both make the same choice.
    */
   public static BackupFormatGate streamingBackupFormatGate(
@@ -273,37 +279,75 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
   }
 
   /**
-   * Guards streaming backup layout activation during rolling upgrades. Replicas older than {@link
+   * Guards streaming backup layout activation during rolling upgrades. Brokers older than {@link
    * #MIN_STREAMING_BACKUP_VERSION} replay {@code CONFIRMED_BACKUP} with legacy boundary-only range
-   * semantics and ignore {@code CheckpointRecord.contiguousWithBackupPosition}, so streaming layout
-   * stays inactive unless every configured replica of this partition, including offline ones, is
-   * known in the topology with a version that supports it. Unknown topology or versions keep the
-   * gate closed.
+   * semantics and ignore {@code CheckpointRecord.contiguousWithBackupPosition}, and the backup
+   * format must not change before every broker is upgraded. Streaming layout therefore stays
+   * inactive unless every broker of the cluster configuration that has not left the cluster, and
+   * every replica of this partition, is live in the topology with a version that supports it. An
+   * unknown configuration, an offline broker, or an unknown version keeps the gate closed.
    */
   static boolean clusterSupportsStreamingBackups(final PartitionTransitionContext context) {
     final var brokerClient = context.getBrokerClient();
     final var topologyManager = brokerClient != null ? brokerClient.getTopologyManager() : null;
-    final var topology =
-        topologyManager != null ? topologyManager.getTopology(context.partitionId().group()) : null;
-    final var replicas = context.getRaftPartition().members();
-    if (topology == null || replicas.isEmpty()) {
+    final var configuration =
+        topologyManager != null ? topologyManager.getClusterConfiguration() : null;
+    if (topologyManager == null || configuration == null || configuration.isUninitialized()) {
       LOG.debug(
-          "Deferring streaming backup layout on partition {}: topology or replicas are unknown",
+          "Deferring streaming backup layout on partition {}: cluster configuration is unknown",
           context.getPartitionId());
       return false;
     }
-    for (final var replica : replicas) {
-      final var version = topology.getBrokerVersion(BrokerMemberId.from(replica));
+    final Set<MemberId> brokers = new HashSet<>(context.getRaftPartition().members());
+    configuration
+        .globalConfiguration()
+        .members()
+        .forEach(
+            (member, state) -> {
+              if (state.state() != BrokerState.State.LEFT) {
+                brokers.add(member);
+              }
+            });
+    if (brokers.isEmpty()) {
+      LOG.debug(
+          "Deferring streaming backup layout on partition {}: no configured brokers are known",
+          context.getPartitionId());
+      return false;
+    }
+    final Set<String> groups = new LinkedHashSet<>();
+    groups.add(context.partitionId().group());
+    groups.addAll(configuration.partitionGroups().keySet());
+    for (final var broker : brokers) {
+      final var version = liveBrokerVersion(topologyManager, groups, broker);
       if (!supportsStreamingBackups(version)) {
         LOG.debug(
-            "Deferring streaming backup layout on partition {}: replica {} reports version {}",
+            "Deferring streaming backup layout on partition {}: broker {} reports version {}",
             context.getPartitionId(),
-            replica,
+            broker,
             version);
         return false;
       }
     }
     return true;
+  }
+
+  /**
+   * The version {@code broker} reports in the live topology of any of {@code groups}, or {@code
+   * null} if it is offline: each group's topology only holds the live brokers of that group.
+   */
+  private static @Nullable String liveBrokerVersion(
+      final BrokerTopologyManager topologyManager,
+      final Set<String> groups,
+      final MemberId broker) {
+    final var brokerId = BrokerMemberId.from(broker);
+    for (final var group : groups) {
+      final var topology = topologyManager.getTopology(group);
+      final var version = topology != null ? topology.getBrokerVersion(brokerId) : null;
+      if (version != null) {
+        return version;
+      }
+    }
+    return null;
   }
 
   /**
