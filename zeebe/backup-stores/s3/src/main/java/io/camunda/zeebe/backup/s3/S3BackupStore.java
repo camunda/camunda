@@ -385,7 +385,8 @@ public final class S3BackupStore implements BackupStore {
    * with, so a former leader cannot overwrite a manifest that a new leader marked as failed in the
    * meantime. If the completed manifest then fails to replicate, it is marked as failed with a
    * write conditional on the ETag of the completed manifest, so a manifest that was deleted or
-   * replaced while replication was awaited is left as it is.
+   * replaced while replication was awaited is left as it is. If it replicates, the completion only
+   * succeeds if the completed manifest is still in place, see {@link #expectStillInPlace}.
    */
   @Override
   public CompletableFuture<Void> completeInProgress(final Backup backup) {
@@ -403,8 +404,34 @@ public final class S3BackupStore implements BackupStore {
                     .exceptionallyComposeAsync(
                         throwable ->
                             failIfUnchanged(completed, throwable)
-                                .thenCompose(ignore -> CompletableFuture.failedStage(throwable))))
+                                .thenCompose(ignore -> CompletableFuture.failedStage(throwable)))
+                    .thenComposeAsync(ignored -> expectStillInPlace(completed)))
         .thenApply(ignored -> null);
+  }
+
+  /**
+   * Fails unless {@code completed} is still the manifest of its backup, as identified by its ETag.
+   * The bucket reports the replication status of whichever manifest is current, so a manifest that
+   * replaced the completed one while its replication was awaited, for example one marked as failed
+   * or deleted, may have been the one that replicated.
+   */
+  private CompletableFuture<Void> expectStillInPlace(
+      final WrittenManifest<CompletedBackupManifest> completed) {
+    if (!config.waitForReplication()) {
+      return CompletableFuture.completedFuture(null);
+    }
+    final var id = completed.manifest().id();
+    return readVersionedManifest(id)
+        .thenAccept(
+            current -> {
+              final var eTag = completed.eTag();
+              if (current.manifest().statusCode() != BackupStatusCode.COMPLETED
+                  || (eTag != null && !eTag.equals(current.eTag()))) {
+                throw new BackupInInvalidStateException(
+                    "Manifest of backup %s changed to %s while awaiting its replication"
+                        .formatted(id, current.manifest().statusCode()));
+              }
+            });
   }
 
   /**
