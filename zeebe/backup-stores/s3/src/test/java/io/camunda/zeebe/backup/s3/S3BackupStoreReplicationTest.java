@@ -15,14 +15,17 @@ import static org.mockito.Mockito.verify;
 
 import io.camunda.zeebe.backup.api.Backup;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
+import io.camunda.zeebe.backup.s3.S3BackupStoreException.BackupInInvalidStateException;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.BackupReplicationFailed;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.BackupReplicationTimedOut;
 import io.camunda.zeebe.backup.s3.manifest.CompletedBackupManifest;
 import io.camunda.zeebe.backup.s3.manifest.ValidBackupManifest;
+import io.camunda.zeebe.backup.testkit.CompletingInProgressBackup;
 import io.camunda.zeebe.backup.testkit.support.TestBackupProvider;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -52,6 +55,7 @@ import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectResponse;
 import software.amazon.awssdk.services.s3.model.ReplicationStatus;
+import software.amazon.awssdk.services.s3.model.S3Exception;
 
 /**
  * Tests how {@link S3BackupStore#save(Backup)} waits for bucket replication. The client is an
@@ -85,6 +89,10 @@ final class S3BackupStoreReplicationTest {
   /** Replication status the bucket reports when a manifest is read, or null for none. */
   private volatile @Nullable ReplicationStatus manifestReplicationStatus;
 
+  /** Runs once after the next manifest read found no manifest, before that read returns. */
+  private final AtomicReference<@Nullable Runnable> afterMissingManifestRead =
+      new AtomicReference<>();
+
   private S3BackupStore store;
 
   @BeforeEach
@@ -93,7 +101,17 @@ final class S3BackupStoreReplicationTest {
         .when(client.putObject(any(Consumer.class), any(AsyncRequestBody.class)))
         .thenAnswer(
             invocation -> {
-              final var key = putKey(invocation.getArgument(0));
+              final var request = putRequest(invocation.getArgument(0));
+              final var key = request.key();
+              final var ifMatch = request.ifMatch();
+              if (ifMatch != null && !ifMatch.equals(eTagOf(manifests.get(key)))) {
+                return CompletableFuture.failedFuture(
+                    S3Exception.builder().statusCode(412).message("PreconditionFailed").build());
+              }
+              if ("*".equals(request.ifNoneMatch()) && manifests.containsKey(key)) {
+                return CompletableFuture.failedFuture(
+                    S3Exception.builder().statusCode(412).message("PreconditionFailed").build());
+              }
               uploads.add(key);
               if (key.endsWith("manifest.json")) {
                 final var manifest = read(invocation.getArgument(1));
@@ -112,6 +130,10 @@ final class S3BackupStoreReplicationTest {
               final var key = getKey(invocation.getArgument(0));
               final var manifest = manifests.get(key);
               if (manifest == null) {
+                final var hook = afterMissingManifestRead.getAndSet(null);
+                if (hook != null) {
+                  hook.run();
+                }
                 return CompletableFuture.failedFuture(
                     NoSuchKeyException.builder().message("no such key").build());
               }
@@ -119,6 +141,7 @@ final class S3BackupStoreReplicationTest {
                   ResponseBytes.fromByteArray(
                       GetObjectResponse.builder()
                           .replicationStatus(manifestReplicationStatus)
+                          .eTag(eTagOf(manifest))
                           .build(),
                       manifest));
             });
@@ -394,6 +417,91 @@ final class S3BackupStoreReplicationTest {
         .isEqualTo(BackupStatusCode.COMPLETED);
   }
 
+  @Test
+  void shouldCompleteInProgressBackupWithFinalizedDescriptorOnceManifestIsReplicated()
+      throws IOException {
+    // given
+    store = storeWaitingForReplication(WAIT);
+    final var backup = TestBackupProvider.manifestOnlyBackup();
+    store.saveInProgress(backup).join();
+
+    // when
+    final var completed = store.completeInProgress(CompletingInProgressBackup.finalized(backup));
+
+    // then
+    assertThat(completed).succeedsWithin(WAIT);
+    final var status = store.getStatus(backup.id()).join();
+    assertThat(status.statusCode()).isEqualTo(BackupStatusCode.COMPLETED);
+    assertThat(status.descriptor().orElseThrow().snapshotId()).contains("finalized-snapshot-id");
+  }
+
+  @Test
+  void shouldMarkInProgressBackupFailedWhenCompletedManifestFailsToReplicate() throws IOException {
+    // given
+    store = storeWaitingForReplication(WAIT);
+    final var backup = TestBackupProvider.manifestOnlyBackup();
+    store.saveInProgress(backup).join();
+    replication =
+        (key, previousPolls) ->
+            key.endsWith("manifest.json") ? ReplicationStatus.FAILED : ReplicationStatus.COMPLETED;
+
+    // when
+    final var completed = store.completeInProgress(CompletingInProgressBackup.finalized(backup));
+
+    // then
+    assertThat(completed)
+        .failsWithin(WAIT)
+        .withThrowableThat()
+        .havingCause()
+        .isInstanceOf(BackupReplicationFailed.class);
+    assertThat(store.getStatus(backup.id()).join().statusCode()).isEqualTo(BackupStatusCode.FAILED);
+  }
+
+  @Test
+  void shouldRejectStaleCompletionWhenManifestChangedAfterItWasRead() throws IOException {
+    // given - a former leader read the IN_PROGRESS manifest before a new leader failed it
+    store = storeWaitingForReplication(WAIT);
+    final var backup = TestBackupProvider.manifestOnlyBackup();
+    store.saveInProgress(backup).join();
+    final var staleRead = store.readVersionedManifest(backup.id()).join();
+    store.markFailed(backup.id(), "leader changed").join();
+
+    // when
+    final var completed =
+        store.completeIfUnchanged(staleRead, CompletingInProgressBackup.finalized(backup));
+
+    // then - the conditional write rejects the stale completion and the failure is preserved
+    assertThat(completed)
+        .failsWithin(WAIT)
+        .withThrowableThat()
+        .havingCause()
+        .isInstanceOf(BackupInInvalidStateException.class);
+    final var status = store.getStatus(backup.id()).join();
+    assertThat(status.statusCode()).isEqualTo(BackupStatusCode.FAILED);
+    assertThat(status.failureReason()).hasValue("leader changed");
+  }
+
+  @Test
+  void shouldNotOverwriteManifestCreatedAfterInProgressCreationReadNoManifest() throws IOException {
+    // given - a new leader marks the backup as failed after the former leader found no manifest
+    store = storeWaitingForReplication(WAIT);
+    final var backup = TestBackupProvider.manifestOnlyBackup();
+    afterMissingManifestRead.set(() -> store.markFailed(backup.id(), "leader changed").join());
+
+    // when
+    final var saved = store.saveInProgress(backup);
+
+    // then - the create-only write is rejected and the failure is preserved
+    assertThat(saved)
+        .failsWithin(WAIT)
+        .withThrowableThat()
+        .havingCause()
+        .isInstanceOf(BackupInInvalidStateException.class);
+    final var status = store.getStatus(backup.id()).join();
+    assertThat(status.statusCode()).isEqualTo(BackupStatusCode.FAILED);
+    assertThat(status.failureReason()).hasValue("leader changed");
+  }
+
   private S3BackupStore storeWaitingForReplication(final Duration timeout) {
     final var config =
         new S3BackupConfig.Builder()
@@ -405,10 +513,14 @@ final class S3BackupStoreReplicationTest {
     return new S3BackupStore(config, client);
   }
 
-  private static String putKey(final Consumer<PutObjectRequest.Builder> request) {
+  private static PutObjectRequest putRequest(final Consumer<PutObjectRequest.Builder> request) {
     final var builder = PutObjectRequest.builder();
     request.accept(builder);
-    return builder.build().key();
+    return builder.build();
+  }
+
+  private static @Nullable String eTagOf(final byte @Nullable [] content) {
+    return content == null ? null : "\"" + Integer.toHexString(Arrays.hashCode(content)) + "\"";
   }
 
   private static String getKey(final Consumer<GetObjectRequest.Builder> request) {

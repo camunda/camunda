@@ -152,6 +152,18 @@ public final class FilesystemBackupStore implements BackupStore {
   }
 
   @Override
+  public CompletableFuture<Void> saveInProgress(final Backup backup) {
+    return CompletableFuture.runAsync(
+        () -> manifestManager.createInitialManifest(backup), executor);
+  }
+
+  @Override
+  public CompletableFuture<Void> completeInProgress(final Backup backup) {
+    return CompletableFuture.runAsync(
+        () -> manifestManager.completeInProgressManifest(backup), executor);
+  }
+
+  @Override
   public CompletableFuture<BackupStatus> getStatus(final BackupIdentifier id) {
     return CompletableFuture.supplyAsync(
         () -> {

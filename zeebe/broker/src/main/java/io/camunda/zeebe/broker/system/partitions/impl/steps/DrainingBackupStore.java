@@ -82,6 +82,16 @@ final class DrainingBackupStore implements BackupStore {
   }
 
   @Override
+  public CompletableFuture<Void> saveInProgress(final Backup backup) {
+    return track(() -> delegate.saveInProgress(backup));
+  }
+
+  @Override
+  public CompletableFuture<Void> completeInProgress(final Backup backup) {
+    return track(() -> delegate.completeInProgress(backup));
+  }
+
+  @Override
   public CompletableFuture<BackupStatus> getStatus(final BackupIdentifier id) {
     return track(() -> delegate.getStatus(id));
   }

@@ -79,6 +79,64 @@ final class ManifestManagerTest {
   }
 
   @Test
+  void shouldRejectStaleCompletionWhenManifestGenerationChanged() throws IOException {
+    // given - the IN_PROGRESS manifest was read at generation 7, then changed concurrently
+    final var client = Mockito.mock(Storage.class);
+    final var manager =
+        new ManifestManager(
+            client, BucketInfo.of("bucket"), "basePath/", Executors.newSingleThreadExecutor());
+    final var backup =
+        new BackupImpl(
+            new BackupIdentifierImpl(1, 2, 3),
+            new BackupDescriptorImpl(1, 1, "version", Instant.now(), CheckpointType.MANUAL_BACKUP),
+            new NamedFileSetImpl(Map.of()),
+            new NamedFileSetImpl(Map.of()));
+    final var blob = Mockito.mock(Blob.class);
+    Mockito.when(blob.getGeneration()).thenReturn(7L);
+    Mockito.when(blob.getContent())
+        .thenReturn(ManifestManager.MAPPER.writeValueAsBytes(Manifest.createInProgress(backup)));
+    Mockito.when(client.get(Mockito.any(BlobId.class))).thenReturn(blob);
+    Mockito.when(
+            client.create(Mockito.any(BlobInfo.class), Mockito.any(byte[].class), Mockito.any()))
+        .thenThrow(new StorageException(412, "conditionNotMet"));
+
+    // when / then
+    Assertions.assertThatThrownBy(() -> manager.completeInProgressManifest(backup))
+        .isInstanceOf(UnexpectedManifestState.class);
+    final var options = ArgumentCaptor.forClass(BlobTargetOption.class);
+    Mockito.verify(client)
+        .create(Mockito.any(BlobInfo.class), Mockito.any(byte[].class), options.capture());
+    Assertions.assertThat(options.getAllValues()).contains(BlobTargetOption.generationMatch(7L));
+  }
+
+  @Test
+  void shouldRejectCompletionOfFailedManifest() throws IOException {
+    // given
+    final var client = Mockito.mock(Storage.class);
+    final var manager =
+        new ManifestManager(
+            client, BucketInfo.of("bucket"), "basePath/", Executors.newSingleThreadExecutor());
+    final var id = new BackupIdentifierImpl(1, 2, 3);
+    final var blob = Mockito.mock(Blob.class);
+    Mockito.when(blob.getContent())
+        .thenReturn(
+            ManifestManager.MAPPER.writeValueAsBytes(Manifest.createFailed(id, "leader changed")));
+    Mockito.when(client.get(Mockito.any(BlobId.class))).thenReturn(blob);
+    final var backup =
+        new BackupImpl(
+            id,
+            new BackupDescriptorImpl(1, 1, "version", Instant.now(), CheckpointType.MANUAL_BACKUP),
+            new NamedFileSetImpl(Map.of()),
+            new NamedFileSetImpl(Map.of()));
+
+    // when / then
+    Assertions.assertThatThrownBy(() -> manager.completeInProgressManifest(backup))
+        .isInstanceOf(UnexpectedManifestState.class);
+    Mockito.verify(client, Mockito.never())
+        .create(Mockito.any(BlobInfo.class), Mockito.any(byte[].class), Mockito.any());
+  }
+
+  @Test
   void shouldCompleteManifest() throws IOException {
     // given
     final var client = Mockito.mock(Storage.class);
