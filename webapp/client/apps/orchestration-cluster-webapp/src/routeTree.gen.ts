@@ -9,20 +9,23 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as CarbonRouteRouteImport } from './routes/_carbon/route'
 import { Route as ShadcnRouteRouteImport } from './routes/_shadcn/route'
+import { Route as CarbonAuthRouteRouteImport } from './routes/_carbon/_auth/route'
 import { Route as ShadcnSplatRouteImport } from './routes/_shadcn/$'
 import { Route as ShadcnAuthRouteRouteImport } from './routes/_shadcn/_auth/route'
+import { Route as CarbonAuthOperateRouteRouteImport } from './routes/_carbon/_auth/operate/route'
+import { Route as CarbonOperateLoginRouteImport } from './routes/_carbon/operate.login'
 import { Route as ShadcnAuthIndexRouteImport } from './routes/_shadcn/_auth/index'
 import { Route as ShadcnAuthAdminRouteRouteImport } from './routes/_shadcn/_auth/admin/route'
 import { Route as ShadcnAuthTasklistRouteRouteImport } from './routes/_shadcn/_auth/tasklist/route'
 import { Route as ShadcnAdminLoginRouteImport } from './routes/_shadcn/admin.login'
 import { Route as ShadcnAdminSetupRouteImport } from './routes/_shadcn/admin.setup'
-import { Route as ShadcnOperateLoginRouteImport } from './routes/_shadcn/operate.login'
 import { Route as ShadcnTasklistLoginRouteImport } from './routes/_shadcn/tasklist.login'
+import { Route as CarbonAuthOperateSplatRouteImport } from './routes/_carbon/_auth/operate/$'
 import { Route as ShadcnAuthAdminIndexRouteImport } from './routes/_shadcn/_auth/admin/index'
 import { Route as ShadcnAuthAdminSplatRouteImport } from './routes/_shadcn/_auth/admin/$'
 import { Route as ShadcnAuthOperateIndexRouteImport } from './routes/_shadcn/_auth/operate/index'
-import { Route as ShadcnAuthOperateSplatRouteImport } from './routes/_shadcn/_auth/operate/$'
 import { Route as ShadcnAuthOperateBatchOperationsRouteImport } from './routes/_shadcn/_auth/operate/batch-operations'
 import { Route as ShadcnAuthOperateDecisionsRouteImport } from './routes/_shadcn/_auth/operate/decisions'
 import { Route as ShadcnAuthOperateOperationsLogRouteImport } from './routes/_shadcn/_auth/operate/operations-log'
@@ -31,6 +34,8 @@ import { Route as ShadcnAuthTasklistSplatRouteImport } from './routes/_shadcn/_a
 import { Route as ShadcnAuthTasklistTasksRouteRouteImport } from './routes/_shadcn/_auth/tasklist/_tasks/route'
 import { Route as ShadcnAuthTasklistCasesRouteRouteImport } from './routes/_shadcn/_auth/tasklist/cases/route'
 import { Route as ShadcnAuthTasklistProcessesRouteRouteImport } from './routes/_shadcn/_auth/tasklist/processes/route'
+import { Route as CarbonAuthOperateInstancesIndexRouteImport } from './routes/_carbon/_auth/operate/instances/index'
+import { Route as CarbonAuthOperateInstancesProcessInstanceIdRouteImport } from './routes/_carbon/_auth/operate/instances/$processInstanceId'
 import { Route as ShadcnAuthAdminAuthorizationsIndexRouteImport } from './routes/_shadcn/_auth/admin/authorizations/index'
 import { Route as ShadcnAuthAdminClusterVariablesIndexRouteImport } from './routes/_shadcn/_auth/admin/cluster-variables/index'
 import { Route as ShadcnAuthAdminGlobalTaskListenersIndexRouteImport } from './routes/_shadcn/_auth/admin/global-task-listeners/index'
@@ -49,8 +54,6 @@ import { Route as ShadcnAuthOperateBatchOperationsIndexRouteImport } from './rou
 import { Route as ShadcnAuthOperateBatchOperationsBatchOperationKeyRouteImport } from './routes/_shadcn/_auth/operate/batch-operations/$batchOperationKey'
 import { Route as ShadcnAuthOperateDecisionsIndexRouteImport } from './routes/_shadcn/_auth/operate/decisions/index'
 import { Route as ShadcnAuthOperateDecisionsDecisionInstanceIdRouteImport } from './routes/_shadcn/_auth/operate/decisions/$decisionInstanceId'
-import { Route as ShadcnAuthOperateInstancesIndexRouteImport } from './routes/_shadcn/_auth/operate/instances/index'
-import { Route as ShadcnAuthOperateInstancesProcessInstanceIdRouteImport } from './routes/_shadcn/_auth/operate/instances/$processInstanceId'
 import { Route as ShadcnAuthOperateProcessesProcessInstanceIdRouteRouteImport } from './routes/_shadcn/_auth/operate/processes/$processInstanceId/route'
 import { Route as ShadcnAuthOperateProcessesListRouteRouteImport } from './routes/_shadcn/_auth/operate/processes/_list/route'
 import { Route as ShadcnAuthTasklistTasksIndexRouteImport } from './routes/_shadcn/_auth/tasklist/_tasks/index'
@@ -77,9 +80,17 @@ import { Route as ShadcnAuthOperateProcessesListFiltersVariablesRouteImport } fr
 import { Route as ShadcnAuthTasklistTasksUserTaskKeyHistoryAuditLogKeyRouteImport } from './routes/_shadcn/_auth/tasklist/_tasks/$userTaskKey/history/$auditLogKey'
 import { Route as ShadcnAuthTasklistCasesProcessInstanceKeyTasksUserTaskKeyRouteImport } from './routes/_shadcn/_auth/tasklist/cases/$processInstanceKey/tasks/$userTaskKey'
 
+const CarbonRouteRoute = CarbonRouteRouteImport.update({
+  id: '/_carbon',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ShadcnRouteRoute = ShadcnRouteRouteImport.update({
   id: '/_shadcn',
   getParentRoute: () => rootRouteImport,
+} as any)
+const CarbonAuthRouteRoute = CarbonAuthRouteRouteImport.update({
+  id: '/_auth',
+  getParentRoute: () => CarbonRouteRoute,
 } as any)
 const ShadcnSplatRoute = ShadcnSplatRouteImport.update({
   id: '/$',
@@ -89,6 +100,16 @@ const ShadcnSplatRoute = ShadcnSplatRouteImport.update({
 const ShadcnAuthRouteRoute = ShadcnAuthRouteRouteImport.update({
   id: '/_auth',
   getParentRoute: () => ShadcnRouteRoute,
+} as any)
+const CarbonAuthOperateRouteRoute = CarbonAuthOperateRouteRouteImport.update({
+  id: '/operate',
+  path: '/operate',
+  getParentRoute: () => CarbonAuthRouteRoute,
+} as any)
+const CarbonOperateLoginRoute = CarbonOperateLoginRouteImport.update({
+  id: '/operate/login',
+  path: '/operate/login',
+  getParentRoute: () => CarbonRouteRoute,
 } as any)
 const ShadcnAuthIndexRoute = ShadcnAuthIndexRouteImport.update({
   id: '/',
@@ -115,15 +136,15 @@ const ShadcnAdminSetupRoute = ShadcnAdminSetupRouteImport.update({
   path: '/admin/setup',
   getParentRoute: () => ShadcnRouteRoute,
 } as any)
-const ShadcnOperateLoginRoute = ShadcnOperateLoginRouteImport.update({
-  id: '/operate/login',
-  path: '/operate/login',
-  getParentRoute: () => ShadcnRouteRoute,
-} as any)
 const ShadcnTasklistLoginRoute = ShadcnTasklistLoginRouteImport.update({
   id: '/tasklist/login',
   path: '/tasklist/login',
   getParentRoute: () => ShadcnRouteRoute,
+} as any)
+const CarbonAuthOperateSplatRoute = CarbonAuthOperateSplatRouteImport.update({
+  id: '/$',
+  path: '/$',
+  getParentRoute: () => CarbonAuthOperateRouteRoute,
 } as any)
 const ShadcnAuthAdminIndexRoute = ShadcnAuthAdminIndexRouteImport.update({
   id: '/',
@@ -138,11 +159,6 @@ const ShadcnAuthAdminSplatRoute = ShadcnAuthAdminSplatRouteImport.update({
 const ShadcnAuthOperateIndexRoute = ShadcnAuthOperateIndexRouteImport.update({
   id: '/operate/',
   path: '/operate/',
-  getParentRoute: () => ShadcnAuthRouteRoute,
-} as any)
-const ShadcnAuthOperateSplatRoute = ShadcnAuthOperateSplatRouteImport.update({
-  id: '/operate/$',
-  path: '/operate/$',
   getParentRoute: () => ShadcnAuthRouteRoute,
 } as any)
 const ShadcnAuthOperateBatchOperationsRoute =
@@ -190,6 +206,18 @@ const ShadcnAuthTasklistProcessesRouteRoute =
     id: '/processes',
     path: '/processes',
     getParentRoute: () => ShadcnAuthTasklistRouteRoute,
+  } as any)
+const CarbonAuthOperateInstancesIndexRoute =
+  CarbonAuthOperateInstancesIndexRouteImport.update({
+    id: '/instances/',
+    path: '/instances/',
+    getParentRoute: () => CarbonAuthOperateRouteRoute,
+  } as any)
+const CarbonAuthOperateInstancesProcessInstanceIdRoute =
+  CarbonAuthOperateInstancesProcessInstanceIdRouteImport.update({
+    id: '/instances/$processInstanceId',
+    path: '/instances/$processInstanceId',
+    getParentRoute: () => CarbonAuthOperateRouteRoute,
   } as any)
 const ShadcnAuthAdminAuthorizationsIndexRoute =
   ShadcnAuthAdminAuthorizationsIndexRouteImport.update({
@@ -298,18 +326,6 @@ const ShadcnAuthOperateDecisionsDecisionInstanceIdRoute =
     id: '/$decisionInstanceId',
     path: '/$decisionInstanceId',
     getParentRoute: () => ShadcnAuthOperateDecisionsRoute,
-  } as any)
-const ShadcnAuthOperateInstancesIndexRoute =
-  ShadcnAuthOperateInstancesIndexRouteImport.update({
-    id: '/operate/instances/',
-    path: '/operate/instances/',
-    getParentRoute: () => ShadcnAuthRouteRoute,
-  } as any)
-const ShadcnAuthOperateInstancesProcessInstanceIdRoute =
-  ShadcnAuthOperateInstancesProcessInstanceIdRouteImport.update({
-    id: '/operate/instances/$processInstanceId',
-    path: '/operate/instances/$processInstanceId',
-    getParentRoute: () => ShadcnAuthRouteRoute,
   } as any)
 const ShadcnAuthOperateProcessesProcessInstanceIdRouteRoute =
   ShadcnAuthOperateProcessesProcessInstanceIdRouteRouteImport.update({
@@ -464,16 +480,17 @@ const ShadcnAuthTasklistCasesProcessInstanceKeyTasksUserTaskKeyRoute =
 export interface FileRoutesByFullPath {
   '/': typeof ShadcnAuthIndexRoute
   '/$': typeof ShadcnSplatRoute
+  '/operate': typeof CarbonAuthOperateRouteRouteWithChildren
   '/admin': typeof ShadcnAuthAdminRouteRouteWithChildren
   '/tasklist': typeof ShadcnAuthTasklistRouteRouteWithChildren
+  '/operate/login': typeof CarbonOperateLoginRoute
   '/admin/login': typeof ShadcnAdminLoginRoute
   '/admin/setup': typeof ShadcnAdminSetupRoute
-  '/operate/login': typeof ShadcnOperateLoginRoute
   '/tasklist/login': typeof ShadcnTasklistLoginRoute
   '/tasklist/cases': typeof ShadcnAuthTasklistCasesRouteRouteWithChildren
   '/tasklist/processes': typeof ShadcnAuthTasklistProcessesRouteRouteWithChildren
+  '/operate/$': typeof CarbonAuthOperateSplatRoute
   '/admin/$': typeof ShadcnAuthAdminSplatRoute
-  '/operate/$': typeof ShadcnAuthOperateSplatRoute
   '/operate/batch-operations': typeof ShadcnAuthOperateBatchOperationsRouteWithChildren
   '/operate/decisions': typeof ShadcnAuthOperateDecisionsRouteWithChildren
   '/operate/operations-log': typeof ShadcnAuthOperateOperationsLogRoute
@@ -483,13 +500,14 @@ export interface FileRoutesByFullPath {
   '/operate/': typeof ShadcnAuthOperateIndexRoute
   '/operate/processes/$processInstanceId': typeof ShadcnAuthOperateProcessesProcessInstanceIdRouteRouteWithChildren
   '/tasklist/$userTaskKey': typeof ShadcnAuthTasklistTasksUserTaskKeyRouteRouteWithChildren
+  '/operate/instances/$processInstanceId': typeof CarbonAuthOperateInstancesProcessInstanceIdRoute
   '/admin/groups/$groupId': typeof ShadcnAuthAdminGroupsGroupIdRoute
   '/admin/roles/$roleId': typeof ShadcnAuthAdminRolesRoleIdRoute
   '/admin/tenants/$tenantId': typeof ShadcnAuthAdminTenantsTenantIdRoute
   '/admin/users/$username': typeof ShadcnAuthAdminUsersUsernameRoute
   '/operate/batch-operations/$batchOperationKey': typeof ShadcnAuthOperateBatchOperationsBatchOperationKeyRoute
   '/operate/decisions/$decisionInstanceId': typeof ShadcnAuthOperateDecisionsDecisionInstanceIdRoute
-  '/operate/instances/$processInstanceId': typeof ShadcnAuthOperateInstancesProcessInstanceIdRoute
+  '/operate/instances/': typeof CarbonAuthOperateInstancesIndexRoute
   '/admin/authorizations/': typeof ShadcnAuthAdminAuthorizationsIndexRoute
   '/admin/cluster-variables/': typeof ShadcnAuthAdminClusterVariablesIndexRoute
   '/admin/global-task-listeners/': typeof ShadcnAuthAdminGlobalTaskListenersIndexRoute
@@ -502,7 +520,6 @@ export interface FileRoutesByFullPath {
   '/admin/users/': typeof ShadcnAuthAdminUsersIndexRoute
   '/operate/batch-operations/': typeof ShadcnAuthOperateBatchOperationsIndexRoute
   '/operate/decisions/': typeof ShadcnAuthOperateDecisionsIndexRoute
-  '/operate/instances/': typeof ShadcnAuthOperateInstancesIndexRoute
   '/tasklist/': typeof ShadcnAuthTasklistTasksIndexRoute
   '/tasklist/cases/': typeof ShadcnAuthTasklistCasesIndexRoute
   '/tasklist/$userTaskKey/history': typeof ShadcnAuthTasklistTasksUserTaskKeyHistoryRouteRouteWithChildren
@@ -529,26 +546,27 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof ShadcnAuthIndexRoute
   '/$': typeof ShadcnSplatRoute
+  '/operate': typeof ShadcnAuthOperateIndexRoute
   '/tasklist': typeof ShadcnAuthTasklistTasksIndexRoute
+  '/operate/login': typeof CarbonOperateLoginRoute
   '/admin/login': typeof ShadcnAdminLoginRoute
   '/admin/setup': typeof ShadcnAdminSetupRoute
-  '/operate/login': typeof ShadcnOperateLoginRoute
   '/tasklist/login': typeof ShadcnTasklistLoginRoute
   '/tasklist/processes': typeof ShadcnAuthTasklistProcessesRouteRouteWithChildren
+  '/operate/$': typeof CarbonAuthOperateSplatRoute
   '/admin/$': typeof ShadcnAuthAdminSplatRoute
-  '/operate/$': typeof ShadcnAuthOperateSplatRoute
   '/operate/operations-log': typeof ShadcnAuthOperateOperationsLogRoute
   '/operate/processes': typeof ShadcnAuthOperateProcessesListIndexRoute
   '/tasklist/$': typeof ShadcnAuthTasklistSplatRoute
   '/admin': typeof ShadcnAuthAdminIndexRoute
-  '/operate': typeof ShadcnAuthOperateIndexRoute
+  '/operate/instances/$processInstanceId': typeof CarbonAuthOperateInstancesProcessInstanceIdRoute
   '/admin/groups/$groupId': typeof ShadcnAuthAdminGroupsGroupIdRoute
   '/admin/roles/$roleId': typeof ShadcnAuthAdminRolesRoleIdRoute
   '/admin/tenants/$tenantId': typeof ShadcnAuthAdminTenantsTenantIdRoute
   '/admin/users/$username': typeof ShadcnAuthAdminUsersUsernameRoute
   '/operate/batch-operations/$batchOperationKey': typeof ShadcnAuthOperateBatchOperationsBatchOperationKeyRoute
   '/operate/decisions/$decisionInstanceId': typeof ShadcnAuthOperateDecisionsDecisionInstanceIdRoute
-  '/operate/instances/$processInstanceId': typeof ShadcnAuthOperateInstancesProcessInstanceIdRoute
+  '/operate/instances': typeof CarbonAuthOperateInstancesIndexRoute
   '/admin/authorizations': typeof ShadcnAuthAdminAuthorizationsIndexRoute
   '/admin/cluster-variables': typeof ShadcnAuthAdminClusterVariablesIndexRoute
   '/admin/global-task-listeners': typeof ShadcnAuthAdminGlobalTaskListenersIndexRoute
@@ -561,7 +579,6 @@ export interface FileRoutesByTo {
   '/admin/users': typeof ShadcnAuthAdminUsersIndexRoute
   '/operate/batch-operations': typeof ShadcnAuthOperateBatchOperationsIndexRoute
   '/operate/decisions': typeof ShadcnAuthOperateDecisionsIndexRoute
-  '/operate/instances': typeof ShadcnAuthOperateInstancesIndexRoute
   '/tasklist/cases': typeof ShadcnAuthTasklistCasesIndexRoute
   '/tasklist/$userTaskKey/history': typeof ShadcnAuthTasklistTasksUserTaskKeyHistoryRouteRouteWithChildren
   '/operate/processes/$processInstanceId/$': typeof ShadcnAuthOperateProcessesProcessInstanceIdSplatRoute
@@ -585,21 +602,24 @@ export interface FileRoutesByTo {
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
+  '/_carbon': typeof CarbonRouteRouteWithChildren
   '/_shadcn': typeof ShadcnRouteRouteWithChildren
+  '/_carbon/_auth': typeof CarbonAuthRouteRouteWithChildren
   '/_shadcn/_auth': typeof ShadcnAuthRouteRouteWithChildren
   '/_shadcn/$': typeof ShadcnSplatRoute
+  '/_carbon/_auth/operate': typeof CarbonAuthOperateRouteRouteWithChildren
   '/_shadcn/_auth/admin': typeof ShadcnAuthAdminRouteRouteWithChildren
   '/_shadcn/_auth/tasklist': typeof ShadcnAuthTasklistRouteRouteWithChildren
+  '/_carbon/operate/login': typeof CarbonOperateLoginRoute
   '/_shadcn/admin/login': typeof ShadcnAdminLoginRoute
   '/_shadcn/admin/setup': typeof ShadcnAdminSetupRoute
-  '/_shadcn/operate/login': typeof ShadcnOperateLoginRoute
   '/_shadcn/tasklist/login': typeof ShadcnTasklistLoginRoute
   '/_shadcn/_auth/': typeof ShadcnAuthIndexRoute
   '/_shadcn/_auth/tasklist/_tasks': typeof ShadcnAuthTasklistTasksRouteRouteWithChildren
   '/_shadcn/_auth/tasklist/cases': typeof ShadcnAuthTasklistCasesRouteRouteWithChildren
   '/_shadcn/_auth/tasklist/processes': typeof ShadcnAuthTasklistProcessesRouteRouteWithChildren
+  '/_carbon/_auth/operate/$': typeof CarbonAuthOperateSplatRoute
   '/_shadcn/_auth/admin/$': typeof ShadcnAuthAdminSplatRoute
-  '/_shadcn/_auth/operate/$': typeof ShadcnAuthOperateSplatRoute
   '/_shadcn/_auth/operate/batch-operations': typeof ShadcnAuthOperateBatchOperationsRouteWithChildren
   '/_shadcn/_auth/operate/decisions': typeof ShadcnAuthOperateDecisionsRouteWithChildren
   '/_shadcn/_auth/operate/operations-log': typeof ShadcnAuthOperateOperationsLogRoute
@@ -610,13 +630,14 @@ export interface FileRoutesById {
   '/_shadcn/_auth/operate/processes/$processInstanceId': typeof ShadcnAuthOperateProcessesProcessInstanceIdRouteRouteWithChildren
   '/_shadcn/_auth/operate/processes/_list': typeof ShadcnAuthOperateProcessesListRouteRouteWithChildren
   '/_shadcn/_auth/tasklist/_tasks/$userTaskKey': typeof ShadcnAuthTasklistTasksUserTaskKeyRouteRouteWithChildren
+  '/_carbon/_auth/operate/instances/$processInstanceId': typeof CarbonAuthOperateInstancesProcessInstanceIdRoute
   '/_shadcn/_auth/admin/groups/$groupId': typeof ShadcnAuthAdminGroupsGroupIdRoute
   '/_shadcn/_auth/admin/roles/$roleId': typeof ShadcnAuthAdminRolesRoleIdRoute
   '/_shadcn/_auth/admin/tenants/$tenantId': typeof ShadcnAuthAdminTenantsTenantIdRoute
   '/_shadcn/_auth/admin/users/$username': typeof ShadcnAuthAdminUsersUsernameRoute
   '/_shadcn/_auth/operate/batch-operations/$batchOperationKey': typeof ShadcnAuthOperateBatchOperationsBatchOperationKeyRoute
   '/_shadcn/_auth/operate/decisions/$decisionInstanceId': typeof ShadcnAuthOperateDecisionsDecisionInstanceIdRoute
-  '/_shadcn/_auth/operate/instances/$processInstanceId': typeof ShadcnAuthOperateInstancesProcessInstanceIdRoute
+  '/_carbon/_auth/operate/instances/': typeof CarbonAuthOperateInstancesIndexRoute
   '/_shadcn/_auth/admin/authorizations/': typeof ShadcnAuthAdminAuthorizationsIndexRoute
   '/_shadcn/_auth/admin/cluster-variables/': typeof ShadcnAuthAdminClusterVariablesIndexRoute
   '/_shadcn/_auth/admin/global-task-listeners/': typeof ShadcnAuthAdminGlobalTaskListenersIndexRoute
@@ -629,7 +650,6 @@ export interface FileRoutesById {
   '/_shadcn/_auth/admin/users/': typeof ShadcnAuthAdminUsersIndexRoute
   '/_shadcn/_auth/operate/batch-operations/': typeof ShadcnAuthOperateBatchOperationsIndexRoute
   '/_shadcn/_auth/operate/decisions/': typeof ShadcnAuthOperateDecisionsIndexRoute
-  '/_shadcn/_auth/operate/instances/': typeof ShadcnAuthOperateInstancesIndexRoute
   '/_shadcn/_auth/tasklist/_tasks/': typeof ShadcnAuthTasklistTasksIndexRoute
   '/_shadcn/_auth/tasklist/cases/': typeof ShadcnAuthTasklistCasesIndexRoute
   '/_shadcn/_auth/tasklist/_tasks/$userTaskKey/history': typeof ShadcnAuthTasklistTasksUserTaskKeyHistoryRouteRouteWithChildren
@@ -658,16 +678,17 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/$'
+    | '/operate'
     | '/admin'
     | '/tasklist'
+    | '/operate/login'
     | '/admin/login'
     | '/admin/setup'
-    | '/operate/login'
     | '/tasklist/login'
     | '/tasklist/cases'
     | '/tasklist/processes'
-    | '/admin/$'
     | '/operate/$'
+    | '/admin/$'
     | '/operate/batch-operations'
     | '/operate/decisions'
     | '/operate/operations-log'
@@ -677,13 +698,14 @@ export interface FileRouteTypes {
     | '/operate/'
     | '/operate/processes/$processInstanceId'
     | '/tasklist/$userTaskKey'
+    | '/operate/instances/$processInstanceId'
     | '/admin/groups/$groupId'
     | '/admin/roles/$roleId'
     | '/admin/tenants/$tenantId'
     | '/admin/users/$username'
     | '/operate/batch-operations/$batchOperationKey'
     | '/operate/decisions/$decisionInstanceId'
-    | '/operate/instances/$processInstanceId'
+    | '/operate/instances/'
     | '/admin/authorizations/'
     | '/admin/cluster-variables/'
     | '/admin/global-task-listeners/'
@@ -696,7 +718,6 @@ export interface FileRouteTypes {
     | '/admin/users/'
     | '/operate/batch-operations/'
     | '/operate/decisions/'
-    | '/operate/instances/'
     | '/tasklist/'
     | '/tasklist/cases/'
     | '/tasklist/$userTaskKey/history'
@@ -723,26 +744,27 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/$'
+    | '/operate'
     | '/tasklist'
+    | '/operate/login'
     | '/admin/login'
     | '/admin/setup'
-    | '/operate/login'
     | '/tasklist/login'
     | '/tasklist/processes'
-    | '/admin/$'
     | '/operate/$'
+    | '/admin/$'
     | '/operate/operations-log'
     | '/operate/processes'
     | '/tasklist/$'
     | '/admin'
-    | '/operate'
+    | '/operate/instances/$processInstanceId'
     | '/admin/groups/$groupId'
     | '/admin/roles/$roleId'
     | '/admin/tenants/$tenantId'
     | '/admin/users/$username'
     | '/operate/batch-operations/$batchOperationKey'
     | '/operate/decisions/$decisionInstanceId'
-    | '/operate/instances/$processInstanceId'
+    | '/operate/instances'
     | '/admin/authorizations'
     | '/admin/cluster-variables'
     | '/admin/global-task-listeners'
@@ -755,7 +777,6 @@ export interface FileRouteTypes {
     | '/admin/users'
     | '/operate/batch-operations'
     | '/operate/decisions'
-    | '/operate/instances'
     | '/tasklist/cases'
     | '/tasklist/$userTaskKey/history'
     | '/operate/processes/$processInstanceId/$'
@@ -778,21 +799,24 @@ export interface FileRouteTypes {
     | '/tasklist/cases/$processInstanceKey/tasks/$userTaskKey'
   id:
     | '__root__'
+    | '/_carbon'
     | '/_shadcn'
+    | '/_carbon/_auth'
     | '/_shadcn/_auth'
     | '/_shadcn/$'
+    | '/_carbon/_auth/operate'
     | '/_shadcn/_auth/admin'
     | '/_shadcn/_auth/tasklist'
+    | '/_carbon/operate/login'
     | '/_shadcn/admin/login'
     | '/_shadcn/admin/setup'
-    | '/_shadcn/operate/login'
     | '/_shadcn/tasklist/login'
     | '/_shadcn/_auth/'
     | '/_shadcn/_auth/tasklist/_tasks'
     | '/_shadcn/_auth/tasklist/cases'
     | '/_shadcn/_auth/tasklist/processes'
+    | '/_carbon/_auth/operate/$'
     | '/_shadcn/_auth/admin/$'
-    | '/_shadcn/_auth/operate/$'
     | '/_shadcn/_auth/operate/batch-operations'
     | '/_shadcn/_auth/operate/decisions'
     | '/_shadcn/_auth/operate/operations-log'
@@ -803,13 +827,14 @@ export interface FileRouteTypes {
     | '/_shadcn/_auth/operate/processes/$processInstanceId'
     | '/_shadcn/_auth/operate/processes/_list'
     | '/_shadcn/_auth/tasklist/_tasks/$userTaskKey'
+    | '/_carbon/_auth/operate/instances/$processInstanceId'
     | '/_shadcn/_auth/admin/groups/$groupId'
     | '/_shadcn/_auth/admin/roles/$roleId'
     | '/_shadcn/_auth/admin/tenants/$tenantId'
     | '/_shadcn/_auth/admin/users/$username'
     | '/_shadcn/_auth/operate/batch-operations/$batchOperationKey'
     | '/_shadcn/_auth/operate/decisions/$decisionInstanceId'
-    | '/_shadcn/_auth/operate/instances/$processInstanceId'
+    | '/_carbon/_auth/operate/instances/'
     | '/_shadcn/_auth/admin/authorizations/'
     | '/_shadcn/_auth/admin/cluster-variables/'
     | '/_shadcn/_auth/admin/global-task-listeners/'
@@ -822,7 +847,6 @@ export interface FileRouteTypes {
     | '/_shadcn/_auth/admin/users/'
     | '/_shadcn/_auth/operate/batch-operations/'
     | '/_shadcn/_auth/operate/decisions/'
-    | '/_shadcn/_auth/operate/instances/'
     | '/_shadcn/_auth/tasklist/_tasks/'
     | '/_shadcn/_auth/tasklist/cases/'
     | '/_shadcn/_auth/tasklist/_tasks/$userTaskKey/history'
@@ -848,17 +872,32 @@ export interface FileRouteTypes {
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
+  CarbonRouteRoute: typeof CarbonRouteRouteWithChildren
   ShadcnRouteRoute: typeof ShadcnRouteRouteWithChildren
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/_carbon': {
+      id: '/_carbon'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof CarbonRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_shadcn': {
       id: '/_shadcn'
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof ShadcnRouteRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_carbon/_auth': {
+      id: '/_carbon/_auth'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof CarbonAuthRouteRouteImport
+      parentRoute: typeof CarbonRouteRoute
     }
     '/_shadcn/$': {
       id: '/_shadcn/$'
@@ -873,6 +912,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/'
       preLoaderRoute: typeof ShadcnAuthRouteRouteImport
       parentRoute: typeof ShadcnRouteRoute
+    }
+    '/_carbon/_auth/operate': {
+      id: '/_carbon/_auth/operate'
+      path: '/operate'
+      fullPath: '/operate'
+      preLoaderRoute: typeof CarbonAuthOperateRouteRouteImport
+      parentRoute: typeof CarbonAuthRouteRoute
+    }
+    '/_carbon/operate/login': {
+      id: '/_carbon/operate/login'
+      path: '/operate/login'
+      fullPath: '/operate/login'
+      preLoaderRoute: typeof CarbonOperateLoginRouteImport
+      parentRoute: typeof CarbonRouteRoute
     }
     '/_shadcn/_auth/': {
       id: '/_shadcn/_auth/'
@@ -909,19 +962,19 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShadcnAdminSetupRouteImport
       parentRoute: typeof ShadcnRouteRoute
     }
-    '/_shadcn/operate/login': {
-      id: '/_shadcn/operate/login'
-      path: '/operate/login'
-      fullPath: '/operate/login'
-      preLoaderRoute: typeof ShadcnOperateLoginRouteImport
-      parentRoute: typeof ShadcnRouteRoute
-    }
     '/_shadcn/tasklist/login': {
       id: '/_shadcn/tasklist/login'
       path: '/tasklist/login'
       fullPath: '/tasklist/login'
       preLoaderRoute: typeof ShadcnTasklistLoginRouteImport
       parentRoute: typeof ShadcnRouteRoute
+    }
+    '/_carbon/_auth/operate/$': {
+      id: '/_carbon/_auth/operate/$'
+      path: '/$'
+      fullPath: '/operate/$'
+      preLoaderRoute: typeof CarbonAuthOperateSplatRouteImport
+      parentRoute: typeof CarbonAuthOperateRouteRoute
     }
     '/_shadcn/_auth/admin/': {
       id: '/_shadcn/_auth/admin/'
@@ -942,13 +995,6 @@ declare module '@tanstack/react-router' {
       path: '/operate'
       fullPath: '/operate/'
       preLoaderRoute: typeof ShadcnAuthOperateIndexRouteImport
-      parentRoute: typeof ShadcnAuthRouteRoute
-    }
-    '/_shadcn/_auth/operate/$': {
-      id: '/_shadcn/_auth/operate/$'
-      path: '/operate/$'
-      fullPath: '/operate/$'
-      preLoaderRoute: typeof ShadcnAuthOperateSplatRouteImport
       parentRoute: typeof ShadcnAuthRouteRoute
     }
     '/_shadcn/_auth/operate/batch-operations': {
@@ -1006,6 +1052,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/tasklist/processes'
       preLoaderRoute: typeof ShadcnAuthTasklistProcessesRouteRouteImport
       parentRoute: typeof ShadcnAuthTasklistRouteRoute
+    }
+    '/_carbon/_auth/operate/instances/': {
+      id: '/_carbon/_auth/operate/instances/'
+      path: '/instances'
+      fullPath: '/operate/instances/'
+      preLoaderRoute: typeof CarbonAuthOperateInstancesIndexRouteImport
+      parentRoute: typeof CarbonAuthOperateRouteRoute
+    }
+    '/_carbon/_auth/operate/instances/$processInstanceId': {
+      id: '/_carbon/_auth/operate/instances/$processInstanceId'
+      path: '/instances/$processInstanceId'
+      fullPath: '/operate/instances/$processInstanceId'
+      preLoaderRoute: typeof CarbonAuthOperateInstancesProcessInstanceIdRouteImport
+      parentRoute: typeof CarbonAuthOperateRouteRoute
     }
     '/_shadcn/_auth/admin/authorizations/': {
       id: '/_shadcn/_auth/admin/authorizations/'
@@ -1132,20 +1192,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/operate/decisions/$decisionInstanceId'
       preLoaderRoute: typeof ShadcnAuthOperateDecisionsDecisionInstanceIdRouteImport
       parentRoute: typeof ShadcnAuthOperateDecisionsRoute
-    }
-    '/_shadcn/_auth/operate/instances/': {
-      id: '/_shadcn/_auth/operate/instances/'
-      path: '/operate/instances'
-      fullPath: '/operate/instances/'
-      preLoaderRoute: typeof ShadcnAuthOperateInstancesIndexRouteImport
-      parentRoute: typeof ShadcnAuthRouteRoute
-    }
-    '/_shadcn/_auth/operate/instances/$processInstanceId': {
-      id: '/_shadcn/_auth/operate/instances/$processInstanceId'
-      path: '/operate/instances/$processInstanceId'
-      fullPath: '/operate/instances/$processInstanceId'
-      preLoaderRoute: typeof ShadcnAuthOperateInstancesProcessInstanceIdRouteImport
-      parentRoute: typeof ShadcnAuthRouteRoute
     }
     '/_shadcn/_auth/operate/processes/$processInstanceId': {
       id: '/_shadcn/_auth/operate/processes/$processInstanceId'
@@ -1324,6 +1370,51 @@ declare module '@tanstack/react-router' {
     }
   }
 }
+
+interface CarbonAuthOperateRouteRouteChildren {
+  CarbonAuthOperateSplatRoute: typeof CarbonAuthOperateSplatRoute
+  CarbonAuthOperateInstancesProcessInstanceIdRoute: typeof CarbonAuthOperateInstancesProcessInstanceIdRoute
+  CarbonAuthOperateInstancesIndexRoute: typeof CarbonAuthOperateInstancesIndexRoute
+}
+
+const CarbonAuthOperateRouteRouteChildren: CarbonAuthOperateRouteRouteChildren =
+  {
+    CarbonAuthOperateSplatRoute: CarbonAuthOperateSplatRoute,
+    CarbonAuthOperateInstancesProcessInstanceIdRoute:
+      CarbonAuthOperateInstancesProcessInstanceIdRoute,
+    CarbonAuthOperateInstancesIndexRoute: CarbonAuthOperateInstancesIndexRoute,
+  }
+
+const CarbonAuthOperateRouteRouteWithChildren =
+  CarbonAuthOperateRouteRoute._addFileChildren(
+    CarbonAuthOperateRouteRouteChildren,
+  )
+
+interface CarbonAuthRouteRouteChildren {
+  CarbonAuthOperateRouteRoute: typeof CarbonAuthOperateRouteRouteWithChildren
+}
+
+const CarbonAuthRouteRouteChildren: CarbonAuthRouteRouteChildren = {
+  CarbonAuthOperateRouteRoute: CarbonAuthOperateRouteRouteWithChildren,
+}
+
+const CarbonAuthRouteRouteWithChildren = CarbonAuthRouteRoute._addFileChildren(
+  CarbonAuthRouteRouteChildren,
+)
+
+interface CarbonRouteRouteChildren {
+  CarbonAuthRouteRoute: typeof CarbonAuthRouteRouteWithChildren
+  CarbonOperateLoginRoute: typeof CarbonOperateLoginRoute
+}
+
+const CarbonRouteRouteChildren: CarbonRouteRouteChildren = {
+  CarbonAuthRouteRoute: CarbonAuthRouteRouteWithChildren,
+  CarbonOperateLoginRoute: CarbonOperateLoginRoute,
+}
+
+const CarbonRouteRouteWithChildren = CarbonRouteRoute._addFileChildren(
+  CarbonRouteRouteChildren,
+)
 
 interface ShadcnAuthAdminRouteRouteChildren {
   ShadcnAuthAdminSplatRoute: typeof ShadcnAuthAdminSplatRoute
@@ -1601,30 +1692,23 @@ interface ShadcnAuthRouteRouteChildren {
   ShadcnAuthAdminRouteRoute: typeof ShadcnAuthAdminRouteRouteWithChildren
   ShadcnAuthTasklistRouteRoute: typeof ShadcnAuthTasklistRouteRouteWithChildren
   ShadcnAuthIndexRoute: typeof ShadcnAuthIndexRoute
-  ShadcnAuthOperateSplatRoute: typeof ShadcnAuthOperateSplatRoute
   ShadcnAuthOperateBatchOperationsRoute: typeof ShadcnAuthOperateBatchOperationsRouteWithChildren
   ShadcnAuthOperateDecisionsRoute: typeof ShadcnAuthOperateDecisionsRouteWithChildren
   ShadcnAuthOperateOperationsLogRoute: typeof ShadcnAuthOperateOperationsLogRoute
   ShadcnAuthOperateProcessesRoute: typeof ShadcnAuthOperateProcessesRouteWithChildren
   ShadcnAuthOperateIndexRoute: typeof ShadcnAuthOperateIndexRoute
-  ShadcnAuthOperateInstancesProcessInstanceIdRoute: typeof ShadcnAuthOperateInstancesProcessInstanceIdRoute
-  ShadcnAuthOperateInstancesIndexRoute: typeof ShadcnAuthOperateInstancesIndexRoute
 }
 
 const ShadcnAuthRouteRouteChildren: ShadcnAuthRouteRouteChildren = {
   ShadcnAuthAdminRouteRoute: ShadcnAuthAdminRouteRouteWithChildren,
   ShadcnAuthTasklistRouteRoute: ShadcnAuthTasklistRouteRouteWithChildren,
   ShadcnAuthIndexRoute: ShadcnAuthIndexRoute,
-  ShadcnAuthOperateSplatRoute: ShadcnAuthOperateSplatRoute,
   ShadcnAuthOperateBatchOperationsRoute:
     ShadcnAuthOperateBatchOperationsRouteWithChildren,
   ShadcnAuthOperateDecisionsRoute: ShadcnAuthOperateDecisionsRouteWithChildren,
   ShadcnAuthOperateOperationsLogRoute: ShadcnAuthOperateOperationsLogRoute,
   ShadcnAuthOperateProcessesRoute: ShadcnAuthOperateProcessesRouteWithChildren,
   ShadcnAuthOperateIndexRoute: ShadcnAuthOperateIndexRoute,
-  ShadcnAuthOperateInstancesProcessInstanceIdRoute:
-    ShadcnAuthOperateInstancesProcessInstanceIdRoute,
-  ShadcnAuthOperateInstancesIndexRoute: ShadcnAuthOperateInstancesIndexRoute,
 }
 
 const ShadcnAuthRouteRouteWithChildren = ShadcnAuthRouteRoute._addFileChildren(
@@ -1636,7 +1720,6 @@ interface ShadcnRouteRouteChildren {
   ShadcnSplatRoute: typeof ShadcnSplatRoute
   ShadcnAdminLoginRoute: typeof ShadcnAdminLoginRoute
   ShadcnAdminSetupRoute: typeof ShadcnAdminSetupRoute
-  ShadcnOperateLoginRoute: typeof ShadcnOperateLoginRoute
   ShadcnTasklistLoginRoute: typeof ShadcnTasklistLoginRoute
 }
 
@@ -1645,7 +1728,6 @@ const ShadcnRouteRouteChildren: ShadcnRouteRouteChildren = {
   ShadcnSplatRoute: ShadcnSplatRoute,
   ShadcnAdminLoginRoute: ShadcnAdminLoginRoute,
   ShadcnAdminSetupRoute: ShadcnAdminSetupRoute,
-  ShadcnOperateLoginRoute: ShadcnOperateLoginRoute,
   ShadcnTasklistLoginRoute: ShadcnTasklistLoginRoute,
 }
 
@@ -1654,6 +1736,7 @@ const ShadcnRouteRouteWithChildren = ShadcnRouteRoute._addFileChildren(
 )
 
 const rootRouteChildren: RootRouteChildren = {
+  CarbonRouteRoute: CarbonRouteRouteWithChildren,
   ShadcnRouteRoute: ShadcnRouteRouteWithChildren,
 }
 export const routeTree = rootRouteImport
