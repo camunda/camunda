@@ -72,7 +72,7 @@ class ProcessInstanceDeleterJobTest {
   }
 
   @Test
-  void shouldDeleteDependantDocumentsThenProcessInstances() {
+  void shouldDeleteDependantDocumentsThenDescendantProcessInstancesThenRootProcessInstances() {
     // given
     when(repository.getProcessInstancesNextBatch())
         .thenReturn(
@@ -123,7 +123,18 @@ class ProcessInstanceDeleterJobTest {
                 .exclusion("joinRelation", "processInstance"),
             executor);
 
-    // deleting just the process instances themselves
+    // deleting descedants of the root process instances, but not the root process instances
+    // themselves
+    inOrder
+        .verify(repository)
+        .deleteDocumentsById(
+            "operate-list-view-8.3.0_ord00001",
+            FilterByKeysQuery.of(Map.of("rootProcessInstanceKey", List.of("3")))
+                .excludingKeys("processInstanceKey", List.of("3"))
+                .inclusion("joinRelation", "processInstance"),
+            executor);
+
+    // deleting just actual root (or legacy) process instances themselves
     inOrder
         .verify(repository)
         .deleteDocumentsById(
@@ -134,6 +145,55 @@ class ProcessInstanceDeleterJobTest {
                         List.of("1", "2"),
                         "rootProcessInstanceKey",
                         List.of("3")))
+                .inclusion("joinRelation", "processInstance"),
+            executor);
+    verify(repository).getProcessInstancesNextBatch();
+    verifyNoMoreInteractions(repository);
+  }
+
+  @Test
+  void shouldDeleteDependantDocumentsThenProcessInstancesWhenNoRootProcessInstances() {
+    // given
+    when(repository.getProcessInstancesNextBatch())
+        .thenReturn(
+            CompletableFuture.completedFuture(
+                new ProcessInstanceDeletionBatch(1, List.of(1L, 2L), List.of())));
+
+    // when
+    final var future = job.execute();
+
+    // then
+    assertThat(future).succeedsWithin(Duration.ofSeconds(5)).isEqualTo(2);
+
+    final var inOrder = inOrder(repository);
+    inOrder.verify(repository).getProcessInstancesNextBatch();
+    // first deleting the dependant docs
+    inOrder
+        .verify(repository)
+        .deleteDocumentsById(
+            "operate-decision-instance-8.3.0_ord00001",
+            FilterByKeysQuery.of("processInstanceKey", List.of("1", "2")),
+            executor);
+    inOrder
+        .verify(repository)
+        .deleteDocumentsById(
+            "tasklist-task-8.8.0_ord00001",
+            FilterByKeysQuery.of("processInstanceId", List.of("1", "2")),
+            executor);
+    inOrder
+        .verify(repository)
+        .deleteDocumentsById(
+            "operate-list-view-8.3.0_ord00001",
+            FilterByKeysQuery.of("processInstanceKey", List.of("1", "2"))
+                .exclusion("joinRelation", "processInstance"),
+            executor);
+
+    // deleting the process instances themselves
+    inOrder
+        .verify(repository)
+        .deleteDocumentsById(
+            "operate-list-view-8.3.0_ord00001",
+            FilterByKeysQuery.of("processInstanceKey", List.of("1", "2"))
                 .inclusion("joinRelation", "processInstance"),
             executor);
     verify(repository).getProcessInstancesNextBatch();
