@@ -55,6 +55,8 @@ dependencies {
   testImplementation(libs.org.slf4j.slf4j.api)
   testImplementation(libs.org.mockito.mockito.core)
   testImplementation(libs.org.wiremock.wiremock.standalone)
+  testImplementation(libs.io.camunda.fanout.fanout.client.test)
+  testImplementation(libs.io.camunda.fanout.fanout.protocol)
   testImplementation(libs.org.springframework.spring.beans)
   testImplementation(libs.org.springframework.spring.jdbc)
   testImplementation(libs.org.springframework.boot.spring.boot.starter.data.jdbc) {

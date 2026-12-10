@@ -185,6 +185,7 @@ internal fun VersionCatalogBuilder.catalogVersions(
   version("org-jboss-forge-roaster-roaster-api", pomVersion("version.roaster"))
   version("org-jeasy-easy-random-core", pomVersion("version.easy-random"))
   version("org-jetbrains-annotations", pomVersion("version.jetbrains-annotations"))
+  version("org-jruby-joni-joni", pomVersion("version.joni"))
   version("org-mariadb-jdbc-mariadb-java-client", pomVersion("version.mariadb-java-client"))
   version("org-mybatis-mybatis-spring", pomVersion("version.mybatis-spring"))
   version(

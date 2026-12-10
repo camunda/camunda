@@ -80,6 +80,8 @@ import io.camunda.zeebe.engine.processing.message.MessageEventProcessors;
 import io.camunda.zeebe.engine.processing.message.command.SubscriptionCommandSender;
 import io.camunda.zeebe.engine.processing.metrics.job.JobMetricsProcessors;
 import io.camunda.zeebe.engine.processing.metrics.usage.UsageMetricsProcessors;
+import io.camunda.zeebe.engine.processing.policy.PolicyUpdateBehavior;
+import io.camunda.zeebe.engine.processing.policy.PolicyUpdateOutcomeListener;
 import io.camunda.zeebe.engine.processing.policy.PolicyUpdateProcessors;
 import io.camunda.zeebe.engine.processing.probe.ProbeBehavior;
 import io.camunda.zeebe.engine.processing.probe.ProbeProcessors;
@@ -507,6 +509,14 @@ public final class EngineProcessors {
         commandDistributionBehavior,
         cslCheck);
 
+    final var hubPolicy =
+        PolicyUpdateProcessors.createHubPolicyScheduler(
+            config, scheduledTaskStateFactory, hubFanoutFactory);
+    final var policyUpdateBehavior =
+        new PolicyUpdateBehavior(
+            processingState.getPolicyUpdateState(),
+            writers,
+            hubPolicy == null ? PolicyUpdateOutcomeListener.NOOP : hubPolicy.outcomeListener());
     addIdentityProcessors(
         keyGenerator,
         typedRecordProcessors,
@@ -516,7 +526,8 @@ public final class EngineProcessors {
         securityConfig,
         cslCheck,
         authorizationScopeStateAdapter,
-        membershipStateAdapter);
+        membershipStateAdapter,
+        policyUpdateBehavior);
 
     ScalingProcessors.addScalingProcessors(
         commandDistributionBehavior,
@@ -536,13 +547,20 @@ public final class EngineProcessors {
         commandDistributionBehavior,
         securityConfig,
         authorizationScopeStateAdapter,
-        membershipStateAdapter);
+        membershipStateAdapter,
+        policyUpdateBehavior);
 
     IdentitySetupProcessors.addIdentitySetupProcessors(
         keyGenerator, typedRecordProcessors, writers, securityConfig, config);
 
     PolicyUpdateProcessors.addPolicyUpdateProcessors(
-        typedRecordProcessors, processingState, keyGenerator, writers, commandDistributionBehavior);
+        typedRecordProcessors,
+        processingState,
+        keyGenerator,
+        writers,
+        commandDistributionBehavior,
+        policyUpdateBehavior,
+        hubPolicy);
 
     addResourceFetchProcessors(
         typedRecordProcessors, writers, processingState, permissionsBehavior, tenantCheck, config);
@@ -676,7 +694,8 @@ public final class EngineProcessors {
       final EngineSecurityConfig securityConfig,
       final CslAuthorizationCheck cslCheck,
       final AuthorizationScopeStateAdapter authorizationScopeStateAdapter,
-      final MembershipStateAdapter membershipStateAdapter) {
+      final MembershipStateAdapter membershipStateAdapter,
+      final PolicyUpdateBehavior policyUpdateBehavior) {
     AuthorizationProcessors.addAuthorizationProcessors(
         keyGenerator,
         typedRecordProcessors,
@@ -685,7 +704,8 @@ public final class EngineProcessors {
         commandDistributionBehavior,
         cslCheck,
         securityConfig,
-        authorizationScopeStateAdapter);
+        authorizationScopeStateAdapter,
+        policyUpdateBehavior);
 
     GroupProcessors.addGroupProcessors(
         typedRecordProcessors,
@@ -695,7 +715,8 @@ public final class EngineProcessors {
         writers,
         commandDistributionBehavior,
         securityConfig,
-        membershipStateAdapter);
+        membershipStateAdapter,
+        policyUpdateBehavior);
 
     RoleProcessors.addRoleProcessors(
         typedRecordProcessors,
@@ -705,7 +726,8 @@ public final class EngineProcessors {
         writers,
         commandDistributionBehavior,
         securityConfig,
-        membershipStateAdapter);
+        membershipStateAdapter,
+        policyUpdateBehavior);
 
     MappingRuleProcessors.addMappingRuleProcessors(
         typedRecordProcessors,
@@ -713,7 +735,8 @@ public final class EngineProcessors {
         cslCheck,
         keyGenerator,
         writers,
-        commandDistributionBehavior);
+        commandDistributionBehavior,
+        policyUpdateBehavior);
   }
 
   private static TypedRecordProcessor<UserTaskRecord> createUserTaskProcessor(

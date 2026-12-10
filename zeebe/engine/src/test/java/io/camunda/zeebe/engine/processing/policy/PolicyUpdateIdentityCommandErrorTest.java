@@ -40,6 +40,7 @@ import io.camunda.zeebe.test.util.AutoCloseableRule;
 import java.time.InstantSource;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Predicate;
 import org.agrona.CloseHelper;
 import org.awaitility.Awaitility;
@@ -71,6 +72,20 @@ public final class PolicyUpdateIdentityCommandErrorTest {
   private TestStreams streams;
   private StreamProcessor streamProcessor;
   private RuntimeException error = new RuntimeException("expected");
+  private final List<String> failedUpdates = new CopyOnWriteArrayList<>();
+  private final PolicyUpdateOutcomeListener outcomeListener =
+      new PolicyUpdateOutcomeListener() {
+        @Override
+        public void onCommitted(final String updateId, final long seqNo) {}
+
+        @Override
+        public void onRejected(final String updateId, final long seqNo, final String reason) {}
+
+        @Override
+        public void onFailed(final String updateId, final long seqNo, final String reason) {
+          failedUpdates.add(updateId);
+        }
+      };
 
   @Before
   public void setUp() {
@@ -85,6 +100,8 @@ public final class PolicyUpdateIdentityCommandErrorTest {
               final var state = context.getProcessingState();
               final var policyUpdateState = state.getPolicyUpdateState();
               final var writers = context.getWriters();
+              final var policyUpdateBehavior =
+                  new PolicyUpdateBehavior(policyUpdateState, writers, outcomeListener);
               return TypedRecordProcessors.processors()
                   .onCommand(
                       ValueType.POLICY_UPDATE,
@@ -93,13 +110,14 @@ public final class PolicyUpdateIdentityCommandErrorTest {
                           policyUpdateState,
                           state.getHubEventState(),
                           state.getKeyGenerator(),
-                          writers))
+                          writers,
+                          PolicyUpdateOutcomeListener.NOOP))
                   .onCommand(
                       ValueType.POLICY_UPDATE,
                       PolicyUpdateIntent.APPLY_CHUNK,
                       new PolicyUpdateApplyChunkProcessor(
                           policyUpdateState,
-                          new PolicyUpdateBehavior(policyUpdateState, writers.state()),
+                          policyUpdateBehavior,
                           new PolicyUpdateCommandMapper(state),
                           state.getKeyGenerator(),
                           writers))
@@ -107,7 +125,7 @@ public final class PolicyUpdateIdentityCommandErrorTest {
                       ValueType.ROLE,
                       RoleIntent.CREATE,
                       new AbstractIdentityCommandProcessor<RoleRecord>(
-                          new PolicyUpdateBehavior(policyUpdateState, writers.state()), writers) {
+                          policyUpdateBehavior, writers) {
                         @Override
                         protected void processNewIdentityCommand(
                             final TypedRecord<RoleRecord> command) {
@@ -144,6 +162,8 @@ public final class PolicyUpdateIdentityCommandErrorTest {
     assertThat(failed.getValue().getUpdateId()).isEqualTo(update.getUpdateId());
     assertThat(failed.getValue().getErrorMessage())
         .contains(update.getUpdateId(), "ROLE.CREATE", "unexpected error", "expected");
+    Awaitility.await("the listener learns the update failed, so Hub's sender writes it again")
+        .untilAsserted(() -> assertThat(failedUpdates).containsExactly(update.getUpdateId()));
 
     final var rejection =
         await(

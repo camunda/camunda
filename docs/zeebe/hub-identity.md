@@ -53,9 +53,10 @@ leaves version 0, and its state has exactly the layout it had before policy vers
 ### Distribution
 
 Every physical tenant has its own partition set, and each set has its own partition 1. In
-hub-managed mode, the leader of partition 1 uses the Hub client library to long-poll Hub, starting
-after the last applied or rejected Hub sequence. Partition 1 stores the type and status of its Hub
-events in the `HUB_EVENT` column family. The status is one of:
+hub-managed mode, the leader of partition 1 reads the feed of Hub through the inbox of the fan-out
+client library, starting after the last applied or rejected Hub sequence, with the report of that
+event. Partition 1 stores the type, the status and the versions of its Hub events in the
+`HUB_EVENT` column family, so that a new leader can rebuild that report. The status is one of:
 
 - `BUFFERING`: the event is received, and its chunks are being collected.
 - `APPLYING`: the event is being applied.
@@ -66,9 +67,18 @@ events in the `HUB_EVENT` column family. The status is one of:
 - `REJECTED`: the content of the event cannot be applied, for a reason a retry would not change;
   the Hub sequence moves past it. `REJECT` sets it.
 
-While an update is open, the client does not poll the next change set; how the client learns that
-the update is applied is an open question of the ADR. The engine distributes each update to the
-other partitions of the same physical tenant.
+After a leader change, the new leader first checks the event in progress. If it is `BUFFERING`, the
+new leader writes `CANCEL` for its update, receives the event again, and writes it under a new random
+`updateId`. If it is `APPLYING`, the new leader writes nothing until the update is committed or
+failed or rejected, and then reports its outcome to Hub.
+
+Partition 1 reports a change set to Hub only once its outcome is committed in the log, and the
+inbox reads the next change set only after that report. A change set that partition 1 cannot write
+as an update, for example one that cannot be split into chunks, is finished with `REJECT`, so its
+rejection is stored and the Hub sequence moves past it. An update with an identity command that
+cannot be applied ends with `REJECTED` in the same way. A failed update is not reported: its event
+is `ERROR`, and partition 1 writes the change set again after a back-off. The engine distributes each update to the other
+partitions of the same physical tenant.
 
 ```mermaid
 flowchart LR
@@ -214,11 +224,12 @@ sequenceDiagram
 
 - **Rejected identity commands.** The commands also carry the update's key as their
   `internalOperationReference`. When an identity processor rejects a command because it cannot be
-  applied, for example adding a member to a missing role, the update ends with `FAILED`, naming the
-  command and the rejection. Its remaining commands and the version commit are then rejected. A
-  command that asks for what is already the case, like deleting a missing role or adding an
-  existing membership, is only rejected, and the update goes on. An unexpected error in an identity
-  processor fails the update as well. Commands already applied stay applied. See decision D11 of
+  applied, for example adding a member to a missing role, the update ends with `REJECTED`, naming
+  the command and the rejection, and partition 1 reports the change set to Hub as rejected. Its
+  remaining commands and the version commit are then rejected. A command that asks for what is
+  already the case, like deleting a missing role or adding an existing membership, is only
+  rejected, and the update goes on. An unexpected error in an identity processor ends the update
+  with `FAILED` instead, so the change set is written again. Commands already applied stay applied. See decision D11 of
   the [ADR](../../zeebe/docs/adr/0014-811-hub-managed-identity-policy-updates.md).
 
 - **Distribution.** The identity processors distribute each command to all other partitions on the
@@ -261,7 +272,7 @@ other intents control the update and carry only its identifiers.
 | `policyVersion`            | The version the update establishes.                                                                                      |
 | `basePolicyVersion`        | The base version this update is derived from.                                                                            |
 | `seqNo`                    | The Hub sequence the change set was polled up to.                                                                        |
-| `updateId`                 | A grouping identifier for the chunks of one update, defined by the transformer.                                          |
+| `updateId`                 | A grouping identifier for the chunks of one update: a random ID, new for every attempt to apply a change set.            |
 | `chunkIndex`, `chunkCount` | Position of the chunk and the total number of chunks.                                                                    |
 | Upserts                    | `tenants`, `roles`, `groups`, `mappingRules`, `authorizations` (the existing identity record values), and `memberships`. |
 | Deletes                    | `deletes` (entity type and ID), `membershipDeletes` and `authorizationDeletes`.                                          |
@@ -282,7 +293,7 @@ type and ID.
 | `CANCELED`          | Event   | An open update was discarded; its buffered chunks are removed.                                  |
 | `FAILED`            | Event   | An update failed, for example because it is invalid; its buffered chunks are removed.           |
 | `REJECT`            | Command | Written by partition 1 for a change set it cannot write as an update; followed by `REJECTED`.   |
-| `REJECTED`          | Event   | A change set cannot be applied; its Hub event is finished as `REJECTED`.                        |
+| `REJECTED`          | Event   | A change set cannot be applied; its chunks are removed and its Hub event is `REJECTED`.         |
 
 The identity record values (`TenantRecordValue`, `RoleRecordValue`, `GroupRecordValue`,
 `MappingRuleRecordValue`, `AuthorizationRecordValue`) carry an optional `policyVersion`, default 0.
@@ -362,7 +373,7 @@ Only the last `PolicyUpdateRecordValue` of an update is kept in the `POLICY_UPDA
 All chunks of a policy update are removed when
 - the version is committed, so they do not accumulate
 - an update is canceled, so a stuck update does not block the next one
-- an update failed, so a broken update does not block the next one
+- an update failed or was rejected, so a broken update does not block the next one
 
 #### Identity State
 
@@ -375,9 +386,6 @@ from the state.
 The [ADR](../../zeebe/docs/adr/0014-811-hub-managed-identity-policy-updates.md) tracks these as open
 questions, with options:
 
-- **Pausing the polling.** The Hub client has to learn that an update is applied or has failed.
-- **Event in progress after a leader change.** Partition 1 stores whether the event in progress is
-  buffering or applying, so a new leader knows how far it got. How it continues from there is open.
 - **Retrying an event in `ERROR`.** A failed update marks its event `ERROR`. If the cause is a bug
   in the sender, every retry fails the same way; the retries need a back-off, and the stuck
   sequence needs to be visible.

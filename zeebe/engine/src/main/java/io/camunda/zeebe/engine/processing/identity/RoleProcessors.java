@@ -30,9 +30,8 @@ public class RoleProcessors {
       final Writers writers,
       final CommandDistributionBehavior commandDistributionBehavior,
       final EngineSecurityConfig securityConfig,
-      final MembershipStateAdapter membershipStateAdapter) {
-    final var policyUpdateBehavior =
-        new PolicyUpdateBehavior(processingState.getPolicyUpdateState(), writers.state());
+      final MembershipStateAdapter membershipStateAdapter,
+      final PolicyUpdateBehavior policyUpdateBehavior) {
     final var permissionsBehavior = new PermissionsBehavior(processingState, cslCheck);
     typedRecordProcessors.onCommand(
         ValueType.ROLE,
