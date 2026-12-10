@@ -792,6 +792,17 @@ const OWNER_REPO = String.raw `([A-Za-z0-9][\w.-]*\/[A-Za-z0-9][\w.-]*)`;
 const SHORTHAND = new RegExp(KW + `(?:${OWNER_REPO})?#(\\d+)`, 'gi');
 // Full GitHub URLs: ".../owner/repo/issues/12" or ".../pull/12".
 const URL = new RegExp(KW + String.raw `https?:\/\/github\.com\/${OWNER_REPO}\/(?:issues|pull)\/(\d+)`, 'gi');
+/** "Backport of #N" is a marker however it is phrased ("Manual backport of",
+ *  "This is a manual backport of"), except in prose ABOUT a backport: right
+ *  after "the" ("the backport of #N", "the 8.8 backport of #N") or a negation
+ *  ("not a backport of #N", "isn't a ..."), on the same line, with at most
+ *  one token between — one not ending a clause, so "Fixes the flake. Backport
+ *  of #N" is still a marker. */
+const PROSE_BEFORE_BACKPORT = /(?:\bthe|\bnot\s+a|\bisn['’]t\s+a)(?:\s+\S*[^\s.,;:!?])?\s*$/i;
+function isProse(text, index) {
+    const lineStart = text.lastIndexOf('\n', index - 1) + 1;
+    return PROSE_BEFORE_BACKPORT.test(text.slice(lineStart, index));
+}
 function kindOf(keyword) {
     if (keyword && BACKPORT.test(keyword))
         return 'backport';
@@ -821,9 +832,15 @@ function parseRefs(text) {
         if (seen.has(match.index))
             return;
         seen.add(match.index);
-        const keyword = match[1] ? match[1].toLowerCase().replace(/\s+/g, ' ') : null;
+        let keyword = match[1] ? match[1].toLowerCase().replace(/\s+/g, ' ') : null;
+        let raw = match[0].trim();
+        if (keyword !== null && BACKPORT.test(keyword) && isProse(text, match.index)) {
+            // Demoted to the bare ref it would be without the keyword.
+            keyword = null;
+            raw = raw.slice(match[1].length).replace(/^[\s:]+/, '');
+        }
         refs.push({
-            raw: match[0].trim(),
+            raw,
             number: Number(num),
             repo: repo ?? null,
             keyword,
@@ -886,12 +903,50 @@ async function attributeDirectly(resolver, body, closingIssuesReferences, author
     const legacyRefs = needsLegacyScan ? await resolver.resolveRefs((0, parser_1.parseRefs)(body).filter((ref) => ref.keyword !== null)) : [];
     return (0, attribution_1.decideAttribution)({ optOut, sectionRefs, closingIssuesReferences, legacyRefs });
 }
+/**
+ * The backport's OWN closing refs, decided by the same chain as a direct PR
+ * but restricted to closing keywords: a human adds `closes #N` to a backport
+ * for a branch-specific issue, whereas backport-action copies the original's
+ * refs in as `relates to`, template noise included — so `relates to` and bare
+ * `#N` here stay ignored. Section first, so a manual backport's
+ * `## Related issues` reads as `section`; a bot body has no section, so its
+ * hand-added keywords read as `legacyBodyScan`.
+ */
+async function attributeOwnClosing(resolver, body) {
+    const closing = (refs) => refs.filter((ref) => ref.kind === 'closing');
+    const section = (0, parser_1.extractSection)(body);
+    const sectionRefs = section ? await resolver.resolveRefs(closing((0, parser_1.parseRefs)(section))) : [];
+    const legacyRefs = (0, attribution_1.hasEligibleRefs)(sectionRefs) ? [] : await resolver.resolveRefs(closing((0, parser_1.parseRefs)(body)));
+    return (0, attribution_1.decideAttribution)({ optOut: false, sectionRefs, closingIssuesReferences: [], legacyRefs });
+}
+/** The original's decision plus the issues the backport closes itself. When
+ *  the original yields no issue (unlinked, dead refs, or opted out) but the
+ *  backport closes one, the backport's own decision stands in for it, and
+ *  `fromBackport` says so. A dead closing ref on the backport is reported
+ *  either way. */
+function combineHop(original, own) {
+    const reasons = [...original.reasons, ...own.reasons];
+    if (own.issueNumbers.length === 0)
+        return { decision: { ...original, deliveryPath: 'backportHop', reasons }, fromBackport: false };
+    if (original.issueNumbers.length === 0)
+        return { decision: { ...own, deliveryPath: 'backportHop', reasons }, fromBackport: true };
+    return {
+        decision: {
+            ...original,
+            issueNumbers: [...new Set([...original.issueNumbers, ...own.issueNumbers])],
+            deliveryPath: 'backportHop',
+            reasons,
+        },
+        fromBackport: false,
+    };
+}
 /** The trigger for the bot-link exemption. Mirrors the gate's own
  *  failing-link outcomes, not just "nothing found". */
 const UNRESOLVED_SOURCES = new Set(['unattributed', 'resolutionFailed']);
 /** Direct scan, then the backport hop, then bot link exemption last — an
  *  exempt bot that did link a real issue keeps it. See GENERATOR.md § 3 for
- *  why the hop always trusts the original over the backport's own body. */
+ *  why the hop trusts the original over the backport's own body, save for
+ *  the backport's own closing keywords. */
 async function attributePr(resolver, pr, original) {
     let decision = await attributeDirectly(resolver, pr.body, pr.closingIssuesReferences, pr.authorLogin);
     let mergedAt = pr.mergedAt;
@@ -899,8 +954,11 @@ async function attributePr(resolver, pr, original) {
         const originalPull = await original(); // null for an ordinary PR — costs nothing
         if (originalPull) {
             const originalDecision = await attributeDirectly(resolver, originalPull.body, [], originalPull.authorLogin);
-            decision = { ...originalDecision, deliveryPath: 'backportHop' };
-            mergedAt = originalPull.mergedAt ?? pr.mergedAt;
+            const hop = combineHop(originalDecision, await attributeOwnClosing(resolver, pr.body));
+            decision = hop.decision;
+            // The anomaly keys on the PR the decision came FROM.
+            if (!hop.fromBackport)
+                mergedAt = originalPull.mergedAt ?? pr.mergedAt;
         }
     }
     if (UNRESOLVED_SOURCES.has(decision.source) && (0, title_1.isLinkExemptAuthor)(pr.authorLogin)) {

@@ -479,3 +479,157 @@ test('a section that links only a pull request still reaches the legacy scan for
   assert.equal(out.attribution.source, 'legacyBodyScan');
   assert.deepEqual(out.attribution.issueNumbers, [100]);
 });
+
+// --- A backport's own closing refs (8.9.29 lost #67860/#53653, 8.8.49 lost #70984) ---
+
+/** A bot-shaped backport PR, `merged` on a stable branch. */
+function botBackport(number: number, body: string): PipelinePrInput {
+  return prInput({ number, title: '[Backport stable/8.9] fix: real work', body, authorLogin: 'monorepo-devops-automation[bot]' });
+}
+
+test('a backport keeps the issues it closes itself on top of the original\'s (#68748)', async () => {
+  const resolver = fakeResolver({ 54930: { body: '## Related issues\ncloses #52460', title: 'fix: real work' } });
+  const out = await processPr(
+    resolver,
+    botBackport(68748, '⤵️ Backport of #54930 → `stable/8.9`\n\nrelates to #52460\ncloses #67860\ncloses #53653'),
+    { gateRequiredAt: null },
+  );
+  assert.equal(out.attribution.source, 'section');
+  assert.equal(out.attribution.deliveryPath, 'backportHop');
+  assert.deepEqual(out.attribution.issueNumbers, [52460, 67860, 53653]);
+});
+
+test('a backport adds its own closing ref but not the refs backport-action copied in as "relates to" (#70978)', async () => {
+  const resolver = fakeResolver({ 52478: { body: '## Related issues\ncloses #50014', title: 'fix: real work' } });
+  const out = await processPr(
+    resolver,
+    botBackport(
+      70978,
+      '⤵️ Backport of #52478 → `stable/8.8`\n\nrelates to camunda/camunda#50014 #31218 camunda/camunda#51494\n\ncloses #70984',
+    ),
+    { gateRequiredAt: null },
+  );
+  assert.equal(out.attribution.deliveryPath, 'backportHop');
+  assert.deepEqual(out.attribution.issueNumbers, [50014, 70984]);
+});
+
+test('a backport with no closing ref of its own inherits only the original\'s issue (#71616)', async () => {
+  const resolver = fakeResolver({ 71085: { body: '## Related issues\ncloses #70759', title: 'fix: real work' } });
+  const out = await processPr(
+    resolver,
+    botBackport(71616, '⤵️ Backport of #71085 → `stable/8.10`\n\nrelates to #68194 #69806 #70759'),
+    { gateRequiredAt: null },
+  );
+  assert.equal(out.attribution.source, 'section');
+  assert.deepEqual(out.attribution.issueNumbers, [70759]);
+});
+
+test('an opt-out ticked on the backport still outranks a closing ref in its own body', async () => {
+  const resolver = fakeResolver({ 200: { body: '## Related issues\ncloses #100', title: 'fix: real work' } });
+  const out = await processPr(
+    resolver,
+    botBackport(301, 'Backport of #200\n\ncloses #101\n\n## Related issues\n\n- [x] This PR does not need a linked issue'),
+    { gateRequiredAt: null },
+  );
+  assert.equal(out.attribution.source, 'optOut');
+  assert.deepEqual(out.attribution.issueNumbers, []);
+});
+
+test('a backport of an unlinked original is attributed by its own closing ref, still as a hop', async () => {
+  // given — the original links nothing; the backport closes a branch-specific issue
+  const resolver = fakeResolver({ 200: { body: 'no refs here', title: 'fix: real work', mergedAt: '2026-01-01T00:00:00Z' } });
+
+  // when — the gate watermark sits between the original and the backport
+  const out = await processPr(resolver, botBackport(302, 'Backport of #200\n\ncloses #101'), {
+    gateRequiredAt: '2026-06-01T00:00:00Z',
+  });
+
+  // then — the keyword sits outside any section, so it reads as the body scan;
+  // the backport's own refs decided, so its own post-gate merge is compared
+  assert.equal(out.attribution.source, 'legacyBodyScan');
+  assert.equal(out.attribution.deliveryPath, 'backportHop');
+  assert.deepEqual(out.attribution.issueNumbers, [101]);
+  assert.equal(out.anomaly, 'post_gate_fallback_attribution');
+});
+
+test('a backport adding its own closing ref to an attributed original keeps the original\'s merge time for the anomaly', async () => {
+  const resolver = fakeResolver({
+    200: { body: '## Related issues\ncloses #100', title: 'fix: real work', mergedAt: '2026-01-01T00:00:00Z' },
+  });
+  const out = await processPr(resolver, botBackport(306, 'Backport of #200\n\ncloses #101'), {
+    gateRequiredAt: '2026-06-01T00:00:00Z',
+  });
+  assert.deepEqual(out.attribution.issueNumbers, [100, 101]);
+  assert.equal(out.anomaly, undefined);
+});
+
+test('a dead closing ref on the backport is reported, without changing the inherited attribution', async () => {
+  const resolver = fakeResolver({ 200: { body: '## Related issues\ncloses #100', title: 'fix: real work' } });
+  const out = await processPr(resolver, botBackport(307, 'Backport of #200\n\ncloses #999'), { gateRequiredAt: null });
+  assert.equal(out.attribution.source, 'section');
+  assert.deepEqual(out.attribution.issueNumbers, [100]);
+  assert.ok(out.attribution.reasons.some((reason) => reason.includes('#999')));
+});
+
+test('a manual backport closing an issue in its own Related issues section reads as section', async () => {
+  const resolver = fakeResolver({ 200: { body: 'no refs here', title: 'fix: real work' } });
+  const out = await processPr(
+    resolver,
+    prInput({ number: 303, body: '# Description\nBackport of #200 to `stable/8.8`.\n\n## Related issues\ncloses #101' }),
+    { gateRequiredAt: null },
+  );
+  assert.equal(out.attribution.source, 'section');
+  assert.equal(out.attribution.deliveryPath, 'backportHop');
+  assert.deepEqual(out.attribution.issueNumbers, [101]);
+});
+
+// --- Prose about "the backport of #N" is not a marker (8.11.0-alpha2 lost #68205) ---
+
+test('prose about "the backport of #N" is not a hop — the PR keeps its own section (#68217)', async () => {
+  const counts = { originalPulls: 0, resolveCalls: 0 };
+  const resolver = fakeResolver({ 66033: { body: '## Related issues\n\n- [x] This PR does not need a linked issue', title: 'fix: x' } }, {}, counts);
+  const out = await processPr(
+    resolver,
+    prInput({
+      number: 68217,
+      body: 'On `stable/8.10`: the backport of #66033 (#67390) makes the web app access check pass.\n\n## Related issues\ncloses #68205',
+    }),
+    { gateRequiredAt: null },
+  );
+  assert.equal(out.attribution.source, 'section');
+  assert.equal(out.attribution.deliveryPath, 'direct');
+  assert.deepEqual(out.attribution.issueNumbers, [68205]);
+  assert.equal(counts.originalPulls, 0);
+});
+
+test('a manual backport phrased "Manual backport of <url>" still hops (#68891)', async () => {
+  // given — the marker is a full URL to this repo, which the real resolver treats as same-repo
+  const base = fakeResolver({ 68199: { body: '## Related issues\ncloses #65929', title: 'fix: real work' } });
+  const resolver: PipelineResolver = {
+    ...base,
+    fetchOriginalPull: (number, repo) => base.fetchOriginalPull(number, repo === 'camunda/camunda' ? null : repo),
+  };
+
+  // when
+  const out = await processPr(
+    resolver,
+    prInput({
+      number: 68891,
+      body: 'Manual backport of https://github.com/camunda/camunda/pull/68199\n\n## Related issues\nrelated to #65929',
+    }),
+    { gateRequiredAt: null },
+  );
+
+  // then
+  assert.equal(out.attribution.deliveryPath, 'backportHop');
+  assert.deepEqual(out.attribution.issueNumbers, [65929]);
+});
+
+test('the bot template "⤵️ Backport of #N → `stable/x`" is a hop', async () => {
+  const resolver = fakeResolver({ 200: { body: '## Related issues\ncloses #100', title: 'fix: real work' } });
+  const out = await processPr(resolver, botBackport(304, '⤵️ Backport of #200 → `stable/8.9`\n\nrelates to #1234'), {
+    gateRequiredAt: null,
+  });
+  assert.equal(out.attribution.deliveryPath, 'backportHop');
+  assert.deepEqual(out.attribution.issueNumbers, [100]);
+});
