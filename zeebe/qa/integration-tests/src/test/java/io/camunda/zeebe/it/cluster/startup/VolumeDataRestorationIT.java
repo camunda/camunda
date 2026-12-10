@@ -22,6 +22,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -39,6 +40,7 @@ import org.junit.jupiter.api.io.TempDir;
  */
 // Re-enable after a new SNAPSHOT image is generated after
 // https://github.com/camunda/camunda/pull/59859
+@Tag("container")
 @Disabled(
     "Temporarily disabled as there is a breaking change from previous SNAPSHOT that cause this test to fail.")
 class VolumeDataRestorationIT {
