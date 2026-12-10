@@ -19,6 +19,7 @@ import io.camunda.zeebe.suspender.DefinitionSuspensionMeter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.Executors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -165,6 +166,36 @@ class DefinitionSuspensionMeterIT {
                     .isGreaterThanOrEqualTo(5));
   }
 
+  @Test
+  void shouldHandStartEventsOverToThePreviousVersionAndBack() {
+    // given
+    final var cfg = singleCycle();
+    cfg.setBpmnPath("bpmn/definition_suspend_start_events.bpmn");
+    cfg.setProcessId("definitionSuspendStartEvents");
+    cfg.setVersionCount(2);
+    cfg.setInstanceCount(0);
+    cfg.setLatestVersionOnly(true);
+    cfg.setStartEventRate(2);
+    cfg.setHoldDuration(Duration.ofSeconds(25));
+
+    // when
+    startMeter(cfg);
+
+    // then
+    await()
+        .atMost(Duration.ofMinutes(3))
+        .untilAsserted(
+            () -> {
+              for (final String type : List.of("message", "signal", "conditional", "timer")) {
+                assertThat(handovers("suspend", type)).describedAs(type).isPositive();
+                assertThat(handovers("resume", type)).describedAs(type).isPositive();
+                assertThat(startEvents(type, "v1")).describedAs(type).isPositive();
+              }
+            });
+    assertThat(changedVersions("suspend")).isEqualTo(1);
+    assertThat(registry.find("definition_suspender_start_duplicates_total").counter()).isNull();
+  }
+
   /** A cycle whose settle outlasts the test, so the meter runs it only once. */
   private DefinitionSuspenderProperties singleCycle() {
     final var cfg = new DefinitionSuspenderProperties();
@@ -207,6 +238,26 @@ class DefinitionSuspensionMeterIT {
     final Gauge gauge =
         registry.find("definition_suspender_changed_versions").tag("op", operation).gauge();
     return gauge == null ? -1 : gauge.value();
+  }
+
+  private long handovers(final String operation, final String type) {
+    final var timer =
+        registry
+            .find("definition_suspender_handover_duration")
+            .tag("op", operation)
+            .tag("type", type)
+            .timer();
+    return timer == null ? 0 : timer.count();
+  }
+
+  private double startEvents(final String type, final String version) {
+    final var counter =
+        registry
+            .find("definition_suspender_start_events_total")
+            .tag("type", type)
+            .tag("version", version)
+            .counter();
+    return counter == null ? 0 : counter.count();
   }
 
   private long countInstances(final String processId, final ProcessInstanceState state) {

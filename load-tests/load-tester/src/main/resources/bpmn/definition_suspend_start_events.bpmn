@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="Definitions_definitionSuspendStartEvents" targetNamespace="http://bpmn.io/schema/bpmn" exporter="Camunda Modeler" exporterVersion="5.0.0">
+  <bpmn:process id="definitionSuspendStartEvents" isExecutable="true">
+    <bpmn:startEvent id="message_start">
+      <bpmn:outgoing>flow_message_1</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="message_start_definition" messageRef="start_message" />
+    </bpmn:startEvent>
+    <bpmn:sequenceFlow id="flow_message_1" sourceRef="message_start" targetRef="message_task" />
+    <bpmn:serviceTask id="message_task">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="definition-suspend-start-message" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>flow_message_1</bpmn:incoming>
+      <bpmn:outgoing>flow_message_2</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="flow_message_2" sourceRef="message_task" targetRef="message_end" />
+    <bpmn:endEvent id="message_end">
+      <bpmn:incoming>flow_message_2</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:startEvent id="signal_start">
+      <bpmn:outgoing>flow_signal_1</bpmn:outgoing>
+      <bpmn:signalEventDefinition id="signal_start_definition" signalRef="start_signal" />
+    </bpmn:startEvent>
+    <bpmn:sequenceFlow id="flow_signal_1" sourceRef="signal_start" targetRef="signal_task" />
+    <bpmn:serviceTask id="signal_task">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="definition-suspend-start-signal" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>flow_signal_1</bpmn:incoming>
+      <bpmn:outgoing>flow_signal_2</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="flow_signal_2" sourceRef="signal_task" targetRef="signal_end" />
+    <bpmn:endEvent id="signal_end">
+      <bpmn:incoming>flow_signal_2</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:startEvent id="timer_start">
+      <bpmn:outgoing>flow_timer_1</bpmn:outgoing>
+      <bpmn:timerEventDefinition id="timer_start_definition">
+        <bpmn:timeCycle xsi:type="bpmn:tFormalExpression">R/PT10S</bpmn:timeCycle>
+      </bpmn:timerEventDefinition>
+    </bpmn:startEvent>
+    <bpmn:sequenceFlow id="flow_timer_1" sourceRef="timer_start" targetRef="timer_task" />
+    <bpmn:serviceTask id="timer_task">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="definition-suspend-start-timer" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>flow_timer_1</bpmn:incoming>
+      <bpmn:outgoing>flow_timer_2</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="flow_timer_2" sourceRef="timer_task" targetRef="timer_end" />
+    <bpmn:endEvent id="timer_end">
+      <bpmn:incoming>flow_timer_2</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:startEvent id="conditional_start">
+      <bpmn:outgoing>flow_conditional_1</bpmn:outgoing>
+      <bpmn:conditionalEventDefinition id="conditional_start_definition">
+        <bpmn:condition xsi:type="bpmn:tFormalExpression">=definitionSuspendStart = true</bpmn:condition>
+      </bpmn:conditionalEventDefinition>
+    </bpmn:startEvent>
+    <bpmn:sequenceFlow id="flow_conditional_1" sourceRef="conditional_start" targetRef="conditional_task" />
+    <bpmn:serviceTask id="conditional_task">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="definition-suspend-start-conditional" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>flow_conditional_1</bpmn:incoming>
+      <bpmn:outgoing>flow_conditional_2</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="flow_conditional_2" sourceRef="conditional_task" targetRef="conditional_end" />
+    <bpmn:endEvent id="conditional_end">
+      <bpmn:incoming>flow_conditional_2</bpmn:incoming>
+    </bpmn:endEvent>
+  </bpmn:process>
+  <bpmn:message id="start_message" name="definition-suspend-start-message" />
+  <bpmn:signal id="start_signal" name="definition-suspend-start-signal" />
+</bpmn:definitions>

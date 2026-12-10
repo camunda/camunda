@@ -135,6 +135,8 @@ load-tester:
     # INSTANCES = process instance batch operation over the active instances, definition untouched
     suspend-mode: ${LOAD_TESTER_DEFINITION_SUSPENDER_SUSPEND_MODE:DEFINITION}
     include-process-instances: ${LOAD_TESTER_DEFINITION_SUSPENDER_INCLUDE_PROCESS_INSTANCES:true}
+    # suspend and resume only the latest version, so its start events move to the previous one
+    latest-version-only: ${LOAD_TESTER_DEFINITION_SUSPENDER_LATEST_VERSION_ONLY:false}
     # OWN = deploy and create instances of bpmn-path; STARTER = the starter's process and instances
     target: ${LOAD_TESTER_DEFINITION_SUSPENDER_TARGET:OWN}
     bpmn-path: ${LOAD_TESTER_DEFINITION_SUSPENDER_BPMN_PATH:bpmn/definition_suspend_target.bpmn}
@@ -168,6 +170,10 @@ load-tester:
     buffered-timer-spread: ${LOAD_TESTER_DEFINITION_SUSPENDER_BUFFERED_TIMER_SPREAD:1m}
     batch-poll-interval: ${LOAD_TESTER_DEFINITION_SUSPENDER_BATCH_POLL_INTERVAL:1s}
     batch-timeout: ${LOAD_TESTER_DEFINITION_SUSPENDER_BATCH_TIMEOUT:30m}
+    # start events (bpmn/definition_suspend_start_events.bpmn): messages, signals and conditions
+    # sent per second each, to watch the start events move between versions; 0 sends none
+    start-event-rate: ${LOAD_TESTER_DEFINITION_SUSPENDER_START_EVENT_RATE:0}
+    start-message-ttl: ${LOAD_TESTER_DEFINITION_SUSPENDER_START_MESSAGE_TTL:1m}
 
   # Optional Optimize report-evaluation meter (starter-only); requires api.jwtAuthForApiEnabled=true.
   optimize:

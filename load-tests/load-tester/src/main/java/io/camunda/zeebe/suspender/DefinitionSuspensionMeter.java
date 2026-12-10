@@ -109,7 +109,8 @@ public class DefinitionSuspensionMeter implements AutoCloseable {
   private final AtomicInteger phase = new AtomicInteger(Phase.IDLE.ordinal());
   private final Map<String, AtomicLong> gauges = new ConcurrentHashMap<>();
   private final AtomicInteger cycles = new AtomicInteger();
-  private List<Long> versionKeys = List.of();
+  private volatile List<Long> versionKeys = List.of();
+  private volatile StartEventProbe startEventProbe;
   private Counter createdInstances;
   private Counter fillErrors;
   private Counter visibilityTimeouts;
@@ -249,6 +250,12 @@ public class DefinitionSuspensionMeter implements AutoCloseable {
       return;
     }
     LOG.info("Deployed {} versions of '{}'", versionKeys.size(), cfg.getProcessId());
+    if (cfg.getStartEventRate() > 0) {
+      startEventProbe =
+          new StartEventProbe(
+              registry, client, cfg.getStartEventRate(), cfg.getStartMessageTtl(), versionKeys);
+      startEventProbe.start();
+    }
     phase.set(Phase.IDLE.ordinal());
   }
 
@@ -562,13 +569,14 @@ public class DefinitionSuspensionMeter implements AutoCloseable {
     runOperation(
         "suspend",
         () -> {
+          final var command = queryClient.newSuspendProcessDefinitionCommand();
+          final var target =
+              cfg.isLatestVersionOnly()
+                  ? command.processDefinitionKey(versionKeys.getLast())
+                  : command.processDefinitionId(cfg.getProcessId());
+          expectStartEventHolder("suspend", cfg.isLatestVersionOnly() ? previousVersionKey() : -1);
           final var response =
-              queryClient
-                  .newSuspendProcessDefinitionCommand()
-                  .processDefinitionId(cfg.getProcessId())
-                  .includeProcessInstances(cfg.isIncludeProcessInstances())
-                  .send()
-                  .join();
+              target.includeProcessInstances(cfg.isIncludeProcessInstances()).send().join();
           final long changed =
               response.getProcessDefinitions().stream()
                   .filter(
@@ -601,13 +609,14 @@ public class DefinitionSuspensionMeter implements AutoCloseable {
     runOperation(
         "resume",
         () -> {
+          final var command = queryClient.newResumeProcessDefinitionCommand();
+          final var target =
+              cfg.isLatestVersionOnly()
+                  ? command.processDefinitionKey(versionKeys.getLast())
+                  : command.processDefinitionId(cfg.getProcessId());
+          expectStartEventHolder("resume", versionKeys.isEmpty() ? -1 : versionKeys.getLast());
           final var response =
-              queryClient
-                  .newResumeProcessDefinitionCommand()
-                  .processDefinitionId(cfg.getProcessId())
-                  .includeProcessInstances(cfg.isIncludeProcessInstances())
-                  .send()
-                  .join();
+              target.includeProcessInstances(cfg.isIncludeProcessInstances()).send().join();
           final long changed =
               response.getProcessDefinitions().stream()
                   .filter(
@@ -615,6 +624,20 @@ public class DefinitionSuspensionMeter implements AutoCloseable {
                   .count();
           return new OperationResult(response.getBatchOperationKey(), changed);
         });
+  }
+
+  /**
+   * The version below the latest, which takes over the start events while the latest is suspended.
+   */
+  private long previousVersionKey() {
+    return versionKeys.size() < 2 ? -1 : versionKeys.get(versionKeys.size() - 2);
+  }
+
+  private void expectStartEventHolder(final String operation, final long holderKey) {
+    final StartEventProbe probe = startEventProbe;
+    if (probe != null) {
+      probe.expectHolder(operation, holderKey);
+    }
   }
 
   /**
@@ -771,6 +794,10 @@ public class DefinitionSuspensionMeter implements AutoCloseable {
   @EventListener(StarterFinished.class)
   public void close() {
     executor.shutdownNow();
+    final StartEventProbe probe = startEventProbe;
+    if (probe != null) {
+      probe.close();
+    }
   }
 
   /** Order matters: the phase gauge reports the ordinal. */

@@ -92,4 +92,15 @@ class DefinitionSuspensionMeterTest {
         .containsEntry("userTasks", List.of(0))
         .containsEntry("timers", List.of(0, 1, 2, 3));
   }
+
+  @Test
+  void shouldLabelVersionsByTheirDeploymentOrder() {
+    // given
+    final var versionKeys = List.of(11L, 22L);
+
+    // when / then
+    assertThat(StartEventProbe.versionLabel(versionKeys, 11L)).isEqualTo("v1");
+    assertThat(StartEventProbe.versionLabel(versionKeys, 22L)).isEqualTo("v2");
+    assertThat(StartEventProbe.versionLabel(versionKeys, 33L)).isEqualTo("other");
+  }
 }

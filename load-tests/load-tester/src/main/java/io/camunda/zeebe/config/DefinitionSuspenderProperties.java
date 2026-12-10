@@ -20,6 +20,7 @@ public class DefinitionSuspenderProperties {
   private boolean suspendEnabled = true;
   private SuspendMode suspendMode = SuspendMode.DEFINITION;
   private boolean includeProcessInstances = true;
+  private boolean latestVersionOnly = false;
   private Target target = Target.OWN;
   private boolean recreateEachCycle = false;
   private int jobCount = 0;
@@ -42,6 +43,8 @@ public class DefinitionSuspenderProperties {
   private Duration bufferedTimerSpread = Duration.ofMinutes(1);
   private Duration batchPollInterval = Duration.ofSeconds(1);
   private Duration batchTimeout = Duration.ofMinutes(30);
+  private int startEventRate = 0;
+  private Duration startMessageTtl = Duration.ofMinutes(1);
 
   public boolean isEnabled() {
     return enabled;
@@ -249,6 +252,39 @@ public class DefinitionSuspenderProperties {
 
   public void setBatchTimeout(final Duration batchTimeout) {
     this.batchTimeout = batchTimeout;
+  }
+
+  /**
+   * Whether the definition command suspends and resumes only the latest version, so its start
+   * events are handed over to the previous version and back, instead of all versions.
+   */
+  public boolean isLatestVersionOnly() {
+    return latestVersionOnly;
+  }
+
+  public void setLatestVersionOnly(final boolean latestVersionOnly) {
+    this.latestVersionOnly = latestVersionOnly;
+  }
+
+  /**
+   * Per second and start event type: messages published, signals broadcast and conditions evaluated
+   * to start instances of the target through its start events. 0 sends none.
+   */
+  public int getStartEventRate() {
+    return startEventRate;
+  }
+
+  public void setStartEventRate(final int startEventRate) {
+    this.startEventRate = startEventRate;
+  }
+
+  /** Time to live of the start messages, so a message published during a handover is kept. */
+  public Duration getStartMessageTtl() {
+    return startMessageTtl;
+  }
+
+  public void setStartMessageTtl(final Duration startMessageTtl) {
+    this.startMessageTtl = startMessageTtl;
   }
 
   /** Expected time to create the given number of instances at {@link #getFillRate()}. */
