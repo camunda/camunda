@@ -386,6 +386,7 @@ test('should highlight the current definition when another evaluation of it is n
 });
 
 test('should show a recoverable DRD-only error when evaluation-family lookup fails', async ({
+	expectAfterRetries,
 	network,
 	operateDecisionInstancePage,
 }) => {
@@ -396,7 +397,7 @@ test('should show a recoverable DRD-only error when evaluation-family lookup fai
 	);
 	await operateDecisionInstancePage.goto(DECISION_INSTANCE_ID);
 
-	await expect(operateDecisionInstancePage.drdPanel.getByText("Couldn't fetch data")).toBeVisible({timeout: 15000});
+	await expectAfterRetries(operateDecisionInstancePage.drdPanel.getByText("Couldn't fetch data"));
 	await expect(operateDecisionInstancePage.decisionTableLabel).toBeVisible();
 	network.use(
 		mockQueryDecisionInstancesEndpoint({
@@ -408,6 +409,7 @@ test('should show a recoverable DRD-only error when evaluation-family lookup fai
 });
 
 test('should show a forbidden DRD without hiding the decision detail', async ({
+	expectAfterRetries,
 	network,
 	operateDecisionInstancePage,
 }) => {
@@ -418,9 +420,9 @@ test('should show a forbidden DRD without hiding the decision detail', async ({
 	);
 	await operateDecisionInstancePage.goto(DECISION_INSTANCE_ID);
 
-	await expect(
+	await expectAfterRetries(
 		operateDecisionInstancePage.drdPanel.getByText('Missing permissions to view the Definition'),
-	).toBeVisible({timeout: 15000});
+	);
 	await expect(operateDecisionInstancePage.decisionTableLabel).toBeVisible();
 });
 

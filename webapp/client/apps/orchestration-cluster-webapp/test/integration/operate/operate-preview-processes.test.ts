@@ -303,6 +303,7 @@ test.describe('Operate Processes DS preview (/operate-preview/processes)', () =>
 	});
 
 	test('should show an error state in the table when the search fails and recover on try again', async ({
+		expectAfterRetries,
 		network,
 		operatePreviewProcessesPage,
 	}) => {
@@ -312,9 +313,7 @@ test.describe('Operate Processes DS preview (/operate-preview/processes)', () =>
 			}),
 		);
 		await operatePreviewProcessesPage.goto('?active=true');
-		await expect(operatePreviewProcessesPage.instancesTable.getByText("Couldn't fetch data")).toBeVisible({
-			timeout: 15000,
-		});
+		await expectAfterRetries(operatePreviewProcessesPage.instancesTable.getByText("Couldn't fetch data"));
 
 		network.use(
 			mockQueryProcessInstancesEndpoint({

@@ -557,7 +557,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 
 		historyTest(
 			'should recover from a failed refresh after showing no recorded changes',
-			async ({network, openHistory, page}) => {
+			async ({expectAfterRetries, network, openHistory, page}) => {
 				network.use(
 					mockGetProcessInstanceEndpoint({
 						successResponse: HttpResponse.json(createProcessInstance({state: 'ACTIVE'})),
@@ -568,7 +568,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 				await expect(page.getByText('No recorded changes')).toBeVisible();
 				network.use(mockQueryVariableHistoryEndpoint({successResponse: new HttpResponse(null, {status: 500})}));
 
-				await expect(page.getByText("Couldn't refresh the changes")).toBeVisible({timeout: 20_000});
+				await expectAfterRetries(page.getByText("Couldn't refresh the changes"));
 				network.use(historyPage([created]));
 				await page.getByRole('button', {name: 'Try again'}).click();
 
@@ -579,14 +579,14 @@ for (const [view, documentsRole, selectedAttribute] of [
 
 		historyTest(
 			'should show past changes while the current value is unavailable and recover on retry',
-			async ({network, openHistory, page}) => {
+			async ({expectAfterRetries, network, openHistory, page}) => {
 				network.use(mockGetVariableEndpoint({successResponse: new HttpResponse(null, {status: 500})}));
 				await openHistory();
 				const panel = page.getByRole('region', {name: 'History of order'});
 				const status = panel.getByRole('status', {name: 'Current value'});
 				await expect(status).toHaveText('Loading variable value');
 				await expect(page.getByRole('cell', {name: 'Instance created'})).toBeVisible();
-				await expect(page.getByText("Couldn't load the current variable")).toBeVisible({timeout: 20_000});
+				await expectAfterRetries(page.getByText("Couldn't load the current variable"));
 
 				network.use(mockGetVariableEndpoint({successResponse: HttpResponse.json(variable)}));
 				await page.getByRole('button', {name: 'Try again'}).click();
@@ -600,7 +600,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 
 		historyTest(
 			'should compare previous and new values, recover a failed truncated read, and open the full diff',
-			async ({network, openHistory, page}) => {
+			async ({expectAfterRetries, network, openHistory, page}) => {
 				await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
 				const mockFullValue = mockGetVariableHistoryItemEndpoint(updated.variableHistoryItemKey);
 				network.use(mockFullValue({successResponse: new HttpResponse(null, {status: 500}), delay: 500}));
@@ -621,7 +621,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 					.getByRole('button', {name: 'Expand change'})
 					.click();
 				await expect(table.getByText('Loading change')).toBeVisible();
-				await expect(table.getByText("Couldn't load this change")).toBeVisible({timeout: 20_000});
+				await expectAfterRetries(table.getByText("Couldn't load this change"));
 
 				network.use(mockFullValue({successResponse: HttpResponse.json({...updated, value: '"paid in full"'})}));
 				await table.getByRole('button', {name: 'Try again'}).click();
@@ -782,26 +782,29 @@ for (const [view, documentsRole, selectedAttribute] of [
 			},
 		);
 
-		historyTest('should keep earlier changes when loading more fails', async ({network, openHistory, page}) => {
-			const changes = Array.from({length: 50}, (_, i) => ({
-				...updated,
-				variableHistoryItemKey: String(100 - i),
-				value: `value ${100 - i}`,
-			}));
-			network.use(historyPage(changes, 51, 'next'));
-			await openHistory();
-			const table = page.getByRole('table', {name: 'Changes of order'});
-			await expect(page.getByText('50 of 51 changes')).toBeVisible();
-			network.use(mockQueryVariableHistoryEndpoint({successResponse: new HttpResponse(null, {status: 500})}));
-			await table.getByText('value 51', {exact: true}).scrollIntoViewIfNeeded();
+		historyTest(
+			'should keep earlier changes when loading more fails',
+			async ({expectAfterRetries, network, openHistory, page}) => {
+				const changes = Array.from({length: 50}, (_, i) => ({
+					...updated,
+					variableHistoryItemKey: String(100 - i),
+					value: `value ${100 - i}`,
+				}));
+				network.use(historyPage(changes, 51, 'next'));
+				await openHistory();
+				const table = page.getByRole('table', {name: 'Changes of order'});
+				await expect(page.getByText('50 of 51 changes')).toBeVisible();
+				network.use(mockQueryVariableHistoryEndpoint({successResponse: new HttpResponse(null, {status: 500})}));
+				await table.getByText('value 51', {exact: true}).scrollIntoViewIfNeeded();
 
-			await expect(page.getByText("Couldn't load more changes")).toBeVisible({timeout: 20_000});
-			await expect(table.getByText('value 51', {exact: true})).toBeVisible();
-			network.use(historyPage([created], 51));
-			await page.getByRole('button', {name: 'Try again'}).click();
-			await expect(page.getByText('51 of 51 changes')).toBeVisible();
-			await expect(table.getByRole('cell', {name: 'Instance created'})).toBeVisible();
-		});
+				await expectAfterRetries(page.getByText("Couldn't load more changes"));
+				await expect(table.getByText('value 51', {exact: true})).toBeVisible();
+				network.use(historyPage([created], 51));
+				await page.getByRole('button', {name: 'Try again'}).click();
+				await expect(page.getByText('51 of 51 changes')).toBeVisible();
+				await expect(table.getByRole('cell', {name: 'Instance created'})).toBeVisible();
+			},
+		);
 
 		historyTest(
 			'should explain a missing permission and keep the way back to variables',

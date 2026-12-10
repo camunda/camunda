@@ -158,7 +158,11 @@ test.describe('Operate Dashboard DS preview (/operate-preview)', () => {
 		await expect(operatePreviewPage.incidentsByErrorRow('Payment gateway request timed out')).toBeVisible();
 	});
 
-	test('should keep the Dashboard visible when the process statistics fail', async ({network, operatePreviewPage}) => {
+	test('should keep the Dashboard visible when the process statistics fail', async ({
+		expectAfterRetries,
+		network,
+		operatePreviewPage,
+	}) => {
 		network.use(
 			mockGetProcessDefinitionInstanceStatisticsEndpoint({
 				successResponse: new HttpResponse(null, {status: 500}),
@@ -173,9 +177,7 @@ test.describe('Operate Dashboard DS preview (/operate-preview)', () => {
 
 		await operatePreviewPage.goto();
 
-		await expect(operatePreviewPage.metricPanel.getByText('Process statistics could not be fetched')).toBeVisible({
-			timeout: 15_000,
-		});
+		await expectAfterRetries(operatePreviewPage.metricPanel.getByText('Process statistics could not be fetched'));
 		await expect(operatePreviewPage.processesByNameTile).toBeVisible();
 		await expect(operatePreviewPage.incidentsByErrorRow('Payment gateway request timed out')).toBeVisible();
 	});
