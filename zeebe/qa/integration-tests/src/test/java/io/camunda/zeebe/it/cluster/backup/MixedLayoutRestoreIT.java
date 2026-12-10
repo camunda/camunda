@@ -85,6 +85,7 @@ final class MixedLayoutRestoreIT {
     restartUploadingLogs();
     final long streamingBackup;
     final long marker;
+    final List<Long> createdAfterMarker;
     try (final var client = broker.newClientBuilder().build()) {
       createdUntilMarker.addAll(createInstances(client, PARTITION_COUNT));
       streamingBackup = takeAndAwaitBackup(backupActuator);
@@ -92,7 +93,7 @@ final class MixedLayoutRestoreIT {
       marker =
           awaitUploadedMarkerAfter(store, PARTITION_COUNT, latestCheckpointId(backupActuator))
               .checkpointId();
-      createInstances(client, PARTITION_COUNT);
+      createdAfterMarker = createInstances(client, PARTITION_COUNT);
     }
     assertThat(isStreamingBackup(firstBackup)).describedAs("first backup is legacy").isFalse();
     assertThat(isStreamingBackup(streamingBackup)).describedAs("last backup streams").isTrue();
@@ -106,7 +107,7 @@ final class MixedLayoutRestoreIT {
         checkpointTimestamp(store, marker));
 
     // then
-    assertOnlyInstancesRestored(broker, createdUntilMarker);
+    assertOnlyInstancesRestored(broker, createdUntilMarker, createdAfterMarker);
   }
 
   @Test
@@ -123,12 +124,13 @@ final class MixedLayoutRestoreIT {
 
     restartUploadingLogs();
     final long marker;
+    final List<Long> createdAfterMarker;
     try (final var client = broker.newClientBuilder().build()) {
       createdUntilMarker.addAll(createInstances(client, PARTITION_COUNT));
       marker =
           awaitUploadedMarkerAfter(store, PARTITION_COUNT, latestCheckpointId(backupActuator))
               .checkpointId();
-      createInstances(client, PARTITION_COUNT);
+      createdAfterMarker = createInstances(client, PARTITION_COUNT);
     }
     assertThat(isStreamingBackup(legacyBackup)).describedAs("the backup is legacy").isFalse();
     assertThat(backupActuator.list()).describedAs("no backup after the switch").hasSize(1);
@@ -142,7 +144,7 @@ final class MixedLayoutRestoreIT {
         checkpointTimestamp(store, marker));
 
     // then
-    assertOnlyInstancesRestored(broker, createdUntilMarker);
+    assertOnlyInstancesRestored(broker, createdUntilMarker, createdAfterMarker);
   }
 
   private void restartUploadingLogs() {

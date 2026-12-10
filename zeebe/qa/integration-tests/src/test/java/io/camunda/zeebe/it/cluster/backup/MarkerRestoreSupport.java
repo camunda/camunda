@@ -34,6 +34,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -202,15 +203,29 @@ final class MarkerRestoreSupport {
     broker.start().awaitCompleteTopology(broker.unifiedConfig());
   }
 
+  /**
+   * Asserts that exactly the expected instances survive the restore, and none of the discarded ones
+   * created after the restore point. Instances created on every partition after the restore are a
+   * barrier: a partition only processes them once it replayed all its restored records, so once
+   * their jobs are activated, the job of every restored instance was activatable too.
+   */
   static void assertOnlyInstancesRestored(
-      final TestStandaloneBroker broker, final Collection<Long> expectedInstances) {
+      final TestStandaloneBroker broker,
+      final Collection<Long> expectedInstances,
+      final Collection<Long> discardedInstances) {
     try (final var client = broker.newClientBuilder().build()) {
+      final var barrier =
+          createInstances(client, broker.unifiedConfig().getCluster().getPartitionCount());
+      final var expectedWithBarrier = new HashSet<>(expectedInstances);
+      expectedWithBarrier.addAll(barrier);
       final var activatedInstances =
           InProcessRestoreTestUtil.awaitJobsOfInstancesActivatable(
-              client, JOB_TYPE, expectedInstances);
+              client, JOB_TYPE, expectedWithBarrier);
       assertThat(activatedInstances)
-          .describedAs("only the instances up to the restored marker survive the restore")
-          .containsExactlyInAnyOrderElementsOf(expectedInstances);
+          .describedAs("no instance created after the restore point survives the restore")
+          .doesNotContainAnyElementsOf(discardedInstances)
+          .describedAs("only the instances up to the restore point survive the restore")
+          .containsExactlyInAnyOrderElementsOf(expectedWithBarrier);
     }
   }
 }
