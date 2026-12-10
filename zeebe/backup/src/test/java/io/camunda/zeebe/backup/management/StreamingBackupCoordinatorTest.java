@@ -131,7 +131,8 @@ final class StreamingBackupCoordinatorTest {
 
     final String historyKey = LOG_ID.historyManifestKey(HISTORY_ID);
     backing.put(historyKey, "{}".getBytes(StandardCharsets.UTF_8));
-    final String segBeforePrevBackup = putApplicationSegment(backing, 1L, 25L, 1L);
+    final String segBeforePrevBackup = putApplicationSegment(backing, 1L, 20L, 1L);
+    final String segEndingAtPrevBackup = putApplicationSegment(backing, 21L, 25L, 21L);
     final String segIntervening = putApplicationSegment(backing, 26L, 40L, 26L);
     final String segAtSnap = putApplicationSegment(backing, 41L, 70L, 41L);
     final String segCoveringCheckpoint = putApplicationSegment(backing, 71L, 120L, 71L);
@@ -180,15 +181,15 @@ final class StreamingBackupCoordinatorTest {
     assertThat(prepared.firstLogPosition()).isEqualTo(35L);
     assertThat(prepared.contiguous()).isTrue();
 
-    // Intervening segments between previous backup (pos 25) and snapshot (index 50) MUST be
-    // awaited too, while segments ending at/before previous backup (pos <= 25) or past checkpoint
-    // are skipped.
+    // Segments from the previous backup's checkpoint record (pos 25) to the snapshot (index 50)
+    // MUST be awaited too, while segments ending before it (pos < 25) or past the checkpoint are
+    // skipped.
     assertThat(awaitedKeys)
         .contains(historyKey)
         .containsAll(
             SnapshotArchive.objectKeys(
                 LOG_ID, archive.getManifest(LOG_ID, "50-1-40-35-38").orElseThrow()))
-        .contains(segIntervening, segAtSnap, segCoveringCheckpoint)
+        .contains(segEndingAtPrevBackup, segIntervening, segAtSnap, segCoveringCheckpoint)
         .doesNotContain(segBeforePrevBackup, segPastCheckpoint);
   }
 
@@ -1435,6 +1436,47 @@ final class StreamingBackupCoordinatorTest {
   }
 
   @Test
+  void shouldAwaitRollupEndingWithEntriesAfterPreviousCheckpointRecord() throws Exception {
+    // given - a rollup holds the previous checkpoint record at index 50 (position 50) followed by
+    // the non-application entries 51..60, which the previous backup did not replicate as part of
+    // this object
+    final var backing = new InMemoryObjectStore();
+    final List<String> awaitedKeys = new ArrayList<>();
+    final ObjectStore store =
+        new ForwardingObjectStore(backing) {
+          @Override
+          public void awaitReplication(final Collection<String> keys) {
+            awaitedKeys.addAll(keys);
+            super.awaitReplication(keys);
+          }
+        };
+    final var archive = new SnapshotArchive(store, InstantSource.fixed(T0));
+    backing.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    final String rollup = BackupSegmentKey.random(LOG_ID, HISTORY_ID, 60L).key();
+    backing.put(rollup, mixedSegmentBytes(1L, 50L, 60L, 1L));
+    putApplicationSegment(backing, 61L, 120L, 51L);
+    archive.uploadIfAbsent(
+        LOG_ID, createSnapshot("80-1-70-65-68", 80L, 1L, 70L, 65L, 68L), Optional.of(HISTORY_ID));
+    final var coordinator =
+        coordinator(
+            store,
+            archive,
+            mock(PersistedSnapshotStore.class),
+            UploadedPosition.of(HISTORY_ID.toString(), 120L, 110L, true),
+            110L);
+
+    // when
+    final PreparedBackup prepared =
+        coordinator
+            .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 2L), descriptor(50L, 100L))
+            .join();
+
+    // then - the rollup is replicated before the backup claims continuity through it
+    assertThat(prepared.contiguousWithBackupPosition()).isEqualTo(50L);
+    assertThat(awaitedKeys).contains(rollup);
+  }
+
+  @Test
   void shouldCoverTailThroughLaterEndingRollupThatStartsEarlier() throws Exception {
     // given - the segment ending right after the required index starts after the snapshot, but a
     // rollup ending later covers the whole tail
@@ -1703,6 +1745,33 @@ final class StreamingBackupCoordinatorTest {
       for (long idx = firstIndex; idx <= lastIndex; idx++) {
         writer.append(BackupSegmentEntry.create(idx, pos, encodeApplicationRaftEntry(pos, pos)));
         pos++;
+      }
+      writer.finish();
+    }
+    return baos.toByteArray();
+  }
+
+  /**
+   * Returns a segment holding records with consecutive positions from {@code firstPosition} at
+   * indices {@code [firstIndex, lastRecordIndex]}, followed by non-application entries through
+   * {@code lastIndex}.
+   */
+  private static byte[] mixedSegmentBytes(
+      final long firstIndex,
+      final long lastRecordIndex,
+      final long lastIndex,
+      final long firstPosition)
+      throws IOException {
+    final var baos = new ByteArrayOutputStream();
+    final byte[] initialEntry = encodeInitialRaftEntry();
+    try (final var writer = BackupSegmentWriter.open(baos, LOG_ID, HISTORY_ID)) {
+      long pos = firstPosition;
+      for (long idx = firstIndex; idx <= lastRecordIndex; idx++) {
+        writer.append(BackupSegmentEntry.create(idx, pos, encodeApplicationRaftEntry(pos, pos)));
+        pos++;
+      }
+      for (long idx = lastRecordIndex + 1; idx <= lastIndex; idx++) {
+        writer.append(BackupSegmentEntry.create(idx, -1L, initialEntry));
       }
       writer.finish();
     }

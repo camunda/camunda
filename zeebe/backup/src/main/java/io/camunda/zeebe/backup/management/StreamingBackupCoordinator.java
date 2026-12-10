@@ -350,7 +350,7 @@ public final class StreamingBackupCoordinator {
       // A lagging exporter can make the backup cover records before the standalone tail; those
       // segments must be replicated as well before the manifest confirms them.
       dependencyKeys.addAll(
-          segmentTail.segmentKeysSincePositionOrIndex(firstLogPosition - 1L, standaloneStartIndex));
+          segmentTail.segmentKeysSincePositionOrIndex(firstLogPosition, standaloneStartIndex));
     }
 
     objectStore.awaitReplication(List.copyOf(dependencyKeys));
@@ -754,18 +754,24 @@ public final class StreamingBackupCoordinator {
       return segmentKeys(segment -> segment.footer().indices().last() >= startIndex);
     }
 
+    /**
+     * Keys of the covered segments holding a record at or after {@code position}, or entries from
+     * {@code standaloneStartIndex} on. A segment whose last record is at {@code position} is kept,
+     * as it may also hold later non-application entries, for example when it is a rollup that only
+     * ends with them.
+     */
     List<String> segmentKeysSincePositionOrIndex(
-        final long previousBackupPosition, final long standaloneStartIndex) {
-      // The highest segment whose records all lie at or before previousBackupPosition, and every
-      // segment ending at or before it, only carry records the previous backup already replicated.
-      final long replicatedUpToIndex =
+        final long position, final long standaloneStartIndex) {
+      // The highest segment whose records all lie before position, and every segment ending at or
+      // before it, only carry entries that precede the record at position.
+      final long precedingUpToIndex =
           segments.stream()
               .filter(
                   segment ->
                       segment
                           .footer()
                           .positions()
-                          .filter(positions -> positions.last() <= previousBackupPosition)
+                          .filter(positions -> positions.last() < position)
                           .isPresent())
               .mapToLong(segment -> segment.footer().indices().last())
               .max()
@@ -773,7 +779,7 @@ public final class StreamingBackupCoordinator {
       return segmentKeys(
           segment ->
               segment.footer().indices().last() >= standaloneStartIndex
-                  || segment.footer().indices().last() > replicatedUpToIndex);
+                  || segment.footer().indices().last() > precedingUpToIndex);
     }
 
     private OptionalLong earliestPosition(final Predicate<UploadedSegment> included) {
