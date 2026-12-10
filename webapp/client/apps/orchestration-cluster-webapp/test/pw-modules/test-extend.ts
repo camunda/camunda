@@ -150,8 +150,8 @@ const test = base.extend<Fixtures>({
 	operatePreviewProcessesPage: async ({page}, use) => {
 		await use(new OperatePreviewProcessesPage(page));
 	},
-	operatePreviewProcessInstancePage: async ({page}, use) => {
-		await use(new OperatePreviewProcessInstancePage(page));
+	operatePreviewProcessInstancePage: async ({page, enableOperateDesignSystem}, use) => {
+		await use(new OperatePreviewProcessInstancePage(page, enableOperateDesignSystem));
 	},
 	operateBatchOperationsPage: async ({page, enableOperateDesignSystem}, use) => {
 		await use(new OperateBatchOperationsPage(page, enableOperateDesignSystem));

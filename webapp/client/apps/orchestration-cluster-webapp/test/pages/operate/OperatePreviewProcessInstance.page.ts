@@ -6,13 +6,16 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {type Page} from '@playwright/test';
+import {expect, type Locator, type Page} from '@playwright/test';
 import {BasePage} from '#/pages/BasePage';
 import {variableRowName} from '#/shared-test-modules/variable-row';
 
 class OperatePreviewProcessInstancePage extends BasePage {
-	constructor(page: Page) {
+	readonly #isDesignSystem: boolean;
+
+	constructor(page: Page, isDesignSystem: boolean) {
 		super(page);
+		this.#isDesignSystem = isDesignSystem;
 	}
 
 	async goto(processInstanceId: string, path = '') {
@@ -65,7 +68,11 @@ class OperatePreviewProcessInstancePage extends BasePage {
 
 	stateOverlay(name: string) {
 		const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-		return this.diagramPanel.getByRole('img', {name: new RegExp(`(^|, )${escapedName}$`)});
+		if (this.#isDesignSystem) {
+			return this.diagramPanel.getByRole('img', {name: new RegExp(`(^|, )${escapedName}$`)});
+		}
+		const overlayLabel = name.slice(name.lastIndexOf(', ') + 2);
+		return this.diagramPanel.getByRole('img', {name: overlayLabel, exact: true});
 	}
 
 	diagramElement(elementId: string) {
@@ -84,6 +91,21 @@ class OperatePreviewProcessInstancePage extends BasePage {
 		return this.historyTree.getByRole('treeitem', {name});
 	}
 
+	historyRootItem(name: string) {
+		if (this.#isDesignSystem) {
+			return this.historyItem(name);
+		}
+		return this.historyTree.getByText(name, {exact: true});
+	}
+
+	async toggleEndDateTimestamps() {
+		if (this.#isDesignSystem) {
+			await this.page.getByRole('switch', {name: 'End date'}).click();
+			return;
+		}
+		await this.page.getByText('End date', {exact: true}).click();
+	}
+
 	searchResultItem(name: string | RegExp) {
 		return this.historyPanel.getByRole('tree', {name: 'Search results'}).getByRole('treeitem', {name});
 	}
@@ -97,15 +119,21 @@ class OperatePreviewProcessInstancePage extends BasePage {
 	}
 
 	get incidentsList() {
-		return this.page.getByRole('region', {name: 'Incidents list'});
+		if (this.#isDesignSystem) {
+			return this.page.getByRole('region', {name: 'Incidents list'});
+		}
+		return this.page.getByRole('region', {name: 'Instance History'});
 	}
 
 	get incidentsTable() {
-		return this.incidentsList.getByRole('table');
+		if (this.#isDesignSystem) {
+			return this.incidentsList.getByRole('table');
+		}
+		return this.page.getByRole('table').filter({has: this.page.getByRole('columnheader', {name: 'Failing Element'})});
 	}
 
 	get incidentsTab() {
-		return this.page.getByRole('tab', {name: 'Incidents'});
+		return this.tab('Incidents');
 	}
 
 	get listenersList() {
@@ -117,26 +145,71 @@ class OperatePreviewProcessInstancePage extends BasePage {
 	}
 
 	get operationsLogTable() {
-		return this.page.getByRole('table', {name: 'Operations Log List'});
+		if (this.#isDesignSystem) {
+			return this.page.getByRole('table', {name: 'Operations Log List'});
+		}
+		return this.page.getByRole('table').filter({has: this.page.getByRole('columnheader', {name: 'Operation type'})});
+	}
+
+	get operationsLogEmptyState() {
+		if (this.#isDesignSystem) {
+			return this.page.getByRole('heading', {name: 'No operations yet'});
+		}
+		return this.page.getByText('No operations found for this instance', {exact: true});
 	}
 
 	get tabPanel() {
-		return this.page.getByRole('tabpanel');
+		if (this.#isDesignSystem) {
+			return this.page.getByRole('tabpanel');
+		}
+		return this.page.getByRole('navigation', {name: 'Process instance tabs'}).locator('xpath=following-sibling::*[1]');
 	}
 
 	tab(name: string) {
-		return this.page.getByRole('tab', {name});
+		if (this.#isDesignSystem) {
+			return this.page.getByRole('tab', {name});
+		}
+		return this.page.getByRole('navigation', {name: 'Process instance tabs'}).getByRole('link', {name});
+	}
+
+	async expectTabSelected(name: string) {
+		if (this.#isDesignSystem) {
+			await expect(this.tab(name)).toHaveAttribute('aria-selected', 'true');
+			return;
+		}
+		await expect(this.tab(name)).toHaveAttribute('aria-current', 'page');
 	}
 
 	get variablesTab() {
-		return this.page.getByRole('tab', {name: 'Variables'});
+		return this.tab('Variables');
 	}
 	action(label: string, key: string) {
 		return this.page.getByRole('button', {name: `${label} instance ${key}`});
 	}
 
+	notificationDismissButton(title: string) {
+		if (this.#isDesignSystem) {
+			return this.page.getByRole('button', {name: 'Dismiss'});
+		}
+		return this.page.getByRole('status').filter({hasText: title}).getByRole('button', {name: 'close notification'});
+	}
+
+	confirmationDialog(name?: string) {
+		const options = name === undefined ? undefined : {name};
+		return this.page.getByRole(this.#isDesignSystem ? 'alertdialog' : 'dialog', options);
+	}
+
 	dialog(name: string) {
 		return this.page.getByRole('dialog', {name, exact: true});
+	}
+
+	async revealDisabledPreviewReason(row: Locator) {
+		const previewButton = row.getByRole('button', {name: 'Preview'});
+		if (this.#isDesignSystem) {
+			await previewButton.locator('xpath=..').focus();
+			return;
+		}
+		await previewButton.hover({force: true});
 	}
 
 	variableByName(name: string) {
@@ -153,6 +226,13 @@ class OperatePreviewProcessInstancePage extends BasePage {
 
 	get waitingOverlays() {
 		return this.page.getByText('Waiting', {exact: true});
+	}
+
+	modificationHelperDontShowAgain(helper: Locator) {
+		if (this.#isDesignSystem) {
+			return helper.getByRole('checkbox', {name: "Don't show this message next time"});
+		}
+		return helper.getByText("Don't show this message next time");
 	}
 
 	get modificationModeContinueButton() {

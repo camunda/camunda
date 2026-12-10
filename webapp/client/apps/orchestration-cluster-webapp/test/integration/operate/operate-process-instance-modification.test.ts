@@ -56,7 +56,7 @@ test('should stage, undo, review, and discard modifications', async ({page, oper
 	await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
 	await page.getByRole('button', {name: `Modify Instance ${PROCESS_INSTANCE_ID}`}).click();
 	const helper = page.getByRole('dialog', {name: 'Process Instance Modification Mode'});
-	await helper.getByRole('checkbox', {name: "Don't show this message next time"}).click();
+	await operatePreviewProcessInstancePage.modificationHelperDontShowAgain(helper).click();
 	await helper.getByRole('button', {name: 'Continue'}).click();
 	const review = page.getByRole('button', {name: 'Review Modifications'});
 	await expect(review).toBeDisabled();
@@ -78,8 +78,8 @@ test('should stage, undo, review, and discard modifications', async ({page, oper
 	await summary.getByRole('button', {name: 'Cancel', exact: true}).click();
 
 	await page.getByRole('button', {name: 'Discard All'}).click();
-	await page
-		.getByRole('alertdialog', {name: 'Discard Modifications'})
+	await operatePreviewProcessInstancePage
+		.confirmationDialog('Discard Modifications')
 		.getByRole('button', {name: 'Discard', exact: true})
 		.click();
 
@@ -120,8 +120,8 @@ test('should warn before leaving modification mode with staged modifications', a
 
 	await page.getByRole('link', {name: 'Processes', exact: true}).click();
 
-	await expect(page.getByRole('alertdialog')).toBeVisible();
-	await page.getByRole('alertdialog').getByRole('button', {name: 'Stay'}).click();
+	await expect(operatePreviewProcessInstancePage.confirmationDialog()).toBeVisible();
+	await operatePreviewProcessInstancePage.confirmationDialog().getByRole('button', {name: 'Stay'}).click();
 	await expect(page.getByRole('button', {name: 'Review Modifications'})).toBeVisible();
 });
 
@@ -137,9 +137,9 @@ test('should keep modification mode without a prompt when switching tabs inside 
 
 	await operatePreviewProcessInstancePage.tab('Listeners').click();
 
-	await expect(operatePreviewProcessInstancePage.tab('Listeners')).toHaveAttribute('aria-selected', 'true');
+	await operatePreviewProcessInstancePage.expectTabSelected('Listeners');
 	await expect(page.getByText('Last added modification: Add "Review invoice"')).toBeVisible();
-	await expect(page.getByRole('alertdialog')).not.toBeVisible();
+	await expect(operatePreviewProcessInstancePage.confirmationDialog()).not.toBeVisible();
 	await expect(page.getByRole('button', {name: 'Review Modifications'})).toBeVisible();
 });
 
@@ -153,7 +153,7 @@ test('should leave modification mode on confirmation and not restore it when ret
 	await page.getByRole('button', {name: 'Add single element instance'}).click();
 
 	await page.getByRole('link', {name: 'Processes', exact: true}).click();
-	await page.getByRole('alertdialog').getByRole('button', {name: 'Leave'}).click();
+	await operatePreviewProcessInstancePage.confirmationDialog().getByRole('button', {name: 'Leave'}).click();
 
 	await expect(page).toHaveURL(/\/operate\/processes(\?|$)/);
 	await expect(page.getByRole('region', {name: 'Process instance diagram'})).not.toBeVisible();
