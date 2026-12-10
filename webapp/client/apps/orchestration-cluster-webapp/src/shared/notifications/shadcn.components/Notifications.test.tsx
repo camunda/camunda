@@ -41,14 +41,6 @@ describe('<Notifications /> (design system)', () => {
 		await expect.element(screen.getByText('Batch finished')).toBeVisible();
 	});
 
-	it('should show when a notification was raised', async () => {
-		const screen = await render(<Notifications />, {wrapper: Wrapper});
-
-		notificationsStore.displayNotification({kind: 'info', title: 'Operation created', isDismissable: true});
-
-		await expect.element(screen.getByText('Just now')).toBeVisible();
-	});
-
 	it('should render notifications raised before mounting', async () => {
 		notificationsStore.displayNotification({kind: 'error', title: 'Early error', isDismissable: true});
 

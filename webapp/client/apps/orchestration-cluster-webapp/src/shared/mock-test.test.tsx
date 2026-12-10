@@ -8,7 +8,7 @@
 
 import {it} from '#/vitest-modules/test-extend';
 import {createEndpointMock} from '#/shared-test-modules/mock-endpoint';
-import {Button} from '@camunda/design-system';
+import {Button} from '@carbon/react';
 import {useEffect, useState} from 'react';
 import {render} from 'vitest-browser-react';
 import {HttpResponse} from 'msw';
@@ -55,7 +55,7 @@ function MockComponent() {
 	return (
 		<div>
 			<p>Response: {JSON.stringify(response)}</p>
-			<Button variant="destructive">Click me</Button>
+			<Button kind="danger">Click me</Button>
 		</div>
 	);
 }

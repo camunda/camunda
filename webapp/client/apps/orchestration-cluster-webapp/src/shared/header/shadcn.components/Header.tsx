@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {AppHeader, AppSidebar, CamundaLogo, SidebarProvider} from '@camunda/design-system';
+import {AppHeader, AppSidebar, CamundaLogo, SidebarProvider, toast} from '@camunda/design-system';
 import {SaasNotifications} from '@camunda/oc-saas-notifications';
 import {useC3Profile} from '@camunda/camunda-composite-components';
 import {useSuspenseQuery} from '@tanstack/react-query';
@@ -17,7 +17,6 @@ import {C3Provider, type CurrentApp} from '#/shared/c3/components/C3Provider';
 import {getBootConfig} from '#/shared/config/getBootConfig';
 import {getClientConfig} from '#/shared/config/getClientConfig';
 import {queries} from '#/shared/http/queries';
-import {notificationsStore} from '#/shared/notifications/notifications.store';
 import {useSidebarNavigation} from '#/shared/header/useSidebarNavigation.shadcn';
 import {AccountMenu} from './AccountMenu';
 import {Breadcrumbs} from './Breadcrumbs';
@@ -25,7 +24,6 @@ import {HeaderBadges} from './HeaderBadges';
 import {HelpMenu} from './HelpMenu';
 import {useCallback, useMemo} from 'react';
 
-const SKIP_TO_CONTENT_TARGET_ID = 'main-content';
 const SIDEBAR_COLLAPSED_WIDTH = '3.5rem';
 const SIDEBAR_EXPANDED_WIDTH = '12.25rem';
 
@@ -74,20 +72,11 @@ const Header: React.FC<Props> = ({children, currentApp, initialSaasToken}) => {
 	);
 
 	const handleLogout = useCallback(() => {
-		notificationsStore.displayNotification({
-			kind: 'info',
-			title: t('notificationLogOutTitle'),
-			subtitle: t('notificationLogOutSubtitle'),
-			isDismissable: true,
+		toast.info(t('notificationLogOutTitle'), {
+			description: t('notificationLogOutSubtitle'),
 		});
 		setTimeout(authenticationStore.handleLogout, 1000);
 	}, [t]);
-	const handleSkipToContent = useCallback((event: React.MouseEvent<HTMLElement>) => {
-		if (event.target instanceof Element && event.target.closest(`a[href="#${SKIP_TO_CONTENT_TARGET_ID}"]`) !== null) {
-			event.preventDefault();
-			document.getElementById(SKIP_TO_CONTENT_TARGET_ID)?.focus();
-		}
-	}, []);
 	const handleCookiePreferences = useMemo(
 		() =>
 			window.Osano?.cm !== undefined
@@ -107,8 +96,7 @@ const Header: React.FC<Props> = ({children, currentApp, initialSaasToken}) => {
 			>
 				<div className="h-dvh overflow-hidden bg-background text-neutral-foreground-strong">
 					<AppHeader
-						skipToContentTargetId={SKIP_TO_CONTENT_TARGET_ID}
-						onClick={handleSkipToContent}
+						skipToContentTargetId="main-content"
 						logo={
 							<Link aria-label={t('loginLogoLabel')} className="flex items-center" to={homeRoute}>
 								<CamundaLogo />

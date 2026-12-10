@@ -10,7 +10,7 @@ import {createFileRoute, redirect} from '@tanstack/react-router';
 import {withCanonicalProcessesSearch} from '#/operate/pages/Processes/processesFilter';
 import {migrateLegacyProcessSearch} from '#/operate/shared/utils/migrateLegacyProcessSearch';
 
-const Route = createFileRoute('/_shadcn/_auth/operate/instances/')({
+const Route = createFileRoute('/_carbon/_auth/operate/instances/')({
 	beforeLoad: ({location}) => {
 		throw redirect({
 			to: '/operate/processes',
