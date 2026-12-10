@@ -84,4 +84,4 @@ function appLoginSearchSchema({home, login}: AppLogin) {
 	});
 }
 
-export {ADMIN_LOGIN, appLoginSearchSchema, OPERATE_LOGIN, resolveLoginRedirect, TASKLIST_LOGIN};
+export {ADMIN_LOGIN, appLoginSearchSchema, resolveLoginRedirect, TASKLIST_LOGIN};
