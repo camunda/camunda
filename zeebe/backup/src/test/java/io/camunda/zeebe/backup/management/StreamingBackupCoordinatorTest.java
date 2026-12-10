@@ -1303,6 +1303,41 @@ final class StreamingBackupCoordinatorTest {
   }
 
   @Test
+  void shouldSkipLocalSnapshotWhoseExistingArchivedManifestBelongsToAnotherHistory()
+      throws Exception {
+    // given - the newer local snapshot was archived before under another history
+    final var store = new InMemoryObjectStore();
+    final var archive = new SnapshotArchive(store, InstantSource.fixed(T0));
+    store.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    putApplicationSegment(store, 31L, 70L, 31L);
+    putApplicationSegment(store, 71L, 120L, 71L);
+    final var older = createSnapshot("35-1-35-30-32", 35L, 1L, 35L, 30L, 32L);
+    final var newer = createSnapshot("60-1-60-55-58", 60L, 1L, 60L, 55L, 58L);
+    archive.uploadIfAbsent(LOG_ID, newer, Optional.of(OTHER_HISTORY_ID));
+    final var snapshotStore = mock(PersistedSnapshotStore.class);
+    when(snapshotStore.getAvailableSnapshots())
+        .thenReturn(CompletableActorFuture.completed(Set.of(older, newer)));
+    final var coordinator =
+        coordinator(
+            store,
+            archive,
+            snapshotStore,
+            UploadedPosition.of(HISTORY_ID.toString(), 120L, 120L, true),
+            110L);
+
+    // when
+    final PreparedBackup prepared =
+        coordinator
+            .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 1L), descriptor(-1L, 100L))
+            .join();
+
+    // then
+    assertThat(prepared.backup().descriptor().snapshotId()).contains("35-1-35-30-32");
+    assertThat(older.activeReservations()).isZero();
+    assertThat(newer.activeReservations()).isZero();
+  }
+
+  @Test
   void shouldNotClaimContinuityWhenRaftEntriesBetweenAdjacentPositionsAreMissing()
       throws Exception {
     // given - the previous checkpoint is the record at index 50; indices 51..55 held only
