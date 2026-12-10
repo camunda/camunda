@@ -49,8 +49,8 @@ const useMinimap = (
 	const [isMinimapOpen, setIsMinimapOpen] = useState(false);
 
 	const resetMinimap = useCallback(() => {
-		setIsMinimapOpen(false);
-	}, []);
+		setIsMinimapOpen(viewerRef.current?.isMinimapOpen() ?? false);
+	}, [viewerRef]);
 
 	useEffect(() => {
 		if (isDiagramRendered && diagramCanvasRef.current) {

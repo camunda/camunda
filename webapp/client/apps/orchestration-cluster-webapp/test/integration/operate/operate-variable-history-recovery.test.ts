@@ -96,10 +96,7 @@ const reviewUpdate: VariableHistoryItem = {
 	isTruncated: false,
 };
 const collapsedSubprocessXml = readFileSync(
-	new URL(
-		'../../../../../../../qa/c8-orchestration-cluster-e2e-test-suite/resources/collapsedSubprocess.bpmn',
-		import.meta.url,
-	),
+	new URL('../../fixtures/operate/collapsedSubprocess.bpmn', import.meta.url),
 	'utf8',
 );
 const collapsedSubprocessUpdate: VariableHistoryItem = {
@@ -547,15 +544,9 @@ for (const [view, documentsRole, selectedAttribute] of [
 
 				const table = page.getByRole('table', {name: 'Changes of order'});
 				await expect(page.getByRole('button', {name: 'Remove filter: review-task'})).toBeVisible();
-				while ((await table.getByRole('button', {name: 'Collapse change'}).count()) > 0) {
-					await table.getByRole('button', {name: 'Collapse change'}).first().click();
-				}
-				await table
-					.getByRole('row')
-					.filter({hasText: filteredReviewUpdate.value})
-					.first()
-					.getByRole('button', {name: 'Expand change'})
-					.click();
+				await expect(table.getByRole('button', {name: 'Collapse change'})).toHaveCount(0);
+				const filteredRow = table.getByRole('row').filter({hasText: filteredReviewUpdate.value}).first();
+				await filteredRow.getByRole('button', {name: 'Expand change'}).click();
 				const detailsRow = table.getByRole('row').filter({hasText: 'Previous value'}).first();
 				await expect(detailsRow).toContainText(filteredApproveUpdate.value);
 				await expect(detailsRow).toContainText(filteredReviewUpdate.value);
