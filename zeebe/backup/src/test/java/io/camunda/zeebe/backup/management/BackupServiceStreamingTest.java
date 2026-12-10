@@ -76,6 +76,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 import org.agrona.ExpandableArrayBuffer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -94,6 +95,8 @@ final class BackupServiceStreamingTest {
   private static final Instant T0 = Instant.parse("2026-04-01T12:00:00Z");
   private static final HistorySupplier HISTORY =
       () -> Optional.of(new HistoryInfo(CLUSTER_ID, TENANT_ID, HISTORY_ID, T0));
+  private static final Supplier<CompletableFuture<Void>> NOTHING_TO_CLOSE =
+      () -> CompletableFuture.completedFuture(null);
 
   @RegisterExtension
   final ControlledActorSchedulerExtension actorScheduler = new ControlledActorSchedulerExtension();
@@ -144,7 +147,7 @@ final class BackupServiceStreamingTest {
             PARTITION_ID,
             new SimpleMeterRegistry(),
             new StreamingBackupSupport(
-                BackupFormatGate.alwaysNewLayout(), HISTORY, () -> coordinator, () -> {}));
+                BackupFormatGate.alwaysNewLayout(), HISTORY, () -> coordinator, NOTHING_TO_CLOSE));
 
     final var inProgress = mock(InProgressBackup.class);
     when(inProgress.id()).thenReturn(new BackupIdentifierImpl(0, PARTITION_ID, 2L));
@@ -221,7 +224,7 @@ final class BackupServiceStreamingTest {
             PARTITION_ID,
             new SimpleMeterRegistry(),
             new StreamingBackupSupport(
-                BackupFormatGate.alwaysNewLayout(), HISTORY, () -> coordinator, () -> {}));
+                BackupFormatGate.alwaysNewLayout(), HISTORY, () -> coordinator, NOTHING_TO_CLOSE));
 
     final var inProgress = mock(InProgressBackup.class);
     when(inProgress.id()).thenReturn(backupId);
@@ -289,7 +292,7 @@ final class BackupServiceStreamingTest {
             PARTITION_ID,
             new SimpleMeterRegistry(),
             new StreamingBackupSupport(
-                BackupFormatGate.alwaysNewLayout(), HISTORY, () -> null, () -> {}));
+                BackupFormatGate.alwaysNewLayout(), HISTORY, () -> null, NOTHING_TO_CLOSE));
 
     final var inProgress = mock(InProgressBackup.class);
     when(inProgress.id()).thenReturn(backupId);
@@ -366,7 +369,10 @@ final class BackupServiceStreamingTest {
               PARTITION_ID,
               new SimpleMeterRegistry(),
               new StreamingBackupSupport(
-                  BackupFormatGate.alwaysNewLayout(), HISTORY, () -> coordinator, () -> {}));
+                  BackupFormatGate.alwaysNewLayout(),
+                  HISTORY,
+                  () -> coordinator,
+                  NOTHING_TO_CLOSE));
 
       final var inProgress = mock(InProgressBackup.class);
       when(inProgress.id()).thenReturn(new BackupIdentifierImpl(0, PARTITION_ID, 2L));
@@ -695,7 +701,7 @@ final class BackupServiceStreamingTest {
                   coordinatorRequested.set(true);
                   return null;
                 },
-                () -> {}));
+                NOTHING_TO_CLOSE));
     final var backupId = new BackupIdentifierImpl(0, PARTITION_ID, 2L);
     final var inProgress = mock(InProgressBackup.class);
     when(inProgress.id()).thenReturn(backupId);
@@ -816,7 +822,10 @@ final class BackupServiceStreamingTest {
               mock(DbBackupRangeState.class),
               mock(DbCheckpointMetadataState.class),
               new StreamingBackupSupport(
-                  BackupFormatGate.alwaysNewLayout(), HISTORY, () -> coordinator, () -> {}));
+                  BackupFormatGate.alwaysNewLayout(),
+                  HISTORY,
+                  () -> coordinator,
+                  NOTHING_TO_CLOSE));
       actorScheduler.submitActor(backupService);
       actorScheduler.workUntilDone();
       backupService.takeBackup(
@@ -849,6 +858,47 @@ final class BackupServiceStreamingTest {
       allowWorkerExit.countDown();
       workerExecutor.shutdownNow();
     }
+  }
+
+  @Test
+  void shouldFinishActorCloseOnlyOnceStreamingSupportIsClosed() {
+    // given - the streaming support's background tasks are still running
+    final var streamingSupportClosed = new CompletableFuture<Void>();
+    final var snapshotStore = mock(PersistedSnapshotStore.class);
+    final var backupService =
+        new BackupService(
+            BrokerMemberId.from(null, 0),
+            new PartitionId("raft", PARTITION_ID),
+            mock(BackupStore.class),
+            snapshotStore,
+            tempDir,
+            index -> CompletableFuture.completedFuture(null),
+            new SimpleMeterRegistry(),
+            mock(LogStreamWriter.class),
+            mock(DbBackupRangeState.class),
+            mock(DbCheckpointMetadataState.class),
+            new StreamingBackupSupport(
+                BackupFormatGate.alwaysNewLayout(),
+                HISTORY,
+                () -> null,
+                () -> streamingSupportClosed));
+    actorScheduler.submitActor(backupService);
+    actorScheduler.workUntilDone();
+
+    // when
+    final var closed = backupService.closeAsync();
+    actorScheduler.workUntilDone();
+
+    // then - the actor keeps closing until the background tasks have exited
+    assertThat(closed.isDone()).isFalse();
+
+    // when - the last background task exits on its own thread
+    streamingSupportClosed.complete(null);
+    actorScheduler.workUntilDone();
+
+    // then
+    assertThat(closed.isDone()).isTrue();
+    verify(snapshotStore).releaseAllReservations();
   }
 
   @Test
@@ -913,7 +963,7 @@ final class BackupServiceStreamingTest {
         PARTITION_ID,
         new SimpleMeterRegistry(),
         new StreamingBackupSupport(
-            BackupFormatGate.alwaysNewLayout(), HISTORY, () -> coordinator, () -> {}));
+            BackupFormatGate.alwaysNewLayout(), HISTORY, () -> coordinator, NOTHING_TO_CLOSE));
   }
 
   private static BackupStatusImpl status(

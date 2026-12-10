@@ -11,6 +11,7 @@ import io.camunda.zeebe.backup.upload.BackupFormatGate;
 import io.camunda.zeebe.backup.upload.HistorySupplier;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
@@ -23,14 +24,14 @@ import org.jspecify.annotations.Nullable;
  *     metadata
  * @param coordinatorSupplier resolves the active coordinator, or {@code null} while streaming
  *     backups are unavailable
- * @param onClose best-effort cleanup of scoped meters and resources on partition close
+ * @param onClose best-effort cleanup of scoped meters and resources on partition close, returning a
+ *     future that completes once no background task uses them anymore
  */
 public record StreamingBackupSupport(
     BackupFormatGate formatGate,
     HistorySupplier historySupplier,
     Supplier<@Nullable StreamingBackupCoordinator> coordinatorSupplier,
-    AutoCloseable onClose)
-    implements AutoCloseable {
+    Supplier<CompletableFuture<Void>> onClose) {
 
   public StreamingBackupSupport {
     Objects.requireNonNull(formatGate, "formatGate");
@@ -42,7 +43,10 @@ public record StreamingBackupSupport(
   /** Disabled streaming support selecting legacy backup behavior everywhere. */
   public static StreamingBackupSupport disabled() {
     return new StreamingBackupSupport(
-        BackupFormatGate.alwaysLegacy(), Optional::empty, () -> null, () -> {});
+        BackupFormatGate.alwaysLegacy(),
+        Optional::empty,
+        () -> null,
+        () -> CompletableFuture.completedFuture(null));
   }
 
   /** Returns the active streaming backup coordinator when streaming layout is enabled. */
@@ -50,12 +54,18 @@ public record StreamingBackupSupport(
     return coordinatorSupplier.get();
   }
 
-  @Override
-  public void close() {
+  /**
+   * Releases the scoped resources; the returned future completes, never exceptionally, once no
+   * background task uses them anymore.
+   */
+  public CompletableFuture<Void> closeAsync() {
+    final CompletableFuture<Void> closed;
     try {
-      onClose.close();
-    } catch (final Exception ignored) {
+      closed = onClose.get();
+    } catch (final RuntimeException ignored) {
       // Best-effort cleanup of scoped meters/resources on partition close.
+      return CompletableFuture.completedFuture(null);
     }
+    return closed.exceptionally(ignored -> null);
   }
 }

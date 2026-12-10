@@ -7,6 +7,8 @@
  */
 package io.camunda.zeebe.backup.management;
 
+import static io.camunda.zeebe.util.Unit.unit;
+
 import io.atomix.cluster.BrokerMemberId;
 import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.backup.api.BackupDescriptor;
@@ -113,7 +115,11 @@ public final class BackupService extends Actor implements BackupManager {
           // backup manager is installed, so nothing needs the snapshots reserved for them anymore
           snapshotStore.releaseAllReservations();
           metrics.close();
-          streamingSupport.close();
+          // Completed directly by the streaming support's background tasks, since the closing
+          // actor no longer runs externally submitted jobs.
+          final ActorFuture<Void> streamingClosed = new CompletableActorFuture<>();
+          streamingSupport.closeAsync().thenRun(() -> streamingClosed.complete(unit()));
+          actor.runOnCompletionBlockingCurrentPhase(streamingClosed, (none, error) -> {});
         });
   }
 

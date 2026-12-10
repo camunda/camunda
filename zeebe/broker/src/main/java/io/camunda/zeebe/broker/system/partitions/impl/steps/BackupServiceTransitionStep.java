@@ -33,6 +33,7 @@ import io.micrometer.core.instrument.Tags;
 import java.time.InstantSource;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
@@ -174,7 +175,7 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
                 context.setBackupManager(backupManager);
                 installed.complete(null);
               } else {
-                streamingSupport.close();
+                streamingSupport.closeAsync();
                 installed.completeExceptionally(error);
               }
             });
@@ -198,7 +199,10 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
         context.getBrokerCfg().getData().getBackup().getLogUploadInterval();
     if (logUploadInterval == null) {
       return new StreamingBackupSupport(
-          context.getBackupFormatGate(), historySupplier, () -> null, () -> {});
+          context.getBackupFormatGate(),
+          historySupplier,
+          () -> null,
+          () -> CompletableFuture.completedFuture(null));
     }
 
     // Opened by the first streaming backup, so an unavailable backup store fails that backup
@@ -257,9 +261,10 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
           return coordinator;
         },
         () -> {
-          prepareExecutor.close();
-          commitAwaiter.close();
+          final var commitAwaiterClosed = commitAwaiter.closeAsync();
           objectStore.close();
+          // Closing the executor discards queued tasks, which must still run to signal their exit.
+          return commitAwaiterClosed.whenComplete((ignored, error) -> prepareExecutor.close());
         });
   }
 

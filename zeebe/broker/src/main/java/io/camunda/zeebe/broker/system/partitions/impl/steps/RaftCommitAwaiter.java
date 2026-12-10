@@ -41,7 +41,7 @@ import org.slf4j.LoggerFactory;
  * the same executor, never on the Raft thread that notifies the commit, because completing a waiter
  * runs the backup's continuation, such as requesting a log upload.
  */
-final class RaftCommitAwaiter implements CommitAwaiter, AutoCloseable {
+final class RaftCommitAwaiter implements CommitAwaiter {
 
   static final int MAX_PROBE_ATTEMPTS = 3;
 
@@ -55,7 +55,9 @@ final class RaftCommitAwaiter implements CommitAwaiter, AutoCloseable {
 
   private final Object lock = new Object();
   private final Set<Waiter> waiters = new HashSet<>();
+  private final CompletableFuture<Void> tasksExited = new CompletableFuture<>();
   private long latestCommittedPosition = -1L;
+  private int runningTasks;
   private boolean closed;
 
   RaftCommitAwaiter(final RaftPartitionServer server, final Executor executor) {
@@ -98,20 +100,14 @@ final class RaftCommitAwaiter implements CommitAwaiter, AutoCloseable {
       }
       waiter = new Waiter(checkpointPosition, new CompletableFuture<>());
       waiters.add(waiter);
+      runningTasks++;
     }
 
     waiter.future().whenComplete((ignored, err) -> removeWaiter(waiter));
 
     // Re-check committed log entries in case checkpointPosition was already committed before this
     // listener observed any commit callbacks (e.g. immediately after leader transition/replay).
-    try {
-      executor.execute(() -> probeCommittedLog(waiter));
-    } catch (final RejectedExecutionException e) {
-      LOG.debug(
-          "Could not probe committed Raft log for position {}; waiting for commit listener",
-          checkpointPosition,
-          e);
-    }
+    runTask(() -> probeCommittedLog(waiter), error -> waiter.future().completeExceptionally(error));
 
     return waiter.future();
   }
@@ -126,7 +122,7 @@ final class RaftCommitAwaiter implements CommitAwaiter, AutoCloseable {
     for (int attempt = 1; !waiter.future().isDone(); attempt++) {
       final long alreadyCommittedIndex;
       try {
-        alreadyCommittedIndex = findCommittedIndexCovering(checkpointPosition);
+        alreadyCommittedIndex = findCommittedIndexCovering(waiter);
       } catch (final CorruptedJournalException e) {
         // A corrupted log cannot prove the commit; waiting for the listener would hang the backup.
         waiter.future().completeExceptionally(e);
@@ -153,16 +149,22 @@ final class RaftCommitAwaiter implements CommitAwaiter, AutoCloseable {
     }
   }
 
-  @Override
-  public void close() {
+  /**
+   * Cancels all waiters and stops listening for commits. The returned future completes once every
+   * probe and waiter completion that runs on the executor has exited, so none of them reads the log
+   * or runs a backup's continuation afterwards.
+   */
+  CompletableFuture<Void> closeAsync() {
     final List<Waiter> toCancel;
+    final boolean noRunningTasks;
     synchronized (lock) {
       if (closed) {
-        return;
+        return tasksExited;
       }
       closed = true;
       toCancel = new ArrayList<>(waiters);
       waiters.clear();
+      noRunningTasks = runningTasks == 0;
     }
     try {
       unregisterListener.accept(listener);
@@ -173,6 +175,10 @@ final class RaftCommitAwaiter implements CommitAwaiter, AutoCloseable {
     for (final Waiter waiter : toCancel) {
       waiter.future().completeExceptionally(cancelled);
     }
+    if (noRunningTasks) {
+      tasksExited.complete(null);
+    }
+    return tasksExited;
   }
 
   private void onCommittedPosition(final long committedPosition) {
@@ -193,14 +199,45 @@ final class RaftCommitAwaiter implements CommitAwaiter, AutoCloseable {
           it.remove();
         }
       }
+      if (ready.isEmpty()) {
+        return;
+      }
+      runningTasks++;
     }
-    if (ready.isEmpty()) {
-      return;
-    }
+    runTask(
+        () -> ready.forEach(waiter -> waiter.future().complete(commitIndex)),
+        error -> ready.forEach(waiter -> waiter.future().completeExceptionally(error)));
+  }
+
+  /**
+   * Runs a task that the caller counted in {@link #runningTasks} while holding the lock and while
+   * not closed, so that {@link #closeAsync()} waits for it. Each task completes its waiters, so a
+   * rejected task fails them instead.
+   */
+  private void runTask(final Runnable task, final Consumer<RejectedExecutionException> onRejected) {
     try {
-      executor.execute(() -> ready.forEach(waiter -> waiter.future().complete(commitIndex)));
+      executor.execute(
+          () -> {
+            try {
+              task.run();
+            } finally {
+              taskExited();
+            }
+          });
     } catch (final RejectedExecutionException e) {
-      ready.forEach(waiter -> waiter.future().completeExceptionally(e));
+      taskExited();
+      onRejected.accept(e);
+    }
+  }
+
+  private void taskExited() {
+    final boolean lastTaskAfterClose;
+    synchronized (lock) {
+      runningTasks--;
+      lastTaskAfterClose = closed && runningTasks == 0;
+    }
+    if (lastTaskAfterClose) {
+      tasksExited.complete(null);
     }
   }
 
@@ -210,10 +247,12 @@ final class RaftCommitAwaiter implements CommitAwaiter, AutoCloseable {
     }
   }
 
-  private long findCommittedIndexCovering(final long checkpointPosition) {
+  /** Stops reading once the waiter is done, for example because it was cancelled on close. */
+  private long findCommittedIndexCovering(final Waiter waiter) {
+    final long checkpointPosition = waiter.checkpointPosition();
     try (final RaftLogReader reader = committedReaderSupplier.get()) {
       reader.seekToAsqn(checkpointPosition);
-      while (reader.hasNext()) {
+      while (!waiter.future().isDone() && reader.hasNext()) {
         final IndexedRaftLogEntry entry = reader.next();
         if (entry.isApplicationEntry()
             && entry.getApplicationEntry().highestPosition() >= checkpointPosition) {

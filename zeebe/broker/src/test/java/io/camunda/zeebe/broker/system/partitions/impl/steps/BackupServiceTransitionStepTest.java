@@ -292,8 +292,8 @@ class BackupServiceTransitionStepTest {
     transitionContext.setPersistedSnapshotStore(mock(PersistedSnapshotStore.class));
     transitionContext.setLogUploadService(mock(LogUploadService.class));
 
-    try (final var support =
-        BackupServiceTransitionStep.createStreamingBackupSupport(transitionContext)) {
+    final var support = BackupServiceTransitionStep.createStreamingBackupSupport(transitionContext);
+    try {
       // when
       final var first = support.coordinator();
       final var second = support.coordinator();
@@ -307,6 +307,8 @@ class BackupServiceTransitionStepTest {
 
       // then
       assertThat(support.coordinator()).isNotNull().isNotSameAs(first);
+    } finally {
+      assertThat(support.closeAsync()).succeedsWithin(Duration.ofSeconds(5));
     }
   }
 

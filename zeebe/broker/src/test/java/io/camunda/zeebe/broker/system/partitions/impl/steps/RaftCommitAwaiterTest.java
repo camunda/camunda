@@ -17,16 +17,22 @@ import io.atomix.raft.storage.log.IndexedRaftLogEntry;
 import io.atomix.raft.storage.log.RaftLogReader;
 import io.atomix.raft.storage.log.entry.ApplicationEntry;
 import io.camunda.zeebe.journal.CorruptedJournalException;
+import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
 final class RaftCommitAwaiterTest {
 
@@ -38,9 +44,10 @@ final class RaftCommitAwaiterTest {
     final var emptyReader = mock(RaftLogReader.class);
     when(emptyReader.hasNext()).thenReturn(false);
 
-    try (final var awaiter =
+    final var awaiter =
         new RaftCommitAwaiter(
-            commitIndex::get, () -> emptyReader, Runnable::run, listenerRef::set, ignored -> {})) {
+            commitIndex::get, () -> emptyReader, Runnable::run, listenerRef::set, ignored -> {});
+    try {
       // when
       final var future = awaiter.awaitCommitIndexForPosition(100L);
 
@@ -56,6 +63,8 @@ final class RaftCommitAwaiterTest {
 
       // then
       assertThat(future.join()).isEqualTo(20L);
+    } finally {
+      awaiter.closeAsync();
     }
   }
 
@@ -73,15 +82,18 @@ final class RaftCommitAwaiterTest {
     when(entry.index()).thenReturn(25L);
     when(appEntry.highestPosition()).thenReturn(105L);
 
-    try (final var awaiter =
+    final var awaiter =
         new RaftCommitAwaiter(
-            commitIndex::get, () -> reader, Runnable::run, ignored -> {}, ignored -> {})) {
+            commitIndex::get, () -> reader, Runnable::run, ignored -> {}, ignored -> {});
+    try {
       // when
       final var future = awaiter.awaitCommitIndexForPosition(100L);
 
       // then
       assertThat(future.isDone()).isTrue();
       assertThat(future.join()).isEqualTo(25L);
+    } finally {
+      awaiter.closeAsync();
     }
   }
 
@@ -92,7 +104,7 @@ final class RaftCommitAwaiterTest {
     final var openedReaders = new AtomicInteger();
     final var probes = new ArrayList<Runnable>();
 
-    try (final var awaiter =
+    final var awaiter =
         new RaftCommitAwaiter(
             () -> 25L,
             () -> {
@@ -101,7 +113,8 @@ final class RaftCommitAwaiterTest {
             },
             probes::add,
             ignored -> {},
-            ignored -> {})) {
+            ignored -> {});
+    try {
       // when
       final var future = awaiter.awaitCommitIndexForPosition(100L);
 
@@ -114,6 +127,8 @@ final class RaftCommitAwaiterTest {
 
       // then
       assertThat(future).isCompletedWithValue(25L);
+    } finally {
+      awaiter.closeAsync();
     }
   }
 
@@ -125,9 +140,10 @@ final class RaftCommitAwaiterTest {
     when(reader.seekToAsqn(100L)).thenThrow(corruption);
     final var listenerRef = new AtomicReference<RaftApplicationEntryCommittedPositionListener>();
 
-    try (final var awaiter =
+    final var awaiter =
         new RaftCommitAwaiter(
-            () -> 25L, () -> reader, Runnable::run, listenerRef::set, ignored -> {})) {
+            () -> 25L, () -> reader, Runnable::run, listenerRef::set, ignored -> {});
+    try {
       // when
       final var future = awaiter.awaitCommitIndexForPosition(100L);
 
@@ -135,6 +151,8 @@ final class RaftCommitAwaiterTest {
       assertThat(future).isCompletedExceptionally();
       listenerRef.get().onCommit(100L);
       assertThatThrownBy(future::join).hasCause(corruption);
+    } finally {
+      awaiter.closeAsync();
     }
   }
 
@@ -146,9 +164,10 @@ final class RaftCommitAwaiterTest {
     final var listenerRef = new AtomicReference<RaftApplicationEntryCommittedPositionListener>();
     final var tasks = new ArrayDeque<Runnable>();
 
-    try (final var awaiter =
+    final var awaiter =
         new RaftCommitAwaiter(
-            () -> 25L, () -> emptyReader, tasks::add, listenerRef::set, ignored -> {})) {
+            () -> 25L, () -> emptyReader, tasks::add, listenerRef::set, ignored -> {});
+    try {
       final var future = awaiter.awaitCommitIndexForPosition(100L);
       tasks.removeFirst().run();
       assertThat(future).isNotDone();
@@ -165,6 +184,50 @@ final class RaftCommitAwaiterTest {
 
       // then
       assertThat(future).isCompletedWithValue(25L);
+    } finally {
+      awaiter.closeAsync();
+    }
+  }
+
+  @Test
+  void shouldCompleteCloseOnlyOnceInFlightProbeExited() throws Exception {
+    // given - a probe is reading the committed log when the awaiter closes
+    final var probeReading = new CountDownLatch(1);
+    final var continueReading = new CountDownLatch(1);
+    final var readerClosed = new AtomicBoolean();
+    final var reader = mock(RaftLogReader.class);
+    when(reader.hasNext())
+        .thenAnswer(
+            invocation -> {
+              probeReading.countDown();
+              continueReading.await();
+              return true;
+            });
+    when(reader.next()).thenReturn(mock(IndexedRaftLogEntry.class));
+    Mockito.doAnswer(invocation -> readerClosed.getAndSet(true)).when(reader).close();
+    final ExecutorService executor = Executors.newSingleThreadExecutor();
+    try {
+      final var awaiter =
+          new RaftCommitAwaiter(() -> 5L, () -> reader, executor, ignored -> {}, ignored -> {});
+      final var pending = awaiter.awaitCommitIndexForPosition(50L);
+      assertThat(probeReading.await(5, TimeUnit.SECONDS)).isTrue();
+
+      // when
+      final var closed = awaiter.closeAsync();
+
+      // then - the waiter is cancelled, but close waits for the probe to stop reading
+      assertThat(pending).isCompletedExceptionally();
+      assertThat(closed).isNotDone();
+
+      // when
+      continueReading.countDown();
+
+      // then - the cancelled probe stops at the next entry and closes its reader
+      assertThat(closed).succeedsWithin(Duration.ofSeconds(5));
+      assertThat(readerClosed).isTrue();
+    } finally {
+      continueReading.countDown();
+      executor.shutdownNow();
     }
   }
 
@@ -177,14 +240,17 @@ final class RaftCommitAwaiterTest {
     final var readers =
         new ArrayDeque<>(List.of(compactedReader, committedReaderCovering(100L, 25L)));
 
-    try (final var awaiter =
+    final var awaiter =
         new RaftCommitAwaiter(
-            () -> 25L, readers::poll, Runnable::run, ignored -> {}, ignored -> {})) {
+            () -> 25L, readers::poll, Runnable::run, ignored -> {}, ignored -> {});
+    try {
       // when
       final var future = awaiter.awaitCommitIndexForPosition(100L);
 
       // then - the commit is proven without another commit notification
       assertThat(future).isCompletedWithValue(25L);
+    } finally {
+      awaiter.closeAsync();
     }
   }
 
@@ -197,7 +263,7 @@ final class RaftCommitAwaiterTest {
     when(reader.hasNext()).thenReturn(true);
     when(reader.next()).thenThrow(failure);
 
-    try (final var awaiter =
+    final var awaiter =
         new RaftCommitAwaiter(
             () -> 25L,
             () -> {
@@ -206,7 +272,8 @@ final class RaftCommitAwaiterTest {
             },
             Runnable::run,
             ignored -> {},
-            ignored -> {})) {
+            ignored -> {});
+    try {
       // when
       final var future = awaiter.awaitCommitIndexForPosition(100L);
 
@@ -214,6 +281,8 @@ final class RaftCommitAwaiterTest {
       assertThat(future).isCompletedExceptionally();
       assertThatThrownBy(future::join).hasCause(failure);
       assertThat(openedReaders).hasValue(RaftCommitAwaiter.MAX_PROBE_ATTEMPTS);
+    } finally {
+      awaiter.closeAsync();
     }
   }
 
@@ -247,7 +316,7 @@ final class RaftCommitAwaiterTest {
     final var pending = awaiter.awaitCommitIndexForPosition(50L);
 
     // when
-    awaiter.close();
+    awaiter.closeAsync();
 
     // then
     assertThat(unregistered.get()).isTrue();
