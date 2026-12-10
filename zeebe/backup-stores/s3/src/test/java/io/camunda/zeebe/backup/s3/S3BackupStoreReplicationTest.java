@@ -26,6 +26,7 @@ import io.camunda.zeebe.backup.testkit.CompletingInProgressBackup;
 import io.camunda.zeebe.backup.testkit.support.TestBackupProvider;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
@@ -123,6 +124,8 @@ final class S3BackupStoreReplicationTest {
                     instanceof CompletedBackupManifest) {
                   replicatedWhenCompleted.set(Set.copyOf(replicated));
                 }
+                return CompletableFuture.completedFuture(
+                    PutObjectResponse.builder().eTag(eTagOf(manifest)).build());
               }
               return CompletableFuture.completedFuture(PutObjectResponse.builder().build());
             });
@@ -489,6 +492,61 @@ final class S3BackupStoreReplicationTest {
   }
 
   @Test
+  void shouldNotRecreateManifestDeletedWhileAwaitingItsReplication() throws IOException {
+    // given - the completed manifest is deleted before its replication fails
+    store = storeWaitingForReplication(WAIT);
+    final var backup = TestBackupProvider.manifestOnlyBackup();
+    store.saveInProgress(backup).join();
+    replication =
+        (key, previousPolls) -> {
+          if (key.endsWith("manifest.json")) {
+            manifests.remove(key);
+            return ReplicationStatus.FAILED;
+          }
+          return ReplicationStatus.COMPLETED;
+        };
+
+    // when
+    final var completed = store.completeInProgress(CompletingInProgressBackup.finalized(backup));
+
+    // then - the completion fails, and marking it as failed does not recreate the manifest
+    assertThat(completed)
+        .failsWithin(WAIT)
+        .withThrowableThat()
+        .havingCause()
+        .isInstanceOf(BackupReplicationFailed.class);
+    assertThat(manifests).isEmpty();
+  }
+
+  @Test
+  void shouldNotFailManifestReplacedWhileAwaitingItsReplication() throws IOException {
+    // given - the completed manifest is marked as deleted before its replication fails
+    store = storeWaitingForReplication(WAIT);
+    final var backup = TestBackupProvider.manifestOnlyBackup();
+    store.saveInProgress(backup).join();
+    replication =
+        (key, previousPolls) -> {
+          if (key.endsWith("manifest.json")) {
+            manifests.computeIfPresent(key, (ignored, manifest) -> deleted(manifest));
+            return ReplicationStatus.FAILED;
+          }
+          return ReplicationStatus.COMPLETED;
+        };
+
+    // when
+    final var completed = store.completeInProgress(CompletingInProgressBackup.finalized(backup));
+
+    // then - the completion fails, and the deletion is not turned into a failure
+    assertThat(completed)
+        .failsWithin(WAIT)
+        .withThrowableThat()
+        .havingCause()
+        .isInstanceOf(BackupReplicationFailed.class);
+    assertThat(store.getStatus(backup.id()).join().statusCode())
+        .isEqualTo(BackupStatusCode.DELETED);
+  }
+
+  @Test
   void shouldRejectStaleCompletionWhenManifestChangedAfterItWasRead() throws IOException {
     // given - a former leader read the IN_PROGRESS manifest before a new leader failed it
     store = storeWaitingForReplication(WAIT);
@@ -542,6 +600,17 @@ final class S3BackupStoreReplicationTest {
             .withReplicationTimeout(timeout)
             .build();
     return new S3BackupStore(config, client);
+  }
+
+  private static byte[] deleted(final byte[] completedManifest) {
+    try {
+      final var completed =
+          (CompletedBackupManifest)
+              S3BackupStore.MAPPER.readValue(completedManifest, ValidBackupManifest.class);
+      return S3BackupStore.MAPPER.writeValueAsBytes(completed.asDeleted());
+    } catch (final IOException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 
   private static PutObjectRequest putRequest(final Consumer<PutObjectRequest.Builder> request) {
