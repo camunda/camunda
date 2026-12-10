@@ -135,7 +135,14 @@ final class StreamingSnapshotAndManifestIT {
               snapshotBeforeBackup1 == null
                   ? java.util.Optional.empty()
                   : java.util.Optional.of(snapshotBeforeBackup1));
-      assertThat(desc1.firstLogPosition()).hasValue(1L);
+      if (snapshotBeforeBackup1 == null || snapshotIndex(snapshotBeforeBackup1) == 0L) {
+        assertThat(desc1.firstLogPosition()).hasValue(1L);
+      } else {
+        // A snapshot taken after the workload started, for example by the startup migration, can
+        // let backup 1 start after the beginning of the log, but never after its checkpoint.
+        assertThat(desc1.firstLogPosition().orElseThrow())
+            .isBetween(1L, desc1.checkpointPosition());
+      }
       assertThat(desc1.historyId()).contains(expectedHistoryId);
       assertThat(desc1.clusterId()).contains(CLUSTER_ID);
       assertThat(desc1.tenantId()).contains(TENANT_ID);
