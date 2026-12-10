@@ -175,17 +175,20 @@ final class BackupLogViewTest {
   final class SnapshotSelection {
 
     @Test
-    void shouldRejectChildSnapshotBeforeItsForkIndex() {
-      // given
+    void shouldAcceptChildSnapshotBeforeItsForkIndex() {
+      // given - snapshot indices follow the uploaded log, so the child's snapshot lies before its
+      // fork index; a later snapshot belongs to a history off the lineage
       putRoot(memory, H0);
       putFork(memory, H1, H0, 100);
+      putFork(memory, H2, H0, 100);
       putSnapshot(memory, "99-1-99-99", 99, 99, Optional.of(H1));
+      putSnapshot(memory, "100-1-99-99", 100, 99, Optional.of(H2));
 
       // when
       final var selected = view().selectSnapshot(LOG_ID, H1, 1_000);
 
       // then
-      assertThat(selected).isEmpty();
+      assertThat(selected).map(SnapshotManifest::snapshotId).contains("99-1-99-99");
     }
 
     @Test

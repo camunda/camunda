@@ -150,12 +150,13 @@ public final class BackupLogView {
    * be replayed up to {@code checkpointPosition}: its processed, last follow-up event, and maximum
    * exported positions all precede {@code checkpointPosition}, and its index lies on the lineage.
    *
-   * <p>A snapshot tagged with a history must have its index within that history's stretch of the
-   * lineage, both fork boundaries included. A snapshot without a history tag cannot prove which
-   * fork it was taken on, so it is only eligible within the lineage's root history stretch. The
-   * snapshot's processed, last follow-up event, and maximum exported positions must not exceed the
-   * fork position of any later stretch: a snapshot taken before a fork index may still hold state
-   * from records the fork abandoned.
+   * <p>A snapshot tagged with a history must be tagged with one on the lineage and have its index
+   * at or before the end of that history's stretch; it may lie before the history's fork index,
+   * since snapshots follow the processed, exported, and uploaded log. A snapshot without a history
+   * tag cannot prove which fork it was taken on, so it is only eligible within the lineage's root
+   * history stretch. The snapshot's processed, last follow-up event, and maximum exported positions
+   * must not exceed the fork position of any later stretch: a snapshot taken before a fork index
+   * may still hold state from records the fork abandoned.
    *
    * @throws BackupLogException if the store keeps failing, or a snapshot manifest is corrupt
    */
@@ -549,9 +550,9 @@ public final class BackupLogView {
     final UUID snapshotHistory = manifest.historyId().get();
     for (int i = 0; i < stretches.size(); i++) {
       final var stretch = stretches.get(i);
-      if (stretch.historyId().equals(snapshotHistory)
-          && stretch.afterIndex() <= index
-          && index <= stretch.throughIndex()) {
+      // a snapshot may lie below its history's fork index: snapshot indices follow the minimum of
+      // the processed, exported, and uploaded log
+      if (stretch.historyId().equals(snapshotHistory) && index <= stretch.throughIndex()) {
         return i;
       }
     }

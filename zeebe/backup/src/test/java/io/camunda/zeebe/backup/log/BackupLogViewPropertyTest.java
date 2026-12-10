@@ -148,20 +148,20 @@ final class BackupLogViewPropertyTest {
     }
 
     /**
-     * Membership derived from the generated fork chain: history {@code h} spans {@code
-     * [forkIndex[h], forkIndex[h + 1]]}, and untagged snapshots belong to the root's span. The
-     * snapshot's state must not reach past the fork position of any later history.
+     * Membership derived from the generated fork chain: snapshots of history {@code h} lie at or
+     * before {@code forkIndex[h + 1]}, even before {@code forkIndex[h]}, and untagged snapshots
+     * belong to the root. The snapshot's state must not reach past the fork position of any later
+     * history.
      */
     private boolean isOnLineage(final GeneratedSnapshot snapshot) {
       final int history = Math.max(snapshot.history(), 0);
-      final long from = snapshot.history() < 0 ? 0 : forkIndex[history];
       final long through = history + 1 < histories.size() ? forkIndex[history + 1] : Long.MAX_VALUE;
       for (int later = history + 1; later < histories.size(); later++) {
         if (snapshot.processedPosition() > forkPosition[later]) {
           return false;
         }
       }
-      return from <= snapshot.index() && snapshot.index() <= through;
+      return snapshot.index() <= through;
     }
 
     static GeneratedLog generate(
