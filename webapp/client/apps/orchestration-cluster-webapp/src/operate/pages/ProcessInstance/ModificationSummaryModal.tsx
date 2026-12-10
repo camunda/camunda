@@ -200,7 +200,9 @@ function ModificationSummaryModal({onClose}: Props) {
 								<SummaryTableHeader $width="20%">
 									{t('operate.processInstance.modification.affectedTokens')}
 								</SummaryTableHeader>
-								<SummaryTableHeader $width="5%" />
+								<SummaryTableHeader $width="5%">
+									<span className="cds--visually-hidden">{t('operate.operationsLog.table.actions')}</span>
+								</SummaryTableHeader>
 							</TableRow>
 						</TableHead>
 						<TableBody>
@@ -295,7 +297,9 @@ function ModificationSummaryModal({onClose}: Props) {
 												{t('operate.processInstance.modification.nameValue')}
 											</SummaryTableHeader>
 											<SummaryTableHeader $width="20%" />
-											<SummaryTableHeader $width="5%" />
+											<SummaryTableHeader $width="5%">
+												<span className="cds--visually-hidden">{t('operate.operationsLog.table.actions')}</span>
+											</SummaryTableHeader>
 										</TableRow>
 									</TableHead>
 									<TableBody>

@@ -38,6 +38,7 @@ type TableSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 type Column<TRow> = {
 	key: string;
 	label: string;
+	hiddenLabel?: boolean;
 	sortKey?: string;
 	isDefault?: boolean;
 	defaultOrder?: QuerySortOrder;
@@ -240,7 +241,7 @@ function SortableTable<TRow>(props: Props<TRow>) {
 								/>
 							) : (
 								<TableHeader key={col.key} isSortable={false} className={getStickyClassName(col.key)}>
-									{col.label}
+									{col.hiddenLabel ? <span className="cds--visually-hidden">{col.label}</span> : col.label}
 								</TableHeader>
 							),
 						)}

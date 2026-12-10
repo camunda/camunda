@@ -122,7 +122,12 @@ const ProcessInstanceOperationsLog: React.FC<{search: ProcessInstanceOperationsL
 	const isLoadingScope = !isScopeResolved || isPending || (isPlaceholderData && isFetching && auditLogs.length === 0);
 
 	const columns = [
-		{key: 'result', label: '', render: (row: AuditLog) => <CellResult item={row} />},
+		{
+			key: 'result',
+			label: t('operate.operationsLog.table.result'),
+			hiddenLabel: true,
+			render: (row: AuditLog) => <CellResult item={row} />,
+		},
 		{
 			key: 'operationType',
 			label: t('operate.processInstance.operationsLog.table.operationType'),
@@ -157,7 +162,8 @@ const ProcessInstanceOperationsLog: React.FC<{search: ProcessInstanceOperationsL
 		},
 		{
 			key: 'comment',
-			label: '',
+			label: t('operate.operationsLog.table.actions'),
+			hiddenLabel: true,
 			render: (row: AuditLog) => <CellComment item={row} setDetailsModal={setDetailsModal} />,
 		},
 	];
