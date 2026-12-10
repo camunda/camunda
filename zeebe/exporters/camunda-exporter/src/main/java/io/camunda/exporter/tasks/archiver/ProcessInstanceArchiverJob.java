@@ -143,7 +143,7 @@ public class ProcessInstanceArchiverJob extends ArchiverJob<ProcessInstanceArchi
   @Override
   protected FilterByKeysQuery<String> createFilterForBatch(
       final IndexTemplateDescriptor templateDescriptor, final ProcessInstanceArchiveBatch batch) {
-    return FilterByKeysQuery.of(batch.createIdsByFieldMap(templateDescriptor));
+    return batch.createFilterForBatch(templateDescriptor);
   }
 
   protected CompletableFuture<Void> archiveProcessDependants(
