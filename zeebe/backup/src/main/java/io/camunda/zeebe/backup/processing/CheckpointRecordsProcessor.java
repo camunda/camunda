@@ -288,6 +288,10 @@ public final class CheckpointRecordsProcessor
       final TypedRecord record,
       final ProcessingResultBuilder processingResultBuilder) {
     LOG.error("Could not process checkpoint record {}.", record.getValue(), processingException);
+    // the transaction was rolled back, so the mirror may hold changes the state no longer has
+    if (metadataMirror != null) {
+      metadataMirror.invalidate();
+    }
     // There is no correct way to handle this error. If processing checkpoint create failed, and we
     // continue with processing, it can violate the consistency guarantees provided by the
     // checkpointing algorithm. The only way to guarantee correctness is preventing StreamProcessor
