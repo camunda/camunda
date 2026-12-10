@@ -25,6 +25,7 @@ import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.AsyncRequestIntent;
 import io.camunda.zeebe.protocol.record.intent.IncidentIntent;
 import io.camunda.zeebe.protocol.record.intent.JobIntent;
+import io.camunda.zeebe.protocol.record.intent.MessageSubscriptionIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.UserTaskIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
@@ -320,6 +321,15 @@ public final class CancelProcessInstanceTest {
         .hasVersion(1)
         .hasProcessInstanceKey(processInstanceKey)
         .hasElementId("shouldCancelIntermediateCatchEvent");
+
+    assertThat(
+            RecordingExporter.messageSubscriptionRecords(MessageSubscriptionIntent.DELETED)
+                .withProcessInstanceKey(processInstanceKey)
+                .withMessageName("msg")
+                .limit(1))
+        .describedAs(
+            "Expect that the message subscription is deleted when the instance is canceled")
+        .hasSize(1);
   }
 
   @Test
