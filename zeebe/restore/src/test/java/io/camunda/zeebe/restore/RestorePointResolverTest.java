@@ -1489,6 +1489,33 @@ final class RestorePointResolverTest {
   }
 
   @Test
+  void shouldKeepTheLastBackupsTimeWhenContinuingItsRangeToAMarkerTakenBeforeItWasConfirmed() {
+    // given - backup 2 is confirmed at 10:00:10, after marker 3 was taken at 10:00:08
+    final var t1 = Instant.parse("2025-01-01T10:00:00Z");
+    final var confirmed = Instant.parse("2025-01-01T10:00:10Z");
+    final var markerTaken = Instant.parse("2025-01-01T10:00:08Z");
+    final var backup1 = entry(1, 100, t1, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(1));
+    final var backup2 =
+        entry(2, 200, confirmed, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(101));
+    final var marker = entry(3, 250, markerTaken, CheckpointType.MARKER, OptionalLong.empty());
+    final var meta = metadata(1, List.of(backup1, backup2, marker), List.of(new RangeEntry(1, 2)));
+
+    // when - the time range starts between the marker and the backup's confirmation
+    final var result =
+        RestorePointResolver.resolve(
+            List.of(meta),
+            Instant.parse("2025-01-01T10:00:09Z"),
+            Instant.parse("2025-01-01T10:00:11Z"),
+            null,
+            Map.of(1, new UploadedLogTail(2, 260)));
+
+    // then - the range still holds the backup, which is closest to `to`
+    assertThat(result.globalCheckpointId()).isEqualTo(2);
+    assertThat(result.partitions().get(1).backupIds()).containsExactly(2L);
+    assertThat(result.partitions().get(1).checkpointPosition()).hasValue(200);
+  }
+
+  @Test
   void shouldNotRestoreAfterTheLastBackupWithoutAnUploadedLog() {
     // given
     final var t1 = Instant.parse("2025-01-01T00:00:00Z");
