@@ -522,13 +522,16 @@ public final class RestoreValidator
 
   /**
    * The log tail uploaded past the last backup of the partition's latest range, if it reaches
-   * beyond that backup's checkpoint. A backup taken with fewer partitions than the group has now
+   * beyond that backup's checkpoint. A backup taken with fewer partitions than the group had later
    * has no tail: the group was scaled up after it, possibly before a marker the tail covers, and
-   * restoring that marker would wipe the partitions the backup does not hold.
+   * restoring that marker would wipe the partitions the backup does not hold. The group had more
+   * partitions if it has more now, or if the partition after the backup's ones recorded a
+   * checkpoint after it, as the configured partition count a standalone restore is given can
+   * predate a scale up.
    */
   private Optional<UploadedLogTail> uploadedLogTail(
       final BackupStore store, final BackupLogView logView, final BackupMetadata metadata)
-      throws InterruptedException, ExecutionException {
+      throws InterruptedException, ExecutionException, IOException {
     final int partitionId = metadata.partitionId();
     final long rangeEndBackupId = metadata.ranges().getLast().end();
     final var descriptor =
@@ -555,6 +558,18 @@ public final class RestoreValidator
           partitionCount);
       return Optional.empty();
     }
+    final int nextPartition = descriptor.get().numberOfPartitions() + 1;
+    final var nextPartitionMetadata =
+        awaitTailLookup(() -> store.loadBackupMetadata(nextPartition));
+    if (recordsCheckpointAfter(nextPartitionMetadata, rangeEndBackupId)) {
+      LOG.info(
+          "Not restoring partition {} past backup {}: it was taken with {} partitions, but partition {} recorded a checkpoint after it",
+          partitionId,
+          rangeEndBackupId,
+          descriptor.get().numberOfPartitions(),
+          nextPartition);
+      return Optional.empty();
+    }
     final var source =
         TailLogSource.resolve(partitionId, rangeEndBackupId, metadata, descriptor.get());
     if (source.isEmpty()) {
@@ -576,6 +591,19 @@ public final class RestoreValidator
       return Optional.empty();
     }
     return Optional.of(new UploadedLogTail(rangeEndBackupId, latestUploadedPosition.getAsLong()));
+  }
+
+  /**
+   * Whether the given backup metadata records a checkpoint after {@code backupId}. Metadata that
+   * cannot be parsed fails the request, as it cannot prove the opposite.
+   */
+  private static boolean recordsCheckpointAfter(
+      final Optional<byte[]> metadata, final long backupId) throws IOException {
+    if (metadata.isEmpty()) {
+      return false;
+    }
+    return MAPPER.readValue(metadata.get(), BackupMetadata.class).checkpoints().stream()
+        .anyMatch(checkpoint -> checkpoint.checkpointId() > backupId);
   }
 
   /**
