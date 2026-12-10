@@ -961,6 +961,7 @@
             <ignoredNonTestScopedDependency>org.apache.httpcomponents.client5:httpclient5</ignoredNonTestScopedDependency>
             <ignoredNonTestScopedDependency>org.apache.httpcomponents.core5:httpcore5</ignoredNonTestScopedDependency>
             <ignoredNonTestScopedDependency>io.camunda:zeebe-bpmn-model</ignoredNonTestScopedDependency>
+            <ignoredNonTestScopedDependency>org.springframework.security:spring-security-oauth2-resource-server</ignoredNonTestScopedDependency>
           </ignoredNonTestScopedDependencies>
           <!-- dependencies only packaged but not explicitly used -->
           <usedDependencies>
@@ -1010,6 +1011,7 @@
           <ignoredUsedUndeclaredDependencies>
             <dep>org.springframework.security:spring-security-web</dep>
             <dep>org.springframework.security:spring-security-config</dep>
+            <dep>org.springframework.security:spring-security-oauth2-resource-server</dep>
           </ignoredUsedUndeclaredDependencies>
         </configuration>
       </plugin>
