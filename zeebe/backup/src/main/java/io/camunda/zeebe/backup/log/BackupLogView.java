@@ -208,17 +208,15 @@ public final class BackupLogView {
 
   /**
    * Returns the index at or before {@code maxIndex} to stream the journal of {@code historyId} from
-   * so that it starts as close to the record at {@code position} as the uploaded log allows. The
-   * log is walked back on the lineage from {@code maxIndex}, newest object first, until an object
-   * starts at or before {@code position}, the log starts, or an entry is missing; the cost grows
-   * with the distance walked, not with the length of the log.
+   * so that it holds the record at {@code position}, or starts with the log if the log starts after
+   * it. The log is walked back on the lineage from {@code maxIndex}, newest object first, until an
+   * object starts at or before {@code position} or the log starts; the cost grows with the distance
+   * walked, not with the length of the log.
    *
-   * <p>An uploaded log need not hold every position a backup advertises, such as when log uploads
-   * started after the snapshot it continues; then the stream starts after the gap.
-   *
-   * @throws BackupLogException if the log does not hold {@code maxIndex}
+   * @throws BackupLogException if the log does not hold {@code maxIndex}, or misses an entry
+   *     between it and the record at {@code position}
    */
-  public StreamStart streamStartTowardPosition(
+  public long streamStartTowardPosition(
       final LogId logId, final UUID historyId, final long position, final long maxIndex) {
     if (maxIndex < 1) {
       throw new IllegalArgumentException("Expected maxIndex >= 1, but got " + maxIndex);
@@ -235,21 +233,22 @@ public final class BackupLogView {
       final var listing =
           new SegmentListing(reader, logId, current.historyId(), index, listPageSize);
       if (!(listing.select(index) instanceof final Selection.Found found)) {
-        if (index == maxIndex) {
-          throw new BackupLogException(
-              "Expected the log of history %s on partition %d to hold index %d, but it is missing"
-                  .formatted(current.historyId(), logId.partitionId(), maxIndex));
-        }
-        return new StreamStart(earliestIndex, true);
+        throw new BackupLogException(
+            index == maxIndex
+                ? "Expected the log of history %s on partition %d to hold index %d, but it is missing"
+                    .formatted(current.historyId(), logId.partitionId(), maxIndex)
+                : "Expected the log of history %s on partition %d to hold every entry from position %d through index %d, but entry %d is missing"
+                    .formatted(
+                        current.historyId(), logId.partitionId(), position, maxIndex, index));
       }
       final var footer = found.segment().footer();
       earliestIndex = footer.indices().first();
       if (footer.positions().isPresent() && footer.positions().get().first() <= position) {
-        return new StreamStart(earliestIndex, false);
+        return earliestIndex;
       }
       index = earliestIndex - 1;
     }
-    return new StreamStart(earliestIndex, false);
+    return earliestIndex;
   }
 
   /**
@@ -1161,13 +1160,4 @@ public final class BackupLogView {
       this.consumerError = consumerError;
     }
   }
-
-  /**
-   * Where {@link #streamStartTowardPosition} starts the stream.
-   *
-   * @param index the first index to stream
-   * @param afterGap whether the entry before {@code index} is missing from the uploaded log, so the
-   *     stream may start after the requested position
-   */
-  public record StreamStart(long index, boolean afterGap) {}
 }

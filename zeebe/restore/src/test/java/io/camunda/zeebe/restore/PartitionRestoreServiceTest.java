@@ -835,21 +835,21 @@ class PartitionRestoreServiceTest {
     }
 
     @Test
-    void shouldStartAfterGapWhenUploadedLogDoesNotReachFirstLogPosition() throws Exception {
-      // given - log uploads started at index 41, after the exporter position 25
+    void shouldRejectUploadedLogMissingSegmentBeforeSnapshot() throws Exception {
+      // given - the segment holding the exporter position 25 is gone from the uploaded log
       appendRecords(1, 70);
       final var snapshot = takeSnapshot(49, 49, 25, 49);
       archiveSnapshot(snapshot, Optional.of(HISTORY_ID));
+      uploadLog(1, 20);
       uploadLog(41, 70);
       saveStreamingBackup(1, 60, Optional.of(snapshot.getId()), OptionalLong.of(25), HISTORY_ID);
 
-      // when
-      restoreService.restore(1, BackupValidator.none());
-
-      // then
-      assertThat(restoredRecords())
-          .describedAs("the records the uploaded log holds without a gap up to the checkpoint")
-          .containsExactlyElementsOf(sourceRecords(41, 60));
+      // when - then
+      assertThatThrownBy(() -> restoreService.restore(1, BackupValidator.none()))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("Failed to find the log of backup")
+          .hasMessageContaining(
+              "to hold every entry from position 25 through index 50, but entry 40 is missing");
     }
 
     @Test

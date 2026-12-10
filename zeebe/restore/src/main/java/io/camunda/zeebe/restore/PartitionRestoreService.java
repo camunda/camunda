@@ -20,7 +20,6 @@ import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.common.BackupIdentifierWildcardImpl;
 import io.camunda.zeebe.backup.log.BackupLogException;
 import io.camunda.zeebe.backup.log.BackupLogView;
-import io.camunda.zeebe.backup.log.BackupLogView.StreamStart;
 import io.camunda.zeebe.backup.segment.BackupSegmentEntryView;
 import io.camunda.zeebe.backup.segment.HistoryLineage;
 import io.camunda.zeebe.backup.segment.HistoryLineage.Stretch;
@@ -156,15 +155,9 @@ public class PartitionRestoreService {
             if (previousBackup == null) {
               // Only the first snapshot is needed, the log covers everything after it.
               snapshotIndex = installArchivedSnapshot(backup, streamedLogId, restoreTarget);
-              final var streamStart =
-                  streamStart(
-                      backup, streamedLogId, snapshotIndex, backup.descriptor().firstLogPosition());
-              // a stream starting after a gap cannot hold the first log position
-              firstLogPosition =
-                  streamStart.afterGap()
-                      ? OptionalLong.empty()
-                      : backup.descriptor().firstLogPosition();
-              restoredJournal.reset(streamStart.index());
+              firstLogPosition = backup.descriptor().firstLogPosition();
+              restoredJournal.reset(
+                  streamStart(backup, streamedLogId, snapshotIndex, firstLogPosition));
             } else if (lastStreamedRun != null) {
               requireSameLineage(lastStreamedRun, backup, restoredJournal.getLastIndex());
             }
@@ -205,17 +198,17 @@ public class PartitionRestoreService {
   /**
    * Where the journal restored from the first, streaming backup starts: right after the snapshot,
    * or earlier if the backup advertises a first log position before the snapshot, such as records a
-   * lagging exporter has not exported yet, which must survive the restore. The uploaded log may not
-   * reach back that far, such as when uploads started after the snapshot, so the journal starts as
-   * early as the uploaded log holds it without a gap.
+   * lagging exporter has not exported yet, which must survive the restore. A backup only advertises
+   * a first log position that its uploaded log holds without a gap up to the snapshot, so a missing
+   * entry in between fails the restore rather than dropping records an exporter still needs.
    */
-  private StreamStart streamStart(
+  private long streamStart(
       final Backup backup,
       final LogId logId,
       final long snapshotIndex,
       final OptionalLong firstLogPosition) {
     if (snapshotIndex == 0 || firstLogPosition.isEmpty()) {
-      return new StreamStart(snapshotIndex + 1, false);
+      return snapshotIndex + 1;
     }
     try {
       return streamingBackupReader(backup)
@@ -269,10 +262,9 @@ public class PartitionRestoreService {
   /**
    * Verifies that the restored journal continues the installed snapshot without a gap, starting at
    * index 1 if no snapshot was installed, holds {@code firstLogPosition} if the first backup is a
-   * streaming backup advertising it and its uploaded log reaches back to it without a gap, and ends
-   * with an entry whose last record is at the restore position. A journal ending with a legacy
-   * backup's log only has its last entry's first record position checked, the way that log was
-   * copied.
+   * streaming backup advertising it, and ends with an entry whose last record is at the restore
+   * position. A journal ending with a legacy backup's log only has its last entry's first record
+   * position checked, the way that log was copied.
    */
   private static void verifyRestoredJournal(
       final Journal restoredJournal,

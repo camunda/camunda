@@ -27,7 +27,6 @@ import io.camunda.zeebe.backup.api.InMemoryObjectStore;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.StoredObject;
 import io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore;
-import io.camunda.zeebe.backup.log.BackupLogView.StreamStart;
 import io.camunda.zeebe.backup.segment.BackupSegment;
 import io.camunda.zeebe.backup.segment.BackupSegmentEntry;
 import io.camunda.zeebe.backup.segment.BackupSegmentFooter;
@@ -1496,12 +1495,9 @@ final class BackupLogViewTest {
       put(memory, H0, log.subList(40, 70), BROKER);
 
       // when / then
-      assertThat(view().streamStartTowardPosition(LOG_ID, H0, 25, 50))
-          .isEqualTo(new StreamStart(21, false));
-      assertThat(view().streamStartTowardPosition(LOG_ID, H0, 45, 50))
-          .isEqualTo(new StreamStart(41, false));
-      assertThat(view().streamStartTowardPosition(LOG_ID, H0, 5, 50))
-          .isEqualTo(new StreamStart(1, false));
+      assertThat(view().streamStartTowardPosition(LOG_ID, H0, 25, 50)).isEqualTo(21L);
+      assertThat(view().streamStartTowardPosition(LOG_ID, H0, 45, 50)).isEqualTo(41L);
+      assertThat(view().streamStartTowardPosition(LOG_ID, H0, 5, 50)).isEqualTo(1L);
     }
 
     @Test
@@ -1518,20 +1514,22 @@ final class BackupLogViewTest {
       final var start = view().streamStartTowardPosition(LOG_ID, H1, 15, 35);
 
       // then
-      assertThat(start).isEqualTo(new StreamStart(11, false));
+      assertThat(start).isEqualTo(11L);
     }
 
     @Test
-    void shouldStartAfterGapWhenLogWasNotUploadedBackToPosition() {
-      // given - uploads started at index 41
+    void shouldFailWhenEntryBetweenPositionAndMaxIndexIsMissing() {
+      // given - the segment holding entries 21 to 40 is gone
       putRoot(memory, H0);
-      put(memory, H0, entries(41, 41, 30, 0), BROKER);
+      final var log = entries(1, 1, 70, 0);
+      put(memory, H0, log.subList(0, 20), BROKER);
+      put(memory, H0, log.subList(40, 70), BROKER);
 
-      // when
-      final var start = view().streamStartTowardPosition(LOG_ID, H0, 25, 50);
-
-      // then
-      assertThat(start).isEqualTo(new StreamStart(41, true));
+      // when / then
+      assertThatThrownBy(() -> view().streamStartTowardPosition(LOG_ID, H0, 25, 50))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining(
+              "to hold every entry from position 25 through index 50, but entry 40 is missing");
     }
 
     @Test
@@ -1544,7 +1542,7 @@ final class BackupLogViewTest {
       final var start = view().streamStartTowardPosition(LOG_ID, H0, 25, 20);
 
       // then
-      assertThat(start).isEqualTo(new StreamStart(1, false));
+      assertThat(start).isEqualTo(1L);
     }
 
     @Test
