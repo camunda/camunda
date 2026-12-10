@@ -23,9 +23,8 @@ author: ""
 # -- Date (YYYY-MM-DD) after which this load-test environment can be reclaimed.
 deadlineDate: ""
 
-# -- Kubernetes topology zone to pin all workloads to (e.g. `europe-west1-b`). Required: all
-# load test components run in one zone to save cost (https://github.com/camunda/camunda/issues/50877).
-# `newLoadTest.sh` sets it. Without it, the chart fails to render.
+# -- Required. The Kubernetes topology zone of all workloads, for example `europe-west1-b`.
+# All workloads run in one zone to decrease the cost. `newLoadTest.sh` sets the zone.
 topologyZone: ""
 
 # -- Internal URL of the Camunda management endpoint. Used by the

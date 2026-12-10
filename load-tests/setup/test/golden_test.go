@@ -401,8 +401,6 @@ func TestShouldIgnoreCommandLineEnableOptimizeWhenStorageIsNone(t *testing.T) {
 }
 
 // TestShouldFailToRenderWithoutTopologyZone checks that the load-test-setup chart requires a zone.
-// All load test components run in one zone (https://github.com/camunda/camunda/issues/50877).
-// newLoadTest.sh always sets one, so only an explicit empty value can remove it.
 func TestShouldFailToRenderWithoutTopologyZone(t *testing.T) {
 	for _, version := range versions {
 		t.Run(version, func(t *testing.T) {
