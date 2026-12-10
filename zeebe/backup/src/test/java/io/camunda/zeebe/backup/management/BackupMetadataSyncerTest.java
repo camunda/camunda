@@ -46,6 +46,7 @@ import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -132,6 +133,21 @@ final class BackupMetadataSyncerTest {
 
     // then
     assertThat(result).isEmpty();
+  }
+
+  @Test
+  void shouldReturnEmptyWhenStoredMetadataIsJsonNull() {
+    // given
+    when(backupStore.loadBackupMetadata(1))
+        .thenReturn(
+            CompletableFuture.completedFuture(
+                Optional.of("null".getBytes(StandardCharsets.UTF_8))));
+
+    // when
+    final var result = BackupMetadataSyncer.load(backupStore, 1, Runnable::run);
+
+    // then
+    assertThat(result).succeedsWithin(Duration.ZERO).isEqualTo(Optional.empty());
   }
 
   @Test
