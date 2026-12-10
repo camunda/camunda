@@ -31,12 +31,13 @@ const VariablesList: React.FC = () => {
 	const {processInstanceId} = useProcessInstancePage();
 	const {isFetchingElementError, refetchElement} = useProcessInstanceElementSelection();
 	const {isModificationModeEnabled} = useProcessInstanceModification();
-	const {scopeKey, isPlaceholder, hasNoContent, hasMultipleInstances, canQuery} = useVariableListScope();
+	const {scopeKey, isPlaceholder, hasNoContent, hasMultipleInstances, canQuery, ignoreElementSelectionError} =
+		useVariableListScope();
 	const {data, error, isError, isLoading, refetch} = useInfiniteQuery(
 		variablesQuery({processInstanceKey: processInstanceId, scopeKey: canQuery ? scopeKey : null}),
 	);
 
-	if ((canQuery && isError) || isFetchingElementError) {
+	if ((canQuery && isError) || (isFetchingElementError && !ignoreElementSelectionError)) {
 		return (
 			<VariablesError error={error} onRetry={() => void (isFetchingElementError ? refetchElement() : refetch())} />
 		);

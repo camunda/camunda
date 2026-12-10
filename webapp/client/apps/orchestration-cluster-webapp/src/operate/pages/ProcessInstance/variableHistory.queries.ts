@@ -131,7 +131,7 @@ function variableHistoryAnchorCursorQuery({
 			: async ({signal}) => {
 					const response = await instanceRequest<QueryVariableHistoryResponseBody>(
 						endpoints.queryVariableHistory({
-							truncateValues: false,
+							truncateValues: true,
 							filter: {variableKey, variableHistoryItemKey},
 							sort: [{field: 'variableHistoryItemKey', order: 'DESC'}],
 							page: {limit: 1},

@@ -26,7 +26,8 @@ const VariablesList: React.FC = () => {
 	const {processInstanceId} = useProcessInstancePage();
 	const {isFetchingElementError} = useProcessInstanceElementSelection();
 	const {isModificationModeEnabled} = useProcessInstanceModification();
-	const {scopeKey, isPlaceholder, hasNoContent, hasMultipleInstances, canQuery} = useVariableListScope();
+	const {scopeKey, isPlaceholder, hasNoContent, hasMultipleInstances, canQuery, ignoreElementSelectionError} =
+		useVariableListScope();
 	const {data, error, isError, isLoading} = useInfiniteQuery(
 		variablesQuery({processInstanceKey: processInstanceId, scopeKey: canQuery ? scopeKey : null}),
 	);
@@ -37,7 +38,7 @@ const VariablesList: React.FC = () => {
 		</EmptyMessageContainer>
 	);
 
-	if ((canQuery && isError) || isFetchingElementError) {
+	if ((canQuery && isError) || (isFetchingElementError && !ignoreElementSelectionError)) {
 		return <VariablesError error={error} />;
 	}
 

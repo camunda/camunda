@@ -20,7 +20,10 @@ function useVariableListScope() {
 	const isHistoryOpen = ENABLE_VARIABLE_HISTORY && !isModificationModeEnabled && search.variableHistory !== undefined;
 	const isOriginScopeActive = origin !== null && isHistoryOpen && origin.variableKey === search.variableHistory;
 
-	return isOriginScopeActive ? origin.scope : scope;
+	return {
+		...(isOriginScopeActive ? origin.scope : scope),
+		ignoreElementSelectionError: isOriginScopeActive,
+	};
 }
 
 export {useVariableListScope};

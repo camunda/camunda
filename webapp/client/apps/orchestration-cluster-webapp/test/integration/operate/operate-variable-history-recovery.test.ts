@@ -7,6 +7,7 @@
  */
 
 import type {VariableHistoryItem} from '@camunda/camunda-api-zod-schemas/8.11';
+import type {Locator, Page} from '@playwright/test';
 import {HttpResponse, http} from 'msw';
 import {z} from 'zod';
 import {test, expect} from '#/pw-modules/test-extend';
@@ -15,6 +16,8 @@ import {createProcessInstance} from '#/shared-test-modules/api-mocks/process-ins
 import {createPaginatedResponse} from '#/shared-test-modules/api-mocks/shared';
 import {createVariable} from '#/shared-test-modules/api-mocks/variables';
 import {
+	mockGetElementInstanceEndpoint,
+	mockGetProcessDefinitionXmlEndpoint,
 	mockGetProcessInstanceEndpoint,
 	mockGetVariableEndpoint,
 	mockGetVariableHistoryItemEndpoint,
@@ -90,6 +93,15 @@ const reviewUpdate: VariableHistoryItem = {
 	value: '"reviewed"',
 	isTruncated: false,
 };
+
+async function expectAfterRetries(page: Page, error: Locator) {
+	await expect
+		.poll(async () => {
+			await page.clock.fastForward('00:00:04');
+			return error.isVisible();
+		})
+		.toBe(true);
+}
 
 function historyPage(items: VariableHistoryItem[], totalItems = items.length, endCursor: string | null = null) {
 	return mockQueryVariableHistoryEndpoint({
@@ -170,8 +182,79 @@ for (const [view, documentsRole, selectedAttribute] of [
 		);
 
 		historyTest(
+			'should preserve filters and trigger focus after applying and removing an element filter from history',
+			async ({network, openVariables, page}) => {
+				const document = {...variable, value: JSON.stringify(createDocumentReference())};
+				let selectedFilterRequestCount = 0;
+				network.use(
+					mockQueryVariablesEndpoint({
+						successResponse: HttpResponse.json(createPaginatedResponse({items: [document]})),
+					}),
+					mockGetVariableEndpoint({successResponse: HttpResponse.json(document)}),
+					mockGetProcessDefinitionXmlEndpoint({
+						successResponse: HttpResponse.text(
+							'<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"><process id="my-process"><userTask id="review-task"/><userTask id="approve-task"/></process></definitions>',
+						),
+					}),
+					http.post('*/v2/variables/history/search', async ({request}) => {
+						const payload = (await request.json()) as {
+							filter?: {variableKey?: string; elementId?: string; elementInstanceKey?: string};
+						};
+						if (
+							payload.filter?.variableKey === variable.variableKey &&
+							payload.filter?.elementInstanceKey === reviewUpdate.elementInstanceKey
+						) {
+							selectedFilterRequestCount++;
+							if (selectedFilterRequestCount <= 4) {
+								return new HttpResponse(null, {status: 500});
+							}
+							return HttpResponse.json(
+								createPaginatedResponse({
+									items: [reviewUpdate, firstReviewUpdate],
+									page: {totalItems: 2, endCursor: null, startCursor: null, hasMoreTotalItems: false},
+								}),
+							);
+						}
+						return HttpResponse.json(
+							createPaginatedResponse({
+								items: [reviewUpdate, approveUpdate, created],
+								page: {totalItems: 3, endCursor: null, startCursor: null, hasMoreTotalItems: false},
+							}),
+						);
+					}),
+					mockGetElementInstanceEndpoint({
+						successResponse: new HttpResponse(null, {status: 500}),
+					}),
+				);
+				const search = page.getByRole('searchbox', {name: 'Search variables by name'});
+				const documents = page.getByRole(documentsRole, {name: 'Documents', exact: true});
+				const history = page.getByRole('button', {name: 'View history of order'});
+
+				await openVariables('?enableVariableHistory=true');
+				await search.fill('ord');
+				await documents.click();
+				await history.click();
+				await page.getByRole('button', {name: 'review-task'}).click();
+				await page.getByRole('button', {name: 'Show only changes at review-task'}).click();
+				await expect(page.getByRole('button', {name: 'Try again'})).toBeVisible({timeout: 20_000});
+				await page.getByRole('button', {name: 'Try again'}).click();
+				const removeFilter = page.getByRole('button', {name: /Remove filter:/});
+				await expect(removeFilter).toBeVisible();
+				await removeFilter.click();
+				await expect(page.getByRole('button', {name: /Remove filter:/})).toHaveCount(0);
+				await expect(page.getByRole('button', {name: 'View history of order'})).toHaveCount(0);
+				await page.getByRole('button', {name: 'Back to variables'}).click();
+
+				await expect(history).toBeFocused();
+				await expect(search).toHaveValue('ord');
+				await expect(documents).toHaveAttribute(selectedAttribute, 'true');
+			},
+		);
+
+		historyTest(
 			'should retain the visible order and keyboard focus when sorting fails',
 			async ({network, openHistory, page}) => {
+				await page.clock.install();
 				await openHistory();
 				const table = page.getByRole('table', {name: 'Changes of order'});
 				const firstChange = table.getByRole('row').nth(1);
@@ -179,10 +262,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 				network.use(mockQueryVariableHistoryEndpoint({successResponse: new HttpResponse(null, {status: 500})}));
 				const sort = table.getByRole('button', {name: 'Sort by time, currently latest first'});
 				await sort.click();
-
-				await expect(page.getByText("Couldn't sort the changes. Showing the previous order.")).toBeVisible({
-					timeout: 20_000,
-				});
+				await expectAfterRetries(page, page.getByText("Couldn't sort the changes. Showing the previous order."));
 				await expect(sort).toBeFocused();
 				await expect(firstChange).toContainText('Variables set');
 				network.use(historyPage([created, updated]));
@@ -196,6 +276,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 		historyTest(
 			'should resolve the predecessor from the next page boundary after a terminal sort failure',
 			async ({network, openHistory, page}) => {
+				await page.clock.install();
 				await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
 				const oldest: VariableHistoryItem = {
 					...updated,
@@ -245,12 +326,10 @@ for (const [view, documentsRole, selectedAttribute] of [
 				const table = page.getByRole('table', {name: 'Changes of order'});
 				network.use(boundaryLookupFailure);
 				await table.getByRole('button', {name: 'Sort by time, currently latest first'}).click();
-				await expect(page.getByText("Couldn't sort the changes. Showing the previous order.")).toBeVisible({
-					timeout: 20_000,
-				});
+				await expectAfterRetries(page, page.getByText("Couldn't sort the changes. Showing the previous order."));
 				const newestRow = table.getByRole('row').filter({hasText: '{"amount":9007199254740993}'}).first();
 				await newestRow.getByRole('button', {name: 'Expand change'}).click();
-				await expect(table.getByText("Couldn't load this change")).toBeVisible({timeout: 20_000});
+				await expectAfterRetries(page, table.getByText("Couldn't load this change"));
 				network.use(boundaryLookupSuccess);
 				await table
 					.getByRole('row')
@@ -312,6 +391,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 					}),
 					mockGetVariableEndpoint({successResponse: HttpResponse.json(filteredVariable)}),
 					http.post('*/v2/variables/history/search', async ({request}) => {
+						const truncateValues = new URL(request.url).searchParams.get('truncateValues');
 						const payload = (await request.json()) as {
 							filter?: {
 								variableKey?: string;
@@ -323,7 +403,8 @@ for (const [view, documentsRole, selectedAttribute] of [
 						if (
 							payload.filter?.variableKey === filteredVariable.variableKey &&
 							payload.filter?.elementId === 'review-task' &&
-							payload.filter?.variableHistoryItemKey === undefined
+							payload.filter?.variableHistoryItemKey === undefined &&
+							truncateValues === 'true'
 						) {
 							return HttpResponse.json(
 								createPaginatedResponse({
@@ -341,7 +422,8 @@ for (const [view, documentsRole, selectedAttribute] of [
 							payload.filter?.variableKey === filteredVariable.variableKey &&
 							payload.filter?.variableHistoryItemKey === filteredReviewUpdate.variableHistoryItemKey &&
 							(payload.page?.after === undefined || payload.page.after === null) &&
-							payload.page?.limit === 1
+							payload.page?.limit === 1 &&
+							truncateValues === 'true'
 						) {
 							return HttpResponse.json(
 								createPaginatedResponse({
@@ -360,7 +442,8 @@ for (const [view, documentsRole, selectedAttribute] of [
 							payload.filter?.elementId === undefined &&
 							payload.filter?.variableHistoryItemKey === undefined &&
 							payload.page?.after === 'cursor-anchor-review-45' &&
-							payload.page?.limit === 1
+							payload.page?.limit === 1 &&
+							truncateValues === 'false'
 						) {
 							return HttpResponse.json(
 								createPaginatedResponse({
