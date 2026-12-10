@@ -1142,14 +1142,12 @@ final class StreamingBackupCoordinatorTest {
       assertThat(footerReads).doesNotContain(seg1, seg2, seg3);
 
       // when - after an upload gap, continuity with a backup at position 30 needs older segments
-      listStartAfters.clear();
       final PreparedBackup second =
           coordinator
               .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 2L), descriptor(30L, 105L))
               .join();
 
-      // then - the scan expanded once to the older segments to prove continuity
-      assertThat(listStartAfters).contains("null");
+      // then - the scan expanded only down to the segment holding the previous checkpoint
       assertThat(second.contiguousWithBackupPosition()).isEqualTo(30L);
       assertThat(footerReads).contains(seg2, seg3).doesNotContain(seg1);
     } finally {
