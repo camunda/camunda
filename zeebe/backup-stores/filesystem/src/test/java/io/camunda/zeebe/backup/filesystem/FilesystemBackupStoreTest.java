@@ -160,6 +160,33 @@ final class FilesystemBackupStoreTest {
     }
   }
 
+  @Test
+  void shouldRecreateAndFlushAMetadataDirectoryRemovedAfterAWrite() throws IOException {
+    // given
+    final var metadataBaseDir = backupDir.resolve(BackupStorePaths.METADATA_DIRECTORY_NAME);
+    final var partitionDir = metadataBaseDir.resolve("4");
+    final var content = "{\"version\":1}".getBytes(StandardCharsets.UTF_8);
+
+    try (final var fileUtil = mockStatic(FileUtil.class, CALLS_REAL_METHODS)) {
+      final var callingThreadStore =
+          new FilesystemBackupStore(
+              new FilesystemBackupConfig.Builder().withBasePath(backupDir.toString()).build(),
+              new CallingThreadExecutor());
+      callingThreadStore.storeBackupMetadata(4, content).join();
+      FileUtil.deleteFolder(partitionDir);
+      fileUtil.clearInvocations();
+
+      // when
+      callingThreadStore.storeBackupMetadata(4, content).join();
+
+      // then - the directory is created again and flushed into its parent before it is used
+      fileUtil.verify(() -> FileUtil.flushDirectory(metadataBaseDir));
+      assertThat(callingThreadStore.loadBackupMetadata(4).join())
+          .hasValueSatisfying(stored -> assertThat(stored).containsExactly(content));
+      callingThreadStore.closeAsync().join();
+    }
+  }
+
   private boolean supportsPosixPermissions() throws IOException {
     return Files.getFileStore(backupDir).supportsFileAttributeView(PosixFileAttributeView.class);
   }

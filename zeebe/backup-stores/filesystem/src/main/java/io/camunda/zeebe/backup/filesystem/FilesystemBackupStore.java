@@ -320,11 +320,17 @@ public final class FilesystemBackupStore implements BackupStore {
    * parent of each of them, so a crash cannot lose a new directory together with the files written
    * into it. A directory counts as durable only once its parent was flushed by this store, so a
    * flush that failed after the directory was created, or a directory created elsewhere, is flushed
-   * on the next call.
+   * on the next call. A durable directory that was removed since is created and flushed again.
    */
   private void createDirectoriesDurably(final Path directory) throws IOException {
-    if (directory.equals(basePath) || durableDirectories.contains(directory)) {
+    if (directory.equals(basePath)) {
       return;
+    }
+    if (durableDirectories.contains(directory)) {
+      if (Files.isDirectory(directory)) {
+        return;
+      }
+      durableDirectories.remove(directory);
     }
     final var parent = FileUtil.requireParent(directory);
     createDirectoriesDurably(parent);
