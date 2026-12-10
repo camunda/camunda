@@ -302,8 +302,8 @@ public final class StreamingBackupCoordinator {
     final long requiredIndex = Math.max(1L, targetIndex);
     final long previousBackupPosition = descriptor.firstLogPosition().orElse(-1L);
     final @Nullable ReplicatedInterval replicated = replicatedIntervalFor(history.historyId());
-    final Optional<SnapshotManifest> cachedSnapshot =
-        cachedEligibleSnapshot(history.historyId(), checkpointPosition);
+    final var eligible = new EligibleSnapshots(logId, history.historyId(), checkpointPosition);
+    final Optional<SnapshotManifest> cachedSnapshot = cachedEligibleSnapshot(eligible);
 
     final var segmentTail = new UploadedTail(logId, history.historyId(), requiredIndex);
     final @Nullable SnapshotManifest selectedSnapshot =
@@ -314,6 +314,7 @@ public final class StreamingBackupCoordinator {
             requiredIndex,
             segmentTail,
             cachedSnapshot,
+            eligible,
             releases);
 
     final long standaloneStartIndex =
@@ -389,14 +390,11 @@ public final class StreamingBackupCoordinator {
         resolved.contiguous() ? previousBackupPosition : CheckpointRecord.NOT_CONTIGUOUS);
   }
 
-  private Optional<SnapshotManifest> cachedEligibleSnapshot(
-      final UUID historyId, final long checkpointPosition) {
+  private Optional<SnapshotManifest> cachedEligibleSnapshot(final EligibleSnapshots eligible) {
     if (snapshotUploader == null) {
       return Optional.empty();
     }
-    return snapshotUploader
-        .latestUploaded()
-        .filter(manifest -> isEligibleManifest(manifest, historyId, checkpointPosition));
+    return snapshotUploader.latestUploaded().filter(eligible);
   }
 
   private @Nullable SnapshotManifest selectOrUploadSnapshot(
@@ -406,6 +404,7 @@ public final class StreamingBackupCoordinator {
       final long requiredIndex,
       final UploadedTail segmentTail,
       final Optional<SnapshotManifest> cachedSnapshot,
+      final EligibleSnapshots eligible,
       final ReleaseTracker releases) {
     final UUID historyId = history.historyId();
 
@@ -421,8 +420,7 @@ public final class StreamingBackupCoordinator {
     // uploaded segments completely cover its log tail. Older snapshots have longer tails, so if
     // the newest one's tail is not covered, neither is theirs.
     final Optional<SnapshotManifest> newestArchived =
-        snapshotArchive.newestComplete(
-            logId, manifest -> isEligibleManifest(manifest, historyId, checkpointPosition));
+        snapshotArchive.newestComplete(logId, eligible);
     if (newestArchived.isPresent()
         && snapshotCoversTail(newestArchived.get().index(), requiredIndex, segmentTail)) {
       return newestArchived.get();
@@ -463,7 +461,7 @@ public final class StreamingBackupCoordinator {
         final SnapshotManifest manifest = uploadResult.manifest();
         // An archived manifest for the same snapshot ID that already existed is returned as is,
         // even if it was written for another history.
-        if (!isEligibleManifest(manifest, historyId, checkpointPosition)
+        if (!eligible.test(manifest)
             || !snapshotCoversTail(manifest.index(), requiredIndex, segmentTail)) {
           LOG.warn(
               "Archived manifest of local snapshot {} on partition {} has history {} or a log tail that is not covered; trying next candidate",
@@ -638,12 +636,6 @@ public final class StreamingBackupCoordinator {
     }
   }
 
-  private static boolean isEligibleManifest(
-      final SnapshotManifest manifest, final UUID historyId, final long checkpointPosition) {
-    return manifest.isBefore(checkpointPosition)
-        && (manifest.historyId().isEmpty() || manifest.historyId().get().equals(historyId));
-  }
-
   private static boolean isLocalSnapshotBefore(
       final PersistedSnapshot snapshot, final long checkpointPosition) {
     final var metadata = snapshot.getMetadata();
@@ -676,6 +668,44 @@ public final class StreamingBackupCoordinator {
       return ce.getCause();
     }
     return error;
+  }
+
+  /**
+   * Whether an archived snapshot may back a backup of one history's checkpoint: it must precede the
+   * checkpoint and be tagged with that history or, untagged, lie on its lineage as {@link
+   * BackupLogView#selectSnapshot} requires. An untagged snapshot cannot prove which fork it was
+   * taken on, so it could otherwise hold state from a branch the active history abandoned. The
+   * lineage is resolved once per preparation, and only when an untagged snapshot is checked.
+   */
+  private final class EligibleSnapshots implements Predicate<SnapshotManifest> {
+
+    private final LogId logId;
+    private final UUID historyId;
+    private final long checkpointPosition;
+    private @Nullable Predicate<SnapshotManifest> onLineage;
+
+    private EligibleSnapshots(
+        final LogId logId, final UUID historyId, final long checkpointPosition) {
+      this.logId = logId;
+      this.historyId = historyId;
+      this.checkpointPosition = checkpointPosition;
+    }
+
+    @Override
+    public boolean test(final SnapshotManifest manifest) {
+      if (!manifest.isBefore(checkpointPosition)) {
+        return false;
+      }
+      if (manifest.historyId().isPresent()) {
+        return manifest.historyId().get().equals(historyId);
+      }
+      @Nullable Predicate<SnapshotManifest> lineage = onLineage;
+      if (lineage == null) {
+        lineage = backupLogView.snapshotsOnLineage(logId, historyId);
+        onLineage = lineage;
+      }
+      return lineage.test(manifest);
+    }
   }
 
   /**

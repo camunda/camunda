@@ -41,6 +41,7 @@ import io.camunda.zeebe.backup.segment.BackupSegmentEntry;
 import io.camunda.zeebe.backup.segment.BackupSegmentFooter;
 import io.camunda.zeebe.backup.segment.BackupSegmentKey;
 import io.camunda.zeebe.backup.segment.BackupSegmentWriter;
+import io.camunda.zeebe.backup.segment.HistoryManifest;
 import io.camunda.zeebe.backup.segment.LogId;
 import io.camunda.zeebe.backup.segment.SnapshotManifest;
 import io.camunda.zeebe.backup.upload.BackupFormatGate;
@@ -1053,6 +1054,49 @@ final class StreamingBackupCoordinatorTest {
     assertThat(archive.listComplete(LOG_ID)).isEmpty();
     assertThat(prepared.backup().descriptor().snapshotId()).isEmpty();
     assertThat(prepared.firstLogPosition()).isEqualTo(1L);
+  }
+
+  @Test
+  void shouldOnlySelectUntaggedSnapshotsOnTheLineageOfAForkedHistory() throws Exception {
+    // given - the active history forked from a root history at index 100 and position 100, and
+    // untagged archived snapshots may have been taken on the branch the fork abandoned
+    final var store = new InMemoryObjectStore();
+    final var archive = new SnapshotArchive(store, InstantSource.fixed(T0));
+    final UUID rootHistoryId = OTHER_HISTORY_ID;
+    store.put(
+        LOG_ID.historyManifestKey(rootHistoryId),
+        HistoryManifest.root(rootHistoryId, PARTITION_ID, T0).toJson());
+    store.put(
+        LOG_ID.historyManifestKey(HISTORY_ID),
+        HistoryManifest.fork(HISTORY_ID, PARTITION_ID, rootHistoryId, 100L, 100L, T0).toJson());
+    putApplicationSegment(store, 1L, 200L, 1L);
+    // past the fork index, although holding only state of records before the fork position
+    archive.uploadIfAbsent(
+        LOG_ID, createSnapshot("150-1-95-90-92", 150L, 1L, 95L, 90L, 92L), Optional.empty());
+    // before the fork index, but holding state of records past the fork position
+    archive.uploadIfAbsent(
+        LOG_ID, createSnapshot("90-1-120-85-88", 90L, 1L, 120L, 85L, 88L), Optional.empty());
+    archive.uploadIfAbsent(
+        LOG_ID, createSnapshot("80-1-80-75-78", 80L, 1L, 80L, 75L, 78L), Optional.empty());
+    final var snapshotStore = mock(PersistedSnapshotStore.class);
+    when(snapshotStore.getAvailableSnapshots())
+        .thenReturn(CompletableActorFuture.completed(Set.of()));
+    final var coordinator =
+        coordinator(
+            store,
+            archive,
+            snapshotStore,
+            UploadedPosition.of(HISTORY_ID.toString(), 200L, 200L, true),
+            190L);
+
+    // when
+    final PreparedBackup prepared =
+        coordinator
+            .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 1L), descriptor(-1L, 180L))
+            .join();
+
+    // then
+    assertThat(prepared.backup().descriptor().snapshotId()).contains("80-1-80-75-78");
   }
 
   @Test
