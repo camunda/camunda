@@ -114,6 +114,51 @@ final class OutageBackoffTest {
   }
 
   @Test
+  void shouldKeepSubMillisecondMaxBackoffInsteadOfTruncatingToZero() {
+    // given
+    final var backoff = new OutageBackoff(Duration.ofMillis(1), Duration.ofNanos(500_000));
+
+    // when
+    final var f1 = backoff.onFailure();
+    final var f2 = backoff.onFailure();
+
+    // then
+    assertThat(f1.retryDelay()).isEqualTo(Duration.ofNanos(500_000));
+    assertThat(f2.retryDelay()).isEqualTo(Duration.ofNanos(500_000));
+  }
+
+  @Test
+  void shouldDoubleSubMillisecondBaseIntervalUpToMaxBackoff() {
+    // given
+    final var backoff = new OutageBackoff(Duration.ofNanos(200_000), Duration.ofNanos(500_000));
+
+    // when
+    final var f1 = backoff.onFailure();
+    final var f2 = backoff.onFailure();
+    final var f3 = backoff.onFailure();
+
+    // then
+    assertThat(f1.retryDelay()).isEqualTo(Duration.ofNanos(200_000));
+    assertThat(f2.retryDelay()).isEqualTo(Duration.ofNanos(400_000));
+    assertThat(f3.retryDelay()).isEqualTo(Duration.ofNanos(500_000));
+  }
+
+  @Test
+  void shouldCapDoublingAtMaxBackoffWithoutOverflow() {
+    // given
+    final var max = Duration.ofSeconds(Long.MAX_VALUE);
+    final var backoff = new OutageBackoff(Duration.ofSeconds(Long.MAX_VALUE / 2L + 1L), max);
+
+    // when
+    final var f1 = backoff.onFailure();
+    final var f2 = backoff.onFailure();
+
+    // then
+    assertThat(f1.retryDelay()).isEqualTo(Duration.ofSeconds(Long.MAX_VALUE / 2L + 1L));
+    assertThat(f2.retryDelay()).isEqualTo(max);
+  }
+
+  @Test
   void shouldProduceInitialJitterWithinIntervalBounds() {
     // given
     final var rng = new Random(42L);

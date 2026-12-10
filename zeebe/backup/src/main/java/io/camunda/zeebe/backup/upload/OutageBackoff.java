@@ -61,9 +61,7 @@ public final class OutageBackoff {
     final boolean outageStarted = consecutiveFailures == 0;
     consecutiveFailures++;
     final Duration delay = capDelay(currentBackoff, maxBackoff);
-    final long nextMillis =
-        Math.min(maxBackoff.toMillis(), Math.max(1L, saturateDouble(delay.toMillis())));
-    currentBackoff = Duration.ofMillis(nextMillis);
+    currentBackoff = doubleCapped(delay, maxBackoff);
     return new FailureOutcome(outageStarted, consecutiveFailures, delay);
   }
 
@@ -79,8 +77,12 @@ public final class OutageBackoff {
     return delay.compareTo(max) > 0 ? max : delay;
   }
 
-  private static long saturateDouble(final long value) {
-    return value > Long.MAX_VALUE / 2L ? Long.MAX_VALUE : value * 2L;
+  /**
+   * Doubles {@code delay} at full {@link Duration} precision, so sub-millisecond delays never
+   * truncate to zero, and caps it at {@code max} before the doubling could overflow.
+   */
+  private static Duration doubleCapped(final Duration delay, final Duration max) {
+    return delay.compareTo(max.dividedBy(2L)) > 0 ? max : delay.multipliedBy(2L);
   }
 
   private static Duration requirePositive(final Duration duration, final String name) {
