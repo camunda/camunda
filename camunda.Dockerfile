@@ -4,7 +4,7 @@
 # see https://docs.docker.com/build/buildkit/#getting-started
 
 ARG BASE_IMAGE="reg.mini.dev/1212/openjre-base:21-dev"
-ARG BASE_DIGEST="sha256:b516bb84b4641b88759bf2274e41868d39d467ea435c2c0f9d9bf3d21a717149"
+ARG BASE_DIGEST="sha256:a347d52285f7eac8e42a94f536c107a51d08fbab6692e3cf8934fb2780efcd73"
 ARG JATTACH_VERSION="v2.2"
 ARG JATTACH_CHECKSUM_AMD64="acd9e17f15749306be843df392063893e97bfecc5260eef73ee98f06e5cfe02f"
 ARG JATTACH_CHECKSUM_ARM64="288ae5ed87ee7fe0e608c06db5a23a096a6217c9878ede53c4e33710bdcaab51"
@@ -12,8 +12,8 @@ ARG JATTACH_CHECKSUM_ARM64="288ae5ed87ee7fe0e608c06db5a23a096a6217c9878ede53c4e3
 # If you don't have access to Minimus hardened base images, you can use public
 # base images like this instead on your own risk.
 # Simply pass `--build-arg BASE=public` in order to build with the Temurin JDK.
-ARG BASE_IMAGE_PUBLIC="eclipse-temurin:21.0.12_8-jre-noble"
-ARG BASE_DIGEST_PUBLIC="sha256:7739f0ffce786528961eea6bf46d9610ee968ac6127c9b2e93494757bdecce9f"
+ARG BASE_IMAGE_PUBLIC="eclipse-temurin:21.0.13.1_2-jre-noble"
+ARG BASE_DIGEST_PUBLIC="sha256:48c8fa59c875b31be10ca14343c1992cabdaf15164a5ace3d823fe4341a14573"
 ARG BASE="hardened"
 
 # set to "build" to build camunda from scratch instead of using a distball
@@ -150,6 +150,35 @@ RUN addgroup --gid 1001 camunda && \
     mkdir ${CAMUNDA_HOME}/documents && \
     chown -R 1001:0 ${CAMUNDA_HOME} && \
     chmod -R 0775 ${CAMUNDA_HOME}
+
+# CVE-2026-114820: Oracle's Security Alert removes the eMudhra roots emSign G1, G2 and ECC G3 and
+# Sectigo's AAA Certificate Services from the JDK cacerts, but the bases still ship emSign G1 (and
+# on Temurin ECC G3) in ca-certificates. Deselect them in /etc/ca-certificates.conf, so
+# update-ca-certificates drops them from the OS bundle and keeps them out when a derived image runs
+# it to add its own CA. Temurin's JVM cacerts is separate, so G1 and G3 are also deleted from it by
+# fingerprint; on Minimus it is rebuilt from the OS bundle. The build fails if G1, G3 or AAA is left
+# in either store or a store looks truncated. emSign C1 and C3 are not part of Oracle's removal.
+RUN set -eu; \
+    g3=86A1ECBA089C4A8D3BBE2734C612BA341D813E043CF9E8A862CD5C57A36BBE6B; \
+    g1=40F6AF0346A99AA1CD1D555A4E9CCE62C7F9634603EE406615833DC8C8D00367; \
+    aaa=D7A7A0FB5D7E2731D771E9484EBCDEF71D5F0C3E0A2948782BC83EE0EA699EF4; \
+    tmp=$(mktemp -d); \
+    chk() { \
+      awk -v a="$g3" -v b="$g1" -v c="$aaa" '$1=="SHA256:"{f=$2; gsub(":","",f); n++; if (f==a||f==b||f==c) x=1} END{exit (n>100 && !x ? 0 : 1)}' "$1" \
+        || { echo "forbidden root left in $2, or it looks truncated" >&2; exit 1; }; \
+    }; \
+    sed -i -E 's#^mozilla/(emSign_Root_CA_-_G1|emSign_ECC_Root_CA_-_G3)\.crt$#!&#' /etc/ca-certificates.conf; \
+    update-ca-certificates; \
+    keytool -list -v -cacerts -storepass changeit > "$tmp/jvm.txt"; \
+    for fp in "$g3" "$g1"; do \
+      alias=$(awk -v fp="$fp" '/^Alias name: /{a=substr($0,13)} $1=="SHA256:"{f=$2; gsub(":","",f); if (f==fp) print a}' "$tmp/jvm.txt"); \
+      if [ -n "$alias" ]; then keytool -delete -cacerts -storepass changeit -alias "$alias"; fi; \
+    done; \
+    keytool -list -v -cacerts -storepass changeit > "$tmp/jvm.txt"; \
+    chk "$tmp/jvm.txt" "JVM cacerts"; \
+    keytool -printcert -file /etc/ssl/certs/ca-certificates.crt > "$tmp/os.txt"; \
+    chk "$tmp/os.txt" "OS bundle"; \
+    rm -rf "$tmp"
 
 COPY --from=jattach --chown=1001:0 /jattach /usr/local/bin/jattach
 COPY --from=dist --chown=1001:0 /camunda/camunda-zeebe ${CAMUNDA_HOME}
