@@ -127,7 +127,7 @@ const LastModificationDetail = styled.div`
 	padding-right: var(--cds-spacing-05);
 `;
 
-const SummaryTitle = styled.h4`
+const SummaryTitle = styled.h3`
 	${styles.productiveHeading01};
 	margin-top: var(--cds-spacing-08);
 	margin-bottom: var(--cds-spacing-06);
