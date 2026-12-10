@@ -924,5 +924,18 @@
     "last_run": "https://github.com/camunda/camunda/actions/runs/48487815116",
     "updated_at": "2026-12-10T06:57:48Z",
     "cooldown_until": "2026-12-13T06:57:48Z"
+  },
+  "76808661": {
+    "version": "main",
+    "file": "tests/api/v2/process-definition/process-definition-draining-state.spec.ts",
+    "titlePath": [
+      "Process Definition Draining State",
+      "isLatestVersion keeps returning the draining version rather than an older ACTIVE one"
+    ],
+    "last_action": "not_reproduced",
+    "last_reason": "baseline passed all 80 runs; the nightly flake did not reproduce",
+    "last_run": "https://github.com/camunda/camunda/actions/runs/48487752399",
+    "updated_at": "2026-12-10T06:58:16Z",
+    "cooldown_until": "2026-12-13T06:58:16Z"
   }
 }
