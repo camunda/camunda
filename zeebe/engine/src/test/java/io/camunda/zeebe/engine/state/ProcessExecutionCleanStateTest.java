@@ -1008,6 +1008,45 @@ public final class ProcessExecutionCleanStateTest {
   }
 
   @Test
+  public void testProcessCanceledWithRealCallActivity() {
+    // given
+    final var childProcess =
+        Bpmn.createExecutableProcess("child")
+            .startEvent()
+            .serviceTask("task", t -> t.zeebeJobType("task"))
+            .endEvent()
+            .done();
+    final var parentProcess =
+        Bpmn.createExecutableProcess(PROCESS_ID)
+            .startEvent()
+            .callActivity("call", c -> c.zeebeProcessId("child"))
+            .endEvent()
+            .done();
+
+    engineRule
+        .deployment()
+        .withXmlResource("child.bpmn", childProcess)
+        .withXmlResource("parent.bpmn", parentProcess)
+        .deploy();
+
+    final var processInstanceKey =
+        engineRule.processInstance().ofBpmnProcessId(PROCESS_ID).create();
+
+    RecordingExporter.jobRecords(JobIntent.CREATED).withType("task").await();
+
+    // when
+    engineRule.processInstance().withInstanceKey(processInstanceKey).cancel();
+
+    RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_TERMINATED)
+        .withProcessInstanceKey(processInstanceKey)
+        .withElementType(BpmnElementType.PROCESS)
+        .await();
+
+    // then
+    assertThatStateIsEmpty();
+  }
+
+  @Test
   public void shouldCleanUpCaseStateWhenProcessInstanceCompletes() {
     // given
     engineRule.deployment().withXmlResource(caseProcess()).deploy();
