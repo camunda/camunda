@@ -18,8 +18,10 @@ import {useProcessInstancePage} from './useProcessInstancePage';
 import {variableQuery} from './variables.queries';
 import {POLLING_INTERVAL_MS} from './processInstance.queries';
 import {variableHistoryQuery, variableScopeElementInstanceQuery} from './variableHistory.queries';
+import {useVariableHistoryContext} from './useVariableHistoryContext';
 
 function useVariableHistory(variableKey: string) {
+	const {setExpandedRows, scrollPositionRef} = useVariableHistoryContext();
 	const {t} = useTranslation();
 	const navigate = useNavigate();
 	const {processInstanceId, processInstance, search} = useProcessInstancePage();
@@ -49,9 +51,13 @@ function useVariableHistory(variableKey: string) {
 	const previousData = previousOrder.error instanceof ForbiddenError ? undefined : previousOrder.data;
 	const data = isForbidden ? undefined : (history.data ?? previousData);
 	const isPreviousOrder = history.data === undefined && data !== undefined;
+	const displayedQuery = isPreviousOrder ? previousOrder : history;
 	const displayedOrder = isPreviousOrder ? oppositeOrder : order;
 	const items = useMemo(() => data?.pages.flatMap((page) => page.items) ?? [], [data]);
 	const lastPage = data?.pages.at(-1);
+	const displayedHasNextPage = displayedQuery.hasNextPage ?? false;
+	const nextPageCursor = displayedHasNextPage ? (lastPage?.page.endCursor ?? null) : null;
+	const isSortPending = (isPreviousOrder || history.isPlaceholderData) && (!history.isError || history.isFetching);
 	const totalItems = lastPage?.page.totalItems ?? 0;
 	const businessObjects = diagram?.businessObjects;
 	const resolveElementName = useCallback(
@@ -124,6 +130,8 @@ function useVariableHistory(variableKey: string) {
 				: null,
 		retry: () => void (history.isFetchNextPageError ? history.fetchNextPage() : history.refetch()),
 		hasNextPage: !isPreviousOrder && history.hasNextPage,
+		nextPageCursor,
+		isPlaceholderData: isSortPending,
 		isFetchingNextPage: history.isFetchingNextPage,
 		fetchNextPage: () => {
 			if (!isPreviousOrder && history.hasNextPage && !history.isFetching && history.error === null) {
@@ -131,6 +139,8 @@ function useVariableHistory(variableKey: string) {
 			}
 		},
 		back: () => {
+			setExpandedRows(null);
+			scrollPositionRef.current = null;
 			void navigate({
 				to: '.',
 				search: (current) => ({

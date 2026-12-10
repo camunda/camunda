@@ -16,6 +16,7 @@ import {isInstanceRunning} from '#/operate/shared/utils/processInstance';
 import {getProcessInstanceSelection, type ProcessInstanceSearch} from './processInstanceSearch';
 import {ProcessInstanceModificationContext, type ModificationController} from './useProcessInstanceModification';
 import {getElementModifications} from './modifications/modificationSelectors';
+import {VariableHistoryProvider} from './VariableHistoryProvider';
 import type {ElementModificationPayload} from './modifications/modificationReducer';
 
 function getNewScopeIds(elementModifications: ElementModificationPayload[]) {
@@ -68,6 +69,27 @@ function ProcessInstancePageProvider({
 			clearSelection();
 		}
 	}, [modificationState, selectedElementId, selectedElementInstanceKey, resolvedElementInstance, clearSelection]);
+	const content =
+		modification === undefined ? (
+			children
+		) : (
+			<ProcessInstanceModificationContext
+				value={{
+					...modification,
+					enterModificationMode: () => {
+						modification.dispatch({type: 'enableModificationMode'});
+						selection.clearSelection();
+					},
+					discardModifications: () => {
+						modification.dispatch({type: 'reset'});
+						selection.clearSelection();
+					},
+				}}
+			>
+				{children}
+			</ProcessInstanceModificationContext>
+		);
+
 	return (
 		<ProcessInstanceContext
 			value={{processInstanceId, processInstance, search, selection: getProcessInstanceSelection(search)}}
@@ -75,25 +97,7 @@ function ProcessInstancePageProvider({
 			<ElementSelectionContext value={selection}>
 				<InstanceHistoryContext value={history}>
 					<IncidentsFilterContext value={incidentsFilter}>
-						{modification === undefined ? (
-							children
-						) : (
-							<ProcessInstanceModificationContext
-								value={{
-									...modification,
-									enterModificationMode: () => {
-										modification.dispatch({type: 'enableModificationMode'});
-										selection.clearSelection();
-									},
-									discardModifications: () => {
-										modification.dispatch({type: 'reset'});
-										selection.clearSelection();
-									},
-								}}
-							>
-								{children}
-							</ProcessInstanceModificationContext>
-						)}
+						<VariableHistoryProvider>{content}</VariableHistoryProvider>
 					</IncidentsFilterContext>
 				</InstanceHistoryContext>
 			</ElementSelectionContext>

@@ -55,6 +55,8 @@ const WORKBENCH_COLORS = {
 	'scrollbarSlider.hoverBackground': '--neutral-border-strong',
 	'scrollbarSlider.activeBackground': '--neutral-foreground-subtle',
 	'diffEditor.border': '--neutral-border-subtle',
+	'diffEditorOverview.insertedForeground': '--success-foreground-strong',
+	'diffEditorOverview.removedForeground': '--danger-foreground-strong',
 } as const;
 
 const DIFF_FILLS = {
