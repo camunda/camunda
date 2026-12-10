@@ -23,6 +23,7 @@ import io.atomix.raft.impl.RaftContext;
 import io.atomix.raft.roles.LeaderRole;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Random;
 import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.AfterEach;
@@ -59,6 +60,60 @@ final class RaftHandOffLeadershipTest {
     // then
     assertThat(result).isCompletedWithValue(LeadershipTransferResult.TRANSFERRED);
     assertThat(context(TARGET).getRole()).isEqualTo(Role.LEADER);
+    assertThat(context(LEADER).getRole()).isEqualTo(Role.FOLLOWER);
+  }
+
+  @Test
+  void shouldCatchUpTargetBeforeHandingOff() {
+    // given - the other members may not campaign, and the other follower has an entry that the
+    // target does not have yet, so the target could not win an election right now
+    context(LEADER).disallowCampaigning();
+    context(OTHER).disallowCampaigning();
+    raft.runUntilDone();
+    // records the current leader, which clientAppendOnLeader appends on
+    raft.assertAtMostOneLeader();
+    raft.clientAppendOnLeader();
+    raft.runUntilDone(LEADER);
+    raft.getServerProtocol(TARGET).dropAllMessages();
+    raft.getServerProtocol(OTHER).receiveAll();
+    raft.runUntilDone();
+    final long lastIndex = context(LEADER).getLog().getLastIndex();
+    assertThat(context(OTHER).getLog().getLastIndex()).isEqualTo(lastIndex);
+    assertThat(context(TARGET).getLog().getLastIndex()).isLessThan(lastIndex);
+
+    // when
+    final var result = handOffTo(TARGET);
+    runUntil(result);
+
+    // then
+    assertThat(result).isCompletedWithValue(LeadershipTransferResult.TRANSFERRED);
+    assertThat(context(TARGET).getRole()).isEqualTo(Role.LEADER);
+    assertThat(context(LEADER).getRole()).isEqualTo(Role.FOLLOWER);
+  }
+
+  @Test
+  void shouldStepDownWhenWritesCannotBeFrozen() {
+    // given
+    context(LEADER)
+        .setLeadershipTransferWriteBarrier(
+            new LeadershipTransferWriteBarrier() {
+              @Override
+              public CompletableFuture<Long> freeze(final Duration timeout) {
+                return CompletableFuture.failedFuture(new IllegalStateException("expected"));
+              }
+
+              @Override
+              public CompletableFuture<Void> unfreeze() {
+                return CompletableFuture.completedFuture(null);
+              }
+            });
+
+    // when
+    final var result = handOffTo(TARGET);
+    runUntil(result);
+
+    // then
+    assertThat(result).isCompletedWithValue(LeadershipTransferResult.PAUSE_FAILED);
     assertThat(context(LEADER).getRole()).isEqualTo(Role.FOLLOWER);
   }
 

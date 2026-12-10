@@ -48,8 +48,6 @@ public final class LeadershipTransferRunner {
   // finishes.
   private volatile @Nullable LeadershipTransferAttempt currentAttempt;
   private final BooleanSupplier pausedForTransfer;
-  // Raft thread only
-  private @Nullable TimeoutNowPromotion currentHandOff;
 
   public LeadershipTransferRunner(
       final RaftContext raft,
@@ -70,17 +68,22 @@ public final class LeadershipTransferRunner {
 
   /** Whether a transfer is still running, i.e. the accepted attempt has not finished. */
   boolean isInProgress() {
-    return currentAttempt != null || currentHandOff != null;
+    return currentAttempt != null;
   }
 
   /**
    * Gives up leadership in favor of {@code target} on behalf of the leader itself, rather than a
-   * coordinator: sends it TimeoutNow like a coordinated transfer, but neither freezes writes nor
-   * reports a result to anyone. The caller is leaving leadership for good, so this leader must not
-   * stay leader: it steps down if the promotion does not move leadership, or if a coordinated
-   * transfer is running that it must not interfere with.
+   * coordinator. It runs like a coordinated transfer: writes are frozen, {@code target} catches up
+   * to the frozen log head and is then sent TimeoutNow. Without the catch-up, a target that is
+   * behind another follower could lose its election, and with this leader leaving for good there
+   * may be no member left that can campaign. The result goes to the caller instead of a
+   * coordinator, and admission checks are skipped.
    *
-   * @return the outcome of the promotion; this node is no longer leader once it completes
+   * <p>The caller is leaving leadership for good, so this leader must not stay leader: it steps
+   * down if the transfer does not move leadership, or if a coordinated transfer is running that it
+   * must not interfere with.
+   *
+   * @return the outcome of the transfer; this node is no longer leader once it completes
    */
   public CompletableFuture<LeadershipTransferResult> handOffTo(final MemberId target) {
     raft.checkThread();
@@ -90,20 +93,21 @@ public final class LeadershipTransferRunner {
       return CompletableFuture.completedFuture(LeadershipTransferResult.TRANSFER_IN_PROGRESS);
     }
 
-    final var promotion =
-        new TimeoutNowPromotion(
+    final var result = new CompletableFuture<LeadershipTransferResult>();
+    final var attempt =
+        new LeadershipTransferAttempt(
             raft,
-            leader::isRunning,
+            leader,
             target,
-            raft.getRebalanceConfiguration().maxTransferAttempts());
-    currentHandOff = promotion;
-    return promotion
-        .start()
-        .whenComplete(
-            (result, error) -> {
-              currentHandOff = null;
+            raft.getRebalanceConfiguration(),
+            () -> currentAttempt = null,
+            outcome -> {
               stepDown();
+              result.complete(outcome);
             });
+    currentAttempt = attempt;
+    attempt.start();
+    return result;
   }
 
   private void stepDown() {
@@ -146,9 +150,6 @@ public final class LeadershipTransferRunner {
     final var attempt = currentAttempt;
     if (attempt != null) {
       attempt.onLeaderStopped();
-    }
-    if (currentHandOff != null) {
-      currentHandOff.onLeaderStopped();
     }
   }
 
