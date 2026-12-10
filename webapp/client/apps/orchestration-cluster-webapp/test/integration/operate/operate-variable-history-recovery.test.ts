@@ -8,10 +8,10 @@
 
 import {readFileSync} from 'node:fs';
 import type {VariableHistoryItem} from '@camunda/camunda-api-zod-schemas/8.11';
-import type {Locator, Page} from '@playwright/test';
 import {HttpResponse, http} from 'msw';
 import {z} from 'zod';
 import {test, expect} from '#/pw-modules/test-extend';
+import {expectAfterRetries} from '#/pw-modules/expect-after-retries';
 import {createDocumentReference} from '#/shared-test-modules/api-mocks/documents';
 import {createElementInstance} from '#/shared-test-modules/api-mocks/element-instances';
 import {createProcessInstance} from '#/shared-test-modules/api-mocks/process-instances';
@@ -118,15 +118,6 @@ const collapsedSubprocessElementInstance = createElementInstance({
 	state: 'COMPLETED',
 });
 
-async function expectAfterRetries(page: Page, error: Locator) {
-	await expect
-		.poll(async () => {
-			await page.clock.fastForward('00:00:04');
-			return error.isVisible();
-		})
-		.toBe(true);
-}
-
 function historyPage(items: VariableHistoryItem[], totalItems = items.length, endCursor: string | null = null) {
 	return mockQueryVariableHistoryEndpoint({
 		successResponse: HttpResponse.json(
@@ -208,6 +199,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 		historyTest(
 			'should preserve filters and trigger focus after applying and removing an element filter from history',
 			async ({network, openVariables, page}) => {
+				await page.clock.install();
 				const document = {...variable, value: JSON.stringify(createDocumentReference())};
 				let selectedFilterRequestCount = 0;
 				network.use(
@@ -260,7 +252,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 				await history.click();
 				await page.getByRole('button', {name: 'review-task'}).click();
 				await page.getByRole('button', {name: 'Show only changes at review-task'}).click();
-				await expect(page.getByRole('button', {name: 'Try again'})).toBeVisible({timeout: 20_000});
+				await expectAfterRetries(page, page.getByRole('button', {name: 'Try again'}));
 				await page.getByRole('button', {name: 'Try again'}).click();
 				const removeFilter = page.getByRole('button', {name: /Remove filter:/});
 				await expect(removeFilter).toBeVisible();
@@ -333,6 +325,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 				network.use(mockQueryVariableHistoryEndpoint({successResponse: new HttpResponse(null, {status: 500})}));
 				const sort = table.getByRole('button', {name: 'Sort by time, currently latest first'});
 				await sort.click();
+
 				await expectAfterRetries(page, page.getByText("Couldn't sort the changes. Showing the previous order."));
 				await expect(sort).toBeFocused();
 				await expect(firstChange).toContainText('Variables set');
@@ -347,7 +340,6 @@ for (const [view, documentsRole, selectedAttribute] of [
 		historyTest(
 			'should resolve the predecessor from the next page boundary after a terminal sort failure',
 			async ({network, openHistory, page}) => {
-				await page.clock.install();
 				await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
 				const oldest: VariableHistoryItem = {
 					...updated,
@@ -392,6 +384,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 					historyPage(initialPage, 51, 'cursor-15'),
 					oldFullValue({successResponse: HttpResponse.json({...oldest, value: '{"amount":9007199254740992}'})}),
 				);
+				await page.clock.install();
 				await openHistory();
 				await expect(page.getByText('50 of 51 changes')).toBeVisible();
 				const table = page.getByRole('table', {name: 'Changes of order'});
