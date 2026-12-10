@@ -3,9 +3,9 @@ package golden
 
 import (
 	"errors"
-	"io"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -430,10 +430,10 @@ func TestShouldFailToRenderWithoutTopologyZone(t *testing.T) {
 	}
 }
 
-// TestShouldMountCustomModelsIfTheModelsFolderHasFiles makes sure that custom models get to the
-// starter and the workers, and that load tests without custom models do not change.
-func TestShouldMountCustomModelsIfTheModelsFolderHasFiles(t *testing.T) {
-	modelsConfigMap := filepath.Join("templates", "configmap-models.yaml")
+// TestShouldMountCustomWorkloadIfTheWorkloadFolderHasFiles makes sure that custom models and
+// payloads get to the starter and the workers, and that other load tests do not change.
+func TestShouldMountCustomWorkloadIfTheWorkloadFolderHasFiles(t *testing.T) {
+	workloadConfigMap := filepath.Join("templates", "configmap-workload.yaml")
 	loadTesterDeployments := []string{
 		filepath.Join("charts", "load-tester", "templates", "starter.yaml"),
 		filepath.Join("charts", "load-tester", "templates", "workers.yaml"),
@@ -442,16 +442,16 @@ func TestShouldMountCustomModelsIfTheModelsFolderHasFiles(t *testing.T) {
 	type testCase struct {
 		version string
 		name    string
-		models  map[string]string
+		files   map[string]string
 	}
 	var cases []testCase
 	for _, version := range versions {
 		cases = append(cases,
-			testCase{version: version, name: version + "-without-models"},
+			testCase{version: version, name: version + "-without-workload"},
 			testCase{
 				version: version,
-				name:    version + "-with-models",
-				models: map[string]string{
+				name:    version + "-with-workload",
+				files: map[string]string{
 					"my-process.bpmn":    "<definitions/>",
 					"start-payload.json": `{"a": 1}`,
 				},
@@ -462,31 +462,31 @@ func TestShouldMountCustomModelsIfTheModelsFolderHasFiles(t *testing.T) {
 			t.Parallel()
 
 			// given
-			ns := Scaffold(t, tc.version, "c8-golden-models-"+tc.name, "elasticsearch", "false")
+			ns := Scaffold(t, tc.version, "c8-golden-workload-"+tc.name, "elasticsearch", "false")
 			defer ns.Cleanup()
-			modelsDir := filepath.Join(ns.Dir, "charts", "load-test-setup", "models")
-			for name, content := range tc.models {
-				require.NoError(t, os.WriteFile(filepath.Join(modelsDir, name), []byte(content), 0o644))
+			workloadDir := filepath.Join(ns.Dir, "charts", "load-test-setup", "workload")
+			for name, content := range tc.files {
+				require.NoError(t, os.WriteFile(filepath.Join(workloadDir, name), []byte(content), 0o644))
 			}
 
 			// when
 			root := ns.Render(t, "template-load-test-setup", "")
 
 			// then
-			configMap, readErr := os.ReadFile(filepath.Join(root, modelsConfigMap))
-			if tc.models == nil {
-				require.True(t, os.IsNotExist(readErr), "expected no models ConfigMap")
+			configMap, readErr := os.ReadFile(filepath.Join(root, workloadConfigMap))
+			if tc.files == nil {
+				require.True(t, os.IsNotExist(readErr), "expected no workload ConfigMap")
 			} else {
 				require.NoError(t, readErr)
-				require.Contains(t, string(configMap), "name: load-test-models")
-				for name := range tc.models {
+				require.Contains(t, string(configMap), "name: load-test-workload")
+				for name := range tc.files {
 					require.Contains(t, string(configMap), name+": ")
 				}
 				require.NotContains(t, string(configMap), "README.md")
 			}
 			for _, deployment := range loadTesterDeployments {
 				for _, pod := range readPodSpecs(t, filepath.Join(root, deployment)) {
-					require.Equal(t, tc.models != nil, pod.mountsModels(), "%s: models mount", deployment)
+					require.Equal(t, tc.files != nil, pod.mountsWorkload(), "%s: workload mount", deployment)
 				}
 			}
 		})
@@ -660,7 +660,7 @@ func writeTestManifest(t *testing.T, root, rel, content string) {
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o644))
 }
 
-// podSpec holds the parts of a Deployment that mount the custom models.
+// podSpec holds the parts of a Deployment that mount the custom workload.
 type podSpec struct {
 	Containers []struct {
 		VolumeMounts []volumeMount `yaml:"volumeMounts"`
@@ -682,19 +682,19 @@ type volume struct {
 	} `yaml:"configMap"`
 }
 
-// mountsModels is true if the pod has the optional load-test-models volume, and if each container
-// mounts it read-only at /models.
-func (p podSpec) mountsModels() bool {
+// mountsWorkload is true if the pod has the optional load-test-workload volume, and if each
+// container mounts it read-only at /workload.
+func (p podSpec) mountsWorkload() bool {
 	hasVolume := slices.ContainsFunc(p.Volumes, func(v volume) bool {
-		return v.Name == "load-test-models" && v.ConfigMap != nil &&
-			v.ConfigMap.Name == "load-test-models" && v.ConfigMap.Optional
+		return v.Name == "load-test-workload" && v.ConfigMap != nil &&
+			v.ConfigMap.Name == "load-test-workload" && v.ConfigMap.Optional
 	})
 	if !hasVolume || len(p.Containers) == 0 {
 		return false
 	}
 	for _, c := range p.Containers {
 		if !slices.ContainsFunc(c.VolumeMounts, func(m volumeMount) bool {
-			return m.Name == "load-test-models" && m.MountPath == "/models" && m.ReadOnly
+			return m.Name == "load-test-workload" && m.MountPath == "/workload" && m.ReadOnly
 		}) {
 			return false
 		}
