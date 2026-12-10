@@ -362,14 +362,13 @@ public final class BackupLogView {
           next = footer.indices().last() + 1;
         }
         case Selection.Missing missing -> {
-          // the listing examined every later object, so continue with a new one after the gap,
-          // which ends with the next object if that holds this index but is invalid
+          // the listing examined every later object, so continue with a new one from the valid
+          // object starting first after the gap
           final var after = missing.nextAvailable();
           if (after == null) {
             return List.of();
           }
-          final var held = after.footer().indices();
-          next = held.first() > next ? held.first() : held.last() + 1;
+          next = after.footer().indices().first();
           run.clear();
           listing = coverageListing(logId, historyId, next, end);
         }

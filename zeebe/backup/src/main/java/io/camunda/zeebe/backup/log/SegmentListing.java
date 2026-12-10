@@ -106,8 +106,8 @@ final class SegmentListing {
    * and that {@code check} accepts, those of the lowest last index that has any, preferring {@link
    * BackupSegmentLevel#ROLLUP} and then the smallest key. Objects ending before {@code index} are
    * skipped; objects listed after the selected last index are kept for the next selection. Only
-   * objects preferred over the one selected so far are checked, so the check may read from the
-   * store.
+   * objects preferred over the one selected so far, or starting before the next available object,
+   * are checked, so the check may read from the store.
    *
    * <p>When the objects ending at the lowest last index do not cover {@code index}, for example
    * because a broker object was replaced by a wider rollup, later objects are examined until one
@@ -168,13 +168,16 @@ final class SegmentListing {
         LOG.warn("Ignoring invalid segment {} of history {}", next.object().key(), historyId, e);
         continue;
       }
-      if (nextAvailable == null) {
-        nextAvailable = candidate;
-      }
-      if (candidate.footer().indices().first() <= index
-          && (selected == null || candidate.isPreferredOver(selected))
+      final long first = candidate.footer().indices().first();
+      if (first <= index) {
+        if ((selected == null || candidate.isPreferredOver(selected))
+            && accepts(check, candidate)) {
+          selected = candidate;
+        }
+      } else if (selected == null
+          && (nextAvailable == null || first < nextAvailable.footer().indices().first())
           && accepts(check, candidate)) {
-        selected = candidate;
+        nextAvailable = candidate;
       }
     }
     return selected != null ? new Selection.Found(selected) : new Selection.Missing(nextAvailable);
@@ -307,8 +310,8 @@ final class SegmentListing {
     record Found(Probed segment) implements Selection {}
 
     /**
-     * No listed object covers the requested index; {@code nextAvailable} is the first later object,
-     * if any.
+     * No listed object covers the requested index; {@code nextAvailable} is the accepted later
+     * object starting at the lowest index, if any.
      */
     record Missing(@Nullable Probed nextAvailable) implements Selection {}
   }

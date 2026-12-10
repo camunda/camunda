@@ -1705,6 +1705,24 @@ final class BackupLogViewTest {
     }
 
     @Test
+    void shouldContinueAfterGapFromValidObjectStartingFirst() {
+      // given - entries 61 to 65 are held only by an object of another log, which holds entries 1
+      // to 70 and is listed before a valid object holding entries 66 to 70
+      final var log = entries(1, 1, 80, 0);
+      memory.put(
+          new BackupSegmentKey(LOG_ID, H0, 70, "000000000000").key(),
+          segment(new LogId("cluster", "tenant", 2), H0, log.subList(0, 70), BROKER, 1024));
+      final var afterGap = put(memory, H0, log.subList(65, 70), BROKER, "000000000001");
+      final var last = put(memory, H0, log.subList(70, 80), BROKER);
+
+      // when
+      final var covering = view().segmentsCoveringBackTo(LOG_ID, H0, 80, 1);
+
+      // then
+      assertThat(covering).map(BackupLogView.UploadedSegment::key).containsExactly(afterGap, last);
+    }
+
+    @Test
     void shouldReturnNothingWhenNoObjectHoldsTheIndex() {
       // given
       put(memory, H0, entries(1, 1, 10, 0), BROKER);
