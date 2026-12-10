@@ -25,7 +25,13 @@ public interface AuthorizationRepository {
 
   Optional<AuthorizationDto> get(String id);
 
-  List<AuthorizationDto> getAll();
+  /**
+   * The authorizations matching every given filter, as the Orchestration Cluster's authorization
+   * search does: a null owner type or owner id and empty resource ids do not filter, so no filter
+   * at all returns every authorization.
+   */
+  List<AuthorizationDto> search(
+      AuthorizationOwnerType ownerType, String ownerId, Collection<String> resourceIds);
 
   /**
    * The authorizations on {@code resourceType} held by any of the given owners, so an access check
@@ -65,4 +71,7 @@ public interface AuthorizationRepository {
 
   /** Deletes the authorization; a no-op when it does not exist. */
   void delete(String id);
+
+  /** Deletes every authorization held by the owner. */
+  void deleteByOwner(AuthorizationOwnerType ownerType, String ownerId);
 }

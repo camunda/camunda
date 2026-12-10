@@ -47,7 +47,8 @@ public class AuthorizationRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
 
     // then
     assertThat(authorizationRepository.get(authorization.id())).contains(authorization);
-    assertThat(authorizationRepository.getAll()).containsExactly(authorization);
+    assertThat(authorizationRepository.search(null, null, List.of()))
+        .containsExactly(authorization);
   }
 
   @Test
@@ -61,7 +62,7 @@ public class AuthorizationRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     authorizationRepository.upsert(changed);
 
     // then
-    assertThat(authorizationRepository.getAll()).containsExactly(changed);
+    assertThat(authorizationRepository.search(null, null, List.of())).containsExactly(changed);
   }
 
   @Test
@@ -94,7 +95,7 @@ public class AuthorizationRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
 
     // then
     assertThat(authorizationRepository.get(deleted.id())).isEmpty();
-    assertThat(authorizationRepository.getAll()).containsExactly(kept);
+    assertThat(authorizationRepository.search(null, null, List.of())).containsExactly(kept);
   }
 
   @Test

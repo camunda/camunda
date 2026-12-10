@@ -206,9 +206,20 @@ final class InMemoryAccessStore {
       return Optional.ofNullable(authorizations.get(id));
     }
 
-    @Override
-    public List<AuthorizationDto> getAll() {
+    List<AuthorizationDto> getAll() {
       return List.copyOf(authorizations.values());
+    }
+
+    @Override
+    public List<AuthorizationDto> search(
+        final AuthorizationOwnerType ownerType,
+        final String ownerId,
+        final Collection<String> resourceIds) {
+      return authorizations.values().stream()
+          .filter(a -> ownerType == null || a.ownerType() == ownerType)
+          .filter(a -> ownerId == null || ownerId.equals(a.ownerId()))
+          .filter(a -> resourceIds.isEmpty() || resourceIds.contains(a.resourceId()))
+          .toList();
     }
 
     @Override
@@ -259,6 +270,13 @@ final class InMemoryAccessStore {
     @Override
     public void delete(final String id) {
       authorizations.remove(id);
+    }
+
+    @Override
+    public void deleteByOwner(final AuthorizationOwnerType ownerType, final String ownerId) {
+      authorizations
+          .values()
+          .removeIf(a -> a.ownerType() == ownerType && ownerId.equals(a.ownerId()));
     }
   }
 }

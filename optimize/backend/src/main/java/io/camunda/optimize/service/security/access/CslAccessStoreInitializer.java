@@ -27,12 +27,14 @@ import io.camunda.security.api.model.config.initialization.ConfiguredGroup;
 import io.camunda.security.api.model.config.initialization.ConfiguredRole;
 import io.camunda.security.api.model.config.initialization.InitializationConfiguration;
 import io.camunda.security.spring.CamundaSecurityLibraryProperties;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.SmartInitializingSingleton;
@@ -326,7 +328,8 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
   /**
    * Gives an initialized authorization an id derived from its owner and resource, so instances
    * starting at the same time on an empty store write the same document instead of one each, which
-   * a later revoke would only partly remove.
+   * a later revoke would only partly remove. The id is a UUID, so it is safe in a path whatever
+   * characters the owner id has, as the id of a group from a groups claim can.
    */
   static AuthorizationDto initializedAuthorization(
       final AuthorizationOwnerType ownerType,
@@ -335,7 +338,10 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
       final String resourceId,
       final Set<PermissionType> permissionTypes) {
     return new AuthorizationDto(
-        String.join(":", ownerType.name(), ownerId, resourceType.name(), resourceId),
+        UUID.nameUUIDFromBytes(
+                String.join(":", ownerType.name(), ownerId, resourceType.name(), resourceId)
+                    .getBytes(StandardCharsets.UTF_8))
+            .toString(),
         ownerType,
         ownerId,
         resourceType,

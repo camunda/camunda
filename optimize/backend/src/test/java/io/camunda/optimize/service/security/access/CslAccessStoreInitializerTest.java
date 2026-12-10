@@ -197,7 +197,7 @@ class CslAccessStoreInitializerTest {
     assertThat(authorizations.getAll())
         .extracting(AuthorizationDto::id)
         .containsExactlyInAnyOrder(
-            "ROLE:admin:COMPONENT:optimize", "ROLE:admin:COMPONENT:optimize-admin");
+            adminRoleGrantId("optimize"), adminRoleGrantId("optimize-admin"));
   }
 
   @Test
@@ -638,6 +638,16 @@ class CslAccessStoreInitializerTest {
 
     // when / then
     start();
+  }
+
+  private static String adminRoleGrantId(final String component) {
+    return CslAccessStoreInitializer.initializedAuthorization(
+            AuthorizationOwnerType.ROLE,
+            "admin",
+            AuthorizationResourceType.COMPONENT,
+            component,
+            Set.of())
+        .id();
   }
 
   private static AuthorizationDto adminGrantOnGroup(final String groupId) {

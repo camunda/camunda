@@ -28,6 +28,7 @@ import io.camunda.optimize.service.util.configuration.condition.OpenSearchCondit
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.PermissionType;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -68,8 +69,21 @@ public class AuthorizationRepositoryOS implements AuthorizationRepository {
   }
 
   @Override
-  public List<AuthorizationDto> getAll() {
-    return search(matchAll());
+  public List<AuthorizationDto> search(
+      final AuthorizationOwnerType ownerType,
+      final String ownerId,
+      final Collection<String> resourceIds) {
+    final List<Query> filters = new ArrayList<>();
+    if (ownerType != null) {
+      filters.add(term(OWNER_TYPE, ownerType.name()));
+    }
+    if (ownerId != null) {
+      filters.add(term(OWNER_ID, ownerId));
+    }
+    if (!resourceIds.isEmpty()) {
+      filters.add(stringTerms(RESOURCE_ID, resourceIds));
+    }
+    return search(and(filters));
   }
 
   @Override
@@ -174,5 +188,14 @@ public class AuthorizationRepositoryOS implements AuthorizationRepository {
     osClient.delete(
         new DeleteRequest.Builder().index(AUTHORIZATION_INDEX_NAME).id(id).refresh(Refresh.True),
         "Could not delete authorization " + id);
+  }
+
+  @Override
+  public void deleteByOwner(final AuthorizationOwnerType ownerType, final String ownerId) {
+    osClient.deleteByQuery(
+        and(term(OWNER_TYPE, ownerType.name()), term(OWNER_ID, ownerId)),
+        true,
+        true,
+        AUTHORIZATION_INDEX_NAME);
   }
 }

@@ -42,6 +42,7 @@ import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.PermissionType;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -57,14 +58,17 @@ import org.springframework.stereotype.Component;
 public class AuthorizationRepositoryES implements AuthorizationRepository {
 
   private final OptimizeElasticsearchClient esClient;
+  private final TaskRepositoryES taskRepositoryES;
   private final ConfigurationService configurationService;
   private final ObjectMapper objectMapper;
 
   public AuthorizationRepositoryES(
       final OptimizeElasticsearchClient esClient,
+      final TaskRepositoryES taskRepositoryES,
       final ConfigurationService configurationService,
       final ObjectMapper objectMapper) {
     this.esClient = esClient;
+    this.taskRepositoryES = taskRepositoryES;
     this.configurationService = configurationService;
     this.objectMapper = objectMapper;
   }
@@ -86,8 +90,21 @@ public class AuthorizationRepositoryES implements AuthorizationRepository {
   }
 
   @Override
-  public List<AuthorizationDto> getAll() {
-    return search(Query.of(q -> q.matchAll(m -> m)));
+  public List<AuthorizationDto> search(
+      final AuthorizationOwnerType ownerType,
+      final String ownerId,
+      final Collection<String> resourceIds) {
+    final List<Query> filters = new ArrayList<>();
+    if (ownerType != null) {
+      filters.add(term(OWNER_TYPE, ownerType.name()));
+    }
+    if (ownerId != null) {
+      filters.add(term(OWNER_ID, ownerId));
+    }
+    if (!resourceIds.isEmpty()) {
+      filters.add(stringTerms(RESOURCE_ID, resourceIds));
+    }
+    return search(and(filters.toArray(Query[]::new)));
   }
 
   @Override
@@ -232,5 +249,15 @@ public class AuthorizationRepositoryES implements AuthorizationRepository {
     } catch (final IOException e) {
       throw new OptimizeRuntimeException("Could not delete authorization " + id, e);
     }
+  }
+
+  @Override
+  public void deleteByOwner(final AuthorizationOwnerType ownerType, final String ownerId) {
+    taskRepositoryES.tryDeleteByQueryRequest(
+        and(term(OWNER_TYPE, ownerType.name()), term(OWNER_ID, ownerId)),
+        "authorizations of " + ownerType + " " + ownerId,
+        true,
+        true,
+        AUTHORIZATION_INDEX_NAME);
   }
 }
