@@ -21,6 +21,8 @@ import static io.camunda.zeebe.journal.file.SegmentedJournal.ASQN_IGNORE;
 import io.camunda.zeebe.journal.JournalReader;
 import io.camunda.zeebe.journal.JournalRecord;
 import java.util.NoSuchElementException;
+import java.util.function.IntConsumer;
+import org.jspecify.annotations.Nullable;
 
 class SegmentedJournalReader implements JournalReader {
 
@@ -31,6 +33,8 @@ class SegmentedJournalReader implements JournalReader {
   private SegmentReader currentReader;
   private final JournalMetrics metrics;
   private final boolean readsConcurrently;
+  private int readPacerChunkBytes;
+  private @Nullable IntConsumer readPacer;
 
   /**
    * The index a truncation deleted after, set by the truncating thread and applied by this reader's
@@ -239,6 +243,13 @@ class SegmentedJournalReader implements JournalReader {
     }
   }
 
+  @Override
+  public void setReadPacer(final int chunkSizeBytes, final @Nullable IntConsumer beforeChunkRead) {
+    readPacerChunkBytes = chunkSizeBytes;
+    readPacer = beforeChunkRead;
+    currentReader.setReadPacer(chunkSizeBytes, beforeChunkRead);
+  }
+
   /**
    * Returns the offset right after the record with {@code inclusiveEndIndex} in {@code segment}.
    * The segment's appended bytes are no shortcut: a concurrent append can advance them before the
@@ -377,5 +388,8 @@ class SegmentedJournalReader implements JournalReader {
     currentReader.close();
     currentSegment = nextSegment;
     currentReader = currentSegment.createReader();
+    if (readPacer != null) {
+      currentReader.setReadPacer(readPacerChunkBytes, readPacer);
+    }
   }
 }

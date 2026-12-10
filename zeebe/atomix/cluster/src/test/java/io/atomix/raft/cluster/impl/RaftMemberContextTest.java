@@ -19,11 +19,18 @@ import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.storage.log.IndexedRaftLogEntry;
 import io.atomix.raft.storage.log.RaftLog;
 import io.atomix.raft.storage.log.RaftLogReader;
+import io.atomix.raft.storage.log.entry.RaftLogEntry;
+import io.atomix.raft.storage.log.entry.SerializedApplicationEntry;
+import io.camunda.zeebe.journal.JournalMetaStore.InMemory;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import io.camunda.zeebe.snapshots.SnapshotChunkReader;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.File;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 final class RaftMemberContextTest {
 
@@ -373,6 +380,54 @@ final class RaftMemberContextTest {
 
     // then
     assertThat(context.hasAckedAppend()).isFalse();
+  }
+
+  @Test
+  void shouldInitializePassiveMemberReplicationLagFromFullJournalTail(@TempDir final File dir) {
+    // given - PASSIVE members replicate through RaftLogCommittedReader; reset() initializes lag
+    // from bytesUntilEnd() while acknowledgements subtract bytes from the full tail.
+    final var registry = new SimpleMeterRegistry();
+    final var data = ByteBuffer.allocate(Integer.BYTES).order(ByteOrder.LITTLE_ENDIAN).putInt(42);
+    try (final var log =
+        RaftLog.builder(registry)
+            .withDirectory(dir)
+            .withName("passive-lag")
+            .withMetaStore(new InMemory())
+            .build()) {
+      for (int i = 1; i <= 10; i++) {
+        log.append(new RaftLogEntry(1, new SerializedApplicationEntry(i, i, data.duplicate())));
+      }
+      log.setCommitIndex(4L);
+
+      final long fullTailBytes;
+      final long committedBytes;
+      try (final var uncommitted = log.openUncommittedReader();
+          final var committed = log.openCommittedReader()) {
+        uncommitted.reset();
+        fullTailBytes = uncommitted.bytesUntilEnd();
+        committed.reset();
+        committedBytes = committed.committedBytesUntilEnd();
+      }
+      assertThat(committedBytes).isGreaterThan(0L).isLessThan(fullTailBytes);
+
+      final var passiveMember =
+          new DefaultRaftMember(MemberId.from("2"), Type.PASSIVE, Instant.now());
+      final var context = new RaftMemberContext(passiveMember, mock(RaftClusterContext.class), 1);
+      context.openReplicationContext(log);
+
+      // when - reset at index 1 initializes lag via committed reader's bytesUntilEnd()
+      context.reset(1L);
+
+      // then - lag reflects full journal tail (including uncommitted entries) so acknowledging all
+      // committed entries leaves the uncommitted tail bytes rather than prematurely clamping to 0.
+      assertThat(context.getLogReplicationLag()).isEqualTo(fullTailBytes);
+      final long watermark = context.recordInFlightAppend(committedBytes);
+      context.acknowledgeInFlightAppends(watermark);
+      assertThat(context.getLogReplicationLag()).isEqualTo(fullTailBytes - committedBytes);
+      context.close();
+    } finally {
+      registry.close();
+    }
   }
 
   private RaftMemberContext newContext() {

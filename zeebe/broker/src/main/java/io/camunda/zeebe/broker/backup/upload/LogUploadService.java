@@ -1,0 +1,516 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.zeebe.broker.backup.upload;
+
+import io.camunda.zeebe.backup.common.BackupCompressor;
+import io.camunda.zeebe.backup.upload.LogUploadMetrics;
+import io.camunda.zeebe.backup.upload.LogUploader;
+import io.camunda.zeebe.backup.upload.LogUploader.UploadResult;
+import io.camunda.zeebe.backup.upload.OutageBackoff;
+import io.camunda.zeebe.backup.upload.UploadGapException;
+import io.camunda.zeebe.scheduler.Actor;
+import io.camunda.zeebe.scheduler.ScheduledTimer;
+import io.camunda.zeebe.scheduler.future.ActorFuture;
+import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Random;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.LongSupplier;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * One-shot leader actor driving periodic continuous log uploads and on-demand backup catch-up for a
+ * single partition.
+ *
+ * <p>Each upload run executes {@link LogUploader#uploadUpTo(long)} on its own virtual thread, so
+ * blocking journal reads and object-store network I/O never block actor threads, and an idle
+ * partition holds no thread at all. CPU-heavy zstd encoding is handed from that virtual thread to
+ * the physical tenant's {@link BackupCompressor}, which bounds it broker-wide on attributable
+ * platform threads. At most one run is active per partition: concurrent on-demand {@link
+ * #uploadUpTo(long)} requests queue and coalesce on the actor. Each periodic tick snapshots the
+ * partition's current commit index so sustained writes cannot starve on-demand requests.
+ *
+ * <p>On object-store failures, retries back off exponentially up to {@link
+ * OutageBackoff#DEFAULT_MAX_BACKOFF}, logging once on outage entry, once on initial gap detection,
+ * and once on recovery while updating {@link LogUploadMetrics}. On role step-down or shutdown,
+ * pending timers and queued requests are failed, the active run's thread is interrupted, and actor
+ * closure waits for actual worker exit (logging a warning if exit exceeds {@code drainTimeout})
+ * before closing {@code onClose}.
+ */
+public final class LogUploadService extends Actor {
+
+  public static final Duration DEFAULT_DRAIN_TIMEOUT = Duration.ofSeconds(10);
+
+  private static final Logger LOG = LoggerFactory.getLogger(LogUploadService.class);
+
+  private final int partitionId;
+  private final LogUploader uploader;
+  private final ThreadFactory workerThreads;
+  private final LogUploadMetrics metrics;
+  private final Duration logUploadInterval;
+  private final LongSupplier commitIndexSupplier;
+  private final OutageBackoff backoff;
+  private final Duration drainTimeout;
+  private final Random random;
+  private final AutoCloseable onClose;
+
+  private final AtomicBoolean closedOrClosing = new AtomicBoolean(false);
+  private final List<PendingOnDemand> pendingOnDemand = new ArrayList<>();
+  private @Nullable ActiveRun activeRun;
+  private @Nullable ScheduledTimer nextTickTimer;
+  private boolean periodicPending;
+  private boolean gapLogged;
+  private volatile boolean closing;
+
+  public LogUploadService(
+      final int partitionId,
+      final LogUploader uploader,
+      final LogUploadMetrics metrics,
+      final Duration logUploadInterval,
+      final LongSupplier commitIndexSupplier,
+      final AutoCloseable onClose) {
+    this(
+        partitionId,
+        uploader,
+        metrics,
+        logUploadInterval,
+        commitIndexSupplier,
+        OutageBackoff.DEFAULT_MAX_BACKOFF,
+        DEFAULT_DRAIN_TIMEOUT,
+        ThreadLocalRandom.current(),
+        onClose);
+  }
+
+  LogUploadService(
+      final int partitionId,
+      final LogUploader uploader,
+      final LogUploadMetrics metrics,
+      final Duration logUploadInterval,
+      final LongSupplier commitIndexSupplier,
+      final Duration maxBackoff,
+      final Duration drainTimeout,
+      final Random random,
+      final AutoCloseable onClose) {
+    super(buildActorName("LogUploader", partitionId));
+    this.partitionId = partitionId;
+    this.uploader = Objects.requireNonNull(uploader, "uploader");
+    workerThreads = Thread.ofVirtual().name("zeebe-log-upload-p" + partitionId + "-", 0).factory();
+    this.metrics = Objects.requireNonNull(metrics, "metrics");
+    this.logUploadInterval = Objects.requireNonNull(logUploadInterval, "logUploadInterval");
+    this.commitIndexSupplier = Objects.requireNonNull(commitIndexSupplier, "commitIndexSupplier");
+    backoff = new OutageBackoff(logUploadInterval, maxBackoff);
+    this.drainTimeout = Objects.requireNonNull(drainTimeout, "drainTimeout");
+    this.random = Objects.requireNonNull(random, "random");
+    this.onClose = Objects.requireNonNull(onClose, "onClose");
+  }
+
+  @Override
+  protected void onActorStarted() {
+    final Duration initialDelay = OutageBackoff.initialJitter(logUploadInterval, random);
+    LOG.debug(
+        "Started continuous log uploader for partition {} (interval={}, initialDelay={})",
+        partitionId,
+        logUploadInterval,
+        initialDelay);
+    scheduleNextTick(initialDelay);
+  }
+
+  @Override
+  protected void onActorCloseRequested() {
+    beginClosing();
+  }
+
+  @Override
+  protected void onActorClosing() {
+    beginClosing();
+    final ActiveRun running = activeRun;
+    if (running == null) {
+      closeResourceQuietly();
+      return;
+    }
+    final var slowDrainWarning =
+        CompletableFuture.runAsync(
+            () -> {
+              if (!running.workerExited().isDone()) {
+                LOG.warn(
+                    "In-flight log upload worker on partition {} still draining after {}; waiting for worker exit before closing resources",
+                    partitionId,
+                    drainTimeout);
+              }
+            },
+            CompletableFuture.delayedExecutor(drainTimeout.toMillis(), TimeUnit.MILLISECONDS));
+    actor.runOnCompletionBlockingCurrentPhase(
+        running.workerExited(),
+        (ignored, err) -> {
+          slowDrainWarning.cancel(false);
+          closeResourceQuietly();
+        });
+  }
+
+  /**
+   * Eagerly cancels pending timers, rejects new on-demand requests, and interrupts any in-flight
+   * upload worker when Raft signals an upcoming role transition, before formal teardown starts.
+   */
+  public void cancelInFlight() {
+    closedOrClosing.set(true);
+    try {
+      actor.run(this::beginClosing);
+    } catch (final RuntimeException ignored) {
+      // Actor already closed.
+    }
+  }
+
+  /**
+   * Triggers an on-demand catch-up upload through {@code targetIndex} (inclusive). Requests queue
+   * and coalesce on this actor so at most one upload runs per partition at a time.
+   */
+  public ActorFuture<UploadResult> uploadUpTo(final long targetIndex) {
+    final ActorFuture<UploadResult> result = new CompletableActorFuture<>();
+    if (closedOrClosing.get()) {
+      result.completeExceptionally(closingException());
+      return result;
+    }
+    final ActorFuture<Void> submitted;
+    try {
+      submitted =
+          actor.call(
+              () -> {
+                if (closing) {
+                  result.completeExceptionally(closingException());
+                  return;
+                }
+                pendingOnDemand.add(new PendingOnDemand(targetIndex, result));
+                maybeStartNextRun();
+              });
+    } catch (final RuntimeException e) {
+      result.completeExceptionally(e);
+      return result;
+    }
+    submitted.onComplete(
+        (ignored, err) -> {
+          if (err != null && !result.isDone()) {
+            result.completeExceptionally(err);
+          }
+        });
+    return result;
+  }
+
+  ActorFuture<Integer> pendingOnDemandCount() {
+    return actor.call(pendingOnDemand::size);
+  }
+
+  ActorFuture<Boolean> isGapLogged() {
+    return actor.call(() -> gapLogged);
+  }
+
+  ActorFuture<Boolean> isPeriodicPending() {
+    return actor.call(() -> periodicPending);
+  }
+
+  private void beginClosing() {
+    closedOrClosing.set(true);
+    closing = true;
+    periodicPending = false;
+    cancelNextTick();
+    failPendingOnDemand(closingException());
+    if (activeRun != null) {
+      activeRun.cancel();
+    }
+  }
+
+  private void scheduleNextTick(final Duration delay) {
+    if (closing) {
+      return;
+    }
+    cancelNextTick();
+    if (delay.isZero()) {
+      actor.submit(this::onPeriodicTimerFired);
+    } else {
+      nextTickTimer = actor.schedule(delay, this::onPeriodicTimerFired);
+    }
+  }
+
+  private void onPeriodicTimerFired() {
+    nextTickTimer = null;
+    if (closing) {
+      return;
+    }
+    periodicPending = true;
+    // Maintain a fixed tick cadence while healthy so long uploads trigger an immediate follow-up
+    // tick on completion instead of adding a full idle interval after completion.
+    if (!logUploadInterval.isZero() && backoff.consecutiveFailures() == 0) {
+      scheduleNextTick(logUploadInterval);
+    }
+    maybeStartNextRun();
+  }
+
+  private void maybeStartNextRun() {
+    if (closing || activeRun != null) {
+      return;
+    }
+    final boolean servingPeriodic = periodicPending;
+    final List<PendingOnDemand> attached = List.copyOf(pendingOnDemand);
+    if (!servingPeriodic && attached.isEmpty()) {
+      return;
+    }
+    pendingOnDemand.clear();
+    periodicPending = false;
+
+    long targetIndex = servingPeriodic ? Math.max(0L, commitIndexSupplier.getAsLong()) : 0L;
+    for (final PendingOnDemand req : attached) {
+      targetIndex = Math.max(targetIndex, req.targetIndex());
+    }
+
+    final var run = new ActiveRun(partitionId, targetIndex, servingPeriodic, attached);
+    activeRun = run;
+
+    try {
+      run.start(workerThreads, uploader);
+    } catch (final RuntimeException e) {
+      activeRun = null;
+      run.failImmediately(e);
+      if (servingPeriodic) {
+        handlePeriodicFailure(e);
+      }
+      return;
+    }
+    actor.runOnCompletion(run.workerExited(), (ignored, err) -> onRunCompleted(run));
+  }
+
+  private void onRunCompleted(final ActiveRun run) {
+    if (activeRun == run) {
+      activeRun = null;
+    }
+    if (closing) {
+      failPendingOnDemand(closingException());
+      return;
+    }
+    if (run.isPeriodic()) {
+      final Throwable err = run.failure();
+      if (err == null) {
+        handlePeriodicSuccess();
+      } else {
+        handlePeriodicFailure(err);
+      }
+    }
+    maybeStartNextRun();
+  }
+
+  private void handlePeriodicSuccess() {
+    final var outcome = backoff.onSuccess();
+    gapLogged = false;
+    metrics.setOutage(false);
+    if (outcome.recovered()) {
+      LOG.info(
+          "Backup log upload recovered on partition {} after {} consecutive failure(s)",
+          partitionId,
+          outcome.previousFailures());
+    }
+    if (nextTickTimer == null) {
+      scheduleNextTick(outcome.nextDelay());
+    }
+  }
+
+  private void handlePeriodicFailure(final Throwable cause) {
+    if (cause instanceof CancellationException && closing) {
+      return;
+    }
+    periodicPending = false;
+    cancelNextTick();
+    metrics.recordError();
+    metrics.setOutage(true);
+    final var outcome = backoff.onFailure();
+    if (cause instanceof UploadGapException) {
+      if (!gapLogged) {
+        gapLogged = true;
+        LOG.error(
+            "Unrecoverable backup log gap detected on partition {}; retrying in {} to recheck",
+            partitionId,
+            outcome.retryDelay(),
+            cause);
+      } else {
+        LOG.debug(
+            "Backup log gap still present on partition {} (attempt #{}, next check in {}): {}",
+            partitionId,
+            outcome.consecutiveFailures(),
+            outcome.retryDelay(),
+            cause.getMessage());
+      }
+    } else {
+      gapLogged = false;
+      if (outcome.outageStarted()) {
+        LOG.warn(
+            "Backup log upload failed on partition {}; entering outage backoff (first retry in {})",
+            partitionId,
+            outcome.retryDelay(),
+            cause);
+      } else {
+        LOG.debug(
+            "Backup log upload still failing on partition {} (failure #{}, next retry in {}): {}",
+            partitionId,
+            outcome.consecutiveFailures(),
+            outcome.retryDelay(),
+            cause.getMessage());
+      }
+    }
+    scheduleNextTick(outcome.retryDelay());
+  }
+
+  private void cancelNextTick() {
+    if (nextTickTimer != null) {
+      nextTickTimer.cancel();
+      nextTickTimer = null;
+    }
+  }
+
+  private void failPendingOnDemand(final Throwable cause) {
+    if (pendingOnDemand.isEmpty()) {
+      return;
+    }
+    final var pending = List.copyOf(pendingOnDemand);
+    pendingOnDemand.clear();
+    for (final PendingOnDemand req : pending) {
+      if (!req.future().isDone()) {
+        req.future().completeExceptionally(cause);
+      }
+    }
+  }
+
+  private IllegalStateException closingException() {
+    return closingException(partitionId);
+  }
+
+  private static IllegalStateException closingException(final int partitionId) {
+    return new IllegalStateException(
+        "LogUploadService for partition " + partitionId + " is closing");
+  }
+
+  private void closeResourceQuietly() {
+    try {
+      onClose.close();
+    } catch (final Exception e) {
+      LOG.warn("Failed to close log uploader resources on partition {}", partitionId, e);
+    }
+  }
+
+  private record PendingOnDemand(long targetIndex, ActorFuture<UploadResult> future) {}
+
+  /**
+   * One-shot upload run on its own virtual thread. {@link #cancel()} interrupts that thread, and
+   * {@link #workerExited()} completes only once the thread has left {@link
+   * LogUploader#uploadUpTo(long)}, after completing the attached callers.
+   */
+  private static final class ActiveRun {
+
+    private final int partitionId;
+    private final long targetIndex;
+    private final boolean periodic;
+    private final List<PendingOnDemand> callers;
+    private final CompletableActorFuture<Boolean> workerExited = new CompletableActorFuture<>();
+    private final Object stateLock = new Object();
+
+    private @Nullable Thread workerThread;
+    private boolean cancelled;
+    private volatile @Nullable UploadResult result;
+    private volatile @Nullable Throwable failure;
+
+    ActiveRun(
+        final int partitionId,
+        final long targetIndex,
+        final boolean periodic,
+        final List<PendingOnDemand> callers) {
+      this.partitionId = partitionId;
+      this.targetIndex = targetIndex;
+      this.periodic = periodic;
+      this.callers = callers;
+    }
+
+    void start(final ThreadFactory threads, final LogUploader logUploader) {
+      final Thread thread = threads.newThread(() -> execute(logUploader));
+      synchronized (stateLock) {
+        workerThread = thread;
+      }
+      thread.start();
+    }
+
+    void failImmediately(final Throwable cause) {
+      failure = cause;
+      completeCallers();
+      workerExited.complete(Boolean.TRUE);
+    }
+
+    private void execute(final LogUploader logUploader) {
+      try {
+        synchronized (stateLock) {
+          if (cancelled) {
+            throw new CancellationException("Log upload cancelled before start");
+          }
+        }
+        result = logUploader.uploadUpTo(targetIndex);
+      } catch (final Throwable t) {
+        failure = t;
+      } finally {
+        synchronized (stateLock) {
+          workerThread = null;
+        }
+        // Complete attached on-demand callers directly so shutdown never leaves callers pending
+        // even if the actor closes before the actor completion callback runs.
+        completeCallers();
+        workerExited.complete(Boolean.TRUE);
+      }
+    }
+
+    void cancel() {
+      synchronized (stateLock) {
+        cancelled = true;
+        if (workerThread != null) {
+          workerThread.interrupt();
+        }
+      }
+    }
+
+    void completeCallers() {
+      final Throwable err = failure;
+      final UploadResult res = result;
+      for (final PendingOnDemand req : callers) {
+        if (req.future().isDone()) {
+          continue;
+        }
+        if (err != null) {
+          req.future().completeExceptionally(err);
+        } else if (res != null) {
+          req.future().complete(res);
+        } else {
+          req.future().completeExceptionally(closingException(partitionId));
+        }
+      }
+    }
+
+    ActorFuture<Boolean> workerExited() {
+      return workerExited;
+    }
+
+    boolean isPeriodic() {
+      return periodic;
+    }
+
+    @Nullable Throwable failure() {
+      return failure;
+    }
+  }
+}

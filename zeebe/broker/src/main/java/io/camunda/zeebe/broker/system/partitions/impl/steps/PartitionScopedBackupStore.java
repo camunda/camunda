@@ -14,6 +14,8 @@ import io.camunda.zeebe.backup.api.BackupStatus;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ListOptions;
+import io.camunda.zeebe.backup.api.ObjectStore;
+import io.camunda.zeebe.backup.api.ObjectStoreLayer;
 import java.nio.file.Path;
 import java.util.Collection;
 import java.util.List;
@@ -123,10 +125,38 @@ final class PartitionScopedBackupStore implements BackupStore {
   }
 
   /**
+   * Returns the shared store's object store. Operations on it are synchronous and are not tracked;
+   * callers stop using it before this handle is closed.
+   *
+   * @throws IllegalStateException if this handle is closed
+   */
+  @Override
+  public ObjectStore objectStore() {
+    ensureOpen();
+    return delegate.objectStore();
+  }
+
+  /**
+   * Like {@link #objectStore()}, forwarding {@code innerLayer} so the shared store places it inside
+   * its own concurrency limiting.
+   */
+  @Override
+  public ObjectStore objectStore(final ObjectStoreLayer innerLayer) {
+    ensureOpen();
+    return delegate.objectStore(innerLayer);
+  }
+
+  /**
    * Rejects all later operations, without waiting for in-flight ones or closing the shared store.
    */
   void closeAdmission() {
     closed = true;
+  }
+
+  private void ensureOpen() {
+    if (closed) {
+      throw new IllegalStateException("Partition backup store handle is closed.");
+    }
   }
 
   private <T> CompletableFuture<T> admit(final Supplier<CompletableFuture<T>> operation) {

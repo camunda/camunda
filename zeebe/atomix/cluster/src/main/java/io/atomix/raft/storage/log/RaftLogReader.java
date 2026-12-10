@@ -15,6 +15,9 @@
  */
 package io.atomix.raft.storage.log;
 
+import java.util.function.IntConsumer;
+import org.jspecify.annotations.Nullable;
+
 public interface RaftLogReader extends java.util.Iterator<IndexedRaftLogEntry>, AutoCloseable {
 
   /**
@@ -54,6 +57,21 @@ public interface RaftLogReader extends java.util.Iterator<IndexedRaftLogEntry>, 
    * @return the bytes until the end of the log
    */
   long bytesUntilEnd();
+
+  /**
+   * Returns the total bytes of committed entries between the reader's current position and the
+   * current commit index, excluding any uncommitted tail entries.
+   */
+  default long committedBytesUntilEnd() {
+    return bytesUntilEnd();
+  }
+
+  /**
+   * Installs an optional pacer invoked in chunks of at most {@code chunkSizeBytes} immediately
+   * before reading record payload bytes from disk. Pass {@code null} to disable pacing.
+   */
+  default void setReadPacer(
+      final int chunkSizeBytes, final @Nullable IntConsumer beforeChunkRead) {}
 
   @Override
   void close();

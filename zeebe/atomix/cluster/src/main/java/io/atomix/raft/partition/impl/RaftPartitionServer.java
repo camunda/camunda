@@ -243,6 +243,11 @@ public class RaftPartitionServer implements HealthMonitorable {
     return server.getContext().getLog().openUncommittedReader();
   }
 
+  /** Returns the current committed Raft log index for this partition. */
+  public long getCommitIndex() {
+    return server.getContext().getLog().getCommitIndex();
+  }
+
   public void addRoleChangeListener(final RaftRoleChangeListener listener) {
     server.addRoleChangeListener(listener);
   }
