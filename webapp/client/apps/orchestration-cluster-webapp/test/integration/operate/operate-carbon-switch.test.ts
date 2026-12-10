@@ -12,13 +12,19 @@ import {
 	mockCurrentUserEndpoint,
 	mockLicenseEndpoint,
 	mockQueryDecisionDefinitionsEndpoint,
+	mockGetProcessDefinitionInstanceStatisticsEndpoint,
 	mockQueryDecisionInstancesEndpoint,
+	mockQueryProcessDefinitionsEndpoint,
+	mockQueryProcessInstancesEndpoint,
 	mockSystemConfigurationEndpoint,
 } from '#/shared-test-modules/mock-handlers';
 import {createCurrentUser} from '#/shared-test-modules/api-mocks/current-user';
 import {createLicense} from '#/shared-test-modules/api-mocks/license';
 import {createQueryDecisionDefinitionsResponse} from '#/shared-test-modules/api-mocks/decision-definitions';
 import {createQueryDecisionInstancesResponse} from '#/shared-test-modules/api-mocks/decision-instances';
+import {createQueryProcessDefinitionsResponse} from '#/shared-test-modules/api-mocks/process-definitions';
+import {createQueryProcessInstancesResponse} from '#/shared-test-modules/api-mocks/process-instances';
+import {createPaginatedResponse} from '#/shared-test-modules/api-mocks/shared';
 import {createSystemConfiguration} from '#/shared-test-modules/api-mocks/system-configuration';
 
 test.use({
@@ -37,6 +43,20 @@ test.use({
 			mockQueryDecisionInstancesEndpoint({
 				successResponse: HttpResponse.json(createQueryDecisionInstancesResponse()),
 			}),
+			mockQueryProcessDefinitionsEndpoint({
+				successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse()),
+			}),
+			mockGetProcessDefinitionInstanceStatisticsEndpoint({
+				successResponse: HttpResponse.json(
+					createPaginatedResponse({
+						items: [],
+						page: {totalItems: 0, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+					}),
+				),
+			}),
+			mockQueryProcessInstancesEndpoint({
+				successResponse: HttpResponse.json(createQueryProcessInstancesResponse()),
+			}),
 		],
 		{scope: 'test'},
 	],
@@ -53,6 +73,7 @@ test.describe('Operate Carbon default', () => {
 		await page.goto('/operate/decisions');
 
 		// then
+		await expect(page).toHaveTitle('Operate: Decision Instances');
 		await expect(page.locator(CARBON_CLASS_SELECTOR).first()).toBeAttached();
 		expect(new URL(page.url()).pathname).toBe('/operate/decisions');
 	});
@@ -64,6 +85,7 @@ test.describe('Operate Carbon default', () => {
 		await page.reload();
 
 		// then
+		await expect(page).toHaveTitle('Operate: Decision Instances');
 		await expect(page.locator(CARBON_CLASS_SELECTOR).first()).toBeAttached();
 		const url = new URL(page.url());
 		expect(url.pathname).toBe('/operate/decisions');
@@ -101,6 +123,7 @@ test.describe('Operate Carbon default', () => {
 		await page.reload();
 
 		// then
+		await expect(page).toHaveTitle('Operate: Process Instances');
 		await expect(page.locator(CARBON_CLASS_SELECTOR).first()).toBeAttached();
 		expect(new URL(page.url()).pathname).toBe('/operate/processes');
 	});
@@ -115,9 +138,28 @@ test.describe('Operate Carbon default', () => {
 		await newTab.goto(href ?? '/operate/processes');
 
 		// then
+		await expect(newTab).toHaveTitle('Operate: Process Instances');
 		await expect(newTab.locator(CARBON_CLASS_SELECTOR).first()).toBeAttached();
 		expect(new URL(newTab.url()).pathname).toBe('/operate/processes');
 		await newTab.close();
+	});
+
+	test('should apply the theme chosen in the user menu and keep it on reload', async ({page}) => {
+		// given
+		await page.goto('/operate/decisions');
+		await page.getByRole('button', {name: /User menu/}).click();
+
+		// when
+		await page.getByRole('radio', {name: 'Dark'}).click();
+
+		// then
+		await expect.poll(() => page.evaluate(() => document.documentElement.dataset['carbonTheme'])).toBe('g100');
+
+		// when
+		await page.reload();
+
+		// then
+		await expect.poll(() => page.evaluate(() => document.documentElement.dataset['carbonTheme'])).toBe('g100');
 	});
 });
 
