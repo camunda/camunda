@@ -45,10 +45,12 @@ const core = __importStar(__nccwpck_require__(93));
 const index_1 = __nccwpck_require__(596);
 const run_1 = __nccwpck_require__(913);
 const reader_1 = __nccwpck_require__(473);
+const writer_1 = __nccwpck_require__(649);
 /**
- * The `apply` entrypoint, dry-run only: compares the generator's plan with
- * what zcl labelled and writes the report to the job summary. Read-only
- * token; there is no code path here that writes to GitHub.
+ * The `apply` entrypoint. With dry-run=true (the default) it compares the
+ * generator's plan with what zcl labelled and writes the report to the job
+ * summary, read-only. With dry-run=false it adds the version:<tag> labels and
+ * writes apply-result.json; the step fails when any item could not be labelled.
  */
 async function run() {
     const [owner, repo] = (process.env.GITHUB_REPOSITORY ?? '').split('/');
@@ -56,13 +58,16 @@ async function run() {
         throw new Error(`GITHUB_REPOSITORY must be set to "owner/repo", got "${process.env.GITHUB_REPOSITORY ?? ''}".`);
     const token = core.getInput('token', { required: true });
     const inputDir = core.getInput('input-dir') || '.';
+    const dryRun = (0, index_1.parseDryRun)(core.getInput('dry-run'));
     const result = await (0, run_1.runApply)({
         inputDir,
-        dryRun: (0, index_1.parseDryRun)(core.getInput('dry-run')),
+        dryRun,
         generateOutcome: core.getInput('generate-outcome'),
+        repository: `${owner}/${repo}`,
     }, {
         labelled: (label) => (0, reader_1.fetchLabelledNumbers)(token, owner, repo, label),
         issueStates: (numbers) => (0, reader_1.fetchIssueStates)(token, owner, repo, numbers),
+        writer: dryRun ? undefined : (0, writer_1.githubLabelWriter)(token, owner, repo),
     });
     for (const warning of result.warnings)
         core.warning(warning);
@@ -70,6 +75,14 @@ async function run() {
     core.setOutput('compared', String(result.compared));
     if (result.divergence)
         (0, node_fs_1.writeFileSync)(`${inputDir}/apply-divergence.json`, JSON.stringify(result.divergence, null, 2));
+    if (result.written) {
+        (0, node_fs_1.writeFileSync)(`${inputDir}/apply-result.json`, JSON.stringify(result.written, null, 2));
+        core.setOutput('applied', String(result.written.applied.issues.length + result.written.applied.pullRequests.length));
+        core.setOutput('failed', String(result.written.failed.length));
+        if (result.written.failed.length > 0) {
+            core.setFailed(`${(0, index_1.plural)(result.written.failed.length, 'item')} could not be labelled ${result.written.label}; they are listed in the job summary and apply-result.json.`);
+        }
+    }
 }
 run().catch((err) => core.setFailed(err instanceof Error ? err.message : String(err)));
 
@@ -81,12 +94,13 @@ run().catch((err) => core.setFailed(err instanceof Error ? err.message : String(
 
 
 Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.DIVERGENCE_LIST_CAP = exports.SUPPORTED_SCHEMA_MAJOR = void 0;
+exports.APPLY_RESULT_SCHEMA_VERSION = exports.FAILED_LABEL_LIST_CAP = exports.plural = exports.DIVERGENCE_LIST_CAP = exports.SUPPORTED_SCHEMA_MAJOR = void 0;
 exports.parseGeneratorFiles = parseGeneratorFiles;
 exports.parseDryRun = parseDryRun;
 exports.planApply = planApply;
 exports.renderReport = renderReport;
 exports.renderDegradedReport = renderDegradedReport;
+exports.renderWriteReport = renderWriteReport;
 const gha_1 = __nccwpck_require__(93);
 /**
  * Dry-run `apply`: turns the generator's labels.json + comments.json and what
@@ -275,6 +289,7 @@ function describeState(state) {
     return state.stateReason === 'NOT_PLANNED' ? 'closed as not planned' : state.stateReason === 'DUPLICATE' ? 'closed as duplicate' : 'closed';
 }
 const plural = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
+exports.plural = plural;
 /** Markdown for the job summary. Everything interpolated is escaped: the
  *  version and the comment text come from files, not from this code. */
 function renderReport(plan) {
@@ -286,7 +301,7 @@ function renderReport(plan) {
     const lines = [`### Release-notes apply (dry run): ${version}`, ''];
     if (plan.baselineEmpty) {
         lines.push(`⚠ No issues carry ${label}, so there is nothing to compare with (the zcl label step may have failed). ` +
-            `Showing the generator's plan only: would label ${plural(labelledIssues, 'issue')} and ${labelledPullRequests} PRs.`, '');
+            `Showing the generator's plan only: would label ${(0, exports.plural)(labelledIssues, 'issue')} and ${labelledPullRequests} PRs.`, '');
     }
     else {
         lines.push(`Compared with the ${label} labels zcl applied. Nothing was written to GitHub.`, '', '| Issues | Count |', '|---|---|', `| Both agree | ${plan.issues.both.length} |`, `| Generator only (zcl missed) | ${plan.issues.generatorOnly.length} |`, `| zcl only (generator missed) | ${plan.issues.zclOnly.length} |`, '', `Pull requests: the generator plans ${plan.pullRequests.generator}, zcl labelled ${plan.pullRequests.zcl} ` +
@@ -299,7 +314,7 @@ function renderReport(plan) {
     }
     lines.push(...renderCommentComparison(plan));
     lines.push('#### Would do (nothing written)', '');
-    lines.push(`- Label ${plural(labelledIssues, 'issue')} and ${plural(labelledPullRequests, 'pull request')} with ${label}` +
+    lines.push(`- Label ${(0, exports.plural)(labelledIssues, 'issue')} and ${(0, exports.plural)(labelledPullRequests, 'pull request')} with ${label}` +
         ` (${countSkips(plan, 'label')} already carry it).`);
     lines.push(`- ${describeComments(plan)}`, '');
     const example = plan.operations.find((operation) => operation.type === 'create-comment');
@@ -323,7 +338,7 @@ function renderCommentComparison(plan) {
     ];
     const unreadable = countSkips(plan, 'comment', 'issue state unknown');
     if (unreadable > 0) {
-        lines.push(`⚠ The state of ${plural(unreadable, 'issue')} could not be read, so this comparison is incomplete.`, '');
+        lines.push(`⚠ The state of ${(0, exports.plural)(unreadable, 'issue')} could not be read, so this comparison is incomplete.`, '');
     }
     else if (both.length + legacyOnly.length === 0) {
         lines.push('The legacy script runs weekly, so at release time it has usually not commented yet; compare again after its next run.', '');
@@ -365,8 +380,49 @@ function describeComments(plan) {
     const skipped = COMMENT_SKIP_REASONS.map((reason) => [countSkips(plan, 'comment', reason), reason])
         .filter(([count]) => count > 0)
         .map(([count, reason]) => `${count} ${reason.replace(/^issue /, '')}`);
-    return (`Comment on ${plural(comments.length, 'issue')}: ${closing} "Released in" and ${comments.length - closing} "Partially delivered".` +
+    return (`Comment on ${(0, exports.plural)(comments.length, 'issue')}: ${closing} "Released in" and ${comments.length - closing} "Partially delivered".` +
         (skipped.length > 0 ? ` Skipped issues: ${skipped.join(', ')}.` : ''));
+}
+/** Failed items listed in a real apply's summary; apply-result.json holds them all. */
+exports.FAILED_LABEL_LIST_CAP = 100;
+/** Version of apply-result.json, the record of what a real apply wrote. */
+exports.APPLY_RESULT_SCHEMA_VERSION = '1.0.0';
+/** Markdown for the job summary of a real apply. Failures are listed so they
+ *  can be found and retried; the rest are counts. With `repository`
+ *  ("owner/repo") each failed number links to its issue or pull request. */
+function renderWriteReport(result, repository) {
+    const label = inlineCode(result.label);
+    const applied = result.applied.issues.length + result.applied.pullRequests.length;
+    const already = result.alreadyLabelled.issues.length + result.alreadyLabelled.pullRequests.length;
+    const lines = [
+        `### Release-notes apply: ${(0, gha_1.escapeHtml)(result.version)}`,
+        '',
+        `Added ${label} to ${(0, exports.plural)(result.applied.issues.length, 'issue')} and ${(0, exports.plural)(result.applied.pullRequests.length, 'pull request')}` +
+            `${result.labelCreated ? ' (label created)' : ''}` +
+            (result.existingLabelsRead
+                ? `. ${already} already carried it. ${result.failed.length} failed.`
+                : `; the existing labels could not be read, so some of them may already have carried it. ${result.failed.length} failed.`),
+        '',
+        'Comments are not posted here; the weekly release-comments workflow still posts them.',
+        '',
+        ...result.warnings.flatMap((warning) => [`⚠ ${(0, gha_1.escapeHtml)(warning)}`, '']),
+        ...(result.throttling.retries > 0
+            ? [`${result.throttling.retries} ${result.throttling.retries === 1 ? 'retry' : 'retries'} after rate limits or transient errors, with ${result.throttling.waitedSeconds} s of waiting in total.`, '']
+            : []),
+    ];
+    if (result.failed.length > 0) {
+        const shown = result.failed.slice(0, exports.FAILED_LABEL_LIST_CAP);
+        const reference = (failure) => repository ? `[#${failure.number}](https://github.com/${repository}/${failure.target === 'issue' ? 'issues' : 'pull'}/${failure.number})` : `#${failure.number}`;
+        lines.push(`#### Not labelled (${result.failed.length}): these do not carry ${label}`, '', 'A re-run labels only what is still missing.', '', ...shown.map((failure) => `- ${reference(failure)} (${failure.target === 'issue' ? 'issue' : 'pull request'}) · ${(0, gha_1.escapeHtml)(failure.error)}`));
+        if (result.failed.length > shown.length)
+            lines.push(`- +${result.failed.length - shown.length} more, see apply-result.json in the run artifacts`);
+        lines.push('');
+    }
+    // An empty labels.json is already one of the warnings above, so it gets no line of its own here.
+    if (applied + already + result.failed.length > 0 && applied === 0 && result.failed.length === 0) {
+        lines.push('Nothing to add: a re-run, or every item already carried the label.', '');
+    }
+    return lines.join('\n');
 }
 /** A fence longer than any backtick run inside, so the content cannot close it. */
 function fence(content) {
@@ -511,7 +567,7 @@ const node_path_1 = __nccwpck_require__(760);
 const index_1 = __nccwpck_require__(596);
 async function runApply(inputs, deps) {
     if (!inputs.dryRun)
-        throw new Error('Real apply is not implemented yet; run with dry-run=true.');
+        return runWrite(inputs, deps);
     if (inputs.generateOutcome !== '' && inputs.generateOutcome !== 'success') {
         return skipped(`the generate step outcome was ${inputs.generateOutcome}, so there are no files to compare.`);
     }
@@ -543,6 +599,85 @@ async function runApply(inputs, deps) {
     }
     return { markdown: (0, index_1.renderReport)(plan), compared: !plan.baselineEmpty, divergence: plan, warnings };
 }
+/**
+ * Real apply: adds `version:<version>` to every issue and pull request in
+ * labels.json that does not carry it yet, so a re-run adds nothing. Labels
+ * only; comments.json is left to the weekly release-comments workflow.
+ * Unlike the dry run, unusable input throws: a write that silently did
+ * nothing would read as done. A failed item is recorded and the rest go on.
+ */
+async function runWrite(inputs, deps) {
+    if (!deps.writer)
+        throw new Error('dry-run=false needs a writer; none was provided.');
+    if (inputs.generateOutcome !== '' && inputs.generateOutcome !== 'success') {
+        throw new Error(`The generate step outcome was ${inputs.generateOutcome}, so there is nothing to apply.`);
+    }
+    const files = (0, index_1.parseGeneratorFiles)({
+        labels: readInput(inputs.inputDir, 'labels.json'),
+        comments: readInput(inputs.inputDir, 'comments.json'),
+    });
+    const label = `version:${files.labels.version}`;
+    const warnings = [];
+    if (files.labels.issues.length + files.labels.pullRequests.length === 0) {
+        warnings.push(`labels.json lists no issues or pull requests, so nothing is labelled ${label}. A release with no delivered work is unexpected: check the generate step.`);
+    }
+    let labelled;
+    let existingLabelsRead = true;
+    try {
+        labelled = await deps.labelled(label);
+    }
+    catch (error) {
+        existingLabelsRead = false;
+        // Adding a label an item already carries is a no-op, so labelling everything is safe.
+        warnings.push(`Could not read which items already carry ${label}, so every item is labelled: ${message(error)}`);
+        labelled = { issues: new Set(), pullRequests: new Set() };
+    }
+    const plan = (0, index_1.planApply)(files, { zclIssues: labelled.issues, zclPullRequests: labelled.pullRequests, issueFacts: new Map() });
+    const toAdd = plan.operations.flatMap((operation) => (operation.type === 'add-label' ? [operation] : []));
+    let labelCreated = false;
+    if (toAdd.length > 0) {
+        try {
+            labelCreated = await deps.writer.ensureLabel(label);
+        }
+        catch (error) {
+            // Adding a missing label to an issue creates it, so this is not fatal on its own.
+            warnings.push(`Could not make sure ${label} exists: ${message(error)}`);
+        }
+    }
+    const applied = { issues: [], pullRequests: [] };
+    const failed = [];
+    for (const operation of toAdd) {
+        try {
+            await deps.writer.addLabel(operation.number, label);
+            (operation.target === 'issue' ? applied.issues : applied.pullRequests).push(operation.number);
+        }
+        catch (error) {
+            failed.push({ target: operation.target, number: operation.number, error: message(error) });
+        }
+    }
+    const written = {
+        schemaVersion: index_1.APPLY_RESULT_SCHEMA_VERSION,
+        version: files.labels.version,
+        label,
+        labelCreated,
+        applied,
+        alreadyLabelled: {
+            issues: files.labels.issues.filter((number) => labelled.issues.has(number)),
+            pullRequests: files.labels.pullRequests.filter((number) => labelled.pullRequests.has(number)),
+        },
+        failed,
+        existingLabelsRead,
+        throttling: throttling(deps.writer.stats?.()),
+        warnings: [...warnings],
+    };
+    // A failed item is reported once, by the entrypoint's setFailed, not also as a warning.
+    return { markdown: (0, index_1.renderWriteReport)(written, inputs.repository), compared: false, written, warnings };
+}
+const throttling = (stats) => ({
+    retries: stats?.retries ?? 0,
+    waitedSeconds: Math.round((stats?.waitedMs ?? 0) / 1000),
+});
+const message = (error) => (error instanceof Error ? error.message : String(error));
 function skipped(reason) {
     return { markdown: (0, index_1.renderDegradedReport)(reason), compared: false, warnings: [`Apply dry run skipped: ${reason}`] };
 }
@@ -561,6 +696,107 @@ function readOptionalInput(directory, name) {
     }
     catch {
         return undefined;
+    }
+}
+
+
+/***/ }),
+
+/***/ 649:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.WRITE_WAIT_BUDGET_MS = exports.WRITE_RATE_LIMIT_MIN_WAIT_MS = exports.WRITE_INTERVAL_MS = exports.VERSION_LABEL_COLOR = void 0;
+exports.githubLabelWriter = githubLabelWriter;
+const github_1 = __nccwpck_require__(631);
+/** The colour every existing `version:` label carries, so a label this action
+ *  creates looks like the ones zcl created. */
+exports.VERSION_LABEL_COLOR = '8e8e8e';
+/** GitHub's guidance for content-creating requests: about a second apart, and at
+ *  least a minute after a secondary rate limit that names no `retry-after`. */
+exports.WRITE_INTERVAL_MS = 1_000;
+exports.WRITE_RATE_LIMIT_MIN_WAIT_MS = 60_000;
+/** The most a writer waits before retries, in total. A wait that would pass it is
+ *  refused: that item and every later write fail as "Not attempted", without a
+ *  request, so a throttled run ends well inside the job's timeout and nothing is
+ *  sent early while GitHub still limits us. */
+exports.WRITE_WAIT_BUDGET_MS = 8 * 60_000;
+/** Retries (secondary rate limit, 429, 5xx) are `fetchWithRetry`'s, with the
+ *  one-minute floor and the full named `retry-after` for writes, within the
+ *  hard wait budget. Calls are made one at a time by the caller and
+ *  paced a second apart here: the secondary rate limit fires on bursts of
+ *  writes, and a patch labels tens of items, not thousands. */
+function githubLabelWriter(token, owner, repo, sleepImpl = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now = Date.now) {
+    const base = (0, github_1.repoApiUrl)(owner, repo);
+    let retries = 0;
+    let waitedMs = 0;
+    let exhausted = false;
+    let lastWrite;
+    const budget = `${exports.WRITE_WAIT_BUDGET_MS / 60_000}-minute wait budget`;
+    const backoff = async (ms) => {
+        if (waitedMs + ms > exports.WRITE_WAIT_BUDGET_MS) {
+            exhausted = true;
+            throw new Error(`Not attempted: GitHub asked to wait ${Math.round(ms / 1000)} s more after ${Math.round(waitedMs / 1000)} s already waited on rate limits and transient errors, past the ${budget}.`);
+        }
+        retries++;
+        waitedMs += ms;
+        await sleepImpl(ms);
+    };
+    const write = async (url, body) => {
+        if (exhausted) {
+            throw new Error(`Not attempted: the ${budget} for rate limits and transient errors is used up (${Math.round(waitedMs / 1000)} s waited).`);
+        }
+        if (lastWrite !== undefined) {
+            const gap = exports.WRITE_INTERVAL_MS - (now() - lastWrite);
+            if (gap > 0)
+                await sleepImpl(gap);
+        }
+        try {
+            return await (0, github_1.fetchWithRetry)(url, 
+            // A followed redirect turns the POST into a GET that "succeeds" without writing.
+            { method: 'POST', headers: (0, github_1.githubHeaders)(token, { json: true }), body: JSON.stringify(body), redirect: 'manual' }, backoff, { minRateLimitWaitMs: exports.WRITE_RATE_LIMIT_MIN_WAIT_MS, retryAfterCapMs: Number.POSITIVE_INFINITY });
+        }
+        finally {
+            lastWrite = now();
+        }
+    };
+    return {
+        stats: () => ({ retries, waitedMs }),
+        async ensureLabel(label) {
+            const existing = await (0, github_1.fetchWithRetry)(`${base}/labels/${encodeURIComponent(label)}`, { headers: (0, github_1.githubHeaders)(token) }, backoff);
+            await release(existing);
+            if (existing.ok)
+                return false;
+            if (existing.status !== 404)
+                throw new Error(`GitHub API HTTP ${existing.status} reading label ${label}.`);
+            const created = await write(`${base}/labels`, { name: label, color: exports.VERSION_LABEL_COLOR });
+            await release(created);
+            if (created.ok)
+                return true;
+            // 422 is "already_exists": a concurrent run, or a retried create that had landed.
+            if (created.status === 422)
+                return false;
+            throw new Error(`GitHub API HTTP ${created.status} creating label ${label}.`);
+        },
+        async addLabel(number, label) {
+            const res = await write(`${base}/issues/${number}/labels`, { labels: [label] });
+            await release(res);
+            if (res.status >= 300 && res.status < 400) {
+                throw new Error(`GitHub API HTTP ${res.status} (redirect, not followed; the item may have been transferred) adding ${label} to #${number}.`);
+            }
+            if (!res.ok)
+                throw new Error(`GitHub API HTTP ${res.status} adding ${label} to #${number}.`);
+        },
+    };
+}
+/** None of these bodies is read; cancelling one frees its connection for the next write. */
+async function release(res) {
+    try {
+        await res.body?.cancel();
+    }
+    catch {
+        // Already consumed or closed: nothing left to free.
     }
 }
 
@@ -697,17 +933,19 @@ async function retryableStatus(res) {
         return false;
     }
 }
-/** The server's own wait, when it names one, else exponential backoff. */
-function backoffMs(res, attempt) {
+/** The server's own wait, when it names one (capped at `retryAfterCapMs`), else
+ *  exponential backoff. */
+function backoffMs(res, attempt, retryAfterCapMs = MAX_RETRY_AFTER_MS) {
     const header = res?.headers.get('retry-after') ?? null;
     const seconds = header === null ? NaN : Number(header);
     if (Number.isFinite(seconds) && seconds >= 0)
-        return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
+        return Math.min(seconds * 1000, retryAfterCapMs);
     return 2 ** attempt * 1000;
 }
 /** `fetch` with backoff on a throttled or transient failure. Never retries a
- *  non-throttle failure (bare 403, 404) — the caller sees those immediately. */
-async function fetchWithRetry(url, init, sleepImpl = (ms) => new Promise((resolve) => setTimeout(resolve, ms))) {
+ *  non-throttle failure (bare 403, 404) — the caller sees those immediately.
+ *  A `sleepImpl` that throws ends the retries with its error. */
+async function fetchWithRetry(url, init, sleepImpl = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), { minRateLimitWaitMs = 0, retryAfterCapMs = MAX_RETRY_AFTER_MS } = {}) {
     for (let attempt = 0;; attempt++) {
         let res;
         try {
@@ -728,7 +966,9 @@ async function fetchWithRetry(url, init, sleepImpl = (ms) => new Promise((resolv
         if (attempt >= exports.MAX_RETRIES - 1) {
             throw new Error(`GitHub API kept returning HTTP ${res.status} past ${exports.MAX_RETRIES} attempts (${url}).`);
         }
-        await sleepImpl(backoffMs(res, attempt));
+        const unnamedRateLimit = (res.status === 403 || res.status === 429) && res.headers.get('retry-after') === null;
+        const wait = backoffMs(res, attempt, retryAfterCapMs);
+        await sleepImpl(unnamedRateLimit ? Math.max(wait, minRateLimitWaitMs) : wait);
     }
 }
 /** `fetchWithRetry` plus the body read — a truncated/empty body is retried
@@ -750,9 +990,11 @@ async function fetchJsonWithRetry(url, init, sleepImpl = (ms) => new Promise((re
         }
     }
 }
-/** Auth + content-negotiation headers for the plain `GITHUB_TOKEN` every
- *  caller passes in — never a privileged token (this action resolves from
- *  the PR head on `pull_request`). Pass `json: true` for a JSON body. */
+/** Auth + content-negotiation headers for the token the caller passes in.
+ *  The gate and the generator pass the plain `GITHUB_TOKEN` and must never get
+ *  a privileged one (the gate resolves from the PR head on `pull_request`);
+ *  only a real apply, run from the release workflow, gets a token that can
+ *  write labels. Pass `json: true` for a JSON body. */
 function githubHeaders(token, opts = {}) {
     const headers = {
         authorization: `Bearer ${token}`,

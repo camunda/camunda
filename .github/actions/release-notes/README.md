@@ -2,7 +2,7 @@
 
 Shared tooling for the release-notes pipeline (epic
 [#53605](https://github.com/camunda/camunda/issues/53605)). One TypeScript
-package with two entrypoints that import **one** reference parser:
+package; its first two entrypoints import **one** reference parser:
 
 - `lint/` — the **PR-gate** ([#53593](https://github.com/camunda/camunda/issues/53593)):
   validates that a PR links a tracked issue (or opts out) and lints its title;
@@ -12,6 +12,10 @@ package with two entrypoints that import **one** reference parser:
   from the PRs shipped in a release range. Documented in full in
   **[GENERATOR.md](GENERATOR.md)** — read that one when a release job fails, or when
   a release's notes are missing something or carry something they should not.
+- `apply/` — reads the generator's `labels.json`. As a dry run it compares the
+  planned `version:<tag>` labels with the ones already applied; with
+  `dry-run=false` it adds the missing labels. Documented in
+  [GENERATOR.md § The apply dry run](GENERATOR.md#the-apply-dry-run).
 
 The rest of this file is about the gate.
 
