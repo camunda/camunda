@@ -170,6 +170,7 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
     submitted.onComplete(
         (ignored, err) -> {
           if (err != null) {
+            metrics.close();
             closeQuietly(objectStore);
             installed.completeExceptionally(err);
           } else {

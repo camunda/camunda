@@ -120,6 +120,34 @@ final class LogUploadServiceTest {
   }
 
   @Test
+  void shouldLetReplacingServiceReportItsOwnMetricsOnTheSameRegistry() {
+    // given - a service of a previous leadership reported an outage
+    final var registry = new SimpleMeterRegistry();
+    final var previousMetrics = new LogUploadMetrics(registry, InstantSource.system());
+    previousMetrics.setOutage(true);
+    final var previous =
+        new LogUploadService(
+            1,
+            stubUploader(UploadResult.UpToDate::new),
+            previousMetrics,
+            Duration.ofHours(1),
+            () -> 1L,
+            interval -> interval,
+            () -> {});
+    scheduler.submitActor(previous).join();
+    previous.closeAsync().join(5, TimeUnit.SECONDS);
+
+    // when - the service of the next leadership registers its metrics on the same registry
+    final var nextMetrics = new LogUploadMetrics(registry, InstantSource.system());
+    nextMetrics.setOutage(false);
+    nextMetrics.recordLag(42L, 42L);
+
+    // then
+    assertThat(registry.get("zeebe.backup.log.upload.outage").gauge().value()).isZero();
+    assertThat(registry.get("zeebe.backup.log.upload.lag.bytes").gauge().value()).isEqualTo(42.0);
+  }
+
+  @Test
   void shouldInterruptAndAwaitActualWorkerExitBeforeClosingResources() throws Exception {
     // given
     final var started = new CountDownLatch(1);

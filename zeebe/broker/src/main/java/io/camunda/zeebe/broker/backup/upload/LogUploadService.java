@@ -472,6 +472,8 @@ public final class LogUploadService extends Actor {
   }
 
   private void closeResourceQuietly() {
+    // Removes this leadership's meters, so the next leadership's service can register its own.
+    metrics.close();
     try {
       onClose.close();
     } catch (final Exception e) {
