@@ -139,4 +139,63 @@ final class CheckpointBackupConfirmedApplierTest {
     verify(metadataState)
         .addBackupCheckpoint(2L, 500L, 1_000L, CheckpointType.SCHEDULED_BACKUP, 400L, false);
   }
+
+  @Test
+  void shouldStartNewRangeWhenGapWasVerifiedEvenIfFirstLogPositionIsAdjacent() {
+    // given - the log was verified to miss entries after the latest backup, although the first
+    // log position directly follows its checkpoint position
+    final var checkpointState = mock(CheckpointState.class);
+    final var metadataState = mock(DbCheckpointMetadataState.class);
+    final var rangeState = mock(DbBackupRangeState.class);
+    when(checkpointState.getLatestBackupId()).thenReturn(1L);
+    when(checkpointState.getLatestBackupPosition()).thenReturn(100L);
+    when(rangeState.findRangeContaining(1L)).thenReturn(Optional.of(new BackupRange(1L, 1L)));
+
+    final var applier =
+        new CheckpointBackupConfirmedApplier(checkpointState, metadataState, rangeState, true);
+    final var record =
+        new CheckpointRecord()
+            .setCheckpointId(2L)
+            .setCheckpointPosition(500L)
+            .setCheckpointType(CheckpointType.SCHEDULED_BACKUP)
+            .setFirstLogPosition(101L)
+            .setContiguousWithBackupPosition(CheckpointRecord.NOT_CONTIGUOUS);
+
+    // when
+    applier.apply(record, 1_000L, CheckpointBackupConfirmedApplier.CONTIGUOUS_RECORD_VERSION);
+
+    // then - the verified gap wins over the adjacent boundary
+    verify(rangeState).startNewRange(2L);
+    verify(rangeState, never()).updateRangeEnd(anyLong(), anyLong());
+    verify(metadataState)
+        .addBackupCheckpoint(2L, 500L, 1_000L, CheckpointType.SCHEDULED_BACKUP, 101L, false);
+  }
+
+  @Test
+  void shouldExtendRangeOnLegacyVersion1ReplayWhenFirstLogPositionIsAdjacent() {
+    // given - a legacy confirmation without recorded continuity
+    final var checkpointState = mock(CheckpointState.class);
+    final var metadataState = mock(DbCheckpointMetadataState.class);
+    final var rangeState = mock(DbBackupRangeState.class);
+    when(checkpointState.getLatestBackupId()).thenReturn(1L);
+    when(checkpointState.getLatestBackupPosition()).thenReturn(100L);
+    when(rangeState.findRangeContaining(1L)).thenReturn(Optional.of(new BackupRange(1L, 1L)));
+
+    final var applier =
+        new CheckpointBackupConfirmedApplier(checkpointState, metadataState, rangeState, true);
+    final var record =
+        new CheckpointRecord()
+            .setCheckpointId(2L)
+            .setCheckpointPosition(500L)
+            .setCheckpointType(CheckpointType.SCHEDULED_BACKUP)
+            .setFirstLogPosition(101L);
+
+    // when
+    applier.apply(record, 1_000L, 1);
+
+    // then - the adjacent boundary extends the range as it always did
+    assertThat(record.getContiguousWithBackupPosition()).isEqualTo(-1L);
+    verify(rangeState).updateRangeEnd(1L, 2L);
+    verify(rangeState, never()).startNewRange(anyLong());
+  }
 }

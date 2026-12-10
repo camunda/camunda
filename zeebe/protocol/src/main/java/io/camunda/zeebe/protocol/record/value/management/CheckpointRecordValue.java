@@ -50,8 +50,8 @@ public interface CheckpointRecordValue extends RecordValue {
   /**
    * @return the checkpoint position of the previous confirmed backup that this backup's uploaded
    *     log was verified to continue without a gap, even when {@link #getFirstLogPosition()}
-   *     reflects a newer snapshot boundary; {@code -1} for legacy records or when continuity was
-   *     not verified
+   *     reflects a newer snapshot boundary; {@code 0} when the log was verified not to continue the
+   *     previous backup; {@code -1} for legacy records or when continuity was not verified
    */
   @Value.Default
   default long getContiguousWithBackupPosition() {
