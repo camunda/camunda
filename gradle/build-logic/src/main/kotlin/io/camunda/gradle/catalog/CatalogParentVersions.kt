@@ -32,6 +32,7 @@ internal fun VersionCatalogBuilder.catalogParentVersions(
   version("parent-json-smart", pomVersion("version.json-smart"))
   version("parent-jsr305", pomVersion("version.jsr305"))
   version("parent-keycloak-container", pomVersion("version.keycloak.container"))
+  version("parent-lowkey-vault-container", pomVersion("version.lowkey-vault.container"))
   version("parent-lz4", pomVersion("version.lz4"))
   version("parent-model", pomVersion("version.model"))
   version(

@@ -202,6 +202,10 @@
          dependencyManagement for why this is pinned at all. -->
     <version.google-http-client>2.2.0</version.google-http-client>
     <version.azure-sdk>1.3.10</version.azure-sdk>
+    <!-- Key Vault emulator for the Azure secret store tests. The -ubi10-minimal variant is
+         published for amd64 and arm64; the plain version tag is amd64 only. -->
+    <!-- renovate: datasource=docker depName=nagyesta/lowkey-vault -->
+    <version.lowkey-vault.container>7.4.30-ubi10-minimal@sha256:360f25173aaa0da6bb2417a69a107af1a733c5bb6c67f9b74f3fda65331f0240</version.lowkey-vault.container>
     <version.awssdk>2.60.0</version.awssdk>
     <version.toxiproxy>2.1.11</version.toxiproxy>
     <version.validation-api>3.1.1</version.validation-api>
