@@ -974,9 +974,21 @@ public class PartitionRestoreService {
       return restoredThroughIndex;
     }
 
-    /** The checkpoint positions of every backup of the run but the last, in order. */
+    /**
+     * The checkpoint positions of the run's backups that its log continues past, in order: those of
+     * every backup but the last, and the last one's if the run continues past it up to a marker. A
+     * legacy backup the run continues is not among them, as the restored journal already ends at
+     * its checkpoint.
+     */
     private List<Long> checkpoints() {
-      return checkpoints;
+      final var lastDescriptor = lastBackup.descriptor();
+      if (lastDescriptor.historyId().isEmpty()
+          || untilPosition <= lastDescriptor.checkpointPosition()) {
+        return checkpoints;
+      }
+      final var continuedPast = new ArrayList<>(checkpoints);
+      continuedPast.add(lastDescriptor.checkpointPosition());
+      return continuedPast;
     }
 
     private String describeBackups() {
@@ -989,8 +1001,9 @@ public class PartitionRestoreService {
   /**
    * Appends streamed entries to the restored journal, each at the index it has in the log, and
    * checks that the first record is at {@code expectedFirstPosition}, unless it is negative. Each
-   * of {@code checkpoints}, the positions where one backup of the run ends and the next begins,
-   * must be the last record of an entry, and the next record must directly follow it.
+   * of {@code checkpoints}, the positions where one backup of the run ends and the next backup or
+   * the log up to a marker after it begins, must be the last record of an entry, and the next
+   * record must directly follow it.
    */
   private static final class StreamedEntryAppender implements Consumer<BackupSegmentEntryView> {
     private final Journal journal;

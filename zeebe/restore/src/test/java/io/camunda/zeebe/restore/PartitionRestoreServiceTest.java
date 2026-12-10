@@ -1166,6 +1166,51 @@ class PartitionRestoreServiceTest {
     }
 
     @Test
+    void shouldRestoreFromTheLastStreamingBackupUpToAMarkerAfterIt() throws Exception {
+      // given
+      appendRecords(1, 10);
+      uploadLog(1, 10);
+      saveStreamingBackup(1, 4, Optional.empty());
+      saveStreamingBackup(2, 6, Optional.empty());
+
+      // when
+      restoreService.restore(restoreUpTo(9, 1L, 2L), BackupValidator.none());
+
+      // then
+      assertThat(restoredRecords()).containsExactlyElementsOf(sourceRecords(1, 9));
+    }
+
+    @Test
+    void shouldRejectCheckpointOfTheLastBackupInsideBatchWhenRestoringPastIt() throws Exception {
+      // given - backup 1's checkpoint record shares its entry with the next record
+      appendRecords(1, 3);
+      appendBatch(4, 2);
+      appendRecords(6, 8);
+      uploadLog(1, 7);
+      saveStreamingBackup(1, 4, Optional.empty());
+
+      // when - then
+      assertThatThrownBy(() -> restoreService.restore(restoreUpTo(7, 1L), BackupValidator.none()))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining(
+              "Expected the checkpoint record at position 4 to end an entry, but entry 4 holds positions 4 to 5");
+    }
+
+    @Test
+    void shouldRejectSkippedCheckpointOfTheLastBackupWhenRestoringPastIt() throws Exception {
+      // given - the log starts after backup 1's checkpoint
+      appendRecords(5, 9);
+      uploadLog(1, 5);
+      saveStreamingBackup(1, 4, Optional.empty());
+
+      // when - then
+      assertThatThrownBy(() -> restoreService.restore(restoreUpTo(8, 1L), BackupValidator.none()))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining(
+              "Expected consecutive record positions on partition 1, but entry 1 starts at position 5 after position 0");
+    }
+
+    @Test
     void shouldRejectSkippedCheckpointOfEarlierBackup() throws Exception {
       // given - after the snapshot at index 3, the log skips backup 1's checkpoint at position 4
       appendRecords(1, 3);
