@@ -120,7 +120,7 @@ public final class InclusiveGatewayTest {
         .extracting(Record::getValue)
         .extracting(v -> tuple(v.getProcessInstanceKey(), v.getElementId()))
         .contains(tuple(processInstance2, "end2"))
-        .doesNotContain(tuple(processInstance1, "end3"));
+        .doesNotContain(tuple(processInstance2, "end3"));
 
     // when
     final long processInstance3 =
@@ -154,7 +154,7 @@ public final class InclusiveGatewayTest {
             "when s1 and s2's conditions are true,then s1 and s2's sequence flows are taken")
         .extracting(v -> tuple(v.getProcessInstanceKey(), v.getElementId()))
         .contains(tuple(processInstance5, "end1"), tuple(processInstance5, "end2"))
-        .doesNotContain(tuple(processInstance1, "end3"));
+        .doesNotContain(tuple(processInstance5, "end3"));
 
     // when
     final long processInstance6 =
@@ -171,7 +171,7 @@ public final class InclusiveGatewayTest {
         .extracting(Record::getValue)
         .extracting(v -> tuple(v.getProcessInstanceKey(), v.getElementId()))
         .contains(tuple(processInstance6, "end2"))
-        .doesNotContain(tuple(processInstance1, "end3"));
+        .doesNotContain(tuple(processInstance6, "end3"));
 
     // when
     final long processInstance7 =
@@ -188,7 +188,7 @@ public final class InclusiveGatewayTest {
         .extracting(Record::getValue)
         .extracting(v -> tuple(v.getProcessInstanceKey(), v.getElementId()))
         .contains(tuple(processInstance7, "end1"))
-        .doesNotContain(tuple(processInstance1, "end3"));
+        .doesNotContain(tuple(processInstance7, "end3"));
 
     // when
     final long processInstance8 =
@@ -206,7 +206,7 @@ public final class InclusiveGatewayTest {
         .extracting(Record::getValue)
         .extracting(v -> tuple(v.getProcessInstanceKey(), v.getElementId()))
         .contains(tuple(processInstance8, "end1"), tuple(processInstance8, "end2"))
-        .doesNotContain(tuple(processInstance1, "end3"));
+        .doesNotContain(tuple(processInstance8, "end3"));
   }
 
   @Test
@@ -643,7 +643,7 @@ public final class InclusiveGatewayTest {
             .moveToLastInclusiveGateway()
             .defaultFlow()
             .sequenceFlowId("s3")
-            .conditionExpression("= true")
+            .conditionExpression("= nonexisting_variable")
             .endEvent("end3")
             .done();
     ENGINE.deployment().withXmlResource(processDefinition).deploy();
