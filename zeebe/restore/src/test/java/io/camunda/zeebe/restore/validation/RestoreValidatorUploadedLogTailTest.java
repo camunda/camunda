@@ -888,7 +888,8 @@ final class RestoreValidatorUploadedLogTailTest {
         partitionId,
         markerTime,
         List.of(
-            backupEntry(), marker(MARKER_ID, MARKER_POSITION, markerTime, markerPartitionCount)),
+            backupEntry(backupTime),
+            marker(MARKER_ID, MARKER_POSITION, markerTime, markerPartitionCount)),
         List.of(new RangeEntry(BACKUP_ID, BACKUP_ID)),
         clusterId,
         Optional.of(TENANT_ID));
