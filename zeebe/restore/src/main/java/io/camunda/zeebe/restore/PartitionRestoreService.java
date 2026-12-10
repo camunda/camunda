@@ -253,7 +253,9 @@ public class PartitionRestoreService {
    * the entries the backup's history holds at the same indices, from the first fork of its lineage
    * among them on. Without this, a history forked at index 2 could continue a legacy journal ending
    * at index 4 although it replaced entries 3 and 4. Without such a fork, the legacy entries are
-   * only checked by the position the streamed log continues at.
+   * only checked by the position the streamed log continues at. If the legacy journal starts after
+   * the entry following the fork, the legacy snapshot already holds the state of the entries in
+   * between, which cannot be compared, so the backup is rejected.
    */
   private void requireLegacyEntriesOnLineage(
       final Backup backup,
@@ -272,7 +274,19 @@ public class PartitionRestoreService {
     if (forkIndex.isEmpty()) {
       return;
     }
-    final long fromIndex = Math.max(forkIndex.getAsLong() + 1, restoredJournal.getFirstIndex());
+    final long fromIndex = forkIndex.getAsLong() + 1;
+    final long legacyFirstIndex = restoredJournal.getFirstIndex();
+    if (fromIndex < legacyFirstIndex) {
+      throw new IllegalStateException(
+          "Expected backup %s of history %s to continue the journal restored from legacy backups, but its lineage forks at index %d and the restored journal starts at index %d after the snapshot, so the entries [%d, %d] the snapshot holds the state of cannot be checked against the fork"
+              .formatted(
+                  backup.id(),
+                  historyId,
+                  forkIndex.getAsLong(),
+                  legacyFirstIndex,
+                  fromIndex,
+                  legacyFirstIndex - 1));
+    }
     try (final var reader = restoredJournal.openReader()) {
       reader.seek(fromIndex);
       logView.streamIndexRange(
