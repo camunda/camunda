@@ -169,10 +169,12 @@ _load_test_setup_flags =
 
 # Mount the custom models only if the models folder has files. The ConfigMap exists only then,
 # and load tests without custom models do not change. See charts/load-test-setup/models/README.md.
+# The volume is optional, because the upgrade reuses these values after you remove the last file.
 _custom_models = $(wildcard $(addprefix $(helm_chart_load_test_setup)/models/*.,bpmn dmn form json))
 ifneq ($(_custom_models),)
 _load_test_setup_flags += --set global.extraVolumes[0].name=load-test-models \
     --set global.extraVolumes[0].configMap.name=load-test-models \
+    --set global.extraVolumes[0].configMap.optional=true \
     --set global.extraVolumeMounts[0].name=load-test-models \
     --set global.extraVolumeMounts[0].mountPath=/models \
     --set global.extraVolumeMounts[0].readOnly=true

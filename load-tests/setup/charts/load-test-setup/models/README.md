@@ -18,4 +18,13 @@ make install \
   --set load-tester.workers.worker.payloadPath=/models/worker-payload.json"
 ```
 
+The starter and the workers read the files only at startup. After you change a file, restart them:
+
+```shell
+kubectl rollout restart deployment starter worker
+```
+
+The models use index 0 of `global.extraVolumes` and `global.extraVolumeMounts`. Use index 1 or
+higher for other volumes.
+
 The chart ignores this README.
