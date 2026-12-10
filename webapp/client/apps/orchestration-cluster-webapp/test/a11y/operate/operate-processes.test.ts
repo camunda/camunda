@@ -90,7 +90,6 @@ test('should have no accessibility violations on the processes page with instanc
 });
 
 test('should have no accessibility violations on the processes page with the bulk actions bar', async ({
-	page,
 	network,
 	operatePreviewProcessesPage,
 	makeAxeBuilder,
@@ -122,7 +121,7 @@ test('should have no accessibility violations on the processes page with the bul
 	await operatePreviewProcessesPage.instancesTable
 		.getByRole('checkbox', {name: 'Select instance 2251799813700001'})
 		.click({force: true});
-	await expect(page.getByText('1 instance selected')).toBeVisible();
+	await operatePreviewProcessesPage.expectOneInstanceSelected();
 
 	const results = await makeAxeBuilder().analyze();
 	expect(results.violations).toEqual([]);
@@ -164,7 +163,7 @@ test('should have no accessibility violations on the processes page with a selec
 
 	await operatePreviewProcessesPage.goto('?active=true&process=order&version=1');
 	const panel = operatePreviewProcessesPage.diagramPanel;
-	await expect(panel.getByRole('button', {name: /Process ID/})).toBeVisible();
+	await expect(operatePreviewProcessesPage.processIdLabel).toBeVisible();
 	await expect(panel.getByRole('region', {name: 'Diagram', exact: true})).toBeVisible();
 
 	const results = await makeAxeBuilder().analyze();
@@ -210,7 +209,7 @@ test('should have no accessibility violations with the process definition deleti
 
 	await operatePreviewProcessesPage.goto('?active=true&process=order&version=1');
 	const panel = operatePreviewProcessesPage.diagramPanel;
-	await expect(panel.getByRole('button', {name: /Process ID/})).toBeVisible();
+	await expect(operatePreviewProcessesPage.processIdLabel).toBeVisible();
 	await expect(panel.getByRole('region', {name: 'Diagram', exact: true})).toBeVisible();
 	await panel.getByRole('button', {name: 'Delete Process Definition "Order process - Version 1"'}).click();
 	await expect(page.getByRole('dialog')).toBeVisible();
@@ -323,7 +322,7 @@ test('should have no accessibility violations in batch modification mode and its
 	);
 
 	await operatePreviewProcessesPage.goto('?process=my_simple_process&version=1&tenantId=tenant-a&elementId=task-1');
-	await operatePreviewProcessesPage.instancesTable.getByRole('checkbox', {name: 'Select instance 1'}).click();
+	await operatePreviewProcessesPage.selectInstance('1');
 	await page.getByRole('button', {name: 'Move'}).click();
 	await expect(page.getByRole('dialog')).toBeVisible();
 
@@ -332,7 +331,7 @@ test('should have no accessibility violations in batch modification mode and its
 
 	await page.getByRole('dialog').getByRole('button', {name: 'Continue'}).click();
 	await page.locator('[data-element-id="end_event"]').click();
-	await expect(page.getByText('Review the modification to confirm it', {exact: false})).toBeVisible();
+	await expect(page.getByText(operatePreviewProcessesPage.batchMoveConfirmationText, {exact: false})).toBeVisible();
 	await expect(page.getByRole('button', {name: 'Review Modification'})).toBeEnabled();
 
 	const modeResults = await makeAxeBuilder().analyze();
@@ -378,7 +377,7 @@ test.describe('Element filter', () => {
 		network.use(mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(BPMN_XML)}));
 
 		await operatePreviewProcessesPage.goto('?active=true&process=order&version=1&elementId=start');
-		await expect(operatePreviewProcessesPage.elementFilter).toContainText('Start');
+		await operatePreviewProcessesPage.expectElementFilterSelected('Start');
 
 		const results = await makeAxeBuilder().analyze();
 		expect(results.violations).toEqual([]);

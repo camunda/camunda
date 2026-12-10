@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {type Page} from '@playwright/test';
+import {expect, type Page} from '@playwright/test';
 import {BasePage} from '#/pages/BasePage';
 
 class OperatePreviewProcessesPage extends BasePage {
@@ -35,6 +35,14 @@ class OperatePreviewProcessesPage extends BasePage {
 
 	get elementFilter() {
 		return this.page.getByRole('combobox', {name: 'Element', exact: true});
+	}
+
+	async expectElementFilterSelected(name: string) {
+		if (this.#isDesignSystem) {
+			await expect(this.elementFilter).toContainText(name);
+			return;
+		}
+		await expect(this.elementFilter).toHaveValue(name);
 	}
 
 	get variableFilterDialog() {
@@ -126,6 +134,21 @@ class OperatePreviewProcessesPage extends BasePage {
 			return 'Move 1 instance from “Review invoice” to “end_event”. Review the modification to confirm it.';
 		}
 		return 'Modification scheduled: Move 1 instance from “Review invoice” to “end_event”. Press “Review Modification” button to confirm.';
+	}
+
+	get batchMoveConfirmationText() {
+		if (this.#isDesignSystem) {
+			return 'Review the modification to confirm it';
+		}
+		return 'Press “Review Modification” button to confirm.';
+	}
+
+	async expectOneInstanceSelected() {
+		if (this.#isDesignSystem) {
+			await expect(this.page.getByText('1 instance selected')).toBeVisible();
+			return;
+		}
+		await expect(this.page.getByRole('group', {name: 'data table toolbar'})).toContainText('1 item selected');
 	}
 
 	get exitConfirmation() {
