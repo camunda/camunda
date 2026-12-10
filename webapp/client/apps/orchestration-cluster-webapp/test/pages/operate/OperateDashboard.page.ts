@@ -13,9 +13,9 @@ import {Header} from '#/pages/Header';
 class OperateDashboardPage extends BasePage {
 	readonly header: Header;
 
-	constructor(page: Page) {
+	constructor(page: Page, isDesignSystem: boolean) {
 		super(page);
-		this.header = new Header(page, 'Camunda Operate');
+		this.header = new Header(page, 'Camunda Operate', isDesignSystem);
 	}
 
 	async goto() {

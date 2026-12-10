@@ -173,30 +173,30 @@ test('should keep tenant, process, and version filters through back, forward, an
 	await operateOperationsLogPage.goto(
 		'?tenantId=%3Ctenant-B%3E&processDefinitionId=invoice&processDefinitionVersion=2',
 	);
-	await expect(operateOperationsLogPage.tenantFilter).toContainText('Tenant B');
-	await expect(operateOperationsLogPage.processFilter).toContainText('Invoice B');
-	await expect(operateOperationsLogPage.versionFilter).toContainText('2');
+	await operateOperationsLogPage.expectFilterValue(operateOperationsLogPage.tenantFilter, 'Tenant B');
+	await operateOperationsLogPage.expectFilterValue(operateOperationsLogPage.processFilter, 'Invoice B');
+	await operateOperationsLogPage.expectFilterValue(operateOperationsLogPage.versionFilter, '2');
 	await expect(page).toHaveURL(/tenantId=%3Ctenant-B%3E/);
 
 	await operateOperationsLogPage.goto('?tenantId=%3Ctenant-B%3E&process=shipment&version=5');
 
-	await expect(operateOperationsLogPage.processFilter).toContainText('Shipment B');
-	await expect(operateOperationsLogPage.versionFilter).toContainText('5');
+	await operateOperationsLogPage.expectFilterValue(operateOperationsLogPage.processFilter, 'Shipment B');
+	await operateOperationsLogPage.expectFilterValue(operateOperationsLogPage.versionFilter, '5');
 
 	await page.goBack();
-	await expect(operateOperationsLogPage.tenantFilter).toContainText('Tenant B');
-	await expect(operateOperationsLogPage.processFilter).toContainText('Invoice B');
-	await expect(operateOperationsLogPage.versionFilter).toContainText('2');
+	await operateOperationsLogPage.expectFilterValue(operateOperationsLogPage.tenantFilter, 'Tenant B');
+	await operateOperationsLogPage.expectFilterValue(operateOperationsLogPage.processFilter, 'Invoice B');
+	await operateOperationsLogPage.expectFilterValue(operateOperationsLogPage.versionFilter, '2');
 
 	await page.goForward();
-	await expect(operateOperationsLogPage.tenantFilter).toContainText('Tenant B');
-	await expect(operateOperationsLogPage.processFilter).toContainText('Shipment B');
-	await expect(operateOperationsLogPage.versionFilter).toContainText('5');
+	await operateOperationsLogPage.expectFilterValue(operateOperationsLogPage.tenantFilter, 'Tenant B');
+	await operateOperationsLogPage.expectFilterValue(operateOperationsLogPage.processFilter, 'Shipment B');
+	await operateOperationsLogPage.expectFilterValue(operateOperationsLogPage.versionFilter, '5');
 
 	await page.reload();
-	await expect(operateOperationsLogPage.tenantFilter).toContainText('Tenant B');
-	await expect(operateOperationsLogPage.processFilter).toContainText('Shipment B');
-	await expect(operateOperationsLogPage.versionFilter).toContainText('5');
+	await operateOperationsLogPage.expectFilterValue(operateOperationsLogPage.tenantFilter, 'Tenant B');
+	await operateOperationsLogPage.expectFilterValue(operateOperationsLogPage.processFilter, 'Shipment B');
+	await operateOperationsLogPage.expectFilterValue(operateOperationsLogPage.versionFilter, '5');
 });
 
 test('should keep all versions and actor filter after reload from a legacy URL', async ({
@@ -225,8 +225,8 @@ test('should keep all versions and actor filter after reload from a legacy URL',
 	await expect(page).toHaveURL(/[?&]actorId=demo(&|$)/);
 	await page.reload();
 
-	await expect(operateOperationsLogPage.tenantFilter).toContainText('Tenant B');
-	await expect(operateOperationsLogPage.versionFilter).toContainText('All versions');
+	await operateOperationsLogPage.expectFilterValue(operateOperationsLogPage.tenantFilter, 'Tenant B');
+	await operateOperationsLogPage.expectFilterValue(operateOperationsLogPage.versionFilter, 'All versions');
 	await expect(operateOperationsLogPage.actorFilter).toHaveValue('demo');
 });
 
@@ -238,9 +238,7 @@ test('should keep keyboard focus on a row control across the background refresh'
 	await page.clock.install();
 	await operateOperationsLogPage.goto();
 	await expect(operateOperationsLogPage.table).toBeVisible();
-	const firstRow = page.getByRole('row').filter({has: page.getByRole('link', {name: 'View process instance 42'})});
-	await firstRow.getByRole('img', {name: 'User'}).click();
-	await page.keyboard.press('Tab');
+	await operateOperationsLogPage.focusFirstOpenDetails();
 	const openDetails = page.getByRole('button', {name: 'Open details'}).first();
 	await expect(openDetails).toBeFocused();
 

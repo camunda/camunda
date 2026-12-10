@@ -6,19 +6,57 @@
  * except in compliance with the Camunda License 1.0.
  */
 
+import {expect, type Locator, type Page} from '@playwright/test';
 import {BasePage} from '#/pages/BasePage';
 
 class OperateOperationsLogPage extends BasePage {
+	readonly #isDesignSystem: boolean;
+
+	constructor(page: Page, isDesignSystem: boolean) {
+		super(page);
+		this.#isDesignSystem = isDesignSystem;
+	}
+
 	async goto(search = '') {
 		return this.page.goto(`/operate/operations-log${search}`);
 	}
 
 	get heading() {
-		return this.page.getByRole('heading', {name: 'Operations Log', level: 1});
+		if (this.#isDesignSystem) {
+			return this.page.getByRole('heading', {name: 'Operations Log', level: 1});
+		}
+		return this.page.getByRole('heading', {name: 'Operations Log', level: 2});
 	}
 
 	get table() {
-		return this.page.getByRole('table', {name: 'Operations log', exact: true});
+		if (this.#isDesignSystem) {
+			return this.page.getByRole('table', {name: 'Operations log', exact: true});
+		}
+		return this.page.getByTestId('operations-log-table');
+	}
+
+	async focusFirstOpenDetails() {
+		if (this.#isDesignSystem) {
+			const firstRow = this.page
+				.getByRole('row')
+				.filter({has: this.page.getByRole('link', {name: 'View process instance 42'})});
+			await firstRow.getByRole('img', {name: 'User'}).click();
+			await this.page.keyboard.press('Tab');
+			return;
+		}
+		await this.page.getByRole('button', {name: 'Open details'}).first().focus();
+	}
+
+	async expectFilterValue(filter: Locator, value: string) {
+		if (this.#isDesignSystem) {
+			await expect(filter).toContainText(value);
+			return;
+		}
+		await expect
+			.poll(() =>
+				filter.evaluate((element) => (element instanceof HTMLInputElement ? element.value : element.textContent)),
+			)
+			.toContain(value);
 	}
 
 	get contentPanel() {
