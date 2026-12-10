@@ -700,10 +700,12 @@ test.describe('Operate Process Instance DS preview (/operate/processes/:processI
 		await expect(page).toHaveURL(/elementInstanceKey=%222251799813685290%22/);
 		await expect(operatePreviewProcessInstancePage.historyItem('Task 1')).toHaveAttribute('aria-selected', 'true');
 
-		const rootStateIcon = operatePreviewProcessInstancePage.historyTree
-			.locator('[role="treeitem"][aria-level="1"]')
-			.locator('[data-testid$="-icon"]');
-		const taskStateIcon = operatePreviewProcessInstancePage.historyItem('Task 1').locator('[data-testid$="-icon"]');
+		const rootStateIcon = operatePreviewProcessInstancePage.historyStateIcon(
+			operatePreviewProcessInstancePage.historyRootRow(),
+		);
+		const taskStateIcon = operatePreviewProcessInstancePage.historyStateIcon(
+			operatePreviewProcessInstancePage.historyItem('Task 1'),
+		);
 		await rootStateIcon.click();
 
 		await expect(page).not.toHaveURL(/elementInstanceKey=/);
@@ -999,7 +1001,12 @@ test.describe('Operate Process Instance DS preview (/operate/processes/:processI
 		test('should place the Operations Log filter labels inline with their controls on a wide viewport', async ({
 			operatePreviewProcessInstancePage,
 			page,
+			enableOperateDesignSystem,
 		}) => {
+			test.skip(
+				!enableOperateDesignSystem,
+				'Carbon stacks the Operations Log filter labels above their controls at every width; inline labels are DS-only',
+			);
 			await page.setViewportSize({width: 1440, height: 900});
 			await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID, '/operations-log');
 
