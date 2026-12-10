@@ -8,6 +8,7 @@
 package io.camunda.zeebe.broker.system.partitions.impl.steps;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -22,6 +23,8 @@ import io.camunda.zeebe.backup.api.BackupStatus;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ListOptions;
+import io.camunda.zeebe.backup.api.ObjectStore;
+import io.camunda.zeebe.backup.api.ObjectStoreLayer;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -51,6 +54,33 @@ final class PartitionScopedBackupStoreTest {
   private final PartitionBackupCoordinator coordinator = new PartitionBackupCoordinator();
   private final PartitionScopedBackupStore scoped =
       new PartitionScopedBackupStore(delegate, coordinator);
+
+  @Test
+  void shouldForwardObjectStoreLayerToSharedStore() {
+    // given
+    final ObjectStoreLayer layer = delegateStore -> delegateStore;
+    final var layered = mock(ObjectStore.class);
+    when(delegate.objectStore(layer)).thenReturn(layered);
+
+    // when
+    final var objectStore = scoped.objectStore(layer);
+
+    // then - the shared store places the layer inside its own concurrency limiting
+    assertThat(objectStore).isSameAs(layered);
+    verify(delegate, never()).objectStore();
+  }
+
+  @Test
+  void shouldRejectObjectStoreAfterClose() {
+    // given
+    scoped.closeAsync();
+
+    // when / then
+    assertThatThrownBy(scoped::objectStore).isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> scoped.objectStore(delegateStore -> delegateStore))
+        .isInstanceOf(IllegalStateException.class);
+    verifyNoInteractions(delegate);
+  }
 
   @ParameterizedTest
   @MethodSource("passThroughOperations")
