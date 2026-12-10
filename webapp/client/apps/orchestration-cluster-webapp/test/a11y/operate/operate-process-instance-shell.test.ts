@@ -40,6 +40,7 @@ test('should have no accessibility violations on the process instance shell page
 	network,
 	page,
 	makeAxeBuilder,
+	enableOperateDesignSystem,
 }) => {
 	network.use(
 		mockCurrentUserEndpoint({successResponse: HttpResponse.json(createCurrentUser())}),
@@ -87,6 +88,10 @@ test('should have no accessibility violations on the process instance shell page
 	await expect(page.getByRole('button', {name: 'Copy orderId'})).toBeVisible();
 	expect((await makeAxeBuilder().analyze()).violations).toEqual([]);
 
+	test.skip(
+		!enableOperateDesignSystem,
+		'the DS shell starts with a collapsed icon rail whose hover tooltip names the link; the Carbon sidebar starts expanded and shows the label',
+	);
 	await page.getByRole('link', {name: 'Dashboard', exact: true}).hover();
 	await expect(page.getByRole('tooltip')).toBeVisible();
 	expect((await makeAxeBuilder().include('[role="tooltip"]').analyze()).violations).toEqual([]);
