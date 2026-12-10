@@ -35,7 +35,21 @@ public final class StorageOrdinalRolloverProcessor
   @Override
   public void processRecord(final TypedRecord<StorageOrdinalRecord> command) {
     final long key = keyGenerator.nextKey();
+
+    // TODO: @yohanfernando >> Maybe check what the active storage ordinals for the same
+    //  scope, and close them if necessary
+
     stateWriter.appendFollowUpEvent(
         key, StorageOrdinalIntent.ORDINAL_ROLLED_OVER, command.getValue());
+
+    // TODO: @yohanfernando >> enable redistribution of storage ordinals after rollover
+    //    commandDistributionBehavior
+    //        .withKey(key)
+    //        .inQueue(DistributionQueue.STORAGE_ORDINAL)
+    //        .distribute(
+    //            ValueType.STORAGE_ORDINAL,
+    //            StorageOrdinalIntent.ACTIVATE_ORDINAL,
+    //            command.getValue(),
+    //            command.getAuthInfo());
   }
 }

@@ -38,6 +38,13 @@ public final class StorageOrdinalSetupProcessor {
     final StorageOrdinalManagementBehaviours managementBehaviours =
         new StorageOrdinalManagementBehaviours(rolloverStrategies, clock);
 
+    // TODO: @yohanfernando >> Add a way to gate any archiverless processors or scheduling running
+    // TODO: @yohanfernando >> Add a initialiser that would see if archiverless can be switched
+    //  on, and update the management state accordingly
+
+    // TODO: @yohanfernando >> Add an ordinal management processor to flip through other
+    //  statuses and manage transitions accordingly
+
     typedRecordProcessors
         .withListener(
             new StorageOrdinalRolloverExecutionScheduler(managementBehaviours, config, clock))

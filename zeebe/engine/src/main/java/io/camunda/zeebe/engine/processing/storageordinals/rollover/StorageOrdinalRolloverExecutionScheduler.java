@@ -70,6 +70,8 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
   }
 
   private TaskResult shouldEnableOrdinalRollover(final TaskResultBuilder taskResultBuilder) {
+    // TODO: this should check in management state (ordinal meta state) to see if the gate is
+    //  enabled, and if not, check if it should be enabled
     if (!config.isArchiverlessEnabled()
         || processingContext.getPartitionId() != Protocol.DEPLOYMENT_PARTITION) {
       schedule(DEFAULT_CHECK_ENABLED_ROLLOVER_DURATION, this::shouldEnableOrdinalRollover);
@@ -93,6 +95,14 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
     Duration rolloverDuration = DEFAULT_ORDINAL_ROLLOVER_DURATION;
     final Map<String, Integer> activeOrdinalForStrategy = new HashMap<>();
 
+    // TODO: @yohanfernando >> first check the active ordinals via ordinal state (step 1 below)
+
+    // TODO: @yohanfernando >> then get all active rollover strategies, and check if there is
+    //  an active ordinal for them, if not issue new (step 2 below).
+    //  THESE ARE NET NEW ORDINALS, and should be done in two stages:
+    //  a) get all definition scoped ordinals AND issue new ordinals
+    //  b) get active general ordinal rollover strategy (should only be one) AND issue new ordinals
+
     final List<StorageOrdinalRolloverStrategy> rolloverStrategies =
         managementBehaviours.getRolloverStrategies();
     for (final StorageOrdinalRolloverStrategy rolloverStrategy : rolloverStrategies) {
@@ -110,6 +120,9 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
       }
     }
 
+    // TODO NOTE: @yohanfernando >> DURING these steps, we should always calculate the minimum
+    //  delay for the next rollover invocation
+
     return rolloverDuration;
   }
 
@@ -123,6 +136,9 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
       final StorageOrdinalRolloverStrategy strategy,
       final StorageOrdinalRecord current) {
     final int nextOrdinal = strategy.getNextStorageOrdinal(current);
+
+    // TODO: @yohanfernando >> check if this ordinal already exist (could be issued
+    //  previously i.e fixed pool)
 
     LOGGER.info(
         "Rolling over {} ordinal with {} strategy, new replacement ordinal is {}",

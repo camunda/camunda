@@ -45,6 +45,9 @@ public final class FixedStorageOrdinalRolloverStrategy implements StorageOrdinal
 
   @Override
   public int getNextStorageOrdinal(final StorageOrdinalRecord storageOrdinal) {
+    // TODO: @yohanfernando >> Look at the one we have in the storageOrdinal, pick the next
+    //  in the list rather than this position based approach
+
     // use floor mod just in case of negative wrap around
     final var index = Math.floorMod(next, storageOrdinals.size());
     next++;
@@ -53,6 +56,7 @@ public final class FixedStorageOrdinalRolloverStrategy implements StorageOrdinal
 
   @Override
   public Duration getNextRolloverDelay(final StorageOrdinalRecord ordinal) {
+    // TODO: @yohanfernando >> set this based on config value
     return Duration.ofMillis(10_000);
   }
 }

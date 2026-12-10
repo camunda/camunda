@@ -55,6 +55,7 @@ public class DbStorageOrdinalManagementState implements MutableStorageOrdinalMan
 
   @Override
   public void createStorageOrdinal(final StorageOrdinalRecord storageOrdinalRecord) {
+    // TODO: @yohanfernando >> check if there is one already, and update rather than overwrite
     storageOrdinalKey.wrapInt(storageOrdinalRecord.getStorageOrdinal());
     persistedStorageOrdinal.wrap(storageOrdinalRecord);
     storageOrdinalColumnFamily.upsert(storageOrdinalKey, persistedStorageOrdinal);

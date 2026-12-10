@@ -13,6 +13,7 @@ import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinal
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
 import java.time.InstantSource;
 import java.util.List;
+import java.util.Optional;
 
 /** Shared helpers for the storage ordinal processors and schedulers. */
 public final class StorageOrdinalManagementBehaviours {
@@ -58,5 +59,21 @@ public final class StorageOrdinalManagementBehaviours {
         .setIssuedByStrategyScope(strategy.getScopeId())
         .setStatus(StorageOrdinalStatus.ACTIVE)
         .setTransitionedAt(now);
+  }
+
+  public List<Integer> getActiveOrdinals() {
+    // TODO: @yohanfernando >> TBD
+    return List.of();
+  }
+
+  public List<PersistedStorageOrdinal> getOrdinalRecords(final List<Integer> ordinals) {
+    // TODO: @yohanfernando >> TBD
+    return List.of();
+  }
+
+  public Optional<StorageOrdinalRolloverStrategy> maybeGetShouldRolloverUsingStrategy(
+      final PersistedStorageOrdinal ordinal) {
+    // TODO: @yohanfernando >> TBD
+    return Optional.empty();
   }
 }
