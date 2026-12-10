@@ -22,6 +22,7 @@ import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnProcessDeletionBehav
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnProcessResultSenderBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateTransitionBehavior;
+import io.camunda.zeebe.engine.processing.cases.CaseBehavior;
 import io.camunda.zeebe.engine.processing.common.Failure;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableProcess;
 import io.camunda.zeebe.engine.processing.processinstance.ProcessInstanceResumedWriter;
@@ -48,6 +49,7 @@ public final class ProcessProcessor implements BpmnElementContainerProcessor<Exe
   private final BpmnJobBehavior jobBehavior;
   private final AgentInstanceBehavior agentInstanceBehavior;
   private final BpmnProcessDeletionBehavior processDeletionBehavior;
+  private final CaseBehavior caseBehavior;
   private final AsyncRequestState asyncRequestState;
   private final SuspensionState suspensionState;
   private final SuspensionMetrics suspensionMetrics;
@@ -70,6 +72,7 @@ public final class ProcessProcessor implements BpmnElementContainerProcessor<Exe
     jobBehavior = bpmnBehaviors.jobBehavior();
     agentInstanceBehavior = bpmnBehaviors.agentInstanceBehavior();
     processDeletionBehavior = bpmnBehaviors.processDeletionBehavior();
+    caseBehavior = bpmnBehaviors.caseBehavior();
     this.asyncRequestState = asyncRequestState;
     this.suspensionState = suspensionState;
     this.suspensionMetrics = suspensionMetrics;
@@ -291,6 +294,8 @@ public final class ProcessProcessor implements BpmnElementContainerProcessor<Exe
     return transitionOperation
         .apply(context)
         .thenDo(postTransitionAction)
+        .thenDo(
+            ended -> caseBehavior.endCaseIfExists(ended.getProcessInstanceKey(), ended.getIntent()))
         // once the instance is removed, finalize the definition's deletion if it was draining
         .thenDo(processDeletionBehavior::finalizeDeletionIfDraining);
   }

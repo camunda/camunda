@@ -23,4 +23,10 @@ public interface MutableCaseState extends CaseState {
 
   /** Stores a new stage of a case, under the case key and element id of the stage. */
   void createStage(CaseStageRecord caseStageRecord);
+
+  /**
+   * Removes the case, its entry by root process instance and all of its stages. The case must
+   * exist.
+   */
+  void deleteCase(long caseKey);
 }

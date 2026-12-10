@@ -1016,8 +1016,8 @@ public final class EventAppliers implements EventApplier {
     register(CaseIntent.BUSINESS_ID_ASSIGNED, new CaseBusinessIdAssignedApplier(state));
     register(CaseIntent.SUSPENDED, NOOP_EVENT_APPLIER);
     register(CaseIntent.RESUMED, NOOP_EVENT_APPLIER);
-    register(CaseIntent.COMPLETED, NOOP_EVENT_APPLIER);
-    register(CaseIntent.TERMINATED, NOOP_EVENT_APPLIER);
+    register(CaseIntent.COMPLETED, new CaseCompletedApplier(state));
+    register(CaseIntent.TERMINATED, new CaseTerminatedApplier(state));
     register(CaseStageIntent.CREATED, new CaseStageCreatedApplier(state));
     register(CaseStageIntent.ACTIVATED, NOOP_EVENT_APPLIER);
     register(CaseStageIntent.COMPLETED, NOOP_EVENT_APPLIER);

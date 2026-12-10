@@ -16,6 +16,7 @@ import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnBehaviors;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnIncidentBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnJobBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnUserTaskBehavior;
+import io.camunda.zeebe.engine.processing.cases.CaseBehavior;
 import io.camunda.zeebe.engine.processing.common.CatchEventBehavior;
 import io.camunda.zeebe.engine.processing.common.ElementActivationBehavior;
 import io.camunda.zeebe.engine.processing.common.ElementActivationBehavior.ActivatedElementKeys;
@@ -212,6 +213,7 @@ public final class ProcessInstanceModificationModifyProcessor
   private final ElementActivationBehavior elementActivationBehavior;
   private final VariableBehavior variableBehavior;
   private final BpmnUserTaskBehavior userTaskBehavior;
+  private final CaseBehavior caseBehavior;
   private final CslAuthorizationCheck cslCheck;
 
   public ProcessInstanceModificationModifyProcessor(
@@ -239,6 +241,7 @@ public final class ProcessInstanceModificationModifyProcessor
                 new VariableSourceRecord()
                     .setType(VariableOperationType.PROCESS_INSTANCE_MODIFICATION));
     userTaskBehavior = bpmnBehaviors.userTaskBehavior();
+    caseBehavior = bpmnBehaviors.caseBehavior();
     this.cslCheck = cslCheck;
   }
 
@@ -1493,11 +1496,20 @@ public final class ProcessInstanceModificationModifyProcessor
                 stateWriter.appendFollowUpEvent(
                     cancelRequest.key(), AsyncRequestIntent.PROCESSED, cancelRequest.record());
               },
-              () ->
-                  stateWriter.appendFollowUpEvent(
-                      elementInstanceKey,
-                      ProcessInstanceIntent.ELEMENT_TERMINATED,
-                      elementInstanceRecord));
+              () -> {
+                stateWriter.appendFollowUpEvent(
+                    elementInstanceKey,
+                    ProcessInstanceIntent.ELEMENT_TERMINATED,
+                    elementInstanceRecord);
+              });
+      endCaseIfProcess(elementInstanceRecord);
+    }
+  }
+
+  private void endCaseIfProcess(final ProcessInstanceRecord elementInstanceRecord) {
+    if (elementInstanceRecord.getBpmnElementType() == BpmnElementType.PROCESS) {
+      caseBehavior.endCaseIfExists(
+          elementInstanceRecord.getProcessInstanceKey(), ProcessInstanceIntent.ELEMENT_TERMINATED);
     }
   }
 

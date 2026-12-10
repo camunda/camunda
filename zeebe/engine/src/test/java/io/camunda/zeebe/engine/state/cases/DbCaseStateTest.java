@@ -217,6 +217,53 @@ public class DbCaseStateTest {
     assertThat(caseState.getStage(10L, "review").getName()).isEqualTo("Review");
   }
 
+  @Test
+  void shouldDeleteCase() {
+    // given
+    caseState.createCase(newCase(10L, 11L));
+    caseState.createStage(newStage(10L, "review"));
+    caseState.createStage(newStage(10L, "decide"));
+
+    // when
+    caseState.deleteCase(10L);
+
+    // then
+    assertThat(caseState.getCase(10L)).isNull();
+    assertThat(caseState.getCaseByProcessInstanceKey(11L)).isNull();
+    assertThat(caseState.getStage(10L, "review")).isNull();
+    assertThat(caseState.getStage(10L, "decide")).isNull();
+  }
+
+  @Test
+  void shouldDeleteCaseWithoutStages() {
+    // given
+    caseState.createCase(newCase(10L, 11L));
+
+    // when
+    caseState.deleteCase(10L);
+
+    // then
+    assertThat(caseState.getCase(10L)).isNull();
+    assertThat(caseState.getCaseByProcessInstanceKey(11L)).isNull();
+  }
+
+  @Test
+  void shouldKeepOtherCasesWhenDeletingCase() {
+    // given
+    caseState.createCase(newCase(10L, 20L));
+    caseState.createStage(newStage(10L, "review"));
+    caseState.createCase(newCase(11L, 21L));
+    caseState.createStage(newStage(11L, "review"));
+
+    // when
+    caseState.deleteCase(10L);
+
+    // then
+    assertThat(caseState.getCase(11L)).isNotNull();
+    assertThat(caseState.getCaseByProcessInstanceKey(21L)).isNotNull();
+    assertThat(caseState.getStage(11L, "review")).isNotNull();
+  }
+
   private static CaseStageRecord newStage(final long caseKey, final String elementId) {
     return new CaseStageRecord()
         .setCaseKey(caseKey)

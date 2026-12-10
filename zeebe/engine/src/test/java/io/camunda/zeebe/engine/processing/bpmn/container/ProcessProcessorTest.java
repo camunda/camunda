@@ -27,6 +27,7 @@ import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnJobBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnProcessDeletionBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnProcessResultSenderBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateTransitionBehavior;
+import io.camunda.zeebe.engine.processing.cases.CaseBehavior;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableProcess;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.state.immutable.AsyncRequestState;
@@ -70,6 +71,7 @@ public final class ProcessProcessorTest {
         .thenReturn(mock(BpmnCompensationSubscriptionBehaviour.class));
     when(bpmnBehaviors.incidentBehavior()).thenReturn(mock(BpmnIncidentBehavior.class));
     when(bpmnBehaviors.jobBehavior()).thenReturn(mock(BpmnJobBehavior.class));
+    when(bpmnBehaviors.caseBehavior()).thenReturn(mock(CaseBehavior.class));
 
     stateTransitionBehavior = mock(BpmnStateTransitionBehavior.class);
     suspensionMetrics = mock(SuspensionMetrics.class);
