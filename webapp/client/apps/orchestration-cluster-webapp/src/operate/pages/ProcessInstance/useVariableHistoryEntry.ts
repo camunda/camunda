@@ -55,10 +55,6 @@ function useVariableHistoryEntry({item, items, order, nextPageCursor, isPlacehol
 			variableHistoryItemKey: item.variableHistoryItemKey,
 			variableKey: item.variableKey,
 			after: previousCursor,
-			excludeCallActivityInput:
-				isElementFiltered &&
-				search.variableHistoryElementId !== undefined &&
-				search.variableHistoryElementInstanceKey === undefined,
 		}),
 	);
 	const previousItem: VariableHistoryItem | null | undefined = isPlaceholderData

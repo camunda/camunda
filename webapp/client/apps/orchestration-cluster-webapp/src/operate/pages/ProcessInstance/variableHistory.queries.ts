@@ -18,6 +18,7 @@ import {ForbiddenError} from '#/shared/errors';
 import {endpoints} from '#/shared/http/endpoints';
 import {POLLING_INTERVAL_MS, instanceRequest} from './processInstance.queries';
 import {variableQueryKeys} from './variables.queries';
+import {PARENT_CALL_ACTIVITY_INPUT} from './getVariableHistoryElementId';
 
 const VARIABLE_HISTORY_PAGE_SIZE = 50;
 
@@ -46,7 +47,13 @@ function variableHistoryQuery({
 			instanceRequest<QueryVariableHistoryResponseBody>(
 				endpoints.queryVariableHistory({
 					truncateValues: true,
-					filter: {variableKey, ...elementFilter},
+					filter: {
+						variableKey,
+						...elementFilter,
+						...(elementFilter.elementId !== undefined && elementFilter.elementInstanceKey === undefined
+							? {variableOperationType: {$neq: PARENT_CALL_ACTIVITY_INPUT}}
+							: {}),
+					},
 					sort: [{field: 'variableHistoryItemKey', order}],
 					page:
 						pageParam === null
@@ -88,21 +95,13 @@ function previousVariableHistoryItemQuery({
 	variableHistoryItemKey,
 	variableKey,
 	after,
-	excludeCallActivityInput = false,
 }: {
 	variableHistoryItemKey: string;
 	variableKey: string;
 	after: string | null;
-	excludeCallActivityInput?: boolean;
 }) {
 	return queryOptions<VariableHistoryItem | null>({
-		queryKey: [
-			'variableHistoryPrevious',
-			variableKey,
-			variableHistoryItemKey,
-			after,
-			excludeCallActivityInput,
-		] as const,
+		queryKey: ['variableHistoryPrevious', variableKey, variableHistoryItemKey, after] as const,
 		queryFn:
 			after === null
 				? skipToken
@@ -110,10 +109,7 @@ function previousVariableHistoryItemQuery({
 						const {items} = await instanceRequest<QueryVariableHistoryResponseBody>(
 							endpoints.queryVariableHistory({
 								truncateValues: false,
-								filter: {
-									variableKey,
-									...(excludeCallActivityInput ? {variableOperationType: {$neq: 'CALL_ACTIVITY_INPUT' as const}} : {}),
-								},
+								filter: {variableKey},
 								sort: [{field: 'variableHistoryItemKey', order: 'DESC'}],
 								page: {after, limit: 1},
 							}),

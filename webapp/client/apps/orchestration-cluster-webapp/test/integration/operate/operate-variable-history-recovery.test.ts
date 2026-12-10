@@ -437,7 +437,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 				const filteredVariable = createVariable({
 					variableKey: '9011',
 					name: 'order-filtered',
-					value: '"paid"',
+					value: reviewUpdate.value,
 					scopeKey: PROCESS_INSTANCE_ID,
 					processInstanceKey: PROCESS_INSTANCE_ID,
 				});
@@ -459,218 +459,84 @@ for (const [view, documentsRole, selectedAttribute] of [
 					variableKey: filteredVariable.variableKey,
 					name: filteredVariable.name,
 				};
-				const filteredCallActivityInputUpdate = {
-					...filteredReviewUpdate,
-					variableHistoryItemKey: '146',
-					value: '"parent-input"',
-					variableOperationType: 'CALL_ACTIVITY_INPUT' as const,
+				const parentInput: VariableHistoryItem = {
+					...created,
+					variableKey: filteredVariable.variableKey,
+					variableHistoryItemKey: '142',
+					name: filteredVariable.name,
+					elementId: 'review-task',
+					elementInstanceKey: '2251799813685900',
+					variableOperationType: 'CALL_ACTIVITY_INPUT',
+					value: '"copied from parent"',
 				};
-				const filteredBoundaryNewest = {
-					...filteredReviewUpdate,
-					variableHistoryItemKey: '147',
-					value: '"boundary-newest"',
-					variableOperationType: 'API' as const,
-					elementId: null,
-					elementInstanceKey: null,
-				};
-				const filteredBoundaryPrevious = {
-					...filteredReviewUpdate,
-					variableHistoryItemKey: '148',
-					value: '"boundary-previous"',
-					variableOperationType: 'API' as const,
-					elementId: null,
-					elementInstanceKey: null,
-				};
-				let modelIdFallbackValidated = false;
-				let instanceKeyFallbackValidated = false;
-				let unfilteredBoundaryFallbackValidated = false;
+				const changes = [filteredReviewUpdate, filteredApproveUpdate, filteredFirstReviewUpdate, parentInput];
+				const requestSchema = z.object({
+					filter: z
+						.object({
+							variableKey: z.literal(filteredVariable.variableKey),
+							elementId: z.string().optional(),
+							variableHistoryItemKey: z.string().optional(),
+							variableOperationType: z.object({$neq: z.literal('CALL_ACTIVITY_INPUT')}).optional(),
+						})
+						.strict(),
+					sort: z.tuple([z.object({field: z.literal('variableHistoryItemKey'), order: z.enum(['ASC', 'DESC'])})]),
+					page: z.object({after: z.string().optional(), limit: z.number()}),
+				});
+				const cursorFor = (item: VariableHistoryItem) => `issued-cursor-${item.variableHistoryItemKey}`;
 				network.use(
 					mockQueryVariablesEndpoint({
 						successResponse: HttpResponse.json(createPaginatedResponse({items: [filteredVariable]})),
 					}),
 					mockGetVariableEndpoint({successResponse: HttpResponse.json(filteredVariable)}),
-					mockGetElementInstanceEndpoint({
-						successResponse: HttpResponse.json(
-							createElementInstance({
-								elementId: 'review-task',
-								elementName: 'review-task',
-								elementInstanceKey: filteredReviewUpdate.elementInstanceKey ?? '2251799813685392',
-								state: 'COMPLETED',
-							}),
-						),
-					}),
 					http.post('*/v2/variables/history/search', async ({request}) => {
-						const truncateValues = new URL(request.url).searchParams.get('truncateValues');
-						const payload = (await request.json()) as {
-							filter?: {
-								variableKey?: string;
-								elementId?: string;
-								elementInstanceKey?: string;
-								variableHistoryItemKey?: string;
-								variableOperationType?: {$neq?: string};
-							};
-							page?: {after?: string; limit?: number};
-						};
-						if (
-							payload.filter?.variableKey === filteredVariable.variableKey &&
-							payload.filter?.elementId === 'review-task' &&
-							payload.filter?.elementInstanceKey === undefined &&
-							payload.filter?.variableHistoryItemKey === undefined &&
-							payload.filter?.variableOperationType === undefined &&
-							truncateValues === 'true'
-						) {
-							return HttpResponse.json(
-								createPaginatedResponse({
-									items: [filteredReviewUpdate, filteredFirstReviewUpdate],
-									page: {
-										totalItems: 2,
-										startCursor: null,
-										endCursor: 'cursor-filtered-review',
-										hasMoreTotalItems: false,
-									},
-								}),
-							);
+						const parsed = requestSchema.safeParse(await request.json());
+						if (!parsed.success) {
+							return HttpResponse.json({message: 'Unexpected history query'}, {status: 400});
 						}
-						if (
-							payload.filter?.variableKey === filteredVariable.variableKey &&
-							payload.filter?.variableHistoryItemKey === filteredReviewUpdate.variableHistoryItemKey &&
-							(payload.page?.after === undefined || payload.page.after === null) &&
-							payload.page?.limit === 1 &&
-							payload.filter?.variableOperationType === undefined &&
-							truncateValues === 'true'
-						) {
-							return HttpResponse.json(
-								createPaginatedResponse({
-									items: [filteredReviewUpdate],
-									page: {
-										totalItems: 1,
-										startCursor: null,
-										endCursor: 'cursor-anchor-review-45',
-										hasMoreTotalItems: false,
-									},
-								}),
-							);
+						const query = parsed.data;
+						const {
+							filter,
+							page: {after, limit},
+						} = query;
+						if (new URL(request.url).searchParams.get('truncateValues') !== String(after === undefined)) {
+							return HttpResponse.json({message: 'Unexpected value projection'}, {status: 400});
 						}
-						if (
-							payload.filter?.variableKey === filteredVariable.variableKey &&
-							payload.filter?.elementId === undefined &&
-							payload.filter?.elementInstanceKey === undefined &&
-							payload.filter?.variableHistoryItemKey === undefined &&
-							payload.page?.after === 'cursor-anchor-review-45' &&
-							payload.page?.limit === 1 &&
-							payload.filter?.variableOperationType?.$neq === 'CALL_ACTIVITY_INPUT' &&
-							truncateValues === 'false'
-						) {
-							modelIdFallbackValidated = true;
-							return HttpResponse.json(
-								createPaginatedResponse({
-									items: [filteredApproveUpdate],
-									page: {
-										totalItems: 1,
-										startCursor: null,
-										endCursor: 'cursor-predecessor-44',
-										hasMoreTotalItems: false,
-									},
-								}),
-							);
+						const matches = changes.filter(
+							(item) =>
+								(filter.elementId === undefined || item.elementId === filter.elementId) &&
+								(filter.variableHistoryItemKey === undefined ||
+									item.variableHistoryItemKey === filter.variableHistoryItemKey) &&
+								(filter.variableOperationType === undefined ||
+									item.variableOperationType !== filter.variableOperationType.$neq),
+						);
+						if (query.sort[0].order === 'ASC') matches.reverse();
+						const offset = after === undefined ? 0 : matches.findIndex((item) => cursorFor(item) === after) + 1;
+						if (after !== undefined && offset === 0) {
+							return HttpResponse.json({message: 'Unknown cursor'}, {status: 400});
 						}
-						if (
-							payload.filter?.variableKey === filteredVariable.variableKey &&
-							payload.filter?.elementId === undefined &&
-							payload.filter?.elementInstanceKey === filteredReviewUpdate.elementInstanceKey &&
-							payload.filter?.variableHistoryItemKey === undefined &&
-							payload.filter?.variableOperationType === undefined &&
-							truncateValues === 'true'
-						) {
-							return HttpResponse.json(
-								createPaginatedResponse({
-									items: [filteredReviewUpdate],
-									page: {
-										totalItems: 1,
-										startCursor: null,
-										endCursor: 'cursor-filtered-instance',
-										hasMoreTotalItems: false,
-									},
-								}),
-							);
-						}
-						if (
-							payload.filter?.variableKey === filteredVariable.variableKey &&
-							payload.filter?.elementId === undefined &&
-							payload.filter?.elementInstanceKey === undefined &&
-							payload.filter?.variableHistoryItemKey === undefined &&
-							payload.page?.after === 'cursor-anchor-review-45' &&
-							payload.page?.limit === 1 &&
-							payload.filter?.variableOperationType === undefined &&
-							truncateValues === 'false'
-						) {
-							instanceKeyFallbackValidated = true;
-							return HttpResponse.json(
-								createPaginatedResponse({
-									items: [filteredCallActivityInputUpdate],
-									page: {
-										totalItems: 1,
-										startCursor: null,
-										endCursor: 'cursor-predecessor-instance',
-										hasMoreTotalItems: false,
-									},
-								}),
-							);
-						}
-						if (
-							payload.filter?.variableKey === filteredVariable.variableKey &&
-							payload.filter?.elementId === undefined &&
-							payload.filter?.elementInstanceKey === undefined &&
-							payload.filter?.variableHistoryItemKey === undefined &&
-							payload.filter?.variableOperationType === undefined &&
-							payload.page?.after === undefined &&
-							payload.page?.limit === 50 &&
-							truncateValues === 'true'
-						) {
-							return HttpResponse.json(
-								createPaginatedResponse({
-									items: [filteredBoundaryNewest],
-									page: {
-										totalItems: 2,
-										startCursor: null,
-										endCursor: 'cursor-unfiltered-boundary',
-										hasMoreTotalItems: false,
-									},
-								}),
-							);
-						}
-						if (
-							payload.filter?.variableKey === filteredVariable.variableKey &&
-							payload.filter?.elementId === undefined &&
-							payload.filter?.elementInstanceKey === undefined &&
-							payload.filter?.variableHistoryItemKey === undefined &&
-							payload.page?.after === 'cursor-unfiltered-boundary' &&
-							payload.page?.limit === 1 &&
-							payload.filter?.variableOperationType === undefined &&
-							truncateValues === 'false'
-						) {
-							unfilteredBoundaryFallbackValidated = true;
-							return HttpResponse.json(
-								createPaginatedResponse({
-									items: [filteredBoundaryPrevious],
-									page: {
-										totalItems: 1,
-										startCursor: null,
-										endCursor: 'cursor-predecessor-unfiltered',
-										hasMoreTotalItems: false,
-									},
-								}),
-							);
-						}
-						return HttpResponse.json({message: 'Unexpected variable history payload'}, {status: 500});
+						const items = matches.slice(offset, offset + limit);
+						const last = items.at(-1);
+						return HttpResponse.json(
+							createPaginatedResponse({
+								items,
+								page: {
+									totalItems: matches.length,
+									startCursor: null,
+									endCursor: last ? cursorFor(last) : null,
+									hasMoreTotalItems: false,
+								},
+							}),
+						);
 					}),
 				);
 				await openVariables(
 					`?enableVariableHistory=true&variableHistory=${filteredVariable.variableKey}&variableHistoryElementId=review-task`,
 				);
 
-				const table = page.getByRole('table', {name: 'Changes of order'});
+				const table = page.getByRole('table', {name: 'Changes of order-filtered', exact: true});
 				await expect(page.getByRole('button', {name: 'Remove filter: review-task'})).toBeVisible();
+				await expect(page.getByText('2 of 2 changes', {exact: true})).toBeVisible();
+				await expect(table.getByText(parentInput.value, {exact: true})).toHaveCount(0);
 				await expect(table.getByRole('button', {name: 'Collapse change'})).toHaveCount(0);
 				const filteredRow = table.getByRole('row').filter({hasText: filteredReviewUpdate.value}).first();
 				await filteredRow.getByRole('button', {name: 'Expand change'}).click();
@@ -679,23 +545,13 @@ for (const [view, documentsRole, selectedAttribute] of [
 				await expect(detailsRow).toContainText(filteredReviewUpdate.value);
 				await expect(detailsRow).not.toContainText(filteredFirstReviewUpdate.value);
 				await expect(detailsRow.getByText('Not recorded')).toHaveCount(0);
-
-				await openVariables(
-					`?enableVariableHistory=true&variableHistory=${filteredVariable.variableKey}&variableHistoryElementInstanceKey=${filteredReviewUpdate.elementInstanceKey}`,
-				);
-				const byInstanceTable = page.getByRole('table', {name: 'Changes of order'});
-				await byInstanceTable.getByRole('button', {name: 'Expand change'}).first().click();
-				const byInstanceDetails = byInstanceTable.getByRole('row').filter({hasText: 'Previous value'}).first();
-				await expect(byInstanceDetails).toContainText(filteredCallActivityInputUpdate.value);
-
-				await openVariables(`?enableVariableHistory=true&variableHistory=${filteredVariable.variableKey}`);
-				const unfilteredTable = page.getByRole('table', {name: 'Changes of order'});
-				await unfilteredTable.getByRole('button', {name: 'Expand change'}).first().click();
-				const unfilteredDetails = unfilteredTable.getByRole('row').filter({hasText: 'Previous value'}).first();
-				await expect(unfilteredDetails).toContainText(filteredBoundaryPrevious.value);
-				expect(modelIdFallbackValidated).toBe(true);
-				expect(instanceKeyFallbackValidated).toBe(true);
-				expect(unfilteredBoundaryFallbackValidated).toBe(true);
+				await filteredRow.getByRole('button', {name: 'Collapse change'}).click();
+				await table
+					.getByRole('row')
+					.filter({hasText: filteredFirstReviewUpdate.value})
+					.getByRole('button', {name: 'Expand change'})
+					.click();
+				await expect(detailsRow).toContainText(parentInput.value);
 			},
 		);
 

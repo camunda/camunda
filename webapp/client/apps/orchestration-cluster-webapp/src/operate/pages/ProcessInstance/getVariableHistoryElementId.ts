@@ -8,11 +8,13 @@
 
 import type {VariableHistoryItem} from '@camunda/camunda-api-zod-schemas/8.11';
 
+const PARENT_CALL_ACTIVITY_INPUT = 'CALL_ACTIVITY_INPUT';
+
 function getVariableHistoryElementId({
 	elementId,
 	variableOperationType,
 }: Pick<VariableHistoryItem, 'elementId' | 'variableOperationType'>) {
-	return variableOperationType === 'CALL_ACTIVITY_INPUT' ? null : elementId;
+	return variableOperationType === PARENT_CALL_ACTIVITY_INPUT ? null : elementId;
 }
 
-export {getVariableHistoryElementId};
+export {getVariableHistoryElementId, PARENT_CALL_ACTIVITY_INPUT};
