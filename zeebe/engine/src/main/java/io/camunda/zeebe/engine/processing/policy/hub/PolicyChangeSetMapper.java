@@ -46,11 +46,14 @@ import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Maps a Hub policy change set to a policy update record.
@@ -61,12 +64,20 @@ import org.jspecify.annotations.Nullable;
  * deletes.
  *
  * <p>The change set names entity, owner, resource, matcher and permission types as text, which the
- * library does not check against the broker's types. The mapper rejects a change set with a text
- * that names no such type, or a membership target other than a tenant, role or group, so no chunk
- * of it is ever written.
+ * library does not check against the broker's types. A resource type may be one the Orchestration
+ * Cluster does not know, for example one the shared catalogue holds for another product. The mapper
+ * ignores an authorization, or an authorization delete, on such a resource type, since the
+ * Orchestration Cluster never applies or stores it. It rejects the whole change set for any other
+ * text that names no such type, including a permission type on a known resource type, since
+ * ignoring that could leave an older, broader grant in place, and for a membership target other
+ * than a tenant, role or group. So no chunk of a rejected change set is ever written. {@code
+ * PolicyUpdateAppendChunkProcessor} does not check the types again, so every producer of policy
+ * update chunks must go through this mapper.
  */
 @NullMarked
 final class PolicyChangeSetMapper {
+
+  private static final Logger LOG = LoggerFactory.getLogger(PolicyChangeSetMapper.class);
 
   /** The entity types that have members; a mapping rule has none. */
   private static final Set<PolicyUpdateEntityType> MEMBERSHIP_TARGETS =
@@ -115,9 +126,8 @@ final class PolicyChangeSetMapper {
         .setGroups(mapAll(upserts.groups(), PolicyChangeSetMapper::group))
         .setMappingRules(mapAll(upserts.mappingRules(), PolicyChangeSetMapper::mappingRule))
         .setMemberships(mapAll(upserts.memberships(), PolicyChangeSetMapper::membership))
-        .setAuthorizations(mapAll(upserts.authorizations(), PolicyChangeSetMapper::authorization))
-        .setAuthorizationDeletes(
-            mapAll(deletions.authorizations(), PolicyChangeSetMapper::authorizationDelete))
+        .setAuthorizations(mapAuthorizations(upserts.authorizations()))
+        .setAuthorizationDeletes(mapAuthorizationDeletes(deletions.authorizations()))
         .setMembershipDeletes(mapAll(deletions.memberships(), PolicyChangeSetMapper::membership))
         .setDeletes(
             entityDeletes(
@@ -125,6 +135,22 @@ final class PolicyChangeSetMapper {
                 deletions.groupIds(),
                 deletions.roleIds(),
                 deletions.tenantIds()));
+  }
+
+  private static List<AuthorizationRecordValue> mapAuthorizations(
+      final List<PolicyAuthorization> authorizations) {
+    return authorizations.stream()
+        .map(PolicyChangeSetMapper::authorization)
+        .flatMap(Optional::stream)
+        .toList();
+  }
+
+  private static List<PolicyAuthorizationDeleteEntryValue> mapAuthorizationDeletes(
+      final List<PolicyAuthorizationKey> keys) {
+    return keys.stream()
+        .map(PolicyChangeSetMapper::authorizationDelete)
+        .flatMap(Optional::stream)
+        .toList();
   }
 
   private static <T, R> List<R> mapAll(final List<T> entries, final Function<T, R> mapper) {
@@ -168,16 +194,28 @@ final class PolicyChangeSetMapper {
         .setMemberId(membership.memberId());
   }
 
-  private static AuthorizationRecordValue authorization(final PolicyAuthorization authorization) {
+  /**
+   * The mapped authorization, or empty when its resource type is unknown and so ignored. Its
+   * permission types are only read for a known resource type, as an unknown one may use permission
+   * types the Orchestration Cluster does not know either.
+   */
+  private static Optional<AuthorizationRecordValue> authorization(
+      final PolicyAuthorization authorization) {
     final var key = authorization.key();
+    final var ownerType = parse(AuthorizationOwnerType.class, "owner type", key.ownerType());
+    final var matcher =
+        parse(AuthorizationResourceMatcher.class, "resource matcher", key.matcher());
+    final var resourceType = knownResourceType(key.resourceType());
+    if (resourceType.isEmpty()) {
+      logIgnored(ownerType, key);
+      return Optional.empty();
+    }
     final var record =
         new AuthorizationRecord()
-            .setOwnerType(parse(AuthorizationOwnerType.class, "owner type", key.ownerType()))
+            .setOwnerType(ownerType)
             .setOwnerId(key.ownerId())
-            .setResourceType(
-                parse(AuthorizationResourceType.class, "resource type", key.resourceType()))
-            .setResourceMatcher(
-                parse(AuthorizationResourceMatcher.class, "resource matcher", key.matcher()))
+            .setResourceType(resourceType.get())
+            .setResourceMatcher(matcher)
             .setPermissionTypes(permissions(authorization.permissions()));
     if (key.resourceId() != null) {
       record.setResourceId(key.resourceId());
@@ -185,26 +223,50 @@ final class PolicyChangeSetMapper {
     if (key.resourcePropertyName() != null) {
       record.setResourcePropertyName(key.resourcePropertyName());
     }
-    return record;
+    return Optional.of(record);
   }
 
-  private static PolicyAuthorizationDeleteEntryValue authorizationDelete(
+  /** The mapped delete, or empty when its resource type is unknown and so ignored. */
+  private static Optional<PolicyAuthorizationDeleteEntryValue> authorizationDelete(
       final PolicyAuthorizationKey key) {
+    final var ownerType = parse(AuthorizationOwnerType.class, "owner type", key.ownerType());
+    final var matcher =
+        parse(AuthorizationResourceMatcher.class, "resource matcher", key.matcher());
+    final var resourceType = knownResourceType(key.resourceType());
+    if (resourceType.isEmpty()) {
+      logIgnored(ownerType, key);
+      return Optional.empty();
+    }
     final var entry =
         new PolicyAuthorizationDeleteEntry()
-            .setOwnerType(parse(AuthorizationOwnerType.class, "owner type", key.ownerType()))
+            .setOwnerType(ownerType)
             .setOwnerId(key.ownerId())
-            .setResourceType(
-                parse(AuthorizationResourceType.class, "resource type", key.resourceType()))
-            .setResourceMatcher(
-                parse(AuthorizationResourceMatcher.class, "resource matcher", key.matcher()));
+            .setResourceType(resourceType.get())
+            .setResourceMatcher(matcher);
     if (key.resourceId() != null) {
       entry.setResourceId(key.resourceId());
     }
     if (key.resourcePropertyName() != null) {
       entry.setResourcePropertyName(key.resourcePropertyName());
     }
-    return entry;
+    return Optional.of(entry);
+  }
+
+  private static void logIgnored(
+      final AuthorizationOwnerType ownerType, final PolicyAuthorizationKey key) {
+    LOG.debug(
+        "Ignoring authorization of {} '{}' on resource type '{}', which the Orchestration Cluster does not know",
+        ownerType,
+        key.ownerId(),
+        key.resourceType());
+  }
+
+  /** The resource type with the given name, or empty if the Orchestration Cluster has none. */
+  private static Optional<AuthorizationResourceType> knownResourceType(final String name) {
+    return Arrays.stream(AuthorizationResourceType.values())
+        .filter(type -> type != AuthorizationResourceType.UNSPECIFIED)
+        .filter(type -> type.name().equals(name))
+        .findFirst();
   }
 
   private static Set<PermissionType> permissions(final List<String> permissions) {

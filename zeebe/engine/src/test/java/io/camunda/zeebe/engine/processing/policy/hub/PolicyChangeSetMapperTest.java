@@ -314,8 +314,6 @@ final class PolicyChangeSetMapperTest {
   private static Stream<Arguments> changeSetsWithAnUnknownAuthorizationType() {
     final var unknownOwner =
         new PolicyAuthorizationKey("ROBOT", "r2d2", "PROCESS_DEFINITION", "ID", "process-1", null);
-    final var unknownResource =
-        new PolicyAuthorizationKey("ROLE", "role-1", "SPACESHIP", "ID", "process-1", null);
     final var unknownMatcher =
         new PolicyAuthorizationKey(
             "ROLE", "role-1", "PROCESS_DEFINITION", "SOMETIMES", "process-1", null);
@@ -324,18 +322,126 @@ final class PolicyChangeSetMapperTest {
     return Stream.of(
         Arguments.of("owner type 'ROBOT'", authorization(unknownOwner, "READ_PROCESS_DEFINITION")),
         Arguments.of(
-            "resource type 'SPACESHIP'", authorization(unknownResource, "READ_PROCESS_DEFINITION")),
-        Arguments.of(
             "resource matcher 'SOMETIMES'",
             authorization(unknownMatcher, "READ_PROCESS_DEFINITION")),
         Arguments.of("permission type 'FLY'", authorization(known, "FLY")),
         Arguments.of("owner type 'ROBOT'", authorizationDelete(unknownOwner)),
-        Arguments.of("resource type 'SPACESHIP'", authorizationDelete(unknownResource)),
         Arguments.of("resource matcher 'SOMETIMES'", authorizationDelete(unknownMatcher)));
   }
 
+  @Test
+  void shouldIgnoreAuthorizationOnUnknownResourceType() {
+    // given - a resource type the Orchestration Cluster does not know, such as one the shared
+    // catalogue holds for another product
+    final var unknown = key("SPACESHIP", "ID", "spaceship-1");
+    final var known = key("PROCESS_DEFINITION", "ID", "process-1");
+    final var changeSet =
+        delta(
+            new PolicyUpserts(
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(
+                    new PolicyAuthorization(unknown, List.of("READ")),
+                    new PolicyAuthorization(known, List.of("READ_PROCESS_DEFINITION")))),
+            noDeletions());
+
+    // when
+    final var result = PolicyChangeSetMapper.map(changeSet, 1L, UPDATE_ID);
+
+    // then
+    assertThat(result.isRight()).isTrue();
+    assertThat(result.get().getAuthorizations())
+        .extracting(AuthorizationRecordValue::getResourceType)
+        .containsExactly(AuthorizationResourceType.PROCESS_DEFINITION);
+  }
+
+  @Test
+  void shouldIgnoreAuthorizationDeleteOnUnknownResourceType() {
+    // given
+    final var changeSet =
+        delta(
+            noUpserts(),
+            new PolicyDeletions(
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(
+                    key("SPACESHIP", "ID", "spaceship-1"),
+                    key("PROCESS_DEFINITION", "ID", "process-1"))));
+
+    // when
+    final var result = PolicyChangeSetMapper.map(changeSet, 1L, UPDATE_ID);
+
+    // then
+    assertThat(result.isRight()).isTrue();
+    assertThat(result.get().getAuthorizationDeletes())
+        .extracting(PolicyAuthorizationDeleteEntryValue::getResourceType)
+        .containsExactly(AuthorizationResourceType.PROCESS_DEFINITION);
+  }
+
+  @Test
+  void shouldIgnoreUnknownPermissionTypesOnAnUnknownResourceType() {
+    // given - an unknown resource type may come with permission types that are unknown too
+    final var changeSet = authorization(key("SPACESHIP", "ID", "spaceship-1"), "FLY");
+
+    // when
+    final var result = PolicyChangeSetMapper.map(changeSet, 1L, UPDATE_ID);
+
+    // then
+    assertThat(result.isRight()).isTrue();
+    assertThat(result.get().getAuthorizations()).isEmpty();
+  }
+
+  @Test
+  void shouldRejectAnUnknownPermissionTypeNextToAKnownOneOnAKnownResourceType() {
+    // given - ignoring the unknown permission type could leave an older, broader grant in place
+    final var changeSet =
+        authorization(key("PROCESS_DEFINITION", "ID", "p-1"), "READ_PROCESS_DEFINITION", "FLY");
+
+    // when
+    final var result = PolicyChangeSetMapper.map(changeSet, 1L, UPDATE_ID);
+
+    // then
+    assertThat(result.getLeft()).contains("permission type 'FLY'");
+  }
+
+  @Test
+  void shouldMapChangeSetWhoseOnlyAuthorizationIsIgnored() {
+    // given
+    final var changeSet =
+        delta(
+            new PolicyUpserts(
+                List.of(new PolicyTenant("tenant-1", "Tenant", null)),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(
+                    new PolicyAuthorization(
+                        key("SPACESHIP", "ID", "spaceship-1"), List.of("READ")))),
+            noDeletions());
+
+    // when
+    final var result = PolicyChangeSetMapper.map(changeSet, 1L, UPDATE_ID);
+
+    // then
+    assertThat(result.isRight()).isTrue();
+    assertThat(result.get().getAuthorizations()).isEmpty();
+    assertThat(result.get().getTenants()).hasSize(1);
+  }
+
+  private static PolicyAuthorizationKey key(
+      final String resourceType, final String matcher, final String resourceId) {
+    return new PolicyAuthorizationKey("ROLE", "role-1", resourceType, matcher, resourceId, null);
+  }
+
   private static PolicyChangeSetV1 authorization(
-      final PolicyAuthorizationKey key, final String permission) {
+      final PolicyAuthorizationKey key, final String... permissions) {
     return delta(
         new PolicyUpserts(
             List.of(),
@@ -343,7 +449,7 @@ final class PolicyChangeSetMapperTest {
             List.of(),
             List.of(),
             List.of(),
-            List.of(new PolicyAuthorization(key, List.of(permission)))),
+            List.of(new PolicyAuthorization(key, List.of(permissions)))),
         noDeletions());
   }
 
