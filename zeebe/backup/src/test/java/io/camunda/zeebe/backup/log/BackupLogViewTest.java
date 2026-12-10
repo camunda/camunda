@@ -1447,6 +1447,74 @@ final class BackupLogViewTest {
       assertThat(view().segmentsCovering(LOG_ID, H0, 41, 110)).isEmpty();
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 1_000})
+    void shouldSkipObjectsOfAnotherLogOrWithCorruptMetadataForValidOne(final int pageSize)
+        throws IOException {
+      // given - objects with valid footers sort before a valid one: one written for another
+      // partition, and one whose metadata block is corrupt
+      final var log = entries(41, 41, 80, 0);
+      memory.put(
+          new BackupSegmentKey(LOG_ID, H0, 120, "000000000000").key(),
+          segment(new LogId("cluster", "tenant", 2), H0, log, BROKER, 1024));
+      memory.put(
+          new BackupSegmentKey(LOG_ID, H0, 120, "000000000001").key(),
+          withCorruptMetadata(segment(LOG_ID, H0, log, BROKER, 1024)));
+      final var valid = put(memory, H0, log, BROKER, "000000000002");
+
+      // when
+      final var covering = view(store, pageSize).segmentsCovering(LOG_ID, H0, 41, 110);
+
+      // then
+      assertThat(covering).map(BackupLogViewTest::keys).hasValue(List.of(valid));
+    }
+
+    @Test
+    void shouldNotCoverRangeHeldOnlyByObjectsOfAnotherLogOrWithCorruptMetadata()
+        throws IOException {
+      // given
+      final var log = entries(41, 41, 80, 0);
+      memory.put(
+          new BackupSegmentKey(LOG_ID, H0, 120, "000000000000").key(),
+          segment(new LogId("cluster", "tenant", 2), H0, log, BROKER, 1024));
+      memory.put(
+          new BackupSegmentKey(LOG_ID, H0, 120, "000000000001").key(),
+          withCorruptMetadata(segment(LOG_ID, H0, log, BROKER, 1024)));
+
+      // when / then
+      assertThat(view().segmentsCovering(LOG_ID, H0, 41, 110)).isEmpty();
+    }
+
+    /** Flips a byte of the metadata block, which only its CRC in the footer detects. */
+    private static byte[] withCorruptMetadata(final byte[] segment) throws IOException {
+      final var bytes = segment.clone();
+      final long bodyLength = BackupSegmentFooter.decode(bytes).bodyLength();
+      bytes[(int) bodyLength + 1] ^= 0x7f;
+      return bytes;
+    }
+
+    @Test
+    void shouldFailRatherThanSkipObjectWhoseMetadataTheStoreKeepsFailingToRead() {
+      // given - footers are read, but reading anything else keeps failing
+      put(memory, H0, entries(1, 1, 10, 0), BROKER);
+      final var failingStore =
+          new ForwardingObjectStore(store) {
+            @Override
+            public Optional<byte[]> getRange(
+                final String key, final long offset, final int length) {
+              if (length != BackupSegmentFooter.LENGTH) {
+                throw new UncheckedIOException(new IOException("connection reset"));
+              }
+              return super.getRange(key, offset, length);
+            }
+          };
+
+      // when / then
+      assertThatThrownBy(() -> view(failingStore, 1_000).segmentsCovering(LOG_ID, H0, 1, 10))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("after %d attempt(s)".formatted(RetryingObjectReader.MAX_ATTEMPTS));
+    }
+
     @Test
     void shouldFailRatherThanSkipObjectWhoseFooterTheStoreKeepsFailingToRead() {
       // given

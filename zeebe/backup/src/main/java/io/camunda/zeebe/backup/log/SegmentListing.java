@@ -92,7 +92,9 @@ final class SegmentListing {
    * Selects the object to read for {@code index}: among {@code eligible} objects whose footer
    * covers {@code index}, those of the lowest last index that has any, preferring {@link
    * BackupSegmentLevel#ROLLUP} and then the smallest key. Objects ending before {@code index} are
-   * skipped; objects listed after the selected last index are kept for the next selection.
+   * skipped; objects listed after the selected last index are kept for the next selection. Only
+   * objects preferred over the one selected so far are tested for eligibility, so the test may read
+   * from the store.
    *
    * <p>When the objects ending at the lowest last index do not cover {@code index}, for example
    * because a broker object was replaced by a wider rollup, later objects are examined until one
@@ -157,8 +159,8 @@ final class SegmentListing {
         nextAvailable = candidate;
       }
       if (candidate.footer().indices().first() <= index
-          && eligible.test(candidate)
-          && (selected == null || candidate.isPreferredOver(selected))) {
+          && (selected == null || candidate.isPreferredOver(selected))
+          && eligible.test(candidate)) {
         selected = candidate;
       }
     }

@@ -8,6 +8,7 @@
 package io.camunda.zeebe.backup.log;
 
 import io.camunda.zeebe.backup.api.ObjectStore;
+import io.camunda.zeebe.backup.log.RetryingObjectReader.SegmentOutcome;
 import io.camunda.zeebe.backup.log.RetryingObjectReader.Sleeper;
 import io.camunda.zeebe.backup.log.SegmentListing.InvalidSegments;
 import io.camunda.zeebe.backup.log.SegmentListing.Listed;
@@ -41,6 +42,8 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import org.agrona.DirectBuffer;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Read-only view of the streaming backup log of a partition stored in an {@link ObjectStore}:
@@ -66,6 +69,7 @@ public final class BackupLogView {
   /** Reads of a selected object, or of its replacements, before its entries are given up on. */
   static final int MAX_ATTEMPTS_PER_OBJECT = 4;
 
+  private static final Logger LOG = LoggerFactory.getLogger(BackupLogView.class);
   private static final long NO_TARGET_POSITION = -1;
   private static final int DIGEST_CHUNK_LENGTH = 64 * 1024;
 
@@ -253,14 +257,16 @@ public final class BackupLogView {
   /**
    * Returns the uploaded objects of {@code historyId} alone that together hold every entry of
    * {@code [fromIndex, toIndex]}, in index order, or empty if no valid object holds one of them.
-   * Only footers are read, not entries, so this proves that the range was uploaded without a gap,
-   * not that the objects' bodies are intact.
+   * Only footers and the metadata of chosen objects are read, not entries, so this proves that the
+   * range was uploaded without a gap by objects of {@code logId}, not that the objects' bodies are
+   * intact.
    *
    * <p>Listing starts at the first object that can hold {@code fromIndex}. For each next index, the
    * object holding it with the lowest last index is chosen, so objects overlapping a rollup, such
    * as {@code [51, 100]} inside {@code [1, 150]}, never hide it. Objects that are too short for a
-   * footer, have a corrupt footer, or have a footer not matching their key are ignored, like ones
-   * deleted while listing.
+   * footer, have a corrupt footer or metadata, have a footer not matching their key, or belong to
+   * another log are ignored in favor of other objects holding the index, like ones deleted while
+   * listing.
    *
    * @throws BackupLogException if the store keeps failing
    */
@@ -276,7 +282,8 @@ public final class BackupLogView {
         new SegmentListing(reader, logId, historyId, fromIndex, listPageSize, InvalidSegments.SKIP);
     final List<UploadedSegment> segments = new ArrayList<>();
     for (long next = fromIndex; next <= toIndex; ) {
-      if (!(listing.select(next) instanceof final Selection.Found found)) {
+      if (!(listing.select(next, candidate -> opensAsProbed(logId, candidate))
+          instanceof final Selection.Found found)) {
         return Optional.empty();
       }
       final var footer = found.segment().footer();
@@ -284,6 +291,27 @@ public final class BackupLogView {
       next = footer.indices().last() + 1;
     }
     return Optional.of(List.copyOf(segments));
+  }
+
+  /**
+   * Whether {@code candidate} opens with verified metadata of {@code logId} and the footer it was
+   * probed with; logs why an object that still exists does not.
+   */
+  private boolean opensAsProbed(final LogId logId, final Probed candidate) {
+    final String key = candidate.object().key();
+    return switch (reader.openSegment(candidate.object(), logId)) {
+      case SegmentOutcome.Opened opened when opened.segment().footer().equals(candidate.footer()) ->
+          true;
+      case SegmentOutcome.Opened replaced -> {
+        LOG.warn("Ignoring segment {}, which was replaced after its footer was read", key);
+        yield false;
+      }
+      case SegmentOutcome.Vanished ignored -> false;
+      case SegmentOutcome.Invalid invalid -> {
+        LOG.warn("Ignoring invalid segment {}", key, invalid.error());
+        yield false;
+      }
+    };
   }
 
   /**

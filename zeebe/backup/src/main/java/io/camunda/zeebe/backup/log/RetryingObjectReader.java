@@ -183,6 +183,19 @@ final class RetryingObjectReader {
    * logId}, or returns empty if the object no longer exists.
    */
   Optional<BackupSegment> open(final StoredObject object, final LogId logId) {
+    return switch (openSegment(object, logId)) {
+      case SegmentOutcome.Opened opened -> Optional.of(opened.segment());
+      case SegmentOutcome.Vanished ignored -> Optional.empty();
+      case SegmentOutcome.Invalid invalid -> throw invalid.error();
+    };
+  }
+
+  /**
+   * Opens {@code object} with its footer and metadata verified: {@link SegmentOutcome.Vanished} if
+   * the object no longer exists, or {@link SegmentOutcome.Invalid} if its footer or metadata is
+   * corrupt or it belongs to another log than {@code logId}. Throws if the store keeps failing.
+   */
+  SegmentOutcome openSegment(final StoredObject object, final LogId logId) {
     final String key = object.key();
     final BackupSegment segment;
     try {
@@ -190,21 +203,23 @@ final class RetryingObjectReader {
           BackupSegment.open(
               object.size(),
               (offset, length) -> {
-                final int fetchLength = requireMetadataSized(key, offset, length);
+                final int fetchLength = requireMetadataSized(offset, length);
                 return retrying("read " + key, () -> store.getRange(key, offset, fetchLength))
                     .orElseThrow(ObjectVanished::new);
               });
     } catch (final ObjectVanished e) {
-      return Optional.empty();
+      return SegmentOutcome.Vanished.INSTANCE;
     } catch (final IOException e) {
-      throw new BackupLogException("Segment %s is corrupt".formatted(key), e);
+      return new SegmentOutcome.Invalid(
+          new BackupLogException("Segment %s is corrupt: %s".formatted(key, e.getMessage()), e));
     }
     if (!segment.logId().equals(logId)) {
-      throw new BackupLogException(
-          "Segment %s belongs to %s, but was expected to belong to %s"
-              .formatted(key, segment.logId(), logId));
+      return new SegmentOutcome.Invalid(
+          new BackupLogException(
+              "Segment %s belongs to %s, but was expected to belong to %s"
+                  .formatted(key, segment.logId(), logId)));
     }
-    return Optional.of(segment);
+    return new SegmentOutcome.Opened(segment);
   }
 
   /**
@@ -212,12 +227,12 @@ final class RetryingObjectReader {
    * block is fetched at its offset, which is the body length, while the tail fetched first to find
    * the footer is small enough for any offset.
    */
-  private static int requireMetadataSized(final String key, final long offset, final long length) {
+  private static int requireMetadataSized(final long offset, final long length) throws IOException {
     final long maxLength = Math.min(Integer.MAX_VALUE, maxMetadataBytes(offset));
     if (length > maxLength) {
-      throw new BackupLogException(
-          "Segment %s has %d bytes of metadata, more than the %d bytes a segment with a body of %d bytes may have"
-              .formatted(key, length, maxLength, offset));
+      throw new IOException(
+          "%d bytes of metadata are more than the %d bytes a segment with a body of %d bytes may have"
+              .formatted(length, maxLength, offset));
     }
     return (int) length;
   }
@@ -350,6 +365,19 @@ final class RetryingObjectReader {
         throw error;
       }
     }
+  }
+
+  /** The outcome of opening one object as a segment. */
+  sealed interface SegmentOutcome {
+
+    record Opened(BackupSegment segment) implements SegmentOutcome {}
+
+    enum Vanished implements SegmentOutcome {
+      INSTANCE
+    }
+
+    /** The object's footer or metadata is corrupt, or it belongs to another log. */
+    record Invalid(BackupLogException error) implements SegmentOutcome {}
   }
 
   /** Pauses between retry attempts; interruptible. */
