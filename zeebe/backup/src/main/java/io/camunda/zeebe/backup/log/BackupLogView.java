@@ -10,6 +10,7 @@ package io.camunda.zeebe.backup.log;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.log.RetryingObjectReader.SegmentOutcome;
 import io.camunda.zeebe.backup.log.RetryingObjectReader.Sleeper;
+import io.camunda.zeebe.backup.log.SegmentListing.CandidateCheck;
 import io.camunda.zeebe.backup.log.SegmentListing.InvalidSegments;
 import io.camunda.zeebe.backup.log.SegmentListing.Listed;
 import io.camunda.zeebe.backup.log.SegmentListing.Probed;
@@ -384,22 +385,22 @@ public final class BackupLogView {
   }
 
   /**
-   * Whether {@code candidate} opens with verified metadata of {@code logId} and the footer it was
-   * probed with; logs why an object that still exists does not.
+   * Accepts {@code candidate} if it opens with verified metadata of {@code logId} and the footer it
+   * was probed with; logs why an object that still exists does not.
    */
-  private boolean opensAsProbed(final LogId logId, final Probed candidate) {
+  private CandidateCheck opensAsProbed(final LogId logId, final Probed candidate) {
     final String key = candidate.object().key();
     return switch (reader.openSegment(candidate.object(), logId)) {
       case SegmentOutcome.Opened opened when opened.segment().footer().equals(candidate.footer()) ->
-          true;
+          CandidateCheck.ACCEPTED;
       case SegmentOutcome.Opened replaced -> {
         LOG.warn("Ignoring segment {}, which was replaced after its footer was read", key);
-        yield false;
+        yield CandidateCheck.REJECTED;
       }
-      case SegmentOutcome.Vanished ignored -> false;
+      case SegmentOutcome.Vanished ignored -> CandidateCheck.VANISHED;
       case SegmentOutcome.Invalid invalid -> {
         LOG.warn("Ignoring invalid segment {}", key, invalid.error());
-        yield false;
+        yield CandidateCheck.REJECTED;
       }
     };
   }
@@ -711,7 +712,9 @@ public final class BackupLogView {
               reader, logId, historyId, from, lastIndex, listPageSize, InvalidSegments.FAIL);
       if (!(listing.select(
               from,
-              candidate -> candidate.isRollup() && candidate.footer().indices().first() <= passFrom)
+              candidate ->
+                  CandidateCheck.acceptedIf(
+                      candidate.isRollup() && candidate.footer().indices().first() <= passFrom))
           instanceof final Selection.Found found)) {
         throw new BackupLogException(
             "Segment %s was deleted while it was read, and no rollup covers the entries [%d, %d] of history %s on partition %d"

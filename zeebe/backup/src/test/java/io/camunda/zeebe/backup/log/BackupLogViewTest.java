@@ -1585,6 +1585,34 @@ final class BackupLogViewTest {
     }
 
     @Test
+    void shouldListAgainWhenObjectVanishesBeforeItsMetadataIsRead() {
+      // given - a rollup replaces the broker object after its footer was read, but before it is
+      // opened
+      final var log = entries(1, 1, 10, 0);
+      final var broker = put(memory, H0, log, BROKER, "000000000001");
+      final var brokerReads = new AtomicInteger();
+      final AtomicReference<String> rollup = new AtomicReference<>();
+      final var replacingStore =
+          new ForwardingObjectStore(store) {
+            @Override
+            public Optional<byte[]> getRange(
+                final String key, final long offset, final int length) {
+              if (key.equals(broker) && brokerReads.incrementAndGet() == 2) {
+                rollup.set(TestBackupLog.put(memory, H0, log, ROLLUP, "000000000000"));
+                memory.delete(broker);
+              }
+              return super.getRange(key, offset, length);
+            }
+          };
+
+      // when
+      final var covering = view(replacingStore, 1_000).segmentsCovering(LOG_ID, H0, 1, 10);
+
+      // then
+      assertThat(covering).map(BackupLogViewTest::keys).hasValue(List.of(rollup.get()));
+    }
+
+    @Test
     void shouldFailRatherThanSkipObjectWhoseMetadataTheStoreKeepsFailingToRead() {
       // given - footers are read, but reading anything else keeps failing
       put(memory, H0, entries(1, 1, 10, 0), BROKER);

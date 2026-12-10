@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.function.Predicate;
+import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -102,40 +102,40 @@ final class SegmentListing {
   }
 
   /**
-   * Selects the object to read for {@code index}: among {@code eligible} objects whose footer
-   * covers {@code index}, those of the lowest last index that has any, preferring {@link
+   * Selects the object to read for {@code index}: among objects whose footer covers {@code index}
+   * and that {@code check} accepts, those of the lowest last index that has any, preferring {@link
    * BackupSegmentLevel#ROLLUP} and then the smallest key. Objects ending before {@code index} are
    * skipped; objects listed after the selected last index are kept for the next selection. Only
-   * objects preferred over the one selected so far are tested for eligibility, so the test may read
-   * from the store.
+   * objects preferred over the one selected so far are checked, so the check may read from the
+   * store.
    *
    * <p>When the objects ending at the lowest last index do not cover {@code index}, for example
    * because a broker object was replaced by a wider rollup, later objects are examined until one
    * covers it or the listing ends. If none does and a listed object was deleted before its footer
-   * was read, the objects from {@code index} on are listed once more, since the rollup that
-   * replaced it may have been published after it was listed.
+   * was read or while it was checked, the objects from {@code index} on are listed once more, since
+   * the rollup that replaced it may have been published after it was listed.
    *
    * <p>An examined object that is too short for a footer, has a corrupt footer, or has a footer not
    * matching its key fails the selection, unless {@link InvalidSegments#SKIP} ignores it.
    */
-  Selection select(final long index, final Predicate<Probed> eligible) {
-    final var selection = selectListed(index, eligible);
+  Selection select(final long index, final Function<Probed, CandidateCheck> check) {
+    final var selection = selectListed(index, check);
     if (selection instanceof Selection.Missing && candidateVanished) {
       listed.clear();
       probedFooters.clear();
       lastExaminedKey = startAfter(logId, historyId, index);
       exhausted = false;
-      return selectListed(index, eligible);
+      return selectListed(index, check);
     }
     return selection;
   }
 
   /** Selects the object to read for {@code index} among any objects; see {@link #select}. */
   Selection select(final long index) {
-    return select(index, candidate -> true);
+    return select(index, candidate -> CandidateCheck.ACCEPTED);
   }
 
-  private Selection selectListed(final long index, final Predicate<Probed> eligible) {
+  private Selection selectListed(final long index, final Function<Probed, CandidateCheck> check) {
     candidateVanished = false;
     Probed selected = null;
     Probed nextAvailable = null;
@@ -173,11 +173,22 @@ final class SegmentListing {
       }
       if (candidate.footer().indices().first() <= index
           && (selected == null || candidate.isPreferredOver(selected))
-          && eligible.test(candidate)) {
+          && accepts(check, candidate)) {
         selected = candidate;
       }
     }
     return selected != null ? new Selection.Found(selected) : new Selection.Missing(nextAvailable);
+  }
+
+  private boolean accepts(final Function<Probed, CandidateCheck> check, final Probed candidate) {
+    return switch (check.apply(candidate)) {
+      case ACCEPTED -> true;
+      case REJECTED -> false;
+      case VANISHED -> {
+        candidateVanished = true;
+        yield false;
+      }
+    };
   }
 
   /** Returns {@code footer} if it matches the history and last index of {@code listed}'s key. */
@@ -251,6 +262,18 @@ final class SegmentListing {
     exhausted = page.size() < pageSize;
   }
 
+  /** Whether {@link #select} may select an examined object. */
+  enum CandidateCheck {
+    ACCEPTED,
+    REJECTED,
+    /** The object was deleted, so a rollup replacing it may not be listed yet. */
+    VANISHED;
+
+    static CandidateCheck acceptedIf(final boolean accepted) {
+      return accepted ? ACCEPTED : REJECTED;
+    }
+  }
+
   /** How {@link #select} treats objects that are too short, corrupt, or mismatch their key. */
   enum InvalidSegments {
     /** Selection fails on an invalid object it examines. */
@@ -277,7 +300,7 @@ final class SegmentListing {
     }
   }
 
-  /** The outcome of {@link #select(long, Predicate)}. */
+  /** The outcome of {@link #select(long, Function)}. */
   sealed interface Selection {
 
     /** The object to read for the requested index. */
