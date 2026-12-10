@@ -578,9 +578,7 @@ public final class ZeebePartition extends Actor
           result.onComplete((ok, error) -> barrierTimeout.cancel());
           // Await the processor confirming paused: once done, every write it submitted has already
           // enqueued its Raft append.
-          context
-              .getStreamProcessor()
-              .pauseProcessing()
+          pauseProcessingForTransfer()
               .onComplete(
                   (ignored, error) -> {
                     if (result.isDone()) {
@@ -668,14 +666,28 @@ public final class ZeebePartition extends Actor
     return result;
   }
 
+  /**
+   * Pauses the stream processor for a transfer. A processor that failed, such as one that met a
+   * record from a newer broker version before handing leadership off, writes nothing anymore and
+   * cannot be paused, so there is nothing to wait for.
+   */
+  private ActorFuture<Void> pauseProcessingForTransfer() {
+    final var streamProcessor = context.getStreamProcessor();
+    if (streamProcessor == null || streamProcessor.isFailed()) {
+      return CompletableActorFuture.completed(null);
+    }
+    return streamProcessor.pauseProcessing();
+  }
+
   /** Reopens write admission, the transfer-pause flag and the stream processor. */
   private void reopen(final CompletableActorFuture<Void> result) {
     context.getLogStream().resumeWrites();
     context.setPausedForTransfer(false);
     final long freeze = transferFreezes;
     final ActorFuture<Void> processorResume;
-    if (context.getStreamProcessor() != null && context.shouldProcess()) {
-      processorResume = context.getStreamProcessor().resumeProcessing();
+    final var streamProcessor = context.getStreamProcessor();
+    if (streamProcessor != null && !streamProcessor.isFailed() && context.shouldProcess()) {
+      processorResume = streamProcessor.resumeProcessing();
     } else {
       processorResume = CompletableActorFuture.completed(null);
     }
