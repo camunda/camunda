@@ -12,6 +12,7 @@ import static java.util.Objects.requireNonNull;
 
 import io.camunda.zeebe.journal.CorruptedJournalException;
 import io.camunda.zeebe.journal.JournalException;
+import io.camunda.zeebe.journal.JournalException.InvalidIndex;
 import io.camunda.zeebe.journal.JournalException.OutOfDiskSpace;
 import io.camunda.zeebe.journal.JournalMetaStore;
 import io.camunda.zeebe.util.logging.ThrottledLogger;
@@ -673,9 +674,16 @@ final class SegmentsManager implements AutoCloseable {
           throw new CorruptedJournalException(
               ("Expected to read the record at index %d, but the segment %s ends before it; the"
                       + " journal is likely corrupted")
-                  .formatted(index, segment));
+                  .formatted(index, segment.file().file()));
         }
-        reader.next();
+        try {
+          reader.next();
+        } catch (final CorruptedJournalException | InvalidIndex e) {
+          throw new CorruptedJournalException(
+              "Failed to read the record at index %d of the segment %s: %s"
+                  .formatted(index, segment.file().file(), e.getMessage()),
+              e);
+        }
         index++;
       }
     } finally {

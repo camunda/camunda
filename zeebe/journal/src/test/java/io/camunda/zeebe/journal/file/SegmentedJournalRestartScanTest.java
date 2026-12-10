@@ -159,10 +159,12 @@ final class SegmentedJournalRestartScanTest {
     appendEntries(6);
     JournalCorruption.corruptRecordData(segmentFile(2), 3, 3);
 
-    // when / then
+    // when / then - the failure names where the record is
     assertThatThrownBy(this::openJournal)
         .isInstanceOf(CorruptedJournalException.class)
-        .hasMessageContaining("checksum");
+        .hasMessageContaining("checksum")
+        .hasMessageContaining("index 3")
+        .hasMessageContaining(segmentFile(2).toString());
   }
 
   @Test
