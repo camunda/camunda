@@ -33,6 +33,7 @@ import io.camunda.zeebe.backup.api.BackupStatus;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ListOptions;
+import io.camunda.zeebe.backup.api.ManifestAlreadyExistsException;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.ObjectStoreLayer;
 import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
@@ -67,6 +68,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -355,7 +357,17 @@ public final class S3BackupStore implements BackupStore {
 
   @Override
   public CompletableFuture<Void> saveInProgress(final Backup backup) {
-    return createInProgressManifest(backup).thenApply(ignored -> null);
+    return createInProgressManifest(backup)
+        .<Void>thenApply(ignored -> null)
+        .exceptionallyCompose(
+            error -> {
+              final var cause = error instanceof CompletionException ? error.getCause() : error;
+              // creating the manifest fails with this exception only if a manifest already exists
+              return CompletableFuture.failedFuture(
+                  cause instanceof BackupInInvalidStateException
+                      ? new ManifestAlreadyExistsException(backup.id(), cause)
+                      : error);
+            });
   }
 
   /**

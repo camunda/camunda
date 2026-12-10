@@ -15,6 +15,7 @@ import static org.mockito.Mockito.verify;
 
 import io.camunda.zeebe.backup.api.Backup;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
+import io.camunda.zeebe.backup.api.ManifestAlreadyExistsException;
 import io.camunda.zeebe.backup.common.BackupImpl;
 import io.camunda.zeebe.backup.common.NamedFileSetImpl;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.BackupInInvalidStateException;
@@ -587,7 +588,7 @@ final class S3BackupStoreReplicationTest {
         .failsWithin(WAIT)
         .withThrowableThat()
         .havingCause()
-        .isInstanceOf(BackupInInvalidStateException.class);
+        .isInstanceOf(ManifestAlreadyExistsException.class);
     final var status = store.getStatus(backup.id()).join();
     assertThat(status.statusCode()).isEqualTo(BackupStatusCode.FAILED);
     assertThat(status.failureReason()).hasValue("leader changed");

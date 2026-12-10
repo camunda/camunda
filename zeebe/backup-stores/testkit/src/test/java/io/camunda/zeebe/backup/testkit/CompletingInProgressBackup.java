@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.camunda.zeebe.backup.api.Backup;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
+import io.camunda.zeebe.backup.api.ManifestAlreadyExistsException;
 import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
 import io.camunda.zeebe.backup.common.BackupImpl;
 import io.camunda.zeebe.backup.common.NamedFileSetImpl;
@@ -72,7 +73,7 @@ public interface CompletingInProgressBackup {
     assertThat(getStore().saveInProgress(backup))
         .failsWithin(Duration.ofSeconds(10))
         .withThrowableOfType(Throwable.class)
-        .withCauseExactlyInstanceOf(getBackupInInvalidStateExceptionClass());
+        .withCauseExactlyInstanceOf(ManifestAlreadyExistsException.class);
   }
 
   @ParameterizedTest

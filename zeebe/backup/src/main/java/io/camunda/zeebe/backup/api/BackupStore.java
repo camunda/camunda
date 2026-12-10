@@ -29,8 +29,9 @@ public interface BackupStore {
 
   /**
    * Persists an initial {@link BackupStatusCode#IN_PROGRESS} manifest for a backup whose contents
-   * or external references are prepared asynchronously before completion. Fails if a manifest
-   * already exists for {@code backup.id()}.
+   * or external references are prepared asynchronously before completion. Fails with {@link
+   * ManifestAlreadyExistsException} if a manifest already exists for {@code backup.id()}, and with
+   * any other exception if it is unknown whether the manifest was written.
    *
    * <p>Fails with {@link UnsupportedOperationException} unless the store implements it, so a store
    * without fenced manifest writes is never mistaken for one that persisted the manifest.
