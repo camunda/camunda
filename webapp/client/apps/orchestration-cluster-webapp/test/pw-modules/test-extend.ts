@@ -46,6 +46,8 @@ import {ComponentAccessDeniedPage} from '#/pages/ComponentAccessDenied.page';
 import {TasklistLoginPage} from '#/pages/tasklist/TasklistLogin.page';
 
 type Fixtures = {
+	enableOperateDesignSystem: boolean;
+	operateDesignSystemFlag: void;
 	handlers: Array<AnyHandler>;
 	isProcessInstanceHelperHidden: boolean;
 	network: NetworkFixture;
@@ -107,6 +109,18 @@ class SettledAxeBuilder extends AxeBuilder {
 }
 
 const test = base.extend<Fixtures>({
+	enableOperateDesignSystem: [true, {option: true}],
+	operateDesignSystemFlag: [
+		async ({context, enableOperateDesignSystem}, use) => {
+			if (enableOperateDesignSystem) {
+				await context.addInitScript(() => {
+					sessionStorage.setItem('enabledFeatureFlags', JSON.stringify(['operateDesignSystem']));
+				});
+			}
+			await use();
+		},
+		{auto: true},
+	],
 	makeAxeBuilder: async ({page}, use) => {
 		// TODO: drop the exclusion once https://github.com/camunda/design-system/issues/1114 is fixed
 		const makeAxeBuilder = () => new SettledAxeBuilder(page).exclude('[data-slot="user-menu-trigger"]');

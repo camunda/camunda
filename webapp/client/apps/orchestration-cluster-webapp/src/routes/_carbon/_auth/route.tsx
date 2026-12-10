@@ -23,6 +23,8 @@ import {PageContent} from '#/shared/header/components/styled';
 import {getBootConfig} from '#/shared/config/getBootConfig';
 import {NotFoundPage} from '#/shared/pages/NotFoundPage';
 import {isTasklistPath} from '#/shared/auth/isTasklistPath';
+import {resolveLoginRedirect} from '#/shared/auth/resolveLoginRedirect';
+import {toPublicOperatePath} from '#/shared/operateCarbonRewrite';
 
 const Route = createFileRoute('/_carbon/_auth')({
 	beforeLoad: async ({location, context: {queryClient}}) => {
@@ -46,7 +48,12 @@ const Route = createFileRoute('/_carbon/_auth')({
 				});
 			}
 
-			throw redirect({to: '/operate/login', state: {operateLoginReferrer: location.href}});
+			throw redirect(
+				resolveLoginRedirect({
+					pathname: toPublicOperatePath(location.pathname),
+					href: toPublicOperatePath(location.href),
+				}),
+			);
 		}
 	},
 	loader: async () => {
@@ -97,7 +104,7 @@ type FileRouteTypes = RegisteredRouter['routeTree']['types']['fileRouteTypes'];
 
 const componentIndexes = {
 	tasklist: '/tasklist',
-	operate: '/operate',
+	operate: '/operate-carbon',
 	admin: '/admin',
 } as const satisfies Record<string, FileRouteTypes['to']>;
 
