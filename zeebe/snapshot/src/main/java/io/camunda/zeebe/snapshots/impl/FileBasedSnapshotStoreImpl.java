@@ -36,7 +36,6 @@ import java.io.UncheckedIOException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.ConcurrentModificationException;
 import java.util.HashSet;
@@ -283,8 +282,9 @@ public final class FileBasedSnapshotStoreImpl {
   }
 
   public ActorFuture<Set<PersistedSnapshot>> getAvailableSnapshots() {
-    // return a new set so that caller cannot modify availableSnapshot
-    return actor.call(() -> Collections.unmodifiableSet(availableSnapshots));
+    // Return an immutable copy captured on this actor so callers on other threads can iterate
+    // safely even while snapshots are added or purged concurrently.
+    return actor.call(() -> Set.copyOf(availableSnapshots));
   }
 
   public ActorFuture<Optional<String>> reserveLatestSnapshot(final long checkpointId) {

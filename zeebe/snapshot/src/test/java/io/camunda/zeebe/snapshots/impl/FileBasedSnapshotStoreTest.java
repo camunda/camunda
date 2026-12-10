@@ -456,6 +456,22 @@ public class FileBasedSnapshotStoreTest {
   }
 
   @Test
+  public void shouldReturnImmutableSnapshotCopyFromGetAvailableSnapshots() {
+    // given
+    final var firstSnapshot = takeTransientSnapshot(1, snapshotStore).persist().join();
+    final var captured = snapshotStore.getAvailableSnapshots().join();
+    assertThat(captured).containsExactly(firstSnapshot);
+
+    // when - mutate the store by persisting a newer snapshot (which purges the unreserved first
+    // one)
+    final var secondSnapshot = takeTransientSnapshot(2, snapshotStore).persist().join();
+
+    // then - previously returned set is unaffected and safe to iterate from another thread
+    assertThat(captured).containsExactly(firstSnapshot);
+    assertThat(snapshotStore.getAvailableSnapshots().join()).containsExactly(secondSnapshot);
+  }
+
+  @Test
   public void shouldNotReserveDeletedSnapshot() throws IOException {
     // given
     final var snapshotToReserve = takeTransientSnapshot(1, snapshotStore).persist().join();
