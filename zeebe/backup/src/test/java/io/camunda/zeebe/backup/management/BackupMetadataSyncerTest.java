@@ -543,11 +543,13 @@ final class BackupMetadataSyncerTest {
 
     private final List<Write> writes = new ArrayList<>();
     private final List<Long> retryDelays = new ArrayList<>();
+    private final List<Runnable> retryCallbacks = new ArrayList<>();
     private final TestConcurrencyControl concurrencyControl =
         new TestConcurrencyControl(true) {
           @Override
           public ScheduledTimer schedule(final long delayMs, final Runnable runnable) {
             retryDelays.add(delayMs);
+            retryCallbacks.add(runnable);
             return super.schedule(delayMs, runnable);
           }
         };
@@ -916,6 +918,56 @@ final class BackupMetadataSyncerTest {
       assertThat(checkpointIds(storedContent)).containsExactly(1L);
       assertThat(behind()).isZero();
       assertThat(concurrencyControl.scheduledTasks()).isZero();
+    }
+
+    @Test
+    void shouldIgnoreARetryTimerThatFiredBeforeAManualSyncCancelledIt() throws IOException {
+      // given - a failed write backs off, and its retry timer fires right when a manual sync
+      // cancels it, so the timer's callback is already queued
+      store(syncer, state(1), List.of());
+      fail(writes.getFirst());
+      final var firedRetry = retryCallbacks.getFirst();
+      final var synced = syncer.storeLatest();
+      final var queued = store(syncer, state(1, 2), List.of());
+
+      // when - the queued callback runs while the manual sync writes
+      firedRetry.run();
+
+      // then - it does not start a second write next to the manual sync's
+      assertThat(writes).hasSize(2);
+
+      // when
+      succeed(writes.get(1));
+      succeed(writes.get(2));
+
+      // then
+      assertThat(synced).isCompleted();
+      assertThat(queued).isCompleted();
+      assertThat(writes).hasSize(3);
+      assertThat(checkpointIds(storedContent)).containsExactly(1L, 2L);
+    }
+
+    @Test
+    void shouldKeepBackingOffWhenACancelledRetryTimerFiresAfterTheNextFailure() {
+      // given - a manual sync cancels a retry timer that already fired, and its write fails, too
+      store(syncer, state(1), List.of());
+      fail(writes.getFirst());
+      final var firedRetry = retryCallbacks.getFirst();
+      syncer.storeLatest();
+      fail(writes.get(1));
+
+      // when - the queued callback of the cancelled timer runs
+      firedRetry.run();
+
+      // then - the write waits for the timer of the new backoff
+      assertThat(writes).hasSize(2);
+      assertThat(retryDelays).containsExactly(500L, 1000L);
+
+      // when
+      concurrencyControl.runAll();
+
+      // then
+      assertThat(writes).hasSize(3);
     }
 
     @Test

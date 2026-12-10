@@ -69,7 +69,7 @@ import org.slf4j.LoggerFactory;
  *          store            succeeded, nothing pending
  *   IDLE ──────────▶ WRITING ───────────────────────────▶ IDLE
  *                    │  ▲  └─ succeeded, newer payload pending ─▶ WRITING
- *             failed │  │ retry timer fired
+ *             failed │  │ retry timer fired, or storeLatest
  *                    ▼  │
  *                 BACKING OFF
  * </pre>
@@ -109,6 +109,13 @@ public final class BackupMetadataSyncer implements AutoCloseable {
   private @Nullable Payload pending;
   private @Nullable Payload writing;
   private @Nullable ScheduledTimer retryTimer;
+
+  /**
+   * Identifies the current {@link #retryTimer}: cancelling a timer that already fired does not drop
+   * its queued callback, so a callback of an earlier generation must do nothing.
+   */
+  private long retryTimerGeneration;
+
   private boolean behind;
   private boolean closed;
 
@@ -209,10 +216,7 @@ public final class BackupMetadataSyncer implements AutoCloseable {
   @Override
   public void close() {
     closed = true;
-    if (retryTimer != null) {
-      retryTimer.cancel();
-      retryTimer = null;
-    }
+    cancelRetryTimer();
     final var error = new IllegalStateException("BackupMetadataSyncer is closed");
     failWaiters(writing, error);
     failWaiters(pending, error);
@@ -262,9 +266,16 @@ public final class BackupMetadataSyncer implements AutoCloseable {
 
   private void retryNowIfBackingOff() {
     if (retryTimer != null && writing == null && pending != null) {
+      cancelRetryTimer();
+      writeNext();
+    }
+  }
+
+  private void cancelRetryTimer() {
+    retryTimerGeneration++;
+    if (retryTimer != null) {
       retryTimer.cancel();
       retryTimer = null;
-      writeNext();
     }
   }
 
@@ -356,10 +367,14 @@ public final class BackupMetadataSyncer implements AutoCloseable {
     if (pending == null) {
       pending = new Payload(payload.snapshot(), new ArrayList<>());
     }
-    retryTimer = concurrencyControl.schedule(outcome.retryDelay(), this::retry);
+    final long generation = ++retryTimerGeneration;
+    retryTimer = concurrencyControl.schedule(outcome.retryDelay(), () -> retry(generation));
   }
 
-  private void retry() {
+  private void retry(final long generation) {
+    if (generation != retryTimerGeneration || writing != null) {
+      return;
+    }
     retryTimer = null;
     if (!closed && pending != null) {
       writeNext();
