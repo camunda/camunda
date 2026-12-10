@@ -8,9 +8,11 @@
 package io.camunda.zeebe.broker.system.partitions.impl.steps;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import io.atomix.cluster.MemberId;
 import io.atomix.raft.RaftServer.Role;
@@ -29,6 +31,7 @@ import io.camunda.zeebe.db.ZeebeDb;
 import io.camunda.zeebe.logstreams.log.LogStream;
 import io.camunda.zeebe.logstreams.log.LogStreamWriter.WriteFailure;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
+import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
 import io.camunda.zeebe.util.Either;
 import java.nio.file.Path;
@@ -110,6 +113,21 @@ class BackupServiceTransitionStepTest {
     assertThat(transitionContext.getBackupManager()).isNull();
     verify(backupManagerPreviousRole).closeAsync();
     assertThat(transitionContext.getCheckpointProcessor()).isNull();
+  }
+
+  @Test
+  void shouldPropagateFailureWhenClosingExistingServiceFails() {
+    // given
+    setUpCurrentRole(Role.LEADER);
+    final var failure = new RuntimeException("close failed");
+    when(backupManagerPreviousRole.closeAsync())
+        .thenReturn(CompletableActorFuture.completedExceptionally(failure));
+
+    // when / then
+    final var prepareFuture = step.prepareTransition(transitionContext, 1, Role.FOLLOWER);
+    assertThatThrownBy(prepareFuture::join).hasCause(failure);
+    assertThat(transitionContext.getBackupManager()).isSameAs(backupManagerPreviousRole);
+    assertThat(transitionContext.getCheckpointProcessor()).isSameAs(recordsProcessorPreviousRole);
   }
 
   @ParameterizedTest

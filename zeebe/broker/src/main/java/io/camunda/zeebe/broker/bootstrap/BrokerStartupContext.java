@@ -13,6 +13,7 @@ import io.camunda.search.clients.SearchClientsProxy;
 import io.camunda.security.api.context.OidcClaimsProvider;
 import io.camunda.security.api.model.config.AuthenticationConfiguration;
 import io.camunda.service.UserServices;
+import io.camunda.zeebe.backup.common.BackupCompressionBudget;
 import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.broker.PartitionListener;
 import io.camunda.zeebe.broker.PartitionRaftListener;
@@ -148,6 +149,12 @@ public interface BrokerStartupContext {
    * that all backups of the broker together stay within the configured rate.
    */
   BackupReadRateLimiter getBackupReadRateLimiter();
+
+  /**
+   * The broker-wide budget for CPU-intensive backup compression, shared across all physical tenants
+   * and partitions so parallel uploads cannot trigger CFS throttling.
+   */
+  BackupCompressionBudget getBackupCompressionBudget();
 
   BrokerAdminServiceImpl getBrokerAdminService(String physicalTenantId);
 

@@ -20,6 +20,7 @@ import io.camunda.security.auth.BrokerRequestAuthorizationConverter;
 import io.camunda.security.configuration.EngineSecurityConfig;
 import io.camunda.security.configuration.EngineSecurityConfigurations;
 import io.camunda.service.UserServices;
+import io.camunda.zeebe.backup.common.BackupCompressionBudget;
 import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.broker.PartitionListener;
 import io.camunda.zeebe.broker.PartitionRaftListener;
@@ -304,6 +305,11 @@ public class MockBrokerStartupContext implements BrokerStartupContext {
   @Override
   public BackupReadRateLimiter getBackupReadRateLimiter() {
     return BackupReadRateLimiter.unlimited();
+  }
+
+  @Override
+  public BackupCompressionBudget getBackupCompressionBudget() {
+    return BackupCompressionBudget.withConcurrency(1);
   }
 
   @Override
