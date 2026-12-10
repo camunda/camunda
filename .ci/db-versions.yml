@@ -36,10 +36,6 @@ opensearch:
     # renovate: datasource=docker depName=opensearchproject/opensearch
     - '3.6.0'  # LTS - don't remove before EOL: https://opensearch.org/blog/bridging-the-gap-recapping-the-launch-of-opensearch-long-term-support-lts/
     # renovate: datasource=docker depName=opensearchproject/opensearch
-    - '3.7.0'
-    # renovate: datasource=docker depName=opensearchproject/opensearch
-    - '3.8.0'
-    # renovate: datasource=docker depName=opensearchproject/opensearch
     - '3.9.0'
     # renovate: datasource=docker depName=opensearchproject/opensearch
     - '3.10.1'
