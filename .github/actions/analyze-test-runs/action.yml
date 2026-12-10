@@ -16,6 +16,9 @@ outputs:
   flakyTests:
     description: "A collection of flaky tests, if there are any"
     value: ${{ steps.find-flakes.outputs.FLAKY_TESTS }}
+  jvmCrashes:
+    description: "A collection of JVM crash logs (hs_err_pid*.log) left by crashed test JVMs, if there are any"
+    value: ${{ steps.find-jvm-crashes.outputs.JVM_CRASHES }}
 
 runs:
   using: composite
@@ -27,6 +30,29 @@ runs:
       paths: |
         **/target/failsafe-reports/TEST-*.xml
         **/target/surefire-reports/TEST-*.xml
+  - name: Find JVM crashes
+    id: find-jvm-crashes
+    if: always()
+    shell: bash
+    run: |
+      set -euo pipefail
+      # A segfaulting (test) JVM always writes hs_err_pid<pid>.log into its working directory
+      jvmCrashes=$(find . -name 'hs_err_pid*.log' -not -path '*/node_modules/*' -not -path './.git/*' | sort)
+      if [ -n "$jvmCrashes" ]; then
+        {
+          echo 'JVM_CRASHES<<EOF'
+          echo "$jvmCrashes"
+          echo EOF
+        } >> "$GITHUB_OUTPUT"
+        {
+          echo "### 💥 JVM crashes"
+          echo "Crash logs are part of the uploaded test artifact:"
+          echo '```'
+          echo "$jvmCrashes"
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+        echo "::error::Found JVM crash logs: $(echo "$jvmCrashes" | tr '\n' ' ')"
+      fi
   - name: Find flaky tests
     id: find-flakes
     shell: bash

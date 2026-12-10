@@ -125,7 +125,7 @@ jobs:
           buildOutputFilePath: ${{ env.BUILD_OUTPUT_FILE_PATH }}
       - name: Upload test artifacts
         uses: ./.github/actions/collect-test-artifacts
-        if: ${{ failure() || cancelled() || steps.analyze-test-run.outputs.flakyTests != '' }}
+        if: ${{ failure() || cancelled() || steps.analyze-test-run.outputs.flakyTests != '' || steps.analyze-test-run.outputs.jvmCrashes != '' }}
         with:
           name: "[Smoke] ${{ matrix.os }} with ${{ matrix.arch }}"
       - name: Observe build status
@@ -135,7 +135,7 @@ jobs:
         with:
           job_name: "smoke-tests/${{ matrix.os }}-${{ matrix.arch }}"
           build_status: ${{ job.status }}
-          user_reason: ${{ (steps.analyze-test-run.outputs.flakyTests != '') && 'flaky-tests' || '' }}
+          user_reason: ${{ (steps.analyze-test-run.outputs.jvmCrashes != '') && 'jvm-crash' || ((steps.analyze-test-run.outputs.flakyTests != '') && 'flaky-tests' || '') }}
           detailed_junit_tests: ${{ matrix.os != 'macos' && matrix.os != 'windows' }}  # feature only supported on Linux for now
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
           secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
@@ -188,7 +188,7 @@ jobs:
           skipSummary: true
       - name: Upload test artifacts
         uses: ./.github/actions/collect-test-artifacts
-        if: ${{ failure() || cancelled() || steps.analyze-test-run.outputs.flakyTests != '' }}
+        if: ${{ failure() || cancelled() || steps.analyze-test-run.outputs.flakyTests != '' || steps.analyze-test-run.outputs.jvmCrashes != '' }}
         with:
           name: Property Tests
       - name: Observe build status
@@ -197,7 +197,7 @@ jobs:
         uses: ./.github/actions/observe-build-status
         with:
           build_status: ${{ job.status }}
-          user_reason: ${{ (steps.analyze-test-run.outputs.flakyTests != '') && 'flaky-tests' || '' }}
+          user_reason: ${{ (steps.analyze-test-run.outputs.jvmCrashes != '') && 'jvm-crash' || ((steps.analyze-test-run.outputs.flakyTests != '') && 'flaky-tests' || '') }}
           detailed_junit_tests: true
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
           secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
@@ -270,7 +270,7 @@ jobs:
           echo '```' >> "$GITHUB_STEP_SUMMARY"
       - name: Upload test artifacts
         uses: ./.github/actions/collect-test-artifacts
-        if: ${{ failure() || cancelled() || steps.analyze-test-run.outputs.flakyTests != '' }}
+        if: ${{ failure() || cancelled() || steps.analyze-test-run.outputs.flakyTests != '' || steps.analyze-test-run.outputs.jvmCrashes != '' }}
         with:
           name: Performance Tests
       - name: Observe build status
@@ -279,7 +279,7 @@ jobs:
         uses: ./.github/actions/observe-build-status
         with:
           build_status: ${{ job.status }}
-          user_reason: ${{ (steps.analyze-test-run.outputs.flakyTests != '') && 'flaky-tests' || '' }}
+          user_reason: ${{ (steps.analyze-test-run.outputs.jvmCrashes != '') && 'jvm-crash' || ((steps.analyze-test-run.outputs.flakyTests != '') && 'flaky-tests' || '') }}
           detailed_junit_tests: true
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
           secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
@@ -345,7 +345,7 @@ jobs:
           skipSummary: true
       - name: Upload test artifacts
         uses: ./.github/actions/collect-test-artifacts
-        if: ${{ failure() || cancelled() || steps.analyze-test-run.outputs.flakyTests != '' }}
+        if: ${{ failure() || cancelled() || steps.analyze-test-run.outputs.flakyTests != '' || steps.analyze-test-run.outputs.jvmCrashes != '' }}
         with:
           name: Strace Tests
       - name: Observe build status
@@ -354,7 +354,7 @@ jobs:
         uses: ./.github/actions/observe-build-status
         with:
           build_status: ${{ job.status }}
-          user_reason: ${{ (steps.analyze-test-run.outputs.flakyTests != '') && 'flaky-tests' || '' }}
+          user_reason: ${{ (steps.analyze-test-run.outputs.jvmCrashes != '') && 'jvm-crash' || ((steps.analyze-test-run.outputs.flakyTests != '') && 'flaky-tests' || '') }}
           detailed_junit_tests: true
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
           secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
