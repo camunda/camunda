@@ -21,6 +21,7 @@ import AddModal from "src/pages/roles/modalsV2/AddModal";
 import DeleteModal from "src/pages/roles/modalsV2/DeleteModal";
 import EditModal from "src/pages/roles/modalsV2/EditModal";
 import PageEmptyState from "src/components/layoutV2/PageEmptyState";
+import { useListPollingReload } from "src/utility/hooks/useListPollingReload";
 import type { Role } from "@camunda/camunda-api-zod-schemas/8.10";
 
 type ListProps = {
@@ -57,9 +58,18 @@ const List: FC<ListProps> = ({ defaultRoleIds }) => {
     [t],
   );
 
+  const { startPolling } = useListPollingReload(
+    reload,
+    roles?.items ?? [],
+    "roleId",
+    roles?.page?.totalItems,
+  );
+
   const [addRole, addRoleModal] = useModal(AddModal, noop);
   const [editRole, editRoleModal] = useEntityModal(EditModal, noop);
-  const [deleteRole, deleteRoleModal] = useEntityModal(DeleteModal, noop);
+  const [deleteRole, deleteRoleModal] = useEntityModal(DeleteModal, () =>
+    startPolling(-1),
+  );
 
   const showDetails = ({ roleId }: Role) => navigate(roleId);
 

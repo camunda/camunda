@@ -21,6 +21,7 @@ import EditModal from "src/pages/groups/modalsV2/EditModal";
 import DeleteModal from "src/pages/groups/modalsV2/DeleteModal";
 import AddModal from "src/pages/groups/modalsV2/AddModal";
 import PageEmptyState from "src/components/layoutV2/PageEmptyState";
+import { useListPollingReload } from "src/utility/hooks/useListPollingReload";
 import type { Group } from "@camunda/camunda-api-zod-schemas/8.10";
 
 const addGroupId = <T extends { items: Group[] }>(data: T) => ({
@@ -53,9 +54,18 @@ const List: FC = () => {
     [t],
   );
 
+  const { startPolling } = useListPollingReload(
+    reload,
+    groupSearchResults?.items ?? [],
+    "groupId",
+    groupSearchResults?.page?.totalItems,
+  );
+
   const [addGroup, addModal] = useModal(AddModal, noop);
   const [updateGroup, editModal] = useEntityModal(EditModal, noop);
-  const [deleteGroup, deleteModal] = useEntityModal(DeleteModal, noop);
+  const [deleteGroup, deleteModal] = useEntityModal(DeleteModal, () =>
+    startPolling(-1),
+  );
   const showDetails = ({ groupId }: Group) => navigate(groupId);
 
   useClampPageNumber(

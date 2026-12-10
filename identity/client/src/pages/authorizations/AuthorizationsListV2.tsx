@@ -13,6 +13,7 @@ import { SearchResponse, usePagination } from "src/utility/api";
 import useTranslate from "src/utility/localization";
 import EntityList from "src/components/entityListV2";
 import { useEntityModal } from "src/components/modalV2/useModal";
+import { useListPollingReload } from "src/utility/hooks/useListPollingReload";
 import { AddModal } from "./modalsV2/add-modal";
 import DeleteModal from "./modalsV2/DeleteModal";
 import { DataTableHeader } from "src/components/entityListV2/EntityList";
@@ -28,7 +29,10 @@ type AuthorizationListProps = {
   resourceType: ResourceType;
   data: SearchResponse<AuthorizationWithId> | null | undefined;
   loading: boolean;
-  reload: () => unknown;
+  reload: () => Promise<{
+    data?: SearchResponse<AuthorizationWithId>;
+    isSuccess: boolean;
+  }>;
   paginationProps: Omit<
     ReturnType<typeof usePagination>,
     "pageParams" | "resetPagination"
@@ -53,6 +57,13 @@ const AuthorizationList: FC<AuthorizationListProps> = ({
 }) => {
   const { t } = useTranslate("authorizations");
 
+  const { startPolling } = useListPollingReload(
+    reload,
+    data?.items ?? [],
+    "id",
+    data?.page?.totalItems,
+  );
+
   const [addAuthorization, addAuthorizationModal] = useEntityModal(
     AddModal,
     reload,
@@ -65,7 +76,7 @@ const AuthorizationList: FC<AuthorizationListProps> = ({
   );
   const [deleteAuthorization, deleteAuthorizationModal] = useEntityModal(
     DeleteModal,
-    reload,
+    () => startPolling(-1),
   );
 
   const propertyNameHeader: DataTableHeader<AuthorizationWithId> = {
@@ -89,7 +100,7 @@ const AuthorizationList: FC<AuthorizationListProps> = ({
 
   return (
     <>
-      {data?.items?.length || paginationProps.search ? (
+      {data?.page?.totalItems || paginationProps.search ? (
         <EntityList
           key={resourceType}
           data={data?.items}

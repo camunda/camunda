@@ -10,7 +10,7 @@ import { FC } from "react";
 import { Trash2 } from "@camunda/design-system/icons";
 import useTranslate from "src/utility/localization";
 import { useQuery } from "@tanstack/react-query";
-import { usePagination } from "src/utility/api";
+import { useClampPageNumber, usePagination } from "src/utility/api";
 import { groupQueries } from "src/utility/api/groups/queries";
 import EntityList from "src/components/entityListV2";
 import { useEntityModal } from "src/components/modalV2";
@@ -19,6 +19,7 @@ import DeleteModal from "src/pages/groups/detailV2/clients/DeleteModal";
 import AssignClientsModal from "src/pages/groups/detailV2/clients/AssignClientsModal";
 import TabEmptyState from "src/components/layoutV2/TabEmptyState";
 import type { Group } from "@camunda/camunda-api-zod-schemas/8.10";
+import { useListPollingReload } from "src/utility/hooks/useListPollingReload";
 
 type ClientsProps = {
   groupId: Group["groupId"];
@@ -34,6 +35,7 @@ const Clients: FC<ClientsProps> = ({ groupId }) => {
     isLoading: loading,
     isSuccess: success,
     refetch: reload,
+    isFetching,
   } = useQuery({
     ...groupQueries.clients(groupId, pageParams),
     select: (data) => ({
@@ -42,7 +44,21 @@ const Clients: FC<ClientsProps> = ({ groupId }) => {
     }),
   });
 
+  useClampPageNumber(
+    page,
+    paginationCallbacks.setPageNumber,
+    data?.page?.totalItems,
+    isFetching,
+  );
+
   const assignedClients = data && Array.isArray(data.items) ? data.items : [];
+
+  const { startPolling } = useListPollingReload(
+    reload,
+    assignedClients,
+    "clientId",
+    data?.page?.totalItems,
+  );
 
   const [assignClient, assignClientModal] = useEntityModal(
     AssignClientsModal,
@@ -51,7 +67,7 @@ const Clients: FC<ClientsProps> = ({ groupId }) => {
   const openAssignModal = () => assignClient({ groupId });
   const [unassignClient, unassignClientModal] = useEntityModal(
     DeleteModal,
-    noop,
+    () => startPolling(-1),
     { groupId },
   );
 
@@ -71,7 +87,7 @@ const Clients: FC<ClientsProps> = ({ groupId }) => {
       />
     );
 
-  if (success && assignedClients.length === 0)
+  if (success && !data?.page?.totalItems)
     return (
       <>
         <TabEmptyState
