@@ -197,6 +197,13 @@ final class InMemoryAccessStore {
     }
 
     @Override
+    public Optional<MappingRuleDto> getByClaim(final String claimName, final String claimValue) {
+      return mappingRules.values().stream()
+          .filter(r -> r.claimName().equals(claimName) && r.claimValue().equals(claimValue))
+          .findFirst();
+    }
+
+    @Override
     public List<MappingRuleDto> getAll() {
       return List.copyOf(mappingRules.values());
     }

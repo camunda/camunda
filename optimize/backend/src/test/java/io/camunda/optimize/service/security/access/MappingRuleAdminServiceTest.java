@@ -64,6 +64,18 @@ class MappingRuleAdminServiceTest {
   }
 
   @Test
+  void shouldRejectAMappingRuleForAClaimThatAnotherMappingRuleAlreadyMatches() {
+    // given
+    service.createMappingRule(new MappingRuleDto("mr", "groups", "ops", "Ops"));
+
+    // then
+    assertThatThrownBy(
+            () -> service.createMappingRule(new MappingRuleDto("mr2", "groups", "ops", "Ops 2")))
+        .isInstanceOf(OptimizeConflictException.class);
+    assertThat(mappingRules.get("mr2")).isEmpty();
+  }
+
+  @Test
   void shouldNotInheritTheGrantsLeftBehindByADeletedMappingRuleWithTheSameId() {
     // given a grant that outlived its mapping rule, as a grant racing its deletion can
     grantRootAdmin();

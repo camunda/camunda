@@ -71,6 +71,16 @@ public class MappingRuleAdminService {
       throw new OptimizeConflictException(
           "Mapping rule '" + mappingRule.mappingRuleId() + "' already exists");
     }
+    if (mappingRuleRepository
+        .getByClaim(mappingRule.claimName(), mappingRule.claimValue())
+        .isPresent()) {
+      throw new OptimizeConflictException(
+          "A mapping rule for claim '"
+              + mappingRule.claimName()
+              + "' with value '"
+              + mappingRule.claimValue()
+              + "' already exists");
+    }
     authorizationAdminService.deleteAllOf(
         AuthorizationOwnerType.MAPPING_RULE, mappingRule.mappingRuleId());
     removeMemberships(mappingRule.mappingRuleId());

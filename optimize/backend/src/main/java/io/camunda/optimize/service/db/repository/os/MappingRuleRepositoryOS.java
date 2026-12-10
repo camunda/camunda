@@ -9,7 +9,11 @@ package io.camunda.optimize.service.db.repository.os;
 
 import static io.camunda.optimize.service.db.DatabaseConstants.LIST_FETCH_LIMIT;
 import static io.camunda.optimize.service.db.DatabaseConstants.MAPPING_RULE_INDEX_NAME;
+import static io.camunda.optimize.service.db.os.client.dsl.QueryDSL.and;
 import static io.camunda.optimize.service.db.os.client.dsl.QueryDSL.matchAll;
+import static io.camunda.optimize.service.db.os.client.dsl.QueryDSL.term;
+import static io.camunda.optimize.service.db.schema.index.MappingRuleIndex.CLAIM_NAME;
+import static io.camunda.optimize.service.db.schema.index.MappingRuleIndex.CLAIM_VALUE;
 
 import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
 import io.camunda.optimize.service.db.os.OptimizeOpenSearchClient;
@@ -50,6 +54,24 @@ public class MappingRuleRepositoryOS implements MappingRuleRepository {
     return response.found()
         ? Optional.ofNullable(response.source()).map(MappingRuleDto::fromDocument)
         : Optional.empty();
+  }
+
+  @Override
+  public Optional<MappingRuleDto> getByClaim(final String claimName, final String claimValue) {
+    return osClient
+        .search(
+            new SearchRequest.Builder()
+                .index(MAPPING_RULE_INDEX_NAME)
+                .query(and(term(CLAIM_NAME, claimName), term(CLAIM_VALUE, claimValue)))
+                .size(1),
+            Map.class,
+            "Could not read mapping rule for claim " + claimName + "=" + claimValue)
+        .hits()
+        .hits()
+        .stream()
+        .findFirst()
+        .flatMap(hit -> Optional.ofNullable(hit.source()))
+        .map(MappingRuleDto::fromDocument);
   }
 
   @Override
