@@ -106,7 +106,7 @@ public class ProcessDeployer {
   /**
    * Falls back to the file system, so that the generic image can deploy custom models from a
    * mounted folder. A custom image is then not necessary. The classpath comes first, so that the
-   * built-in models do not change. {@link io.camunda.zeebe.util.PayloadReader} does the same.
+   * built-in models do not change.
    */
   private static DeployResourceCommandStep2 addResource(
       final DeployResourceCommandStep1 command, final String path) {
