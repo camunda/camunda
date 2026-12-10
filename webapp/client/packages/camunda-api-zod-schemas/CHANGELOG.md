@@ -9,6 +9,7 @@
 - Add the `PROBE` audit log entity type to the 8.11 schemas ([#68871](https://github.com/camunda/camunda/issues/68871))
 - Add the nullable `displayName` to the 8.11 user task and user task lookup result schemas, to the user task search filter, and to the user task search sort fields ([#72335](https://github.com/camunda/camunda/issues/72335))
 - Add `queryVariableHistory` and `getVariableHistoryItem` to the 8.11 variable schemas, with request and response schemas and types ([#72741](https://github.com/camunda/camunda/issues/72741))
+- Add the optional `variableHistory` section, which tells whether changes by users, clients, the engine and unknown sources are recorded, to the 8.11 system configuration schemas and types ([#72744](https://github.com/camunda/camunda/issues/72744))
 
 ### ❤️ Contributors
 

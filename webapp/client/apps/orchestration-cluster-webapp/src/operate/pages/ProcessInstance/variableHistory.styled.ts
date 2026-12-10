@@ -101,6 +101,17 @@ const ScrollContainer = styled.div`
 	}
 `;
 
+const GapMarker = styled.div`
+	position: sticky;
+	inset-inline-start: 0;
+	padding: var(--cds-spacing-03) var(--cds-spacing-05);
+
+	.cds--inline-notification {
+		max-width: none;
+		margin: 0;
+	}
+`;
+
 const ValuePreview = styled.span`
 	display: block;
 	width: 0;
@@ -253,6 +264,7 @@ export {
 	FilterControls,
 	FilterChip,
 	ScrollContainer,
+	GapMarker,
 	ValuePreview,
 	ValueCellPreview,
 	ElementButton,

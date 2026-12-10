@@ -2385,6 +2385,15 @@
 						"AD_HOC_SUB_PROCESS_OUTPUT_COLLECTION": "Colección de salida del subproceso ad hoc",
 						"UNKNOWN": "Desconocida"
 					},
+					"gapHeading": "Cambios anteriores no registrados",
+					"gapReasonNoSourceNamed": "El registro empezó después de que se creara esta variable, o este clúster no registra el origen de esos cambios.",
+					"unrecordedSources": "Los cambios realizados por {{sources}} no se registran en este clúster.",
+					"sources": {
+						"user": "usuarios",
+						"client": "clientes (job workers, integraciones)",
+						"engine": "el motor (mapeos, scripts)",
+						"unknown": "actores de origen desconocido"
+					},
 					"emptyHeading": "No hay cambios registrados",
 					"emptyDescription": "Este clúster no ha registrado ningún cambio en esta variable. No muestra los cambios hechos antes de que empezara el registro ni los de fuentes que no registra.",
 					"emptyFiltered": "No hay cambios registrados en {{element}}",

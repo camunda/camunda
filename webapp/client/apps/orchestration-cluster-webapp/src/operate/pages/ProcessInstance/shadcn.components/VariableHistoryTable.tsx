@@ -8,7 +8,7 @@
 
 import {useCallback, useMemo} from 'react';
 import {useTranslation} from 'react-i18next';
-import {Button, DataTable, EmptyState, type DataTableColumn} from '@camunda/design-system';
+import {Alert, Button, DataTable, EmptyState, type DataTableColumn} from '@camunda/design-system';
 import {History} from '@camunda/design-system/icons';
 import type {QuerySortOrder, VariableHistoryItem} from '@camunda/camunda-api-zod-schemas/8.11';
 import type {BusinessObjects} from 'bpmn-js/lib/NavigatedViewer';
@@ -27,6 +27,7 @@ type Props = {
 	isPlaceholderData: boolean;
 	hasElementFilter: boolean;
 	sortLabel: string;
+	gapReason: string | null;
 	isLoading: boolean;
 	hasNextPage: boolean;
 	isFetchingNextPage: boolean;
@@ -46,6 +47,7 @@ const VariableHistoryTable: React.FC<Props> = ({
 	isPlaceholderData,
 	hasElementFilter,
 	sortLabel,
+	gapReason,
 	isLoading,
 	hasNextPage,
 	isFetchingNextPage,
@@ -57,6 +59,14 @@ const VariableHistoryTable: React.FC<Props> = ({
 	onLoadNext,
 }) => {
 	const {t} = useTranslation();
+	const markerCaption = useMemo(
+		() =>
+			gapReason === null ? undefined : (
+				<Alert variant="info" title={t('operate.processInstance.variableHistory.gapHeading')} description={gapReason} />
+			),
+		[gapReason, t],
+	);
+
 	const columns: DataTableColumn<VariableHistoryItem>[] = useMemo(
 		() => [
 			{
@@ -137,6 +147,7 @@ const VariableHistoryTable: React.FC<Props> = ({
 		),
 		[items, order, nextPageCursor, isPlaceholderData, hasElementFilter, resolveElementName],
 	);
+	const markerInHeader = markerCaption !== undefined && order === 'ASC';
 
 	return (
 		<DataTable<VariableHistoryItem>
@@ -150,6 +161,8 @@ const VariableHistoryTable: React.FC<Props> = ({
 			size="sm"
 			borderless
 			fillHeight
+			caption={markerCaption}
+			className={markerInHeader ? '[&_caption]:caption-top [&_caption]:mt-0 [&_caption]:mb-4' : undefined}
 			loading={isLoading}
 			sorting={{manual: true, sortState: [{id: 'time', desc: order === 'DESC'}], onSortingChange: onSort}}
 			infiniteScroll={{root: 'self', hasNextPage, isFetchingNextPage, onLoadNext}}

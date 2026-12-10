@@ -170,6 +170,7 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 					hasElementFilter={history.hasElementFilter}
 					sortLabel={history.sortLabel}
 					businessObjects={history.businessObjects}
+					gapReason={history.gapReason}
 					resolveElementName={history.resolveElementName}
 					onSort={history.toggleSort}
 					onVerticalScrollEndReach={history.fetchNextPage}

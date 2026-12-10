@@ -2388,6 +2388,15 @@
 						"AD_HOC_SUB_PROCESS_OUTPUT_COLLECTION": "Collection de sortie du sous-processus ad hoc",
 						"UNKNOWN": "Inconnue"
 					},
+					"gapHeading": "Modifications antérieures non enregistrées",
+					"gapReasonNoSourceNamed": "L'enregistrement a commencé après la création de cette variable, ou ce cluster n'enregistre pas la source de ces modifications.",
+					"unrecordedSources": "Les modifications effectuées par {{sources}} ne sont pas enregistrées sur ce cluster.",
+					"sources": {
+						"user": "les utilisateurs",
+						"client": "les clients (job workers, intégrations)",
+						"engine": "le moteur (mappages, scripts)",
+						"unknown": "les acteurs de source inconnue"
+					},
 					"emptyHeading": "Aucune modification enregistrée",
 					"emptyDescription": "Ce cluster n'a enregistré aucune modification de cette variable. Il ne liste pas les modifications faites avant le début de l'enregistrement ni celles des sources qu'il n'enregistre pas.",
 					"emptyFiltered": "Aucune modification enregistrée dans {{element}}",

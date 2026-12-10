@@ -2397,6 +2397,15 @@
 						"AD_HOC_SUB_PROCESS_OUTPUT_COLLECTION": "Ad-hoc sub-process output collection",
 						"UNKNOWN": "Unknown"
 					},
+					"gapHeading": "Earlier changes not recorded",
+					"gapReasonNoSourceNamed": "Recording started after this variable was created, or this cluster does not record the source of those changes.",
+					"unrecordedSources": "Changes by {{sources}} are not recorded on this cluster.",
+					"sources": {
+						"user": "users",
+						"client": "clients (job workers, integrations)",
+						"engine": "the engine (mappings, scripts)",
+						"unknown": "unknown actors"
+					},
 					"emptyHeading": "No recorded changes",
 					"emptyDescription": "This cluster hasn't recorded any changes to this variable. It doesn't list changes made before recording started or by sources it doesn't record.",
 					"emptyFiltered": "No recorded changes at {{element}}",

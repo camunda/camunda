@@ -2385,6 +2385,15 @@
 						"AD_HOC_SUB_PROCESS_OUTPUT_COLLECTION": "Ad-hoc-Teilprozess-Ausgabesammlung",
 						"UNKNOWN": "Unbekannt"
 					},
+					"gapHeading": "Frühere Änderungen nicht aufgezeichnet",
+					"gapReasonNoSourceNamed": "Die Aufzeichnung begann erst nach dem Erstellen dieser Variable, oder dieser Cluster zeichnet die Quelle dieser Änderungen nicht auf.",
+					"unrecordedSources": "Änderungen durch {{sources}} werden in diesem Cluster nicht aufgezeichnet.",
+					"sources": {
+						"user": "Benutzer",
+						"client": "Clients (Job Worker, Integrationen)",
+						"engine": "die Engine (Mappings, Skripte)",
+						"unknown": "Akteure mit unbekannter Quelle"
+					},
 					"emptyHeading": "Keine aufgezeichneten Änderungen",
 					"emptyDescription": "Dieser Cluster hat keine Änderungen an dieser Variable aufgezeichnet. Änderungen vor Beginn der Aufzeichnung und Änderungen durch Quellen, die er nicht aufzeichnet, listet er nicht auf.",
 					"emptyFiltered": "Keine aufgezeichneten Änderungen bei {{element}}",
