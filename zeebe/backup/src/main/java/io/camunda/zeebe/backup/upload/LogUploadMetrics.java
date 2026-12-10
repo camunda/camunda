@@ -50,7 +50,7 @@ public final class LogUploadMetrics {
     Gauge.builder("zeebe.backup.log.upload.lag.bytes", lagBytes::get)
         .description("Committed journal bytes awaiting upload to the backup object store")
         .register(registry);
-    Gauge.builder("zeebe.backup.log.held.bytes", heldLogBytes::get)
+    Gauge.builder("zeebe.backup.log.upload.held.bytes", heldLogBytes::get)
         .description(
             "Local journal bytes retained ahead of the effective backup upload compaction boundary")
         .register(registry);
