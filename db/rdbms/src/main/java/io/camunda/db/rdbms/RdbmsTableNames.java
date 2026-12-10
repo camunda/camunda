@@ -74,6 +74,7 @@ public final class RdbmsTableNames {
           "USER_",
           "PROCESS_DEF_VAR_NAME_LOOKUP",
           "VARIABLE",
+          "VARIABLE_HISTORY",
           "WAIT_STATE",
           "WEB_SESSION",
           SCHEMA_VERSION);
