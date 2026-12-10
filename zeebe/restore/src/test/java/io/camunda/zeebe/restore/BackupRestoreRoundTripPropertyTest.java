@@ -37,6 +37,7 @@ import io.camunda.zeebe.backup.upload.HistorySupplier;
 import io.camunda.zeebe.backup.upload.HistorySupplier.HistoryInfo;
 import io.camunda.zeebe.backup.upload.LogUploadMetrics;
 import io.camunda.zeebe.backup.upload.LogUploader;
+import io.camunda.zeebe.backup.upload.LogUploader.InitialUploadStart;
 import io.camunda.zeebe.backup.upload.SnapshotArchive;
 import io.camunda.zeebe.backup.upload.SnapshotUploadMetrics;
 import io.camunda.zeebe.backup.upload.SnapshotUploadPolicy;
@@ -75,6 +76,7 @@ import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
@@ -150,7 +152,10 @@ final class BackupRestoreRoundTripPropertyTest {
       history.applyTo(partition);
       Statistics.label("backups").collect(partition.backups().size());
       Statistics.label("log uploads")
-          .collect(history.logUploadsStartAt() == 0 ? "from the start" : "after legacy backups");
+          .collect(
+              history.logUploadsStartAt() == 0
+                  ? "from the start"
+                  : "after legacy backups, " + history.switchoverSnapshot());
 
       // when - then
       assertEveryRestorePointRestores(partition);
@@ -264,6 +269,45 @@ final class BackupRestoreRoundTripPropertyTest {
                   assertThat(chain.backups())
                       .extracting(CheckpointRecord::checkpointId)
                       .contains(3L, 4L));
+
+      // when - then
+      assertEveryRestorePointRestores(partition);
+    }
+  }
+
+  /**
+   * A partition that starts uploading its log after two legacy backups keeps its latest snapshot,
+   * taken a few entries before the first backup's checkpoint, so like a broker it uploads its log
+   * from right after that snapshot. The first streaming backup refers to that older snapshot, and
+   * its restore needs the entries uploaded between it and the legacy backups' checkpoints.
+   */
+  @Example
+  void shouldRestoreAcrossTheSwitchToStreamingBackupsFromAnOlderSnapshot() throws Exception {
+    try (final var partition = new BackedUpPartition()) {
+      // given
+      new History(
+              7,
+              List.of(
+                  append(2, 1, 1),
+                  backup(),
+                  append(3, 1, 2),
+                  snapshot(5),
+                  append(1, 1),
+                  backup(),
+                  append(2),
+                  backup(),
+                  append(1),
+                  marker()),
+              SwitchoverSnapshot.KEPT)
+          .applyTo(partition);
+      final var backups = partition.backups();
+      final var snapshotId =
+          partition.descriptor(Layout.STREAMING, backups.getLast()).snapshotId().orElseThrow();
+      final var snapshotIndex = partition.snapshotIndex(snapshotId);
+      assertThat(partition.descriptor(Layout.STREAMING, backups.getLast()).historyId()).isPresent();
+      assertThat(partition.uploadStartIndex())
+          .isEqualTo(snapshotIndex + 1)
+          .isLessThan(backups.getFirst().index());
 
       // when - then
       assertEveryRestorePointRestores(partition);
@@ -678,10 +722,14 @@ final class BackupRestoreRoundTripPropertyTest {
             .withSizeDistribution(RandomDistribution.uniform());
     return operations.flatMap(
         history ->
-            Arbitraries.frequencyOf(
-                    Tuple.of(2, Arbitraries.just(0)),
-                    Tuple.of(1, Arbitraries.integers().between(1, history.size())))
-                .map(logUploadsStartAt -> new History(logUploadsStartAt, history)));
+            Combinators.combine(
+                    Arbitraries.frequencyOf(
+                        Tuple.of(2, Arbitraries.just(0)),
+                        Tuple.of(1, Arbitraries.integers().between(1, history.size()))),
+                    Arbitraries.of(SwitchoverSnapshot.class))
+                .as(
+                    (logUploadsStartAt, switchoverSnapshot) ->
+                        new History(logUploadsStartAt, history, switchoverSnapshot)));
   }
 
   /** Appends one entry per value: a batch of that many records, or one without records for 0. */
@@ -725,30 +773,52 @@ final class BackupRestoreRoundTripPropertyTest {
   }
 
   /**
-   * The operations applied to the partition, which starts uploading its log before the operation at
-   * {@code logUploadsStartAt}, or after the last one. Only histories in which the partition still
-   * holds the latest backup's checkpoint record then are generated, as the uploaded log starts at
-   * it (see {@link #shouldRejectLogUploadsStartingAtACompactedBackup()}).
+   * Which snapshot a partition that starts uploading its log after legacy backups archives first,
+   * which the next streaming backup restores from.
    */
-  record History(int logUploadsStartAt, List<Operation> operations) {
+  enum SwitchoverSnapshot {
+    /** One taken right before the latest backup's checkpoint record, where uploads start. */
+    TAKEN_AT_LATEST_BACKUP,
+    /**
+     * The latest snapshot the partition already has, which can be much older: like a broker,
+     * uploads start right after it, unless the latest backup's checkpoint record or the journal's
+     * first entry comes later.
+     */
+    KEPT
+  }
+
+  /**
+   * The operations applied to the partition, which starts uploading its log before the operation at
+   * {@code logUploadsStartAt}, or after the last one, and starts from the {@code
+   * switchoverSnapshot} if it took backups before. Only histories in which the partition still
+   * holds the latest backup's checkpoint record then are generated, as the uploaded log starts at
+   * it at the latest (see {@link #shouldRejectLogUploadsStartingAtACompactedBackup()}).
+   */
+  record History(
+      int logUploadsStartAt, List<Operation> operations, SwitchoverSnapshot switchoverSnapshot) {
+
+    History(final int logUploadsStartAt, final List<Operation> operations) {
+      this(logUploadsStartAt, operations, SwitchoverSnapshot.TAKEN_AT_LATEST_BACKUP);
+    }
 
     void applyTo(final BackedUpPartition partition) {
       for (int i = 0; i < operations.size(); i++) {
         if (i == logUploadsStartAt) {
-          startLogUploads(partition);
+          startLogUploads(partition, switchoverSnapshot);
         }
         partition.apply(operations.get(i));
       }
       if (logUploadsStartAt == operations.size()) {
-        startLogUploads(partition);
+        startLogUploads(partition, switchoverSnapshot);
       }
       // the periodic upload holds the log up to the end before the partition is lost
       partition.apply(uploadLog());
     }
 
-    private static void startLogUploads(final BackedUpPartition partition) {
+    private static void startLogUploads(
+        final BackedUpPartition partition, final SwitchoverSnapshot switchoverSnapshot) {
       Assume.that(partition.holdsLatestBackupCheckpoint());
-      partition.startLogUploads();
+      partition.startLogUploads(switchoverSnapshot);
     }
   }
 
@@ -836,7 +906,8 @@ final class BackupRestoreRoundTripPropertyTest {
    * What the streaming partition uploads once its log uploads started.
    *
    * @param uploadStartIndex the index the uploaded log starts at: the checkpoint record of the
-   *     latest backup when uploads started, or the start of the journal
+   *     latest backup when uploads started, or the entry after an older snapshot, or the start of
+   *     the journal
    */
   private record LogUploads(
       LogUploader logUploader,
@@ -957,21 +1028,37 @@ final class BackupRestoreRoundTripPropertyTest {
       }
     }
 
-    /**
-     * Starts uploading the log from the latest backup's checkpoint record on, as a broker does once
-     * its log upload interval is set, and archiving every snapshot from the latest one on. The next
-     * backup needs an archived snapshot that the uploaded log continues, so the partition takes one
-     * right before that checkpoint record, as late as the snapshot cap allows.
-     */
     void startLogUploads() {
+      startLogUploads(SwitchoverSnapshot.TAKEN_AT_LATEST_BACKUP);
+    }
+
+    /**
+     * Starts uploading the log as a broker does once its log upload interval is set, and archiving
+     * every snapshot from the latest one on. The next backup needs an archived snapshot that the
+     * uploaded log continues: with {@link SwitchoverSnapshot#TAKEN_AT_LATEST_BACKUP}, the partition
+     * takes one right before the latest backup's checkpoint record, as late as the snapshot cap
+     * allows, and uploads from that record on; with {@link SwitchoverSnapshot#KEPT}, it keeps its
+     * latest snapshot and, like {@code InitialUploadStartIndex}, uploads from the entry after it,
+     * but not before the journal's first entry nor after that checkpoint record.
+     */
+    void startLogUploads(final SwitchoverSnapshot switchoverSnapshot) {
       if (logUploads != null) {
         return;
       }
       final var latestBackup = backups().isEmpty() ? null : backups().getLast();
-      final long uploadStartIndex = latestBackup == null ? 0 : latestBackup.index();
-      if (latestBackup != null) {
+      final InitialUploadStart initialStart;
+      if (latestBackup == null) {
+        initialStart = InitialUploadStart.FROM_HEAD;
+      } else if (switchoverSnapshot == SwitchoverSnapshot.TAKEN_AT_LATEST_BACKUP) {
         takeSnapshotAt(latestBackup.index() - 1);
+        initialStart = InitialUploadStart.of(latestBackup.index());
+      } else {
+        final long snapshotTailStart = Math.max(journal.getFirstIndex(), lastSnapshotIndex + 1);
+        initialStart =
+            new InitialUploadStart(
+                Math.min(latestBackup.index(), snapshotTailStart), latestBackup.index());
       }
+      final long uploadStartIndex = initialStart.uploadStartIndex();
       try {
         final var uploadProgress = FileUploadProgress.open(dataDirectory);
         final var logUploader =
@@ -982,7 +1069,7 @@ final class BackupRestoreRoundTripPropertyTest {
                 uploadProgress,
                 uploaded -> {},
                 HISTORY,
-                () -> uploadStartIndex,
+                () -> initialStart,
                 compressor,
                 Files.createDirectories(root.resolve("upload-scratch")),
                 new LogUploadMetrics(meterRegistry, InstantSource.system()),
@@ -1049,6 +1136,11 @@ final class BackupRestoreRoundTripPropertyTest {
 
     List<CheckpointRecord> checkpoints() {
       return List.copyOf(checkpoints);
+    }
+
+    /** The index the uploaded log starts at; see {@link LogUploads#uploadStartIndex()}. */
+    long uploadStartIndex() {
+      return Objects.requireNonNull(logUploads, "log uploads started").uploadStartIndex();
     }
 
     /** Whether the layout's metadata records the backup as verified to continue its predecessor. */
