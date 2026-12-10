@@ -1109,6 +1109,39 @@ final class StreamingBackupCoordinatorTest {
   }
 
   @Test
+  void shouldFailInsteadOfBackingUpWithoutSnapshotWhenOnlyNewerLocalSnapshotsExist()
+      throws Exception {
+    // given - the uploaded log covers the partition from index 1, but the only local snapshot is
+    // newer than the checkpoint; it may have superseded a bootstrap snapshot that was never
+    // archived, so the log alone cannot be proven to hold the partition's state
+    final var store = new InMemoryObjectStore();
+    final var archive = new SnapshotArchive(store, InstantSource.fixed(T0));
+    store.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    putApplicationSegment(store, 1L, 100L, 1L);
+    final var newerSnapshot = createSnapshot("95-1-85-82-84", 95L, 1L, 85L, 82L, 84L);
+    final var snapshotStore = mock(PersistedSnapshotStore.class);
+    when(snapshotStore.getAvailableSnapshots())
+        .thenReturn(CompletableActorFuture.completed(Set.of(newerSnapshot)));
+    final var coordinator =
+        coordinator(
+            store,
+            archive,
+            snapshotStore,
+            UploadedPosition.of(HISTORY_ID.toString(), 100L, 100L, true),
+            90L);
+
+    // when / then
+    assertThatThrownBy(
+            () ->
+                coordinator
+                    .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 1L), descriptor(-1L, 80L))
+                    .join())
+        .isInstanceOf(CompletionException.class)
+        .hasCauseInstanceOf(SnapshotNotFoundException.class);
+    assertThat(archive.listComplete(LOG_ID)).isEmpty();
+  }
+
+  @Test
   void shouldOnlySelectUntaggedSnapshotsOnTheLineageOfAForkedHistory() throws Exception {
     // given - the active history forked from a root history at index 100 and position 100, and
     // untagged archived snapshots may have been taken on the branch the fork abandoned

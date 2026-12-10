@@ -479,8 +479,20 @@ public final class StreamingBackupCoordinator {
       }
     }
 
-    // Without any qualifying snapshot, only a log uploaded continuously from index 1 makes the
-    // backup restorable, which the caller verifies.
+    // A local snapshot that cannot back this backup may still hold state the log never held, for
+    // example a superseded bootstrap snapshot of a scaled up partition that was never archived.
+    if (!localSnapshots.isEmpty()) {
+      throw new SnapshotNotFoundException(
+          "No archived or local snapshot of partition %d precedes checkpoint position %d with an uploaded log tail through index %d, but local snapshots %s exist"
+              .formatted(
+                  partitionId,
+                  checkpointPosition,
+                  requiredIndex,
+                  localSnapshots.stream().map(PersistedSnapshot::getId).toList()));
+    }
+
+    // Without any snapshot, only a log uploaded continuously from index 1 makes the backup
+    // restorable, which the caller verifies.
     return null;
   }
 
