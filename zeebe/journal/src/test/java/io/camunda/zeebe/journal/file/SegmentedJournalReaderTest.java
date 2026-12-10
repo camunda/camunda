@@ -44,6 +44,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class SegmentedJournalReaderTest {
 
@@ -406,6 +408,31 @@ class SegmentedJournalReaderTest {
     // when / then - the corruption is reported before any of the claimed bytes are charged
     assertThatThrownBy(reader::next).isInstanceOf(CorruptedJournalException.class);
     assertThat(chargedBytes).hasValue(0L);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {-5, Integer.MAX_VALUE - 10})
+  void shouldReportNegativeOrOverflowingPayloadLengthAsCorruptionOnRead(final int length)
+      throws IOException {
+    // given
+    journal.append(1, recordDataWriter);
+    overwritePayloadLength(1, length);
+
+    // when / then
+    assertThatThrownBy(reader::next).isInstanceOf(CorruptedJournalException.class);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {-5, Integer.MAX_VALUE - 10})
+  void shouldReportNegativeOrOverflowingPayloadLengthAsCorruptionOnSkip(final int length)
+      throws IOException {
+    // given - seeking to record 2 skips record 1
+    journal.append(1, recordDataWriter);
+    journal.append(2, recordDataWriter);
+    overwritePayloadLength(1, length);
+
+    // when / then
+    assertThatThrownBy(() -> reader.seek(2)).isInstanceOf(CorruptedJournalException.class);
   }
 
   @Test

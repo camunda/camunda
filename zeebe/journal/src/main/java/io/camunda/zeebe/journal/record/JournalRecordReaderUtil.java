@@ -61,7 +61,7 @@ public final class JournalRecordReaderUtil {
     final RecordMetadata metadata = serializer.readMetadata(directBuffer, 0);
     final int metadataLength = serializer.getMetadataLength(directBuffer, 0);
     final int recordLength = metadata.length();
-    if (startPosition + metadataLength + recordLength > buffer.limit()) {
+    if (!fitsBeforeLimit(buffer, startPosition, metadataLength, recordLength)) {
       throw new CorruptedJournalException(
           String.format(
               "Expected to skip a record at position %d, with metadata %s, but reached the end of the segment.",
@@ -103,7 +103,7 @@ public final class JournalRecordReaderUtil {
 
     final int metadataLength = serializer.getMetadataLength(directBuffer, 0);
     final var recordLength = metadata.length();
-    if (buffer.position() + metadataLength + recordLength > buffer.limit()) {
+    if (!fitsBeforeLimit(buffer, startPosition, metadataLength, recordLength)) {
       // There is no valid record here. This should not happen, if we have magic headers before
       // each record.
       throw new CorruptedJournalException(
@@ -143,5 +143,18 @@ public final class JournalRecordReaderUtil {
         record,
         new UnsafeBuffer(buffer, startPosition + metadataLength, recordLength),
         frameLength + metadataLength + recordLength);
+  }
+
+  /**
+   * Whether a record with the given lengths fits before the buffer's limit. A corrupt record length
+   * may be negative or overflow an int sum, so it is checked in long arithmetic.
+   */
+  private static boolean fitsBeforeLimit(
+      final ByteBuffer buffer,
+      final int startPosition,
+      final int metadataLength,
+      final int recordLength) {
+    return recordLength >= 0
+        && (long) startPosition + metadataLength + recordLength <= buffer.limit();
   }
 }
