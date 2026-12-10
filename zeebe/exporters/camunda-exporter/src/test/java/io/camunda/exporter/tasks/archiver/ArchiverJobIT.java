@@ -137,7 +137,7 @@ public abstract class ArchiverJobIT<T extends ArchiverJob<?>> extends Background
     return testPrefix + "-camunda-retention-policy";
   }
 
-  private ArchiverRepository createArchiverRepository(
+  protected ArchiverRepository createArchiverRepository(
       final ExporterConfiguration config, final ExporterResourceProvider resourceProvider) {
     final var isElasticsearch = ConnectionTypes.isElasticSearch(config.getConnect().getType());
     if (isElasticsearch) {

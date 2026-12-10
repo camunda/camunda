@@ -8,9 +8,23 @@
 package io.camunda.exporter.tasks.archiver;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
 
+import co.elastic.clients.elasticsearch.ElasticsearchAsyncClient;
+import co.elastic.clients.elasticsearch.core.BulkRequest;
+import co.elastic.clients.elasticsearch.core.BulkResponse;
+import co.elastic.clients.elasticsearch.core.ReindexRequest;
+import co.elastic.clients.elasticsearch.core.ReindexResponse;
 import io.camunda.exporter.ExporterResourceProvider;
+import io.camunda.exporter.config.ConnectionTypes;
 import io.camunda.exporter.config.ExporterConfiguration;
+import io.camunda.exporter.tasks.util.FilterByKeysQuery;
 import io.camunda.search.test.utils.SearchClientAdapter;
 import io.camunda.webapps.schema.descriptors.IndexTemplateDescriptor;
 import io.camunda.webapps.schema.descriptors.ProcessInstanceDependant;
@@ -45,17 +59,24 @@ import io.camunda.webapps.schema.entities.operation.OperationEntity;
 import io.camunda.webapps.schema.entities.post.PostImporterQueueEntity;
 import io.camunda.webapps.schema.entities.usertask.SnapshotTaskVariableEntity;
 import io.camunda.webapps.schema.entities.usertask.TaskEntity;
+import java.io.IOException;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.TestInstance.Lifecycle;
 import org.junit.jupiter.api.TestTemplate;
+import org.opensearch.client.opensearch.OpenSearchAsyncClient;
+import org.opensearch.client.opensearch.generic.OpenSearchGenericClient;
 
 @TestInstance(Lifecycle.PER_CLASS)
 public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceArchiverJob> {
+  private static final int SUB_BATCH_SIZE = 10;
 
   @TestTemplate
   void shouldArchiveLoneProcessInstance(
@@ -486,6 +507,243 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
   }
 
   @TestTemplate
+  void shouldKeepRootUntilAllDescendantProcessInstancesAreArchived(
+      final ExporterConfiguration config, final SearchClientAdapter client) throws Exception {
+    // smaller than the hierarchy, so the descendants move in several sub-batches
+    config.getHistory().setReindexBatchSize(10);
+    withTask(
+        config,
+        (job, resourceProvider) -> {
+          // given
+          final var listViewTemplate =
+              resourceProvider.getIndexTemplateDescriptor(ListViewTemplate.class);
+
+          final var root = processInstanceForListViewEntity("2020-01-01T00:00:00+00:00");
+          root.setRootProcessInstanceKey(root.getKey());
+          final List<ProcessInstanceForListViewEntity> descendants = new ArrayList<>();
+          for (var i = 0; i < 25; i++) {
+            final var child = processInstanceForListViewEntity("2020-01-01T00:00:00+00:00");
+            child.setRootProcessInstanceKey(root.getKey());
+            child.setParentProcessInstanceKey(root.getKey());
+            descendants.add(child);
+          }
+
+          store(listViewTemplate, client, root);
+          for (final var descendant : descendants) {
+            store(listViewTemplate, client, descendant);
+          }
+          client.refresh(testPrefix);
+
+          // and - the move of the roots fails, as if the exporter stopped after the descendants
+          final var repository = createArchiverRepository(config, resourceProvider);
+          final var failingRepository = mock(ArchiverRepository.class, delegatesTo(repository));
+          doReturn(CompletableFuture.failedFuture(new IllegalStateException("simulated failure")))
+              .when(failingRepository)
+              .moveDocumentsById(
+                  eq(listViewTemplate.getFullQualifiedName()),
+                  anyString(),
+                  argThat(ProcessInstanceArchiverJobIT::isRootsMove),
+                  any());
+          final var failingJob = createArchiveJob(config, resourceProvider, failingRepository);
+
+          // when
+          final var failed = failingJob.execute();
+
+          // then - every descendant has moved, but the root that selects the batch has not
+          assertThat(failed).failsWithin(EXECUTE_TIMEOUT);
+          client.refresh(testPrefix);
+          for (final var descendant : descendants) {
+            verifyMoved(listViewTemplate, client, descendant, "2020-01-01");
+          }
+          verifyNotMoved(listViewTemplate, client, root);
+
+          // when - the next run selects the root again
+          final var archived = job.execute();
+
+          // then
+          assertThat(archived).succeedsWithin(EXECUTE_TIMEOUT).isEqualTo(1);
+          verifyMoved(listViewTemplate, client, root, "2020-01-01");
+        });
+  }
+
+  @TestTemplate
+  void shouldArchiveRemainingDescendantsAfterDescendantReindexFailed(
+      final ExporterConfiguration config, final SearchClientAdapter client) throws Exception {
+    shouldArchiveRemainingDescendantsAfterSubBatchFailed(config, client, FailingStep.REINDEX);
+  }
+
+  @TestTemplate
+  void shouldArchiveRemainingDescendantsAfterDescendantDeleteFailed(
+      final ExporterConfiguration config, final SearchClientAdapter client) throws Exception {
+    shouldArchiveRemainingDescendantsAfterSubBatchFailed(config, client, FailingStep.DELETE);
+  }
+
+  private void shouldArchiveRemainingDescendantsAfterSubBatchFailed(
+      final ExporterConfiguration config,
+      final SearchClientAdapter client,
+      final FailingStep failingStep)
+      throws Exception {
+    config.getHistory().setReindexBatchSize(SUB_BATCH_SIZE);
+    // documents are moved in order of their id as a string; keeping the ids the same length makes
+    // that the creation order, so the root lands in the first sub-batch, which is where moving it
+    // together with its descendants would put it
+    ID_GENERATOR.updateAndGet(id -> Math.max(id, 1_000_000L));
+    withTask(
+        config,
+        (job, resourceProvider) -> {
+          // given
+          final var listViewTemplate =
+              resourceProvider.getIndexTemplateDescriptor(ListViewTemplate.class);
+
+          final var root = processInstanceForListViewEntity("2020-01-01T00:00:00+00:00");
+          root.setRootProcessInstanceKey(root.getKey());
+          final List<ProcessInstanceForListViewEntity> descendants = new ArrayList<>();
+          for (var i = 0; i < 25; i++) {
+            final var child = processInstanceForListViewEntity("2020-01-01T00:00:00+00:00");
+            child.setRootProcessInstanceKey(root.getKey());
+            child.setParentProcessInstanceKey(root.getKey());
+            descendants.add(child);
+          }
+
+          store(listViewTemplate, client, root);
+          for (final var descendant : descendants) {
+            store(listViewTemplate, client, descendant);
+          }
+          client.refresh(testPrefix);
+
+          // and - the second sub-batch moved out of the list view index fails
+          final var failingRepository =
+              createArchiverRepositoryFailingSecondSubBatch(
+                  config, resourceProvider, listViewTemplate.getFullQualifiedName(), failingStep);
+          final var failingJob = createArchiveJob(config, resourceProvider, failingRepository);
+
+          // when
+          final var failed = failingJob.execute();
+
+          // then - only the first sub-batch has moved, and the root that selects the batch remains
+          assertThat(failed).failsWithin(EXECUTE_TIMEOUT);
+          client.refresh(testPrefix);
+          verifyNotMoved(listViewTemplate, client, root);
+          final var movedDescendants = descendants.subList(0, SUB_BATCH_SIZE);
+          final var remainingDescendants = descendants.subList(SUB_BATCH_SIZE, descendants.size());
+          // the lifecycle policy is only applied once a move completes, so verifyMoved cannot be
+          // used until the next run has finished
+          for (final var descendant : movedDescendants) {
+            assertThat(
+                    client.get(
+                        descendant.getId(),
+                        null,
+                        listViewTemplate.getFullQualifiedName(),
+                        ProcessInstanceForListViewEntity.class))
+                .describedAs("Expected %s to have left the main index", descendant)
+                .isNull();
+          }
+          for (final var descendant : remainingDescendants) {
+            verifyNotMoved(listViewTemplate, client, descendant);
+          }
+
+          // when - the next run selects the root again
+          final var archived = job.execute();
+
+          // then
+          assertThat(archived).succeedsWithin(EXECUTE_TIMEOUT).isEqualTo(1);
+          for (final var descendant : descendants) {
+            verifyMoved(listViewTemplate, client, descendant, "2020-01-01");
+          }
+          verifyMoved(listViewTemplate, client, root, "2020-01-01");
+        });
+  }
+
+  /**
+   * Creates a repository whose search client fails the given step for the second sub-batch moved
+   * out of the source index. Each sub-batch is one reindex request followed by one bulk delete.
+   */
+  private ArchiverRepository createArchiverRepositoryFailingSecondSubBatch(
+      final ExporterConfiguration config,
+      final ExporterResourceProvider resourceProvider,
+      final String sourceIndex,
+      final FailingStep failingStep) {
+    final var subBatches = new AtomicInteger();
+    final Predicate<String> isSecondSubBatch =
+        index -> sourceIndex.equals(index) && subBatches.incrementAndGet() == 2;
+
+    if (ConnectionTypes.isElasticSearch(config.getConnect().getType())) {
+      final var client = createAsyncESClient(config);
+      final var failingClient =
+          new ElasticsearchAsyncClient(client._transport(), client._transportOptions()) {
+            @Override
+            public CompletableFuture<BulkResponse> bulk(final BulkRequest request) {
+              return failingStep == FailingStep.DELETE && isSecondSubBatch.test(request.index())
+                  ? simulatedFailure()
+                  : super.bulk(request);
+            }
+
+            @Override
+            public CompletableFuture<ReindexResponse> reindex(final ReindexRequest request) {
+              return failingStep == FailingStep.REINDEX
+                      && isSecondSubBatch.test(request.source().index().getFirst())
+                  ? simulatedFailure()
+                  : super.reindex(request);
+            }
+          };
+      return closeLater(
+          new ElasticsearchArchiverRepository(
+              PARTITION_ID,
+              config.getHistory(),
+              resourceProvider,
+              failingClient,
+              executor,
+              exporterMetrics,
+              LOGGER));
+    }
+
+    final var client = createOSAsyncClient(config);
+    final var failingClient =
+        new OpenSearchAsyncClient(client._transport(), client._transportOptions()) {
+          @Override
+          public CompletableFuture<org.opensearch.client.opensearch.core.ReindexResponse> reindex(
+              final org.opensearch.client.opensearch.core.ReindexRequest request)
+              throws IOException {
+            return failingStep == FailingStep.REINDEX
+                    && isSecondSubBatch.test(request.source().index().getFirst())
+                ? simulatedFailure()
+                : super.reindex(request);
+          }
+
+          @Override
+          public CompletableFuture<org.opensearch.client.opensearch.core.BulkResponse> bulk(
+              final org.opensearch.client.opensearch.core.BulkRequest request) throws IOException {
+            return failingStep == FailingStep.DELETE && isSecondSubBatch.test(request.index())
+                ? simulatedFailure()
+                : super.bulk(request);
+          }
+        };
+    final var genericClient =
+        new OpenSearchGenericClient(failingClient._transport(), failingClient._transportOptions());
+    return closeLater(
+        new OpenSearchArchiverRepository(
+            PARTITION_ID,
+            config.getHistory(),
+            resourceProvider,
+            failingClient,
+            genericClient,
+            executor,
+            exporterMetrics,
+            LOGGER));
+  }
+
+  private static <T> CompletableFuture<T> simulatedFailure() {
+    return CompletableFuture.failedFuture(new IllegalStateException("simulated failure"));
+  }
+
+  private static boolean isRootsMove(final FilterByKeysQuery<String> filter) {
+    return filter != null
+        && ListViewTemplate.PROCESS_INSTANCE_JOIN_RELATION.equals(
+            filter.inclusionFilters().get(ListViewTemplate.JOIN_RELATION))
+        && filter.excludedKeysByField().isEmpty();
+  }
+
+  @TestTemplate
   void shouldHaveProcessInstanceDependentEntitiesSpecifiedInTests(
       final ExporterConfiguration config, final SearchClientAdapter client) throws Exception {
     withTask(
@@ -721,4 +979,9 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
   }
 
   record DependentEntities(IndexTemplateDescriptor template, List<ExporterEntity<?>> entities) {}
+
+  private enum FailingStep {
+    REINDEX,
+    DELETE
+  }
 }

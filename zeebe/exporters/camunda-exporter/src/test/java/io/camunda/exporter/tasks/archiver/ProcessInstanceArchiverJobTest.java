@@ -225,6 +225,65 @@ final class ProcessInstanceArchiverJobTest extends ArchiverJobRecordingMetricsAb
   }
 
   @Test
+  void shouldMoveDescendantProcessInstancesBeforeTheirRoots() {
+    // given
+    repository.batches =
+        List.of(new ProcessInstanceArchiveBatch("2024-01-01", List.of(3L), List.of(10L, 20L)));
+    final ProcessInstanceArchiverJob processInstanceJob =
+        new ProcessInstanceArchiverJob(
+            historyConfiguration,
+            repository,
+            processInstanceTemplate,
+            List.of(),
+            metrics,
+            LOGGER,
+            executor);
+
+    // when
+    final int count = processInstanceJob.execute().toCompletableFuture().join();
+
+    // then
+    assertThat(count).isEqualTo(3);
+    final var source = processInstanceTemplate.getFullQualifiedName();
+    final var destination = source + "2024-01-01";
+    final Map<String, List<String>> batchKeys =
+        Map.of(
+            ListViewTemplate.PROCESS_INSTANCE_KEY,
+            List.of("3"),
+            ListViewTemplate.ROOT_PROCESS_INSTANCE_KEY,
+            List.of("10", "20"));
+    assertThat(repository.moves)
+        .containsExactly(
+            new DocumentMove(
+                source, destination, batchKeys, Map.of("joinRelation", "variable"), executor),
+            new DocumentMove(
+                source, destination, batchKeys, Map.of("joinRelation", "activity"), executor),
+            new DocumentMove(
+                source,
+                destination,
+                batchKeys,
+                Map.of(),
+                Map.of("joinRelation", "processInstance"),
+                executor),
+            // descendants of the roots, but not the roots themselves nor the legacy instance
+            new DocumentMove(
+                source,
+                destination,
+                Map.of(ListViewTemplate.ROOT_PROCESS_INSTANCE_KEY, List.of("10", "20")),
+                Map.of("joinRelation", "processInstance"),
+                Map.of(),
+                Map.of(ListViewTemplate.PROCESS_INSTANCE_KEY, List.of("10", "20")),
+                executor),
+            // then the roots and the legacy instance
+            new DocumentMove(
+                source,
+                destination,
+                batchKeys,
+                Map.of("joinRelation", "processInstance"),
+                executor));
+  }
+
+  @Test
   void shouldMoveDependantsViaCorrectField() {
     // given
     final var dependant = new WeirdlyNamedDependant();
