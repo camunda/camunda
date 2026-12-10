@@ -1751,7 +1751,7 @@ final class RestorePointResolverTest {
   }
 
   @Test
-  void shouldOnlyContinueTheLatestRangeToAMarkerTakenWithTheGivenPartitionCount() {
+  void shouldOnlyContinueTheLatestRangeToAMarkerTakenWithAtMostTheGivenPartitionCount() {
     // given
     final var t1 = Instant.parse("2025-01-01T00:00:00Z");
     final var t2 = Instant.parse("2025-01-02T00:00:00Z");
@@ -1772,6 +1772,13 @@ final class RestorePointResolverTest {
                 t1,
                 null,
                 TAIL_PARTITION_COUNT + 2))
+        .isTrue();
+    assertThat(
+            RestorePointResolver.mayContinueLatestRange(
+                metadata(1, List.of(backup, marker(2, 150, t2)), ranges),
+                t1,
+                null,
+                TAIL_PARTITION_COUNT - 1))
         .isFalse();
     assertThat(
             RestorePointResolver.mayContinueLatestRange(
@@ -1790,6 +1797,31 @@ final class RestorePointResolverTest {
                 null,
                 TAIL_PARTITION_COUNT))
         .isTrue();
+  }
+
+  @Test
+  void shouldOnlyFindAMarkerAfterTheLatestRangeTakenWithTheBackupsPartitionCount() {
+    // given
+    final var t1 = Instant.parse("2025-01-01T00:00:00Z");
+    final var t2 = Instant.parse("2025-01-02T00:00:00Z");
+    final var backup = entry(1, 100, t1, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(1));
+    final var ranges = List.of(new RangeEntry(1, 1));
+    final var meta =
+        metadata(
+            1,
+            List.of(backup, marker(2, 150, t2, OptionalInt.empty()), marker(3, 160, t2)),
+            ranges);
+
+    // when - then
+    assertThat(RestorePointResolver.hasMarkerAfterLatestRangeTakenWith(meta, TAIL_PARTITION_COUNT))
+        .isTrue();
+    assertThat(
+            RestorePointResolver.hasMarkerAfterLatestRangeTakenWith(meta, TAIL_PARTITION_COUNT + 2))
+        .isFalse();
+    assertThat(
+            RestorePointResolver.hasMarkerAfterLatestRangeTakenWith(
+                metadata(1, List.of(backup), ranges), TAIL_PARTITION_COUNT))
+        .isFalse();
   }
 
   @Test
