@@ -910,5 +910,19 @@
     "last_run": "https://github.com/camunda/camunda/actions/runs/48487783263",
     "updated_at": "2026-12-10T06:57:34Z",
     "cooldown_until": "2026-12-13T06:57:34Z"
+  },
+  "4cfe7d5c": {
+    "version": "main",
+    "file": "tests/api/v2/process-definition/process-definition-suspension-api.spec.ts",
+    "titlePath": [
+      "Process Definition Suspension API",
+      "Deployment and deletion",
+      "Deleting a suspended version with a running instance moves it to DRAINING and it can no longer be suspended or resumed"
+    ],
+    "last_action": "not_reproduced",
+    "last_reason": "baseline passed all 80 runs; the nightly flake did not reproduce",
+    "last_run": "https://github.com/camunda/camunda/actions/runs/48487815116",
+    "updated_at": "2026-12-10T06:57:48Z",
+    "cooldown_until": "2026-12-13T06:57:48Z"
   }
 }
