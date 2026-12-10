@@ -24,6 +24,7 @@ type SelectedElementOverlayProps = {
 
 type Props = {
 	xml: string;
+	label?: string;
 	selectableElements?: string[];
 	selectedElementIds?: string[];
 	onElementSelection?: OnElementSelection;
@@ -70,6 +71,7 @@ const useMinimap = (
 
 function Diagram({
 	xml,
+	label,
 	selectableElements,
 	selectedElementIds,
 	onElementSelection,
@@ -196,7 +198,7 @@ function Diagram({
 					ref={diagramCanvasRef}
 					data-testid="diagram-canvas"
 					role="region"
-					aria-label={t('operate.shared.diagram.label')}
+					aria-label={label ?? t('operate.shared.diagram.label')}
 				/>
 				{isDiagramRendered && (
 					<>

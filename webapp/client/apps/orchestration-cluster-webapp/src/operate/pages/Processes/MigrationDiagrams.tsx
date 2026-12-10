@@ -127,6 +127,7 @@ function MigrationDiagrams({
 						{sourceXml.data?.xml && (
 							<Diagram
 								xml={sourceXml.data.xml}
+								label={t('operate.processes.migration.source')}
 								selectableElements={getSelectableElementIds(sourceElements)}
 								selectedElementIds={selectedSourceElementIds}
 								onElementSelection={onSourceElementSelection}
@@ -197,6 +198,7 @@ function MigrationDiagrams({
 							<Diagram
 								key={target?.processDefinitionKey}
 								xml={targetXml.data.xml}
+								label={t('operate.processes.migration.target')}
 								selectableElements={getSelectableElementIds(targetElements)}
 								selectedElementIds={selectedTargetElementId ? [selectedTargetElementId] : undefined}
 								onElementSelection={onTargetElementSelection}
