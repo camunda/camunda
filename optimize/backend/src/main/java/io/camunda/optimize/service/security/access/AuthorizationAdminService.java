@@ -12,15 +12,10 @@ import static io.camunda.optimize.service.security.access.CslAccessStoreInitiali
 
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
 import io.camunda.optimize.rest.exceptions.BadRequestException;
-import io.camunda.optimize.rest.exceptions.NotFoundException;
 import io.camunda.optimize.service.db.repository.AuthorizationRepository;
-import io.camunda.optimize.service.db.repository.GroupRepository;
-import io.camunda.optimize.service.db.repository.MappingRuleRepository;
-import io.camunda.optimize.service.db.repository.RoleRepository;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.PermissionType;
-import io.camunda.security.spring.CamundaSecurityLibraryProperties;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
@@ -48,27 +43,15 @@ public class AuthorizationAdminService {
           AuthorizationOwnerType.MAPPING_RULE);
 
   private final AuthorizationRepository authorizationRepository;
-  private final RoleRepository roleRepository;
-  private final GroupRepository groupRepository;
-  private final MappingRuleRepository mappingRuleRepository;
   private final OptimizeAdminHolders adminHolders;
-  private final CamundaSecurityLibraryProperties securityProperties;
   private final AccessStoreValidation validation;
 
   public AuthorizationAdminService(
       final AuthorizationRepository authorizationRepository,
-      final RoleRepository roleRepository,
-      final GroupRepository groupRepository,
-      final MappingRuleRepository mappingRuleRepository,
       final OptimizeAdminHolders adminHolders,
-      final CamundaSecurityLibraryProperties securityProperties,
       final AccessStoreValidation validation) {
     this.authorizationRepository = authorizationRepository;
-    this.roleRepository = roleRepository;
-    this.groupRepository = groupRepository;
-    this.mappingRuleRepository = mappingRuleRepository;
     this.adminHolders = adminHolders;
-    this.securityProperties = securityProperties;
     this.validation = validation;
   }
 
@@ -87,7 +70,7 @@ public class AuthorizationAdminService {
   public AuthorizationDto grant(
       final AuthorizationOwnerType ownerType, final String ownerId, final String component) {
     validate(ownerType, ownerId, component);
-    requireOwnerExists(ownerType, ownerId);
+    validation.requireOwnerExists(ownerType, ownerId);
     final AuthorizationDto grant =
         CslAccessStoreInitializer.initializedAuthorization(
             ownerType,
@@ -134,22 +117,5 @@ public class AuthorizationAdminService {
             component,
             null,
             Set.of(PermissionType.ACCESS)));
-  }
-
-  private void requireOwnerExists(final AuthorizationOwnerType ownerType, final String ownerId) {
-    final boolean exists =
-        switch (ownerType) {
-          case ROLE -> roleRepository.get(ownerId).isPresent();
-          // with a groups claim, groups come from the token and are not stored
-          case GROUP ->
-              securityProperties.getAuthentication().getOidc().isGroupsClaimConfigured()
-                  || groupRepository.get(ownerId).isPresent();
-          case MAPPING_RULE -> mappingRuleRepository.get(ownerId).isPresent();
-          // users and clients live in the identity provider, not in the store
-          default -> true;
-        };
-    if (!exists) {
-      throw new NotFoundException(ownerType + " '" + ownerId + "' does not exist");
-    }
   }
 }

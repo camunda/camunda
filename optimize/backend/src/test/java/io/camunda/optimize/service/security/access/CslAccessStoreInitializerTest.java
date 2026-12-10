@@ -174,7 +174,7 @@ class CslAccessStoreInitializerTest {
             new InMemoryGroups(),
             new InMemoryMappingRules(),
             otherInstanceAuthorizations,
-            new AccessStoreValidation(properties))
+            new AccessStoreValidation(properties, roles, groups, mappingRules))
         .afterSingletonsInstantiated();
 
     // then their writes land on the same documents rather than duplicating the grants
@@ -689,7 +689,7 @@ class CslAccessStoreInitializerTest {
             groups,
             mappingRules,
             authorizations,
-            new AccessStoreValidation(properties))
+            new AccessStoreValidation(properties, roles, groups, mappingRules))
         .afterSingletonsInstantiated();
   }
 }

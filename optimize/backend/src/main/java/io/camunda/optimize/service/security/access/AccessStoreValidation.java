@@ -8,6 +8,10 @@
 package io.camunda.optimize.service.security.access;
 
 import io.camunda.optimize.rest.exceptions.BadRequestException;
+import io.camunda.optimize.rest.exceptions.NotFoundException;
+import io.camunda.optimize.service.db.repository.GroupRepository;
+import io.camunda.optimize.service.db.repository.MappingRuleRepository;
+import io.camunda.optimize.service.db.repository.RoleRepository;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.EntityType;
@@ -27,7 +31,7 @@ import org.springframework.stereotype.Component;
  * Checks what Optimize writes to its access store with the security library's validators, so it
  * accepts the same ids as the Orchestration Cluster. Returns the violations rather than throwing,
  * so each caller reports them its own way; the admin API rejects them with {@link
- * #requireNoViolations}.
+ * #requireNoViolations}. Also checks that what an admin request refers to exists in the store.
  */
 @Component
 @Conditional(CslAccessStoreCondition.class)
@@ -36,8 +40,20 @@ public class AccessStoreValidation {
   private final RoleValidator roleValidator;
   private final GroupValidator groupValidator;
   private final AuthorizationValidator authorizationValidator;
+  private final CamundaSecurityLibraryProperties securityProperties;
+  private final RoleRepository roleRepository;
+  private final GroupRepository groupRepository;
+  private final MappingRuleRepository mappingRuleRepository;
 
-  public AccessStoreValidation(final CamundaSecurityLibraryProperties securityProperties) {
+  public AccessStoreValidation(
+      final CamundaSecurityLibraryProperties securityProperties,
+      final RoleRepository roleRepository,
+      final GroupRepository groupRepository,
+      final MappingRuleRepository mappingRuleRepository) {
+    this.securityProperties = securityProperties;
+    this.roleRepository = roleRepository;
+    this.groupRepository = groupRepository;
+    this.mappingRuleRepository = mappingRuleRepository;
     final IdentifierValidator identifierValidator =
         new IdentifierValidator(
             securityProperties.getCompiledIdValidationPattern(),
@@ -71,6 +87,29 @@ public class AccessStoreValidation {
       final Set<PermissionType> permissions) {
     return authorizationValidator.validate(
         ownerId, ownerType, resourceType, resourceId, resourcePropertyName, permissions);
+  }
+
+  /**
+   * Rejects an owner that is not in the store as not found. Users and clients live in the identity
+   * provider, so they are not checked.
+   */
+  public void requireOwnerExists(final AuthorizationOwnerType ownerType, final String ownerId) {
+    final boolean exists =
+        switch (ownerType) {
+          case ROLE -> roleRepository.get(ownerId).isPresent();
+          case GROUP -> groupExists(ownerId);
+          case MAPPING_RULE -> mappingRuleRepository.get(ownerId).isPresent();
+          default -> true;
+        };
+    if (!exists) {
+      throw new NotFoundException(ownerType + " '" + ownerId + "' does not exist");
+    }
+  }
+
+  // with a groups claim, groups come from the token and are not stored
+  private boolean groupExists(final String groupId) {
+    return securityProperties.getAuthentication().getOidc().isGroupsClaimConfigured()
+        || groupRepository.get(groupId).isPresent();
   }
 
   /** Rejects a request with these violations as a bad request; a no-op when there are none. */
