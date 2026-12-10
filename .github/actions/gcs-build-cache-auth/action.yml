@@ -21,6 +21,8 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Begin Engineering Operations ownership
+      uses: ./.github/actions/begin-engops-ownership
     - name: Check for fork
       uses: ./.github/actions/is-fork
       id: is-fork
@@ -109,3 +111,6 @@ runs:
       run: bash "${GITHUB_ACTION_PATH}/check-credentials.sh"
     - if: steps.is-fork.outputs.is-fork != 'true'
       uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
+
+    - name: End Engineering Operations ownership
+      uses: ./.github/actions/end-engops-ownership
