@@ -242,43 +242,11 @@ public final class BackupLogView {
           "Expected untilPosition >= position, but got %d < %d".formatted(untilPosition, position));
     }
     final Map<UUID, HistoryManifest> manifests = new HashMap<>();
-    final var stretches = resolveLineage(logId, historyId, maxIndex, manifests::put).stretches();
-    long index = maxIndex;
-    long earliestIndex = maxIndex;
-    WalkBack walk = null;
-    for (int stretch = stretches.size() - 1; stretch >= 0 && index >= 1; ) {
-      final var current = stretches.get(stretch);
-      if (index <= current.afterIndex()) {
-        stretch--;
-        walk = null;
-        continue;
-      }
-      if (walk == null) {
-        final long positionBound =
-            stretch == stretches.size() - 1
-                ? untilPosition
-                : Math.min(untilPosition, forkPosition(stretches.get(stretch + 1), manifests));
-        walk = new WalkBack(logId, current.historyId(), positionBound);
-      }
-      final var found = walk.holding(index);
-      if (found == null) {
-        throw new BackupLogException(
-            index == maxIndex
-                ? "Expected the log of history %s on partition %d to hold index %d, but it is missing"
-                    .formatted(current.historyId(), logId.partitionId(), maxIndex)
-                : "Expected the log of history %s on partition %d to hold every entry from position %d through index %d, but entry %d is missing"
-                    .formatted(
-                        current.historyId(), logId.partitionId(), position, maxIndex, index));
-      }
-      final var footer = found.footer();
-      // entries up to the fork index belong to the parent's stretch, even if this object holds them
-      earliestIndex = Math.max(footer.indices().first(), current.afterIndex() + 1);
-      if (holdsRecordsFrom(footer, current, manifests.get(current.historyId()), position)) {
-        return earliestIndex;
-      }
-      index = earliestIndex - 1;
-    }
-    return earliestIndex;
+    // resolved past maxIndex, so that looking ahead of it can follow the forks after it
+    final var stretches =
+        resolveLineage(logId, historyId, Long.MAX_VALUE, manifests::put).stretches();
+    return new StartWalk(logId, stretches, manifests, position, untilPosition)
+        .startAtOrBefore(maxIndex);
   }
 
   /** The position the history of {@code stretch}, which is not the lineage's first, forks at. */
@@ -1104,6 +1072,121 @@ public final class BackupLogView {
           ? new BackupLogException(message)
           : new BackupLogException(
               message + "; ignored an invalid segment: " + invalid.getMessage(), invalid);
+    }
+  }
+
+  /**
+   * One walk back on a lineage to where streaming holds a position; see {@link
+   * #streamStartTowardPosition}. Used once and discarded.
+   */
+  private final class StartWalk {
+
+    private final LogId logId;
+    private final List<Stretch> stretches;
+    private final Map<UUID, HistoryManifest> manifests;
+    private final long position;
+    private final long untilPosition;
+
+    private StartWalk(
+        final LogId logId,
+        final List<Stretch> stretches,
+        final Map<UUID, HistoryManifest> manifests,
+        final long position,
+        final long untilPosition) {
+      this.logId = logId;
+      this.stretches = stretches;
+      this.manifests = manifests;
+      this.position = position;
+      this.untilPosition = untilPosition;
+    }
+
+    private long startAtOrBefore(final long maxIndex) {
+      long index = maxIndex;
+      long earliestIndex = maxIndex;
+      WalkBack walk = null;
+      for (int stretch = stretches.size() - 1; stretch >= 0 && index >= 1; ) {
+        final var current = stretches.get(stretch);
+        if (index <= current.afterIndex()) {
+          stretch--;
+          walk = null;
+          continue;
+        }
+        if (walk == null) {
+          walk = new WalkBack(logId, current.historyId(), positionBound(stretch));
+        }
+        final var found = walk.holding(index);
+        if (found == null) {
+          throw new BackupLogException(
+              index == maxIndex
+                  ? "Expected the log of history %s on partition %d to hold index %d, but it is missing"
+                      .formatted(current.historyId(), logId.partitionId(), maxIndex)
+                  : "Expected the log of history %s on partition %d to hold every entry from position %d through index %d, but entry %d is missing"
+                      .formatted(
+                          current.historyId(), logId.partitionId(), position, maxIndex, index));
+        }
+        final var footer = found.footer();
+        // entries up to the fork index belong to the parent's stretch, even if this object holds
+        // them
+        earliestIndex = Math.max(footer.indices().first(), current.afterIndex() + 1);
+        if (holdsRecordsFrom(footer, current, manifests.get(current.historyId()), position)
+            || index == maxIndex
+                && footer.positions().isEmpty()
+                && recordsFollowFromAtMostPosition(stretch, footer)) {
+          return earliestIndex;
+        }
+        index = earliestIndex - 1;
+      }
+      return earliestIndex;
+    }
+
+    /**
+     * Whether the first record on the lineage after {@code recordless}, the object without records
+     * found for the walk's first entry in {@code stretches.get(stretch)}, is at or before {@code
+     * position}: streaming from it then holds the record at {@code position}, even if the entries
+     * before it were never uploaded, such as when uploads started with a configuration entry right
+     * after the snapshot. Follows the objects holding the entries after it as the walk looks them
+     * up, and the next history's fork, whose records continue right after its fork position.
+     * Returns false if it cannot tell: no object holds the next entry, or the next one with records
+     * also holds entries before {@code recordless}, which its records may belong to.
+     */
+    private boolean recordsFollowFromAtMostPosition(
+        final int stretch, final BackupSegmentFooter recordless) {
+      final var current = stretches.get(stretch);
+      final boolean forked = stretch < stretches.size() - 1;
+      final long forkRecordsFrom =
+          forked ? forkPosition(stretches.get(stretch + 1), manifests) + 1 : Long.MAX_VALUE;
+      for (long next = recordless.indices().last() + 1; ; ) {
+        if (next > current.throughIndex()) {
+          return forkRecordsFrom <= position;
+        }
+        final var found =
+            new WalkBack(logId, current.historyId(), positionBound(stretch)).holding(next);
+        if (found == null) {
+          return false;
+        }
+        final var footer = found.footer();
+        if (footer.positions().isPresent()) {
+          final long firstRecord = footer.positions().get().first();
+          // records after the fork index were abandoned for the next history's, which follow it
+          final long firstOnLineage =
+              footer.indices().last() > current.throughIndex()
+                  ? Math.min(firstRecord, forkRecordsFrom)
+                  : firstRecord;
+          return footer.indices().first() >= recordless.indices().first()
+              && firstOnLineage <= position;
+        }
+        next = footer.indices().last() + 1;
+      }
+    }
+
+    /**
+     * The position bound of the objects examined in {@code stretches.get(stretch)}: the position
+     * the journal is streamed until, or the fork position of the next history if earlier.
+     */
+    private long positionBound(final int stretch) {
+      return stretch == stretches.size() - 1
+          ? untilPosition
+          : Math.min(untilPosition, forkPosition(stretches.get(stretch + 1), manifests));
     }
   }
 

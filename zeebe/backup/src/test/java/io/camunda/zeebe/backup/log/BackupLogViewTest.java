@@ -1658,6 +1658,66 @@ final class BackupLogViewTest {
       assertThat(view().streamStartTowardPosition(LOG_ID, H0, 25, 55, 61)).isEqualTo(1);
     }
 
+    @Test
+    void shouldStartAtRecordlessObjectFollowedByRecordsFromPosition() {
+      // given - after a snapshot at index 29, uploads started with a configuration entry
+      putRoot(memory, H0);
+      put(memory, H0, List.of(entry(30, -1, 0, 0, 8)), BROKER);
+      put(memory, H0, entries(31, 36, 10, 0), BROKER);
+
+      // when
+      final long start = view().streamStartTowardPosition(LOG_ID, H0, 36, 30, 45);
+
+      // then
+      assertThat(start).isEqualTo(30);
+    }
+
+    @Test
+    void shouldWalkBackFromRecordlessObjectFollowedByRecordsAfterPosition() {
+      // given
+      putRoot(memory, H0);
+      put(memory, H0, List.of(entry(30, -1, 0, 0, 8)), BROKER);
+      put(memory, H0, entries(31, 36, 10, 0), BROKER);
+
+      // when / then
+      assertThatThrownBy(() -> view().streamStartTowardPosition(LOG_ID, H0, 35, 30, 45))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("but entry 29 is missing");
+    }
+
+    @Test
+    void shouldWalkBackFromRecordlessObjectWhenNextRecordsMayPrecedeIt() {
+      // given - a rollup holds the record-less entry 30 and records before and after it
+      putRoot(memory, H0);
+      final List<BackupSegmentEntry> log = new ArrayList<>(entries(25, 20, 5, 0));
+      log.add(entry(30, -1, 0, 0, 8));
+      log.addAll(entries(31, 25, 10, 0));
+      put(memory, H0, log, ROLLUP);
+      put(memory, H0, List.of(log.get(5)), BROKER);
+
+      // when
+      final long start = view().streamStartTowardPosition(LOG_ID, H0, 22, 30, 34);
+
+      // then
+      assertThat(start).isEqualTo(25);
+    }
+
+    @Test
+    void shouldStartAtRecordlessObjectFollowedByForkFromPosition() {
+      // given - H1 forked at index 30 and position 35 after record-less entries 29 and 30 of H0
+      putRoot(memory, H0);
+      putFork(memory, H1, H0, 30, 35);
+      put(memory, H0, List.of(entry(29, -1, 0, 0, 8), entry(30, -1, 0, 0, 8)), BROKER);
+      put(memory, H0, entries(31, 100, 10, 0), BROKER);
+      put(memory, H1, entries(31, 36, 10, 1), BROKER);
+
+      // when
+      final long start = view().streamStartTowardPosition(LOG_ID, H1, 36, 29, 45);
+
+      // then
+      assertThat(start).isEqualTo(29);
+    }
+
     /** Stores objects with corrupt footers and returns the keys whose footer is read later. */
     private List<String> corruptObjectsEndingAt(final long... lastIndices) {
       final List<String> read = new CopyOnWriteArrayList<>();
