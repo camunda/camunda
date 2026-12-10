@@ -226,6 +226,10 @@
       <groupId>io.camunda</groupId>
       <artifactId>zeebe-journal</artifactId>
     </dependency>
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-log-format</artifactId>
+    </dependency>
 
     <dependency>
       <groupId>io.camunda</groupId>
@@ -528,7 +532,7 @@
 
     <dependency>
       <groupId>io.camunda</groupId>
-      <artifactId>zeebe-log-format</artifactId>
+      <artifactId>zeebe-backup-segment</artifactId>
       <scope>test</scope>
     </dependency>
 

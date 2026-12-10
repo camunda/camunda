@@ -16,6 +16,8 @@
 package io.camunda.zeebe.journal;
 
 import java.util.Iterator;
+import java.util.function.IntConsumer;
+import org.jspecify.annotations.Nullable;
 
 public interface JournalReader extends Iterator<JournalRecord>, AutoCloseable {
 
@@ -133,6 +135,13 @@ public interface JournalReader extends Iterator<JournalRecord>, AutoCloseable {
   default long bytesUntilIndex(final long inclusiveEndIndex) {
     return bytesUntilEnd();
   }
+
+  /**
+   * Installs an optional pacer invoked in chunks of at most {@code chunkSizeBytes} immediately
+   * before reading record payload bytes from disk. Pass {@code null} to disable pacing.
+   */
+  default void setReadPacer(
+      final int chunkSizeBytes, final @Nullable IntConsumer beforeChunkRead) {}
 
   @Override
   void close();

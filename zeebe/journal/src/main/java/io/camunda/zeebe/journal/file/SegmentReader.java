@@ -14,6 +14,8 @@ import io.camunda.zeebe.journal.record.SBESerializer;
 import java.nio.ByteBuffer;
 import java.util.Iterator;
 import java.util.NoSuchElementException;
+import java.util.function.IntConsumer;
+import org.jspecify.annotations.Nullable;
 
 /** Log segment reader. */
 final class SegmentReader implements Iterator<JournalRecord> {
@@ -37,6 +39,10 @@ final class SegmentReader implements Iterator<JournalRecord> {
   /** Returns the reader's byte offset within the segment, excluding the descriptor. */
   int getOffsetInSegment() {
     return buffer.position() - descriptorLength;
+  }
+
+  void setReadPacer(final int chunkSizeBytes, final @Nullable IntConsumer beforeChunkRead) {
+    recordReader.setReadPacer(chunkSizeBytes, beforeChunkRead);
   }
 
   @Override

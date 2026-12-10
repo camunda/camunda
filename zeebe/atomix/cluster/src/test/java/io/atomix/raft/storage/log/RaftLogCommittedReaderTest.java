@@ -150,9 +150,63 @@ class RaftLogCommittedReaderTest {
     assertThat(committedReader.next().getPersistedRaftRecord().asqn()).isEqualTo(4);
   }
 
+  @Test
+  void shouldPreserveFullTailBytesUntilEndForPassiveReplicationLag() {
+    // given - 10 entries appended, only first 4 committed
+    appendEntries(10);
+    raftlog.setCommitIndex(4);
+    committedReader.reset();
+    final long uncommittedAtStart;
+    try (final var uncommitted = raftlog.openUncommittedReader()) {
+      uncommitted.reset();
+      uncommittedAtStart = uncommitted.bytesUntilEnd();
+    }
+
+    // when
+    final long fullTailAtStart = committedReader.bytesUntilEnd();
+    appendEntries(11, 5);
+    final long fullTailAfterAppend = committedReader.bytesUntilEnd();
+    for (int i = 0; i < 4; i++) {
+      committedReader.next();
+    }
+
+    // then - bytesUntilEnd() still covers uncommitted tail for PASSIVE-member lag accounting
+    assertThat(fullTailAtStart).isEqualTo(uncommittedAtStart);
+    assertThat(fullTailAfterAppend).isGreaterThan(fullTailAtStart);
+    assertThat(committedReader.hasNext()).isFalse();
+    assertThat(committedReader.bytesUntilEnd()).isGreaterThan(0L);
+  }
+
+  @Test
+  void shouldExcludeUncommittedTailFromCommittedBytesUntilEnd() {
+    // given - 10 entries appended, only first 4 committed
+    appendEntries(10);
+    raftlog.setCommitIndex(4);
+    committedReader.reset();
+    final long fullTailAtStart = committedReader.bytesUntilEnd();
+
+    // when - measure before & after appending uncommitted entries, then drain committed entries
+    final long committedAtStart = committedReader.committedBytesUntilEnd();
+    appendEntries(11, 5);
+    final long committedAfterUncommittedAppend = committedReader.committedBytesUntilEnd();
+    for (int i = 0; i < 4; i++) {
+      committedReader.next();
+    }
+
+    // then - immune to concurrent uncommitted appends and drops to zero once committed entries end
+    assertThat(committedAtStart).isGreaterThan(0L).isLessThan(fullTailAtStart);
+    assertThat(committedAfterUncommittedAppend).isEqualTo(committedAtStart);
+    assertThat(committedReader.committedBytesUntilEnd()).isZero();
+  }
+
   private void appendEntries(final int count) {
+    appendEntries(1, count);
+  }
+
+  private void appendEntries(final int startPosition, final int count) {
     for (int i = 0; i < count; i++) {
-      final var applicationEntry = new SerializedApplicationEntry(i + 1, i + 1, data);
+      final int pos = startPosition + i;
+      final var applicationEntry = new SerializedApplicationEntry(pos, pos, data);
       final var entry = new RaftLogEntry(1, applicationEntry);
       raftlog.append(entry);
     }
