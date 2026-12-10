@@ -8,6 +8,7 @@
 package io.camunda.zeebe.broker.partitioning;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -23,14 +24,26 @@ import io.camunda.zeebe.dynamic.config.state.DynamicPartitionConfig;
 import io.camunda.zeebe.dynamic.config.state.PartitionState;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.scheduler.CpuBudgetGate;
+import io.camunda.zeebe.scheduler.cpu.CpuBudgetMetrics;
+import io.camunda.zeebe.scheduler.cpu.CpuBudgetMetricsDoc;
 import io.camunda.zeebe.scheduler.cpu.CpuUsage;
 import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler;
 import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler.Registration;
+import io.camunda.zeebe.util.micrometer.PartitionKeyNames;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 final class PhysicalTenantCpuAccountingTest {
 
@@ -42,6 +55,7 @@ final class PhysicalTenantCpuAccountingTest {
   private final PhysicalTenantActorSchedulers schedulers =
       mock(PhysicalTenantActorSchedulers.class);
   private final ThreadGroupCpuSampler sampler = mock(ThreadGroupCpuSampler.class);
+  private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
   private final TenantScheduler pool = newPool();
 
   @Test
@@ -49,16 +63,21 @@ final class PhysicalTenantCpuAccountingTest {
     try (final var accounting = accountingWithReplicas(2)) {
       when(schedulers.activePool(TENANT)).thenReturn(Optional.of(pool));
       accounting.onPoolChanged(TENANT);
-      verify(sampler).publishRegistrations(registration(pool, 0.5, 1));
-
       accounting.onClusterConfigurationUpdated(topologyWithReplicas(3));
-      verify(sampler).publishRegistrations(registration(pool, 0.75, 1));
-
       accounting.onClusterConfigurationUpdated(topologyWithReplicas(0));
-      verify(sampler).publishRegistrations(Map.of());
-
       accounting.onClusterConfigurationUpdated(topologyWithReplicas(1));
-      verify(sampler).publishRegistrations(registration(pool, SHARE, 2));
+
+      final var published = publishedSnapshots(4);
+      assertRegistration(published.get(0), pool, 0.5, 1);
+      assertRegistration(published.get(1), pool, 0.75, 1);
+      assertThat(published.get(2)).isEmpty();
+      assertRegistration(published.get(3), pool, SHARE, 2);
+
+      // Replica change keeps the same SampleRecorder; zero replicas replaces it on return
+      assertThat(published.get(1).get(TENANT).sampleRecorder())
+          .isSameAs(published.get(0).get(TENANT).sampleRecorder());
+      assertThat(published.get(3).get(TENANT).sampleRecorder())
+          .isNotSameAs(published.get(0).get(TENANT).sampleRecorder());
     }
   }
 
@@ -67,17 +86,18 @@ final class PhysicalTenantCpuAccountingTest {
     try (final var accounting = accountingWithReplicas(1)) {
       verifyNoInteractions(sampler);
       accounting.onClusterConfigurationUpdated(topologyWithReplicas(2));
-      verify(sampler).publishRegistrations(Map.of());
 
       when(schedulers.activePool(TENANT)).thenReturn(Optional.of(pool));
       accounting.onPoolChanged(TENANT);
-      verify(sampler).publishRegistrations(registration(pool, 0.5, 1));
       when(schedulers.activePool(TENANT)).thenReturn(Optional.empty());
       accounting.onPoolChanged(TENANT);
-      verify(sampler, times(2)).publishRegistrations(Map.of());
-
       accounting.onClusterConfigurationUpdated(topologyWithReplicas(3));
-      verify(sampler, times(3)).publishRegistrations(Map.of());
+
+      final var published = publishedSnapshots(4);
+      assertThat(published.get(0)).isEmpty();
+      assertRegistration(published.get(1), pool, 0.5, 1);
+      assertThat(published.get(2)).isEmpty();
+      assertThat(published.get(3)).isEmpty();
     }
   }
 
@@ -95,24 +115,169 @@ final class PhysicalTenantCpuAccountingTest {
       accounting.onPoolChanged(TENANT);
 
       // then
-      verify(sampler).publishRegistrations(registration(pool, SHARE, 1));
-      verify(sampler).publishRegistrations(registration(replacement, SHARE, 2));
+      final var published = publishedSnapshots(2);
+      assertRegistration(published.get(0), pool, SHARE, 1);
+      assertRegistration(published.get(1), replacement, SHARE, 2);
       verifyNoMoreInteractions(sampler);
     }
   }
 
-  private static Map<String, Registration> registration(
-      final TenantScheduler pool, final double quota, final long generation) {
-    return Map.of(
-        TENANT,
-        new Registration(pool.threadGroup(), quota, generation, pool.scheduler().cpuBudgetGate()));
+  @Test
+  void shouldRegisterMetersUpdateLimitAndRecordSamplesViaPublishedRecorder() {
+    // given
+    try (final var accounting = accountingWithReplicas(2)) {
+      when(schedulers.activePool(TENANT)).thenReturn(Optional.of(pool));
+
+      // when - pool becomes active with 2 replicas
+      accounting.onPoolChanged(TENANT);
+      final var published = publishedSnapshots(1);
+      final var recorder = published.getFirst().get(TENANT).sampleRecorder();
+      recorder.record(
+          Duration.ofMillis(150).toNanos(),
+          Duration.ofMillis(100).toNanos(),
+          Duration.ofMillis(100).toNanos(),
+          true);
+
+      // then - all metrics reflect the recorded sample and current budget limit
+      assertThat(limitGauge()).isEqualTo(0.5);
+      assertThat(counter(CpuBudgetMetricsDoc.USED)).isCloseTo(0.15, within(1e-9));
+      assertThat(counter(CpuBudgetMetricsDoc.DEBT)).isCloseTo(0.10, within(1e-9));
+      assertThat(counter(CpuBudgetMetricsDoc.BLOCKED)).isCloseTo(0.10, within(1e-9));
+      assertThat(counter(CpuBudgetMetricsDoc.PERIODS)).isEqualTo(1.0);
+      assertThat(counter(CpuBudgetMetricsDoc.BLOCKED_PERIODS)).isEqualTo(1.0);
+
+      // when - topology changes replica count from 2 to 3
+      accounting.onClusterConfigurationUpdated(topologyWithReplicas(3));
+
+      // then - limit updates without resetting counters
+      assertThat(limitGauge()).isEqualTo(0.75);
+      assertThat(counter(CpuBudgetMetricsDoc.USED)).isCloseTo(0.15, within(1e-9));
+      assertThat(counter(CpuBudgetMetricsDoc.PERIODS)).isEqualTo(1.0);
+    }
+
+    // then - close removes all meters
+    for (final var doc : CpuBudgetMetricsDoc.values()) {
+      assertThat(meterRegistry.find(doc.getName()).meters()).isEmpty();
+    }
   }
 
-  private static TenantScheduler newPool() {
-    final var scheduler = mock(ActorScheduler.class);
-    final var gate = new CpuBudgetGate();
-    when(scheduler.cpuBudgetGate()).thenReturn(gate);
-    return new TenantScheduler(scheduler, new ThreadGroup(TENANT));
+  @Test
+  void shouldRemoveMetersWhenPoolReleasedOrHasZeroReplicasAndReRegisterOnReturn() {
+    // given
+    try (final var accounting = accountingWithReplicas(2)) {
+      when(schedulers.activePool(TENANT)).thenReturn(Optional.of(pool));
+      accounting.onPoolChanged(TENANT);
+      assertThat(limitGauge()).isEqualTo(0.5);
+
+      // when - replicas drop to zero
+      accounting.onClusterConfigurationUpdated(topologyWithReplicas(0));
+
+      // then
+      for (final var doc : CpuBudgetMetricsDoc.values()) {
+        assertThat(meterRegistry.find(doc.getName()).meters()).isEmpty();
+      }
+
+      // when - replicas return
+      accounting.onClusterConfigurationUpdated(topologyWithReplicas(1));
+
+      // then
+      assertThat(limitGauge()).isEqualTo(SHARE);
+
+      // when - pool is released
+      when(schedulers.activePool(TENANT)).thenReturn(Optional.empty());
+      accounting.onPoolChanged(TENANT);
+
+      // then
+      for (final var doc : CpuBudgetMetricsDoc.values()) {
+        assertThat(meterRegistry.find(doc.getName()).meters()).isEmpty();
+      }
+    }
+  }
+
+  @Test
+  void shouldRemoveAllMetersWhenUpdatesRaceWithClose() throws Exception {
+    // given - pool and replica toggles run concurrently with each other and with close
+    final var accounting = accountingWithReplicas(1);
+    final var poolActive = new AtomicBoolean(true);
+    when(schedulers.activePool(TENANT))
+        .thenAnswer(ignored -> poolActive.get() ? Optional.of(pool) : Optional.empty());
+
+    final var start = new CountDownLatch(1);
+    final var stop = new AtomicBoolean();
+    final var failures = new ConcurrentLinkedQueue<Throwable>();
+    final var poolToggles = new AtomicInteger();
+    final var replicaToggles = new AtomicInteger();
+    final var threads =
+        List.of(
+            startWorker(
+                start,
+                stop,
+                failures,
+                poolToggles,
+                () -> {
+                  poolActive.set(!poolActive.get());
+                  accounting.onPoolChanged(TENANT);
+                }),
+            startWorker(
+                start,
+                stop,
+                failures,
+                replicaToggles,
+                () ->
+                    accounting.onClusterConfigurationUpdated(
+                        topologyWithReplicas(replicaToggles.get() % 2))));
+
+    // when
+    threads.forEach(Thread::start);
+    start.countDown();
+    awaitToggles(failures, poolToggles, replicaToggles, 200);
+    accounting.close();
+    awaitToggles(failures, poolToggles, replicaToggles, 400);
+    stop.set(true);
+    for (final var thread : threads) {
+      thread.join(10_000);
+    }
+
+    // then
+    assertThat(failures).isEmpty();
+    assertThat(meterRegistry.getMeters()).isEmpty();
+  }
+
+  private static Thread startWorker(
+      final CountDownLatch start,
+      final AtomicBoolean stop,
+      final ConcurrentLinkedQueue<Throwable> failures,
+      final AtomicInteger toggles,
+      final Runnable action) {
+    final var thread =
+        new Thread(
+            () -> {
+              try {
+                start.await();
+                while (!stop.get()) {
+                  action.run();
+                  toggles.incrementAndGet();
+                }
+              } catch (final Throwable t) {
+                failures.add(t);
+              }
+            },
+            "cpu-accounting-worker");
+    return thread;
+  }
+
+  private static void awaitToggles(
+      final Queue<Throwable> failures,
+      final AtomicInteger first,
+      final AtomicInteger second,
+      final int expected)
+      throws InterruptedException {
+    final var deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+    while (first.get() < expected || second.get() < expected) {
+      assertThat(failures).as("workers must keep running until the test stops them").isEmpty();
+      assertThat(System.nanoTime()).as("workers made progress").isLessThan(deadline);
+      Thread.onSpinWait();
+    }
   }
 
   @Test
@@ -131,7 +296,7 @@ final class PhysicalTenantCpuAccountingTest {
     final var accounting = accountingWithReplicas(1);
     when(schedulers.activePool(TENANT)).thenReturn(Optional.of(pool));
     accounting.onPoolChanged(TENANT);
-    verify(sampler).publishRegistrations(registration(pool, SHARE, 1));
+    assertRegistration(publishedSnapshots(1).getFirst(), pool, SHARE, 1);
 
     final var latePool = newPool();
 
@@ -144,11 +309,60 @@ final class PhysicalTenantCpuAccountingTest {
     // then
     verify(sampler).close();
     verifyNoMoreInteractions(sampler);
+    assertThat(meterRegistry.getMeters()).isEmpty();
+  }
+
+  @SuppressWarnings("unchecked")
+  private List<Map<String, Registration>> publishedSnapshots(final int expectedCalls) {
+    final ArgumentCaptor<Map<String, Registration>> captor = ArgumentCaptor.forClass(Map.class);
+    verify(sampler, times(expectedCalls)).publishRegistrations(captor.capture());
+    return captor.getAllValues();
+  }
+
+  private static void assertRegistration(
+      final Map<String, Registration> registrations,
+      final TenantScheduler expectedPool,
+      final double expectedQuota,
+      final long expectedGeneration) {
+    assertThat(registrations).containsOnlyKeys(TENANT);
+    final var actual = registrations.get(TENANT);
+    assertThat(actual.group()).isSameAs(expectedPool.threadGroup());
+    assertThat(actual.cpus()).isEqualTo(expectedQuota);
+    assertThat(actual.generation()).isEqualTo(expectedGeneration);
+    assertThat(actual.gate()).isSameAs(expectedPool.scheduler().cpuBudgetGate());
+  }
+
+  private double limitGauge() {
+    return meterRegistry
+        .get(CpuBudgetMetricsDoc.LIMIT.getName())
+        .tag(PartitionKeyNames.PHYSICAL_TENANT.asString(), TENANT)
+        .gauge()
+        .value();
+  }
+
+  private double counter(final CpuBudgetMetricsDoc doc) {
+    return meterRegistry
+        .get(doc.getName())
+        .tag(PartitionKeyNames.PHYSICAL_TENANT.asString(), TENANT)
+        .functionCounter()
+        .count();
+  }
+
+  private static TenantScheduler newPool() {
+    final var scheduler = mock(ActorScheduler.class);
+    final var gate = new CpuBudgetGate();
+    when(scheduler.cpuBudgetGate()).thenReturn(gate);
+    return new TenantScheduler(scheduler, new ThreadGroup(TENANT));
   }
 
   private PhysicalTenantCpuAccounting accountingWithReplicas(final int replicas) {
     return new PhysicalTenantCpuAccounting(
-        LOCAL, Map.of(TENANT, SHARE), topologyWithReplicas(replicas), schedulers, sampler);
+        LOCAL,
+        Map.of(TENANT, SHARE),
+        topologyWithReplicas(replicas),
+        schedulers,
+        sampler,
+        new CpuBudgetMetrics(meterRegistry));
   }
 
   private static CurrentClusterConfiguration topologyWithReplicas(final int localReplicas) {

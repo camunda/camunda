@@ -40,7 +40,9 @@ import io.camunda.zeebe.scheduler.Actor;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.scheduler.ActorScheduler.DefaultActorThreadFactory;
 import io.camunda.zeebe.scheduler.SchedulingHints;
+import io.camunda.zeebe.scheduler.cpu.CpuBudgetMetricsDoc;
 import io.camunda.zeebe.util.FeatureFlags;
+import io.camunda.zeebe.util.micrometer.PartitionKeyNames;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.opentelemetry.api.OpenTelemetry;
@@ -104,7 +106,8 @@ final class PhysicalTenantPartitionManagerIT {
 
     final var groupParent = new ThreadGroup("tenants");
     final var tenants = Set.of(DEFAULT_PHYSICAL_TENANT_ID, "tenant2");
-    final var cluster = TestClusterFactory.createAtomixCluster(cfg, METER_REGISTRY);
+    final var meterRegistry = new SimpleMeterRegistry();
+    final var cluster = TestClusterFactory.createAtomixCluster(cfg, meterRegistry);
     try (final var scheduler = TestActorSchedulerFactory.ofBrokerConfig(cfg);
         final var client = TestBrokerClientFactory.createBrokerClient(cluster, scheduler);
         final var pools =
@@ -140,7 +143,7 @@ final class PhysicalTenantPartitionManagerIT {
               pools,
               cluster,
               client,
-              METER_REGISTRY,
+              meterRegistry,
               OpenTelemetry.noop(),
               Map.of(
                   DEFAULT_PHYSICAL_TENANT_ID,
@@ -211,9 +214,69 @@ final class PhysicalTenantPartitionManagerIT {
           assertThat(childGroup.get(10, TimeUnit.SECONDS))
               .isSameAs(pools.threadGroupOf("tenant2").orElseThrow());
           assertThat(accounting.usage("not-a-tenant")).isEmpty();
+
+          final String tenantTag = PartitionKeyNames.PHYSICAL_TENANT.asString();
+          await()
+              .atMost(Duration.ofSeconds(10))
+              .pollInterval(Duration.ofMillis(10))
+              .untilAsserted(
+                  () -> {
+                    assertThat(
+                            meterRegistry
+                                .get(CpuBudgetMetricsDoc.LIMIT.getName())
+                                .tag(tenantTag, "tenant2")
+                                .gauge()
+                                .value())
+                        .isEqualTo(0.01);
+                    assertThat(
+                            meterRegistry
+                                .get(CpuBudgetMetricsDoc.LIMIT.getName())
+                                .tag(tenantTag, DEFAULT_PHYSICAL_TENANT_ID)
+                                .gauge()
+                                .value())
+                        .isEqualTo(2.0);
+                    assertThat(
+                            meterRegistry
+                                .get(CpuBudgetMetricsDoc.USED.getName())
+                                .tag(tenantTag, "tenant2")
+                                .functionCounter()
+                                .count())
+                        .isPositive();
+                    assertThat(
+                            meterRegistry
+                                .get(CpuBudgetMetricsDoc.DEBT.getName())
+                                .tag(tenantTag, "tenant2")
+                                .functionCounter()
+                                .count())
+                        .isPositive();
+                    assertThat(
+                            meterRegistry
+                                .get(CpuBudgetMetricsDoc.BLOCKED.getName())
+                                .tag(tenantTag, "tenant2")
+                                .functionCounter()
+                                .count())
+                        .isPositive();
+                    assertThat(
+                            meterRegistry
+                                .get(CpuBudgetMetricsDoc.BLOCKED_PERIODS.getName())
+                                .tag(tenantTag, "tenant2")
+                                .functionCounter()
+                                .count())
+                        .isPositive();
+                    assertThat(
+                            meterRegistry
+                                .get(CpuBudgetMetricsDoc.PERIODS.getName())
+                                .tag(tenantTag, "tenant2")
+                                .functionCounter()
+                                .count())
+                        .isPositive();
+                  });
         } finally {
           actor.closeAsync().get(10, TimeUnit.SECONDS);
         }
+      }
+      for (final var doc : CpuBudgetMetricsDoc.values()) {
+        assertThat(meterRegistry.find(doc.getName()).meters()).isEmpty();
       }
     } finally {
       cluster.stop().join();
