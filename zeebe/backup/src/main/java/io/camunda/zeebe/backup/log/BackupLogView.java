@@ -8,7 +8,6 @@
 package io.camunda.zeebe.backup.log;
 
 import io.camunda.zeebe.backup.api.ObjectStore;
-import io.camunda.zeebe.backup.log.RetryingObjectReader.FooterOutcome;
 import io.camunda.zeebe.backup.log.RetryingObjectReader.SegmentOutcome;
 import io.camunda.zeebe.backup.log.RetryingObjectReader.Sleeper;
 import io.camunda.zeebe.backup.log.SegmentListing.CandidateCheck;
@@ -210,43 +209,128 @@ public final class BackupLogView {
   /**
    * Returns the index at or before {@code maxIndex} to stream the journal of {@code historyId} from
    * so that it holds the record at {@code position}, or starts with the log if the log starts after
-   * it. The log is walked back on the lineage from {@code maxIndex}, newest object first, until an
-   * object starts at or before {@code position} or the log starts. Each entry is looked up among
-   * the objects ending from it up to the entry looked up before it, and the objects examined before
-   * that still hold it, such as a rollup also holding the object found for the entry after it; so
-   * the cost and memory grow with the distance walked and the objects overlapping one entry, not
-   * with the length of the log.
+   * it. The lineage is walked back from {@code maxIndex}, one history's stretch after the other,
+   * like {@link #segmentsCoveringBackTo} walks one history, until an object holding a record of the
+   * stretch at or before {@code position} is found or the log starts. So walking back {@code n}
+   * entries takes {@code O(log n)} listings, and a rollup holding an entry is found however late it
+   * ends, such as {@code [1, 90]} while broker objects {@code [51, 60]} and {@code [61, 80]} it
+   * replaced are still listed. Like there, a gap is found by examining every object listed after
+   * it.
    *
-   * <p>Only if none of them holds an entry, such as while the objects a rollup replaced are
-   * deleted, are objects ending later examined, in key order, until one holds it. That search ends
-   * at the first object whose records all follow {@code untilPosition}, the position the journal is
-   * streamed until, or the fork position of the next history on the lineage: objects ending after
-   * it are not streamed, so a gap costs no more than streaming would. A rollup ending after it that
-   * holds an entry while the broker objects it replaced are deleted is thus missed, and the entry
-   * reported missing until they are gone.
+   * <p>If the object holding {@code maxIndex} holds no records, such as a configuration entry
+   * uploaded right after a snapshot, and the first record on the lineage after it is at or before
+   * {@code position}, streaming starts with that object, even if the entries before it were never
+   * uploaded.
    *
    * @throws BackupLogException if the log does not hold {@code maxIndex}, or misses an entry
    *     between it and the record at {@code position}
    */
   public long streamStartTowardPosition(
-      final LogId logId,
-      final UUID historyId,
-      final long position,
-      final long maxIndex,
-      final long untilPosition) {
+      final LogId logId, final UUID historyId, final long position, final long maxIndex) {
     if (maxIndex < 1) {
       throw new IllegalArgumentException("Expected maxIndex >= 1, but got " + maxIndex);
-    }
-    if (untilPosition < position) {
-      throw new IllegalArgumentException(
-          "Expected untilPosition >= position, but got %d < %d".formatted(untilPosition, position));
     }
     final Map<UUID, HistoryManifest> manifests = new HashMap<>();
     // resolved past maxIndex, so that looking ahead of it can follow the forks after it
     final var stretches =
         resolveLineage(logId, historyId, Long.MAX_VALUE, manifests::put).stretches();
-    return new StartWalk(logId, stretches, manifests, position, untilPosition)
-        .startAtOrBefore(maxIndex);
+    long index = maxIndex;
+    for (int stretch = stretches.size() - 1; stretch >= 0; stretch--) {
+      final var current = stretches.get(stretch);
+      if (index <= current.afterIndex()) {
+        continue;
+      }
+      final int stretchIndex = stretch;
+      final long stretchStart = current.afterIndex() + 1;
+      final var manifest = manifests.get(current.historyId());
+      final boolean holdsMaxIndex = index == maxIndex;
+      final var walk =
+          walkBack(
+              logId,
+              current.historyId(),
+              stretchStart,
+              index,
+              footer ->
+                  holdsRecordsFrom(footer, current, manifest, position)
+                      || holdsMaxIndex
+                          && footer.positions().isEmpty()
+                          && footer.indices().first() <= maxIndex
+                          && footer.indices().last() >= maxIndex
+                          && recordsFollowFromAtMostPosition(
+                              logId, stretches, stretchIndex, manifests, footer, position));
+      if (walk.segments().isEmpty()) {
+        throw missingEntry(logId, current.historyId(), position, maxIndex, index);
+      }
+      // entries up to the fork index belong to the parent's stretch, even if an object holds them
+      final long earliestIndex =
+          Math.max(walk.segments().getFirst().footer().indices().first(), stretchStart);
+      if (walk.reachedTarget()) {
+        return earliestIndex;
+      }
+      if (earliestIndex > stretchStart) {
+        throw missingEntry(logId, current.historyId(), position, maxIndex, earliestIndex - 1);
+      }
+      index = current.afterIndex();
+    }
+    return 1;
+  }
+
+  private static BackupLogException missingEntry(
+      final LogId logId,
+      final UUID historyId,
+      final long position,
+      final long maxIndex,
+      final long missingIndex) {
+    return new BackupLogException(
+        missingIndex == maxIndex
+            ? "Expected the log of history %s on partition %d to hold index %d, but it is missing"
+                .formatted(historyId, logId.partitionId(), maxIndex)
+            : "Expected the log of history %s on partition %d to hold every entry from position %d through index %d, but entry %d is missing"
+                .formatted(historyId, logId.partitionId(), position, maxIndex, missingIndex));
+  }
+
+  /**
+   * Whether the first record on the lineage after {@code recordless}, an object without records
+   * holding entries of {@code stretches.get(stretch)}, is at or before {@code position}: streaming
+   * from it then holds the record at {@code position}. Follows the objects holding the entries
+   * after it, and the next history's fork, whose records continue right after its fork position.
+   * Returns false if it cannot tell: no object holds the next entry, or the next one with records
+   * also holds entries before {@code recordless}, which its records may belong to.
+   */
+  private boolean recordsFollowFromAtMostPosition(
+      final LogId logId,
+      final List<Stretch> stretches,
+      final int stretch,
+      final Map<UUID, HistoryManifest> manifests,
+      final BackupSegmentFooter recordless,
+      final long position) {
+    final var current = stretches.get(stretch);
+    final boolean forked = stretch < stretches.size() - 1;
+    final long forkRecordsFrom =
+        forked ? forkPosition(stretches.get(stretch + 1), manifests) + 1 : Long.MAX_VALUE;
+    final long firstAfter = recordless.indices().last() + 1;
+    try (final var listing =
+        coverageListing(logId, current.historyId(), firstAfter, current.throughIndex())) {
+      for (long next = firstAfter; next <= current.throughIndex(); ) {
+        if (!(listing.select(next, candidate -> opensAsProbed(logId, candidate))
+            instanceof final Selection.Found found)) {
+          return false;
+        }
+        final var footer = found.segment().footer();
+        if (footer.positions().isPresent()) {
+          final long firstRecord = footer.positions().get().first();
+          // records after the fork index were abandoned for the next history's, which follow it
+          final long firstOnLineage =
+              footer.indices().last() > current.throughIndex()
+                  ? Math.min(firstRecord, forkRecordsFrom)
+                  : firstRecord;
+          return footer.indices().first() >= recordless.indices().first()
+              && firstOnLineage <= position;
+        }
+        next = footer.indices().last() + 1;
+      }
+    }
+    return forkRecordsFrom <= position;
   }
 
   /** The position the history of {@code stretch}, which is not the lineage's first, forks at. */
@@ -423,24 +507,40 @@ public final class BackupLogView {
     if (toIndex < 1) {
       throw new IllegalArgumentException("Expected toIndex >= 1, but got " + toIndex);
     }
+    return walkBack(
+            logId,
+            historyId,
+            1,
+            toIndex,
+            footer -> footer.positions().filter(held -> held.first() <= position).isPresent())
+        .segments();
+  }
+
+  /**
+   * Walks the objects of {@code historyId} back from {@code toIndex} to the latest object {@code
+   * isTarget} accepts, or else to {@code fromIndex} or to the first index after a gap; see {@link
+   * #segmentsCoveringBackTo}. Objects starting before {@code fromIndex} may be returned, but no
+   * window starts before it.
+   */
+  private BackwardWalk walkBack(
+      final LogId logId,
+      final UUID historyId,
+      final long fromIndex,
+      final long toIndex,
+      final Predicate<BackupSegmentFooter> isTarget) {
     final List<UploadedSegment> covering = new ArrayList<>();
     long end = toIndex;
     long windowLength = 1;
-    while (end >= 1) {
-      final long windowStart = Math.max(1, end - windowLength + 1);
+    while (end >= fromIndex) {
+      final long windowStart = Math.max(fromIndex, end - windowLength + 1);
       final var window = runEndingAt(logId, historyId, windowStart, end);
       if (window.isEmpty()) {
         break;
       }
       covering.addAll(0, window);
       for (int i = window.size() - 1; i >= 0; i--) {
-        if (window
-            .get(i)
-            .footer()
-            .positions()
-            .filter(held -> held.first() <= position)
-            .isPresent()) {
-          return List.copyOf(covering.subList(i, covering.size()));
+        if (isTarget.test(window.get(i).footer())) {
+          return new BackwardWalk(List.copyOf(covering.subList(i, covering.size())), true);
         }
       }
       final long coveredFrom = window.getFirst().footer().indices().first();
@@ -451,7 +551,7 @@ public final class BackupLogView {
       windowLength = toIndex - coveredFrom + 1;
       end = coveredFrom - 1;
     }
-    return List.copyOf(covering);
+    return new BackwardWalk(List.copyOf(covering), false);
   }
 
   /**
@@ -1076,313 +1176,10 @@ public final class BackupLogView {
   }
 
   /**
-   * One walk back on a lineage to where streaming holds a position; see {@link
-   * #streamStartTowardPosition}. Used once and discarded.
+   * The objects found walking back, in index order; {@code reachedTarget} tells whether the first
+   * of them is the target the walk looked for.
    */
-  private final class StartWalk {
-
-    private final LogId logId;
-    private final List<Stretch> stretches;
-    private final Map<UUID, HistoryManifest> manifests;
-    private final long position;
-    private final long untilPosition;
-
-    private StartWalk(
-        final LogId logId,
-        final List<Stretch> stretches,
-        final Map<UUID, HistoryManifest> manifests,
-        final long position,
-        final long untilPosition) {
-      this.logId = logId;
-      this.stretches = stretches;
-      this.manifests = manifests;
-      this.position = position;
-      this.untilPosition = untilPosition;
-    }
-
-    private long startAtOrBefore(final long maxIndex) {
-      long index = maxIndex;
-      long earliestIndex = maxIndex;
-      WalkBack walk = null;
-      for (int stretch = stretches.size() - 1; stretch >= 0 && index >= 1; ) {
-        final var current = stretches.get(stretch);
-        if (index <= current.afterIndex()) {
-          stretch--;
-          walk = null;
-          continue;
-        }
-        if (walk == null) {
-          walk = new WalkBack(logId, current.historyId(), positionBound(stretch));
-        }
-        final var found = walk.holding(index);
-        if (found == null) {
-          throw new BackupLogException(
-              index == maxIndex
-                  ? "Expected the log of history %s on partition %d to hold index %d, but it is missing"
-                      .formatted(current.historyId(), logId.partitionId(), maxIndex)
-                  : "Expected the log of history %s on partition %d to hold every entry from position %d through index %d, but entry %d is missing"
-                      .formatted(
-                          current.historyId(), logId.partitionId(), position, maxIndex, index));
-        }
-        final var footer = found.footer();
-        // entries up to the fork index belong to the parent's stretch, even if this object holds
-        // them
-        earliestIndex = Math.max(footer.indices().first(), current.afterIndex() + 1);
-        if (holdsRecordsFrom(footer, current, manifests.get(current.historyId()), position)
-            || index == maxIndex
-                && footer.positions().isEmpty()
-                && recordsFollowFromAtMostPosition(stretch, footer)) {
-          return earliestIndex;
-        }
-        index = earliestIndex - 1;
-      }
-      return earliestIndex;
-    }
-
-    /**
-     * Whether the first record on the lineage after {@code recordless}, the object without records
-     * found for the walk's first entry in {@code stretches.get(stretch)}, is at or before {@code
-     * position}: streaming from it then holds the record at {@code position}, even if the entries
-     * before it were never uploaded, such as when uploads started with a configuration entry right
-     * after the snapshot. Follows the objects holding the entries after it as the walk looks them
-     * up, and the next history's fork, whose records continue right after its fork position.
-     * Returns false if it cannot tell: no object holds the next entry, or the next one with records
-     * also holds entries before {@code recordless}, which its records may belong to.
-     */
-    private boolean recordsFollowFromAtMostPosition(
-        final int stretch, final BackupSegmentFooter recordless) {
-      final var current = stretches.get(stretch);
-      final boolean forked = stretch < stretches.size() - 1;
-      final long forkRecordsFrom =
-          forked ? forkPosition(stretches.get(stretch + 1), manifests) + 1 : Long.MAX_VALUE;
-      for (long next = recordless.indices().last() + 1; ; ) {
-        if (next > current.throughIndex()) {
-          return forkRecordsFrom <= position;
-        }
-        final var found =
-            new WalkBack(logId, current.historyId(), positionBound(stretch)).holding(next);
-        if (found == null) {
-          return false;
-        }
-        final var footer = found.footer();
-        if (footer.positions().isPresent()) {
-          final long firstRecord = footer.positions().get().first();
-          // records after the fork index were abandoned for the next history's, which follow it
-          final long firstOnLineage =
-              footer.indices().last() > current.throughIndex()
-                  ? Math.min(firstRecord, forkRecordsFrom)
-                  : firstRecord;
-          return footer.indices().first() >= recordless.indices().first()
-              && firstOnLineage <= position;
-        }
-        next = footer.indices().last() + 1;
-      }
-    }
-
-    /**
-     * The position bound of the objects examined in {@code stretches.get(stretch)}: the position
-     * the journal is streamed until, or the fork position of the next history if earlier.
-     */
-    private long positionBound(final int stretch) {
-      return stretch == stretches.size() - 1
-          ? untilPosition
-          : Math.min(untilPosition, forkPosition(stretches.get(stretch + 1), manifests));
-    }
-  }
-
-  /**
-   * Looks up the objects holding ever lower indices of one history for a walk back through its log,
-   * examining each listed object at most once. Only the examined objects holding the index looked
-   * up last are kept, as no other examined object can hold a lower index, so memory does not grow
-   * with the distance walked. Used once and discarded.
-   */
-  private final class WalkBack {
-
-    private final LogId logId;
-    private final UUID historyId;
-    private final String prefix;
-    private final long positionBound;
-
-    /** Examined objects holding the index looked up last. */
-    private final List<Probed> holdingLast = new ArrayList<>();
-
-    /** Every object listed after this cursor through {@link #examinedThrough} was examined. */
-    private @Nullable String examinedAfter;
-
-    private @Nullable String examinedThrough;
-    private boolean started;
-    private boolean vanished;
-
-    private WalkBack(final LogId logId, final UUID historyId, final long positionBound) {
-      this.logId = logId;
-      this.historyId = historyId;
-      this.positionBound = positionBound;
-      prefix = logId.segmentsPrefix(historyId);
-    }
-
-    /**
-     * Selects the object holding {@code index}, lower than every index looked up before, like
-     * {@link SegmentListing#select}: of the lowest last index, preferring rollups and then the
-     * smallest key. Every lookup but the first examines the objects ending before the indices
-     * looked up before; the first, or one finding no object holding {@code index} among them and
-     * the objects kept, examines the objects ending after the ones examined so far, see {@link
-     * #examineUntilHolding}. Lists once more if a candidate was deleted and none holds {@code
-     * index}, since a rollup replacing it may only be listed now. Returns {@code null} if none
-     * holds it.
-     */
-    private @Nullable Probed holding(final long index) {
-      for (int listing = 1; ; listing++) {
-        final var found = lookUp(index);
-        if (found != null || !vanished || listing == 2) {
-          return found;
-        }
-        started = false;
-      }
-    }
-
-    private @Nullable Probed lookUp(final long index) {
-      vanished = false;
-      holdingLast.removeIf(object -> object.footer().indices().first() > index);
-      final String from = SegmentListing.startAfter(logId, historyId, index);
-      if (started) {
-        examineThrough(index, from, examinedAfter);
-        if (holdingLast.isEmpty()) {
-          examineUntilHolding(index, examinedThrough);
-        }
-      } else {
-        examinedThrough = from;
-        examineUntilHolding(index, from);
-        started = true;
-      }
-      examinedAfter = from;
-      Probed selected = null;
-      for (final Probed candidate : holdingLast) {
-        if (selected == null
-            || candidate.key().lastIndex() < selected.key().lastIndex()
-            || candidate.key().lastIndex() == selected.key().lastIndex()
-                && candidate.isPreferredOver(selected)) {
-          selected = candidate;
-        }
-      }
-      return selected;
-    }
-
-    /**
-     * Examines the objects listed after {@code from}, one at a time, through the objects of the
-     * lowest last index one of which holds {@code index} or has records only after the position
-     * bound, as objects ending later are not streamed.
-     */
-    private void examineUntilHolding(final long index, final @Nullable String from) {
-      final long[] lastIndexReached = {-1};
-      forEachListedAfter(
-          from,
-          listed -> {
-            final long lastIndex = listed.key().lastIndex();
-            if (lastIndexReached[0] >= 0 && lastIndex > lastIndexReached[0]) {
-              return false;
-            }
-            final var probed = examine(index, listed);
-            examinedThrough = listed.object().key();
-            if (probed != null && (holds(probed, index) || isPastPositionBound(probed))) {
-              lastIndexReached[0] = lastIndex;
-            }
-            return true;
-          });
-    }
-
-    private boolean isPastPositionBound(final Probed probed) {
-      return probed
-          .footer()
-          .positions()
-          .filter(positions -> positions.first() > positionBound)
-          .isPresent();
-    }
-
-    /**
-     * Examines the objects listed after {@code from} through {@code until}, reading their footers
-     * in parallel batches.
-     */
-    private void examineThrough(
-        final long index, final @Nullable String from, final @Nullable String until) {
-      if (until == null) {
-        return;
-      }
-      final List<Listed> batch = new ArrayList<>(RetryingObjectReader.MAX_PARALLEL_FOOTER_FETCHES);
-      forEachListedAfter(
-          from,
-          listed -> {
-            if (listed.object().key().compareTo(until) > 0) {
-              return false;
-            }
-            batch.add(listed);
-            if (batch.size() == RetryingObjectReader.MAX_PARALLEL_FOOTER_FETCHES) {
-              examine(index, batch);
-              batch.clear();
-            }
-            return true;
-          });
-      examine(index, batch);
-    }
-
-    /** Reads the footers of {@code objects} in parallel and keeps those holding {@code index}. */
-    private void examine(final long index, final List<Listed> objects) {
-      final var footerReads =
-          objects.stream().map(listed -> reader.startFooterRead(listed.object())).toList();
-      for (int i = 0; i < objects.size(); i++) {
-        probed(index, objects.get(i), reader.await(footerReads.get(i), footerReads));
-      }
-    }
-
-    private @Nullable Probed examine(final long index, final Listed listed) {
-      return probed(index, listed, reader.footer(listed.object()));
-    }
-
-    /**
-     * Returns {@code listed} with its footer, kept if it holds {@code index}, or {@code null} if it
-     * was deleted.
-     */
-    private @Nullable Probed probed(
-        final long index, final Listed listed, final FooterOutcome outcome) {
-      final var footer = outcome.footer();
-      if (footer.isEmpty()) {
-        vanished = true;
-        return null;
-      }
-      final var probed =
-          new Probed(
-              listed.key(),
-              listed.object(),
-              SegmentListing.requireMatchingFooter(listed, footer.get(), historyId));
-      if (holds(probed, index)) {
-        holdingLast.add(probed);
-      }
-      return probed;
-    }
-
-    private static boolean holds(final Probed probed, final long index) {
-      return probed.footer().indices().first() <= index;
-    }
-
-    /**
-     * Passes the objects listed after {@code cursor}, in key order, while {@code visitor} agrees.
-     */
-    private void forEachListedAfter(
-        final @Nullable String cursor, final Predicate<Listed> visitor) {
-      String next = cursor;
-      while (true) {
-        final var page = reader.list(prefix, next, listPageSize);
-        for (final Listed listed : SegmentListing.matching(page, logId, historyId)) {
-          if (!visitor.test(listed)) {
-            return;
-          }
-        }
-        if (page.size() < listPageSize) {
-          return;
-        }
-        next = page.getLast().key();
-      }
-    }
-  }
+  private record BackwardWalk(List<UploadedSegment> segments, boolean reachedTarget) {}
 
   /**
    * Entries {@code [fromIndex, untilIndex)} read again from another object, which must digest to

@@ -28,6 +28,7 @@ import io.camunda.zeebe.backup.common.NamedFileSetImpl;
 import io.camunda.zeebe.backup.management.BackupService;
 import io.camunda.zeebe.backup.segment.BackupSegmentEntry;
 import io.camunda.zeebe.backup.segment.BackupSegmentKey;
+import io.camunda.zeebe.backup.segment.BackupSegmentLevel;
 import io.camunda.zeebe.backup.segment.BackupSegmentWriter;
 import io.camunda.zeebe.backup.segment.HistoryManifest;
 import io.camunda.zeebe.backup.segment.LogId;
@@ -470,9 +471,26 @@ class PartitionRestoreServiceTest {
   /** Uploads the source journal's entries {@code [fromIndex, toIndex]} to {@code historyId}. */
   private void uploadLog(final UUID historyId, final long fromIndex, final long toIndex)
       throws IOException {
+    uploadLog(historyId, fromIndex, toIndex, BackupSegmentLevel.BROKER);
+  }
+
+  /** Uploads the source journal's entries {@code [fromIndex, toIndex]} as one rollup object. */
+  private void uploadRollup(final long fromIndex, final long toIndex) throws IOException {
+    putRootHistory();
+    uploadLog(HISTORY_ID, fromIndex, toIndex, BackupSegmentLevel.ROLLUP);
+  }
+
+  private void uploadLog(
+      final UUID historyId,
+      final long fromIndex,
+      final long toIndex,
+      final BackupSegmentLevel level)
+      throws IOException {
     final var out = new ByteArrayOutputStream();
     try (final var reader = journal.openReader();
-        final var writer = BackupSegmentWriter.open(out, LOG_ID, historyId)) {
+        final var writer =
+            BackupSegmentWriter.open(
+                out, LOG_ID, historyId, BackupSegmentWriter.Options.DEFAULT.withLevel(level))) {
       reader.seek(fromIndex);
       for (long index = fromIndex; index <= toIndex; index++) {
         final var record = reader.next();
@@ -832,6 +850,28 @@ class PartitionRestoreServiceTest {
       assertThat(restoredRecords())
           .describedAs("the records from the segment holding position 25 up to the checkpoint")
           .containsExactlyElementsOf(sourceRecords(21, 60));
+    }
+
+    @Test
+    void shouldFindRollupHoldingFirstLogPositionPastFirstBackupOfChain() throws Exception {
+      // given - rollup [1, 90] replaced every broker object but [51, 60] and [61, 80], whose
+      // records all follow the first backup's checkpoint at position 60
+      appendRecords(1, 90);
+      final var snapshot = takeSnapshot(54, 54, 25, 54);
+      archiveSnapshot(snapshot, Optional.of(HISTORY_ID));
+      uploadLog(51, 60);
+      uploadLog(61, 80);
+      uploadRollup(1, 90);
+      saveStreamingBackup(1, 60, Optional.of(snapshot.getId()), OptionalLong.of(25), HISTORY_ID);
+      saveStreamingBackup(2, 85, Optional.empty());
+
+      // when
+      restoreService.restore(restoreUpTo(85, 1L, 2L), BackupValidator.none());
+
+      // then
+      assertThat(restoredRecords())
+          .describedAs("the records from the rollup holding position 25 up to the marker")
+          .containsExactlyElementsOf(sourceRecords(1, 85));
     }
 
     @Test
