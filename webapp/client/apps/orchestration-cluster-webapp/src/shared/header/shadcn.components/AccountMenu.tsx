@@ -144,6 +144,14 @@ const AccountMenu: React.FC<Props> = observer(
 							</DropdownMenuItem>
 						</>
 					) : null}
+
+					<DropdownMenuSeparator />
+					<Text as="div" variant="label-sm" className="px-2 py-1.5 text-neutral-foreground-subtle">
+						{import.meta.env.VITE_VERSION ? (
+							<div>{t('headerVersionLabel', {version: import.meta.env.VITE_VERSION})}</div>
+						) : null}
+						<div>{t('headerCopyrightLabel', {year: new Date().getFullYear()})}</div>
+					</Text>
 				</DropdownMenuContent>
 			</DropdownMenu>
 		);

@@ -245,8 +245,8 @@ const Filters: React.FC<Props> = ({search}) => {
 													size="sm"
 													options={options}
 													value={selectedItem ? getProcessItemKey(selectedItem) : ''}
-													placeholder={t('operate.processes.filters.searchByName')}
-													searchPlaceholder={t('operate.processes.filters.searchByName')}
+													placeholder={t('operate.processes.ds.filters.searchByName')}
+													searchPlaceholder={t('operate.processes.ds.filters.searchByName')}
 													emptyIndicator={t('operate.operationsLog.filters.noProcessesFound')}
 													disabled={
 														isProcessListPending || isProcessListError || (isMultiTenancyEnabled && !values.tenantId)
@@ -433,7 +433,7 @@ const ProcessVersionSelect: React.FC<{
 					}}
 				>
 					<SelectTrigger id="process-version-filter" size="sm" className="w-full">
-						<SelectValue placeholder={t('operate.processes.filters.selectVersion')} />
+						<SelectValue placeholder={t('operate.processes.ds.filters.selectVersion')} />
 					</SelectTrigger>
 					<SelectContent>
 						{items.map((item) => (

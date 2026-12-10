@@ -162,7 +162,7 @@ function useProcessFilterOptions({process, version, elementId, tenantId}: Params
 		return tenantItem ?? {...first, id: first.processDefinitionId, tenantId: undefined, label: first.name};
 	}, [matchingDefinitions, process, processItems, specificTenantId, version]);
 
-	// A process or version in the URL that matches no definition is dropped, like on the Carbon page.
+	// A process or version in the URL that matches no definition is dropped.
 	const hasMatch =
 		matchingDefinitions.length > 0 &&
 		(version === undefined || matchingDefinitions.some((definition) => definition.version === version));
