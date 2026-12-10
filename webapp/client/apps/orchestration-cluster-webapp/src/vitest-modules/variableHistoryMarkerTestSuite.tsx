@@ -119,7 +119,7 @@ const reviewed = createHistoryItem({
 	value: '{"status":"reviewed"}',
 });
 const newerFilteredUpdate = createHistoryItem({
-	variableHistoryItemKey: '4',
+	variableHistoryItemKey: '5',
 	elementId: 'task-1',
 	elementInstanceKey: '3001',
 	variableOperationType: 'API',
@@ -129,7 +129,7 @@ const newerFilteredUpdate = createHistoryItem({
 	value: '"newer-filtered-change"',
 });
 const olderFilteredUpdate = createHistoryItem({
-	variableHistoryItemKey: '5',
+	variableHistoryItemKey: '4',
 	elementId: 'task-1',
 	elementInstanceKey: '3001',
 	variableOperationType: 'API',
@@ -151,6 +151,20 @@ function historyResponse(items: VariableHistoryItem[]) {
 			},
 		}),
 	);
+}
+
+type OldestResponseGate = {
+	promise: Promise<void>;
+	resolve: () => void;
+};
+
+function createOldestResponseGate(): OldestResponseGate {
+	let resolve = () => {};
+	const promise = new Promise<void>((complete) => {
+		resolve = complete;
+	});
+
+	return {promise, resolve};
 }
 
 function mockVariables(worker: SetupWorker) {
@@ -186,16 +200,23 @@ function mockFilteredAndOldestDescending(
 	schema: z.ZodType,
 	filteredItems: VariableHistoryItem[],
 	oldestUnfilteredItem: VariableHistoryItem,
+	options: {waitForOldestResponse?: boolean; oldestResponseGate?: OldestResponseGate} = {},
 ) {
+	const oldestResponseGate = options.oldestResponseGate ?? createOldestResponseGate();
+
 	worker.use(
 		http.post(endpoints.queryVariableHistory.getUrl(), async ({request}) => {
 			const payload = await request.json();
 
 			if (schema.safeParse(payload).success) {
+				if (options.waitForOldestResponse) {
+					await oldestResponseGate.promise;
+				}
 				return historyResponse(filteredItems);
 			}
 
 			if (oldestUnfilteredSchema.safeParse(payload).success) {
+				oldestResponseGate.resolve();
 				return historyResponse([oldestUnfilteredItem]);
 			}
 
@@ -209,16 +230,23 @@ function mockFilteredAndOldestAscending(
 	schema: z.ZodType,
 	filteredItems: VariableHistoryItem[],
 	oldestUnfilteredItem: VariableHistoryItem,
+	options: {waitForOldestResponse?: boolean; oldestResponseGate?: OldestResponseGate} = {},
 ) {
+	const oldestResponseGate = options.oldestResponseGate ?? createOldestResponseGate();
+
 	worker.use(
 		http.post(endpoints.queryVariableHistory.getUrl(), async ({request}) => {
 			const payload = await request.json();
 
 			if (schema.safeParse(payload).success) {
+				if (options.waitForOldestResponse) {
+					await oldestResponseGate.promise;
+				}
 				return historyResponse(filteredItems);
 			}
 
 			if (oldestUnfilteredSchema.safeParse(payload).success) {
+				oldestResponseGate.resolve();
 				return historyResponse([oldestUnfilteredItem]);
 			}
 
@@ -426,7 +454,11 @@ function runVariableHistoryMarkerTestSuite({
 			async ({search, descendingSchema, ascendingSchema, mockElement}, {worker}) => {
 				mockVariables(worker);
 				mockElement(worker);
-				mockFilteredAndOldestDescending(worker, descendingSchema, [newerFilteredUpdate, olderFilteredUpdate], created);
+				const oldestResponseGate = createOldestResponseGate();
+				mockFilteredAndOldestDescending(worker, descendingSchema, [newerFilteredUpdate, olderFilteredUpdate], created, {
+					waitForOldestResponse: true,
+					oldestResponseGate,
+				});
 
 				const screen = await renderVariables({search});
 				await expect.element(screen.getByRole('heading', {name: 'History of order'})).toBeVisible();
@@ -435,7 +467,10 @@ function runVariableHistoryMarkerTestSuite({
 				await expect.element(screen.getByRole('row').nth(2)).toMatchTextContent('older-filtered-change');
 				await expect.element(screen.getByText('Earlier changes not recorded')).not.toBeInTheDocument();
 
-				mockFilteredAndOldestAscending(worker, ascendingSchema, [olderFilteredUpdate, newerFilteredUpdate], created);
+				mockFilteredAndOldestAscending(worker, ascendingSchema, [olderFilteredUpdate, newerFilteredUpdate], created, {
+					waitForOldestResponse: true,
+					oldestResponseGate,
+				});
 				await userEvent.click(screen.getByRole('button', {name: 'Sort by time, currently latest first'}));
 				await expect.element(screen.getByRole('button', {name: 'Sort by time, currently oldest first'})).toBeVisible();
 				await expect.element(screen.getByRole('row').nth(1)).toMatchTextContent('older-filtered-change');
