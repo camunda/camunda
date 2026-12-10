@@ -68,6 +68,15 @@ public final class Protocol {
   /** Job typ used for user tasks handled by Camunda Cloud Tasklist */
   public static final String USER_TASK_JOB_TYPE = "io.camunda.zeebe:userTask";
 
+  /**
+   * Prefix of the job type of a stub job that stands in for a call activity's child process
+   * instance. The id of the called process follows the colon. Stub jobs are identified by {@code
+   * JobKind.CALL_ACTIVITY_STUB}, because this prefix is not reserved and a service task may use the
+   * same type.
+   */
+  public static final String CALL_ACTIVITY_STUB_JOB_TYPE_PREFIX =
+      "io.camunda.zeebe:callActivityStub:";
+
   /** Prefix for key of reserved task headers */
   public static final String RESERVED_HEADER_NAME_PREFIX = "io.camunda.zeebe:";
 
@@ -116,6 +125,11 @@ public final class Protocol {
 
   /** Linked resources header used in service task */
   public static final String LINKED_RESOURCES_HEADER_NAME = "linkedResources";
+
+  /** Returns the job type of the stub job that stands in for a call to the given process. */
+  public static String callActivityStubJobType(final String calledProcessId) {
+    return CALL_ACTIVITY_STUB_JOB_TYPE_PREFIX + calledProcessId;
+  }
 
   public static long encodePartitionId(final int partitionId, final long key) {
     if (key < 0) {

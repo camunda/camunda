@@ -388,6 +388,16 @@ public final class BpmnStateBehavior {
     return elementInstanceState.getRuntimeInstructionsForElementId(processInstanceKey, elementId);
   }
 
+  /**
+   * Gets the ids of the called processes that the root process instance replaces with stub jobs.
+   *
+   * @param rootProcessInstanceKey the key of the root process instance of the call activity tree
+   * @return the called process ids to stub, empty without a stub call activities instruction
+   */
+  public List<String> getStubbedCallActivityProcessIds(final long rootProcessInstanceKey) {
+    return elementInstanceState.getStubbedCallActivityProcessIds(rootProcessInstanceKey);
+  }
+
   private void copyVariablesToProcessInstance(
       final long targetProcessInstanceKey,
       final long targetRootProcessInstanceKey,
