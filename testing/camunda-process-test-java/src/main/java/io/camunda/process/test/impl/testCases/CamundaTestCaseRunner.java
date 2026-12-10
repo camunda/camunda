@@ -27,10 +27,13 @@ import io.camunda.process.test.api.assertions.ProcessInstanceSelector;
 import io.camunda.process.test.api.assertions.UserTaskAssert;
 import io.camunda.process.test.api.assertions.UserTaskSelector;
 import io.camunda.process.test.api.testCases.TestCase;
+import io.camunda.process.test.api.testCases.TestCaseFailure;
 import io.camunda.process.test.api.testCases.TestCaseInstruction;
+import io.camunda.process.test.api.testCases.TestCaseRunResult;
 import io.camunda.process.test.api.testCases.TestCaseRunner;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -62,18 +65,74 @@ public class CamundaTestCaseRunner implements TestCaseRunner {
 
   @Override
   public void run(final TestCase testCase) {
+    final Execution execution = runInstructions(testCase);
+
+    if (execution.cause instanceof AssertionError) {
+      throw (AssertionError) execution.cause;
+
+    } else if (execution.cause != null) {
+      final TestCaseInstruction instruction =
+          testCase.getInstructions().get(execution.failedInstructionIndex);
+      throw new TestCaseRunException(
+          String.format(
+              "Failed to execute instruction '%s': %s", instruction.getType(), instruction),
+          execution.cause);
+    }
+  }
+
+  @Override
+  public TestCaseRunResult execute(final TestCase testCase) {
+    final Execution execution = runInstructions(testCase);
+
+    TestCaseFailure failure = null;
+    if (execution.cause != null) {
+      failure =
+          new TestCaseFailureImpl(
+              getFailureMessage(execution.cause),
+              testCase.getInstructions().get(execution.failedInstructionIndex),
+              execution.failedInstructionIndex);
+    }
+    return new TestCaseRunResultImpl(testCase, execution.duration, failure);
+  }
+
+  private Execution runInstructions(final TestCase testCase) {
     LOGGER.debug("Running test case: '{}'", testCase.getName());
     final Instant start = Instant.now();
+    final List<TestCaseInstruction> instructions = testCase.getInstructions();
 
-    try (final CamundaClient camundaClient = context.createClient()) {
+    int failedInstructionIndex = -1;
+    Throwable failure = null;
 
-      testCase
-          .getInstructions()
-          .forEach(instruction -> executeInstruction(instruction, camundaClient));
+    final CamundaClient camundaClient = context.createClient();
+    try {
+      for (int index = 0; index < instructions.size() && failure == null; index++) {
+        try {
+          executeInstruction(instructions.get(index), camundaClient);
+
+        } catch (final AssertionError | Exception e) {
+          failedInstructionIndex = index;
+          failure = e;
+        }
+      }
 
     } finally {
-      final Duration duration = Duration.between(start, Instant.now());
-      LOGGER.debug("Finished test case: '{}' (duration: {})", testCase.getName(), duration);
+      closeQuietly(camundaClient);
+    }
+
+    final Duration duration = Duration.between(start, Instant.now());
+    LOGGER.debug("Finished test case: '{}' (duration: {})", testCase.getName(), duration);
+    return new Execution(duration, failedInstructionIndex, failure);
+  }
+
+  private static void closeQuietly(final CamundaClient camundaClient) {
+    if (camundaClient == null) {
+      return;
+    }
+    try {
+      camundaClient.close();
+    } catch (final Exception e) {
+      // the result of the test case depends on its instructions, not on closing the client
+      LOGGER.debug("Failed to close the client, continue.", e);
     }
   }
 
@@ -81,14 +140,24 @@ public class CamundaTestCaseRunner implements TestCaseRunner {
       final TestCaseInstruction instruction, final CamundaClient camundaClient) {
     LOGGER.debug("Executing instruction: {}", instruction);
 
-    try {
-      registry.dispatch(instruction, context, camundaClient, assertionFacade);
+    registry.dispatch(instruction, context, camundaClient, assertionFacade);
+  }
 
-    } catch (final Exception e) {
-      throw new TestCaseRunException(
-          String.format(
-              "Failed to execute instruction '%s': %s", instruction.getType(), instruction),
-          e);
+  private static String getFailureMessage(final Throwable cause) {
+    return cause.getMessage() != null ? cause.getMessage() : cause.getClass().getName();
+  }
+
+  /** The outcome of running the instructions: the failed instruction if there is a cause. */
+  private static final class Execution {
+    private final Duration duration;
+    private final int failedInstructionIndex;
+    private final Throwable cause;
+
+    private Execution(
+        final Duration duration, final int failedInstructionIndex, final Throwable cause) {
+      this.duration = duration;
+      this.failedInstructionIndex = failedInstructionIndex;
+      this.cause = cause;
     }
   }
 
