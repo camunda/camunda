@@ -210,9 +210,10 @@ public class ProcessInstanceArchiverJob extends ArchiverJob<ProcessInstanceArchi
       final Map<String, String> inclusionFilters,
       final Map<String, String> exclusionFilters) {
     final var sourceIdxName = templateDescriptor.getFullQualifiedName();
-    final var idsMap = createIdsByFieldMap(templateDescriptor, batch);
     final var filter =
-        FilterByKeysQuery.of(idsMap).inclusions(inclusionFilters).exclusions(exclusionFilters);
+        createFilterForBatch(templateDescriptor, batch)
+            .inclusions(inclusionFilters)
+            .exclusions(exclusionFilters);
     final var finishDate = batch.finishDate();
     return getArchiverRepository()
         .moveDocumentsById(sourceIdxName, sourceIdxName + finishDate, filter, getExecutor())
