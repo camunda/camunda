@@ -13,6 +13,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -57,6 +58,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.TreeSet;
 import java.util.UUID;
@@ -104,7 +106,7 @@ final class RestoreValidatorUploadedLogTailTest {
   @Test
   void shouldRestoreToAMarkerAfterTheLastBackupWithoutAConfiguredCluster() throws IOException {
     // given - the validator knows neither the cluster nor the tenant
-    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), streamingBackup(1));
     uploadLog(1, HISTORY_ID, MARKER_POSITION + 10);
     final var validator = new RestoreValidator(1, backupStore, null);
 
@@ -118,8 +120,8 @@ final class RestoreValidatorUploadedLogTailTest {
   @Test
   void shouldReadTheFirstPartitionsMetadataAndLogOnce() throws IOException {
     // given
-    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(2));
-    stubPartition(2, metadata(2, Optional.of(CLUSTER_ID)), streamingBackup(2));
+    stubPartition(1, metadata(1, 2, Optional.of(CLUSTER_ID)), streamingBackup(2));
+    stubPartition(2, metadata(2, 2, Optional.of(CLUSTER_ID)), streamingBackup(2));
     uploadLog(1, HISTORY_ID, MARKER_POSITION);
     uploadLog(2, HISTORY_ID, MARKER_POSITION);
     final var validator = new RestoreValidator(2, backupStore, null);
@@ -137,7 +139,7 @@ final class RestoreValidatorUploadedLogTailTest {
   @Test
   void shouldRestoreToAMarkerOfTheRdbmsExportedPastTheLastBackup() throws IOException {
     // given
-    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), streamingBackup(1));
     uploadLog(1, HISTORY_ID, MARKER_POSITION);
     final var validator = new RestoreValidator(1, backupStore, partition -> BACKUP_POSITION + 20);
 
@@ -157,7 +159,7 @@ final class RestoreValidatorUploadedLogTailTest {
   @Test
   void shouldRestoreToAMarkerAfterALegacyBackupFromTheLogUploadedAfterIt() throws IOException {
     // given - the backup names no log; the partition uploads its log into the derived history
-    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), legacyBackup());
+    stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), legacyBackup());
     uploadLog(1, DeterministicHistorySupplier.historyId(CLUSTER_ID, TENANT_ID), MARKER_POSITION);
     final var validator = new RestoreValidator(1, backupStore, null);
 
@@ -171,7 +173,7 @@ final class RestoreValidatorUploadedLogTailTest {
   @Test
   void shouldRestoreToTheLegacyBackupWhenNoLogWasUploadedAfterIt() {
     // given
-    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), legacyBackup());
+    stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), legacyBackup());
     final var validator = new RestoreValidator(1, backupStore, null);
 
     // when
@@ -184,7 +186,7 @@ final class RestoreValidatorUploadedLogTailTest {
   @Test
   void shouldRestoreToTheLastBackupWhenTheMarkerIsNotUploadedYet() throws IOException {
     // given
-    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), streamingBackup(1));
     uploadLog(1, HISTORY_ID, MARKER_POSITION - 1);
     final var validator = new RestoreValidator(1, backupStore, null);
 
@@ -199,7 +201,7 @@ final class RestoreValidatorUploadedLogTailTest {
   void shouldRestoreToTheLastBackupWhenTheStoreExposesNoObjectStore() {
     // given
     doThrow(new UnsupportedOperationException()).when(backupStore).objectStore();
-    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), streamingBackup(1));
     final var validator = new RestoreValidator(1, backupStore, null);
 
     // when
@@ -213,7 +215,7 @@ final class RestoreValidatorUploadedLogTailTest {
   void shouldRestoreToTheLastBackupAgainAfterItWasRestoredIntoANewCluster() throws IOException {
     // given - a standalone restore without a configured cluster ID started a cluster with a new
     // ID, which publishes the restored partition's metadata under that ID
-    stubPartition(1, metadata(1, Optional.of("restored-cluster")), streamingBackup(1));
+    stubPartition(1, metadata(1, 1, Optional.of("restored-cluster")), streamingBackup(1));
     uploadLog(1, HISTORY_ID, MARKER_POSITION + 10);
     final var validator = new RestoreValidator(1, backupStore, null);
 
@@ -260,8 +262,8 @@ final class RestoreValidatorUploadedLogTailTest {
   @Test
   void shouldRestoreToTheMarkerThatEveryPartitionsExportedPositionReaches() throws IOException {
     // given - partition 1 exported past the backup, partition 2 not; to is at the backup
-    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(2));
-    stubPartition(2, metadata(2, Optional.of(CLUSTER_ID)), streamingBackup(2));
+    stubPartition(1, metadata(1, 2, Optional.of(CLUSTER_ID)), streamingBackup(2));
+    stubPartition(2, metadata(2, 2, Optional.of(CLUSTER_ID)), streamingBackup(2));
     uploadLog(1, HISTORY_ID, MARKER_POSITION);
     uploadLog(2, HISTORY_ID, MARKER_POSITION);
     final var validator =
@@ -284,7 +286,7 @@ final class RestoreValidatorUploadedLogTailTest {
     final var markerTakenAt = Instant.parse("2026-01-01T10:00:08Z");
     stubPartition(
         1,
-        metadata(1, Optional.of(CLUSTER_ID), confirmedAt, markerTakenAt),
+        metadata(1, 1, Optional.of(CLUSTER_ID), confirmedAt, markerTakenAt),
         streamingBackup(1, confirmedAt));
     uploadLog(1, HISTORY_ID, MARKER_POSITION);
     final var validator = new RestoreValidator(1, backupStore, partition -> BACKUP_POSITION - 20);
@@ -301,9 +303,9 @@ final class RestoreValidatorUploadedLogTailTest {
       throws IOException {
     // given - the same marker is taken slightly later on partition 2 than on partition 1, and the
     // range starts after the backup, so only the marker satisfies it
-    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID), MARKER_TIME), streamingBackup(2));
+    stubPartition(1, metadata(1, 2, Optional.of(CLUSTER_ID), MARKER_TIME), streamingBackup(2));
     stubPartition(
-        2, metadata(2, Optional.of(CLUSTER_ID), MARKER_TIME.plusMillis(50)), streamingBackup(2));
+        2, metadata(2, 2, Optional.of(CLUSTER_ID), MARKER_TIME.plusMillis(50)), streamingBackup(2));
     uploadLog(1, HISTORY_ID, MARKER_POSITION);
     uploadLog(2, HISTORY_ID, MARKER_POSITION);
     final var validator = new RestoreValidator(2, backupStore, null);
@@ -321,7 +323,7 @@ final class RestoreValidatorUploadedLogTailTest {
   void shouldRestoreToTheMarkerWhenTheTimeRangeEndsBetweenTheBackupAndTheCloserMarker()
       throws IOException {
     // given
-    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), streamingBackup(1));
     uploadLog(1, HISTORY_ID, MARKER_POSITION);
     final var validator = new RestoreValidator(1, backupStore, null);
 
@@ -338,7 +340,7 @@ final class RestoreValidatorUploadedLogTailTest {
   void shouldRestoreToTheMarkerOfAnRdbmsExportedPastTheLastBackupWhenTheRangeEndsAtTheBackup()
       throws IOException {
     // given
-    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), streamingBackup(1));
     uploadLog(1, HISTORY_ID, MARKER_POSITION);
     final var validator = new RestoreValidator(1, backupStore, partition -> BACKUP_POSITION + 20);
 
@@ -358,7 +360,7 @@ final class RestoreValidatorUploadedLogTailTest {
   @Test
   void shouldNotRestorePastABackupTakenBeforeAScaleUp() throws IOException {
     // given - one partition was backed up, then the group scaled up to two and took a marker
-    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    stubPartition(1, metadata(1, 2, Optional.of(CLUSTER_ID)), streamingBackup(1));
     uploadLog(1, HISTORY_ID, MARKER_POSITION);
     final var validator = new RestoreValidator(2, backupStore, null);
 
@@ -370,56 +372,48 @@ final class RestoreValidatorUploadedLogTailTest {
   }
 
   @Test
-  void shouldNotRestorePastABackupWhenALaterPartitionRecordedACheckpointAfterIt()
+  void shouldNotRestoreToAMarkerTakenAfterAScaleUpTheConfiguredPartitionCountPredates()
       throws IOException {
-    // given - the group scaled up to two partitions after the backup, and the configuration naming
-    // one partition predates it
-    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
-    stubMetadata(2, metadata(2, Optional.of(CLUSTER_ID)));
+    // given - the group scaled up to two partitions after the backup and took the marker; the
+    // second partition published no metadata yet, and the configuration still names one partition
+    stubPartition(
+        1,
+        metadata(1, OptionalInt.of(2), Optional.of(CLUSTER_ID), BACKUP_TIME, MARKER_TIME),
+        streamingBackup(1));
     uploadLog(1, HISTORY_ID, MARKER_POSITION);
     final var validator = new RestoreValidator(1, backupStore, null);
 
     // when
     final var result = validator.validate(timeRangeRequest());
 
-    // then - the marker may have been taken on partition 2 too, which the restore would wipe
+    // then - the marker names the partitions it was taken with, so nothing else is read
+    assertRestoredTo(result, 1, BACKUP_POSITION);
+    verify(backupStore, never()).loadBackupMetadata(2);
+    verify(backupStore, never()).list(rangeEndWildcard(1));
+  }
+
+  @Test
+  void shouldNotRestoreToAMarkerThatRecordedNoPartitionCount() throws IOException {
+    // given - the marker was taken while scaling, or by a broker that did not record the count
+    stubPartition(
+        1,
+        metadata(1, OptionalInt.empty(), Optional.of(CLUSTER_ID), BACKUP_TIME, MARKER_TIME),
+        streamingBackup(1));
+    uploadLog(1, HISTORY_ID, MARKER_POSITION);
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when
+    final var result = validator.validate(timeRangeRequest());
+
+    // then - it cannot prove the group still had only the backup's partitions
     assertRestoredTo(result, 1, BACKUP_POSITION);
   }
 
   @Test
-  void shouldRestorePastABackupWhenALaterPartitionRecordedNoCheckpointAfterIt() throws IOException {
-    // given - partition 2 was left behind by a restore to the backup, before which it existed
-    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
-    stubMetadata(
-        2,
-        new BackupMetadata(
-            BackupMetadata.VERSION,
-            2,
-            BACKUP_TIME,
-            List.of(
-                new CheckpointEntry(
-                    BACKUP_ID,
-                    BACKUP_POSITION,
-                    BACKUP_TIME,
-                    CheckpointType.SCHEDULED_BACKUP,
-                    OptionalLong.of(1))),
-            List.of(new RangeEntry(BACKUP_ID, BACKUP_ID)),
-            Optional.of(CLUSTER_ID),
-            Optional.of(TENANT_ID)));
-    uploadLog(1, HISTORY_ID, MARKER_POSITION);
-    final var validator = new RestoreValidator(1, backupStore, null);
-
-    // when
-    final var result = validator.validate(timeRangeRequest());
-
-    // then
-    assertRestoredToMarker(result, 1);
-  }
-
-  @Test
-  void shouldFailWhenTheMetadataOfThePartitionAfterTheBackupsCannotBeRead() throws IOException {
-    // given
-    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+  void shouldRestoreToAMarkerTakenWithTheBackupsPartitionsWithoutReadingOtherPartitions()
+      throws IOException {
+    // given - the partition after the backup's ones cannot be read
+    stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), streamingBackup(1));
     when(backupStore.loadBackupMetadata(2))
         .thenReturn(CompletableFuture.failedFuture(new RuntimeException("access denied")));
     uploadLog(1, HISTORY_ID, MARKER_POSITION);
@@ -428,19 +422,15 @@ final class RestoreValidatorUploadedLogTailTest {
     // when
     final var result = validator.validate(timeRangeRequest());
 
-    // then - an unreadable partition does not prove the group had no more partitions
-    assertThat(result.isLeft()).isTrue();
-    assertThat(result.getLeft())
-        .isInstanceOfSatisfying(
-            RestoreFailure.class,
-            failure -> assertThat(failure.reason()).isEqualTo(Reason.BACKUP_STORE_UNAVAILABLE))
-        .hasRootCauseMessage("access denied");
+    // then
+    assertRestoredToMarker(result, 1);
+    verify(backupStore, never()).loadBackupMetadata(2);
   }
 
   @Test
   void shouldReportACorruptUploadedLogAsInconsistent() throws IOException {
     // given
-    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), streamingBackup(1));
     final var key = uploadLog(1, HISTORY_ID, MARKER_POSITION);
     final var corrupt = objectStore.get(key).orElseThrow();
     corrupt[corrupt.length - 60] ^= 0x01;
@@ -483,8 +473,8 @@ final class RestoreValidatorUploadedLogTailTest {
           }
         };
     when(backupStore.objectStore()).thenReturn(slowStore);
-    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(2));
-    stubPartition(2, metadata(2, Optional.of(CLUSTER_ID)), streamingBackup(2));
+    stubPartition(1, metadata(1, 2, Optional.of(CLUSTER_ID)), streamingBackup(2));
+    stubPartition(2, metadata(2, 2, Optional.of(CLUSTER_ID)), streamingBackup(2));
     uploadLog(1, HISTORY_ID, MARKER_POSITION);
     final var validator = new RestoreValidator(2, backupStore, null, now::get);
 
@@ -506,7 +496,7 @@ final class RestoreValidatorUploadedLogTailTest {
   @Test
   void shouldCancelTheBackupLookupOfAProbeAtTheDeadline() throws Exception {
     // given - the lookup of partition 1's backup never completes
-    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), streamingBackup(1));
     final var pendingLookup = new CompletableFuture<Collection<BackupStatus>>();
     final var lookupCompleted = new CountDownLatch(1);
     pendingLookup.whenComplete((statuses, failure) -> lookupCompleted.countDown());
@@ -543,7 +533,7 @@ final class RestoreValidatorUploadedLogTailTest {
     // given - the store denies listing the log, which no retry resolves
     final var failingStore = failingObjectStore();
     when(backupStore.objectStore()).thenReturn(failingStore);
-    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), streamingBackup(1));
     final var validator = new RestoreValidator(1, backupStore, null);
 
     // when
@@ -597,18 +587,36 @@ final class RestoreValidatorUploadedLogTailTest {
         false);
   }
 
-  /** A backup, a marker after it, and a range ending at the backup. */
-  private static BackupMetadata metadata(final int partitionId, final Optional<String> clusterId) {
-    return metadata(partitionId, clusterId, MARKER_TIME);
-  }
-
+  /**
+   * A backup, a marker after it taken while the group had {@code partitionCount} partitions, and a
+   * range ending at the backup.
+   */
   private static BackupMetadata metadata(
-      final int partitionId, final Optional<String> clusterId, final Instant markerTime) {
-    return metadata(partitionId, clusterId, BACKUP_TIME, markerTime);
+      final int partitionId, final int partitionCount, final Optional<String> clusterId) {
+    return metadata(partitionId, partitionCount, clusterId, MARKER_TIME);
   }
 
   private static BackupMetadata metadata(
       final int partitionId,
+      final int partitionCount,
+      final Optional<String> clusterId,
+      final Instant markerTime) {
+    return metadata(
+        partitionId, OptionalInt.of(partitionCount), clusterId, BACKUP_TIME, markerTime);
+  }
+
+  private static BackupMetadata metadata(
+      final int partitionId,
+      final int partitionCount,
+      final Optional<String> clusterId,
+      final Instant backupTime,
+      final Instant markerTime) {
+    return metadata(partitionId, OptionalInt.of(partitionCount), clusterId, backupTime, markerTime);
+  }
+
+  private static BackupMetadata metadata(
+      final int partitionId,
+      final OptionalInt markerPartitionCount,
       final Optional<String> clusterId,
       final Instant backupTime,
       final Instant markerTime) {
@@ -623,12 +631,7 @@ final class RestoreValidatorUploadedLogTailTest {
                 backupTime,
                 CheckpointType.SCHEDULED_BACKUP,
                 OptionalLong.of(1)),
-            new CheckpointEntry(
-                MARKER_ID,
-                MARKER_POSITION,
-                markerTime,
-                CheckpointType.MARKER,
-                OptionalLong.empty())),
+            marker(MARKER_ID, MARKER_POSITION, markerTime, markerPartitionCount)),
         List.of(new RangeEntry(BACKUP_ID, BACKUP_ID)),
         clusterId,
         Optional.of(TENANT_ID));
@@ -650,28 +653,37 @@ final class RestoreValidatorUploadedLogTailTest {
                 BACKUP_TIME,
                 CheckpointType.SCHEDULED_BACKUP,
                 OptionalLong.of(1)),
-            new CheckpointEntry(
-                MARKER_ID,
-                MARKER_POSITION,
-                MARKER_TIME,
-                CheckpointType.MARKER,
-                OptionalLong.empty()),
+            marker(MARKER_ID, MARKER_POSITION, MARKER_TIME, OptionalInt.of(1)),
             new CheckpointEntry(
                 LATER_BACKUP_ID,
                 LATER_BACKUP_POSITION,
                 LATER_BACKUP_TIME,
                 CheckpointType.SCHEDULED_BACKUP,
                 OptionalLong.of(LATER_BACKUP_POSITION - 50)),
-            new CheckpointEntry(
+            marker(
                 LATER_BACKUP_ID + 1,
                 LATER_BACKUP_POSITION + 50,
                 LATER_BACKUP_TIME.plusSeconds(60),
-                CheckpointType.MARKER,
-                OptionalLong.empty())),
+                OptionalInt.of(1))),
         List.of(
             new RangeEntry(BACKUP_ID, BACKUP_ID), new RangeEntry(LATER_BACKUP_ID, LATER_BACKUP_ID)),
         Optional.of(CLUSTER_ID),
         Optional.of(TENANT_ID));
+  }
+
+  private static CheckpointEntry marker(
+      final long id,
+      final long position,
+      final Instant timestamp,
+      final OptionalInt numberOfPartitions) {
+    return new CheckpointEntry(
+        id,
+        position,
+        timestamp,
+        CheckpointType.MARKER,
+        OptionalLong.empty(),
+        Optional.empty(),
+        numberOfPartitions);
   }
 
   private static BackupDescriptor streamingBackup(final int partitionCount) {

@@ -29,6 +29,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.RandomAccess;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -38,6 +39,8 @@ import org.junit.jupiter.api.parallel.ExecutionMode;
 
 @Execution(ExecutionMode.CONCURRENT)
 final class RestorePointResolverTest {
+
+  private static final int TAIL_PARTITION_COUNT = 3;
 
   /** The backups do not cover the requested point: an earlier point can still be restored. */
   private static void isRestorePointUnavailable(final Throwable failure) {
@@ -1473,16 +1476,15 @@ final class RestorePointResolverTest {
     final var t2 = Instant.parse("2025-01-02T00:00:00Z");
     final var t3 = Instant.parse("2025-01-03T00:00:00Z");
     final var backup = entry(1, 100, t1, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(1));
-    final var covered = entry(2, 150, t2, CheckpointType.MARKER, OptionalLong.empty());
-    final var uncovered = entry(3, 180, t3, CheckpointType.MARKER, OptionalLong.empty());
+    final var covered = marker(2, 150, t2);
+    final var uncovered = marker(3, 180, t3);
     final var meta =
         metadata(1, List.of(backup, covered, uncovered), List.of(new RangeEntry(1, 1)));
     final var from = Instant.parse("2025-01-01T12:00:00Z");
 
     // when - the time range starts after the backup and ends at the uncovered marker
     final var result =
-        RestorePointResolver.resolve(
-            List.of(meta), from, t3, null, Map.of(1, new UploadedLogTail(1, 160)));
+        RestorePointResolver.resolve(List.of(meta), from, t3, null, Map.of(1, tail(1, 160)));
 
     // then
     assertThat(result.globalCheckpointId()).isEqualTo(2);
@@ -1499,7 +1501,7 @@ final class RestorePointResolverTest {
     final var backup1 = entry(1, 100, t1, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(1));
     final var backup2 =
         entry(2, 200, confirmed, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(101));
-    final var marker = entry(3, 250, markerTaken, CheckpointType.MARKER, OptionalLong.empty());
+    final var marker = marker(3, 250, markerTaken);
     final var meta = metadata(1, List.of(backup1, backup2, marker), List.of(new RangeEntry(1, 2)));
 
     // when - the time range starts between the marker and the backup's confirmation
@@ -1509,7 +1511,7 @@ final class RestorePointResolverTest {
             Instant.parse("2025-01-01T10:00:09Z"),
             Instant.parse("2025-01-01T10:00:11Z"),
             null,
-            Map.of(1, new UploadedLogTail(2, 260)));
+            Map.of(1, tail(2, 260)));
 
     // then - the range still holds the backup, which is closest to `to`
     assertThat(result.globalCheckpointId()).isEqualTo(2);
@@ -1532,13 +1534,12 @@ final class RestorePointResolverTest {
             CheckpointType.SCHEDULED_BACKUP,
             OptionalLong.of(150),
             java.util.Optional.of(true));
-    final var marker = entry(3, 250, t3, CheckpointType.MARKER, OptionalLong.empty());
+    final var marker = marker(3, 250, t3);
     final var meta = metadata(1, List.of(backup1, backup2, marker), List.of(new RangeEntry(1, 2)));
 
     // when
     final var result =
-        RestorePointResolver.resolve(
-            List.of(meta), t1, t3, null, Map.of(1, new UploadedLogTail(2, 250)));
+        RestorePointResolver.resolve(List.of(meta), t1, t3, null, Map.of(1, tail(2, 250)));
 
     // then - the restore passes backup 2's checkpoint, which it has to find in the log
     assertThat(result.globalCheckpointId()).isEqualTo(3);
@@ -1552,7 +1553,7 @@ final class RestorePointResolverTest {
     final var t1 = Instant.parse("2025-01-01T00:00:00Z");
     final var t2 = Instant.parse("2025-01-02T00:00:00Z");
     final var backup = entry(1, 100, t1, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(1));
-    final var marker = entry(2, 150, t2, CheckpointType.MARKER, OptionalLong.empty());
+    final var marker = marker(2, 150, t2);
     final var meta = metadata(1, List.of(backup, marker), List.of(new RangeEntry(1, 1)));
     final var from = Instant.parse("2025-01-01T12:00:00Z");
 
@@ -1569,13 +1570,13 @@ final class RestorePointResolverTest {
     final var t1 = Instant.parse("2025-01-01T00:00:00Z");
     final var t2 = Instant.parse("2025-01-02T00:00:00Z");
     final var backup = entry(1, 100, t1, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(1));
-    final var marker = entry(2, 150, t2, CheckpointType.MARKER, OptionalLong.empty());
+    final var marker = marker(2, 150, t2);
     final var meta = metadata(1, List.of(backup, marker), List.of(new RangeEntry(1, 1)));
 
     // when
     final var result =
         RestorePointResolver.resolve(
-            List.of(meta), null, null, Map.of(1, 120L), Map.of(1, new UploadedLogTail(1, 150)));
+            List.of(meta), null, null, Map.of(1, 120L), Map.of(1, tail(1, 150)));
 
     // then
     assertThat(result.globalCheckpointId()).isEqualTo(2);
@@ -1589,18 +1590,14 @@ final class RestorePointResolverTest {
     final var t1 = Instant.parse("2025-01-01T00:00:00Z");
     final var t2 = Instant.parse("2025-01-02T00:00:00Z");
     final var backup = entry(1, 100, t1, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(1));
-    final var marker = entry(2, 150, t2, CheckpointType.MARKER, OptionalLong.empty());
+    final var marker = marker(2, 150, t2);
     final var meta = metadata(1, List.of(backup, marker), List.of(new RangeEntry(1, 1)));
 
     // when - then
     assertThatThrownBy(
             () ->
                 RestorePointResolver.resolve(
-                    List.of(meta),
-                    null,
-                    null,
-                    Map.of(1, 120L),
-                    Map.of(1, new UploadedLogTail(1, 149))))
+                    List.of(meta), null, null, Map.of(1, 120L), Map.of(1, tail(1, 149))))
         .isInstanceOf(IllegalStateException.class)
         .satisfies(RestorePointResolverTest::isRestorePointUnavailable)
         .hasMessageContaining("No usable range found");
@@ -1614,15 +1611,15 @@ final class RestorePointResolverTest {
     final var t3 = Instant.parse("2025-01-03T00:00:00Z");
     final var t4 = Instant.parse("2025-01-04T00:00:00Z");
     final var backup1 = entry(1, 100, t1, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(1));
-    final var marker2 = entry(2, 150, t2, CheckpointType.MARKER, OptionalLong.empty());
+    final var marker2 = marker(2, 150, t2);
     final var backup3 = entry(3, 300, t3, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(250));
-    final var marker4 = entry(4, 350, t4, CheckpointType.MARKER, OptionalLong.empty());
+    final var marker4 = marker(4, 350, t4);
     final var meta =
         metadata(
             1,
             List.of(backup1, marker2, backup3, marker4),
             List.of(new RangeEntry(1, 1), new RangeEntry(3, 3)));
-    final var uploadedLogTails = Map.of(1, new UploadedLogTail(3, 400));
+    final var uploadedLogTails = Map.of(1, tail(3, 400));
 
     // when - then - the first range still ends at its backup, before `from`
     final var afterBackup1 = Instant.parse("2025-01-01T12:00:00Z");
@@ -1649,21 +1646,115 @@ final class RestorePointResolverTest {
     final var t3 = Instant.parse("2025-01-03T00:00:00Z");
     final var t4 = Instant.parse("2025-01-04T00:00:00Z");
     final var backup1 = entry(1, 100, t1, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(1));
-    final var marker2 = entry(2, 150, t2, CheckpointType.MARKER, OptionalLong.empty());
+    final var marker2 = marker(2, 150, t2);
     final var backup3 = entry(3, 200, t3, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(101));
-    final var marker4 = entry(4, 250, t4, CheckpointType.MARKER, OptionalLong.empty());
+    final var marker4 = marker(4, 250, t4);
     final var meta =
         metadata(1, List.of(backup1, marker2, backup3, marker4), List.of(new RangeEntry(1, 1)));
 
     // when
     final var result =
-        RestorePointResolver.resolve(
-            List.of(meta), t1, t4, null, Map.of(1, new UploadedLogTail(1, 400)));
+        RestorePointResolver.resolve(List.of(meta), t1, t4, null, Map.of(1, tail(1, 400)));
 
     // then - the marker after the next backup is not restorable from the range's backup
     assertThat(result.globalCheckpointId()).isEqualTo(2);
     assertThat(result.partitions().get(1).backupIds()).containsExactly(1L);
     assertThat(result.partitions().get(1).checkpointPosition()).hasValue(150);
+  }
+
+  @Test
+  void shouldNotRestoreToAMarkerTakenWithMorePartitionsThanTheBackup() {
+    // given - the group scaled up after the backup, before the marker
+    final var t1 = Instant.parse("2025-01-01T00:00:00Z");
+    final var t2 = Instant.parse("2025-01-02T00:00:00Z");
+    final var backup = entry(1, 100, t1, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(1));
+    final var scaledUp = marker(2, 150, t2, OptionalInt.of(TAIL_PARTITION_COUNT + 2));
+    final var meta = metadata(1, List.of(backup, scaledUp), List.of(new RangeEntry(1, 1)));
+
+    // when
+    final var result =
+        RestorePointResolver.resolve(List.of(meta), t1, t2, null, Map.of(1, tail(1, 160)));
+
+    // then - restoring the marker would wipe the partitions the backup does not hold
+    assertThat(result.globalCheckpointId()).isEqualTo(1);
+    assertThat(result.partitions().get(1).checkpointPosition()).hasValue(100);
+  }
+
+  @Test
+  void shouldNotRestoreToAMarkerThatRecordedNoPartitionCount() {
+    // given - a marker taken while scaling, or by a broker that did not record the count
+    final var t1 = Instant.parse("2025-01-01T00:00:00Z");
+    final var t2 = Instant.parse("2025-01-02T00:00:00Z");
+    final var backup = entry(1, 100, t1, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(1));
+    final var unknown = marker(2, 150, t2, OptionalInt.empty());
+    final var meta = metadata(1, List.of(backup, unknown), List.of(new RangeEntry(1, 1)));
+
+    // when
+    final var result =
+        RestorePointResolver.resolve(List.of(meta), t1, t2, null, Map.of(1, tail(1, 160)));
+
+    // then - it cannot prove the group still had the backup's partitions
+    assertThat(result.globalCheckpointId()).isEqualTo(1);
+    assertThat(result.partitions().get(1).checkpointPosition()).hasValue(100);
+  }
+
+  @Test
+  void shouldStopContinuingARangeAtTheFirstMarkerNotTakenWithTheBackupsPartitions() {
+    // given - a marker with the backup's partitions, then one that recorded none, then another
+    final var t1 = Instant.parse("2025-01-01T00:00:00Z");
+    final var t2 = Instant.parse("2025-01-02T00:00:00Z");
+    final var t3 = Instant.parse("2025-01-03T00:00:00Z");
+    final var t4 = Instant.parse("2025-01-04T00:00:00Z");
+    final var backup = entry(1, 100, t1, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(1));
+    final var meta =
+        metadata(
+            1,
+            List.of(
+                backup,
+                marker(2, 150, t2),
+                marker(3, 160, t3, OptionalInt.empty()),
+                marker(4, 170, t4)),
+            List.of(new RangeEntry(1, 1)));
+
+    // when
+    final var result =
+        RestorePointResolver.resolve(List.of(meta), t1, t4, null, Map.of(1, tail(1, 200)));
+
+    // then
+    assertThat(result.globalCheckpointId()).isEqualTo(2);
+    assertThat(result.partitions().get(1).checkpointPosition()).hasValue(150);
+  }
+
+  @Test
+  void shouldOnlyContinueTheLatestRangeToAMarkerTakenWithTheGivenPartitionCount() {
+    // given
+    final var t1 = Instant.parse("2025-01-01T00:00:00Z");
+    final var t2 = Instant.parse("2025-01-02T00:00:00Z");
+    final var backup = entry(1, 100, t1, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(1));
+    final var ranges = List.of(new RangeEntry(1, 1));
+
+    // when - then
+    assertThat(
+            RestorePointResolver.mayContinueLatestRange(
+                metadata(1, List.of(backup, marker(2, 150, t2)), ranges),
+                t1,
+                null,
+                TAIL_PARTITION_COUNT))
+        .isTrue();
+    assertThat(
+            RestorePointResolver.mayContinueLatestRange(
+                metadata(1, List.of(backup, marker(2, 150, t2)), ranges),
+                t1,
+                null,
+                TAIL_PARTITION_COUNT + 2))
+        .isFalse();
+    assertThat(
+            RestorePointResolver.mayContinueLatestRange(
+                metadata(1, List.of(backup, marker(2, 150, t2, OptionalInt.empty())), ranges),
+                t1,
+                null,
+                TAIL_PARTITION_COUNT))
+        .isFalse();
   }
 
   @Test
@@ -1678,7 +1769,7 @@ final class RestorePointResolverTest {
             List.of(
                 entry(1, 100, t1, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(1)),
                 entry(2, 200, t2, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(101)),
-                entry(3, 250, t3, CheckpointType.MARKER, OptionalLong.empty())),
+                marker(3, 250, t3)),
             List.of(new RangeEntry(1, 2)));
     final var meta2 =
         metadata(
@@ -1686,17 +1777,13 @@ final class RestorePointResolverTest {
             List.of(
                 entry(1, 10, t1, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(1)),
                 entry(2, 20, t2, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(11)),
-                entry(3, 25, t3, CheckpointType.MARKER, OptionalLong.empty())),
+                marker(3, 25, t3)),
             List.of(new RangeEntry(1, 2)));
 
     // when
     final var result =
         RestorePointResolver.resolve(
-            List.of(meta1, meta2),
-            t1,
-            t3,
-            null,
-            Map.of(1, new UploadedLogTail(2, 260), 2, new UploadedLogTail(2, 25)));
+            List.of(meta1, meta2), t1, t3, null, Map.of(1, tail(2, 260), 2, tail(2, 25)));
 
     // then
     assertThat(result.globalCheckpointId()).isEqualTo(3);
@@ -1704,6 +1791,32 @@ final class RestorePointResolverTest {
     assertThat(result.partitions().get(1).checkpointPosition()).hasValue(250);
     assertThat(result.partitions().get(2).backupIds()).containsExactly(1L, 2L);
     assertThat(result.partitions().get(2).checkpointPosition()).hasValue(25);
+  }
+
+  /** A marker taken while the group had {@link #TAIL_PARTITION_COUNT} partitions. */
+  private static CheckpointEntry marker(
+      final long id, final long position, final Instant timestamp) {
+    return marker(id, position, timestamp, OptionalInt.of(TAIL_PARTITION_COUNT));
+  }
+
+  private static CheckpointEntry marker(
+      final long id,
+      final long position,
+      final Instant timestamp,
+      final OptionalInt numberOfPartitions) {
+    return new CheckpointEntry(
+        id,
+        position,
+        timestamp,
+        CheckpointType.MARKER,
+        OptionalLong.empty(),
+        Optional.empty(),
+        numberOfPartitions);
+  }
+
+  /** The uploaded log past a backup taken with {@link #TAIL_PARTITION_COUNT} partitions. */
+  private static UploadedLogTail tail(final long rangeEndBackupId, final long latestPosition) {
+    return new UploadedLogTail(rangeEndBackupId, latestPosition, TAIL_PARTITION_COUNT);
   }
 
   private static CheckpointEntry entry(
