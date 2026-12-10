@@ -53,10 +53,11 @@ import org.slf4j.LoggerFactory;
  * history manifest objects are written. With it, the object store is only opened by the first
  * upload, so a backup store that is unavailable never fails the transition to leader.
  *
- * <p>Ordered after {@link BackupStoreTransitionStep}, {@link UploadProgressTransitionStep}, and
- * {@link BackupServiceTransitionStep} so leader startup has store, progress replication, and backup
- * state ready, and step-down tears down and drains {@link LogUploadService} before closing the
- * scoped backup store.
+ * <p>Ordered after {@link BackupStoreTransitionStep} and {@link UploadProgressTransitionStep} so
+ * leader startup has store and progress replication ready, and step-down tears down and drains
+ * {@link LogUploadService} before closing the scoped backup store. Ordered before {@link
+ * BackupServiceTransitionStep}, so the uploader already runs when the backup service starts taking
+ * backups on the leader.
  */
 public final class LogUploadPartitionTransitionStep implements PartitionTransitionStep {
 
