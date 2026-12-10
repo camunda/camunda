@@ -16,6 +16,7 @@
 package io.camunda.process.test.impl.testresult;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.groups.Tuple.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
@@ -27,6 +28,8 @@ import io.camunda.client.api.search.response.ElementInstance;
 import io.camunda.client.api.search.response.Incident;
 import io.camunda.client.api.search.response.MessageSubscription;
 import io.camunda.client.api.search.response.ProcessInstance;
+import io.camunda.process.test.api.testresult.ProcessInstanceTestResult;
+import io.camunda.process.test.api.testresult.ProcessTestResult;
 import io.camunda.process.test.impl.assertions.CamundaDataSource;
 import io.camunda.process.test.utils.ElementInstanceBuilder;
 import io.camunda.process.test.utils.IncidentBuilder;
@@ -86,6 +89,33 @@ public class CamundaProcessResultCollectorTest {
   }
 
   @Test
+  void shouldReturnUnmodifiableResult() {
+    // given
+    when(camundaDataSource.findProcessInstances())
+        .thenReturn(Collections.singletonList(PROCESS_INSTANCE_1));
+    when(camundaDataSource.findVariables(any()))
+        .thenReturn(Collections.singletonList(VariableBuilder.newVariable("var-1", "1").build()));
+
+    // when
+    final ProcessTestResult result = resultCollector.collect();
+
+    // then
+    assertThat(result.getProcessInstanceTestResults()).hasSize(1);
+    assertThatThrownBy(() -> result.getProcessInstanceTestResults().clear())
+        .isInstanceOf(UnsupportedOperationException.class);
+
+    final ProcessInstanceTestResult instanceResult = result.getProcessInstanceTestResults().get(0);
+    assertThatThrownBy(() -> instanceResult.getVariables().clear())
+        .isInstanceOf(UnsupportedOperationException.class);
+    assertThatThrownBy(() -> instanceResult.getActiveIncidents().clear())
+        .isInstanceOf(UnsupportedOperationException.class);
+    assertThatThrownBy(() -> instanceResult.getActiveElementInstances().clear())
+        .isInstanceOf(UnsupportedOperationException.class);
+    assertThatThrownBy(() -> instanceResult.getActiveMessageSubscriptions().clear())
+        .isInstanceOf(UnsupportedOperationException.class);
+  }
+
+  @Test
   void shouldReturnProcessInstances() {
     // given
     when(camundaDataSource.findProcessInstances())
@@ -97,7 +127,7 @@ public class CamundaProcessResultCollectorTest {
     // then
     assertThat(result.getProcessInstanceTestResults())
         .hasSize(2)
-        .extracting(ProcessInstanceResult::getProcessInstance)
+        .extracting(ProcessInstanceTestResult::getProcessInstance)
         .extracting(ProcessInstance::getProcessInstanceKey, ProcessInstance::getProcessDefinitionId)
         .contains(tuple(1L, "process-a"), tuple(2L, "process-b"));
 

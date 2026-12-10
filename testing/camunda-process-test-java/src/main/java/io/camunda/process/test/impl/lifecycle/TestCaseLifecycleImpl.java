@@ -20,10 +20,10 @@ import io.camunda.process.test.api.CamundaAssertAwaitBehavior;
 import io.camunda.process.test.api.TestCaseLifecycle;
 import io.camunda.process.test.api.coverage.CoverageCollector;
 import io.camunda.process.test.api.coverage.CoverageTestIdentifier;
+import io.camunda.process.test.api.testresult.ProcessTestResult;
 import io.camunda.process.test.impl.assertions.CamundaDataSource;
 import io.camunda.process.test.impl.assertions.util.InstantProbeAwaitBehavior;
 import io.camunda.process.test.impl.testresult.CamundaProcessTestResultCollector;
-import io.camunda.process.test.impl.testresult.ProcessTestResult;
 import java.lang.reflect.Method;
 import java.time.Duration;
 import java.time.Instant;
@@ -105,15 +105,22 @@ public final class TestCaseLifecycleImpl implements TestCaseLifecycle {
   }
 
   @Override
+  public ProcessTestResult collectTestResult() {
+    if (resultCollector == null) {
+      throw new IllegalStateException(
+          "Expected the test case to have begun, but it didn't. Call begin() first.");
+    }
+    return resultCollector.collect();
+  }
+
+  @Override
   public void printTestResult() {
+    // no result collector means that begin failed before the test case could start
     if (resultCollector == null) {
       return;
     }
     try {
-      // collect test results
-      final ProcessTestResult testResult = resultCollector.collect();
-      // print test results
-      lifecycle.getProcessTestResultPrinter().print(testResult);
+      lifecycle.getProcessTestResultPrinter().print(collectTestResult());
     } catch (final Throwable t) {
       LOG.warn("Failed to collect test results, skipping.", t);
     }
