@@ -2354,6 +2354,40 @@ final class LogUploaderTest {
   }
 
   @Test
+  void shouldNotCountRecordsPastTargetIndexAsLagWithReaderInheritingBytesUntilIndex(
+      @TempDir final Path dir) {
+    // given - records 4 and 5 are past the target index, e.g. not yet committed
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 5; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    final var metrics =
+        new LogUploadMetrics(new SimpleMeterRegistry(), () -> Instant.ofEpochMilli(3_601_000L));
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            store,
+            () -> new DefaultBytesUntilIndexReader(journal.openReader()),
+            FileUploadProgress.open(dir.resolve("progress")),
+            ignored -> {},
+            new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID),
+            () -> 0L,
+            COMPRESSOR,
+            dir.resolve("scratch"),
+            metrics,
+            Options.DEFAULT);
+
+    // when
+    uploader.uploadUpTo(3L);
+
+    // then
+    assertThat(metrics.lagBytes()).isZero();
+    assertThat(metrics.lagSeconds()).isZero();
+    assertThat(metrics.heldLogBytes()).isZero();
+  }
+
+  @Test
   void shouldCountRecordlessJournalHeadAsHeldOnceUploadedPositionWasCompacted(
       @TempDir final Path dir) {
     // given - [App(1), Initial(2), Initial(3)] uploaded, then the application entry is compacted
@@ -2874,6 +2908,60 @@ final class LogUploaderTest {
     @Override
     public long bytesUntilIndex(final long inclusiveEndIndex) {
       return delegate.bytesUntilIndex(inclusiveEndIndex);
+    }
+
+    @Override
+    public boolean hasNext() {
+      return delegate.hasNext();
+    }
+
+    @Override
+    public JournalRecord next() {
+      return delegate.next();
+    }
+
+    @Override
+    public void close() {
+      delegate.close();
+    }
+  }
+
+  /** Forwards every abstract call, so it inherits the default {@code bytesUntilIndex}. */
+  private record DefaultBytesUntilIndexReader(JournalReader delegate) implements JournalReader {
+
+    @Override
+    public long seek(final long index) {
+      return delegate.seek(index);
+    }
+
+    @Override
+    public long seekToFirst() {
+      return delegate.seekToFirst();
+    }
+
+    @Override
+    public long seekToLast() {
+      return delegate.seekToLast();
+    }
+
+    @Override
+    public long seekToAsqn(final long asqn) {
+      return delegate.seekToAsqn(asqn);
+    }
+
+    @Override
+    public long seekToAsqn(final long asqn, final long indexUpperBound) {
+      return delegate.seekToAsqn(asqn, indexUpperBound);
+    }
+
+    @Override
+    public long getNextIndex() {
+      return delegate.getNextIndex();
+    }
+
+    @Override
+    public long bytesUntilEnd() {
+      return delegate.bytesUntilEnd();
     }
 
     @Override

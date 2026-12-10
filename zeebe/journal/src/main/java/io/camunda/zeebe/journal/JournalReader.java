@@ -120,19 +120,33 @@ public interface JournalReader extends Iterator<JournalRecord>, AutoCloseable {
 
   /**
    * Returns the total bytes of journal records between the reader's current position and {@code
-   * inclusiveEndIndex} (inclusive). Implementations that can bound the count, e.g. {@code
-   * SegmentedJournalReader}, override this to ignore any records after {@code inclusiveEndIndex},
-   * e.g. uncommitted ones; the default implementation does not bound the count and returns the
-   * {@link #bytesUntilEnd()} upper bound instead.
+   * inclusiveEndIndex} (inclusive), ignoring any records after it, e.g. uncommitted ones. {@code
+   * Long.MAX_VALUE} counts through the end of the journal, like {@link #bytesUntilEnd()}.
+   *
+   * <p>The default implementation reads every record up to {@code inclusiveEndIndex} and then seeks
+   * back to where the reader was. Implementations that can measure records without reading them,
+   * e.g. {@code SegmentedJournalReader}, override it.
    *
    * <p>The same thread-confinement caveat as for {@link #bytesUntilEnd()} applies.
    *
    * @param inclusiveEndIndex the index of the last record to count
-   * @return the bytes from the reader's current position through {@code inclusiveEndIndex}, or
-   *     through the end of the journal for the default implementation (non-negative)
+   * @return the bytes from the reader's current position through {@code inclusiveEndIndex}
+   *     (non-negative)
    */
   default long bytesUntilIndex(final long inclusiveEndIndex) {
-    return bytesUntilEnd();
+    if (inclusiveEndIndex == Long.MAX_VALUE) {
+      return bytesUntilEnd();
+    }
+    final long savedNextIndex = getNextIndex();
+    long bytes = 0L;
+    try {
+      while (getNextIndex() <= inclusiveEndIndex && hasNext()) {
+        bytes += next().size();
+      }
+    } finally {
+      seek(savedNextIndex);
+    }
+    return bytes;
   }
 
   @Override

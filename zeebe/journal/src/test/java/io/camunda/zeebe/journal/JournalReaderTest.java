@@ -358,4 +358,93 @@ final class JournalReaderTest {
     assertThat(reader.hasNext()).isTrue();
     assertThat(reader.next().asqn()).isEqualTo(ASQN_IGNORE);
   }
+
+  @Test
+  void shouldBoundInheritedBytesUntilIndexAndKeepReaderPosition() {
+    // given - records 3 and 4 lie past the end index, e.g. not yet committed
+    for (int i = 1; i <= ENTRIES; i++) {
+      journal.append(i, recordDataWriter);
+    }
+    final var forwarding = new ForwardingJournalReader(reader);
+    forwarding.seek(1);
+    final long recordSize = forwarding.next().size();
+
+    // when
+    final long bytes = forwarding.bytesUntilIndex(2);
+
+    // then
+    assertThat(bytes).isEqualTo(recordSize);
+    assertThat(forwarding.getNextIndex()).isEqualTo(2);
+    assertThat(forwarding.next().index()).isEqualTo(2);
+  }
+
+  @Test
+  void shouldCountInheritedBytesUntilUnboundedIndexThroughEnd() {
+    // given
+    for (int i = 1; i <= ENTRIES; i++) {
+      journal.append(i, recordDataWriter);
+    }
+    final var forwarding = new ForwardingJournalReader(reader);
+    forwarding.seek(2);
+
+    // when
+    final long bytes = forwarding.bytesUntilIndex(Long.MAX_VALUE);
+
+    // then
+    assertThat(bytes).isEqualTo(reader.bytesUntilEnd());
+  }
+
+  /** Forwards every abstract method, so it inherits the default {@code bytesUntilIndex}. */
+  private record ForwardingJournalReader(JournalReader delegate) implements JournalReader {
+
+    @Override
+    public long seek(final long index) {
+      return delegate.seek(index);
+    }
+
+    @Override
+    public long seekToFirst() {
+      return delegate.seekToFirst();
+    }
+
+    @Override
+    public long seekToLast() {
+      return delegate.seekToLast();
+    }
+
+    @Override
+    public long seekToAsqn(final long asqn) {
+      return delegate.seekToAsqn(asqn);
+    }
+
+    @Override
+    public long seekToAsqn(final long asqn, final long indexUpperBound) {
+      return delegate.seekToAsqn(asqn, indexUpperBound);
+    }
+
+    @Override
+    public long getNextIndex() {
+      return delegate.getNextIndex();
+    }
+
+    @Override
+    public long bytesUntilEnd() {
+      return delegate.bytesUntilEnd();
+    }
+
+    @Override
+    public boolean hasNext() {
+      return delegate.hasNext();
+    }
+
+    @Override
+    public JournalRecord next() {
+      return delegate.next();
+    }
+
+    @Override
+    public void close() {
+      delegate.close();
+    }
+  }
 }
