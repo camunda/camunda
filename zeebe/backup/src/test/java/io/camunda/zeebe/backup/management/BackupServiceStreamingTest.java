@@ -76,6 +76,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.agrona.ExpandableArrayBuffer;
 import org.junit.jupiter.api.Test;
@@ -724,6 +725,53 @@ final class BackupServiceStreamingTest {
     verify(backupStore).saveInProgress(any());
     verify(backupStore, never()).markFailed(any(), any());
     verifyNoInteractions(logStreamWriter);
+  }
+
+  @Test
+  void shouldConfirmBackupWhoseManifestWasCompletedDespiteFailedCompletion() throws Exception {
+    // given - completing the manifest publishes it, but its response is lost
+    final var objectStore = new InMemoryObjectStore();
+    objectStore.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    putDummySegment(objectStore, 1L, 50L);
+    final var coordinator = immediateCoordinator(objectStore, position -> completedCommit(50L));
+    final var backupId = new BackupIdentifierImpl(0, PARTITION_ID, 2L);
+    final var completed = new AtomicReference<Backup>();
+    final var backupStore = mock(BackupStore.class);
+    when(backupStore.list(any())).thenReturn(CompletableFuture.completedFuture(List.of()));
+    when(backupStore.saveInProgress(any())).thenReturn(CompletableFuture.completedFuture(null));
+    when(backupStore.completeInProgress(any()))
+        .thenAnswer(
+            invocation -> {
+              completed.set(invocation.getArgument(0));
+              return CompletableFuture.failedFuture(new IOException("response lost"));
+            });
+    when(backupStore.getStatus(backupId))
+        .thenAnswer(
+            invocation ->
+                CompletableFuture.completedFuture(
+                    new BackupStatusImpl(
+                        backupId,
+                        Optional.of(completed.get().descriptor()),
+                        BackupStatusCode.COMPLETED,
+                        Optional.empty(),
+                        Optional.of(T0),
+                        Optional.of(T0))));
+    final var logStreamWriter = mock(LogStreamWriter.class);
+    when(logStreamWriter.tryWrite(any(), any(LogAppendEntry.class))).thenReturn(Either.right(100L));
+    final var service = streamingService(backupStore, logStreamWriter, coordinator);
+
+    // when
+    final var future =
+        service.takeBackup(inProgressBackup(backupId, 10L, 40L), new TestConcurrencyControl());
+
+    // then - the completed backup is confirmed, so it enters the restorable backup ranges
+    future.join();
+    verify(backupStore, never()).markFailed(any(), any());
+    final var entryCaptor = ArgumentCaptor.forClass(LogAppendEntry.class);
+    verify(logStreamWriter).tryWrite(any(), entryCaptor.capture());
+    final var confirmRecord = (CheckpointRecord) entryCaptor.getValue().recordValue();
+    assertThat(confirmRecord.getFirstLogPosition()).isEqualTo(1L);
+    assertThat(confirmRecord.getContiguousWithBackupPosition()).isEqualTo(10L);
   }
 
   @Test

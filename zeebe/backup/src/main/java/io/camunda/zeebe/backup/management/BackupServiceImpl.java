@@ -449,9 +449,11 @@ final class BackupServiceImpl {
                 return;
               }
               if (saveError != null) {
-                failBackupIfStillInProgress(
+                confirmIfCompletedOrFail(
                     inProgressBackup,
+                    prepared,
                     backupSaved,
+                    confirmationInfo,
                     unwrapCompletionException(saveError),
                     concurrencyControl);
               } else {
@@ -462,6 +464,55 @@ final class BackupServiceImpl {
               }
             },
             concurrencyControl);
+  }
+
+  /**
+   * A failed completion may still have published the {@code COMPLETED} manifest, for example if
+   * only its response was lost. If the manifest describes the prepared backup, the backup is
+   * confirmed as if the completion had succeeded, so it enters the restorable backup ranges.
+   */
+  private void confirmIfCompletedOrFail(
+      final InProgressBackup inProgressBackup,
+      final PreparedBackup prepared,
+      final ActorFuture<Void> backupSaved,
+      final AtomicReference<ConfirmationInfo> confirmationInfo,
+      final Throwable completionError,
+      final ConcurrencyControl concurrencyControl) {
+    backupStore
+        .getStatus(inProgressBackup.id())
+        .whenCompleteAsync(
+            (status, statusError) -> {
+              if (closed) {
+                backupSaved.completeExceptionally(
+                    new CancellationException("BackupService is closing"));
+              } else if (statusError == null && isCompletionOf(status, prepared)) {
+                LOG.atInfo()
+                    .addKeyValue("backup", inProgressBackup.id())
+                    .setCause(completionError)
+                    .setMessage("Completing backup failed, but its manifest was completed")
+                    .log();
+                confirmationInfo.set(
+                    new ConfirmationInfo(
+                        prepared.firstLogPosition(), prepared.contiguousWithBackupPosition()));
+                backupSaved.complete(unit());
+              } else {
+                failBackupIfStillInProgress(
+                    inProgressBackup, backupSaved, completionError, status, statusError);
+              }
+            },
+            concurrencyControl);
+  }
+
+  private static boolean isCompletionOf(final BackupStatus status, final PreparedBackup prepared) {
+    if (status.statusCode() != BackupStatusCode.COMPLETED || status.descriptor().isEmpty()) {
+      return false;
+    }
+    final var completed = status.descriptor().get();
+    final var expected = prepared.backup().descriptor();
+    return completed.checkpointPosition() == expected.checkpointPosition()
+        && completed.firstLogPosition().equals(expected.firstLogPosition())
+        && completed.snapshotId().equals(expected.snapshotId())
+        && completed.historyId().equals(expected.historyId());
   }
 
   /**
@@ -478,20 +529,31 @@ final class BackupServiceImpl {
     backupStore
         .getStatus(inProgressBackup.id())
         .whenCompleteAsync(
-            (status, statusError) -> {
-              if (statusError == null && status.statusCode() != BackupStatusCode.IN_PROGRESS) {
-                LOG.atWarn()
-                    .addKeyValue("backup", inProgressBackup.id())
-                    .addKeyValue("status", status.statusCode())
-                    .setCause(error)
-                    .setMessage("Backup failed, but its manifest is no longer in progress")
-                    .log();
-                backupSaved.completeExceptionally(error);
-              } else {
-                failBackup(inProgressBackup, backupSaved, error);
-              }
-            },
+            (status, statusError) ->
+                failBackupIfStillInProgress(
+                    inProgressBackup, backupSaved, error, status, statusError),
             concurrencyControl);
+  }
+
+  private void failBackupIfStillInProgress(
+      final InProgressBackup inProgressBackup,
+      final ActorFuture<Void> backupSaved,
+      final Throwable error,
+      final @Nullable BackupStatus status,
+      final @Nullable Throwable statusError) {
+    if (statusError == null
+        && status != null
+        && status.statusCode() != BackupStatusCode.IN_PROGRESS) {
+      LOG.atWarn()
+          .addKeyValue("backup", inProgressBackup.id())
+          .addKeyValue("status", status.statusCode())
+          .setCause(error)
+          .setMessage("Backup failed, but its manifest is no longer in progress")
+          .log();
+      backupSaved.completeExceptionally(error);
+    } else {
+      failBackup(inProgressBackup, backupSaved, error);
+    }
   }
 
   private static @Nullable Throwable failureOf(final CompletableFuture<?> completed) {
