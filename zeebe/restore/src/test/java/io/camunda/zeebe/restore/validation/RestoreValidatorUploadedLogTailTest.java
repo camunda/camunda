@@ -373,6 +373,36 @@ final class RestoreValidatorUploadedLogTailTest {
   }
 
   @Test
+  void shouldNotReadTheUploadedLogPastABackupTakenBeforeAScaleUp() {
+    // given - the uploaded log cannot be read, and the marker was taken after a scale-up
+    final var failingStore = failingObjectStore();
+    when(backupStore.objectStore()).thenReturn(failingStore);
+    stubPartition(1, metadata(1, 2, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    final var validator = new RestoreValidator(2, backupStore, null);
+
+    // when
+    final var result = validator.validate(timeRangeRequest());
+
+    // then - the backup's descriptor rules out every marker, so the log is never needed
+    assertRestoredTo(result, 1, BACKUP_POSITION);
+  }
+
+  @Test
+  void shouldRestoreToAMarkerTakenWithTheBackupsPartitionsBeforeTheGroupScaledUp()
+      throws IOException {
+    // given - one partition was backed up and took the marker; the group has two partitions now
+    stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    uploadLog(1, HISTORY_ID, MARKER_POSITION);
+    final var validator = new RestoreValidator(2, backupStore, null);
+
+    // when
+    final var result = validator.validate(timeRangeRequest());
+
+    // then - the marker holds the backup's partition alone, like the backup
+    assertRestoredToMarker(result, 1);
+  }
+
+  @Test
   void shouldNotRestoreToAMarkerTakenAfterAScaleUpTheConfiguredPartitionCountPredates()
       throws IOException {
     // given - the group scaled up to two partitions after the backup and took the marker; the
