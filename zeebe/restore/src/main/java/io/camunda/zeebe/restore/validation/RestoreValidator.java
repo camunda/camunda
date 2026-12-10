@@ -58,9 +58,11 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.IntFunction;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -86,6 +88,11 @@ public final class RestoreValidator
   private final @Nullable IntFunction<@Nullable Long> exportedPositionSupplier;
   private final int partitionCount;
   private final InstantSource clock;
+  // Bounds the backup store lookups that reading the uploaded logs awaits, across all requests. A
+  // probe interrupted at the deadline cancels its lookup, which frees its permit and stops a
+  // lookup the store has not started yet, but not one GCS or Azure already runs on a thread of its
+  // own.
+  private final Semaphore tailLookupPermits = new Semaphore(TAIL_PROBE_CONCURRENCY);
 
   public RestoreValidator(
       final int partitionCount,
@@ -525,13 +532,13 @@ public final class RestoreValidator
     final int partitionId = metadata.partitionId();
     final long rangeEndBackupId = metadata.ranges().getLast().end();
     final var descriptor =
-        store
-            .list(
-                new BackupIdentifierWildcardImpl(
-                    Optional.empty(),
-                    Optional.of(partitionId),
-                    CheckpointPattern.of(rangeEndBackupId)))
-            .get()
+        awaitTailLookup(
+                () ->
+                    store.list(
+                        new BackupIdentifierWildcardImpl(
+                            Optional.empty(),
+                            Optional.of(partitionId),
+                            CheckpointPattern.of(rangeEndBackupId))))
             .stream()
             .filter(status -> status.statusCode() == BackupStatusCode.COMPLETED)
             .findAny()
@@ -569,6 +576,30 @@ public final class RestoreValidator
       return Optional.empty();
     }
     return Optional.of(new UploadedLogTail(rangeEndBackupId, latestUploadedPosition.getAsLong()));
+  }
+
+  /**
+   * Issues a backup store lookup for a tail probe once one of {@link #tailLookupPermits} is free,
+   * which the lookup holds until it completes, and waits for its result. If the probe is
+   * interrupted, as at the deadline, it cancels the lookup.
+   */
+  private <T> T awaitTailLookup(final Supplier<CompletableFuture<T>> lookup)
+      throws InterruptedException, ExecutionException {
+    tailLookupPermits.acquire();
+    final CompletableFuture<T> pending;
+    try {
+      pending = lookup.get();
+      pending.whenComplete((result, failure) -> tailLookupPermits.release());
+    } catch (final RuntimeException e) {
+      tailLookupPermits.release();
+      throw e;
+    }
+    try {
+      return pending.get();
+    } catch (final InterruptedException e) {
+      pending.cancel(true);
+      throw e;
+    }
   }
 
   private Optional<UploadedLogTail> awaitProbe(final Future<Optional<UploadedLogTail>> probe)
