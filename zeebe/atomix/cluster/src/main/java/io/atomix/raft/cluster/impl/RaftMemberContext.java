@@ -177,7 +177,13 @@ public final class RaftMemberContext {
   }
 
   private void resetReaderAtEndOfLog(final RaftLogReader reader) {
-    reader.seekToLast();
+    try {
+      reader.seekToLast();
+    } catch (final MissingRecord e) {
+      raftLog.failIfCommittedEntryIsMissing(e.index());
+      // an uncommitted entry: start at the entry before it, as at the end of the log
+      reader.seek(e.index() - 1);
+    }
     if (reader.hasNext()) {
       currentEntry = reader.next();
       nextIndex = currentEntry.index() + 1;
