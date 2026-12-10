@@ -1,0 +1,63 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.zeebe.protocol.record.value;
+
+import io.camunda.zeebe.protocol.record.ImmutableProtocol;
+import io.camunda.zeebe.protocol.record.RecordValue;
+import org.immutables.value.Value;
+
+/**
+ * Represents a storage ordinal and its lifecycle state. The engine issues storage ordinals and
+ * moves each one through the statuses of {@link StorageOrdinalStatus}.
+ */
+@Value.Immutable
+@ImmutableProtocol(builder = ImmutableStorageOrdinalRecordValue.Builder.class)
+public interface StorageOrdinalRecordValue extends RecordValue, TenantOwned {
+
+  /**
+   * @return the storage ordinal identifier for the corresponding record. This is not to determine
+   *     where to store the record, but the ID for the ordinal record. These storage ordinal records
+   *     should always be stored in the main index.
+   */
+  int getStorageOrdinal();
+
+  /**
+   * @return the time the storage ordinal was created, in epoch milliseconds, or {@code -1} if it is
+   *     not set
+   */
+  long getCreatedAt();
+
+  /**
+   * @return the current lifecycle status of the storage ordinal
+   */
+  StorageOrdinalStatus getStatus();
+
+  /**
+   * @return the time the storage ordinal changed to its current status, in epoch milliseconds, or
+   *     {@code -1} if it is not set
+   */
+  long getTransitionedAt();
+
+  /**
+   * @return the short code of the rollover strategy that issued the storage ordinal, or an empty
+   *     string if it is not set
+   */
+  String getIssuedByStrategy();
+
+  /**
+   * @return the scope id of the strategy that issued the storage ordinal, for example {@code
+   *     global}, or {@code 4} for partition 4, or an empty string if it is not set
+   */
+  String getIssuedByStrategyScope();
+
+  /**
+   * @return the short code of the strategy that closed the storage ordinal, or an empty string if
+   *     it is not closed yet
+   */
+  String getClosedByStrategy();
+}

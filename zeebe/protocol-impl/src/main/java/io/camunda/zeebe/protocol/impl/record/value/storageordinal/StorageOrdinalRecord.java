@@ -1,0 +1,147 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.zeebe.protocol.impl.record.value.storageordinal;
+
+import static io.camunda.zeebe.util.buffer.BufferUtil.bufferAsString;
+
+import io.camunda.zeebe.msgpack.property.EnumProperty;
+import io.camunda.zeebe.msgpack.property.IntegerProperty;
+import io.camunda.zeebe.msgpack.property.LongProperty;
+import io.camunda.zeebe.msgpack.property.StringProperty;
+import io.camunda.zeebe.msgpack.value.StringValue;
+import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
+import io.camunda.zeebe.protocol.record.value.StorageOrdinalRecordValue;
+import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
+import io.camunda.zeebe.protocol.record.value.TenantOwned;
+
+/** A storage ordinal with its lifecycle state and the strategies that issued and closed it. */
+public class StorageOrdinalRecord extends UnifiedRecordValue implements StorageOrdinalRecordValue {
+
+  public static final StringValue STORAGE_ORDINAL_KEY = new StringValue("storageOrdinal");
+  public static final StringValue CREATED_AT_KEY = new StringValue("createdAt");
+  public static final StringValue STATUS_KEY = new StringValue("status");
+  public static final StringValue STATUS_TRANSITIONED_AT_KEY = new StringValue("transitionedAt");
+  public static final StringValue ISSUED_BY_STRATEGY_KEY = new StringValue("issuedByStrategy");
+  public static final StringValue ISSUED_BY_STRATEGY_SCOPE_KEY =
+      new StringValue("issuedByStrategyScope");
+  public static final StringValue CLOSED_BY_STRATEGY_KEY = new StringValue("closedByStrategy");
+  public static final StringValue TENANT_ID_KEY = new StringValue("tenantId");
+
+  private final IntegerProperty storageOrdinalProp = new IntegerProperty(STORAGE_ORDINAL_KEY, 0);
+
+  private final LongProperty createdAtProp = new LongProperty(CREATED_AT_KEY, -1L);
+
+  private final EnumProperty<StorageOrdinalStatus> statusProp =
+      new EnumProperty<>(STATUS_KEY, StorageOrdinalStatus.class, StorageOrdinalStatus.PENDING);
+
+  private final LongProperty transitionedAtProp = new LongProperty(STATUS_TRANSITIONED_AT_KEY, -1L);
+
+  private final StringProperty issuedByStrategyProp =
+      new StringProperty(ISSUED_BY_STRATEGY_KEY, "");
+
+  private final StringProperty issuedByStrategyScopeProp =
+      new StringProperty(ISSUED_BY_STRATEGY_SCOPE_KEY, "");
+
+  private final StringProperty closedByStrategyProp =
+      new StringProperty(CLOSED_BY_STRATEGY_KEY, "");
+
+  private final StringProperty tenantIdProp =
+      new StringProperty(TENANT_ID_KEY, TenantOwned.DEFAULT_TENANT_IDENTIFIER);
+
+  public StorageOrdinalRecord() {
+    super(8);
+    declareProperty(storageOrdinalProp)
+        .declareProperty(createdAtProp)
+        .declareProperty(statusProp)
+        .declareProperty(transitionedAtProp)
+        .declareProperty(issuedByStrategyProp)
+        .declareProperty(issuedByStrategyScopeProp)
+        .declareProperty(closedByStrategyProp)
+        .declareProperty(tenantIdProp);
+  }
+
+  @Override
+  public int getStorageOrdinal() {
+    return storageOrdinalProp.getValue();
+  }
+
+  public StorageOrdinalRecord setStorageOrdinal(final int storageOrdinal) {
+    storageOrdinalProp.setValue(storageOrdinal);
+    return this;
+  }
+
+  @Override
+  public long getCreatedAt() {
+    return createdAtProp.getValue();
+  }
+
+  public StorageOrdinalRecord setCreatedAt(final long createdAt) {
+    createdAtProp.setValue(createdAt);
+    return this;
+  }
+
+  @Override
+  public StorageOrdinalStatus getStatus() {
+    return statusProp.getValue();
+  }
+
+  public StorageOrdinalRecord setStatus(final StorageOrdinalStatus status) {
+    statusProp.setValue(status);
+    return this;
+  }
+
+  @Override
+  public long getTransitionedAt() {
+    return transitionedAtProp.getValue();
+  }
+
+  public StorageOrdinalRecord setTransitionedAt(final long statusTransitionedAt) {
+    transitionedAtProp.setValue(statusTransitionedAt);
+    return this;
+  }
+
+  @Override
+  public String getIssuedByStrategy() {
+    return bufferAsString(issuedByStrategyProp.getValue());
+  }
+
+  public StorageOrdinalRecord setIssuedByStrategy(final String issuedByStrategy) {
+    issuedByStrategyProp.setValue(issuedByStrategy);
+    return this;
+  }
+
+  @Override
+  public String getIssuedByStrategyScope() {
+    return bufferAsString(issuedByStrategyScopeProp.getValue());
+  }
+
+  public StorageOrdinalRecord setIssuedByStrategyScope(final String issuedByStrategyScope) {
+    issuedByStrategyScopeProp.setValue(issuedByStrategyScope);
+    return this;
+  }
+
+  @Override
+  public String getClosedByStrategy() {
+    return bufferAsString(closedByStrategyProp.getValue());
+  }
+
+  public StorageOrdinalRecord setClosedByStrategy(final String closedByStrategy) {
+    closedByStrategyProp.setValue(closedByStrategy);
+    return this;
+  }
+
+  @Override
+  public String getTenantId() {
+    return bufferAsString(tenantIdProp.getValue());
+  }
+
+  public StorageOrdinalRecord setTenantId(final String tenantId) {
+    tenantIdProp.setValue(tenantId);
+    return this;
+  }
+}
