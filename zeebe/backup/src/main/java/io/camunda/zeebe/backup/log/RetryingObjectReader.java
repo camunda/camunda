@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.backup.log;
 
+import io.camunda.zeebe.backup.api.ForwardingObjectStore;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.StoredObject;
 import io.camunda.zeebe.backup.segment.BackupSegment;
@@ -102,6 +103,25 @@ final class RetryingObjectReader {
 
   Optional<byte[]> get(final String key) {
     return retrying("read " + key, () -> store.get(key));
+  }
+
+  /**
+   * Returns a view of the store whose {@code list} and {@code get} calls retry transient failures,
+   * so callers parsing what they read do not retry parsing failures along with them.
+   */
+  ObjectStore retryingListAndGet() {
+    return new ForwardingObjectStore(store) {
+      @Override
+      public List<StoredObject> list(
+          final String prefix, final @Nullable String startAfter, final int limit) {
+        return RetryingObjectReader.this.list(prefix, startAfter, limit);
+      }
+
+      @Override
+      public Optional<byte[]> get(final String key) {
+        return RetryingObjectReader.this.get(key);
+      }
+    };
   }
 
   boolean exists(final String key) {

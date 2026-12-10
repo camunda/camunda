@@ -25,6 +25,7 @@ import io.camunda.zeebe.backup.segment.LogId;
 import io.camunda.zeebe.backup.segment.SnapshotManifest;
 import io.camunda.zeebe.backup.upload.SnapshotArchive;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -93,7 +94,7 @@ public final class BackupLogView {
       throw new IllegalArgumentException("Expected a positive page size, but got " + listPageSize);
     }
     reader = new RetryingObjectReader(objectStore, footerExecutor, sleeper);
-    snapshotArchive = new SnapshotArchive(objectStore);
+    snapshotArchive = new SnapshotArchive(reader.retryingListAndGet());
     this.listPageSize = listPageSize;
   }
 
@@ -151,19 +152,25 @@ public final class BackupLogView {
    * snapshot's processed, last follow-up event, and maximum exported positions must not exceed the
    * fork position of any later stretch: a snapshot taken before a fork index may still hold state
    * from records the fork abandoned.
+   *
+   * @throws BackupLogException if the store keeps failing, or a snapshot manifest is corrupt
    */
   public Optional<SnapshotManifest> selectSnapshot(
       final LogId logId, final UUID historyId, final long checkpointPosition) {
     final Map<UUID, HistoryManifest> manifests = new HashMap<>();
     final var lineage = resolveLineage(logId, historyId, Long.MAX_VALUE, manifests::put);
-    return reader.retrying(
-        "list the archived snapshots of partition " + logId.partitionId(),
-        () ->
-            snapshotArchive.newestComplete(
-                logId,
-                manifest ->
-                    manifest.isBefore(checkpointPosition)
-                        && isOnLineage(manifest, lineage, manifests)));
+    try {
+      return snapshotArchive.newestComplete(
+          logId,
+          manifest ->
+              manifest.isBefore(checkpointPosition) && isOnLineage(manifest, lineage, manifests));
+    } catch (final UncheckedIOException e) {
+      // the archive's store retries listing and reading, so only parsing a manifest can fail here
+      throw new BackupLogException(
+          "Cannot select a snapshot of partition %d: %s"
+              .formatted(logId.partitionId(), e.getMessage()),
+          e);
+    }
   }
 
   /**

@@ -41,6 +41,7 @@ import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
 import java.net.SocketTimeoutException;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -254,6 +255,32 @@ final class BackupLogViewTest {
 
       // then
       assertThat(selected).map(SnapshotManifest::snapshotId).contains("10-1-10-10");
+    }
+
+    @Test
+    void shouldReportCorruptSnapshotManifestOnceWithoutRetrying() {
+      // given
+      putRoot(memory, H0);
+      final var manifestKey = LOG_ID.snapshotManifestKey("10-1-10-10");
+      memory.put(manifestKey, "{not json".getBytes(StandardCharsets.UTF_8));
+      final var manifestReads = new AtomicInteger();
+      final var countingStore =
+          new ForwardingObjectStore(store) {
+            @Override
+            public Optional<byte[]> get(final String key) {
+              if (key.equals(manifestKey)) {
+                manifestReads.incrementAndGet();
+              }
+              return super.get(key);
+            }
+          };
+
+      // when / then
+      assertThatThrownBy(() -> view(countingStore, 1_000).selectSnapshot(LOG_ID, H0, 20))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining(manifestKey);
+      assertThat(manifestReads).hasValue(1);
+      assertThat(sleeps).isEmpty();
     }
   }
 
