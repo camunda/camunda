@@ -382,6 +382,36 @@ public class ExporterEnableTest {
   }
 
   @Test
+  public void shouldSettleARepeatedEnableWhenTheDirectorClosesWhileTheTargetIsUnreachable() {
+    // given - an exporter whose target is unreachable for good, enabled twice, so the second
+    // enable awaits the pending open of the first
+    rule.startExporterDirector(exporterDescriptors);
+    final var descriptor = createExporter(EXPORTER_ID_2, Collections.singletonMap("x", 1));
+    final var exporter = exporters.get(EXPORTER_ID_2);
+    doThrow(new RuntimeException("open failed")).when(exporter).open(any());
+    final var first =
+        rule.getDirector()
+            .enableExporter(EXPORTER_ID_2, new ExporterInitializationInfo(1, null), descriptor);
+    Awaitility.await().untilAsserted(() -> verify(exporter, times(1)).open(any()));
+    final var second =
+        rule.getDirector()
+            .enableExporter(EXPORTER_ID_2, new ExporterInitializationInfo(2, null), descriptor);
+
+    // when - the director closes while the open is backing off; the close is queued after the
+    // second enable, so that enable is already awaiting the pending open
+    rule.getDirector().stopAsync().join();
+
+    // then - closing settles the pending open, and with it the enable that awaits it
+    Awaitility.await()
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(
+            () -> {
+              assertThat(first).isDone();
+              assertThat(second).isDone();
+            });
+  }
+
+  @Test
   public void shouldAwaitThePendingOpenOnRepeatedEnableInsteadOfCompletingEarly() {
     // given - an exporter whose target is unreachable, so enabling it starts a pending open
     rule.startExporterDirector(exporterDescriptors);
