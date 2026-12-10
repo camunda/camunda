@@ -90,6 +90,7 @@ public class RoleAdminService {
   public void addMember(final String roleId, final RoleMemberDto member) {
     getRole(roleId);
     requireValidMember(member);
+    validation.requireMemberExists(member.memberType(), member.memberId());
     roleRepository.addMember(roleId, member);
   }
 

@@ -106,6 +106,23 @@ public class AccessStoreValidation {
     }
   }
 
+  /**
+   * Rejects a member that is not in the store as not found, as the Orchestration Cluster does when
+   * an entity is added to a role or group. Users and clients live in the identity provider, so they
+   * are not checked.
+   */
+  public void requireMemberExists(final EntityType memberType, final String memberId) {
+    final boolean exists =
+        switch (memberType) {
+          case GROUP -> groupExists(memberId);
+          case MAPPING_RULE -> mappingRuleRepository.get(memberId).isPresent();
+          default -> true;
+        };
+    if (!exists) {
+      throw new NotFoundException(memberType + " '" + memberId + "' does not exist");
+    }
+  }
+
   // with a groups claim, groups come from the token and are not stored
   private boolean groupExists(final String groupId) {
     return securityProperties.getAuthentication().getOidc().isGroupsClaimConfigured()
