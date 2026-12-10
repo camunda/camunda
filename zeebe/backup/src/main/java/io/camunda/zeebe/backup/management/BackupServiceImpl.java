@@ -948,13 +948,13 @@ final class BackupServiceImpl {
   }
 
   /**
-   * Writes {@code snapshot}, committed by the stream processor, unless a newer one was recorded,
-   * which is then written instead; see {@link BackupMetadataSyncer#store}.
+   * Writes {@code snapshot}, committed by the stream processor, in the background, unless a newer
+   * one was recorded, which is then written instead; see {@link
+   * BackupMetadataSyncer#storeInBackground}.
    */
-  ActorFuture<Collection<BackupRangeStatus>> syncMetadata(
-      final BackupMetadataSnapshot snapshot, final ConcurrencyControl executor) {
+  void syncMetadata(final BackupMetadataSnapshot snapshot) {
     LOG.atDebug().setMessage("Syncing backup metadata").log();
-    return rangeStatusesOnceWritten(metadataSyncer.store(snapshot), executor);
+    metadataSyncer.storeInBackground(snapshot);
   }
 
   void recordMetadata(final BackupMetadataSnapshot snapshot) {

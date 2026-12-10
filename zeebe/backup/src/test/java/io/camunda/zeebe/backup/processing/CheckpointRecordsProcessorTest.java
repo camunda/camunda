@@ -18,7 +18,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 import io.camunda.zeebe.backup.api.BackupManager;
 import io.camunda.zeebe.backup.api.BackupMetadataSnapshot;
@@ -45,7 +44,6 @@ import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.intent.management.CheckpointIntent;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
-import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.stream.api.PostCommitTask;
 import io.camunda.zeebe.stream.api.ProcessingResultBuilder;
 import io.camunda.zeebe.stream.api.ReadonlyStreamProcessorContext;
@@ -1200,9 +1198,6 @@ final class CheckpointRecordsProcessorTest {
   @Test
   void shouldScheduleSyncPostCommitTaskOnConfirmBackup() {
     // given — a processor with a backup manager that supports sync
-    when(backupManager.syncMetadata(any(BackupMetadataSnapshot.class)))
-        .thenReturn(CompletableActorFuture.completed(null));
-
     final var context = createContext(executor, zeebedb);
     final var syncProcessor =
         new CheckpointRecordsProcessor(backupManager, context.getMeterRegistry(), true);
@@ -1554,9 +1549,6 @@ final class CheckpointRecordsProcessorTest {
   @Test
   void shouldScheduleSyncPostCommitTaskOnClearState() {
     // given — a processor with a backup manager
-    when(backupManager.syncMetadata(any(BackupMetadataSnapshot.class)))
-        .thenReturn(CompletableActorFuture.completed(null));
-
     final var value = new CheckpointRecord();
     final var record =
         new MockTypedCheckpointRecord(
