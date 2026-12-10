@@ -16,9 +16,10 @@ public class CheckpointBackupConfirmedApplier {
 
   /**
    * Event record version at which {@link CheckpointRecord#getContiguousWithBackupPosition()} is
-   * honored to extend a continuous backup range even when {@code firstLogPosition} reflects a newer
-   * standalone snapshot boundary. Older v1 events keep legacy boundary-only range semantics for
-   * deterministic replay.
+   * honored: to extend a continuous backup range even when {@code firstLogPosition} reflects a
+   * newer standalone snapshot boundary, and to start a new range when it is {@link
+   * CheckpointRecord#NOT_CONTIGUOUS} even when {@code firstLogPosition} is adjacent. Older v1
+   * events keep legacy boundary-only range semantics for deterministic replay.
    */
   public static final int CONTIGUOUS_RECORD_VERSION = 2;
 
@@ -48,13 +49,14 @@ public class CheckpointBackupConfirmedApplier {
     // Read pre-update state for contiguity check
     final var latestBackupId = checkpointState.getLatestBackupId();
     final var latestBackupPosition = checkpointState.getLatestBackupPosition();
-    final boolean explicitContiguous =
-        isVerifiedContiguousWithLatestBackup(
+    final var continuity =
+        continuityWithLatestBackup(
             checkpointRecord, recordVersion, latestBackupId, latestBackupPosition);
+    final boolean explicitContiguous = continuity == Continuity.VERIFIED_CONTIGUOUS;
 
     if (trackBackupMetadata) {
       updateRangeState(
-          latestBackupId, firstLogPosition, latestBackupPosition, checkpointId, explicitContiguous);
+          latestBackupId, firstLogPosition, latestBackupPosition, checkpointId, continuity);
     }
 
     // Update the existing checkpoint state (2-entry DEFAULT CF)
@@ -76,18 +78,25 @@ public class CheckpointBackupConfirmedApplier {
   /**
    * Explicit continuity only holds for the predecessor it was verified against. If that backup was
    * deleted after verification, the latest backup rolled back to an older one whose continuity with
-   * this backup was never checked, so the legacy boundary check applies instead.
+   * this backup was never checked, so the legacy boundary check applies instead. A verified gap
+   * after the predecessor is also a gap after any older backup, so it holds regardless.
    */
-  private static boolean isVerifiedContiguousWithLatestBackup(
+  private static Continuity continuityWithLatestBackup(
       final CheckpointRecord checkpointRecord,
       final int recordVersion,
       final long latestBackupId,
       final long latestBackupPosition) {
+    if (recordVersion < CONTIGUOUS_RECORD_VERSION
+        || latestBackupId == CheckpointState.NO_CHECKPOINT) {
+      return Continuity.UNVERIFIED;
+    }
     final long verifiedPosition = checkpointRecord.getContiguousWithBackupPosition();
-    return recordVersion >= CONTIGUOUS_RECORD_VERSION
-        && latestBackupId != CheckpointState.NO_CHECKPOINT
-        && verifiedPosition > 0
-        && verifiedPosition == latestBackupPosition;
+    if (verifiedPosition == CheckpointRecord.NOT_CONTIGUOUS) {
+      return Continuity.VERIFIED_NOT_CONTIGUOUS;
+    }
+    return verifiedPosition > 0 && verifiedPosition == latestBackupPosition
+        ? Continuity.VERIFIED_CONTIGUOUS
+        : Continuity.UNVERIFIED;
   }
 
   private void updateRangeState(
@@ -95,10 +104,15 @@ public class CheckpointBackupConfirmedApplier {
       final long firstLogPosition,
       final long latestBackupPosition,
       final long checkpointId,
-      final boolean explicitContiguous) {
+      final Continuity continuity) {
+    final boolean contiguous =
+        switch (continuity) {
+          case VERIFIED_CONTIGUOUS -> true;
+          case VERIFIED_NOT_CONTIGUOUS -> false;
+          case UNVERIFIED -> firstLogPosition <= latestBackupPosition + 1;
+        };
     // Update range state: extend existing range or start a new one
-    if (latestBackupId != CheckpointState.NO_CHECKPOINT
-        && (explicitContiguous || firstLogPosition <= latestBackupPosition + 1)) {
+    if (latestBackupId != CheckpointState.NO_CHECKPOINT && contiguous) {
       // Contiguous with previous backup — find and extend the range that contains the latest
       // backup
       final var existingRange = backupRangeState.findRangeContaining(latestBackupId);
@@ -111,5 +125,16 @@ public class CheckpointBackupConfirmedApplier {
     } else {
       backupRangeState.startNewRange(checkpointId);
     }
+  }
+
+  /** Whether a confirmed backup continues the latest backup, as recorded in its event. */
+  private enum Continuity {
+    VERIFIED_CONTIGUOUS,
+    VERIFIED_NOT_CONTIGUOUS,
+    /**
+     * Not recorded for the latest backup, so it is derived from {@code firstLogPosition} as for
+     * legacy backups.
+     */
+    UNVERIFIED
   }
 }

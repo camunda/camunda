@@ -642,16 +642,43 @@ final class CheckpointRecordsProcessorTest {
     }
   }
 
-  @ParameterizedTest
-  @ValueSource(longs = {-1L, 0L})
-  void shouldWriteContiguousConfirmationWithoutVerifiedContinuityAsRecordVersionOne(
-      final long contiguousWithBackupPosition) {
-    // given - a confirmation that is contiguous by its first log position only, as every backup
-    // taken without streaming is
+  @Test
+  void shouldProcessAndReplayVerifiedGapAsRecordVersionTwo() throws Exception {
+    // given - a confirmation whose first log position is adjacent to the latest backup, but whose
+    // log was verified to miss entries after it
     givenLatestBackupWithRange(state, backupRangeState, 5, 50);
     final var command =
         confirmBackupCommand(10, 100, 51)
-            .setContiguousWithBackupPosition(contiguousWithBackupPosition);
+            .setContiguousWithBackupPosition(CheckpointRecord.NOT_CONTIGUOUS);
+
+    // when
+    processor.process(
+        new MockTypedCheckpointRecord(
+            100, 0, CheckpointIntent.CONFIRM_BACKUP, RecordType.COMMAND, command),
+        resultBuilder);
+
+    // then - the leader writes a version 2 event and starts a new range
+    final var event = confirmedBackupEvent();
+    assertThat(event.recordVersion())
+        .isEqualTo(CheckpointBackupConfirmedApplier.CONTIGUOUS_RECORD_VERSION);
+    assertThat(backupRangeState.getAllRanges())
+        .containsExactly(new BackupRange(5, 5), new BackupRange(10, 10));
+
+    // then - a follower replaying the written event reaches the same ranges
+    try (final var follower = Follower.open(database.resolve("follower"))) {
+      givenLatestBackupWithRange(follower.state(), follower.ranges(), 5, 50);
+      follower.replay(event, 101, 100);
+      assertThat(follower.ranges().getAllRanges())
+          .containsExactly(new BackupRange(5, 5), new BackupRange(10, 10));
+    }
+  }
+
+  @Test
+  void shouldWriteContiguousConfirmationWithoutVerifiedContinuityAsRecordVersionOne() {
+    // given - a confirmation that is contiguous by its first log position only, as every backup
+    // taken without streaming is
+    givenLatestBackupWithRange(state, backupRangeState, 5, 50);
+    final var command = confirmBackupCommand(10, 100, 51);
 
     // when
     processor.process(
