@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="generator" content="Docusaurus v3.10.2">
 <title data-rh="true">The exporter tracks storage ordinal lifecycles and deletes finished ordinals&#x27; indices | Camunda Platform</title><meta data-rh="true" name="viewport" content="width=device-width,initial-scale=1"><meta data-rh="true" name="twitter:card" content="summary_large_image"><meta data-rh="true" property="og:url" content="https://camunda.github.io/camunda/pr-preview/pr-72015/adr/storage/storage-ordinal-lifecycle-tracking/"><meta data-rh="true" property="og:locale" content="en"><meta data-rh="true" name="docusaurus_locale" content="en"><meta data-rh="true" name="docsearch:language" content="en"><meta data-rh="true" name="docusaurus_version" content="current"><meta data-rh="true" name="docusaurus_tag" content="docs-adr-current"><meta data-rh="true" name="docsearch:version" content="current"><meta data-rh="true" name="docsearch:docusaurus_tag" content="docs-adr-current"><meta data-rh="true" property="og:title" content="The exporter tracks storage ordinal lifecycles and deletes finished ordinals&#x27; indices | Camunda Platform"><meta data-rh="true" name="description" content="DRI: Data Layer team"><meta data-rh="true" property="og:description" content="DRI: Data Layer team"><link data-rh="true" rel="icon" href="/camunda/pr-preview/pr-72015/img/black-C.png"><link data-rh="true" rel="canonical" href="https://camunda.github.io/camunda/pr-preview/pr-72015/adr/storage/storage-ordinal-lifecycle-tracking/"><link data-rh="true" rel="alternate" href="https://camunda.github.io/camunda/pr-preview/pr-72015/adr/storage/storage-ordinal-lifecycle-tracking/" hreflang="en"><link data-rh="true" rel="alternate" href="https://camunda.github.io/camunda/pr-preview/pr-72015/adr/storage/storage-ordinal-lifecycle-tracking/" hreflang="x-default"><link rel="stylesheet" href="/camunda/pr-preview/pr-72015/assets/css/styles.44533d03.css">
-<script src="/camunda/pr-preview/pr-72015/assets/js/runtime~main.27424c66.js" defer="defer"></script>
-<script src="/camunda/pr-preview/pr-72015/assets/js/main.fa2dd735.js" defer="defer"></script>
+<script src="/camunda/pr-preview/pr-72015/assets/js/runtime~main.205f5dbe.js" defer="defer"></script>
+<script src="/camunda/pr-preview/pr-72015/assets/js/main.465ea6ed.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -32,30 +32,43 @@ each ordinal is in its lifecycle, with updates that stay correct under exporter 
 changes, lagging exporters on other partitions, and restore from backup. This applies to
 Elasticsearch and OpenSearch only.</p>
 <h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="decision">Decision<a href="#decision" class="hash-link" aria-label="Direct link to Decision" title="Direct link to Decision" translate="no">​</a></h2>
-<p><strong>D1. Each ordinal&#x27;s lifecycle is one document in a dedicated index per physical tenant.</strong>
-The document is keyed by the ordinal and records its state (<code>ACTIVE</code>, <code>DELETE_PENDING</code>,
-<code>DELETING</code>, <code>DELETED</code>), <code>finishedAt</code> and <code>deleteAfter</code>. The index is a plain index under the
+<p><strong>D1. Each ordinal&#x27;s lifecycle is one document in a dedicated index per physical tenant, with a
+timestamp for every transition.</strong>
+The document is keyed by the ordinal and records its current state (<code>ACTIVE</code>, <code>FINISHED</code>,
+<code>DELETE_PENDING</code>, <code>DELETING</code>, <code>DELETED</code>). Every transition also sets a timestamp field named
+after the state it enters, for example <code>finishedAt</code>, <code>deletePendingAt</code>, <code>deletingAt</code> and
+<code>deletedAt</code>, so the document keeps the history of when each transition happened rather than only
+the latest one. A timestamp is written once, together with its transition, and never changed; a
+state that is skipped has none. Transitions driven by an engine record take that record&#x27;s
+timestamp, so replay produces the same values; transitions the exporter makes itself, such as
+claiming an ordinal for deletion, take the exporter&#x27;s clock. The index is a plain index under the
 tenant&#x27;s prefix; it is never ordinal-suffixed and never archived. Physical tenants never share
 indices, so no tenant dimension is needed in the key.</p>
 <p><strong>D2. The engine owns the lifecycle; the exporter only records it.</strong>
-A single cluster-wide engine record declaring an ordinal finished moves it to
-<code>DELETE_PENDING</code>. The engine tracks partitions; the exporter neither tracks per-partition
-state nor infers completion itself.</p>
+Two cluster-wide engine records drive it (names to be confirmed). &quot;Ordinal finished&quot; moves the
+ordinal to <code>FINISHED</code>; this is mainly informational, but lets readers see which ordinals are closed.
+&quot;Ordinal retention elapsed&quot; follows once the retention period has passed and moves it to
+<code>DELETE_PENDING</code>. We assume the engine sends each record only after every relevant partition has
+confirmed it, so the exporter neither tracks per-partition state, infers completion, nor calculates
+retention itself. That confirmation covers the engine&#x27;s processing, not exporting; exporter lag is
+left to D5.</p>
 <p><strong>D3. Only partition 1&#x27;s exporter writes, using forward-only transitions under optimistic
 concurrency.</strong>
-Every write is a transition from one state to a later one, conditioned on <code>if_seq_no</code> /
-<code>if_primary_term</code>. On conflict the writer re-reads; a transition that is already applied is a
-no-op. This keeps writes correct under replay and during leader-change overlap. The write
-completes before the triggering record&#x27;s position is acknowledged, so a crash cannot lose it.</p>
-<p><strong>D4. Retention is per physical tenant, reusing the archiver&#x27;s history retention, measured from
-the engine&#x27;s <code>finishedAt</code> timestamp.</strong>
-Engine timestamps keep <code>deleteAfter</code> deterministic under replay, independent of broker clocks.</p>
+Every write is a transition from one state to a later one, setting the new state and its timestamp
+together, conditioned on <code>if_seq_no</code> / <code>if_primary_term</code>. On conflict the writer re-reads; a
+transition that is already applied is a no-op, so replay never moves a timestamp. This keeps writes
+correct under replay and during leader-change overlap. The write completes before the triggering
+record&#x27;s position is acknowledged, so a crash cannot lose it.</p>
+<p><strong>D4. The engine times retention; the exporter never calculates a deletion time.</strong>
+The engine uses the existing history retention settings, the same ones the archiver uses. An
+ordinal becomes eligible for deletion only on the &quot;ordinal retention elapsed&quot; record, so deletion
+timing is deterministic under replay and independent of the exporter&#x27;s clock.</p>
 <p><strong>D5. Deletion is a partition-1 background job guarded by the data itself.</strong>
-The job claims an eligible ordinal by moving it to <code>DELETING</code>, then verifies that the ordinal&#x27;s
-indices contain no unfinished root entity (one not yet completed, cancelled or failed) for any
-ordinal-controlled root type — process instances in list-view, batch operations, and any root
-type added later, each of which must declare this check. Because each partition exports its log
-in order, a root entity stored as finished implies its earlier records on that partition were
+The job claims a <code>DELETE_PENDING</code> ordinal by moving it to <code>DELETING</code>, then verifies that the
+ordinal&#x27;s indices contain no unfinished root entity (one not yet completed, cancelled or failed)
+for any ordinal-controlled root type — process instances in list-view, batch operations, and any
+root type added later, each of which must declare this check. Because each partition exports its
+log in order, a root entity stored as finished implies its earlier records on that partition were
 stored in the same flush or before it, so the check also holds back deletion while an exporter
 lags. The exception is a flush that partly failed: bulk items succeed independently and the
 exporter writes entities in first-insertion order, so the finished root can be stored while an
@@ -72,27 +85,34 @@ re-apply D3, and an interrupted deletion resumes under D5.</p>
 <h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="alternatives-considered">Alternatives considered<a href="#alternatives-considered" class="hash-link" aria-label="Direct link to Alternatives considered" title="Direct link to Alternatives considered" translate="no">​</a></h2>
 <ul>
 <li class=""><strong>Per-partition export acknowledgements.</strong> Each partition&#x27;s exporter confirms it has exported
-an ordinal, via engine drain markers or an export-position watermark. Rejected: the
-expected partition set must be captured consistently with dynamic partition scaling, adding
-engine protocol, while D5&#x27;s data check gives the same protection except for an exporter that
-lags, or keeps failing a flush, beyond the retention period. A persistence barrier before
-deletion would need the same per-partition tracking.</li>
+an ordinal, via engine drain markers or an export-position watermark, on top of the engine&#x27;s
+processing confirmation in D2. Rejected: it adds engine protocol that must stay consistent
+with dynamic partition scaling, while D5&#x27;s data check gives the same protection except for
+an exporter that lags, or keeps failing a flush, beyond the retention period. A persistence
+barrier before deletion would need the same per-partition tracking.</li>
+<li class=""><strong>The exporter calculates <code>deleteAfter</code> from <code>finishedAt</code>.</strong> Rejected: it splits lifecycle
+decisions between the engine and the exporter, where one owner keeps them, and the
+retention they depend on, in one place.</li>
 <li class=""><strong>Preventing index recreation at write time.</strong> An exporter write guard backed by a
 deleted-ordinal cache, tombstone aliases, or explicit index creation instead of templates.
 Rejected for now as more machinery than the orphan sweep in D5 requires.</li>
 </ul>
 <h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="consequences">Consequences<a href="#consequences" class="hash-link" aria-label="Direct link to Consequences" title="Direct link to Consequences" translate="no">​</a></h2>
 <ul>
-<li class="">The engine must provide a cluster-wide &quot;ordinal finished&quot; record and guarantee that no
-records for an ordinal are written after it; the exporter&#x27;s correctness depends on this
+<li class="">The engine must provide the &quot;ordinal finished&quot; and &quot;ordinal retention elapsed&quot; records, send
+them only after every relevant partition has confirmed, and guarantee that no records for an
+ordinal are written after &quot;ordinal finished&quot;; the exporter&#x27;s correctness depends on this
 contract.</li>
 <li class="">Root types written directly as finished, such as standalone decision instances, give the D5
-check nothing to observe, so for them retention alone covers exporter lag.</li>
+check nothing to observe, so for them the engine&#x27;s retention delay alone covers exporter lag.</li>
 <li class="">An exporter that lags, or keeps failing a flush, for longer than the retention period can
 still cause premature deletion or short-lived recreated indices; this is accepted as it is
 already a broker-level incident (the log cannot be compacted).</li>
 <li class="">Late writes to a deleted ordinal briefly recreate partial &quot;ghost&quot; documents until the next
 sweep. A cached write guard can be added later if this shows up in practice.</li>
+<li class="">Every new state needs its own timestamp field, and so a mapping change for the ordinal-state
+index. In return each document shows when every transition happened, which helps diagnose a
+slow or stuck deletion.</li>
 <li class="">Every new ordinal-controlled root type must register its unfinished-entity check with the
 deletion job.</li>
 <li class="">Leaking is the failure mode: a lost or stuck transition delays deletion and never deletes
