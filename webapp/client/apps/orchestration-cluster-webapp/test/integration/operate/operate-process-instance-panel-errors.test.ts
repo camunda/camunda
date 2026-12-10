@@ -42,6 +42,11 @@ function isIncidentsListRequest(request: Request) {
 }
 
 test.describe('Operate Process Instance DS preview panel errors', () => {
+	test.skip(
+		({enableOperateDesignSystem}) => !enableOperateDesignSystem,
+		'Carbon panels only show a refresh hint on failure; the per-panel Try again retry is DS-only',
+	);
+
 	test('should recover the diagram panel when retrying after a failed load', async ({
 		expectAfterRetries,
 		network,
@@ -110,8 +115,9 @@ test.describe('Operate Process Instance DS preview panel errors', () => {
 		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
 		await expect(operatePreviewProcessInstancePage.incidentsTab).toBeVisible();
 		await operatePreviewProcessInstancePage.incidentsTab.click();
-		await expect(operatePreviewProcessInstancePage.incidentsTab).toHaveAttribute('aria-selected', 'true');
+		await operatePreviewProcessInstancePage.expectTabSelected('Incidents');
 		await expectAfterRetries(operatePreviewProcessInstancePage.incidentsList.getByText("Couldn't fetch data"));
+		await page.clock.pauseAt(new Date());
 		const retryButton = operatePreviewProcessInstancePage.incidentsList.getByRole('button', {name: 'Try again'});
 		const retryRequest = page.waitForRequest(isIncidentsListRequest);
 		network.use(mockQueryProcessInstanceIncidentsEndpoint({successResponse: incidents}));

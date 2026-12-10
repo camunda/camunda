@@ -107,7 +107,7 @@ test.describe('Instance history', () => {
 			'true',
 		);
 
-		await operatePreviewProcessInstancePage.historyItem('My Process').click();
+		await operatePreviewProcessInstancePage.historyRootItem('My Process').click();
 
 		await expect(page).toHaveURL(`/operate/processes/${instance.processInstanceKey}/variables?tenantId=tenant-a`);
 	});
