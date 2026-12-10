@@ -493,10 +493,7 @@ public class RestorePointResolver {
       @Nullable final Long exportedPosition,
       @Nullable final UploadedLogTail uploadedLogTail,
       @NonNull final BackupMetadata metadata) {
-    // An exported position of -1 means nothing has been exported yet, so the backup needs to
-    // start from position 1 (the first exportable log entry).
-    final Long effectiveExportedPosition =
-        exportedPosition != null && exportedPosition < 0 ? Long.valueOf(1L) : exportedPosition;
+    final Long effectiveExportedPosition = effectiveExportedPosition(exportedPosition);
     LOG.atDebug()
         .addKeyValue("partition", metadata.partitionId())
         .log(
@@ -523,31 +520,20 @@ public class RestorePointResolver {
                           : null;
                   final var effectiveEnd = effectiveRangeEnd(metadata, endInfo, rangeTail);
                   final var restoreStart =
-                      effectiveExportedPosition == null
-                          ? startInfo
-                          : firstBackupCoveringExportedPosition(
-                              metadata.checkpoints(),
-                              startInfo,
-                              endInfo,
-                              effectiveExportedPosition);
+                      restoreStart(
+                          metadata.checkpoints(),
+                          startInfo,
+                          endInfo,
+                          from,
+                          effectiveExportedPosition);
                   if (restoreStart == null) {
                     LOG.atInfo()
                         .addKeyValue("partition", metadata.partitionId())
                         .log(
-                            "Skipping range [{}, {}] because the first log position of each of its backups is after required exported position {}",
+                            "Skipping range [{}, {}] because none of its backups covers required exported position {}, or the first one that does is taken after requested time {}",
                             range.start(),
                             range.end(),
-                            effectiveExportedPosition);
-                    return;
-                  }
-                  if (from != null && restoreStart.checkpointTimestamp().isAfter(from)) {
-                    LOG.atInfo()
-                        .addKeyValue("partition", metadata.partitionId())
-                        .log(
-                            "Skipping range [{}, {}] because it is restored from {}, after requested time {}",
-                            range.start(),
-                            range.end(),
-                            restoreStart.checkpointTimestamp(),
+                            effectiveExportedPosition,
                             from);
                     return;
                   }
@@ -592,6 +578,74 @@ public class RestorePointResolver {
                   metadata.partitionId(), from, effectiveExportedPosition, metadata.ranges()));
     }
     return ranges;
+  }
+
+  /**
+   * Whether a restore could continue the partition's latest range past its last backup with the log
+   * uploaded after that backup: {@link #resolve} can start a restore from the range, and a marker
+   * follows its last backup before any other backup. Only then can that log change what the
+   * partition is restored to, so only then does it have to be read.
+   *
+   * @param from the lower time bound of the restore, if any
+   * @param exportedPosition the partition's exported position, if the restore keeps secondary
+   *     storage consistent
+   */
+  public static boolean mayContinueLatestRange(
+      @NonNull final BackupMetadata metadata,
+      @Nullable final Instant from,
+      @Nullable final Long exportedPosition) {
+    if (metadata.ranges().isEmpty()) {
+      return false;
+    }
+    final var latestRange = metadata.ranges().getLast();
+    final var start = findCheckpointInfo(metadata.checkpoints(), latestRange.start());
+    final var end = findCheckpointInfo(metadata.checkpoints(), latestRange.end());
+    if (start == null
+        || end == null
+        || restoreStart(
+                metadata.checkpoints(),
+                start,
+                end,
+                from,
+                effectiveExportedPosition(exportedPosition))
+            == null) {
+      return false;
+    }
+    return metadata.checkpoints().stream()
+        .filter(checkpoint -> checkpoint.checkpointId() > latestRange.end())
+        .findFirst()
+        .filter(next -> !next.checkpointType().shouldCreateBackup())
+        .isPresent();
+  }
+
+  /**
+   * The backup a restore starts the range from {@code start} to {@code end} from, or null if it
+   * cannot start one: the range's first backup whose log starts at or before the exported position,
+   * if it is taken at or before {@code from}.
+   */
+  private static @Nullable CheckpointEntry restoreStart(
+      @NonNull final List<CheckpointEntry> checkpoints,
+      @NonNull final CheckpointEntry start,
+      @NonNull final CheckpointEntry end,
+      @Nullable final Instant from,
+      @Nullable final Long effectiveExportedPosition) {
+    final var restoreStart =
+        effectiveExportedPosition == null
+            ? start
+            : firstBackupCoveringExportedPosition(
+                checkpoints, start, end, effectiveExportedPosition);
+    return restoreStart != null
+            && (from == null || !restoreStart.checkpointTimestamp().isAfter(from))
+        ? restoreStart
+        : null;
+  }
+
+  /**
+   * An exported position of -1 means nothing has been exported yet, so the backup needs to start
+   * from position 1 (the first exportable log entry).
+   */
+  private static @Nullable Long effectiveExportedPosition(@Nullable final Long exportedPosition) {
+    return exportedPosition != null && exportedPosition < 0 ? Long.valueOf(1L) : exportedPosition;
   }
 
   /**

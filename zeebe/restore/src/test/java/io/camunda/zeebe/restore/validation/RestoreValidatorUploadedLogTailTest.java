@@ -83,6 +83,9 @@ final class RestoreValidatorUploadedLogTailTest {
   private static final long BACKUP_POSITION = 100;
   private static final long MARKER_ID = 2;
   private static final long MARKER_POSITION = 150;
+  private static final Instant LATER_BACKUP_TIME = Instant.parse("2026-01-01T11:00:00Z");
+  private static final long LATER_BACKUP_ID = 3;
+  private static final long LATER_BACKUP_POSITION = 300;
 
   private final BackupStore backupStore = mock(BackupStore.class);
   private final InMemoryObjectStore objectStore = new InMemoryObjectStore();
@@ -216,40 +219,75 @@ final class RestoreValidatorUploadedLogTailTest {
   }
 
   @Test
-  void shouldNotReadTheUploadedLogForATimeRangeEndingBeforeTheTrailingMarker() {
-    // given - the uploaded log cannot be read
+  void shouldNotReadTheUploadedLogOfALatestRangeStartingAfterFrom() {
+    // given - the uploaded log cannot be read, and the latest range starts after `from`
     final var failingStore = failingObjectStore();
     when(backupStore.objectStore()).thenReturn(failingStore);
-    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    stubPartition(1, metadataWithLaterRange(1), streamingBackup(1));
+    stubBackup(1, LATER_BACKUP_ID, laterStreamingBackup());
     final var validator = new RestoreValidator(1, backupStore, null);
 
     // when
-    final var result =
-        validator.validate(timeRangeRequest(BACKUP_TIME.toString(), BACKUP_TIME.toString()));
+    final var result = validator.validate(timeRangeRequest(BACKUP_TIME.toString(), null));
 
-    // then
+    // then - the earlier range answers the request without the latest range's log
     assertRestoredTo(result, 1, BACKUP_POSITION);
   }
 
   @Test
-  void shouldNotReadTheUploadedLogForAnRdbmsRestoreEndingBeforeTheTrailingMarker() {
-    // given - the uploaded log cannot be read
+  void shouldNotReadTheUploadedLogOfALatestRangeStartingPastTheExportedPosition() {
+    // given - the uploaded log cannot be read, and the latest range starts past the exported
+    // position
     final var failingStore = failingObjectStore();
     when(backupStore.objectStore()).thenReturn(failingStore);
-    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    stubPartition(1, metadataWithLaterRange(1), streamingBackup(1));
+    stubBackup(1, LATER_BACKUP_ID, laterStreamingBackup());
     final var validator = new RestoreValidator(1, backupStore, partition -> BACKUP_POSITION - 20);
 
     // when
-    final var result =
-        validator.validate(
-            new RestoreRequest(
-                "default",
-                new TenantRestoreArguments(
-                    new RestoreParameters(List.of(), null, BACKUP_TIME.toString()), "rdbms", true),
-                false));
+    final var result = validator.validate(rdbmsRequest(null));
 
-    // then
+    // then - the earlier range answers the request without the latest range's log
     assertRestoredTo(result, 1, BACKUP_POSITION);
+  }
+
+  @Test
+  void shouldRestoreToTheMarkerThatEveryPartitionsExportedPositionReaches() throws IOException {
+    // given - partition 1 exported past the backup, partition 2 not; to is at the backup
+    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(2));
+    stubPartition(2, metadata(2, Optional.of(CLUSTER_ID)), streamingBackup(2));
+    uploadLog(1, HISTORY_ID, MARKER_POSITION);
+    uploadLog(2, HISTORY_ID, MARKER_POSITION);
+    final var validator =
+        new RestoreValidator(
+            2,
+            backupStore,
+            partition -> partition == 1 ? BACKUP_POSITION + 20 : BACKUP_POSITION - 20);
+
+    // when
+    final var result = validator.validate(rdbmsRequest(BACKUP_TIME.toString()));
+
+    // then - the backup is below partition 1's exported position, the marker reaches both
+    assertRestoredToMarker(result, 2);
+  }
+
+  @Test
+  void shouldRestoreToAMarkerTakenBeforeItsBackupWasConfirmed() throws IOException {
+    // given - the backup is stamped when confirmed, after the marker taken while it was uploaded
+    final var confirmedAt = Instant.parse("2026-01-01T10:00:10Z");
+    final var markerTakenAt = Instant.parse("2026-01-01T10:00:08Z");
+    stubPartition(
+        1,
+        metadata(1, Optional.of(CLUSTER_ID), confirmedAt, markerTakenAt),
+        streamingBackup(1, confirmedAt));
+    uploadLog(1, HISTORY_ID, MARKER_POSITION);
+    final var validator = new RestoreValidator(1, backupStore, partition -> BACKUP_POSITION - 20);
+
+    // when
+    final var result = validator.validate(rdbmsRequest(markerTakenAt.toString()));
+
+    // then - the marker is the checkpoint closest to `to`
+    assertRestoredToMarker(result, 1);
   }
 
   @Test
@@ -443,7 +481,14 @@ final class RestoreValidatorUploadedLogTailTest {
     return timeRangeRequest(BACKUP_TIME.toString(), MARKER_TIME.toString());
   }
 
-  private static RestoreRequest timeRangeRequest(final String from, final String to) {
+  private static RestoreRequest rdbmsRequest(final @Nullable String to) {
+    return new RestoreRequest(
+        "default",
+        new TenantRestoreArguments(new RestoreParameters(List.of(), null, to), "rdbms", true),
+        false);
+  }
+
+  private static RestoreRequest timeRangeRequest(final String from, final @Nullable String to) {
     return new RestoreRequest(
         "default",
         new TenantRestoreArguments(new RestoreParameters(List.of(), from, to), "none", true),
@@ -457,6 +502,14 @@ final class RestoreValidatorUploadedLogTailTest {
 
   private static BackupMetadata metadata(
       final int partitionId, final Optional<String> clusterId, final Instant markerTime) {
+    return metadata(partitionId, clusterId, BACKUP_TIME, markerTime);
+  }
+
+  private static BackupMetadata metadata(
+      final int partitionId,
+      final Optional<String> clusterId,
+      final Instant backupTime,
+      final Instant markerTime) {
     return new BackupMetadata(
         BackupMetadata.VERSION,
         partitionId,
@@ -465,7 +518,7 @@ final class RestoreValidatorUploadedLogTailTest {
             new CheckpointEntry(
                 BACKUP_ID,
                 BACKUP_POSITION,
-                BACKUP_TIME,
+                backupTime,
                 CheckpointType.SCHEDULED_BACKUP,
                 OptionalLong.of(1)),
             new CheckpointEntry(
@@ -479,14 +532,73 @@ final class RestoreValidatorUploadedLogTailTest {
         Optional.of(TENANT_ID));
   }
 
+  /**
+   * A backup and a marker after it in a range of their own, then a later backup that starts a new
+   * range, with a marker after it.
+   */
+  private static BackupMetadata metadataWithLaterRange(final int partitionId) {
+    return new BackupMetadata(
+        BackupMetadata.VERSION,
+        partitionId,
+        LATER_BACKUP_TIME,
+        List.of(
+            new CheckpointEntry(
+                BACKUP_ID,
+                BACKUP_POSITION,
+                BACKUP_TIME,
+                CheckpointType.SCHEDULED_BACKUP,
+                OptionalLong.of(1)),
+            new CheckpointEntry(
+                MARKER_ID,
+                MARKER_POSITION,
+                MARKER_TIME,
+                CheckpointType.MARKER,
+                OptionalLong.empty()),
+            new CheckpointEntry(
+                LATER_BACKUP_ID,
+                LATER_BACKUP_POSITION,
+                LATER_BACKUP_TIME,
+                CheckpointType.SCHEDULED_BACKUP,
+                OptionalLong.of(LATER_BACKUP_POSITION - 50)),
+            new CheckpointEntry(
+                LATER_BACKUP_ID + 1,
+                LATER_BACKUP_POSITION + 50,
+                LATER_BACKUP_TIME.plusSeconds(60),
+                CheckpointType.MARKER,
+                OptionalLong.empty())),
+        List.of(
+            new RangeEntry(BACKUP_ID, BACKUP_ID), new RangeEntry(LATER_BACKUP_ID, LATER_BACKUP_ID)),
+        Optional.of(CLUSTER_ID),
+        Optional.of(TENANT_ID));
+  }
+
   private static BackupDescriptor streamingBackup(final int partitionCount) {
+    return streamingBackup(partitionCount, BACKUP_TIME);
+  }
+
+  private static BackupDescriptor streamingBackup(
+      final int partitionCount, final Instant backupTime) {
     return new BackupDescriptorImpl(
         Optional.empty(),
         OptionalLong.of(1),
         BACKUP_POSITION,
         partitionCount,
         "8.11.0",
-        BACKUP_TIME,
+        backupTime,
+        CheckpointType.SCHEDULED_BACKUP,
+        Optional.of(HISTORY_ID),
+        Optional.of(CLUSTER_ID),
+        Optional.of(TENANT_ID));
+  }
+
+  private static BackupDescriptor laterStreamingBackup() {
+    return new BackupDescriptorImpl(
+        Optional.empty(),
+        OptionalLong.of(LATER_BACKUP_POSITION - 50),
+        LATER_BACKUP_POSITION,
+        1,
+        "8.11.0",
+        LATER_BACKUP_TIME,
         CheckpointType.SCHEDULED_BACKUP,
         Optional.of(HISTORY_ID),
         Optional.of(CLUSTER_ID),
@@ -508,25 +620,35 @@ final class RestoreValidatorUploadedLogTailTest {
       final int partitionId, final BackupMetadata metadata, final BackupDescriptor descriptor) {
     when(backupStore.loadBackupMetadata(partitionId))
         .thenReturn(CompletableFuture.completedFuture(Optional.of(serialize(metadata))));
+    stubBackup(partitionId, BACKUP_ID, descriptor);
+  }
+
+  private void stubBackup(
+      final int partitionId, final long backupId, final BackupDescriptor descriptor) {
     final var status =
         new BackupStatusImpl(
-            new BackupIdentifierImpl(1, partitionId, BACKUP_ID),
+            new BackupIdentifierImpl(1, partitionId, backupId),
             Optional.of(descriptor),
             BackupStatusCode.COMPLETED,
             Optional.empty(),
             Optional.empty(),
             Optional.empty());
-    when(backupStore.list(rangeEndWildcard(partitionId)))
+    when(backupStore.list(backupWildcard(partitionId, backupId)))
         .thenReturn(CompletableFuture.completedFuture(List.of(status)));
     when(backupStore.list(
             new BackupIdentifierWildcardImpl(
-                Optional.empty(), Optional.empty(), CheckpointPattern.of(BACKUP_ID))))
+                Optional.empty(), Optional.empty(), CheckpointPattern.of(backupId))))
         .thenReturn(CompletableFuture.completedFuture(List.of(status)));
   }
 
   private static BackupIdentifierWildcardImpl rangeEndWildcard(final int partitionId) {
+    return backupWildcard(partitionId, BACKUP_ID);
+  }
+
+  private static BackupIdentifierWildcardImpl backupWildcard(
+      final int partitionId, final long backupId) {
     return new BackupIdentifierWildcardImpl(
-        Optional.empty(), Optional.of(partitionId), CheckpointPattern.of(BACKUP_ID));
+        Optional.empty(), Optional.of(partitionId), CheckpointPattern.of(backupId));
   }
 
   /**
