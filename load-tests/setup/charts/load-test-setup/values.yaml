@@ -24,7 +24,7 @@ author: ""
 deadlineDate: ""
 
 # -- Required. The Kubernetes topology zone of all workloads, for example `europe-west1-b`.
-# All workloads run in one zone to decrease the cost. `newLoadTest.sh` sets the zone.
+# All workloads run in one zone to decrease the cost.
 topologyZone: ""
 
 # -- Internal URL of the Camunda management endpoint. Used by the
