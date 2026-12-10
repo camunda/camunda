@@ -416,6 +416,44 @@ class BackupReadRateLimiterTest {
   }
 
   @Test
+  void shouldNeitherTakeNorFreeASlotWhenInterruptedWhileWaitingToAcquire() throws Exception {
+    // given - the only slot is held by an open stream, so a direct acquire waits for it
+    final var limiter =
+        new BackupReadRateLimiter(MIB, 1, clock::nanos, clock::sleep, clock::schedule);
+    final var holder = limiter.wrap(new ByteArrayInputStream(new byte[1]));
+    final var failure = new CompletableFuture<Throwable>();
+    final var waiting =
+        new Thread(
+            () -> {
+              try {
+                limiter.acquire(MIB);
+                failure.complete(null);
+              } catch (final Throwable e) {
+                failure.complete(e);
+              }
+            });
+    waiting.start();
+    final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+    while (waiting.getState() != Thread.State.WAITING && System.nanoTime() < deadline) {
+      Thread.onSpinWait();
+    }
+    assertThat(waiting.getState()).isEqualTo(Thread.State.WAITING);
+
+    // when
+    waiting.interrupt();
+
+    // then - the acquire fails without taking the held slot or freeing an extra one
+    assertThat(failure)
+        .succeedsWithin(Duration.ofSeconds(30))
+        .isInstanceOf(InterruptedException.class);
+    final var next = CompletableFuture.supplyAsync(() -> wrapUnchecked(limiter));
+    assertThatThrownBy(() -> next.get(100, TimeUnit.MILLISECONDS))
+        .isInstanceOf(TimeoutException.class);
+    holder.close();
+    assertThat(next).succeedsWithin(Duration.ofSeconds(30));
+  }
+
+  @Test
   void shouldPreserveMaxReadPauseAcrossMixedDirectAndStreamReads() throws Exception {
     // given - at MIN_BYTES_PER_SECOND, maxOpenStreams == 1: each 64 KiB chunk costs MAX_READ_PAUSE
     final var limiter =

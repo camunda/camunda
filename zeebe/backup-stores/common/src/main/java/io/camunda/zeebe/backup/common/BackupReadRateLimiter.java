@@ -203,6 +203,8 @@ public final class BackupReadRateLimiter {
       return;
     }
     if (openStreams != null) {
+      // Outside the try: an acquire interrupted while waiting holds no slot, so it must not reach
+      // the finally block, which frees one.
       openStreams.acquire();
     }
     Reservation lastReservation = null;
