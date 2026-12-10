@@ -346,7 +346,7 @@ class UserTaskTransformerTest {
       final var userTask =
           transformUserTask(processWithUserTask(b -> b.zeebeDisplayName("ignored")));
 
-      assertThat(userTask).isNotNull();
+      assertThat(userTask.getJobWorkerProperties().getDisplayName()).isNull();
     }
   }
 
