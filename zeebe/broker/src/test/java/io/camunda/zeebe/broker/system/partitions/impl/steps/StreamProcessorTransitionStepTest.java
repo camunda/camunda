@@ -51,13 +51,12 @@ class StreamProcessorTransitionStepTest {
 
   private static final TestConcurrencyControl TEST_CONCURRENCY_CONTROL =
       new TestConcurrencyControl();
+  private static final VersionInfo RECORD_VERSION = new VersionInfo(8, 11, 0);
 
   TestPartitionTransitionContext transitionContext = new TestPartitionTransitionContext();
   final StreamProcessorBuilder streamProcessorBuilder = spy(StreamProcessorBuilder.class);
   final StreamProcessor streamProcessor = mock(StreamProcessor.class);
   final StreamProcessor streamProcessorFromPrevRole = mock(StreamProcessor.class);
-
-  private static final VersionInfo RECORD_VERSION = new VersionInfo(8, 11, 0);
 
   private final ClusterMembershipService membershipService = mock(ClusterMembershipService.class);
   private StreamProcessorTransitionStep step;
