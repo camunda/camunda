@@ -279,7 +279,8 @@ public final class BackupLogView {
           "Expected 1 <= fromIndex <= toIndex, but got [%d, %d]".formatted(fromIndex, toIndex));
     }
     final var listing =
-        new SegmentListing(reader, logId, historyId, fromIndex, listPageSize, InvalidSegments.SKIP);
+        new SegmentListing(
+            reader, logId, historyId, fromIndex, toIndex, listPageSize, InvalidSegments.SKIP);
     final List<UploadedSegment> segments = new ArrayList<>();
     for (long next = fromIndex; next <= toIndex; ) {
       if (!(listing.select(next, candidate -> opensAsProbed(logId, candidate))
@@ -539,12 +540,12 @@ public final class BackupLogView {
         if (nextIndex > lastIndex) {
           continue;
         }
-        var listing = newListing(stretch.historyId());
+        var listing = newListing(stretch.historyId(), lastIndex);
         while (nextIndex <= lastIndex && !targetReached) {
           switch (listing.select(nextIndex)) {
             case Selection.Found found -> {
               if (streamObject(stretch.historyId(), found.segment(), lastIndex)) {
-                listing = newListing(stretch.historyId());
+                listing = newListing(stretch.historyId(), lastIndex);
               }
             }
             case Selection.Missing missing ->
@@ -562,9 +563,9 @@ public final class BackupLogView {
       }
     }
 
-    private SegmentListing newListing(final UUID historyId) {
+    private SegmentListing newListing(final UUID historyId, final long lastIndex) {
       return new SegmentListing(
-          reader, logId, historyId, nextIndex, listPageSize, InvalidSegments.FAIL);
+          reader, logId, historyId, nextIndex, lastIndex, listPageSize, InvalidSegments.FAIL);
     }
 
     /**
@@ -586,7 +587,7 @@ public final class BackupLogView {
           }
           case ReadOutcome.Vanished ignored -> {
             requireAttemptLeft(attempt, current, "it was deleted");
-            current = replacementFor(historyId, current, passFrom);
+            current = replacementFor(historyId, current, passFrom, lastIndex);
             replaced = true;
           }
           case ReadOutcome.Failed failed -> {
@@ -610,10 +611,11 @@ public final class BackupLogView {
      * passed on, so it is searched for from the last passed entry on.
      */
     private Probed replacementFor(
-        final UUID historyId, final Probed vanished, final long passFrom) {
+        final UUID historyId, final Probed vanished, final long passFrom, final long lastIndex) {
       final long from = Math.max(passFrom, nextIndex - 1);
       final var listing =
-          new SegmentListing(reader, logId, historyId, from, listPageSize, InvalidSegments.FAIL);
+          new SegmentListing(
+              reader, logId, historyId, from, lastIndex, listPageSize, InvalidSegments.FAIL);
       if (!(listing.select(
               from,
               candidate -> candidate.isRollup() && candidate.footer().indices().first() <= passFrom)

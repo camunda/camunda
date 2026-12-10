@@ -19,6 +19,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -28,10 +29,15 @@ import org.slf4j.LoggerFactory;
  * Forward-only listing of one history's {@code .seg} objects of one log, starting at the first
  * object that can hold a given index, which selects the object to read for each next index.
  *
- * <p>Holds at most one listed page plus up to {@value
- * RetryingObjectReader#MAX_PARALLEL_FOOTER_FETCHES} probed footers ahead of the current object, so
- * memory does not grow with the length of the history. Keys that are not canonical segment keys of
- * this log and history are ignored. Selection does not depend on how keys are split into pages.
+ * <p>Holds at most one listed page plus the footers of up to {@value
+ * RetryingObjectReader#MAX_PARALLEL_FOOTER_FETCHES} objects ahead of the current object, so memory
+ * does not grow with the length of the history. Keys that are not canonical segment keys of this
+ * log and history are ignored. Selection does not depend on how keys are split into pages.
+ *
+ * <p>When the footer of an object is needed, the footers of the following listed objects ending by
+ * the index the caller selects up to are read ahead in parallel, at most {@value
+ * RetryingObjectReader#MAX_PARALLEL_FOOTER_FETCHES} at a time. Only the footers of examined objects
+ * are waited for, so a selection never depends on reading objects it does not examine.
  */
 final class SegmentListing {
 
@@ -45,9 +51,14 @@ final class SegmentListing {
   private final UUID historyId;
   private final String prefix;
   private final int pageSize;
+  private final long untilIndex;
   private final InvalidSegments invalidSegments;
   private final ArrayDeque<Listed> listed = new ArrayDeque<>();
-  private final Map<String, FooterOutcome> probedFooters = new HashMap<>();
+  private final Map<String, CompletableFuture<FooterOutcome>> probedFooters = new HashMap<>();
+
+  /** Footer reads started and not known to be done, including ones no longer needed. */
+  private final List<CompletableFuture<FooterOutcome>> footerReads = new ArrayList<>();
+
   private @Nullable String lastExaminedKey;
   private boolean exhausted;
   private boolean candidateVanished;
@@ -57,11 +68,13 @@ final class SegmentListing {
       final LogId logId,
       final UUID historyId,
       final long fromIndex,
+      final long untilIndex,
       final int pageSize,
       final InvalidSegments invalidSegments) {
     this.reader = reader;
     this.logId = logId;
     this.historyId = historyId;
+    this.untilIndex = untilIndex;
     this.pageSize = pageSize;
     this.invalidSegments = invalidSegments;
     prefix = logId.segmentsPrefix(historyId);
@@ -193,27 +206,38 @@ final class SegmentListing {
     }
   }
 
-  /** Returns the footer outcome of {@code first}, probing it together with the following ones. */
+  /**
+   * Returns the footer outcome of {@code first}, which heads the listed objects. If its footer was
+   * not read ahead, starts reading it together with the footers of the following objects ending by
+   * {@code untilIndex}, while fewer than {@value RetryingObjectReader#MAX_PARALLEL_FOOTER_FETCHES}
+   * reads run, and waits for the first only.
+   */
   private FooterOutcome probe(final Listed first) {
-    final var known = probedFooters.get(first.object().key());
-    if (known != null) {
-      return known;
-    }
-    final List<StoredObject> batch = new ArrayList<>();
+    final var readAhead = probedFooters.get(first.object().key());
+    final var footer = readAhead != null ? readAhead : startFooterReads(first);
+    return reader.await(footer, footerReads);
+  }
+
+  private CompletableFuture<FooterOutcome> startFooterReads(final Listed first) {
+    final var firstRead = startFooterRead(first);
+    footerReads.removeIf(CompletableFuture::isDone);
     for (final Listed next : listed) {
-      if (batch.size() == RetryingObjectReader.MAX_PARALLEL_FOOTER_FETCHES) {
+      if (footerReads.size() >= RetryingObjectReader.MAX_PARALLEL_FOOTER_FETCHES
+          || next.key().lastIndex() > untilIndex) {
         break;
       }
       if (!probedFooters.containsKey(next.object().key())) {
-        batch.add(next.object());
+        startFooterRead(next);
       }
     }
-    final var footers = reader.footers(batch);
-    for (int i = 0; i < batch.size(); i++) {
-      probedFooters.put(batch.get(i).key(), footers.get(i));
-    }
-    // first heads the listed objects and was not probed yet, so it heads the batch
-    return footers.getFirst();
+    return firstRead;
+  }
+
+  private CompletableFuture<FooterOutcome> startFooterRead(final Listed segment) {
+    final var footerRead = reader.startFooterRead(segment.object());
+    probedFooters.put(segment.object().key(), footerRead);
+    footerReads.add(footerRead);
+    return footerRead;
   }
 
   private void loadPage() {

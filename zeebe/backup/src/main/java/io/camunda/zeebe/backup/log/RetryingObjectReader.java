@@ -19,7 +19,7 @@ import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.net.SocketTimeoutException;
 import java.time.Duration;
-import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -158,24 +158,33 @@ final class RetryingObjectReader {
   }
 
   /**
-   * Reads the footers of {@code objects} in parallel, at most {@value MAX_PARALLEL_FOOTER_FETCHES}
-   * at a time, in the order given. A failure to read one object's footer is kept as its outcome, so
-   * it surfaces only if that object is examined.
+   * Starts reading the footer of {@code object} on the footer executor; see {@link #await} for its
+   * outcome.
    */
-  List<FooterOutcome> footers(final List<StoredObject> objects) {
-    final List<FooterOutcome> footers = new ArrayList<>(objects.size());
-    for (int from = 0; from < objects.size(); from += MAX_PARALLEL_FOOTER_FETCHES) {
-      final var batch =
-          objects.subList(from, Math.min(objects.size(), from + MAX_PARALLEL_FOOTER_FETCHES));
-      final var pending =
-          batch.stream()
-              .map(object -> CompletableFuture.supplyAsync(() -> footer(object), footerExecutor))
-              .toList();
-      for (final var future : pending) {
-        footers.add(await(future, pending));
+  CompletableFuture<FooterOutcome> startFooterRead(final StoredObject object) {
+    return CompletableFuture.supplyAsync(() -> footer(object), footerExecutor);
+  }
+
+  /**
+   * Waits for a footer read started by {@link #startFooterRead}. A failure to read it is returned
+   * as its outcome, so it surfaces only if the footer is examined. If interrupted, cancels {@code
+   * started}, the reads the caller no longer needs then, and throws.
+   */
+  FooterOutcome await(
+      final CompletableFuture<FooterOutcome> footerRead,
+      final Collection<? extends CompletableFuture<?>> started) {
+    try {
+      return footerRead.get();
+    } catch (final InterruptedException e) {
+      started.forEach(pending -> pending.cancel(true));
+      Thread.currentThread().interrupt();
+      throw new BackupLogException("Interrupted while reading segment footers", e);
+    } catch (final ExecutionException e) {
+      if (e.getCause() instanceof final RuntimeException runtime) {
+        return new FooterOutcome.Failed(runtime);
       }
+      throw new BackupLogException("Failed to read segment footers", e);
     }
-    return footers;
   }
 
   /**
@@ -306,23 +315,6 @@ final class RetryingObjectReader {
         Objects.requireNonNullElse(error.getMessage(), "").toLowerCase(Locale.ROOT);
     return TRANSIENT_MARKERS.stream()
         .anyMatch(marker -> type.contains(marker) || message.contains(marker));
-  }
-
-  private static FooterOutcome await(
-      final CompletableFuture<FooterOutcome> future,
-      final List<? extends CompletableFuture<?>> batch) {
-    try {
-      return future.get();
-    } catch (final InterruptedException e) {
-      batch.forEach(pending -> pending.cancel(true));
-      Thread.currentThread().interrupt();
-      throw new BackupLogException("Interrupted while reading segment footers", e);
-    } catch (final ExecutionException e) {
-      if (e.getCause() instanceof final RuntimeException runtime) {
-        return new FooterOutcome.Failed(runtime);
-      }
-      throw new BackupLogException("Failed to read segment footers", e);
-    }
   }
 
   /** The outcome of reading one object's footer. */

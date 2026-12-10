@@ -50,8 +50,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -98,6 +100,14 @@ final class BackupLogViewTest {
 
   private static List<Long> indices(final List<BackupSegmentEntry> entries) {
     return entries.stream().map(BackupSegmentEntry::index).toList();
+  }
+
+  private static void awaitQuietly(final CountDownLatch latch) {
+    try {
+      latch.await(10, TimeUnit.SECONDS);
+    } catch (final InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
   }
 
   private static List<String> keys(final List<BackupLogView.UploadedSegment> segments) {
@@ -734,6 +744,68 @@ final class BackupLogViewTest {
       // then
       assertThat(streamed).containsExactlyElementsOf(log);
       assertThat(sleeps).hasSize(2);
+    }
+
+    @Test
+    void shouldCoverRangeWithoutReadingFootersOfObjectsEndingAfterIt() {
+      // given - the footer read of the object after the range hangs, and footers are read on the
+      // calling thread, so reading it ahead would block
+      final var log = entries(1, 1, 20, 0);
+      final var first = put(memory, H0, log.subList(0, 10), BROKER);
+      final var later = put(memory, H0, log.subList(10, 20), BROKER);
+      final var releaseLater = new CountDownLatch(1);
+      store.onFooterReadOf(later, () -> awaitQuietly(releaseLater));
+
+      try {
+        // when
+        final var covering =
+            CompletableFuture.supplyAsync(
+                () ->
+                    new BackupLogView(store, 1_000, Runnable::run, sleeps::add)
+                        .segmentsCovering(LOG_ID, H0, 1, 10));
+
+        // then
+        assertThat(covering)
+            .succeedsWithin(Duration.ofSeconds(5))
+            .satisfies(
+                result -> assertThat(result).map(BackupLogViewTest::keys).hasValue(List.of(first)));
+      } finally {
+        releaseLater.countDown();
+      }
+    }
+
+    @Test
+    void shouldReachTargetPositionWithoutWaitingForFootersReadAhead() throws Exception {
+      // given - the footer read of the object after the target hangs, but is read ahead
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 20, 0);
+      put(memory, H0, log.subList(0, 10), BROKER);
+      final var later = put(memory, H0, log.subList(10, 20), BROKER);
+      final var laterRead = new CountDownLatch(1);
+      final var releaseLater = new CountDownLatch(1);
+      store.onFooterReadOf(
+          later,
+          () -> {
+            laterRead.countDown();
+            awaitQuietly(releaseLater);
+          });
+      final List<BackupSegmentEntry> streamed = new CopyOnWriteArrayList<>();
+
+      try {
+        // when
+        final var stream =
+            CompletableFuture.runAsync(
+                () -> view().streamUntilPosition(LOG_ID, H0, 1, 10, collectInto(streamed)));
+
+        // then
+        assertThat(stream).succeedsWithin(Duration.ofSeconds(5));
+        assertThat(laterRead.await(5, TimeUnit.SECONDS))
+            .describedAs("the later footer was read ahead")
+            .isTrue();
+        assertThat(streamed).containsExactlyElementsOf(log.subList(0, 10));
+      } finally {
+        releaseLater.countDown();
+      }
     }
 
     @Test
