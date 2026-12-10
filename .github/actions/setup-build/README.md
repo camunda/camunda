@@ -18,6 +18,7 @@ individual jobs don't repeat the same bootstrap. In one step it:
   Gradle cache; other runs read it;
 - merges Camunda Nexus + Google Central mirrors with any extra mirrors/servers and
   writes `settings.xml`;
+- optionally adds the Artifactory publish server (`artifactory-publish`) for jobs that deploy;
 - optionally sets the build time zone;
 - optionally logs into DockerHub, Harbor, and Minimus.
 
@@ -47,6 +48,7 @@ Vault/WIF hang (see that action's README).
 |               Input               |                                 Description                                 | Required |  Default  |
 |-----------------------------------|-----------------------------------------------------------------------------|----------|-----------|
 | camunda-nexus                     | Use Camunda Nexus as a Maven mirror (disabled for fork PRs)                 | false    | `"true"`  |
+| artifactory-publish               | Add the `camunda-nexus` publish server; deploy/release jobs only (no forks) | false    | `"false"` |
 | dockerhub                         | Log into DockerHub with a CI account (disabled for fork PRs)                | false    | `"false"` |
 | dockerhub-readonly                | Log into DockerHub with a read-only account to avoid rate limits            | false    | `"false"` |
 | harbor                            | Log into Harbor with a Harbor robot account (disabled for fork PRs)         | false    | `"false"` |
@@ -70,6 +72,14 @@ None.
 
 ## Notes
 
+- The project's deploy repositories (`distributionManagement`, from `camunda-release-parent`)
+  use the id `camunda-nexus`, and Maven picks server credentials by id. The Nexus mirror and
+  its server (shared CI account) therefore use the id `nexus-mirror`, and only jobs that set
+  `artifactory-publish: true` get a `camunda-nexus` server, holding the monorepo's scoped
+  Artifactory token (`secret/data/products/camunda/ci/artifactory`). In other jobs a deploy
+  fails for lack of credentials. Mirrors only affect dependency resolution, never deploys.
+  An extra mirror or server passed with the id `nexus-mirror` or `camunda-nexus` is merged
+  into these entries, its values winning.
 - `dockerhub` and `dockerhub-readonly` are mutually exclusive — enabling both fails
   the action.
 - The Vault path for the DockerHub account is inferred from the calling workflow's
