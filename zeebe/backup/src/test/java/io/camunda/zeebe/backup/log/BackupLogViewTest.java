@@ -208,6 +208,25 @@ final class BackupLogViewTest {
     }
 
     @Test
+    void shouldCheckSnapshotOfHistoryContributingNoEntriesAgainstItsDescendantFork() {
+      // given - H2 forks from H1 before H1's own fork index, so H1 contributes no entries to H2's
+      // lineage; H1's snapshots taken before H2's fork index are still on it, unless they lie past
+      // that fork index or hold state past H2's fork position
+      putRoot(memory, H0);
+      putFork(memory, H1, H0, 100);
+      putFork(memory, H2, H1, 50);
+      putSnapshot(memory, "60-1-50-50", 60, 50, Optional.of(H1));
+      putSnapshot(memory, "45-1-51-51", 45, 51, Optional.of(H1));
+      putSnapshot(memory, "40-1-50-50", 40, 50, Optional.of(H1));
+
+      // when
+      final var selected = view().selectSnapshot(LOG_ID, H2, 1_000);
+
+      // then
+      assertThat(selected).map(SnapshotManifest::snapshotId).contains("40-1-50-50");
+    }
+
+    @Test
     void shouldRejectParentSnapshotPastForkIndex() {
       // given
       putRoot(memory, H0);

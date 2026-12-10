@@ -152,25 +152,26 @@ public final class BackupLogView {
    * be replayed up to {@code checkpointPosition}: its processed, last follow-up event, and maximum
    * exported positions all precede {@code checkpointPosition}, and its index lies on the lineage.
    *
-   * <p>A snapshot tagged with a history must be tagged with one on the lineage and have its index
-   * at or before the end of that history's stretch; it may lie before the history's fork index,
-   * since snapshots follow the processed, exported, and uploaded log. A snapshot without a history
-   * tag cannot prove which fork it was taken on, so it is only eligible within the lineage's root
-   * history stretch. The snapshot's processed, last follow-up event, and maximum exported positions
-   * must not exceed the fork position of any later stretch: a snapshot taken before a fork index
-   * may still hold state from records the fork abandoned.
+   * <p>A snapshot tagged with a history must be tagged with {@code historyId} or one of its
+   * ancestors, even one contributing no entries to the lineage because a later fork lies before its
+   * fork index, and have its index at or before the fork index of every descendant of that history;
+   * it may lie before the history's own fork index, since snapshots follow the processed, exported,
+   * and uploaded log. A snapshot without a history tag cannot prove which fork it was taken on, so
+   * it is only eligible as one of the root history. The snapshot's processed, last follow-up event,
+   * and maximum exported positions must not exceed the fork position of any descendant: a snapshot
+   * taken before a fork index may still hold state from records the fork abandoned.
    *
    * @throws BackupLogException if the store keeps failing, or a snapshot manifest is corrupt
    */
   public Optional<SnapshotManifest> selectSnapshot(
       final LogId logId, final UUID historyId, final long checkpointPosition) {
     final Map<UUID, HistoryManifest> manifests = new HashMap<>();
-    final var lineage = resolveLineage(logId, historyId, Long.MAX_VALUE, manifests::put);
+    resolveLineage(logId, historyId, Long.MAX_VALUE, manifests::put);
     try {
       return snapshotArchive.newestComplete(
           logId,
           manifest ->
-              manifest.isBefore(checkpointPosition) && isOnLineage(manifest, lineage, manifests));
+              manifest.isBefore(checkpointPosition) && isOnLineage(manifest, historyId, manifests));
     } catch (final UncheckedIOException e) {
       // the archive's store retries listing and reading, so only parsing a manifest can fail here
       throw new BackupLogException(
@@ -523,46 +524,44 @@ public final class BackupLogView {
     new LogStream(logId, fromIndex, untilPosition, consumer).run(lineage, manifests, toIndex);
   }
 
+  /**
+   * Walks the manifests loaded for the lineage from {@code historyId} to the root, so that every
+   * fork passed before reaching the snapshot's history descends from it, including forks of
+   * histories that contribute no entries to the lineage.
+   */
   private static boolean isOnLineage(
       final SnapshotManifest manifest,
-      final HistoryLineage lineage,
+      final UUID historyId,
       final Map<UUID, HistoryManifest> manifests) {
-    final var stretches = lineage.stretches();
-    final int stretch = stretchOf(manifest, stretches);
-    if (stretch < 0) {
-      return false;
-    }
-    for (int later = stretch + 1; later < stretches.size(); later++) {
-      // every stretch after the first was resolved from a fork manifest
-      final var fork =
-          (HistoryManifest.Fork)
-              Objects.requireNonNull(manifests.get(stretches.get(later).historyId()));
-      final long forkPosition = fork.forkPosition();
-      if (manifest.processedPosition() > forkPosition
-          || manifest.lastFollowupEventPosition() > forkPosition
-          || manifest.maxExportedPosition() > forkPosition) {
-        return false;
+    long throughIndex = Long.MAX_VALUE;
+    HistoryManifest history = Objects.requireNonNull(manifests.get(historyId));
+    while (true) {
+      final boolean isSnapshotHistory =
+          manifest
+              .historyId()
+              .map(history.historyId()::equals)
+              .orElse(history instanceof HistoryManifest.Root);
+      if (isSnapshotHistory) {
+        // a snapshot may lie below its history's fork index: snapshot indices follow the minimum
+        // of the processed, exported, and uploaded log
+        return manifest.index() <= throughIndex;
+      }
+      switch (history) {
+        case HistoryManifest.Root ignored -> {
+          return false;
+        }
+        case final HistoryManifest.Fork fork -> {
+          final long forkPosition = fork.forkPosition();
+          if (manifest.processedPosition() > forkPosition
+              || manifest.lastFollowupEventPosition() > forkPosition
+              || manifest.maxExportedPosition() > forkPosition) {
+            return false;
+          }
+          throughIndex = Math.min(throughIndex, fork.forkIndex());
+          history = Objects.requireNonNull(manifests.get(fork.parentHistoryId()));
+        }
       }
     }
-    return true;
-  }
-
-  /** The position in {@code stretches} of the stretch holding the snapshot, or {@code -1}. */
-  private static int stretchOf(final SnapshotManifest manifest, final List<Stretch> stretches) {
-    final long index = manifest.index();
-    if (manifest.historyId().isEmpty()) {
-      return index <= stretches.getFirst().throughIndex() ? 0 : -1;
-    }
-    final UUID snapshotHistory = manifest.historyId().get();
-    for (int i = 0; i < stretches.size(); i++) {
-      final var stretch = stretches.get(i);
-      // a snapshot may lie below its history's fork index: snapshot indices follow the minimum of
-      // the processed, exported, and uploaded log
-      if (stretch.historyId().equals(snapshotHistory) && index <= stretch.throughIndex()) {
-        return i;
-      }
-    }
-    return -1;
   }
 
   private @Nullable HistoryManifest loadHistoryManifest(final LogId logId, final UUID historyId)
