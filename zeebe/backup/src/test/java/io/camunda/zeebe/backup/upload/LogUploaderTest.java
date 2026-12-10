@@ -632,6 +632,130 @@ final class LogUploaderTest {
   }
 
   @Test
+  void shouldResolveStartAgainWhenRecoveredStoreTailIsIgnoredByProgress(@TempDir final Path dir) {
+    // given - 1..3 uploaded; a new leader's progress ignores the first update without a clear
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 3; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    defaultUploader(
+            store, journal, FileUploadProgress.open(dir.resolve("p1")), dir, Options.DEFAULT)
+        .uploadUpTo(3L);
+    final var fileProgress = FileUploadProgress.open(dir.resolve("p2"));
+    final var ignoreNextAdvance = new AtomicBoolean(true);
+    final var ignoringOnceProgress =
+        new UploadProgress() {
+          @Override
+          public Optional<UploadedPosition> current() {
+            return fileProgress.current();
+          }
+
+          @Override
+          public long clearedAtPosition() {
+            return fileProgress.clearedAtPosition();
+          }
+
+          @Override
+          public boolean advance(final UploadedPosition progress) {
+            return !ignoreNextAdvance.getAndSet(false) && fileProgress.advance(progress);
+          }
+
+          @Override
+          public void reset(final UploadedPosition progress) {
+            fileProgress.reset(progress);
+          }
+
+          @Override
+          public void clearAt(final long clearPosition) {
+            fileProgress.clearAt(clearPosition);
+          }
+
+          @Override
+          public void applyReplicated(
+              final UploadedPosition progress, final long clearedAtPosition) {
+            fileProgress.applyReplicated(progress, clearedAtPosition);
+          }
+        };
+    final var broadcasts = new ArrayList<UploadedPosition>();
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            store,
+            journal::openReader,
+            ignoringOnceProgress,
+            broadcasts::add,
+            new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID),
+            () -> 0L,
+            COMPRESSOR,
+            dir.resolve("scratch"),
+            new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
+            Options.DEFAULT);
+
+    // when / then - the ignored recovery is neither broadcast nor resumed from
+    assertThatThrownBy(() -> uploader.uploadUpTo(3L))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("recovered from the object store");
+    assertThat(fileProgress.current()).isEmpty();
+    assertThat(broadcasts).isEmpty();
+
+    // when - the next run resolves the start again
+    final var result = uploader.uploadUpTo(3L);
+
+    // then
+    assertThat(result).isEqualTo(new UploadResult.UpToDate(3L));
+    assertThat(broadcasts).containsExactly(fileProgress.current().orElseThrow());
+    assertThat(broadcasts.getFirst().index()).isEqualTo(3L);
+  }
+
+  @Test
+  void shouldBroadcastPersistedProgressWhenRecoveringRecordlessStoreTail(@TempDir final Path dir) {
+    // given - only recordless entries 1..4 are uploaded; a new leader's progress at index 2 still
+    // covers position 20 and lags behind the journal head 5
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 4; i++) {
+      journal.appendInitial(i);
+    }
+    defaultUploader(
+            store, journal, FileUploadProgress.open(dir.resolve("p1")), dir, Options.DEFAULT)
+        .uploadUpTo(4L);
+    journal.appendApplication(5, 50, 5_000L);
+    journal.compactBefore(5L);
+    final var historyId =
+        new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID)
+            .current()
+            .orElseThrow()
+            .historyId()
+            .toString();
+    final var progress = FileUploadProgress.open(dir.resolve("p2"));
+    progress.advance(UploadedPosition.of(historyId, 2L, 20L, true));
+    final var broadcasts = new ArrayList<UploadedPosition>();
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            store,
+            journal::openReader,
+            progress,
+            broadcasts::add,
+            new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID),
+            () -> 0L,
+            COMPRESSOR,
+            dir.resolve("scratch"),
+            new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
+            Options.DEFAULT);
+
+    // when
+    final var result = uploader.uploadUpTo(4L);
+
+    // then - the recovered tail keeps the stored position, and that is what is broadcast
+    final var persisted = UploadedPosition.of(historyId, 4L, 20L, true);
+    assertThat(result).isEqualTo(new UploadResult.UpToDate(4L));
+    assertThat(progress.current()).contains(persisted);
+    assertThat(broadcasts).containsExactly(persisted);
+  }
+
+  @Test
   void shouldAwaitSegmentAndManifestReplicationBeforeAdvancingProgress(@TempDir final Path dir) {
     // given
     final var store = new InMemoryObjectStore();

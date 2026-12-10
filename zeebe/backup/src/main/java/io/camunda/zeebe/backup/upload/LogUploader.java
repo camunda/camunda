@@ -517,9 +517,21 @@ public final class LogUploader {
               : uploadProgress.advanceIfClearedAt(recovered, clearWatermark);
       if (!recorded) {
         ensureNotClearedSince(clearWatermark);
+        // Resuming from the store tail would skip what this progress does not cover; let the next
+        // run resolve the start again.
+        throw new IllegalStateException(
+            "Upload progress of partition %d ignored %s recovered from the object store"
+                .formatted(partitionId, recovered));
       }
-      progressListener.accept(recovered);
-      return new StartState(recovered.index(), recovered.position(), continuity, false);
+      // Resume from what UploadProgress persisted: recovering a recordless store tail keeps the
+      // previously uploaded record position.
+      final var persisted =
+          uploadProgress
+              .current()
+              .filter(p -> p.historyId().equals(historyId.toString()))
+              .orElse(recovered);
+      progressListener.accept(persisted);
+      return new StartState(persisted.index(), persisted.position(), continuity, false);
     }
 
     if (storeLatest.isPresent()) {
