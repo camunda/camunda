@@ -90,14 +90,16 @@ final class RetryingObjectReader {
   }
 
   /**
-   * Reads and decodes the 79-byte footer of {@code object}, or returns empty if the object no
-   * longer exists.
+   * Reads and decodes the 79-byte footer of {@code object}: {@link FooterOutcome.Vanished} if the
+   * object no longer exists, or {@link FooterOutcome.Invalid} if it is too short for a footer or
+   * its footer is corrupt. Throws if the store keeps failing.
    */
-  Optional<BackupSegmentFooter> footer(final StoredObject object) {
+  FooterOutcome footer(final StoredObject object) {
     final String key = object.key();
     if (object.size() < BackupSegmentFooter.LENGTH) {
-      throw new BackupLogException(
-          "Segment %s of %d bytes is too short for a footer".formatted(key, object.size()));
+      return new FooterOutcome.Invalid(
+          new BackupLogException(
+              "Segment %s of %d bytes is too short for a footer".formatted(key, object.size())));
     }
     final var tail =
         retrying(
@@ -106,12 +108,13 @@ final class RetryingObjectReader {
                 store.getRange(
                     key, object.size() - BackupSegmentFooter.LENGTH, BackupSegmentFooter.LENGTH));
     if (tail.isEmpty()) {
-      return Optional.empty();
+      return FooterOutcome.Vanished.INSTANCE;
     }
     try {
-      return Optional.of(BackupSegmentFooter.decode(tail.get()));
+      return new FooterOutcome.Found(BackupSegmentFooter.decode(tail.get()));
     } catch (final BackupSegmentException e) {
-      throw new BackupLogException("Segment %s has a corrupt footer".formatted(key), e);
+      return new FooterOutcome.Invalid(
+          new BackupLogException("Segment %s has a corrupt footer".formatted(key), e));
     }
   }
 
@@ -240,13 +243,10 @@ final class RetryingObjectReader {
   }
 
   private static FooterOutcome await(
-      final CompletableFuture<Optional<BackupSegmentFooter>> future,
+      final CompletableFuture<FooterOutcome> future,
       final List<? extends CompletableFuture<?>> batch) {
     try {
-      return future
-          .get()
-          .<FooterOutcome>map(FooterOutcome.Found::new)
-          .orElse(FooterOutcome.Vanished.INSTANCE);
+      return future.get();
     } catch (final InterruptedException e) {
       batch.forEach(pending -> pending.cancel(true));
       Thread.currentThread().interrupt();
@@ -259,10 +259,13 @@ final class RetryingObjectReader {
     }
   }
 
-  /** The outcome of reading one object's footer as part of a batch. */
+  /** The outcome of reading one object's footer. */
   sealed interface FooterOutcome {
 
-    /** Returns the footer, or empty if the object no longer exists, or throws the read failure. */
+    /**
+     * Returns the footer, or empty if the object no longer exists, or throws why it could not be
+     * read.
+     */
     Optional<BackupSegmentFooter> footer();
 
     record Found(BackupSegmentFooter value) implements FooterOutcome {
@@ -281,6 +284,15 @@ final class RetryingObjectReader {
       }
     }
 
+    /** The object is too short for a footer, or its footer is corrupt. */
+    record Invalid(BackupLogException error) implements FooterOutcome {
+      @Override
+      public Optional<BackupSegmentFooter> footer() {
+        throw error;
+      }
+    }
+
+    /** Reading the footer failed, for example because the store kept failing. */
     record Failed(RuntimeException error) implements FooterOutcome {
       @Override
       public Optional<BackupSegmentFooter> footer() {

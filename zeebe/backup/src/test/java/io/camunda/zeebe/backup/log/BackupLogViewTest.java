@@ -99,6 +99,10 @@ final class BackupLogViewTest {
     return entries.stream().map(BackupSegmentEntry::index).toList();
   }
 
+  private static List<String> keys(final List<BackupLogView.UploadedSegment> segments) {
+    return segments.stream().map(BackupLogView.UploadedSegment::key).toList();
+  }
+
   @Nested
   final class Lineage {
 
@@ -1232,6 +1236,111 @@ final class BackupLogViewTest {
           .isInstanceOf(BackupLogException.class)
           .hasMessageContaining(key)
           .hasMessageContaining("belongs to");
+    }
+  }
+
+  @Nested
+  final class SegmentsCovering {
+
+    @Test
+    void shouldReturnObjectsHoldingEachIndexInOrderListingFromTheFirstIndex() {
+      // given
+      final var log = entries(1, 1, 40, 0);
+      put(memory, H0, log.subList(0, 10), BROKER);
+      final var second = put(memory, H0, log.subList(10, 25), BROKER);
+      final var third = put(memory, H0, log.subList(25, 40), BROKER);
+
+      // when
+      final var covering = view().segmentsCovering(LOG_ID, H0, 15, 30);
+
+      // then
+      assertThat(covering).map(BackupLogViewTest::keys).hasValue(List.of(second, third));
+      assertThat(store.listCursors())
+          .containsExactly(new BackupSegmentKey(LOG_ID, H0, 14, "ffffffffffff").key());
+    }
+
+    @Test
+    void shouldCoverRangeThroughLaterEndingRollupThatStartsEarlier() {
+      // given - the object ending first after the range start begins inside the range, but a
+      // rollup ending later holds all of it
+      final var log = entries(1, 1, 150, 0);
+      put(memory, H0, log.subList(50, 100), BROKER);
+      final var rollup = put(memory, H0, log, ROLLUP);
+
+      // when
+      final var covering = view().segmentsCovering(LOG_ID, H0, 41, 90);
+
+      // then
+      assertThat(covering).map(BackupLogViewTest::keys).hasValue(List.of(rollup));
+    }
+
+    @Test
+    void shouldReturnEmptyWhenAnIndexIsHeldByNoObject() {
+      // given - entries 51 to 55 were never uploaded
+      final var log = entries(1, 1, 120, 0);
+      put(memory, H0, log.subList(0, 50), BROKER);
+      final var afterGap = put(memory, H0, log.subList(55, 120), BROKER);
+
+      // when / then
+      assertThat(view().segmentsCovering(LOG_ID, H0, 40, 110)).isEmpty();
+      assertThat(view().segmentsCovering(LOG_ID, H0, 56, 110))
+          .map(BackupLogViewTest::keys)
+          .hasValue(List.of(afterGap));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 1_000})
+    void shouldSkipInvalidObjectsAndCoverRangeFromValidOne(final int pageSize) {
+      // given - objects under keys ending at the same index sort around a valid one: one with a
+      // corrupt footer, one too short for a footer, one written for another history, and one
+      // ending at another index than its key
+      final var log = entries(41, 41, 80, 0);
+      memory.put(
+          new BackupSegmentKey(LOG_ID, H0, 120, "000000000000").key(),
+          new byte[BackupSegmentFooter.LENGTH * 2]);
+      memory.put(new BackupSegmentKey(LOG_ID, H0, 120, "000000000001").key(), new byte[10]);
+      final var valid = put(memory, H0, log, BROKER, "000000000002");
+      memory.put(
+          new BackupSegmentKey(LOG_ID, H0, 120, "000000000003").key(),
+          segment(LOG_ID, H1, log, BROKER, 1024));
+      memory.put(
+          new BackupSegmentKey(LOG_ID, H0, 120, "000000000004").key(),
+          segment(LOG_ID, H0, entries(41, 41, 90, 0), BROKER, 1024));
+
+      // when
+      final var covering = view(store, pageSize).segmentsCovering(LOG_ID, H0, 41, 110);
+
+      // then
+      assertThat(covering).map(BackupLogViewTest::keys).hasValue(List.of(valid));
+    }
+
+    @Test
+    void shouldNotCoverRangeHeldOnlyByObjectsNotMatchingTheirKey() {
+      // given
+      memory.put(
+          new BackupSegmentKey(LOG_ID, H0, 120, "000000000000").key(),
+          segment(LOG_ID, H1, entries(41, 41, 80, 0), BROKER, 1024));
+      memory.put(
+          new BackupSegmentKey(LOG_ID, H0, 120, "000000000001").key(),
+          segment(LOG_ID, H0, entries(41, 41, 90, 0), BROKER, 1024));
+
+      // when / then
+      assertThat(view().segmentsCovering(LOG_ID, H0, 41, 110)).isEmpty();
+    }
+
+    @Test
+    void shouldFailRatherThanSkipObjectWhoseFooterTheStoreKeepsFailingToRead() {
+      // given
+      put(memory, H0, entries(1, 1, 10, 0), BROKER);
+      store.onFooterRead(
+          () -> {
+            throw new UncheckedIOException(new IOException("connection reset"));
+          });
+
+      // when / then
+      assertThatThrownBy(() -> view().segmentsCovering(LOG_ID, H0, 1, 10))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("after %d attempt(s)".formatted(RetryingObjectReader.MAX_ATTEMPTS));
     }
   }
 

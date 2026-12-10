@@ -18,10 +18,11 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Forward-only listing of one history's {@code .seg} objects of one log, starting at the first
@@ -34,6 +35,8 @@ import org.jspecify.annotations.Nullable;
  */
 final class SegmentListing {
 
+  private static final Logger LOG = LoggerFactory.getLogger(SegmentListing.class);
+
   /** The greatest random suffix, so a key built with it sorts after every key of its index. */
   private static final String MAX_RAND = "ffffffffffff";
 
@@ -42,6 +45,7 @@ final class SegmentListing {
   private final UUID historyId;
   private final String prefix;
   private final int pageSize;
+  private final InvalidSegments invalidSegments;
   private final ArrayDeque<Listed> listed = new ArrayDeque<>();
   private final Map<String, FooterOutcome> probedFooters = new HashMap<>();
   private @Nullable String lastExaminedKey;
@@ -53,11 +57,13 @@ final class SegmentListing {
       final LogId logId,
       final UUID historyId,
       final long fromIndex,
-      final int pageSize) {
+      final int pageSize,
+      final InvalidSegments invalidSegments) {
     this.reader = reader;
     this.logId = logId;
     this.historyId = historyId;
     this.pageSize = pageSize;
+    this.invalidSegments = invalidSegments;
     prefix = logId.segmentsPrefix(historyId);
     lastExaminedKey = startAfter(logId, historyId, fromIndex);
   }
@@ -93,6 +99,9 @@ final class SegmentListing {
    * covers it or the listing ends. If none does and a listed object was deleted before its footer
    * was read, the objects from {@code index} on are listed once more, since the rollup that
    * replaced it may have been published after it was listed.
+   *
+   * <p>An examined object that is too short for a footer, has a corrupt footer, or has a footer not
+   * matching its key fails the selection, unless {@link InvalidSegments#SKIP} ignores it.
    */
   Selection select(final long index, final Predicate<Probed> eligible) {
     final var selection = selectListed(index, eligible);
@@ -124,15 +133,26 @@ final class SegmentListing {
       if (selected != null && lastIndex != selected.key().lastIndex()) {
         break;
       }
-      final var footer = probe(next);
+      final var outcome = probe(next);
       poll();
-      if (footer.isEmpty()) {
-        candidateVanished = true;
+      final Probed candidate;
+      try {
+        final var footer = outcome.footer();
+        if (footer.isEmpty()) {
+          candidateVanished = true;
+          continue;
+        }
+        candidate =
+            new Probed(
+                next.key(), next.object(), requireMatchingFooter(next, footer.get(), historyId));
+      } catch (final BackupLogException e) {
+        // a failed read says nothing about the object, so it is never skipped
+        if (invalidSegments == InvalidSegments.FAIL || outcome instanceof FooterOutcome.Failed) {
+          throw e;
+        }
+        LOG.warn("Ignoring invalid segment {} of history {}", next.object().key(), historyId, e);
         continue;
       }
-      final var candidate =
-          new Probed(
-              next.key(), next.object(), requireMatchingFooter(next, footer.get(), historyId));
       if (nextAvailable == null) {
         nextAvailable = candidate;
       }
@@ -171,14 +191,11 @@ final class SegmentListing {
     }
   }
 
-  /**
-   * Returns the footer of {@code first}, probing it together with the following listed objects;
-   * throws if reading {@code first}'s footer failed.
-   */
-  private Optional<BackupSegmentFooter> probe(final Listed first) {
+  /** Returns the footer outcome of {@code first}, probing it together with the following ones. */
+  private FooterOutcome probe(final Listed first) {
     final var known = probedFooters.get(first.object().key());
     if (known != null) {
-      return known.footer();
+      return known;
     }
     final List<StoredObject> batch = new ArrayList<>();
     for (final Listed next : listed) {
@@ -194,7 +211,7 @@ final class SegmentListing {
       probedFooters.put(batch.get(i).key(), footers.get(i));
     }
     // first heads the listed objects and was not probed yet, so it heads the batch
-    return footers.getFirst().footer();
+    return footers.getFirst();
   }
 
   private void loadPage() {
@@ -206,6 +223,14 @@ final class SegmentListing {
     listed.addAll(matching(page, logId, historyId));
     lastExaminedKey = page.getLast().key();
     exhausted = page.size() < pageSize;
+  }
+
+  /** How {@link #select} treats objects that are too short, corrupt, or mismatch their key. */
+  enum InvalidSegments {
+    /** Selection fails on an invalid object it examines. */
+    FAIL,
+    /** Invalid objects are logged and ignored, so only a lack of valid objects fails selection. */
+    SKIP
   }
 
   /** A listed canonical segment key of this log and history. */
