@@ -10,6 +10,7 @@ package io.camunda.optimize.service.security.access;
 import io.camunda.optimize.dto.optimize.access.GroupDto;
 import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
+import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.rest.exceptions.NotFoundException;
 import io.camunda.optimize.service.db.repository.GroupRepository;
 import io.camunda.optimize.service.db.repository.RoleRepository;
@@ -38,14 +39,14 @@ public class GroupAdminService {
   private final RoleRepository roleRepository;
   private final AuthorizationAdminService authorizationAdminService;
   private final OptimizeAdminHolders adminHolders;
-  private final AccessAdminValidation validation;
+  private final AccessStoreValidation validation;
 
   public GroupAdminService(
       final GroupRepository groupRepository,
       final RoleRepository roleRepository,
       final AuthorizationAdminService authorizationAdminService,
       final OptimizeAdminHolders adminHolders,
-      final AccessAdminValidation validation) {
+      final AccessStoreValidation validation) {
     this.groupRepository = groupRepository;
     this.validation = validation;
     this.roleRepository = roleRepository;
@@ -64,7 +65,8 @@ public class GroupAdminService {
   }
 
   public GroupDto createGroup(final GroupDto group) {
-    validation.requireValidId(group.groupId(), "groupId");
+    AccessStoreValidation.requireNoViolations(
+        validation.validateGroup(group.groupId(), group.name()));
     if (groupRepository.get(group.groupId()).isPresent()) {
       throw new OptimizeConflictException("Group '" + group.groupId() + "' already exists");
     }
@@ -103,14 +105,21 @@ public class GroupAdminService {
 
   public void addMember(final String groupId, final EntityType type, final String memberId) {
     getGroup(groupId);
-    validation.requireMember(type, memberId, MEMBER_TYPES);
+    requireValidMember(type, memberId);
     groupRepository.addMember(groupId, new GroupMemberDto(type, memberId));
   }
 
   public void removeMember(final String groupId, final EntityType type, final String memberId) {
     getGroup(groupId);
-    validation.requireMember(type, memberId, MEMBER_TYPES);
+    requireValidMember(type, memberId);
     adminHolders.requireOtherHolderWhenRemovingMember(EntityType.GROUP, groupId, type, memberId);
     groupRepository.removeMember(groupId, new GroupMemberDto(type, memberId));
+  }
+
+  private void requireValidMember(final EntityType type, final String memberId) {
+    if (type == null || !MEMBER_TYPES.contains(type)) {
+      throw new BadRequestException("Member type must be one of " + MEMBER_TYPES);
+    }
+    AccessStoreValidation.requireNoViolations(validation.validateMembers(List.of(memberId), type));
   }
 }

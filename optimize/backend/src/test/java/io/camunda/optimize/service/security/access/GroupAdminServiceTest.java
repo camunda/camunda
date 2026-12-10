@@ -30,25 +30,17 @@ class GroupAdminServiceTest {
       new InMemoryAccessStore.InMemoryGroups();
   private final InMemoryAccessStore.InMemoryMappingRules mappingRules =
       new InMemoryAccessStore.InMemoryMappingRules();
+  private final CamundaSecurityLibraryProperties properties =
+      new CamundaSecurityLibraryProperties();
+  private final AccessStoreValidation validation =
+      new AccessStoreValidation(properties, roles, groups, mappingRules);
   private final OptimizeAdminHolders adminHolders =
       new OptimizeAdminHolders(
           authorizations, roles, groups, mappingRules, new CamundaSecurityLibraryProperties());
   private final AuthorizationAdminService authorizationService =
-      new AuthorizationAdminService(
-          authorizations,
-          roles,
-          groups,
-          mappingRules,
-          adminHolders,
-          new CamundaSecurityLibraryProperties(),
-          new AccessAdminValidation(new CamundaSecurityLibraryProperties()));
+      new AuthorizationAdminService(authorizations, adminHolders, validation);
   private final GroupAdminService service =
-      new GroupAdminService(
-          groups,
-          roles,
-          authorizationService,
-          adminHolders,
-          new AccessAdminValidation(new CamundaSecurityLibraryProperties()));
+      new GroupAdminService(groups, roles, authorizationService, adminHolders, validation);
 
   @Test
   void shouldRejectCreatingAGroupTwice() {
@@ -190,6 +182,13 @@ class GroupAdminServiceTest {
     assertThatThrownBy(() -> service.removeMember("admins", EntityType.USER, "alice"))
         .isInstanceOf(BadRequestException.class);
     assertThat(service.getMembers("admins")).hasSize(1);
+  }
+
+  @Test
+  void shouldRejectAGroupWithoutAName() {
+    assertThatThrownBy(() -> service.createGroup(new GroupDto("devs", " ", null)))
+        .isInstanceOf(BadRequestException.class);
+    assertThat(groups.get("devs")).isEmpty();
   }
 
   @Test
