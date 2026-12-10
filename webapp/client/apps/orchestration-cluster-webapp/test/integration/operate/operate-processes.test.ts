@@ -7,6 +7,7 @@
  */
 
 import {test, expect} from '#/pw-modules/test-extend';
+import {expectAfterRetries} from '#/pw-modules/expect-after-retries';
 import {delay, http, HttpResponse} from 'msw';
 import {z} from 'zod';
 import {
@@ -681,12 +682,14 @@ test.describe('Operate processes page', () => {
 		operateProcessesPage,
 	}) => {
 		network.use(mockGetProcessDefinitionXmlEndpoint({successResponse: new HttpResponse(null, {status: 503})}));
+		await page.clock.install();
 		await operateProcessesPage.goto('?process=order-process&version=1&elementId=task-1');
 		await expect(operateProcessesPage.instancesTable).toBeVisible();
 		await expect(operateProcessesPage.elementCombobox).toHaveValue('task-1');
-		await expect(operateProcessesPage.filtersPanel.getByRole('button', {name: 'Retry loading elements'})).toBeVisible({
-			timeout: 15000,
-		});
+		await expectAfterRetries(
+			page,
+			operateProcessesPage.filtersPanel.getByRole('button', {name: 'Retry loading elements'}),
+		);
 		await operateProcessesPage.filtersPanel.getByRole('button', {name: 'Clear element filter'}).click();
 		await expect.poll(() => new URL(page.url()).searchParams.get('elementId')).toBeNull();
 		await expect(operateProcessesPage.instancesTable).toBeVisible();
@@ -1054,12 +1057,11 @@ test.describe('Operate processes page', () => {
 			}),
 		);
 
+		await page.clock.install();
 		await page.goto('/operate/processes/1001');
 
 		await expect(page).toHaveURL('/operate/processes/1001');
-		await expect(page.getByText('403 - You do not have permission to view this information')).toBeVisible({
-			timeout: 15000,
-		});
+		await expectAfterRetries(page, page.getByText('403 - You do not have permission to view this information'));
 		await expect(page.getByText('Contact your administrator to get access.')).toBeVisible();
 		await expect(page.getByRole('link', {name: 'Learn more about permissions'})).toHaveAttribute(
 			'href',
@@ -1323,6 +1325,8 @@ test.describe('Operate processes page', () => {
 			}),
 		);
 
+		await page.clock.install();
+
 		for (const isCached of [false, true]) {
 			network.use(
 				mockGetProcessInstanceWaitStateStatisticsEndpoint({
@@ -1335,7 +1339,7 @@ test.describe('Operate processes page', () => {
 			} else {
 				await page.goto('/operate/processes/1001');
 			}
-			await expect(page.getByRole('heading', {name: 'Something went wrong'})).toBeVisible({timeout: 15000});
+			await expectAfterRetries(page, page.getByRole('heading', {name: 'Something went wrong'}));
 			await expect(page).toHaveURL('/operate/processes/1001');
 			await expect(page.getByText('Waiting', {exact: true})).toHaveCount(0);
 			network.use(

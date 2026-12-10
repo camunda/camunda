@@ -9,6 +9,7 @@
 import {HttpResponse, http} from 'msw';
 import {endpoints} from '@camunda/camunda-api-zod-schemas/8.11';
 import {test, expect} from '#/pw-modules/test-extend';
+import {expectAfterRetries} from '#/pw-modules/expect-after-retries';
 import {
 	mockCurrentUserEndpoint,
 	mockGetDecisionDefinitionXmlEndpoint,
@@ -387,6 +388,7 @@ test('should highlight the current definition when another evaluation of it is n
 
 test('should show a recoverable DRD-only error when evaluation-family lookup fails', async ({
 	network,
+	page,
 	operateDecisionInstancePage,
 }) => {
 	network.use(
@@ -394,9 +396,10 @@ test('should show a recoverable DRD-only error when evaluation-family lookup fai
 			successResponse: HttpResponse.json(createProblemDetails({status: 500}), {status: 500}),
 		}),
 	);
+	await page.clock.install();
 	await operateDecisionInstancePage.goto(DECISION_INSTANCE_ID);
 
-	await expect(operateDecisionInstancePage.drdPanel.getByText("Couldn't fetch data")).toBeVisible({timeout: 15000});
+	await expectAfterRetries(page, operateDecisionInstancePage.drdPanel.getByText("Couldn't fetch data"));
 	await expect(operateDecisionInstancePage.decisionTableLabel).toBeVisible();
 	network.use(
 		mockQueryDecisionInstancesEndpoint({
@@ -409,6 +412,7 @@ test('should show a recoverable DRD-only error when evaluation-family lookup fai
 
 test('should show a forbidden DRD without hiding the decision detail', async ({
 	network,
+	page,
 	operateDecisionInstancePage,
 }) => {
 	network.use(
@@ -416,11 +420,13 @@ test('should show a forbidden DRD without hiding the decision detail', async ({
 			successResponse: HttpResponse.json(createProblemDetails({status: 403}), {status: 403}),
 		}),
 	);
+	await page.clock.install();
 	await operateDecisionInstancePage.goto(DECISION_INSTANCE_ID);
 
-	await expect(
+	await expectAfterRetries(
+		page,
 		operateDecisionInstancePage.drdPanel.getByText('Missing permissions to view the Definition'),
-	).toBeVisible({timeout: 15000});
+	);
 	await expect(operateDecisionInstancePage.decisionTableLabel).toBeVisible();
 });
 

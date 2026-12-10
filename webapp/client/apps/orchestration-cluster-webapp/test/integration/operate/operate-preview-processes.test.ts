@@ -7,6 +7,7 @@
  */
 
 import {test, expect} from '#/pw-modules/test-extend';
+import {expectAfterRetries} from '#/pw-modules/expect-after-retries';
 import {HttpResponse} from 'msw';
 import {z} from 'zod';
 import type {ProcessDefinition} from '@camunda/camunda-api-zod-schemas/8.11';
@@ -304,6 +305,7 @@ test.describe('Operate Processes DS preview (/operate-preview/processes)', () =>
 
 	test('should show an error state in the table when the search fails and recover on try again', async ({
 		network,
+		page,
 		operatePreviewProcessesPage,
 	}) => {
 		network.use(
@@ -311,10 +313,9 @@ test.describe('Operate Processes DS preview (/operate-preview/processes)', () =>
 				successResponse: new HttpResponse(null, {status: 500}),
 			}),
 		);
+		await page.clock.install();
 		await operatePreviewProcessesPage.goto('?active=true');
-		await expect(operatePreviewProcessesPage.instancesTable.getByText("Couldn't fetch data")).toBeVisible({
-			timeout: 15000,
-		});
+		await expectAfterRetries(page, operatePreviewProcessesPage.instancesTable.getByText("Couldn't fetch data"));
 
 		network.use(
 			mockQueryProcessInstancesEndpoint({
