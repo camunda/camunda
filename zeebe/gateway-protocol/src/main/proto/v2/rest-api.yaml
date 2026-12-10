@@ -300,6 +300,8 @@ paths:
   # Job endpoints
   /jobs/activation:
     $ref: 'jobs.yaml#/paths/~1jobs~1activation'
+  /jobs/activation/cancellation:
+    $ref: 'jobs.yaml#/paths/~1jobs~1activation~1cancellation'
   /jobs/search:
     $ref: 'jobs.yaml#/paths/~1jobs~1search'
   /jobs/{jobKey}:
