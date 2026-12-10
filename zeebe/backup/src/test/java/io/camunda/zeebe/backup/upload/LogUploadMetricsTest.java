@@ -85,6 +85,27 @@ final class LogUploadMetricsTest {
   }
 
   @Test
+  void shouldReportValuesOfNewInstanceAfterClosingPreviousOneOnSameRegistry() {
+    // given
+    metrics.recordLag(300L, 500L, OptionalLong.of(4_000L));
+    metrics.setOutage(true);
+    metrics.recordError();
+    metrics.close();
+
+    // when
+    final var replacement =
+        new LogUploadMetrics(registry, () -> Instant.ofEpochMilli(clockMillis.get()));
+    replacement.recordLag(700L, 900L, OptionalLong.of(9_000L));
+
+    // then
+    assertThat(registry.get("zeebe.backup.log.upload.lag.bytes").gauge().value()).isEqualTo(700.0);
+    assertThat(registry.get("zeebe.backup.log.upload.held.bytes").gauge().value()).isEqualTo(900.0);
+    assertThat(registry.get("zeebe.backup.log.upload.lag.seconds").gauge().value()).isEqualTo(1.0);
+    assertThat(registry.get("zeebe.backup.log.upload.outage").gauge().value()).isZero();
+    assertThat(registry.get("zeebe.backup.log.upload.errors").counter().count()).isZero();
+  }
+
+  @Test
   void shouldMeasureLagSecondsFromFirstLagWithoutPendingRecordTimestamp() {
     // given
     metrics.recordLag(300L, 300L);
