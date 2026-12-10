@@ -14,6 +14,7 @@ import io.camunda.webapps.schema.descriptors.template.ListViewTemplate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 public interface ProcessInstanceRetentionBatch {
   List<Long> processInstanceKeys();
@@ -57,5 +58,28 @@ public interface ProcessInstanceRetentionBatch {
           rootProcessInstanceKeys().stream().map(String::valueOf).toList());
     }
     return FilterByKeysQuery.of(idsMap);
+  }
+
+  /**
+   * Creates a filter that target the descendant process instances of the batch's root process
+   * instances, but not the root process instances themselves.
+   *
+   * <p>This is useful for deleting or archiving the descendant process instances before the root
+   * process instances to help avoid orphaned descendant process instances.
+   */
+  default Optional<FilterByKeysQuery<String>>
+      createListViewDescendantProcessInstanceFilterForBatch() {
+    // no actually root process instances in this batch, so no filter to create
+    if (rootProcessInstanceKeys().isEmpty()) {
+      return Optional.empty();
+    }
+
+    final var rootKeys = rootProcessInstanceKeys().stream().map(String::valueOf).toList();
+    final var filter =
+        FilterByKeysQuery.of(ListViewTemplate.ROOT_PROCESS_INSTANCE_KEY, rootKeys)
+            .inclusion(
+                ListViewTemplate.JOIN_RELATION, ListViewTemplate.PROCESS_INSTANCE_JOIN_RELATION)
+            .excludingKeys(ListViewTemplate.PROCESS_INSTANCE_KEY, rootKeys);
+    return Optional.of(filter);
   }
 }
