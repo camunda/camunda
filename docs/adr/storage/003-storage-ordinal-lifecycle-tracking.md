@@ -29,27 +29,35 @@ Elasticsearch and OpenSearch only.
 
 ## Decision
 
-**D1. Each ordinal's lifecycle is one document in a dedicated index per physical tenant.**
-The document is keyed by the ordinal and records its state (`ACTIVE`, `FINISHED`,
-`DELETE_PENDING`, `DELETING`, `DELETED`) and `finishedAt`. The index is a plain index under the
+**D1. Each ordinal's lifecycle is one document in a dedicated index per physical tenant, with a
+timestamp for every transition.**
+The document is keyed by the ordinal and records its current state (`ACTIVE`, `FINISHED`,
+`DELETE_PENDING`, `DELETING`, `DELETED`). Every transition also sets a timestamp field named
+after the state it enters, for example `finishedAt`, `deletePendingAt`, `deletingAt` and
+`deletedAt`, so the document keeps the history of when each transition happened rather than only
+the latest one. A timestamp is written once, together with its transition, and never changed; a
+state that is skipped has none. Transitions driven by an engine record take that record's
+timestamp, so replay produces the same values; transitions the exporter makes itself, such as
+claiming an ordinal for deletion, take the exporter's clock. The index is a plain index under the
 tenant's prefix; it is never ordinal-suffixed and never archived. Physical tenants never share
 indices, so no tenant dimension is needed in the key.
 
 **D2. The engine owns the lifecycle; the exporter only records it.**
 Two cluster-wide engine records drive it (names to be confirmed). "Ordinal finished" moves the
-ordinal to `FINISHED` and records `finishedAt`; this is mainly informational, but lets readers
-see which ordinals are closed. "Ordinal retention elapsed" follows once the retention period has
-passed and moves it to `DELETE_PENDING`. We assume the engine sends each record only after every
-relevant partition has confirmed it, so the exporter neither tracks per-partition state, infers
-completion, nor calculates retention itself. That confirmation covers the engine's processing,
-not exporting; exporter lag is left to D5.
+ordinal to `FINISHED`; this is mainly informational, but lets readers see which ordinals are closed.
+"Ordinal retention elapsed" follows once the retention period has passed and moves it to
+`DELETE_PENDING`. We assume the engine sends each record only after every relevant partition has
+confirmed it, so the exporter neither tracks per-partition state, infers completion, nor calculates
+retention itself. That confirmation covers the engine's processing, not exporting; exporter lag is
+left to D5.
 
 **D3. Only partition 1's exporter writes, using forward-only transitions under optimistic
 concurrency.**
-Every write is a transition from one state to a later one, conditioned on `if_seq_no` /
-`if_primary_term`. On conflict the writer re-reads; a transition that is already applied is a
-no-op. This keeps writes correct under replay and during leader-change overlap. The write
-completes before the triggering record's position is acknowledged, so a crash cannot lose it.
+Every write is a transition from one state to a later one, setting the new state and its timestamp
+together, conditioned on `if_seq_no` / `if_primary_term`. On conflict the writer re-reads; a
+transition that is already applied is a no-op, so replay never moves a timestamp. This keeps writes
+correct under replay and during leader-change overlap. The write completes before the triggering
+record's position is acknowledged, so a crash cannot lose it.
 
 **D4. The engine times retention; the exporter never calculates a deletion time.**
 The engine uses the existing history retention settings, the same ones the archiver uses. An
@@ -105,6 +113,9 @@ re-apply D3, and an interrupted deletion resumes under D5.
   already a broker-level incident (the log cannot be compacted).
 - Late writes to a deleted ordinal briefly recreate partial "ghost" documents until the next
   sweep. A cached write guard can be added later if this shows up in practice.
+- Every new state needs its own timestamp field, and so a mapping change for the ordinal-state
+  index. In return each document shows when every transition happened, which helps diagnose a
+  slow or stuck deletion.
 - Every new ordinal-controlled root type must register its unfinished-entity check with the
   deletion job.
 - Leaking is the failure mode: a lost or stuck transition delays deletion and never deletes
