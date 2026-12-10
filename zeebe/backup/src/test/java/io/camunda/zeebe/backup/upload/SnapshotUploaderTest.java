@@ -535,6 +535,55 @@ final class SnapshotUploaderTest {
   }
 
   @Test
+  void shouldStopUploadsWithoutRetryWhenObjectStoreIsUnsupported() throws Exception {
+    // given - a backup store that cannot expose an object store for snapshots
+    final var attempts = new AtomicInteger();
+    final ObjectStore unsupportedStore =
+        new ForwardingObjectStore(new InMemoryObjectStore()) {
+          @Override
+          public Optional<byte[]> get(final String key) {
+            attempts.incrementAndGet();
+            throw new UnsupportedOperationException("no object store");
+          }
+        };
+    final var clock = new MutableClock(T0);
+    final var metrics = new SnapshotUploadMetrics(meterRegistry, clock);
+    final var scheduledRetries = new ArrayList<Runnable>();
+    final var uploader =
+        new SnapshotUploader(
+            PARTITION_ID,
+            new SnapshotArchive(unsupportedStore, clock),
+            HISTORY,
+            BackupFormatGate.alwaysNewLayout(),
+            SnapshotUploadPolicy.uploadEverySnapshot(),
+            Runnable::run,
+            clock,
+            metrics,
+            () -> {},
+            (delay, task) -> {
+              scheduledRetries.add(task);
+              return () -> {};
+            },
+            Duration.ofSeconds(1),
+            Duration.ofSeconds(4));
+    final var snapshot = createSnapshot("100-1-50-200-0", 100L, 1L);
+    final var newerSnapshot = createSnapshot("200-1-60-200-0", 200L, 1L);
+
+    // when
+    uploader.onNewSnapshot(snapshot);
+    uploader.onNewSnapshot(newerSnapshot);
+
+    // then - the first attempt releases its reservation without scheduling a retry or counting an
+    // outage error, and later snapshots are no longer reserved or uploaded
+    assertThat(attempts).hasValue(1);
+    assertThat(scheduledRetries).isEmpty();
+    assertThat(snapshot.activeReservations()).isZero();
+    assertThat(newerSnapshot.reserveCount()).isZero();
+    assertThat(metrics.errorCount()).isZero();
+    assertThat(uploader.closeAsync()).succeedsWithin(Duration.ofSeconds(5));
+  }
+
+  @Test
   void shouldUseManifestTimestampOverNewerFailureFallbackWhenObservingExistingSnapshot()
       throws Exception {
     // given - snapshot was archived at T0, then a later failure occurs at T0 + 100s on a fresh

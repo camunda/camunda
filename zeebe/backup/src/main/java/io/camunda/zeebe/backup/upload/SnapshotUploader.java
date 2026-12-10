@@ -48,6 +48,10 @@ import org.slf4j.LoggerFactory;
  *       available, the newest candidate reservation is retained and retried with exponential
  *       backoff off the worker thread until it succeeds, is superseded by a newer snapshot, or the
  *       uploader closes.
+ *   <li><strong>Stop on unsupported store:</strong> if the archive's object store does not exist
+ *       for this backup store ({@link UnsupportedOperationException}), uploads stop for good after
+ *       one warning instead of retrying as an outage; candidates are released and later snapshots
+ *       are ignored.
  *   <li><strong>Clean teardown:</strong> {@link #closeAsync()} stops accepting new snapshots,
  *       cancels scheduled retries, drops a drain the executor accepted but has not started yet,
  *       interrupts an active upload under lock, and completes only after every in-flight
@@ -76,6 +80,7 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
 
   private final Object lock = new Object();
   private boolean closed;
+  private boolean objectStoreUnsupported;
   private boolean running;
   private int inFlightReservations;
   private int inFlightReleases;
@@ -172,7 +177,7 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
     final Candidate candidate;
     final Optional<Instant> previousUpload;
     synchronized (lock) {
-      if (closed) {
+      if (closed || objectStoreUnsupported) {
         return;
       }
       candidate = new Candidate(snapshot.snapshotId(), ++notificationSequence);
@@ -326,7 +331,7 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
 
     synchronized (lock) {
       inFlightReservations--;
-      if (closed || !candidate.isNewerThan(newestAccepted)) {
+      if (closed || objectStoreUnsupported || !candidate.isNewerThan(newestAccepted)) {
         toRelease = new PendingUpload(snapshot, reservation);
         inFlightReleases++;
         retryToCancel = null;
@@ -462,17 +467,24 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
       }
 
       final PendingUpload toRelease;
+      final @Nullable PendingUpload droppedPending;
       final Duration retryDelay;
       final long scheduledGen;
       synchronized (lock) {
+        droppedPending = outcome == UploadOutcome.UNSUPPORTED ? pending : null;
+        if (droppedPending != null) {
+          pending = null;
+          inFlightReleases++;
+        }
         if (outcome == UploadOutcome.UPLOADED) {
           backoff.onSuccess();
           toRelease = next;
           inFlightReleases++;
           retryDelay = null;
           scheduledGen = 0L;
-        } else if (closed || pending != null) {
-          // Uploader is closing or a newer snapshot already superseded this candidate.
+        } else if (outcome == UploadOutcome.UNSUPPORTED || closed || pending != null) {
+          // The store cannot archive snapshots, the uploader is closing, or a newer snapshot
+          // already superseded this candidate.
           toRelease = next;
           inFlightReleases++;
           retryDelay = null;
@@ -489,6 +501,9 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
 
       if (toRelease != null) {
         executeRelease(toRelease);
+      }
+      if (droppedPending != null) {
+        executeRelease(droppedPending);
       }
       if (retryDelay != null) {
         scheduleRetry(retryDelay, scheduledGen);
@@ -583,6 +598,17 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
           result.alreadyPresent(),
           result.uploadedBytes());
       return UploadOutcome.UPLOADED;
+    } catch (final UnsupportedOperationException e) {
+      if (isClosed()) {
+        LOG.debug(
+            "Background snapshot upload of {} on partition {} aborted on close",
+            snapshot.getId(),
+            partitionId,
+            e);
+        return UploadOutcome.FAILED;
+      }
+      stopOnUnsupportedObjectStore(snapshot, e);
+      return UploadOutcome.UNSUPPORTED;
     } catch (final Exception e) {
       if (isClosed()) {
         LOG.debug(
@@ -599,6 +625,23 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
           partitionId,
           e);
       return UploadOutcome.FAILED;
+    }
+  }
+
+  private void stopOnUnsupportedObjectStore(
+      final PersistedSnapshot snapshot, final UnsupportedOperationException cause) {
+    final boolean firstTime;
+    synchronized (lock) {
+      firstTime = !objectStoreUnsupported;
+      objectStoreUnsupported = true;
+    }
+    if (firstTime) {
+      LOG.warn(
+          "Stopping background snapshot uploads on partition {}: the backup store does not support"
+              + " archiving snapshot {}",
+          partitionId,
+          snapshot.getId(),
+          cause);
     }
   }
 
@@ -701,7 +744,8 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
   private enum UploadOutcome {
     UPLOADED,
     DEFERRED,
-    FAILED
+    FAILED,
+    UNSUPPORTED
   }
 
   private record PendingUpload(PersistedSnapshot snapshot, SnapshotReservation reservation) {}

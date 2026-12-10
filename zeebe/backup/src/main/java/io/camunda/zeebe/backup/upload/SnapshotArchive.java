@@ -85,7 +85,7 @@ public final class SnapshotArchive {
   private static final Comparator<ArchivedSnapshot> NEWEST_FIRST =
       Comparator.comparing(ArchivedSnapshot::manifest, MANIFEST_ORDER).reversed();
 
-  private static final Map<ObjectStore, OperationCoordinator> COORDINATORS = new WeakHashMap<>();
+  private static final Map<Object, OperationCoordinator> COORDINATORS = new WeakHashMap<>();
 
   private final ObjectStore objectStore;
   private final InstantSource clock;
@@ -95,19 +95,30 @@ public final class SnapshotArchive {
     this(objectStore, InstantSource.system());
   }
 
+  /** Coordinates uploads and deletes with every other archive on the same {@code objectStore}. */
   public SnapshotArchive(final ObjectStore objectStore, final InstantSource clock) {
+    this(objectStore, clock, objectStore);
+  }
+
+  /**
+   * Coordinates uploads and deletes with every other archive created with the same {@code
+   * coordinationKey}, e.g. the backup store behind several lazily opened {@link ObjectStore} views,
+   * so archives can share coordination without opening their store.
+   */
+  public SnapshotArchive(
+      final ObjectStore objectStore, final InstantSource clock, final Object coordinationKey) {
     this.objectStore = Objects.requireNonNull(objectStore, "objectStore");
     this.clock = Objects.requireNonNull(clock, "clock");
-    coordinator = coordinatorFor(objectStore);
+    coordinator = coordinatorFor(Objects.requireNonNull(coordinationKey, "coordinationKey"));
   }
 
   static int compareManifests(final SnapshotManifest a, final SnapshotManifest b) {
     return MANIFEST_ORDER.compare(a, b);
   }
 
-  private static OperationCoordinator coordinatorFor(final ObjectStore store) {
+  private static OperationCoordinator coordinatorFor(final Object coordinationKey) {
     synchronized (COORDINATORS) {
-      return COORDINATORS.computeIfAbsent(store, ignored -> new OperationCoordinator());
+      return COORDINATORS.computeIfAbsent(coordinationKey, ignored -> new OperationCoordinator());
     }
   }
 
