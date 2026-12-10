@@ -499,6 +499,18 @@ public final class StreamingBackupCoordinator {
         final SnapshotArchive.UploadResult uploadResult =
             snapshotArchive.uploadIfAbsent(logId, localSnapshot, Optional.of(historyId));
         final Duration elapsed = Duration.ofNanos(Math.max(0L, System.nanoTime() - startNanos));
+        final SnapshotManifest manifest = uploadResult.manifest();
+        // An archived manifest for the same snapshot ID that already existed is returned as is,
+        // even if it was written for another history.
+        if (!isEligibleManifest(manifest, historyId, checkpointPosition)
+            || !snapshotCoversTail(manifest.index(), requiredIndex, segmentTail)) {
+          LOG.warn(
+              "Archived manifest of local snapshot {} on partition {} has history {} or a log tail that is not covered; trying next candidate",
+              localSnapshot.getId(),
+              partitionId,
+              manifest.historyId());
+          continue;
+        }
         if (snapshotUploader != null) {
           snapshotUploader.recordUploadedExternally(uploadResult, elapsed);
         }
@@ -506,7 +518,7 @@ public final class StreamingBackupCoordinator {
             "Uploaded local snapshot {} on demand for partition {} backup",
             localSnapshot.getId(),
             partitionId);
-        return uploadResult.manifest();
+        return manifest;
       } finally {
         releases.track(release(localSnapshot, reservation));
       }
