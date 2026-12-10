@@ -7,7 +7,6 @@
  */
 
 import {test, expect} from '#/pw-modules/test-extend';
-import {expectAfterRetries} from '#/pw-modules/expect-after-retries';
 import {HttpResponse} from 'msw';
 import {
 	mockCurrentUserEndpoint,
@@ -160,8 +159,8 @@ test.describe('Operate Dashboard DS preview (/operate-preview)', () => {
 	});
 
 	test('should keep the Dashboard visible when the process statistics fail', async ({
+		expectAfterRetries,
 		network,
-		page,
 		operatePreviewPage,
 	}) => {
 		network.use(
@@ -176,10 +175,9 @@ test.describe('Operate Dashboard DS preview (/operate-preview)', () => {
 			}),
 		);
 
-		await page.clock.install();
 		await operatePreviewPage.goto();
 
-		await expectAfterRetries(page, operatePreviewPage.metricPanel.getByText('Process statistics could not be fetched'));
+		await expectAfterRetries(operatePreviewPage.metricPanel.getByText('Process statistics could not be fetched'));
 		await expect(operatePreviewPage.processesByNameTile).toBeVisible();
 		await expect(operatePreviewPage.incidentsByErrorRow('Payment gateway request timed out')).toBeVisible();
 	});

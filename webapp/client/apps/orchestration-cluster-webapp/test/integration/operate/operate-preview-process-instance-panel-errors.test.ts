@@ -7,7 +7,6 @@
  */
 
 import {test, expect} from '#/pw-modules/test-extend';
-import {expectAfterRetries} from '#/pw-modules/expect-after-retries';
 import type {Request} from '@playwright/test';
 import {HttpResponse} from 'msw';
 import {
@@ -44,15 +43,14 @@ function isIncidentsListRequest(request: Request) {
 
 test.describe('Operate Process Instance DS preview panel errors', () => {
 	test('should recover the diagram panel when retrying after a failed load', async ({
+		expectAfterRetries,
 		network,
-		page,
 		operatePreviewProcessInstancePage,
 	}) => {
 		network.use(mockGetProcessDefinitionXmlEndpoint({successResponse: new HttpResponse(null, {status: 500})}));
-		await page.clock.install();
 
 		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
-		await expectAfterRetries(page, operatePreviewProcessInstancePage.diagramPanel.getByText("Couldn't fetch data"));
+		await expectAfterRetries(operatePreviewProcessInstancePage.diagramPanel.getByText("Couldn't fetch data"));
 		const retryButton = operatePreviewProcessInstancePage.diagramPanel.getByRole('button', {name: 'Try again'});
 
 		network.use(mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(BPMN_XML)}));
@@ -62,18 +60,14 @@ test.describe('Operate Process Instance DS preview panel errors', () => {
 	});
 
 	test('should recover the VariablesError panel when retrying after a failed load', async ({
+		expectAfterRetries,
 		network,
-		page,
 		operatePreviewProcessInstancePage,
 	}) => {
 		network.use(mockQueryVariablesEndpoint({successResponse: new HttpResponse(null, {status: 500})}));
-		await page.clock.install();
 
 		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
-		await expectAfterRetries(
-			page,
-			operatePreviewProcessInstancePage.tabPanel.getByText('Variables could not be fetched'),
-		);
+		await expectAfterRetries(operatePreviewProcessInstancePage.tabPanel.getByText('Variables could not be fetched'));
 		const retryButton = operatePreviewProcessInstancePage.tabPanel.getByRole('button', {name: 'Try again'});
 
 		network.use(
