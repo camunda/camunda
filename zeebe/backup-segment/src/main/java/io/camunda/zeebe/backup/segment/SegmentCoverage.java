@@ -24,6 +24,7 @@ import org.agrona.DirectBuffer;
 final class SegmentCoverage {
 
   private final RaftEntryReader raftEntryReader = new RaftEntryReader();
+  private final PositionOrder positionOrder;
 
   private long firstIndex = -1;
   private long lastIndex = -1;
@@ -37,14 +38,19 @@ final class SegmentCoverage {
   private long pendingLastPos;
   private long pendingMaxTs;
 
+  SegmentCoverage(final PositionOrder positionOrder) {
+    this.positionOrder = positionOrder;
+  }
+
   boolean isEmpty() {
     return firstIndex < 0;
   }
 
   /**
    * Validates that the entry at {@code index} directly follows the last committed entry and that
-   * the records in its Raft entry {@code data} have non-negative, strictly increasing positions,
-   * both within the entry and after all committed entries. Records the entry's bounds as pending,
+   * the records in its Raft entry {@code data} have non-negative positions following the {@link
+   * PositionOrder}, both within the entry and after the last record of all committed entries.
+   * Entries without records do not interrupt the order. Records the entry's bounds as pending,
    * replacing any previously validated but uncommitted entry.
    *
    * @throws IllegalArgumentException if the index or a position breaks these rules
@@ -69,10 +75,10 @@ final class SegmentCoverage {
             "Expected a non-negative record position at index %d, but got %d"
                 .formatted(index, pos));
       }
-      if (previousPos >= 0 && pos <= previousPos) {
+      if (previousPos >= 0 && !positionOrder.allows(previousPos, pos)) {
         throw new IllegalArgumentException(
-            "Expected strictly increasing record positions at index %d, but got %d after %d"
-                .formatted(index, pos, previousPos));
+            "Expected %s record positions at index %d, but got %d after %d"
+                .formatted(positionOrder.description, index, pos, previousPos));
       }
       if (!hasRecords) {
         firstPos = pos;
@@ -134,5 +140,26 @@ final class SegmentCoverage {
 
   OptionalLong latestRecordTimestamp() {
     return firstPosition < 0 ? OptionalLong.empty() : OptionalLong.of(latestTimestamp);
+  }
+
+  /** How the record positions of consecutive records must relate. */
+  enum PositionOrder {
+    /** Each position is greater than the previous one, as the writer requires. */
+    INCREASING("strictly increasing"),
+    /**
+     * Each position directly follows the previous one, as Raft only appends application entries
+     * that continue the previous entry's positions; required when reading a backup back.
+     */
+    CONSECUTIVE("consecutive");
+
+    private final String description;
+
+    PositionOrder(final String description) {
+      this.description = description;
+    }
+
+    private boolean allows(final long previous, final long next) {
+      return this == CONSECUTIVE ? next == previous + 1 : next > previous;
+    }
   }
 }

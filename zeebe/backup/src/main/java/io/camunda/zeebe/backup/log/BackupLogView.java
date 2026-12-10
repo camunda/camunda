@@ -540,9 +540,10 @@ public final class BackupLogView {
         final BackupSegmentVerifier verifier,
         final MessageDigest passedDigest) {
       final boolean hasRecords = entry.asqn() >= 0;
-      if (hasRecords && entry.asqn() <= lastPassedPosition) {
+      // objects are verified one at a time, so only here can a gap between two objects show up
+      if (hasRecords && lastPassedPosition >= 0 && entry.asqn() != lastPassedPosition + 1) {
         throw new BackupLogException(
-            "Expected the record positions of partition %d to increase, but entry %d starts at position %d after position %d"
+            "Expected consecutive record positions on partition %d, but entry %d starts at position %d after position %d"
                 .formatted(logId.partitionId(), entry.index(), entry.asqn(), lastPassedPosition));
       }
       // the verifier decoded the entry's records, so its last position is the entry's last record

@@ -19,16 +19,17 @@ import java.util.Objects;
  * <p>Call {@link #verify(BackupSegmentEntryView)} for every entry in body order, then {@link
  * #verifyComplete()} once the body has been read to its end. Each entry must directly follow the
  * previous one starting at {@code footer.indices().first()}, hold valid Raft entry bytes whose
- * record positions are non-negative and strictly increasing, and carry an ASQN equal to its first
- * record position, or {@code -1} if it holds no records. An application entry's own lowest and
- * highest position must equal its first and last record position. Once complete, the verified
- * indices, positions, and latest record timestamp must equal the footer's exactly. Instances are
- * single-use and not thread-safe.
+ * record positions are non-negative and consecutive, and carry an ASQN equal to its first record
+ * position, or {@code -1} if it holds no records. An application entry's own lowest and highest
+ * position must equal its first and last record position. Once complete, the verified indices,
+ * positions, and latest record timestamp must equal the footer's exactly. Instances are single-use
+ * and not thread-safe.
  */
 public final class BackupSegmentVerifier {
 
   private final BackupSegmentFooter footer;
-  private final SegmentCoverage coverage = new SegmentCoverage();
+  private final SegmentCoverage coverage =
+      new SegmentCoverage(SegmentCoverage.PositionOrder.CONSECUTIVE);
   private final RaftEntryReader raftEntryReader = new RaftEntryReader();
 
   public BackupSegmentVerifier(final BackupSegmentFooter footer) {

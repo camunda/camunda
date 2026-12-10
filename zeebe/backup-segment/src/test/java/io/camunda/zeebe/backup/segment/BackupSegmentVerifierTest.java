@@ -86,6 +86,31 @@ final class BackupSegmentVerifierTest {
   }
 
   @Test
+  void shouldRejectGapBetweenRecordPositions() throws IOException {
+    // given
+    final var first = TestJournals.entryWithTimestamp(7, 40, 1_000L);
+    final var afterGap = TestJournals.entryWithTimestamp(8, 42, 2_000L);
+    final var footer =
+        new BackupSegmentFooter(
+            TestJournals.HISTORY,
+            new IndexRange(7, 8),
+            Optional.of(new PositionRange(40, 42)),
+            OptionalLong.of(2_000L),
+            1,
+            0,
+            BackupSegmentLevel.BROKER,
+            BackupSegmentFooter.BODY_FORMAT_VERSION,
+            BackupSegmentFooter.FORMAT_VERSION);
+    final var verifier = new BackupSegmentVerifier(footer);
+    verifier.verify(first);
+
+    // when / then
+    assertThatThrownBy(() -> verifier.verify(afterGap))
+        .isInstanceOf(BackupSegmentException.Corrupt.class)
+        .hasMessageContaining("consecutive record positions at index 8, but got 42 after 40");
+  }
+
+  @Test
   void shouldRejectRecordlessEntryWithAsqn() throws IOException {
     // given
     final var recordless = BackupSegmentEntry.create(7, 40, TestJournals.initialEntry());
