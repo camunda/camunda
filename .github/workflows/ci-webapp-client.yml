@@ -358,6 +358,9 @@ jobs:
         run: npm run build -w @camunda/orchestration-cluster-webapp
       - name: Integration tests
         run: npm run test:integration -w @camunda/orchestration-cluster-webapp -- test/integration/${{ matrix.component }}/
+      - name: Integration tests (Carbon)
+        if: matrix.component == 'operate'
+        run: npm run test:integration:carbon -w @camunda/orchestration-cluster-webapp -- test/integration/operate/
       - name: Upload Playwright report
         if: always()
         uses: ./.github/actions/upload-artifact-with-retry
