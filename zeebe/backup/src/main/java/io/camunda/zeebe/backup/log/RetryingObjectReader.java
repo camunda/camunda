@@ -20,6 +20,7 @@ import java.net.SocketTimeoutException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -34,9 +35,10 @@ import org.jspecify.annotations.Nullable;
  * failures into {@link BackupLogException}s.
  *
  * <p>Transient failures are recognized without provider SDK types: any {@link IOException} in the
- * cause chain, or an error whose type name or message reports throttling or unavailability ({@code
- * 503}, {@code 429}, {@code SlowDown}, ...). Interruption is never retried, but a socket read
- * timeout is, even though it is an {@link InterruptedIOException}.
+ * cause chain, or an error whose type name or message reports, in any case, throttling or
+ * unavailability ({@code 503}, {@code 429}, {@code SlowDown}, {@code Unavailable}, ...), such as a
+ * GCS {@code StorageException} with code 503 and message {@code Unavailable}. Interruption is never
+ * retried, but a socket read timeout is, even though it is an {@link InterruptedIOException}.
  */
 final class RetryingObjectReader {
 
@@ -52,15 +54,25 @@ final class RetryingObjectReader {
   private static final Duration INITIAL_RETRY_DELAY = Duration.ofMillis(100);
   private static final Duration MAX_RETRY_DELAY = Duration.ofSeconds(5);
   private static final int MAX_CAUSE_DEPTH = 16;
+
+  /** Lower case markers of throttling or unavailability in error type names or messages. */
   private static final List<String> TRANSIENT_MARKERS =
       List.of(
-          "503",
           "429",
-          "SlowDown",
-          "Throttl",
-          "TooManyRequests",
-          "Too Many Requests",
-          "ServerBusy");
+          "500",
+          "502",
+          "503",
+          "504",
+          "slowdown",
+          "throttl",
+          "toomanyrequests",
+          "too many requests",
+          "serverbusy",
+          "unavailable",
+          "internal error",
+          "backend error",
+          "bad gateway",
+          "gateway timeout");
 
   private final ObjectStore store;
   private final Executor footerExecutor;
@@ -236,8 +248,9 @@ final class RetryingObjectReader {
   }
 
   private static boolean reportsThrottling(final Throwable error) {
-    final String type = error.getClass().getSimpleName();
-    final String message = Objects.requireNonNullElse(error.getMessage(), "");
+    final String type = error.getClass().getSimpleName().toLowerCase(Locale.ROOT);
+    final String message =
+        Objects.requireNonNullElse(error.getMessage(), "").toLowerCase(Locale.ROOT);
     return TRANSIENT_MARKERS.stream()
         .anyMatch(marker -> type.contains(marker) || message.contains(marker));
   }

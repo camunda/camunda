@@ -644,6 +644,28 @@ final class BackupLogViewTest {
     }
 
     @Test
+    void shouldRetryUnavailableReportedWithoutStatusCodeOrIoCause() {
+      // given - GCS reports a 503 as StorageException(503, "Unavailable") without an IOException
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 10, 0);
+      put(memory, H0, log, BROKER);
+      final var failures = new AtomicInteger(2);
+      store.onList(
+          () -> {
+            if (failures.getAndDecrement() > 0) {
+              throw new StorageException(503, "Unavailable");
+            }
+          });
+
+      // when
+      final var streamed = streamRange(view(), H0, 1, 10);
+
+      // then
+      assertThat(streamed).containsExactlyElementsOf(log);
+      assertThat(sleeps).hasSize(2);
+    }
+
+    @Test
     void shouldRetrySocketReadTimeouts() {
       // given
       putRoot(memory, H0);
@@ -1341,6 +1363,20 @@ final class BackupLogViewTest {
       assertThatThrownBy(() -> view().segmentsCovering(LOG_ID, H0, 1, 10))
           .isInstanceOf(BackupLogException.class)
           .hasMessageContaining("after %d attempt(s)".formatted(RetryingObjectReader.MAX_ATTEMPTS));
+    }
+  }
+
+  /** Mimics GCS's {@code StorageException}, whose message for a 503 is just its reason. */
+  private static final class StorageException extends RuntimeException {
+    private final int code;
+
+    private StorageException(final int code, final String message) {
+      super(message);
+      this.code = code;
+    }
+
+    int getCode() {
+      return code;
     }
   }
 
