@@ -22,6 +22,7 @@ import io.camunda.zeebe.backup.api.BackupStatus;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ListOptions;
+import io.camunda.zeebe.backup.api.ManifestAlreadyExistsException;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.common.BackupImpl;
 import io.camunda.zeebe.backup.common.BackupStatusImpl;
@@ -155,7 +156,15 @@ public final class FilesystemBackupStore implements BackupStore {
   @Override
   public CompletableFuture<Void> saveInProgress(final Backup backup) {
     return CompletableFuture.runAsync(
-        () -> manifestManager.createInitialManifest(backup), executor);
+        () -> {
+          try {
+            manifestManager.createInitialManifest(backup);
+          } catch (final UnexpectedManifestState e) {
+            // the create-only write fails with this exception only if a manifest already exists
+            throw new ManifestAlreadyExistsException(backup.id(), e);
+          }
+        },
+        executor);
   }
 
   @Override
