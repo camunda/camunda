@@ -131,8 +131,7 @@ public abstract class ArchiverJob<B extends ArchiveBatch> implements BackgroundT
       final B batch,
       final Map<String, String> filters) {
     final var sourceIdxName = templateDescriptor.getFullQualifiedName();
-    final var idsMap = createIdsByFieldMap(templateDescriptor, batch);
-    final var filter = FilterByKeysQuery.of(idsMap).inclusions(filters);
+    final var filter = createFilterForBatch(templateDescriptor, batch).inclusions(filters);
     final var finishDate = batch.finishDate();
     return archiverRepository
         .moveDocumentsById(sourceIdxName, sourceIdxName + finishDate, filter, executor)
@@ -150,4 +149,17 @@ public abstract class ArchiverJob<B extends ArchiveBatch> implements BackgroundT
    */
   protected abstract Map<String, List<String>> createIdsByFieldMap(
       final IndexTemplateDescriptor templateDescriptor, final B batch);
+
+  /**
+   * Creates a filter used by the repository to identifying the documents to move.
+   *
+   * @param templateDescriptor the template descriptor defining the ID field
+   * @param batch the batch of records to archive
+   * @return a filter where the keysByField has key that are the field name (e.g. "id" or
+   *     "processInstanceKey") and the values are the list of IDs
+   */
+  protected FilterByKeysQuery<String> createFilterForBatch(
+      final IndexTemplateDescriptor templateDescriptor, final B batch) {
+    return FilterByKeysQuery.of(createIdsByFieldMap(templateDescriptor, batch));
+  }
 }
