@@ -24,12 +24,20 @@ This branch is never merged. Run it from the branch (see [How to run](#how-to-ru
 | **R** | On realistic load, how does suspending the definition with its instances compare to suspending the instances by a batch operation? | `bankDisputeHandling` of the `realistic` scenario | Whatever the starter has running, about 15 | 5 min wait, suspend, 5 min hold, resume |
 | **H** | Does the batch operation complete normally for heavy instances, with many buffered commands to drain on resume? | Own heavy process | 100, each with 4 jobs, 4 message subscriptions and 200 timers | 15 min wait, suspend, 15 min hold, resume, 15 min settle, cancel and create anew |
 | **V** | How do suspend and resume scale with many versions? | Own simple process | 2 per version: 1k, 5k and 10k versions | 15 min wait, suspend, 15 min hold, resume, 15 min settle |
+| **S** | How long does handing the start events over to the previous version and back take on a cluster, and is no start lost or doubled? | Own process with a message, signal, timer and conditional start event, 2 versions | None kept running: 10 messages, signals and conditions per second start short instances | 15 min wait, suspend the latest version, 15 min hold, resume it, 15 min settle |
 
 R and H repeat the process instance runs of 2026-09-17: the realistic batch run (about 15
 instances per batch, 5 min apart) and the heavy run with 100 instances. H gives every instance's
 timers a due date inside the hold, so all 20,000 timer triggers per cycle are buffered and drained
 on resume. Its 15 min spacing between creating, suspending and resuming keeps the creation load out
 of the measured windows: in the instance runs, creating heavy instances caused backpressure.
+
+S suspends only the latest version, so its start events move to the previous version and back
+with resume. Only the latest active version of a process holds its start events. Moving them means
+closing and opening the subscriptions on every partition, and recreating the timer start event on
+the deployment partition. The JMH benchmarks measure the engine's share of that for many start
+events; S measures how long it takes until every partition starts instances of the new holder,
+with the command distributed over the network.
 
 In V, 10,000 versions is expected to be rejected as too large: the JMH batch size test found the
 limit between 5,000 and 10,000. The run shows where it lands on a cluster, and that a rejection
@@ -44,7 +52,8 @@ setting only:
   ones. The definition stays active. This is what the process instance runs did.
 - **C, definition with instances:** `suspend-mode=DEFINITION`, `include-process-instances=true`.
 
-V runs A and C only, since it is about the definition's versions. Its 10k run is C only.
+V and S run A and C only, since they are about the definition's versions and start events. V's
+10k run is C only. S runs C with `latest-version-only=true`.
 
 Victim load is the `realistic` scenario in every arm. Optimize and the read benchmarks are off,
 since they load secondary storage for reasons unrelated to this test. Use `stable-vms=true`:
@@ -88,6 +97,14 @@ branches: `job-count` service tasks, `subscription-count` receive tasks, `user-t
 tasks and `timer-count` timers, all with due date `=timerDate`. Nothing works on the jobs or
 correlates the messages, so the instances stay alive until canceled.
 
+For S, `bpmn/definition_suspend_start_events.bpmn` has four start events, each followed by a
+service task of its own job type. A probe in the starter publishes messages (with a TTL, so one
+published while no partition holds the subscription is kept), broadcasts signals and evaluates
+conditions, each at `start-event-rate` per second; the timer start event fires every 10 s. A
+worker completes the jobs and records which version started each instance. Before a suspend or
+resume, the harness notes which version should hold the start events afterwards; the first
+instance that version starts on a partition gives the handover duration on that partition.
+
 The buffered timers' due dates are fixed when the instances are created. If the suspend goes out
 late (logged, and in `definition_suspender_suspend_delay`), the timers don't move with it.
 `buffered-timer-offset` must be longer than the suspend batch duration. Otherwise some timers come
@@ -111,6 +128,7 @@ gradually instead of in a burst. It counts as the first cycle's lead-in, before 
 | V: 1k versions, 2k instances at 100 per second | ~8 min | ~20 s |
 | V: 5k versions, 10k instances | ~42 min | ~2 min |
 | V: 10k versions, 20k instances | ~83 min | ~3.5 min |
+| S: 2 versions | 1 s | - |
 
 Leave the cluster alone until `definition_suspender_phase` shows the first suspend (4). Don't
 compare the setup phase against the baseline: all arms go through it the same way.
@@ -169,6 +187,16 @@ for v in 1000 5000 10000; do
 done
 ```
 
+### S: start event handover
+
+```bash
+s="--set $P.bpmn-path=bpmn/definition_suspend_start_events.bpmn"
+s+=" --set $P.process-id=definitionSuspendStartEvents --set $P.version-count=2"
+s+=" --set $P.instance-count=0 --set $P.start-event-rate=10"
+run defsusp-s-a "$s --set $P.suspend-enabled=false"
+run defsusp-s-c "$s --set $P.suspend-mode=DEFINITION --set $P.latest-version-only=true"
+```
+
 The runs loop until the namespace is deleted or `ttl` expires. Tear down with
 `kubectl delete namespace c8-defsusp-r-a` (and so on).
 
@@ -188,12 +216,19 @@ Harness metrics on the starter, tagged `op=suspend|resume` where it applies:
 | `definition_suspender_suspend_delay` | How much later than planned the suspend went out. |
 | `definition_suspender_errors_total` | Rejected or failed commands. Expected for 10k versions in V, 0 otherwise. |
 | `definition_suspender_*_timeouts_total`, `_fill_errors_total` | Should stay at 0. |
+| `definition_suspender_handover_duration{op,type}` | S: per partition, time from the suspend or resume command until the version that should now hold the start events starts an instance. Includes the job activation and, for the timer, up to its 10 s cycle. The maximum over partitions is the full handover. |
+| `definition_suspender_start_events_total{type,version}` | S: instances started per start event type and version (v1, v2). Shows when the starts move to v1 and back. |
+| `definition_suspender_start_triggers_total{type}`, `_start_trigger_errors_total` | S: messages, signals and conditions sent, and those that failed. Started ≈ sent for messages; signals and conditions sent during a handover gap may start nothing. |
+| `definition_suspender_start_misses_total{type=conditional}` | S: evaluated conditions that started no instance. |
+| `definition_suspender_start_duplicates_total{type=message}` | S: messages that started more than one instance. Should stay at 0. |
+| `definition_suspender_start_latency{type}`, `_timer_start_interval` | S: time from sending to the job, and time between timer starts around a handover. |
 
 Cluster-side, compare arms B and C against A in the same phase windows:
 
 - Victim throughput and latency of the `realistic` processes, and the gateway's
   `RESOURCE_EXHAUSTED` rate.
 - `zeebe_process_definition_suspension_events_total` (suspended and resumed versions, arm C).
+- In S, message subscription and timer metrics around the handover.
 - Batch operation metrics, and in H `zeebe_buffered_commands_events_total`: buffered ≈ drained
   ≈ 20,000 per cycle (100 instances × 200 timers), dropped = 0.
 - Exporter lag and secondary storage write rate during the batch operations.
