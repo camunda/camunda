@@ -35,7 +35,10 @@ import io.camunda.zeebe.qa.util.junit.ZeebeIntegration;
 import io.camunda.zeebe.qa.util.junit.ZeebeIntegration.TestZeebe;
 import io.camunda.zeebe.snapshots.impl.FileBasedSnapshotId;
 import io.camunda.zeebe.stream.impl.StreamProcessor.Phase;
+import io.camunda.zeebe.util.FileUtil;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -202,22 +205,13 @@ final class ContinuousLogUploadIT {
       leaderBefore.start();
       cluster.awaitCompleteTopology();
 
-      // when - simulate a root-safe store outage by replacing segmentsDir with a regular file
-      final Path segmentsDir =
-          backupDir
-              .resolve(BackupStore.STREAMING_DIRECTORY_NAME)
-              .resolve(logId.segmentsPrefix(historyId));
-      assertThat(segmentsDir).isDirectory();
-      final Path displacedSegmentsDir =
-          segmentsDir.resolveSibling(segmentsDir.getFileName() + ".outage-backup");
+      // when - the store becomes unreachable for writes
       final var leaderDuringOutage = cluster.leaderForPartition(1);
       final double errorsBeforeOutage = uploadErrorCount(leaderDuringOutage);
       final UploadedPosition beforeOutage =
           partitionOne(leaderDuringOutage).getUploadProgress().current().orElseThrow();
       final long posAfterOutageWrites;
-      Files.move(segmentsDir, displacedSegmentsDir, StandardCopyOption.ATOMIC_MOVE);
-      Files.createFile(segmentsDir);
-      try {
+      try (final var ignored = StoreWriteOutage.start()) {
         try (final CamundaClient client = cluster.newClientBuilder().build()) {
           for (int i = 0; i < 5; i++) {
             client
@@ -249,9 +243,6 @@ final class ContinuousLogUploadIT {
                   assertThat(duringOutage.position().orElseThrow())
                       .isLessThan(posAfterOutageWrites);
                 });
-      } finally {
-        Files.deleteIfExists(segmentsDir);
-        Files.move(displacedSegmentsDir, segmentsDir, StandardCopyOption.ATOMIC_MOVE);
       }
 
       // then - upload recovers after outage ends and every .seg decodes gap-free
@@ -326,15 +317,12 @@ final class ContinuousLogUploadIT {
             });
 
     // when - the store becomes unreachable while records fill several journal segments
-    final Path displacedSegmentsDir =
-        segmentsDir.resolveSibling(segmentsDir.getFileName() + ".outage-backup");
     final var diskSpaceMonitor =
         leader.bean(Broker.class).getBrokerContext().getDiskSpaceUsageMonitor();
     final UploadedPosition heldProgress;
     final long posAfterOutageWrites;
-    Files.move(segmentsDir, displacedSegmentsDir, StandardCopyOption.ATOMIC_MOVE);
-    Files.createFile(segmentsDir);
-    try {
+    // the outage ends while processing is paused, so uploads recover during the pause
+    try (final var ignored = StoreWriteOutage.start()) {
       try (final CamundaClient client = cluster.newClientBuilder().build()) {
         // each publish returns once the leader processed it
         publishLargeMessages(client, 80);
@@ -365,10 +353,6 @@ final class ContinuousLogUploadIT {
           .atMost(Duration.ofSeconds(30))
           .untilAsserted(
               () -> assertThat(streamProcessorPhase(leader)).isEqualTo(Phase.PAUSED.name()));
-    } finally {
-      // the store recovers while processing is paused
-      Files.deleteIfExists(segmentsDir);
-      Files.move(displacedSegmentsDir, segmentsDir, StandardCopyOption.ATOMIC_MOVE);
     }
     final long processedWhilePaused = processedPosition(leader);
 
@@ -475,5 +459,58 @@ final class ContinuousLogUploadIT {
     final var gauge =
         broker.bean(MeterRegistry.class).find("zeebe.backup.log.upload.outage").gauge();
     return gauge != null && gauge.value() >= 1.0;
+  }
+
+  /**
+   * Makes every write to the brokers' filesystem object store fail while reads keep working. Writes
+   * are staged in the store's staging directory, so replacing it with a regular file fails them,
+   * even as root. Unlike the directories objects are written to, which every write creates, only
+   * opening a store creates the staging directory, so an in-flight write cannot end the outage
+   * early; if opening a store recreated it before the file replaced it, it is moved away again.
+   * Writes staged before the outage started fail once they look up their staging file by path, so
+   * the displaced directories only hold staging files of failed writes, never published objects.
+   */
+  private static final class StoreWriteOutage implements AutoCloseable {
+    // FilesystemObjectStore.STAGING_DIRECTORY, which is package-private
+    private static final String STAGING_DIRECTORY = ".objectstore-staging";
+
+    private final Path staging;
+    private final List<Path> displaced = new ArrayList<>();
+
+    private StoreWriteOutage(final Path staging) {
+      this.staging = staging;
+    }
+
+    static StoreWriteOutage start() throws IOException {
+      final var outage =
+          new StoreWriteOutage(
+              backupDir.resolve(BackupStore.STREAMING_DIRECTORY_NAME).resolve(STAGING_DIRECTORY));
+      assertThat(outage.staging).isDirectory();
+      outage.replaceStagingWithFile();
+      return outage;
+    }
+
+    private void replaceStagingWithFile() throws IOException {
+      while (true) {
+        final var displacedStaging = backupDir.resolve("displaced-staging-" + UUID.randomUUID());
+        Files.move(staging, displacedStaging, StandardCopyOption.ATOMIC_MOVE);
+        displaced.add(displacedStaging);
+        try {
+          Files.createFile(staging);
+          return;
+        } catch (final FileAlreadyExistsException e) {
+          // a store was opened in between and recreated the staging directory
+        }
+      }
+    }
+
+    @Override
+    public void close() throws IOException {
+      Files.delete(staging);
+      Files.createDirectories(staging);
+      for (final var displacedStaging : displaced) {
+        FileUtil.deleteFolder(displacedStaging);
+      }
+    }
   }
 }
