@@ -14,6 +14,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -40,8 +41,10 @@ import io.camunda.zeebe.backup.upload.LogUploader;
 import io.camunda.zeebe.backup.upload.UploadGapException;
 import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.backup.upload.UploadedPosition;
+import io.camunda.zeebe.broker.partitioning.topology.ClusterConfigurationService;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.partitions.TestPartitionTransitionContext;
+import io.camunda.zeebe.dynamic.config.state.CurrentClusterConfiguration;
 import io.camunda.zeebe.journal.JournalReader;
 import io.camunda.zeebe.journal.JournalRecord;
 import io.camunda.zeebe.scheduler.ActorScheduler;
@@ -52,13 +55,17 @@ import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.simple.SimpleConfig;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.opentelemetry.api.OpenTelemetry;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.InstantSource;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -76,9 +83,11 @@ final class LogUploadPartitionTransitionStepTest {
   private BackupCompressor compressor;
   private TestPartitionTransitionContext context;
   private LogUploadPartitionTransitionStep step;
+  private Path partitionDir;
 
   @BeforeEach
   void setUp(@TempDir final Path partitionDir) {
+    this.partitionDir = partitionDir;
     scheduler = ActorScheduler.newActorScheduler().build();
     scheduler.start();
     compressor =
@@ -175,15 +184,19 @@ final class LogUploadPartitionTransitionStepTest {
                 LogUploader.STAGING_FILE_PREFIX + "stale" + LogUploader.STAGING_FILE_SUFFIX));
     final Path unrelated = Files.createFile(scratchDir.resolve("keep-me.txt"));
 
+    givenUploadsListTheObjectStore(partitionDir);
+
     // when - transition to LEADER
     step.transitionTo(context, 1L, Role.LEADER).join();
 
-    // then - installs service with its meters, forwards objectStore, removes stale spill only
-    assertThat(scopedStore.objectStore()).isSameAs(rawObjectStore);
+    // then - installs service, removes stale spill only, and opens the store on first upload only
     assertThat(context.getLogUploadService()).isNotNull();
-    assertThat(logUploaderMeters()).isNotEmpty();
     assertThat(stale).doesNotExist();
     assertThat(unrelated).exists();
+    assertThat(logUploaderMeters()).isEmpty();
+    assertThat(context.getLogUploadService().uploadUpTo(1L)).succeedsWithin(Duration.ofSeconds(10));
+    assertThat(logUploaderMeters()).isNotEmpty();
+    assertThat(scopedStore.objectStore()).isSameAs(rawObjectStore);
 
     // when - step down to FOLLOWER
     step.onNewRaftRole(context, Role.FOLLOWER);
@@ -198,6 +211,35 @@ final class LogUploadPartitionTransitionStepTest {
     // when / then - closed PartitionScopedBackupStore rejects objectStore() access
     scopedStore.closeAsync().join();
     assertThatThrownBy(scopedStore::objectStore).isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void shouldNotFailLeaderTransitionWhenObjectStoreIsUnavailable() {
+    // given - opening the object store fails once, e.g. while the backup volume is unavailable
+    final var backupStore = mock(BackupStore.class);
+    final var rawObjectStore = mock(ObjectStore.class);
+    when(backupStore.objectStore(any()))
+        .thenThrow(new UncheckedIOException(new IOException("backup volume is read-only")))
+        .thenAnswer(call -> call.<ObjectStoreLayer>getArgument(0).wrap(rawObjectStore));
+    context.setBackupStore(backupStore);
+    context.getBrokerCfg().getData().getBackup().setLogUploadInterval(Duration.ofSeconds(10));
+    givenUploadsListTheObjectStore(partitionDir);
+
+    // when
+    step.transitionTo(context, 1L, Role.LEADER).join();
+
+    // then - the transition neither opens the store nor fails; the first upload fails, the retry
+    // opens the store and succeeds
+    final var service = context.getLogUploadService();
+    assertThat(service).isNotNull();
+    verify(backupStore, never()).objectStore(any());
+    assertThat(service.uploadUpTo(1L))
+        .failsWithin(Duration.ofSeconds(10))
+        .withThrowableThat()
+        .havingRootCause()
+        .withMessage("backup volume is read-only");
+    assertThat(service.uploadUpTo(1L)).succeedsWithin(Duration.ofSeconds(10));
+    verify(backupStore, times(2)).objectStore(any());
   }
 
   @Test
@@ -342,6 +384,22 @@ final class LogUploadPartitionTransitionStepTest {
 
     // then
     assertThat(startIndex).isEqualTo(11L);
+  }
+
+  /**
+   * Makes an upload consult the object store: with a known cluster ID and local progress of another
+   * history, the uploader lists the store to look for uploaded segments of the current history.
+   */
+  private void givenUploadsListTheObjectStore(final Path dir) {
+    final var configurationService = mock(ClusterConfigurationService.class);
+    final var configuration = mock(CurrentClusterConfiguration.class);
+    when(configurationService.getCurrentClusterConfiguration()).thenReturn(configuration);
+    when(configuration.clusterId()).thenReturn(Optional.of("cluster-1"));
+    context.setClusterConfigurationService(configurationService);
+    final var progress = FileUploadProgress.open(dir.resolve("upload-progress"));
+    progress.advance(
+        new UploadedPosition(UUID.randomUUID().toString(), 1L, OptionalLong.empty(), true));
+    context.setUploadProgress(progress);
   }
 
   private List<Meter> logUploaderMeters() {

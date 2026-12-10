@@ -45,7 +45,8 @@ import org.slf4j.LoggerFactory;
  * Installs a one-shot {@link LogUploadService} actor on partition leadership when {@code
  * log-upload-interval} is configured and a {@link BackupStore} is active. Without {@code
  * log-upload-interval} (the default), it never touches the object store, so no {@code .seg} or
- * history manifest objects are written.
+ * history manifest objects are written. With it, the object store is only opened by the first
+ * upload, so a backup store that is unavailable never fails the transition to leader.
  *
  * <p>Ordered after {@link BackupStoreTransitionStep}, {@link UploadProgressTransitionStep}, and
  * {@link BackupServiceTransitionStep} so leader startup has store, progress replication, and backup
@@ -102,17 +103,11 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
     }
 
     final var meterRegistry = context.getPartitionTransitionMeterRegistry();
-    final LayeredObjectStore objectStore;
-    try {
-      objectStore = LayeredObjectStore.open(backupStore, meterRegistry, context.getOpenTelemetry());
-    } catch (final UnsupportedOperationException e) {
-      LOG.warn(
-          "Skipping continuous log uploader on partition {}: backup store does not expose an ObjectStore",
-          context.getPartitionId(),
-          e);
-      return CompletableActorFuture.completed(null);
-    }
-    final var meteredStore = objectStore.metrics();
+    final var openTelemetry = context.getOpenTelemetry();
+    final var objectStore =
+        new LazyLayeredObjectStore(
+            context.getPartitionId(),
+            () -> LayeredObjectStore.open(backupStore, meterRegistry, openTelemetry));
 
     final Path scratchDirectory =
         context.getRaftPartition().dataDirectory().toPath().resolve(SCRATCH_DIR_NAME);
@@ -143,7 +138,7 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
     final var uploader =
         new LogUploader(
             context.getPartitionId(),
-            objectStore.store(),
+            objectStore,
             readerSupplier,
             context.getUploadProgress(),
             ignored -> progressBroadcaster.broadcastCurrent(),
@@ -161,7 +156,7 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
             metrics,
             logUploadInterval,
             () -> context.getRaftPartition().getServer().getCommitIndex(),
-            meteredStore);
+            objectStore);
 
     final var submitted =
         context.getActorSchedulingService().submitActor(service, SchedulingHints.ioBound());
@@ -169,7 +164,7 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
     submitted.onComplete(
         (ignored, err) -> {
           if (err != null) {
-            closeQuietly(meteredStore);
+            closeQuietly(objectStore);
             installed.completeExceptionally(err);
           } else {
             context.setLogUploadService(service);
@@ -257,11 +252,11 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
     }
   }
 
-  private static void closeQuietly(final MeteredObjectStore store) {
+  private static void closeQuietly(final LazyLayeredObjectStore store) {
     try {
       store.close();
     } catch (final RuntimeException e) {
-      LOG.debug("Failed to close MeteredObjectStore after failed actor startup", e);
+      LOG.debug("Failed to close the log upload object store after failed actor startup", e);
     }
   }
 
