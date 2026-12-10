@@ -47,7 +47,7 @@ import org.slf4j.LoggerFactory;
  *   <li><strong>Retry with backoff:</strong> if an upload fails or cluster history is not yet
  *       available, the newest candidate reservation is retained and retried with exponential
  *       backoff off the worker thread until it succeeds, is superseded by a newer snapshot, or the
- *       uploader closes.
+ *       uploader closes. A prolonged store outage warns once rather than on every retry.
  *   <li><strong>Stop on unsupported store:</strong> if the archive's object store does not exist
  *       for this backup store ({@link UnsupportedOperationException}), uploads stop for good after
  *       one warning instead of retrying as an outage; candidates are released and later snapshots
@@ -84,6 +84,7 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
   private boolean running;
   private int inFlightReservations;
   private int inFlightReleases;
+  private int consecutiveUploadErrors;
   private long retryGeneration;
   private long notificationSequence;
   private @Nullable PendingUpload pending;
@@ -586,8 +587,17 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
       final UploadResult result =
           archive.uploadIfAbsent(logId, snapshot, Optional.of(history.historyId()));
       final Duration elapsed = Duration.ofNanos(Math.max(0L, System.nanoTime() - startNanos));
+      final int previousUploadErrors;
       synchronized (lock) {
         updateLatestLocked(result.manifest());
+        previousUploadErrors = consecutiveUploadErrors;
+        consecutiveUploadErrors = 0;
+      }
+      if (previousUploadErrors > 0) {
+        LOG.info(
+            "Background snapshot uploads on partition {} recovered after {} failed attempt(s)",
+            partitionId,
+            previousUploadErrors);
       }
       metrics.recordUploaded(
           result.manifest().uploadedAt(), result.uploadedBytes(), result.alreadyPresent(), elapsed);
@@ -619,12 +629,35 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
         return UploadOutcome.FAILED;
       }
       metrics.recordError();
+      logUploadError(snapshot, e);
+      return UploadOutcome.FAILED;
+    }
+  }
+
+  /**
+   * Warns once per outage, i.e. on the first failed upload after a success or since the start, and
+   * logs every retry failing in the same outage at debug level. History deferrals are not upload
+   * errors and neither start nor end an outage.
+   */
+  private void logUploadError(final PersistedSnapshot snapshot, final Exception error) {
+    final int uploadErrors;
+    synchronized (lock) {
+      uploadErrors = ++consecutiveUploadErrors;
+    }
+    if (uploadErrors == 1) {
       LOG.warn(
-          "Failed to upload snapshot {} to archive for partition {}",
+          "Failed to upload snapshot {} to archive for partition {}; retrying, and logging further"
+              + " failures at debug level until an upload succeeds",
           snapshot.getId(),
           partitionId,
-          e);
-      return UploadOutcome.FAILED;
+          error);
+    } else {
+      LOG.debug(
+          "Failed to upload snapshot {} to archive for partition {} ({} consecutive failures)",
+          snapshot.getId(),
+          partitionId,
+          uploadErrors,
+          error);
     }
   }
 
