@@ -65,8 +65,7 @@ class DefinitionSuspensionMeterIT {
   @Test
   void shouldSuspendAndResumeEveryInstanceWithTheDefinition() {
     // given
-    final var cfg = shortCycle();
-    cfg.setTimerOffset(Duration.ofHours(1));
+    final var cfg = singleCycle();
 
     // when
     startMeter(cfg);
@@ -83,9 +82,11 @@ class DefinitionSuspensionMeterIT {
   @Test
   void shouldCompleteInstancesWhoseTimersCameDueWhileSuspended() {
     // given
-    final var cfg = shortCycle();
+    final var cfg = singleCycle();
     cfg.setHoldDuration(Duration.ofSeconds(20));
-    cfg.setTimerOffset(Duration.ofSeconds(10));
+    cfg.setBufferedTimerCount(5);
+    cfg.setBufferedTimerOffset(Duration.ofSeconds(8));
+    cfg.setBufferedTimerSpread(Duration.ofSeconds(1));
 
     // when
     startMeter(cfg);
@@ -97,19 +98,38 @@ class DefinitionSuspensionMeterIT {
         .untilAsserted(
             () ->
                 assertThat(countInstances(cfg.getProcessId(), ProcessInstanceState.COMPLETED))
-                    .isEqualTo(INSTANCE_COUNT));
+                    .isEqualTo(5));
+    assertThat(countInstances(cfg.getProcessId(), ProcessInstanceState.ACTIVE))
+        .isEqualTo(INSTANCE_COUNT - 5);
   }
 
-  private DefinitionSuspenderProperties shortCycle() {
+  @Test
+  void shouldSuspendAndResumeEveryVersionWithItsInstances() {
+    // given
+    final var cfg = singleCycle();
+    cfg.setVersionCount(50);
+    cfg.setInstanceCount(100);
+    cfg.setFillRate(50);
+
+    // when
+    startMeter(cfg);
+
+    // then
+    awaitBatchItems("resume", "completed", 100);
+    assertThat(batchItems("suspend", "completed")).isEqualTo(100);
+    assertThat(changedVersions("suspend")).isEqualTo(50);
+    assertThat(changedVersions("resume")).isEqualTo(50);
+  }
+
+  /** A cycle whose settle outlasts the test, so the meter runs it only once. */
+  private DefinitionSuspenderProperties singleCycle() {
     final var cfg = new DefinitionSuspenderProperties();
     cfg.setInstanceCount(INSTANCE_COUNT);
     cfg.setFillRate(20);
-    cfg.setFillMargin(Duration.ofSeconds(5));
+    cfg.setQuietBeforeSuspend(Duration.ofSeconds(5));
     cfg.setVisibilityTimeout(Duration.ofMinutes(1));
     cfg.setHoldDuration(Duration.ofSeconds(5));
-    cfg.setTimerSpread(Duration.ofSeconds(2));
-    cfg.setSettle(Duration.ofSeconds(1));
-    cfg.setCycleGap(Duration.ofHours(1));
+    cfg.setSettle(Duration.ofHours(1));
     cfg.setBatchPollInterval(Duration.ofMillis(500));
     cfg.setBatchTimeout(Duration.ofMinutes(1));
     return cfg;
@@ -135,6 +155,12 @@ class DefinitionSuspensionMeterIT {
             .tag("op", operation)
             .tag("outcome", outcome)
             .gauge();
+    return gauge == null ? -1 : gauge.value();
+  }
+
+  private double changedVersions(final String operation) {
+    final Gauge gauge =
+        registry.find("definition_suspender_changed_versions").tag("op", operation).gauge();
     return gauge == null ? -1 : gauge.value();
   }
 

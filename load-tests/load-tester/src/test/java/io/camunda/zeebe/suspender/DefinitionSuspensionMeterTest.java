@@ -8,6 +8,7 @@
 package io.camunda.zeebe.suspender;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.zeebe.config.DefinitionSuspenderProperties;
 import java.time.Duration;
@@ -47,10 +48,32 @@ class DefinitionSuspensionMeterTest {
   void shouldPlanFillDurationFromCountAndRate() {
     // given
     final var cfg = new DefinitionSuspenderProperties();
-    cfg.setInstanceCount(100_000);
     cfg.setFillRate(500);
 
     // when / then
-    assertThat(cfg.getFillDuration()).isEqualTo(Duration.ofSeconds(200));
+    assertThat(cfg.fillDuration(100_000)).isEqualTo(Duration.ofSeconds(200));
+  }
+
+  @Test
+  void shouldNameEachVersionAfterItsNumber() {
+    // given
+    final var model = "<bpmn:process id=\"target\" isExecutable=\"true\">";
+
+    // when
+    final var version = DefinitionSuspensionMeter.versionModel(model, "target", 42);
+
+    // then
+    assertThat(version)
+        .isEqualTo("<bpmn:process id=\"target\" name=\"v42\" isExecutable=\"true\">");
+  }
+
+  @Test
+  void shouldRejectModelWithoutTheTargetProcess() {
+    // given
+    final var model = "<bpmn:process id=\"other\" isExecutable=\"true\">";
+
+    // when / then
+    assertThatThrownBy(() -> DefinitionSuspensionMeter.versionModel(model, "target", 1))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 }

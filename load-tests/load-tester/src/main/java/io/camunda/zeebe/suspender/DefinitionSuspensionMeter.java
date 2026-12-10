@@ -8,6 +8,8 @@
 package io.camunda.zeebe.suspender;
 
 import io.camunda.client.CamundaClient;
+import io.camunda.client.api.response.ResumeProcessDefinitionVersionResult;
+import io.camunda.client.api.response.SuspendProcessDefinitionVersionResult;
 import io.camunda.client.api.search.enums.BatchOperationState;
 import io.camunda.client.api.search.response.BatchOperation;
 import io.camunda.zeebe.config.DefinitionSuspenderProperties;
@@ -19,11 +21,17 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -49,23 +57,25 @@ import org.springframework.stereotype.Component;
  * workload keeps running, to measure how long the instance batch operations take and how much they
  * slow down the unrelated workload.
  *
- * <p>Each cycle:
+ * <p>At startup it deploys {@code version-count} versions of a dedicated target process. The first
+ * cycle creates {@code instance-count} instances, spread evenly over the versions; they wait on a
+ * timer and stay alive across cycles, so later cycles suspend the same instances again. Each cycle:
  *
  * <ol>
- *   <li>creates {@code instance-count} instances of a dedicated target process at {@code
- *       fill-rate}; each waits on a timer whose due date is set per instance,
+ *   <li>creates the instances still missing, at {@code fill-rate},
  *   <li>waits until secondary storage shows the newest instance of every partition, because the
- *       batch operation reads its items from there,
+ *       batch operation reads its items from there, and then until {@code quiet-before-suspend} has
+ *       passed since the planned end of the creation, so its load doesn't overlap the suspend,
  *   <li>suspends the definition (with its instances, unless {@code include-process-instances} is
  *       off) and waits for the batch operation to finish,
  *   <li>holds, then resumes the same way, then settles.
  * </ol>
  *
- * <p>The timers come due {@code timer-offset} after the planned suspend, spread evenly over {@code
- * timer-spread}. An offset inside the hold makes them come due while the instances are suspended,
- * so resume drains their buffered triggers (S2); an offset after the cycle lets the instances
- * complete on their own once it is over (S1). With {@code suspend-enabled} off, the cycle runs the
- * same way without suspending anything: the baseline arm.
+ * <p>The timers of {@code buffered-timer-count} instances come due during the hold, so their
+ * triggers are buffered and drained on resume. Those instances complete after the resume, and the
+ * next cycle replaces them with new ones whose timers come due in its own hold. The other
+ * instances' timers never come due during the test. With {@code suspend-enabled} off, the cycle
+ * runs the same way without suspending anything: the baseline arm.
  */
 @Component
 @Profile("starter")
@@ -74,6 +84,7 @@ public class DefinitionSuspensionMeter implements AutoCloseable {
 
   private static final Logger LOG = LoggerFactory.getLogger(DefinitionSuspensionMeter.class);
   private static final Logger THROTTLED_LOGGER = new ThrottledLogger(LOG, Duration.ofSeconds(5));
+  private static final String NEVER_DUE = "2099-01-01T00:00:00Z";
   private static final Set<BatchOperationState> FINISHED_STATES =
       EnumSet.of(
           BatchOperationState.COMPLETED,
@@ -88,7 +99,9 @@ public class DefinitionSuspensionMeter implements AutoCloseable {
   private final DefinitionSuspenderProperties cfg;
 
   private final AtomicInteger phase = new AtomicInteger(Phase.IDLE.ordinal());
-  private final Map<String, AtomicLong> batchItems = new ConcurrentHashMap<>();
+  private final Map<String, AtomicLong> gauges = new ConcurrentHashMap<>();
+  private final AtomicInteger cycles = new AtomicInteger();
+  private List<Long> versionKeys = List.of();
   private Counter createdInstances;
   private Counter fillErrors;
   private Counter visibilityTimeouts;
@@ -132,23 +145,24 @@ public class DefinitionSuspensionMeter implements AutoCloseable {
   public void start() {
     registerMetrics();
     LOG.info(
-        "Starting definition suspension meter: processId={}, instances={}, fillRate={}/s, "
-            + "suspendEnabled={}, includeProcessInstances={}, hold={}, timerOffset={}, "
-            + "timerSpread={}, settle={}, cycleGap={}",
+        "Starting definition suspension meter: processId={}, versions={}, instances={}, "
+            + "fillRate={}/s, suspendEnabled={}, includeProcessInstances={}, "
+            + "quietBeforeSuspend={}, hold={}, settle={}, bufferedTimers={} at +{} over {}",
         cfg.getProcessId(),
+        cfg.getVersionCount(),
         cfg.getInstanceCount(),
         cfg.getFillRate(),
         cfg.isSuspendEnabled(),
         cfg.isIncludeProcessInstances(),
+        cfg.getQuietBeforeSuspend(),
         cfg.getHoldDuration(),
-        cfg.getTimerOffset(),
-        cfg.getTimerSpread(),
         cfg.getSettle(),
-        cfg.getCycleGap());
-    client.newDeployResourceCommand().addResourceFromClasspath(cfg.getBpmnPath()).send().join();
-    resumeLeftoverSuspension();
-    executor.scheduleWithFixedDelay(
-        this::cycle, 0, cfg.getCycleGap().toMillis(), TimeUnit.MILLISECONDS);
+        cfg.getBufferedTimerCount(),
+        cfg.getBufferedTimerOffset(),
+        cfg.getBufferedTimerSpread());
+    // deploying many versions takes a while, so it runs on the executor, ahead of the first cycle
+    executor.execute(this::deployVersions);
+    executor.scheduleWithFixedDelay(this::cycle, 0, 1, TimeUnit.MILLISECONDS);
   }
 
   /**
@@ -161,11 +175,23 @@ public class DefinitionSuspensionMeter implements AutoCloseable {
     return firstDue.plusMillis(offsetMillis).atOffset(ZoneOffset.UTC).toString();
   }
 
+  /**
+   * The model of the given version: the target process with the version number as its name, so the
+   * engine sees a changed resource and creates a new version.
+   */
+  static String versionModel(final String model, final String processId, final int version) {
+    final String processStart = "<bpmn:process id=\"" + processId + "\"";
+    if (!model.contains(processStart)) {
+      throw new IllegalArgumentException("Expected the model to define process " + processId);
+    }
+    return model.replace(processStart, processStart + " name=\"v" + version + "\"");
+  }
+
   private void registerMetrics() {
     Gauge.builder("definition_suspender_phase", phase, AtomicInteger::get)
         .description(
-            "Current cycle phase: 0 idle, 1 filling, 2 waiting for visibility, 3 suspending, "
-                + "4 holding, 5 resuming, 6 settling")
+            "Current cycle phase: 0 idle, 1 deploying, 2 filling, 3 waiting before suspend, "
+                + "4 suspending, 5 holding, 6 resuming, 7 settling")
         .register(registry);
     createdInstances =
         Counter.builder("definition_suspender_created_instances_total")
@@ -194,15 +220,53 @@ public class DefinitionSuspensionMeter implements AutoCloseable {
             .register(registry);
   }
 
+  private void deployVersions() {
+    phase.set(Phase.DEPLOYING.ordinal());
+    final String model = readModel();
+    final List<Long> keys = new ArrayList<>(cfg.getVersionCount());
+    for (int version = 1; version <= cfg.getVersionCount(); version++) {
+      // deploying an unchanged resource again returns the existing version, so a restarted
+      // starter finds the same versions
+      final var deployment =
+          client
+              .newDeployResourceCommand()
+              .addResourceStringUtf8(
+                  versionModel(model, cfg.getProcessId(), version), cfg.getProcessId() + ".bpmn")
+              .send()
+              .join();
+      keys.add(deployment.getProcesses().getFirst().getProcessDefinitionKey());
+      if (version % 500 == 0) {
+        LOG.info("Deployed {} of {} versions", version, cfg.getVersionCount());
+      }
+    }
+    versionKeys = List.copyOf(keys);
+    LOG.info("Deployed {} versions of '{}'", keys.size(), cfg.getProcessId());
+    resumeLeftoverSuspension();
+    phase.set(Phase.IDLE.ordinal());
+  }
+
+  private String readModel() {
+    try (final InputStream in =
+        getClass().getClassLoader().getResourceAsStream(cfg.getBpmnPath())) {
+      if (in == null) {
+        throw new IllegalStateException("No model at " + cfg.getBpmnPath());
+      }
+      return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+    } catch (final IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
   /**
    * A run that stopped between suspend and resume leaves the definition suspended, and then every
-   * creation of the next run is rejected. Instances it suspended stay suspended.
+   * creation of the next run is rejected.
    */
   private void resumeLeftoverSuspension() {
     try {
       queryClient
           .newResumeProcessDefinitionCommand()
           .processDefinitionId(cfg.getProcessId())
+          .includeProcessInstances(cfg.isIncludeProcessInstances())
           .send()
           .join();
     } catch (final Exception e) {
@@ -212,7 +276,7 @@ public class DefinitionSuspensionMeter implements AutoCloseable {
 
   private void cycle() {
     try {
-      runCycle();
+      runCycle(cycles.getAndIncrement() == 0);
     } catch (final InterruptedException e) {
       Thread.currentThread().interrupt();
     } catch (final Exception e) {
@@ -223,16 +287,19 @@ public class DefinitionSuspensionMeter implements AutoCloseable {
     }
   }
 
-  private void runCycle() throws InterruptedException {
+  private void runCycle(final boolean first) throws InterruptedException {
+    final int fillCount = first ? cfg.getInstanceCount() : cfg.getBufferedTimerCount();
     final Instant plannedSuspend =
-        Instant.now().plus(cfg.getFillDuration()).plus(cfg.getFillMargin());
-    final Instant firstTimerDue = plannedSuspend.plus(cfg.getTimerOffset());
+        Instant.now().plus(cfg.fillDuration(fillCount)).plus(cfg.getQuietBeforeSuspend());
 
-    phase.set(Phase.FILLING.ordinal());
-    final Set<Long> newestPerPartition = fill(firstTimerDue);
-
-    phase.set(Phase.WAITING_FOR_VISIBILITY.ordinal());
-    awaitVisible(newestPerPartition);
+    if (fillCount > 0) {
+      phase.set(Phase.FILLING.ordinal());
+      final Set<Long> newestPerPartition =
+          fill(fillCount, plannedSuspend.plus(cfg.getBufferedTimerOffset()));
+      phase.set(Phase.WAITING_BEFORE_SUSPEND.ordinal());
+      awaitVisible(newestPerPartition);
+    }
+    phase.set(Phase.WAITING_BEFORE_SUSPEND.ordinal());
     sleepUntil(plannedSuspend);
 
     final Instant suspendAt = Instant.now();
@@ -240,9 +307,9 @@ public class DefinitionSuspensionMeter implements AutoCloseable {
     suspendDelay.record(delay);
     if (delay.compareTo(Duration.ofSeconds(5)) > 0) {
       LOG.warn(
-          "Suspending {} later than planned; the timers still come due from {}, raise fill-margin",
-          delay,
-          firstTimerDue);
+          "Suspending {} later than planned, the buffered timers don't move with it; "
+              + "raise quiet-before-suspend",
+          delay);
     }
 
     if (cfg.isSuspendEnabled()) {
@@ -260,11 +327,14 @@ public class DefinitionSuspensionMeter implements AutoCloseable {
   }
 
   /**
-   * Creates the target instances at the fill rate, with at most {@code fill-max-in-flight} requests
-   * open, and returns the newest instance key of each partition.
+   * Creates {@code count} instances at the fill rate, round-robin over the versions, with at most
+   * {@code fill-max-in-flight} requests open, and returns the newest instance key of each
+   * partition. The first {@code buffered-timer-count} instances get a timer due from {@code
+   * firstBufferedDue} on, the others one that never comes due during the test.
    */
-  private Set<Long> fill(final Instant firstTimerDue) throws InterruptedException {
-    final int count = cfg.getInstanceCount();
+  private Set<Long> fill(final int count, final Instant firstBufferedDue)
+      throws InterruptedException {
+    final int buffered = Math.min(count, cfg.getBufferedTimerCount());
     final long nanosPerInstance = TimeUnit.SECONDS.toNanos(1) / Math.max(1, cfg.getFillRate());
     final Semaphore inFlight = new Semaphore(cfg.getFillMaxInFlight());
     final Map<Integer, Long> newest = new ConcurrentHashMap<>();
@@ -276,12 +346,15 @@ public class DefinitionSuspensionMeter implements AutoCloseable {
         TimeUnit.NANOSECONDS.sleep(wait);
       }
       next += nanosPerInstance;
+      final String timerDate =
+          i < buffered
+              ? timerDate(firstBufferedDue, cfg.getBufferedTimerSpread(), i, buffered)
+              : NEVER_DUE;
       inFlight.acquire();
       client
           .newCreateInstanceCommand()
-          .bpmnProcessId(cfg.getProcessId())
-          .latestVersion()
-          .variables(Map.of("timerDate", timerDate(firstTimerDue, cfg.getTimerSpread(), i, count)))
+          .processDefinitionKey(versionKeys.get(i % versionKeys.size()))
+          .variables(Map.of("timerDate", timerDate))
           .send()
           .whenComplete(
               (event, error) -> {
@@ -298,7 +371,7 @@ public class DefinitionSuspensionMeter implements AutoCloseable {
     }
     inFlight.acquire(cfg.getFillMaxInFlight());
     inFlight.release(cfg.getFillMaxInFlight());
-    LOG.info("Created target instances; newest per partition: {}", newest);
+    LOG.info("Created {} target instances; newest per partition: {}", count, newest);
     return new HashSet<>(newest.values());
   }
 
@@ -346,42 +419,57 @@ public class DefinitionSuspensionMeter implements AutoCloseable {
   private void suspend() throws InterruptedException {
     runOperation(
         "suspend",
-        () ->
-            queryClient
-                .newSuspendProcessDefinitionCommand()
-                .processDefinitionId(cfg.getProcessId())
-                .includeProcessInstances(cfg.isIncludeProcessInstances())
-                .send()
-                .join()
-                .getBatchOperationKey());
+        () -> {
+          final var response =
+              queryClient
+                  .newSuspendProcessDefinitionCommand()
+                  .processDefinitionId(cfg.getProcessId())
+                  .includeProcessInstances(cfg.isIncludeProcessInstances())
+                  .send()
+                  .join();
+          final long changed =
+              response.getProcessDefinitions().stream()
+                  .filter(
+                      v ->
+                          v.getOutcome() == SuspendProcessDefinitionVersionResult.Outcome.SUSPENDED)
+                  .count();
+          return new OperationResult(response.getBatchOperationKey(), changed);
+        });
   }
 
   private void resume() throws InterruptedException {
     runOperation(
         "resume",
-        () ->
-            queryClient
-                .newResumeProcessDefinitionCommand()
-                .processDefinitionId(cfg.getProcessId())
-                .includeProcessInstances(cfg.isIncludeProcessInstances())
-                .send()
-                .join()
-                .getBatchOperationKey());
+        () -> {
+          final var response =
+              queryClient
+                  .newResumeProcessDefinitionCommand()
+                  .processDefinitionId(cfg.getProcessId())
+                  .includeProcessInstances(cfg.isIncludeProcessInstances())
+                  .send()
+                  .join();
+          final long changed =
+              response.getProcessDefinitions().stream()
+                  .filter(
+                      v -> v.getOutcome() == ResumeProcessDefinitionVersionResult.Outcome.RESUMED)
+                  .count();
+          return new OperationResult(response.getBatchOperationKey(), changed);
+        });
   }
 
   /**
-   * Sends the suspend or resume command, records its latency, and waits for its batch operation, if
-   * any, to finish.
+   * Sends the suspend or resume command, records its latency and the versions it changed, and waits
+   * for its batch operation, if any, to finish.
    */
-  private void runOperation(final String operation, final Supplier<String> command)
+  private void runOperation(final String operation, final Supplier<OperationResult> command)
       throws InterruptedException {
     final long startNanos = System.nanoTime();
-    final String batchOperationKey;
+    final OperationResult result;
     try {
-      batchOperationKey = command.get();
+      result = command.get();
     } catch (final Exception e) {
       Counter.builder("definition_suspender_errors_total")
-          .description("Suspend or resume commands that failed")
+          .description("Suspend or resume commands that failed or were rejected")
           .tag("op", operation)
           .register(registry)
           .increment();
@@ -390,8 +478,14 @@ public class DefinitionSuspensionMeter implements AutoCloseable {
     }
     timer("definition_suspender_command_duration", "Latency of the command", operation)
         .record(System.nanoTime() - startNanos, TimeUnit.NANOSECONDS);
-    if (batchOperationKey != null) {
-      awaitBatchOperation(operation, batchOperationKey, startNanos);
+    gauge(
+            "definition_suspender_changed_versions",
+            "Versions the last command changed",
+            operation,
+            null)
+        .set(result.changedVersions());
+    if (result.batchOperationKey() != null) {
+      awaitBatchOperation(operation, result.batchOperationKey(), startNanos);
     }
   }
 
@@ -455,19 +549,30 @@ public class DefinitionSuspensionMeter implements AutoCloseable {
   }
 
   private void setBatchItems(final String operation, final String outcome, final Integer count) {
-    batchItems
-        .computeIfAbsent(
-            operation + "/" + outcome,
-            ignored -> {
-              final var value = new AtomicLong();
-              Gauge.builder("definition_suspender_batch_items", value, AtomicLong::get)
-                  .description("Items of the last finished batch operation")
-                  .tag("op", operation)
-                  .tag("outcome", outcome)
-                  .register(registry);
-              return value;
-            })
+    gauge(
+            "definition_suspender_batch_items",
+            "Items of the last finished batch operation",
+            operation,
+            outcome)
         .set(count == null ? 0 : count);
+  }
+
+  private AtomicLong gauge(
+      final String name, final String description, final String operation, final String outcome) {
+    return gauges.computeIfAbsent(
+        name + "/" + operation + "/" + outcome,
+        ignored -> {
+          final var value = new AtomicLong();
+          final var builder =
+              Gauge.builder(name, value, AtomicLong::get)
+                  .description(description)
+                  .tag("op", operation);
+          if (outcome != null) {
+            builder.tag("outcome", outcome);
+          }
+          builder.register(registry);
+          return value;
+        });
   }
 
   private Timer timer(final String name, final String description, final String operation) {
@@ -498,11 +603,14 @@ public class DefinitionSuspensionMeter implements AutoCloseable {
   /** Order matters: the phase gauge reports the ordinal. */
   enum Phase {
     IDLE,
+    DEPLOYING,
     FILLING,
-    WAITING_FOR_VISIBILITY,
+    WAITING_BEFORE_SUSPEND,
     SUSPENDING,
     HOLDING,
     RESUMING,
     SETTLING
   }
+
+  private record OperationResult(String batchOperationKey, long changedVersions) {}
 }
