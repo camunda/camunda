@@ -11,7 +11,6 @@ import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.log.RetryingObjectReader.SegmentOutcome;
 import io.camunda.zeebe.backup.log.RetryingObjectReader.Sleeper;
 import io.camunda.zeebe.backup.log.SegmentListing.CandidateCheck;
-import io.camunda.zeebe.backup.log.SegmentListing.InvalidSegments;
 import io.camunda.zeebe.backup.log.SegmentListing.Listed;
 import io.camunda.zeebe.backup.log.SegmentListing.Probed;
 import io.camunda.zeebe.backup.log.SegmentListing.Selection;
@@ -53,11 +52,13 @@ import org.slf4j.LoggerFactory;
  *
  * <p>Every object whose entries are streamed is first opened with its footer, metadata, and
  * embedded {@link LogId} verified, then read to its end and checked entry by entry with {@link
- * BackupSegmentVerifier}, even after the last requested entry was passed on. Entries are passed on
- * before their object has been read to the end, so callers must discard everything they received
- * when a stream method throws. If a broker-level object is deleted while it is read, for example
- * because it was rolled up, reading continues from a rollup object only after the rollup has been
- * shown to hold the same bytes for every entry already passed on.
+ * BackupSegmentVerifier}, even after the last requested entry was passed on. Objects that fail to
+ * open this way are chosen and ignored like by {@link #segmentsCovering}, so streaming only fails
+ * on them if no valid object holds the next entry. Entries are passed on before their object has
+ * been read to the end, so callers must discard everything they received when a stream method
+ * throws. If a broker-level object is deleted while it is read, for example because it was rolled
+ * up, reading continues from a rollup object only after the rollup has been shown to hold the same
+ * bytes for every entry already passed on.
  *
  * <p>All methods block on store I/O and must not run on actor threads. Transient store failures are
  * retried with backoff; every other failure throws {@link BackupLogException}. Instances are
@@ -385,8 +386,7 @@ public final class BackupLogView {
 
   private SegmentListing coverageListing(
       final LogId logId, final UUID historyId, final long fromIndex, final long toIndex) {
-    return new SegmentListing(
-        reader, logId, historyId, fromIndex, toIndex, listPageSize, InvalidSegments.SKIP, true);
+    return new SegmentListing(reader, logId, historyId, fromIndex, toIndex, listPageSize, true);
   }
 
   /**
@@ -397,15 +397,15 @@ public final class BackupLogView {
     final String key = candidate.object().key();
     return switch (reader.openSegment(candidate.object(), logId)) {
       case SegmentOutcome.Opened opened when opened.segment().footer().equals(candidate.footer()) ->
-          CandidateCheck.ACCEPTED;
+          CandidateCheck.Accepted.INSTANCE;
       case SegmentOutcome.Opened replaced -> {
         LOG.warn("Ignoring segment {}, which was replaced after its footer was read", key);
-        yield CandidateCheck.REJECTED;
+        yield CandidateCheck.Rejected.INSTANCE;
       }
-      case SegmentOutcome.Vanished ignored -> CandidateCheck.VANISHED;
+      case SegmentOutcome.Vanished ignored -> CandidateCheck.Vanished.INSTANCE;
       case SegmentOutcome.Invalid invalid -> {
         LOG.warn("Ignoring invalid segment {}", key, invalid.error());
-        yield CandidateCheck.REJECTED;
+        yield new CandidateCheck.Invalid(invalid.error());
       }
     };
   }
@@ -642,15 +642,14 @@ public final class BackupLogView {
         var listing = newListing(stretch.historyId(), lastIndex);
         try {
           while (nextIndex <= lastIndex && !targetReached) {
-            switch (listing.select(nextIndex)) {
+            switch (listing.select(nextIndex, candidate -> opensAsProbed(logId, candidate))) {
               case Selection.Found found -> {
                 if (streamObject(stretch.historyId(), found.segment(), lastIndex)) {
                   listing.close();
                   listing = newListing(stretch.historyId(), lastIndex);
                 }
               }
-              case Selection.Missing missing ->
-                  throw missingEntry(stretch.historyId(), missing.nextAvailable());
+              case Selection.Missing missing -> throw missingEntry(stretch.historyId(), missing);
             }
           }
         } finally {
@@ -669,14 +668,7 @@ public final class BackupLogView {
 
     private SegmentListing newListing(final UUID historyId, final long lastIndex) {
       return new SegmentListing(
-          reader,
-          logId,
-          historyId,
-          nextIndex,
-          lastIndex,
-          listPageSize,
-          InvalidSegments.FAIL,
-          readsAhead());
+          reader, logId, historyId, nextIndex, lastIndex, listPageSize, readsAhead());
     }
 
     /**
@@ -734,26 +726,21 @@ public final class BackupLogView {
       final long from = Math.max(passFrom, nextIndex - 1);
       try (final var listing =
           new SegmentListing(
-              reader,
-              logId,
-              historyId,
-              from,
-              lastIndex,
-              listPageSize,
-              InvalidSegments.FAIL,
-              readsAhead())) {
-        if (!(listing.select(
-                from,
-                candidate ->
-                    CandidateCheck.acceptedIf(
-                        candidate.isRollup() && candidate.footer().indices().first() <= passFrom))
-            instanceof final Selection.Found found)) {
-          throw new BackupLogException(
-              "Segment %s was deleted while it was read, and no rollup covers the entries [%d, %d] of history %s on partition %d"
-                  .formatted(
-                      vanished.object().key(), passFrom, from, historyId, logId.partitionId()));
-        }
-        return found.segment();
+              reader, logId, historyId, from, lastIndex, listPageSize, readsAhead())) {
+        return switch (listing.select(
+            from,
+            candidate ->
+                candidate.isRollup() && candidate.footer().indices().first() <= passFrom
+                    ? opensAsProbed(logId, candidate)
+                    : CandidateCheck.Rejected.INSTANCE)) {
+          case Selection.Found found -> found.segment();
+          case Selection.Missing missing ->
+              throw noValidSegment(
+                  "Segment %s was deleted while it was read, and no rollup covers the entries [%d, %d] of history %s on partition %d"
+                      .formatted(
+                          vanished.object().key(), passFrom, from, historyId, logId.partitionId()),
+                  missing);
+        };
       }
     }
 
@@ -886,12 +873,13 @@ public final class BackupLogView {
       }
     }
 
-    private BackupLogException missingEntry(
-        final UUID historyId, final @Nullable Probed nextAvailable) {
+    private BackupLogException missingEntry(final UUID historyId, final Selection.Missing missing) {
+      final var nextAvailable = missing.nextAvailable();
       if (nextAvailable == null && untilPosition != NO_TARGET_POSITION) {
-        return new BackupLogException(
+        return noValidSegment(
             "Expected a record at position %d in history %s on partition %d, but the log ends before index %d"
-                .formatted(untilPosition, historyId, logId.partitionId(), nextIndex));
+                .formatted(untilPosition, historyId, logId.partitionId(), nextIndex),
+            missing);
       }
       final String next =
           nextAvailable == null
@@ -899,9 +887,20 @@ public final class BackupLogView {
               : "the next segment %s starts at index %d"
                   .formatted(
                       nextAvailable.object().key(), nextAvailable.footer().indices().first());
-      return new BackupLogException(
+      return noValidSegment(
           "Missing entry %d of history %s on partition %d: %s"
-              .formatted(nextIndex, historyId, logId.partitionId(), next));
+              .formatted(nextIndex, historyId, logId.partitionId(), next),
+          missing);
+    }
+
+    /** Names why the first invalid object was ignored, as it may have held the missing entries. */
+    private static BackupLogException noValidSegment(
+        final String message, final Selection.Missing missing) {
+      final var invalid = missing.firstInvalid();
+      return invalid == null
+          ? new BackupLogException(message)
+          : new BackupLogException(
+              message + "; ignored an invalid segment: " + invalid.getMessage(), invalid);
     }
   }
 

@@ -14,7 +14,7 @@ import static io.camunda.zeebe.backup.segment.BackupSegmentLevel.BROKER;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.zeebe.backup.api.InMemoryObjectStore;
-import io.camunda.zeebe.backup.log.SegmentListing.InvalidSegments;
+import io.camunda.zeebe.backup.log.SegmentListing.CandidateCheck;
 import io.camunda.zeebe.backup.log.SegmentListing.Selection;
 import java.util.Objects;
 import java.util.UUID;
@@ -37,9 +37,8 @@ final class SegmentListingTest {
 
     // when
     final Selection selection;
-    try (final var listing =
-        new SegmentListing(reader, LOG_ID, HISTORY, 81, 110, 1_000, InvalidSegments.FAIL, true)) {
-      selection = listing.select(81);
+    try (final var listing = new SegmentListing(reader, LOG_ID, HISTORY, 81, 110, 1_000, true)) {
+      selection = listing.select(81, candidate -> CandidateCheck.Accepted.INSTANCE);
     }
 
     // then

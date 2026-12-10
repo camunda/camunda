@@ -480,6 +480,31 @@ final class BackupLogViewTest {
     }
 
     @Test
+    void shouldStreamFromValidObjectListedAfterInvalidOnesLikeSegmentsCovering() {
+      // given - objects sorting before the valid one hold the same entries: one with a corrupt
+      // footer, and one written for another partition
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 10, 0);
+      memory.put(
+          new BackupSegmentKey(LOG_ID, H0, 10, "000000000000").key(),
+          new byte[BackupSegmentFooter.LENGTH * 2]);
+      memory.put(
+          new BackupSegmentKey(LOG_ID, H0, 10, "000000000001").key(),
+          segment(new LogId("cluster", "tenant", 2), H0, log, BROKER, 1024));
+      final var valid = put(memory, H0, log, BROKER, "000000000002");
+
+      // when
+      final var streamed = streamRange(view(), H0, 1, 10);
+
+      // then
+      assertThat(view().segmentsCovering(LOG_ID, H0, 1, 10))
+          .map(BackupLogViewTest::keys)
+          .hasValue(List.of(valid));
+      assertThat(streamed).containsExactlyElementsOf(log);
+      assertThat(store.openedRanges()).containsExactly(valid);
+    }
+
+    @Test
     void shouldIgnoreStrayFilesUnderHistoryPrefix() {
       // given
       putRoot(memory, H0);
@@ -1315,6 +1340,31 @@ final class BackupLogViewTest {
           .isInstanceOf(BackupLogException.class)
           .hasMessageContaining("holds different entries [1, ");
       assertThat(streamed).isNotEmpty().allSatisfy(entry -> assertThat(log).contains(entry));
+    }
+
+    @Test
+    void shouldFallBackToValidRollupListedAfterInvalidOnes() {
+      // given - objects sorting before the valid rollup hold the same entries: one with a corrupt
+      // footer, and one written for another partition
+      putRoot(memory, H0);
+      final var log = largeEntries(0);
+      final var broker = put(memory, H0, log.subList(0, 40), BROKER, "000000000000");
+      memory.put(
+          new BackupSegmentKey(LOG_ID, H0, 41, "000000000001").key(),
+          new byte[BackupSegmentFooter.LENGTH * 2]);
+      memory.put(
+          new BackupSegmentKey(LOG_ID, H0, 41, "000000000002").key(),
+          segment(new LogId("cluster", "tenant", 2), H0, log, ROLLUP, 1024 * 1024));
+      final var rollup = put(memory, H0, log, ROLLUP, "000000000003");
+      store.deleteOnOpen(broker);
+      final List<BackupSegmentEntry> streamed = new ArrayList<>();
+
+      // when
+      view().streamIndexRange(LOG_ID, H0, 1, 41, collectInto(streamed));
+
+      // then
+      assertThat(streamed).containsExactlyElementsOf(log);
+      assertThat(store.openedRanges()).containsExactly(broker, rollup);
     }
 
     @Test

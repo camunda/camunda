@@ -56,7 +56,6 @@ final class SegmentListing implements AutoCloseable {
   private final int pageSize;
   private final long untilIndex;
   private final boolean readAhead;
-  private final InvalidSegments invalidSegments;
   private final ArrayDeque<Listed> listed = new ArrayDeque<>();
   private final Map<String, CompletableFuture<FooterOutcome>> probedFooters = new HashMap<>();
 
@@ -66,6 +65,7 @@ final class SegmentListing implements AutoCloseable {
   private @Nullable String lastExaminedKey;
   private boolean exhausted;
   private boolean candidateVanished;
+  private @Nullable BackupLogException firstInvalid;
 
   SegmentListing(
       final RetryingObjectReader reader,
@@ -74,7 +74,6 @@ final class SegmentListing implements AutoCloseable {
       final long fromIndex,
       final long untilIndex,
       final int pageSize,
-      final InvalidSegments invalidSegments,
       final boolean readAhead) {
     this.reader = reader;
     this.logId = logId;
@@ -82,7 +81,6 @@ final class SegmentListing implements AutoCloseable {
     this.untilIndex = untilIndex;
     this.readAhead = readAhead;
     this.pageSize = pageSize;
-    this.invalidSegments = invalidSegments;
     prefix = logId.segmentsPrefix(historyId);
     lastExaminedKey = startAfter(logId, historyId, fromIndex);
   }
@@ -122,7 +120,9 @@ final class SegmentListing implements AutoCloseable {
    * the rollup that replaced it may have been published after it was listed.
    *
    * <p>An examined object that is too short for a footer, has a corrupt footer, or has a footer not
-   * matching its key fails the selection, unless {@link InvalidSegments#SKIP} ignores it.
+   * matching its key, or that {@code check} finds invalid, is logged and ignored, so only a lack of
+   * valid objects fails the selection; {@link Selection.Missing} then tells why the first of them
+   * was ignored. A footer that cannot be read fails the selection.
    */
   Selection select(final long index, final Function<Probed, CandidateCheck> check) {
     final var selection = selectListed(index, check);
@@ -135,11 +135,6 @@ final class SegmentListing implements AutoCloseable {
       return selectListed(index, check);
     }
     return selection;
-  }
-
-  /** Selects the object to read for {@code index} among any objects; see {@link #select}. */
-  Selection select(final long index) {
-    return select(index, candidate -> CandidateCheck.ACCEPTED);
   }
 
   /** Cancels the footer reads read ahead that have not started yet. */
@@ -156,6 +151,7 @@ final class SegmentListing implements AutoCloseable {
 
   private Selection selectListed(final long index, final Function<Probed, CandidateCheck> check) {
     candidateVanished = false;
+    firstInvalid = null;
     Probed selected = null;
     Probed nextAvailable = null;
     for (Listed next; (next = peek()) != null; ) {
@@ -181,10 +177,11 @@ final class SegmentListing implements AutoCloseable {
                 next.key(), next.object(), requireMatchingFooter(next, footer.get(), historyId));
       } catch (final BackupLogException e) {
         // a failed read says nothing about the object, so it is never skipped
-        if (invalidSegments == InvalidSegments.FAIL || outcome instanceof FooterOutcome.Failed) {
+        if (outcome instanceof FooterOutcome.Failed) {
           throw e;
         }
         LOG.warn("Ignoring invalid segment {} of history {}", next.object().key(), historyId, e);
+        ignoreInvalid(e);
         continue;
       }
       final long first = candidate.footer().indices().first();
@@ -199,18 +196,30 @@ final class SegmentListing implements AutoCloseable {
         nextAvailable = candidate;
       }
     }
-    return selected != null ? new Selection.Found(selected) : new Selection.Missing(nextAvailable);
+    return selected != null
+        ? new Selection.Found(selected)
+        : new Selection.Missing(nextAvailable, firstInvalid);
   }
 
   private boolean accepts(final Function<Probed, CandidateCheck> check, final Probed candidate) {
     return switch (check.apply(candidate)) {
-      case ACCEPTED -> true;
-      case REJECTED -> false;
-      case VANISHED -> {
+      case CandidateCheck.Accepted ignored -> true;
+      case CandidateCheck.Rejected ignored -> false;
+      case CandidateCheck.Invalid invalid -> {
+        ignoreInvalid(invalid.error());
+        yield false;
+      }
+      case CandidateCheck.Vanished ignored -> {
         candidateVanished = true;
         yield false;
       }
     };
+  }
+
+  private void ignoreInvalid(final BackupLogException error) {
+    if (firstInvalid == null) {
+      firstInvalid = error;
+    }
   }
 
   /** Returns {@code footer} if it matches the history and last index of {@code listed}'s key. */
@@ -294,23 +303,24 @@ final class SegmentListing implements AutoCloseable {
   }
 
   /** Whether {@link #select} may select an examined object. */
-  enum CandidateCheck {
-    ACCEPTED,
-    REJECTED,
-    /** The object was deleted, so a rollup replacing it may not be listed yet. */
-    VANISHED;
+  sealed interface CandidateCheck {
 
-    static CandidateCheck acceptedIf(final boolean accepted) {
-      return accepted ? ACCEPTED : REJECTED;
+    enum Accepted implements CandidateCheck {
+      INSTANCE
     }
-  }
 
-  /** How {@link #select} treats objects that are too short, corrupt, or mismatch their key. */
-  enum InvalidSegments {
-    /** Selection fails on an invalid object it examines. */
-    FAIL,
-    /** Invalid objects are logged and ignored, so only a lack of valid objects fails selection. */
-    SKIP
+    /** The object is valid, but not suitable for the selection. */
+    enum Rejected implements CandidateCheck {
+      INSTANCE
+    }
+
+    /** The object is corrupt or belongs to another log, as {@code error} tells. */
+    record Invalid(BackupLogException error) implements CandidateCheck {}
+
+    /** The object was deleted, so a rollup replacing it may not be listed yet. */
+    enum Vanished implements CandidateCheck {
+      INSTANCE
+    }
   }
 
   /** A listed canonical segment key of this log and history. */
@@ -339,8 +349,10 @@ final class SegmentListing implements AutoCloseable {
 
     /**
      * No listed object covers the requested index; {@code nextAvailable} is the accepted later
-     * object starting at the lowest index, if any.
+     * object starting at the lowest index, if any, and {@code firstInvalid} tells why the first
+     * invalid object examined was ignored, if any.
      */
-    record Missing(@Nullable Probed nextAvailable) implements Selection {}
+    record Missing(@Nullable Probed nextAvailable, @Nullable BackupLogException firstInvalid)
+        implements Selection {}
   }
 }
