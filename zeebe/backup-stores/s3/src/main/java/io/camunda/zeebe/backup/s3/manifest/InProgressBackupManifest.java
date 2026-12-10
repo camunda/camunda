@@ -69,4 +69,12 @@ public record InProgressBackupManifest(
     return new CompletedBackupManifest(
         id, descriptor, snapshot, segments, createdAt, Instant.now());
   }
+
+  public CompletedBackupManifest asCompleted(
+      final BackupDescriptorImpl updatedDescriptor,
+      final FileSet snapshot,
+      final FileSet segments) {
+    return new CompletedBackupManifest(
+        id, updatedDescriptor, snapshot, segments, createdAt, Instant.now());
+  }
 }

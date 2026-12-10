@@ -122,37 +122,79 @@ public final class ManifestManager {
   }
 
   void completeManifest(final PersistedManifest inProgressManifest) {
-    final byte[] serializedManifest;
     final var completed = inProgressManifest.manifest().complete();
+    final Manifest manifest = getManifest(inProgressManifest.manifest().id());
+    if (manifest == null) {
+      throw new UnexpectedManifestState("Manifest does not exist.");
+    } else if (manifest.statusCode() != StatusCode.IN_PROGRESS) {
+      throw new UnexpectedManifestState(
+          "Expected manifest to be in progress but was in %s"
+              .formatted(manifest.statusCode().name()));
+    }
+    uploadIfMatch(completed, inProgressManifest.eTag());
+  }
+
+  void completeInProgressManifest(final Backup backup) {
+    completeIfUnchanged(readVersionedManifest(backup.id()), backup);
+  }
+
+  /** Reads the manifest together with the ETag that conditional updates must match. */
+  VersionedManifest readVersionedManifest(final BackupIdentifier id) {
+    assureContainerCreated();
+    final BlobClient blobClient =
+        blobContainerClient.getBlobClient(BackupStorePaths.manifestPath(id));
     try {
-      serializedManifest = MAPPER.writeValueAsBytes(completed);
+      final var response = blobClient.downloadContentWithResponse(null, null, null, Context.NONE);
+      return new VersionedManifest(
+          MAPPER.readValue(response.getValue().toStream(), Manifest.class),
+          response.getDeserializedHeaders().getETag());
+    } catch (final BlobStorageException e) {
+      if (e.getErrorCode() == BlobErrorCode.CONTAINER_NOT_FOUND
+          || e.getErrorCode() == BlobErrorCode.BLOB_NOT_FOUND) {
+        throw new UnexpectedManifestState("Manifest does not exist.", e);
+      }
+      throw new RuntimeException(e);
+    } catch (final IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  /**
+   * Completes the manifest read as {@code current} with {@code backup}'s finalized descriptor. The
+   * upload is conditional on the ETag it was read with, so a manifest that was marked as failed or
+   * deleted in the meantime is never overwritten by a stale completion.
+   */
+  void completeIfUnchanged(final VersionedManifest current, final Backup backup) {
+    final Manifest existing = current.manifest();
+    if (existing.statusCode() != StatusCode.IN_PROGRESS) {
+      throw new UnexpectedManifestState(
+          "Expected manifest to be in progress but was in %s"
+              .formatted(existing.statusCode().name()));
+    }
+
+    uploadIfMatch(existing.asInProgress().complete(backup), current.eTag());
+  }
+
+  /**
+   * Uploads {@code manifest} only if its blob still has {@code eTag}, so no other client has
+   * written it since it was read.
+   */
+  private void uploadIfMatch(final Manifest manifest, final String eTag) {
+    final byte[] serializedManifest;
+    try {
+      serializedManifest = MAPPER.writeValueAsBytes(manifest);
     } catch (final JsonProcessingException e) {
       throw new RuntimeException(e);
     }
 
-    final BlobClient blobClient = blobContainerClient.getBlobClient(manifestPath(completed));
+    final BlobClient blobClient = blobContainerClient.getBlobClient(manifestPath(manifest));
     try {
-      final Manifest manifest = getManifest(inProgressManifest.manifest().id());
-
-      if (manifest == null) {
-        throw new UnexpectedManifestState("Manifest does not exist.");
-      } else if (manifest.statusCode() != StatusCode.IN_PROGRESS) {
-        throw new UnexpectedManifestState(
-            "Expected manifest to be in progress but was in %s"
-                .formatted(manifest.statusCode().name()));
-      }
-
-      // we only complete the manifest if the eTag matches, thus
-      // assuring no other client has written in the meantime.
-      final BlobRequestConditions blobRequestConditions =
-          new BlobRequestConditions().setIfMatch(inProgressManifest.eTag());
       blobClient.uploadWithResponse(
           new BlobParallelUploadOptions(BinaryData.fromBytes(serializedManifest))
-              .setRequestConditions(blobRequestConditions),
+              .setRequestConditions(new BlobRequestConditions().setIfMatch(eTag)),
           null,
           Context.NONE);
     } catch (final BlobStorageException e) {
-      // will throw precondition failed if etag does not match.
       if (e.getStatusCode() == PRECONDITION_FAILED) {
         throw new UnexpectedManifestState(e.getMessage());
       }
@@ -324,4 +366,7 @@ public final class ManifestManager {
   record PersistedManifest(String eTag, InProgressManifest manifest) {}
 
   private record ManifestBlob(BackupIdentifier id, String path) {}
+
+  /** A manifest and the ETag of the blob it was read from. */
+  record VersionedManifest(Manifest manifest, String eTag) {}
 }

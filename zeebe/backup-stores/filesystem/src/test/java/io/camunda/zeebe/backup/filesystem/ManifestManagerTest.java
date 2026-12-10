@@ -42,6 +42,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
@@ -111,6 +112,65 @@ class ManifestManagerTest {
     final var completedManifest = manifestManager.getManifest(backupIdentifier);
     assertThat(Files.exists(manifestPath)).isTrue();
     assertThat(completedManifest.statusCode()).isEqualTo(Manifest.StatusCode.COMPLETED);
+  }
+
+  @Test
+  void shouldPublishManifestUpdatesWithoutLeavingTemporaryFiles() throws IOException {
+    // given
+    final var inProgress = createInitialManifest();
+
+    // when
+    manifestManager.completeInProgressManifest(backup);
+    manifestManager.markAsFailed(backupIdentifier, "failed after completion");
+
+    // then
+    try (final var files = Files.list(manifestManager.manifestPath(inProgress).getParent())) {
+      assertThat(files.map(path -> path.getFileName().toString())).containsExactly("manifest.json");
+    }
+    assertThat(manifestManager.getManifest(backupIdentifier).statusCode())
+        .isEqualTo(StatusCode.FAILED);
+  }
+
+  @Test
+  void shouldNeverLetConcurrentCompletionOverwriteFailure() throws Exception {
+    // given - completion and failure race on the same IN_PROGRESS manifest
+    final var pool = Executors.newFixedThreadPool(2);
+    try {
+      for (int attempt = 0; attempt < 50; attempt++) {
+        final var id = new BackupIdentifierImpl(1337, 0, 1_000L + attempt);
+        final var racingBackup = createBackup(id);
+        manifestManager.createInitialManifest(racingBackup);
+        final var start = new CountDownLatch(1);
+
+        // when
+        final var completion =
+            pool.submit(
+                () -> {
+                  start.await();
+                  try {
+                    manifestManager.completeInProgressManifest(racingBackup);
+                  } catch (final UnexpectedManifestState expectedWhenFailedFirst) {
+                    // the failure won the race
+                  }
+                  return null;
+                });
+        final var failure =
+            pool.submit(
+                () -> {
+                  start.await();
+                  manifestManager.markAsFailed(id, "leader changed");
+                  return null;
+                });
+        start.countDown();
+        completion.get(10, TimeUnit.SECONDS);
+        failure.get(10, TimeUnit.SECONDS);
+
+        // then - whichever ran first, the failure is the final state
+        assertThat(manifestManager.getManifest(id).statusCode()).isEqualTo(StatusCode.FAILED);
+      }
+    } finally {
+      pool.shutdownNow();
+    }
   }
 
   @Test

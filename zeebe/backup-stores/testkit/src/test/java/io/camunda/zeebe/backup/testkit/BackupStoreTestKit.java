@@ -13,6 +13,7 @@ import org.junit.jupiter.params.provider.Arguments;
 
 public interface BackupStoreTestKit
     extends SavingBackup,
+        CompletingInProgressBackup,
         DeletingBackup,
         RestoringBackup,
         UpdatingBackupStatus,

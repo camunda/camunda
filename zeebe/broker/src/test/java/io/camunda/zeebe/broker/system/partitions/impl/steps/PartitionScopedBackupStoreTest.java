@@ -256,6 +256,9 @@ final class PartitionScopedBackupStoreTest {
   private static Stream<PassThrough<?>> passThroughOperations() {
     return Stream.of(
         new PassThrough<Void>("save", store -> store.save(BACKUP), null),
+        new PassThrough<Void>("saveInProgress", store -> store.saveInProgress(BACKUP), null),
+        new PassThrough<Void>(
+            "completeInProgress", store -> store.completeInProgress(BACKUP), null),
         new PassThrough<>("getStatus", store -> store.getStatus(ID), mock(BackupStatus.class)),
         new PassThrough<>(
             "list(wildcard)", store -> store.list(WILDCARD), List.of(mock(BackupStatus.class))),
