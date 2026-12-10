@@ -246,8 +246,13 @@ public final class StreamingBackupCoordinator {
    * contains. A snapshot's exporter positions can point at records that were never uploaded (for
    * example when log uploads started after the snapshot's exporters had last exported); claiming
    * them would let a confirmed backup range bridge a gap in the uploaded log.
+   *
+   * <p>Fails if the uploaded log starts past the record right after the snapshot's minimum exported
+   * position: a restored partition's exporters resume from that record and fail to recover if the
+   * restored log does not hold it.
    */
   private static long firstLogPositionCoveredByUploadedLog(
+      final BackupIdentifier backupId,
       final @Nullable SnapshotManifest snapshot,
       final UploadedTail segmentTail,
       final long standaloneStartIndex) {
@@ -256,10 +261,32 @@ public final class StreamingBackupCoordinator {
             snapshot, segmentTail.earliestPositionCoveringFrom(standaloneStartIndex));
     segmentTail.extendUntilPosition(candidate);
     final OptionalLong earliestUploaded = segmentTail.earliestCoveredPosition();
+    if (snapshot != null) {
+      requireExportersRecoverable(backupId, snapshot, earliestUploaded);
+    }
     if (earliestUploaded.isEmpty() || earliestUploaded.getAsLong() <= 0L) {
       return candidate;
     }
     return Math.max(candidate, earliestUploaded.getAsLong());
+  }
+
+  private static void requireExportersRecoverable(
+      final BackupIdentifier backupId,
+      final SnapshotManifest snapshot,
+      final OptionalLong earliestUploaded) {
+    final long minExported = snapshot.minExportedPosition();
+    if (minExported <= 0L || minExported == Long.MAX_VALUE) {
+      return;
+    }
+    if (earliestUploaded.isEmpty() || earliestUploaded.getAsLong() > minExported + 1L) {
+      throw new IllegalStateException(
+          "Uploaded segments for backup %s start at position %s, past snapshot %s minimum exported position %d + 1; restoring this backup would fail exporter recovery"
+              .formatted(
+                  backupId,
+                  earliestUploaded.isPresent() ? earliestUploaded.getAsLong() : "<none>",
+                  snapshot.snapshotId(),
+                  minExported));
+    }
   }
 
   private PreparedBackup finalizeOnWorker(
@@ -346,7 +373,8 @@ public final class StreamingBackupCoordinator {
             uploaded.contiguous(),
             replicated);
     final long firstLogPosition =
-        firstLogPositionCoveredByUploadedLog(selectedSnapshot, segmentTail, standaloneStartIndex);
+        firstLogPositionCoveredByUploadedLog(
+            backupId, selectedSnapshot, segmentTail, standaloneStartIndex);
 
     final var dependencyKeys = new LinkedHashSet<String>();
     dependencyKeys.add(logId.historyManifestKey(history.historyId()));

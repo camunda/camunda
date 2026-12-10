@@ -239,7 +239,7 @@ final class StreamingBackupCoordinatorTest {
 
     backing.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
     // the uploaded log does not start at index 1, so a snapshot is required
-    putDummySegment(backing, 30L, 100L);
+    putApplicationSegment(backing, 30L, 100L, 30L);
 
     final var localSnap = createSnapshot("50-1-40-30-35", 50L, 1L, 40L, 30L, 35L);
     final var snapshotStore = mock(PersistedSnapshotStore.class);
@@ -954,9 +954,9 @@ final class StreamingBackupCoordinatorTest {
   }
 
   @Test
-  void shouldNotClaimLaggingExporterPositionsBeforeTheUploadedLog() throws Exception {
+  void shouldFailBackupsWhoseUploadedLogStartsPastTheExportedPosition() throws Exception {
     // given - log uploads started at index 30 (position 36), after the snapshot at index 29 whose
-    // lagging exporter still needs position 10; records 10..35 were never uploaded
+    // lagging exporter still needs position 11; records 10..35 were never uploaded
     final var store = new InMemoryObjectStore();
     final var archive = new SnapshotArchive(store, InstantSource.fixed(T0));
     store.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
@@ -976,17 +976,51 @@ final class StreamingBackupCoordinatorTest {
             null,
             Runnable::run);
 
-    // when - the previous backup's checkpoint position 25 lies in the never uploaded records
+    // when
+    final var prepared =
+        coordinator.prepare(new BackupIdentifierImpl(0, PARTITION_ID, 4L), descriptor(25L, 40L));
+
+    // then - a restored partition's exporter could not resume from position 11
+    assertThatThrownBy(prepared::join)
+        .hasCauseInstanceOf(IllegalStateException.class)
+        .cause()
+        .hasMessageContaining("start at position 36")
+        .hasMessageContaining("minimum exported position 10 + 1");
+  }
+
+  @Test
+  void shouldClaimTheUploadedLogStartingRightAfterTheExportedPosition() throws Exception {
+    // given - log uploads started at index 11 (position 11), right after the snapshot at index 10
+    // whose exporter exported up to position 10
+    final var store = new InMemoryObjectStore();
+    final var archive = new SnapshotArchive(store, InstantSource.fixed(T0));
+    store.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    putApplicationSegment(store, 11L, 40L, 11L);
+    archive.uploadIfAbsent(
+        LOG_ID, createSnapshot("10-1-10-10-10", 10L, 1L, 10L, 10L, 10L), Optional.of(HISTORY_ID));
+    final var coordinator =
+        new StreamingBackupCoordinator(
+            PARTITION_ID,
+            store,
+            archive,
+            mock(PersistedSnapshotStore.class),
+            HISTORY,
+            new StubUploadProgress(UploadedPosition.of(HISTORY_ID.toString(), 40L, 40L, true)),
+            () -> 34L,
+            target -> CompletableActorFuture.completed(new LogUploader.UploadResult.UpToDate(40L)),
+            null,
+            Runnable::run);
+
+    // when
     final PreparedBackup prepared =
         coordinator
-            .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 4L), descriptor(25L, 40L))
+            .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 4L), descriptor(-1L, 34L))
             .join();
 
-    // then - the backup only claims the uploaded log, so it cannot bridge the gap to position 25
-    assertThat(prepared.backup().descriptor().snapshotId()).contains("29-1-35-10-35");
-    assertThat(prepared.firstLogPosition()).isEqualTo(36L);
-    assertThat(prepared.backup().descriptor().firstLogPosition()).hasValue(36L);
-    assertThat(prepared.contiguous()).isFalse();
+    // then - the backup claims the first uploaded record, from which the exporter resumes
+    assertThat(prepared.backup().descriptor().snapshotId()).contains("10-1-10-10-10");
+    assertThat(prepared.firstLogPosition()).isEqualTo(11L);
+    assertThat(prepared.backup().descriptor().firstLogPosition()).hasValue(11L);
   }
 
   @Test
@@ -1880,7 +1914,7 @@ final class StreamingBackupCoordinatorTest {
         new BackupSegmentKey(LOG_ID, HISTORY_ID, 120L, "ffffffffffff").key(),
         new byte[BackupSegmentFooter.LENGTH * 2]);
     archive.uploadIfAbsent(
-        LOG_ID, createSnapshot("40-1-40-35-38", 40L, 1L, 40L, 35L, 38L), Optional.of(HISTORY_ID));
+        LOG_ID, createSnapshot("40-1-40-40-40", 40L, 1L, 40L, 40L, 40L), Optional.of(HISTORY_ID));
     final var coordinator =
         coordinator(
             store,
@@ -1896,7 +1930,7 @@ final class StreamingBackupCoordinatorTest {
             .join();
 
     // then
-    assertThat(prepared.backup().descriptor().snapshotId()).contains("40-1-40-35-38");
+    assertThat(prepared.backup().descriptor().snapshotId()).contains("40-1-40-40-40");
   }
 
   @Test
