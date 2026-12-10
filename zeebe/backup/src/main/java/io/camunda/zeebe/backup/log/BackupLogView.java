@@ -217,10 +217,11 @@ public final class BackupLogView {
    * replaced are still listed. Like there, a gap is found by examining every object listed after
    * it.
    *
-   * <p>If the object holding {@code maxIndex} holds no records, such as a configuration entry
-   * uploaded right after a snapshot, and the first record on the lineage after it is at or before
-   * {@code position}, streaming starts with that object, even if the entries before it were never
-   * uploaded.
+   * <p>If the object holding {@code maxIndex} holds no records of its stretch, such as a
+   * configuration entry uploaded right after a snapshot, or entries of a fork's stretch whose
+   * records all precede the fork, and the first record on the lineage after it is at or before
+   * {@code position}, streaming starts with that object's entries of the stretch, even if the
+   * entries before them were never uploaded.
    *
    * @throws BackupLogException if the log does not hold {@code maxIndex}, or misses an entry
    *     between it and the record at {@code position}
@@ -250,14 +251,16 @@ public final class BackupLogView {
               current.historyId(),
               stretchStart,
               index,
-              footer ->
-                  holdsRecordsFrom(footer, current, manifest, position)
-                      || holdsMaxIndex
-                          && footer.positions().isEmpty()
-                          && footer.indices().first() <= maxIndex
-                          && footer.indices().last() >= maxIndex
-                          && recordsFollowFromAtMostPosition(
-                              logId, stretches, stretchIndex, manifests, footer, position),
+              footer -> {
+                final var firstRecord = firstRecordInStretch(footer, current, manifest);
+                return firstRecord.isPresent()
+                    ? firstRecord.getAsLong() <= position
+                    : holdsMaxIndex
+                        && footer.indices().first() <= maxIndex
+                        && footer.indices().last() >= maxIndex
+                        && recordsFollowFromAtMostPosition(
+                            logId, stretches, stretchIndex, manifests, footer, position);
+              },
               null);
       final var earliest = coverage.earliest();
       if (earliest == null) {
@@ -310,12 +313,12 @@ public final class BackupLogView {
   }
 
   /**
-   * Whether the first record on the lineage after {@code recordless}, an object without records
-   * holding entries of {@code stretches.get(stretch)}, is at or before {@code position}: streaming
-   * from it then holds the record at {@code position}. Follows the objects holding the entries
-   * after it, and the next history's fork, whose records continue right after its fork position.
-   * Returns false if it cannot tell: no object holds the next entry, or the next one with records
-   * also holds entries before {@code recordless}, which its records may belong to.
+   * Whether the first record on the lineage after {@code recordless}, an object holding no records
+   * of {@code stretches.get(stretch)}, is at or before {@code position}: streaming from it then
+   * holds the record at {@code position}. Follows the objects holding the entries after it, and the
+   * next history's fork, whose records continue right after its fork position. Returns false if it
+   * cannot tell: no object holds the next entry, or the next one with records of the stretch also
+   * holds entries of the stretch before {@code recordless}, which its records may belong to.
    */
   private boolean recordsFollowFromAtMostPosition(
       final LogId logId,
@@ -325,9 +328,11 @@ public final class BackupLogView {
       final BackupSegmentFooter recordless,
       final long position) {
     final var current = stretches.get(stretch);
+    final var manifest = manifests.get(current.historyId());
     final boolean forked = stretch < stretches.size() - 1;
     final long forkRecordsFrom =
         forked ? forkPosition(stretches.get(stretch + 1), manifests) + 1 : Long.MAX_VALUE;
+    final long recordlessFrom = firstIndexInStretch(recordless, current);
     final long firstAfter = recordless.indices().last() + 1;
     try (final var listing =
         coverageListing(logId, current.historyId(), firstAfter, current.throughIndex())) {
@@ -337,14 +342,14 @@ public final class BackupLogView {
           return false;
         }
         final var footer = found.segment().footer();
-        if (footer.positions().isPresent()) {
-          final long firstRecord = footer.positions().get().first();
+        final var firstRecord = firstRecordInStretch(footer, current, manifest);
+        if (firstRecord.isPresent()) {
           // records after the fork index were abandoned for the next history's, which follow it
           final long firstOnLineage =
               footer.indices().last() > current.throughIndex()
-                  ? Math.min(firstRecord, forkRecordsFrom)
-                  : firstRecord;
-          return footer.indices().first() >= recordless.indices().first()
+                  ? Math.min(firstRecord.getAsLong(), forkRecordsFrom)
+                  : firstRecord.getAsLong();
+          return firstIndexInStretch(footer, current) >= recordlessFrom
               && firstOnLineage <= position;
         }
         next = footer.indices().last() + 1;
@@ -360,28 +365,34 @@ public final class BackupLogView {
         .forkPosition();
   }
 
+  /** The first index of {@code stretch} that the object of {@code footer} holds. */
+  private static long firstIndexInStretch(final BackupSegmentFooter footer, final Stretch stretch) {
+    return Math.max(footer.indices().first(), stretch.afterIndex() + 1);
+  }
+
   /**
-   * Whether the entries of {@code stretch} that the object of {@code footer} holds include a record
-   * at or before {@code position}. If the object also holds entries up to the fork index, the
-   * records of the stretch continue right after the fork position, which the object's own first
-   * position does not tell.
+   * The position of the first record of {@code stretch} that the object of {@code footer} holds, or
+   * empty if it holds none. If the object also holds entries up to the fork index, the records of
+   * the stretch continue right after the fork position, which the object's own first position does
+   * not tell; it holds none of them if all its records precede the fork.
    */
-  private static boolean holdsRecordsFrom(
+  private static OptionalLong firstRecordInStretch(
       final BackupSegmentFooter footer,
       final Stretch stretch,
-      final @Nullable HistoryManifest manifest,
-      final long position) {
+      final @Nullable HistoryManifest manifest) {
     if (footer.positions().isEmpty()) {
-      return false;
+      return OptionalLong.empty();
     }
     final var positions = footer.positions().get();
     if (footer.indices().first() > stretch.afterIndex()) {
-      return positions.first() <= position;
+      return OptionalLong.of(positions.first());
     }
     // only a fork's stretch starts after an index an object can hold
     final long forkPosition =
         ((HistoryManifest.Fork) Objects.requireNonNull(manifest)).forkPosition();
-    return positions.last() > forkPosition && forkPosition + 1 <= position;
+    return positions.last() > forkPosition
+        ? OptionalLong.of(forkPosition + 1)
+        : OptionalLong.empty();
   }
 
   /**

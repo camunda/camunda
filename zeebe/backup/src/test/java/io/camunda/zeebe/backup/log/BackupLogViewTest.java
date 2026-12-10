@@ -1778,6 +1778,47 @@ final class BackupLogViewTest {
       assertThat(start).isEqualTo(11);
     }
 
+    @Test
+    void shouldStartForkAtObjectWhoseRecordsAllPrecedeTheFork() {
+      // given - H1 forked at index and position 20; its first object holds the records 11 to 20
+      // and configuration entries 21 to 25, and the objects of H0 were deleted
+      putRoot(memory, H0);
+      putFork(memory, H1, H0, 20);
+      final List<BackupSegmentEntry> first = new ArrayList<>(entries(11, 11, 10, 0));
+      for (long index = 21; index <= 25; index++) {
+        first.add(entry(index, -1, 0, 1, 8));
+      }
+      put(memory, H1, first, BROKER);
+      put(memory, H1, entries(26, 21, 5, 1), BROKER);
+
+      // when
+      final long start = view().streamStartTowardPosition(LOG_ID, H1, 21, 21);
+
+      // then
+      assertThat(start).isEqualTo(21);
+    }
+
+    @Test
+    void shouldStartForkAtRecordlessObjectFollowedByObjectHoldingTheFork() {
+      // given - H1 forked at index and position 20; after its configuration entries 21 to 25, a
+      // rollup holding entries 11 to 30 holds its first records, and the objects of H0 were deleted
+      putRoot(memory, H0);
+      putFork(memory, H1, H0, 20);
+      final List<BackupSegmentEntry> log = new ArrayList<>(entries(11, 11, 10, 0));
+      for (long index = 21; index <= 25; index++) {
+        log.add(entry(index, -1, 0, 1, 8));
+      }
+      log.addAll(entries(26, 21, 5, 1));
+      put(memory, H1, log.subList(10, 15), BROKER);
+      put(memory, H1, log, ROLLUP);
+
+      // when
+      final long start = view().streamStartTowardPosition(LOG_ID, H1, 21, 21);
+
+      // then
+      assertThat(start).isEqualTo(21);
+    }
+
     /** Stores objects with corrupt footers and returns the keys whose footer is read later. */
     private List<String> corruptObjectsEndingAt(final long... lastIndices) {
       final List<String> read = new CopyOnWriteArrayList<>();
