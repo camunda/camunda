@@ -630,7 +630,7 @@ describe('Operations Log saved filters', () => {
 		const screen = await renderPage('?tenantId=%3Ctenant-A%3E&process=invoice&version=1');
 
 		await expect.element(screen.getByText("Couldn't load the selected process definition")).toBeVisible();
-		await expect.element(screen.getByText('Operations Log', {exact: true})).not.toBeInTheDocument();
+		await expect.element(screen.getByRole('heading', {name: 'Operations Log', level: 2})).not.toBeInTheDocument();
 		expect(auditRequests).not.toHaveBeenCalled();
 	});
 
