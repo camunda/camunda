@@ -63,6 +63,7 @@ public final class BackupApiRequestHandlerStep implements PartitionTransitionSte
     final var checkpointState =
         new DbCheckpointState(context.getZeebeDb(), context.getZeebeDb().createContext());
     final var snapshotDirector = context.getSnapshotDirector();
+    final var streamProcessor = context.getStreamProcessor();
     final var requestHandler =
         new BackupApiRequestHandler(
             context.getGatewayBrokerTransport(),
@@ -71,6 +72,8 @@ public final class BackupApiRequestHandlerStep implements PartitionTransitionSte
             checkpointState,
             context.getPersistedSnapshotStore(),
             () -> snapshotDirector.forceSnapshot(),
+            // any stream processor job runs after the job that sent a response and ran its tasks
+            () -> streamProcessor.getLastProcessedPositionAsync(),
             context.partitionId(),
             isBackupEnabled,
             context.getBackupFormatGate());
