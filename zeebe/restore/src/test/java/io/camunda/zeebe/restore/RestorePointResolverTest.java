@@ -1518,6 +1518,35 @@ final class RestorePointResolverTest {
   }
 
   @Test
+  void shouldRestoreAMarkerAfterTheLastStreamingBackupThroughThatBackup() {
+    // given - streaming backup 2 continues backup 1 although its log starts at its own snapshot
+    final var t1 = Instant.parse("2025-01-01T00:00:00Z");
+    final var t2 = Instant.parse("2025-01-02T00:00:00Z");
+    final var t3 = Instant.parse("2025-01-03T00:00:00Z");
+    final var backup1 = entry(1, 100, t1, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(1));
+    final var backup2 =
+        new CheckpointEntry(
+            2,
+            200,
+            t2,
+            CheckpointType.SCHEDULED_BACKUP,
+            OptionalLong.of(150),
+            java.util.Optional.of(true));
+    final var marker = entry(3, 250, t3, CheckpointType.MARKER, OptionalLong.empty());
+    final var meta = metadata(1, List.of(backup1, backup2, marker), List.of(new RangeEntry(1, 2)));
+
+    // when
+    final var result =
+        RestorePointResolver.resolve(
+            List.of(meta), t1, t3, null, Map.of(1, new UploadedLogTail(2, 250)));
+
+    // then - the restore passes backup 2's checkpoint, which it has to find in the log
+    assertThat(result.globalCheckpointId()).isEqualTo(3);
+    assertThat(result.partitions().get(1).backupIds()).containsExactly(1L, 2L);
+    assertThat(result.partitions().get(1).checkpointPosition()).hasValue(250);
+  }
+
+  @Test
   void shouldNotRestoreAfterTheLastBackupWithoutAnUploadedLog() {
     // given
     final var t1 = Instant.parse("2025-01-01T00:00:00Z");
