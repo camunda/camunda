@@ -524,7 +524,8 @@ final class BackupRestoreRoundTripPropertyTest {
   /**
    * Restores every chain of backups the backup metadata of a layout considers restorable, and
    * resolves every checkpoint as a time range from and to its timestamp in both layouts, restoring
-   * what it resolves to unless that was restored already. Every backup resolves in both layouts. A
+   * what it resolves to unless that was restored already. Every backup resolves in both layouts,
+   * and so does every marker between two backups of one range of the legacy metadata there. A
    * checkpoint the legacy layout resolves is resolved alike in the streaming layout, unless the
    * streaming metadata does not record those backups in one range, as when the log between them was
    * never uploaded or a backup was not verified to continue the previous one; then the streaming
@@ -551,6 +552,11 @@ final class BackupRestoreRoundTripPropertyTest {
         // a backup restores on its own, so a time range at it always resolves
         assertThat(legacy).describedAs("legacy resolution of %s", checkpoint).isPresent();
         assertThat(streaming).describedAs("streaming resolution of %s", checkpoint).isPresent();
+      } else if (partition.isInsideMetadataRange(Layout.LEGACY, checkpoint)) {
+        // the legacy backups of a range hold its log without a gap, up to its last backup
+        assertThat(legacy)
+            .describedAs("legacy resolution of %s inside a backup range", checkpoint)
+            .isPresent();
       }
       if (partition.isMarkerAfterTheLastBackup(checkpoint)) {
         final var lastBackup = partition.backups().getLast();
@@ -1114,6 +1120,16 @@ final class BackupRestoreRoundTripPropertyTest {
         }
       }
       return chains;
+    }
+
+    /**
+     * Whether the checkpoint lies between the first and the last backup of a range the backup
+     * metadata of the given layout records.
+     */
+    boolean isInsideMetadataRange(final Layout layout, final CheckpointRecord checkpoint) {
+      final long checkpointId = checkpoint.checkpointId();
+      return metadata.get(layout).metadata().ranges().stream()
+          .anyMatch(range -> range.start() < checkpointId && checkpointId < range.end());
     }
 
     /**
