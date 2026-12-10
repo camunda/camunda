@@ -127,11 +127,11 @@ jobs:
         echo "${MAVEN_CONFIG}" | tee ./.mvn/maven.config
 
     - name: Setup fossa-cli
-      uses: camunda/infra-global-github-actions/fossa/setup@398dd6792ed2a09edb9eb0e401cd7adedc010332 # fossa-1.1.4
+      uses: camunda/infra-global-github-actions/fossa/setup@9547751e1748d096c559639f012fd6c20315e8ab # fossa-1.1.5
 
     - name: Get context info
       id: info
-      uses: camunda/infra-global-github-actions/fossa/info@398dd6792ed2a09edb9eb0e401cd7adedc010332 # fossa-1.1.4
+      uses: camunda/infra-global-github-actions/fossa/info@9547751e1748d096c559639f012fd6c20315e8ab # fossa-1.1.5
 
     - name: Adjust pom.xml files for FOSSA
       if: contains(fromJson('["optimize", "single-app"]'), matrix.project.name)
@@ -144,7 +144,7 @@ jobs:
       id: analyze1
       continue-on-error: true
       timeout-minutes: 30
-      uses: camunda/infra-global-github-actions/fossa/analyze@398dd6792ed2a09edb9eb0e401cd7adedc010332 # fossa-1.1.4
+      uses: camunda/infra-global-github-actions/fossa/analyze@9547751e1748d096c559639f012fd6c20315e8ab # fossa-1.1.5
       with:
         api-key: ${{ steps.secrets.outputs.FOSSA_API_KEY }}
         branch: ${{  steps.info.outputs.head-ref }}
@@ -161,7 +161,7 @@ jobs:
     - name: Analyze project (attempt 2)
       if: steps.analyze1.outcome != 'success'
       timeout-minutes: 30
-      uses: camunda/infra-global-github-actions/fossa/analyze@398dd6792ed2a09edb9eb0e401cd7adedc010332 # fossa-1.1.4
+      uses: camunda/infra-global-github-actions/fossa/analyze@9547751e1748d096c559639f012fd6c20315e8ab # fossa-1.1.5
       with:
         api-key: ${{ steps.secrets.outputs.FOSSA_API_KEY }}
         branch: ${{  steps.info.outputs.head-ref }}
@@ -173,7 +173,7 @@ jobs:
     # It does not fail for pre-existing issues already present in the base branch.
     - name: Check Pull Request for new License Issues
       if: steps.info.outputs.is-pull-request == 'true'
-      uses: camunda/infra-global-github-actions/fossa/pr-check@398dd6792ed2a09edb9eb0e401cd7adedc010332 # fossa-1.1.4
+      uses: camunda/infra-global-github-actions/fossa/pr-check@9547751e1748d096c559639f012fd6c20315e8ab # fossa-1.1.5
       with:
         api-key: ${{ steps.secrets.outputs.FOSSA_API_KEY }}
         base-ref: ${{ steps.info.outputs.base-ref }}
