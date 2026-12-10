@@ -23,6 +23,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -33,6 +34,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import org.agrona.CloseHelper;
 import org.agrona.DirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
@@ -394,6 +396,19 @@ class SegmentedJournalReaderTest {
   }
 
   @Test
+  void shouldFailOnOutOfSegmentPayloadLengthWithoutChargingReadPacer() throws IOException {
+    // given - record 1's metadata claims a 1 GiB payload, far past the end of its segment
+    journal.append(1, recordDataWriter);
+    overwritePayloadLength(1, 1 << 30);
+    final var chargedBytes = new AtomicLong();
+    reader.setReadPacer(64 * 1024, chargedBytes::addAndGet);
+
+    // when / then - the corruption is reported before any of the claimed bytes are charged
+    assertThatThrownBy(reader::next).isInstanceOf(CorruptedJournalException.class);
+    assertThat(chargedBytes).hasValue(0L);
+  }
+
+  @Test
   void shouldNotBlockCompactionWhileReadPacerWaits() throws InterruptedException {
     // given - a reader in the second segment whose pacer blocks until released
     for (int i = 1; i <= ENTRIES_PER_SEGMENT * 2; i++) {
@@ -465,6 +480,22 @@ class SegmentedJournalReaderTest {
 
     // then
     assertThat(bytes).isEqualTo(3L * entrySize);
+  }
+
+  /** Overwrites the payload length in the metadata of the given record in the first segment. */
+  private void overwritePayloadLength(final long index, final int length) throws IOException {
+    final int entrySize = FrameUtil.getLength() + getSerializedSize(data);
+    final var segment = journal.getFirstSegment();
+    final long position =
+        segment.descriptor().encodingLength()
+            + (index - 1) * entrySize
+            + FrameUtil.getLength()
+            + MessageHeaderEncoder.ENCODED_LENGTH
+            + RecordMetadataEncoder.lengthEncodingOffset();
+    try (final var channel = FileChannel.open(segment.file().file(), StandardOpenOption.WRITE)) {
+      final var encoded = ByteBuffer.allocate(Integer.BYTES).order(ByteOrder.LITTLE_ENDIAN);
+      channel.write(encoded.putInt(0, length), position);
+    }
   }
 
   /** Flips the last payload byte of the given record in the first segment's file. */
