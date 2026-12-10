@@ -25,6 +25,9 @@ public class ExecutableCompensation extends AbstractFlowElement {
 
   public void setCompensationHandler(final ExecutableActivity compensationHandler) {
     this.compensationHandler = compensationHandler;
+    if (compensationHandler != null) {
+      compensationHandler.markAsCompensationHandler();
+    }
   }
 
   public ExecutableActivity getReferenceCompensationActivity() {
