@@ -342,10 +342,17 @@ final class BackupServiceImpl {
                 return;
               }
               final @Nullable Throwable saveError = failureOf(inProgressSaved);
-              final @Nullable Throwable error =
-                  saveError != null ? saveError : failureOf(handle.result());
-              if (error != null) {
-                failBackup(inProgressBackup, backupSaved, unwrapCompletionException(error));
+              if (saveError != null) {
+                failBackup(inProgressBackup, backupSaved, unwrapCompletionException(saveError));
+                return;
+              }
+              final @Nullable Throwable prepareError = failureOf(handle.result());
+              if (prepareError != null) {
+                failBackupIfStillInProgress(
+                    inProgressBackup,
+                    backupSaved,
+                    unwrapCompletionException(prepareError),
+                    concurrencyControl);
                 return;
               }
               completeStreamingBackup(
@@ -378,7 +385,7 @@ final class BackupServiceImpl {
                 return;
               }
               if (saveError != null) {
-                failStreamingCompletion(
+                failBackupIfStillInProgress(
                     inProgressBackup,
                     backupSaved,
                     unwrapCompletionException(saveError),
@@ -394,11 +401,12 @@ final class BackupServiceImpl {
   }
 
   /**
-   * Marks the backup as failed only if its manifest is still {@code IN_PROGRESS}. Completion is
-   * rejected when the backup was deleted, or failed or completed by another leader, concurrently;
-   * marking it failed then would resurrect a deleted backup as {@code FAILED}.
+   * Marks the backup as failed only if the {@code IN_PROGRESS} manifest this leader wrote still is.
+   * The backup may have been deleted, or failed or completed by another leader, while it was
+   * prepared or completed; marking it failed then would resurrect a deleted backup as {@code
+   * FAILED}.
    */
-  private void failStreamingCompletion(
+  private void failBackupIfStillInProgress(
       final InProgressBackup inProgressBackup,
       final ActorFuture<Void> backupSaved,
       final Throwable error,
@@ -412,7 +420,7 @@ final class BackupServiceImpl {
                     .addKeyValue("backup", inProgressBackup.id())
                     .addKeyValue("status", status.statusCode())
                     .setCause(error)
-                    .setMessage("Failed to complete backup whose manifest is no longer in progress")
+                    .setMessage("Backup failed, but its manifest is no longer in progress")
                     .log();
                 backupSaved.completeExceptionally(error);
               } else {

@@ -204,6 +204,10 @@ final class BackupServiceStreamingTest {
     when(backupStore.list(any())).thenReturn(CompletableFuture.completedFuture(List.of()));
     when(backupStore.saveInProgress(any())).thenReturn(CompletableFuture.completedFuture(null));
     when(backupStore.markFailed(any(), any())).thenReturn(CompletableFuture.completedFuture(null));
+    final var backupId = new BackupIdentifierImpl(0, PARTITION_ID, 2L);
+    when(backupStore.getStatus(backupId))
+        .thenReturn(
+            CompletableFuture.completedFuture(status(backupId, BackupStatusCode.IN_PROGRESS)));
 
     final var logStreamWriter = mock(LogStreamWriter.class);
     final var service =
@@ -217,7 +221,6 @@ final class BackupServiceStreamingTest {
             new StreamingBackupSupport(
                 BackupFormatGate.alwaysNewLayout(), HISTORY, () -> coordinator, () -> {}));
 
-    final var backupId = new BackupIdentifierImpl(0, PARTITION_ID, 2L);
     final var inProgress = mock(InProgressBackup.class);
     when(inProgress.id()).thenReturn(backupId);
     when(inProgress.backupDescriptor())
@@ -527,6 +530,44 @@ final class BackupServiceStreamingTest {
 
     // then - the rejected completion fails the backup without recreating its manifest as FAILED
     assertThat(future.isCompletedExceptionally()).isTrue();
+    verify(backupStore, never()).markFailed(any(), any());
+    verifyNoInteractions(logStreamWriter);
+  }
+
+  @Test
+  void shouldNotResurrectBackupDeletedWhilePreparationFailed() {
+    // given - the IN_PROGRESS manifest is written, then the backup is deleted while preparation
+    // fails because the cluster identity is not available
+    final var objectStore = new InMemoryObjectStore();
+    final var coordinator =
+        new StreamingBackupCoordinator(
+            PARTITION_ID,
+            objectStore,
+            new SnapshotArchive(objectStore),
+            mock(PersistedSnapshotStore.class),
+            Optional::empty,
+            UploadProgress.empty(),
+            () -> 10L,
+            target -> CompletableActorFuture.completed(LogUploader.UploadResult.Deferred.INSTANCE),
+            null,
+            Runnable::run);
+    final var backupId = new BackupIdentifierImpl(0, PARTITION_ID, 2L);
+    final var backupStore = mock(BackupStore.class);
+    when(backupStore.list(any())).thenReturn(CompletableFuture.completedFuture(List.of()));
+    when(backupStore.saveInProgress(any())).thenReturn(CompletableFuture.completedFuture(null));
+    when(backupStore.getStatus(backupId))
+        .thenReturn(
+            CompletableFuture.completedFuture(status(backupId, BackupStatusCode.DOES_NOT_EXIST)));
+    final var logStreamWriter = mock(LogStreamWriter.class);
+    final var service = streamingService(backupStore, logStreamWriter, coordinator);
+
+    // when
+    final var future =
+        service.takeBackup(inProgressBackup(backupId, -1L, 10L), new TestConcurrencyControl());
+
+    // then - the failed preparation fails the backup without recreating its manifest as FAILED
+    assertThat(future.isCompletedExceptionally()).isTrue();
+    verify(backupStore).saveInProgress(any());
     verify(backupStore, never()).markFailed(any(), any());
     verifyNoInteractions(logStreamWriter);
   }
