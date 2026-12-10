@@ -46,7 +46,7 @@ class AuthorizationAdminServiceTest {
           mappingRules,
           adminHolders,
           properties,
-          new AccessAdminValidation(properties));
+          new AccessStoreValidation(properties));
 
   @Test
   void shouldSearchAuthorizationsByEveryGivenFilter() {
@@ -226,7 +226,7 @@ class AuthorizationAdminServiceTest {
             mappingRules,
             adminHolders,
             properties,
-            new AccessAdminValidation(properties));
+            new AccessStoreValidation(properties));
 
     // when
     final var grant = service.grant(AuthorizationOwnerType.GROUP, "/finance/admins", "optimize");

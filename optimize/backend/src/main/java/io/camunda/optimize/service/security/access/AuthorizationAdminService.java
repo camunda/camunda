@@ -53,7 +53,7 @@ public class AuthorizationAdminService {
   private final MappingRuleRepository mappingRuleRepository;
   private final OptimizeAdminHolders adminHolders;
   private final CamundaSecurityLibraryProperties securityProperties;
-  private final AccessAdminValidation validation;
+  private final AccessStoreValidation validation;
 
   public AuthorizationAdminService(
       final AuthorizationRepository authorizationRepository,
@@ -62,7 +62,7 @@ public class AuthorizationAdminService {
       final MappingRuleRepository mappingRuleRepository,
       final OptimizeAdminHolders adminHolders,
       final CamundaSecurityLibraryProperties securityProperties,
-      final AccessAdminValidation validation) {
+      final AccessStoreValidation validation) {
     this.authorizationRepository = authorizationRepository;
     this.roleRepository = roleRepository;
     this.groupRepository = groupRepository;
@@ -123,10 +123,17 @@ public class AuthorizationAdminService {
     if (ownerType == null || !OWNER_TYPES.contains(ownerType)) {
       throw new BadRequestException("Owner type must be one of " + OWNER_TYPES);
     }
-    validation.requireOwnerId(ownerType, ownerId);
     if (component == null || !COMPONENTS.contains(component)) {
       throw new BadRequestException("Component must be one of " + COMPONENTS);
     }
+    AccessStoreValidation.requireNoViolations(
+        validation.validateAuthorization(
+            ownerId,
+            ownerType,
+            AuthorizationResourceType.COMPONENT,
+            component,
+            null,
+            Set.of(PermissionType.ACCESS)));
   }
 
   private void requireOwnerExists(final AuthorizationOwnerType ownerType, final String ownerId) {

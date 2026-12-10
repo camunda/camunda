@@ -7,6 +7,7 @@
  */
 package io.camunda.optimize.service.security.access;
 
+import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.EntityType;
@@ -25,7 +26,8 @@ import org.springframework.stereotype.Component;
 /**
  * Checks what Optimize writes to its access store with the security library's validators, so it
  * accepts the same ids as the Orchestration Cluster. Returns the violations rather than throwing,
- * so each caller reports them its own way.
+ * so each caller reports them its own way; the admin API rejects them with {@link
+ * #requireNoViolations}.
  */
 @Component
 @Conditional(CslAccessStoreCondition.class)
@@ -69,5 +71,12 @@ public class AccessStoreValidation {
       final Set<PermissionType> permissions) {
     return authorizationValidator.validate(
         ownerId, ownerType, resourceType, resourceId, resourcePropertyName, permissions);
+  }
+
+  /** Rejects a request with these violations as a bad request; a no-op when there are none. */
+  public static void requireNoViolations(final List<String> violations) {
+    if (!violations.isEmpty()) {
+      throw new BadRequestException(String.join("; ", violations));
+    }
   }
 }
