@@ -87,9 +87,7 @@ public final class CallActivityProcessor
   @Override
   public Either<Failure, ?> onActivate(
       final ExecutableCallActivity element, final BpmnElementContext context) {
-    return variableMappingBehavior
-        .applyInputMappings(context, element)
-        .flatMap(ok -> validateProcessDepth(context));
+    return variableMappingBehavior.applyInputMappings(context, element);
   }
 
   @Override
@@ -130,7 +128,11 @@ public final class CallActivityProcessor
       final ExecutableCallActivity element,
       final BpmnElementContext context,
       final DirectBuffer processId) {
-    return getCalledProcess(processId, element.getBindingType(), element.getVersionTag(), context)
+    return validateProcessDepth(context)
+        .flatMap(
+            ok ->
+                getCalledProcess(
+                    processId, element.getBindingType(), element.getVersionTag(), context))
         .flatMap(this::rejectIfCannotCreateNewInstances)
         .flatMap(this::checkProcessHasNoneStartEvent)
         .flatMap(p -> eventSubscriptionBehavior.subscribeToEvents(element, context).map(ok -> p))
