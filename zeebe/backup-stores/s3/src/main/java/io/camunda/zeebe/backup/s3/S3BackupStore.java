@@ -339,8 +339,7 @@ public final class S3BackupStore implements BackupStore {
    */
   @Override
   public CompletableFuture<Void> save(final Backup backup) {
-    return updateManifestObject(
-            backup.id(), Manifest::expectNoBackup, manifest -> manifest.asInProgress(backup))
+    return createInProgressManifest(backup)
         .thenComposeAsync(
             status ->
                 saveContents(backup)
@@ -354,13 +353,18 @@ public final class S3BackupStore implements BackupStore {
         .thenApply(ignored -> null);
   }
 
-  /**
-   * Creates the {@code IN_PROGRESS} manifest with a write conditional on no manifest existing yet,
-   * so concurrent or delayed creates can neither both succeed nor overwrite a manifest written
-   * after the read, for example one a new leader marked as failed.
-   */
   @Override
   public CompletableFuture<Void> saveInProgress(final Backup backup) {
+    return createInProgressManifest(backup).thenApply(ignored -> null);
+  }
+
+  /**
+   * Creates the {@code IN_PROGRESS} manifest with a write conditional on no manifest existing yet,
+   * so concurrent or delayed creates, by {@link #save} or {@link #saveInProgress}, can neither both
+   * succeed nor overwrite a manifest written after the read, for example one a new leader marked as
+   * failed.
+   */
+  private CompletableFuture<ValidBackupManifest> createInProgressManifest(final Backup backup) {
     return readManifestObject(backup.id())
         .thenApply(manifest -> Manifest.expectNoBackup(manifest).asInProgress(backup))
         .thenComposeAsync(
@@ -373,8 +377,7 @@ public final class S3BackupStore implements BackupStore {
                                     ? new BackupInInvalidStateException(
                                         "Manifest of backup %s was created concurrently; refusing to overwrite it"
                                             .formatted(backup.id()))
-                                    : error)))
-        .thenApply(ignored -> null);
+                                    : error)));
   }
 
   /**
