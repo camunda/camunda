@@ -357,9 +357,9 @@ public final class BackupMetadataSyncer implements AutoCloseable {
     final byte[] content;
     try {
       content = serialize(payload.snapshot());
-    } catch (final JsonProcessingException e) {
-      LOG.error("Failed to serialize backup metadata of partition {}", partitionId, e);
-      payload.waiters().forEach(waiter -> waiter.completeExceptionally(e));
+    } catch (final JsonProcessingException | RuntimeException e) {
+      // like a failed write: the callers fail at once, and the newest snapshot is retried
+      onWriteFailed(payload, e);
       return;
     }
     writing = payload;
