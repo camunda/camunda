@@ -113,8 +113,8 @@ being buffered.
 
 The client needs `SUSPEND_PROCESS_DEFINITION`, `SUSPEND_PROCESS_INSTANCE` and
 `CANCEL_PROCESS_INSTANCE` on process definitions, and
-`CREATE_BATCH_OPERATION_SUSPEND_PROCESS_INSTANCE` and `READ` on batch operations. This branch adds
-them to `setup/main/values/camunda-platform-values-defaults.yaml`.
+`CREATE_BATCH_OPERATION_SUSPEND_PROCESS_INSTANCE` (which also covers resume) and `READ` on batch
+operations. They are granted through the form, see [How to run](#how-to-run).
 
 ## Setup phase
 
@@ -135,70 +135,86 @@ compare the setup phase against the baseline: all arms go through it the same wa
 
 ## How to run
 
-One cycle takes about 10 min in R, and about 50 min in H and V. Collect at least three cycles.
+Start every arm from
+[Camunda load test](https://github.com/camunda/camunda/actions/workflows/camunda-load-test.yml)
+→ **Run workflow**, all arms of a scenario at the same time. Nothing in this branch changes the
+cluster setup by default: the meter is off unless `load-test-load` enables it, and the permissions
+come from `platform-helm-values`.
 
-```bash
-R=65622-saas-definition-suspend-resume
-P=global.extraConfig.load-tester.definition-suspender
-common=(-f ref=$R -f scenario=realistic -f ttl=1 -f enable-optimize=false
-        -f perform-read-benchmarks=false -f stable-vms=true)
-run() { # run <name> <extra --set flags>
-  gh workflow run camunda-load-test.yml --ref $R -f name="$1" "${common[@]}" \
-    -f load-test-load="--set $P.enabled=true $2"
-}
+| Form field | Value |
+|---|---|
+| Use workflow from | `main` |
+| name | `defsusp-<scenario>-<arm>`, e.g. `defsusp-r-c` or `defsusp-v-5000-a` |
+| ref | `65622-saas-definition-suspend-resume` |
+| scenario | `realistic` |
+| secondary-storage-type | `elasticsearch` (default) |
+| load-test-load | the scenario's line, a space, then the arm's line (below) |
+| platform-helm-values | the permissions line (below) |
+| stable-vms | on |
+| enable-optimize | off |
+| perform-read-benchmarks | off |
+| ttl | `1` (default): even V 10k, with its ~1.5 h setup, fits three cycles |
+
+All other fields keep their defaults. One cycle takes about 10 min in R, and about 50 min in H, V
+and S. Collect at least three cycles. Tear a run down with
+`kubectl delete namespace c8-defsusp-r-a` (and so on), or let `ttl` expire.
+
+### platform-helm-values: permissions (every run)
+
+Adds two authorizations for the load-test client after the five the default values grant (indexes
+0 to 4), so those stay as they are:
+
+```text
+--set orchestration.security.initialization.authorizations[5].ownerType=CLIENT --set orchestration.security.initialization.authorizations[5].ownerId=orchestration --set orchestration.security.initialization.authorizations[5].resourceType=PROCESS_DEFINITION --set orchestration.security.initialization.authorizations[5].resourceId=* --set orchestration.security.initialization.authorizations[5].permissions[0]=SUSPEND_PROCESS_DEFINITION --set orchestration.security.initialization.authorizations[5].permissions[1]=SUSPEND_PROCESS_INSTANCE --set orchestration.security.initialization.authorizations[5].permissions[2]=CANCEL_PROCESS_INSTANCE --set orchestration.security.initialization.authorizations[6].ownerType=CLIENT --set orchestration.security.initialization.authorizations[6].ownerId=orchestration --set orchestration.security.initialization.authorizations[6].resourceType=BATCH --set orchestration.security.initialization.authorizations[6].resourceId=* --set orchestration.security.initialization.authorizations[6].permissions[0]=CREATE_BATCH_OPERATION_SUSPEND_PROCESS_INSTANCE --set orchestration.security.initialization.authorizations[6].permissions[1]=READ
 ```
 
-### R: realistic load
+### load-test-load: arms
+
+| Arm | Append |
+|---|---|
+| A, baseline | `--set global.extraConfig.load-tester.definition-suspender.suspend-enabled=false` |
+| B, instances by batch operation | `--set global.extraConfig.load-tester.definition-suspender.suspend-enabled=true --set global.extraConfig.load-tester.definition-suspender.suspend-mode=INSTANCES` |
+| C, definition with instances | `--set global.extraConfig.load-tester.definition-suspender.suspend-enabled=true --set global.extraConfig.load-tester.definition-suspender.suspend-mode=DEFINITION --set global.extraConfig.load-tester.definition-suspender.include-process-instances=true` |
+| C, latest version only (S) | `--set global.extraConfig.load-tester.definition-suspender.suspend-enabled=true --set global.extraConfig.load-tester.definition-suspender.suspend-mode=DEFINITION --set global.extraConfig.load-tester.definition-suspender.include-process-instances=true --set global.extraConfig.load-tester.definition-suspender.latest-version-only=true` |
+
+### R: realistic load (arms A, B, C)
 
 `settle=0s`: the next cycle's 5 min wait is the gap after the resume.
 
-```bash
-r="--set $P.target=STARTER --set $P.quiet-before-suspend=5m --set $P.hold-duration=5m"
-r+=" --set $P.settle=0s"
-run defsusp-r-a "$r --set $P.suspend-enabled=false"
-run defsusp-r-b "$r --set $P.suspend-mode=INSTANCES"
-run defsusp-r-c "$r --set $P.suspend-mode=DEFINITION"
+```text
+--set global.extraConfig.load-tester.definition-suspender.enabled=true --set global.extraConfig.load-tester.definition-suspender.target=STARTER --set global.extraConfig.load-tester.definition-suspender.quiet-before-suspend=5m --set global.extraConfig.load-tester.definition-suspender.hold-duration=5m --set global.extraConfig.load-tester.definition-suspender.settle=0s
 ```
 
-### H: heavy instances
+### H: heavy instances (arms A, B, C)
 
 In arm A the timers fire during the hold instead of being buffered. Check the suspend batch
 duration in B and C against the 5 min `buffered-timer-offset`.
 
-```bash
-h="--set $P.bpmn-path=bpmn/definition_suspend_heavy_target.bpmn"
-h+=" --set $P.process-id=definitionSuspendHeavyTarget --set $P.recreate-each-cycle=true"
-h+=" --set $P.instance-count=100 --set $P.fill-rate=1 --set $P.buffered-timer-count=100"
-h+=" --set $P.job-count=4 --set $P.subscription-count=4 --set $P.timer-count=200"
-run defsusp-h-a "$h --set $P.suspend-enabled=false"
-run defsusp-h-b "$h --set $P.suspend-mode=INSTANCES"
-run defsusp-h-c "$h --set $P.suspend-mode=DEFINITION"
+```text
+--set global.extraConfig.load-tester.definition-suspender.enabled=true --set global.extraConfig.load-tester.definition-suspender.bpmn-path=bpmn/definition_suspend_heavy_target.bpmn --set global.extraConfig.load-tester.definition-suspender.process-id=definitionSuspendHeavyTarget --set global.extraConfig.load-tester.definition-suspender.instance-count=100 --set global.extraConfig.load-tester.definition-suspender.fill-rate=1 --set global.extraConfig.load-tester.definition-suspender.job-count=4 --set global.extraConfig.load-tester.definition-suspender.subscription-count=4 --set global.extraConfig.load-tester.definition-suspender.timer-count=200 --set global.extraConfig.load-tester.definition-suspender.buffered-timer-count=100 --set global.extraConfig.load-tester.definition-suspender.buffered-timer-offset=5m --set global.extraConfig.load-tester.definition-suspender.buffered-timer-spread=1m --set global.extraConfig.load-tester.definition-suspender.recreate-each-cycle=true --set global.extraConfig.load-tester.definition-suspender.quiet-before-suspend=15m --set global.extraConfig.load-tester.definition-suspender.hold-duration=15m --set global.extraConfig.load-tester.definition-suspender.settle=15m
 ```
 
-### V: many versions
+### V: many versions (1k and 5k: arms A, C; 10k: arm C)
 
 2 instances per version. See the setup phase above for how long deploying takes.
 
-```bash
-for v in 1000 5000 10000; do
-  vs="--set $P.version-count=$v --set $P.instance-count=$((v * 2))"
-  if [ "$v" -lt 10000 ]; then run "defsusp-v-$v-a" "$vs --set $P.suspend-enabled=false"; fi
-  run "defsusp-v-$v-c" "$vs --set $P.suspend-mode=DEFINITION"
-done
+```text
+--set global.extraConfig.load-tester.definition-suspender.enabled=true --set global.extraConfig.load-tester.definition-suspender.version-count=1000 --set global.extraConfig.load-tester.definition-suspender.instance-count=2000 --set global.extraConfig.load-tester.definition-suspender.deploy-rate=2 --set global.extraConfig.load-tester.definition-suspender.fill-rate=100 --set global.extraConfig.load-tester.definition-suspender.quiet-before-suspend=15m --set global.extraConfig.load-tester.definition-suspender.hold-duration=15m --set global.extraConfig.load-tester.definition-suspender.settle=15m
 ```
 
-### S: start event handover
-
-```bash
-s="--set $P.bpmn-path=bpmn/definition_suspend_start_events.bpmn"
-s+=" --set $P.process-id=definitionSuspendStartEvents --set $P.version-count=2"
-s+=" --set $P.instance-count=0 --set $P.start-event-rate=10"
-run defsusp-s-a "$s --set $P.suspend-enabled=false"
-run defsusp-s-c "$s --set $P.suspend-mode=DEFINITION --set $P.latest-version-only=true"
+```text
+--set global.extraConfig.load-tester.definition-suspender.enabled=true --set global.extraConfig.load-tester.definition-suspender.version-count=5000 --set global.extraConfig.load-tester.definition-suspender.instance-count=10000 --set global.extraConfig.load-tester.definition-suspender.deploy-rate=2 --set global.extraConfig.load-tester.definition-suspender.fill-rate=100 --set global.extraConfig.load-tester.definition-suspender.quiet-before-suspend=15m --set global.extraConfig.load-tester.definition-suspender.hold-duration=15m --set global.extraConfig.load-tester.definition-suspender.settle=15m
 ```
 
-The runs loop until the namespace is deleted or `ttl` expires. Tear down with
-`kubectl delete namespace c8-defsusp-r-a` (and so on).
+```text
+--set global.extraConfig.load-tester.definition-suspender.enabled=true --set global.extraConfig.load-tester.definition-suspender.version-count=10000 --set global.extraConfig.load-tester.definition-suspender.instance-count=20000 --set global.extraConfig.load-tester.definition-suspender.deploy-rate=2 --set global.extraConfig.load-tester.definition-suspender.fill-rate=100 --set global.extraConfig.load-tester.definition-suspender.quiet-before-suspend=15m --set global.extraConfig.load-tester.definition-suspender.hold-duration=15m --set global.extraConfig.load-tester.definition-suspender.settle=15m
+```
+
+### S: start event handover (arms A, C latest version only)
+
+```text
+--set global.extraConfig.load-tester.definition-suspender.enabled=true --set global.extraConfig.load-tester.definition-suspender.bpmn-path=bpmn/definition_suspend_start_events.bpmn --set global.extraConfig.load-tester.definition-suspender.process-id=definitionSuspendStartEvents --set global.extraConfig.load-tester.definition-suspender.version-count=2 --set global.extraConfig.load-tester.definition-suspender.instance-count=0 --set global.extraConfig.load-tester.definition-suspender.start-event-rate=10 --set global.extraConfig.load-tester.definition-suspender.start-message-ttl=1m --set global.extraConfig.load-tester.definition-suspender.quiet-before-suspend=15m --set global.extraConfig.load-tester.definition-suspender.hold-duration=15m --set global.extraConfig.load-tester.definition-suspender.settle=15m
+```
 
 ## What to read
 
