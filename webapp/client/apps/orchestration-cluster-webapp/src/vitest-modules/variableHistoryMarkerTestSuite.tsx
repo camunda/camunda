@@ -47,11 +47,23 @@ const oldestUnfilteredSchema = z.object({
 	page: z.object({limit: z.literal(1)}).strict(),
 });
 const descendingFilterByElementIdSchema = z.object({
-	filter: z.object({variableKey: z.literal(VARIABLE_KEY), elementId: z.literal('task-1')}).strict(),
+	filter: z
+		.object({
+			variableKey: z.literal(VARIABLE_KEY),
+			elementId: z.literal('task-1'),
+			variableOperationType: z.object({$neq: z.literal('CALL_ACTIVITY_INPUT')}).strict(),
+		})
+		.strict(),
 	sort: z.tuple([z.object({order: z.literal('DESC')})]),
 });
 const ascendingFilterByElementIdSchema = z.object({
-	filter: z.object({variableKey: z.literal(VARIABLE_KEY), elementId: z.literal('task-1')}).strict(),
+	filter: z
+		.object({
+			variableKey: z.literal(VARIABLE_KEY),
+			elementId: z.literal('task-1'),
+			variableOperationType: z.object({$neq: z.literal('CALL_ACTIVITY_INPUT')}).strict(),
+		})
+		.strict(),
 	sort: z.tuple([z.object({order: z.literal('ASC')})]),
 });
 const descendingFilterByElementInstanceSchema = z.object({
