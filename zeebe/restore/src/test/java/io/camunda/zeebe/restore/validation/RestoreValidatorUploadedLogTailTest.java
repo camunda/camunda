@@ -411,6 +411,39 @@ final class RestoreValidatorUploadedLogTailTest {
   }
 
   @Test
+  void shouldRestoreToAMarkerTakenWithTheBackupsPartitionsAfterOneThatRecordedNone()
+      throws IOException {
+    // given - after an upgrade, an 8.10 broker took a marker without a partition count before the
+    // marker taken with the backup's partitions
+    stubPartition(
+        1,
+        new BackupMetadata(
+            BackupMetadata.VERSION,
+            1,
+            MARKER_TIME,
+            List.of(
+                backupEntry(),
+                marker(
+                    MARKER_ID,
+                    MARKER_POSITION - 30,
+                    MARKER_TIME.minusSeconds(60),
+                    OptionalInt.empty()),
+                marker(MARKER_ID + 1, MARKER_POSITION, MARKER_TIME, OptionalInt.of(1))),
+            List.of(new RangeEntry(BACKUP_ID, BACKUP_ID)),
+            Optional.of(CLUSTER_ID),
+            Optional.of(TENANT_ID)),
+        streamingBackup(1));
+    uploadLog(1, HISTORY_ID, MARKER_POSITION);
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when
+    final var result = validator.validate(timeRangeRequest());
+
+    // then - the marker without a partition count does not keep the later one from being read
+    assertRestoredToMarker(result, 1);
+  }
+
+  @Test
   void shouldRestoreToAMarkerTakenWithTheBackupsPartitionsWithoutReadingOtherPartitions()
       throws IOException {
     // given - the partition after the backup's ones cannot be read
@@ -641,16 +674,23 @@ final class RestoreValidatorUploadedLogTailTest {
         partitionId,
         markerTime,
         List.of(
-            new CheckpointEntry(
-                BACKUP_ID,
-                BACKUP_POSITION,
-                backupTime,
-                CheckpointType.SCHEDULED_BACKUP,
-                OptionalLong.of(1)),
-            marker(MARKER_ID, MARKER_POSITION, markerTime, markerPartitionCount)),
+            backupEntry(), marker(MARKER_ID, MARKER_POSITION, markerTime, markerPartitionCount)),
         List.of(new RangeEntry(BACKUP_ID, BACKUP_ID)),
         clusterId,
         Optional.of(TENANT_ID));
+  }
+
+  private static CheckpointEntry backupEntry() {
+    return backupEntry(BACKUP_TIME);
+  }
+
+  private static CheckpointEntry backupEntry(final Instant backupTime) {
+    return new CheckpointEntry(
+        BACKUP_ID,
+        BACKUP_POSITION,
+        backupTime,
+        CheckpointType.SCHEDULED_BACKUP,
+        OptionalLong.of(1));
   }
 
   /**

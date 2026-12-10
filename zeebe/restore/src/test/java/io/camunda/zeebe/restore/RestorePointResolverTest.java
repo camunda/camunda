@@ -1699,8 +1699,8 @@ final class RestorePointResolverTest {
   }
 
   @Test
-  void shouldStopContinuingARangeAtTheFirstMarkerNotTakenWithTheBackupsPartitions() {
-    // given - a marker with the backup's partitions, then one that recorded none, then another
+  void shouldStopContinuingARangeAtTheFirstMarkerTakenWithAnotherPartitionCount() {
+    // given - a marker with the backup's partitions, then one with others, then another
     final var t1 = Instant.parse("2025-01-01T00:00:00Z");
     final var t2 = Instant.parse("2025-01-02T00:00:00Z");
     final var t3 = Instant.parse("2025-01-03T00:00:00Z");
@@ -1712,7 +1712,7 @@ final class RestorePointResolverTest {
             List.of(
                 backup,
                 marker(2, 150, t2),
-                marker(3, 160, t3, OptionalInt.empty()),
+                marker(3, 160, t3, OptionalInt.of(TAIL_PARTITION_COUNT + 2)),
                 marker(4, 170, t4)),
             List.of(new RangeEntry(1, 1)));
 
@@ -1723,6 +1723,33 @@ final class RestorePointResolverTest {
     // then
     assertThat(result.globalCheckpointId()).isEqualTo(2);
     assertThat(result.partitions().get(1).checkpointPosition()).hasValue(150);
+  }
+
+  @Test
+  void shouldContinueARangePastAMarkerThatRecordedNoPartitionCountToALaterMarker() {
+    // given - after an upgrade, the backup is followed by a marker an 8.10 broker took without a
+    // partition count, then one taken with the backup's partitions
+    final var t1 = Instant.parse("2025-01-01T00:00:00Z");
+    final var t2 = Instant.parse("2025-01-02T00:00:00Z");
+    final var t3 = Instant.parse("2025-01-04T00:00:00Z");
+    final var backup = entry(1, 100, t1, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(1));
+    final var meta =
+        metadata(
+            1,
+            List.of(backup, marker(2, 150, t2, OptionalInt.empty()), marker(3, 170, t3)),
+            List.of(new RangeEntry(1, 1)));
+
+    // when
+    final var latest =
+        RestorePointResolver.resolve(List.of(meta), t1, null, null, Map.of(1, tail(1, 200)));
+    final var closestToTheUncountedMarker =
+        RestorePointResolver.resolve(List.of(meta), t1, t2, null, Map.of(1, tail(1, 200)));
+
+    // then - the later marker is restorable, the uncounted one never is
+    assertThat(latest.globalCheckpointId()).isEqualTo(3);
+    assertThat(latest.partitions().get(1).checkpointPosition()).hasValue(170);
+    assertThat(closestToTheUncountedMarker.globalCheckpointId()).isEqualTo(1);
+    assertThat(closestToTheUncountedMarker.partitions().get(1).checkpointPosition()).hasValue(100);
   }
 
   @Test
@@ -1755,6 +1782,16 @@ final class RestorePointResolverTest {
                 null,
                 TAIL_PARTITION_COUNT))
         .isFalse();
+    assertThat(
+            RestorePointResolver.mayContinueLatestRange(
+                metadata(
+                    1,
+                    List.of(backup, marker(2, 150, t2, OptionalInt.empty()), marker(3, 160, t2)),
+                    ranges),
+                t1,
+                null,
+                TAIL_PARTITION_COUNT))
+        .isTrue();
   }
 
   @Test
