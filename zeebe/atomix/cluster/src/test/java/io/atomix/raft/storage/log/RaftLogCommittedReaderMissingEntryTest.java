@@ -214,7 +214,7 @@ class RaftLogCommittedReaderMissingEntryTest {
     // when - then
     assertThatThrownBy(() -> reader.seekToAsqn(6))
         .isInstanceOf(CorruptedJournalException.class)
-        .hasMessageContaining("(commit index 6)");
+        .hasMessageContaining("committed entry at index 4 (commit index 6)");
     assertThat(missingCommittedEntries()).isOne();
   }
 

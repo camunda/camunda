@@ -111,7 +111,7 @@ public class RaftLogCommittedReader implements RaftLogReader {
       try {
         index = probe.seek(nextIndex);
       } catch (final MissingRecord e) {
-        throw missingCommittedEntry(nextIndex, commitIndex);
+        throw missingCommittedEntry(e.index(), commitIndex);
       }
       while (index <= commitIndex) {
         if (!probe.hasNext()) {
