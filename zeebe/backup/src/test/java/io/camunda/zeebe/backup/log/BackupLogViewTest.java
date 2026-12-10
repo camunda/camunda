@@ -307,6 +307,50 @@ final class BackupLogViewTest {
       assertThat(streamed).containsExactlyElementsOf(expected);
     }
 
+    @ParameterizedTest
+    @ValueSource(longs = {99, 101})
+    void shouldRejectPositionGapRightAfterForkWhenNoRecordWasPassedOnBefore(final long fromIndex) {
+      // given - the parent's entries 99 and 100 hold no records, so the fork continues after
+      // position 98; the child skips positions 99 to 149 after two record-less entries
+      putRoot(memory, H0);
+      putFork(memory, H1, H0, 100, 98);
+      final var parent = new ArrayList<>(entries(1, 1, 98, 0));
+      parent.add(entry(99, -1, 0, 0, 8));
+      parent.add(entry(100, -1, 0, 0, 8));
+      put(memory, H0, parent, BROKER);
+      put(
+          memory,
+          H1,
+          List.of(entry(101, -1, 0, 1, 8), entry(102, -1, 0, 1, 8), entry(103, 150, 1, 1, 8)),
+          BROKER);
+
+      // when / then
+      assertThatThrownBy(() -> streamRange(view(), H1, fromIndex, 103))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("entry 103 starts at position 150 after position 98");
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {99, 101})
+    void shouldStreamFromForkBoundaryContinuingAtForkPosition(final long fromIndex) {
+      // given
+      putRoot(memory, H0);
+      putFork(memory, H1, H0, 100, 98);
+      final var parent = new ArrayList<>(entries(1, 1, 98, 0));
+      parent.add(entry(99, -1, 0, 0, 8));
+      parent.add(entry(100, -1, 0, 0, 8));
+      put(memory, H0, parent, BROKER);
+      final var child =
+          List.of(entry(101, -1, 0, 1, 8), entry(102, -1, 0, 1, 8), entry(103, 99, 1, 1, 8));
+      put(memory, H1, child, BROKER);
+
+      // when
+      final var streamed = streamRange(view(), H1, fromIndex, 103);
+
+      // then
+      assertThat(streamed).endsWith(child.toArray(BackupSegmentEntry[]::new));
+    }
+
     @Test
     void shouldStreamIndexRangeAcrossRepeatedEmptyForks() {
       // given

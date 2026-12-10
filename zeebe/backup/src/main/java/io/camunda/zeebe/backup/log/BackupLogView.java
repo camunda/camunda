@@ -394,8 +394,9 @@ public final class BackupLogView {
     if (fromIndex < 1) {
       throw new IllegalArgumentException("Expected fromIndex >= 1, but got " + fromIndex);
     }
-    final var lineage = resolveLineage(logId, historyId, toIndex);
-    new LogStream(logId, fromIndex, untilPosition, consumer).run(lineage, toIndex);
+    final Map<UUID, HistoryManifest> manifests = new HashMap<>();
+    final var lineage = resolveLineage(logId, historyId, toIndex, manifests::put);
+    new LogStream(logId, fromIndex, untilPosition, consumer).run(lineage, manifests, toIndex);
   }
 
   private static boolean isOnLineage(
@@ -495,8 +496,17 @@ public final class BackupLogView {
       nextIndex = fromIndex;
     }
 
-    private void run(final HistoryLineage lineage, final long toIndex) {
+    private void run(
+        final HistoryLineage lineage,
+        final Map<UUID, HistoryManifest> manifests,
+        final long toIndex) {
       for (final Stretch stretch : lineage.stretches()) {
+        if (nextIndex == stretch.afterIndex() + 1
+            && manifests.get(stretch.historyId()) instanceof final HistoryManifest.Fork fork
+            && lastPassedPosition < 0) {
+          // no record was passed on yet, so the fork tells where the next record must continue
+          lastPassedPosition = fork.forkPosition();
+        }
         final long lastIndex = Math.min(stretch.throughIndex(), toIndex);
         if (nextIndex > lastIndex) {
           continue;
