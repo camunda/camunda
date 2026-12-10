@@ -173,6 +173,7 @@ public class ProcessDefinitionSuspendResumeBenchmark {
       case TIMER -> start.timerWithDate(FAR_FUTURE);
       case MESSAGE -> start.message("start");
       case NONE -> {}
+      default -> throw new IllegalArgumentException("Unexpected start event: " + startEvent);
     }
     return start.serviceTask("task", t -> t.zeebeJobType("task")).endEvent().done();
   }
