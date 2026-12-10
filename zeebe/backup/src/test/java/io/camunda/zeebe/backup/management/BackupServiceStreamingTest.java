@@ -310,6 +310,37 @@ final class BackupServiceStreamingTest {
   }
 
   @Test
+  void shouldNotMarkBackupFailedWhenCoordinatorIsGoneBeforeCheckpointCommitIsProven() {
+    // given - the leader tore down its log uploads after the format gate chose streaming backups
+    final var backupStore = mock(BackupStore.class);
+    when(backupStore.list(any())).thenReturn(CompletableFuture.completedFuture(List.of()));
+    when(backupStore.markFailed(any(), any()))
+        .thenReturn(CompletableFuture.completedFuture(BackupStatusCode.FAILED));
+    final var logStreamWriter = mock(LogStreamWriter.class);
+    final var service =
+        new BackupServiceImpl(
+            backupStore,
+            logStreamWriter,
+            mock(DbBackupRangeState.class),
+            mock(DbCheckpointMetadataState.class),
+            PARTITION_ID,
+            new SimpleMeterRegistry(),
+            new StreamingBackupSupport(
+                BackupFormatGate.alwaysNewLayout(), HISTORY, () -> null, NOTHING_TO_CLOSE));
+    final var backupId = new BackupIdentifierImpl(0, PARTITION_ID, 2L);
+
+    // when
+    final var future =
+        service.takeBackup(inProgressBackup(backupId, 10L, 40L), new TestConcurrencyControl());
+
+    // then - no FAILED manifest blocks a later attempt at a checkpoint lost in the failover
+    assertThat(future.isCompletedExceptionally()).isTrue();
+    verify(backupStore, never()).saveInProgress(any());
+    verify(backupStore, never()).markFailed(any(), any());
+    verifyNoInteractions(logStreamWriter);
+  }
+
+  @Test
   void shouldAwaitStreamingPreparationWorkerExitBeforeCompletingCloseAsync() throws Exception {
     // given - worker blocks inside awaitReplication until released by test (ignoring interrupt)
     final var backing = new InMemoryObjectStore();

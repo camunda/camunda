@@ -280,7 +280,8 @@ final class BackupServiceImpl {
       final AtomicReference<ConfirmationInfo> confirmationInfo) {
     final StreamingBackupCoordinator coordinator = streamingSupport.coordinator();
     if (coordinator == null) {
-      failBackup(
+      // the leader is tearing down its log uploads, so the checkpoint may not be committed yet
+      failBeforeSavingInProgress(
           inProgressBackup,
           backupSaved,
           new IllegalStateException(
