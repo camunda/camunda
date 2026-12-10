@@ -103,7 +103,7 @@ public final class StreamingBackupCoordinator {
   private final HistorySupplier historySupplier;
   private final UploadProgress uploadProgress;
   private final CommitAwaiter commitAwaiter;
-  private final LogFlusher logFlusher;
+  private final LogFlushGate logFlushGate;
   private final @Nullable SnapshotUploader snapshotUploader;
   private final Executor workerExecutor;
 
@@ -164,7 +164,7 @@ public final class StreamingBackupCoordinator {
     this.historySupplier = Objects.requireNonNull(historySupplier, "historySupplier");
     this.uploadProgress = Objects.requireNonNull(uploadProgress, "uploadProgress");
     this.commitAwaiter = Objects.requireNonNull(commitAwaiter, "commitAwaiter");
-    this.logFlusher = Objects.requireNonNull(logFlusher, "logFlusher");
+    logFlushGate = new LogFlushGate(Objects.requireNonNull(logFlusher, "logFlusher"));
     this.snapshotUploader = snapshotUploader;
     this.workerExecutor = Objects.requireNonNull(workerExecutor, "workerExecutor");
   }
@@ -920,6 +920,7 @@ public final class StreamingBackupCoordinator {
 
     private boolean cancelled;
     private boolean flushing;
+    private @Nullable FlushWaiter flushWaiter;
     private boolean workerSubmitted;
     private boolean workerStarted;
     private @Nullable CompletableFuture<Long> commitFuture;
@@ -975,9 +976,9 @@ public final class StreamingBackupCoordinator {
     }
 
     /**
-     * Starts the log flush unless a {@link #checkpointCommitted()} listener already cancelled the
-     * preparation. While the flush runs, cancellation leaves completing {@link #workerExited()} to
-     * the flush callback, so it never completes before the flush it started has settled.
+     * Starts waiting for the log flush unless a {@link #checkpointCommitted()} listener already
+     * cancelled the preparation. Once cancelled, the preparation detaches from {@link LogFlushGate}
+     * and completes {@link #workerExited()} only once a flush already serving it has settled.
      */
     private void flushLogUpTo(final long targetIndex) {
       synchronized (lock) {
@@ -987,39 +988,54 @@ public final class StreamingBackupCoordinator {
         flushing = true;
       }
 
-      final ActorFuture<LogUploader.UploadResult> flushFuture;
-      try {
-        flushFuture =
-            Objects.requireNonNull(
-                logFlusher.uploadUpTo(targetIndex), "logFlusher returned null future");
-      } catch (final Throwable t) {
-        synchronized (lock) {
-          flushing = false;
+      final FlushWaiter waiter =
+          logFlushGate.await(
+              targetIndex,
+              (uploadResult, flushErr) -> onLogFlushed(targetIndex, uploadResult, flushErr));
+
+      // cancel() may have run before the waiter was published, when it could not detach it yet
+      final boolean cancelledBeforePublished;
+      synchronized (lock) {
+        cancelledBeforePublished = cancelled && flushing;
+        if (!cancelled && flushing) {
+          flushWaiter = waiter;
         }
-        failBeforeWorker(t);
+      }
+      if (cancelledBeforePublished) {
+        detachFromLogFlush(waiter);
+      }
+    }
+
+    private void onLogFlushed(
+        final long targetIndex,
+        final LogUploader.@Nullable UploadResult uploadResult,
+        final @Nullable Throwable flushErr) {
+      final boolean wasCancelled;
+      synchronized (lock) {
+        flushing = false;
+        flushWaiter = null;
+        wasCancelled = cancelled;
+      }
+      if (wasCancelled) {
+        workerExited.complete(null);
         return;
       }
+      if (flushErr != null) {
+        failBeforeWorker(flushErr);
+        return;
+      }
+      submitWorker(targetIndex, Objects.requireNonNull(uploadResult, "uploadResult"));
+    }
 
-      // Not the calling actor: if it closes before the flush completes, an actor-bound callback
-      // would be discarded and workerExited() would never complete.
-      flushFuture.onComplete(
-          (uploadResult, flushErr) -> {
-            final boolean wasCancelled;
-            synchronized (lock) {
-              flushing = false;
-              wasCancelled = cancelled;
-            }
-            if (wasCancelled) {
-              workerExited.complete(null);
-              return;
-            }
-            if (flushErr != null) {
-              failBeforeWorker(flushErr);
-              return;
-            }
-            submitWorker(targetIndex, uploadResult);
-          },
-          Runnable::run);
+    /**
+     * Completes {@link #workerExited()} once the flush serving the detached waiter has settled, or
+     * leaves that to {@link #onLogFlushed} if the gate is already notifying the waiter.
+     */
+    private void detachFromLogFlush(final FlushWaiter waiter) {
+      final @Nullable CompletableFuture<Void> drained = logFlushGate.detach(waiter);
+      if (drained != null) {
+        drained.whenComplete((ignored, error) -> workerExited.complete(null));
+      }
     }
 
     private void submitWorker(final long targetIndex, final LogUploader.UploadResult uploadResult) {
@@ -1113,6 +1129,7 @@ public final class StreamingBackupCoordinator {
     public void cancel() {
       final CompletableFuture<Long> toCancelCommit;
       final WorkerTask toCancelTask;
+      final @Nullable FlushWaiter toDetach;
       final boolean completeImmediately;
       synchronized (lock) {
         if (cancelled) {
@@ -1122,6 +1139,8 @@ public final class StreamingBackupCoordinator {
         toCancelCommit = commitFuture;
         commitFuture = null;
         toCancelTask = workerTask;
+        toDetach = flushWaiter;
+        flushWaiter = null;
         if (workerThread != null) {
           // Interrupt under lock so we can never interrupt a reused executor thread after
           // runWorker finishes and clears workerThread.
@@ -1134,6 +1153,9 @@ public final class StreamingBackupCoordinator {
       result.completeExceptionally(cancellation);
       if (toCancelCommit != null) {
         toCancelCommit.cancel(true);
+      }
+      if (toDetach != null) {
+        detachFromLogFlush(toDetach);
       }
       if (toCancelTask != null) {
         toCancelTask.cancel(false);
@@ -1173,6 +1195,149 @@ public final class StreamingBackupCoordinator {
         }
       }
     }
+  }
+
+  /**
+   * Shares log flushes between preparations, so that at most one {@link LogFlusher#uploadUpTo} call
+   * is in flight and a cancelled preparation never leaves a flush request behind.
+   *
+   * <p>A waiter is served by the in-flight flush if its target index is at most the flush's, and
+   * otherwise by a single follow-up flush through the highest target of the remaining waiters,
+   * started once the in-flight flush settled. Detaching a cancelled waiter removes it right away,
+   * so even if the flusher is blocked, cancelled preparations neither queue flush requests nor stay
+   * referenced by the gate.
+   */
+  private static final class LogFlushGate {
+
+    private final LogFlusher logFlusher;
+    private final Object lock = new Object();
+    private final Set<FlushWaiter> waiters = new HashSet<>();
+    private @Nullable FlushRun inFlight;
+
+    private LogFlushGate(final LogFlusher logFlusher) {
+      this.logFlusher = logFlusher;
+    }
+
+    /**
+     * Registers a waiter notified once the log is flushed through {@code targetIndex}, possibly
+     * before this method returns.
+     */
+    FlushWaiter await(final long targetIndex, final FlushCallback onFlushed) {
+      final var waiter = new FlushWaiter(targetIndex, onFlushed);
+      final @Nullable FlushRun toStart;
+      synchronized (lock) {
+        waiters.add(waiter);
+        toStart = inFlight == null ? startRun(targetIndex) : null;
+      }
+      if (toStart != null) {
+        launch(toStart);
+      }
+      return waiter;
+    }
+
+    /**
+     * Removes {@code waiter}, returning a future that completes once the flush serving it, if any,
+     * has settled, or {@code null} if the waiter is already being notified.
+     */
+    @Nullable CompletableFuture<Void> detach(final FlushWaiter waiter) {
+      synchronized (lock) {
+        if (!waiters.remove(waiter)) {
+          return null;
+        }
+        if (inFlight != null && waiter.targetIndex() <= inFlight.targetIndex()) {
+          return inFlight.settled();
+        }
+        return CompletableFuture.completedFuture(null);
+      }
+    }
+
+    private FlushRun startRun(final long targetIndex) {
+      final var run = new FlushRun(targetIndex, new CompletableFuture<>());
+      inFlight = run;
+      return run;
+    }
+
+    private void launch(final FlushRun run) {
+      final ActorFuture<LogUploader.UploadResult> flushFuture;
+      try {
+        flushFuture =
+            Objects.requireNonNull(
+                logFlusher.uploadUpTo(run.targetIndex()), "logFlusher returned null future");
+      } catch (final Throwable t) {
+        onRunSettled(run, null, t);
+        return;
+      }
+      // Not the calling actor: if it closes before the flush completes, an actor-bound callback
+      // would be discarded and the waiters would never be notified.
+      flushFuture.onComplete((result, error) -> onRunSettled(run, result, error), Runnable::run);
+    }
+
+    private void onRunSettled(
+        final FlushRun run,
+        final LogUploader.@Nullable UploadResult result,
+        final @Nullable Throwable error) {
+      final List<FlushWaiter> served = new ArrayList<>();
+      final @Nullable FlushRun followUp;
+      synchronized (lock) {
+        final var remaining = waiters.iterator();
+        while (remaining.hasNext()) {
+          final FlushWaiter waiter = remaining.next();
+          if (waiter.targetIndex() <= run.targetIndex()) {
+            remaining.remove();
+            served.add(waiter);
+          }
+        }
+        inFlight = null;
+        followUp =
+            waiters.isEmpty()
+                ? null
+                : startRun(waiters.stream().mapToLong(FlushWaiter::targetIndex).max().getAsLong());
+      }
+      run.settled().complete(null);
+      served.forEach(waiter -> notify(waiter, result, error));
+      if (followUp != null) {
+        launch(followUp);
+      }
+    }
+
+    private static void notify(
+        final FlushWaiter waiter,
+        final LogUploader.@Nullable UploadResult result,
+        final @Nullable Throwable error) {
+      try {
+        waiter.onFlushed().accept(result, error);
+      } catch (final RuntimeException e) {
+        LOG.warn("Failed to notify a streaming backup preparation of a log flush", e);
+      }
+    }
+  }
+
+  /** One {@link LogFlusher#uploadUpTo} call, whose {@code settled} future completes once. */
+  private record FlushRun(long targetIndex, CompletableFuture<Void> settled) {}
+
+  /** A preparation waiting for the log to be flushed through {@code targetIndex}. */
+  private static final class FlushWaiter {
+
+    private final long targetIndex;
+    private final FlushCallback onFlushed;
+
+    private FlushWaiter(final long targetIndex, final FlushCallback onFlushed) {
+      this.targetIndex = targetIndex;
+      this.onFlushed = onFlushed;
+    }
+
+    long targetIndex() {
+      return targetIndex;
+    }
+
+    FlushCallback onFlushed() {
+      return onFlushed;
+    }
+  }
+
+  @FunctionalInterface
+  private interface FlushCallback {
+    void accept(LogUploader.@Nullable UploadResult result, @Nullable Throwable error);
   }
 
   /**

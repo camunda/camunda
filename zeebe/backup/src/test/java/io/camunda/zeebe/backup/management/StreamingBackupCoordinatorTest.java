@@ -2030,6 +2030,115 @@ final class StreamingBackupCoordinatorTest {
     assertThat(handle.workerExited()).isCompleted();
   }
 
+  @Test
+  void shouldIssueOneLogFlushForBackupsCancelledWhileItIsBlocked() {
+    // given - the log flush of a first backup is blocked on store I/O
+    final var flushes = new ArrayList<CompletableActorFuture<LogUploader.UploadResult>>();
+    final var flushTargets = new ArrayList<Long>();
+    final var coordinator = coordinatorWithBlockedFlushes(flushTargets, flushes, new ArrayList<>());
+    final var first =
+        coordinator.startPrepare(
+            new BackupIdentifierImpl(0, PARTITION_ID, 1L), descriptor(-1L, 100L));
+
+    // when - many later backups start and are cancelled while it stays blocked
+    final var cancelled = new ArrayList<StreamingBackupCoordinator.PrepareHandle>();
+    for (long checkpoint = 2L; checkpoint <= 1_000L; checkpoint++) {
+      final var handle =
+          coordinator.startPrepare(
+              new BackupIdentifierImpl(0, PARTITION_ID, checkpoint),
+              descriptor(-1L, 100L + checkpoint));
+      handle.cancel();
+      cancelled.add(handle);
+    }
+    first.cancel();
+    flushes.getFirst().complete(new LogUploader.UploadResult.UpToDate(100L));
+
+    // then - only the first backup's flush ran, and no cancelled backup asked for another one
+    assertThat(flushTargets).containsExactly(100L);
+    assertThat(cancelled).allSatisfy(handle -> assertThat(handle.workerExited()).isCompleted());
+    assertThat(first.workerExited()).isCompleted();
+  }
+
+  @Test
+  void shouldDetachBackupCancelledWhileWaitingForALaterLogFlush() {
+    // given - a second backup waits for a flush beyond the blocked one of a first backup
+    final var flushes = new ArrayList<CompletableActorFuture<LogUploader.UploadResult>>();
+    final var coordinator =
+        coordinatorWithBlockedFlushes(new ArrayList<>(), flushes, new ArrayList<>());
+    coordinator.startPrepare(new BackupIdentifierImpl(0, PARTITION_ID, 1L), descriptor(-1L, 100L));
+    final var second =
+        coordinator.startPrepare(
+            new BackupIdentifierImpl(0, PARTITION_ID, 2L), descriptor(-1L, 200L));
+
+    // when
+    second.cancel();
+
+    // then - it neither waits for the blocked flush nor for one of its own
+    assertThat(flushes.getFirst()).isNotDone();
+    assertThat(second.result()).isCompletedExceptionally();
+    assertThat(second.workerExited()).isCompleted();
+  }
+
+  @Test
+  void shouldFlushHigherTargetOfWaitingBackupOnceTheBlockedFlushSettles() {
+    // given - backups at higher targets wait for the blocked flush of a first backup, and the
+    // backup at the highest target is cancelled
+    final var flushes = new ArrayList<CompletableActorFuture<LogUploader.UploadResult>>();
+    final var flushTargets = new ArrayList<Long>();
+    final var workers = new ArrayList<Runnable>();
+    final var coordinator = coordinatorWithBlockedFlushes(flushTargets, flushes, workers);
+    coordinator.startPrepare(new BackupIdentifierImpl(0, PARTITION_ID, 1L), descriptor(-1L, 100L));
+    final var second =
+        coordinator.startPrepare(
+            new BackupIdentifierImpl(0, PARTITION_ID, 2L), descriptor(-1L, 200L));
+    coordinator
+        .startPrepare(new BackupIdentifierImpl(0, PARTITION_ID, 3L), descriptor(-1L, 300L))
+        .cancel();
+
+    // when
+    flushes.getFirst().complete(new LogUploader.UploadResult.UpToDate(100L));
+
+    // then - one follow-up flush serves the remaining backup only
+    assertThat(flushTargets).containsExactly(100L, 200L);
+    assertThat(workers).hasSize(1);
+
+    // when
+    flushes.getLast().complete(new LogUploader.UploadResult.UpToDate(200L));
+
+    // then
+    assertThat(flushTargets).containsExactly(100L, 200L);
+    assertThat(workers).hasSize(2);
+    assertThat(second.result()).isNotDone();
+  }
+
+  /**
+   * A coordinator whose checkpoints commit at the index equal to their position, whose log flushes
+   * only complete through {@code flushes}, and whose workers are only collected into {@code
+   * workers}.
+   */
+  private StreamingBackupCoordinator coordinatorWithBlockedFlushes(
+      final List<Long> flushTargets,
+      final List<CompletableActorFuture<LogUploader.UploadResult>> flushes,
+      final List<Runnable> workers) {
+    final var store = new InMemoryObjectStore();
+    return new StreamingBackupCoordinator(
+        PARTITION_ID,
+        store,
+        new SnapshotArchive(store, InstantSource.fixed(T0)),
+        mock(PersistedSnapshotStore.class),
+        HISTORY,
+        new StubUploadProgress(UploadedPosition.of(HISTORY_ID.toString(), 50L, 50L, true)),
+        CompletableFuture::completedFuture,
+        target -> {
+          flushTargets.add(target);
+          final var flush = new CompletableActorFuture<LogUploader.UploadResult>();
+          flushes.add(flush);
+          return flush;
+        },
+        null,
+        workers::add);
+  }
+
   /**
    * Waits until {@code worker} waits for a snapshot operation that another {@link SnapshotArchive}
    * coordinates, as no store call reveals that it joined the operation instead of running its own.
