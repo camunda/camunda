@@ -376,8 +376,10 @@ check-deadline:
 # secrets on a non-existent namespace (instead of "not found"), which stop Helm
 # prematurely with an error instead of proceeding with the creation of a new
 # namespace.
+# The chart sets the namespace labels (for example the TTL deadline). Thus, render the chart
+# first: if the render fails, no namespace without labels stays behind.
 .PHONY: create-namespace
-create-namespace:
+create-namespace: validate-load-test-setup
 	@echo "Making sure the namespace $(namespace) exists..."
 	@# Sleep a bit to let Kubernetes finish the creation of the namespace and make it fully consistent for read and write operations.
 	kubectl get namespace "$(namespace)" > /dev/null 2>&1 || (kubectl create namespace "$(namespace)" && sleep 1)
@@ -546,6 +548,14 @@ template-stable:
 		$(_scenario_platform_flags) \
 		$(additional_platform_configuration) \
 		--output-dir $(template_output_dir)
+
+# Renders the load-test-setup chart without output, to find errors before anything is installed.
+.PHONY: validate-load-test-setup
+validate-load-test-setup:
+	helm template load-test-setup $(helm_chart_load_test_setup) \
+		--namespace $(namespace) \
+		$(load_test_setup_flags) \
+		> /dev/null
 
 .PHONY: template-load-test-setup
 template-load-test-setup:

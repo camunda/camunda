@@ -379,6 +379,37 @@ func TestInstallLoadTestSetupKeepsMakefileFlagsWhenAdditionalConfigurationIsProv
 	}
 }
 
+// TestShouldRenderLoadTestSetupBeforeCreatingTheNamespace checks that a render failure stops the
+// install before the namespace exists. The chart sets the namespace labels, for example the TTL
+// deadline. A namespace without these labels stays behind if the render fails after its creation.
+func TestShouldRenderLoadTestSetupBeforeCreatingTheNamespace(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			t.Parallel()
+
+			// given
+			ns := Scaffold(t, version, "c8-golden-validate-first-"+version, "elasticsearch", "false")
+			defer ns.Cleanup()
+
+			// when
+			cmd := exec.Command("make", "-n", "install-load-test-setup")
+			cmd.Dir = ns.Dir
+			out, err := cmd.CombinedOutput()
+			require.NoError(t, err, "make dry-run failed:\n%s", string(out))
+
+			// then
+			commands := string(out)
+			render := strings.Index(commands, "helm template load-test-setup")
+			createNamespace := strings.Index(commands, "kubectl create namespace")
+			install := strings.Index(commands, "helm upgrade load-test-setup")
+			require.NotEqual(t, -1, render, "expected a render step:\n%s", commands)
+			require.NotEqual(t, -1, createNamespace, "expected a namespace step:\n%s", commands)
+			require.Less(t, render, createNamespace)
+			require.Less(t, createNamespace, install)
+		})
+	}
+}
+
 // TestShouldIgnoreCommandLineEnableOptimizeWhenStorageIsNone simulates stable-branch
 // workflows (stable/8.7, stable/8.8, stable/8.9), which pass
 // `secondary_storage=none enable_optimize=true` on the make command line when the
