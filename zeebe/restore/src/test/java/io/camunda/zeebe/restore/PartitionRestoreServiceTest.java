@@ -1048,11 +1048,14 @@ class PartitionRestoreServiceTest {
 
     @Test
     void shouldRejectSkippedCheckpointOfEarlierBackup() throws Exception {
-      // given
-      // given - the log starts after backup 1's checkpoint
-      appendRecords(5, 9);
-      uploadLog(1, 5);
-      saveStreamingBackup(1, 4, Optional.empty());
+      // given - after the snapshot at index 3, the log skips backup 1's checkpoint at position 4
+      appendRecords(1, 3);
+      appendRecords(6, 10);
+      final var snapshot = takeSnapshot(3, 3);
+      archiveSnapshot(snapshot, Optional.of(HISTORY_ID));
+      uploadLog(1, 3);
+      uploadLog(4, 8);
+      saveStreamingBackup(1, 4, Optional.of(snapshot.getId()));
       saveStreamingBackup(2, 9, Optional.empty());
 
       // when - then
@@ -1060,7 +1063,7 @@ class PartitionRestoreServiceTest {
               () -> restoreService.restore(restoreUpTo(9, 1L, 2L), BackupValidator.none()))
           .isInstanceOf(IllegalStateException.class)
           .hasMessageContaining(
-              "Expected consecutive record positions on partition 1, but entry 1 starts at position 5 after position 0");
+              "Expected the streamed log to hold the checkpoint record at position 4, but entry 4 starts at position 6");
     }
   }
 
