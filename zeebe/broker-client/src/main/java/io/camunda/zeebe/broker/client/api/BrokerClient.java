@@ -103,4 +103,25 @@ public interface BrokerClient extends AutoCloseable {
    * @param handler invoked with the topic's payload on each notification
    */
   void subscribeJobAvailableNotification(String topic, Object subscriber, Consumer<String> handler);
+
+  /**
+   * Subscribes to job activation cancellations on the given topic. Gateways broadcast these with
+   * {@link #broadcastJobActivationCancellation(String, String)}.
+   *
+   * @param topic the topic to subscribe to
+   * @param subscriber identifies the caller; deduped per (topic, subscriber) pair using identity
+   *     equality, so pass {@code this}, not a {@code String}
+   * @param handler invoked with the topic's payload on each cancellation
+   */
+  void subscribeJobActivationCancellation(
+      String topic, Object subscriber, Consumer<String> handler);
+
+  /**
+   * Sends a job activation cancellation to all cluster members which subscribed to the topic,
+   * including this one. Delivery is best effort: unreachable members miss it.
+   *
+   * @param topic the topic to broadcast on
+   * @param payload the cancellation to send
+   */
+  void broadcastJobActivationCancellation(String topic, String payload);
 }

@@ -41,8 +41,7 @@ public final class BrokerClientImpl implements BrokerClient {
   private boolean isClosed;
   // Keyed by (topic, subscriber), not topic alone: topic-only would collapse distinct callers
   // (e.g. gRPC and REST gateways) onto one subscription, dropping every subscriber but the first.
-  private final Map<TopicSubscriber, Subscription> jobAvailableSubscriptions =
-      new ConcurrentHashMap<>();
+  private final Map<TopicSubscriber, Subscription> topicSubscriptions = new ConcurrentHashMap<>();
   private final ClusterEventService eventService;
   private final ActorSchedulingService schedulingService;
   private final AtomixClientTransportAdapter atomixTransportAdapter;
@@ -109,7 +108,7 @@ public final class BrokerClientImpl implements BrokerClient {
     doAndLogException(atomixTransportAdapter::close);
     LOG.debug("transport client closed");
 
-    jobAvailableSubscriptions.values().forEach(Subscription::close);
+    topicSubscriptions.values().forEach(Subscription::close);
 
     LOG.debug("Gateway broker client closed.");
   }
@@ -164,7 +163,23 @@ public final class BrokerClientImpl implements BrokerClient {
   @Override
   public void subscribeJobAvailableNotification(
       final String topic, final Object subscriber, final Consumer<String> handler) {
-    jobAvailableSubscriptions.computeIfAbsent(
+    subscribe(topic, subscriber, handler);
+  }
+
+  @Override
+  public void subscribeJobActivationCancellation(
+      final String topic, final Object subscriber, final Consumer<String> handler) {
+    subscribe(topic, subscriber, handler);
+  }
+
+  @Override
+  public void broadcastJobActivationCancellation(final String topic, final String payload) {
+    eventService.broadcast(topic, payload);
+  }
+
+  private void subscribe(
+      final String topic, final Object subscriber, final Consumer<String> handler) {
+    topicSubscriptions.computeIfAbsent(
         new TopicSubscriber(topic, subscriber),
         k ->
             eventService

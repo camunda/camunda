@@ -27,4 +27,14 @@ public interface ActivateJobsHandler<T> extends Consumer<ActorControl> {
       final ResponseObserver<T> responseObserver,
       final Consumer<Runnable> setCancelHandler,
       final long requestTimeout);
+
+  /**
+   * Completes the open activation requests of a worker instance which closed. Handlers without long
+   * polling don't keep requests open, so by default there is nothing to cancel.
+   *
+   * @param physicalTenantId the physical tenant of the requests
+   * @param workerInstance the closed worker instance
+   */
+  default void cancelJobActivations(
+      final String physicalTenantId, final WorkerInstance workerInstance) {}
 }

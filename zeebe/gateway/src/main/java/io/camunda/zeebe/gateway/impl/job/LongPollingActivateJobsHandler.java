@@ -23,6 +23,7 @@ import io.camunda.zeebe.gateway.metrics.LongPollingMetricsFactory;
 import io.camunda.zeebe.scheduler.ActorControl;
 import io.camunda.zeebe.scheduler.ScheduledTimer;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -37,6 +38,7 @@ import org.slf4j.Logger;
 public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHandler<T> {
 
   private static final String JOBS_AVAILABLE_TOPIC = "jobsAvailable";
+  private static final String CANCEL_JOB_ACTIVATIONS_TOPIC = "cancelJobActivations";
   private static final Logger LOG = Loggers.LONG_POLLING;
   private static final String ERROR_MSG_ACTIVATED_EXHAUSTED =
       "Expected to activate jobs of type '%s', but no jobs available and at least one broker returned 'RESOURCE_EXHAUSTED'. Please try again later.";
@@ -56,7 +58,11 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
   private final LongPollingMetricsFactory metricsFactory;
   private final Map<String, LongPollingMetrics> metricsByPhysicalTenant = new ConcurrentHashMap<>();
 
-  private ActorControl actor;
+  // only accessed from the actor; maps to the time until which the instance counts as cancelled
+  private final Map<CancelledWorkerInstance, Long> cancelledWorkerInstances = new HashMap<>();
+  private final Duration cancelledWorkerInstanceRetention;
+
+  private volatile ActorControl actor;
 
   private final Function<String, Exception> resourceExhaustedExceptionProvider;
 
@@ -77,6 +83,9 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
             brokerClient, maxMessageSize, activationResultMapper, requestCanceledExceptionProvider);
     this.resourceExhaustedExceptionProvider = resourceExhaustedExceptionProvider;
     this.longPollingTimeout = Duration.ofMillis(longPollingTimeout);
+    // a poll sent before the cancel can still arrive afterwards; twice the default timeout covers
+    // that delay, while the memory a cancelled worker takes stays bounded
+    cancelledWorkerInstanceRetention = this.longPollingTimeout.multipliedBy(2);
     this.probeTimeoutMillis = probeTimeoutMillis;
     this.failedAttemptThreshold = failedAttemptThreshold;
     notificationBatchWindowMillis = notificationBatchWindow.toMillis();
@@ -109,6 +118,10 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
         topic(physicalTenantId),
         this,
         jobType -> onJobAvailableNotification(physicalTenantId, jobType));
+    brokerClient.subscribeJobActivationCancellation(
+        cancelJobActivationsTopic(physicalTenantId),
+        this,
+        payload -> onJobActivationCancellation(physicalTenantId, payload));
     if (DEFAULT_PHYSICAL_TENANT_ID.equals(physicalTenantId)) {
       brokerClient.subscribeJobAvailableNotification(
           JOBS_AVAILABLE_TOPIC,
@@ -120,6 +133,76 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
   /** The physicalTenantId-scoped topic name, used for every physical tenant, including default. */
   private static String topic(final String physicalTenantId) {
     return physicalTenantId + "-" + JOBS_AVAILABLE_TOPIC;
+  }
+
+  private static String cancelJobActivationsTopic(final String physicalTenantId) {
+    return physicalTenantId + "-" + CANCEL_JOB_ACTIVATIONS_TOPIC;
+  }
+
+  /**
+   * Completes the activation requests of the given worker instance, on this and on all other
+   * gateways, because the worker closed and won't read their responses anymore. Requests of the
+   * instance which arrive shortly afterwards complete at once without jobs.
+   */
+  @Override
+  public void cancelJobActivations(
+      final String physicalTenantId, final WorkerInstance workerInstance) {
+    final var currentActor = actor;
+    if (currentActor != null) {
+      currentActor.run(
+          () -> {
+            subscribeIfNeeded(physicalTenantId);
+            cancelJobActivationsLocally(physicalTenantId, workerInstance);
+          });
+    }
+    brokerClient.broadcastJobActivationCancellation(
+        cancelJobActivationsTopic(physicalTenantId), workerInstance.encode());
+  }
+
+  private void onJobActivationCancellation(final String physicalTenantId, final String payload) {
+    final var workerInstance = WorkerInstance.decode(payload);
+    if (workerInstance == null) {
+      LOG.warn(
+          "Ignoring malformed job activation cancellation of physical tenant {}", physicalTenantId);
+      return;
+    }
+    actor.run(() -> cancelJobActivationsLocally(physicalTenantId, workerInstance));
+  }
+
+  private void cancelJobActivationsLocally(
+      final String physicalTenantId, final WorkerInstance workerInstance) {
+    cancelledWorkerInstances.put(
+        new CancelledWorkerInstance(physicalTenantId, workerInstance),
+        currentTimeMillis() + cancelledWorkerInstanceRetention.toMillis());
+
+    jobTypeState.forEach(
+        (key, state) -> {
+          if (key.physicalTenantId().equals(physicalTenantId)) {
+            state.completeRequests(
+                request -> workerInstance.equals(request.getRequest().getWorkerInstance()));
+          }
+        });
+    jobTypeState.keySet().forEach(this::tryCleanupJobTypeState);
+    LOG.debug(
+        "Cancelled job activations of worker instance {} of physical tenant {}",
+        workerInstance.id(),
+        physicalTenantId);
+  }
+
+  private boolean belongsToCancelledWorkerInstance(final InflightActivateJobsRequest<T> request) {
+    final var workerInstance = request.getRequest().getWorkerInstance();
+    if (workerInstance == null) {
+      return false;
+    }
+    final var cancelledUntil =
+        cancelledWorkerInstances.get(
+            new CancelledWorkerInstance(request.getRequest().getPartitionGroup(), workerInstance));
+    return cancelledUntil != null && cancelledUntil >= currentTimeMillis();
+  }
+
+  private void removeExpiredCancelledWorkerInstances() {
+    final long now = currentTimeMillis();
+    cancelledWorkerInstances.values().removeIf(cancelledUntil -> cancelledUntil < now);
   }
 
   /** Returns the {@link LongPollingMetrics} tagged for the given physical tenant. */
@@ -218,6 +301,11 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
     actor.run(
         () -> {
           if (!longPollingRequest.isOpen()) {
+            return;
+          }
+
+          if (belongsToCancelledWorkerInstance(longPollingRequest)) {
+            longPollingRequest.complete();
             return;
           }
 
@@ -322,8 +410,9 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
       return;
     }
 
-    if (request.isCanceled()) {
-      // already cancelled, nothing to do here
+    if (!request.isOpen()) {
+      // cancelled by the client, or completed by a cancellation of its worker instance;
+      // resubmitting it would track a request nobody waits for anymore
       return;
     }
 
@@ -464,6 +553,7 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
   }
 
   private void probe() {
+    removeExpiredCancelledWorkerInstances();
     final long now = currentTimeMillis();
     jobTypeState.forEach(
         (type, state) -> {
@@ -507,6 +597,8 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
   }
 
   private record JobTypeKey(String physicalTenantId, String jobType) {}
+
+  private record CancelledWorkerInstance(String physicalTenantId, WorkerInstance workerInstance) {}
 
   public static class Builder<T> {
 
