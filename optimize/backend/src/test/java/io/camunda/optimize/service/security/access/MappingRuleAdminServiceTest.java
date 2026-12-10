@@ -31,26 +31,18 @@ class MappingRuleAdminServiceTest {
       new InMemoryAccessStore.InMemoryGroups();
   private final InMemoryAccessStore.InMemoryMappingRules mappingRules =
       new InMemoryAccessStore.InMemoryMappingRules();
+  private final CamundaSecurityLibraryProperties properties =
+      new CamundaSecurityLibraryProperties();
+  private final AccessStoreValidation validation =
+      new AccessStoreValidation(properties, roles, groups, mappingRules);
   private final OptimizeAdminHolders adminHolders =
       new OptimizeAdminHolders(
           authorizations, roles, groups, mappingRules, new CamundaSecurityLibraryProperties());
   private final AuthorizationAdminService authorizationService =
-      new AuthorizationAdminService(
-          authorizations,
-          roles,
-          groups,
-          mappingRules,
-          adminHolders,
-          new CamundaSecurityLibraryProperties(),
-          new AccessAdminValidation(new CamundaSecurityLibraryProperties()));
+      new AuthorizationAdminService(authorizations, adminHolders, validation);
   private final MappingRuleAdminService service =
       new MappingRuleAdminService(
-          mappingRules,
-          roles,
-          groups,
-          authorizationService,
-          adminHolders,
-          new AccessAdminValidation(new CamundaSecurityLibraryProperties()));
+          mappingRules, roles, groups, authorizationService, adminHolders, validation);
 
   @Test
   void shouldRejectCreatingAMappingRuleTwice() {
@@ -127,6 +119,14 @@ class MappingRuleAdminServiceTest {
   void shouldRejectABlankClaim() {
     assertThatThrownBy(() -> service.createMappingRule(new MappingRuleDto("mr", " ", "ops", "Ops")))
         .isInstanceOf(BadRequestException.class);
+  }
+
+  @Test
+  void shouldRejectAMappingRuleWithoutAName() {
+    assertThatThrownBy(
+            () -> service.createMappingRule(new MappingRuleDto("mr", "groups", "ops", " ")))
+        .isInstanceOf(BadRequestException.class);
+    assertThat(mappingRules.get("mr")).isEmpty();
   }
 
   @Test

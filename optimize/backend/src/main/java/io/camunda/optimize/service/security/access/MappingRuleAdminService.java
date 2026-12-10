@@ -10,7 +10,6 @@ package io.camunda.optimize.service.security.access;
 import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
 import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
-import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.rest.exceptions.NotFoundException;
 import io.camunda.optimize.service.db.repository.GroupRepository;
 import io.camunda.optimize.service.db.repository.MappingRuleRepository;
@@ -35,7 +34,7 @@ public class MappingRuleAdminService {
   private final GroupRepository groupRepository;
   private final AuthorizationAdminService authorizationAdminService;
   private final OptimizeAdminHolders adminHolders;
-  private final AccessAdminValidation validation;
+  private final AccessStoreValidation validation;
 
   public MappingRuleAdminService(
       final MappingRuleRepository mappingRuleRepository,
@@ -43,7 +42,7 @@ public class MappingRuleAdminService {
       final GroupRepository groupRepository,
       final AuthorizationAdminService authorizationAdminService,
       final OptimizeAdminHolders adminHolders,
-      final AccessAdminValidation validation) {
+      final AccessStoreValidation validation) {
     this.mappingRuleRepository = mappingRuleRepository;
     this.validation = validation;
     this.roleRepository = roleRepository;
@@ -64,9 +63,12 @@ public class MappingRuleAdminService {
   }
 
   public MappingRuleDto createMappingRule(final MappingRuleDto mappingRule) {
-    validation.requireValidId(mappingRule.mappingRuleId(), "mappingRuleId");
-    requireNotBlank(mappingRule.claimName(), "claimName");
-    requireNotBlank(mappingRule.claimValue(), "claimValue");
+    AccessStoreValidation.requireNoViolations(
+        validation.validateMappingRule(
+            mappingRule.mappingRuleId(),
+            mappingRule.claimName(),
+            mappingRule.claimValue(),
+            mappingRule.name()));
     if (mappingRuleRepository.get(mappingRule.mappingRuleId()).isPresent()) {
       throw new OptimizeConflictException(
           "Mapping rule '" + mappingRule.mappingRuleId() + "' already exists");
@@ -116,11 +118,5 @@ public class MappingRuleAdminService {
             groupId ->
                 groupRepository.removeMember(
                     groupId, new GroupMemberDto(EntityType.MAPPING_RULE, mappingRuleId)));
-  }
-
-  private static void requireNotBlank(final String value, final String field) {
-    if (value == null || value.isBlank()) {
-      throw new BadRequestException("'" + field + "' must not be blank");
-    }
   }
 }
