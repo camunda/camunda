@@ -642,6 +642,37 @@ final class RestoreValidatorUploadedLogTailTest {
   }
 
   @Test
+  void shouldRestoreTheBackupTakenAtTheEndOfTheTimeRangeWithoutReadingTheUploadedLog() {
+    // given - the uploaded log cannot be read
+    final var failingStore = failingObjectStore();
+    when(backupStore.objectStore()).thenReturn(failingStore);
+    stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when - the time range starts and ends when the backup was taken
+    final var result =
+        validator.validate(timeRangeRequest(BACKUP_TIME.toString(), BACKUP_TIME.toString()));
+
+    // then - no marker after the backup can be closer to the end of the range
+    assertRestoredTo(result, 1, BACKUP_POSITION);
+  }
+
+  @Test
+  void shouldRestoreTheBackupTakenAtToAndPastTheExportedPositionWithoutReadingTheUploadedLog() {
+    // given - the uploaded log cannot be read, and the backup covers the exported position
+    final var failingStore = failingObjectStore();
+    when(backupStore.objectStore()).thenReturn(failingStore);
+    stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    final var validator = new RestoreValidator(1, backupStore, partition -> BACKUP_POSITION - 20);
+
+    // when
+    final var result = validator.validate(rdbmsRequest(BACKUP_TIME.toString()));
+
+    // then
+    assertRestoredTo(result, 1, BACKUP_POSITION);
+  }
+
+  @Test
   void shouldFailWhenReadingTheUploadedLogFails() {
     // given - the store denies listing the log, which no retry resolves
     final var failingStore = failingObjectStore();
