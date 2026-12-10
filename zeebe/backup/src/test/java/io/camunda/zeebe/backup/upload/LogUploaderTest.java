@@ -542,6 +542,93 @@ final class LogUploaderTest {
   }
 
   @Test
+  void shouldNotRecordUploadedObjectWhenProgressIsClearedDuringUpload(@TempDir final Path dir) {
+    // given - a clear runs while the first segment is written
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 3; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    final var progress = FileUploadProgress.open(dir.resolve("progress"));
+    final var clearingStore =
+        new ForwardingObjectStore(new InMemoryObjectStore()) {
+          @Override
+          public void put(final String key, final byte[] content) {
+            super.put(key, content);
+            if (key.endsWith(".seg")) {
+              progress.clearAt(500L);
+            }
+          }
+        };
+    final var broadcasts = new ArrayList<UploadedPosition>();
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            clearingStore,
+            journal::openReader,
+            progress,
+            broadcasts::add,
+            new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID),
+            () -> 0L,
+            COMPRESSOR,
+            dir.resolve("scratch"),
+            new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
+            Options.DEFAULT);
+
+    // when / then
+    assertThatThrownBy(() -> uploader.uploadUpTo(3L))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("cleared at position 500");
+    assertThat(progress.current()).isEmpty();
+    assertThat(progress.clearedAtPosition()).isEqualTo(500L);
+    assertThat(broadcasts).isEmpty();
+  }
+
+  @Test
+  void shouldNotRecordRecoveredStoreTailWhenProgressIsClearedDuringRecovery(
+      @TempDir final Path dir) {
+    // given - 1..3 uploaded; a new leader's progress is cleared while it lists the store tail
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 3; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    defaultUploader(
+            store, journal, FileUploadProgress.open(dir.resolve("p1")), dir, Options.DEFAULT)
+        .uploadUpTo(3L);
+    final var progress = FileUploadProgress.open(dir.resolve("p2"));
+    final var clearingStore =
+        new ForwardingObjectStore(store) {
+          @Override
+          public List<StoredObject> list(
+              final String prefix, final @Nullable String startAfter, final int limit) {
+            progress.clearAt(500L);
+            return super.list(prefix, startAfter, limit);
+          }
+        };
+    final var broadcasts = new ArrayList<UploadedPosition>();
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            clearingStore,
+            journal::openReader,
+            progress,
+            broadcasts::add,
+            new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID),
+            () -> 0L,
+            COMPRESSOR,
+            dir.resolve("scratch"),
+            new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
+            Options.DEFAULT);
+
+    // when / then
+    assertThatThrownBy(() -> uploader.uploadUpTo(3L))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("cleared at position 500");
+    assertThat(progress.current()).isEmpty();
+    assertThat(broadcasts).isEmpty();
+  }
+
+  @Test
   void shouldReportGapWhenJournalHeadMovesPastNextIndexDuringUpload(@TempDir final Path dir) {
     // given - the journal is compacted up to 6 while the first segment is written
     final var journal = new FakeJournal();

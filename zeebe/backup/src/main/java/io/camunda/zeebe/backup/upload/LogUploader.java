@@ -280,6 +280,9 @@ public final class LogUploader {
     final HistoryInfo history = historyOpt.get();
     final var logId = new LogId(history.clusterId(), history.tenantId(), partitionId);
     final var historyId = history.historyId();
+    // Read before the progress and any store I/O, so progress uploaded before a concurrent clear is
+    // never recorded after it.
+    final long clearWatermark = uploadProgress.clearedAtPosition();
 
     try (final JournalReader reader = readerSupplier.get()) {
       final var raftEntryReader = new RaftEntryReader();
@@ -304,7 +307,8 @@ public final class LogUploader {
         return new UploadResult.UpToDate(0L);
       }
 
-      final StartState start = resolveStartState(logId, historyId, journalFirstIndex, initialStart);
+      final StartState start =
+          resolveStartState(logId, historyId, journalFirstIndex, initialStart, clearWatermark);
       final long nextIndexToUpload = start.resumeAfterIndex() + 1L;
       // Refine lag and held metrics after resolving start state (e.g. after store recovery).
       lagProbe.record(nextIndexToUpload, start.lastPosition());
@@ -347,11 +351,13 @@ public final class LogUploader {
             new UploadedPosition(historyId.toString(), lastUploadedIndex, lastPosition, contiguous);
         final boolean accepted;
         if (resetProgress) {
-          uploadProgress.reset(updated);
+          accepted = uploadProgress.resetIfClearedAt(updated, clearWatermark);
           resetProgress = false;
-          accepted = true;
         } else {
-          accepted = uploadProgress.advance(updated);
+          accepted = uploadProgress.advanceIfClearedAt(updated, clearWatermark);
+        }
+        if (!accepted) {
+          ensureNotClearedSince(clearWatermark);
         }
         // Report what UploadProgress persisted rather than the update itself: advancing over
         // recordless entries keeps the previously uploaded position, and an ignored update keeps
@@ -395,6 +401,20 @@ public final class LogUploader {
     }
   }
 
+  /**
+   * Fails this run if a clear raised {@link UploadProgress#clearedAtPosition()} past {@code
+   * clearWatermark}: what it uploaded before belongs to the cleared progress, so the next run has
+   * to resolve its start again.
+   */
+  private void ensureNotClearedSince(final long clearWatermark) {
+    final long clearedAtPosition = uploadProgress.clearedAtPosition();
+    if (clearedAtPosition != clearWatermark) {
+      throw new IllegalStateException(
+          "Upload progress of partition %d was cleared at position %d while uploading"
+              .formatted(partitionId, clearedAtPosition));
+    }
+  }
+
   private void updateDeferredMetrics(final long targetIndex) {
     try (final JournalReader reader = readerSupplier.get()) {
       final long journalFirstIndex = reader.seekToFirst();
@@ -414,7 +434,8 @@ public final class LogUploader {
       final LogId logId,
       final UUID historyId,
       final long journalFirstIndex,
-      final InitialUploadStart initialStart) {
+      final InitialUploadStart initialStart,
+      final long clearWatermark) {
     final long uploadStartIndex = initialStart.uploadStartIndex();
     final long confirmedCheckpointIndex =
         confirmedCheckpointIndex(initialStart.confirmedCheckpointIndex(), journalFirstIndex);
@@ -460,10 +481,12 @@ public final class LogUploader {
           partitionId,
           local.isPresent() ? local.get().index() : "none",
           recovered.index());
-      if (switchingHistory) {
-        uploadProgress.reset(recovered);
-      } else {
-        uploadProgress.advance(recovered);
+      final boolean recorded =
+          switchingHistory
+              ? uploadProgress.resetIfClearedAt(recovered, clearWatermark)
+              : uploadProgress.advanceIfClearedAt(recovered, clearWatermark);
+      if (!recorded) {
+        ensureNotClearedSince(clearWatermark);
       }
       progressListener.accept(recovered);
       return new StartState(recovered.index(), recovered.position(), continuity, false);
