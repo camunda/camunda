@@ -13,6 +13,8 @@ import {useTranslation} from 'react-i18next';
 import {authenticationStore} from '#/shared/auth/authentication.store';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
 import {isTasklistPath} from '#/shared/auth/isTasklistPath';
+import {resolveLoginRedirect} from '#/shared/auth/resolveLoginRedirect';
+import {toPublicOperatePath} from '#/shared/operateCarbonRewrite';
 
 const SessionWatcher: React.FC = observer(() => {
 	const location = useLocation();
@@ -51,7 +53,12 @@ const SessionWatcher: React.FC = observer(() => {
 			return <Navigate to="/tasklist/login" search={isTasklistIndex ? {} : {redirect: location.href}} replace />;
 		}
 
-		return <Navigate to="/operate/login" state={{operateLoginReferrer: location.href}} replace />;
+		const {to, search} = resolveLoginRedirect({
+			pathname: toPublicOperatePath(location.pathname),
+			href: toPublicOperatePath(location.href),
+		});
+
+		return <Navigate to={to} search={search} replace />;
 	}
 
 	return null;
