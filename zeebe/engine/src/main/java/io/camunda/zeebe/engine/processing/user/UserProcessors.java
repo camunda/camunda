@@ -61,6 +61,6 @@ public class UserProcessors {
             ValueType.USER,
             UserIntent.CREATE_INITIAL_ADMIN,
             new UserCreateInitialAdminProcessor(
-                keyGenerator, processingState, writers, permissionsBehavior));
+                keyGenerator, processingState, writers, permissionsBehavior, policyUpdateBehavior));
   }
 }

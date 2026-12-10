@@ -93,6 +93,23 @@ public final class HubManagedIdentityCommandTest {
   }
 
   @Test
+  public void shouldRejectTheInitialAdmin() {
+    // when
+    final var rejection =
+        ENGINE
+            .user()
+            .newInitialAdminUser(uid("admin"))
+            .withName("name")
+            .withEmail("admin@example.com")
+            .withPassword("password")
+            .expectRejection()
+            .create();
+
+    // then
+    assertRejectedAsNotFromHub(rejection);
+  }
+
+  @Test
   public void shouldApplyARoleOfAPolicyUpdate() {
     // given
     final var roleId = uid("role");

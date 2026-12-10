@@ -8,6 +8,7 @@
 package io.camunda.zeebe.engine.processing.user;
 
 import io.camunda.zeebe.engine.processing.identity.PermissionsBehavior;
+import io.camunda.zeebe.engine.processing.policy.PolicyUpdateBehavior;
 import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessor;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedCommandWriter;
@@ -48,6 +49,7 @@ public class UserCreateInitialAdminProcessor implements TypedRecordProcessor<Use
   private final TypedRejectionWriter rejectionWriter;
   private final TypedResponseWriter responseWriter;
   private final PermissionsBehavior permissionsBehavior;
+  private final PolicyUpdateBehavior policyUpdateBehavior;
   private final MembershipState membershipState;
   private final StateWriter stateWriter;
 
@@ -55,7 +57,8 @@ public class UserCreateInitialAdminProcessor implements TypedRecordProcessor<Use
       final KeyGenerator keyGenerator,
       final ProcessingState processingState,
       final Writers writers,
-      final PermissionsBehavior permissionsBehavior) {
+      final PermissionsBehavior permissionsBehavior,
+      final PolicyUpdateBehavior policyUpdateBehavior) {
     this.keyGenerator = keyGenerator;
     userState = processingState.getUserState();
     roleState = processingState.getRoleState();
@@ -65,10 +68,19 @@ public class UserCreateInitialAdminProcessor implements TypedRecordProcessor<Use
     responseWriter = writers.response();
     stateWriter = writers.state();
     this.permissionsBehavior = permissionsBehavior;
+    this.policyUpdateBehavior = policyUpdateBehavior;
   }
 
   @Override
   public void processRecord(final TypedRecord<UserRecord> command) {
+    final var notFromHub = policyUpdateBehavior.checkWrittenByHub(command);
+    if (notFromHub.isPresent()) {
+      final var rejection = notFromHub.get();
+      rejectionWriter.appendRejection(command, rejection.type(), rejection.reason());
+      responseWriter.writeRejectedResponseOnCommand(command, rejection.type(), rejection.reason());
+      return;
+    }
+
     final var record = command.getValue();
     final var adminRoleId = DefaultRole.ADMIN.getId();
 
