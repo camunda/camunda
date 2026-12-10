@@ -81,7 +81,7 @@ function OperationsLogFromUrl() {
 function renderPage(query = '') {
 	return renderWithRouter(OperationsLogFromUrl, {
 		path: '/operate-carbon/operations-log',
-		initialEntry: `/operate/operations-log${query}`,
+		initialEntry: `/operate-carbon/operations-log${query}`,
 	});
 }
 

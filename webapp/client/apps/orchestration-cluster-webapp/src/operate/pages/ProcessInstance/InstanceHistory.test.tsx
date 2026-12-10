@@ -85,7 +85,7 @@ function renderTree(
 	);
 	return renderWithRouter(() => <Harness tree controls={controls} />, {
 		path,
-		initialEntry: `/operate/processes/${instance.processInstanceKey}/variables${search ? `?${search}` : ''}`,
+		initialEntry: `/operate-carbon/processes/${instance.processInstanceKey}/variables${search ? `?${search}` : ''}`,
 	});
 }
 function CollapseControl() {
@@ -99,7 +99,7 @@ function CollapseControl() {
 function renderPage(search = '') {
 	return renderWithRouter(Harness, {
 		path,
-		initialEntry: `/operate/processes/${instance.processInstanceKey}/variables?${search}`,
+		initialEntry: `/operate-carbon/processes/${instance.processInstanceKey}/variables?${search}`,
 	});
 }
 function Probe() {
@@ -421,7 +421,7 @@ describe('InstanceHistory', () => {
 			}
 			const screen = await renderWithRouter(Page, {
 				path,
-				initialEntry: `/operate/processes/${instance.processInstanceKey}/variables`,
+				initialEntry: `/operate-carbon/processes/${instance.processInstanceKey}/variables`,
 			});
 			const item = screen.getByRole('treeitem', {name: 'Ad-hoc scope', exact: true});
 			await expect.element(item).toBeVisible();
@@ -543,7 +543,7 @@ describe('InstanceHistory', () => {
 		);
 		const screen = await renderWithRouter(() => <Harness tree />, {
 			path,
-			initialEntry: `/operate/processes/${instance.processInstanceKey}/variables?elementId=task&elementInstanceKey=${child.elementInstanceKey}&isPlaceholder=true&isMultiInstanceBody=true&anchorElementId=anchor&tenantId=tenant`,
+			initialEntry: `/operate-carbon/processes/${instance.processInstanceKey}/variables?elementId=task&elementInstanceKey=${child.elementInstanceKey}&isPlaceholder=true&isMultiInstanceBody=true&anchorElementId=anchor&tenantId=tenant`,
 		});
 		const rootItem = screen.getByRole('treeitem', {name: 'My Process'});
 		await expect.element(rootItem).toBeVisible();
@@ -568,7 +568,7 @@ describe('InstanceHistory', () => {
 		);
 		const screen = await renderWithRouter(() => <Harness tree />, {
 			path,
-			initialEntry: `/operate/processes/${instance.processInstanceKey}/variables`,
+			initialEntry: `/operate-carbon/processes/${instance.processInstanceKey}/variables`,
 		});
 		await expect.element(screen.getByRole('button', {name: 'Try again'})).toBeVisible();
 		expect(historyReads).not.toHaveBeenCalled();
@@ -723,7 +723,7 @@ describe('InstanceHistory', () => {
 					<Harness tree />
 				</div>
 			),
-			{path, initialEntry: `/operate/processes/${instance.processInstanceKey}/variables`},
+			{path, initialEntry: `/operate-carbon/processes/${instance.processInstanceKey}/variables`},
 		);
 		const item = screen.getByRole('treeitem', {name: new RegExp(`^${label}`)});
 		await expect.element(item).toBeVisible();

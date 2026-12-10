@@ -69,7 +69,7 @@ function renderDecisionsPage(searchParams: Record<string, string> = {}, legacy =
 	}).toString();
 	return renderWithRouter(DecisionsHarness, {
 		path: '/operate-carbon/decisions',
-		initialEntry: `/operate/decisions?${query}`,
+		initialEntry: `/operate-carbon/decisions?${query}`,
 	});
 }
 
