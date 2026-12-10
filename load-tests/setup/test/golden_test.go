@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -381,6 +382,7 @@ func TestInstallLoadTestSetupKeepsMakefileFlagsWhenAdditionalConfigurationIsProv
 
 // TestShouldLabelTheNamespaceAtCreation checks that the namespace gets the labels of the chart
 // before the install. If the install fails, the TTL cleanup and the delete workflow still find it.
+// Stubs replace kubectl and helm: kubectl records its calls, and helm fails like a broken install.
 func TestShouldLabelTheNamespaceAtCreation(t *testing.T) {
 	for _, version := range versions {
 		t.Run(version, func(t *testing.T) {
@@ -389,24 +391,49 @@ func TestShouldLabelTheNamespaceAtCreation(t *testing.T) {
 			// given
 			ns := Scaffold(t, version, "c8-golden-namespace-labels-"+version, "elasticsearch", "false")
 			defer ns.Cleanup()
+			values, err := os.ReadFile(filepath.Join(ns.Dir, "load-test-setup-values.yaml"))
+			require.NoError(t, err)
+			author := regexp.MustCompile(`(?m)^author: "(.*)"$`).FindSubmatch(values)
+			deadline := regexp.MustCompile(`(?m)^deadlineDate: "(.*)"$`).FindSubmatch(values)
+			require.NotNil(t, author)
+			require.NotNil(t, deadline)
+
+			stubs := t.TempDir()
+			log := filepath.Join(stubs, "calls.log")
+			writeStub(t, stubs, "kubectl", `echo "kubectl $*" >> "$STUB_LOG"
+case "$1" in
+  get) exit 1 ;;
+  create) if [ "$2" = namespace ]; then printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: %s\n' "$3"; else cat >> "$STUB_LOG"; fi ;;
+  label) shift 6; printf '  labels: %s\n' "$*"; cat ;;
+esac`)
+			writeStub(t, stubs, "helm", `echo "helm $*" >> "$STUB_LOG"; exit 1`)
 
 			// when
-			cmd := exec.Command("make", "-n", "install-load-test-setup")
+			cmd := exec.Command("make", "install-load-test-setup")
 			cmd.Dir = ns.Dir
+			cmd.Env = append(os.Environ(), "PATH="+stubs+":"+os.Getenv("PATH"), "STUB_LOG="+log)
 			out, err := cmd.CombinedOutput()
-			require.NoError(t, err, "make dry-run failed:\n%s", string(out))
 
 			// then
-			commands := string(out)
-			install := strings.Index(commands, "helm upgrade load-test-setup")
-			require.NotEqual(t, -1, install, "expected an install step:\n%s", commands)
-			createNamespace := commands[:install]
-			require.Contains(t, createNamespace, "kubectl create namespace")
-			require.Contains(t, createNamespace, "camunda.io/purpose=load-test")
-			require.Contains(t, createNamespace, `"camunda.io/created-by=$author"`)
-			require.Contains(t, createNamespace, `"deadline-date=$deadline_date"`)
+			require.Error(t, err, "expected the stub helm to fail the install:\n%s", string(out))
+			calls, readErr := os.ReadFile(log)
+			require.NoError(t, readErr)
+			install := strings.Index(string(calls), "helm upgrade load-test-setup")
+			require.NotEqual(t, -1, install, "expected an install step:\n%s", calls)
+			beforeInstall := string(calls[:install])
+			require.Contains(t, beforeInstall, "kubectl create -f -")
+			require.Contains(t, beforeInstall, "camunda.io/purpose=load-test")
+			require.Contains(t, beforeInstall, "camunda.io/created-by="+string(author[1]))
+			require.Contains(t, beforeInstall, "deadline-date="+string(deadline[1]))
 		})
 	}
+}
+
+// writeStub writes an executable shell script with the given body.
+func writeStub(t *testing.T, dir, name, body string) {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	require.NoError(t, os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o755))
 }
 
 // TestShouldIgnoreCommandLineEnableOptimizeWhenStorageIsNone simulates stable-branch

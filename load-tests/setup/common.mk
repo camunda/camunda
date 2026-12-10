@@ -356,7 +356,7 @@ endif
 # `deadlineDate` in load-test-setup-values.yaml and `make install-load-test-setup`.
 .PHONY: check-deadline
 check-deadline:
-	@deadline_date=$$(awk -F'"' '/^[[:space:]]*deadlineDate:/ {print $$2; exit}' load-test-setup-values.yaml); \
+	@deadline_date=$$(awk '/^deadlineDate:/ {sub(/^deadlineDate:[[:space:]]*/, ""); print; exit}' load-test-setup-values.yaml | tr -d "\"'"); \
 	if [ -z "$$deadline_date" ]; then \
 		echo "ERROR: could not parse deadlineDate from load-test-setup-values.yaml."; \
 		exit 1; \
@@ -378,12 +378,13 @@ check-deadline:
 # namespace.
 # The namespace gets the labels of the chart at creation (see templates/namespace.yaml). If the
 # install fails later, the TTL cleanup and the delete workflow still find the namespace.
+# check-deadline makes sure that the deadline is set and in the future.
 .PHONY: create-namespace
-create-namespace:
+create-namespace: check-deadline
 	@echo "Making sure the namespace $(namespace) exists..."
 	@# Sleep a bit to let Kubernetes finish the creation of the namespace and make it fully consistent for read and write operations.
-	author=$$(awk -F'"' '/^[[:space:]]*author:/ {print $$2; exit}' load-test-setup-values.yaml); \
-	deadline_date=$$(awk -F'"' '/^[[:space:]]*deadlineDate:/ {print $$2; exit}' load-test-setup-values.yaml); \
+	author=$$(awk '/^author:/ {sub(/^author:[[:space:]]*/, ""); print; exit}' load-test-setup-values.yaml | tr -d "\"'"); \
+	deadline_date=$$(awk '/^deadlineDate:/ {sub(/^deadlineDate:[[:space:]]*/, ""); print; exit}' load-test-setup-values.yaml | tr -d "\"'"); \
 	kubectl get namespace "$(namespace)" > /dev/null 2>&1 || ( \
 		kubectl create namespace "$(namespace)" --dry-run=client -o yaml \
 		| kubectl label --local -f - -o yaml \
