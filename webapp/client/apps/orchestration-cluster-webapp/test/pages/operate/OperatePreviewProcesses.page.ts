@@ -11,9 +11,11 @@ import {BasePage} from '#/pages/BasePage';
 
 class OperatePreviewProcessesPage extends BasePage {
 	readonly processesUrl = '/operate/processes';
+	readonly #isDesignSystem: boolean;
 
-	constructor(page: Page) {
+	constructor(page: Page, isDesignSystem: boolean) {
 		super(page);
+		this.#isDesignSystem = isDesignSystem;
 	}
 
 	async goto(search = '') {
@@ -25,7 +27,10 @@ class OperatePreviewProcessesPage extends BasePage {
 	}
 
 	get nameFilter() {
-		return this.page.getByLabel('Name');
+		if (this.#isDesignSystem) {
+			return this.page.getByLabel('Name');
+		}
+		return this.processCombobox;
 	}
 
 	get elementFilter() {
@@ -41,6 +46,20 @@ class OperatePreviewProcessesPage extends BasePage {
 		await this.page.getByRole('menuitem', {name: 'Variables'}).click();
 	}
 
+	get variableNameInput() {
+		if (this.#isDesignSystem) {
+			return this.page.getByRole('textbox', {name: 'Name', exact: true});
+		}
+		return this.page.getByRole('textbox', {name: 'Name'});
+	}
+
+	get variableValueInput() {
+		if (this.#isDesignSystem) {
+			return this.page.getByRole('textbox', {name: 'Value', exact: true});
+		}
+		return this.page.getByRole('textbox', {name: 'Value'});
+	}
+
 	get filtersPanel() {
 		return this.page.getByRole('region', {name: 'Filter', exact: true});
 	}
@@ -50,7 +69,70 @@ class OperatePreviewProcessesPage extends BasePage {
 	}
 
 	get instancesTable() {
-		return this.page.getByRole('table', {name: 'Process instances', exact: true});
+		if (this.#isDesignSystem) {
+			return this.page.getByRole('table', {name: 'Process instances', exact: true});
+		}
+		return this.page.getByRole('region', {name: 'Process Instances Panel'}).getByRole('table');
+	}
+
+	async selectInstance(processInstanceKey: string) {
+		const checkbox = this.instancesTable.getByRole('checkbox', {name: `Select instance ${processInstanceKey}`});
+		if (this.#isDesignSystem) {
+			await checkbox.click();
+			return;
+		}
+		await checkbox.check({force: true});
+	}
+
+	async toggleStateFilter(name: string) {
+		const checkbox = this.page.getByRole('checkbox', {name, exact: true});
+		if (this.#isDesignSystem) {
+			await checkbox.click();
+			return;
+		}
+		await checkbox.check({force: true});
+	}
+
+	get noProcessSelected() {
+		if (this.#isDesignSystem) {
+			return this.diagramPanel.getByRole('heading', {name: 'Select a process'});
+		}
+		return this.diagramPanel.getByText('There is no Process selected', {exact: true});
+	}
+
+	diagramProcessName(name: string) {
+		if (this.#isDesignSystem) {
+			return this.diagramPanel.getByText(name);
+		}
+		return this.diagramPanel.getByRole('heading', {name, exact: true});
+	}
+
+	get processIdLabel() {
+		if (this.#isDesignSystem) {
+			return this.diagramPanel.getByRole('button', {name: /Process ID/});
+		}
+		return this.diagramPanel.getByText('Process ID', {exact: true});
+	}
+
+	get batchModeTitle() {
+		if (this.#isDesignSystem) {
+			return this.page.getByText('Batch modification mode', {exact: true});
+		}
+		return this.page.getByTestId('frame-container').getByText('Batch Modification Mode', {exact: true});
+	}
+
+	get batchMoveScheduledText() {
+		if (this.#isDesignSystem) {
+			return 'Move 1 instance from “Review invoice” to “end_event”. Review the modification to confirm it.';
+		}
+		return 'Modification scheduled: Move 1 instance from “Review invoice” to “end_event”. Press “Review Modification” button to confirm.';
+	}
+
+	get exitConfirmation() {
+		if (this.#isDesignSystem) {
+			return this.page.getByRole('alertdialog');
+		}
+		return this.page.getByRole('dialog', {name: 'Exit batch modification mode'});
 	}
 
 	get instancesTableScrollContainer() {

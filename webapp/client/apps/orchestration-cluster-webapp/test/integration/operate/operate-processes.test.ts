@@ -42,21 +42,18 @@ import type {Page} from '@playwright/test';
 import type {OperatePreviewProcessesPage} from '#/pages/operate/OperatePreviewProcesses.page';
 import {batchMoveScenarioHandlers, defaultOperatePreviewProcessesHandlers} from './operate-preview-processes.handlers';
 
-const BATCH_MOVE_SCHEDULED_TEXT =
-	'Move 1 instance from “Review invoice” to “end_event”. Review the modification to confirm it.';
-
 type PlanBatchMoveArgs = {
 	page: Page;
 	operatePreviewProcessesPage: OperatePreviewProcessesPage;
 };
 
 async function planBatchMove({page, operatePreviewProcessesPage}: PlanBatchMoveArgs) {
-	await operatePreviewProcessesPage.instancesTable.getByRole('checkbox', {name: 'Select instance 1'}).click();
+	await operatePreviewProcessesPage.selectInstance('1');
 	await page.getByRole('button', {name: 'Move'}).click();
 	await page.getByRole('dialog').getByRole('button', {name: 'Continue'}).click();
 	await page.locator('[data-element-id="end_event"]').click();
 	await expect(page.getByRole('button', {name: 'Review Modification'})).toBeEnabled();
-	await expect(page.getByText(BATCH_MOVE_SCHEDULED_TEXT, {exact: true})).toBeVisible();
+	await expect(page.getByText(operatePreviewProcessesPage.batchMoveScheduledText, {exact: true})).toBeVisible();
 }
 
 const BPMN_XML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -117,9 +114,7 @@ test.describe('Operate Processes DS preview (/operate/processes)', () => {
 
 		await expect(operatePreviewProcessesPage.heading).toBeAttached();
 		await expect(operatePreviewProcessesPage.nameFilter).toBeVisible();
-		await expect(
-			operatePreviewProcessesPage.diagramPanel.getByRole('heading', {name: 'Select a process'}),
-		).toBeVisible();
+		await expect(operatePreviewProcessesPage.noProcessSelected).toBeVisible();
 		await expect(operatePreviewProcessesPage.instancesTable).toBeVisible();
 		await expect(operatePreviewProcessesPage.instancesTable.getByText('Order process')).toBeVisible();
 	});
@@ -144,10 +139,10 @@ test.describe('Operate Processes DS preview (/operate/processes)', () => {
 		await operatePreviewProcessesPage.goto('?active=true&process=order&version=1');
 
 		const panel = operatePreviewProcessesPage.diagramPanel;
-		await expect(panel.getByText('Order process')).toBeVisible();
-		await expect(panel.getByRole('button', {name: /Process ID/})).toBeVisible();
+		await expect(operatePreviewProcessesPage.diagramProcessName('Order process')).toBeVisible();
+		await expect(operatePreviewProcessesPage.processIdLabel).toBeVisible();
 		await expect(panel.getByRole('region', {name: 'Diagram', exact: true})).toBeVisible();
-		await expect(panel.getByRole('heading', {name: 'Select a process'})).toBeHidden();
+		await expect(operatePreviewProcessesPage.noProcessSelected).toBeHidden();
 	});
 
 	test('should download the BPMN XML with the selected process name and version', async ({
@@ -181,7 +176,12 @@ test.describe('Operate Processes DS preview (/operate/processes)', () => {
 	test('should show an error state in the table when the search fails and recover on try again', async ({
 		network,
 		operatePreviewProcessesPage,
+		enableOperateDesignSystem,
 	}) => {
+		test.skip(
+			!enableOperateDesignSystem,
+			'Carbon table error state only asks to refresh the page; it has no Try again control',
+		);
 		network.use(
 			mockQueryProcessInstancesEndpoint({
 				successResponse: new HttpResponse(null, {status: 500}),
@@ -211,7 +211,12 @@ test.describe('Operate Processes DS preview (/operate/processes)', () => {
 	test('should show a permission state in the table when the search is forbidden', async ({
 		network,
 		operatePreviewProcessesPage,
+		enableOperateDesignSystem,
 	}) => {
+		test.skip(
+			!enableOperateDesignSystem,
+			'Carbon table shows the generic fetch error for a forbidden search; the permission state is DS-only',
+		);
 		network.use(
 			mockQueryProcessInstancesEndpoint({
 				successResponse: HttpResponse.json({}, {status: 403}),
@@ -257,8 +262,8 @@ test.describe('Operate Processes DS preview (/operate/processes)', () => {
 
 		await page.getByRole('button', {name: 'More filters'}).click();
 		await page.getByRole('menuitem', {name: 'Variables'}).click();
-		await page.getByRole('textbox', {name: 'Name', exact: true}).fill('status');
-		await page.getByRole('textbox', {name: 'Value', exact: true}).fill('"open"');
+		await operatePreviewProcessesPage.variableNameInput.fill('status');
+		await operatePreviewProcessesPage.variableValueInput.fill('"open"');
 
 		await expect(operatePreviewProcessesPage.instancesTable.getByText('Filtered process')).toBeVisible();
 	});
@@ -441,27 +446,32 @@ test.describe('Operate Processes DS preview (/operate/processes)', () => {
 		}) => {
 			await operatePreviewProcessesPage.goto('?process=my_simple_process&version=1&tenantId=tenant-a&elementId=task-1');
 
-			await operatePreviewProcessesPage.instancesTable.getByRole('checkbox', {name: 'Select instance 1'}).click();
+			await operatePreviewProcessesPage.selectInstance('1');
 			await page.getByRole('button', {name: 'Move'}).click();
 			await page.getByRole('dialog').getByRole('button', {name: 'Continue'}).click();
 
-			await expect(page.getByText('Batch modification mode', {exact: true})).toBeVisible();
+			await expect(operatePreviewProcessesPage.batchModeTitle).toBeVisible();
 			await expect(page.getByRole('button', {name: 'Review Modification'})).toBeDisabled();
 
 			await page.locator('[data-element-id="end_event"]').click();
-			await expect(page.getByText(BATCH_MOVE_SCHEDULED_TEXT, {exact: true})).toBeVisible();
+			await expect(page.getByText(operatePreviewProcessesPage.batchMoveScheduledText, {exact: true})).toBeVisible();
 			await expect(page.getByRole('button', {name: 'Review Modification'})).toBeEnabled();
 
 			await page.getByRole('button', {name: 'Exit'}).click();
-			await page.getByRole('alertdialog').getByRole('button', {name: 'Exit'}).click();
+			await operatePreviewProcessesPage.exitConfirmation.getByRole('button', {name: 'Exit'}).click();
 
-			await expect(page.getByText('Batch modification mode', {exact: true})).toBeHidden();
+			await expect(operatePreviewProcessesPage.batchModeTitle).toBeHidden();
 		});
 
 		test('should keep the planned move when canceling browser back in batch modification mode', async ({
 			operatePreviewProcessesPage,
 			page,
+			enableOperateDesignSystem,
 		}) => {
+			test.skip(
+				!enableOperateDesignSystem,
+				'Carbon batch mode only interrupts page changes; browser back passes through without a confirmation',
+			);
 			await operatePreviewProcessesPage.goto('?process=my_simple_process&version=1&tenantId=tenant-a');
 			await page.getByRole('combobox', {name: 'Element', exact: true}).click();
 			await page.getByRole('option', {name: 'Review invoice', exact: true}).click();
@@ -470,19 +480,24 @@ test.describe('Operate Processes DS preview (/operate/processes)', () => {
 			await planBatchMove({page, operatePreviewProcessesPage});
 
 			await page.goBack();
-			await expect(page.getByRole('alertdialog')).toBeVisible();
-			await page.getByRole('alertdialog').getByRole('button', {name: 'Cancel'}).click();
+			await expect(operatePreviewProcessesPage.exitConfirmation).toBeVisible();
+			await operatePreviewProcessesPage.exitConfirmation.getByRole('button', {name: 'Cancel'}).click();
 
-			await expect(page.getByText('Batch modification mode', {exact: true})).toBeVisible();
+			await expect(operatePreviewProcessesPage.batchModeTitle).toBeVisible();
 			await expect(page.getByRole('button', {name: 'Review Modification'})).toBeEnabled();
 			await expect.poll(() => new URL(page.url()).searchParams.get('elementId')).toBe('task-1');
-			await expect(page.getByText(BATCH_MOVE_SCHEDULED_TEXT, {exact: true})).toBeVisible();
+			await expect(page.getByText(operatePreviewProcessesPage.batchMoveScheduledText, {exact: true})).toBeVisible();
 		});
 
 		test('should discard the planned move when confirming browser back in batch modification mode', async ({
 			operatePreviewProcessesPage,
 			page,
+			enableOperateDesignSystem,
 		}) => {
+			test.skip(
+				!enableOperateDesignSystem,
+				'Carbon batch mode only interrupts page changes; browser back passes through without a confirmation',
+			);
 			await operatePreviewProcessesPage.goto('?process=my_simple_process&version=1&tenantId=tenant-a');
 			await page.getByRole('combobox', {name: 'Element', exact: true}).click();
 			await page.getByRole('option', {name: 'Review invoice', exact: true}).click();
@@ -491,13 +506,13 @@ test.describe('Operate Processes DS preview (/operate/processes)', () => {
 			await planBatchMove({page, operatePreviewProcessesPage});
 
 			await page.goBack();
-			await expect(page.getByRole('alertdialog')).toBeVisible();
-			await page.getByRole('alertdialog').getByRole('button', {name: 'Exit'}).click();
+			await expect(operatePreviewProcessesPage.exitConfirmation).toBeVisible();
+			await operatePreviewProcessesPage.exitConfirmation.getByRole('button', {name: 'Exit'}).click();
 
-			await expect(page.getByText('Batch modification mode', {exact: true})).toBeHidden();
+			await expect(operatePreviewProcessesPage.batchModeTitle).toBeHidden();
 			await expect(page.getByRole('button', {name: 'Review Modification'})).toBeHidden();
 			await expect.poll(() => new URL(page.url()).searchParams.get('elementId')).toBe(null);
-			await expect(page.getByText(BATCH_MOVE_SCHEDULED_TEXT, {exact: true})).toBeHidden();
+			await expect(page.getByText(operatePreviewProcessesPage.batchMoveScheduledText, {exact: true})).toBeHidden();
 		});
 
 		test('should show exit confirmation when navigating to another page and keep the plan on cancel', async ({
@@ -508,12 +523,12 @@ test.describe('Operate Processes DS preview (/operate/processes)', () => {
 			await planBatchMove({page, operatePreviewProcessesPage});
 
 			await page.getByRole('link', {name: 'Dashboard', exact: true}).click();
-			await expect(page.getByRole('alertdialog')).toBeVisible();
-			await page.getByRole('alertdialog').getByRole('button', {name: 'Cancel'}).click();
+			await expect(operatePreviewProcessesPage.exitConfirmation).toBeVisible();
+			await operatePreviewProcessesPage.exitConfirmation.getByRole('button', {name: 'Cancel'}).click();
 
-			await expect(page.getByText('Batch modification mode', {exact: true})).toBeVisible();
+			await expect(operatePreviewProcessesPage.batchModeTitle).toBeVisible();
 			await expect(page.getByRole('button', {name: 'Review Modification'})).toBeEnabled();
-			await expect(page.getByText(BATCH_MOVE_SCHEDULED_TEXT, {exact: true})).toBeVisible();
+			await expect(page.getByText(operatePreviewProcessesPage.batchMoveScheduledText, {exact: true})).toBeVisible();
 		});
 
 		test('should keep batch mode active when changing an unlocked state filter', async ({
@@ -523,11 +538,11 @@ test.describe('Operate Processes DS preview (/operate/processes)', () => {
 			await operatePreviewProcessesPage.goto('?process=my_simple_process&version=1&tenantId=tenant-a&elementId=task-1');
 			await planBatchMove({page, operatePreviewProcessesPage});
 
-			await page.getByRole('checkbox', {name: 'Completed'}).click();
+			await operatePreviewProcessesPage.toggleStateFilter('Completed');
 
-			await expect(page.getByRole('alertdialog')).toHaveCount(0);
+			await expect(operatePreviewProcessesPage.exitConfirmation).toHaveCount(0);
 			await expect(page.getByRole('checkbox', {name: 'Completed'})).toBeChecked();
-			await expect(page.getByText('Batch modification mode', {exact: true})).toBeVisible();
+			await expect(operatePreviewProcessesPage.batchModeTitle).toBeVisible();
 			await expect.poll(() => new URL(page.url()).searchParams.get('elementId')).toBe('task-1');
 		});
 
@@ -537,11 +552,11 @@ test.describe('Operate Processes DS preview (/operate/processes)', () => {
 
 			await page.getByRole('button', {name: 'Sort by Name', exact: true}).click();
 
-			await expect(page.getByRole('alertdialog')).toHaveCount(0);
-			await expect(page.getByText('Batch modification mode', {exact: true})).toBeVisible();
+			await expect(operatePreviewProcessesPage.exitConfirmation).toHaveCount(0);
+			await expect(operatePreviewProcessesPage.batchModeTitle).toBeVisible();
 			await expect(page.getByRole('button', {name: 'Review Modification'})).toBeEnabled();
 			await expect.poll(() => new URL(page.url()).searchParams.get('elementId')).toBe('task-1');
-			await expect(page.getByText(BATCH_MOVE_SCHEDULED_TEXT, {exact: true})).toBeVisible();
+			await expect(page.getByText(operatePreviewProcessesPage.batchMoveScheduledText, {exact: true})).toBeVisible();
 		});
 
 		test('should keep the planned move when sorting from legacy aliases and going back', async ({
@@ -556,10 +571,10 @@ test.describe('Operate Processes DS preview (/operate/processes)', () => {
 			await page.getByRole('button', {name: 'Sort by Name', exact: true}).click();
 			await page.goBack();
 
-			await expect(page.getByRole('alertdialog')).toHaveCount(0);
-			await expect(page.getByText('Batch modification mode', {exact: true})).toBeVisible();
+			await expect(operatePreviewProcessesPage.exitConfirmation).toHaveCount(0);
+			await expect(operatePreviewProcessesPage.batchModeTitle).toBeVisible();
 			await expect(page.getByRole('button', {name: 'Review Modification'})).toBeEnabled();
-			await expect(page.getByText(BATCH_MOVE_SCHEDULED_TEXT, {exact: true})).toBeVisible();
+			await expect(page.getByText(operatePreviewProcessesPage.batchMoveScheduledText, {exact: true})).toBeVisible();
 		});
 
 		test('should keep the planned move for quoted boolean legacy aliases when sorting and going back', async ({
@@ -574,10 +589,10 @@ test.describe('Operate Processes DS preview (/operate/processes)', () => {
 			await page.getByRole('button', {name: 'Sort by Name', exact: true}).click();
 			await page.goBack();
 
-			await expect(page.getByRole('alertdialog')).toHaveCount(0);
-			await expect(page.getByText('Batch modification mode', {exact: true})).toBeVisible();
+			await expect(operatePreviewProcessesPage.exitConfirmation).toHaveCount(0);
+			await expect(operatePreviewProcessesPage.batchModeTitle).toBeVisible();
 			await expect(page.getByRole('button', {name: 'Review Modification'})).toBeEnabled();
-			await expect(page.getByText(BATCH_MOVE_SCHEDULED_TEXT, {exact: true})).toBeVisible();
+			await expect(page.getByText(operatePreviewProcessesPage.batchMoveScheduledText, {exact: true})).toBeVisible();
 		});
 
 		test('should keep tenant filter enabled and stay in mode when tenant changes', async ({
@@ -617,11 +632,11 @@ test.describe('Operate Processes DS preview (/operate/processes)', () => {
 			await page.getByRole('combobox', {name: 'Select a tenant'}).click();
 			await page.getByRole('option', {name: 'Tenant B'}).click();
 
-			await expect(page.getByRole('alertdialog')).toHaveCount(0);
-			await expect(page.getByText('Batch modification mode', {exact: true})).toBeVisible();
+			await expect(operatePreviewProcessesPage.exitConfirmation).toHaveCount(0);
+			await expect(operatePreviewProcessesPage.batchModeTitle).toBeVisible();
 			await expect.poll(() => new URL(page.url()).searchParams.get('tenantId')).toBe('tenant-b');
 			await expect(page.getByRole('button', {name: 'Review Modification'})).toBeDisabled();
-			await expect(page.getByText(BATCH_MOVE_SCHEDULED_TEXT, {exact: true})).toHaveCount(0);
+			await expect(page.getByText(operatePreviewProcessesPage.batchMoveScheduledText, {exact: true})).toHaveCount(0);
 			await expect.poll(() => new URL(page.url()).searchParams.get('process')).toBe(null);
 			await expect.poll(() => new URL(page.url()).searchParams.get('version')).toBe(null);
 			await expect.poll(() => new URL(page.url()).searchParams.get('elementId')).toBe(null);
