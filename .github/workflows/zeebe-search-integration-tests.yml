@@ -1,4 +1,4 @@
-# description: Runs Integration tests on min and max versions of each supported major series of Elasticsearch and OpenSearch
+# description: Runs Integration tests on the min and max versions of Elasticsearch and OpenSearch, and on every version flagged LTS
 # test location: /qa/acceptance-tests
 # type: CI
 # owner: @camunda/core-features, @camunda/data-layer
@@ -24,7 +24,7 @@ defaults:
     shell: bash
 
 jobs:
-  # Reads search DB versions from .ci/db-versions.yml and generates a min/max matrix.
+  # Reads search DB versions from .ci/db-versions.yml and generates the matrix (min/max of each series, plus every `# LTS` entry).
   # Add or remove versions there — this workflow updates automatically.
   generate-matrix:
     name: "Generate search DB matrix"
