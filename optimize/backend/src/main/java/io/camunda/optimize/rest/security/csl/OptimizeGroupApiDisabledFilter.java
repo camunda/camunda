@@ -7,7 +7,7 @@
  */
 package io.camunda.optimize.rest.security.csl;
 
-import static io.camunda.optimize.rest.security.csl.OptimizeAdminAccessInterceptor.ADMIN_PATH;
+import static io.camunda.optimize.rest.security.csl.OptimizeAdminAccessFilter.ADMIN_PATH;
 
 import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
 import jakarta.servlet.FilterChain;
