@@ -21,12 +21,13 @@ import org.jspecify.annotations.NullMarked;
 /**
  * A processor of an identity command (tenant, role, group, mapping rule or authorization). Besides
  * a client request, such a command can be part of a policy update, which applies its entries as
- * identity commands; see {@link PolicyUpdateBehavior}. A policy update applies completely or fails:
+ * identity commands; see {@link PolicyUpdateBehavior}. A policy update applies completely or ends
+ * early:
  *
  * <ul>
- *   <li>A command of a policy update that already failed is rejected before {@link
+ *   <li>A command of a policy update that already ended is rejected before {@link
  *       #processNewIdentityCommand} sees it.
- *   <li>{@link #rejectNewCommand} fails the policy update of the command.
+ *   <li>{@link #rejectNewCommand} rejects the policy update of the command.
  *   <li>{@link #rejectNewCommandAsAlreadyApplied} doesn't: the command asks for what is already the
  *       case, like deleting a role that doesn't exist, so the update can go on.
  *   <li>An unexpected error while processing the command fails the update.
@@ -71,11 +72,11 @@ public abstract class AbstractIdentityCommandProcessor<T extends UnifiedRecordVa
 
   /**
    * Rejects the command and responds to its request. If the command is part of a policy update, the
-   * update fails, as the command cannot be applied.
+   * update is rejected, as the command cannot be applied.
    */
   protected final void rejectNewCommand(
       final TypedRecord<T> command, final RejectionType type, final String reason) {
-    policyUpdateBehavior.failOpenUpdate(
+    policyUpdateBehavior.rejectOpenUpdate(
         command, "was rejected with %s: %s".formatted(type, reason));
     reject(command, type, reason);
   }

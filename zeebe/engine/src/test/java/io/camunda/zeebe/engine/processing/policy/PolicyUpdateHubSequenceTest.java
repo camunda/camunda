@@ -9,6 +9,7 @@ package io.camunda.zeebe.engine.processing.policy;
 
 import static io.camunda.zeebe.engine.processing.policy.PolicyUpdateApplyTest.apply;
 import static io.camunda.zeebe.engine.processing.policy.PolicyUpdateApplyTest.uid;
+import static io.camunda.zeebe.engine.processing.policy.PolicyUpdateRejectedCommandTest.addToMissingRole;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.zeebe.engine.util.EngineRule;
@@ -27,9 +28,10 @@ import org.junit.Test;
 /**
  * Every policy update is one Hub event. Once its version is committed, its Hub sequence is
  * finished, and the engine rejects any update at or below that sequence, so a chunk that a previous
- * leader wrote is not handled again. A failed update does not finish its sequence, as the sender
- * caused the failure, so it may be sent again. Each test gets its own engine, as the finished
- * sequence only grows.
+ * leader wrote is not handled again. An update rejected for its content, by {@code REJECT} or by
+ * one of its identity commands, finishes its sequence as well, as the same content would be
+ * rejected again. A failed update does not finish its sequence, as the sender caused the failure,
+ * so it may be sent again. Each test gets its own engine, as the finished sequence only grows.
  */
 public final class PolicyUpdateHubSequenceTest {
 
@@ -72,6 +74,23 @@ public final class PolicyUpdateHubSequenceTest {
     assertThat(rejection.getRejectionReason())
         .contains("Hub sequence after 5", "already applied", "Hub sequence 3");
     assertThat(recordsOfUntilTheNextUpdateIsCommitted(earlier.getUpdateId(), 6))
+        .noneMatch(record -> record.getIntent() == PolicyUpdateIntent.CHUNK_APPENDED);
+  }
+
+  @Test
+  public void shouldRejectAnUpdateWithTheSequenceOfAnUpdateRejectedByAnIdentityCommand() {
+    // given an update of sequence 5 whose membership to a missing role is rejected
+    reject(update(5, 1).setMemberships(addToMissingRole("role-" + uid())));
+
+    // when the same sequence is sent again
+    final var again = update(5, 1);
+    apply(engine, again);
+
+    // then it is rejected, as the rejection finished the sequence, and the next sequence applies
+    final var rejection = appendRejection(again.getUpdateId());
+    assertThat(rejection.getRejectionType()).isEqualTo(RejectionType.ALREADY_EXISTS);
+    assertThat(rejection.getRejectionReason()).contains("Hub sequence after 5", "already rejected");
+    assertThat(recordsOfUntilTheNextUpdateIsCommitted(again.getUpdateId(), 6))
         .noneMatch(record -> record.getIntent() == PolicyUpdateIntent.CHUNK_APPENDED);
   }
 
@@ -163,6 +182,14 @@ public final class PolicyUpdateHubSequenceTest {
     apply(engine, update);
     apply(engine, copy(update).setChunkIndex(1).setPolicyVersion(9));
     RecordingExporter.policyUpdateRecords(PolicyUpdateIntent.FAILED)
+        .filter(record -> record.getValue().getUpdateId().equals(update.getUpdateId()))
+        .await();
+  }
+
+  /** Applies the update, and waits until one of its identity commands rejects it. */
+  private void reject(final PolicyUpdateRecord update) {
+    apply(engine, update);
+    RecordingExporter.policyUpdateRecords(PolicyUpdateIntent.REJECTED)
         .filter(record -> record.getValue().getUpdateId().equals(update.getUpdateId()))
         .await();
   }

@@ -322,7 +322,7 @@ public final class PolicyUpdateApplyTest {
             .getFirst();
     assertThat(rejection.getRejectionType()).isEqualTo(RejectionType.INVALID_STATE);
     assertThat(rejection.getRejectionReason())
-        .contains(updateId, "to be open", "failed or no longer exists");
+        .contains(updateId, "to be open", "ended or no longer exists");
     assertThat(
             RecordingExporter.records()
                 .limit(record -> record.getPosition() == rejection.getPosition())

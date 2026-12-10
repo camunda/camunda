@@ -60,13 +60,13 @@ public final class PolicyUpdateCommitVersionProcessor
     }
 
     // the commit follows the identity commands of the last chunk; if one of them was rejected, the
-    // update failed and must not be committed
+    // update ended and must not be committed
     final var updateId = command.getValue().getUpdateId();
     if (policyUpdateBehavior.findOpenUpdate(updateId).isEmpty()) {
       rejectionWriter.appendRejection(
           command,
           RejectionType.INVALID_STATE,
-          "Expected policy update '%s' to be open to commit its version, but it failed or no longer exists"
+          "Expected policy update '%s' to be open to commit its version, but it ended or no longer exists"
               .formatted(updateId));
       return;
     }

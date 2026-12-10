@@ -28,8 +28,8 @@ import org.jspecify.annotations.NullMarked;
  * turned into identity commands, which the identity processors apply and distribute to the other
  * partitions. Each identity processor validates its own command. The commands carry the update's
  * key as reference, so if one cannot be applied, for example adding a member to a missing role, the
- * update fails and its remaining commands are rejected; see {@link PolicyUpdateBehavior}. The
- * commands applied before the failure are not undone.
+ * update ends and its remaining commands are rejected; see {@link PolicyUpdateBehavior}. The
+ * commands applied before are not undone.
  *
  * <p>The processor then writes the command for the next chunk. Its identity commands are written
  * after those of this chunk, so the chunks are applied in order. After the last chunk, it instead
@@ -79,7 +79,7 @@ public final class PolicyUpdateApplyChunkProcessor
       rejectionWriter.appendRejection(
           command,
           RejectionType.INVALID_STATE,
-          "Expected policy update '%s' to be open to apply chunk %d, but it failed or no longer exists"
+          "Expected policy update '%s' to be open to apply chunk %d, but it ended or no longer exists"
               .formatted(update.getUpdateId(), update.getChunkIndex()));
       return;
     }

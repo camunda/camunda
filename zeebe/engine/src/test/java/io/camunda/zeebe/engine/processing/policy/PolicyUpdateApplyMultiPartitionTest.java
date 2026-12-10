@@ -129,24 +129,24 @@ public final class PolicyUpdateApplyMultiPartitionTest {
   }
 
   @Test
-  public void shouldNotCommitAFailedUpdateOnAnyPartition() {
+  public void shouldNotCommitARejectedUpdateOnAnyPartition() {
     // given an update whose role is created and distributed before its membership is rejected
     final var roleId = "role-" + uid();
-    final var failing =
+    final var rejected =
         chunk()
             .setRoles(List.<RoleRecordValue>of(new RoleRecord().setRoleId(roleId).setName(roleId)))
             .setMemberships(addToMissingRole("role-" + uid()));
 
     // when
-    apply(engine, failing);
+    apply(engine, rejected);
 
-    // then partition 1 fails the update
-    RecordingExporter.policyUpdateRecords(PolicyUpdateIntent.FAILED)
+    // then partition 1 rejects the update
+    RecordingExporter.policyUpdateRecords(PolicyUpdateIntent.REJECTED)
         .withPartitionId(1)
-        .filter(record -> record.getValue().getUpdateId().equals(failing.getUpdateId()))
+        .filter(record -> record.getValue().getUpdateId().equals(rejected.getUpdateId()))
         .await();
 
-    // a later update is committed on every partition after everything the failed one distributed,
+    // a later update is committed on every partition after everything the rejected one distributed,
     // as both use the same distribution queue
     final var marker = chunk();
     apply(engine, marker);
@@ -168,20 +168,20 @@ public final class PolicyUpdateApplyMultiPartitionTest {
                   record.getIntent() == RoleIntent.CREATED
                       && ((RoleRecordValue) record.getValue()).getRoleId().equals(roleId));
       assertThat(records)
-          .describedAs("failed update not committed on partition %d", partition)
+          .describedAs("rejected update not committed on partition %d", partition)
           .noneMatch(
               record ->
                   isPolicyUpdateEvent(
-                      record, PolicyUpdateIntent.VERSION_COMMITTED, failing.getUpdateId()));
+                      record, PolicyUpdateIntent.VERSION_COMMITTED, rejected.getUpdateId()));
       if (partition != 1) {
         assertThat(records)
-            .describedAs("no commit of the failed update distributed to partition %d", partition)
+            .describedAs("no commit of the rejected update distributed to partition %d", partition)
             .noneMatch(
                 record ->
                     record.getIntent() == PolicyUpdateIntent.COMMIT_VERSION
                         && ((PolicyUpdateRecordValue) record.getValue())
                             .getUpdateId()
-                            .equals(failing.getUpdateId()));
+                            .equals(rejected.getUpdateId()));
       }
     }
   }
