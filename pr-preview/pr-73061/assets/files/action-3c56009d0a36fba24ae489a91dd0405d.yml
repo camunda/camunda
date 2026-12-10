@@ -1,0 +1,24 @@
+# owner: @camunda/engineering-operations
+name: End Engineering Operations ownership
+description: >-
+  Restores the TEST_OWNER that begin-engops-ownership switched, once the outermost
+  begin/end pair is closed. Call it as the last step of a composite action that called
+  begin-engops-ownership as its first step.
+runs:
+  using: composite
+  steps:
+    - name: Restore TEST_OWNER
+      shell: bash
+      run: |
+        set -euo pipefail
+        depth=$(( ${ENGOPS_OWNERSHIP_DEPTH:-0} - 1 ))
+        if (( depth < 0 )); then
+          echo "::warning::end-engops-ownership called without begin-engops-ownership, leaving TEST_OWNER unchanged."
+          exit 0
+        fi
+        {
+          echo "ENGOPS_OWNERSHIP_DEPTH=${depth}"
+          if (( depth == 0 )); then
+            echo "TEST_OWNER=${ENGOPS_OWNERSHIP_PREVIOUS_TEST_OWNER:-}"
+          fi
+        } >> "$GITHUB_ENV"
