@@ -57,6 +57,7 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -1145,6 +1146,125 @@ public class LongPollingActivateJobsRestTest {
         .isEqualTo(DEFAULT_PHYSICAL_TENANT_ID);
   }
 
+  @Test
+  void shouldCompletePendingRequestsOfCancelledWorkerInstance() {
+    // given
+    final var workerInstance = new WorkerInstance(UUID.randomUUID().toString(), "user:demo");
+    final var otherWorkerInstance = new WorkerInstance(UUID.randomUUID().toString(), "user:demo");
+    final var request = getLongPollingJobActivationRequest(workerInstance);
+    final var otherRequest = getLongPollingJobActivationRequest(otherWorkerInstance);
+    handler.internalActivateJobsRetry(request);
+    handler.internalActivateJobsRetry(otherRequest);
+    waitUntil(request::hasScheduledTimer);
+    waitUntil(otherRequest::hasScheduledTimer);
+
+    // when
+    handler.cancelJobActivations(DEFAULT_PHYSICAL_TENANT_ID, workerInstance);
+
+    // then
+    Awaitility.await().until(request::isCompleted);
+    verify(request.getResponseObserver(), never()).onNext(any());
+    assertThat(otherRequest.isCompleted()).isFalse();
+    assertThat(handler.pendingRequestsCountForJobType(DEFAULT_PHYSICAL_TENANT_ID, TYPE))
+        .isEqualTo(1);
+  }
+
+  @Test
+  void shouldNotCompleteRequestsOfSameWorkerInstanceIdButOtherPrincipal() {
+    // given
+    final var workerInstanceId = UUID.randomUUID().toString();
+    final var request =
+        getLongPollingJobActivationRequest(new WorkerInstance(workerInstanceId, "user:demo"));
+    final var otherWorkerInstance = new WorkerInstance(UUID.randomUUID().toString(), "user:other");
+    final var otherRequest = getLongPollingJobActivationRequest(otherWorkerInstance);
+    handler.internalActivateJobsRetry(request);
+    handler.internalActivateJobsRetry(otherRequest);
+    waitUntil(request::hasScheduledTimer);
+    waitUntil(otherRequest::hasScheduledTimer);
+
+    // when
+    handler.cancelJobActivations(
+        DEFAULT_PHYSICAL_TENANT_ID, new WorkerInstance(workerInstanceId, "user:other"));
+    // the handler processes cancellations in order, so this one completing means both ran
+    handler.cancelJobActivations(DEFAULT_PHYSICAL_TENANT_ID, otherWorkerInstance);
+
+    // then
+    Awaitility.await().until(otherRequest::isCompleted);
+    assertThat(request.isCompleted()).isFalse();
+  }
+
+  @Test
+  void shouldBroadcastCancellationToOtherGateways() {
+    // given
+    final var workerInstance = new WorkerInstance(UUID.randomUUID().toString(), "client:app");
+
+    // when
+    handler.cancelJobActivations(DEFAULT_PHYSICAL_TENANT_ID, workerInstance);
+
+    // then
+    assertThat(brokerClient.getBroadcastJobActivationCancellations())
+        .containsExactly(
+            DEFAULT_PHYSICAL_TENANT_ID + "-cancelJobActivations:" + workerInstance.encode());
+  }
+
+  @Test
+  void shouldCompletePendingRequestsOnCancellationFromOtherGateway() {
+    // given
+    final var workerInstance = new WorkerInstance(UUID.randomUUID().toString(), "client:app");
+    final var request = getLongPollingJobActivationRequest(workerInstance);
+    handler.internalActivateJobsRetry(request);
+    waitUntil(request::hasScheduledTimer);
+
+    // when
+    brokerClient.receiveJobActivationCancellation(
+        DEFAULT_PHYSICAL_TENANT_ID + "-cancelJobActivations", workerInstance.encode());
+
+    // then
+    Awaitility.await().until(request::isCompleted);
+    verify(request.getResponseObserver(), never()).onNext(any());
+  }
+
+  @Test
+  void shouldCompleteLateRequestOfCancelledWorkerInstanceWithoutActivatingJobs() throws Exception {
+    // given
+    final var workerInstance = new WorkerInstance(UUID.randomUUID().toString(), "user:demo");
+    activateJobsStub.addAvailableJobs(TYPE, 1);
+    handler.cancelJobActivations(DEFAULT_PHYSICAL_TENANT_ID, workerInstance);
+
+    // when
+    final var lateRequest = getLongPollingJobActivationRequest(workerInstance);
+    handler.activateJobs(
+        lateRequest.getRequest(), lateRequest.getResponseObserver(), cancel -> {}, 0L);
+
+    // then
+    verify(lateRequest.getResponseObserver(), timeout(5000)).onCompleted();
+    verify(lateRequest.getResponseObserver(), never()).onNext(any());
+    verify(activateJobsStub, never()).handle(any());
+  }
+
+  @Test
+  void shouldActivateJobsForCancelledWorkerInstanceOnceItIsForgotten() {
+    // given
+    final var workerInstance = new WorkerInstance(UUID.randomUUID().toString(), "user:demo");
+    handler.cancelJobActivations(DEFAULT_PHYSICAL_TENANT_ID, workerInstance);
+    final var requestWhileCancelled = getLongPollingJobActivationRequest(workerInstance);
+    handler.activateJobs(
+        requestWhileCancelled.getRequest(),
+        requestWhileCancelled.getResponseObserver(),
+        cancel -> {},
+        0L);
+    verify(requestWhileCancelled.getResponseObserver(), timeout(5000)).onCompleted();
+
+    // when
+    actorClock.addTime(Duration.ofMillis(2 * LONG_POLLING_TIMEOUT + 1));
+    activateJobsStub.addAvailableJobs(TYPE, 1);
+    final var request = getLongPollingJobActivationRequest(workerInstance);
+    handler.activateJobs(request.getRequest(), request.getResponseObserver(), cancel -> {}, 0L);
+
+    // then
+    verify(request.getResponseObserver(), timeout(5000)).onNext(any());
+  }
+
   private List<InflightActivateJobsRequest<JobActivationResult>> activateJobsAndWaitUntilBlocked(
       final int amount) {
     return IntStream.range(0, amount)
@@ -1162,6 +1282,13 @@ public class LongPollingActivateJobsRestTest {
 
   private InflightActivateJobsRequest<JobActivationResult> getLongPollingJobActivationRequest() {
     return getLongPollingJobActivationRequest(TYPE, MAX_JOBS_TO_ACTIVATE);
+  }
+
+  private InflightActivateJobsRequest<JobActivationResult> getLongPollingJobActivationRequest(
+      final WorkerInstance workerInstance) {
+    final var request = getLongPollingJobActivationRequest();
+    request.getRequest().setWorkerInstance(workerInstance);
+    return request;
   }
 
   private InflightActivateJobsRequest<JobActivationResult> getLongPollingJobActivationRequest(

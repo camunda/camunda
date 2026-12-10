@@ -31,6 +31,8 @@ public final class StubbedBrokerClient implements BrokerClient {
 
   final BrokerTopologyManager topologyManager = new StubbedTopologyManager();
   private final Map<String, Consumer<String>> jobsAvailableHandlers = new HashMap<>();
+  private final Map<String, Consumer<String>> jobActivationCancellationHandlers = new HashMap<>();
+  private final List<String> broadcastJobActivationCancellations = new ArrayList<>();
 
   private final Map<Class<?>, RequestHandler<?, ?>> requestHandlers = new HashMap<>();
 
@@ -131,6 +133,30 @@ public final class StubbedBrokerClient implements BrokerClient {
   public void subscribeJobAvailableNotification(
       final String topic, final Object subscriber, final Consumer<String> handler) {
     jobsAvailableHandlers.put(topic, handler);
+  }
+
+  @Override
+  public void subscribeJobActivationCancellation(
+      final String topic, final Object subscriber, final Consumer<String> handler) {
+    jobActivationCancellationHandlers.put(topic, handler);
+  }
+
+  /** Records the broadcast; it is not delivered, like a cluster without other gateways. */
+  @Override
+  public void broadcastJobActivationCancellation(final String topic, final String payload) {
+    broadcastJobActivationCancellations.add(topic + ":" + payload);
+  }
+
+  /** Delivers a cancellation as if another gateway broadcast it. */
+  public void receiveJobActivationCancellation(final String topic, final String payload) {
+    final var handler = jobActivationCancellationHandlers.get(topic);
+    if (handler != null) {
+      handler.accept(payload);
+    }
+  }
+
+  public List<String> getBroadcastJobActivationCancellations() {
+    return broadcastJobActivationCancellations;
   }
 
   public <RequestT extends BrokerRequest<?>, ResponseT extends BrokerResponse<?>>

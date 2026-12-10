@@ -584,6 +584,43 @@ public final class BrokerClientTest {
   }
 
   @Test
+  void shouldReceiveBroadcastJobActivationCancellation() {
+    // given
+    final AtomicReference<String> messageRef = new AtomicReference<>();
+    client.subscribeJobActivationCancellation("cancel", new Object(), messageRef::set);
+    Awaitility.await("subscription is registered")
+        .untilAsserted(
+            () ->
+                assertThat(atomixCluster.getEventService().getSubscriptions("cancel")).hasSize(1));
+
+    // when
+    client.broadcastJobActivationCancellation("cancel", "worker-1");
+
+    // then
+    Awaitility.await("until cancellation received")
+        .untilAtomic(messageRef, Matchers.equalTo("worker-1"));
+  }
+
+  @Test
+  void shouldCloseJobActivationCancellationSubscriptionsOnClose() {
+    // given
+    client.subscribeJobActivationCancellation("cancel", new Object(), ignored -> {});
+    Awaitility.await("subscription is registered")
+        .untilAsserted(
+            () ->
+                assertThat(atomixCluster.getEventService().getSubscriptions("cancel"))
+                    .isNotEmpty());
+
+    // when
+    client.close();
+
+    // then
+    Awaitility.await("subscription is unregistered")
+        .untilAsserted(
+            () -> assertThat(atomixCluster.getEventService().getSubscriptions("cancel")).isEmpty());
+  }
+
+  @Test
   void shouldCloseAllJobAvailableSubscriptionsOnClose() {
     // given
     client.subscribeJobAvailableNotification("foo", new Object(), ignored -> {});

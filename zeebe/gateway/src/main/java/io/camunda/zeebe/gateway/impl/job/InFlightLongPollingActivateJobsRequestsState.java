@@ -12,6 +12,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.SequencedSet;
 import java.util.Set;
+import java.util.function.Predicate;
 
 public final class InFlightLongPollingActivateJobsRequestsState<T> {
 
@@ -121,6 +122,31 @@ public final class InFlightLongPollingActivateJobsRequestsState<T> {
    */
   public boolean shouldBeRepeated(final InflightActivateJobsRequest<T> request) {
     return activeRequestsToBeRepeated.contains(request) && !request.isLongPollingDisabled();
+  }
+
+  /**
+   * Completes the pending and active requests that match, and stops tracking them. A request that
+   * already received jobs delivers them; jobs that a broker activates for it afterwards are
+   * reactivated, because the request is no longer open.
+   */
+  public void completeRequests(final Predicate<InflightActivateJobsRequest<T>> matcher) {
+    completeRequests(pendingRequests, matcher);
+    completeRequests(activeRequests, matcher);
+    activeRequestsToBeRepeated.removeIf(matcher);
+    updatePendingMetrics();
+  }
+
+  private static <T> void completeRequests(
+      final Set<InflightActivateJobsRequest<T>> requests,
+      final Predicate<InflightActivateJobsRequest<T>> matcher) {
+    requests.removeIf(
+        request -> {
+          if (!matcher.test(request)) {
+            return false;
+          }
+          request.complete();
+          return true;
+        });
   }
 
   /**
