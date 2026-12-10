@@ -350,15 +350,18 @@ template: generate-physical-tenant-values
 template-stable: generate-physical-tenant-values
 endif
 
+# Reads a root key of load-test-setup-values.yaml, without quotes and without a trailing comment.
+read_setup_value = awk '/^$(1):/ {sub(/^$(1):[[:space:]]*/, ""); sub(/[[:space:]]*\#.*$$/, ""); print; exit}' load-test-setup-values.yaml | tr -d "\"'"
+
 # Fail fast if the namespace TTL deadline (read from load-test-setup-values.yaml,
 # the single source of truth) is today or in the past — the TTL cleanup
 # workflow will delete the namespace and undo the install. To extend, edit
 # `deadlineDate` in load-test-setup-values.yaml and `make install-load-test-setup`.
 .PHONY: check-deadline
 check-deadline:
-	@deadline_date=$$(awk '/^deadlineDate:/ {sub(/^deadlineDate:[[:space:]]*/, ""); print; exit}' load-test-setup-values.yaml | tr -d "\"'"); \
-	if [ -z "$$deadline_date" ]; then \
-		echo "ERROR: could not parse deadlineDate from load-test-setup-values.yaml."; \
+	@deadline_date=$$($(call read_setup_value,deadlineDate)); \
+	if ! echo "$$deadline_date" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}$$'; then \
+		echo "ERROR: deadlineDate in load-test-setup-values.yaml is not a YYYY-MM-DD date: '$$deadline_date'."; \
 		exit 1; \
 	fi; \
 	today=$$(date +%Y-%m-%d); \
@@ -383,8 +386,8 @@ check-deadline:
 create-namespace: check-deadline
 	@echo "Making sure the namespace $(namespace) exists..."
 	@# Sleep a bit to let Kubernetes finish the creation of the namespace and make it fully consistent for read and write operations.
-	author=$$(awk '/^author:/ {sub(/^author:[[:space:]]*/, ""); print; exit}' load-test-setup-values.yaml | tr -d "\"'"); \
-	deadline_date=$$(awk '/^deadlineDate:/ {sub(/^deadlineDate:[[:space:]]*/, ""); print; exit}' load-test-setup-values.yaml | tr -d "\"'"); \
+	author=$$($(call read_setup_value,author)); \
+	deadline_date=$$($(call read_setup_value,deadlineDate)); \
 	kubectl get namespace "$(namespace)" > /dev/null 2>&1 || ( \
 		kubectl create namespace "$(namespace)" --dry-run=client -o yaml \
 		| kubectl label --local -f - -o yaml \
