@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.zeebe.backup.common.BackupMetadata;
 import io.camunda.zeebe.backup.common.BackupMetadata.CheckpointEntry;
+import io.camunda.zeebe.backup.common.BackupMetadata.RangeEntry;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import io.camunda.zeebe.restore.RestoreFailure.InvalidState;
 import io.camunda.zeebe.restore.RestorePointModel.Rejected;
@@ -32,6 +33,7 @@ import java.util.stream.IntStream;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
+import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
@@ -114,6 +116,55 @@ final class RestorePointResolverPropertyTest {
           RestoreFailure.Reason.RESTORE_POINT_UNAVAILABLE;
       case NO_BACKUP_AFTER, GAP -> RestoreFailure.Reason.BACKUPS_INCONSISTENT;
     };
+  }
+
+  /**
+   * Backups are stamped when confirmed and markers when taken, so a marker taken while the last
+   * backup of a range was uploaded is stamped before it. Continuing that range to the marker must
+   * keep the time the backup covered. The generated histories never stamp a marker before the
+   * backup preceding it.
+   */
+  @Example
+  void shouldKeepTheLastBackupsTimeWhenContinuingItsRangeToAMarkerStampedBeforeIt() {
+    // given - backup 2 is confirmed at 10s, after marker 3 was taken at 8s
+    final var backup1 =
+        new CheckpointEntry(1, 100, START, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(1));
+    final var backup2 =
+        new CheckpointEntry(
+            2, 200, START.plusSeconds(10), CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(101));
+    final var marker =
+        new CheckpointEntry(
+            3,
+            250,
+            START.plusSeconds(8),
+            CheckpointType.MARKER,
+            OptionalLong.empty(),
+            Optional.empty(),
+            OptionalInt.of(1));
+    final var metadata =
+        List.of(
+            new BackupMetadata(
+                BackupMetadata.VERSION,
+                1,
+                START,
+                List.of(backup1, backup2, marker),
+                List.of(new RangeEntry(1, 2))));
+    final var from = START.plusSeconds(9);
+    final var to = START.plusSeconds(11);
+    final var uploadedLogTails = Map.of(1, new UploadedLogTail(2, 260, 1));
+
+    // when
+    final var expected = RestorePointModel.resolve(metadata, from, to, null, uploadedLogTails);
+
+    // then
+    assertThat(expected)
+        .isInstanceOfSatisfying(
+            Resolved.class,
+            resolved -> {
+              assertThat(resolved.backups().globalCheckpointId()).isEqualTo(2);
+              assertThat(RestorePointResolver.resolve(metadata, from, to, null, uploadedLogTails))
+                  .isEqualTo(resolved.backups());
+            });
   }
 
   /**
