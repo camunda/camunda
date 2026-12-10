@@ -1065,6 +1065,82 @@ class PartitionRestoreServiceTest {
     }
 
     @Test
+    void shouldRejectStreamingBackupOfForkReplacingLegacyEntries() throws Exception {
+      // given - backup 1's journal holds a configuration entry at index 3, but history F of
+      // backup 2 forked at index 2 and holds a record there; both end index 5 at position 4
+      saveLegacyBackup(
+          1,
+          4,
+          legacyJournal(
+              1,
+              journal -> {
+                appendRecords(journal, 1, 2);
+                appendConfiguration(journal);
+                appendRecords(journal, 3, 4);
+              }));
+      appendRecords(1, 3);
+      appendConfiguration();
+      appendRecords(4, 8);
+      putRootHistory();
+      putFork(FORK_ID, HISTORY_ID, 2, 2);
+      uploadLog(FORK_ID, 3, 9);
+      saveStreamingBackup(2, 8, Optional.empty(), OptionalLong.empty(), FORK_ID);
+
+      // when - then
+      assertThatThrownBy(
+              () -> restoreService.restore(restoreUpTo(8, 1L, 2L), BackupValidator.none()))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining(
+              "to continue the journal restored from legacy backups, but its lineage forks at index 2 and its entry 3 differs");
+    }
+
+    @Test
+    void shouldContinueLegacyBackupWithStreamingBackupOfForkHoldingItsEntries() throws Exception {
+      // given - backup 1 was taken on history F, which forked at index 2
+      appendRecords(1, 3);
+      appendConfiguration();
+      appendRecords(4, 8);
+      saveLegacyBackup(
+          1,
+          4,
+          legacyJournal(
+              1,
+              journal -> {
+                appendRecords(journal, 1, 3);
+                appendConfiguration(journal);
+                appendRecords(journal, 4, 4);
+              }));
+      putRootHistory();
+      putFork(FORK_ID, HISTORY_ID, 2, 2);
+      uploadLog(FORK_ID, 3, 9);
+      saveStreamingBackup(2, 8, Optional.empty(), OptionalLong.empty(), FORK_ID);
+
+      // when
+      restoreService.restore(restoreUpTo(8, 1L, 2L), BackupValidator.none());
+
+      // then
+      assertThat(restoredRecords()).containsExactlyElementsOf(sourceRecords(1, 9));
+    }
+
+    @Test
+    void shouldContinueLegacyBackupTakenOnForkAfterStreamedEntries() throws Exception {
+      // given - backup 2 was taken on history F after it forked from H at index 6
+      appendRecords(1, 12);
+      uploadLog(1, 6);
+      putFork(FORK_ID, HISTORY_ID, 6, 6);
+      uploadLog(FORK_ID, 7, 12);
+      saveStreamingBackup(1, 4, Optional.empty());
+      saveLegacyBackup(2, 8, legacyJournal(1, journal -> appendRecords(journal, 1, 8)));
+      saveStreamingBackup(3, 12, Optional.empty(), OptionalLong.empty(), FORK_ID);
+
+      // when
+      restoreService.restore(restoreUpTo(12, 1L, 2L, 3L), BackupValidator.none());
+
+      // then
+      assertThat(restoredRecords()).containsExactlyElementsOf(sourceRecords(1, 12));
+    }
+
+    @Test
     void shouldRejectStreamedLogNotContinuingPreviousCheckpoint() throws Exception {
       // given - backup 2's log holds the same indices, but other records
       saveLegacyBackup(1, 4, legacyJournal(1, journal -> appendRecords(journal, 1, 4)));
