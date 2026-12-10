@@ -61,7 +61,7 @@ import org.slf4j.LoggerFactory;
  * snapshot: it completes when that write succeeds and fails as soon as that write fails. A failed
  * write keeps its snapshot pending, unless a newer one replaced it, and retries with backoff until
  * a write succeeds or the syncer is closed. New snapshots wait for a running backoff instead of
- * resetting it.
+ * resetting it; only {@link #storeLatest} ends it early, keeping its delay for the next failure.
  *
  * <pre>
  *          store            succeeded, nothing pending
@@ -159,7 +159,9 @@ public final class BackupMetadataSyncer implements AutoCloseable {
   }
 
   /**
-   * Queues the newest snapshot received to be written again.
+   * Queues the newest snapshot received to be written again, at once if a failed write is backing
+   * off, so a caller waiting for it, such as a manual sync request, does not wait for the backoff.
+   * The backoff delay is kept, so a further failure backs off longer.
    *
    * @return a future that settles with the first write covering it, or fails if none was received
    */
@@ -174,6 +176,7 @@ public final class BackupMetadataSyncer implements AutoCloseable {
                         .formatted(partitionId)));
           } else {
             enqueue(latest, stored);
+            retryNowIfBackingOff();
           }
         });
     return stored;
@@ -250,6 +253,14 @@ public final class BackupMetadataSyncer implements AutoCloseable {
     }
     pending = new Payload(snapshot, waiters);
     if (writing == null && retryTimer == null) {
+      writeNext();
+    }
+  }
+
+  private void retryNowIfBackingOff() {
+    if (retryTimer != null && writing == null && pending != null) {
+      retryTimer.cancel();
+      retryTimer = null;
       writeNext();
     }
   }
