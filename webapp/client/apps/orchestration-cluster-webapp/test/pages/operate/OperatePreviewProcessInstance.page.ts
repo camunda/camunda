@@ -91,6 +91,21 @@ class OperatePreviewProcessInstancePage extends BasePage {
 		return this.historyTree.getByRole('treeitem', {name});
 	}
 
+	historyRootRow() {
+		if (this.#isDesignSystem) {
+			return this.historyTree.locator('[role="treeitem"][aria-level="1"]');
+		}
+		return this.historyTree.getByRole('treeitem').first();
+	}
+
+	historyStateIcon(row: Locator) {
+		const icons = row.locator('[data-testid$="-icon"]');
+		if (this.#isDesignSystem) {
+			return icons;
+		}
+		return icons.first();
+	}
+
 	historyRootItem(name: string) {
 		if (this.#isDesignSystem) {
 			return this.historyItem(name);
