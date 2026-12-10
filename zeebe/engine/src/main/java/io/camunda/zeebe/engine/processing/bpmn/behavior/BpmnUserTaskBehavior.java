@@ -166,17 +166,13 @@ public final class BpmnUserTaskBehavior {
             p ->
                 evaluatePriorityExpression(userTaskProps.getPriority(), scopeKey, tenantId)
                     .map(p::priority))
-        // last and infallible: a failing display name must never raise an incident
         .map(
             p ->
                 p.displayName(
                     evaluateDisplayName(userTaskProps.getDisplayName(), element, context)));
   }
 
-  /**
-   * Evaluates the display name. A failure is logged and results in no display name, because it must
-   * neither prevent the user task from being created nor raise an incident.
-   */
+  /** A failed evaluation is logged and yields no display name, never an incident. */
   private String evaluateDisplayName(
       final Expression displayName,
       final ExecutableUserTask element,
@@ -185,7 +181,6 @@ public final class BpmnUserTaskBehavior {
       return null;
     }
     if (displayName.isStatic()) {
-      // use the literal as written; static expressions would type "123" or "true" as non-strings
       return DisplayNameTruncator.truncate(displayName.getExpression());
     }
 
