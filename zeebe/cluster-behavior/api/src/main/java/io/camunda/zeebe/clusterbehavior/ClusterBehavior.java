@@ -33,9 +33,10 @@ import org.jspecify.annotations.Nullable;
  * behavior keeps ordinals that the {@link CapabilityCatalog} of this binary does not list.
  *
  * <p>The behavior version is a semantic version without pre-release and build metadata (it is only
- * meaningful for a released version), for display only and never used for gating: it is not part of
- * {@link #equals(Object)} and {@link #hashCode()}, which compare the set only. {@link
- * #UNKNOWN_VERSION} stands for a version that is not known.
+ * meaningful for a released version). It is never used for gating and is not part of {@link
+ * #equals(Object)} and {@link #hashCode()}, which compare the set only. {@link #compare} uses it
+ * only to order two behaviors that have the same set. {@link #UNKNOWN_VERSION} stands for a version
+ * that is not known and orders before every known one.
  */
 public final class ClusterBehavior {
 
@@ -223,23 +224,32 @@ public final class ClusterBehavior {
   }
 
   /**
-   * How the capabilities of {@code a} relate to those of {@code b}, as sets: {@link
-   * Comparison#GREATER} if {@code a} is a strict superset of {@code b}, {@link Comparison#LOWER} if
-   * it is a strict subset, {@link Comparison#EQUAL} if both are the same set, and {@link
-   * Comparison#INCOMPARABLE} if neither contains the other. Like {@link #isSuperset}, it ignores
-   * the behavior versions and counts ordinals that the catalog of this binary does not list.
+   * How {@code a} relates to {@code b}. The capability sets decide first: {@link
+   * Comparison#GREATER} if the set of {@code a} is a strict superset of the set of {@code b},
+   * {@link Comparison#LOWER} if it is a strict subset, and {@link Comparison#INCOMPARABLE} if
+   * neither contains the other. Like {@link #isSuperset}, it counts ordinals that the catalog of
+   * this binary does not list.
    *
-   * <p>Examples, with each set written as its ordinals:
+   * <p>When both sets are the same, the behavior versions decide: the higher version is {@link
+   * Comparison#GREATER}, the lower one is {@link Comparison#LOWER}, and the same version is {@link
+   * Comparison#EQUAL}. So a behavior with the same set and a newer version, for example after a
+   * patch upgrade that adds no capability, is greater and can replace the older one. The versions
+   * are not compared when the sets differ, so a behavior with more capabilities stays greater even
+   * if its version is lower (8.13.0 {0, 1} is lower than 8.12.3 {0, 1, 2}).
+   *
+   * <p>Examples, with each set written as its ordinals and the behavior version in front:
    *
    * <pre>
-   * compare({0, 1, 2}, {0, 1})  == GREATER       // a has 2 in addition
-   * compare({0, 1}, {0, 1, 2})  == LOWER         // b has 2 in addition
-   * compare({0, 1}, {1, 0})     == EQUAL         // the same set, whatever the behavior versions
-   * compare({0, 1}, {0, 2})     == INCOMPARABLE  // a has 1, which b lacks, and b has 2
+   * compare(8.12.1 {0, 1, 2}, 8.12.1 {0, 1})  == GREATER       // a has 2 in addition
+   * compare(8.12.1 {0, 1}, 8.12.1 {0, 1, 2})  == LOWER         // b has 2 in addition
+   * compare(8.12.1 {0, 1}, 8.12.1 {1, 0})     == EQUAL         // the same set and version
+   * compare(8.12.2 {0, 1}, 8.12.1 {0, 1})     == GREATER       // the same set, a is newer
+   * compare(8.13.0 {0, 1}, 8.12.3 {0, 1, 2})  == LOWER         // the sets decide, not the versions
+   * compare(8.12.1 {0, 1}, 8.12.1 {0, 2})     == INCOMPARABLE  // a has 1, which b lacks, and b has 2
    * </pre>
    *
-   * @param a the set to classify, for example an enabled set that a broker received
-   * @param b the set to classify it against, for example the enabled set the broker holds
+   * @param a the behavior to classify, for example an enabled behavior that a broker received
+   * @param b the behavior to classify it against, for example the enabled behavior the broker holds
    * @return how {@code a} relates to {@code b}; swapping the arguments turns {@link
    *     Comparison#GREATER} into {@link Comparison#LOWER} and the other way around, and keeps
    *     {@link Comparison#EQUAL} and {@link Comparison#INCOMPARABLE}
@@ -248,7 +258,14 @@ public final class ClusterBehavior {
     final boolean aContainsB = isSuperset(a, b);
     final boolean bContainsA = isSuperset(b, a);
     if (aContainsB && bContainsA) {
-      return Comparison.EQUAL;
+      final int versionOrder = a.behaviorVersion.compareTo(b.behaviorVersion);
+      if (versionOrder > 0) {
+        return Comparison.GREATER;
+      } else if (versionOrder < 0) {
+        return Comparison.LOWER;
+      } else {
+        return Comparison.EQUAL;
+      }
     } else if (aContainsB) {
       return Comparison.GREATER;
     } else if (bContainsA) {
@@ -286,15 +303,19 @@ public final class ClusterBehavior {
         + "}";
   }
 
-  /**
-   * The result of {@link #compare}: how the capabilities of {@code a} relate to those of {@code b}.
-   */
+  /** The result of {@link #compare}: how {@code a} relates to {@code b}. */
   public enum Comparison {
-    /** {@code a} is a strict superset of {@code b}: it has every capability of b and more. */
+    /**
+     * {@code a} is a strict superset of {@code b}: it has every capability of b and more. Or both
+     * have the same capabilities and {@code a} has the higher behavior version.
+     */
     GREATER,
-    /** {@code a} is a strict subset of {@code b}: b has every capability of a and more. */
+    /**
+     * {@code a} is a strict subset of {@code b}: b has every capability of a and more. Or both have
+     * the same capabilities and {@code a} has the lower behavior version.
+     */
     LOWER,
-    /** {@code a} and {@code b} have the same capabilities. */
+    /** {@code a} and {@code b} have the same capabilities and the same behavior version. */
     EQUAL,
     /** Neither contains the other: each has a capability the other lacks. */
     INCOMPARABLE

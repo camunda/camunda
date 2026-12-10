@@ -40,6 +40,7 @@ import net.jqwik.api.statistics.Statistics;
  *   <li>{@link #ordinalSets()}: one set shaped like a real cluster behavior, e.g. {@code {0..41,
  *       45, 130}}. The other generators start from it.
  *   <li>{@link #pairs()}: two sets, for the superset check and the comparison.
+ *   <li>{@link #versionPairs()}: two behavior versions, for the comparison of equal sets.
  *   <li>{@link #setsInAnyOrder()}: a set and its ordinals as a shuffled list, for equality.
  *   <li>{@link #setsWithAnOrdinal()}: a set and an ordinal to add or remove, for inequality.
  * </ul>
@@ -75,10 +76,11 @@ final class ClusterBehaviorPropertyTest {
 
   @Property
   void shouldAgreeWithTheNaiveComparison(
-      @ForAll("pairs") final Tuple2<Set<Integer>, Set<Integer>> pair) {
-    // given the two sets with different versions
-    final var a = ofOrdinalSet(V1, pair.get1());
-    final var b = ofOrdinalSet(V2, pair.get2());
+      @ForAll("pairs") final Tuple2<Set<Integer>, Set<Integer>> pair,
+      @ForAll("versionPairs") final Tuple2<SemanticVersion, SemanticVersion> versions) {
+    // given the two sets with their versions
+    final var a = ofOrdinalSet(versions.get1(), pair.get1());
+    final var b = ofOrdinalSet(versions.get2(), pair.get2());
 
     // when
     final var comparison = ClusterBehavior.compare(a, b);
@@ -93,8 +95,10 @@ final class ClusterBehaviorPropertyTest {
               }
             });
     assertThat(comparison)
-        .as("comparison of %s and %s", pair.get1(), pair.get2())
-        .isEqualTo(naiveCompare(pair.get1(), pair.get2()));
+        .as(
+            "comparison of %s %s and %s %s",
+            versions.get1(), pair.get1(), versions.get2(), pair.get2())
+        .isEqualTo(naiveCompare(pair.get1(), versions.get1(), pair.get2(), versions.get2()));
   }
 
   @Property
@@ -156,9 +160,18 @@ final class ClusterBehaviorPropertyTest {
     assertThat(set).as("%s and %s", ordinals, toggled).isNotEqualTo(other);
   }
 
-  private static Comparison naiveCompare(final Set<Integer> a, final Set<Integer> b) {
+  private static Comparison naiveCompare(
+      final Set<Integer> a,
+      final SemanticVersion versionA,
+      final Set<Integer> b,
+      final SemanticVersion versionB) {
     if (a.equals(b)) {
-      return Comparison.EQUAL;
+      // the same set: the versions decide
+      final int versionOrder = versionA.compareTo(versionB);
+      if (versionOrder == 0) {
+        return Comparison.EQUAL;
+      }
+      return versionOrder > 0 ? Comparison.GREATER : Comparison.LOWER;
     }
     if (a.containsAll(b)) {
       return Comparison.GREATER;
@@ -232,6 +245,24 @@ final class ClusterBehaviorPropertyTest {
     final Arbitrary<Tuple2<Set<Integer>, Set<Integer>>> derived =
         ordinalSets().flatMap(set -> derive(set).map(other -> Tuple.of(set, other)));
     return Arbitraries.oneOf(independent, derived);
+  }
+
+  /**
+   * Two behavior versions out of three (8.12.0, 8.12.1, 8.13.0): the same version in two of three
+   * pairs on average, so that equal sets are often equal in the version too, and otherwise random.
+   */
+  @Provide
+  Arbitrary<Tuple2<SemanticVersion, SemanticVersion>> versionPairs() {
+    final Arbitrary<SemanticVersion> version =
+        Arbitraries.of(
+            new SemanticVersion(8, 12, 0, null, null),
+            new SemanticVersion(8, 12, 1, null, null),
+            new SemanticVersion(8, 13, 0, null, null));
+    final Arbitrary<Tuple2<SemanticVersion, SemanticVersion>> same =
+        version.map(v -> Tuple.of(v, v));
+    final Arbitrary<Tuple2<SemanticVersion, SemanticVersion>> any =
+        Combinators.combine(version, version).as(Tuple::of);
+    return Arbitraries.frequencyOf(Tuple.of(2, same), Tuple.of(1, any));
   }
 
   /**
