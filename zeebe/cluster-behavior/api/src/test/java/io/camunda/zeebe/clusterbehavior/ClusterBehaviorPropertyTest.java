@@ -103,10 +103,11 @@ final class ClusterBehaviorPropertyTest {
 
   @Property
   void shouldMirrorTheComparisonWhenTheSetsAreSwapped(
-      @ForAll("pairs") final Tuple2<Set<Integer>, Set<Integer>> pair) {
+      @ForAll("pairs") final Tuple2<Set<Integer>, Set<Integer>> pair,
+      @ForAll("versionPairs") final Tuple2<SemanticVersion, SemanticVersion> versions) {
     // given
-    final var a = ofOrdinalSet(V1, pair.get1());
-    final var b = ofOrdinalSet(V2, pair.get2());
+    final var a = ofOrdinalSet(versions.get1(), pair.get1());
+    final var b = ofOrdinalSet(versions.get2(), pair.get2());
 
     // when
     final var forward = ClusterBehavior.compare(a, b);
@@ -120,7 +121,9 @@ final class ClusterBehaviorPropertyTest {
           case EQUAL, INCOMPARABLE -> forward;
         };
     assertThat(backward)
-        .as("comparison of %s and %s, swapped", pair.get1(), pair.get2())
+        .as(
+            "comparison of %s %s and %s %s, swapped",
+            versions.get1(), pair.get1(), versions.get2(), pair.get2())
         .isEqualTo(mirrored);
   }
 
@@ -248,13 +251,15 @@ final class ClusterBehaviorPropertyTest {
   }
 
   /**
-   * Two behavior versions out of three (8.12.0, 8.12.1, 8.13.0): the same version in two of three
-   * pairs on average, so that equal sets are often equal in the version too, and otherwise random.
+   * Two behavior versions out of four (unknown, 8.12.0, 8.12.1, 8.13.0): a pair of the same version
+   * in two of three tries, and otherwise a random pair, so that the same version is drawn in about
+   * three of four tries and equal sets are often equal in the version too.
    */
   @Provide
   Arbitrary<Tuple2<SemanticVersion, SemanticVersion>> versionPairs() {
     final Arbitrary<SemanticVersion> version =
         Arbitraries.of(
+            ClusterBehavior.UNKNOWN_VERSION,
             new SemanticVersion(8, 12, 0, null, null),
             new SemanticVersion(8, 12, 1, null, null),
             new SemanticVersion(8, 13, 0, null, null));

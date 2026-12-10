@@ -523,9 +523,54 @@ final class ClusterBehaviorTest {
               .as("same set, only the first version is known")
               .isEqualTo(Comparison.GREATER);
           softly
+              .assertThat(ClusterBehavior.compare(unknown, known))
+              .as("same set, only the second version is known")
+              .isEqualTo(Comparison.LOWER);
+          softly
               .assertThat(ClusterBehavior.compare(unknown, unknown))
               .as("same set, both versions are unknown")
               .isEqualTo(Comparison.EQUAL);
+        });
+  }
+
+  @Test
+  void shouldOrderTheEmptyBehaviorBeforeTheOneOfAFreshCluster() {
+    // given a fresh cluster whose version is known and which has no capability, and the empty
+    // behavior with an unknown version
+    final var fresh = ClusterBehavior.of(V1);
+    final var empty = ClusterBehavior.empty();
+
+    // when, then
+    assertSoftly(
+        softly -> {
+          softly
+              .assertThat(ClusterBehavior.compare(fresh, empty))
+              .as("both have no capability, only the first version is known")
+              .isEqualTo(Comparison.GREATER);
+          softly
+              .assertThat(ClusterBehavior.compare(empty, fresh))
+              .as("both have no capability, only the second version is known")
+              .isEqualTo(Comparison.LOWER);
+        });
+  }
+
+  @Test
+  void shouldNotLetTheVersionBreakAnIncomparableTie() {
+    // given sets that each have a capability the other lacks, with different versions
+    final var newer = behavior(8, 13, 0, 1, 2);
+    final var older = behavior(8, 12, 1, 1, 3);
+
+    // when, then
+    assertSoftly(
+        softly -> {
+          softly
+              .assertThat(ClusterBehavior.compare(newer, older))
+              .as("the first has the newer version")
+              .isEqualTo(Comparison.INCOMPARABLE);
+          softly
+              .assertThat(ClusterBehavior.compare(older, newer))
+              .as("the first has the older version")
+              .isEqualTo(Comparison.INCOMPARABLE);
         });
   }
 

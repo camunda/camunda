@@ -28,9 +28,10 @@ import org.jspecify.annotations.Nullable;
  *       trailing zero words are dropped.
  * </ul>
  *
- * <p>This canonical form means that equal behaviors have identical fields. The other values ({@code
- * lastSupportedCapability}, {@code firstWord}, {@code lastWord}) are derived from these. A cluster
- * behavior keeps ordinals that the {@link CapabilityCatalog} of this binary does not list.
+ * <p>This canonical form means that behaviors with the same set have identical set fields (they can
+ * still differ in the behavior version). The other values ({@code lastSupportedCapability}, {@code
+ * firstWord}, {@code lastWord}) are derived from these. A cluster behavior keeps ordinals that the
+ * {@link CapabilityCatalog} of this binary does not list.
  *
  * <p>The behavior version is a semantic version without pre-release and build metadata (it is only
  * meaningful for a released version). It is never used for gating and is not part of {@link
@@ -236,6 +237,11 @@ public final class ClusterBehavior {
    * patch upgrade that adds no capability, is greater and can replace the older one. The versions
    * are not compared when the sets differ, so a behavior with more capabilities stays greater even
    * if its version is lower (8.13.0 {0, 1} is lower than 8.12.3 {0, 1, 2}).
+   *
+   * <p>Do not use it to check whether a binary supports the enabled capabilities, for example in
+   * the join guard or the self-check of a broker: a binary with a lower behavior version than the
+   * cluster can still support every enabled capability, and must not be refused for that. Use
+   * {@link #isSuperset} for such checks, which ignores the behavior versions.
    *
    * <p>Examples, with each set written as its ordinals and the behavior version in front:
    *
