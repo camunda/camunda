@@ -91,28 +91,25 @@ public class AgentRunExecutionPlanInterpreterES extends AbstractProcessExecution
     }
     final BoolQuery.Builder query = new BoolQuery.Builder().minimumShouldMatch("1");
     agentIdsByTenant.forEach(
-        (tenantId, agentIdLists) ->
-            agentIdLists.forEach(
-                agentIds ->
-                    query.should(
-                        s ->
-                            s.bool(
-                                b ->
-                                    b.must(
-                                            DefinitionQueryUtilES.createTenantIdQuery(
-                                                AgentRunIndex.TENANT_ID,
-                                                Collections.singletonList(tenantId)))
-                                        .must(
-                                            m ->
-                                                m.terms(
-                                                    t ->
-                                                        t.field(AgentRunIndex.AGENT_ID)
-                                                            .terms(
-                                                                tt ->
-                                                                    tt.value(
-                                                                        agentIds.stream()
-                                                                            .map(FieldValue::of)
-                                                                            .toList()))))))));
+        (tenantId, agentIdLists) -> {
+          final Query tenantQuery =
+              DefinitionQueryUtilES.createTenantIdQuery(
+                  AgentRunIndex.TENANT_ID, Collections.singletonList(tenantId));
+          for (final List<String> agentIds : agentIdLists) {
+            final List<FieldValue> agentIdValues = agentIds.stream().map(FieldValue::of).toList();
+            query.should(
+                s ->
+                    s.bool(
+                        b ->
+                            b.must(tenantQuery)
+                                .must(
+                                    m ->
+                                        m.terms(
+                                            t ->
+                                                t.field(AgentRunIndex.AGENT_ID)
+                                                    .terms(tt -> tt.value(agentIdValues))))));
+          }
+        });
     return Query.of(q -> q.bool(query.build()));
   }
 

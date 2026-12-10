@@ -11,6 +11,7 @@ import static io.camunda.optimize.service.db.DatabaseConstants.AGENT_DEFINITION_
 import static io.camunda.optimize.service.db.DatabaseConstants.LIST_FETCH_LIMIT;
 
 import co.elastic.clients.elasticsearch._types.FieldValue;
+import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import co.elastic.clients.elasticsearch.core.SearchResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.optimize.dto.optimize.query.agent.AgentDefinitionDto;
@@ -54,6 +55,24 @@ public class AgentDefinitionReaderES implements AgentDefinitionReader {
     }
     final int scrollTimeoutInSeconds =
         configurationService.getElasticSearchConfiguration().getScrollTimeoutInSeconds();
+    final List<FieldValue> processDefinitionKeys =
+        tenantIdsByProcessDefinitionKey.keySet().stream().map(FieldValue::of).toList();
+    final Query query =
+        Query.of(
+            q ->
+                q.bool(
+                    b ->
+                        b.filter(
+                                f ->
+                                    f.terms(
+                                        t ->
+                                            t.field(AgentDefinitionIndex.PROCESS_DEFINITION_KEY)
+                                                .terms(tt -> tt.value(processDefinitionKeys))))
+                            .filter(
+                                DefinitionQueryUtilES.createTenantIdQuery(
+                                    AgentDefinitionIndex.TENANT_ID,
+                                    AgentDefinitionReader.allTenantIds(
+                                        tenantIdsByProcessDefinitionKey)))));
     final SearchResponse<AgentDefinitionDto> response;
     try {
       response =
@@ -61,32 +80,7 @@ public class AgentDefinitionReaderES implements AgentDefinitionReader {
               OptimizeSearchRequestBuilderES.of(
                   s ->
                       s.optimizeIndex(esClient, AGENT_DEFINITION_INDEX_NAME)
-                          .query(
-                              q ->
-                                  q.bool(
-                                      b ->
-                                          b.filter(
-                                                  f ->
-                                                      f.terms(
-                                                          t ->
-                                                              t.field(
-                                                                      AgentDefinitionIndex
-                                                                          .PROCESS_DEFINITION_KEY)
-                                                                  .terms(
-                                                                      tt ->
-                                                                          tt.value(
-                                                                              tenantIdsByProcessDefinitionKey
-                                                                                  .keySet()
-                                                                                  .stream()
-                                                                                  .map(
-                                                                                      FieldValue
-                                                                                          ::of)
-                                                                                  .toList()))))
-                                              .filter(
-                                                  DefinitionQueryUtilES.createTenantIdQuery(
-                                                      AgentDefinitionIndex.TENANT_ID,
-                                                      AgentDefinitionReader.allTenantIds(
-                                                          tenantIdsByProcessDefinitionKey)))))
+                          .query(query)
                           .size(LIST_FETCH_LIMIT)
                           .scroll(ss -> ss.time(scrollTimeoutInSeconds + "s"))),
               AgentDefinitionDto.class);
