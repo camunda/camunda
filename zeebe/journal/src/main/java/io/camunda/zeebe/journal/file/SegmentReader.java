@@ -14,8 +14,6 @@ import io.camunda.zeebe.journal.record.SBESerializer;
 import java.nio.ByteBuffer;
 import java.util.Iterator;
 import java.util.NoSuchElementException;
-import java.util.function.IntConsumer;
-import org.jspecify.annotations.Nullable;
 
 /** Log segment reader. */
 final class SegmentReader implements Iterator<JournalRecord> {
@@ -41,8 +39,15 @@ final class SegmentReader implements Iterator<JournalRecord> {
     return buffer.position() - descriptorLength;
   }
 
-  void setReadPacer(final int chunkSizeBytes, final @Nullable IntConsumer beforeChunkRead) {
-    recordReader.setReadPacer(chunkSizeBytes, beforeChunkRead);
+  /**
+   * Returns the payload length of the next record, reading only its metadata, or 0 if there is no
+   * next record.
+   */
+  int peekNextPayloadLength() {
+    if (!hasNext()) {
+      return 0;
+    }
+    return recordReader.peekPayloadLength(buffer, buffer.position() + FrameUtil.getLength());
   }
 
   @Override
