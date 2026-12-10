@@ -58,9 +58,13 @@ import io.camunda.zeebe.journal.JournalRecord;
 import io.camunda.zeebe.protocol.ZbColumnFamilies;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import io.camunda.zeebe.scheduler.ActorScheduler;
+import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
+import io.camunda.zeebe.snapshots.PersistedSnapshot;
+import io.camunda.zeebe.snapshots.PersistedSnapshotListener;
 import io.camunda.zeebe.snapshots.PersistedSnapshotStore;
+import io.camunda.zeebe.snapshots.SnapshotReservation;
 import io.micrometer.core.instrument.Meter;
 import io.micrometer.core.instrument.MockClock;
 import io.micrometer.core.instrument.Timer;
@@ -82,6 +86,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.stream.LongStream;
 import org.agrona.DirectBuffer;
@@ -434,6 +439,68 @@ final class LogUploadPartitionTransitionStepTest {
   }
 
   @Test
+  void shouldCloseStartedUploadersBeforeFailingWhenSnapshotListenerRegistrationFails() {
+    // given - the snapshot uploader still awaits a reservation when registration fails
+    final var pendingReservation = new CompletableActorFuture<SnapshotReservation>();
+    final var snapshotStore =
+        snapshotStoreFailingRegistration(
+            pendingReservation,
+            () ->
+                CompletableActorFuture.completedExceptionally(
+                    new IllegalStateException("snapshot store closed")));
+    context.setBackupStore(layeringBackupStore(mock(ObjectStore.class)));
+    context.getBrokerCfg().getData().getBackup().setLogUploadInterval(Duration.ofSeconds(10));
+    context.setPersistedSnapshotStore(snapshotStore);
+
+    // when
+    final var installed = step.transitionTo(context, 1L, Role.LEADER);
+
+    // then - the installation only fails once the snapshot uploader closed
+    verify(snapshotStore, timeout(5_000)).addSnapshotListener(any());
+    assertThat(context.getSnapshotUploader()).isNull();
+    assertThat(installed.isDone()).isFalse();
+
+    // when
+    pendingReservation.completeExceptionally(new IllegalStateException("snapshot deleted"));
+
+    // then
+    assertThatThrownBy(installed::join).hasMessageContaining("snapshot store closed");
+    assertThat(logUploaderMeters()).isEmpty();
+    assertThat(snapshotUploaderMeters()).isEmpty();
+  }
+
+  @Test
+  void shouldCloseStartedUploadersBeforeFailingWhenSnapshotListenerRegistrationThrows() {
+    // given - the snapshot uploader still awaits a reservation when registration throws
+    final var pendingReservation = new CompletableActorFuture<SnapshotReservation>();
+    final var snapshotStore =
+        snapshotStoreFailingRegistration(
+            pendingReservation,
+            () -> {
+              throw new IllegalStateException("snapshot store rejected listener");
+            });
+    context.setBackupStore(layeringBackupStore(mock(ObjectStore.class)));
+    context.getBrokerCfg().getData().getBackup().setLogUploadInterval(Duration.ofSeconds(10));
+    context.setPersistedSnapshotStore(snapshotStore);
+
+    // when
+    final var installed = step.transitionTo(context, 1L, Role.LEADER);
+
+    // then
+    verify(snapshotStore, timeout(5_000)).addSnapshotListener(any());
+    assertThat(context.getLogUploadService()).isNull();
+    assertThat(installed.isDone()).isFalse();
+
+    // when
+    pendingReservation.completeExceptionally(new IllegalStateException("snapshot deleted"));
+
+    // then
+    assertThatThrownBy(installed::join).hasMessageContaining("snapshot store rejected listener");
+    assertThat(logUploaderMeters()).isEmpty();
+    assertThat(snapshotUploaderMeters()).isEmpty();
+  }
+
+  @Test
   void shouldInstallAndRemoveSnapshotUploaderListenerAcrossLeaderLifecycle() {
     // given
     final var snapshotStore = mock(PersistedSnapshotStore.class);
@@ -782,6 +849,25 @@ final class LogUploadPartitionTransitionStepTest {
 
     // then - its retained checkpoint can supersede the gap
     assertThat(initialStart.get()).isEqualTo(new InitialUploadStart(50L, 52L));
+  }
+
+  /**
+   * A snapshot store whose listener registration first hands the uploader a snapshot whose
+   * reservation is still pending, and then returns or throws whatever {@code registration} does.
+   */
+  private static PersistedSnapshotStore snapshotStoreFailingRegistration(
+      final CompletableActorFuture<SnapshotReservation> pendingReservation,
+      final Supplier<ActorFuture<Boolean>> registration) {
+    final var snapshot = mock(PersistedSnapshot.class);
+    when(snapshot.reserve()).thenReturn(pendingReservation);
+    final var snapshotStore = mock(PersistedSnapshotStore.class);
+    when(snapshotStore.addSnapshotListener(any()))
+        .thenAnswer(
+            call -> {
+              call.<PersistedSnapshotListener>getArgument(0).onNewSnapshot(snapshot);
+              return registration.get();
+            });
+    return snapshotStore;
   }
 
   private static BackupStore layeringBackupStore(final ObjectStore rawObjectStore) {

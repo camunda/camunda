@@ -249,21 +249,13 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
                       snapshotStore.addSnapshotListener(snapshotUploader),
                       "addSnapshotListener returned null future");
             } catch (final Throwable t) {
-              context.setLogUploadService(null);
-              context.setSnapshotUploader(null);
-              snapshotUploader.closeAsync();
-              service.closeAsync();
-              installed.completeExceptionally(t);
+              closeThenFail(context, service, snapshotUploader, installed, t);
               return;
             }
             registered.onComplete(
                 (added, listenerErr) -> {
                   if (listenerErr != null) {
-                    context.setLogUploadService(null);
-                    context.setSnapshotUploader(null);
-                    snapshotUploader.closeAsync();
-                    service.closeAsync();
-                    installed.completeExceptionally(listenerErr);
+                    closeThenFail(context, service, snapshotUploader, installed, listenerErr);
                   } else {
                     snapshotStore.getLatestSnapshot().ifPresent(snapshotUploader::onNewSnapshot);
                     installed.complete(null);
@@ -276,6 +268,32 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
           }
         });
     return installed;
+  }
+
+  /**
+   * Fails the installation only once the already started uploaders closed, so neither keeps
+   * uploading into the teardown that follows a failed transition.
+   */
+  private static void closeThenFail(
+      final PartitionTransitionContext context,
+      final LogUploadService service,
+      final SnapshotUploader snapshotUploader,
+      final ActorFuture<Void> installed,
+      final Throwable error) {
+    context.setLogUploadService(null);
+    context.setSnapshotUploader(null);
+    final var concurrencyControl = context.getConcurrencyControl();
+    final CompletableFuture<Void> snapshotUploaderClosed = snapshotUploader.closeAsync();
+    // Explicit executor: this may run on the closing service's own actor, which would drop a
+    // callback bound to it.
+    service
+        .closeAsync()
+        .onComplete(
+            (ignored, serviceError) ->
+                snapshotUploaderClosed.whenCompleteAsync(
+                    (ignoredSnapshot, snapshotError) -> installed.completeExceptionally(error),
+                    concurrencyControl),
+            concurrencyControl);
   }
 
   @Override
