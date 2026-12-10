@@ -11,6 +11,7 @@ import static java.nio.file.StandardOpenOption.CREATE_NEW;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
 
+import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.scheduler.testing.ActorSchedulerRule;
 import io.camunda.zeebe.snapshots.SnapshotCopyUtil;
 import io.camunda.zeebe.snapshots.SnapshotException.SnapshotNotFoundException;
@@ -96,6 +97,34 @@ public class FileBasedSnapshotStoreTest {
 
     // then
     assertThat(snapshotsDir).doesNotExist();
+  }
+
+  @Test
+  public void shouldContinueRunningWhenCpuBudgetIsExhausted() throws Exception {
+    // given - Raft's thread blocks on snapshot store calls while receiving a snapshot, so the
+    // store must keep running even when the tenant's CPU budget is exhausted
+    final var exhaustedRoot = temporaryFolder.newFolder("exhausted-snapshots").toPath();
+    try (final var exhaustedScheduler = ActorScheduler.newActorScheduler().build()) {
+      exhaustedScheduler.start();
+      exhaustedScheduler.cpuBudgetGate().setExhausted(true);
+      final var store =
+          new FileBasedSnapshotStore(
+              0,
+              PARTITION_ID,
+              exhaustedRoot,
+              snapshotPath -> SnapshotFilesInfo.none(),
+              meterRegistry);
+      assertThat(exhaustedScheduler.submitActor(store)).succeedsWithin(Duration.ofSeconds(5));
+
+      // when
+      final var received = store.newReceivedSnapshot("1-1-1-1-1");
+      assertThat(received).succeedsWithin(Duration.ofSeconds(5));
+      final var aborted = received.join().abort();
+
+      // then
+      assertThat(aborted).succeedsWithin(Duration.ofSeconds(5));
+      assertThat(store.closeAsync()).succeedsWithin(Duration.ofSeconds(5));
+    }
   }
 
   @Test
