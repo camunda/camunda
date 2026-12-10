@@ -20,6 +20,7 @@ import io.camunda.zeebe.util.buffer.BufferReader;
 import io.camunda.zeebe.util.buffer.BufferWriter;
 import java.util.function.Supplier;
 import org.agrona.DirectBuffer;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 
 /**
@@ -68,10 +69,15 @@ public abstract class AsyncApiRequestHandler<R extends RequestReader, W extends 
       W responseWriter,
       ErrorResponseWriter errorWriter);
 
-  /** Returns true if the request can proceed to decoding; populates the error otherwise. */
-  protected boolean checkRequestAdmission(
+  /**
+   * Optionally rejects a request before decoding it.
+   *
+   * @return the populated {@code errorWriter} to send a rejection immediately, or {@code null} to
+   *     proceed to decoding
+   */
+  protected @Nullable ErrorResponseWriter rejectBeforeDecoding(
       final int partitionId, final ErrorResponseWriter errorWriter) {
-    return true;
+    return null;
   }
 
   @Override
@@ -95,8 +101,9 @@ public abstract class AsyncApiRequestHandler<R extends RequestReader, W extends 
     final var errorResponseWriter = errorResponseWriterSupplier.get();
     errorResponseWriter.reset();
 
-    if (!checkRequestAdmission(partitionId, errorResponseWriter)) {
-      errorResponseWriter.tryWriteResponse(serverOutput, partitionId, requestId);
+    final var rejection = rejectBeforeDecoding(partitionId, errorResponseWriter);
+    if (rejection != null) {
+      rejection.tryWriteResponse(serverOutput, partitionId, requestId);
       return;
     }
 

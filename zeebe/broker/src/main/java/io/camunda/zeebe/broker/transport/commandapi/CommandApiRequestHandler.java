@@ -24,6 +24,7 @@ import io.camunda.zeebe.protocol.record.intent.Intent;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.util.Either;
+import java.util.Objects;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -51,13 +52,21 @@ final class CommandApiRequestHandler
   }
 
   @Override
-  protected boolean checkRequestAdmission(
+  protected @Nullable ErrorResponseWriter rejectBeforeDecoding(
       final int partitionId, final ErrorResponseWriter errorWriter) {
-    if (!actor.isCpuBudgetExhausted()) {
-      return true;
+    if (!isDiskSpaceAvailable) {
+      return errorWriter.outOfDiskSpace(partitionId);
     }
-    getWritableStream(partitionId, errorWriter, true);
-    return false;
+    if (leadingStream == null || frozenForTransfer) {
+      // the gateway retries a leader mismatch against the next leader; other errors reach the
+      // client
+      return errorWriter.partitionLeaderMismatch(partitionId);
+    }
+    if (actor.isCpuBudgetExhausted()) {
+      return errorWriter.resourceExhausted(
+          "CPU budget exhausted for partition '%d'.".formatted(partitionId));
+    }
+    return null;
   }
 
   @Override
@@ -100,17 +109,13 @@ final class CommandApiRequestHandler
       final CommandApiResponseWriter responseWriter,
       final ErrorResponseWriter errorWriter) {
 
-    final var logStreamWriter =
-        getWritableStream(partitionId, errorWriter, actor.isCpuBudgetExhausted());
-    if (logStreamWriter == null) {
-      return Either.left(errorWriter);
-    }
-
     if (processingPaused) {
       return Either.left(
           errorWriter.partitionUnavailable(
               String.format("Processing paused for partition '%s'", partitionId)));
     }
+
+    final var logStreamWriter = Objects.requireNonNull(leadingStream);
 
     final var command = reader.getMessageDecoder();
 
@@ -143,28 +148,6 @@ final class CommandApiRequestHandler
       LOG.error(errorMessage);
       return Either.left(errorWriter.internalError(errorMessage));
     }
-  }
-
-  private @Nullable LogStreamWriter getWritableStream(
-      final int partitionId, final ErrorResponseWriter errorWriter, final boolean budgetExhausted) {
-    if (!isDiskSpaceAvailable) {
-      errorWriter.outOfDiskSpace(partitionId);
-      return null;
-    }
-
-    final var logStreamWriter = leadingStream;
-    // the gateway retries a leader mismatch against the next leader; other errors reach the client
-    if (logStreamWriter == null || frozenForTransfer) {
-      errorWriter.partitionLeaderMismatch(partitionId);
-      return null;
-    }
-
-    if (budgetExhausted) {
-      errorWriter.resourceExhausted(
-          "CPU budget exhausted for partition '%d'.".formatted(partitionId));
-      return null;
-    }
-    return logStreamWriter;
   }
 
   private Either<ErrorResponseWriter, Boolean> writeCommand(
