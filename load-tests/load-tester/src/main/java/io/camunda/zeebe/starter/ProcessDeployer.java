@@ -104,9 +104,9 @@ public class ProcessDeployer {
   }
 
   /**
-   * Adds the resource from the classpath, or else from the file system, like {@link
-   * io.camunda.zeebe.util.PayloadReader} reads payloads. A generic image can then deploy models
-   * from a mounted folder, for example {@code /models/my-process.bpmn}.
+   * Falls back to the file system, so that the generic image can deploy custom models from a
+   * mounted folder. A custom image is then not necessary. The classpath comes first, so that the
+   * built-in models do not change. {@link io.camunda.zeebe.util.PayloadReader} does the same.
    */
   private static DeployResourceCommandStep2 addResource(
       final DeployResourceCommandStep1 command, final String path) {

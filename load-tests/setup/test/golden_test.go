@@ -427,10 +427,9 @@ func TestShouldFailToRenderWithoutTopologyZone(t *testing.T) {
 	}
 }
 
-// TestShouldMountCustomModelsIfTheModelsFolderHasFiles checks that the models in
-// charts/load-test-setup/models go into the load-test-models ConfigMap, and that the Makefile
-// mounts it at /models in the starter and the workers. Without models, nothing changes. Only main
-// is checked, because only the main starter image deploys models from a file path.
+// TestShouldMountCustomModelsIfTheModelsFolderHasFiles makes sure that custom models get to the
+// starter and the workers, and that load tests without custom models do not change. The test
+// covers only main, because only the main starter image deploys models from a file path.
 func TestShouldMountCustomModelsIfTheModelsFolderHasFiles(t *testing.T) {
 	const version = "main"
 	mountFlags := []string{
