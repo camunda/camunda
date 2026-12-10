@@ -396,7 +396,7 @@ func TestShouldSetADeadlineOnTheNamespaceAtCreation(t *testing.T) {
 			writeStub(t, stubs, "kubectl", `echo "kubectl $*" >> "$STUB_LOG"
 case "$1" in
   get) exit 1 ;;
-  apply) cat >> "$STUB_LOG" ;;
+  create) cat >> "$STUB_LOG" ;;
 esac`)
 			writeStub(t, stubs, "helm", `echo "helm $*" >> "$STUB_LOG"; exit 1`)
 
@@ -413,7 +413,7 @@ esac`)
 			install := strings.Index(string(calls), "helm upgrade load-test-setup")
 			require.NotEqual(t, -1, install, "expected an install step:\n%s", calls)
 			beforeInstall := string(calls[:install])
-			require.Contains(t, beforeInstall, "kubectl apply -f -")
+			require.Contains(t, beforeInstall, "kubectl create -f -")
 			require.Contains(t, beforeInstall, "name: "+ns.Name)
 			require.Contains(t, beforeInstall, `deadline-date: "`+time.Now().Format("2006-01-02")+`"`)
 		})

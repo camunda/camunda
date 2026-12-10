@@ -393,7 +393,7 @@ export create_namespace_body
 create-namespace:
 	@echo "Making sure the namespace $(namespace) exists..."
 	@# Sleep a bit to let Kubernetes finish the creation of the namespace and make it fully consistent for read and write operations.
-	@kubectl get namespace "$(namespace)" > /dev/null 2>&1 || (echo "$$create_namespace_body" | kubectl apply -f - && sleep 1)
+	@kubectl get namespace "$(namespace)" > /dev/null 2>&1 || (echo "$$create_namespace_body" | kubectl create -f - && sleep 1)
 
 ifneq ($(install_storage_target),)
 # Install secondary storage based on configuration
