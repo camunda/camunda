@@ -11,7 +11,6 @@ import type {VariableHistoryItem} from '@camunda/camunda-api-zod-schemas/8.11';
 import {HttpResponse, http} from 'msw';
 import {z} from 'zod';
 import {test, expect} from '#/pw-modules/test-extend';
-import {expectAfterRetries} from '#/pw-modules/expect-after-retries';
 import {createDocumentReference} from '#/shared-test-modules/api-mocks/documents';
 import {createElementInstance} from '#/shared-test-modules/api-mocks/element-instances';
 import {createProcessInstance} from '#/shared-test-modules/api-mocks/process-instances';
@@ -195,8 +194,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 
 		historyTest(
 			'should preserve filters and trigger focus after applying and removing an element filter from history',
-			async ({network, openVariables, page}) => {
-				await page.clock.install();
+			async ({expectAfterRetries, network, openVariables, page}) => {
 				const document = {...variable, value: JSON.stringify(createDocumentReference())};
 				let selectedFilterRequestCount = 0;
 				network.use(
@@ -249,7 +247,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 				await history.click();
 				await page.getByRole('button', {name: 'review-task'}).click();
 				await page.getByRole('button', {name: 'Show only changes at review-task'}).click();
-				await expectAfterRetries(page, page.getByRole('button', {name: 'Try again'}));
+				await expectAfterRetries(page.getByRole('button', {name: 'Try again'}));
 				await page.getByRole('button', {name: 'Try again'}).click();
 				const removeFilter = page.getByRole('button', {name: /Remove filter:/});
 				await expect(removeFilter).toBeVisible();
@@ -330,8 +328,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 
 		historyTest(
 			'should retain the visible order and keyboard focus when sorting fails',
-			async ({network, openHistory, page}) => {
-				await page.clock.install();
+			async ({expectAfterRetries, network, openHistory, page}) => {
 				await openHistory();
 				const table = page.getByRole('table', {name: 'Changes of order'});
 				const firstChange = table.getByRole('row').nth(1);
@@ -340,7 +337,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 				const sort = table.getByRole('button', {name: 'Sort by time, currently latest first'});
 				await sort.click();
 
-				await expectAfterRetries(page, page.getByText("Couldn't sort the changes. Showing the previous order."));
+				await expectAfterRetries(page.getByText("Couldn't sort the changes. Showing the previous order."));
 				await expect(sort).toBeFocused();
 				await expect(firstChange).toContainText('Variables set');
 				network.use(historyPage([created, updated]));
@@ -353,7 +350,7 @@ for (const [view, documentsRole, selectedAttribute] of [
 
 		historyTest(
 			'should resolve the predecessor from the next page boundary after a terminal sort failure',
-			async ({network, openHistory, page}) => {
+			async ({expectAfterRetries, network, openHistory, page}) => {
 				await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
 				const oldest: VariableHistoryItem = {
 					...updated,
@@ -398,16 +395,15 @@ for (const [view, documentsRole, selectedAttribute] of [
 					historyPage(initialPage, 51, 'cursor-15'),
 					oldFullValue({successResponse: HttpResponse.json({...oldest, value: '{"amount":9007199254740992}'})}),
 				);
-				await page.clock.install();
 				await openHistory();
 				await expect(page.getByText('50 of 51 changes')).toBeVisible();
 				const table = page.getByRole('table', {name: 'Changes of order'});
 				network.use(boundaryLookupFailure);
 				await table.getByRole('button', {name: 'Sort by time, currently latest first'}).click();
-				await expectAfterRetries(page, page.getByText("Couldn't sort the changes. Showing the previous order."));
+				await expectAfterRetries(page.getByText("Couldn't sort the changes. Showing the previous order."));
 				const newestRow = table.getByRole('row').filter({hasText: '{"amount":9007199254740993}'}).first();
 				await newestRow.getByRole('button', {name: 'Expand change'}).click();
-				await expectAfterRetries(page, table.getByText("Couldn't load this change"));
+				await expectAfterRetries(table.getByText("Couldn't load this change"));
 				network.use(boundaryLookupSuccess);
 				await table
 					.getByRole('row')
