@@ -89,10 +89,8 @@ spec:
               mountPath: /scripts
             - name: k6-data
               mountPath: /data
-      {{- if $root.Values.topologyZone }}
       nodeSelector:
         topology.kubernetes.io/zone: "{{ $root.Values.topologyZone }}"
-      {{- end }}
       volumes:
         - name: k6-scripts
           configMap:

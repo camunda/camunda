@@ -33,12 +33,8 @@ spec:
 
   affinity:
     nodeSelector:
-      {{- if .Values.topologyZone }}
       topology.kubernetes.io/zone: "{{ .Values.topologyZone }}"
-      {{- end }}
-      {{- with .Values.keycloak.postgresql.nodeSelector }}
-      {{- toYaml . | nindent 6 }}
-      {{- end }}
+      {{- toYaml .Values.keycloak.postgresql.nodeSelector | nindent 6 }}
 
     tolerations:
       {{- toYaml .Values.keycloak.postgresql.tolerations | nindent 6 }}
