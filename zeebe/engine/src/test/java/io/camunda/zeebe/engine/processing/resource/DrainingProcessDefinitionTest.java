@@ -616,10 +616,9 @@ public class DrainingProcessDefinitionTest {
   }
 
   @Test
-  public void shouldRejectActivateElementCommandForDrainingDefinition() {
+  public void shouldActivateAcceptedInstanceOfDrainingDefinition() {
     // given - a draining definition and a raw ACTIVATE_ELEMENT command for a fresh root process
-    // instance, mimicking a follow-up command that outlived the DRAINING mark. This bypasses the
-    // EventHandle guard to exercise the defensive ProcessInstanceStateTransitionGuard directly.
+    // instance, mimicking the follow-up command of a creation accepted before the DRAINING mark
     final var processId = helper.getBpmnProcessId();
     final var metadata = deploy(processId, null);
     injectDraining(metadata);
@@ -641,19 +640,14 @@ public class DrainingProcessDefinitionTest {
             .key(processInstanceKey)
             .processInstance(ProcessInstanceIntent.ACTIVATE_ELEMENT, record));
 
-    // then - the command is rejected and no instance is activated
-    final var rejection =
-        RecordingExporter.processInstanceRecords()
-            .withIntent(ProcessInstanceIntent.ACTIVATE_ELEMENT)
-            .onlyCommandRejections()
-            .withProcessDefinitionKey(metadata.getProcessDefinitionKey())
-            .getFirst();
-    assertThat(rejection)
-        .hasRejectionType(RejectionType.INVALID_STATE)
-        .hasRejectionReason(
-            ProcessInstanceCreationHelper.ERROR_MESSAGE_PROCESS_IS_DRAINING.formatted(
-                processId, metadata.getVersion(), metadata.getProcessDefinitionKey()));
-    assertNoInstanceSpawned(metadata.getProcessDefinitionKey());
+    // then - the accepted instance is activated
+    assertThat(
+            RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATED)
+                .withProcessInstanceKey(processInstanceKey)
+                .withElementType(BpmnElementType.PROCESS)
+                .exists())
+        .describedAs("an instance accepted before the drain started is activated")
+        .isTrue();
   }
 
   @Test
