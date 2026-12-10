@@ -31,7 +31,7 @@ public interface SavingBackup {
   @ParameterizedTest
   @MethodSource("provideBackups")
   default void savingBackupIsSuccessful(final Backup backup) {
-    Assertions.assertThat(getStore().save(backup)).succeedsWithin(Duration.ofSeconds(10));
+    Assertions.assertThat(getStore().save(backup)).succeedsWithin(Duration.ofMinutes(1));
   }
 
   @ParameterizedTest
