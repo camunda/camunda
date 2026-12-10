@@ -426,20 +426,10 @@ public final class StreamingBackupCoordinator {
       return newestArchived.get();
     }
 
-    // Without a qualifying archived snapshot, a log uploaded continuously from index 1 is a
-    // complete
-    // restore source on its own, so no local snapshot needs to be uploaded.
-    if (segmentTail.coversFrom(1L)) {
-      LOG.debug(
-          "No archived snapshot precedes checkpoint position {} on partition {}; uploaded log covers [1, {}]",
-          checkpointPosition,
-          partitionId,
-          requiredIndex);
-      return null;
-    }
-
     // Fallback: check local PersistedSnapshotStore and upload the newest qualifying snapshot whose
-    // tail is covered. Concurrent uploads of the same snapshot coalesce inside SnapshotArchive.
+    // tail is covered, even if the uploaded log covers it from index 1: a partition created by
+    // scaling up starts from a bootstrap snapshot whose state the log does not hold. Concurrent
+    // uploads of the same snapshot coalesce inside SnapshotArchive.
     final Set<PersistedSnapshot> localSnapshots =
         awaitActorFuture(snapshotStore.getAvailableSnapshots());
     final List<PersistedSnapshot> qualifyingLocals =
@@ -483,6 +473,8 @@ public final class StreamingBackupCoordinator {
       }
     }
 
+    // Without any qualifying snapshot, only a log uploaded continuously from index 1 makes the
+    // backup restorable, which the caller verifies.
     return null;
   }
 

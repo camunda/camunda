@@ -1023,25 +1023,24 @@ final class StreamingBackupCoordinatorTest {
   }
 
   @Test
-  void shouldSkipLocalSnapshotUploadWhenUploadedLogCoversFromIndexOne() throws Exception {
-    // given - no archived snapshot, but the uploaded log is complete from index 1
+  void shouldUploadLocalBootstrapSnapshotAlthoughUploadedLogCoversFromIndexOne() throws Exception {
+    // given - a partition created by scaling up starts from a bootstrap snapshot at index 0 whose
+    // state its log never held, and the background uploader has not archived it yet
     final var store = new InMemoryObjectStore();
     final var archive = new SnapshotArchive(store, InstantSource.fixed(T0));
     store.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
     putApplicationSegment(store, 1L, 100L, 1L);
+    final var bootstrap = createSnapshot("0-0-0-0-0", 0L, 0L, 0L, 0L, 0L);
     final var snapshotStore = mock(PersistedSnapshotStore.class);
+    when(snapshotStore.getAvailableSnapshots())
+        .thenReturn(CompletableActorFuture.completed(Set.of(bootstrap)));
     final var coordinator =
-        new StreamingBackupCoordinator(
-            PARTITION_ID,
+        coordinator(
             store,
             archive,
             snapshotStore,
-            HISTORY,
-            new StubUploadProgress(UploadedPosition.of(HISTORY_ID.toString(), 100L, 100L, true)),
-            () -> 90L,
-            target -> CompletableActorFuture.completed(new LogUploader.UploadResult.UpToDate(100L)),
-            null,
-            Runnable::run);
+            UploadedPosition.of(HISTORY_ID.toString(), 100L, 100L, true),
+            90L);
 
     // when
     final PreparedBackup prepared =
@@ -1049,10 +1048,10 @@ final class StreamingBackupCoordinatorTest {
             .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 1L), descriptor(-1L, 80L))
             .join();
 
-    // then - restorable from index 1 without uploading a local snapshot
-    verifyNoInteractions(snapshotStore);
-    assertThat(archive.listComplete(LOG_ID)).isEmpty();
-    assertThat(prepared.backup().descriptor().snapshotId()).isEmpty();
+    // then - the bootstrap state is part of the backup instead of being lost on restore
+    assertThat(prepared.backup().descriptor().snapshotId()).contains("0-0-0-0-0");
+    assertThat(archive.getManifest(LOG_ID, "0-0-0-0-0")).isPresent();
+    assertThat(bootstrap.activeReservations()).isZero();
     assertThat(prepared.firstLogPosition()).isEqualTo(1L);
   }
 
