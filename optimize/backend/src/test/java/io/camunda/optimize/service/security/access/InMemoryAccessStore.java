@@ -56,6 +56,16 @@ final class InMemoryAccessStore {
     }
 
     @Override
+    public boolean insertIfAbsent(final RoleDto role) {
+      if (roles.containsKey(role.roleId())) {
+        return false;
+      }
+      members.remove(role.roleId());
+      roles.put(role.roleId(), role);
+      return true;
+    }
+
+    @Override
     public void delete(final String roleId) {
       roles.remove(roleId);
       members.remove(roleId);

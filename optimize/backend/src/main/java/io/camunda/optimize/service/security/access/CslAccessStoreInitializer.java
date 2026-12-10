@@ -175,7 +175,7 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
   }
 
   private void initializeRole(final ConfiguredRole role) {
-    insertRoleIfMissing(new RoleDto(role.roleId(), role.name(), role.description()));
+    roleRepository.insertIfAbsent(new RoleDto(role.roleId(), role.name(), role.description()));
     addMembers(role.roleId(), EntityType.USER, role.users());
     addMembers(role.roleId(), EntityType.CLIENT, role.clients());
     addMembers(role.roleId(), EntityType.GROUP, role.groups());
@@ -183,7 +183,7 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
   }
 
   private void initializeAdminRole(final Map<String, Collection<String>> membersByKind) {
-    insertRoleIfMissing(new RoleDto(ADMIN_ROLE_ID, "Admin", null));
+    roleRepository.insertIfAbsent(new RoleDto(ADMIN_ROLE_ID, "Admin", null));
     membersByKind.forEach(
         (kind, memberIds) -> addMembers(ADMIN_ROLE_ID, adminMemberType(kind), memberIds));
     for (final String component : List.of(OPTIMIZE_COMPONENT, OPTIMIZE_ADMIN_COMPONENT)) {
@@ -194,16 +194,6 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
               AuthorizationResourceType.COMPONENT,
               component,
               Set.of(PermissionType.ACCESS)));
-    }
-  }
-
-  /**
-   * Stays check-then-write, unlike mapping rules and grants: creating a role first clears members
-   * left behind under its id, which must not run against a role another instance just created.
-   */
-  private void insertRoleIfMissing(final RoleDto role) {
-    if (roleRepository.get(role.roleId()).isEmpty()) {
-      roleRepository.upsert(role);
     }
   }
 
