@@ -53,8 +53,11 @@ final class CommandApiRequestHandler
   @Override
   protected boolean checkRequestAdmission(
       final int partitionId, final ErrorResponseWriter errorWriter) {
-    return !actor.isCpuBudgetExhausted()
-        || getWritableStream(partitionId, errorWriter, true) != null;
+    if (!actor.isCpuBudgetExhausted()) {
+      return true;
+    }
+    getWritableStream(partitionId, errorWriter, true);
+    return false;
   }
 
   @Override

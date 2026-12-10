@@ -235,6 +235,7 @@ final class PhysicalTenantPartitionManagerIT {
               @Override
               protected void onActorStarted() {
                 exhausted.complete(actor.isCpuBudgetExhausted());
+                actor.close();
               }
             });
     return exhausted;

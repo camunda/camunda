@@ -10,6 +10,7 @@ package io.camunda.zeebe.scheduler;
 import com.google.errorprone.annotations.concurrent.GuardedBy;
 import java.util.ArrayList;
 import java.util.List;
+import org.jspecify.annotations.NullMarked;
 
 /**
  * Pauses the actors of one {@link ActorScheduler} while its CPU budget is exhausted, except those
@@ -21,6 +22,7 @@ import java.util.List;
  * worker of their thread groups, so that workers which received no task can steal one instead of
  * idling until their next park timeout. Without a CPU sampler, the gate stays open.
  */
+@NullMarked
 public final class CpuBudgetGate {
 
   private volatile State state = State.OPEN;

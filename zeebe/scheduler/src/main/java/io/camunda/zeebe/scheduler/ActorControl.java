@@ -357,8 +357,8 @@ public class ActorControl implements ConcurrencyControl {
   }
 
   /**
-   * Returns whether the CPU budget of the scheduler running the calling thread is exhausted. Must
-   * be called from an actor thread; any other thread sees no budget and gets {@code false}.
+   * Returns whether the CPU budget of the scheduler running the calling thread is exhausted, or
+   * {@code false} if called from a non-actor thread.
    */
   public boolean isCpuBudgetExhausted() {
     final var thread = ActorThread.current();
