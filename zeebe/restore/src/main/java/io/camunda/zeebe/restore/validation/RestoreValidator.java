@@ -89,9 +89,9 @@ public final class RestoreValidator
   private final int partitionCount;
   private final InstantSource clock;
   // Bounds the backup store lookups that reading the uploaded logs awaits, across all requests. A
-  // probe interrupted at the deadline cancels its lookup, which frees its permit and stops a
-  // lookup the store has not started yet, but not one GCS or Azure already runs on a thread of its
-  // own.
+  // lookup holds its permit until the store completes it, even after the probe awaiting it was
+  // interrupted at the deadline: cancelling the future would not stop the I/O GCS or Azure already
+  // run on a thread of their own, so the permit has to outlive the probe.
   private final Semaphore tailLookupPermits = new Semaphore(TAIL_PROBE_CONCURRENCY);
 
   public RestoreValidator(
@@ -586,8 +586,9 @@ public final class RestoreValidator
 
   /**
    * Issues a backup store lookup for a tail probe once one of {@link #tailLookupPermits} is free,
-   * which the lookup holds until it completes, and waits for its result. If the probe is
-   * interrupted, as at the deadline, it cancels the lookup.
+   * which the lookup holds until the store completes it, and waits for its result. If the probe is
+   * interrupted, as at the deadline, it stops waiting, but the lookup keeps its permit until it
+   * completes.
    */
   private <T> T awaitTailLookup(final Supplier<CompletableFuture<T>> lookup)
       throws InterruptedException, ExecutionException {
@@ -600,12 +601,7 @@ public final class RestoreValidator
       tailLookupPermits.release();
       throw e;
     }
-    try {
-      return pending.get();
-    } catch (final InterruptedException e) {
-      pending.cancel(true);
-      throw e;
-    }
+    return pending.get();
   }
 
   private Optional<UploadedLogTail> awaitProbe(final Future<Optional<UploadedLogTail>> probe)
