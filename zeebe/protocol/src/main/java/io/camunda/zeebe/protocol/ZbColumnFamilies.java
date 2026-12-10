@@ -510,7 +510,19 @@ public enum ZbColumnFamilies implements EnumValue, ScopedColumnFamily {
    * distributionKey -> referenceId: the distributions as in {@link
    * #COMMAND_DISTRIBUTION_BY_REFERENCE_ID}, by distribution. Removed with it.
    */
-  COMMAND_DISTRIBUTION_REFERENCE_BY_DISTRIBUTION_KEY(184, PARTITION_LOCAL);
+  COMMAND_DISTRIBUTION_REFERENCE_BY_DISTRIBUTION_KEY(184, PARTITION_LOCAL),
+
+  /**
+   * [storageOrdinal] -> persisted storage ordinal: the storage ordinal with its lifecycle data.
+   * Only partition 1 writes it.
+   */
+  STORAGE_ORDINAL_MANAGEMENT_STATE(185, PARTITION_LOCAL),
+
+  /**
+   * [key built from the scope id of the issuing strategy] -> storageOrdinal: the storage ordinal
+   * that is active for that scope now. Only partition 1 writes it.
+   */
+  STORAGE_ORDINAL_ACTIVE_STATE(186, PARTITION_LOCAL);
 
   private final int value;
   private final ColumnFamilyScope columnFamilyScope;

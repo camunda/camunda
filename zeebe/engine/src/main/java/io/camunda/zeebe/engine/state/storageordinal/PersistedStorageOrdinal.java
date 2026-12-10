@@ -1,0 +1,141 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.zeebe.engine.state.storageordinal;
+
+import static io.camunda.zeebe.util.buffer.BufferUtil.bufferAsString;
+
+import io.camunda.zeebe.db.DbValue;
+import io.camunda.zeebe.msgpack.UnpackedObject;
+import io.camunda.zeebe.msgpack.property.EnumProperty;
+import io.camunda.zeebe.msgpack.property.IntegerProperty;
+import io.camunda.zeebe.msgpack.property.LongProperty;
+import io.camunda.zeebe.msgpack.property.StringProperty;
+import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
+import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
+
+/** A storage ordinal with its lifecycle data, as the engine state stores it. */
+public class PersistedStorageOrdinal extends UnpackedObject implements DbValue {
+
+  /** The storage ordinal property, the key for the record */
+  private final IntegerProperty storageOrdinalProp = new IntegerProperty("storageOrdinal");
+
+  /** The time the storage ordinal was created, in epoch milliseconds */
+  private final LongProperty createdAtProp = new LongProperty("createdAt", -1L);
+
+  /** The lifecycle status of the storage ordinal */
+  private final EnumProperty<StorageOrdinalStatus> statusProp =
+      new EnumProperty<>("status", StorageOrdinalStatus.class, StorageOrdinalStatus.ACTIVE);
+
+  /** The time of the last status change, in epoch milliseconds */
+  private final LongProperty statusTransitionedAtProp =
+      new LongProperty("statusTransitionedAt", -1L);
+
+  /** The short code of the strategy that issued the storage ordinal */
+  private final StringProperty issuedByStrategyProp = new StringProperty("issuedByStrategy", "");
+
+  /**
+   * The scope id of the strategy that issued the storage ordinal, for example global, or 4 for
+   * partition 4, or key:123454444 or processId:sujdhfsldhf8o37huk for definition scope
+   */
+  private final StringProperty issuedByStrategyScopeProp =
+      new StringProperty("issuedByStrategyScope", "");
+
+  /** The short code of the strategy that closed the storage ordinal, empty before that */
+  private final StringProperty closedByStrategyProp = new StringProperty("closedByStrategy", "");
+
+  public PersistedStorageOrdinal() {
+    super(7);
+    declareProperty(storageOrdinalProp)
+        .declareProperty(createdAtProp)
+        .declareProperty(statusProp)
+        .declareProperty(statusTransitionedAtProp)
+        .declareProperty(issuedByStrategyProp)
+        .declareProperty(issuedByStrategyScopeProp)
+        .declareProperty(closedByStrategyProp);
+  }
+
+  public PersistedStorageOrdinal copy() {
+    final PersistedStorageOrdinal copy = new PersistedStorageOrdinal();
+    copy.copyFrom(this);
+    return copy;
+  }
+
+  public PersistedStorageOrdinal wrap(final StorageOrdinalRecord storageOrdinalRecord) {
+    setStorageOrdinal(storageOrdinalRecord.getStorageOrdinal())
+        .setCreatedAt(storageOrdinalRecord.getCreatedAt())
+        .setStatus(storageOrdinalRecord.getStatus())
+        .setStatusTransitionedAt(storageOrdinalRecord.getTransitionedAt())
+        .setIssuedByStrategy(storageOrdinalRecord.getIssuedByStrategy())
+        .setIssuedByStrategyScope(storageOrdinalRecord.getIssuedByStrategyScope())
+        .setClosedByStrategy(storageOrdinalRecord.getClosedByStrategy());
+    return this;
+  }
+
+  public int getStorageOrdinal() {
+    return storageOrdinalProp.getValue();
+  }
+
+  public PersistedStorageOrdinal setStorageOrdinal(final int storageOrdinal) {
+    storageOrdinalProp.setValue(storageOrdinal);
+    return this;
+  }
+
+  public long getCreatedAt() {
+    return createdAtProp.getValue();
+  }
+
+  public PersistedStorageOrdinal setCreatedAt(final long createdAt) {
+    createdAtProp.setValue(createdAt);
+    return this;
+  }
+
+  public StorageOrdinalStatus getStatus() {
+    return statusProp.getValue();
+  }
+
+  public PersistedStorageOrdinal setStatus(final StorageOrdinalStatus status) {
+    statusProp.setValue(status);
+    return this;
+  }
+
+  public long getStatusTransitionedAt() {
+    return statusTransitionedAtProp.getValue();
+  }
+
+  public PersistedStorageOrdinal setStatusTransitionedAt(final long statusTransitionedAt) {
+    statusTransitionedAtProp.setValue(statusTransitionedAt);
+    return this;
+  }
+
+  public String getIssuedByStrategy() {
+    return bufferAsString(issuedByStrategyProp.getValue());
+  }
+
+  public PersistedStorageOrdinal setIssuedByStrategy(final String issuedByStrategy) {
+    issuedByStrategyProp.setValue(issuedByStrategy);
+    return this;
+  }
+
+  public String getIssuedByStrategyScope() {
+    return bufferAsString(issuedByStrategyScopeProp.getValue());
+  }
+
+  public PersistedStorageOrdinal setIssuedByStrategyScope(final String issuedByStrategyScope) {
+    issuedByStrategyScopeProp.setValue(issuedByStrategyScope);
+    return this;
+  }
+
+  public String getClosedByStrategy() {
+    return bufferAsString(closedByStrategyProp.getValue());
+  }
+
+  public PersistedStorageOrdinal setClosedByStrategy(final String closedByStrategy) {
+    closedByStrategyProp.setValue(closedByStrategy);
+    return this;
+  }
+}
