@@ -501,6 +501,56 @@ final class LogUploadServiceTest {
     }
   }
 
+  @Test
+  void shouldNotRefirePeriodicTickInTightLoopForSubMillisecondInterval() throws Exception {
+    // given - a pinned clock, so a tick timer only fires once a full millisecond was added
+    final var clock = new ControlledActorClock();
+    clock.pinCurrentTime();
+    final var clockedScheduler = ActorScheduler.newActorScheduler().setActorClock(clock).build();
+    clockedScheduler.start();
+    final var targets = new CopyOnWriteArrayList<Long>();
+    final var uploader =
+        stubUploader(
+            targetIndex -> {
+              targets.add(targetIndex);
+              return new UploadResult.UpToDate(targetIndex);
+            });
+    final var service =
+        new LogUploadService(
+            1,
+            uploader,
+            metrics,
+            Duration.ofNanos(500_000),
+            () -> 1L,
+            interval -> Duration.ZERO,
+            () -> {});
+
+    try {
+      // when - the first tick fires immediately and schedules the next tick
+      clockedScheduler.submitActor(service).join();
+
+      // then - no further upload runs while the clock stands still
+      await("first periodic upload")
+          .atMost(Duration.ofSeconds(5))
+          .untilAsserted(() -> assertThat(targets).hasSize(1));
+      await("no timer re-fires without clock advance")
+          .during(Duration.ofMillis(300))
+          .atMost(Duration.ofSeconds(2))
+          .untilAsserted(() -> assertThat(targets).hasSize(1));
+
+      // when - one millisecond passes
+      clock.addTime(Duration.ofMillis(1));
+
+      // then - the next tick fires
+      await("next periodic upload after one millisecond")
+          .atMost(Duration.ofSeconds(5))
+          .untilAsserted(() -> assertThat(targets).hasSizeGreaterThanOrEqualTo(2));
+    } finally {
+      service.closeAsync().join(5, TimeUnit.SECONDS);
+      clockedScheduler.stop().get(10, TimeUnit.SECONDS);
+    }
+  }
+
   private static LogUploader stubUploader(final UploadStub stub) {
     // stubOnly: periodic ticks would otherwise accumulate recorded invocations on the mock.
     final var uploader = mock(LogUploader.class, withSettings().stubOnly());

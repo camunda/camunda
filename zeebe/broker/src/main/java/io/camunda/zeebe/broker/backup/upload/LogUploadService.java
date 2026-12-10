@@ -65,6 +65,9 @@ public final class LogUploadService extends Actor {
 
   private static final Logger LOG = LoggerFactory.getLogger(LogUploadService.class);
 
+  /** The actor scheduler truncates timer delays to whole milliseconds. */
+  private static final Duration MIN_TIMER_DELAY = Duration.ofMillis(1);
+
   private final int partitionId;
   private final LogUploader uploader;
   private final ThreadFactory workerThreads;
@@ -299,7 +302,9 @@ public final class LogUploadService extends Actor {
     if (delay.isZero()) {
       actor.submit(this::onPeriodicTimerFired);
     } else {
-      nextTickTimer = actor.schedule(delay, this::onPeriodicTimerFired);
+      // A positive sub-millisecond delay would be truncated to 0 ms and re-fire in a tight loop.
+      final var timerDelay = delay.compareTo(MIN_TIMER_DELAY) < 0 ? MIN_TIMER_DELAY : delay;
+      nextTickTimer = actor.schedule(timerDelay, this::onPeriodicTimerFired);
     }
   }
 
