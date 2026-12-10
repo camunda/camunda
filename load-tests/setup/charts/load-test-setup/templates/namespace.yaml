@@ -8,4 +8,4 @@ metadata:
     deadline-date: "{{ .Values.deadlineDate }}"
     registry: harbor
   annotations:
-    topology.kubernetes.io/zone: "{{ required "topologyZone is required" .Values.topologyZone }}"
+    topology.kubernetes.io/zone: "{{ required "topologyZone is required: all workloads run in one zone to decrease the cost" .Values.topologyZone }}"
