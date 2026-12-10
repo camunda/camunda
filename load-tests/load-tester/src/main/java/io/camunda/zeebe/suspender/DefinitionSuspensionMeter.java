@@ -33,6 +33,7 @@ import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
@@ -145,11 +146,12 @@ public class DefinitionSuspensionMeter implements AutoCloseable {
   public void start() {
     registerMetrics();
     LOG.info(
-        "Starting definition suspension meter: processId={}, versions={}, instances={}, "
-            + "fillRate={}/s, suspendEnabled={}, includeProcessInstances={}, "
+        "Starting definition suspension meter: processId={}, versions={} at {}/s, "
+            + "instances={}, fillRate={}/s, suspendEnabled={}, includeProcessInstances={}, "
             + "quietBeforeSuspend={}, hold={}, settle={}, bufferedTimers={} at +{} over {}",
         cfg.getProcessId(),
         cfg.getVersionCount(),
+        cfg.getDeployRate(),
         cfg.getInstanceCount(),
         cfg.getFillRate(),
         cfg.isSuspendEnabled(),
@@ -222,9 +224,32 @@ public class DefinitionSuspensionMeter implements AutoCloseable {
 
   private void deployVersions() {
     phase.set(Phase.DEPLOYING.ordinal());
+    try {
+      versionKeys = deployVersionsAtRate();
+    } catch (final InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return;
+    }
+    LOG.info("Deployed {} versions of '{}'", versionKeys.size(), cfg.getProcessId());
+    resumeLeftoverSuspension();
+    phase.set(Phase.IDLE.ordinal());
+  }
+
+  /**
+   * Deploys the versions one by one at {@code deploy-rate}: each deployment is distributed to every
+   * partition, so thousands of them at once would load the cluster like a burst of creations.
+   */
+  private List<Long> deployVersionsAtRate() throws InterruptedException {
     final String model = readModel();
+    final long nanosPerDeployment = TimeUnit.SECONDS.toNanos(1) / Math.max(1, cfg.getDeployRate());
     final List<Long> keys = new ArrayList<>(cfg.getVersionCount());
+    long next = System.nanoTime();
     for (int version = 1; version <= cfg.getVersionCount(); version++) {
+      final long wait = next - System.nanoTime();
+      if (wait > 0) {
+        TimeUnit.NANOSECONDS.sleep(wait);
+      }
+      next += nanosPerDeployment;
       // deploying an unchanged resource again returns the existing version, so a restarted
       // starter finds the same versions
       final var deployment =
@@ -239,10 +264,7 @@ public class DefinitionSuspensionMeter implements AutoCloseable {
         LOG.info("Deployed {} of {} versions", version, cfg.getVersionCount());
       }
     }
-    versionKeys = List.copyOf(keys);
-    LOG.info("Deployed {} versions of '{}'", keys.size(), cfg.getProcessId());
-    resumeLeftoverSuspension();
-    phase.set(Phase.IDLE.ordinal());
+    return List.copyOf(keys);
   }
 
   private String readModel() {
@@ -495,7 +517,7 @@ public class DefinitionSuspensionMeter implements AutoCloseable {
     final Instant deadline = Instant.now().plus(cfg.getBatchTimeout());
     while (Instant.now().isBefore(deadline)) {
       final BatchOperation batch = fetchBatchOperation(batchOperationKey);
-      if (batch != null && FINISHED_STATES.contains(batch.getStatus())) {
+      if (batch != null && FINISHED_STATES.contains(batch.getStatus()) && countsSettled(batch)) {
         recordBatchOperation(operation, batch, startNanos);
         return;
       }
@@ -507,6 +529,17 @@ public class DefinitionSuspensionMeter implements AutoCloseable {
         operation,
         batchOperationKey,
         cfg.getBatchTimeout());
+  }
+
+  /**
+   * The finished state can be visible before the last items are counted, so the item counts would
+   * be short.
+   */
+  private static boolean countsSettled(final BatchOperation batch) {
+    final Integer total = batch.getOperationsTotalCount();
+    final int completed = Objects.requireNonNullElse(batch.getOperationsCompletedCount(), 0);
+    final int failed = Objects.requireNonNullElse(batch.getOperationsFailedCount(), 0);
+    return total == null || completed + failed >= total;
   }
 
   /** Returns null until the batch operation is created and exported, which follows the command. */

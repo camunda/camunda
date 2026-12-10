@@ -133,8 +133,11 @@ load-tester:
     suspend-enabled: ${LOAD_TESTER_DEFINITION_SUSPENDER_SUSPEND_ENABLED:true}
     include-process-instances: ${LOAD_TESTER_DEFINITION_SUSPENDER_INCLUDE_PROCESS_INSTANCES:true}
     version-count: ${LOAD_TESTER_DEFINITION_SUSPENDER_VERSION_COUNT:1}
+    # versions deployed per second at startup, and instances created per second in the first
+    # cycle: kept low so the setup loads the cluster gradually instead of in a burst
+    deploy-rate: ${LOAD_TESTER_DEFINITION_SUSPENDER_DEPLOY_RATE:2}
     instance-count: ${LOAD_TESTER_DEFINITION_SUSPENDER_INSTANCE_COUNT:100000}
-    fill-rate: ${LOAD_TESTER_DEFINITION_SUSPENDER_FILL_RATE:500}
+    fill-rate: ${LOAD_TESTER_DEFINITION_SUSPENDER_FILL_RATE:100}
     fill-max-in-flight: ${LOAD_TESTER_DEFINITION_SUSPENDER_FILL_MAX_IN_FLIGHT:200}
     # time between the planned end of the creation and the suspend, so the creation load and its
     # export are over before the suspend

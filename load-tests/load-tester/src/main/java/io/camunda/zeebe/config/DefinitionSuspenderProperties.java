@@ -22,8 +22,9 @@ public class DefinitionSuspenderProperties {
   private String bpmnPath = "bpmn/definition_suspend_target.bpmn";
   private String processId = "definitionSuspendTarget";
   private int versionCount = 1;
+  private int deployRate = 2;
   private int instanceCount = 100_000;
-  private int fillRate = 500;
+  private int fillRate = 100;
   private int fillMaxInFlight = 200;
   private Duration quietBeforeSuspend = Duration.ofMinutes(15);
   private Duration visibilityTimeout = Duration.ofMinutes(10);
@@ -81,6 +82,14 @@ public class DefinitionSuspenderProperties {
 
   public void setVersionCount(final int versionCount) {
     this.versionCount = versionCount;
+  }
+
+  public int getDeployRate() {
+    return deployRate;
+  }
+
+  public void setDeployRate(final int deployRate) {
+    this.deployRate = deployRate;
   }
 
   public int getInstanceCount() {

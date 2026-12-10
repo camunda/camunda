@@ -126,6 +126,7 @@ class DefinitionSuspensionMeterIT {
     final var cfg = new DefinitionSuspenderProperties();
     cfg.setInstanceCount(INSTANCE_COUNT);
     cfg.setFillRate(20);
+    cfg.setDeployRate(100);
     cfg.setQuietBeforeSuspend(Duration.ofSeconds(5));
     cfg.setVisibilityTimeout(Duration.ofMinutes(1));
     cfg.setHoldDuration(Duration.ofSeconds(5));
