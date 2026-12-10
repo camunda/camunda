@@ -134,6 +134,28 @@ class RdbmsDataSourcesTest {
   }
 
   @Test
+  void shouldRunExporterPoolAtReadCommittedAndLeaveMainPoolOnServerDefault() throws Exception {
+    // given
+    final var rdbms = h2Rdbms();
+
+    // when
+    try (final var registry =
+        RdbmsDataSources.of(
+            Map.of(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, rdbms),
+            new SimpleMeterRegistry())) {
+
+      // then
+      final var exporterDs =
+          (HikariDataSource)
+              registry.exporterDataSourceFor(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID);
+      final var mainDs =
+          (HikariDataSource) registry.dataSourceFor(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID);
+      assertThat(exporterDs.getTransactionIsolation()).isEqualTo("TRANSACTION_READ_COMMITTED");
+      assertThat(mainDs.getTransactionIsolation()).isNull();
+    }
+  }
+
+  @Test
   void shouldHandOutExporterConnectionsWhileMainPoolIsExhausted() throws Exception {
     // given: a main pool whose only connection is taken
     final var rdbms = h2Rdbms();
