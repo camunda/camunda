@@ -35,9 +35,13 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -67,6 +71,10 @@ public final class FilesystemBackupStore implements BackupStore {
   private static final String ERROR_MSG_BACKUP_WRONG_STATE_TO_RESTORE =
       "Expected to restore from completed backup with id '%s', but was in state '%s'";
   private static final String RANGES_PATH = "ranges";
+
+  /** Lets a staged metadata file be written while no one else may read it. */
+  private static final Set<PosixFilePermission> OWNER_ONLY_PERMISSIONS =
+      PosixFilePermissions.fromString("rw-------");
 
   private final ExecutorService executor;
   private final FileSetManager fileSetManager;
@@ -295,7 +303,7 @@ public final class FilesystemBackupStore implements BackupStore {
           final var staged = metadataDir.resolve(METADATA_OBJECT_NAME + "." + UUID.randomUUID());
           try {
             createDirectoriesDurably(metadataDir);
-            Files.write(staged, content, StandardOpenOption.CREATE_NEW);
+            writeStaged(staged, metadataPath, content);
             FileUtil.flush(staged);
             Files.move(
                 staged,
@@ -313,6 +321,38 @@ public final class FilesystemBackupStore implements BackupStore {
           }
         },
         executor);
+  }
+
+  /**
+   * Writes {@code content} to the new file {@code staged}, which then replaces {@code target}. If
+   * {@code target} exists on a file system with POSIX permissions, {@code staged} is created
+   * readable and writable by its owner only and given {@code target}'s permissions once written, so
+   * the metadata is never more accessible than before, nor less once replaced.
+   */
+  private static void writeStaged(final Path staged, final Path target, final byte[] content)
+      throws IOException {
+    final var targetPermissions = posixPermissionsIfExists(target);
+    if (targetPermissions == null) {
+      Files.write(staged, content, StandardOpenOption.CREATE_NEW);
+      return;
+    }
+    Files.createFile(staged, PosixFilePermissions.asFileAttribute(OWNER_ONLY_PERMISSIONS));
+    Files.write(staged, content, StandardOpenOption.WRITE);
+    Files.setPosixFilePermissions(staged, targetPermissions);
+  }
+
+  /** The POSIX permissions of {@code file}, or null if it does not exist or has none. */
+  private static @Nullable Set<PosixFilePermission> posixPermissionsIfExists(final Path file)
+      throws IOException {
+    final var view = Files.getFileAttributeView(file, PosixFileAttributeView.class);
+    if (view == null) {
+      return null;
+    }
+    try {
+      return view.readAttributes().permissions();
+    } catch (final NoSuchFileException e) {
+      return null;
+    }
   }
 
   /**
