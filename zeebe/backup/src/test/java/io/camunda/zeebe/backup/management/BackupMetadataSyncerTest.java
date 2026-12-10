@@ -785,6 +785,52 @@ final class BackupMetadataSyncerTest {
     }
 
     @Test
+    void shouldWriteBackgroundStoresOnlyAfterAStalledWriteCompletes() throws IOException {
+      // given - a write that stalls
+      syncer.storeInBackground(new BackupMetadataSnapshot(++revision, state(1), List.of()));
+
+      // when - many markers are stored in the background while it stalls
+      for (long checkpointId = 2; checkpointId <= 1_000; checkpointId++) {
+        syncer.storeInBackground(
+            new BackupMetadataSnapshot(
+                ++revision, state(LongStream.rangeClosed(1, checkpointId).toArray()), List.of()));
+      }
+
+      // then - nothing overtakes the stalled write
+      assertThat(writes).hasSize(1);
+
+      // when - the stalled write finally lands
+      succeed(writes.getFirst());
+
+      // then - one more write replaces it with the newest marker, so it cannot be overwritten
+      assertThat(writes).hasSize(2);
+      succeed(writes.get(1));
+      assertThat(checkpointIds(storedContent)).hasSize(1_000).endsWith(1_000L);
+      assertThat(writes).hasSize(2);
+      assertThat(concurrencyControl.scheduledTasks()).isZero();
+    }
+
+    @Test
+    void shouldRetryAFailedBackgroundStoreUntilItSucceeds() throws IOException {
+      // given
+      syncer.storeInBackground(new BackupMetadataSnapshot(++revision, state(1), List.of()));
+
+      // when
+      fail(writes.getFirst());
+
+      // then
+      assertThat(behind()).isOne();
+
+      // when
+      concurrencyControl.runAll();
+      succeed(writes.get(1));
+
+      // then
+      assertThat(checkpointIds(storedContent)).containsExactly(1L);
+      assertThat(behind()).isZero();
+    }
+
+    @Test
     void shouldRewriteTheLatestRecordedSnapshot() throws IOException {
       // given
       syncer.record(new BackupMetadataSnapshot(1, state(1), List.of()));
