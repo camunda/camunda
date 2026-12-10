@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="generator" content="Docusaurus v3.10.2">
 <title data-rh="true">ADR-0012: Distributed Tracing with OpenTelemetry | Camunda Platform</title><meta data-rh="true" name="viewport" content="width=device-width,initial-scale=1"><meta data-rh="true" name="twitter:card" content="summary_large_image"><meta data-rh="true" property="og:url" content="https://camunda.github.io/camunda/pr-preview/pr-72015/adr/orchestration-cluster/distributed-tracing-with-opentelemetry/"><meta data-rh="true" property="og:locale" content="en"><meta data-rh="true" name="docusaurus_locale" content="en"><meta data-rh="true" name="docsearch:language" content="en"><meta data-rh="true" name="docusaurus_version" content="current"><meta data-rh="true" name="docusaurus_tag" content="docs-adr-current"><meta data-rh="true" name="docsearch:version" content="current"><meta data-rh="true" name="docsearch:docusaurus_tag" content="docs-adr-current"><meta data-rh="true" property="og:title" content="ADR-0012: Distributed Tracing with OpenTelemetry | Camunda Platform"><meta data-rh="true" name="description" content="Status"><meta data-rh="true" property="og:description" content="Status"><link data-rh="true" rel="icon" href="/camunda/pr-preview/pr-72015/img/black-C.png"><link data-rh="true" rel="canonical" href="https://camunda.github.io/camunda/pr-preview/pr-72015/adr/orchestration-cluster/distributed-tracing-with-opentelemetry/"><link data-rh="true" rel="alternate" href="https://camunda.github.io/camunda/pr-preview/pr-72015/adr/orchestration-cluster/distributed-tracing-with-opentelemetry/" hreflang="en"><link data-rh="true" rel="alternate" href="https://camunda.github.io/camunda/pr-preview/pr-72015/adr/orchestration-cluster/distributed-tracing-with-opentelemetry/" hreflang="x-default"><link rel="stylesheet" href="/camunda/pr-preview/pr-72015/assets/css/styles.44533d03.css">
-<script src="/camunda/pr-preview/pr-72015/assets/js/runtime~main.bb71350b.js" defer="defer"></script>
-<script src="/camunda/pr-preview/pr-72015/assets/js/main.27ce4469.js" defer="defer"></script>
+<script src="/camunda/pr-preview/pr-72015/assets/js/runtime~main.b7cd7852.js" defer="defer"></script>
+<script src="/camunda/pr-preview/pr-72015/assets/js/main.ad6e30b0.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -20,49 +20,82 @@
 </ul>
 <h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="context">Context<a href="#context" class="hash-link" aria-label="Direct link to Context" title="Direct link to Context" translate="no">​</a></h2>
 <p>A client request to the orchestration cluster crosses the gateway (gRPC or REST), the broker client,
-the SBE transport, and the broker&#x27;s stream processor. Today the orchestration cluster has no
-OpenTelemetry tracing wiring: caller traces stop at the client, making it hard to separate gateway
-overhead, partition routing, backpressure retries, and broker round-trip time.</p>
-<p>A key architectural constraint is that work moves between Zeebe&#x27;s actor scheduler threads without
-thread-local context propagation.</p>
+the SBE transport, the broker&#x27;s command API, and the partition&#x27;s stream processor. Today a caller&#x27;s
+trace ends at the gateway, making it hard for customers to see why a request failed or timed out,
+and for support engineers to separate gateway overhead, backpressure, processing backlog, RocksDB
+state commits, and Raft replication latency.</p>
+<p>Two architectural constraints shape the design: the internal transport and log use Zeebe&#x27;s SBE
+protocol, and work moves between actor scheduler threads without thread-local propagation.</p>
 <h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="decision">Decision<a href="#decision" class="hash-link" aria-label="Direct link to Decision" title="Direct link to Decision" translate="no">​</a></h2>
 <p><strong>Use the OpenTelemetry API directly, wired through Spring Boot&#x27;s <code>OpenTelemetry</code> bean.</strong> Metrics
 stay on Micrometer. HTTP and gRPC server spans come from Micrometer Observation (<code>Spring MVC</code> and
 <code>ObservationGrpcServerInterceptor</code>), bridged to OpenTelemetry by <code>spring-boot-starter-opentelemetry</code>
 so REST and gRPC share one <code>OTEL_*</code> configuration path for propagators, sampling, and OTLP export.
 A <code>MeterFilter</code> denies the five <code>grpc.server*</code> observation meters so existing gateway metrics do not
-change. Internal components such as the broker client take <code>OpenTelemetry</code> via dependency injection
+change. The broker client and stream processor take <code>OpenTelemetry</code> via dependency injection
 (defaulting to <code>OpenTelemetry.noop()</code> outside Spring).</p>
-<p><strong>Continue callers&#x27; traces by default; sample nothing on our own.</strong> Default configuration sets
-<code>management.tracing.sampling.probability=0.0</code> with Spring Boot&#x27;s parent-based sampler, disables OTLP
-log export, and disables noisy Spring Security filter-chain observations. Nothing is exported unless
-an OTLP endpoint is configured. Support engineers can turn on head sampling (for example
-<code>OTEL_TRACES_SAMPLER_ARG=0.01</code>) without client changes.</p>
+<p><strong>Sample nothing by default; continuing callers&#x27; traces is opt-in.</strong> Default configuration sets
+<code>management.opentelemetry.tracing.sampler=trace_id_ratio</code> with
+<code>management.tracing.sampling.probability=0.0</code>, disables OTLP log export, and disables noisy Spring
+Security filter-chain observations. Nothing is traced or exported by default. Spring Boot&#x27;s default
+parent-based sampler was rejected as the default: clients such as the OpenTelemetry Java agent
+sample every request (<code>parentbased_always_on</code>), so every command would be traced in the broker and
+carry about 55 bytes of <code>traceContext</code> in the log, even when no OTLP endpoint is configured.
+Operators opt in with <code>management.opentelemetry.tracing.sampler=parent_based_trace_id_ratio</code> to
+continue callers&#x27; sampled traces, and/or a probability above 0 (for example
+<code>OTEL_TRACES_SAMPLER_ARG=0.01</code>) for head sampling, plus an OTLP endpoint.</p>
+<p><strong>Propagate W3C <code>traceparent</code> through <code>ExecuteCommandRequest</code> and <code>RecordMetadata</code> (SBE v12).</strong>
+Both messages gain a trailing <code>traceContext</code> var-data field (<code>sinceVersion=&quot;12&quot;</code>), populated only for
+sampled user commands and kept internal to <code>RecordMetadata</code> (not exposed on <code>Record</code> or exported to
+secondary storage). Untraced records pay 4 bytes for the empty length prefix; <code>tracestate</code> is
+omitted on the internal hop. Bidirectional rolling upgrades work because older decoders ignore the
+trailing field and newer decoders see an empty value for v11 records.</p>
 <p><strong>Keep the actor scheduler unchanged and hand off context explicitly.</strong> Context is captured
-explicitly only at the gateway/client actor boundaries (<code>BrokerRequestManager</code>,
-<code>RequestRetryHandler</code>) when the current span is sampled. Untraced requests create no client span and
-retain no context in actor state. Each broker client attempt produces a <code>CLIENT</code> span
-(<code>&lt;VALUE_TYPE&gt; &lt;INTENT&gt;</code>) carrying <code>zeebe.partition.id</code>, <code>zeebe.broker.id</code>, <code>zeebe.value_type</code>,
-<code>zeebe.intent</code>, <code>zeebe.error.code</code>, and <code>zeebe.rejection.type</code>.</p>
+explicitly only at the two gateway/client actor boundaries (<code>BrokerRequestManager</code>,
+<code>RequestRetryHandler</code>). On the broker, carrying <code>traceContext</code> in <code>RecordMetadata</code> avoids any
+in-memory cross-actor hand-off registry, bounded queue cap, or per-term lifecycle coupling:
+<code>CommandApiRequestReader</code> copies <code>traceContext</code> onto <code>RecordMetadata</code>, and <code>ProcessingStateMachine</code>
+reads it directly. <code>ReplayStateMachine</code> never traces, while unprocessed committed commands
+seamlessly continue their trace on the new leader after failover.</p>
+<p><strong>Keep broker span cardinality fixed (O(1) per request).</strong> The broker <code>SERVER</code> span starts when the
+stream processor begins the command (recording <code>camunda.queue.wait_ms</code> from the log entry timestamp,
+<code>camunda.log.position</code>, <code>camunda.physical_tenant.id</code>, <code>camunda.partition.id</code>,
+<code>camunda.value_type</code>, and <code>camunda.intent</code>) and ends right after responses are handed to the
+transport (or aborts on step-down). Its coarse stage children are
+<code>camunda.stream_processor.process</code> (per batch, not per follow-up command),
+<code>camunda.stream_processor.write</code>, <code>camunda.stream_processor.update_state</code>, and
+<code>camunda.stream_processor.await_commit</code> (until the Raft commit is observed on the stream processor
+actor; the wait for side effects queued ahead stays inside the <code>SERVER</code> span). Follow-up records do
+not copy <code>traceContext</code> in this first cut, keeping log overhead and span volume bounded; forwarding
+can be enabled later for cross-batch or inter-partition tracing.</p>
 <h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="alternatives-considered">Alternatives considered<a href="#alternatives-considered" class="hash-link" aria-label="Direct link to Alternatives considered" title="Direct link to Alternatives considered" translate="no">​</a></h2>
 <ul>
+<li class=""><strong>In-memory <code>CommandTraceRegistry</code> between command API and stream processor:</strong> Avoids 4 bytes per
+record in <code>RecordMetadata</code>, but requires cross-actor locking, per-leader-term lifecycle wiring, a
+bounded queue cap that drops traces under heavy backlog, and cannot survive leader failover or
+extend to follow-up batches.</li>
+<li class=""><strong>Piggybacking stage timings on <code>ExecuteCommandResponse</code> (<code>Server-Timing</code> style):</strong> Avoids OTel in
+the broker and could expose customer-facing HTTP headers, but goes blind on timeouts, Raft quorum
+stalls, and step-downs where no response returns, and cannot grow into RocksDB spans or broker log
+correlation. Can still be added later as a complementary feature.</li>
 <li class=""><strong>Micrometer Observation API everywhere / custom gRPC interceptor:</strong> Kept Micrometer Observation
 only for HTTP and gRPC server spans so both share Spring Boot&#x27;s <code>OTEL_*</code> pipeline. Can swap the
 gRPC interceptor later if per-call observation overhead on unsampled gRPC traffic matters.</li>
 <li class=""><strong><code>GlobalOpenTelemetry</code> singleton:</strong> Conflicts with multi-broker in-JVM tests and Spring Boot&#x27;s
 non-global bean lifecycle.</li>
-<li class=""><strong>Automatic context propagation in <code>ActorScheduler</code>:</strong> Adds overhead on every actor task
-submission even when tracing is unused. Explicit capture at sampled boundaries keeps untraced
-actor paths free of context overhead.</li>
+<li class=""><strong>Per-command child spans inside <code>process</code> / RocksDB spans now:</strong> Multiplies span volume up to
+<code>maxCommandsInBatch</code> (default 100) per request. Deferred to follow-up work.</li>
 </ul>
 <h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="consequences">Consequences<a href="#consequences" class="hash-link" aria-label="Direct link to Consequences" title="Direct link to Consequences" translate="no">​</a></h2>
 <ul>
-<li class="">Operators enable tracing via <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> (and optionally
-<code>OTEL_TRACES_SAMPLER_ARG</code>); see <code>docs/observability/tracing.md</code>.</li>
-<li class="">Untraced traffic pays no broker client spans (<code>ObservationGrpcServerInterceptor</code> still creates a
-non-recording observation per gRPC call).</li>
-<li class="">Transport propagation into the broker and stream processor spans build cleanly on this foundation
-in a follow-up change.</li>
+<li class="">Operators enable tracing via <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> plus a sampler choice (continue
+callers&#x27; traces and/or head sampling); see <code>docs/observability/tracing.md</code>.</li>
+<li class="">Untraced traffic pays no broker spans, 4 bytes on <code>ExecuteCommandRequest</code> and <code>RecordMetadata</code> in
+the Raft log (0 bytes in secondary storage/exporters), and zero locks in the stream processor
+(<code>ObservationGrpcServerInterceptor</code> still creates a non-recording observation per gRPC call).</li>
+<li class="">The transport and log record metadata protocol moves to schema version 12.</li>
+<li class="">Follow-up commands in separate batches, timers, inter-partition commands, and <code>ActivateJobs</code> long
+polling are not traced yet and can be built cleanly on this foundation.</li>
 </ul></div><footer class="theme-doc-footer docusaurus-mt-lg"><div class="row margin-top--sm theme-doc-footer-edit-meta-row"><div class="col noPrint_WFHX"><a href="https://github.com/camunda/camunda/edit/main/docs/adr/orchestration-cluster/0012-distributed-tracing-with-opentelemetry.md" target="_blank" rel="noopener noreferrer" class="theme-edit-this-page"><svg fill="currentColor" height="20" width="20" viewBox="0 0 40 40" class="iconEdit_Z9Sw" aria-hidden="true"><g><path d="m34.5 11.7l-3 3.1-6.3-6.3 3.1-3q0.5-0.5 1.2-0.5t1.1 0.5l3.9 3.9q0.5 0.4 0.5 1.1t-0.5 1.2z m-29.5 17.1l18.4-18.5 6.3 6.3-18.4 18.4h-6.3v-6.2z"></path></g></svg>Edit this page</a></div><div class="col lastUpdated_JAkA"></div></div></footer></article><nav class="docusaurus-mt-lg pagination-nav" aria-label="Docs pages"></nav></div></div><div class="col col--3"><div class="tableOfContents_bqdL thin-scrollbar theme-doc-toc-desktop"><ul class="table-of-contents table-of-contents__left-border"><li><a href="#status" class="table-of-contents__link toc-highlight">Status</a></li><li><a href="#deciders" class="table-of-contents__link toc-highlight">Deciders</a></li><li><a href="#context" class="table-of-contents__link toc-highlight">Context</a></li><li><a href="#decision" class="table-of-contents__link toc-highlight">Decision</a></li><li><a href="#alternatives-considered" class="table-of-contents__link toc-highlight">Alternatives considered</a></li><li><a href="#consequences" class="table-of-contents__link toc-highlight">Consequences</a></li></ul></div></div></div></div></main></div></div></div><footer class="theme-layout-footer footer footer--dark"><div class="container container-fluid"><div class="footer__bottom text--center"><div class="footer__copyright">Copyright © 2026 Camunda.</div></div></div></footer></div>
 </body>
 </html>
