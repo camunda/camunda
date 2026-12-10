@@ -174,8 +174,10 @@ Run only the convention tests, or a single test class or method, with:
   --tests 'buildlogic.DistributionPackagingTest.<methodName>'
 ```
 
-These tests are not part of the root build's `test` or `testClasses` tasks, and CI does not run
-them. Run them locally after changing anything under `gradle/build-logic/`.
+These tests are not part of the root build's `test` or `testClasses` tasks. Unified CI runs them
+in the `Gradle / Build Logic Tests` job when `gradle/build-logic/**`, `gradle/wrapper/**`, or
+`parent/pom.xml` changes, and on CI-definition changes; run them locally after changing anything
+under `gradle/build-logic/`.
 
 To add a build-logic regression fixture, add a small isolated project under
 `gradle/build-logic/conventions/src/test/resources/fixtures/<fixture-name>/`. Add a JUnit test under
