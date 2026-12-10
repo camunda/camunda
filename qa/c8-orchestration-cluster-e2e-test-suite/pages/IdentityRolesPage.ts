@@ -10,12 +10,16 @@ import {Page, Locator, expect} from '@playwright/test';
 import {defaultAssertionOptions} from 'utils/constants';
 import {waitForItemInList} from 'utils/waitForItemInList';
 import {sleep} from 'utils/sleep';
+import {adminDialog, clickRowAction} from 'utils/adminUi';
 export class IdentityRolesPage {
   readonly page: Page;
   readonly rolesList: Locator;
   readonly createRoleButton: Locator;
-  readonly editRoleButton: (rowName?: string) => Locator;
-  readonly deleteRoleButton: (rowName?: string) => Locator;
+  readonly roleRow: (rowName: string) => Locator;
+  readonly editRoleButton: (rowName: string) => Locator;
+  readonly deleteRoleButton: (rowName: string) => Locator;
+  readonly editRoleMenuItem: Locator;
+  readonly deleteRoleMenuItem: Locator;
   readonly createRoleModal: Locator;
   readonly closeCreateRoleModal: Locator;
   readonly nameField: Locator;
@@ -48,13 +52,15 @@ export class IdentityRolesPage {
     this.createRoleButton = page.getByRole('button', {
       name: 'Create role',
     });
+    this.roleRow = (rowName) =>
+      this.rolesList.getByRole('row').filter({hasText: rowName});
     this.editRoleButton = (rowName) =>
-      this.rolesList.getByRole('row', {name: rowName}).getByLabel('Edit role');
+      this.roleRow(rowName).getByLabel('Edit role');
     // Delete is labelled by its visible text; only Edit is icon-only with an aria-label.
     this.deleteRoleButton = (rowName) =>
-      this.rolesList
-        .getByRole('row', {name: rowName})
-        .getByRole('button', {name: 'Delete', exact: true});
+      this.roleRow(rowName).getByRole('button', {name: 'Delete', exact: true});
+    this.editRoleMenuItem = page.getByRole('menuitem', {name: 'Edit role'});
+    this.deleteRoleMenuItem = page.getByRole('menuitem', {name: 'Delete role'});
     this.createRoleModal = page.getByRole('dialog', {
       name: 'Create role',
     });
@@ -92,9 +98,7 @@ export class IdentityRolesPage {
     this.editRoleModalUpdateButton = this.editRoleModal.getByRole('button', {
       name: 'Update role',
     });
-    this.deleteRoleModal = page.getByRole('dialog', {
-      name: 'Delete role',
-    });
+    this.deleteRoleModal = adminDialog(page, 'Delete role');
     this.closeDeleteRoleModal = this.deleteRoleModal.getByRole('button', {
       name: 'Close',
     });
@@ -114,12 +118,10 @@ export class IdentityRolesPage {
     this.assignUserButton = page.getByRole('button', {name: 'Assign user'});
     this.assignUserModal = page.getByRole('dialog', {name: 'Assign user'});
     // Results portal outside the dialog (DS #496), so scope them to the page.
-    this.searchBox = this.assignUserModal.getByRole('combobox', {
-      name: 'Search by name, email, or username',
-    });
+    this.searchBox = this.assignUserModal.getByRole('combobox');
     this.searchBoxResult = page.getByRole('listbox');
     this.assignUserButtonModal = this.assignUserModal.getByRole('button', {
-      name: 'assign user',
+      name: /^assign user$/i,
     });
     this.removeButton = page.getByRole('button', {name: 'Remove'});
     this.removeUserModalButton = page.getByRole('button', {
@@ -132,7 +134,11 @@ export class IdentityRolesPage {
   }
 
   async clickEditRoleButton(rowName: string) {
-    await this.editRoleButton(rowName).click();
+    await clickRowAction(
+      this.roleRow(rowName),
+      this.editRoleButton(rowName),
+      this.editRoleMenuItem,
+    );
   }
 
   async createRole(role: {id: string; name: string}) {
@@ -197,11 +203,12 @@ export class IdentityRolesPage {
       timeout: 30000,
     });
     await expect(async () => {
-      await expect(this.deleteRoleButton(roleName)).toBeVisible({
-        timeout: 20000,
-      });
       await this.rolesHeading.click();
-      await this.deleteRoleButton(roleName).click({timeout: 20000});
+      await clickRowAction(
+        this.roleRow(roleName),
+        this.deleteRoleButton(roleName),
+        this.deleteRoleMenuItem,
+      );
     }).toPass(defaultAssertionOptions);
     await expect(this.deleteRoleModal).toBeVisible();
     await this.deleteRoleModalDeleteButton.click();

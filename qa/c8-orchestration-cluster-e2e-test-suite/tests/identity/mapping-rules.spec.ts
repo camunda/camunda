@@ -55,6 +55,7 @@ test.describe.serial('mapping rules CRUD', () => {
   }) => {
     await identityMappingRulesPage.createMappingRuleButton.click();
     await identityMappingRulesPage.createMappingRuleIdField.fill('invalid!!%');
+    await identityMappingRulesPage.createMappingRuleIdField.blur();
     await expect(identityMappingRulesPage.createMappingRuleModal).toContainText(
       'Please enter a valid mapping rule ID',
     );
