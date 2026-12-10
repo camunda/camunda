@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.engine.processing.deployment.model.transformer;
 
+import io.camunda.zeebe.el.ExpressionLanguage;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableCase;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableCase.ExecutableStage;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableProcess;
@@ -46,20 +47,24 @@ public final class ProcessTransformerV2 implements ModelElementTransformer<Proce
     final ExecutableProcess process = context.getCurrentProcess();
     process.setName(
         Optional.ofNullable(element.getName()).map(BufferUtil::wrapString).orElse(EMPTY_BUFFER));
-    transformCase(element, process);
+    transformCase(element, process, context.getExpressionLanguage());
   }
 
   /**
    * Reads the case marker and the stages from the model: the PROCESS slot runs before the child
    * elements are transformed, so there are no executable elements to look at yet.
    */
-  private void transformCase(final Process element, final ExecutableProcess process) {
+  private void transformCase(
+      final Process element,
+      final ExecutableProcess process,
+      final ExpressionLanguage expressionLanguage) {
     Optional.ofNullable(element.getSingleExtensionElement(ZeebeCase.class))
         .ifPresent(
             zeebeCase ->
                 process.setCaseDefinition(
                     new ExecutableCase(
-                        BufferUtil.wrapString(zeebeCase.getTitle()), stages(element))));
+                        expressionLanguage.parseExpression(zeebeCase.getTitle()),
+                        stages(element))));
   }
 
   private static boolean isStage(final SubProcess subProcess) {

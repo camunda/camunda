@@ -7,18 +7,18 @@
  */
 package io.camunda.zeebe.engine.processing.deployment.model.element;
 
+import io.camunda.zeebe.el.Expression;
 import java.util.List;
-import org.agrona.DirectBuffer;
 import org.jspecify.annotations.NullMarked;
 
 /**
  * The case definition of a process marked with {@code zeebe:case}, read at deploy time.
  *
- * @param titleVariable the name of the variable that holds the case title
+ * @param title the case title: static text, or a FEEL expression evaluated when the case is created
  * @param stages the top-level stages of the process in document order
  */
 @NullMarked
-public record ExecutableCase(DirectBuffer titleVariable, List<ExecutableStage> stages) {
+public record ExecutableCase(Expression title, List<ExecutableStage> stages) {
 
   /**
    * A top-level stage of a case.
