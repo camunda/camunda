@@ -493,6 +493,9 @@ final class StreamingBackupCoordinatorTest {
     final var indexZeroUninitializedExporter =
         new SnapshotManifest(
             "s0", 0L, 1L, 100L, 0L, 0L, 100L, Optional.of(HISTORY_ID), T0, List.of());
+    final var uninitializedExporter =
+        new SnapshotManifest(
+            "s3", 50L, 1L, 100L, 0L, 0L, 100L, Optional.of(HISTORY_ID), T0, List.of());
 
     // when / then
     assertThat(StreamingBackupCoordinator.computeFirstLogPosition(null)).isEqualTo(1L);
@@ -501,6 +504,38 @@ final class StreamingBackupCoordinatorTest {
     assertThat(StreamingBackupCoordinator.computeFirstLogPosition(withExporters)).isEqualTo(80L);
     assertThat(StreamingBackupCoordinator.computeFirstLogPosition(withoutExporters))
         .isEqualTo(100L);
+    assertThat(StreamingBackupCoordinator.computeFirstLogPosition(uninitializedExporter))
+        .isEqualTo(1L);
+  }
+
+  @Test
+  void shouldClaimLogFromIndexOneForSnapshotWithUninitializedExporter() throws Exception {
+    // given - the snapshot at index 50 records no exported position, and the uploaded log is
+    // complete from index 1
+    final var store = new InMemoryObjectStore();
+    final var archive = new SnapshotArchive(store, InstantSource.fixed(T0));
+    store.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    putApplicationSegment(store, 1L, 40L, 1L);
+    putApplicationSegment(store, 41L, 120L, 41L);
+    archive.uploadIfAbsent(
+        LOG_ID, createSnapshot("50-1-100-0-0", 50L, 1L, 100L, 0L, 0L), Optional.of(HISTORY_ID));
+    final var coordinator =
+        coordinator(
+            store,
+            archive,
+            mock(PersistedSnapshotStore.class),
+            UploadedPosition.of(HISTORY_ID.toString(), 120L, 120L, true),
+            115L);
+
+    // when
+    final PreparedBackup prepared =
+        coordinator
+            .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 1L), descriptor(-1L, 110L))
+            .join();
+
+    // then - the backup claims the log from its first record, which the exporter still needs
+    assertThat(prepared.backup().descriptor().snapshotId()).contains("50-1-100-0-0");
+    assertThat(prepared.firstLogPosition()).isEqualTo(1L);
   }
 
   @Test

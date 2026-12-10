@@ -195,7 +195,9 @@ public final class StreamingBackupCoordinator {
   /**
    * Computes a streaming backup's standalone {@code firstLogPosition}: the earliest position
    * covered by its selected snapshot (and retained {@code .seg} tail), or {@code 1} if no snapshot
-   * was selected or the snapshot has index {@code 0} (retaining the log from index {@code 1}).
+   * was selected, the snapshot has index {@code 0} (retaining the log from index {@code 1}), or it
+   * records no exported position ({@code minExportedPosition} {@code 0}, for example because an
+   * exporter has not exported anything yet), so its exporters may need the log from the start.
    */
   public static long computeFirstLogPosition(final @Nullable SnapshotManifest snapshot) {
     if (snapshot == null || snapshot.index() <= 0L) {
@@ -203,6 +205,9 @@ public final class StreamingBackupCoordinator {
     }
     final long processed = snapshot.processedPosition();
     final long minExported = snapshot.minExportedPosition();
+    if (minExported == 0L) {
+      return 1L;
+    }
     if (minExported > 0L && processed > 0L) {
       return Math.min(processed, minExported);
     }
