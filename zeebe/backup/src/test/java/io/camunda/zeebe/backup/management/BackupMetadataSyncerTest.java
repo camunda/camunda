@@ -690,6 +690,24 @@ final class BackupMetadataSyncerTest {
     }
 
     @Test
+    void shouldRetryWithTheSnapshotRecordedWhileBackingOff() throws IOException {
+      // given
+      final var stored = store(syncer, state(1), List.of());
+      fail(writes.getFirst());
+
+      // when - a marker is only recorded while the failed write backs off
+      syncer.record(new BackupMetadataSnapshot(++revision, state(1, 2), List.of()));
+      concurrencyControl.runAll();
+      succeed(writes.get(1));
+
+      // then - the retry writes the recorded marker before reporting the metadata caught up
+      assertThat(stored).isCompletedExceptionally();
+      assertThat(checkpointIds(writes.get(1).content())).containsExactly(1L, 2L);
+      assertThat(checkpointIds(storedContent)).containsExactly(1L, 2L);
+      assertThat(behind()).isZero();
+    }
+
+    @Test
     void shouldRetryAWriteThatThrowsImmediately() {
       // given
       doThrow(new IllegalStateException("store closed"))
