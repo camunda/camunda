@@ -12,9 +12,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.optimize.dto.optimize.access.GroupDto;
 import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
+import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
 import io.camunda.optimize.rest.exceptions.BadRequestException;
+import io.camunda.optimize.rest.exceptions.NotFoundException;
 import io.camunda.optimize.service.exceptions.conflict.OptimizeConflictException;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.EntityType;
@@ -182,6 +184,31 @@ class GroupAdminServiceTest {
     assertThatThrownBy(() -> service.removeMember("admins", EntityType.USER, "alice"))
         .isInstanceOf(BadRequestException.class);
     assertThat(service.getMembers("admins")).hasSize(1);
+  }
+
+  @Test
+  void shouldRejectAddingAMappingRuleThatDoesNotExist() {
+    // given
+    service.createGroup(new GroupDto("devs", "Devs", null));
+
+    // then
+    assertThatThrownBy(() -> service.addMember("devs", EntityType.MAPPING_RULE, "mr"))
+        .isInstanceOf(NotFoundException.class);
+    assertThat(groups.getMembers("devs")).isEmpty();
+  }
+
+  @Test
+  void shouldAddAMappingRuleThatExists() {
+    // given
+    service.createGroup(new GroupDto("devs", "Devs", null));
+    mappingRules.upsert(new MappingRuleDto("mr", "groups", "devs", "Devs"));
+
+    // when
+    service.addMember("devs", EntityType.MAPPING_RULE, "mr");
+
+    // then
+    assertThat(groups.getMembers("devs"))
+        .containsExactly(new GroupMemberDto(EntityType.MAPPING_RULE, "mr"));
   }
 
   @Test

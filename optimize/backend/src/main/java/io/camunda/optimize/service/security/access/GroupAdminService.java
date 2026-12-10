@@ -106,6 +106,7 @@ public class GroupAdminService {
   public void addMember(final String groupId, final EntityType type, final String memberId) {
     getGroup(groupId);
     requireValidMember(type, memberId);
+    validation.requireMemberExists(type, memberId);
     groupRepository.addMember(groupId, new GroupMemberDto(type, memberId));
   }
 
