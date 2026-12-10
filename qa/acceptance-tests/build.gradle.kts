@@ -1,8 +1,8 @@
+import buildlogic.junitPlatformOptions
 import buildlogic.projectArtifact
 import buildlogic.ArtifactKind
 import java.time.Duration
 import org.gradle.api.tasks.testing.Test
-import org.gradle.api.tasks.testing.junitplatform.JUnitPlatformOptions
 
 plugins {
   id("buildlogic.server-conventions")
@@ -152,9 +152,8 @@ testJvmHeap.set("3g")
 
 // Mirrors the Maven failsafe base <excludedGroups> in qa/acceptance-tests/pom.xml: these tag
 // groups are owned by dedicated CI shards (rdbms, multi-db, compatibility, nightly, and
-// async-repl) and must not run in the root acceptance suite. Mutating the existing
-// JUnitPlatformOptions (rather than calling useJUnitPlatform again) preserves the
-// performance/strace/container exclusions set by server-conventions and
+// async-repl) and must not run in the root acceptance suite. Mutating the shared options keeps
+// the performance/strace/container exclusions set by server-conventions and
 // docker-image-test-conventions.
 val rootExcludedTags =
   arrayOf(
@@ -188,13 +187,13 @@ tasks.named<Test>("it") {
       "**/*TestCase.class",
     )
   )
-  (options as JUnitPlatformOptions).excludeTags(*rootExcludedTags)
+  junitPlatformOptions.excludeTags(*rootExcludedTags)
 }
 
 tasks.named<Test>("dockerIt") {
   timeout.set(failsafeTimeout)
   // Keep nightly container tests (e.g. SecondaryStorageRollingUpdateIT) out of the root dockerIt.
-  (options as JUnitPlatformOptions).excludeTags(*rootExcludedTags)
+  junitPlatformOptions.excludeTags(*rootExcludedTags)
 }
 
 val allItPatterns =
@@ -230,9 +229,8 @@ fun Test.configureAcceptanceProfile(
   classpath = sourceSets["test"].runtimeClasspath
   include(*includePatterns)
   exclude(*exclusions)
-  val junitOptions = options as JUnitPlatformOptions
-  junitOptions.includeTags(*includeTags)
-  junitOptions.excludeTags(*excludeTags)
+  junitPlatformOptions.includeTags(*includeTags)
+  junitPlatformOptions.excludeTags(*excludeTags)
   preferredExtension?.let { systemProperty("camunda.test.preferred.extension", it) }
   systemProperties.forEach { (name, value) -> systemProperty(name, value) }
 }
