@@ -62,6 +62,7 @@ import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
 import net.jqwik.api.RandomDistribution;
+import net.jqwik.api.Tag;
 import net.jqwik.api.Tuple;
 import net.jqwik.api.statistics.Statistics;
 import org.agrona.concurrent.UnsafeBuffer;
@@ -84,9 +85,22 @@ final class BackupRestoreRoundTripPropertyTest {
   // small enough that segment boundaries fall between checkpoints and compaction deletes segments
   private static final int MAX_SEGMENT_SIZE = 1024;
 
-  @Property(tries = 25)
+  /** Small scenarios with a fixed seed, so that they run the same on every build. */
+  @Property(tries = 5, seed = "69091")
   void shouldRestoreTheJournalUpToTheRestorePoint(
       @ForAll("operations") final List<Operation> operations) throws Exception {
+    runRoundTrip(operations);
+  }
+
+  /** More scenarios with a new seed on every property-test run. */
+  @Tag("randomized")
+  @Property(tries = 50)
+  void shouldRestoreTheJournalUpToTheRestorePointWithRandomSeeds(
+      @ForAll("operations") final List<Operation> operations) throws Exception {
+    runRoundTrip(operations);
+  }
+
+  private static void runRoundTrip(final List<Operation> operations) throws Exception {
     try (final var partition = new BackedUpPartition()) {
       final var verified = new HashSet<RestoreChain>();
       for (final var operation : operations) {

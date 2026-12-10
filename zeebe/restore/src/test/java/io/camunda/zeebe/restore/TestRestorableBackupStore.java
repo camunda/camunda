@@ -180,7 +180,7 @@ final class TestRestorableBackupStore implements BackupStore {
   }
 
   private static String directoryName(final BackupIdentifier id) {
-    return "%d-%d".formatted(id.partitionId(), id.checkpointId());
+    return "%d-%d-%d".formatted(id.nodeId(), id.partitionId(), id.checkpointId());
   }
 
   private Backup copy(final Backup backup, final Path directory) {

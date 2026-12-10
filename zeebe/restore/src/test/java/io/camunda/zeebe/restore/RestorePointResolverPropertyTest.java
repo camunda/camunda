@@ -13,6 +13,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.camunda.zeebe.backup.common.BackupMetadata;
 import io.camunda.zeebe.backup.common.BackupMetadata.CheckpointEntry;
 import io.camunda.zeebe.backup.common.BackupMetadata.RangeEntry;
+import io.camunda.zeebe.backup.processing.CheckpointBackupConfirmedApplier;
+import io.camunda.zeebe.backup.processing.CheckpointBackupDeletedApplier;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import io.camunda.zeebe.restore.RestoreFailure.InvalidState;
 import io.camunda.zeebe.restore.RestorePointModel.Reason;
@@ -35,6 +37,7 @@ import net.jqwik.api.Combinators;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import net.jqwik.api.Tag;
 import net.jqwik.api.Tuple;
 import net.jqwik.api.statistics.Statistics;
 import org.jspecify.annotations.Nullable;
@@ -51,9 +54,37 @@ final class RestorePointResolverPropertyTest {
   private static final Instant START = Instant.parse("2025-01-01T00:00:00Z");
   private static final int MAX_PARTITIONS = 3;
 
-  @Property(tries = 1000)
+  /** Fixed-seed scenarios so normal builds stay deterministic and fast. */
+  @Property(tries = 200, seed = "69091")
   void shouldResolveTheRestorePointOfTheModel(
       @ForAll("histories") final History history, @ForAll("queries") final Query query) {
+    verifyResolveMatchesModel(history, query);
+  }
+
+  /** More scenarios with a fresh seed on every property-test run. */
+  @Tag("randomized")
+  @Property(tries = 1_000)
+  void shouldResolveTheRestorePointOfTheModelWithRandomSeeds(
+      @ForAll("histories") final History history, @ForAll("queries") final Query query) {
+    verifyResolveMatchesModel(history, query);
+  }
+
+  /** The latest restore point must also resolve after every step of the history. */
+  @Property(tries = 200, seed = "69091")
+  void shouldResolveTheLatestRestorePointOfTheModelAfterEveryStep(
+      @ForAll("histories") final History history) {
+    verifyLatestAfterEveryStep(history);
+  }
+
+  /** Randomized prefix resolution across every step of generated histories. */
+  @Tag("randomized")
+  @Property(tries = 1_000)
+  void shouldResolveTheLatestRestorePointOfTheModelAfterEveryStepWithRandomSeeds(
+      @ForAll("histories") final History history) {
+    verifyLatestAfterEveryStep(history);
+  }
+
+  private static void verifyResolveMatchesModel(final History history, final Query query) {
     // given
     final var metadata = history.metadata();
 
@@ -66,10 +97,7 @@ final class RestorePointResolverPropertyTest {
     Statistics.label("ranges on partition 1").collect(metadata.getFirst().ranges().size());
   }
 
-  /** The latest restore point must also resolve after every step of the history. */
-  @Property(tries = 1000)
-  void shouldResolveTheLatestRestorePointOfTheModelAfterEveryStep(
-      @ForAll("histories") final History history) {
+  private static void verifyLatestAfterEveryStep(final History history) {
     for (int steps = 1; steps <= history.steps().size(); steps++) {
       final var metadata =
           new History(history.partitionCount(), history.steps().subList(0, steps)).metadata();
@@ -340,10 +368,11 @@ final class RestorePointResolverPropertyTest {
   }
 
   /**
-   * One partition's checkpoint and backup range state, maintained as the checkpoint appliers do: a
-   * backup extends the range of the latest backup if its log starts at most one position after it,
-   * and starts a new range otherwise; a deleted backup shrinks or splits the range containing it
-   * and drops the checkpoints before the first remaining range.
+   * One partition's checkpoint and backup range state, mirroring {@link
+   * CheckpointBackupConfirmedApplier} and {@link CheckpointBackupDeletedApplier}: a backup extends
+   * the range of the latest backup if its log starts at most one position after it, and starts a
+   * new range otherwise; a deleted backup shrinks or splits the range containing it and drops the
+   * checkpoints before the first remaining range.
    */
   static final class SimulatedPartition {
     private final int partitionId;
