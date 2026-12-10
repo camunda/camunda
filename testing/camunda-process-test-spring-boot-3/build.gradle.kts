@@ -2,6 +2,7 @@ import buildlogic.OptionalDependenciesPomAction
 
 plugins {
   id("buildlogic.server-conventions")
+  id("buildlogic.integration-test-conventions")
   id("buildlogic.spring-boot-3-conventions")
   id("com.gradleup.shadow")
 }

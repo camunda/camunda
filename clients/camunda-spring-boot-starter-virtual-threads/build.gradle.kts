@@ -1,7 +1,10 @@
 import buildlogic.OptionalDependenciesPomAction
 import buildlogic.micrometerOptionalDependencies
 
-plugins { id("buildlogic.client-conventions") }
+plugins {
+  id("buildlogic.client-conventions")
+  id("buildlogic.integration-test-conventions")
+}
 
 publishing {
   publications.named<MavenPublication>("maven") {

@@ -1,5 +1,6 @@
 plugins {
   id("buildlogic.server-conventions")
+  id("buildlogic.integration-test-conventions")
   id("buildlogic.parallel-test-classes-conventions")
   id("buildlogic.mutation-testing-conventions")
 }

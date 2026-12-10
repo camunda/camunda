@@ -5,6 +5,7 @@ import org.gradle.api.artifacts.VersionCatalogsExtension
 
 plugins {
   id("buildlogic.sbe-conventions")
+  id("buildlogic.integration-test-conventions")
   id("buildlogic.netty-tcnative-runtime-conventions")
   id("buildlogic.test-jar-conventions")
   id("buildlogic.parallel-test-classes-conventions")
