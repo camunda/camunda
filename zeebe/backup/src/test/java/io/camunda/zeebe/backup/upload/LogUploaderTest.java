@@ -1121,6 +1121,71 @@ final class LogUploaderTest {
   }
 
   @Test
+  void shouldSkipCorruptOrForeignSegmentsWhenLookingBackForRecoveredPosition(
+      @TempDir final Path dir) throws IOException {
+    // given - App(1) at position 777 followed by recordless segments 2..4, plus segments with a
+    // later position 999 that must not be trusted: one of partition 2 and one with corrupt metadata
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    journal.appendApplication(1, 777L, 1_000L);
+    final var writer =
+        defaultUploader(
+            store, journal, FileUploadProgress.open(dir.resolve("p1")), dir, Options.DEFAULT);
+    writer.uploadUpTo(1L);
+    for (long i = 2; i <= 4; i++) {
+      journal.appendInitial(i);
+      writer.uploadUpTo(i);
+    }
+    final var logId = new LogId(CLUSTER_ID, TENANT_ID, PARTITION_ID);
+    final var historyId =
+        new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID).current().orElseThrow().historyId();
+    final byte[] foreignSegment = singleSegment(PARTITION_ID + 1, 3L, 999L, dir.resolve("foreign"));
+    store.put(BackupSegmentKey.random(logId, historyId, 3L).key(), foreignSegment);
+    final byte[] corruptSegment = singleSegment(PARTITION_ID, 2L, 999L, dir.resolve("corrupt"));
+    final int lastMetadataByte = corruptSegment.length - BackupSegmentFooter.LENGTH - 1;
+    corruptSegment[lastMetadataByte] = (byte) ~corruptSegment[lastMetadataByte];
+    store.put(BackupSegmentKey.random(logId, historyId, 2L).key(), corruptSegment);
+    final var recoveredProgress = FileUploadProgress.open(dir.resolve("p2"));
+
+    // when
+    final var result =
+        defaultUploader(store, journal, recoveredProgress, dir, Options.DEFAULT).uploadUpTo(4L);
+
+    // then
+    assertThat(result).isEqualTo(new UploadResult.UpToDate(4L));
+    assertThat(recoveredProgress.current()).get().extracting(UploadedPosition::index).isEqualTo(4L);
+    assertThat(recoveredProgress.current().orElseThrow().position()).hasValue(777L);
+  }
+
+  /** Uploads one application entry as a single segment of {@code partitionId} and returns it. */
+  private static byte[] singleSegment(
+      final int partitionId, final long index, final long position, final Path dir) {
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    journal.appendApplication(index, position, index * 1_000L);
+    new LogUploader(
+            partitionId,
+            store,
+            journal::openReader,
+            FileUploadProgress.open(dir.resolve("progress")),
+            ignored -> {},
+            new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID),
+            () -> 0L,
+            COMPRESSOR,
+            dir.resolve("scratch"),
+            new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
+            Options.DEFAULT)
+        .uploadUpTo(index);
+    final var segmentKey =
+        store.list("", null, 100).stream()
+            .map(StoredObject::key)
+            .filter(key -> key.endsWith(".seg"))
+            .findFirst()
+            .orElseThrow();
+    return store.get(segmentKey).orElseThrow();
+  }
+
+  @Test
   void shouldSplitTrailingNonApplicationEntriesIntoSeparateRecordlessSegment(
       @TempDir final Path dir) throws IOException {
     // given - [App(1), Initial(2), Initial(3)]

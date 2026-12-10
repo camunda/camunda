@@ -467,23 +467,19 @@ public final class LogUploader {
                   logId,
                   historyId);
       for (int i = pageSegments.size() - 1; i >= 0; i--) {
-        final ListedSegment candidate = pageSegments.get(i);
+        // Lookback candidates are validated like the tail, so a corrupt segment or one of another
+        // log can never supply the recovered position.
+        final var opened = openValidatedSegment(pageSegments.get(i), logId, historyId);
+        if (opened.isEmpty()) {
+          continue;
+        }
         if (tailSegment == null) {
-          final var opened = openValidatedSegment(candidate, logId, historyId);
-          if (opened.isPresent()) {
-            tailSegment = opened.get();
-            final var tailPositions = tailSegment.footer().positions();
-            if (tailPositions.isPresent()) {
-              latestPosition = OptionalLong.of(tailPositions.get().last());
-              break;
-            }
-          }
-        } else {
-          final var footerOpt = readValidatedFooter(candidate, historyId);
-          if (footerOpt.isPresent() && footerOpt.get().positions().isPresent()) {
-            latestPosition = OptionalLong.of(footerOpt.get().positions().get().last());
-            break;
-          }
+          tailSegment = opened.get();
+        }
+        final var positions = opened.get().footer().positions();
+        if (positions.isPresent()) {
+          latestPosition = OptionalLong.of(positions.get().last());
+          break;
         }
       }
       if (tailSegment != null && latestPosition.isPresent()) {
@@ -550,36 +546,6 @@ public final class LogUploader {
       return Optional.of(opened);
     } catch (final IOException e) {
       LOG.warn("Ignoring unreadable segment '{}'", obj.key(), e);
-      return Optional.empty();
-    }
-  }
-
-  private Optional<BackupSegmentFooter> readValidatedFooter(
-      final ListedSegment segment, final UUID expectedHistoryId) {
-    final StoredObject obj = segment.object();
-    if (obj.size() < BackupSegmentFooter.LENGTH) {
-      return Optional.empty();
-    }
-    final var tailOpt =
-        objectStore.getRange(
-            obj.key(), obj.size() - BackupSegmentFooter.LENGTH, BackupSegmentFooter.LENGTH);
-    if (tailOpt.isEmpty() || tailOpt.get().length < BackupSegmentFooter.LENGTH) {
-      return Optional.empty();
-    }
-    try {
-      final var footer = BackupSegmentFooter.decode(tailOpt.get());
-      if (!footer.historyId().equals(expectedHistoryId)
-          || footer.indices().last() != segment.key().lastIndex()) {
-        LOG.warn(
-            "Ignoring segment '{}' with mismatched footer (history={}, lastIndex={})",
-            obj.key(),
-            footer.historyId(),
-            footer.indices().last());
-        return Optional.empty();
-      }
-      return Optional.of(footer);
-    } catch (final BackupSegmentException e) {
-      LOG.warn("Ignoring unreadable footer on segment '{}'", obj.key(), e);
       return Optional.empty();
     }
   }
