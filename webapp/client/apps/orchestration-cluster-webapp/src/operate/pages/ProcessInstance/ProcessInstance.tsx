@@ -7,7 +7,7 @@
  */
 
 import {useEffect, useRef} from 'react';
-import {useNavigate} from '@tanstack/react-router';
+import {useNavigate, useRouterState} from '@tanstack/react-router';
 import {Modal} from '@carbon/react';
 import {useTranslation} from 'react-i18next';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
@@ -50,13 +50,15 @@ const ProcessInstance: React.FC<Props> = ({processInstanceId, search, topPanel, 
 	const {query, isUnauthorized, isNotFound, isGenericError} = useProcessInstance(processInstanceId);
 	const {data: processInstance, error, refetch} = query;
 	const {data: diagram, isPending: isDiagramPending} = useDiagramXml(processInstance?.processDefinitionKey);
+	const pathname = useRouterState({select: (state) => state.location.pathname});
+	const isVariablesTab = pathname.endsWith('/variables');
 	const modification = useModificationController(processInstanceId);
 	const {isModificationModeEnabled} = modification;
 	const blocker = useModificationLeaveBlocker({
 		processInstanceId,
 		disabled: !isModificationModeEnabled || isUnauthorized || isNotFound,
 	});
-	const isVariableHistoryOpen = ENABLE_VARIABLE_HISTORY && search.variableHistory !== undefined;
+	const isVariableHistoryOpen = ENABLE_VARIABLE_HISTORY && search.variableHistory !== undefined && isVariablesTab;
 	const previousSelection = useRef({
 		processInstanceId,
 		hasSelection: hasProcessInstanceSelection(search),
@@ -102,10 +104,11 @@ const ProcessInstance: React.FC<Props> = ({processInstanceId, search, topPanel, 
 			search.elementId !== undefined &&
 			diagram?.businessObjects[search.elementId]?.$type === 'bpmn:CallActivity';
 		previousSelection.current = {processInstanceId, hasSelection, elementId: search.elementId, isVariableHistoryOpen};
+		const isHistorySuppressingSelectionNavigation =
+			isVariablesTab && (isVariableHistoryOpen || previous.isVariableHistoryOpen);
 		if (
 			!isModificationModeEnabled &&
-			!isVariableHistoryOpen &&
-			!previous.isVariableHistoryOpen &&
+			!isHistorySuppressingSelectionNavigation &&
 			(isFirstSelection || isSwitchingToCallActivity)
 		) {
 			void navigate({
@@ -123,6 +126,7 @@ const ProcessInstance: React.FC<Props> = ({processInstanceId, search, topPanel, 
 		processInstanceId,
 		navigate,
 		isModificationModeEnabled,
+		isVariablesTab,
 		isVariableHistoryOpen,
 	]);
 

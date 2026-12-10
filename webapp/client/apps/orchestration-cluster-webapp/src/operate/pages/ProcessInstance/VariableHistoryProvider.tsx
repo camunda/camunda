@@ -16,21 +16,25 @@ type Props = {
 
 const VariableHistoryProvider: React.FC<Props> = ({children}) => {
 	const returnFocusToRef = useRef<string | null>(null);
-	const originSelectionRef = useRef<{variableKey: string; selection: ProcessInstanceSelection} | null>(null);
+	const [originSelection, setOriginSelection] = useState<{
+		variableKey: string;
+		selection: ProcessInstanceSelection;
+	} | null>(null);
 	const [previewElementId, setPreviewElementId] = useState<string | null>(null);
 	const [expandedRows, setExpandedRows] = useState<{variableKey: string; rowKeys: string[]} | null>(null);
 	const scrollPositionRef = useRef<{variableKey: string; listKey: string; scrollTop: number} | null>(null);
 	const value = useMemo(
 		() => ({
 			returnFocusToRef,
-			originSelectionRef,
+			originSelection,
+			setOriginSelection,
 			previewElementId,
 			setPreviewElementId,
 			expandedRows,
 			setExpandedRows,
 			scrollPositionRef,
 		}),
-		[previewElementId, expandedRows],
+		[originSelection, previewElementId, expandedRows],
 	);
 
 	return <VariableHistoryContext value={value}>{children}</VariableHistoryContext>;

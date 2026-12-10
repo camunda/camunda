@@ -21,7 +21,6 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 	const history = useVariableHistory(variableKey);
 	const headingId = `variable-history-${variableKey}`;
 	const filterFocus = useVariableHistoryFilterFocus({
-		filterLabel: history.filterLabel,
 		headingRef,
 		filterBySelection: history.filterBySelection,
 		removeFilter: history.removeFilter,

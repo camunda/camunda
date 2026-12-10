@@ -14,14 +14,14 @@ import {getProcessInstanceSelection} from './processInstanceSearch';
 function useVariableHistoryButton(variableKey: string) {
 	const navigate = useNavigate();
 	const {search} = useProcessInstancePage();
-	const {setExpandedRows, scrollPositionRef, originSelectionRef} = useVariableHistoryContext();
+	const {setExpandedRows, scrollPositionRef, setOriginSelection} = useVariableHistoryContext();
 
 	return {
 		'data-history-key': variableKey,
 		onClick: () => {
 			setExpandedRows(null);
 			scrollPositionRef.current = null;
-			originSelectionRef.current = {variableKey, selection: getProcessInstanceSelection(search)};
+			setOriginSelection({variableKey, selection: getProcessInstanceSelection(search)});
 			void navigate({to: '.', search: (current) => ({...current, variableHistory: variableKey})});
 		},
 	};

@@ -11,7 +11,8 @@ import type {ProcessInstanceSelection} from './processInstanceSearch';
 
 type VariableHistoryContextValue = {
 	returnFocusToRef: React.RefObject<string | null>;
-	originSelectionRef: React.RefObject<{variableKey: string; selection: ProcessInstanceSelection} | null>;
+	originSelection: {variableKey: string; selection: ProcessInstanceSelection} | null;
+	setOriginSelection: (originSelection: {variableKey: string; selection: ProcessInstanceSelection} | null) => void;
 	previewElementId: string | null;
 	setPreviewElementId: (elementId: string | null) => void;
 	expandedRows: {variableKey: string; rowKeys: string[]} | null;

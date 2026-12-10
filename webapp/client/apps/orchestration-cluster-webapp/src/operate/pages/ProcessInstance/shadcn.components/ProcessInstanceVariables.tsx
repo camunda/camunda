@@ -14,11 +14,14 @@ import {useProcessInstanceElementSelection} from '../useProcessInstanceElementSe
 import {useProcessInstancePage} from '../useProcessInstancePage';
 import {useProcessInstanceModification} from '../useProcessInstanceModification';
 import {useVariableScope} from '../useVariableScope';
+import {hasProcessInstanceSelection} from '../processInstanceSearch';
 import {variablesQuery} from '../variables.queries';
 import {VariablesError} from './VariablesError';
 import {VariablesForm} from './VariablesForm';
 import {VariableHistory} from './VariableHistory';
 import {VariableHistoryPanel} from '../VariableHistoryPanel';
+import {ENABLE_VARIABLE_HISTORY} from '#/shared/feature-flags';
+import {useVariableHistoryContext} from '../useVariableHistoryContext';
 
 const CenteredMessage: React.FC<{heading: string; description: string}> = ({heading, description}) => (
 	<div className="flex h-full items-center justify-center">
@@ -28,21 +31,32 @@ const CenteredMessage: React.FC<{heading: string; description: string}> = ({head
 
 const VariablesList: React.FC = () => {
 	const {t} = useTranslation();
-	const {processInstanceId} = useProcessInstancePage();
+	const {processInstanceId, search} = useProcessInstancePage();
 	const {isFetchingElementError, refetchElement} = useProcessInstanceElementSelection();
 	const {isModificationModeEnabled} = useProcessInstanceModification();
+	const {originSelection} = useVariableHistoryContext();
 	const {scopeKey, isPlaceholder, hasNoContent, hasMultipleInstances, canQuery} = useVariableScope();
+	const isHistoryOpen = ENABLE_VARIABLE_HISTORY && !isModificationModeEnabled && search.variableHistory !== undefined;
+	const originMatchesHistoryVariable =
+		originSelection !== null && originSelection.variableKey === search.variableHistory;
+	const isOriginGlobalSelection =
+		originMatchesHistoryVariable && !hasProcessInstanceSelection(originSelection.selection);
+	const effectiveScopeKey = isHistoryOpen && isOriginGlobalSelection ? processInstanceId : scopeKey;
+	const effectiveIsPlaceholder = isHistoryOpen && isOriginGlobalSelection ? false : isPlaceholder;
+	const effectiveHasNoContent = isHistoryOpen && isOriginGlobalSelection ? false : hasNoContent;
+	const effectiveHasMultipleInstances = isHistoryOpen && isOriginGlobalSelection ? false : hasMultipleInstances;
+	const effectiveCanQuery = isHistoryOpen && isOriginGlobalSelection ? true : canQuery;
 	const {data, error, isError, isLoading, refetch} = useInfiniteQuery(
-		variablesQuery({processInstanceKey: processInstanceId, scopeKey: canQuery ? scopeKey : null}),
+		variablesQuery({processInstanceKey: processInstanceId, scopeKey: effectiveCanQuery ? effectiveScopeKey : null}),
 	);
 
-	if ((canQuery && isError) || isFetchingElementError) {
+	if ((effectiveCanQuery && isError) || isFetchingElementError) {
 		return (
 			<VariablesError error={error} onRetry={() => void (isFetchingElementError ? refetchElement() : refetch())} />
 		);
 	}
 
-	if (hasNoContent) {
+	if (effectiveHasNoContent) {
 		return (
 			<CenteredMessage
 				heading={t('operate.processInstance.ds.variables.emptyHeading')}
@@ -51,7 +65,7 @@ const VariablesList: React.FC = () => {
 		);
 	}
 
-	if (hasMultipleInstances) {
+	if (effectiveHasMultipleInstances) {
 		return (
 			<CenteredMessage
 				heading={t('operate.processInstance.ds.operationsLog.multiInstanceHeading')}
@@ -60,20 +74,24 @@ const VariablesList: React.FC = () => {
 		);
 	}
 
-	if (isPlaceholder || (isModificationModeEnabled && scopeKey === null)) {
-		return scopeKey === null ? (
+	if (effectiveIsPlaceholder || (isModificationModeEnabled && effectiveScopeKey === null)) {
+		return effectiveScopeKey === null ? (
 			<CenteredMessage
 				heading={t('operate.processInstance.ds.variables.emptyHeading')}
 				description={t('operate.processInstance.ds.variables.emptyDescription')}
 			/>
 		) : (
 			<div className="relative flex h-full flex-col">
-				<VariablesForm key={`${scopeKey}-${isModificationModeEnabled}`} scopeKey={scopeKey} status="empty" />
+				<VariablesForm
+					key={`${effectiveScopeKey}-${isModificationModeEnabled}`}
+					scopeKey={effectiveScopeKey}
+					status="empty"
+				/>
 			</div>
 		);
 	}
 
-	const isPending = scopeKey === null || isLoading || data === undefined;
+	const isPending = effectiveScopeKey === null || isLoading || data === undefined;
 
 	return (
 		<div className="relative flex h-full flex-col">
@@ -82,10 +100,10 @@ const VariablesList: React.FC = () => {
 					<Spinner />
 				</div>
 			)}
-			{scopeKey !== null && (
+			{effectiveScopeKey !== null && (
 				<VariablesForm
-					key={`${scopeKey}-${isModificationModeEnabled}`}
-					scopeKey={scopeKey}
+					key={`${effectiveScopeKey}-${isModificationModeEnabled}`}
+					scopeKey={effectiveScopeKey}
 					status={isPending ? 'loading' : data.pages[0]?.items.length === 0 ? 'empty' : 'variables'}
 				/>
 			)}

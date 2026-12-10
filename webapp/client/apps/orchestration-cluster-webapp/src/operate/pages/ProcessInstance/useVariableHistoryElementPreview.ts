@@ -11,27 +11,52 @@ import {useVariableHistoryContext} from './useVariableHistoryContext';
 
 function useVariableHistoryElementPreview(elementId: string) {
 	const {setPreviewElementId} = useVariableHistoryContext();
-	const isPreviewing = useRef(false);
+	const hoveredElementIdRef = useRef<string | null>(null);
+	const focusedElementIdRef = useRef<string | null>(null);
 
 	useEffect(
 		() => () => {
-			if (isPreviewing.current) {
-				setPreviewElementId(null);
+			if (hoveredElementIdRef.current === elementId) {
+				hoveredElementIdRef.current = null;
 			}
+			if (focusedElementIdRef.current === elementId) {
+				focusedElementIdRef.current = null;
+			}
+			setPreviewElementId(focusedElementIdRef.current ?? hoveredElementIdRef.current);
 		},
-		[setPreviewElementId],
+		[elementId, setPreviewElementId],
 	);
 
-	const show = () => {
-		isPreviewing.current = true;
-		setPreviewElementId(elementId);
+	const syncPreview = () => {
+		setPreviewElementId(focusedElementIdRef.current ?? hoveredElementIdRef.current);
 	};
-	const hide = () => {
-		isPreviewing.current = false;
-		setPreviewElementId(null);
+	const showOnHover = () => {
+		hoveredElementIdRef.current = elementId;
+		syncPreview();
+	};
+	const hideOnHover = () => {
+		if (hoveredElementIdRef.current === elementId) {
+			hoveredElementIdRef.current = null;
+		}
+		syncPreview();
+	};
+	const showOnFocus = () => {
+		focusedElementIdRef.current = elementId;
+		syncPreview();
+	};
+	const hideOnFocus = () => {
+		if (focusedElementIdRef.current === elementId) {
+			focusedElementIdRef.current = null;
+		}
+		syncPreview();
 	};
 
-	return {onMouseEnter: show, onMouseLeave: hide, onFocus: show, onBlur: hide};
+	return {
+		onMouseEnter: showOnHover,
+		onMouseLeave: hideOnHover,
+		onFocus: showOnFocus,
+		onBlur: hideOnFocus,
+	};
 }
 
 export {useVariableHistoryElementPreview};
