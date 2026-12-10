@@ -129,6 +129,27 @@ class ReportEvaluationHandlerTest {
         .hasMessageContaining("agentRun");
   }
 
+  @ParameterizedTest(name = "{0} export")
+  @MethodSource("exports")
+  void shouldRejectExportOfAgentInsightsReport(
+      final String exportFormat, final boolean csvExport, final boolean jsonExport) {
+    // given
+    configurationService.getAgenticPhase2Configuration().setEnabled(true);
+    final ProcessReportDataDto reportData = agentRunReportData();
+    reportData.setAgentInsightsReport(true);
+    final ReportEvaluationInfo evaluation =
+        ReportEvaluationInfo.builder(new SingleProcessReportDefinitionRequestDto(reportData))
+            .userId(USER_ID)
+            .isCsvExport(csvExport)
+            .isJsonExport(jsonExport)
+            .build();
+
+    // when / then
+    assertThatThrownBy(() -> underTest.evaluateReport(evaluation))
+        .isInstanceOf(BadRequestException.class)
+        .hasMessageContaining("cannot be exported");
+  }
+
   // Additional variable filters for variables the report does not know are dropped when they are
   // merged into the report, so they must be rejected before that instead of being ignored.
   @Test
@@ -364,6 +385,10 @@ class ReportEvaluationHandlerTest {
         Arguments.of("business value report", businessValueReportData()),
         Arguments.of("agentic control report", agentic),
         Arguments.of("management report", management));
+  }
+
+  private static Stream<Arguments> exports() {
+    return Stream.of(Arguments.of("CSV", true, false), Arguments.of("JSON", false, true));
   }
 
   private static ProcessReportDataDto agentRunReportData() {

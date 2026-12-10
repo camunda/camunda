@@ -32,12 +32,15 @@ import io.camunda.optimize.dto.optimize.query.report.single.process.filter.Filte
 import io.camunda.optimize.dto.optimize.query.report.single.process.filter.InstanceEndDateFilterDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.result.raw.RawDataAgentDto;
 import io.camunda.optimize.dto.optimize.rest.pagination.PaginationDto;
+import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.rest.exceptions.NotFoundException;
 import io.camunda.optimize.service.dashboard.AgentInsightsDashboardService;
 import io.camunda.optimize.service.db.DatabaseClient;
 import io.camunda.optimize.service.db.writer.AgentDefinitionWriter;
 import io.camunda.optimize.service.db.writer.AgentRunWriter;
 import io.camunda.optimize.service.db.writer.ProcessDefinitionWriter;
+import io.camunda.optimize.service.export.CsvExportService;
+import io.camunda.optimize.service.export.JsonReportResultExportService;
 import io.camunda.optimize.service.security.CCSMTokenService;
 import io.camunda.optimize.service.security.util.tenant.CamundaCCSMTenantAuthorizationService;
 import java.time.OffsetDateTime;
@@ -276,6 +279,32 @@ class AgentInventoryReportIT extends AbstractBrokerlessZeebeCCSMIT {
     // when / then
     assertThatThrownBy(() -> evaluate(endedInLast30Days(), page(0, 1000)))
         .isInstanceOf(NotFoundException.class);
+  }
+
+  @Test
+  void shouldRejectTheCsvExportOfTheInventory() {
+    // when / then
+    assertThatThrownBy(
+            () ->
+                embeddedOptimizeExtension
+                    .getBean(CsvExportService.class)
+                    .getCsvBytesForEvaluatedReportResult(
+                        USER_ID, AGENT_INVENTORY_REPORT_ID, ZoneId.of("UTC")))
+        .isInstanceOf(BadRequestException.class)
+        .hasMessageContaining("cannot be exported");
+  }
+
+  @Test
+  void shouldRejectTheJsonExportOfTheInventory() {
+    // when / then
+    assertThatThrownBy(
+            () ->
+                embeddedOptimizeExtension
+                    .getBean(JsonReportResultExportService.class)
+                    .getJsonForEvaluatedReportResult(
+                        AGENT_INVENTORY_REPORT_ID, ZoneId.of("UTC"), page(0, 1000)))
+        .isInstanceOf(BadRequestException.class)
+        .hasMessageContaining("cannot be exported");
   }
 
   private CommandEvaluationResult<?> evaluate(

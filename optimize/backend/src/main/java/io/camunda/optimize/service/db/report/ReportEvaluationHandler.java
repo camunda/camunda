@@ -174,7 +174,8 @@ public abstract class ReportEvaluationHandler {
   /**
    * Agent insights reports and agent run views belong to agentic Phase 2: while it is switched off
    * they do not exist (404). Agent run views are only evaluated in the seeded, non-editable agent
-   * insights reports, which get the user's definitions filled in below.
+   * insights reports, which get the user's definitions filled in below. They are served to Hub
+   * through report evaluation only, so the CSV and JSON exports reject them.
    */
   private void validateAgentInsightsReport(final ReportEvaluationInfo evaluationInfo) {
     final ReportDefinitionDto<?> report = evaluationInfo.getReport();
@@ -189,6 +190,10 @@ public abstract class ReportEvaluationHandler {
     if (agentRunView && !data.isAgentInsightsReport()) {
       throw new BadRequestException(
           "The agentRun view is only supported in agent insights reports.");
+    }
+    if (data.isAgentInsightsReport()
+        && (evaluationInfo.isCsvExport() || evaluationInfo.isJsonExport())) {
+      throw new BadRequestException("Agent insights reports cannot be exported.");
     }
     // Checked before the additional filters are merged into the report, which drops variable
     // filters for variables the report does not know and would evaluate without them.
