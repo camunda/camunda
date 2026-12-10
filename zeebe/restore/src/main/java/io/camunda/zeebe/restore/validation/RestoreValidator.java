@@ -480,6 +480,7 @@ public final class RestoreValidator
                         exportedPositions == null
                             ? null
                             : exportedPositions.get(metadata.partitionId()),
+                        // a backup holding more partitions than the group is never restored
                         partitionCount))
             .toList();
     if (continuingPartitions.isEmpty()) {
@@ -523,11 +524,12 @@ public final class RestoreValidator
 
   /**
    * The log tail uploaded past the last backup of the partition's latest range, if it reaches
-   * beyond that backup's checkpoint. A backup taken with another partition count than the group has
-   * now has no tail: the group was scaled up after it, and restoring a marker past it would wipe
-   * the partitions the backup does not hold. The resolver only restores the tail up to markers
-   * taken with the backup's partition count, which also rules out a scale-up that the configured
-   * partition count a standalone restore is given predates.
+   * beyond that backup's checkpoint and a marker taken with the backup's partition count follows
+   * the backup. Restoring a marker taken with another partition count would wipe the partitions the
+   * backup does not hold, so the resolver only restores the tail up to markers taken with the
+   * backup's count. That count comes from the backup's descriptor rather than the group's: the
+   * group may have been scaled up since, and a standalone restore is only given the configured
+   * count, which a dynamic scale-up does not change.
    */
   private Optional<UploadedLogTail> uploadedLogTail(
       final BackupStore store, final BackupLogView logView, final BackupMetadata metadata)
@@ -550,13 +552,12 @@ public final class RestoreValidator
       return Optional.empty();
     }
     final int backupPartitionCount = descriptor.get().numberOfPartitions();
-    if (backupPartitionCount != partitionCount) {
+    if (!RestorePointResolver.hasMarkerAfterLatestRangeTakenWith(metadata, backupPartitionCount)) {
       LOG.info(
-          "Not restoring partition {} past backup {}: it was taken with {} partitions, but the group has {}",
+          "Not restoring partition {} past backup {}: no marker after it was taken with its {} partitions",
           partitionId,
           rangeEndBackupId,
-          backupPartitionCount,
-          partitionCount);
+          backupPartitionCount);
       return Optional.empty();
     }
     final var source =

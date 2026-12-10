@@ -9,6 +9,7 @@ package io.camunda.zeebe.restore;
 
 import io.camunda.zeebe.backup.common.BackupMetadata;
 import io.camunda.zeebe.backup.common.BackupMetadata.CheckpointEntry;
+import io.camunda.zeebe.backup.common.BackupMetadata.RangeEntry;
 import io.camunda.zeebe.dynamic.config.state.PartitionRestore;
 import io.camunda.zeebe.restore.RestoreFailure.InvalidState;
 import io.camunda.zeebe.restore.RestoreFailure.Reason;
@@ -19,6 +20,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.Queue;
@@ -626,19 +628,21 @@ public class RestorePointResolver {
    * Whether a restore could continue the partition's latest range past its last backup with the log
    * uploaded after that backup: {@link #resolve} can start a restore from the range, and the first
    * checkpoint following its last backup that is not a marker without a partition count is a marker
-   * taken with {@code numberOfPartitions} partitions. Only then can that log change what the
-   * partition is restored to, so only then does it have to be read.
+   * taken with at most {@code maxNumberOfPartitions} partitions. Only then can that log change what
+   * the partition is restored to, so only then does it have to be read. Which partition count the
+   * marker must have been taken with, the last backup's, only that backup's descriptor tells; see
+   * {@link #hasMarkerAfterLatestRangeTakenWith}.
    *
    * @param from the lower time bound of the restore, if any
    * @param exportedPosition the partition's exported position, if the restore keeps secondary
    *     storage consistent
-   * @param numberOfPartitions the partition count of the backups the restore can continue
+   * @param maxNumberOfPartitions the most partitions a backup the restore can continue may hold
    */
   public static boolean mayContinueLatestRange(
       @NonNull final BackupMetadata metadata,
       @Nullable final Instant from,
       @Nullable final Long exportedPosition,
-      final int numberOfPartitions) {
+      final int maxNumberOfPartitions) {
     if (metadata.ranges().isEmpty()) {
       return false;
     }
@@ -656,12 +660,38 @@ public class RestorePointResolver {
             == null) {
       return false;
     }
-    return metadata.checkpoints().stream()
-        .filter(checkpoint -> checkpoint.checkpointId() > latestRange.end())
-        .filter(checkpoint -> !isUncountedMarker(checkpoint))
-        .findFirst()
-        .filter(next -> isMarkerTakenWith(next, numberOfPartitions))
+    return firstCountedCheckpointAfter(metadata, latestRange)
+        .filter(
+            next ->
+                !next.checkpointType().shouldCreateBackup()
+                    && next.numberOfPartitions().orElseThrow() <= maxNumberOfPartitions)
         .isPresent();
+  }
+
+  /**
+   * Whether the first checkpoint following the last backup of the partition's latest range that is
+   * not a marker without a partition count is a marker taken with {@code numberOfPartitions}
+   * partitions, the partition count of that backup, so that {@link #resolve} can continue the range
+   * to it.
+   */
+  public static boolean hasMarkerAfterLatestRangeTakenWith(
+      @NonNull final BackupMetadata metadata, final int numberOfPartitions) {
+    return !metadata.ranges().isEmpty()
+        && firstCountedCheckpointAfter(metadata, metadata.ranges().getLast())
+            .filter(next -> isMarkerTakenWith(next, numberOfPartitions))
+            .isPresent();
+  }
+
+  /**
+   * The first checkpoint after the last backup of {@code range} that is a backup or a marker that
+   * recorded a partition count.
+   */
+  private static Optional<CheckpointEntry> firstCountedCheckpointAfter(
+      @NonNull final BackupMetadata metadata, @NonNull final RangeEntry range) {
+    return metadata.checkpoints().stream()
+        .filter(checkpoint -> checkpoint.checkpointId() > range.end())
+        .filter(checkpoint -> !isUncountedMarker(checkpoint))
+        .findFirst();
   }
 
   /**
