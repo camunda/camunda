@@ -487,14 +487,50 @@ final class BackupRestoreRoundTripPropertyTest {
   }
 
   /**
+   * The shortened form of a history whose marker the legacy layout resolves but the streaming
+   * layout does not: log uploads start at backup 2, right after backup 1, and backup 2 is deleted
+   * before backup 4. The uploaded log continues backup 1, so a direct restore joins backups 1 and 4
+   * in both layouts, but backup 4 was not verified to continue backup 1 when it was confirmed, so
+   * the streaming metadata records them in separate ranges and a time range at marker 3 cannot be
+   * restored from them.
+   */
+  @Example
+  void shouldResolveAMarkerOnlyInTheLayoutWhoseMetadataRecordsItsBackupsInOneRange()
+      throws Exception {
+    try (final var partition = new BackedUpPartition()) {
+      // given
+      new History(
+              3, List.of(append(1), backup(), backup(), marker(), new DeleteBackup(1), backup()))
+          .applyTo(partition);
+      final var backups = partition.backups();
+      assertThat(backups).extracting(CheckpointRecord::checkpointId).containsExactly(1L, 4L);
+      final var marker = partition.checkpoint(3);
+      final var restore = new RestoreChain(backups, marker).partitionRestore();
+      assertThat(partition.uploadedLogContinues(backups.getFirst())).isTrue();
+
+      // when
+      final var legacy = partition.resolveTimeRange(Layout.LEGACY, marker);
+      final var streaming = partition.resolveTimeRange(Layout.STREAMING, marker);
+
+      // then
+      assertThat(partition.connects(Layout.LEGACY, restore)).isTrue();
+      assertThat(partition.connects(Layout.STREAMING, restore)).isFalse();
+      assertThat(legacy).contains(restore);
+      assertThat(streaming).isEmpty();
+      assertEveryRestorePointRestores(partition);
+    }
+  }
+
+  /**
    * Restores every chain of backups the backup metadata of a layout considers restorable, and
    * resolves every checkpoint as a time range from and to its timestamp in both layouts, restoring
    * what it resolves to unless that was restored already. Every backup resolves in both layouts. A
    * checkpoint the legacy layout resolves is resolved alike in the streaming layout, unless the
-   * streaming layout does not connect those backups because the log between them was never
-   * uploaded; then the streaming layout does not resolve it. A marker after the last backup is only
-   * resolved in the streaming layout, and restored unless its uploaded log does not continue that
-   * backup; then the restore fails rather than leave a gap.
+   * streaming metadata does not record those backups in one range, as when the log between them was
+   * never uploaded or a backup was not verified to continue the previous one; then the streaming
+   * layout does not resolve it. A marker after the last backup is only resolved in the streaming
+   * layout, and restored unless its uploaded log does not continue that backup; then the restore
+   * fails rather than leave a gap.
    */
   private static void assertEveryRestorePointRestores(final BackedUpPartition partition) {
     final var restored = new EnumMap<Layout, Set<PartitionRestore>>(Layout.class);
@@ -535,7 +571,8 @@ final class BackupRestoreRoundTripPropertyTest {
               .isInstanceOf(IllegalStateException.class);
         }
       } else if (legacy.isPresent() && !partition.connects(Layout.STREAMING, legacy.get())) {
-        // backups joined by legacy backups that hold log the streaming backups never uploaded
+        // backups the streaming metadata records in separate ranges, such as ones joined by legacy
+        // backups that hold log the streaming backups never uploaded
         Statistics.label("time ranges").collect("resolved in the legacy layout only");
         assertThat(streaming).describedAs("streaming resolution of %s", checkpoint).isEmpty();
         assertThat(legacy.get().checkpointPosition()).hasValue(checkpoint.position());
@@ -1079,18 +1116,19 @@ final class BackupRestoreRoundTripPropertyTest {
       return chains;
     }
 
-    /** Whether every backup of the restore continues the one before it in the given layout. */
+    /**
+     * Whether the backup metadata of the given layout records every backup of the restore in one
+     * range, which a time range restore needs to restore them together. Unlike {@link
+     * #restorableChains}, which joins backups whose logs continue each other, the ranges follow
+     * what the checkpoint appliers recorded: a streaming backup not verified to continue the latest
+     * backup when it was confirmed starts a new range, even if a deleted backup in between held the
+     * log that continued it.
+     */
     boolean connects(final Layout layout, final PartitionRestore restore) {
-      final var restored =
-          backups().stream()
-              .filter(backup -> restore.backupIds().contains(backup.checkpointId()))
-              .toList();
-      for (int i = 1; i < restored.size(); i++) {
-        if (!continues(layout, restored.get(i - 1), restored.get(i))) {
-          return false;
-        }
-      }
-      return true;
+      final long first = restore.backupIds().first();
+      final long last = restore.backupIds().last();
+      return metadata.get(layout).metadata().ranges().stream()
+          .anyMatch(range -> range.start() <= first && last <= range.end());
     }
 
     private boolean continues(
