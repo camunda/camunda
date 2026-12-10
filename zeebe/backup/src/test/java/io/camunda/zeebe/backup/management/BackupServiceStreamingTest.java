@@ -638,6 +638,41 @@ final class BackupServiceStreamingTest {
   }
 
   @Test
+  void shouldSaveInitialManifestWithoutPreviousBackupPositionAsFirstLogPosition() throws Exception {
+    // given - the checkpoint descriptor carries the previous backup's checkpoint position 10
+    final var objectStore = new InMemoryObjectStore();
+    objectStore.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    putDummySegment(objectStore, 1L, 50L);
+    final var coordinator = immediateCoordinator(objectStore, position -> completedCommit(50L));
+    final var backupStore = mock(BackupStore.class);
+    when(backupStore.list(any())).thenReturn(CompletableFuture.completedFuture(List.of()));
+    when(backupStore.saveInProgress(any())).thenReturn(CompletableFuture.completedFuture(null));
+    when(backupStore.completeInProgress(any())).thenReturn(CompletableFuture.completedFuture(null));
+    final var logStreamWriter = mock(LogStreamWriter.class);
+    when(logStreamWriter.tryWrite(any(), any(LogAppendEntry.class))).thenReturn(Either.right(100L));
+    final var service = streamingService(backupStore, logStreamWriter, coordinator);
+
+    // when
+    service
+        .takeBackup(
+            inProgressBackup(new BackupIdentifierImpl(0, PARTITION_ID, 2L), 10L, 40L),
+            new TestConcurrencyControl())
+        .join();
+
+    // then - the IN_PROGRESS manifest does not expose the previous backup's position
+    final var initialCaptor = ArgumentCaptor.forClass(Backup.class);
+    verify(backupStore).saveInProgress(initialCaptor.capture());
+    assertThat(initialCaptor.getValue().descriptor().firstLogPosition()).isEmpty();
+    assertThat(initialCaptor.getValue().descriptor().checkpointPosition()).isEqualTo(40L);
+
+    // then - preparation still proved continuity from the previous backup's position
+    final var entryCaptor = ArgumentCaptor.forClass(LogAppendEntry.class);
+    verify(logStreamWriter).tryWrite(any(), entryCaptor.capture());
+    final var confirmRecord = (CheckpointRecord) entryCaptor.getValue().recordValue();
+    assertThat(confirmRecord.getContiguousWithBackupPosition()).isEqualTo(10L);
+  }
+
+  @Test
   void shouldKeepLegacyLayoutForCheckpointCarryingReservedSnapshot() {
     // given - the checkpoint reservation chose the legacy layout before the gate opened
     final var coordinatorRequested = new AtomicBoolean();

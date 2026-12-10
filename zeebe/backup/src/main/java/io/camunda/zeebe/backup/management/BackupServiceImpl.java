@@ -20,6 +20,7 @@ import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.Checkpoint;
 import io.camunda.zeebe.backup.api.ListOptions;
 import io.camunda.zeebe.backup.api.ManifestAlreadyExistsException;
+import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
 import io.camunda.zeebe.backup.common.BackupIdentifierWildcardImpl;
 import io.camunda.zeebe.backup.common.BackupImpl;
 import io.camunda.zeebe.backup.common.NamedFileSetImpl;
@@ -292,15 +293,27 @@ final class BackupServiceImpl {
       return;
     }
 
+    // The checkpoint descriptor's firstLogPosition carries the previous backup's checkpoint
+    // position for preparation; this backup's own restore boundary is only known once prepared.
+    final var descriptor = inProgressBackup.backupDescriptor();
     final var initialBackup =
         new BackupImpl(
             inProgressBackup.id(),
-            inProgressBackup.backupDescriptor(),
+            new BackupDescriptorImpl(
+                descriptor.snapshotId(),
+                OptionalLong.empty(),
+                descriptor.checkpointPosition(),
+                descriptor.numberOfPartitions(),
+                descriptor.brokerVersion(),
+                descriptor.checkpointTimestamp(),
+                descriptor.checkpointType(),
+                descriptor.historyId(),
+                descriptor.clusterId(),
+                descriptor.tenantId()),
             new NamedFileSetImpl(java.util.Map.of()),
             new NamedFileSetImpl(java.util.Map.of()));
 
-    final PrepareHandle handle =
-        coordinator.startPrepare(inProgressBackup.id(), inProgressBackup.backupDescriptor());
+    final PrepareHandle handle = coordinator.startPrepare(inProgressBackup.id(), descriptor);
     inFlightStreamingPrepares.add(handle);
     // Only worker exit releases the handle: result() settles as soon as preparation is cancelled,
     // while the worker may still read a reserved snapshot that closeAsync() must wait for.
