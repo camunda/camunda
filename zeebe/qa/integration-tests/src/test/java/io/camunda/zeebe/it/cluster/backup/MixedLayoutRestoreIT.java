@@ -71,7 +71,7 @@ final class MixedLayoutRestoreIT {
   @Test
   void shouldRestoreAcrossLegacyAndStreamingBackupsUpToAMarker() throws Exception {
     // given - two legacy backups, then a streaming backup and a marker after the switch
-    final List<Long> createdUntilMarker = new ArrayList<>();
+    final List<String> createdUntilMarker = new ArrayList<>();
     final long firstBackup;
     try (final var client = broker.newClientBuilder().build()) {
       backupActuator = BackupActuator.of(broker);
@@ -85,7 +85,7 @@ final class MixedLayoutRestoreIT {
     restartUploadingLogs();
     final long streamingBackup;
     final long marker;
-    final List<Long> createdAfterMarker;
+    final List<String> createdAfterMarker;
     try (final var client = broker.newClientBuilder().build()) {
       createdUntilMarker.addAll(createInstances(client, PARTITION_COUNT));
       streamingBackup = takeAndAwaitBackup(backupActuator);
@@ -113,7 +113,7 @@ final class MixedLayoutRestoreIT {
   @Test
   void shouldRestoreAMarkerAfterTheLastLegacyBackupFromTheLogUploadedAfterIt() throws Exception {
     // given - a legacy backup, then a marker after the switch, without any backup after it
-    final List<Long> createdUntilMarker = new ArrayList<>();
+    final List<String> createdUntilMarker = new ArrayList<>();
     final long legacyBackup;
     try (final var client = broker.newClientBuilder().build()) {
       backupActuator = BackupActuator.of(broker);
@@ -124,7 +124,7 @@ final class MixedLayoutRestoreIT {
 
     restartUploadingLogs();
     final long marker;
-    final List<Long> createdAfterMarker;
+    final List<String> createdAfterMarker;
     try (final var client = broker.newClientBuilder().build()) {
       createdUntilMarker.addAll(createInstances(client, PARTITION_COUNT));
       marker =
