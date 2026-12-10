@@ -427,6 +427,76 @@ func TestShouldFailToRenderWithoutTopologyZone(t *testing.T) {
 	}
 }
 
+// TestShouldMountCustomModelsIfTheModelsFolderHasFiles checks that the models in
+// charts/load-test-setup/models go into the load-test-models ConfigMap, and that the Makefile
+// mounts it at /models in the starter and the workers. Without models, nothing changes. Only main
+// is checked, because only the main starter image deploys models from a file path.
+func TestShouldMountCustomModelsIfTheModelsFolderHasFiles(t *testing.T) {
+	const version = "main"
+	mountFlags := []string{
+		"--set global.extraVolumes[0].name=load-test-models",
+		"--set global.extraVolumes[0].configMap.name=load-test-models",
+		"--set global.extraVolumeMounts[0].name=load-test-models",
+		"--set global.extraVolumeMounts[0].mountPath=/models",
+		"--set global.extraVolumeMounts[0].readOnly=true",
+	}
+	modelsConfigMap := filepath.Join("templates", "configmap-models.yaml")
+
+	cases := []struct {
+		name   string
+		models map[string]string
+	}{
+		{name: version + "-without-models"},
+		{
+			name: version + "-with-models",
+			models: map[string]string{
+				"my-process.bpmn":    "<definitions/>",
+				"start-payload.json": `{"a": 1}`,
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			// given
+			ns := Scaffold(t, version, "c8-golden-models-"+tc.name, "elasticsearch", "false")
+			defer ns.Cleanup()
+			modelsDir := filepath.Join(ns.Dir, "charts", "load-test-setup", "models")
+			for name, content := range tc.models {
+				require.NoError(t, os.WriteFile(filepath.Join(modelsDir, name), []byte(content), 0o644))
+			}
+
+			// when
+			cmd := exec.Command("make", "-n", "install-load-test-setup")
+			cmd.Dir = ns.Dir
+			out, err := cmd.CombinedOutput()
+			require.NoError(t, err, "make dry-run failed:\n%s", string(out))
+			root := ns.Render(t, "template-load-test-setup", "")
+
+			// then
+			helmCommand := string(out)
+			configMap, readErr := os.ReadFile(filepath.Join(root, modelsConfigMap))
+			if tc.models == nil {
+				for _, flag := range mountFlags {
+					require.NotContains(t, helmCommand, flag)
+				}
+				require.True(t, os.IsNotExist(readErr), "expected no models ConfigMap")
+				return
+			}
+			for _, flag := range mountFlags {
+				require.Contains(t, helmCommand, flag)
+			}
+			require.NoError(t, readErr)
+			require.Contains(t, string(configMap), "name: load-test-models")
+			for name := range tc.models {
+				require.Contains(t, string(configMap), name+": ")
+			}
+			require.NotContains(t, string(configMap), "README.md")
+		})
+	}
+}
+
 // TestShouldRejectUnsupportedDualRegionConfigurations checks that the Makefile refuses dual region
 // combinations it cannot deploy before anything is provisioned. The workflow validates its own
 // inputs, but a manual `make install dual_region=true ...` only goes through common.mk. The
