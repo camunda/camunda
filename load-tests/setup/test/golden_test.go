@@ -2,6 +2,8 @@
 package golden
 
 import (
+	"errors"
+	"io"
 	"flag"
 	"fmt"
 	"os"
@@ -13,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v3"
 )
 
 var update = flag.Bool("update-golden", false,
@@ -432,15 +435,11 @@ func TestShouldFailToRenderWithoutTopologyZone(t *testing.T) {
 // covers only main, because only the main starter image deploys models from a file path.
 func TestShouldMountCustomModelsIfTheModelsFolderHasFiles(t *testing.T) {
 	const version = "main"
-	mountFlags := []string{
-		"--set global.extraVolumes[0].name=load-test-models",
-		"--set global.extraVolumes[0].configMap.name=load-test-models",
-		"--set global.extraVolumes[0].configMap.optional=true",
-		"--set global.extraVolumeMounts[0].name=load-test-models",
-		"--set global.extraVolumeMounts[0].mountPath=/models",
-		"--set global.extraVolumeMounts[0].readOnly=true",
-	}
 	modelsConfigMap := filepath.Join("templates", "configmap-models.yaml")
+	loadTesterDeployments := []string{
+		filepath.Join("charts", "load-tester", "templates", "starter.yaml"),
+		filepath.Join("charts", "load-tester", "templates", "workers.yaml"),
+	}
 
 	cases := []struct {
 		name   string
@@ -468,31 +467,25 @@ func TestShouldMountCustomModelsIfTheModelsFolderHasFiles(t *testing.T) {
 			}
 
 			// when
-			cmd := exec.Command("make", "-n", "install-load-test-setup")
-			cmd.Dir = ns.Dir
-			out, err := cmd.CombinedOutput()
-			require.NoError(t, err, "make dry-run failed:\n%s", string(out))
 			root := ns.Render(t, "template-load-test-setup", "")
 
 			// then
-			helmCommand := string(out)
 			configMap, readErr := os.ReadFile(filepath.Join(root, modelsConfigMap))
 			if tc.models == nil {
-				for _, flag := range mountFlags {
-					require.NotContains(t, helmCommand, flag)
-				}
 				require.True(t, os.IsNotExist(readErr), "expected no models ConfigMap")
-				return
+			} else {
+				require.NoError(t, readErr)
+				require.Contains(t, string(configMap), "name: load-test-models")
+				for name := range tc.models {
+					require.Contains(t, string(configMap), name+": ")
+				}
+				require.NotContains(t, string(configMap), "README.md")
 			}
-			for _, flag := range mountFlags {
-				require.Contains(t, helmCommand, flag)
+			for _, deployment := range loadTesterDeployments {
+				for _, pod := range readPodSpecs(t, filepath.Join(root, deployment)) {
+					require.Equal(t, tc.models != nil, pod.mountsModels(), "%s: models mount", deployment)
+				}
 			}
-			require.NoError(t, readErr)
-			require.Contains(t, string(configMap), "name: load-test-models")
-			for name := range tc.models {
-				require.Contains(t, string(configMap), name+": ")
-			}
-			require.NotContains(t, string(configMap), "README.md")
 		})
 	}
 }
@@ -662,4 +655,76 @@ func writeTestManifest(t *testing.T, root, rel, content string) {
 	path := filepath.Join(root, filepath.FromSlash(rel))
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o644))
+}
+
+// podSpec holds the parts of a Deployment that mount the custom models.
+type podSpec struct {
+	Containers []struct {
+		VolumeMounts []volumeMount `yaml:"volumeMounts"`
+	} `yaml:"containers"`
+	Volumes []volume `yaml:"volumes"`
+}
+
+type volumeMount struct {
+	Name      string `yaml:"name"`
+	MountPath string `yaml:"mountPath"`
+	ReadOnly  bool   `yaml:"readOnly"`
+}
+
+type volume struct {
+	Name      string `yaml:"name"`
+	ConfigMap *struct {
+		Name     string `yaml:"name"`
+		Optional bool   `yaml:"optional"`
+	} `yaml:"configMap"`
+}
+
+// mountsModels is true if the pod has the optional load-test-models volume, and if each container
+// mounts it read-only at /models.
+func (p podSpec) mountsModels() bool {
+	hasVolume := slices.ContainsFunc(p.Volumes, func(v volume) bool {
+		return v.Name == "load-test-models" && v.ConfigMap != nil &&
+			v.ConfigMap.Name == "load-test-models" && v.ConfigMap.Optional
+	})
+	if !hasVolume || len(p.Containers) == 0 {
+		return false
+	}
+	for _, c := range p.Containers {
+		if !slices.ContainsFunc(c.VolumeMounts, func(m volumeMount) bool {
+			return m.Name == "load-test-models" && m.MountPath == "/models" && m.ReadOnly
+		}) {
+			return false
+		}
+	}
+	return true
+}
+
+// readPodSpecs returns the pod spec of each Deployment in a rendered manifest file.
+func readPodSpecs(t *testing.T, path string) []podSpec {
+	t.Helper()
+	file, err := os.Open(path)
+	require.NoError(t, err)
+	defer file.Close()
+	var pods []podSpec
+	decoder := yaml.NewDecoder(file)
+	for {
+		var doc struct {
+			Kind string `yaml:"kind"`
+			Spec struct {
+				Template struct {
+					Spec podSpec `yaml:"spec"`
+				} `yaml:"template"`
+			} `yaml:"spec"`
+		}
+		err := decoder.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		require.NoError(t, err)
+		if doc.Kind == "Deployment" {
+			pods = append(pods, doc.Spec.Template.Spec)
+		}
+	}
+	require.NotEmpty(t, pods, "expected a Deployment in %s", path)
+	return pods
 }
