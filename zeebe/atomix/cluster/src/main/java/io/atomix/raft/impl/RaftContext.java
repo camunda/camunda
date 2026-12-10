@@ -81,6 +81,7 @@ import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.journal.CheckedJournalException.FlushException;
 import io.camunda.zeebe.journal.SegmentInfo;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
+import io.camunda.zeebe.snapshots.PersistedSnapshotListener;
 import io.camunda.zeebe.snapshots.ReceivableSnapshotStore;
 import io.camunda.zeebe.util.CheckedRunnable;
 import io.camunda.zeebe.util.exception.UnrecoverableException;
@@ -238,7 +239,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
 
     // Open the snapshot store.
     persistedSnapshotStore = storage.getPersistedSnapshotStore();
-    persistedSnapshotStore.addSnapshotListener(this::onNewPersistedSnapshot);
+    persistedSnapshotStore.addSnapshotListener(new SnapshotStoreListener());
     // Update the current snapshot because the listener only notifies when a new snapshot is
     // created.
     persistedSnapshotStore
@@ -324,6 +325,10 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
 
   private void onNewPersistedSnapshot(final PersistedSnapshot persistedSnapshot) {
     threadContext.execute(this::updateCurrentSnapshot);
+  }
+
+  private void onCompactionBoundChanged() {
+    threadContext.execute(() -> logCompactor.compactFromSnapshots(persistedSnapshotStore));
   }
 
   private void onUncaughtException(final Throwable error) {
@@ -1472,6 +1477,19 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     NONE,
     STARTED,
     COMPLETED
+  }
+
+  private final class SnapshotStoreListener implements PersistedSnapshotListener {
+
+    @Override
+    public void onNewSnapshot(final PersistedSnapshot newPersistedSnapshot) {
+      onNewPersistedSnapshot(newPersistedSnapshot);
+    }
+
+    @Override
+    public void onCompactionBoundChanged() {
+      RaftContext.this.onCompactionBoundChanged();
+    }
   }
 
   /** Commit listener is active only until the server is ready */
