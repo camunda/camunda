@@ -152,6 +152,34 @@ function variableHistoryAnchorCursorQuery({
 	});
 }
 
+function variableHistoryOldestItemQuery({
+	processInstanceKey,
+	variableKey,
+	isPolling,
+}: {
+	processInstanceKey: string;
+	variableKey: string;
+	isPolling: boolean;
+}) {
+	return queryOptions<VariableHistoryItem | null>({
+		queryKey: [...variableQueryKeys.instanceVariables(processInstanceKey), 'history-oldest', variableKey] as const,
+		queryFn: async ({signal}) => {
+			const {items} = await instanceRequest<QueryVariableHistoryResponseBody>(
+				endpoints.queryVariableHistory({
+					truncateValues: true,
+					filter: {variableKey},
+					sort: [{field: 'variableHistoryItemKey', order: 'ASC'}],
+					page: {limit: 1},
+				}),
+				signal,
+			);
+			return items[0] ?? null;
+		},
+		retry: (failureCount, error) => !(error instanceof ForbiddenError) && failureCount < 3,
+		refetchInterval: isPolling ? POLLING_INTERVAL_MS : false,
+	});
+}
+
 function variableScopeElementInstanceQuery(elementInstanceKey: string | null) {
 	return queryOptions({
 		queryKey: ['variableHistoryScope', elementInstanceKey] as const,
@@ -167,6 +195,7 @@ export {
 	variableHistoryAnchorCursorQuery,
 	variableHistoryQuery,
 	variableHistoryItemQuery,
+	variableHistoryOldestItemQuery,
 	previousVariableHistoryItemQuery,
 	variableScopeElementInstanceQuery,
 };

@@ -9,7 +9,7 @@
 import {afterEach, beforeEach, describe, expect, vi} from 'vitest';
 import {userEvent} from 'vitest/browser';
 import {cleanup} from 'vitest-browser-react';
-import {HttpResponse} from 'msw';
+import {HttpResponse, http} from 'msw';
 import type {SetupWorker} from 'msw/browser';
 import {z} from 'zod';
 import {useRouterState} from '@tanstack/react-router';
@@ -47,6 +47,11 @@ const mockQueryVariableHistoryEndpoint = createEndpointMock({
 });
 
 const ascendingSortSchema = z.object({sort: z.tuple([z.object({order: z.literal('ASC')})])});
+const oldestUnfilteredSchema = z.object({
+	filter: z.object({variableKey: z.literal(VARIABLE_KEY)}).strict(),
+	sort: z.tuple([z.object({order: z.literal('ASC')})]),
+	page: z.object({limit: z.literal(1)}).strict(),
+});
 const descendingFilterByElementIdSchema = z.object({
 	filter: z.object({variableKey: z.literal(VARIABLE_KEY), elementId: z.literal('task-1')}).strict(),
 	sort: z.tuple([z.object({order: z.literal('DESC')})]),
@@ -162,32 +167,48 @@ function mockHistory(worker: SetupWorker, ascendingItems: VariableHistoryItem[])
 	);
 }
 
-function mockFilteredAndUnfilteredDescending(
+function mockFilteredAndOldestDescending(
 	worker: SetupWorker,
 	schema: z.ZodType,
 	filteredItems: VariableHistoryItem[],
-	unfilteredItems: VariableHistoryItem[],
+	oldestUnfilteredItem: VariableHistoryItem,
 ) {
 	worker.use(
-		mockQueryVariableHistoryEndpoint({
-			schema,
-			successResponse: historyResponse(filteredItems),
-			failureResponse: historyResponse(unfilteredItems),
+		http.post(endpoints.queryVariableHistory.getUrl(), async ({request}) => {
+			const payload = await request.json();
+
+			if (schema.safeParse(payload).success) {
+				return historyResponse(filteredItems);
+			}
+
+			if (oldestUnfilteredSchema.safeParse(payload).success) {
+				return historyResponse([oldestUnfilteredItem]);
+			}
+
+			return HttpResponse.json({}, {status: 400});
 		}),
 	);
 }
 
-function mockFilteredAndUnfilteredAscending(
+function mockFilteredAndOldestAscending(
 	worker: SetupWorker,
 	schema: z.ZodType,
 	filteredItems: VariableHistoryItem[],
-	unfilteredItems: VariableHistoryItem[],
+	oldestUnfilteredItem: VariableHistoryItem,
 ) {
 	worker.use(
-		mockQueryVariableHistoryEndpoint({
-			schema,
-			successResponse: historyResponse(filteredItems),
-			failureResponse: historyResponse(unfilteredItems),
+		http.post(endpoints.queryVariableHistory.getUrl(), async ({request}) => {
+			const payload = await request.json();
+
+			if (schema.safeParse(payload).success) {
+				return historyResponse(filteredItems);
+			}
+
+			if (oldestUnfilteredSchema.safeParse(payload).success) {
+				return historyResponse([oldestUnfilteredItem]);
+			}
+
+			return HttpResponse.json({}, {status: 400});
 		}),
 	);
 }
@@ -280,6 +301,25 @@ describe('<VariableHistory /> earlier changes not recorded', () => {
 		await expect.element(screen.getByText('Earlier changes not recorded')).toBeVisible();
 	});
 
+	it('should keep the marker visible when sort fails but previous-order rows stay on screen', async ({worker}) => {
+		mockVariables(worker);
+		worker.use(
+			mockQueryVariableHistoryEndpoint({
+				schema: ascendingSortSchema,
+				successResponse: HttpResponse.json({}, {status: 500}),
+				failureResponse: historyResponse([reviewed, updated]),
+			}),
+		);
+		const screen = await renderVariables({search: `?variableHistory=${VARIABLE_KEY}`});
+		await expect.element(screen.getByRole('heading', {name: 'History of order'})).toBeVisible();
+		await expect.element(screen.getByText('Earlier changes not recorded')).toBeVisible();
+
+		await userEvent.click(screen.getByRole('button', {name: 'Sort by time, currently latest first'}));
+
+		await expect.element(screen.getByText('Earlier changes not recorded')).toBeVisible();
+		await expect.element(screen.getByText("Couldn't sort the changes. Showing the previous order.")).toBeVisible();
+	});
+
 	it.for([
 		{
 			name: 'element id filter',
@@ -307,13 +347,13 @@ describe('<VariableHistory /> earlier changes not recorded', () => {
 		async ({search, descendingSchema, ascendingSchema, mockElement}, {worker}) => {
 			mockVariables(worker);
 			mockElement(worker);
-			mockFilteredAndUnfilteredDescending(worker, descendingSchema, [updated], [updated, created]);
+			mockFilteredAndOldestDescending(worker, descendingSchema, [updated], created);
 
 			const screen = await renderVariables({search});
 			await expect.element(screen.getByRole('heading', {name: 'History of order'})).toBeVisible();
 			await expect.element(screen.getByText('Earlier changes not recorded')).not.toBeInTheDocument();
 
-			mockFilteredAndUnfilteredAscending(worker, ascendingSchema, [updated], [created, updated]);
+			mockFilteredAndOldestAscending(worker, ascendingSchema, [updated], created);
 			await userEvent.click(screen.getByRole('button', {name: 'Sort by time, currently latest first'}));
 
 			await expect.element(screen.getByText('Earlier changes not recorded')).not.toBeInTheDocument();
@@ -347,13 +387,13 @@ describe('<VariableHistory /> earlier changes not recorded', () => {
 		async ({search, descendingSchema, ascendingSchema, mockElement}, {worker}) => {
 			mockVariables(worker);
 			mockElement(worker);
-			mockFilteredAndUnfilteredDescending(worker, descendingSchema, [reviewed], [reviewed, updated]);
+			mockFilteredAndOldestDescending(worker, descendingSchema, [reviewed], updated);
 
 			const screen = await renderVariables({search});
 			await expect.element(screen.getByRole('heading', {name: 'History of order'})).toBeVisible();
 			await expect.element(screen.getByText('Earlier changes not recorded')).toBeVisible();
 
-			mockFilteredAndUnfilteredAscending(worker, ascendingSchema, [reviewed], [updated, reviewed]);
+			mockFilteredAndOldestAscending(worker, ascendingSchema, [reviewed], updated);
 			await userEvent.click(screen.getByRole('button', {name: 'Sort by time, currently latest first'}));
 
 			await expect.element(screen.getByText('Earlier changes not recorded')).toBeVisible();
