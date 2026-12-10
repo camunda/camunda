@@ -1715,6 +1715,38 @@ final class StreamingBackupCoordinatorTest {
   }
 
   @Test
+  void shouldUploadNewestLocalSnapshotAmongSnapshotsAtTheSameIndexAndTerm() throws Exception {
+    // given - two local snapshots at index 50 and term 1, whose IDs order the older one first as
+    // strings
+    final var store = new InMemoryObjectStore();
+    final var archive = new SnapshotArchive(store, InstantSource.fixed(T0));
+    store.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
+    putApplicationSegment(store, 41L, 160L, 91L);
+    final var older = createSnapshot("50-1-99-90-0", 50L, 1L, 99L, 90L, 90L);
+    final var newer = createSnapshot("50-1-100-95-0", 50L, 1L, 100L, 95L, 95L);
+    final var snapshotStore = mock(PersistedSnapshotStore.class);
+    when(snapshotStore.getAvailableSnapshots())
+        .thenReturn(CompletableActorFuture.completed(Set.of(older, newer)));
+    final var coordinator =
+        coordinator(
+            store,
+            archive,
+            snapshotStore,
+            UploadedPosition.of(HISTORY_ID.toString(), 160L, 210L, true),
+            110L);
+
+    // when
+    final PreparedBackup prepared =
+        coordinator
+            .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 1L), descriptor(-1L, 150L))
+            .join();
+
+    // then
+    assertThat(prepared.backup().descriptor().snapshotId()).contains("50-1-100-95-0");
+    assertThat(archive.getManifest(LOG_ID, "50-1-99-90-0")).isEmpty();
+  }
+
+  @Test
   void shouldNotClaimContinuityWhenRaftEntriesBetweenAdjacentPositionsAreMissing()
       throws Exception {
     // given - the previous checkpoint is the record at index 50; indices 51..55 held only

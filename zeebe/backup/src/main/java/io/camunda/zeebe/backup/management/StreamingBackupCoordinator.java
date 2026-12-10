@@ -89,11 +89,19 @@ public final class StreamingBackupCoordinator {
 
   private static final Logger LOG = LoggerFactory.getLogger(StreamingBackupCoordinator.class);
 
+  /**
+   * Orders local snapshots like archived snapshot manifests, newest first: positions are compared
+   * numerically, as the snapshot ID compares them as strings.
+   */
   private static final Comparator<PersistedSnapshot> NEWEST_LOCAL_FIRST =
       Comparator.comparingLong(PersistedSnapshot::getIndex)
-          .reversed()
-          .thenComparing(Comparator.comparingLong(PersistedSnapshot::getTerm).reversed())
-          .thenComparing(Comparator.comparing(PersistedSnapshot::getId).reversed());
+          .thenComparingLong(snapshot -> snapshot.getMetadata().processedPosition())
+          .thenComparingLong(snapshot -> snapshot.getMetadata().minExportedPosition())
+          .thenComparingLong(PersistedSnapshot::getTerm)
+          .thenComparingLong(snapshot -> snapshot.getMetadata().maxExportedPosition())
+          .thenComparingLong(snapshot -> snapshot.getMetadata().lastFollowupEventPosition())
+          .thenComparing(PersistedSnapshot::getId)
+          .reversed();
 
   private final int partitionId;
   private final ObjectStore objectStore;
