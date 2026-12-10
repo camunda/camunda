@@ -88,13 +88,21 @@ function previousVariableHistoryItemQuery({
 	variableHistoryItemKey,
 	variableKey,
 	after,
+	excludeCallActivityInput = false,
 }: {
 	variableHistoryItemKey: string;
 	variableKey: string;
 	after: string | null;
+	excludeCallActivityInput?: boolean;
 }) {
 	return queryOptions<VariableHistoryItem | null>({
-		queryKey: ['variableHistoryPrevious', variableKey, variableHistoryItemKey, after] as const,
+		queryKey: [
+			'variableHistoryPrevious',
+			variableKey,
+			variableHistoryItemKey,
+			after,
+			excludeCallActivityInput,
+		] as const,
 		queryFn:
 			after === null
 				? skipToken
@@ -102,7 +110,10 @@ function previousVariableHistoryItemQuery({
 						const {items} = await instanceRequest<QueryVariableHistoryResponseBody>(
 							endpoints.queryVariableHistory({
 								truncateValues: false,
-								filter: {variableKey},
+								filter: {
+									variableKey,
+									...(excludeCallActivityInput ? {variableOperationType: {$neq: 'CALL_ACTIVITY_INPUT' as const}} : {}),
+								},
 								sort: [{field: 'variableHistoryItemKey', order: 'DESC'}],
 								page: {after, limit: 1},
 							}),

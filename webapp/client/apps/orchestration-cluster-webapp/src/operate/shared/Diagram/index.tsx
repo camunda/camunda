@@ -90,6 +90,7 @@ function Diagram({
 	const {t} = useTranslation();
 	const diagramCanvasRef = useRef<HTMLDivElement | null>(null);
 	const diagramRef = useRef<HTMLDivElement | null>(null);
+	const renderedXmlRef = useRef<string | null>(null);
 	const [isDiagramRendered, setIsDiagramRendered] = useState(false);
 	const viewerRef = useRef<BpmnJS | null>(null);
 	const [isViewboxChanging, setIsViewboxChanging] = useState(false);
@@ -117,7 +118,10 @@ function Diagram({
 			const viewer = viewerRef.current;
 
 			viewer.onOverlayChange = setActiveOverlays;
-			setIsDiagramRendered(false);
+			if (renderedXmlRef.current !== xml) {
+				renderedXmlRef.current = xml;
+				setIsDiagramRendered(false);
+			}
 
 			await viewer.render({
 				container: diagramCanvasRef.current,
