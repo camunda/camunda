@@ -24,6 +24,7 @@ const currentUserQueryOptions = queryOptions({
   staleTime: Infinity,
   refetchIntervalInBackground: false,
   refetchOnWindowFocus: false,
+  retry: false,
 });
 
 function useCurrentUser() {
