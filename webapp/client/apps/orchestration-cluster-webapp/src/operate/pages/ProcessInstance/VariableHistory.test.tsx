@@ -16,10 +16,10 @@ import {useRouterState} from '@tanstack/react-router';
 import {endpoints, type ProcessInstance, type VariableHistoryItem} from '@camunda/camunda-api-zod-schemas/8.11';
 import {it} from '#/vitest-modules/test-extend';
 import {renderWithRouter} from '#/vitest-modules/render-with-router';
-import {createEndpointMock} from '#/shared-test-modules/mock-endpoint';
 import {
 	mockGetElementInstanceEndpoint,
 	mockGetProcessDefinitionXmlEndpoint,
+	mockQueryVariableHistoryEndpoint,
 	mockGetVariableEndpoint,
 	mockQueryVariablesEndpoint,
 } from '#/shared-test-modules/mock-handlers';
@@ -40,11 +40,6 @@ const VARIABLE_KEY = '9001';
 storeSessionState('enabledFeatureFlags', ['variableHistory']);
 const {ProcessInstanceVariables} = await import('./ProcessInstanceVariables');
 clearSessionState('enabledFeatureFlags');
-
-const mockQueryVariableHistoryEndpoint = createEndpointMock({
-	endpoint: endpoints.queryVariableHistory.getUrl(),
-	method: endpoints.queryVariableHistory.method,
-});
 
 const ascendingSortSchema = z.object({sort: z.tuple([z.object({order: z.literal('ASC')})])});
 const oldestUnfilteredSchema = z.object({
@@ -319,6 +314,42 @@ describe('<VariableHistory /> earlier changes not recorded', () => {
 		await expect.element(screen.getByText('Earlier changes not recorded')).toBeVisible();
 		await expect.element(screen.getByText("Couldn't sort the changes. Showing the previous order.")).toBeVisible();
 	});
+
+	it.for([
+		{
+			name: 'element id filter',
+			search: `?variableHistory=${VARIABLE_KEY}&variableHistoryElementId=task-1`,
+			descendingSchema: descendingFilterByElementIdSchema,
+			ascendingSchema: ascendingFilterByElementIdSchema,
+			mockElement: (worker: SetupWorker) => worker,
+		},
+		{
+			name: 'element instance filter',
+			search: `?variableHistory=${VARIABLE_KEY}&variableHistoryElementInstanceKey=3001`,
+			descendingSchema: descendingFilterByElementInstanceSchema,
+			ascendingSchema: ascendingFilterByElementInstanceSchema,
+			mockElement: (worker: SetupWorker) =>
+				worker.use(
+					mockGetElementInstanceEndpoint({
+						successResponse: HttpResponse.json(
+							createElementInstance({elementId: 'task-1', elementInstanceKey: '3001'}),
+						),
+					}),
+				),
+		},
+	] as const)(
+		'should keep the empty filtered state visible without marker under $name',
+		async ({search, descendingSchema, mockElement}, {worker}) => {
+			mockVariables(worker);
+			mockElement(worker);
+			mockFilteredAndOldestDescending(worker, descendingSchema, [], updated);
+
+			const screen = await renderVariables({search});
+			await expect.element(screen.getByRole('heading', {name: 'History of order'})).toBeVisible();
+			await expect.element(screen.getByText('Earlier changes not recorded')).not.toBeInTheDocument();
+			await expect.element(screen.getByRole('button', {name: 'Remove filter'})).toBeVisible();
+		},
+	);
 
 	it.for([
 		{
