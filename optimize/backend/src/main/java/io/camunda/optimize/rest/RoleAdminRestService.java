@@ -7,7 +7,7 @@
  */
 package io.camunda.optimize.rest;
 
-import static io.camunda.optimize.rest.security.csl.OptimizeAdminAccessInterceptor.ADMIN_PATH;
+import static io.camunda.optimize.tomcat.OptimizeResourceConstants.REST_API_PATH;
 
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
@@ -28,8 +28,10 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @Conditional(CslAccessStoreCondition.class)
-@RequestMapping(ADMIN_PATH + "/roles")
+@RequestMapping(REST_API_PATH + RoleAdminRestService.ROLE_ADMIN_PATH)
 public class RoleAdminRestService {
+
+  public static final String ROLE_ADMIN_PATH = "/admin/roles";
 
   private final RoleAdminService service;
 
