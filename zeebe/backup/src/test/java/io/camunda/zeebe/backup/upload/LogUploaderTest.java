@@ -1078,6 +1078,40 @@ final class LogUploaderTest {
   }
 
   @Test
+  void shouldCountRecordlessJournalHeadAsHeldOnceUploadedPositionWasCompacted(
+      @TempDir final Path dir) {
+    // given - [App(1), Initial(2), Initial(3)] uploaded, then the application entry is compacted
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    journal.appendApplication(1, 10, 1_000L);
+    journal.appendInitial(2);
+    journal.appendInitial(3);
+    final var metrics = new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system());
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            store,
+            journal::openReader,
+            FileUploadProgress.open(dir.resolve("progress")),
+            ignored -> {},
+            new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID),
+            () -> 0L,
+            COMPRESSOR,
+            dir.resolve("scratch"),
+            metrics,
+            Options.DEFAULT);
+    uploader.uploadUpTo(3L);
+    journal.compactBefore(2L);
+
+    // when
+    uploader.uploadUpTo(3L);
+
+    // then - both retained recordless entries are held by the uploaded position 10
+    assertThat(metrics.lagBytes()).isZero();
+    assertThat(metrics.heldLogBytes()).isEqualTo(journal.entrySize(2) + journal.entrySize(3));
+  }
+
+  @Test
   void shouldMeasureLagAFixedNumberOfTimesPerRunRegardlessOfUploadedObjects(
       @TempDir final Path dir) {
     // given - a backlog that is uploaded as many small objects

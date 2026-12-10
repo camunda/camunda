@@ -737,11 +737,11 @@ public final class LogUploader {
       if (lastUploadedPosition.isPresent()) {
         final long position = lastUploadedPosition.getAsLong();
         try {
-          final long posIndex = reader.seekToAsqn(position);
-          // Compaction can reclaim up through posIndex; entries after posIndex remain held by
-          // upload retention (0 when caught up on an application entry, or trailing recordless
-          // entries when the latest uploaded entry carried no application records).
-          final long retentionBoundary = Math.min(nextIndexToUpload, posIndex + 1L);
+          // Compaction can reclaim up through the entry covering the uploaded position; entries
+          // after it remain held by upload retention (0 when caught up on an application entry,
+          // or trailing recordless entries when the latest uploaded entry carried no records).
+          final long retentionBoundary =
+              Math.min(nextIndexToUpload, firstIndexAfterCoveringEntry(position));
           if (retentionBoundary == nextIndexToUpload) {
             return lagBytes;
           }
@@ -759,6 +759,20 @@ public final class LogUploader {
       }
       reader.seek(fallbackBoundary);
       return Math.max(lagBytes, reader.bytesUntilIndex(targetIndex));
+    }
+
+    /**
+     * Returns the index after the retained entry covering {@code position}. If compaction already
+     * removed that entry, {@link JournalReader#seekToAsqn(long)} falls back to the journal head,
+     * which covers nothing (e.g. a recordless entry) and so stays held itself.
+     */
+    private long firstIndexAfterCoveringEntry(final long position) {
+      final long seekIndex = reader.seekToAsqn(position);
+      if (!reader.hasNext()) {
+        return seekIndex;
+      }
+      final long asqn = reader.next().asqn();
+      return asqn >= 0L && asqn <= position ? seekIndex + 1L : seekIndex;
     }
 
     private OptionalLong peekOldestPendingRecordTimestamp(final long fromIndex) {
