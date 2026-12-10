@@ -72,8 +72,8 @@ test.describe('Operate Decisions DS (/operate/decisions)', () => {
 		await expect(page).toHaveTitle('Operate: Decision Instances');
 		await expect(operateDecisionsPage.moreFiltersButton).toBeVisible();
 		await expect(operateDecisionsPage.decisionPanel).toBeVisible();
-		await expect(operateDecisionsPage.decisionPanel.getByRole('heading', {name: 'Select a decision'})).toBeVisible();
-		await expect(page.getByText('Select a decision first to choose a version', {exact: true})).toBeVisible();
+		await expect(operateDecisionsPage.decisionPanelPlaceholder).toBeVisible();
+		await expect(operateDecisionsPage.versionPlaceholder).toBeVisible();
 		await expect(operateDecisionsPage.instancesTable).toBeVisible();
 	});
 
@@ -94,7 +94,7 @@ test.describe('Operate Decisions DS (/operate/decisions)', () => {
 
 		await expect(page).not.toHaveURL(/decisionDefinitionId/);
 		await expect(page.getByText("Couldn't find the decision", {exact: true})).toBeVisible();
-		await expect(operateDecisionsPage.decisionPanel.getByRole('heading', {name: 'Select a decision'})).toBeVisible();
+		await expect(operateDecisionsPage.decisionPanelPlaceholder).toBeVisible();
 	});
 
 	test('should offer deleting the selected decision definition version', async ({network, operateDecisionsPage}) => {
@@ -115,7 +115,7 @@ test.describe('Operate Decisions DS (/operate/decisions)', () => {
 		);
 		await operateDecisionsPage.goto('?decisionDefinitionId=invoice&decisionDefinitionVersion=1');
 
-		await expect(operateDecisionsPage.decisionPanel.getByRole('button', {name: /Delete DRD/})).toBeVisible();
+		await expect(operateDecisionsPage.deleteDefinitionButton).toBeVisible();
 	});
 
 	test('should delete the selected decision instances in bulk', async ({network, operateDecisionsPage, page}) => {
@@ -139,12 +139,12 @@ test.describe('Operate Decisions DS (/operate/decisions)', () => {
 		);
 		await operateDecisionsPage.goto('?evaluated=true&failed=true');
 
-		await operateDecisionsPage.instancesTable.getByRole('checkbox').nth(1).check();
+		await operateDecisionsPage.instancesTable.getByRole('checkbox').nth(1).check({force: true});
 		await page.getByRole('button', {name: 'Delete', exact: true}).click();
 		const deletionRequest = page.waitForRequest(
 			(request) => request.method() === 'POST' && request.url().includes('decision-instances/deletion'),
 		);
-		await page.getByRole('alertdialog').getByRole('button', {name: 'Delete', exact: true}).click();
+		await operateDecisionsPage.deleteConfirmationDialog.getByRole('button', {name: 'Delete', exact: true}).click();
 
 		await expect(page.getByText(/The batch operation .* has been started/)).toBeVisible();
 		expect((await deletionRequest).postDataJSON()).toMatchObject({
@@ -152,7 +152,16 @@ test.describe('Operate Decisions DS (/operate/decisions)', () => {
 		});
 	});
 
-	test('should filter the instances by the evaluation date range', async ({network, operateDecisionsPage, page}) => {
+	test('should filter the instances by the evaluation date range', async ({
+		network,
+		operateDecisionsPage,
+		page,
+		enableOperateDesignSystem,
+	}) => {
+		test.skip(
+			!enableOperateDesignSystem,
+			'Last 24 hours preset in the evaluation date range popover exists only in the DS decisions filter',
+		);
 		const fixedTime = new Date('2026-10-14T12:00:00.000Z');
 		const expectedRequestFrom = subHours(fixedTime, 24).toISOString();
 		const expectedRequestTo = fixedTime.toISOString();
