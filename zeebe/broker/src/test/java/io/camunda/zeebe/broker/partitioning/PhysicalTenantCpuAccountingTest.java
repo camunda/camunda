@@ -228,14 +228,19 @@ final class PhysicalTenantCpuAccountingTest {
                         topologyWithReplicas(replicaToggles.get() % 2))));
 
     // when
-    threads.forEach(Thread::start);
-    start.countDown();
-    awaitToggles(failures, poolToggles, replicaToggles, 200);
-    accounting.close();
-    awaitToggles(failures, poolToggles, replicaToggles, 400);
-    stop.set(true);
-    for (final var thread : threads) {
-      thread.join(10_000);
+    try {
+      threads.forEach(Thread::start);
+      start.countDown();
+      awaitToggles(failures, poolToggles, replicaToggles, 200);
+      accounting.close();
+      awaitToggles(failures, poolToggles, replicaToggles, 400);
+    } finally {
+      stop.set(true);
+      start.countDown();
+      for (final var thread : threads) {
+        thread.join(10_000);
+      }
+      accounting.close();
     }
 
     // then
@@ -263,6 +268,7 @@ final class PhysicalTenantCpuAccountingTest {
               }
             },
             "cpu-accounting-worker");
+    thread.setDaemon(true);
     return thread;
   }
 
@@ -270,8 +276,7 @@ final class PhysicalTenantCpuAccountingTest {
       final Queue<Throwable> failures,
       final AtomicInteger first,
       final AtomicInteger second,
-      final int expected)
-      throws InterruptedException {
+      final int expected) {
     final var deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
     while (first.get() < expected || second.get() < expected) {
       assertThat(failures).as("workers must keep running until the test stops them").isEmpty();
