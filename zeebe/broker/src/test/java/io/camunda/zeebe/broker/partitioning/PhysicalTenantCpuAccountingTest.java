@@ -326,10 +326,10 @@ final class PhysicalTenantCpuAccountingTest {
       final long expectedGeneration) {
     assertThat(registrations).containsOnlyKeys(TENANT);
     final var actual = registrations.get(TENANT);
-    assertThat(actual.group()).isSameAs(expectedPool.threadGroup());
+    assertThat(actual.target().group()).isSameAs(expectedPool.threadGroup());
     assertThat(actual.cpus()).isEqualTo(expectedQuota);
-    assertThat(actual.generation()).isEqualTo(expectedGeneration);
-    assertThat(actual.gate()).isSameAs(expectedPool.scheduler().cpuBudgetGate());
+    assertThat(actual.target().generation()).isEqualTo(expectedGeneration);
+    assertThat(actual.target().gate()).isSameAs(expectedPool.scheduler().cpuBudgetGate());
   }
 
   private double limitGauge() {

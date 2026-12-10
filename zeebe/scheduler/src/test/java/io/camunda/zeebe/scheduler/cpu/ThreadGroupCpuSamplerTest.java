@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 import com.sun.management.ThreadMXBean;
 import io.camunda.zeebe.scheduler.CpuBudgetGate;
 import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler.Registration;
+import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler.Target;
 import java.lang.management.ManagementFactory;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -66,7 +67,7 @@ final class ThreadGroupCpuSamplerTest {
     final var group = new ThreadGroup(GROUP_ID);
     final var thread = startParkedThread(group);
     final var gate = new CpuBudgetGate();
-    sampler.publishRegistrations(Map.of(GROUP_ID, new Registration(group, 1, 1, gate)));
+    sampler.publishRegistrations(Map.of(GROUP_ID, new Registration(new Target(group, 1, gate), 1)));
     sampler.sampleAndApplyRegistrations();
 
     // when
@@ -92,7 +93,7 @@ final class ThreadGroupCpuSamplerTest {
     final var replacementGroup = new ThreadGroup(GROUP_ID);
     final var replacementThread = startParkedThread(replacementGroup);
     final var replacementGate = new CpuBudgetGate();
-    sampler.publishRegistrations(Map.of(GROUP_ID, new Registration(group, 1, 1, gate)));
+    sampler.publishRegistrations(Map.of(GROUP_ID, new Registration(new Target(group, 1, gate), 1)));
     sampler.sampleAndApplyRegistrations();
     setCpu(thread, millis(500));
     sampleAfter(PERIOD);
@@ -100,7 +101,7 @@ final class ThreadGroupCpuSamplerTest {
 
     // when
     sampler.publishRegistrations(
-        Map.of(GROUP_ID, new Registration(replacementGroup, 1, 2, replacementGate)));
+        Map.of(GROUP_ID, new Registration(new Target(replacementGroup, 2, replacementGate), 1)));
     sampler.sampleAndApplyRegistrations();
     final boolean replacedGateExhausted = gate.isExhausted();
     setCpu(thread, millis(1_000));
@@ -119,7 +120,7 @@ final class ThreadGroupCpuSamplerTest {
     final var group = new ThreadGroup(GROUP_ID);
     final var thread = startParkedThread(group);
     final var gate = new CpuBudgetGate();
-    sampler.publishRegistrations(Map.of(GROUP_ID, new Registration(group, 1, 1, gate)));
+    sampler.publishRegistrations(Map.of(GROUP_ID, new Registration(new Target(group, 1, gate), 1)));
     sampler.sampleAndApplyRegistrations();
     setCpu(thread, millis(500));
     sampleAfter(PERIOD);
@@ -228,9 +229,9 @@ final class ThreadGroupCpuSamplerTest {
     sampler.publishRegistrations(
         Map.of(
             GROUP_ID,
-            new Registration(group, 1, 1, new CpuBudgetGate()),
+            new Registration(new Target(group, 1, new CpuBudgetGate()), 1),
             "group-b",
-            new Registration(otherGroup, 1, 1, new CpuBudgetGate())));
+            new Registration(new Target(otherGroup, 1, new CpuBudgetGate()), 1)));
     sampler.sampleAndApplyRegistrations();
 
     // when
@@ -501,9 +502,9 @@ final class ThreadGroupCpuSamplerTest {
     sampler.publishRegistrations(
         Map.of(
             GROUP_ID,
-            new Registration(first, 1, 1, new CpuBudgetGate()),
+            new Registration(new Target(first, 1, new CpuBudgetGate()), 1),
             secondId,
-            new Registration(second, 1, 1, new CpuBudgetGate())));
+            new Registration(new Target(second, 1, new CpuBudgetGate()), 1)));
     sampler.sampleAndApplyRegistrations();
     setCpu(firstThread, millis(150));
     setCpu(secondThread, millis(200));
@@ -513,9 +514,9 @@ final class ThreadGroupCpuSamplerTest {
     sampler.publishRegistrations(
         Map.of(
             GROUP_ID,
-            new Registration(second, 1, 1, new CpuBudgetGate()),
+            new Registration(new Target(second, 1, new CpuBudgetGate()), 1),
             secondId,
-            new Registration(first, 1, 1, new CpuBudgetGate())));
+            new Registration(new Target(first, 1, new CpuBudgetGate()), 1)));
     sampler.sampleAndApplyRegistrations();
     setCpu(firstThread, millis(160));
     setCpu(secondThread, millis(230));
@@ -606,22 +607,55 @@ final class ThreadGroupCpuSamplerTest {
     }
   }
 
+  @Test
+  void shouldPreserveDebtAndSwitchRecorderWhenTargetIsUnchanged() {
+    // given
+    final var group = new ThreadGroup(GROUP_ID);
+    final var thread = startParkedThread(group);
+    final var target = new Target(group, 1, new CpuBudgetGate());
+    final var firstCalls = new AtomicInteger();
+    final var secondCalls = new AtomicInteger();
+    sampler.publishRegistrations(
+        Map.of(
+            GROUP_ID,
+            new Registration(
+                target, 1, (used, debt, blocked, isBlocked) -> firstCalls.incrementAndGet())));
+    sampler.sampleAndApplyRegistrations();
+
+    // when - period 1 generates 50 ms debt under the first recorder, then applies the second
+    setCpu(thread, millis(150));
+    sampler.publishRegistrations(
+        Map.of(
+            GROUP_ID,
+            new Registration(
+                target, 1, (used, debt, blocked, isBlocked) -> secondCalls.incrementAndGet())));
+    sampleAfter(PERIOD);
+    setCpu(thread, millis(230));
+    sampleAfter(PERIOD);
+
+    // then - period 2 runs with the new recorder while carrying over the 50 ms debt (50 + 80 - 100)
+    assertThat(firstCalls).hasValue(1);
+    assertThat(secondCalls).hasValue(1);
+    assertThat(sampler.usage(GROUP_ID)).contains(new CpuUsage(millis(80), millis(100), millis(30)));
+  }
+
   private Map<String, Registration> registration(
       final ThreadGroup group, final double quota, final long generation) {
     return Map.of(
         GROUP_ID,
         new Registration(
-            group,
-            quota,
-            generation,
-            gatesByGroup.computeIfAbsent(group, ignored -> new CpuBudgetGate())));
+            new Target(
+                group,
+                generation,
+                gatesByGroup.computeIfAbsent(group, ignored -> new CpuBudgetGate())),
+            quota));
   }
 
   @Test
   void shouldRejectPublishingTheSameGroupUnderDifferentIds() {
     // given
     final var group = new ThreadGroup("duplicate-published-group");
-    final var registration = new Registration(group, 1, 1, new CpuBudgetGate());
+    final var registration = new Registration(new Target(group, 1, new CpuBudgetGate()), 1);
     final var desired = Map.of("first-id", registration, "second-id", registration);
 
     // when - then
@@ -637,7 +671,7 @@ final class ThreadGroupCpuSamplerTest {
     final var group = new ThreadGroup("invalid-registration-quota");
 
     // when - then
-    assertThatThrownBy(() -> new Registration(group, quota, 1, new CpuBudgetGate()))
+    assertThatThrownBy(() -> new Registration(new Target(group, 1, new CpuBudgetGate()), quota))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("the quota must be a positive number of CPUs");
   }

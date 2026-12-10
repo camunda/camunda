@@ -10,6 +10,7 @@ package io.camunda.microbenchmarks.scheduler;
 import io.camunda.zeebe.scheduler.CpuBudgetGate;
 import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler;
 import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler.Registration;
+import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler.Target;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -69,7 +70,7 @@ public class ThreadGroupCpuSamplerBenchmark {
     for (int t = 0; t < groups; t++) {
       final var id = "group-" + t;
       final var group = new ThreadGroup(id);
-      registrations.put(id, new Registration(group, 1, 1, new CpuBudgetGate()));
+      registrations.put(id, new Registration(new Target(group, 1, new CpuBudgetGate()), 1));
       for (int i = 0; i < threadsPerGroup; i++) {
         startParked(group);
       }

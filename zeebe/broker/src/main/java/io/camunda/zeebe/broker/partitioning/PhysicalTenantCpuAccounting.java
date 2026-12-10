@@ -17,6 +17,7 @@ import io.camunda.zeebe.scheduler.cpu.CpuBudgetMetrics;
 import io.camunda.zeebe.scheduler.cpu.CpuUsage;
 import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler;
 import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler.Registration;
+import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler.Target;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.util.HashMap;
@@ -151,17 +152,10 @@ public final class PhysicalTenantCpuAccounting
     // Preserve the baseline on quota changes, but distinguish a pool that went through zero
     // replicas even if the sampler receives the next positive quota before the removal. Each pool
     // creates its own group and gate, so the group identifies the pool.
-    final long registrationGeneration =
-        previous != null && previous.group() == pool.threadGroup()
-            ? previous.generation()
-            : ++generation;
-    desired.put(
-        id,
-        new Registration(
-            pool.threadGroup(),
-            cpus,
-            registrationGeneration,
-            pool.scheduler().cpuBudgetGate(),
-            tenantMetrics));
+    final var target =
+        previous != null && previous.target().group() == pool.threadGroup()
+            ? previous.target()
+            : new Target(pool.threadGroup(), ++generation, pool.scheduler().cpuBudgetGate());
+    desired.put(id, new Registration(target, cpus, tenantMetrics));
   }
 }

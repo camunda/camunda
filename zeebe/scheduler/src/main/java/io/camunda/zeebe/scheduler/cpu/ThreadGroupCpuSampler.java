@@ -132,7 +132,7 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
     final Map<ThreadGroup, String> idsByGroup = new IdentityHashMap<>();
     snapshot.forEach(
         (id, registration) -> {
-          if (idsByGroup.put(registration.group(), id) != null) {
+          if (idsByGroup.put(registration.target().group(), id) != null) {
             throw new IllegalArgumentException(
                 "A thread group cannot be registered under multiple ids");
           }
@@ -149,10 +149,11 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
     final var desired = snapshot.registrations();
     accounts.forEach(
         (id, account) -> {
-          if (!account.matchesRegistration(desired.get(id))) {
+          final var registration = desired.get(id);
+          if (registration == null || !account.target.equals(registration.target())) {
             accounts.remove(id);
-            accountsByGroup.remove(account.group);
-            account.gate.setExhausted(false);
+            accountsByGroup.remove(account.target.group());
+            account.target.gate().setExhausted(false);
           }
         });
 
@@ -163,7 +164,7 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
           if (account == null) {
             additions.put(id, new Account(registration));
           } else {
-            account.updateCpus(registration.cpus());
+            account.update(registration);
           }
         });
     try {
@@ -189,12 +190,12 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
       return;
     }
     final Map<ThreadGroup, Account> groups = new IdentityHashMap<>();
-    additions.values().forEach(account -> groups.put(account.group, account));
+    additions.values().forEach(account -> groups.put(account.target.group(), account));
     final long readNanos = readCpuNanos(groups);
     for (final var entry : additions.entrySet()) {
       final var account = entry.getValue();
       account.startFrom(readNanos);
-      accountsByGroup.put(account.group, account);
+      accountsByGroup.put(account.target.group(), account);
       accounts.put(entry.getKey(), account);
     }
   }
@@ -239,7 +240,7 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
     closed = true;
     desiredRegistrations = EMPTY;
     appliedRegistrations = EMPTY;
-    accounts.values().forEach(account -> account.gate.setExhausted(false));
+    accounts.values().forEach(account -> account.target.gate().setExhausted(false));
     accounts.clear();
     accountsByGroup.clear();
     if (executor != null) {
@@ -375,34 +376,39 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
   }
 
   /**
+   * Identifies one incarnation of a sampled thread group and its gate. Changing any component of
+   * the target replaces the sampler's accounting state, opening the previous gate and starting a
+   * fresh baseline with no debt.
+   *
    * @param group thread group to sample
-   * @param cpus positive, finite CPU quota in CPUs
    * @param generation incarnation id; unchanged across quota updates, incremented to reset baseline
    *     and debt for a re-registered group
    * @param gate gate of the scheduler whose threads run in the group; a new gate needs a new
    *     generation
-   * @param sampleRecorder lock-free recorder invoked once per completed sample period on the
-   *     sampler thread
    */
-  public record Registration(
-      ThreadGroup group,
-      double cpus,
-      long generation,
-      CpuBudgetGate gate,
-      SampleRecorder sampleRecorder) {
-    public Registration {
+  public record Target(ThreadGroup group, long generation, CpuBudgetGate gate) {
+    public Target {
       Objects.requireNonNull(group, "group");
       Objects.requireNonNull(gate, "gate");
+    }
+  }
+
+  /**
+   * @param target thread group incarnation and gate to sample; changes reset baseline and debt
+   * @param cpus positive, finite CPU quota in CPUs; updated in place when {@code target} is
+   *     unchanged
+   * @param sampleRecorder lock-free recorder invoked once per completed sample period on the
+   *     sampler thread; updated in place when {@code target} is unchanged
+   */
+  public record Registration(Target target, double cpus, SampleRecorder sampleRecorder) {
+    public Registration {
+      Objects.requireNonNull(target, "target");
       Objects.requireNonNull(sampleRecorder, "sampleRecorder");
-      validateQuota(group, cpus);
+      validateQuota(target.group(), cpus);
     }
 
-    public Registration(
-        final ThreadGroup group,
-        final double cpus,
-        final long generation,
-        final CpuBudgetGate gate) {
-      this(group, cpus, generation, gate, SampleRecorder.NOOP);
+    public Registration(final Target target, final double cpus) {
+      this(target, cpus, SampleRecorder.NOOP);
     }
   }
 
@@ -432,14 +438,14 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
    * Error Prone can verify guarded field access. {@code usage} can be read without it.
    */
   private final class Account {
-    private final ThreadGroup group;
-    private final long generation;
-    private final CpuBudgetGate gate;
-    private final SampleRecorder sampleRecorder;
+    private final Target target;
     private volatile @Nullable CpuUsage usage;
 
     @GuardedBy("ThreadGroupCpuSampler.this")
     private double cpus;
+
+    @GuardedBy("ThreadGroupCpuSampler.this")
+    private SampleRecorder sampleRecorder;
 
     @GuardedBy("ThreadGroupCpuSampler.this")
     private Long2LongHashMap lastCpuNanos = new Long2LongHashMap(NO_CPU_TIME);
@@ -457,24 +463,15 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
     private long debtNanos;
 
     private Account(final Registration registration) {
-      group = registration.group();
+      target = registration.target();
       cpus = registration.cpus();
-      generation = registration.generation();
-      gate = registration.gate();
       sampleRecorder = registration.sampleRecorder();
     }
 
-    private boolean matchesRegistration(final @Nullable Registration registration) {
-      return registration != null
-          && registration.group() == group
-          && registration.generation() == generation
-          && registration.gate() == gate
-          && registration.sampleRecorder() == sampleRecorder;
-    }
-
-    private void updateCpus(final double newCpus) {
+    private void update(final Registration registration) {
       synchronized (ThreadGroupCpuSampler.this) {
-        cpus = newCpus;
+        cpus = registration.cpus();
+        sampleRecorder = registration.sampleRecorder();
       }
     }
 
@@ -522,7 +519,7 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
         debtNanos = Math.clamp(debtNanos + usedNanos - budget, 0, maxDebt);
         usage = new CpuUsage(usedNanos, budget, debtNanos);
         startFrom(readNanos);
-        gate.setExhausted(debtNanos > 0);
+        target.gate().setExhausted(debtNanos > 0);
         sampleRecorder.record(
             usedNanos, generatedDebtNanos, wasBlocked ? elapsedNanos : 0, wasBlocked);
       }
