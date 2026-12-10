@@ -27,6 +27,7 @@ import io.camunda.zeebe.backup.upload.SnapshotArchive.ArchivedSnapshot;
 import io.camunda.zeebe.backup.upload.SnapshotUploader;
 import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.backup.upload.UploadedPosition;
+import io.camunda.zeebe.protocol.impl.record.value.management.CheckpointRecord;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import io.camunda.zeebe.snapshots.PersistedSnapshotStore;
@@ -383,7 +384,9 @@ public final class StreamingBackupCoordinator {
             new NamedFileSetImpl(Map.of()),
             new NamedFileSetImpl(Map.of()));
     return new PreparedBackup(
-        backup, firstLogPosition, resolved.contiguous() ? previousBackupPosition : -1L);
+        backup,
+        firstLogPosition,
+        resolved.contiguous() ? previousBackupPosition : CheckpointRecord.NOT_CONTIGUOUS);
   }
 
   private Optional<SnapshotManifest> cachedEligibleSnapshot(
@@ -1123,7 +1126,9 @@ public final class StreamingBackupCoordinator {
    * Prepared lightweight manifest-only backup and its confirmation metadata.
    *
    * @param contiguousWithBackupPosition checkpoint position of the previous backup the uploaded log
-   *     was verified to continue without a gap, or {@code -1} if continuity was not verified
+   *     was verified to continue without a gap, or {@link CheckpointRecord#NOT_CONTIGUOUS}, so that
+   *     confirming the backup starts a new backup range even if {@code firstLogPosition} directly
+   *     follows the previous backup's checkpoint position
    */
   public record PreparedBackup(
       Backup backup, long firstLogPosition, long contiguousWithBackupPosition) {

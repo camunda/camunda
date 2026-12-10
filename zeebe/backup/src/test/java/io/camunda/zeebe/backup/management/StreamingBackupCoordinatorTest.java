@@ -9,9 +9,12 @@ package io.camunda.zeebe.backup.management;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -20,6 +23,7 @@ import io.atomix.raft.storage.serializer.EntryType;
 import io.atomix.raft.storage.serializer.MessageHeaderEncoder;
 import io.atomix.raft.storage.serializer.RaftLogEntryEncoder;
 import io.camunda.zeebe.backup.api.Backup;
+import io.camunda.zeebe.backup.api.BackupRange;
 import io.camunda.zeebe.backup.api.ForwardingObjectStore;
 import io.camunda.zeebe.backup.api.InMemoryObjectStore;
 import io.camunda.zeebe.backup.api.ObjectStore;
@@ -28,6 +32,10 @@ import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
 import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
 import io.camunda.zeebe.backup.common.BoundedVirtualThreadExecutor;
 import io.camunda.zeebe.backup.management.StreamingBackupCoordinator.PreparedBackup;
+import io.camunda.zeebe.backup.processing.CheckpointBackupConfirmedApplier;
+import io.camunda.zeebe.backup.processing.state.CheckpointState;
+import io.camunda.zeebe.backup.processing.state.DbBackupRangeState;
+import io.camunda.zeebe.backup.processing.state.DbCheckpointMetadataState;
 import io.camunda.zeebe.backup.segment.BackupSegmentEntry;
 import io.camunda.zeebe.backup.segment.BackupSegmentFooter;
 import io.camunda.zeebe.backup.segment.BackupSegmentKey;
@@ -49,6 +57,7 @@ import io.camunda.zeebe.log.format.framing.DataFrameDescriptor;
 import io.camunda.zeebe.log.format.framing.LogEntryDescriptor;
 import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
 import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
+import io.camunda.zeebe.protocol.impl.record.value.management.CheckpointRecord;
 import io.camunda.zeebe.protocol.impl.record.value.variable.VariableRecord;
 import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.ValueType;
@@ -1396,9 +1405,33 @@ final class StreamingBackupCoordinatorTest {
             .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 2L), descriptor(50L, 100L))
             .join();
 
-    // then
+    // then - the gap is recorded explicitly, as the first log position alone looks adjacent
     assertThat(prepared.backup().descriptor().snapshotId()).contains("80-1-75-70-72");
     assertThat(prepared.contiguous()).isFalse();
+    assertThat(prepared.firstLogPosition()).isEqualTo(51L);
+    assertThat(prepared.contiguousWithBackupPosition()).isEqualTo(CheckpointRecord.NOT_CONTIGUOUS);
+
+    // when - the backup is confirmed after the previous backup at position 50
+    final var checkpointState = mock(CheckpointState.class);
+    final var rangeState = mock(DbBackupRangeState.class);
+    when(checkpointState.getLatestBackupId()).thenReturn(1L);
+    when(checkpointState.getLatestBackupPosition()).thenReturn(50L);
+    when(rangeState.findRangeContaining(1L)).thenReturn(Optional.of(new BackupRange(1L, 1L)));
+    new CheckpointBackupConfirmedApplier(
+            checkpointState, mock(DbCheckpointMetadataState.class), rangeState, true)
+        .apply(
+            new CheckpointRecord()
+                .setCheckpointId(2L)
+                .setCheckpointPosition(100L)
+                .setCheckpointType(CheckpointType.SCHEDULED_BACKUP)
+                .setFirstLogPosition(prepared.firstLogPosition())
+                .setContiguousWithBackupPosition(prepared.contiguousWithBackupPosition()),
+            T0.toEpochMilli(),
+            CheckpointBackupConfirmedApplier.CONTIGUOUS_RECORD_VERSION);
+
+    // then - it starts a new range instead of extending the previous backup's range
+    verify(rangeState).startNewRange(2L);
+    verify(rangeState, never()).updateRangeEnd(anyLong(), anyLong());
   }
 
   @Test
