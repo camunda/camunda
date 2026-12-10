@@ -92,6 +92,33 @@ test.describe('Operate Carbon default', () => {
 		expect(redirect.pathname).toBe('/operate/decisions');
 		expect(redirect.searchParams.get('evaluated')).toBe('true');
 	});
+
+	test('should keep a sidebar page on reload', async ({page}) => {
+		// given
+		await page.goto('/operate/processes?active=true&suspended=true&incidents=true');
+
+		// when
+		await page.reload();
+
+		// then
+		await expect(page.locator(CARBON_CLASS_SELECTOR).first()).toBeAttached();
+		expect(new URL(page.url()).pathname).toBe('/operate/processes');
+	});
+
+	test('should open a sidebar link in a new tab on the public path', async ({page, context}) => {
+		// given
+		await page.goto('/operate/decisions');
+		const href = await page.locator('a[href^="/operate/processes"]').first().getAttribute('href');
+
+		// when
+		const newTab = await context.newPage();
+		await newTab.goto(href ?? '/operate/processes');
+
+		// then
+		await expect(newTab.locator(CARBON_CLASS_SELECTOR).first()).toBeAttached();
+		expect(new URL(newTab.url()).pathname).toBe('/operate/processes');
+		await newTab.close();
+	});
 });
 
 test.describe('Operate Design System flag', () => {
