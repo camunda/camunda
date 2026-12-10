@@ -43,6 +43,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import software.amazon.awssdk.core.ResponseBytes;
@@ -618,6 +620,36 @@ final class S3BackupStoreReplicationTest {
         .isEqualTo(BackupStatusCode.IN_PROGRESS);
   }
 
+  @ParameterizedTest
+  @EnumSource(
+      value = BackupStatusCode.class,
+      names = {"FAILED", "DELETED"})
+  void shouldFailCompletionWhenManifestReplacedWhileAwaitingItsReplicationReplicates(
+      final BackupStatusCode replacement) throws IOException {
+    // given - the completed manifest is replaced before the bucket reports the key as replicated
+    store = storeWaitingForReplication(WAIT);
+    final var backup = TestBackupProvider.manifestOnlyBackup();
+    store.saveInProgress(backup).join();
+    replication =
+        (key, previousPolls) -> {
+          if (key.endsWith("manifest.json")) {
+            manifests.computeIfPresent(key, (ignored, manifest) -> replaced(manifest, replacement));
+          }
+          return ReplicationStatus.COMPLETED;
+        };
+
+    // when
+    final var completed = store.completeInProgress(CompletingInProgressBackup.finalized(backup));
+
+    // then - the replicated replacement does not count as the completed manifest replicating
+    assertThat(completed)
+        .failsWithin(WAIT)
+        .withThrowableThat()
+        .havingCause()
+        .isInstanceOf(BackupInInvalidStateException.class);
+    assertThat(store.getStatus(backup.id()).join().statusCode()).isEqualTo(replacement);
+  }
+
   private S3BackupStore storeWaitingForReplication(final Duration timeout) {
     final var config =
         new S3BackupConfig.Builder()
@@ -627,6 +659,24 @@ final class S3BackupStoreReplicationTest {
             .withReplicationTimeout(timeout)
             .build();
     return new S3BackupStore(config, client);
+  }
+
+  private static byte[] replaced(
+      final byte[] completedManifest, final BackupStatusCode replacement) {
+    try {
+      final var completed =
+          (CompletedBackupManifest)
+              S3BackupStore.MAPPER.readValue(completedManifest, ValidBackupManifest.class);
+      final ValidBackupManifest replaced =
+          switch (replacement) {
+            case FAILED -> completed.asFailed("leader changed");
+            case DELETED -> completed.asDeleted();
+            default -> throw new IllegalArgumentException(replacement.name());
+          };
+      return S3BackupStore.MAPPER.writeValueAsBytes(replaced);
+    } catch (final IOException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 
   private static byte[] deleted(final byte[] completedManifest) {
