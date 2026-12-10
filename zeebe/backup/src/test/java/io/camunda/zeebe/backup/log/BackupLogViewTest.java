@@ -413,6 +413,24 @@ final class BackupLogViewTest {
       assertThat(indices(streamed)).containsExactly(1L);
     }
 
+    @Test
+    void shouldRejectPositionGapAfterRecordlessFirstEntryFollowingSkippedRecords() {
+      // given - streaming starts at the record-less entry 10, whose object holds the records 1 to 9
+      // before it; the next object continues at position 20 instead of 10
+      putRoot(memory, H0);
+      final var first = new ArrayList<>(entries(1, 1, 9, 0));
+      first.add(entry(10, -1, 0, 0, 8));
+      put(memory, H0, first, BROKER);
+      put(memory, H0, List.of(entry(11, 20, 1, 0, 8)), BROKER);
+      final List<BackupSegmentEntry> streamed = new ArrayList<>();
+
+      // when / then
+      assertThatThrownBy(() -> view().streamIndexRange(LOG_ID, H0, 10, 11, collectInto(streamed)))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("entry 11 starts at position 20 after position 9");
+      assertThat(indices(streamed)).containsExactly(10L);
+    }
+
     @ParameterizedTest
     @ValueSource(longs = {99, 101})
     void shouldStreamFromForkBoundaryContinuingAtForkPosition(final long fromIndex) {

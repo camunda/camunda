@@ -841,6 +841,10 @@ public final class BackupLogView {
         final BackupSegmentVerifier verifier,
         final MessageDigest passedDigest) {
       final boolean hasRecords = entry.asqn() >= 0;
+      if (!hasRecords && lastPassedPosition < 0) {
+        // records verified in the skipped part of this object tell where the next object continues
+        lastPassedPosition = verifier.lastPosition();
+      }
       // objects are verified one at a time, so only here can a gap between two objects show up
       if (hasRecords && lastPassedPosition >= 0 && entry.asqn() != lastPassedPosition + 1) {
         throw new BackupLogException(
