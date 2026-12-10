@@ -22,13 +22,13 @@ This branch is never merged. Run it from the branch (see [How to run](#how-to-ru
 | | Question | Target | Instances | Cycle |
 |---|---|---|---|---|
 | **R** | On realistic load, how does suspending the definition with its instances compare to suspending the instances by a batch operation? | `bankDisputeHandling` of the `realistic` scenario | Whatever the starter has running, about 15 | 5 min wait, suspend, 5 min hold, resume |
-| **H** | Does the batch operation complete normally for heavy instances, with many buffered commands to drain on resume? | Own heavy process | 100, each with 4 jobs, 4 message subscriptions and 200 timers | 15 min wait, suspend, 15 min hold, resume, 15 min settle, cancel and create anew |
+| **H** | Does the batch operation complete normally for heavy instances, with many buffered commands to drain on resume? | Own heavy process | 100, each with 5 jobs, 5 message subscriptions, 5 user tasks and 2 timers | 15 min wait, suspend, 15 min hold, resume, 15 min settle, cancel and create anew |
 | **V** | How do suspend and resume scale with many versions? | Own simple process | 2 per version: 1k, 5k and 10k versions | 15 min wait, suspend, 15 min hold, resume, 15 min settle |
 | **S** | How long does handing the start events over to the previous version and back take on a cluster, and is no start lost or doubled? | Own process with a message, signal, timer and conditional start event, 2 versions | None kept running: 10 messages, signals and conditions per second start short instances | 15 min wait, suspend the latest version, 15 min hold, resume it, 15 min settle |
 
 R and H repeat the process instance runs of 2026-09-17: the realistic batch run (about 15
 instances per batch, 5 min apart) and the heavy run with 100 instances. H gives every instance's
-timers a due date inside the hold, so all 20,000 timer triggers per cycle are buffered and drained
+timers a due date inside the hold, so all 200 timer triggers per cycle are buffered and drained
 on resume. Its 15 min spacing between creating, suspending and resuming keeps the creation load out
 of the measured windows: in the instance runs, creating heavy instances caused backpressure.
 
@@ -199,7 +199,7 @@ In arm A the timers fire during the hold instead of being buffered. Check the su
 duration in B and C against the 5 min `buffered-timer-offset`.
 
 ```text
---set global.extraConfig.load-tester.definition-suspender.enabled=true --set global.extraConfig.load-tester.definition-suspender.bpmn-path=bpmn/definition_suspend_heavy_target.bpmn --set global.extraConfig.load-tester.definition-suspender.process-id=definitionSuspendHeavyTarget --set global.extraConfig.load-tester.definition-suspender.instance-count=100 --set global.extraConfig.load-tester.definition-suspender.fill-rate=1 --set global.extraConfig.load-tester.definition-suspender.job-count=4 --set global.extraConfig.load-tester.definition-suspender.subscription-count=4 --set global.extraConfig.load-tester.definition-suspender.timer-count=200 --set global.extraConfig.load-tester.definition-suspender.buffered-timer-count=100 --set global.extraConfig.load-tester.definition-suspender.buffered-timer-offset=5m --set global.extraConfig.load-tester.definition-suspender.buffered-timer-spread=1m --set global.extraConfig.load-tester.definition-suspender.recreate-each-cycle=true --set global.extraConfig.load-tester.definition-suspender.quiet-before-suspend=15m --set global.extraConfig.load-tester.definition-suspender.hold-duration=15m --set global.extraConfig.load-tester.definition-suspender.settle=15m --set global.extraConfig.load-tester.definition-suspender.deploy-probe-interval=30s
+--set global.extraConfig.load-tester.definition-suspender.enabled=true --set global.extraConfig.load-tester.definition-suspender.bpmn-path=bpmn/definition_suspend_heavy_target.bpmn --set global.extraConfig.load-tester.definition-suspender.process-id=definitionSuspendHeavyTarget --set global.extraConfig.load-tester.definition-suspender.instance-count=100 --set global.extraConfig.load-tester.definition-suspender.fill-rate=1 --set global.extraConfig.load-tester.definition-suspender.job-count=5 --set global.extraConfig.load-tester.definition-suspender.subscription-count=5 --set global.extraConfig.load-tester.definition-suspender.user-task-count=5 --set global.extraConfig.load-tester.definition-suspender.timer-count=2 --set global.extraConfig.load-tester.definition-suspender.buffered-timer-count=100 --set global.extraConfig.load-tester.definition-suspender.buffered-timer-offset=5m --set global.extraConfig.load-tester.definition-suspender.buffered-timer-spread=1m --set global.extraConfig.load-tester.definition-suspender.recreate-each-cycle=true --set global.extraConfig.load-tester.definition-suspender.quiet-before-suspend=15m --set global.extraConfig.load-tester.definition-suspender.hold-duration=15m --set global.extraConfig.load-tester.definition-suspender.settle=15m --set global.extraConfig.load-tester.definition-suspender.deploy-probe-interval=30s
 ```
 
 ### V: many versions (1k and 5k: arms A, C; 10k: arm C)
@@ -259,5 +259,5 @@ Cluster-side, compare arms B and C against A in the same phase windows:
 - Pending and in-flight command distributions of the `DEPLOYMENT` queue, next to the deployment
   probe.
 - Batch operation metrics, and in H `zeebe_buffered_commands_events_total`: buffered ≈ drained
-  ≈ 20,000 per cycle (100 instances × 200 timers), dropped = 0.
+  ≈ 200 per cycle (100 instances × 2 timers), dropped = 0.
 - Exporter lag and secondary storage write rate during the batch operations.
