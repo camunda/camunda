@@ -50,8 +50,8 @@ function useElementInstanceVariables(
       }
 
       if (variable.variableKey !== undefined) {
-        await queryClient.fetchQuery({
-          queryKey: queryKeys.variable.get(variable.variableKey),
+        const savedVariable = await queryClient.fetchQuery({
+          queryKey: queryKeys.variable.saved(variable.variableKey),
           queryFn: async () => {
             const {response, error} = await getVariable(variable.variableKey!);
 
@@ -68,7 +68,13 @@ function useElementInstanceVariables(
           retry: true,
           retryDelay: 1000,
           staleTime: 0,
+          gcTime: 0,
         });
+
+        queryClient.setQueryData(
+          queryKeys.variable.get(variable.variableKey),
+          savedVariable,
+        );
       } else {
         await queryClient.fetchQuery({
           queryKey: queryKeys.variables.searchWithFilter({

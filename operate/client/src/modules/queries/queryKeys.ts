@@ -213,6 +213,7 @@ const queryKeys = {
   },
   variable: {
     get: (variableKey: string) => ['variable', variableKey],
+    saved: (variableKey: string) => ['savedVariable', variableKey],
   },
   elementInstance: {
     get: (elementInstanceKey: string) => [
