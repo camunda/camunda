@@ -94,8 +94,9 @@ final class ExporterEnableRequestTransformerTest {
   }
 
   @Test
-  void shouldGenerateOperationsForATenantThatHasNeverConfiguredTheExporterWhenInitializingFrom() {
-    // given — the initializeFrom bootstrap can add an exporter that does not exist yet
+  void shouldRejectAnExporterThatIsNotConfiguredAnywhereWhenInitializingFrom() {
+    // given — brokers add every configured exporter to their partitions on start-up, so a
+    // partition without the exporter is on a broker that cannot enable it
     final var transformer =
         new ExporterEnableRequestTransformer(EXPORTER_ID, Optional.of("otherExporter"));
     final var clusterConfiguration =
@@ -105,9 +106,38 @@ final class ExporterEnableRequestTransformerTest {
     final var result = transformer.phases(clusterConfiguration);
 
     // then
+    EitherAssert.assertThat(result).isLeft();
+    assertThat(result.getLeft())
+        .isInstanceOf(NotFound.class)
+        .hasMessageContaining("no matching exporters were found");
+  }
+
+  @Test
+  void shouldGenerateOperationsOnlyForTenantsThatHaveTheExporterWhenInitializingFrom() {
+    // given
+    final var initializeFrom = Optional.of("otherExporter");
+    final var transformer = new ExporterEnableRequestTransformer(EXPORTER_ID, initializeFrom);
+    final var clusterConfiguration =
+        withPartitionGroups(
+            Map.of(
+                TENANT_A, groupWithMembers(configWithDisabledExporter),
+                TENANT_B, groupWithMembers(configWithoutExporter)));
+
+    // when
+    final var result = transformer.phases(clusterConfiguration);
+
+    // then
     EitherAssert.assertThat(result).isRight();
     final var phase = (PartitionGroupPhase) result.get().getFirst();
-    assertThat(phase.groupOperations()).containsOnlyKeys(TENANT_A);
+    assertThat(phase.groupOperations())
+        .containsOnlyKeys(TENANT_A)
+        .hasEntrySatisfying(
+            TENANT_A,
+            operations ->
+                assertThat(operations)
+                    .containsExactlyInAnyOrder(
+                        new PartitionEnableExporterOperation(id0, 1, EXPORTER_ID, initializeFrom),
+                        new PartitionEnableExporterOperation(id1, 1, EXPORTER_ID, initializeFrom)));
   }
 
   @ParameterizedTest
