@@ -15,6 +15,7 @@ import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.Arrays;
 
 /** Damages records of a segment file, also while a journal has the segment mapped. */
 final class JournalCorruption {
@@ -42,6 +43,25 @@ final class JournalCorruption {
     final var record = locate(segmentFile, firstIndex, index);
     final var lastByte = Files.readAllBytes(segmentFile)[record.end() - 1];
     write(segmentFile, record.end() - 1, new byte[] {(byte) ~lastByte});
+  }
+
+  /**
+   * Overwrites the record at the target index with a copy of the one at the source index, so it
+   * passes its checksum but carries the wrong index. Both records must have the same length.
+   *
+   * @param firstIndex the index of the first record in the segment file
+   */
+  static void copyRecord(
+      final Path segmentFile, final long firstIndex, final long sourceIndex, final long targetIndex)
+      throws IOException {
+    final var source = locate(segmentFile, firstIndex, sourceIndex);
+    final var target = locate(segmentFile, firstIndex, targetIndex);
+    if (source.end() - source.start() != target.end() - target.start()) {
+      throw new AssertionError(
+          "Expected records %d and %d to have the same length".formatted(sourceIndex, targetIndex));
+    }
+    final var bytes = Files.readAllBytes(segmentFile);
+    write(segmentFile, target.start(), Arrays.copyOfRange(bytes, source.start(), source.end()));
   }
 
   private static RecordRange locate(final Path segmentFile, final long firstIndex, final long index)

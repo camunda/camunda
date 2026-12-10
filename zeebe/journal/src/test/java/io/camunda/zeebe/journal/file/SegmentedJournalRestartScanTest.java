@@ -168,6 +168,19 @@ final class SegmentedJournalRestartScanTest {
   }
 
   @Test
+  void shouldNameTheRecordWhenARolledSegmentHoldsARecordWithTheWrongIndex() throws IOException {
+    // given - record 3 is a valid copy of record 4, so only its index is wrong
+    appendEntries(6);
+    JournalCorruption.copyRecord(segmentFile(2), 3, 4, 3);
+
+    // when / then
+    assertThatThrownBy(this::openJournal)
+        .isInstanceOf(CorruptedJournalException.class)
+        .hasMessageContaining("index 3")
+        .hasMessageContaining(segmentFile(2).toString());
+  }
+
+  @Test
   void shouldReportTheLoadFailureWhenTheSegmentThatFailsWasWritten() throws IOException {
     // given - the descriptor of the last segment is unreadable, and the segment before is intact
     appendEntries(6);
