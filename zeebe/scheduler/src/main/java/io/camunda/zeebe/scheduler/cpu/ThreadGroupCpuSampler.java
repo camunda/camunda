@@ -381,13 +381,48 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
    *     and debt for a re-registered group
    * @param gate gate of the scheduler whose threads run in the group; a new gate needs a new
    *     generation
+   * @param sampleRecorder lock-free recorder invoked once per completed sample period on the
+   *     sampler thread
    */
-  public record Registration(ThreadGroup group, double cpus, long generation, CpuBudgetGate gate) {
+  public record Registration(
+      ThreadGroup group,
+      double cpus,
+      long generation,
+      CpuBudgetGate gate,
+      SampleRecorder sampleRecorder) {
     public Registration {
       Objects.requireNonNull(group, "group");
       Objects.requireNonNull(gate, "gate");
+      Objects.requireNonNull(sampleRecorder, "sampleRecorder");
       validateQuota(group, cpus);
     }
+
+    public Registration(
+        final ThreadGroup group,
+        final double cpus,
+        final long generation,
+        final CpuBudgetGate gate) {
+      this(group, cpus, generation, gate, SampleRecorder.NOOP);
+    }
+  }
+
+  /**
+   * Receives the outcome of each completed sample period of a thread group. Called once per sample
+   * period on the sampler thread; implementations must be lightweight and must not acquire locks or
+   * interact with external registries.
+   */
+  @FunctionalInterface
+  public interface SampleRecorder {
+    SampleRecorder NOOP = (usedNanos, generatedDebtNanos, blockedNanos, blocked) -> {};
+
+    /**
+     * @param usedNanos CPU time charged to the group during this period, in nanoseconds
+     * @param generatedDebtNanos CPU time spent above the period's budget, in nanoseconds
+     * @param blockedNanos wall-clock time the group was blocked during this period, in nanoseconds
+     *     (zero when {@code blocked} is {@code false})
+     * @param blocked whether the group was blocked during this period
+     */
+    void record(long usedNanos, long generatedDebtNanos, long blockedNanos, boolean blocked);
   }
 
   private record RegistrationSnapshot(Map<String, Registration> registrations) {}
@@ -400,6 +435,7 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
     private final ThreadGroup group;
     private final long generation;
     private final CpuBudgetGate gate;
+    private final SampleRecorder sampleRecorder;
     private volatile @Nullable CpuUsage usage;
 
     @GuardedBy("ThreadGroupCpuSampler.this")
@@ -425,13 +461,15 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
       cpus = registration.cpus();
       generation = registration.generation();
       gate = registration.gate();
+      sampleRecorder = registration.sampleRecorder();
     }
 
     private boolean matchesRegistration(final @Nullable Registration registration) {
       return registration != null
           && registration.group() == group
           && registration.generation() == generation
-          && registration.gate() == gate;
+          && registration.gate() == gate
+          && registration.sampleRecorder() == sampleRecorder;
     }
 
     private void updateCpus(final double newCpus) {
@@ -476,12 +514,17 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
 
     private void sample(final long readNanos) {
       synchronized (ThreadGroupCpuSampler.this) {
-        final var budget = (long) ((readNanos - lastReadNanos) * cpus);
+        final long elapsedNanos = readNanos - lastReadNanos;
+        final var budget = (long) (elapsedNanos * cpus);
         final var maxDebt = (long) (maxRepayNanos * cpus);
+        final boolean wasBlocked = debtNanos > 0;
+        final long generatedDebtNanos = Math.max(0, usedNanos - budget);
         debtNanos = Math.clamp(debtNanos + usedNanos - budget, 0, maxDebt);
         usage = new CpuUsage(usedNanos, budget, debtNanos);
         startFrom(readNanos);
         gate.setExhausted(debtNanos > 0);
+        sampleRecorder.record(
+            usedNanos, generatedDebtNanos, wasBlocked ? elapsedNanos : 0, wasBlocked);
       }
     }
   }
