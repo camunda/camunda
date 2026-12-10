@@ -75,8 +75,8 @@ constructor(private val execOperations: ExecOperations, providers: ProviderFacto
    */
   private fun firstCliOnPath(path: String): String =
     listOf("docker", "podman").firstOrNull { name ->
-      path.split(File.pathSeparator).any {
-        File(it, name).canExecute() || File(it, "$name.exe").canExecute()
+      path.split(File.pathSeparator).any { dir ->
+        listOf(File(dir, name), File(dir, "$name.exe")).any { it.isFile && it.canExecute() }
       }
     } ?: ""
 
@@ -92,6 +92,8 @@ constructor(private val execOperations: ExecOperations, providers: ProviderFacto
     val baseArgs = base.map { listOf("--build-arg", "BASE=$it") }.getOrElse(emptyList())
     execOperations.exec {
       workingDir = context
+      // camunda.Dockerfile uses BuildKit syntax (`COPY --link`); podman ignores this env var.
+      environment("DOCKER_BUILDKIT", "1")
       commandLine(
         cliName,
         "build",

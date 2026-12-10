@@ -87,7 +87,8 @@ that changed. `-Pquickly` skips them, like Maven's `-Dquickly`.
 ./gradlew -Pskip.fe.build=true :camunda-zeebe:distZip
 
 # Container image from the distribution tar (default tag camunda/camunda:current-test).
-# distTar is uncompressed.
+# distTar is uncompressed. Add -Pskip.fe.build=true for a backend-only image, and
+# -Pdocker.base=public when you do not have access to the Minimus base image registry.
 # Uses docker or podman, whichever is on PATH (docker wins); force one with -Pcontainer.cli=podman.
 # Fails with a hint if neither CLI is installed.
 ./gradlew buildDockerImage -Pdocker.image=camunda/camunda:my-tag
@@ -96,19 +97,27 @@ that changed. `-Pquickly` skips them, like Maven's `-Dquickly`.
 Always qualify the task with its project: an unqualified `./gradlew distTar` also runs
 `:camunda-optimize:distTar` and builds Optimize.
 
-Gradle builds the Camunda image before `:camunda-zeebe:dockerIt`, `:camunda-testcontainer:test`,
-and the `it` tasks for schema-manager, acceptance, testcontainer, Zeebe integration and Zeebe update
-tests. These tasks use `-Pdocker.image` and rerun when the image changes. In
-[Maven integration CI](../.github/workflows/ci.yml), each test shard that needs the image specifies
-`docker-file` in the matrix. CI builds the image before `mvn verify`; it does not inspect JUnit tags.
+Tests that run against the locally built Camunda container image carry `@Tag("container")`. In
+modules that apply `buildlogic.docker-image-test-conventions` (`schema-manager`, `qa/testcontainer`,
+`qa/acceptance-tests`, `zeebe/qa/integration-tests`, `zeebe/qa/update-tests`) and in `dist`:
 
-The [Zeebe smoke job](../.github/workflows/ci-zeebe.yml) builds the image on Linux and runs the
-whole smoke suite. On Windows and macOS it skips the image build and runs the Maven `smoke-test`
-profile with `-DexcludedGroups=container` to omit `@ContainerSmokeTest` cases. To run that same
-subset with Gradle, without Docker or Podman:
+- `test` and `it` (and therefore `check`) exclude `@Tag("container")`, so regular test runs stay
+  fast and never trigger `distTar` or `buildDockerImage`.
+- `dockerIt` runs only `@Tag("container")` tests against the image built by
+  `:camunda-zeebe:buildDockerImage` (`-Pdocker.image`, default `camunda/camunda:current-test`) and
+  reruns when the image id changes. Pass `-Pdocker.skipBuild=true` to run `dockerIt` against an
+  already-built image without rebuilding the distribution or image (for example in CI).
 
 ```bash
-./gradlew :zeebe-qa-integration-tests:it -Psmoke-test -PexcludedGroups=container
+# Container tests for a module (builds the image first)
+./gradlew :camunda-schema-manager:dockerIt -Pskip.fe.build=true -Pdocker.base=public
+
+# Container tests against a prebuilt image
+./gradlew :camunda-schema-manager:dockerIt -Pdocker.skipBuild=true -Pdocker.image=camunda/camunda:current-test
+
+# Zeebe smoke tests: in-JVM subset without Docker/Podman, container subset via dockerIt
+./gradlew :zeebe-qa-integration-tests:it -Psmoke-test
+./gradlew :zeebe-qa-integration-tests:dockerIt -Psmoke-test
 ```
 
 Frontend builds are triggered by distribution assembly, not by compilation, tests, or a standalone

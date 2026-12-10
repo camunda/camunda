@@ -13,6 +13,9 @@ import org.gradle.api.tasks.testing.Test
 /** Usage attribute of the variant that publishes the id file of the container image. */
 const val DOCKER_IMAGE_USAGE = "camunda-docker-image"
 
+/** JUnit 5 tag for tests that run against the locally built Camunda container image. */
+const val CONTAINER_TEST_TAG = "container"
+
 /** Image built by `buildDockerImage` and used by the tests, overridable with -Pdocker.image. */
 fun Project.dockerImageName(): Provider<String> =
   providers.gradleProperty("docker.image").orElse("camunda/camunda:current-test")
@@ -63,14 +66,23 @@ fun Project.registerBuildDockerImage(
  *
  * Does nothing under `-Pquickly`: a Test task is only skipped, its dependencies still run, and
  * building the distribution image is far too expensive to pay for a skipped task.
+ *
+ * Under `-Pdocker.skipBuild`, skips wiring [imageIdFile] so tests can run against an externally
+ * built image (for example in CI) without rebuilding the distribution or image; because Gradle
+ * cannot observe external daemon state, up-to-date checks are disabled in that mode.
  */
 fun Test.useDockerImage(image: Provider<String>, imageIdFile: FileCollection) {
   if (project.providers.gradleProperty("quickly").asEnabledFlag().get()) return
 
-  inputs
-    .files(imageIdFile)
-    .withPropertyName("dockerImageId")
-    .withPathSensitivity(PathSensitivity.NONE)
+  val skipBuild = project.providers.gradleProperty("docker.skipBuild").asEnabledFlag().get()
+  if (!skipBuild) {
+    inputs
+      .files(imageIdFile)
+      .withPropertyName("dockerImageId")
+      .withPathSensitivity(PathSensitivity.NONE)
+  } else {
+    outputs.upToDateWhen { false }
+  }
   val name = image.map(::normalizeImageName)
   inputs.property("dockerImage", name)
   // environment() takes Any and would stringify a provider, so resolve it when the task runs.

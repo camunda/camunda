@@ -54,7 +54,8 @@ IT classes: same filter on the `it` task.
 ./gradlew testClasses                                  # compile all main+test
 ./gradlew :<project>:compileTestJava                   # compile one project
 ./gradlew :<project>:test --tests <Class>              # unit test
-./gradlew :<project>:it --tests <Class>                # integration test
+./gradlew :<project>:it --tests <Class>                # integration test (excludes @Tag("container"))
+./gradlew :<project>:dockerIt                          # @Tag("container") tests (builds image first)
 ./gradlew buildDistball                                # dist tar incl. frontend build
 ./gradlew buildDistballZip                             # dist zip incl. frontend build
 ./gradlew -Pdist.tar.gzip=true buildDistball           # dist tar.gz instead of an uncompressed tar
@@ -67,6 +68,10 @@ IT classes: same filter on the `it` task.
 
 - `-Pcontainer.cli=docker|podman`: CLI for `buildDockerImage`. Default: whichever of the two is
   on `PATH` (docker wins); if neither is, the task fails with a hint to install one.
+- `-Pdocker.base=public|hardened`: `BASE` build arg for `camunda.Dockerfile` (default `hardened`;
+  pass `public` when you do not have Minimus registry access).
+- `-Pdocker.skipBuild`: run `dockerIt` against an externally built `-Pdocker.image` without
+  rebuilding the distribution or image.
 - `-PuseMavenLocal`: add Maven Local to resolution. Only when needed.
 - `-Ptest.max.forks=N`: test JVM forks. Keep the default `1`: forks of one task share a port
   range and can hit bind failures. Update this once per-worker port isolation is merged.

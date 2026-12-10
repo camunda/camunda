@@ -1,6 +1,7 @@
 import buildlogic.excludedTestGroups
 import io.camunda.gradle.flags.asEnabledFlag
 import org.gradle.api.tasks.testing.Test
+import org.gradle.api.tasks.testing.junitplatform.JUnitPlatformOptions
 import org.gradle.kotlin.dsl.named
 
 plugins { id("buildlogic.parent-conventions") }
@@ -21,13 +22,15 @@ tasks.named<Test>("it") {
   val smokeTest = providers.gradleProperty("smoke-test").asEnabledFlag().get()
   val excludedGroups = excludedTestGroups()
 
-  useJUnitPlatform {
-    if (smokeTest) {
-      includeTags("smoke-test")
-    }
-    if (excludedGroups.isNotEmpty()) {
-      excludeTags(*excludedGroups.toTypedArray())
-    }
+  // Mutate the existing JUnitPlatformOptions rather than calling useJUnitPlatform again so tags
+  // excluded by java-conventions or docker-image-test-conventions are preserved regardless of
+  // plugin order.
+  val junitOptions = options as JUnitPlatformOptions
+  if (smokeTest) {
+    junitOptions.includeTags("smoke-test")
+  }
+  if (excludedGroups.isNotEmpty()) {
+    junitOptions.excludeTags(*excludedGroups.toTypedArray())
   }
 }
 

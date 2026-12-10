@@ -154,14 +154,27 @@ testJvmHeap.set("3g")
 // groups are owned by dedicated CI shards (rdbms, multi-db, compatibility, nightly, and
 // async-repl) and must not run in the root acceptance suite. Mutating the existing
 // JUnitPlatformOptions (rather than calling useJUnitPlatform again) preserves the
-// performance/strace exclusions set by server-conventions.
-tasks.named<Test>("it") {
-  timeout.set(
-    providers.systemProperty("failsafe.timeout")
-      .map(String::toLong)
-      .orElse(960L)
-      .map { Duration.ofSeconds(it) }
+// performance/strace/container exclusions set by server-conventions and
+// docker-image-test-conventions.
+val rootExcludedTags =
+  arrayOf(
+    "rdbms",
+    "rdbms-aurora",
+    "rdbms-aurora-mysql",
+    "multi-db-test",
+    "compatibility-test",
+    "dl-nightly",
+    "async-repl",
   )
+
+val failsafeTimeout =
+  providers.systemProperty("failsafe.timeout")
+    .map(String::toLong)
+    .orElse(960L)
+    .map { Duration.ofSeconds(it) }
+
+tasks.named<Test>("it") {
+  timeout.set(failsafeTimeout)
 
   // Match the Maven QA parent's Failsafe include patterns exactly.
   setIncludes(
@@ -175,15 +188,13 @@ tasks.named<Test>("it") {
       "**/*TestCase.class",
     )
   )
-  (options as JUnitPlatformOptions).excludeTags(
-    "rdbms",
-    "rdbms-aurora",
-    "rdbms-aurora-mysql",
-    "multi-db-test",
-    "compatibility-test",
-    "dl-nightly",
-    "async-repl",
-  )
+  (options as JUnitPlatformOptions).excludeTags(*rootExcludedTags)
+}
+
+tasks.named<Test>("dockerIt") {
+  timeout.set(failsafeTimeout)
+  // Keep nightly container tests (e.g. SecondaryStorageRollingUpdateIT) out of the root dockerIt.
+  (options as JUnitPlatformOptions).excludeTags(*rootExcludedTags)
 }
 
 val allItPatterns =
