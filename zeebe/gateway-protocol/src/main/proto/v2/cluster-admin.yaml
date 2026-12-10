@@ -2243,6 +2243,7 @@ components:
             - REPLICATION_TIMED_OUT
             - TIMEOUT_NOW_EXHAUSTED
             - LEADER_CHANGED
+            - CAMPAIGNING_DISALLOWED
             - NO_LEADER
             - NO_RESPONSE
             - CANCELLED

@@ -210,8 +210,16 @@ public final class FollowerRole extends ActiveRole {
     raft.getThreadContext()
         .execute(
             () -> {
+              if (isRunning() && raft.isCampaigningDisallowed()) {
+                future.complete(
+                    logResponse(
+                        TimeoutNowResponse.builder()
+                            .withStatus(RaftResponse.Status.ERROR)
+                            .withError(RaftError.Type.CAMPAIGNING_DISALLOWED)
+                            .build()));
+                return;
+              }
               if (!isRunning()
-                  || raft.isCampaigningDisallowed()
                   || !isTimeoutNowFromCurrentLeader(request.term(), request.leader())) {
                 future.complete(
                     logResponse(

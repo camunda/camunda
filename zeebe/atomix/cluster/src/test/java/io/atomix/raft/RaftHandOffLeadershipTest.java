@@ -73,7 +73,7 @@ final class RaftHandOffLeadershipTest {
     runUntil(result);
 
     // then
-    assertThat(result).isCompletedWithValue(LeadershipTransferResult.TIMEOUT_NOW_EXHAUSTED);
+    assertThat(result).isCompletedWithValue(LeadershipTransferResult.CAMPAIGNING_DISALLOWED);
     assertThat(context(LEADER).getRole()).isEqualTo(Role.FOLLOWER);
     assertThat(context(TARGET).getRole()).isEqualTo(Role.FOLLOWER);
   }

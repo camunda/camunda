@@ -105,7 +105,7 @@ final class FollowerRoleTest {
         .satisfies(
             rejection -> {
               assertThat(rejection.status()).isEqualTo(Status.ERROR);
-              assertThat(rejection.error().type()).isEqualTo(Type.ILLEGAL_MEMBER_STATE);
+              assertThat(rejection.error().type()).isEqualTo(Type.CAMPAIGNING_DISALLOWED);
             });
     verify(raft, never()).transition(any(RaftServer.Role.class));
   }

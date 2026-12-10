@@ -60,5 +60,10 @@ public enum LeadershipTransferResult {
   /**
    * Leadership changed (this node stepped down or another node was elected) during the transfer.
    */
-  LEADER_CHANGED
+  LEADER_CHANGED,
+  /**
+   * The desired leader may not campaign for leadership, such as a broker that met a record from a
+   * newer broker version, so it rejected TimeoutNow and keeps rejecting it until it restarts.
+   */
+  CAMPAIGNING_DISALLOWED
 }

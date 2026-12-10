@@ -229,6 +229,23 @@ public class RaftError {
       PrimitiveException createException(final String message) {
         return message != null ? new PrimitiveException.Unavailable(message) : createException();
       }
+    },
+
+    /**
+     * The member may not start elections, such as a broker that met a record from a newer broker
+     * version. Unlike {@link #ILLEGAL_MEMBER_STATE}, retrying does not help: the member keeps
+     * refusing until it restarts. Kept last so the ordinals of the other types do not change.
+     */
+    CAMPAIGNING_DISALLOWED {
+      @Override
+      PrimitiveException createException() {
+        return createException("This member may not campaign for leadership");
+      }
+
+      @Override
+      PrimitiveException createException(final String message) {
+        return message != null ? new PrimitiveException.Unavailable(message) : createException();
+      }
     };
 
     /**

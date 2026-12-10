@@ -54,6 +54,11 @@ public enum PartitionRebalanceOutcome {
   TIMEOUT_NOW_EXHAUSTED,
   /** Leadership changed to a member other than the desired leader during the transfer. */
   LEADER_CHANGED,
+  /**
+   * The desired leader may not campaign for leadership, such as a broker that met a record from a
+   * newer broker version during a rolling update. It stays that way until the broker restarts.
+   */
+  CAMPAIGNING_DISALLOWED,
   /** The partition had no leader when the rebalance reached it. */
   NO_LEADER,
   /** The partition's leader could not be reached to ask for the transfer. */

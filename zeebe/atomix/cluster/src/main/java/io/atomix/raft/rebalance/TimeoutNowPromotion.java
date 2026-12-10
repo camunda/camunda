@@ -17,6 +17,7 @@ package io.atomix.raft.rebalance;
 
 import io.atomix.cluster.MemberId;
 import io.atomix.raft.LeadershipTransferResult;
+import io.atomix.raft.RaftError;
 import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.impl.RaftContext;
@@ -157,6 +158,9 @@ final class TimeoutNowPromotion implements TransferPhase {
                 LOG.trace("TimeoutNow to {} failed, will retry if budget remains", target, error);
               } else if (response.status() == RaftResponse.Status.OK) {
                 onTimeoutNowAccepted();
+              } else if (response.error() != null
+                  && response.error().type() == RaftError.Type.CAMPAIGNING_DISALLOWED) {
+                onCampaigningDisallowed();
               } else {
                 LOG.debug(
                     "TimeoutNow to {} rejected with {}, will retry if budget remains",
@@ -165,6 +169,22 @@ final class TimeoutNowPromotion implements TransferPhase {
               }
             },
             raft.getThreadContext());
+  }
+
+  /**
+   * The target may not campaign and keeps rejecting TimeoutNow until it restarts, so the remaining
+   * attempts would only delay the outcome.
+   */
+  private void onCampaigningDisallowed() {
+    raft.checkThread();
+    if (result.isDone() || steppedDown || timeoutNowAccepted || !leaderRunning.getAsBoolean()) {
+      return;
+    }
+    LOG.info(
+        "Target {} may not campaign for leadership, giving up the transfer after {} attempts",
+        target,
+        attempts);
+    complete(LeadershipTransferResult.CAMPAIGNING_DISALLOWED);
   }
 
   private void onTimeoutNowAccepted() {
