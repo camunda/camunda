@@ -6,10 +6,17 @@
  * except in compliance with the Camunda License 1.0.
  */
 
+import {expect, type Page} from '@playwright/test';
 import {BasePage} from '#/pages/BasePage';
 
 class OperateDecisionsPage extends BasePage {
 	readonly decisionsUrl = '/operate/decisions';
+	readonly #isDesignSystem: boolean;
+
+	constructor(page: Page, isDesignSystem: boolean) {
+		super(page);
+		this.#isDesignSystem = isDesignSystem;
+	}
 
 	async goto(search = '') {
 		return this.page.goto(`${this.decisionsUrl}${search}`);
@@ -27,12 +34,38 @@ class OperateDecisionsPage extends BasePage {
 		return this.page.getByRole('region', {name: 'Decision panel'});
 	}
 
+	get decisionPanelPlaceholder() {
+		if (this.#isDesignSystem) {
+			return this.decisionPanel.getByRole('heading', {name: 'Select a decision'});
+		}
+		return this.decisionPanel.getByText('There is no Decision selected');
+	}
+
+	get versionPlaceholder() {
+		if (this.#isDesignSystem) {
+			return this.page.getByText('Select a decision first to choose a version', {exact: true});
+		}
+		return this.page.getByText('Select a Decision Version', {exact: true});
+	}
+
 	get decisionViewer() {
 		return this.page.getByTestId('decision-viewer');
 	}
 
 	get instancesTable() {
-		return this.page.getByRole('table', {name: 'Decision instances', exact: true});
+		if (this.#isDesignSystem) {
+			return this.page.getByRole('table', {name: 'Decision instances', exact: true});
+		}
+		return this.page
+			.getByRole('table')
+			.filter({has: this.page.getByRole('columnheader', {name: /Decision Instance Key/})});
+	}
+
+	get deleteConfirmationDialog() {
+		if (this.#isDesignSystem) {
+			return this.page.getByRole('alertdialog');
+		}
+		return this.page.getByRole('dialog');
 	}
 
 	get instancesTableScrollContainer() {
@@ -44,7 +77,10 @@ class OperateDecisionsPage extends BasePage {
 	}
 
 	get deleteDefinitionButton() {
-		return this.page.getByRole('button', {name: /Delete DRD/});
+		if (this.#isDesignSystem) {
+			return this.page.getByRole('button', {name: /Delete DRD/});
+		}
+		return this.page.getByRole('button', {name: /Delete Decision Definition/});
 	}
 
 	get deleteDefinitionDialog() {
@@ -71,6 +107,15 @@ class OperateDecisionsPage extends BasePage {
 
 	get decisionNameCombobox() {
 		return this.page.getByRole('combobox', {name: 'Name'});
+	}
+
+	async expectDecisionNameFilterEmpty() {
+		const nameCombobox = this.page.getByRole('combobox', {name: 'Name', exact: true});
+		if (this.#isDesignSystem) {
+			await expect(nameCombobox).toHaveText('Search by decision name');
+			return;
+		}
+		await expect(nameCombobox).toHaveValue('');
 	}
 
 	get decisionVersionCombobox() {

@@ -156,8 +156,8 @@ const test = base.extend<Fixtures>({
 	operateBatchOperationsPage: async ({page}, use) => {
 		await use(new OperateBatchOperationsPage(page));
 	},
-	operateDecisionsPage: async ({page}, use) => {
-		await use(new OperateDecisionsPage(page));
+	operateDecisionsPage: async ({page, enableOperateDesignSystem}, use) => {
+		await use(new OperateDecisionsPage(page, enableOperateDesignSystem));
 	},
 	operateDecisionInstancePage: async ({page}, use) => {
 		await use(new OperateDecisionInstancePage(page));

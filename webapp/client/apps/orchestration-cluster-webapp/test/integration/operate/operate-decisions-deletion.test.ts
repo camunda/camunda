@@ -102,7 +102,7 @@ test('should delete the selected DRD, refresh decisions and preserve tenant and 
 	await refresh;
 	await expect(page.getByText('Operation created', {exact: true})).toBeVisible();
 	await expect(operateDecisionsPage.deleteDefinitionButton).not.toBeVisible();
-	await expect(operateDecisionsPage.decisionPanel.getByRole('heading', {name: 'Select a decision'})).toBeVisible();
+	await expect(operateDecisionsPage.decisionPanelPlaceholder).toBeVisible();
 	await expect(page).toHaveURL(
 		(url) =>
 			!url.searchParams.has('decisionDefinitionId') &&
@@ -111,7 +111,7 @@ test('should delete the selected DRD, refresh decisions and preserve tenant and 
 			url.searchParams.get('businessId') === 'order-1',
 	);
 	await page.reload();
-	await expect(page.getByRole('combobox', {name: 'Name', exact: true})).toHaveText('Search by decision name');
+	await operateDecisionsPage.expectDecisionNameFilterEmpty();
 	await expect(operateDecisionsPage.deleteDefinitionButton).not.toBeVisible();
 	await page.goBack();
 	await expect(page).toHaveURL(
@@ -124,7 +124,12 @@ test('should link to the created batch operation after deleting a DRD', async ({
 	network,
 	page,
 	operateDecisionsPage,
+	enableOperateDesignSystem,
 }) => {
+	test.skip(
+		!enableOperateDesignSystem,
+		'DRD deletion success notification links to the batch operation only in the DS decision operations',
+	);
 	network.use(
 		mockDeleteResourceEndpoint({
 			successResponse: HttpResponse.json({
@@ -157,6 +162,7 @@ test('should link to the created batch operation after deleting a DRD', async ({
 test('should open the started batch operation from the decision instance deletion notification within a deployment prefix', async ({
 	network,
 	page,
+	operateDecisionsPage,
 }) => {
 	network.use(
 		mockQueryDecisionInstancesEndpoint({
@@ -196,7 +202,7 @@ test('should open the started batch operation from the decision instance deletio
 
 	await page.getByRole('checkbox', {name: 'Select row 2251799813702856-1'}).check({force: true});
 	await page.getByRole('button', {name: 'Delete', exact: true}).click();
-	await page.getByRole('alertdialog').getByRole('button', {name: 'Delete', exact: true}).click();
+	await operateDecisionsPage.deleteConfirmationDialog.getByRole('button', {name: 'Delete', exact: true}).click();
 	await page.getByRole('button', {name: 'Go to operation details'}).click();
 
 	await expect(page).toHaveURL('/deployment/operate/batch-operations/decision-deletion-1');
