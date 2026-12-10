@@ -33,6 +33,8 @@ import io.camunda.zeebe.qa.util.cluster.TestCluster;
 import io.camunda.zeebe.qa.util.cluster.TestStandaloneBroker;
 import io.camunda.zeebe.qa.util.junit.ZeebeIntegration;
 import io.camunda.zeebe.qa.util.junit.ZeebeIntegration.TestZeebe;
+import io.camunda.zeebe.snapshots.impl.FileBasedSnapshotId;
+import io.camunda.zeebe.stream.impl.StreamProcessor.Phase;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -40,17 +42,21 @@ import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.util.unit.DataSize;
 
 @ZeebeIntegration
 final class ContinuousLogUploadIT {
 
   private static final Duration LOG_UPLOAD_INTERVAL = Duration.ofMillis(250);
-  private static final String CLUSTER_ID = "it-streaming-cluster";
 
   @TempDir private static Path backupDir;
+
+  // each test gets its own history in the shared backup directory
+  private final String clusterId = "it-streaming-" + UUID.randomUUID();
 
   @TestZeebe
   private final TestCluster cluster =
@@ -67,13 +73,24 @@ final class ContinuousLogUploadIT {
         .withSecondaryStorageType(SecondaryStorageType.none)
         .withUnifiedConfig(
             cfg -> {
-              cfg.getCluster().setClusterId(CLUSTER_ID);
+              cfg.getCluster().setClusterId(clusterId);
               final var backup = cfg.getData().getPrimaryStorage().getBackup();
               backup.setStore(BackupStoreType.FILESYSTEM);
               backup.getFilesystem().setBasePath(backupDir.toString());
               backup.setContinuous(true);
               backup.setLogUploadInterval(LOG_UPLOAD_INTERVAL);
               cfg.getData().getExport().setDistributionInterval(Duration.ofMillis(200));
+              // small segments and no replication threshold, so a snapshot visibly compacts
+              cfg.getData()
+                  .getPrimaryStorage()
+                  .getLogStream()
+                  .setLogSegmentSize(DataSize.ofKilobytes(128));
+              cfg.getCluster().getNetwork().setMaxMessageSize(DataSize.ofKilobytes(32));
+              cfg.getCluster().getRaft().setPreferSnapshotReplicationThreshold(0);
+              cfg.getData()
+                  .getPrimaryStorage()
+                  .getDisk()
+                  .setMonitoringInterval(Duration.ofMillis(100));
             });
   }
 
@@ -87,8 +104,8 @@ final class ContinuousLogUploadIT {
       final ObjectStore objectStore = fsStore.objectStore();
       final var leaderBefore = cluster.leaderForPartition(1);
       final String tenantId = PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID;
-      final var logId = new LogId(CLUSTER_ID, tenantId, 1);
-      final UUID historyId = DeterministicHistorySupplier.historyId(CLUSTER_ID, tenantId);
+      final var logId = new LogId(clusterId, tenantId, 1);
+      final UUID historyId = DeterministicHistorySupplier.historyId(clusterId, tenantId);
 
       // when - deploy and create instances
       try (final CamundaClient client = cluster.newClientBuilder().build()) {
@@ -280,6 +297,139 @@ final class ContinuousLogUploadIT {
     }
   }
 
+  @Test
+  void shouldKeepUploadingWhileProcessingIsPausedOnFullDisk() throws Exception {
+    // given - uploads run, so the history's segments directory exists
+    final String tenantId = PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID;
+    final var logId = new LogId(clusterId, tenantId, 1);
+    final UUID historyId = DeterministicHistorySupplier.historyId(clusterId, tenantId);
+    final var leader = cluster.leaderForPartition(1);
+    try (final CamundaClient client = cluster.newClientBuilder().build()) {
+      client
+          .newDeployResourceCommand()
+          .addProcessModel(
+              Bpmn.createExecutableProcess("disk-full-it").startEvent().endEvent().done(),
+              "disk-full-it.bpmn")
+          .send()
+          .join();
+    }
+    final Path segmentsDir =
+        backupDir
+            .resolve(BackupStore.STREAMING_DIRECTORY_NAME)
+            .resolve(logId.segmentsPrefix(historyId));
+    await("first segments are uploaded")
+        .atMost(Duration.ofSeconds(30))
+        .untilAsserted(
+            () -> {
+              assertThat(segmentsDir).isDirectory();
+              assertThat(partitionOne(leader).getUploadProgress().current()).isPresent();
+            });
+
+    // when - the store becomes unreachable while records fill several journal segments
+    final Path displacedSegmentsDir =
+        segmentsDir.resolveSibling(segmentsDir.getFileName() + ".outage-backup");
+    final var diskSpaceMonitor =
+        leader.bean(Broker.class).getBrokerContext().getDiskSpaceUsageMonitor();
+    final UploadedPosition heldProgress;
+    final long posAfterOutageWrites;
+    Files.move(segmentsDir, displacedSegmentsDir, StandardCopyOption.ATOMIC_MOVE);
+    Files.createFile(segmentsDir);
+    try {
+      try (final CamundaClient client = cluster.newClientBuilder().build()) {
+        // each publish returns once the leader processed it
+        publishLargeMessages(client, 80);
+      }
+      posAfterOutageWrites = processedPosition(leader);
+      await("leader enters upload outage")
+          .atMost(Duration.ofSeconds(30))
+          .untilAsserted(() -> assertThat(isUploadOutage(leader)).isTrue());
+      heldProgress = partitionOne(leader).getUploadProgress().current().orElseThrow();
+      assertThat(heldProgress.position().orElseThrow()).isLessThan(posAfterOutageWrites);
+
+      // then - a snapshot of all processed records still cannot compact past UploadProgress
+      PartitionsActuator.of(leader).takeSnapshot();
+      await("snapshot of the processed records is capped at UploadProgress")
+          .atMost(Duration.ofSeconds(30))
+          .untilAsserted(
+              () -> {
+                final var snapshot = latestSnapshotId(leader);
+                assertThat(snapshot.getProcessedPosition())
+                    .isGreaterThanOrEqualTo(posAfterOutageWrites);
+                assertThat(snapshot.getIndex()).isLessThanOrEqualTo(heldProgress.index());
+              });
+      assertThat(journalFirstIndex(leader)).isLessThanOrEqualTo(heldProgress.index());
+
+      // when - the disk fills up, so the leader pauses processing at the watermark
+      diskSpaceMonitor.setFreeDiskSpaceSupplier(() -> 0L);
+      await("leader pauses processing on full disk")
+          .atMost(Duration.ofSeconds(30))
+          .untilAsserted(
+              () -> assertThat(streamProcessorPhase(leader)).isEqualTo(Phase.PAUSED.name()));
+    } finally {
+      // the store recovers while processing is paused
+      Files.deleteIfExists(segmentsDir);
+      Files.move(displacedSegmentsDir, segmentsDir, StandardCopyOption.ATOMIC_MOVE);
+    }
+    final long processedWhilePaused = processedPosition(leader);
+
+    // then - uploads catch up while processing stays paused
+    await("uploads catch up while processing is paused")
+        .atMost(Duration.ofSeconds(30))
+        .untilAsserted(
+            () -> {
+              assertThat(isUploadOutage(leader)).isFalse();
+              final var progress = partitionOne(leader).getUploadProgress().current();
+              assertThat(progress).isPresent();
+              assertThat(progress.get().contiguous()).isTrue();
+              assertThat(progress.get().position().orElseThrow())
+                  .isGreaterThanOrEqualTo(posAfterOutageWrites);
+            });
+    assertThat(streamProcessorPhase(leader)).isEqualTo(Phase.PAUSED.name());
+    assertThat(processedPosition(leader)).isEqualTo(processedWhilePaused);
+
+    // and - a snapshot past the old bound compacts the journal while processing is paused
+    await("snapshot past the held UploadProgress compacts the journal")
+        .atMost(Duration.ofSeconds(30))
+        .untilAsserted(
+            () -> {
+              PartitionsActuator.of(leader).takeSnapshot();
+              assertThat(latestSnapshotId(leader).getIndex()).isGreaterThan(heldProgress.index());
+              assertThat(journalFirstIndex(leader)).isGreaterThan(heldProgress.index());
+            });
+    assertThat(streamProcessorPhase(leader)).isEqualTo(Phase.PAUSED.name());
+
+    // when - disk space is available again
+    diskSpaceMonitor.setFreeDiskSpaceSupplier(() -> DataSize.ofGigabytes(100).toBytes());
+
+    // then - processing resumes
+    await("leader resumes processing")
+        .atMost(Duration.ofSeconds(30))
+        .untilAsserted(
+            () -> assertThat(streamProcessorPhase(leader)).isEqualTo(Phase.PROCESSING.name()));
+    try (final CamundaClient client = cluster.newClientBuilder().build()) {
+      client.newCreateInstanceCommand().bpmnProcessId("disk-full-it").latestVersion().send().join();
+    }
+    await("leader processes new records")
+        .atMost(Duration.ofSeconds(30))
+        .untilAsserted(
+            () -> assertThat(processedPosition(leader)).isGreaterThan(processedWhilePaused));
+  }
+
+  /** Publishes messages with a 4 KiB variable each, filling journal segments quickly. */
+  private static void publishLargeMessages(final CamundaClient client, final int count) {
+    final var variables = Map.of("payload", "x".repeat(4 * 1024));
+    for (int i = 0; i < count; i++) {
+      client
+          .newPublishMessageCommand()
+          .messageName("disk-full-it")
+          .correlationKey(String.valueOf(i))
+          .variables(variables)
+          .timeToLive(Duration.ZERO)
+          .send()
+          .join();
+    }
+  }
+
   private static ZeebePartition partitionOne(final TestStandaloneBroker broker) {
     return broker
         .bean(Broker.class)
@@ -295,6 +445,24 @@ final class ContinuousLogUploadIT {
   private static long processedPosition(final TestStandaloneBroker broker) {
     final var status = PartitionsActuator.of(broker).query().get(1);
     return status != null && status.processedPosition() != null ? status.processedPosition() : -1L;
+  }
+
+  private static String streamProcessorPhase(final TestStandaloneBroker broker) {
+    return PartitionsActuator.of(broker).query().get(1).streamProcessorPhase();
+  }
+
+  private static FileBasedSnapshotId latestSnapshotId(final TestStandaloneBroker broker) {
+    final var snapshotId = PartitionsActuator.of(broker).query().get(1).snapshotId();
+    assertThat(snapshotId).describedAs("persisted snapshot").isNotNull();
+    return FileBasedSnapshotId.ofFileName(snapshotId).getOrThrow();
+  }
+
+  private static long journalFirstIndex(final TestStandaloneBroker broker) {
+    final var raftPartition =
+        broker.bean(Broker.class).getBrokerContext().getPartitionManager().getRaftPartition(1);
+    try (final var reader = raftPartition.getServer().openReader()) {
+      return reader.reset();
+    }
   }
 
   private static double uploadErrorCount(final TestStandaloneBroker broker) {
