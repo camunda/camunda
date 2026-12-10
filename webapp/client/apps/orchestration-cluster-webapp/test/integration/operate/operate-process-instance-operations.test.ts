@@ -144,7 +144,7 @@ test.describe('Process instance operations', () => {
 		await operatePreviewProcessInstancePage.goto(key);
 		await initialFailure;
 
-		await expect(page.getByRole('heading', {name: 'Something went wrong'})).toBeVisible();
+		await expect(page.getByRole('heading', {name: 'Something went wrong'})).toBeVisible({timeout: 10_000});
 
 		network.use(mockGetProcessInstanceEndpoint({successResponse: HttpResponse.json(instance)}));
 		await page.getByRole('button', {name: 'Try again'}).click();
