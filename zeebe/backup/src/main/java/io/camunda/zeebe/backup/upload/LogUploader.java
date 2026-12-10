@@ -369,19 +369,20 @@ public final class LogUploader {
         // Report what UploadProgress persisted rather than the update itself: advancing over
         // recordless entries keeps the previously uploaded position, and an ignored update keeps
         // the previous progress entirely.
-        final var persisted =
-            uploadProgress.current().filter(p -> p.historyId().equals(historyId.toString()));
         if (accepted) {
-          latestUploaded = persisted.orElse(updated);
+          latestUploaded = persistedProgress(historyId, clearWatermark, updated);
           lastPosition = latestUploaded.position();
           progressListener.accept(latestUploaded);
         } else {
           latestUploaded =
-              persisted.orElseThrow(
-                  () ->
-                      new IllegalStateException(
-                          "Upload progress of partition %d ignored %s and belongs to another history"
-                              .formatted(partitionId, updated)));
+              uploadProgress
+                  .current()
+                  .filter(p -> p.historyId().equals(historyId.toString()))
+                  .orElseThrow(
+                      () ->
+                          new IllegalStateException(
+                              "Upload progress of partition %d ignored %s and belongs to another history"
+                                  .formatted(partitionId, updated)));
           LOG.warn(
               "Upload progress of partition {} ignored {}, keeping {}",
               partitionId,
@@ -439,6 +440,23 @@ public final class LogUploader {
           "Upload progress of partition %d was cleared at position %d while uploading"
               .formatted(partitionId, clearedAtPosition));
     }
+  }
+
+  /**
+   * Returns the progress of {@code historyId} that {@link UploadProgress} holds right after it
+   * accepted {@code update}. A clear or a history switch right after the update drops what was
+   * recorded, so this run must neither broadcast nor resume from {@code update} and fails instead.
+   */
+  private UploadedPosition persistedProgress(
+      final UUID historyId, final long clearWatermark, final UploadedPosition update) {
+    final var persisted =
+        uploadProgress.current().filter(p -> p.historyId().equals(historyId.toString()));
+    ensureNotClearedSince(clearWatermark);
+    return persisted.orElseThrow(
+        () ->
+            new IllegalStateException(
+                "Upload progress of partition %d no longer holds %s right after recording it"
+                    .formatted(partitionId, update)));
   }
 
   private void updateDeferredMetrics(final long targetIndex) {
@@ -525,11 +543,7 @@ public final class LogUploader {
       }
       // Resume from what UploadProgress persisted: recovering a recordless store tail keeps the
       // previously uploaded record position.
-      final var persisted =
-          uploadProgress
-              .current()
-              .filter(p -> p.historyId().equals(historyId.toString()))
-              .orElse(recovered);
+      final var persisted = persistedProgress(historyId, clearWatermark, recovered);
       progressListener.accept(persisted);
       return new StartState(persisted.index(), persisted.position(), continuity, false);
     }

@@ -632,6 +632,113 @@ final class LogUploaderTest {
   }
 
   @Test
+  void shouldNotBroadcastUploadedProgressClearedRightAfterRecordingIt(@TempDir final Path dir) {
+    // given - a clear runs right after the first uploaded object is recorded
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 3; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    final var fileProgress = FileUploadProgress.open(dir.resolve("progress"));
+    final var progress =
+        interferingAfterFirstAdvance(fileProgress, () -> fileProgress.clearAt(500L));
+    final var broadcasts = new ArrayList<UploadedPosition>();
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            new InMemoryObjectStore(),
+            journal::openReader,
+            progress,
+            broadcasts::add,
+            new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID),
+            () -> 0L,
+            COMPRESSOR,
+            dir.resolve("scratch"),
+            new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
+            Options.DEFAULT);
+
+    // when / then
+    assertThatThrownBy(() -> uploader.uploadUpTo(3L))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("cleared at position 500");
+    assertThat(fileProgress.current()).isEmpty();
+    assertThat(broadcasts).isEmpty();
+  }
+
+  @Test
+  void shouldNotBroadcastUploadedProgressReplacedByOtherHistoryRightAfterRecordingIt(
+      @TempDir final Path dir) {
+    // given - progress of another history replaces the first uploaded object right after it is
+    // recorded
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 3; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    final var fileProgress = FileUploadProgress.open(dir.resolve("progress"));
+    final var otherHistory = UploadedPosition.of(UUID.randomUUID().toString(), 7L, 70L, true);
+    final var progress =
+        interferingAfterFirstAdvance(fileProgress, () -> fileProgress.reset(otherHistory));
+    final var broadcasts = new ArrayList<UploadedPosition>();
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            new InMemoryObjectStore(),
+            journal::openReader,
+            progress,
+            broadcasts::add,
+            new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID),
+            () -> 0L,
+            COMPRESSOR,
+            dir.resolve("scratch"),
+            new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
+            Options.DEFAULT);
+
+    // when / then
+    assertThatThrownBy(() -> uploader.uploadUpTo(3L))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("no longer holds");
+    assertThat(fileProgress.current()).contains(otherHistory);
+    assertThat(broadcasts).isEmpty();
+  }
+
+  @Test
+  void shouldNotBroadcastRecoveredStoreTailClearedRightAfterRecordingIt(@TempDir final Path dir) {
+    // given - 1..3 uploaded; a new leader's progress is cleared right after it records the
+    // recovered store tail
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 3; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    defaultUploader(
+            store, journal, FileUploadProgress.open(dir.resolve("p1")), dir, Options.DEFAULT)
+        .uploadUpTo(3L);
+    final var fileProgress = FileUploadProgress.open(dir.resolve("p2"));
+    final var progress =
+        interferingAfterFirstAdvance(fileProgress, () -> fileProgress.clearAt(500L));
+    final var broadcasts = new ArrayList<UploadedPosition>();
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            store,
+            journal::openReader,
+            progress,
+            broadcasts::add,
+            new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID),
+            () -> 0L,
+            COMPRESSOR,
+            dir.resolve("scratch"),
+            new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
+            Options.DEFAULT);
+
+    // when / then
+    assertThatThrownBy(() -> uploader.uploadUpTo(3L))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("cleared at position 500");
+    assertThat(fileProgress.current()).isEmpty();
+    assertThat(broadcasts).isEmpty();
+  }
+
+  @Test
   void shouldResolveStartAgainWhenRecoveredStoreTailIsIgnoredByProgress(@TempDir final Path dir) {
     // given - 1..3 uploaded; a new leader's progress ignores the first update without a clear
     final var store = new InMemoryObjectStore();
@@ -2804,6 +2911,50 @@ final class LogUploaderTest {
       java.util.concurrent.locks.LockSupport.parkNanos(
           java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(1));
     }
+  }
+
+  /**
+   * Delegates to {@code delegate}, running {@code interference} once right after {@code delegate}
+   * first accepts an advance, e.g. a clear racing with the uploader reading the recorded progress.
+   */
+  private static UploadProgress interferingAfterFirstAdvance(
+      final FileUploadProgress delegate, final Runnable interference) {
+    final var interfered = new AtomicBoolean();
+    return new UploadProgress() {
+      @Override
+      public Optional<UploadedPosition> current() {
+        return delegate.current();
+      }
+
+      @Override
+      public long clearedAtPosition() {
+        return delegate.clearedAtPosition();
+      }
+
+      @Override
+      public boolean advance(final UploadedPosition progress) {
+        final boolean accepted = delegate.advance(progress);
+        if (accepted && !interfered.getAndSet(true)) {
+          interference.run();
+        }
+        return accepted;
+      }
+
+      @Override
+      public void reset(final UploadedPosition progress) {
+        delegate.reset(progress);
+      }
+
+      @Override
+      public void clearAt(final long clearPosition) {
+        delegate.clearAt(clearPosition);
+      }
+
+      @Override
+      public void applyReplicated(final UploadedPosition progress, final long clearedAtPosition) {
+        delegate.applyReplicated(progress, clearedAtPosition);
+      }
+    };
   }
 
   private static LogUploader defaultUploader(
