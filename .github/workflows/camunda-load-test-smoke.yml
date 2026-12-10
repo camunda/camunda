@@ -16,6 +16,7 @@ on:
     paths:
       - 'load-tests/setup/**'
       - '.github/workflows/camunda-load-test.yml'
+      - '.github/workflows/camunda-load-test-build.yml'
       - '.github/workflows/camunda-verify-and-cleanup-load-test.yml'
       - '.github/workflows/camunda-load-test-smoke.yml'
   workflow_dispatch:
