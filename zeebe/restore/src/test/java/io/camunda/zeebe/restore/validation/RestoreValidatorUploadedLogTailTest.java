@@ -96,6 +96,9 @@ final class RestoreValidatorUploadedLogTailTest {
   @BeforeEach
   void setUp() {
     when(backupStore.objectStore()).thenReturn(objectStore);
+    // no partitions beyond those a test stubs
+    when(backupStore.loadBackupMetadata(anyInt()))
+        .thenReturn(CompletableFuture.completedFuture(Optional.empty()));
   }
 
   @Test
@@ -364,6 +367,74 @@ final class RestoreValidatorUploadedLogTailTest {
 
     // then - restoring the marker on partition 1 alone would wipe partition 2
     assertRestoredTo(result, 1, BACKUP_POSITION);
+  }
+
+  @Test
+  void shouldNotRestorePastABackupWhenALaterPartitionRecordedACheckpointAfterIt()
+      throws IOException {
+    // given - the group scaled up to two partitions after the backup, and the configuration naming
+    // one partition predates it
+    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    stubMetadata(2, metadata(2, Optional.of(CLUSTER_ID)));
+    uploadLog(1, HISTORY_ID, MARKER_POSITION);
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when
+    final var result = validator.validate(timeRangeRequest());
+
+    // then - the marker may have been taken on partition 2 too, which the restore would wipe
+    assertRestoredTo(result, 1, BACKUP_POSITION);
+  }
+
+  @Test
+  void shouldRestorePastABackupWhenALaterPartitionRecordedNoCheckpointAfterIt() throws IOException {
+    // given - partition 2 was left behind by a restore to the backup, before which it existed
+    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    stubMetadata(
+        2,
+        new BackupMetadata(
+            BackupMetadata.VERSION,
+            2,
+            BACKUP_TIME,
+            List.of(
+                new CheckpointEntry(
+                    BACKUP_ID,
+                    BACKUP_POSITION,
+                    BACKUP_TIME,
+                    CheckpointType.SCHEDULED_BACKUP,
+                    OptionalLong.of(1))),
+            List.of(new RangeEntry(BACKUP_ID, BACKUP_ID)),
+            Optional.of(CLUSTER_ID),
+            Optional.of(TENANT_ID)));
+    uploadLog(1, HISTORY_ID, MARKER_POSITION);
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when
+    final var result = validator.validate(timeRangeRequest());
+
+    // then
+    assertRestoredToMarker(result, 1);
+  }
+
+  @Test
+  void shouldFailWhenTheMetadataOfThePartitionAfterTheBackupsCannotBeRead() throws IOException {
+    // given
+    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    when(backupStore.loadBackupMetadata(2))
+        .thenReturn(CompletableFuture.failedFuture(new RuntimeException("access denied")));
+    uploadLog(1, HISTORY_ID, MARKER_POSITION);
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when
+    final var result = validator.validate(timeRangeRequest());
+
+    // then - an unreadable partition does not prove the group had no more partitions
+    assertThat(result.isLeft()).isTrue();
+    assertThat(result.getLeft())
+        .isInstanceOfSatisfying(
+            RestoreFailure.class,
+            failure -> assertThat(failure.reason()).isEqualTo(Reason.BACKUP_STORE_UNAVAILABLE))
+        .hasRootCauseMessage("access denied");
   }
 
   @Test
@@ -649,9 +720,13 @@ final class RestoreValidatorUploadedLogTailTest {
 
   private void stubPartition(
       final int partitionId, final BackupMetadata metadata, final BackupDescriptor descriptor) {
+    stubMetadata(partitionId, metadata);
+    stubBackup(partitionId, BACKUP_ID, descriptor);
+  }
+
+  private void stubMetadata(final int partitionId, final BackupMetadata metadata) {
     when(backupStore.loadBackupMetadata(partitionId))
         .thenReturn(CompletableFuture.completedFuture(Optional.of(serialize(metadata))));
-    stubBackup(partitionId, BACKUP_ID, descriptor);
   }
 
   private void stubBackup(
