@@ -20,6 +20,7 @@ import io.camunda.tasklist.schema.templates.TaskVariableTemplate;
 import io.camunda.tasklist.util.OpenSearchUtil;
 import io.camunda.tasklist.zeebeimport.v870.processors.common.UserTaskRecordToTaskEntityMapper;
 import io.camunda.tasklist.zeebeimport.v870.processors.common.UserTaskRecordToVariableEntityMapper;
+import io.camunda.tasklist.zeebeimport.v870.record.Intent;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.value.UserTaskRecordValue;
 import java.util.HashMap;
@@ -78,12 +79,17 @@ public class UserTaskZeebeRecordProcessorOpenSearch {
     return new BulkOperation.Builder()
         .update(
             UpdateOperation.of(
-                u ->
-                    u.index(taskTemplate.getFullQualifiedName())
-                        .id(entity.getId())
-                        .document(CommonUtils.getJsonObjectFromEntity(updateFields))
-                        .upsert(CommonUtils.getJsonObjectFromEntity(entity))
-                        .retryOnConflict(OpenSearchUtil.UPDATE_RETRY_COUNT)))
+                u -> {
+                  u.index(taskTemplate.getFullQualifiedName())
+                      .id(entity.getId())
+                      .document(CommonUtils.getJsonObjectFromEntity(updateFields))
+                      .retryOnConflict(OpenSearchUtil.UPDATE_RETRY_COUNT);
+                  // a later record must not re-create a task removed by the process definition
+                  // deletion or the archiver
+                  return record.getIntent() == Intent.CREATED
+                      ? u.upsert(CommonUtils.getJsonObjectFromEntity(entity))
+                      : u;
+                }))
         .build();
   }
 
