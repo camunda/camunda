@@ -19,9 +19,13 @@ import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Condition;
+import org.springframework.context.annotation.ConditionContext;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.type.AnnotatedTypeMetadata;
+import org.springframework.util.StringUtils;
 
 /**
  * Builds the fan-out factory that reads the feed of Hub once {@code camunda.hub.base-url} is set.
@@ -31,8 +35,7 @@ import org.springframework.context.annotation.Configuration;
  */
 @NullMarked
 @Configuration(proxyBeanMethods = false)
-// blank counts as not set, as in the validation; @ConditionalOnProperty would match a blank value
-@ConditionalOnExpression("!'${camunda.hub.base-url:}'.isBlank()")
+@Conditional(HubFanoutConfiguration.BaseUrlIsSet.class)
 public class HubFanoutConfiguration {
 
   @Bean
@@ -64,5 +67,18 @@ public class HubFanoutConfiguration {
   static RequestAuthenticator requestAuthenticator(
       final ObjectProvider<RequestAuthenticator> requestAuthenticators) {
     return requestAuthenticators.getIfAvailable(UnauthenticatedHubRequests::new);
+  }
+
+  /**
+   * Matches when {@code camunda.hub.base-url} has text. Blank counts as not set, as in the
+   * validation; {@code @ConditionalOnProperty} would match a blank value. The value is read from
+   * the environment, never pasted into an expression, so any value is treated as data.
+   */
+  static final class BaseUrlIsSet implements Condition {
+
+    @Override
+    public boolean matches(final ConditionContext context, final AnnotatedTypeMetadata metadata) {
+      return StringUtils.hasText(context.getEnvironment().getProperty("camunda.hub.base-url"));
+    }
   }
 }
