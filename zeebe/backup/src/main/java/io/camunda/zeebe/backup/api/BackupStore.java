@@ -43,8 +43,10 @@ public interface BackupStore {
 
   /**
    * Transitions an existing {@link BackupStatusCode#IN_PROGRESS} manifest to {@link
-   * BackupStatusCode#COMPLETED} using {@code backup}'s finalized descriptor and file sets. Fails if
-   * the manifest does not exist or is no longer {@code IN_PROGRESS}.
+   * BackupStatusCode#COMPLETED} using {@code backup}'s finalized descriptor. Fails if the manifest
+   * does not exist or is no longer {@code IN_PROGRESS}, and with {@link IllegalArgumentException}
+   * if {@code backup} carries snapshot or segment files: completing only writes the manifest, so it
+   * must never publish files that were not uploaded.
    *
    * <p>Fails with {@link UnsupportedOperationException} unless the store implements it, so a
    * completion is never downgraded to an unfenced {@link #save(Backup)}.
