@@ -49,7 +49,9 @@ import java.util.concurrent.CompletableFuture;
 import org.agrona.DirectBuffer;
 import org.agrona.ExpandableArrayBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
@@ -291,189 +293,6 @@ public class CommandApiRequestHandlerTest {
   }
 
   @Test
-  public void shouldRejectWithoutDecodingOrWritingWhenTheTenantsBudgetIsExhausted()
-      throws Exception {
-    // given
-    try (final var exhausted = ActorScheduler.newActorScheduler().build();
-        final var neighbour = ActorScheduler.newActorScheduler().build()) {
-      exhausted.start();
-      neighbour.start();
-      exhausted.cpuBudgetGate().setExhausted(true);
-      final var exhaustedHandler = new CommandApiRequestHandler(new PartitionId("exhausted", 0));
-      final var neighbourHandler = new CommandApiRequestHandler(new PartitionId("neighbour", 0));
-      final var exhaustedWriter = mock(LogStreamWriter.class);
-      final var neighbourWriter = mock(LogStreamWriter.class);
-      when(neighbourWriter.canWriteEvents(anyInt(), anyInt())).thenReturn(true);
-      when(neighbourWriter.tryWrite(any(WriteContext.class), any(LogAppendEntry.class)))
-          .thenReturn(Either.right(1L));
-      exhausted.submitActor(exhaustedHandler).join();
-      neighbour.submitActor(neighbourHandler).join();
-      exhaustedHandler.addPartition(0, exhaustedWriter);
-      neighbourHandler.addPartition(0, neighbourWriter);
-      final var request =
-          new TestPublishMessageRequest("test", "1").setMessageId("1").setTimeToLive(0);
-      request.serializeValue();
-
-      final var exhaustedRequest = spy(encodeRequest(request));
-      final int requestLength = request.getLength();
-
-      // when
-      final var rejected = sendRequest(exhaustedHandler, exhaustedRequest, requestLength);
-      sendRequest(neighbourHandler, request);
-
-      // then
-      assertThat(rejected)
-          .succeedsWithin(Duration.ofSeconds(5))
-          .matches(Either::isLeft)
-          .extracting(Either::getLeft)
-          .extracting(ErrorResponse::getErrorCode)
-          .isEqualTo(ErrorCode.RESOURCE_EXHAUSTED);
-      verify(neighbourWriter, timeout(5000))
-          .tryWrite(any(WriteContext.class), any(LogAppendEntry.class));
-      verifyNoInteractions(exhaustedRequest, exhaustedWriter);
-    }
-  }
-
-  @Test
-  public void shouldReturnLeaderMismatchWithoutDecodingWhenNotLeaderAndBudgetIsExhausted()
-      throws Exception {
-    // given
-    try (final var exhausted = ActorScheduler.newActorScheduler().build()) {
-      exhausted.start();
-      exhausted.cpuBudgetGate().setExhausted(true);
-      final var exhaustedHandler = new CommandApiRequestHandler(new PartitionId("exhausted", 0));
-      exhausted.submitActor(exhaustedHandler).join();
-      final var request =
-          new TestPublishMessageRequest("test", "1").setMessageId("1").setTimeToLive(0);
-      request.serializeValue();
-      final var spiedRequest = spy(encodeRequest(request));
-
-      // when
-      final var rejected = sendRequest(exhaustedHandler, spiedRequest, request.getLength());
-
-      // then
-      assertThat(rejected)
-          .succeedsWithin(Duration.ofSeconds(5))
-          .matches(Either::isLeft)
-          .extracting(Either::getLeft)
-          .extracting(ErrorResponse::getErrorCode)
-          .isEqualTo(ErrorCode.PARTITION_LEADER_MISMATCH);
-      verifyNoInteractions(spiedRequest);
-    }
-  }
-
-  @Test
-  public void shouldReturnLeaderMismatchWithoutDecodingWhenFrozenForTransferAndBudgetIsExhausted()
-      throws Exception {
-    // given
-    try (final var exhausted = ActorScheduler.newActorScheduler().build()) {
-      exhausted.start();
-      exhausted.cpuBudgetGate().setExhausted(true);
-      final var exhaustedHandler = new CommandApiRequestHandler(new PartitionId("exhausted", 0));
-      final var exhaustedWriter = mock(LogStreamWriter.class);
-      exhausted.submitActor(exhaustedHandler).join();
-      exhaustedHandler.addPartition(0, exhaustedWriter);
-      exhaustedHandler.onTransferFreeze(true);
-      final var request =
-          new TestPublishMessageRequest("test", "1").setMessageId("1").setTimeToLive(0);
-      request.serializeValue();
-      final var spiedRequest = spy(encodeRequest(request));
-
-      // when
-      final var rejected = sendRequest(exhaustedHandler, spiedRequest, request.getLength());
-
-      // then
-      assertThat(rejected)
-          .succeedsWithin(Duration.ofSeconds(5))
-          .matches(Either::isLeft)
-          .extracting(Either::getLeft)
-          .extracting(ErrorResponse::getErrorCode)
-          .isEqualTo(ErrorCode.PARTITION_LEADER_MISMATCH);
-      verifyNoInteractions(spiedRequest, exhaustedWriter);
-    }
-  }
-
-  @Test
-  public void shouldReturnOutOfDiskSpaceWithoutDecodingWhenOutOfDiskSpaceAndBudgetIsExhausted()
-      throws Exception {
-    // given
-    try (final var exhausted = ActorScheduler.newActorScheduler().build()) {
-      exhausted.start();
-      exhausted.cpuBudgetGate().setExhausted(true);
-      final var exhaustedHandler = new CommandApiRequestHandler(new PartitionId("exhausted", 0));
-      final var exhaustedWriter = mock(LogStreamWriter.class);
-      exhausted.submitActor(exhaustedHandler).join();
-      exhaustedHandler.addPartition(0, exhaustedWriter);
-      exhaustedHandler.onDiskSpaceNotAvailable();
-      final var request =
-          new TestPublishMessageRequest("test", "1").setMessageId("1").setTimeToLive(0);
-      request.serializeValue();
-      final var spiedRequest = spy(encodeRequest(request));
-
-      // when
-      final var rejected = sendRequest(exhaustedHandler, spiedRequest, request.getLength());
-
-      // then
-      assertThat(rejected)
-          .succeedsWithin(Duration.ofSeconds(5))
-          .matches(Either::isLeft)
-          .extracting(Either::getLeft)
-          .satisfies(
-              error -> {
-                assertThat(error.getErrorCode()).isEqualTo(ErrorCode.RESOURCE_EXHAUSTED);
-                assertThat(BufferUtil.bufferAsString(error.getErrorData()))
-                    .contains("out of disk space");
-              });
-      verifyNoInteractions(spiedRequest, exhaustedWriter);
-    }
-  }
-
-  @Test
-  public void shouldExhaustOnlyThePausedPartitionsInFlightRequestLimit() throws Exception {
-    // given
-    try (final var paused =
-        ActorScheduler.newActorScheduler()
-            .setCpuBoundActorThreadCount(1)
-            .setIoBoundActorThreadCount(0)
-            .build()) {
-      paused.start();
-      paused.cpuBudgetGate().setExhausted(true);
-      final var limit =
-          StabilizingAIMDLimit.newBuilder().initialLimit(1).minLimit(1).maxLimit(1).build();
-      final var metrics = mock(LogStreamMetrics.class);
-      final var pausedPartition = new FlowControl(metrics, limit, RateLimit.disabled(), 2);
-      final var otherPartition = new FlowControl(metrics, limit, RateLimit.disabled(), 2);
-      final var command = WriteContext.userCommand(ProcessInstanceCreationIntent.CREATE);
-      final var inFlight = pausedPartition.tryAcquire(command, List.of()).get();
-      pausedPartition.registerEntry(1L, inFlight);
-      final var processed = new CompletableFuture<Void>();
-
-      // when - the paused processor cannot mark its in-flight command as processed
-      paused.submitActor(
-          new Actor() {
-            @Override
-            protected void onActorStarted() {
-              pausedPartition.onProcessed(1L);
-              processed.complete(null);
-            }
-          });
-
-      // then
-      assertThat(pausedPartition.tryAcquire(command, List.of()).getLeft())
-          .isEqualTo(Rejection.RequestLimitExhausted);
-      assertThat(otherPartition.tryAcquire(command, List.of()).isRight()).isTrue();
-      assertThat(processed).isNotDone();
-
-      // when
-      paused.cpuBudgetGate().setExhausted(false);
-
-      // then
-      assertThat(processed).succeedsWithin(Duration.ofSeconds(5));
-      assertThat(pausedPartition.tryAcquire(command, List.of()).isRight()).isTrue();
-    }
-  }
-
-  @Test
   public void shouldRejectRequestIfTooLarge() {
     when(logStreamWriter.canWriteEvents(anyInt(), anyInt())).thenReturn(false);
 
@@ -540,5 +359,188 @@ public class CommandApiRequestHandlerTest {
         future.completeExceptionally(e);
       }
     };
+  }
+
+  @Nested
+  class CpuBudgetExhaustedTest {
+    private ActorScheduler exhausted;
+    private ActorScheduler neighbour;
+
+    @BeforeEach
+    void startSchedulers() {
+      exhausted = newSingleCpuThreadScheduler();
+      neighbour = newSingleCpuThreadScheduler();
+      exhausted.cpuBudgetGate().setExhausted(true);
+    }
+
+    @AfterEach
+    void stopSchedulers() throws Exception {
+      try (final var ignoredExhausted = exhausted;
+          final var ignoredNeighbour = neighbour) {
+        // closed by try-with-resources
+      }
+    }
+
+    @Test
+    void shouldRejectWithoutDecodingOrWritingWhenTheTenantsBudgetIsExhausted() {
+      // given
+      final var exhaustedHandler = submitHandler(exhausted, "exhausted");
+      final var neighbourHandler = submitHandler(neighbour, "neighbour");
+      final var exhaustedWriter = mock(LogStreamWriter.class);
+      final var neighbourWriter = mock(LogStreamWriter.class);
+      when(neighbourWriter.canWriteEvents(anyInt(), anyInt())).thenReturn(true);
+      when(neighbourWriter.tryWrite(any(WriteContext.class), any(LogAppendEntry.class)))
+          .thenReturn(Either.right(1L));
+      exhaustedHandler.addPartition(0, exhaustedWriter);
+      neighbourHandler.addPartition(0, neighbourWriter);
+      final var request = publishMessageRequest();
+      final var exhaustedRequest = spy(encodeRequest(request));
+
+      // when
+      final var rejected = sendRequest(exhaustedHandler, exhaustedRequest, request.getLength());
+      sendRequest(neighbourHandler, request);
+
+      // then
+      assertThat(awaitError(rejected).getErrorCode()).isEqualTo(ErrorCode.RESOURCE_EXHAUSTED);
+      verify(neighbourWriter, timeout(5000))
+          .tryWrite(any(WriteContext.class), any(LogAppendEntry.class));
+      verifyNoInteractions(exhaustedRequest, exhaustedWriter);
+    }
+
+    @Test
+    void shouldReturnLeaderMismatchWithoutDecodingWhenNotLeader() {
+      // given
+      final var exhaustedHandler = submitHandler(exhausted, "exhausted");
+      final var request = publishMessageRequest();
+      final var spiedRequest = spy(encodeRequest(request));
+
+      // when
+      final var rejected = sendRequest(exhaustedHandler, spiedRequest, request.getLength());
+
+      // then
+      assertThat(awaitError(rejected).getErrorCode())
+          .isEqualTo(ErrorCode.PARTITION_LEADER_MISMATCH);
+      verifyNoInteractions(spiedRequest);
+    }
+
+    @Test
+    void shouldReturnLeaderMismatchWithoutDecodingWhenFrozenForTransfer() {
+      // given
+      final var exhaustedHandler = submitHandler(exhausted, "exhausted");
+      final var exhaustedWriter = mock(LogStreamWriter.class);
+      exhaustedHandler.addPartition(0, exhaustedWriter);
+      exhaustedHandler.onTransferFreeze(true);
+      final var request = publishMessageRequest();
+      final var spiedRequest = spy(encodeRequest(request));
+
+      // when
+      final var rejected = sendRequest(exhaustedHandler, spiedRequest, request.getLength());
+
+      // then
+      assertThat(awaitError(rejected).getErrorCode())
+          .isEqualTo(ErrorCode.PARTITION_LEADER_MISMATCH);
+      verifyNoInteractions(spiedRequest, exhaustedWriter);
+    }
+
+    @Test
+    void shouldReturnOutOfDiskSpaceWithoutDecodingWhenOutOfDiskSpace() {
+      // given
+      final var exhaustedHandler = submitHandler(exhausted, "exhausted");
+      final var exhaustedWriter = mock(LogStreamWriter.class);
+      exhaustedHandler.addPartition(0, exhaustedWriter);
+      exhaustedHandler.onDiskSpaceNotAvailable();
+      final var request = publishMessageRequest();
+      final var spiedRequest = spy(encodeRequest(request));
+
+      // when
+      final var rejected = sendRequest(exhaustedHandler, spiedRequest, request.getLength());
+
+      // then
+      final var error = awaitError(rejected);
+      assertThat(error.getErrorCode()).isEqualTo(ErrorCode.RESOURCE_EXHAUSTED);
+      assertThat(BufferUtil.bufferAsString(error.getErrorData())).contains("out of disk space");
+      verifyNoInteractions(spiedRequest, exhaustedWriter);
+    }
+
+    @Test
+    void shouldExhaustOnlyPausedTenantsRequestLimitUntilBudgetRefills() {
+      // given
+      final var command = WriteContext.userCommand(ProcessInstanceCreationIntent.CREATE);
+      final var pausedPartition = newFlowControlWithOneInFlight(command);
+      final var neighbourPartition = newFlowControlWithOneInFlight(command);
+
+      // when - the paused tenant cannot drain its in-flight command while the neighbour does
+      final var pausedProcessed = scheduleOnProcessed(exhausted, pausedPartition);
+      final var neighbourProcessed = scheduleOnProcessed(neighbour, neighbourPartition);
+
+      // then - only the paused partition's in-flight request limit stays exhausted
+      assertThat(neighbourProcessed).succeedsWithin(Duration.ofSeconds(5));
+      assertThat(neighbourPartition.tryAcquire(command, List.of()).isRight()).isTrue();
+      assertThat(pausedPartition.tryAcquire(command, List.of()).getLeft())
+          .isEqualTo(Rejection.RequestLimitExhausted);
+      assertThat(pausedProcessed).isNotDone();
+
+      // when - the paused tenant's budget refills
+      exhausted.cpuBudgetGate().setExhausted(false);
+
+      // then - its processor runs and releases the in-flight request limit
+      assertThat(pausedProcessed).succeedsWithin(Duration.ofSeconds(5));
+      assertThat(pausedPartition.tryAcquire(command, List.of()).isRight()).isTrue();
+    }
+
+    private ActorScheduler newSingleCpuThreadScheduler() {
+      final var actorScheduler =
+          ActorScheduler.newActorScheduler()
+              .setCpuBoundActorThreadCount(1)
+              .setIoBoundActorThreadCount(0)
+              .build();
+      actorScheduler.start();
+      return actorScheduler;
+    }
+
+    private CommandApiRequestHandler submitHandler(
+        final ActorScheduler actorScheduler, final String tenant) {
+      final var requestHandler = new CommandApiRequestHandler(new PartitionId(tenant, 0));
+      actorScheduler.submitActor(requestHandler).join();
+      return requestHandler;
+    }
+
+    private TestPublishMessageRequest publishMessageRequest() {
+      final var request =
+          new TestPublishMessageRequest("test", "1").setMessageId("1").setTimeToLive(0);
+      request.serializeValue();
+      return request;
+    }
+
+    private ErrorResponse awaitError(
+        final CompletableFuture<Either<ErrorResponse, ExecuteCommandResponse>> responseFuture) {
+      assertThat(responseFuture).succeedsWithin(Duration.ofSeconds(5)).matches(Either::isLeft);
+      return responseFuture.join().getLeft();
+    }
+
+    private FlowControl newFlowControlWithOneInFlight(final WriteContext command) {
+      final var flowControl =
+          new FlowControl(
+              mock(LogStreamMetrics.class),
+              StabilizingAIMDLimit.newBuilder().initialLimit(1).minLimit(1).maxLimit(1).build(),
+              RateLimit.disabled(),
+              2);
+      flowControl.registerEntry(1L, flowControl.tryAcquire(command, List.of()).get());
+      return flowControl;
+    }
+
+    private CompletableFuture<Void> scheduleOnProcessed(
+        final ActorScheduler actorScheduler, final FlowControl flowControl) {
+      final var processed = new CompletableFuture<Void>();
+      actorScheduler.submitActor(
+          new Actor() {
+            @Override
+            protected void onActorStarted() {
+              flowControl.onProcessed(1L);
+              processed.complete(null);
+            }
+          });
+      return processed;
+    }
   }
 }

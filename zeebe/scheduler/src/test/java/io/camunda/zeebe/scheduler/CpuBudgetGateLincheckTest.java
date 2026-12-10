@@ -161,21 +161,9 @@ public final class CpuBudgetGateLincheckTest {
     }
   }
 
-  @Test
-  void shouldNeverLoseDuplicateOrStrandTasks() {
-    new ModelCheckingOptions()
-        .iterations(5)
-        .invocationsPerIteration(500)
-        .threads(3)
-        .actorsPerThread(2)
-        .actorsBefore(3)
-        .actorsAfter(0)
-        .check(CpuBudgetGateLincheckTest.class);
-  }
-
   @Tag("randomized")
   @Test
-  void shouldNeverLoseDuplicateOrStrandTasksInLargerScenarios() {
+  void shouldNeverLoseDuplicateOrStrandTasks() {
     new ModelCheckingOptions()
         .iterations(30)
         .invocationsPerIteration(2_000)
