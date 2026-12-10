@@ -123,58 +123,6 @@ load-tester:
     message-name: ${LOAD_TESTER_WORKER_MESSAGE_NAME:messageName}
     correlation-key-variable-name: ${LOAD_TESTER_WORKER_CORRELATION_KEY_VARIABLE_NAME:correlationKey-var}
 
-  # Process definition suspend/resume load test (DefinitionSuspensionMeter, starter-only). Deploys
-  # version-count versions of a dedicated target process, creates instance-count instances spread
-  # over them, then cycles: suspend the definition, hold, resume, settle. The instances stay alive
-  # across cycles. See load-tests/docs/definition-suspend-resume-load-test.md for the scenarios.
-  definition-suspender:
-    enabled: ${LOAD_TESTER_DEFINITION_SUSPENDER_ENABLED:false}
-    # false = baseline arm: the same cycle without suspending anything
-    suspend-enabled: ${LOAD_TESTER_DEFINITION_SUSPENDER_SUSPEND_ENABLED:true}
-    # DEFINITION = suspend the definition (with its instances, see include-process-instances);
-    # INSTANCES = process instance batch operation over the active instances, definition untouched
-    suspend-mode: ${LOAD_TESTER_DEFINITION_SUSPENDER_SUSPEND_MODE:DEFINITION}
-    include-process-instances: ${LOAD_TESTER_DEFINITION_SUSPENDER_INCLUDE_PROCESS_INSTANCES:true}
-    # suspend and resume only the latest version, so its start events move to the previous one
-    latest-version-only: ${LOAD_TESTER_DEFINITION_SUSPENDER_LATEST_VERSION_ONLY:false}
-    # OWN = deploy and create instances of bpmn-path; STARTER = the starter's process and instances
-    target: ${LOAD_TESTER_DEFINITION_SUSPENDER_TARGET:OWN}
-    bpmn-path: ${LOAD_TESTER_DEFINITION_SUSPENDER_BPMN_PATH:bpmn/definition_suspend_target.bpmn}
-    process-id: ${LOAD_TESTER_DEFINITION_SUSPENDER_PROCESS_ID:definitionSuspendTarget}
-    # cancel the created instances at the end of each cycle and create new ones in the next
-    recreate-each-cycle: ${LOAD_TESTER_DEFINITION_SUSPENDER_RECREATE_EACH_CYCLE:false}
-    # fan-out per instance, for models that use it (bpmn/definition_suspend_heavy_target.bpmn)
-    job-count: ${LOAD_TESTER_DEFINITION_SUSPENDER_JOB_COUNT:0}
-    subscription-count: ${LOAD_TESTER_DEFINITION_SUSPENDER_SUBSCRIPTION_COUNT:0}
-    user-task-count: ${LOAD_TESTER_DEFINITION_SUSPENDER_USER_TASK_COUNT:0}
-    timer-count: ${LOAD_TESTER_DEFINITION_SUSPENDER_TIMER_COUNT:0}
-    version-count: ${LOAD_TESTER_DEFINITION_SUSPENDER_VERSION_COUNT:1}
-    # versions deployed per second at startup, and instances created per second in the first
-    # cycle: kept low so the setup loads the cluster gradually instead of in a burst
-    deploy-rate: ${LOAD_TESTER_DEFINITION_SUSPENDER_DEPLOY_RATE:2}
-    instance-count: ${LOAD_TESTER_DEFINITION_SUSPENDER_INSTANCE_COUNT:100000}
-    fill-rate: ${LOAD_TESTER_DEFINITION_SUSPENDER_FILL_RATE:100}
-    fill-max-in-flight: ${LOAD_TESTER_DEFINITION_SUSPENDER_FILL_MAX_IN_FLIGHT:200}
-    # time between the planned end of the creation and the suspend, so the creation load and its
-    # export are over before the suspend
-    quiet-before-suspend: ${LOAD_TESTER_DEFINITION_SUSPENDER_QUIET_BEFORE_SUSPEND:15m}
-    visibility-timeout: ${LOAD_TESTER_DEFINITION_SUSPENDER_VISIBILITY_TIMEOUT:10m}
-    hold-duration: ${LOAD_TESTER_DEFINITION_SUSPENDER_HOLD_DURATION:15m}
-    # time after the resume before the next cycle starts
-    settle: ${LOAD_TESTER_DEFINITION_SUSPENDER_SETTLE:15m}
-    # instances whose timer comes due during the hold, buffered-timer-offset after the planned
-    # suspend and spread over buffered-timer-spread; their triggers are drained on resume, they
-    # complete, and the next cycle replaces them. All other timers never come due.
-    buffered-timer-count: ${LOAD_TESTER_DEFINITION_SUSPENDER_BUFFERED_TIMER_COUNT:0}
-    buffered-timer-offset: ${LOAD_TESTER_DEFINITION_SUSPENDER_BUFFERED_TIMER_OFFSET:5m}
-    buffered-timer-spread: ${LOAD_TESTER_DEFINITION_SUSPENDER_BUFFERED_TIMER_SPREAD:1m}
-    batch-poll-interval: ${LOAD_TESTER_DEFINITION_SUSPENDER_BATCH_POLL_INTERVAL:1s}
-    batch-timeout: ${LOAD_TESTER_DEFINITION_SUSPENDER_BATCH_TIMEOUT:30m}
-    # start events (bpmn/definition_suspend_start_events.bpmn): messages, signals and conditions
-    # sent per second each, to watch the start events move between versions; 0 sends none
-    start-event-rate: ${LOAD_TESTER_DEFINITION_SUSPENDER_START_EVENT_RATE:0}
-    start-message-ttl: ${LOAD_TESTER_DEFINITION_SUSPENDER_START_MESSAGE_TTL:1m}
-
   # Optional Optimize report-evaluation meter (starter-only); requires api.jwtAuthForApiEnabled=true.
   optimize:
     report-evaluation-enabled: ${LOAD_TESTER_OPTIMIZE_ENABLED:false}
