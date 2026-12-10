@@ -55,6 +55,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executor;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -828,6 +829,47 @@ final class BackupLogViewTest {
       } finally {
         releaseLater.countDown();
       }
+    }
+
+    @Test
+    void shouldNotReadFootersAheadForAbandonedStream() {
+      // given - the first footer is read on the calling thread, while reads ahead stay queued
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 30, 0);
+      put(memory, H0, log.subList(0, 10), BROKER);
+      put(memory, H0, log.subList(10, 20), BROKER);
+      put(memory, H0, log.subList(20, 30), BROKER);
+      final var submitted = new AtomicInteger();
+      final List<Runnable> queued = new ArrayList<>();
+      final Executor firstDirectly =
+          task -> {
+            if (submitted.getAndIncrement() == 0) {
+              task.run();
+            } else {
+              queued.add(task);
+            }
+          };
+      final var view = new BackupLogView(store, 1_000, firstDirectly, sleeps::add);
+
+      // when - the consumer fails on the first entry, abandoning the stream
+      assertThatThrownBy(
+              () ->
+                  view.streamIndexRange(
+                      LOG_ID,
+                      H0,
+                      1,
+                      30,
+                      entry -> {
+                        throw new IllegalStateException("consumer failed");
+                      }))
+          .isInstanceOf(IllegalStateException.class);
+
+      // then - the reads ahead never reach the store when the executor runs them late
+      final var lateFooterReads = new AtomicInteger();
+      store.onFooterRead(lateFooterReads::incrementAndGet);
+      assertThat(queued).hasSize(2);
+      queued.forEach(Runnable::run);
+      assertThat(lateFooterReads).hasValue(0);
     }
 
     @Test

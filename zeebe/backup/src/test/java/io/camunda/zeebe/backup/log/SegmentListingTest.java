@@ -36,9 +36,11 @@ final class SegmentListingTest {
     final var reader = new RetryingObjectReader(store, Runnable::run, duration -> {});
 
     // when
-    final var selection =
-        new SegmentListing(reader, LOG_ID, HISTORY, 81, 110, 1_000, InvalidSegments.FAIL)
-            .select(81);
+    final Selection selection;
+    try (final var listing =
+        new SegmentListing(reader, LOG_ID, HISTORY, 81, 110, 1_000, InvalidSegments.FAIL)) {
+      selection = listing.select(81);
+    }
 
     // then
     assertThat(selection).isInstanceOf(Selection.Missing.class);

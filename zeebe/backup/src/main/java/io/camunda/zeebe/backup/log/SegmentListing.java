@@ -39,9 +39,9 @@ import org.slf4j.LoggerFactory;
  * RetryingObjectReader#MAX_PARALLEL_FOOTER_FETCHES} at a time. Only the footers of examined objects
  * are waited for, so a selection never depends on reading objects it does not examine. A listing
  * without an index to select up to reads no footers ahead, as it cannot tell which of them will be
- * examined.
+ * examined. {@link #close()} cancels the footer reads read ahead that have not started yet.
  */
-final class SegmentListing {
+final class SegmentListing implements AutoCloseable {
 
   private static final Logger LOG = LoggerFactory.getLogger(SegmentListing.class);
 
@@ -124,6 +124,7 @@ final class SegmentListing {
     final var selection = selectListed(index, check);
     if (selection instanceof Selection.Missing && candidateVanished) {
       listed.clear();
+      cancelFooterReads();
       probedFooters.clear();
       lastExaminedKey = startAfter(logId, historyId, index);
       exhausted = false;
@@ -135,6 +136,18 @@ final class SegmentListing {
   /** Selects the object to read for {@code index} among any objects; see {@link #select}. */
   Selection select(final long index) {
     return select(index, candidate -> CandidateCheck.ACCEPTED);
+  }
+
+  /** Cancels the footer reads read ahead that have not started yet. */
+  @Override
+  public void close() {
+    cancelFooterReads();
+  }
+
+  private void cancelFooterReads() {
+    // a cancelled read that has not started never reaches the store
+    footerReads.forEach(footerRead -> footerRead.cancel(true));
+    footerReads.clear();
   }
 
   private Selection selectListed(final long index, final Function<Probed, CandidateCheck> check) {
@@ -218,7 +231,11 @@ final class SegmentListing {
   private void poll() {
     final var removed = listed.pollFirst();
     if (removed != null) {
-      probedFooters.remove(removed.object().key());
+      final var footerRead = probedFooters.remove(removed.object().key());
+      if (footerRead != null) {
+        // read ahead for an object skipped without examining it
+        footerRead.cancel(true);
+      }
     }
   }
 

@@ -159,7 +159,8 @@ final class RetryingObjectReader {
 
   /**
    * Starts reading the footer of {@code object} on the footer executor; see {@link #await} for its
-   * outcome.
+   * outcome. Cancelling the returned future before the executor runs the read keeps it from
+   * reaching the store.
    */
   CompletableFuture<FooterOutcome> startFooterRead(final StoredObject object) {
     return CompletableFuture.supplyAsync(() -> footer(object), footerExecutor);

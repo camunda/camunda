@@ -280,18 +280,19 @@ public final class BackupLogView {
       throw new IllegalArgumentException(
           "Expected 1 <= fromIndex <= toIndex, but got [%d, %d]".formatted(fromIndex, toIndex));
     }
-    final var listing = coverageListing(logId, historyId, fromIndex, toIndex);
-    final List<UploadedSegment> segments = new ArrayList<>();
-    for (long next = fromIndex; next <= toIndex; ) {
-      if (!(listing.select(next, candidate -> opensAsProbed(logId, candidate))
-          instanceof final Selection.Found found)) {
-        return Optional.empty();
+    try (final var listing = coverageListing(logId, historyId, fromIndex, toIndex)) {
+      final List<UploadedSegment> segments = new ArrayList<>();
+      for (long next = fromIndex; next <= toIndex; ) {
+        if (!(listing.select(next, candidate -> opensAsProbed(logId, candidate))
+            instanceof final Selection.Found found)) {
+          return Optional.empty();
+        }
+        final var footer = found.segment().footer();
+        segments.add(new UploadedSegment(found.segment().object().key(), footer));
+        next = footer.indices().last() + 1;
       }
-      final var footer = found.segment().footer();
-      segments.add(new UploadedSegment(found.segment().object().key(), footer));
-      next = footer.indices().last() + 1;
+      return Optional.of(List.copyOf(segments));
     }
-    return Optional.of(List.copyOf(segments));
   }
 
   /**
@@ -353,28 +354,33 @@ public final class BackupLogView {
   private List<UploadedSegment> runEndingAt(
       final LogId logId, final UUID historyId, final long start, final long end) {
     var listing = coverageListing(logId, historyId, start, end);
-    final List<UploadedSegment> run = new ArrayList<>();
-    for (long next = start; next <= end; ) {
-      switch (listing.select(next, candidate -> opensAsProbed(logId, candidate))) {
-        case Selection.Found found -> {
-          final var footer = found.segment().footer();
-          run.add(new UploadedSegment(found.segment().object().key(), footer));
-          next = footer.indices().last() + 1;
-        }
-        case Selection.Missing missing -> {
-          // the listing examined every later object, so continue with a new one from the valid
-          // object starting first after the gap
-          final var after = missing.nextAvailable();
-          if (after == null) {
-            return List.of();
+    try {
+      final List<UploadedSegment> run = new ArrayList<>();
+      for (long next = start; next <= end; ) {
+        switch (listing.select(next, candidate -> opensAsProbed(logId, candidate))) {
+          case Selection.Found found -> {
+            final var footer = found.segment().footer();
+            run.add(new UploadedSegment(found.segment().object().key(), footer));
+            next = footer.indices().last() + 1;
           }
-          next = after.footer().indices().first();
-          run.clear();
-          listing = coverageListing(logId, historyId, next, end);
+          case Selection.Missing missing -> {
+            // the listing examined every later object, so continue with a new one from the valid
+            // object starting first after the gap
+            final var after = missing.nextAvailable();
+            if (after == null) {
+              return List.of();
+            }
+            next = after.footer().indices().first();
+            run.clear();
+            listing.close();
+            listing = coverageListing(logId, historyId, next, end);
+          }
         }
       }
+      return run;
+    } finally {
+      listing.close();
     }
-    return run;
   }
 
   private SegmentListing coverageListing(
@@ -634,16 +640,21 @@ public final class BackupLogView {
           continue;
         }
         var listing = newListing(stretch.historyId(), lastIndex);
-        while (nextIndex <= lastIndex && !targetReached) {
-          switch (listing.select(nextIndex)) {
-            case Selection.Found found -> {
-              if (streamObject(stretch.historyId(), found.segment(), lastIndex)) {
-                listing = newListing(stretch.historyId(), lastIndex);
+        try {
+          while (nextIndex <= lastIndex && !targetReached) {
+            switch (listing.select(nextIndex)) {
+              case Selection.Found found -> {
+                if (streamObject(stretch.historyId(), found.segment(), lastIndex)) {
+                  listing.close();
+                  listing = newListing(stretch.historyId(), lastIndex);
+                }
               }
+              case Selection.Missing missing ->
+                  throw missingEntry(stretch.historyId(), missing.nextAvailable());
             }
-            case Selection.Missing missing ->
-                throw missingEntry(stretch.historyId(), missing.nextAvailable());
           }
+        } finally {
+          listing.close();
         }
         if (targetReached) {
           return;
@@ -706,21 +717,22 @@ public final class BackupLogView {
     private Probed replacementFor(
         final UUID historyId, final Probed vanished, final long passFrom, final long lastIndex) {
       final long from = Math.max(passFrom, nextIndex - 1);
-      final var listing =
+      try (final var listing =
           new SegmentListing(
-              reader, logId, historyId, from, lastIndex, listPageSize, InvalidSegments.FAIL);
-      if (!(listing.select(
-              from,
-              candidate ->
-                  CandidateCheck.acceptedIf(
-                      candidate.isRollup() && candidate.footer().indices().first() <= passFrom))
-          instanceof final Selection.Found found)) {
-        throw new BackupLogException(
-            "Segment %s was deleted while it was read, and no rollup covers the entries [%d, %d] of history %s on partition %d"
-                .formatted(
-                    vanished.object().key(), passFrom, from, historyId, logId.partitionId()));
+              reader, logId, historyId, from, lastIndex, listPageSize, InvalidSegments.FAIL)) {
+        if (!(listing.select(
+                from,
+                candidate ->
+                    CandidateCheck.acceptedIf(
+                        candidate.isRollup() && candidate.footer().indices().first() <= passFrom))
+            instanceof final Selection.Found found)) {
+          throw new BackupLogException(
+              "Segment %s was deleted while it was read, and no rollup covers the entries [%d, %d] of history %s on partition %d"
+                  .formatted(
+                      vanished.object().key(), passFrom, from, historyId, logId.partitionId()));
+        }
+        return found.segment();
       }
-      return found.segment();
     }
 
     /**
