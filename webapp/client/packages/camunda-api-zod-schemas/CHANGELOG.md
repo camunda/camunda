@@ -25,6 +25,7 @@
 - Add the `PROBE` resource type and the `ANSWER` permission to the 8.11 authorization schemas ([#68863](https://github.com/camunda/camunda/issues/68863))
 - Add `isWaitStatesEnabled` (deployment) to the 8.11 system configuration schema ([#62186](https://github.com/camunda/camunda/issues/62186))
 - Add `$or` to the 8.11 process definition search filter, to match a process definition against alternative groups of filter fields (for example ID or name) in one request [#40123](https://github.com/camunda/camunda/issues/40123)
+- Add `$likeIgnoreCase` to the 8.11 advanced string filter, a case-insensitive version of `$like` for every free-text filter field [#40123](https://github.com/camunda/camunda/issues/40123)
 
 ### 🩹 Fixes
 
