@@ -1603,6 +1603,70 @@ final class BackupLogViewTest {
     }
   }
 
+  @Nested
+  final class SegmentsCoveringBackTo {
+
+    @Test
+    void shouldCoverBackToObjectHoldingPositionInLogarithmicallyManyListings() {
+      // given - eight objects of ten entries, each entry holding the record at its index
+      final var log = entries(1, 1, 80, 0);
+      final List<String> keys = new ArrayList<>();
+      for (int from = 0; from < 80; from += 10) {
+        keys.add(put(memory, H0, log.subList(from, from + 10), BROKER));
+      }
+
+      // when
+      final var covering = view().segmentsCoveringBackTo(LOG_ID, H0, 80, 15);
+
+      // then - windows [80, 80], [61, 70], [41, 60], [1, 40] are listed once each
+      assertThat(covering).map(BackupLogView.UploadedSegment::key).isEqualTo(keys.subList(1, 8));
+      assertThat(store.listCalls()).isEqualTo(4);
+    }
+
+    @Test
+    void shouldCoverBackToFirstIndexWhenNoObjectHoldsPosition() {
+      // given
+      final var log = entries(1, 101, 30, 0);
+      final var first = put(memory, H0, log.subList(0, 10), BROKER);
+      final var second = put(memory, H0, log.subList(10, 30), BROKER);
+
+      // when
+      final var covering = view().segmentsCoveringBackTo(LOG_ID, H0, 30, 100);
+
+      // then
+      assertThat(covering).map(BackupLogView.UploadedSegment::key).containsExactly(first, second);
+    }
+
+    @Test
+    void shouldStopRightAfterGap() {
+      // given - entries 11 to 15 were never uploaded, and an object of another log holds them
+      final var log = entries(1, 1, 40, 0);
+      put(memory, H0, log.subList(0, 10), BROKER);
+      memory.put(
+          new BackupSegmentKey(LOG_ID, H0, 15, "000000000000").key(),
+          segment(new LogId("cluster", "tenant", 2), H0, log.subList(10, 15), BROKER, 1024));
+      final var afterGap = put(memory, H0, log.subList(15, 20), BROKER);
+      final var last = put(memory, H0, log.subList(20, 40), BROKER);
+
+      // when
+      final var covering = view().segmentsCoveringBackTo(LOG_ID, H0, 40, 1);
+
+      // then - windows [40, 40] and [1, 20], continued after the gap, are listed, but no earlier
+      // one
+      assertThat(covering).map(BackupLogView.UploadedSegment::key).containsExactly(afterGap, last);
+      assertThat(store.listCalls()).isEqualTo(3);
+    }
+
+    @Test
+    void shouldReturnNothingWhenNoObjectHoldsTheIndex() {
+      // given
+      put(memory, H0, entries(1, 1, 10, 0), BROKER);
+
+      // when / then
+      assertThat(view().segmentsCoveringBackTo(LOG_ID, H0, 11, 1)).isEmpty();
+    }
+  }
+
   /** Mimics GCS's {@code StorageException}, whose message for a 503 is just its reason. */
   private static final class StorageException extends RuntimeException {
     private final int code;

@@ -278,9 +278,7 @@ public final class BackupLogView {
       throw new IllegalArgumentException(
           "Expected 1 <= fromIndex <= toIndex, but got [%d, %d]".formatted(fromIndex, toIndex));
     }
-    final var listing =
-        new SegmentListing(
-            reader, logId, historyId, fromIndex, toIndex, listPageSize, InvalidSegments.SKIP);
+    final var listing = coverageListing(logId, historyId, fromIndex, toIndex);
     final List<UploadedSegment> segments = new ArrayList<>();
     for (long next = fromIndex; next <= toIndex; ) {
       if (!(listing.select(next, candidate -> opensAsProbed(logId, candidate))
@@ -292,6 +290,96 @@ public final class BackupLogView {
       next = footer.indices().last() + 1;
     }
     return Optional.of(List.copyOf(segments));
+  }
+
+  /**
+   * Returns the uploaded objects of {@code historyId} alone that hold every entry from some index
+   * through {@code toIndex} without a gap, in index order: back to the latest object holding a
+   * record at or before {@code position}, or else back to index 1 or to the first index after a
+   * gap. Returns an empty list if no valid object holds {@code toIndex}. Objects are chosen and
+   * verified like by {@link #segmentsCovering}.
+   *
+   * <p>The history is listed in windows ending right before the objects found so far, each as long
+   * as the entries found so far, so finding {@code n} entries takes {@code O(log n)} listings, and
+   * footers are only read for the window being walked. A gap is found by examining every object
+   * listed after it, like {@link #segmentsCovering} does.
+   *
+   * @throws BackupLogException if the store keeps failing
+   */
+  public List<UploadedSegment> segmentsCoveringBackTo(
+      final LogId logId, final UUID historyId, final long toIndex, final long position) {
+    Objects.requireNonNull(logId, "logId");
+    Objects.requireNonNull(historyId, "historyId");
+    if (toIndex < 1) {
+      throw new IllegalArgumentException("Expected toIndex >= 1, but got " + toIndex);
+    }
+    final List<UploadedSegment> covering = new ArrayList<>();
+    long end = toIndex;
+    long windowLength = 1;
+    while (end >= 1) {
+      final long windowStart = Math.max(1, end - windowLength + 1);
+      final var window = runEndingAt(logId, historyId, windowStart, end);
+      if (window.isEmpty()) {
+        break;
+      }
+      covering.addAll(0, window);
+      for (int i = window.size() - 1; i >= 0; i--) {
+        if (window
+            .get(i)
+            .footer()
+            .positions()
+            .filter(held -> held.first() <= position)
+            .isPresent()) {
+          return List.copyOf(covering.subList(i, covering.size()));
+        }
+      }
+      final long coveredFrom = window.getFirst().footer().indices().first();
+      if (coveredFrom > windowStart) {
+        // the window has a gap right before the objects found
+        break;
+      }
+      windowLength = toIndex - coveredFrom + 1;
+      end = coveredFrom - 1;
+    }
+    return List.copyOf(covering);
+  }
+
+  /**
+   * Returns the gap-free objects holding {@code [start, end]}, or, if there is a gap, those holding
+   * the entries after the last gap through {@code end}; empty if no valid object holds {@code end}.
+   */
+  private List<UploadedSegment> runEndingAt(
+      final LogId logId, final UUID historyId, final long start, final long end) {
+    var listing = coverageListing(logId, historyId, start, end);
+    final List<UploadedSegment> run = new ArrayList<>();
+    for (long next = start; next <= end; ) {
+      switch (listing.select(next, candidate -> opensAsProbed(logId, candidate))) {
+        case Selection.Found found -> {
+          final var footer = found.segment().footer();
+          run.add(new UploadedSegment(found.segment().object().key(), footer));
+          next = footer.indices().last() + 1;
+        }
+        case Selection.Missing missing -> {
+          // the listing examined every later object, so continue with a new one after the gap,
+          // which ends with the next object if that holds this index but is invalid
+          final var after = missing.nextAvailable();
+          if (after == null) {
+            return List.of();
+          }
+          final var held = after.footer().indices();
+          next = held.first() > next ? held.first() : held.last() + 1;
+          run.clear();
+          listing = coverageListing(logId, historyId, next, end);
+        }
+      }
+    }
+    return run;
+  }
+
+  private SegmentListing coverageListing(
+      final LogId logId, final UUID historyId, final long fromIndex, final long toIndex) {
+    return new SegmentListing(
+        reader, logId, historyId, fromIndex, toIndex, listPageSize, InvalidSegments.SKIP);
   }
 
   /**
