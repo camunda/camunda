@@ -308,9 +308,9 @@ for (const [view, documentsRole, selectedAttribute] of [
 
 				const heading = page.getByRole('heading', {name: 'History of order'});
 				const parentButton = historyTable.getByRole('button', {name: 'submit application', exact: true});
-				await heading.focus();
 				await parentButton.hover();
 				await expect(collapsedPlanePreview).toBeVisible();
+				await expect(historyElementButton).toBeFocused();
 				await expect(page).toHaveURL(/(?:[?&])elementInstanceKey=(?:%22)?900111(?:%22)?(?:&|$)/);
 				await heading.hover();
 				await expect(innerElement).toBeVisible();

@@ -20,35 +20,20 @@ const VariableHistoryProvider: React.FC<Props> = ({children}) => {
 	const focusPreviewRef = useRef<{ownerId: string; elementId: string} | null>(null);
 	const [expandedRows, setExpandedRows] = useState<{variableKey: string; rowKeys: string[]} | null>(null);
 	const scrollPositionRef = useRef<{variableKey: string; listKey: string; scrollTop: number} | null>(null);
-	const syncPreview = useCallback(() => {
-		setPreviewElementId(focusPreviewRef.current?.elementId ?? hoverPreviewRef.current?.elementId ?? null);
+	const setPreviewHover = useCallback((ownerId: string, elementId: string | null) => {
+		if (elementId === null && hoverPreviewRef.current?.ownerId !== ownerId) {
+			return;
+		}
+		hoverPreviewRef.current = elementId === null ? null : {ownerId, elementId};
+		setPreviewElementId(elementId ?? focusPreviewRef.current?.elementId ?? null);
 	}, []);
-	const setPreviewHover = useCallback(
-		(ownerId: string, elementId: string | null) => {
-			if (elementId === null) {
-				if (hoverPreviewRef.current?.ownerId === ownerId) {
-					hoverPreviewRef.current = null;
-				}
-			} else {
-				hoverPreviewRef.current = {ownerId, elementId};
-			}
-			syncPreview();
-		},
-		[syncPreview],
-	);
-	const setPreviewFocus = useCallback(
-		(ownerId: string, elementId: string | null) => {
-			if (elementId === null) {
-				if (focusPreviewRef.current?.ownerId === ownerId) {
-					focusPreviewRef.current = null;
-				}
-			} else {
-				focusPreviewRef.current = {ownerId, elementId};
-			}
-			syncPreview();
-		},
-		[syncPreview],
-	);
+	const setPreviewFocus = useCallback((ownerId: string, elementId: string | null) => {
+		if (elementId === null && focusPreviewRef.current?.ownerId !== ownerId) {
+			return;
+		}
+		focusPreviewRef.current = elementId === null ? null : {ownerId, elementId};
+		setPreviewElementId(elementId ?? hoverPreviewRef.current?.elementId ?? null);
+	}, []);
 	const clearPreview = useCallback(() => {
 		hoverPreviewRef.current = null;
 		focusPreviewRef.current = null;

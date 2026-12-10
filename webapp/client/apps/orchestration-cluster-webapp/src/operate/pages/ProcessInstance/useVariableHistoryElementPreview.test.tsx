@@ -44,6 +44,25 @@ const PreviewHarness: React.FC<{showFirst: boolean}> = ({showFirst}) => {
 };
 
 describe('useVariableHistoryElementPreview', () => {
+	it('should follow the latest hover or focus without moving keyboard focus', async () => {
+		const screen = await render(<PreviewHarness showFirst={true} />);
+		const first = screen.getByRole('button', {name: 'Task A'});
+		const second = screen.getByRole('button', {name: 'Task B'});
+
+		await userEvent.click(first);
+		await expect.element(first).toHaveFocus();
+		await userEvent.hover(second);
+		await expect.element(screen.getByText('task-b')).toBeVisible();
+		await expect.element(first).toHaveFocus();
+		await userEvent.unhover(second);
+		await expect.element(screen.getByText('task-a')).toBeVisible();
+
+		await userEvent.hover(first);
+		await userEvent.tab();
+		await expect.element(second).toHaveFocus();
+		await expect.element(screen.getByText('task-b')).toBeVisible();
+	});
+
 	it('should keep the active preview when another element unmounts', async () => {
 		const screen = await render(<PreviewHarness showFirst={true} />);
 
