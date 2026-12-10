@@ -572,7 +572,8 @@ public final class RestoreValidator
       LOG.debug("The backup store exposes no object store, so no uploaded log can be restored", e);
       return Map.of();
     }
-    final var logView = new BackupLogView(objectStore);
+    // footers are read on the probe threads, so no read escapes their bound or their interrupt
+    final var logView = new BackupLogView(objectStore, Runnable::run);
     final List<Callable<Optional<UploadedLogTail>>> probes =
         continuingPartitions.stream()
             .<Callable<Optional<UploadedLogTail>>>map(

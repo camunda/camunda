@@ -53,6 +53,7 @@ import io.camunda.zeebe.restore.TestRaftEntries;
 import io.camunda.zeebe.util.Either;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
@@ -63,6 +64,7 @@ import java.util.OptionalLong;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -632,6 +634,52 @@ final class RestoreValidatorUploadedLogTailTest {
     // then - their permits are free again
     assertRestoredToMarker(result, 1);
     verify(backupStore, times(9)).list(rangeEndWildcard(1));
+  }
+
+  @Test
+  void shouldReadTheUploadedLogOnTheBoundedProbeThreadsOnly() throws IOException {
+    // given - the log spans several objects, whose footers are read while walking it
+    final var readingThreads = ConcurrentHashMap.<String>newKeySet();
+    final var recordingStore =
+        new ForwardingObjectStore(objectStore) {
+          @Override
+          public Optional<byte[]> get(final String key) {
+            readingThreads.add(Thread.currentThread().getName());
+            return super.get(key);
+          }
+
+          @Override
+          public Optional<byte[]> getRange(final String key, final long offset, final int length) {
+            readingThreads.add(Thread.currentThread().getName());
+            return super.getRange(key, offset, length);
+          }
+
+          @Override
+          public Optional<InputStream> openStream(final String key) {
+            readingThreads.add(Thread.currentThread().getName());
+            return super.openStream(key);
+          }
+
+          @Override
+          public Optional<InputStream> openRange(
+              final String key, final long offset, final long length) {
+            readingThreads.add(Thread.currentThread().getName());
+            return super.openRange(key, offset, length);
+          }
+        };
+    when(backupStore.objectStore()).thenReturn(recordingStore);
+    stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    uploadLog(1, HISTORY_ID, 1, BACKUP_POSITION);
+    uploadLog(1, HISTORY_ID, BACKUP_POSITION + 1, BACKUP_POSITION + 20);
+    uploadLog(1, HISTORY_ID, BACKUP_POSITION + 21, MARKER_POSITION);
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when
+    final var result = validator.validate(timeRangeRequest());
+
+    // then - no read runs on a thread of its own, which interrupting a probe would not stop
+    assertRestoredToMarker(result, 1);
+    assertThat(readingThreads).isNotEmpty().allMatch(name -> name.startsWith("restore-log-tail-"));
   }
 
   private static ObjectStore failingObjectStore() {
