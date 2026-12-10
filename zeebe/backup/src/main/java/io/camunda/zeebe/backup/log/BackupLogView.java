@@ -234,35 +234,49 @@ public final class BackupLogView {
   }
 
   /**
-   * Lists the history once, front to back, holding only the latest page with segments and the
-   * newest segment holding records on an earlier page, then reads the newest segment holding
-   * records. Listed again from the start if that segment is deleted before it is read.
+   * Lists the history once, front to back, holding only the latest page with segments and the probe
+   * of the newest segment holding records on an earlier page, then reads the newest segment holding
+   * records. Listed again from the start if a segment that may hold the latest records is deleted
+   * before it is read, as a rollup replacing it may then be listed.
    */
   private OptionalLong latestCoveredPosition(
       final LogId logId, final UUID historyId, final @Nullable String startAfter) {
     for (int attempt = 1; ; attempt++) {
-      final var latest = latestWithRecords(logId, historyId, startAfter);
-      if (latest == null) {
-        return OptionalLong.empty();
-      }
-      final var opened = reader.open(latest.object(), logId);
-      if (opened.isPresent()) {
-        final var verified =
-            SegmentListing.requireMatchingFooter(latest, opened.get().footer(), historyId);
-        return OptionalLong.of(verified.positions().orElseThrow().last());
+      final String vanishedKey;
+      switch (latestWithRecords(logId, historyId, startAfter)) {
+        case LatestProbe.NoRecords ignored -> {
+          return OptionalLong.empty();
+        }
+        case LatestProbe.Failed failed -> throw failed.error();
+        case LatestProbe.Vanished vanished -> vanishedKey = vanished.key();
+        case LatestProbe.WithRecords latest -> {
+          final var opened = reader.open(latest.segment().object(), logId);
+          if (opened.isPresent()) {
+            final var verified =
+                SegmentListing.requireMatchingFooter(
+                    latest.segment(), opened.get().footer(), historyId);
+            return OptionalLong.of(verified.positions().orElseThrow().last());
+          }
+          vanishedKey = latest.segment().object().key();
+        }
       }
       if (attempt >= MAX_ATTEMPTS_PER_OBJECT) {
         throw new BackupLogException(
             "Failed to read the latest position of history %s on partition %d after %d attempts; segment %s was deleted"
-                .formatted(historyId, logId.partitionId(), attempt, latest.object().key()));
+                .formatted(historyId, logId.partitionId(), attempt, vanishedKey));
       }
     }
   }
 
-  private @Nullable Listed latestWithRecords(
+  /**
+   * Probes the latest page with segments, falling back to the probe of the latest earlier page that
+   * found records or could not tell. A failure on an earlier page thus only surfaces if no later
+   * page has a segment holding records.
+   */
+  private LatestProbe latestWithRecords(
       final LogId logId, final UUID historyId, final @Nullable String startAfter) {
     final String prefix = logId.segmentsPrefix(historyId);
-    Listed earlierWithRecords = null;
+    LatestProbe earlier = LatestProbe.NoRecords.INSTANCE;
     List<Listed> latestPage = List.of();
     String cursor = startAfter;
     while (true) {
@@ -272,9 +286,9 @@ public final class BackupLogView {
       }
       final var matching = SegmentListing.matching(page, logId, historyId);
       if (!matching.isEmpty()) {
-        final var withRecords = latestWithRecords(latestPage, historyId);
-        if (withRecords != null) {
-          earlierWithRecords = withRecords;
+        final var probe = latestWithRecords(latestPage, historyId);
+        if (!(probe instanceof LatestProbe.NoRecords)) {
+          earlier = probe;
         }
         latestPage = matching;
       }
@@ -283,22 +297,36 @@ public final class BackupLogView {
       }
       cursor = page.getLast().key();
     }
-    final var withRecords = latestWithRecords(latestPage, historyId);
-    return withRecords != null ? withRecords : earlierWithRecords;
+    final var probe = latestWithRecords(latestPage, historyId);
+    return probe instanceof LatestProbe.NoRecords ? earlier : probe;
   }
 
-  /** Probes footers from the end of {@code segments} until one holds records. */
-  private @Nullable Listed latestWithRecords(final List<Listed> segments, final UUID historyId) {
+  /**
+   * Probes footers from the end of {@code segments} until one holds records, stopping at the first
+   * segment that was deleted or whose footer cannot be read, since it may hold the latest records.
+   */
+  private LatestProbe latestWithRecords(final List<Listed> segments, final UUID historyId) {
     for (final Listed segment : segments.reversed()) {
-      final var footer = reader.footer(segment.object());
-      if (footer.isPresent()
-          && SegmentListing.requireMatchingFooter(segment, footer.get(), historyId)
-              .positions()
-              .isPresent()) {
-        return segment;
+      final Optional<BackupSegmentFooter> footer;
+      try {
+        footer =
+            reader
+                .footer(segment.object())
+                .map(found -> SegmentListing.requireMatchingFooter(segment, found, historyId));
+      } catch (final BackupLogException e) {
+        if (Thread.currentThread().isInterrupted()) {
+          throw e;
+        }
+        return new LatestProbe.Failed(e);
+      }
+      if (footer.isEmpty()) {
+        return new LatestProbe.Vanished(segment.object().key());
+      }
+      if (footer.get().positions().isPresent()) {
+        return new LatestProbe.WithRecords(segment);
       }
     }
-    return null;
+    return LatestProbe.NoRecords.INSTANCE;
   }
 
   private void stream(
@@ -664,6 +692,24 @@ public final class BackupLogView {
                 .formatted(key, fromIndex, untilIndex - 1));
       }
     }
+  }
+
+  /** The outcome of probing listed segments for the newest one holding records. */
+  private sealed interface LatestProbe {
+
+    /** {@code segment} holds records, and no later probed segment could hold any. */
+    record WithRecords(Listed segment) implements LatestProbe {}
+
+    /** No probed segment holds records. */
+    enum NoRecords implements LatestProbe {
+      INSTANCE
+    }
+
+    /** The segment {@code key}, which may hold the latest records, was deleted before probing. */
+    record Vanished(String key) implements LatestProbe {}
+
+    /** The footer of a segment that may hold the latest records could not be read. */
+    record Failed(BackupLogException error) implements LatestProbe {}
   }
 
   /** The outcome of reading one object. */

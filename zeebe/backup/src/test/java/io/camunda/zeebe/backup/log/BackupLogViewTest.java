@@ -1117,6 +1117,86 @@ final class BackupLogViewTest {
     }
 
     @Test
+    void shouldIgnoreCorruptFooterOnEarlierPageWhenLaterSegmentHoldsRecords() {
+      // given
+      putRoot(memory, H0);
+      memory.put(new BackupSegmentKey(LOG_ID, H0, 10, "000000000000").key(), new byte[100]);
+      put(memory, H0, entries(11, 11, 10, 0), BROKER);
+
+      // when
+      final var latest = view(store, 1).latestCoveredPosition(LOG_ID, H0, 0);
+
+      // then
+      assertThat(latest).hasValue(20);
+    }
+
+    @Test
+    void shouldFailOnCorruptFooterOnEarlierPageWhenNoLaterSegmentHoldsRecords() {
+      // given
+      putRoot(memory, H0);
+      final var corrupt = new BackupSegmentKey(LOG_ID, H0, 10, "000000000000").key();
+      memory.put(corrupt, new byte[100]);
+      put(memory, H0, List.of(entry(11, -1, 0, 0, 8)), BROKER);
+
+      // when / then
+      assertThatThrownBy(() -> view(store, 1).latestCoveredPosition(LOG_ID, H0, 0))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining(corrupt + " has a corrupt footer");
+    }
+
+    @Test
+    void shouldListAgainWhenLatestSegmentIsReplacedByRollupBeforeItsFooterIsRead() {
+      // given
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 30, 0);
+      put(memory, H0, log.subList(0, 10), BROKER, "000000000000");
+      final var broker = put(memory, H0, log.subList(10, 30), BROKER, "000000000000");
+      store.onFooterReadOf(
+          broker,
+          () -> {
+            put(memory, H0, log, ROLLUP, "000000000001");
+            memory.delete(broker);
+          });
+
+      // when
+      final var latest = view().latestCoveredPosition(LOG_ID, H0, 0);
+
+      // then
+      assertThat(latest).hasValue(30);
+      assertThat(store.listCalls()).isEqualTo(2);
+    }
+
+    @Test
+    void shouldFailWhenLatestSegmentKeepsVanishingBeforeItsFooterIsRead() {
+      // given
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 30, 0);
+      put(memory, H0, log.subList(0, 10), BROKER, "000000000000");
+      final var lists = new AtomicInteger();
+      final List<String> vanishing = new CopyOnWriteArrayList<>();
+      store.onList(
+          () -> {
+            final var key =
+                put(
+                    memory,
+                    H0,
+                    log.subList(10, 30),
+                    BROKER,
+                    "%012d".formatted(lists.incrementAndGet()));
+            vanishing.add(key);
+            store.onFooterReadOf(key, () -> memory.delete(key));
+          });
+
+      // when / then
+      assertThatThrownBy(() -> view().latestCoveredPosition(LOG_ID, H0, 0))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining(
+              "after %d attempts".formatted(BackupLogView.MAX_ATTEMPTS_PER_OBJECT))
+          .hasMessageContaining(vanishing.getLast() + " was deleted");
+      assertThat(vanishing).hasSize(BackupLogView.MAX_ATTEMPTS_PER_OBJECT);
+    }
+
+    @Test
     void shouldFallBackToFullListingWhenHintOvershoots() {
       // given
       putRoot(memory, H0);
