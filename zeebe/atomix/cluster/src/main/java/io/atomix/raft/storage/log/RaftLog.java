@@ -33,6 +33,7 @@ import io.camunda.zeebe.journal.JournalRecord;
 import io.camunda.zeebe.journal.SegmentInfo;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.Closeable;
+import java.util.OptionalLong;
 import org.agrona.CloseHelper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -94,13 +95,15 @@ public final class RaftLog implements Closeable {
   }
 
   /**
-   * To be called by a reader that has nothing to read at a committed index.
+   * To be called by a reader that has nothing to read at an index.
    *
-   * @throws CorruptedJournalException when the log should contain the entry, but cannot return it
+   * @throws CorruptedJournalException when the log should contain a committed entry up to the
+   *     index, but cannot return it; the failure names the first such entry
    */
   public void failIfCommittedEntryIsMissing(final long index) {
-    if (isMissingFromLog(index)) {
-      throw missingCommittedEntry(index);
+    final var missingIndex = findMissingEntry(index);
+    if (missingIndex.isPresent() && missingIndex.getAsLong() <= commitIndex) {
+      throw missingCommittedEntry(missingIndex.getAsLong());
     }
   }
 
@@ -119,18 +122,19 @@ public final class RaftLog implements Closeable {
    * entries from there on. The log is then empty at an index that is committed, which only the last
    * index tells apart from an entry that was appended and cannot be read back.
    */
-  private boolean isMissingFromLog(final long index) {
+  private OptionalLong findMissingEntry(final long index) {
     try (final var probe = openUncommittedReader()) {
       try {
         if (probe.seek(index) > index || probe.hasNext()) {
-          return false;
+          return OptionalLong.empty();
         }
       } catch (final MissingRecord e) {
-        // the seek stopped at an unreadable entry
-        return true;
+        return OptionalLong.of(e.index());
       }
       final long firstIndex = getFirstIndex();
-      return firstIndex > 0 && firstIndex <= index && index <= getLastIndex();
+      return firstIndex > 0 && firstIndex <= index && index <= getLastIndex()
+          ? OptionalLong.of(index)
+          : OptionalLong.empty();
     }
   }
 

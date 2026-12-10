@@ -174,10 +174,10 @@ class RaftLogCommittedReaderMissingEntryTest {
     // when
     zero(segment, from, until);
 
-    // then
+    // then - the failure names the first missing entry, not the one the reader is at
     assertThatThrownBy(reader::hasNext)
         .isInstanceOf(CorruptedJournalException.class)
-        .hasMessageContaining("committed entry at index 6 (commit index 6)");
+        .hasMessageContaining("committed entry at index 4 (commit index 6)");
   }
 
   @Test
