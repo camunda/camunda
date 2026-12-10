@@ -1328,6 +1328,123 @@ final class LogUploaderTest {
   }
 
   @Test
+  void shouldMarkUploadsContiguousOnlyOnceConfirmedCheckpointSupersedesGap(
+      @TempDir final Path dir) {
+    // given - the first leader uploaded 1..3 and, after a gap, 7..10 non-contiguously
+    final var store = new InMemoryObjectStore();
+    final var progress = FileUploadProgress.open(dir.resolve("progress"));
+    uploadAcrossGapUpTo10(store, progress, dir);
+    // a new leader's journal still holds every entry, including those the gap skipped
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 12; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+
+    // when - the latest confirmed checkpoint at 5 lies before the gap's end at 7
+    final var beforeGapEnd =
+        (UploadResult.Uploaded)
+            uploaderWithCheckpoint(store, journal, progress, dir, 5L).uploadUpTo(11L);
+
+    // then
+    assertThat(beforeGapEnd.position().contiguous()).isFalse();
+    assertThat(progress.current().orElseThrow().contiguous()).isFalse();
+
+    // when - a newer leader's latest confirmed checkpoint at 8 lies after the gap
+    final var afterGapEnd =
+        (UploadResult.Uploaded)
+            uploaderWithCheckpoint(store, journal, progress, dir, 8L).uploadUpTo(12L);
+
+    // then
+    assertThat(afterGapEnd.position().contiguous()).isTrue();
+    assertThat(progress.current().orElseThrow().contiguous()).isTrue();
+  }
+
+  @Test
+  void shouldMarkRecoveredStoreTailContiguousOnlyOnceConfirmedCheckpointSupersedesGap(
+      @TempDir final Path dir) {
+    // given - uploads across a gap up to 10, then a leader without local progress takes over
+    final var store = new InMemoryObjectStore();
+    final var gapProgress = FileUploadProgress.open(dir.resolve("gap"));
+    uploadAcrossGapUpTo10(store, gapProgress, dir);
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 12; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    final var beforeGapEndProgress = FileUploadProgress.open(dir.resolve("before"));
+    final var afterGapEndProgress = FileUploadProgress.open(dir.resolve("after"));
+
+    // when - recovering the store tail with the latest confirmed checkpoint before / after the gap
+    final var beforeGapEnd =
+        uploaderWithCheckpoint(store, journal, beforeGapEndProgress, dir, 5L).uploadUpTo(10L);
+    final var afterGapEnd =
+        uploaderWithCheckpoint(store, journal, afterGapEndProgress, dir, 8L).uploadUpTo(10L);
+
+    // then
+    assertThat(beforeGapEnd).isEqualTo(new UploadResult.UpToDate(10L));
+    assertThat(beforeGapEndProgress.current().orElseThrow().contiguous()).isFalse();
+    assertThat(afterGapEnd).isEqualTo(new UploadResult.UpToDate(10L));
+    assertThat(afterGapEndProgress.current().orElseThrow().contiguous()).isTrue();
+  }
+
+  @Test
+  void shouldKeepUploadsNonContiguousWhenConfirmedCheckpointEntryWasCompacted(
+      @TempDir final Path dir) {
+    // given - uploads across a gap ending at 7; the new leader's journal starts at 11, so the
+    // checkpoint index it reports is the pre-head sentinel 10, not a retained checkpoint entry
+    final var store = new InMemoryObjectStore();
+    final var progress = FileUploadProgress.open(dir.resolve("progress"));
+    uploadAcrossGapUpTo10(store, progress, dir);
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 12; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    journal.compactBefore(11L);
+
+    // when
+    final var result =
+        (UploadResult.Uploaded)
+            uploaderWithCheckpoint(store, journal, progress, dir, 10L).uploadUpTo(12L);
+
+    // then
+    assertThat(result.position().contiguous()).isFalse();
+  }
+
+  /** Uploads 1..3 and, after compacting away 4..6, 7..10 with gaps allowed. */
+  private static void uploadAcrossGapUpTo10(
+      final ObjectStore store, final UploadProgress progress, final Path dir) {
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 10; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    final var uploader =
+        defaultUploader(store, journal, progress, dir, Options.DEFAULT.withAllowGaps(true));
+    uploader.uploadUpTo(3L);
+    journal.compactBefore(7L);
+    final var afterGap = (UploadResult.Uploaded) uploader.uploadUpTo(10L);
+    assertThat(afterGap.position().contiguous()).isFalse();
+  }
+
+  private static LogUploader uploaderWithCheckpoint(
+      final ObjectStore store,
+      final FakeJournal journal,
+      final UploadProgress progress,
+      final Path dir,
+      final long confirmedCheckpointIndex) {
+    return new LogUploader(
+        PARTITION_ID,
+        store,
+        journal::openReader,
+        progress,
+        ignored -> {},
+        new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID),
+        () -> confirmedCheckpointIndex,
+        COMPRESSOR,
+        dir.resolve("scratch"),
+        new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
+        Options.DEFAULT.withAllowGaps(true));
+  }
+
+  @Test
   void shouldLookBackBeyondSixteenRecordlessSegmentsToRecoverLastPosition(@TempDir final Path dir) {
     // given - 1 application segment followed by 20 recordless segments
     final var store = new InMemoryObjectStore();
@@ -1636,7 +1753,7 @@ final class LogUploaderTest {
   }
 
   @Test
-  void shouldResumeFromNewerConfirmedCheckpointWhenReEnabledOverStaleStoreTail(
+  void shouldResumeContiguouslyFromNewerConfirmedCheckpointWhenReEnabledOverStaleStoreTail(
       @TempDir final Path dir) {
     // given - upload 1..3, disable (clearing local progress), advance & compact to checkpoint 100
     final var store = new InMemoryObjectStore();
@@ -1671,10 +1788,11 @@ final class LogUploaderTest {
     journal.appendApplication(103, 1030, 103_000L);
     final var next = (UploadResult.Uploaded) reEnabled.uploadUpTo(103L);
 
-    // then - resumed cleanly at 100 and preserved contiguous=false across subsequent recovery
+    // then - resumed cleanly at 100; the gap after 3 lies before the confirmed checkpoint, so the
+    // uploads from it on stay contiguous across subsequent recovery
     assertThat(uploaded.position().index()).isEqualTo(102L);
-    assertThat(uploaded.position().contiguous()).isFalse();
-    assertThat(next.position().contiguous()).isFalse();
+    assertThat(uploaded.position().contiguous()).isTrue();
+    assertThat(next.position().contiguous()).isTrue();
   }
 
   @Test

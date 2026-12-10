@@ -26,6 +26,7 @@ import io.camunda.zeebe.log.format.RaftEntryReader;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -75,14 +76,12 @@ public final class LogUploader {
 
   /**
    * Optional metadata key persisted in a segment's metadata block when the segment belongs to a
-   * history that resumed across a log-compaction gap ({@link Options#allowGaps()}). Preserving this
+   * history that resumed across a log-compaction gap ({@link Options#allowGaps()}). Its value is
+   * the first index uploaded after the gap as 8 big-endian bytes, or 0 if unknown. Preserving this
    * marker lets store-tail recovery retain {@code contiguous = false} without scanning the entire
-   * history.
+   * history, and tell whether a newer confirmed backup checkpoint supersedes the gap.
    */
   static final int METADATA_KEY_NON_CONTIGUOUS = 0x7001;
-
-  private static final Map<Integer, byte[]> NON_CONTIGUOUS_METADATA =
-      Map.of(METADATA_KEY_NON_CONTIGUOUS, new byte[] {1});
 
   /**
    * Fixed entry header written by {@link BackupSegmentWriter} before each serialized {@code
@@ -122,6 +121,7 @@ public final class LogUploader {
 
   private final ReentrantLock uploadLock = new ReentrantLock();
   private @Nullable UUID manifestVerifiedForHistory;
+  private @Nullable KnownContinuity knownContinuity;
 
   public LogUploader(
       final int partitionId,
@@ -251,9 +251,12 @@ public final class LogUploader {
 
     try (final JournalReader reader = readerSupplier.get()) {
       final var raftEntryReader = new RaftEntryReader();
+      // Resolve the checkpoint index before reading the journal head: a checkpoint index resolved
+      // to the pre-head sentinel is then always below the head, so only a retained checkpoint
+      // entry can be at or after it (see confirmedCheckpointIndex).
+      final long initialStartIndex = initialStartIndexSupplier.getAsLong();
       final long journalFirstIndex = reader.seekToFirst();
       final boolean journalHasEntries = reader.hasNext();
-      final long initialStartIndex = initialStartIndexSupplier.getAsLong();
       final var lagProbe =
           new LagProbe(reader, raftEntryReader, journalFirstIndex, initialStartIndex, targetIndex);
 
@@ -286,7 +289,8 @@ public final class LogUploader {
 
       long lastUploadedIndex = start.resumeAfterIndex();
       OptionalLong lastPosition = start.lastPosition();
-      final boolean contiguous = start.contiguous();
+      final Continuity continuity = start.continuity();
+      final boolean contiguous = continuity.contiguous();
       boolean resetProgress = start.requiresHistoryReset();
       int objectsWritten = 0;
       long totalCompressedBytes = 0L;
@@ -300,7 +304,7 @@ public final class LogUploader {
                 targetIndex,
                 logId,
                 historyId,
-                contiguous,
+                continuity,
                 raftEntryReader);
         final BackupSegmentFooter footer = chunk.footer();
 
@@ -381,11 +385,23 @@ public final class LogUploader {
       final UUID historyId,
       final long journalFirstIndex,
       final long suggestedStart) {
+    final long confirmedCheckpointIndex =
+        confirmedCheckpointIndex(suggestedStart, journalFirstIndex);
     final var anyLocal = uploadProgress.current();
     final var local = anyLocal.filter(p -> p.historyId().equals(historyId.toString()));
     if (local.isPresent() && local.get().index() >= journalFirstIndex - 1L) {
       final var matching = local.get();
-      return new StartState(matching.index(), matching.position(), matching.contiguous(), false);
+      if (matching.contiguous()) {
+        return new StartState(matching.index(), matching.position(), Continuity.CONTIGUOUS, false);
+      }
+      // The next uploaded object persists the continuity, e.g. contiguous once a newer confirmed
+      // backup checkpoint supersedes the gap.
+      final Continuity continuity =
+          rememberContinuity(
+              historyId,
+              knownContinuity(logId, historyId, journalFirstIndex)
+                  .supersededBy(confirmedCheckpointIndex));
+      return new StartState(matching.index(), matching.position(), continuity, false);
     }
 
     // Local progress is missing, belongs to another history, or lags behind journal compaction
@@ -396,7 +412,16 @@ public final class LogUploader {
     final var storeLatest =
         findLatestUploadedInStore(logId, historyId, journalFirstIndex, knownNonContiguous);
     if (storeLatest.isPresent() && storeLatest.get().index() >= journalFirstIndex - 1L) {
-      final var recovered = storeLatest.get();
+      final var storeTail = storeLatest.get();
+      final Continuity continuity =
+          rememberContinuity(
+              historyId, storeTail.continuity().supersededBy(confirmedCheckpointIndex));
+      final var recovered =
+          new UploadedPosition(
+              historyId.toString(),
+              storeTail.index(),
+              storeTail.position(),
+              continuity.contiguous());
       LOG.info(
           "Recovered upload progress from object store on partition {} (local index {} -> store index {})",
           partitionId,
@@ -408,32 +433,44 @@ public final class LogUploader {
         uploadProgress.advance(recovered);
       }
       progressListener.accept(recovered);
-      return new StartState(recovered.index(), recovered.position(), recovered.contiguous(), false);
+      return new StartState(recovered.index(), recovered.position(), continuity, false);
     }
 
     if (storeLatest.isPresent()) {
       final long storeIndex = storeLatest.get().index();
       // If uploads were previously disabled (clearing local progress) and a newer confirmed backup
       // checkpoint now exists at or past the compacted journal start, honor that newer checkpoint
-      // as the restart boundary while preserving the discontinuity from the stale store tail.
+      // as the restart boundary. The gap after the stale store tail lies before that checkpoint,
+      // so uploads from it on are contiguous.
       if (local.isEmpty()
           && suggestedStart > storeIndex + 1L
           && suggestedStart >= journalFirstIndex) {
         LOG.info(
-            "Resuming log uploads on partition {} from newer confirmed backup checkpoint index {} (stale store tail was {}, journal starts at {}); marking range non-contiguous",
+            "Resuming log uploads on partition {} from newer confirmed backup checkpoint index {} (stale store tail was {}, journal starts at {})",
             partitionId,
             suggestedStart,
             storeIndex,
             journalFirstIndex);
-        return new StartState(suggestedStart - 1L, OptionalLong.empty(), false, switchingHistory);
+        return new StartState(
+            suggestedStart - 1L, OptionalLong.empty(), Continuity.CONTIGUOUS, switchingHistory);
       }
       return handleVerifiedGap(
-          storeIndex + 1L, journalFirstIndex, OptionalLong.of(storeIndex), switchingHistory);
+          historyId,
+          storeIndex + 1L,
+          journalFirstIndex,
+          OptionalLong.of(storeIndex),
+          switchingHistory,
+          confirmedCheckpointIndex);
     }
 
     if (local.isPresent()) {
       return handleVerifiedGap(
-          local.get().index() + 1L, journalFirstIndex, OptionalLong.empty(), switchingHistory);
+          historyId,
+          local.get().index() + 1L,
+          journalFirstIndex,
+          OptionalLong.empty(),
+          switchingHistory,
+          confirmedCheckpointIndex);
     }
 
     // No segments exist in this history yet; start at the last confirmed backup checkpoint index
@@ -441,17 +478,25 @@ public final class LogUploader {
     // compacted out of the journal, surface the gap instead of silently skipping it.
     if (suggestedStart > 0L && suggestedStart < journalFirstIndex) {
       return handleVerifiedGap(
-          suggestedStart, journalFirstIndex, OptionalLong.empty(), switchingHistory);
+          historyId,
+          suggestedStart,
+          journalFirstIndex,
+          OptionalLong.empty(),
+          switchingHistory,
+          confirmedCheckpointIndex);
     }
     final long startIndex = Math.max(journalFirstIndex, suggestedStart);
-    return new StartState(startIndex - 1L, OptionalLong.empty(), true, switchingHistory);
+    return new StartState(
+        startIndex - 1L, OptionalLong.empty(), Continuity.CONTIGUOUS, switchingHistory);
   }
 
   private StartState handleVerifiedGap(
+      final UUID historyId,
       final long expectedNextIndex,
       final long journalFirstIndex,
       final OptionalLong storeLastIndex,
-      final boolean switchingHistory) {
+      final boolean switchingHistory,
+      final long confirmedCheckpointIndex) {
     if (!options.allowGaps()) {
       throw new UploadGapException(expectedNextIndex, journalFirstIndex, storeLastIndex);
     }
@@ -461,7 +506,51 @@ public final class LogUploader {
         expectedNextIndex,
         journalFirstIndex,
         storeLastIndex.isPresent() ? storeLastIndex.getAsLong() : "none");
-    return new StartState(journalFirstIndex - 1L, OptionalLong.empty(), false, switchingHistory);
+    final Continuity continuity =
+        rememberContinuity(
+            historyId,
+            new Continuity.NonContiguous(OptionalLong.of(journalFirstIndex))
+                .supersededBy(confirmedCheckpointIndex));
+    return new StartState(
+        journalFirstIndex - 1L, OptionalLong.empty(), continuity, switchingHistory);
+  }
+
+  /**
+   * Returns the latest confirmed backup's checkpoint index if the journal still holds its entry, or
+   * 0. Only a retained checkpoint entry is trusted: once compacted, the initial start index is a
+   * pre-head sentinel that may be past the real checkpoint, and with it past a gap the checkpoint
+   * does not supersede.
+   */
+  private static long confirmedCheckpointIndex(
+      final long initialStartIndex, final long journalFirstIndex) {
+    return initialStartIndex > 0L && initialStartIndex >= journalFirstIndex
+        ? initialStartIndex
+        : 0L;
+  }
+
+  /**
+   * Returns the continuity of non-contiguous local progress: as this uploader last resolved it or,
+   * once per history, from the store tail's marker, which records since which index it is
+   * non-contiguous.
+   */
+  private Continuity knownContinuity(
+      final LogId logId, final UUID historyId, final long journalFirstIndex) {
+    if (knownContinuity != null && knownContinuity.historyId().equals(historyId)) {
+      return knownContinuity.continuity();
+    }
+    return findLatestUploadedInStore(logId, historyId, journalFirstIndex, true)
+        .map(StoreTail::continuity)
+        .orElse(Continuity.NonContiguous.UNKNOWN);
+  }
+
+  /**
+   * Remembers the resolved continuity for the rest of this leadership, so a gap that a confirmed
+   * checkpoint superseded stays superseded until the next upload persists it, even once compaction
+   * removes the checkpoint entry.
+   */
+  private Continuity rememberContinuity(final UUID historyId, final Continuity continuity) {
+    knownContinuity = new KnownContinuity(historyId, continuity);
+    return continuity;
   }
 
   /**
@@ -471,7 +560,7 @@ public final class LogUploader {
    * if that finds no segment (to report the gap against the true store tail) or only segments
    * without records (to look further back for the uploaded position).
    */
-  private Optional<UploadedPosition> findLatestUploadedInStore(
+  private Optional<StoreTail> findLatestUploadedInStore(
       final LogId logId,
       final UUID historyId,
       final long journalFirstIndex,
@@ -491,7 +580,7 @@ public final class LogUploader {
     return findLatestUploadedInStore(logId, historyId, null, knownNonContiguous);
   }
 
-  private Optional<UploadedPosition> findLatestUploadedInStore(
+  private Optional<StoreTail> findLatestUploadedInStore(
       final LogId logId,
       final UUID historyId,
       final @Nullable String firstStartAfter,
@@ -558,13 +647,17 @@ public final class LogUploader {
       return Optional.empty();
     }
 
-    final BackupSegmentFooter tailFooter = tailSegment.footer();
-    final long latestIndex = tailFooter.indices().last();
-    final boolean contiguous =
-        !knownNonContiguous
-            && !tailSegment.metadata().unknown().containsKey(METADATA_KEY_NON_CONTIGUOUS);
-    return Optional.of(
-        new UploadedPosition(historyId.toString(), latestIndex, latestPosition, contiguous));
+    final long latestIndex = tailSegment.footer().indices().last();
+    final byte[] marker = tailSegment.metadata().unknown().get(METADATA_KEY_NON_CONTIGUOUS);
+    final Continuity continuity;
+    if (marker != null) {
+      continuity = Continuity.NonContiguous.decode(marker);
+    } else if (knownNonContiguous) {
+      continuity = Continuity.NonContiguous.UNKNOWN;
+    } else {
+      continuity = Continuity.CONTIGUOUS;
+    }
+    return Optional.of(new StoreTail(latestIndex, latestPosition, continuity));
   }
 
   private static List<ListedSegment> extractMatchingSegments(
@@ -650,15 +743,17 @@ public final class LogUploader {
       final long targetIndex,
       final LogId logId,
       final UUID historyId,
-      final boolean contiguous,
+      final Continuity continuity,
       final RaftEntryReader raftEntryReader)
       throws IOException {
     var writerOptions =
         BackupSegmentWriter.Options.DEFAULT
             .withLevel(BackupSegmentLevel.BROKER)
             .withMaxFrameBytes(options.maxFrameBytes());
-    if (!contiguous) {
-      writerOptions = writerOptions.withExtraMetadata(NON_CONTIGUOUS_METADATA);
+    if (continuity instanceof final Continuity.NonContiguous nonContiguous) {
+      writerOptions =
+          writerOptions.withExtraMetadata(
+              Map.of(METADATA_KEY_NON_CONTIGUOUS, nonContiguous.encode()));
     }
 
     try (final var staging = new StagingBuffer(scratchDirectory, options.spillThresholdBytes());
@@ -968,8 +1063,74 @@ public final class LogUploader {
   private record StartState(
       long resumeAfterIndex,
       OptionalLong lastPosition,
-      boolean contiguous,
+      Continuity continuity,
       boolean requiresHistoryReset) {}
+
+  /** The latest uploaded segment found in the store. */
+  private record StoreTail(long index, OptionalLong position, Continuity continuity) {}
+
+  /** The resolved continuity of {@code historyId}'s uploads. */
+  private record KnownContinuity(UUID historyId, Continuity continuity) {}
+
+  /**
+   * Whether the uploaded log is gap-free since the latest confirmed backup checkpoint ({@link
+   * UploadedPosition#contiguous()}).
+   */
+  private sealed interface Continuity {
+    Continuity CONTIGUOUS = new Contiguous();
+
+    boolean contiguous();
+
+    /**
+     * Returns {@link #CONTIGUOUS} if a confirmed backup checkpoint at {@code
+     * confirmedCheckpointIndex} lies at or after the first index uploaded after the gap, as only
+     * the log after the latest confirmed backup must be gap-free; otherwise this.
+     */
+    Continuity supersededBy(long confirmedCheckpointIndex);
+
+    record Contiguous() implements Continuity {
+      @Override
+      public boolean contiguous() {
+        return true;
+      }
+
+      @Override
+      public Continuity supersededBy(final long confirmedCheckpointIndex) {
+        return this;
+      }
+    }
+
+    /**
+     * @param sinceIndex the first index uploaded after the most recent gap, or empty if unknown
+     */
+    record NonContiguous(OptionalLong sinceIndex) implements Continuity {
+      static final NonContiguous UNKNOWN = new NonContiguous(OptionalLong.empty());
+
+      static NonContiguous decode(final byte[] marker) {
+        if (marker.length != Long.BYTES) {
+          return UNKNOWN;
+        }
+        final long since = ByteBuffer.wrap(marker).getLong();
+        return since > 0L ? new NonContiguous(OptionalLong.of(since)) : UNKNOWN;
+      }
+
+      byte[] encode() {
+        return ByteBuffer.allocate(Long.BYTES).putLong(sinceIndex.orElse(0L)).array();
+      }
+
+      @Override
+      public boolean contiguous() {
+        return false;
+      }
+
+      @Override
+      public Continuity supersededBy(final long confirmedCheckpointIndex) {
+        return sinceIndex.isPresent() && confirmedCheckpointIndex >= sinceIndex.getAsLong()
+            ? CONTIGUOUS
+            : this;
+      }
+    }
+  }
 
   private record ListedSegment(BackupSegmentKey key, StoredObject object) {}
 
