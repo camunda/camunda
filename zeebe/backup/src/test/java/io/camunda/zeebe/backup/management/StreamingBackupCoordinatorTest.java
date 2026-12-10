@@ -1519,6 +1519,75 @@ final class StreamingBackupCoordinatorTest {
         .hasCauseInstanceOf(SnapshotNotFoundException.class);
   }
 
+  @Test
+  void shouldNotStartLogFlushWhenCheckpointCommittedListenerCancels() throws Exception {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var commitFuture = new CompletableFuture<Long>();
+    final var flushes = new AtomicInteger();
+    final var coordinator =
+        new StreamingBackupCoordinator(
+            PARTITION_ID,
+            store,
+            new SnapshotArchive(store, InstantSource.fixed(T0)),
+            mock(PersistedSnapshotStore.class),
+            HISTORY,
+            new StubUploadProgress(UploadedPosition.of(HISTORY_ID.toString(), 50L, 50L, true)),
+            pos -> commitFuture,
+            target -> {
+              flushes.incrementAndGet();
+              return new CompletableActorFuture<>();
+            },
+            null,
+            Runnable::run);
+    final var handle =
+        coordinator.startPrepare(
+            new BackupIdentifierImpl(0, PARTITION_ID, 1L), descriptor(-1L, 100L));
+    handle.checkpointCommitted().thenRun(handle::cancel);
+
+    // when
+    commitFuture.complete(100L);
+
+    // then
+    assertThat(flushes).hasValue(0);
+    assertThat(handle.workerExited()).isCompleted();
+  }
+
+  @Test
+  void shouldCompleteWorkerExitedOnlyOnceInFlightLogFlushSettlesAfterCancel() throws Exception {
+    // given - the log flush is in flight when the preparation is cancelled
+    final var store = new InMemoryObjectStore();
+    final var flush = new CompletableActorFuture<LogUploader.UploadResult>();
+    final var coordinator =
+        new StreamingBackupCoordinator(
+            PARTITION_ID,
+            store,
+            new SnapshotArchive(store, InstantSource.fixed(T0)),
+            mock(PersistedSnapshotStore.class),
+            HISTORY,
+            new StubUploadProgress(UploadedPosition.of(HISTORY_ID.toString(), 50L, 50L, true)),
+            pos -> CompletableFuture.completedFuture(100L),
+            target -> flush,
+            null,
+            Runnable::run);
+    final var handle =
+        coordinator.startPrepare(
+            new BackupIdentifierImpl(0, PARTITION_ID, 1L), descriptor(-1L, 100L));
+
+    // when
+    handle.cancel();
+
+    // then
+    assertThat(handle.result()).isCompletedExceptionally();
+    assertThat(handle.workerExited()).isNotDone();
+
+    // when
+    flush.complete(new LogUploader.UploadResult.UpToDate(100L));
+
+    // then
+    assertThat(handle.workerExited()).isCompleted();
+  }
+
   private static void awaitUninterruptibly(final CountDownLatch latch) {
     boolean interrupted = false;
     while (true) {
