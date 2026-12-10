@@ -143,21 +143,27 @@ public final class FileBasedSnapshot implements PersistedSnapshot {
 
   @Override
   public ActorFuture<SnapshotReservation> reserve() {
-    final CompletableActorFuture<SnapshotReservation> snapshotLocked =
-        new CompletableActorFuture<>();
-    actor.run(
-        () -> {
-          final var reservation = reserveOnActor();
-          if (reservation != null) {
-            snapshotLocked.complete(reservation);
-          } else {
-            snapshotLocked.completeExceptionally(
-                new SnapshotNotFoundException(
-                    String.format(
-                        "Expected to reserve snapshot %s, but snapshot is deleted.", getId())));
-          }
-        });
-    return snapshotLocked;
+    try {
+      // call() fails the returned future if the actor closes before running the job, so a caller
+      // waiting for the reservation is never left hanging
+      return actor.call(this::reserveOrThrow);
+    } catch (final UnsupportedOperationException e) {
+      // Already running on the snapshot store's actor thread
+      try {
+        return CompletableActorFuture.completed(reserveOrThrow());
+      } catch (final SnapshotNotFoundException notFound) {
+        return CompletableActorFuture.completedExceptionally(notFound);
+      }
+    }
+  }
+
+  private SnapshotReservation reserveOrThrow() {
+    final var reservation = reserveOnActor();
+    if (reservation == null) {
+      throw new SnapshotNotFoundException(
+          String.format("Expected to reserve snapshot %s, but snapshot is deleted.", getId()));
+    }
+    return reservation;
   }
 
   /**

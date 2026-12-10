@@ -19,8 +19,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import org.junit.Before;
 import org.junit.Rule;
@@ -127,6 +129,24 @@ public final class FileBasedSnapshotTest {
 
     // then
     assertThat(releasedOnActorThread.get(5, TimeUnit.SECONDS)).isTrue();
+    assertThat(snapshot.isReserved()).isFalse();
+  }
+
+  @Test
+  public void shouldFailReservationWhenActorClosesBeforeReserving() throws Exception {
+    // given
+    final var snapshotPath = snapshotDir.resolve("snapshot");
+    final Path checksumPath = snapshotDir.resolve("checksum");
+    final var snapshot = createSnapshot(snapshotPath, checksumPath);
+    actor.closeAsync().join();
+
+    // when
+    final var reservation = snapshot.reserve();
+
+    // then - the discarded reservation job fails the future instead of leaving it pending
+    assertThat(reservation.toCompletableFuture())
+        .failsWithin(Duration.ofSeconds(5))
+        .withThrowableOfType(ExecutionException.class);
     assertThat(snapshot.isReserved()).isFalse();
   }
 
