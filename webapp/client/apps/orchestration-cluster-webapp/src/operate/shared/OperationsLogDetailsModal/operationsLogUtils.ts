@@ -48,6 +48,7 @@ function isValidProcessInstanceKey(processInstanceKey?: string | null): processI
 
 type EntityKeyData = {
 	name?: string | null;
+	link?: string;
 	linkLabel?: string;
 	label?: string | null;
 };
@@ -61,6 +62,7 @@ function mapToCellEntityKeyData(
 	switch (item.entityType) {
 		case 'BATCH':
 			return {
+				link: `/operate/batch-operations/${item.batchOperationKey}`,
 				linkLabel: t('operate.operationsLog.entityLinks.viewBatchOperation', {key: item.batchOperationKey}),
 				label: item.batchOperationKey,
 			};
@@ -74,6 +76,7 @@ function mapToCellEntityKeyData(
 			if (item.operationType === 'EVALUATE') {
 				return {
 					name: decisionDefinitionName,
+					link: `/operate/decisions/${item.entityKey}`,
 					linkLabel: t('operate.operationsLog.entityLinks.viewDecisionInstance', {key: item.entityKey}),
 					label: item.entityKey,
 				};

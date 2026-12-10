@@ -31,8 +31,6 @@ const pad = (value: string | number) => {
 	return String(value).padStart(2, '0');
 };
 
-// flatpickr renders calendar days as plain `<span aria-label="...">`, not `<button>`,
-// so a role-based locator can't find them; click the DOM node directly instead.
 function clickCalendarDay(monthName: string, day: string, year: string) {
 	const dayEl = document.querySelector<HTMLElement>(`.flatpickr-day[aria-label*="${monthName} ${day}, ${year}"]`);
 	if (dayEl === null) {
@@ -41,11 +39,7 @@ function clickCalendarDay(monthName: string, day: string, year: string) {
 	dayEl.click();
 }
 
-// This suite drives a real Carbon Modal + flatpickr instance in the browser; under heavy
-// parallel-test CPU load their internal async sync can occasionally take longer than the
-// default poll window. Retries the whole assertion rather than passing a longer `timeout`
 // to `expect.element`, since eslint-plugin-vitest's `valid-expect` rule doesn't recognize
-// that overload and flags it as "too many arguments".
 async function retryAssertion(assertion: () => Promise<unknown>, attempts = 10, delayMs = 500) {
 	for (let attempt = 1; attempt <= attempts; attempt++) {
 		try {
@@ -189,10 +183,6 @@ describe('<DateRangeField />', () => {
 
 		await screen.getByLabelText('Start Date Range').click();
 
-		// Carbon's DatePicker syncs its child inputs from the calendar's selected dates
-		// asynchronously on mount; under heavy parallel-test CPU load that can occasionally
-		// take longer than the default poll window, so retry the whole assertion. The test
-		// timeout below is extended to give the retries room (default 15s is too tight).
 		await retryAssertion(() => expect.element(screen.getByLabelText('From date')).toHaveValue('2021-02-03'));
 		await retryAssertion(() => expect.element(screen.getByTestId('fromTime')).toHaveValue('12:34:56'));
 		await retryAssertion(() => expect.element(screen.getByLabelText('To date')).toHaveValue('2021-02-06'));
@@ -203,11 +193,6 @@ describe('<DateRangeField />', () => {
 		const screen = await render(<MockDateRangeField />, {wrapper: getWrapper()});
 
 		await screen.getByLabelText('Start Date Range').click();
-		// Times before dates, on purpose. Setting a date leaves flatpickr with a deferred range
-		// commit that only runs once focus leaves the date input, and that commit fills any time
-		// field it finds empty with the default. Writing the times first means the fields are
-		// never empty when it runs, so it cannot overwrite them — the ordering is what makes this
-		// deterministic. Dates first needs a retry to survive that race (INC-6825, INC-6762).
 		await screen.getByTestId('fromTime').fill('12:30:00');
 		await screen.getByTestId('toTime').fill('17:15:00');
 		await screen.getByLabelText('From date').fill('2022-01-01');
@@ -217,6 +202,17 @@ describe('<DateRangeField />', () => {
 		await expect
 			.element(screen.getByLabelText('Start Date Range'))
 			.toHaveValue('2022-01-01 12:30:00 - 2022-12-01 17:15:00');
+	});
+
+	it('should show validation error and disable apply on a calendar-invalid typed date', async () => {
+		const screen = await render(<MockDateRangeField />, {wrapper: getWrapper()});
+
+		await screen.getByLabelText('Start Date Range').click();
+		await screen.getByLabelText('From date').fill('2022-02-31');
+		await screen.getByLabelText('To date').fill('2022-12-01');
+
+		await expect.element(screen.getByText('Date has to be in the format YYYY-MM-DD')).toBeVisible();
+		await expect.element(screen.getByRole('button', {name: 'Apply'})).toBeDisabled();
 	});
 
 	it('should show validation error on invalid character', async () => {

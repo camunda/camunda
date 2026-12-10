@@ -198,7 +198,7 @@ const Header: React.FC<Props> = observer(({currentUser, license}) => {
 							skipToContentTargetId={SKIP_TO_CONTENT_TARGET_ID}
 							showSidebarTrigger={hasSidebar}
 							logo={
-								<Link to="/operate" aria-label="Camunda Operate">
+								<Link to="/operate-carbon" aria-label="Camunda Operate">
 									<CamundaLogo className="operate-nav-v2-logo block" />
 								</Link>
 							}
