@@ -10,7 +10,6 @@ package io.camunda.zeebe.backup.processing;
 import io.camunda.zeebe.backup.processing.state.CheckpointState;
 import io.camunda.zeebe.backup.processing.state.DbBackupRangeState;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointMetadataState;
-import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
 import io.camunda.zeebe.protocol.impl.record.value.management.CheckpointRecord;
 
 public class CheckpointBackupConfirmedApplier {
@@ -37,10 +36,6 @@ public class CheckpointBackupConfirmedApplier {
     this.checkpointMetadataState = checkpointMetadataState;
     this.backupRangeState = backupRangeState;
     this.trackBackupMetadata = trackBackupMetadata;
-  }
-
-  public void apply(final CheckpointRecord checkpointRecord, final long checkpointTimestamp) {
-    apply(checkpointRecord, checkpointTimestamp, RecordMetadata.DEFAULT_RECORD_VERSION);
   }
 
   public void apply(
