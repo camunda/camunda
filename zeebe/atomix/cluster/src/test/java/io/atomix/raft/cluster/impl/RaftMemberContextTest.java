@@ -555,6 +555,39 @@ final class RaftMemberContextTest {
   }
 
   @Test
+  void shouldFailOpeningReplicationAcrossAMissingCommittedEntry() throws IOException {
+    // given - the reader starts at the end of the log, beyond the zeroed committed entries
+    setupLog();
+    raftLog.setCommitIndex(6);
+    zeroRange();
+    final var context = newContext();
+
+    // when / then
+    assertThatThrownBy(() -> context.openReplicationContext(raftLog))
+        .isInstanceOf(CorruptedJournalException.class)
+        .hasMessageContaining("committed entry at index 4");
+    assertThat(meterRegistry.get("zeebe.raft.log.missing.committed.entries").counter().count())
+        .isEqualTo(1);
+  }
+
+  @Test
+  void shouldOpenReplicationBeforeAMissingEntryThatIsNotCommitted() throws IOException {
+    // given
+    setupLog();
+    raftLog.setCommitIndex(3);
+    zeroRange();
+    final var context = newContext();
+
+    // when
+    context.openReplicationContext(raftLog);
+
+    // then - the reader stops at the last entry before the gap, like at the end of the log
+    assertThat(context.getCurrentIndex()).isEqualTo(3);
+    assertThat(context.getNextIndex()).isEqualTo(4);
+    assertThat(context.hasNextEntry()).isFalse();
+  }
+
+  @Test
   void shouldReadAgainAfterASuccessfulResetFollowingAFailedOne() throws IOException {
     // given
     setupLog();
