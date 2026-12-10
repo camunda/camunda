@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.it.cluster.backup;
 
+import static io.camunda.cluster.PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -18,6 +19,7 @@ import io.camunda.configuration.data.primarystorage.PrimaryStorageBackup.BackupS
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.filesystem.FilesystemBackupConfig;
 import io.camunda.zeebe.backup.filesystem.FilesystemBackupStore;
+import io.camunda.zeebe.backup.upload.DeterministicHistorySupplier;
 import io.camunda.zeebe.backup.upload.FileUploadProgress;
 import io.camunda.zeebe.backup.upload.UploadedPosition;
 import io.camunda.zeebe.broker.Broker;
@@ -134,7 +136,11 @@ final class UploadProgressCompactionIT {
       uploadedIndex = reader.seekToAsqn(targetPosition);
     }
     assertThat(uploadedIndex).isGreaterThan(0L);
-    final var uploaded = UploadedPosition.of("history-it-1", uploadedIndex, targetPosition, true);
+    // Progress of the active history, so neither the leader's uploader nor any replica's compaction
+    // bound drops it as another history's.
+    final var activeHistoryId =
+        DeterministicHistorySupplier.historyId(CLUSTER_ID, DEFAULT_PHYSICAL_TENANT_ID).toString();
+    final var uploaded = UploadedPosition.of(activeHistoryId, uploadedIndex, targetPosition, true);
     assertThat(leaderPartition.getUploadProgress().advance(uploaded)).isTrue();
     leaderPartition.getUploadProgressBroadcaster().join().broadcastCurrent();
 
