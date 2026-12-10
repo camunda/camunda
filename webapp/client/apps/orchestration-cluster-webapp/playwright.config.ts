@@ -40,7 +40,7 @@ if (USE_CONTAINERIZED_BROWSER) {
 	});
 }
 
-export default defineConfig({
+export default defineConfig<{enableOperateDesignSystem: boolean}>({
 	testDir: './test',
 	tsconfig: './tsconfig.node.json',
 	fullyParallel: true,
@@ -128,6 +128,16 @@ export default defineConfig({
 				...devices['Desktop Chrome'],
 				colorScheme: 'light',
 				viewport: FULL_HD_VIEWPORT,
+			},
+		},
+		{
+			name: 'integration-carbon',
+			testMatch: 'integration/**/*.test.ts',
+			use: {
+				...devices['Desktop Chrome'],
+				colorScheme: 'light',
+				viewport: FULL_HD_VIEWPORT,
+				enableOperateDesignSystem: false,
 			},
 		},
 		{
