@@ -18,7 +18,9 @@ import io.camunda.zeebe.backup.api.BackupManager;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.common.BackupCompressor;
 import io.camunda.zeebe.backup.processing.CheckpointRecordsProcessor;
+import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.broker.PartitionListener;
+import io.camunda.zeebe.broker.backup.upload.UploadProgressDistributionService;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.broker.exporter.repo.ExporterDescriptor;
 import io.camunda.zeebe.broker.exporter.repo.ExporterRepository;
@@ -94,6 +96,9 @@ public class TestPartitionTransitionContext implements PartitionTransitionContex
   private CheckpointRecordsProcessor checkpointRecordsProcessor;
   private BackupStore backupStore;
   private BackupCompressor backupCompressor;
+  private PartitionMessagingService messagingService;
+  private UploadProgress uploadProgress = UploadProgress.empty();
+  private UploadProgressDistributionService uploadProgressDistributionService;
   private DynamicPartitionConfig partitionConfig;
   private ControllableStreamClock clock;
   private EngineSecurityConfig securityConfig;
@@ -266,7 +271,11 @@ public class TestPartitionTransitionContext implements PartitionTransitionContex
 
   @Override
   public PartitionMessagingService getMessagingService() {
-    return null;
+    return messagingService;
+  }
+
+  public void setMessagingService(final PartitionMessagingService messagingService) {
+    this.messagingService = messagingService;
   }
 
   @Override
@@ -390,6 +399,26 @@ public class TestPartitionTransitionContext implements PartitionTransitionContex
   @Override
   public void setBackupCompressor(final BackupCompressor backupCompressor) {
     this.backupCompressor = backupCompressor;
+  }
+
+  @Override
+  public UploadProgress getUploadProgress() {
+    return uploadProgress;
+  }
+
+  public void setUploadProgress(final UploadProgress uploadProgress) {
+    this.uploadProgress = uploadProgress;
+  }
+
+  @Override
+  public UploadProgressDistributionService getUploadProgressDistributionService() {
+    return uploadProgressDistributionService;
+  }
+
+  @Override
+  public void setUploadProgressDistributionService(
+      final UploadProgressDistributionService uploadProgressDistributionService) {
+    this.uploadProgressDistributionService = uploadProgressDistributionService;
   }
 
   @Override

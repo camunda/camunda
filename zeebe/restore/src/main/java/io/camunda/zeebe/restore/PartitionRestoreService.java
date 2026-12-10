@@ -17,6 +17,7 @@ import io.camunda.zeebe.backup.api.BackupStatus;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.common.BackupIdentifierWildcardImpl;
+import io.camunda.zeebe.backup.upload.FileUploadProgress;
 import io.camunda.zeebe.dynamic.config.state.PartitionRestore;
 import io.camunda.zeebe.journal.CheckedJournalException.FlushException;
 import io.camunda.zeebe.journal.Journal;
@@ -86,6 +87,8 @@ public class PartitionRestoreService {
   public void restore(final PartitionRestore restore, final BackupValidator validator)
       throws IOException, FlushException {
     validateBackupIds(restore.backupIds());
+    // Ensure stale local upload progress never survives an in-place or reused-directory restore.
+    FileUploadProgress.deleteFiles(rootDirectory);
 
     try (final var restoredJournal =
         SegmentedJournal.builder(partition.getMeterRegistry())

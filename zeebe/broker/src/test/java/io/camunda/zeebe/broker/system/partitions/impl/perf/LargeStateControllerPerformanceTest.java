@@ -9,7 +9,9 @@ package io.camunda.zeebe.broker.system.partitions.impl.perf;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.broker.logstreams.state.DbPositionSupplier;
+import io.camunda.zeebe.broker.system.configuration.backup.BackupCfg;
 import io.camunda.zeebe.broker.system.partitions.impl.StateControllerImpl;
 import io.camunda.zeebe.test.util.jmh.JMHTestCase;
 import io.camunda.zeebe.test.util.junit.JMHTest;
@@ -88,7 +90,7 @@ public class LargeStateControllerPerformanceTest {
             context.snapshotStore(),
             context.temporaryFolder().resolve("runtime"),
             ignored -> Optional.empty(),
-            zeebeDb -> new DbPositionSupplier(zeebeDb, false),
+            zeebeDb -> new DbPositionSupplier(zeebeDb, new BackupCfg(), UploadProgress.empty()),
             context.snapshotStore());
 
     // when

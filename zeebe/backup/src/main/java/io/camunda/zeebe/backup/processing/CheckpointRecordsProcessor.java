@@ -16,6 +16,7 @@ import io.camunda.zeebe.backup.processing.state.CheckpointState;
 import io.camunda.zeebe.backup.processing.state.DbBackupRangeState;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointMetadataState;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointState;
+import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.protocol.impl.record.value.management.CheckpointRecord;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.management.CheckpointIntent;
@@ -73,6 +74,7 @@ public final class CheckpointRecordsProcessor
   // thread safe collection
   private final Set<CheckpointListener> checkpointListeners = new CopyOnWriteArraySet<>();
   private final CheckpointMetrics metrics;
+  private final UploadProgress uploadProgress;
   private @Nullable DbCheckpointState checkpointState;
   private @Nullable DbCheckpointMetadataState checkpointMetadataState;
   private @Nullable DbBackupRangeState backupRangeState;
@@ -84,9 +86,18 @@ public final class CheckpointRecordsProcessor
       final BackupManager backupManager,
       final MeterRegistry registry,
       final boolean trackBackupMetadata) {
+    this(backupManager, registry, trackBackupMetadata, UploadProgress.empty());
+  }
+
+  public CheckpointRecordsProcessor(
+      final BackupManager backupManager,
+      final MeterRegistry registry,
+      final boolean trackBackupMetadata,
+      final UploadProgress uploadProgress) {
     this.backupManager = backupManager;
     this.trackBackupMetadata = trackBackupMetadata;
     metrics = new CheckpointMetrics(registry);
+    this.uploadProgress = requireNonNull(uploadProgress, "uploadProgress");
   }
 
   public void setScalingInProgressSupplier(final ScalingStatusSupplier scalingInProgressSupplier) {
@@ -134,7 +145,7 @@ public final class CheckpointRecordsProcessor
             checkpointMetadataState, backupRangeState, checkpointState);
     checkpointStateClearedApplier =
         new CheckpointStateClearedApplier(
-            checkpointState, checkpointMetadataState, backupRangeState);
+            checkpointState, checkpointMetadataState, backupRangeState, uploadProgress);
 
     checkpointCreateProcessor =
         new CheckpointCreateProcessor(
@@ -159,7 +170,16 @@ public final class CheckpointRecordsProcessor
 
     checkpointClearStateProcessor =
         new CheckpointClearStateProcessor(
-            checkpointState, checkpointMetadataState, backupRangeState, backupManager);
+            checkpointMetadataState,
+            backupRangeState,
+            backupManager,
+            checkpointStateClearedApplier);
+
+    // Heal local upload progress left behind by a snapshot installed past a STATE_CLEARED event
+    final long lastClearedPosition = checkpointState.getLastClearedPosition();
+    if (lastClearedPosition >= 0L) {
+      uploadProgress.clearAt(lastClearedPosition);
+    }
 
     final long checkpointId = checkpointState.getLatestCheckpointId();
     final var checkpointType = checkpointState.getLatestCheckpointType();
@@ -199,7 +219,12 @@ public final class CheckpointRecordsProcessor
               (CheckpointRecord) record.getValue(), record.getTimestamp());
       case DELETED_BACKUP ->
           checkpointBackupDeletedApplier.apply((CheckpointRecord) record.getValue());
-      case STATE_CLEARED -> checkpointStateClearedApplier.apply();
+      case STATE_CLEARED ->
+          // The leader recorded the CLEAR_STATE command position, which is this event's source
+          checkpointStateClearedApplier.apply(
+              record.getSourceRecordPosition() >= 0
+                  ? record.getSourceRecordPosition()
+                  : record.getPosition());
       case IGNORED -> {}
       default ->
           throw new IllegalStateException(
