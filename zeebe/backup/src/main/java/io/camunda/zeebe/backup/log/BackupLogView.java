@@ -460,6 +460,22 @@ public final class BackupLogView {
    */
   public OptionalLong latestCoveredPosition(
       final LogId logId, final UUID historyId, final long startAfterIndexHint) {
+    return latestSegmentWithRecords(logId, historyId, startAfterIndexHint)
+        .map(segment -> OptionalLong.of(segment.footer().positions().orElseThrow().last()))
+        .orElse(OptionalLong.empty());
+  }
+
+  /**
+   * Returns the uploaded object of {@code historyId} alone that holds the last record position, as
+   * {@link #latestCoveredPosition} finds it, or empty if no object holds records. Its footer tells
+   * the index the last record is at, which {@link #segmentsCoveringBackTo} can walk back from to
+   * prove that no entry before it is missing.
+   *
+   * @throws BackupLogException if the object does not belong to {@code logId} or {@code historyId},
+   *     or a footer is corrupt
+   */
+  public Optional<UploadedSegment> latestSegmentWithRecords(
+      final LogId logId, final UUID historyId, final long startAfterIndexHint) {
     Objects.requireNonNull(logId, "logId");
     Objects.requireNonNull(historyId, "historyId");
     if (startAfterIndexHint < 0) {
@@ -468,12 +484,12 @@ public final class BackupLogView {
     }
     final String hintCursor = SegmentListing.startAfter(logId, historyId, startAfterIndexHint);
     if (hintCursor != null) {
-      final var fromHint = latestCoveredPosition(logId, historyId, hintCursor);
+      final var fromHint = latestSegmentWithRecords(logId, historyId, hintCursor);
       if (fromHint.isPresent()) {
         return fromHint;
       }
     }
-    return latestCoveredPosition(logId, historyId, null);
+    return latestSegmentWithRecords(logId, historyId, null);
   }
 
   /**
@@ -718,20 +734,20 @@ public final class BackupLogView {
 
   /**
    * Lists the history once, front to back, holding only the latest page with segments and the
-   * outcome of probing the earlier pages, then reads the latest position from the newest valid
-   * segment holding records. Listed again from the start if a segment that may hold the latest
+   * outcome of probing the earlier pages, and returns the newest valid segment holding records,
+   * whose metadata was verified. Listed again from the start if a segment that may hold the latest
    * records is deleted before it is read, as a rollup replacing it may then be listed.
    */
-  private OptionalLong latestCoveredPosition(
+  private Optional<UploadedSegment> latestSegmentWithRecords(
       final LogId logId, final UUID historyId, final @Nullable String startAfter) {
     for (int attempt = 1; ; attempt++) {
       final String vanishedKey;
       switch (latestWithRecords(logId, historyId, startAfter)) {
         case LatestProbe.NoRecords ignored -> {
-          return OptionalLong.empty();
+          return Optional.empty();
         }
         case final LatestProbe.WithRecords latest -> {
-          return OptionalLong.of(latest.footer().positions().orElseThrow().last());
+          return Optional.of(new UploadedSegment(latest.segment().object().key(), latest.footer()));
         }
         case final LatestProbe.Failed failed -> throw failed.error();
         case final LatestProbe.Vanished vanished -> vanishedKey = vanished.key();

@@ -769,7 +769,8 @@ public class RestorePointResolver {
    * log uploaded after it, which a restore can continue the backup's log up to.
    *
    * @param rangeEndBackupId the id of the backup that ends the range whose uploaded log was read
-   * @param latestUploadedPosition the highest record position uploaded after that backup
+   * @param latestUploadedPosition the highest record position uploaded after that backup, with
+   *     every entry from the backup's checkpoint up to it
    * @param numberOfPartitions the partition count of that backup, which a marker the log is
    *     restored up to must have been taken with
    */

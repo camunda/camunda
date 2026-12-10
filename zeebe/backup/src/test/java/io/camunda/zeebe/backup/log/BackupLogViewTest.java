@@ -1862,6 +1862,28 @@ final class BackupLogViewTest {
   final class LatestCoveredPosition {
 
     @Test
+    void shouldReturnTheSegmentHoldingTheLatestRecord() {
+      // given - an entry without records follows the latest record
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 20, 0);
+      put(memory, H0, log.subList(0, 10), BROKER);
+      final var latestKey = put(memory, H0, log.subList(10, 20), BROKER);
+      put(memory, H0, List.of(entry(21, -1, 0, 0, 8)), BROKER);
+
+      // when
+      final var latest = view().latestSegmentWithRecords(LOG_ID, H0, 0);
+
+      // then
+      assertThat(latest)
+          .hasValueSatisfying(
+              segment -> {
+                assertThat(segment.key()).isEqualTo(latestKey);
+                assertThat(segment.footer().indices().last()).isEqualTo(20);
+                assertThat(segment.footer().positions().orElseThrow().last()).isEqualTo(20);
+              });
+    }
+
+    @Test
     void shouldStartListingAtIndexHint() {
       // given
       putRoot(memory, H0);
