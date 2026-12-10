@@ -591,6 +591,33 @@ final class S3BackupStoreReplicationTest {
     assertThat(status.failureReason()).hasValue("leader changed");
   }
 
+  @Test
+  void shouldNotOverwriteInProgressManifestCreatedAfterSaveReadNoManifest() throws IOException {
+    // given - a streaming backup creates its manifest after a regular save found no manifest
+    store = storeWaitingForReplication(WAIT);
+    final var backup = TestBackupProvider.simpleBackup();
+    final var created = new AtomicReference<byte @Nullable []>();
+    afterMissingManifestRead.set(
+        () -> {
+          store.saveInProgress(TestBackupProvider.manifestOnlyBackup()).join();
+          created.set(manifests.values().iterator().next());
+        });
+
+    // when
+    final var saved = store.save(backup);
+
+    // then - the create-only write is rejected before any contents are uploaded
+    assertThat(saved)
+        .failsWithin(WAIT)
+        .withThrowableThat()
+        .havingCause()
+        .isInstanceOf(BackupInInvalidStateException.class);
+    assertThat(manifests.values()).containsExactly(created.get());
+    assertThat(uploads).allMatch(key -> key.endsWith("manifest.json"));
+    assertThat(store.getStatus(backup.id()).join().statusCode())
+        .isEqualTo(BackupStatusCode.IN_PROGRESS);
+  }
+
   private S3BackupStore storeWaitingForReplication(final Duration timeout) {
     final var config =
         new S3BackupConfig.Builder()
