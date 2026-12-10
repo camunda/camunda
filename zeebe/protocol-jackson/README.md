@@ -15,6 +15,9 @@ final String myJson = ...;
 final Record<?> record = mapper.readValue(myJson, new TypeReference<Record<?>> {});
 ```
 
+With Jackson's default JSON mappings, nested maps and lists in protocol records are unmodifiable.
+Copy the collections you need to edit before changing them.
+
 ## How it works
 
 The module will register a concrete sub-type for each interface types from the protocol, e.g.
