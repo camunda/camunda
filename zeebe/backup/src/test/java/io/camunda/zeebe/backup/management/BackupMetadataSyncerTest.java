@@ -38,8 +38,10 @@ import io.camunda.zeebe.db.impl.rocksdb.RocksDbConfiguration;
 import io.camunda.zeebe.db.impl.rocksdb.ZeebeRocksDbFactory;
 import io.camunda.zeebe.protocol.ZbColumnFamilies;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
+import io.camunda.zeebe.scheduler.Actor;
 import io.camunda.zeebe.scheduler.ConcurrencyControl;
 import io.camunda.zeebe.scheduler.ScheduledTimer;
+import io.camunda.zeebe.scheduler.testing.ControlledActorSchedulerExtension;
 import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -61,6 +63,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
@@ -1056,6 +1059,127 @@ final class BackupMetadataSyncerTest {
     }
 
     private record Write(byte[] content, CompletableFuture<Void> result) {}
+  }
+
+  /**
+   * Queues the syncer's actor jobs until the test runs them, so the syncer can close before them,
+   * like an actor that drops the jobs queued while it closes.
+   */
+  @Nested
+  final class SubmissionTest {
+
+    private final List<Runnable> actorJobs = new ArrayList<>();
+    private final BackupStore store = mock(BackupStore.class);
+    private final BackupMetadataSyncer syncer =
+        newSyncer(
+            store,
+            new SimpleMeterRegistry(),
+            new TestConcurrencyControl(true) {
+              @Override
+              public void run(final Runnable action) {
+                actorJobs.add(action);
+              }
+            });
+
+    @BeforeEach
+    void setUp() {
+      lenient()
+          .when(store.storeBackupMetadata(eq(1), any()))
+          .thenReturn(CompletableFuture.completedFuture(null));
+    }
+
+    @Test
+    void shouldFailAStoreWhoseJobHasNotRunWhenClosing() {
+      // given
+      final var stored = syncer.store(new BackupMetadataSnapshot(1, List.of(), List.of()));
+
+      // when - the closing actor drops the queued job
+      syncer.close();
+      actorJobs.clear();
+
+      // then
+      assertThat(stored)
+          .failsWithin(Duration.ZERO)
+          .withThrowableThat()
+          .withMessageContaining("BackupMetadataSyncer is closed");
+    }
+
+    @Test
+    void shouldFailASyncOfTheLatestSnapshotWhoseJobHasNotRunWhenClosing() {
+      // given
+      syncer.record(new BackupMetadataSnapshot(1, List.of(), List.of()));
+      runActorJobs();
+      final var synced = syncer.storeLatest();
+
+      // when - the closing actor drops the queued job
+      syncer.close();
+      actorJobs.clear();
+
+      // then
+      assertThat(synced)
+          .failsWithin(Duration.ZERO)
+          .withThrowableThat()
+          .withMessageContaining("BackupMetadataSyncer is closed");
+    }
+
+    @Test
+    void shouldFailAStoreAfterClosingWithoutQueueingIt() {
+      // given
+      syncer.close();
+
+      // when
+      final var stored = syncer.store(new BackupMetadataSnapshot(1, List.of(), List.of()));
+      final var synced = syncer.storeLatest();
+
+      // then
+      assertThat(stored).isCompletedExceptionally();
+      assertThat(synced).isCompletedExceptionally();
+      assertThat(actorJobs).isEmpty();
+    }
+
+    private void runActorJobs() {
+      while (!actorJobs.isEmpty()) {
+        actorJobs.removeFirst().run();
+      }
+    }
+  }
+
+  /** Runs the syncer on a real actor, which rejects calls it makes to itself. */
+  @Nested
+  final class OwningActorTest {
+
+    @RegisterExtension
+    final ControlledActorSchedulerExtension actorScheduler =
+        new ControlledActorSchedulerExtension();
+
+    private final BackupStore store = mock(BackupStore.class);
+
+    @Test
+    void shouldStoreWhenCalledOnTheOwningActor() {
+      // given
+      when(store.storeBackupMetadata(eq(1), any()))
+          .thenReturn(CompletableFuture.completedFuture(null));
+      final var owner = new Actor() {};
+      actorScheduler.submitActor(owner);
+      actorScheduler.workUntilDone();
+      final var syncer = newSyncer(store, new SimpleMeterRegistry(), owner);
+      final List<CompletableFuture<BackupMetadataSnapshot>> futures = new ArrayList<>();
+
+      // when
+      owner.run(
+          () -> futures.add(syncer.store(new BackupMetadataSnapshot(1, List.of(), List.of()))));
+      actorScheduler.workUntilDone();
+      owner.run(() -> futures.add(syncer.storeLatest()));
+      actorScheduler.workUntilDone();
+
+      // then
+      assertThat(futures)
+          .hasSize(2)
+          .allSatisfy(
+              future ->
+                  assertThat(future)
+                      .isCompletedWithValueMatching(stored -> stored.revision() == 1));
+    }
   }
 
   /** Runs the syncer's actor jobs only when the test drains them, like a separate actor thread. */
