@@ -67,7 +67,9 @@ public class UserTaskEntityMapperTest {
             "followUpDate",
             "processName",
             // will be initialized to empty set in the entity, but is null in the db model
-            "tags")
+            "tags",
+            // read from another index by UserTaskServices, not stored on the user task
+            "variables")
         .isEqualTo(dbModel);
 
     assertThat(entity.displayName()).isEqualTo("Review order 42");
@@ -160,7 +162,9 @@ public class UserTaskEntityMapperTest {
             "followUpDate",
             "processName",
             // will be initialized to empty set in the entity, but is null in the db model
-            "tags")
+            "tags",
+            // read from another index by UserTaskServices, not stored on the user task
+            "variables")
         .isEqualTo(dbModel);
 
     assertThat(entity.customHeaders()).isEqualTo(Map.of("key", "value"));

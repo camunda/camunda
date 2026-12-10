@@ -2173,7 +2173,9 @@ public class UserTaskIT {
             "candidateUsers",
             "processName",
             "candidateGroups",
-            "tags")
+            "tags",
+            // read from another index by UserTaskServices, not stored on the user task
+            "variables")
         .isEqualTo(userTask);
     assertThat(instance.creationDate())
         .isCloseTo(userTask.creationDate(), new TemporalUnitWithinOffset(1, ChronoUnit.MILLIS));
