@@ -16583,8 +16583,8 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum(rate(zeebe_actor_task_execution_count_total{namespace=~\"$namespace\", pod=~\"$pod\"}[1m])) by (scheduler, actorName)",
-                        "legendFormat": "{{scheduler}} {{actorName}}",
+                        "expr": "sum(rate(zeebe_actor_task_execution_count_total{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\"}[$__rate_interval])) by (scheduler, physicalTenant, actorName)",
+                        "legendFormat": "{{scheduler}} {{physicalTenant}} {{actorName}}",
                         "range": true
                       },
                       "version": "v0"
@@ -16696,8 +16696,8 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum(rate(zeebe_actor_task_queue_length{namespace=~\"$namespace\", pod=~\"$pod\"}[1m])) by (scheduler, actorName)",
-                        "legendFormat": "{{scheduler}} {{actorName}}",
+                        "expr": "sum(zeebe_actor_task_queue_length{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\"}) by (scheduler, physicalTenant, actorName)",
+                        "legendFormat": "{{scheduler}} {{physicalTenant}} {{actorName}}",
                         "range": true
                       },
                       "version": "v0"
@@ -16809,11 +16809,10 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "histogram_quantile(0.50, sum(rate(zeebe_actor_task_execution_latency_bucket{cluster=~\"$cluster\", namespace=~\"$namespace\",pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"}[$__rate_interval])) by (le, scheduler, actorName) or sum(rate(zeebe_actor_task_execution_latency_seconds_bucket{cluster=~\"$cluster\", namespace=~\"$namespace\",pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"}[$__rate_interval])) by (le, scheduler, actorName))",
-                        "format": "heatmap",
+                        "expr": "histogram_quantile(0.50, sum(rate(zeebe_actor_task_execution_latency_bucket{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\"}[$__rate_interval])) by (le, scheduler, physicalTenant, actorName) or sum(rate(zeebe_actor_task_execution_latency_seconds_bucket{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\"}[$__rate_interval])) by (le, scheduler, physicalTenant, actorName))",
                         "interval": "30s",
                         "intervalFactor": 1,
-                        "legendFormat": "p50 {{scheduler}} {{actorName}}",
+                        "legendFormat": "p50 {{scheduler}} {{physicalTenant}} {{actorName}}",
                         "range": true
                       },
                       "version": "v0"
@@ -16833,9 +16832,9 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "histogram_quantile(0.99, sum(rate(zeebe_actor_task_execution_latency_bucket{cluster=~\"$cluster\", namespace=~\"$namespace\",pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"}[$__rate_interval])) by (le, scheduler, actorName) or sum(rate(zeebe_actor_task_execution_latency_seconds_bucket{cluster=~\"$cluster\", namespace=~\"$namespace\",pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"}[$__rate_interval])) by (le, scheduler, actorName))",
+                        "expr": "histogram_quantile(0.99, sum(rate(zeebe_actor_task_execution_latency_bucket{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\"}[$__rate_interval])) by (le, scheduler, physicalTenant, actorName) or sum(rate(zeebe_actor_task_execution_latency_seconds_bucket{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\"}[$__rate_interval])) by (le, scheduler, physicalTenant, actorName))",
                         "interval": "",
-                        "legendFormat": "p99 {{scheduler}} {{actorName}}",
+                        "legendFormat": "p99 {{scheduler}} {{physicalTenant}} {{actorName}}",
                         "range": true
                       },
                       "version": "v0"
@@ -17211,11 +17210,10 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum(increase(zeebe_actor_task_execution_latency_bucket{cluster=~\"$cluster\", namespace=~\"$namespace\",physicalTenant=~\"$physicalTenant\", partition=~\"$partition\",pod=~\"$pod\"}[$__rate_interval])) by (le) or sum(increase(zeebe_actor_task_execution_latency_seconds_bucket{cluster=~\"$cluster\", namespace=~\"$namespace\",physicalTenant=~\"$physicalTenant\", partition=~\"$partition\",pod=~\"$pod\"}[$__rate_interval])) by (le)",
-                        "format": "heatmap",
+                        "expr": "sum(increase(zeebe_actor_task_execution_latency_bucket{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", pod=~\"$pod\"}[$__rate_interval])) by (le, scheduler, physicalTenant, actorName) or sum(increase(zeebe_actor_task_execution_latency_seconds_bucket{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", pod=~\"$pod\"}[$__rate_interval])) by (le, scheduler, physicalTenant, actorName)",
                         "interval": "30s",
                         "intervalFactor": 1,
-                        "legendFormat": "{{le}}",
+                        "legendFormat": "{{scheduler}} {{physicalTenant}} {{actorName}} (le={{le}})",
                         "range": true
                       },
                       "version": "v0"
@@ -17228,65 +17226,27 @@
               "transformations": []
             }
           },
-          "description": "Execution time of a certain actor task.",
+          "description": "Cumulative actor task executions per latency bucket over the query interval. Buckets are split by scheduler, physical tenant, and actor name.",
           "id": 538,
           "links": [],
-          "title": "Actor Task Execution Latency",
+          "title": "Actor Task Execution Latency Distribution",
           "vizConfig": {
-            "group": "heatmap",
+            "group": "timeseries",
             "kind": "VizConfig",
             "spec": {
               "fieldConfig": {
                 "defaults": {
-                  "custom": {
-                    "hideFrom": {
-                      "legend": false,
-                      "tooltip": false,
-                      "viz": false
-                    },
-                    "scaleDistribution": {
-                      "type": "linear"
-                    }
-                  }
+                  "min": 0,
+                  "unit": "short"
                 },
                 "overrides": []
               },
               "options": {
-                "calculate": false,
-                "calculation": {},
-                "cellGap": 2,
-                "cellValues": {},
-                "color": {
-                  "exponent": 0.5,
-                  "fill": "#ef843c",
-                  "mode": "scheme",
-                  "reverse": false,
-                  "scale": "exponential",
-                  "scheme": "Spectral",
-                  "steps": 128
-                },
-                "exemplars": {
-                  "color": "rgba(255,0,255,0.7)"
-                },
-                "filterValues": {
-                  "le": 1e-9
-                },
                 "legend": {
-                  "show": false
-                },
-                "rowsFrame": {
-                  "layout": "auto"
-                },
-                "showValue": "never",
-                "tooltip": {
-                  "mode": "single",
-                  "showColorScale": false,
-                  "yHistogram": false
-                },
-                "yAxis": {
-                  "axisPlacement": "left",
-                  "reverse": false,
-                  "unit": "dtdurations"
+                  "calcs": [],
+                  "displayMode": "list",
+                  "placement": "bottom",
+                  "showLegend": true
                 }
               }
             },
