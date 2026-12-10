@@ -131,10 +131,11 @@ final class SegmentedJournalReaderSeekCorruptionTest {
   void shouldNotFailSeekToAnIndexDeletedByATruncation() throws IOException {
     // given
     givenJournalWithZeroedRecord(6, 0);
+    assertThat(reader.seek(4)).isEqualTo(4);
     journal.deleteAfter(3);
 
-    // when / then
-    assertThatCode(() -> reader.seek(4)).doesNotThrowAnyException();
+    // when / then - the reader stops at the end of the truncated log, short of the target
+    assertThatCode(() -> reader.seek(6)).doesNotThrowAnyException();
     assertThat(reader.getNextIndex()).isEqualTo(4);
     assertThat(reader.hasNext()).isFalse();
   }
