@@ -17,7 +17,10 @@ import io.atomix.raft.storage.log.IndexedRaftLogEntry;
 import io.atomix.raft.storage.log.RaftLogReader;
 import io.atomix.raft.storage.log.entry.ApplicationEntry;
 import io.camunda.zeebe.journal.CorruptedJournalException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -132,6 +135,55 @@ final class RaftCommitAwaiterTest {
       assertThat(future).isCompletedExceptionally();
       listenerRef.get().onCommit(100L);
       assertThatThrownBy(future::join).hasCause(corruption);
+    }
+  }
+
+  @Test
+  void shouldRetryProbeWhenCompactionRemovesEntryWhileReading() {
+    // given - compaction removes the entry between hasNext() and next() on the first read
+    final var compactedReader = mock(RaftLogReader.class);
+    when(compactedReader.hasNext()).thenReturn(true);
+    when(compactedReader.next()).thenThrow(new NoSuchElementException("compacted"));
+    final var readers =
+        new ArrayDeque<>(List.of(compactedReader, committedReaderCovering(100L, 25L)));
+
+    try (final var awaiter =
+        new RaftCommitAwaiter(
+            () -> 25L, readers::poll, Runnable::run, ignored -> {}, ignored -> {})) {
+      // when
+      final var future = awaiter.awaitCommitIndexForPosition(100L);
+
+      // then - the commit is proven without another commit notification
+      assertThat(future).isCompletedWithValue(25L);
+    }
+  }
+
+  @Test
+  void shouldFailWaiterWhenProbeKeepsFailing() {
+    // given - every read of the committed log fails
+    final var failure = new NoSuchElementException("compacted");
+    final var openedReaders = new AtomicInteger();
+    final var reader = mock(RaftLogReader.class);
+    when(reader.hasNext()).thenReturn(true);
+    when(reader.next()).thenThrow(failure);
+
+    try (final var awaiter =
+        new RaftCommitAwaiter(
+            () -> 25L,
+            () -> {
+              openedReaders.incrementAndGet();
+              return reader;
+            },
+            Runnable::run,
+            ignored -> {},
+            ignored -> {})) {
+      // when
+      final var future = awaiter.awaitCommitIndexForPosition(100L);
+
+      // then - the waiter fails instead of waiting for a notification an idle partition never sends
+      assertThat(future).isCompletedExceptionally();
+      assertThatThrownBy(future::join).hasCause(failure);
+      assertThat(openedReaders).hasValue(RaftCommitAwaiter.MAX_PROBE_ATTEMPTS);
     }
   }
 

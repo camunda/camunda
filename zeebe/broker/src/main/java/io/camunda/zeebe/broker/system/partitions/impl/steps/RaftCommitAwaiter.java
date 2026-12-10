@@ -41,6 +41,8 @@ import org.slf4j.LoggerFactory;
  */
 final class RaftCommitAwaiter implements CommitAwaiter, AutoCloseable {
 
+  static final int MAX_PROBE_ATTEMPTS = 3;
+
   private static final Logger LOG = LoggerFactory.getLogger(RaftCommitAwaiter.class);
 
   private final LongSupplier commitIndexSupplier;
@@ -112,28 +114,40 @@ final class RaftCommitAwaiter implements CommitAwaiter, AutoCloseable {
     return waiter.future();
   }
 
+  /**
+   * Reads the committed log once more after a failed read, because compaction can remove entries
+   * while a reader iterates over them. A read that keeps failing fails the waiter instead of
+   * leaving it to a commit notification, which never arrives on an idle partition.
+   */
   private void probeCommittedLog(final Waiter waiter) {
-    if (waiter.future().isDone()) {
-      return;
-    }
     final long checkpointPosition = waiter.checkpointPosition();
-    final long alreadyCommittedIndex;
-    try {
-      alreadyCommittedIndex = findCommittedIndexCovering(checkpointPosition);
-    } catch (final CorruptedJournalException e) {
-      removeWaiter(waiter);
-      waiter.future().completeExceptionally(e);
-      return;
-    }
-    if (alreadyCommittedIndex >= 0L) {
-      final long resolvedIndex = Math.max(alreadyCommittedIndex, commitIndexSupplier.getAsLong());
-      synchronized (lock) {
-        if (checkpointPosition > latestCommittedPosition) {
-          latestCommittedPosition = checkpointPosition;
+    for (int attempt = 1; !waiter.future().isDone(); attempt++) {
+      final long alreadyCommittedIndex;
+      try {
+        alreadyCommittedIndex = findCommittedIndexCovering(checkpointPosition);
+      } catch (final CorruptedJournalException e) {
+        // A corrupted log cannot prove the commit; waiting for the listener would hang the backup.
+        waiter.future().completeExceptionally(e);
+        return;
+      } catch (final RuntimeException e) {
+        if (attempt >= MAX_PROBE_ATTEMPTS) {
+          waiter.future().completeExceptionally(e);
+          return;
         }
-        waiters.remove(waiter);
+        LOG.debug(
+            "Failed to probe committed Raft log for position {}, retrying", checkpointPosition, e);
+        continue;
       }
-      waiter.future().complete(resolvedIndex);
+      if (alreadyCommittedIndex >= 0L) {
+        final long resolvedIndex = Math.max(alreadyCommittedIndex, commitIndexSupplier.getAsLong());
+        synchronized (lock) {
+          if (checkpointPosition > latestCommittedPosition) {
+            latestCommittedPosition = checkpointPosition;
+          }
+        }
+        waiter.future().complete(resolvedIndex);
+      }
+      return;
     }
   }
 
@@ -199,15 +213,6 @@ final class RaftCommitAwaiter implements CommitAwaiter, AutoCloseable {
           return entry.index();
         }
       }
-      return -1L;
-    } catch (final CorruptedJournalException e) {
-      // A corrupted log cannot prove the commit; waiting for the listener would hang the backup.
-      throw e;
-    } catch (final RuntimeException e) {
-      LOG.debug(
-          "Failed to probe committed Raft log for position {}; waiting for commit listener",
-          checkpointPosition,
-          e);
       return -1L;
     }
   }
