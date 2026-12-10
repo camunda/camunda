@@ -14,6 +14,7 @@ import io.camunda.zeebe.backup.api.BackupStatus;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ListOptions;
+import io.camunda.zeebe.backup.api.ManifestAlreadyExistsException;
 import io.camunda.zeebe.backup.api.NamedFileSet;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.common.BackupImpl;
@@ -28,15 +29,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 final class TestRestorableBackupStore implements BackupStore {
 
   final Map<BackupIdentifier, Backup> backups = new ConcurrentHashMap<>();
   final Map<BackupIdentifier, Backup> inProgress = new ConcurrentHashMap<>();
+  final Map<BackupIdentifier, BackupStatus> failed = new ConcurrentHashMap<>();
   final Map<BackupIdentifier, CompletableFuture<Backup>> waiters = new ConcurrentHashMap<>();
   final Map<Integer, byte[]> metadataByPartition = new ConcurrentHashMap<>();
 
@@ -77,9 +81,12 @@ final class TestRestorableBackupStore implements BackupStore {
 
   @Override
   public CompletableFuture<Void> saveInProgress(final Backup backup) {
-    if (backups.containsKey(backup.id()) || inProgress.putIfAbsent(backup.id(), backup) != null) {
+    if (backups.containsKey(backup.id())
+        || failed.containsKey(backup.id())
+        || inProgress.putIfAbsent(backup.id(), backup) != null) {
       return CompletableFuture.failedFuture(
-          new IllegalStateException("A manifest already exists for " + backup.id()));
+          new ManifestAlreadyExistsException(
+              backup.id(), new IllegalStateException("The manifest was written before")));
     }
     return CompletableFuture.completedFuture(null);
   }
@@ -99,46 +106,28 @@ final class TestRestorableBackupStore implements BackupStore {
 
   @Override
   public CompletableFuture<BackupStatus> getStatus(final BackupIdentifier id) {
-    final var backup = backups.get(id);
-    final BackupStatus backupStatus;
-    if (backup != null) {
-      backupStatus =
-          new BackupStatusImpl(
-              id,
-              Optional.of(backup.descriptor()),
-              BackupStatusCode.COMPLETED,
-              Optional.empty(),
-              Optional.empty(),
-              Optional.empty());
-    } else {
-      backupStatus =
-          new BackupStatusImpl(
-              id,
-              Optional.empty(),
-              BackupStatusCode.DOES_NOT_EXIST,
-              Optional.empty(),
-              Optional.empty(),
-              Optional.empty());
-    }
-    return CompletableFuture.completedFuture(backupStatus);
+    return CompletableFuture.completedFuture(
+        status(id)
+            .orElseGet(
+                () ->
+                    new BackupStatusImpl(
+                        id,
+                        Optional.empty(),
+                        BackupStatusCode.DOES_NOT_EXIST,
+                        Optional.empty(),
+                        Optional.empty(),
+                        Optional.empty())));
   }
 
   @Override
   public CompletableFuture<List<BackupStatus>> list(
       final BackupIdentifierWildcard wildcard, final ListOptions options) {
     final var matchingBackups =
-        backups.values().stream()
-            .filter(backup -> wildcard.matches(backup.id()))
-            .map(
-                backup ->
-                    (BackupStatus)
-                        new BackupStatusImpl(
-                            backup.id(),
-                            Optional.of(backup.descriptor()),
-                            BackupStatusCode.COMPLETED,
-                            Optional.empty(),
-                            Optional.empty(),
-                            Optional.empty()))
+        Stream.of(backups.keySet(), inProgress.keySet(), failed.keySet())
+            .flatMap(Set::stream)
+            .filter(wildcard::matches)
+            .distinct()
+            .flatMap(id -> status(id).stream())
             .toList();
     return CompletableFuture.completedFuture(options.select(matchingBackups, BackupStatus::id));
   }
@@ -147,6 +136,7 @@ final class TestRestorableBackupStore implements BackupStore {
   public CompletableFuture<Void> delete(final BackupIdentifier id) {
     final var deleted = backups.remove(id);
     inProgress.remove(id);
+    failed.remove(id);
     if (deleted != null && copyDirectory != null) {
       try {
         FileUtil.deleteFolderIfExists(copyDirectory.resolve(directoryName(id)));
@@ -170,7 +160,16 @@ final class TestRestorableBackupStore implements BackupStore {
   @Override
   public CompletableFuture<BackupStatusCode> markFailed(
       final BackupIdentifier id, final String failureReason) {
-    inProgress.remove(id);
+    final var started = inProgress.remove(id);
+    failed.put(
+        id,
+        new BackupStatusImpl(
+            id,
+            Optional.ofNullable(started).map(Backup::descriptor),
+            BackupStatusCode.FAILED,
+            Optional.of(failureReason),
+            Optional.empty(),
+            Optional.empty()));
     Optional.ofNullable(waiters.remove(id))
         .ifPresent(
             waiter ->
@@ -212,6 +211,32 @@ final class TestRestorableBackupStore implements BackupStore {
   @Override
   public ObjectStore objectStore() {
     return objectStore == null ? BackupStore.super.objectStore() : objectStore;
+  }
+
+  /**
+   * The status of the manifest of {@code id}: completed, in progress or failed, as the store's
+   * manifests record it, or empty if there is none.
+   */
+  private Optional<BackupStatus> status(final BackupIdentifier id) {
+    final var completed = backups.get(id);
+    if (completed != null) {
+      return Optional.of(manifestStatus(completed, BackupStatusCode.COMPLETED));
+    }
+    final var started = inProgress.get(id);
+    if (started != null) {
+      return Optional.of(manifestStatus(started, BackupStatusCode.IN_PROGRESS));
+    }
+    return Optional.ofNullable(failed.get(id));
+  }
+
+  private static BackupStatus manifestStatus(final Backup backup, final BackupStatusCode code) {
+    return new BackupStatusImpl(
+        backup.id(),
+        Optional.of(backup.descriptor()),
+        code,
+        Optional.empty(),
+        Optional.empty(),
+        Optional.empty());
   }
 
   private static String directoryName(final BackupIdentifier id) {
