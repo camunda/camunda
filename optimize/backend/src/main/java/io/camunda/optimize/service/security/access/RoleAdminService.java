@@ -9,6 +9,7 @@ package io.camunda.optimize.service.security.access;
 
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
+import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.rest.exceptions.NotFoundException;
 import io.camunda.optimize.service.db.repository.RoleRepository;
 import io.camunda.optimize.service.exceptions.conflict.OptimizeConflictException;
@@ -34,13 +35,13 @@ public class RoleAdminService {
   private final RoleRepository roleRepository;
   private final AuthorizationAdminService authorizationAdminService;
   private final OptimizeAdminHolders adminHolders;
-  private final AccessAdminValidation validation;
+  private final AccessStoreValidation validation;
 
   public RoleAdminService(
       final RoleRepository roleRepository,
       final AuthorizationAdminService authorizationAdminService,
       final OptimizeAdminHolders adminHolders,
-      final AccessAdminValidation validation) {
+      final AccessStoreValidation validation) {
     this.roleRepository = roleRepository;
     this.validation = validation;
     this.authorizationAdminService = authorizationAdminService;
@@ -58,7 +59,7 @@ public class RoleAdminService {
   }
 
   public RoleDto createRole(final RoleDto role) {
-    validation.requireValidId(role.roleId(), "roleId");
+    AccessStoreValidation.requireNoViolations(validation.validateRole(role.roleId(), role.name()));
     if (roleRepository.get(role.roleId()).isPresent()) {
       throw new OptimizeConflictException("Role '" + role.roleId() + "' already exists");
     }
@@ -88,15 +89,23 @@ public class RoleAdminService {
 
   public void addMember(final String roleId, final RoleMemberDto member) {
     getRole(roleId);
-    validation.requireMember(member.memberType(), member.memberId(), MEMBER_TYPES);
+    requireValidMember(member);
     roleRepository.addMember(roleId, member);
   }
 
   public void removeMember(final String roleId, final RoleMemberDto member) {
     getRole(roleId);
-    validation.requireMember(member.memberType(), member.memberId(), MEMBER_TYPES);
+    requireValidMember(member);
     adminHolders.requireOtherHolderWhenRemovingMember(
         EntityType.ROLE, roleId, member.memberType(), member.memberId());
     roleRepository.removeMember(roleId, member);
+  }
+
+  private void requireValidMember(final RoleMemberDto member) {
+    if (member.memberType() == null || !MEMBER_TYPES.contains(member.memberType())) {
+      throw new BadRequestException("Member type must be one of " + MEMBER_TYPES);
+    }
+    AccessStoreValidation.requireNoViolations(
+        validation.validateMembers(List.of(member.memberId()), member.memberType()));
   }
 }

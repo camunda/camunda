@@ -28,24 +28,17 @@ class RoleAdminServiceTest {
       new InMemoryAccessStore.InMemoryGroups();
   private final InMemoryAccessStore.InMemoryMappingRules mappingRules =
       new InMemoryAccessStore.InMemoryMappingRules();
+  private final CamundaSecurityLibraryProperties properties =
+      new CamundaSecurityLibraryProperties();
+  private final AccessStoreValidation validation =
+      new AccessStoreValidation(properties, roles, groups, mappingRules);
   private final OptimizeAdminHolders adminHolders =
       new OptimizeAdminHolders(
           authorizations, roles, groups, mappingRules, new CamundaSecurityLibraryProperties());
   private final AuthorizationAdminService authorizationService =
-      new AuthorizationAdminService(
-          authorizations,
-          roles,
-          groups,
-          mappingRules,
-          adminHolders,
-          new CamundaSecurityLibraryProperties(),
-          new AccessAdminValidation(new CamundaSecurityLibraryProperties()));
+      new AuthorizationAdminService(authorizations, adminHolders, validation);
   private final RoleAdminService service =
-      new RoleAdminService(
-          roles,
-          authorizationService,
-          adminHolders,
-          new AccessAdminValidation(new CamundaSecurityLibraryProperties()));
+      new RoleAdminService(roles, authorizationService, adminHolders, validation);
 
   @Test
   void shouldRejectAMemberIdThatTheIdPatternDoesNotAllow() {
@@ -240,6 +233,13 @@ class RoleAdminServiceTest {
   void shouldRejectAnIdThatCannotBeAddressedInAPath() {
     assertThatThrownBy(() -> service.createRole(new RoleDto("ops/team", "Ops", null)))
         .isInstanceOf(BadRequestException.class);
+  }
+
+  @Test
+  void shouldRejectARoleWithoutAName() {
+    assertThatThrownBy(() -> service.createRole(new RoleDto("ops", " ", null)))
+        .isInstanceOf(BadRequestException.class);
+    assertThat(roles.get("ops")).isEmpty();
   }
 
   /** Somebody who holds both, so that removing what a test removes never leaves nobody. */
