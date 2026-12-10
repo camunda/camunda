@@ -49,9 +49,9 @@ import org.slf4j.LoggerFactory;
  *       backoff off the worker thread until it succeeds, is superseded by a newer snapshot, or the
  *       uploader closes.
  *   <li><strong>Clean teardown:</strong> {@link #closeAsync()} stops accepting new snapshots,
- *       cancels scheduled retries, interrupts an active upload under lock, and completes only after
- *       every in-flight reservation callback, active upload, and async reservation release has
- *       settled.
+ *       cancels scheduled retries, drops a drain the executor accepted but has not started yet,
+ *       interrupts an active upload under lock, and completes only after every in-flight
+ *       reservation callback, active upload, and async reservation release has settled.
  * </ul>
  */
 public final class SnapshotUploader implements PersistedSnapshotListener {
@@ -84,6 +84,7 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
   private @Nullable PendingUpload pending;
   private @Nullable Candidate newestAccepted;
   private @Nullable Runnable scheduledRetryCancel;
+  private @Nullable QueuedDrain queuedDrain;
   private @Nullable Thread workerThread;
   private @Nullable CompletableFuture<Void> closeFuture;
   private @Nullable Instant lastUploadedAt;
@@ -276,6 +277,12 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
       if (toRelease != null) {
         inFlightReleases++;
       }
+      if (queuedDrain != null) {
+        // The executor may never run an accepted task (e.g. shutdownNow()); pending is already
+        // cleared, so the queued drain has nothing left to do and must not keep close waiting.
+        queuedDrain = null;
+        running = false;
+      }
       if (workerThread != null) {
         // Interrupt while holding lock so the worker cannot have moved on to an unrelated task.
         workerThread.interrupt();
@@ -315,7 +322,7 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
       final SnapshotReservation reservation) {
     final PendingUpload toRelease;
     final Runnable retryToCancel;
-    final boolean shouldSubmit;
+    final QueuedDrain drainToSubmit;
 
     synchronized (lock) {
       inFlightReservations--;
@@ -323,7 +330,7 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
         toRelease = new PendingUpload(snapshot, reservation);
         inFlightReleases++;
         retryToCancel = null;
-        shouldSubmit = false;
+        drainToSubmit = null;
       } else {
         newestAccepted = candidate;
         toRelease = pending;
@@ -334,12 +341,7 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
         retryGeneration++;
         retryToCancel = scheduledRetryCancel;
         scheduledRetryCancel = null;
-        if (!running) {
-          running = true;
-          shouldSubmit = true;
-        } else {
-          shouldSubmit = false;
-        }
+        drainToSubmit = running ? null : queueDrainLocked();
       }
     }
 
@@ -349,26 +351,38 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
     if (toRelease != null) {
       executeRelease(toRelease);
     }
-    if (shouldSubmit) {
-      submitDrain();
+    if (drainToSubmit != null) {
+      submitDrain(drainToSubmit);
     }
   }
 
-  private void submitDrain() {
+  private QueuedDrain queueDrainLocked() {
+    running = true;
+    final var drain = new QueuedDrain();
+    queuedDrain = drain;
+    return drain;
+  }
+
+  private void submitDrain(final QueuedDrain drain) {
     try {
-      executor.execute(this::drain);
+      executor.execute(drain);
     } catch (final RejectedExecutionException e) {
       LOG.debug(
           "Background snapshot upload for partition {} rejected during shutdown", partitionId, e);
-      onDrainDiscarded();
+      onDrainDiscarded(drain);
     }
   }
 
-  private void onDrainDiscarded() {
+  private void onDrainDiscarded(final QueuedDrain drain) {
     final PendingUpload dropped;
     final Runnable retryToCancel;
     final CompletableFuture<Void> toComplete;
     synchronized (lock) {
+      if (queuedDrain != drain) {
+        // closeAsync() already dropped this drain and released its pending candidate
+        return;
+      }
+      queuedDrain = null;
       dropped = pending;
       pending = null;
       if (dropped != null) {
@@ -392,7 +406,14 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
     }
   }
 
-  private void drain() {
+  private void drain(final QueuedDrain drain) {
+    synchronized (lock) {
+      if (queuedDrain != drain) {
+        // closeAsync() dropped this drain before the executor started it
+        return;
+      }
+      queuedDrain = null;
+    }
     while (true) {
       final PendingUpload next;
       final CompletableFuture<Void> toComplete;
@@ -521,18 +542,15 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
   }
 
   private void onRetryTimer(final long expectedGen) {
-    final boolean shouldSubmit;
+    final QueuedDrain drainToSubmit;
     synchronized (lock) {
       if (closed || retryGeneration != expectedGen || pending == null || running) {
         return;
       }
       scheduledRetryCancel = null;
-      running = true;
-      shouldSubmit = true;
+      drainToSubmit = queueDrainLocked();
     }
-    if (shouldSubmit) {
-      submitDrain();
-    }
+    submitDrain(drainToSubmit);
   }
 
   private UploadOutcome uploadOne(final PersistedSnapshot snapshot) {
@@ -687,6 +705,18 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
   }
 
   private record PendingUpload(PersistedSnapshot snapshot, SnapshotReservation reservation) {}
+
+  /**
+   * One submission of {@link #drain} to the executor. Its identity tells whether the executor
+   * started it before {@link #closeAsync()} dropped it, so a task that the executor accepted but
+   * never runs cannot keep close waiting, and a late start of a dropped task does nothing.
+   */
+  private final class QueuedDrain implements Runnable {
+    @Override
+    public void run() {
+      drain(this);
+    }
+  }
 
   /**
    * A snapshot notification. Snapshots are ordered by progress and term; equal-progress snapshots

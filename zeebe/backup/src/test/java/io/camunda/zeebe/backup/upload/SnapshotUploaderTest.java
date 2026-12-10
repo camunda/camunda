@@ -1151,6 +1151,38 @@ final class SnapshotUploaderTest {
   }
 
   @Test
+  void shouldCloseWhenExecutorDiscardsAcceptedDrain() throws Exception {
+    // given - the executor accepts the drain but never runs it, like shutdownNow() dropping it
+    final var store = new InMemoryObjectStore();
+    final var clock = new MutableClock(T0);
+    final var archive = new SnapshotArchive(store, clock);
+    final var metrics = new SnapshotUploadMetrics(meterRegistry, clock);
+    final var acceptedDrains = new ArrayList<Runnable>();
+    final var uploader =
+        new SnapshotUploader(
+            PARTITION_ID,
+            archive,
+            HISTORY,
+            BackupFormatGate.alwaysNewLayout(),
+            SnapshotUploadPolicy.uploadEverySnapshot(),
+            acceptedDrains::add,
+            clock,
+            metrics);
+    final var snapshot = createSnapshot("100-1-50-200-0", 100L, 1L);
+    uploader.onNewSnapshot(snapshot);
+
+    // when
+    final var closed = uploader.closeAsync();
+
+    // then - close does not wait for the never-started drain, which does nothing if it runs late
+    assertThat(acceptedDrains).hasSize(1);
+    assertThat(closed).isCompleted();
+    assertThat(snapshot.activeReservations()).isZero();
+    acceptedDrains.getFirst().run();
+    assertThat(archive.listComplete(LOG_ID)).isEmpty();
+  }
+
+  @Test
   void shouldCloseWhenSnapshotStoreActorClosesBeforeReserving() throws Exception {
     // given - a real snapshot whose store actor closes before it can run the reservation job
     final var snapshotStore =
