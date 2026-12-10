@@ -20,11 +20,11 @@ import java.util.concurrent.atomic.AtomicLong;
 /**
  * Micrometer metrics for background and on-demand {@link SnapshotArchive} uploads.
  *
- * <p>Tracks the age of the newest archived snapshot alongside error, byte, object, and duration
- * meters. Before any snapshot has succeeded on the current leader, the age reference is anchored at
- * the first admitted upload attempt, so broken snapshot archiving (including an attempt that never
- * runs, stalls, fails, or waits for cluster history that never becomes available) surfaces as
- * monotonically increasing staleness rather than remaining silently at {@code 0}.
+ * <p>Tracks the age of the newest archived snapshot alongside error, byte, snapshot count, and
+ * duration meters. Before any snapshot has succeeded on the current leader, the age reference is
+ * anchored at the first admitted upload attempt, so broken snapshot archiving (including an attempt
+ * that never runs, stalls, fails, or waits for cluster history that never becomes available)
+ * surfaces as monotonically increasing staleness rather than remaining silently at {@code 0}.
  */
 public final class SnapshotUploadMetrics implements AutoCloseable {
 
@@ -34,7 +34,7 @@ public final class SnapshotUploadMetrics implements AutoCloseable {
   private final InstantSource clock;
   private final Counter errors;
   private final Counter uploadedBytes;
-  private final Counter uploadedObjects;
+  private final Counter uploadedSnapshots;
   private final Timer uploadDuration;
   private final Gauge uploadedAgeSeconds;
   private final AtomicLong lastUploadedAtMillis = new AtomicLong(UNKNOWN_TIMESTAMP);
@@ -51,8 +51,8 @@ public final class SnapshotUploadMetrics implements AutoCloseable {
         Counter.builder("zeebe.backup.snapshot.upload.bytes")
             .description("Total snapshot bytes uploaded to the backup object store")
             .register(registry);
-    uploadedObjects =
-        Counter.builder("zeebe.backup.snapshot.upload.objects")
+    uploadedSnapshots =
+        Counter.builder("zeebe.backup.snapshot.upload.snapshots")
             .description("Total snapshots uploaded to the backup object store")
             .register(registry);
     uploadDuration =
@@ -70,7 +70,7 @@ public final class SnapshotUploadMetrics implements AutoCloseable {
       final long bytes, final boolean alreadyPresent, final Duration duration) {
     Objects.requireNonNull(duration, "duration");
     if (!alreadyPresent) {
-      uploadedObjects.increment();
+      uploadedSnapshots.increment();
       if (bytes > 0L) {
         uploadedBytes.increment(bytes);
       }
@@ -118,8 +118,8 @@ public final class SnapshotUploadMetrics implements AutoCloseable {
     return errors.count();
   }
 
-  public double uploadedObjectCount() {
-    return uploadedObjects.count();
+  public double uploadedSnapshotCount() {
+    return uploadedSnapshots.count();
   }
 
   public double uploadedByteCount() {
@@ -130,7 +130,7 @@ public final class SnapshotUploadMetrics implements AutoCloseable {
   public void close() {
     registry.remove(errors);
     registry.remove(uploadedBytes);
-    registry.remove(uploadedObjects);
+    registry.remove(uploadedSnapshots);
     registry.remove(uploadDuration);
     registry.remove(uploadedAgeSeconds);
   }

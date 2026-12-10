@@ -98,7 +98,7 @@ final class SnapshotUploaderTest {
     assertThat(uploader.latestUploaded().get().snapshotId()).isEqualTo("100-1-50-200-0");
     assertThat(uploader.lastUploadedAt()).contains(T0);
     assertThat(snapshot.activeReservations()).isZero();
-    assertThat(metrics.uploadedObjectCount()).isEqualTo(1.0);
+    assertThat(metrics.uploadedSnapshotCount()).isEqualTo(1.0);
     assertThat(metrics.uploadedByteCount()).isPositive();
     assertThat(metrics.errorCount()).isZero();
   }
@@ -207,7 +207,7 @@ final class SnapshotUploaderTest {
     // then - deferred snapshot uploads and releases its reservation
     assertThat(archive.getManifest(LOG_ID, "100-1-50-200-0")).isPresent();
     assertThat(snapshot.activeReservations()).isZero();
-    assertThat(metrics.uploadedObjectCount()).isEqualTo(1.0);
+    assertThat(metrics.uploadedSnapshotCount()).isEqualTo(1.0);
   }
 
   @Test
@@ -531,7 +531,7 @@ final class SnapshotUploaderTest {
     scheduledRetries.get(1).run();
     assertThat(archive.getManifest(LOG_ID, "100-1-50-200-0")).isPresent();
     assertThat(snapshot.activeReservations()).isZero();
-    assertThat(metrics.uploadedObjectCount()).isEqualTo(1.0);
+    assertThat(metrics.uploadedSnapshotCount()).isEqualTo(1.0);
   }
 
   @Test
@@ -1170,7 +1170,7 @@ final class SnapshotUploaderTest {
     // then - the age still follows the newest snapshot, but both transfers are counted
     assertThat(uploader.latestUploaded()).contains(newer.manifest());
     assertThat(metrics.uploadedAgeSeconds()).isEqualTo(70.0);
-    assertThat(metrics.uploadedObjectCount()).isEqualTo(2.0);
+    assertThat(metrics.uploadedSnapshotCount()).isEqualTo(2.0);
     assertThat(metrics.uploadedByteCount())
         .isEqualTo((double) (newer.uploadedBytes() + older.uploadedBytes()));
   }
@@ -1242,7 +1242,7 @@ final class SnapshotUploaderTest {
     assertThat(archive.getManifest(LOG_ID, "100-1-50-100-0")).isPresent();
     assertThat(uploader.latestUploaded()).contains(newer.manifest());
     assertThat(metrics.uploadedAgeSeconds()).isEqualTo(70.0);
-    assertThat(metrics.uploadedObjectCount()).isEqualTo(2.0);
+    assertThat(metrics.uploadedSnapshotCount()).isEqualTo(2.0);
   }
 
   @Test
@@ -1293,7 +1293,7 @@ final class SnapshotUploaderTest {
 
     // then
     assertThat(metrics.uploadedAgeSeconds()).isEqualTo(5.0);
-    assertThat(metrics.uploadedObjectCount()).isEqualTo(1.0);
+    assertThat(metrics.uploadedSnapshotCount()).isEqualTo(1.0);
   }
 
   @Test
@@ -1488,7 +1488,7 @@ final class SnapshotUploaderTest {
     assertThat(uploader.latestUploaded()).contains(result.manifest());
     assertThat(uploader.lastUploadedAt()).contains(T0);
     assertThat(metrics.uploadedAgeSeconds()).isEqualTo(10.0);
-    assertThat(metrics.uploadedObjectCount()).isEqualTo(1.0);
+    assertThat(metrics.uploadedSnapshotCount()).isEqualTo(1.0);
   }
 
   private static void awaitUninterruptibly(final CountDownLatch latch) {
