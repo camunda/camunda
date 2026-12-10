@@ -326,6 +326,45 @@ class SegmentedJournalReaderTest {
     assertThat(bytes).isZero();
   }
 
+  @Test
+  void shouldCountBytesUntilIndexOfRecordsReplacingTruncatedOnes() {
+    // given
+    final int entrySize = FrameUtil.getLength() + getSerializedSize(data);
+    for (int i = 1; i <= 3; i++) {
+      journal.append(i, recordDataWriter);
+    }
+    reader.seekToFirst();
+    reader.next();
+    reader.next();
+
+    // when - the record the reader passed is replaced
+    journal.deleteAfter(1);
+    journal.append(2, recordDataWriter);
+
+    // then
+    assertThat(reader.bytesUntilIndex(2)).isEqualTo(entrySize);
+  }
+
+  @Test
+  void shouldCountBytesUntilUnboundedIndexOfRecordsReplacingTruncatedOnes() {
+    // given
+    final int entrySize = FrameUtil.getLength() + getSerializedSize(data);
+    for (int i = 1; i <= 3; i++) {
+      journal.append(i, recordDataWriter);
+    }
+    reader.seekToFirst();
+    reader.next();
+    reader.next();
+
+    // when - the record the reader passed is replaced
+    journal.deleteAfter(1);
+    journal.append(2, recordDataWriter);
+
+    // then
+    assertThat(reader.bytesUntilIndex(Long.MAX_VALUE)).isEqualTo(entrySize);
+    assertThat(reader.next().index()).isEqualTo(2);
+  }
+
   private int getSerializedSize(final DirectBuffer data) {
     final var record = new RecordData(Long.MAX_VALUE, Long.MAX_VALUE, data);
     final var serializer = new SBESerializer();

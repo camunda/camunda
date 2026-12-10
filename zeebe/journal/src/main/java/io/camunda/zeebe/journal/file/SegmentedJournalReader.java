@@ -189,25 +189,32 @@ class SegmentedJournalReader implements JournalReader {
     // thread confinement.
     final var stamp = journal.acquireReadlock();
     try {
-      long bytes = (long) currentSegment.appendedBytes() - currentReader.getOffsetInSegment();
-      Segment next = journal.getNextSegment(currentSegment.index());
-      while (next != null) {
-        bytes += next.appendedBytes();
-        next = journal.getNextSegment(next.index());
-      }
-      return Math.max(0, bytes);
+      return unsafeBytesUntilEnd();
     } finally {
       journal.releaseReadlock(stamp);
     }
   }
 
+  private long unsafeBytesUntilEnd() {
+    long bytes = (long) currentSegment.appendedBytes() - currentReader.getOffsetInSegment();
+    Segment next = journal.getNextSegment(currentSegment.index());
+    while (next != null) {
+      bytes += next.appendedBytes();
+      next = journal.getNextSegment(next.index());
+    }
+    return Math.max(0, bytes);
+  }
+
   @Override
   public long bytesUntilIndex(final long inclusiveEndIndex) {
-    if (inclusiveEndIndex == Long.MAX_VALUE) {
-      return bytesUntilEnd();
-    }
     final var stamp = journal.acquireReadlock();
     try {
+      // A truncation since the last read may have replaced records this reader already passed, so
+      // measure from where the next read continues rather than from the stale position.
+      applyPendingTruncation();
+      if (inclusiveEndIndex == Long.MAX_VALUE) {
+        return unsafeBytesUntilEnd();
+      }
       if (getNextIndex() > inclusiveEndIndex || !currentSegment.isOpen()) {
         return 0L;
       }
