@@ -20,6 +20,7 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import io.camunda.zeebe.backup.api.BackupDescriptor;
 import io.camunda.zeebe.backup.api.BackupIdentifierWildcard.CheckpointPattern;
+import io.camunda.zeebe.backup.api.BackupStatus;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ForwardingObjectStore;
@@ -53,6 +54,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
@@ -61,6 +63,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -427,6 +430,34 @@ final class RestoreValidatorUploadedLogTailTest {
             failure -> assertThat(failure.reason()).isEqualTo(Reason.BACKUP_STORE_UNAVAILABLE))
         .hasMessageContaining("Timed out");
     assertThat(interrupted.await(5, TimeUnit.SECONDS)).isTrue();
+  }
+
+  @Test
+  void shouldCancelTheBackupLookupOfAProbeAtTheDeadline() throws Exception {
+    // given - the lookup of partition 1's backup never completes
+    stubPartition(1, metadata(1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    final var pendingLookup = new CompletableFuture<Collection<BackupStatus>>();
+    final var lookupCompleted = new CountDownLatch(1);
+    pendingLookup.whenComplete((statuses, failure) -> lookupCompleted.countDown());
+    when(backupStore.list(rangeEndWildcard(1))).thenReturn(pendingLookup);
+    // every read after the first one finds the deadline 200ms away
+    final var start = Instant.parse("2026-01-01T12:00:00Z");
+    final var reads = new AtomicInteger();
+    final var validator =
+        new RestoreValidator(
+            1,
+            backupStore,
+            null,
+            () -> reads.getAndIncrement() == 0 ? start : start.plusMillis(9_800));
+
+    // when
+    final var result = validator.validate(timeRangeRequest());
+
+    // then - the store is told to stop the lookup nobody waits for anymore
+    assertThat(result.isLeft()).isTrue();
+    assertThat(result.getLeft()).hasMessageContaining("Timed out");
+    assertThat(lookupCompleted.await(5, TimeUnit.SECONDS)).isTrue();
+    assertThat(pendingLookup).isCancelled();
   }
 
   private static ObjectStore failingObjectStore() {
