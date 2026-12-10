@@ -47,10 +47,11 @@ import org.slf4j.LoggerFactory;
  * Writes a partition's checkpoint metadata and backup ranges as a JSON file to the backup store.
  *
  * <p>One instance serves one partition and belongs to that partition's {@link BackupService} actor.
- * {@link #store}, {@link #record}, and {@link #storeLatest} may be called from any thread: they
- * hand the committed {@link BackupMetadataSnapshot} to the actor, which owns all upload state and
- * serializes a snapshot only when it starts writing it, so callers such as the stream processor
- * never pay for serialization, and snapshots replaced before their write never are serialized.
+ * {@link #store}, {@link #storeInBackground}, {@link #record}, and {@link #storeLatest} may be
+ * called from any thread: they hand the committed {@link BackupMetadataSnapshot} to the actor,
+ * which owns all upload state and serializes a snapshot only when it starts writing it, so callers
+ * such as the stream processor never pay for serialization, and snapshots replaced before their
+ * write never are serialized.
  *
  * <p>Snapshots are ordered by revision, not by arrival: the actor keeps the newest snapshot it
  * received, and every write, including a retry, writes that newest one, even if it was only {@link
@@ -75,7 +76,11 @@ import org.slf4j.LoggerFactory;
  * a previous leader issued before stepping down may land after this leader's write; the file then
  * shows the previous leader's older state until this partition writes again. Step-down drains the
  * previous leader's in-flight writes (bounded by a timeout) and {@link #close()} stops its retries,
- * which keeps that window short, but does not close it.
+ * which keeps that window short, but does not close it. Within one instance, a stalled write holds
+ * back every later one, so it cannot overwrite newer metadata when it finally completes. Only a
+ * write the store reported as failed, such as on a client-side timeout, while it still applies it
+ * later can land after the retry that replaced it; the file then shows the older state until the
+ * next write, the same window as after a leader change.
  */
 public final class BackupMetadataSyncer implements AutoCloseable {
 
@@ -131,6 +136,20 @@ public final class BackupMetadataSyncer implements AutoCloseable {
           enqueue(Objects.requireNonNull(latest), stored);
         });
     return stored;
+  }
+
+  /**
+   * Queues {@code snapshot} to be written like {@link #store}, without a caller to settle, so
+   * callers that do not wait for the write, such as post-commit tasks, leave nothing behind while
+   * writes stall.
+   */
+  public void storeInBackground(final BackupMetadataSnapshot snapshot) {
+    Objects.requireNonNull(snapshot, "snapshot");
+    concurrencyControl.run(
+        () -> {
+          accept(snapshot);
+          enqueue(Objects.requireNonNull(latest), null);
+        });
   }
 
   /** Keeps {@code snapshot} as the newest one received, if it is, without writing it. */
@@ -216,15 +235,19 @@ public final class BackupMetadataSyncer implements AutoCloseable {
 
   private void enqueue(
       final BackupMetadataSnapshot snapshot,
-      final CompletableFuture<BackupMetadataSnapshot> waiter) {
+      final @Nullable CompletableFuture<BackupMetadataSnapshot> waiter) {
     if (closed) {
-      waiter.completeExceptionally(new IllegalStateException("BackupMetadataSyncer is closed"));
+      if (waiter != null) {
+        waiter.completeExceptionally(new IllegalStateException("BackupMetadataSyncer is closed"));
+      }
       return;
     }
     // A payload that never started writing hands its callers over to the newer one replacing it.
     final List<CompletableFuture<BackupMetadataSnapshot>> waiters =
         pending != null ? pending.waiters() : new ArrayList<>();
-    waiters.add(waiter);
+    if (waiter != null) {
+      waiters.add(waiter);
+    }
     pending = new Payload(snapshot, waiters);
     if (writing == null && retryTimer == null) {
       writeNext();

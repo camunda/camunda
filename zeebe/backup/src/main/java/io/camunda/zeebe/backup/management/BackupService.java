@@ -220,9 +220,8 @@ public final class BackupService extends Actor implements BackupManager {
   }
 
   @Override
-  public ActorFuture<Collection<BackupRangeStatus>> syncMetadata(
-      final BackupMetadataSnapshot snapshot) {
-    return internalBackupManager.syncMetadata(snapshot, actor);
+  public void syncMetadata(final BackupMetadataSnapshot snapshot) {
+    internalBackupManager.syncMetadata(snapshot);
   }
 
   @Override

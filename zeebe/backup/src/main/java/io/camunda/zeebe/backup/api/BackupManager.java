@@ -67,10 +67,12 @@ public interface BackupManager extends ReadOnlyBackupManager {
 
   /**
    * Records {@code snapshot}, committed by the stream processor, as the partition's latest backup
-   * metadata and writes it to the backup store. A snapshot older than one already recorded is never
-   * written; the newer recorded one is written instead.
+   * metadata and writes it to the backup store in the background, retrying until a write succeeds.
+   * A snapshot older than one already recorded is never written; the newer recorded one is written
+   * instead. Nothing is kept per call, so calls arriving while writes stall do not pile up; use
+   * {@link #syncMetadata()} to learn when the metadata was written.
    */
-  ActorFuture<Collection<BackupRangeStatus>> syncMetadata(BackupMetadataSnapshot snapshot);
+  void syncMetadata(BackupMetadataSnapshot snapshot);
 
   /**
    * Records {@code snapshot}, committed by the stream processor, as the partition's latest backup

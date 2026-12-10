@@ -737,15 +737,13 @@ class BackupServiceImplTest {
         new BackupMetadataSnapshot(
             2, List.of(new Checkpoint(CheckpointType.MARKER, 7L, 70L, 700L, -1L)), List.of()));
     final var synced = service.syncMetadata(actor);
-    final var stale =
-        service.syncMetadata(new BackupMetadataSnapshot(1, List.of(), List.of()), actor);
+    service.syncMetadata(new BackupMetadataSnapshot(1, List.of(), List.of()));
     while (!jobs.isEmpty()) {
       jobs.poll().run();
     }
 
     // then - both write the newest committed snapshot, and nothing reads the live state
     assertThat(synced).succeedsWithin(Duration.ofMillis(100));
-    assertThat(stale).succeedsWithin(Duration.ofMillis(100));
     assertThat(
             BackupMetadataSyncer.MAPPER
                 .readValue(written.get(), BackupMetadata.class)
