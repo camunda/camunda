@@ -971,6 +971,46 @@ final class BackupMetadataSyncerTest {
     }
 
     @Test
+    void shouldWriteAManualSyncAtOnceWhenTheRetryItWaitedForFails() throws IOException {
+      // given - a background retry of a failed write is in flight
+      syncer.storeInBackground(new BackupMetadataSnapshot(++revision, state(1), List.of()));
+      fail(writes.getFirst());
+      concurrencyControl.runAll();
+      assertThat(writes).hasSize(2);
+
+      // when - a manual sync waits behind the retry, which fails
+      final var synced = syncer.storeLatest();
+      fail(writes.get(1));
+
+      // then - the manual sync is written at once instead of after the backoff
+      assertThat(writes).hasSize(3);
+      assertThat(concurrencyControl.scheduledTasks()).isZero();
+      assertThat(synced).isNotDone();
+
+      // when
+      succeed(writes.get(2));
+
+      // then
+      assertThat(synced).isCompleted();
+      assertThat(checkpointIds(storedContent)).containsExactly(1L);
+      assertThat(behind()).isZero();
+    }
+
+    @Test
+    void shouldBackOffAfterAFailedWriteWithOnlyBackgroundStoresQueued() {
+      // given - a background store waits behind a write
+      syncer.storeInBackground(new BackupMetadataSnapshot(++revision, state(1), List.of()));
+      syncer.storeInBackground(new BackupMetadataSnapshot(++revision, state(1, 2), List.of()));
+
+      // when
+      fail(writes.getFirst());
+
+      // then - nobody waits for it, so it is retried after the backoff
+      assertThat(writes).hasSize(1);
+      assertThat(retryDelays).containsExactly(500L);
+    }
+
+    @Test
     void shouldFailToRewriteTheLatestSnapshotBeforeAnyWasRecorded() {
       // when
       final var synced = syncer.storeLatest();
