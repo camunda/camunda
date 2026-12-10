@@ -202,6 +202,8 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
       }
       inFlightReservations++;
     }
+    // Start staleness tracking on admission: the reservation or the queued drain may never run.
+    metrics.recordAttemptStarted();
 
     final ActorFuture<SnapshotReservation> reserveFuture;
     try {
@@ -571,7 +573,6 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
 
   private UploadOutcome uploadOne(final PersistedSnapshot snapshot) {
     final long startNanos = System.nanoTime();
-    metrics.recordAttemptStarted();
     try {
       final Optional<HistoryInfo> historyOpt = historySupplier.current();
       if (historyOpt.isEmpty()) {

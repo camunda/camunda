@@ -22,9 +22,9 @@ import java.util.concurrent.atomic.AtomicLong;
  *
  * <p>Tracks the age of the last successfully uploaded snapshot alongside error, byte, object, and
  * duration meters. Before any snapshot has succeeded on the current leader, the age reference is
- * anchored at the first upload attempt, so broken snapshot archiving (including an attempt that
- * stalls, fails, or waits for cluster history that never becomes available) surfaces as
- * monotonically increasing staleness rather than remaining silently at {@code 0}.
+ * anchored at the first admitted upload attempt, so broken snapshot archiving (including an attempt
+ * that never runs, stalls, fails, or waits for cluster history that never becomes available)
+ * surfaces as monotonically increasing staleness rather than remaining silently at {@code 0}.
  */
 public final class SnapshotUploadMetrics implements AutoCloseable {
 
@@ -88,9 +88,10 @@ public final class SnapshotUploadMetrics implements AutoCloseable {
   }
 
   /**
-   * Records the start of an upload attempt, before its first blocking call. Starts the age
-   * reference, so an attempt that never finishes, fails, or is deferred because a prerequisite such
-   * as cluster history is not available yet still surfaces as growing staleness.
+   * Records that an upload attempt was admitted, before its reservation or its executor dispatch.
+   * Starts the age reference, so an attempt that never runs, never finishes, fails, or is deferred
+   * because a prerequisite such as cluster history is not available yet still surfaces as growing
+   * staleness.
    */
   public void recordAttemptStarted() {
     firstAttemptAtMillis.compareAndSet(UNKNOWN_TIMESTAMP, clock.millis());

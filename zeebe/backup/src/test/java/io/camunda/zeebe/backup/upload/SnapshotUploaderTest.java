@@ -1111,6 +1111,33 @@ final class SnapshotUploaderTest {
   }
 
   @Test
+  void shouldIncreaseAgeGaugeWhileAdmittedDrainNeverStarts() throws Exception {
+    // given - the executor accepts the drain but never runs it
+    final var clock = new MutableClock(T0);
+    final var archive = new SnapshotArchive(new InMemoryObjectStore(), clock);
+    final var metrics = new SnapshotUploadMetrics(meterRegistry, clock);
+    final var acceptedDrains = new ArrayList<Runnable>();
+    final var uploader =
+        new SnapshotUploader(
+            PARTITION_ID,
+            archive,
+            HISTORY,
+            BackupFormatGate.alwaysNewLayout(),
+            SnapshotUploadPolicy.uploadEverySnapshot(),
+            acceptedDrains::add,
+            clock,
+            metrics);
+
+    // when
+    uploader.onNewSnapshot(createSnapshot("100-1-50-200-0", 100L, 1L));
+    clock.advance(Duration.ofSeconds(30));
+
+    // then - the admitted snapshot shows up as staleness although no upload ever started
+    assertThat(acceptedDrains).hasSize(1);
+    assertThat(metrics.uploadedAgeSeconds()).isEqualTo(30.0);
+  }
+
+  @Test
   void shouldResetAgeGaugeAfterSuccessfulUpload() throws Exception {
     // given
     final var fail = new AtomicBoolean(true);
