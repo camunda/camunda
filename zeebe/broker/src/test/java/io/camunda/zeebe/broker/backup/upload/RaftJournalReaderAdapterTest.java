@@ -178,6 +178,42 @@ final class RaftJournalReaderAdapterTest {
     }
   }
 
+  @Test
+  void shouldCountCommittedBytesUntilIndexWithoutReadingOrChargingEntries(@TempDir final File dir)
+      throws Exception {
+    // given - entries 1 and 2 are committed, entry 3 is not
+    final var registry = new SimpleMeterRegistry();
+    try (final var raftLog =
+        RaftLog.builder(registry)
+            .withDirectory(dir)
+            .withName("bytes-until-index-test")
+            .withMetaStore(new InMemory())
+            .build()) {
+      for (long index = 1; index <= 3; index++) {
+        final var payload = ByteBuffer.allocate(1024).order(ByteOrder.LITTLE_ENDIAN);
+        raftLog.append(new RaftLogEntry(1, new SerializedApplicationEntry(index, index, payload)));
+      }
+      raftLog.setCommitIndex(2L);
+      final List<Long> entrySizes = new ArrayList<>();
+      try (final var sizeReader = raftLog.openUncommittedReader()) {
+        sizeReader.forEachRemaining(entry -> entrySizes.add((long) entry.size()));
+      }
+      final var limiter = mock(BackupReadRateLimiter.class);
+      when(limiter.isUnlimited()).thenReturn(false);
+
+      // when / then - every entry is cold, yet none is read or charged
+      try (final var adapter =
+          new RaftJournalReaderAdapter(raftLog.openCommittedReader(), limiter, 0L)) {
+        assertThat(adapter.bytesUntilIndex(1L)).isEqualTo(entrySizes.get(0));
+        assertThat(adapter.bytesUntilIndex(3L)).isEqualTo(entrySizes.get(0) + entrySizes.get(1));
+        assertThat(adapter.getNextIndex()).isOne();
+      }
+      verify(limiter, never()).acquire(anyLong());
+    } finally {
+      registry.close();
+    }
+  }
+
   private static IndexedRaftLogEntry mockEntry(final BackupSegmentEntry entry, final int size) {
     final byte[] serialized = new byte[entry.serializedRecord().capacity()];
     entry.serializedRecord().getBytes(0, serialized);

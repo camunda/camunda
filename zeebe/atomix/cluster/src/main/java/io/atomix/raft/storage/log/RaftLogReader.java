@@ -67,6 +67,16 @@ public interface RaftLogReader extends java.util.Iterator<IndexedRaftLogEntry>, 
   }
 
   /**
+   * Returns the total bytes of committed entries between the reader's current position and {@code
+   * inclusiveEndIndex}, excluding entries after it or after the current commit index, without
+   * reading them. Readers that do not know the commit index return {@link
+   * #committedBytesUntilEnd()}.
+   */
+  default long committedBytesUntilIndex(final long inclusiveEndIndex) {
+    return committedBytesUntilEnd();
+  }
+
+  /**
    * Installs an optional pacer invoked before each entry is read, with the entry's payload length
    * split into chunks of at most {@code chunkSizeBytes}. The pacer may block: it never runs while
    * the reader holds a journal lock. Pass a {@code null} consumer or a non-positive {@code

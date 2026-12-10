@@ -124,6 +124,15 @@ public final class RaftJournalReaderAdapter implements JournalReader {
     return remaining;
   }
 
+  /**
+   * Measures committed entries through {@code inclusiveEndIndex} from their metadata, rather than
+   * through the inherited default that reads them and so would charge the rate limiter.
+   */
+  @Override
+  public long bytesUntilIndex(final long inclusiveEndIndex) {
+    return reader.hasNext() ? Math.max(0L, reader.committedBytesUntilIndex(inclusiveEndIndex)) : 0L;
+  }
+
   @Override
   public boolean hasNext() {
     return reader.hasNext();

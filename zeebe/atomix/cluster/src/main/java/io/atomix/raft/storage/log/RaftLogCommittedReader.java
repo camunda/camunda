@@ -181,11 +181,16 @@ public class RaftLogCommittedReader implements RaftLogReader {
 
   @Override
   public long committedBytesUntilEnd() {
-    final long commitIndex = log.getCommitIndex();
-    if (nextIndex > commitIndex) {
+    return committedBytesUntilIndex(Long.MAX_VALUE);
+  }
+
+  @Override
+  public long committedBytesUntilIndex(final long inclusiveEndIndex) {
+    final long endIndex = Math.min(log.getCommitIndex(), inclusiveEndIndex);
+    if (nextIndex > endIndex) {
       return 0L;
     }
-    return reader.bytesUntilIndex(commitIndex);
+    return Math.max(0L, reader.bytesUntilIndex(endIndex));
   }
 
   @Override
