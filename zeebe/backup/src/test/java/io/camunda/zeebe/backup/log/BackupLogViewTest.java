@@ -396,6 +396,23 @@ final class BackupLogViewTest {
       assertThat(indices(streamed)).containsExactly(99L, 100L);
     }
 
+    @Test
+    void shouldRejectForkPositionAfterRecordlessParentStartingAtPositionZero() {
+      // given - the root holds no records, so its records end at position 0, but the fork declares
+      // that it continues after position 10
+      putRoot(memory, H0);
+      putFork(memory, H1, H0, 1, 10);
+      put(memory, H0, List.of(entry(1, -1, 0, 0, 8)), BROKER);
+      put(memory, H1, List.of(entry(2, 11, 1, 1, 8)), BROKER);
+      final List<BackupSegmentEntry> streamed = new ArrayList<>();
+
+      // when / then
+      assertThatThrownBy(() -> view().streamIndexRange(LOG_ID, H1, 1, 2, collectInto(streamed)))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("to end at its fork position 10, but they end at position 0");
+      assertThat(indices(streamed)).containsExactly(1L);
+    }
+
     @ParameterizedTest
     @ValueSource(longs = {99, 101})
     void shouldStreamFromForkBoundaryContinuingAtForkPosition(final long fromIndex) {

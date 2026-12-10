@@ -606,7 +606,6 @@ public final class BackupLogView {
     private final byte[] digestChunk = new byte[DIGEST_CHUNK_LENGTH];
     private long nextIndex;
     private long lastPassedPosition = -1;
-    private boolean recordPassed;
     private boolean targetReached;
 
     private LogStream(
@@ -661,8 +660,8 @@ public final class BackupLogView {
 
     /**
      * The start of a history tells where the next record must continue: after the fork position, or
-     * after position 0 at the root's first index. Records passed on from the parent must end right
-     * there.
+     * after position 0 at the root's first index. A position known from earlier records or an
+     * earlier history start must equal it, even if the parent passed on no records since.
      */
     private void enterHistory(final UUID historyId, final Map<UUID, HistoryManifest> manifests) {
       final long continuesAfter =
@@ -670,7 +669,7 @@ public final class BackupLogView {
             case final HistoryManifest.Fork fork -> fork.forkPosition();
             case HistoryManifest.Root ignored -> 0;
           };
-      if (!recordPassed) {
+      if (lastPassedPosition < 0) {
         lastPassedPosition = continuesAfter;
       } else if (lastPassedPosition != continuesAfter) {
         throw new BackupLogException(
@@ -870,7 +869,6 @@ public final class BackupLogView {
       nextIndex = entry.index() + 1;
       if (hasRecords) {
         lastPassedPosition = entryLastPosition;
-        recordPassed = true;
         targetReached = lastPassedPosition == untilPosition;
       }
     }
