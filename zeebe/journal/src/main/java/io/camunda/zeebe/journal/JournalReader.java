@@ -134,8 +134,14 @@ public interface JournalReader extends Iterator<JournalRecord>, AutoCloseable {
    *     (non-negative)
    */
   default long bytesUntilIndex(final long inclusiveEndIndex) {
+    // Lets the reader apply a pending rewind, e.g. after a truncation replaced records it already
+    // read, so the measurement starts and the reader ends up where the next read continues.
+    final boolean hasRecords = hasNext();
     if (inclusiveEndIndex == Long.MAX_VALUE) {
       return bytesUntilEnd();
+    }
+    if (!hasRecords) {
+      return 0L;
     }
     final long savedNextIndex = getNextIndex();
     long bytes = 0L;

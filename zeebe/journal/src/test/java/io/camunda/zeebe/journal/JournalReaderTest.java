@@ -394,6 +394,44 @@ final class JournalReaderTest {
     assertThat(bytes).isEqualTo(reader.bytesUntilEnd());
   }
 
+  @Test
+  void shouldMeasureInheritedBytesUntilIndexFromWhereReaderContinuesAfterTruncation() {
+    // given - the reader read record 2 before a truncation replaced it
+    journal.append(1, recordDataWriter);
+    journal.append(2, recordDataWriter);
+    final var forwarding = new ForwardingJournalReader(reader);
+    forwarding.seek(2);
+    forwarding.next();
+    journal.deleteAfter(1);
+    final var replacement = journal.append(20, recordDataWriter);
+
+    // when
+    final long bytes = forwarding.bytesUntilIndex(2);
+
+    // then
+    assertThat(bytes).isEqualTo(replacement.size());
+    assertThat(forwarding.next().asqn()).isEqualTo(20);
+  }
+
+  @Test
+  void shouldMeasureInheritedBytesUntilUnboundedIndexFromWhereReaderContinuesAfterTruncation() {
+    // given - the reader read record 2 before a truncation replaced it
+    journal.append(1, recordDataWriter);
+    journal.append(2, recordDataWriter);
+    final var forwarding = new ForwardingJournalReader(reader);
+    forwarding.seek(2);
+    forwarding.next();
+    journal.deleteAfter(1);
+    final var replacement = journal.append(20, recordDataWriter);
+
+    // when
+    final long bytes = forwarding.bytesUntilIndex(Long.MAX_VALUE);
+
+    // then
+    assertThat(bytes).isEqualTo(replacement.size());
+    assertThat(forwarding.next().asqn()).isEqualTo(20);
+  }
+
   /** Forwards every abstract method, so it inherits the default {@code bytesUntilIndex}. */
   private record ForwardingJournalReader(JournalReader delegate) implements JournalReader {
 
