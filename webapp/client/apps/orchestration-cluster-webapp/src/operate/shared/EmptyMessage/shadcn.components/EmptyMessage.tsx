@@ -15,9 +15,12 @@ type Props = {
 	className?: string;
 };
 
-// heading-md defaults to font-semibold, but this message needs regular weight
-// and is rendered as paragraph text because it lives inside containers that
-// already define their own heading structure.
+// Carbon's heading02 (20px/28px) maps to the DS's heading-md variant size-wise,
+// but heading-md defaults to font-semibold while heading02 is font-weight 400
+// (same mismatch MetricPanel documents for productiveHeading04/03) — font-normal
+// is forced below to match. Rendered as a paragraph (not a heading element) to
+// preserve the Carbon original's semantics: EmptyMessage is embedded in panels
+// and table empty states that already own their own heading structure.
 const EmptyMessage: React.FC<Props> = ({message, additionalInfo, className}) => {
 	return (
 		<div className={cn('flex max-w-[360px] flex-col gap-2', className)}>

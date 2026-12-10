@@ -71,7 +71,9 @@ const InstancesList: React.FC<Props> = ({
 		<div
 			data-testid="instances-list"
 			className={cn(
-				// The DS header is sticky and already reflows page content below it, so no
+				// Carbon's `padding-top: var(--cds-spacing-09)` offsets its `position: fixed`
+				// global header, which overlays page content. The DS `Header` is
+				// `position: sticky` instead, already reflowing content below it, so no
 				// equivalent offset is needed here.
 				'relative box-border grid h-full overflow-auto',
 				leftPanel !== undefined ? 'grid-cols-[auto_minmax(0,1fr)]' : 'grid-cols-1',
@@ -122,10 +124,10 @@ const InstancesList: React.FC<Props> = ({
 			data-testid="frame-container"
 		>
 			{isVisible && (
-				// Keep `pl-4` (16px) for the action bar left padding.
+				// `pl-4` (16px) matches Carbon's `padding-left: var(--cds-spacing-05)`.
 				// `heading-xs` is 14px/18px, matching bold `bodyShort01`'s 14px font-size and
 				// 1.28572 line-height ratio (≈18px); `font-bold` overrides its default
-				// `font-semibold` to match the intended visual emphasis.
+				// `font-semibold` to match Carbon's manually-applied `font-weight: bold`.
 				<div className="flex items-center bg-primary-action-default pl-4">
 					<Text variant="heading-xs" className="font-bold text-primary-action-foreground">
 						{headerTitle}

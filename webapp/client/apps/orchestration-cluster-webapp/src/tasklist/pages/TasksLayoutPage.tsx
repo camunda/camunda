@@ -46,11 +46,7 @@ const TasksLayoutPage: React.FC<Props> = ({
 	return (
 		<main
 			id="main-content"
-			tabIndex={-1}
-			className={cn(
-				'grid h-full overflow-hidden outline-none',
-				isBelowMd ? 'grid-cols-1' : 'grid-cols-[19.5rem_minmax(0,1fr)]',
-			)}
+			className={cn('grid h-full overflow-hidden', isBelowMd ? 'grid-cols-1' : 'grid-cols-[19.5rem_minmax(0,1fr)]')}
 		>
 			<section
 				className={cn(

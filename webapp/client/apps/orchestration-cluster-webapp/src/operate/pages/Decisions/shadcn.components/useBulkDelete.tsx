@@ -20,7 +20,6 @@ import {applyInstanceSelection, type DecisionInstancesFilter} from '../decisions
 
 type Props = {
 	selectedCount: number;
-	isCountTruncated: boolean;
 	includedIds: string[];
 	excludedIds: string[];
 	filter: DecisionInstancesFilter | undefined;
@@ -28,15 +27,7 @@ type Props = {
 	onDiscard: () => void;
 };
 
-function useBulkDelete({
-	selectedCount,
-	isCountTruncated,
-	includedIds,
-	excludedIds,
-	filter,
-	onDeleted,
-	onDiscard,
-}: Props) {
+function useBulkDelete({selectedCount, includedIds, excludedIds, filter, onDeleted, onDiscard}: Props) {
 	const {t} = useTranslation();
 	const navigate = useNavigate();
 	const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -97,16 +88,14 @@ function useBulkDelete({
 		},
 	];
 
-	const selectionCountLabel = isCountTruncated
-		? t('operate.decisions.toolbar.instancesSelectedTruncated', {count: selectedCount})
-		: selectedCount === 1
+	const selectionCountLabel =
+		selectedCount === 1
 			? t('operate.decisions.toolbar.instanceSelected', {count: selectedCount})
 			: t('operate.decisions.toolbar.instancesSelected', {count: selectedCount});
 
 	const dialogProps: BulkDeleteDialogProps = {
 		open: showDeleteModal,
 		selectedCount,
-		isCountTruncated,
 		onOpenChange: setShowDeleteModal,
 		onCancel: onDiscard,
 		onConfirm: () => void handleDelete(),

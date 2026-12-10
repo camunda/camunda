@@ -12,7 +12,6 @@ import {BulkActionConfirmDialog} from '#/operate/shared/BulkActionBar/shadcn.com
 type BulkDeleteDialogProps = {
 	open: boolean;
 	selectedCount: number;
-	isCountTruncated: boolean;
 	onOpenChange: (open: boolean) => void;
 	onCancel: () => void;
 	onConfirm: () => void;
@@ -21,7 +20,6 @@ type BulkDeleteDialogProps = {
 const BulkDeleteDialog: React.FC<BulkDeleteDialogProps> = ({
 	open,
 	selectedCount,
-	isCountTruncated,
 	onOpenChange,
 	onCancel,
 	onConfirm,
@@ -32,12 +30,7 @@ const BulkDeleteDialog: React.FC<BulkDeleteDialogProps> = ({
 		<BulkActionConfirmDialog
 			open={open}
 			title={t('operate.decisions.toolbar.deleteModalHeading')}
-			description={t(
-				isCountTruncated
-					? 'operate.decisions.toolbar.deleteModalBodyTruncated'
-					: 'operate.decisions.toolbar.deleteModalBody',
-				{count: selectedCount},
-			)}
+			description={t('operate.decisions.toolbar.deleteModalBody', {count: selectedCount})}
 			confirmLabel={t('operate.decisions.toolbar.delete')}
 			cancelLabel={t('operate.decisions.toolbar.deleteModalCancel')}
 			isDestructive

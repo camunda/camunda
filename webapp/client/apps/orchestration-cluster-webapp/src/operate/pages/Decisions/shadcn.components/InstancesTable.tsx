@@ -58,7 +58,6 @@ const InstancesTable: React.FC<Props> = ({search}) => {
 
 	const bulkDelete = useBulkDelete({
 		selectedCount: selection.selectedCount,
-		isCountTruncated: hasMoreTotalItems && (selection.isAllSelected || selection.excludedIds.length > 0),
 		includedIds: selection.includedIds,
 		excludedIds: selection.excludedIds,
 		filter,
@@ -104,9 +103,6 @@ const InstancesTable: React.FC<Props> = ({search}) => {
 						to="/operate/decisions/$decisionInstanceId"
 						params={{decisionInstanceId: row.original.decisionEvaluationInstanceKey}}
 						title={t('operate.decisions.instancesTable.viewDecisionInstance', {
-							key: row.original.decisionEvaluationInstanceKey,
-						})}
-						aria-label={t('operate.decisions.instancesTable.viewDecisionInstance', {
 							key: row.original.decisionEvaluationInstanceKey,
 						})}
 					>

@@ -15,6 +15,12 @@ import {getCurrentCopyrightNoticeText} from '#/shared/login/getCurrentCopyrightN
 import {Disclaimer} from '#/shared/login/shadcn.components/Disclaimer';
 import {authenticationStore} from '#/shared/auth/authentication.store';
 
+// Hand-composed DS-primitives markup, kept only for Operate's /_carbon/operate/login route
+// (see its TODO(#64077) comment). Operate can't adopt the packaged DS `LoginScreen`
+// component yet because Operate itself isn't migrated onto the design system —
+// that's tracked separately and is intentionally blocked. Admin and Tasklist use
+// `LoginPage.tsx`, which renders `LoginScreen` directly. Delete this file once
+// Operate's own DS migration lands and its login route can move to `LoginPage.tsx`.
 type FormValues = {
 	username: string;
 	password: string;

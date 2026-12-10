@@ -7,14 +7,7 @@
  */
 
 import {useCallback, useMemo, useSyncExternalStore} from 'react';
-
-const BREAKPOINTS = {
-	sm: {width: '20rem'},
-	md: {width: '42rem'},
-	lg: {width: '66rem'},
-	xlg: {width: '82rem'},
-	max: {width: '99rem'},
-} as const;
+import {breakpoints} from '@carbon/layout';
 
 function useMatchMedia(mediaQuery: string): boolean {
 	const query = useMemo(() => window.matchMedia(mediaQuery), [mediaQuery]);
@@ -29,12 +22,12 @@ function useMatchMedia(mediaQuery: string): boolean {
 	return useSyncExternalStore(subscribe, () => query.matches);
 }
 
-function isWidthBelowBreakpoint(name: keyof typeof BREAKPOINTS): string {
-	return `(max-width: ${BREAKPOINTS[name].width})`;
+function isWidthBelowBreakpoint(name: keyof typeof breakpoints): string {
+	return `(max-width: ${breakpoints[name].width})`;
 }
 
-function isWidthAboveBreakpoint(name: keyof typeof BREAKPOINTS): string {
-	return `(min-width: ${BREAKPOINTS[name].width})`;
+function isWidthAboveBreakpoint(name: keyof typeof breakpoints): string {
+	return `(min-width: ${breakpoints[name].width})`;
 }
 
 export {useMatchMedia, isWidthBelowBreakpoint, isWidthAboveBreakpoint};
