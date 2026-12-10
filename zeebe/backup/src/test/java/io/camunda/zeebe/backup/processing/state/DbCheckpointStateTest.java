@@ -14,8 +14,11 @@ import io.camunda.zeebe.db.AccessMetricsConfiguration;
 import io.camunda.zeebe.db.AccessMetricsConfiguration.Kind;
 import io.camunda.zeebe.db.ConsistencyChecksSettings;
 import io.camunda.zeebe.db.ZeebeDb;
+import io.camunda.zeebe.db.impl.DbLong;
+import io.camunda.zeebe.db.impl.DbString;
 import io.camunda.zeebe.db.impl.rocksdb.RocksDbConfiguration;
 import io.camunda.zeebe.db.impl.rocksdb.ZeebeRocksDbFactory;
+import io.camunda.zeebe.protocol.ZbColumnFamilies;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
@@ -190,5 +193,26 @@ final class DbCheckpointStateTest {
     assertThat(state.getLatestCheckpointPosition()).isEqualTo(10L);
     assertThat(state.getLatestBackupId()).isEqualTo(21L);
     assertThat(state.getLatestBackupPosition()).isEqualTo(28L);
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void shouldPersistLastClearedPositionUnderDedicatedKeyInDefaultColumnFamily() {
+    // when
+    state.updateLastClearedPosition(42L);
+
+    // then - stored under the exact "lastClearedPosition" key in ZbColumnFamilies.DEFAULT
+    final var key = new DbString();
+    key.wrapString("lastClearedPosition");
+    final var value = new DbLong();
+    final var columnFamily =
+        zeebedb.createColumnFamily(ZbColumnFamilies.DEFAULT, zeebedb.createContext(), key, value);
+    final var stored = (DbLong) columnFamily.get(key);
+    assertThat(stored).isNotNull();
+    assertThat(stored.getValue()).isEqualTo(42L);
+
+    // and readable from a fresh DbCheckpointState instance backed by the same DB
+    final var reloaded = new DbCheckpointState(zeebedb, zeebedb.createContext());
+    assertThat(reloaded.getLastClearedPosition()).isEqualTo(42L);
   }
 }

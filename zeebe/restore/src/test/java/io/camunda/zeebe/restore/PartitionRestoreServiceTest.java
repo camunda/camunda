@@ -21,6 +21,8 @@ import io.camunda.zeebe.backup.api.Backup;
 import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
 import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
 import io.camunda.zeebe.backup.management.BackupService;
+import io.camunda.zeebe.backup.upload.FileUploadProgress;
+import io.camunda.zeebe.backup.upload.UploadedPosition;
 import io.camunda.zeebe.dynamic.config.state.PartitionRestore;
 import io.camunda.zeebe.journal.CheckedJournalException.FlushException;
 import io.camunda.zeebe.journal.JournalMetaStore;
@@ -292,6 +294,29 @@ class PartitionRestoreServiceTest {
 
     // then
     assertThat(lastRestoredPosition()).isEqualTo(3);
+  }
+
+  @Test
+  void shouldDeleteStaleUploadProgressFileOnRestore() throws Exception {
+    // given
+    appendRecord(1, "data");
+    appendRecord(2, "data");
+    appendRecord(3, "checkpoint");
+    takeSnapshot(1, 2);
+    takeBackup(1, 3);
+
+    final var staleProgress = FileUploadProgress.open(dataDirectoryToRestore);
+    staleProgress.advance(UploadedPosition.of("old-history", 999, 9999, true));
+    assertThat(dataDirectoryToRestore.resolve(FileUploadProgress.PROGRESS_FILE_NAME))
+        .isRegularFile();
+
+    // when
+    restoreService.restore(restoreUpTo(3, 1L), BackupValidator.none());
+
+    // then
+    assertThat(dataDirectoryToRestore.resolve(FileUploadProgress.PROGRESS_FILE_NAME))
+        .doesNotExist();
+    assertThat(FileUploadProgress.open(dataDirectoryToRestore).current()).isEmpty();
   }
 
   private static PartitionRestore restoreUpTo(

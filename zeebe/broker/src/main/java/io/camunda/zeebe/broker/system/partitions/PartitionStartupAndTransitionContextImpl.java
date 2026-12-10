@@ -17,8 +17,10 @@ import io.camunda.zeebe.backup.api.BackupManager;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.common.BackupCompressor;
 import io.camunda.zeebe.backup.processing.CheckpointRecordsProcessor;
+import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.broker.PartitionListener;
 import io.camunda.zeebe.broker.PartitionRaftListener;
+import io.camunda.zeebe.broker.backup.upload.UploadProgressDistributionService;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.broker.exporter.repo.ExporterDescriptor;
 import io.camunda.zeebe.broker.exporter.repo.ExporterRepository;
@@ -62,6 +64,7 @@ import io.opentelemetry.api.OpenTelemetry;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 /**
@@ -116,6 +119,8 @@ public class PartitionStartupAndTransitionContextImpl
   private final TopologyManager topologyManager;
   private BackupStore backupStore;
   private BackupCompressor backupCompressor;
+  private UploadProgress uploadProgress = UploadProgress.empty();
+  private UploadProgressDistributionService uploadProgressDistributionService;
   private AdminApiRequestHandler adminApiService;
   private PartitionAdminAccess adminAccess;
   private ControllableStreamClock clock;
@@ -413,6 +418,26 @@ public class PartitionStartupAndTransitionContextImpl
   @Override
   public void setBackupCompressor(final BackupCompressor backupCompressor) {
     this.backupCompressor = backupCompressor;
+  }
+
+  @Override
+  public UploadProgress getUploadProgress() {
+    return uploadProgress;
+  }
+
+  public void setUploadProgress(final UploadProgress uploadProgress) {
+    this.uploadProgress = Objects.requireNonNull(uploadProgress, "uploadProgress");
+  }
+
+  @Override
+  public UploadProgressDistributionService getUploadProgressDistributionService() {
+    return uploadProgressDistributionService;
+  }
+
+  @Override
+  public void setUploadProgressDistributionService(
+      final UploadProgressDistributionService uploadProgressDistributionService) {
+    this.uploadProgressDistributionService = uploadProgressDistributionService;
   }
 
   @Override
