@@ -6,49 +6,32 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {useEffect, useRef} from 'react';
+import {useEffect, useId} from 'react';
 import {useVariableHistoryContext} from './useVariableHistoryContext';
 
 function useVariableHistoryElementPreview(elementId: string) {
-	const {setPreviewElementId} = useVariableHistoryContext();
-	const hoveredElementIdRef = useRef<string | null>(null);
-	const focusedElementIdRef = useRef<string | null>(null);
+	const {setPreviewHover, setPreviewFocus} = useVariableHistoryContext();
+	const ownerId = useId();
 
 	useEffect(
 		() => () => {
-			if (hoveredElementIdRef.current === elementId) {
-				hoveredElementIdRef.current = null;
-			}
-			if (focusedElementIdRef.current === elementId) {
-				focusedElementIdRef.current = null;
-			}
-			setPreviewElementId(focusedElementIdRef.current ?? hoveredElementIdRef.current);
+			setPreviewHover(ownerId, null);
+			setPreviewFocus(ownerId, null);
 		},
-		[elementId, setPreviewElementId],
+		[ownerId, setPreviewFocus, setPreviewHover],
 	);
 
-	const syncPreview = () => {
-		setPreviewElementId(focusedElementIdRef.current ?? hoveredElementIdRef.current);
-	};
 	const showOnHover = () => {
-		hoveredElementIdRef.current = elementId;
-		syncPreview();
+		setPreviewHover(ownerId, elementId);
 	};
 	const hideOnHover = () => {
-		if (hoveredElementIdRef.current === elementId) {
-			hoveredElementIdRef.current = null;
-		}
-		syncPreview();
+		setPreviewHover(ownerId, null);
 	};
 	const showOnFocus = () => {
-		focusedElementIdRef.current = elementId;
-		syncPreview();
+		setPreviewFocus(ownerId, elementId);
 	};
 	const hideOnFocus = () => {
-		if (focusedElementIdRef.current === elementId) {
-			focusedElementIdRef.current = null;
-		}
-		syncPreview();
+		setPreviewFocus(ownerId, null);
 	};
 
 	return {

@@ -9,12 +9,27 @@
 import {createContext} from 'react';
 import type {ProcessInstanceSelection} from './processInstanceSearch';
 
+type VariableListScope = {
+	scopeKey: string | null;
+	isPlaceholder: boolean;
+	hasNoContent: boolean;
+	hasMultipleInstances: boolean;
+	canQuery: boolean;
+};
+
+type VariableHistoryOrigin = {
+	variableKey: string;
+	selection: ProcessInstanceSelection;
+	scope: VariableListScope;
+};
+
 type VariableHistoryContextValue = {
 	returnFocusToRef: React.RefObject<string | null>;
-	originSelection: {variableKey: string; selection: ProcessInstanceSelection} | null;
-	setOriginSelection: (originSelection: {variableKey: string; selection: ProcessInstanceSelection} | null) => void;
+	origin: VariableHistoryOrigin | null;
+	setOrigin: (origin: VariableHistoryOrigin | null) => void;
 	previewElementId: string | null;
-	setPreviewElementId: (elementId: string | null) => void;
+	setPreviewHover: (ownerId: string, elementId: string | null) => void;
+	setPreviewFocus: (ownerId: string, elementId: string | null) => void;
 	expandedRows: {variableKey: string; rowKeys: string[]} | null;
 	setExpandedRows: (expandedRows: {variableKey: string; rowKeys: string[]} | null) => void;
 	scrollPositionRef: React.RefObject<{variableKey: string; listKey: string; scrollTop: number} | null>;
@@ -23,3 +38,4 @@ type VariableHistoryContextValue = {
 const VariableHistoryContext = createContext<VariableHistoryContextValue | null>(null);
 
 export {VariableHistoryContext};
+export type {VariableHistoryOrigin};

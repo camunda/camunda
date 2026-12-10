@@ -21,12 +21,13 @@ import {variableHistoryQuery, variableScopeElementInstanceQuery} from './variabl
 import {useVariableHistoryContext} from './useVariableHistoryContext';
 
 function useVariableHistory(variableKey: string) {
-	const {setExpandedRows, scrollPositionRef, returnFocusToRef, originSelection} = useVariableHistoryContext();
+	const {setExpandedRows, scrollPositionRef, returnFocusToRef, origin} = useVariableHistoryContext();
 	const {t} = useTranslation();
 	const navigate = useNavigate();
 	const {processInstanceId, processInstance, search} = useProcessInstancePage();
 	const {variableHistoryElementId, variableHistoryElementInstanceKey, elementId: selectedElementId} = search;
 	const selectedElementInstanceKey = search.elementInstanceKey;
+	const hasElementFilter = variableHistoryElementId !== undefined || variableHistoryElementInstanceKey !== undefined;
 	const elementFilter =
 		variableHistoryElementInstanceKey !== undefined
 			? {elementInstanceKey: variableHistoryElementInstanceKey}
@@ -136,6 +137,7 @@ function useVariableHistory(variableKey: string) {
 			});
 		},
 		items,
+		hasElementFilter,
 		filterLabel,
 		selectionLabel:
 			selectedElementId === undefined || isSelectionFiltered ? null : resolveElementName(selectedElementId),
@@ -188,7 +190,7 @@ function useVariableHistory(variableKey: string) {
 		back: () => {
 			setExpandedRows(null);
 			scrollPositionRef.current = null;
-			const origin = originSelection?.variableKey === variableKey ? originSelection.selection : {};
+			const originSelection = origin?.variableKey === variableKey ? origin.selection : {};
 			returnFocusToRef.current = variableKey;
 			void navigate({
 				to: '.',
@@ -198,7 +200,7 @@ function useVariableHistory(variableKey: string) {
 					variableHistorySort: undefined,
 					variableHistoryElementId: undefined,
 					variableHistoryElementInstanceKey: undefined,
-					...origin,
+					...originSelection,
 				}),
 			});
 		},

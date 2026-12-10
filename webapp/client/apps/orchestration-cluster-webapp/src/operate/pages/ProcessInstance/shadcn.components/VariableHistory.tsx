@@ -138,7 +138,7 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 							order={history.order}
 							nextPageCursor={history.nextPageCursor}
 							isPlaceholderData={history.isPlaceholderData}
-							hasElementFilter={history.filterLabel !== null}
+							hasElementFilter={history.hasElementFilter}
 							sortLabel={history.sortLabel}
 							isLoading={history.isLoading}
 							hasNextPage={history.hasNextPage}

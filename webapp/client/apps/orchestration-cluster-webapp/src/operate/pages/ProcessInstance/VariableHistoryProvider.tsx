@@ -6,9 +6,8 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {useMemo, useRef, useState} from 'react';
-import {VariableHistoryContext} from './VariableHistoryContext';
-import type {ProcessInstanceSelection} from './processInstanceSearch';
+import {useCallback, useMemo, useRef, useState} from 'react';
+import {VariableHistoryContext, type VariableHistoryOrigin} from './VariableHistoryContext';
 
 type Props = {
 	children: React.ReactNode;
@@ -16,25 +15,54 @@ type Props = {
 
 const VariableHistoryProvider: React.FC<Props> = ({children}) => {
 	const returnFocusToRef = useRef<string | null>(null);
-	const [originSelection, setOriginSelection] = useState<{
-		variableKey: string;
-		selection: ProcessInstanceSelection;
-	} | null>(null);
+	const [origin, setOrigin] = useState<VariableHistoryOrigin | null>(null);
 	const [previewElementId, setPreviewElementId] = useState<string | null>(null);
+	const hoverPreviewRef = useRef<{ownerId: string; elementId: string} | null>(null);
+	const focusPreviewRef = useRef<{ownerId: string; elementId: string} | null>(null);
 	const [expandedRows, setExpandedRows] = useState<{variableKey: string; rowKeys: string[]} | null>(null);
 	const scrollPositionRef = useRef<{variableKey: string; listKey: string; scrollTop: number} | null>(null);
+	const syncPreview = useCallback(() => {
+		setPreviewElementId(focusPreviewRef.current?.elementId ?? hoverPreviewRef.current?.elementId ?? null);
+	}, []);
+	const setPreviewHover = useCallback(
+		(ownerId: string, elementId: string | null) => {
+			if (elementId === null) {
+				if (hoverPreviewRef.current?.ownerId === ownerId) {
+					hoverPreviewRef.current = null;
+				}
+			} else {
+				hoverPreviewRef.current = {ownerId, elementId};
+			}
+			syncPreview();
+		},
+		[syncPreview],
+	);
+	const setPreviewFocus = useCallback(
+		(ownerId: string, elementId: string | null) => {
+			if (elementId === null) {
+				if (focusPreviewRef.current?.ownerId === ownerId) {
+					focusPreviewRef.current = null;
+				}
+			} else {
+				focusPreviewRef.current = {ownerId, elementId};
+			}
+			syncPreview();
+		},
+		[syncPreview],
+	);
 	const value = useMemo(
 		() => ({
 			returnFocusToRef,
-			originSelection,
-			setOriginSelection,
+			origin,
+			setOrigin,
 			previewElementId,
-			setPreviewElementId,
+			setPreviewHover,
+			setPreviewFocus,
 			expandedRows,
 			setExpandedRows,
 			scrollPositionRef,
 		}),
-		[originSelection, previewElementId, expandedRows],
+		[origin, previewElementId, setPreviewFocus, setPreviewHover, expandedRows],
 	);
 
 	return <VariableHistoryContext value={value}>{children}</VariableHistoryContext>;

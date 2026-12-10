@@ -63,9 +63,19 @@ const updated: VariableHistoryItem = {
 	value: '"paid…',
 	isTruncated: true,
 };
-const approveUpdate: VariableHistoryItem = {
+const firstReviewUpdate: VariableHistoryItem = {
 	...updated,
 	variableHistoryItemKey: '43',
+	timestamp: '2026-01-15T12:00:00Z',
+	elementId: 'review-task',
+	elementInstanceKey: '2251799813685392',
+	value: '"created"',
+	isTruncated: false,
+};
+const approveUpdate: VariableHistoryItem = {
+	...updated,
+	variableHistoryItemKey: '44',
+	timestamp: '2026-01-15T13:00:00Z',
 	elementId: 'approve-task',
 	elementInstanceKey: '2251799813685397',
 	value: '"approved"',
@@ -73,7 +83,8 @@ const approveUpdate: VariableHistoryItem = {
 };
 const reviewUpdate: VariableHistoryItem = {
 	...updated,
-	variableHistoryItemKey: '44',
+	variableHistoryItemKey: '45',
+	timestamp: '2026-01-15T14:00:00Z',
 	elementId: 'review-task',
 	elementInstanceKey: '2251799813685392',
 	value: '"reviewed"',
@@ -270,34 +281,121 @@ for (const [view, documentsRole, selectedAttribute] of [
 			'should resolve previous value from unfiltered history when viewing an element-filtered list',
 			async ({network, openVariables, page}) => {
 				await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-				const filteredByReview = mockQueryVariableHistoryEndpoint({
-					successResponse: HttpResponse.json(
-						createPaginatedResponse({
-							items: [reviewUpdate],
-							page: {totalItems: 1, startCursor: null, endCursor: null, hasMoreTotalItems: false},
-						}),
-					),
-					once: true,
+				const filteredVariable = createVariable({
+					variableKey: '9011',
+					name: 'order-filtered',
+					value: '"paid"',
+					scopeKey: PROCESS_INSTANCE_ID,
+					processInstanceKey: PROCESS_INSTANCE_ID,
 				});
-				const predecessorLookup = mockQueryVariableHistoryEndpoint({
-					successResponse: HttpResponse.json(
-						createPaginatedResponse({
-							items: [approveUpdate],
-							page: {totalItems: 1, startCursor: null, endCursor: null, hasMoreTotalItems: false},
-						}),
-					),
-				});
-				network.use(predecessorLookup);
-				network.use(filteredByReview);
+				const filteredFirstReviewUpdate = {
+					...firstReviewUpdate,
+					variableHistoryItemKey: '143',
+					variableKey: filteredVariable.variableKey,
+					name: filteredVariable.name,
+				};
+				const filteredApproveUpdate = {
+					...approveUpdate,
+					variableHistoryItemKey: '144',
+					variableKey: filteredVariable.variableKey,
+					name: filteredVariable.name,
+				};
+				const filteredReviewUpdate = {
+					...reviewUpdate,
+					variableHistoryItemKey: '145',
+					variableKey: filteredVariable.variableKey,
+					name: filteredVariable.name,
+				};
+				network.use(
+					mockQueryVariablesEndpoint({
+						successResponse: HttpResponse.json(createPaginatedResponse({items: [filteredVariable]})),
+					}),
+					mockGetVariableEndpoint({successResponse: HttpResponse.json(filteredVariable)}),
+					http.post('*/v2/variables/history/search', async ({request}) => {
+						const payload = (await request.json()) as {
+							filter?: {
+								variableKey?: string;
+								elementId?: string;
+								variableHistoryItemKey?: string;
+							};
+							page?: {after?: string; limit?: number};
+						};
+						if (
+							payload.filter?.variableKey === filteredVariable.variableKey &&
+							payload.filter?.elementId === 'review-task' &&
+							payload.filter?.variableHistoryItemKey === undefined
+						) {
+							return HttpResponse.json(
+								createPaginatedResponse({
+									items: [filteredReviewUpdate, filteredFirstReviewUpdate],
+									page: {
+										totalItems: 2,
+										startCursor: null,
+										endCursor: 'cursor-filtered-review',
+										hasMoreTotalItems: false,
+									},
+								}),
+							);
+						}
+						if (
+							payload.filter?.variableKey === filteredVariable.variableKey &&
+							payload.filter?.variableHistoryItemKey === filteredReviewUpdate.variableHistoryItemKey &&
+							(payload.page?.after === undefined || payload.page.after === null) &&
+							payload.page?.limit === 1
+						) {
+							return HttpResponse.json(
+								createPaginatedResponse({
+									items: [filteredReviewUpdate],
+									page: {
+										totalItems: 1,
+										startCursor: null,
+										endCursor: 'cursor-anchor-review-45',
+										hasMoreTotalItems: false,
+									},
+								}),
+							);
+						}
+						if (
+							payload.filter?.variableKey === filteredVariable.variableKey &&
+							payload.filter?.elementId === undefined &&
+							payload.filter?.variableHistoryItemKey === undefined &&
+							payload.page?.after === 'cursor-anchor-review-45' &&
+							payload.page?.limit === 1
+						) {
+							return HttpResponse.json(
+								createPaginatedResponse({
+									items: [filteredApproveUpdate],
+									page: {
+										totalItems: 1,
+										startCursor: null,
+										endCursor: 'cursor-predecessor-44',
+										hasMoreTotalItems: false,
+									},
+								}),
+							);
+						}
+						return HttpResponse.json({message: 'Unexpected variable history payload'}, {status: 500});
+					}),
+				);
 				await openVariables(
-					`?enableVariableHistory=true&variableHistory=${variable.variableKey}&variableHistoryElementId=review-task`,
+					`?enableVariableHistory=true&variableHistory=${filteredVariable.variableKey}&variableHistoryElementId=review-task`,
 				);
 
 				const table = page.getByRole('table', {name: 'Changes of order'});
-				await table.getByRole('button', {name: 'Expand change'}).click();
+				await expect(page.getByRole('button', {name: 'Remove filter: review-task'})).toBeVisible();
+				while ((await table.getByRole('button', {name: 'Collapse change'}).count()) > 0) {
+					await table.getByRole('button', {name: 'Collapse change'}).first().click();
+				}
+				await table
+					.getByRole('row')
+					.filter({hasText: filteredReviewUpdate.value})
+					.first()
+					.getByRole('button', {name: 'Expand change'})
+					.click();
 				const detailsRow = table.getByRole('row').filter({hasText: 'Previous value'}).first();
-				await expect(detailsRow).toContainText(approveUpdate.value);
-				await expect(detailsRow).toContainText(reviewUpdate.value);
+				await expect(detailsRow).toContainText(filteredApproveUpdate.value);
+				await expect(detailsRow).toContainText(filteredReviewUpdate.value);
+				await expect(detailsRow).not.toContainText(filteredFirstReviewUpdate.value);
 				await expect(detailsRow.getByText('Not recorded')).toHaveCount(0);
 			},
 		);
