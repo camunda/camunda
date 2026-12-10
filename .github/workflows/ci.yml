@@ -1515,6 +1515,7 @@ jobs:
           fi
       - uses: ./.github/actions/setup-build
         with:
+          artifactory-publish: true
           maven-cache-key-modifier: snapshots
           vault-address: ${{ secrets.VAULT_ADDR }}
           vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
