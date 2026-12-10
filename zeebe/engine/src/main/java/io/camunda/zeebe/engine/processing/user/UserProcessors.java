@@ -9,6 +9,7 @@ package io.camunda.zeebe.engine.processing.user;
 
 import io.camunda.zeebe.engine.processing.distribution.CommandDistributionBehavior;
 import io.camunda.zeebe.engine.processing.identity.PermissionsBehavior;
+import io.camunda.zeebe.engine.processing.policy.PolicyUpdateBehavior;
 import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessors;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
 import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
@@ -23,23 +24,39 @@ public class UserProcessors {
       final MutableProcessingState processingState,
       final Writers writers,
       final CommandDistributionBehavior distributionBehavior,
-      final PermissionsBehavior permissionsBehavior) {
+      final PermissionsBehavior permissionsBehavior,
+      final PolicyUpdateBehavior policyUpdateBehavior) {
     typedRecordProcessors
         .onCommand(
             ValueType.USER,
             UserIntent.CREATE,
             new UserCreateProcessor(
-                keyGenerator, processingState, writers, distributionBehavior, permissionsBehavior))
+                keyGenerator,
+                processingState,
+                writers,
+                distributionBehavior,
+                permissionsBehavior,
+                policyUpdateBehavior))
         .onCommand(
             ValueType.USER,
             UserIntent.UPDATE,
             new UserUpdateProcessor(
-                keyGenerator, processingState, writers, distributionBehavior, permissionsBehavior))
+                keyGenerator,
+                processingState,
+                writers,
+                distributionBehavior,
+                permissionsBehavior,
+                policyUpdateBehavior))
         .onCommand(
             ValueType.USER,
             UserIntent.DELETE,
             new UserDeleteProcessor(
-                keyGenerator, processingState, writers, distributionBehavior, permissionsBehavior))
+                keyGenerator,
+                processingState,
+                writers,
+                distributionBehavior,
+                permissionsBehavior,
+                policyUpdateBehavior))
         .onCommand(
             ValueType.USER,
             UserIntent.CREATE_INITIAL_ADMIN,

@@ -48,8 +48,8 @@ the root applies to every physical tenant that does not set its own, so set it a
 with one hub-managed physical tenant. `camunda.hub.base-url` says where Hub is, for the
 whole cluster, and `camunda.hub.fanout.poll-wait` and `camunda.hub.fanout.backoff` set how the
 cluster polls the feed of Hub. While the flag is `true`, identity setup creates nothing, and the
-engine rejects every tenant, role, group, mapping rule and authorization command that is not part of
-a policy update, such as one sent through the identity APIs. The flag
+engine rejects every tenant, role, group, mapping rule, authorization and user command that is not
+part of a policy update, such as one sent through the identity APIs. The flag
 may change on a restart: turning it off keeps the identity data the physical tenant has, and
 identity setup runs again; turning it on may conflict with local identity data. This is acceptable
 only during development.

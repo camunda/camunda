@@ -9,6 +9,7 @@ package io.camunda.zeebe.engine.processing.user;
 
 import io.camunda.zeebe.engine.processing.distribution.CommandDistributionBehavior;
 import io.camunda.zeebe.engine.processing.identity.PermissionsBehavior;
+import io.camunda.zeebe.engine.processing.policy.PolicyUpdateBehavior;
 import io.camunda.zeebe.engine.processing.streamprocessor.DistributedTypedRecordProcessor;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedRejectionWriter;
@@ -34,13 +35,15 @@ public class UserUpdateProcessor implements DistributedTypedRecordProcessor<User
   private final TypedResponseWriter responseWriter;
   private final CommandDistributionBehavior distributionBehavior;
   private final PermissionsBehavior permissionsBehavior;
+  private final PolicyUpdateBehavior policyUpdateBehavior;
 
   public UserUpdateProcessor(
       final KeyGenerator keyGenerator,
       final ProcessingState state,
       final Writers writers,
       final CommandDistributionBehavior distributionBehavior,
-      final PermissionsBehavior permissionsBehavior) {
+      final PermissionsBehavior permissionsBehavior,
+      final PolicyUpdateBehavior policyUpdateBehavior) {
     this.keyGenerator = keyGenerator;
     userState = state.getUserState();
     stateWriter = writers.state();
@@ -48,10 +51,19 @@ public class UserUpdateProcessor implements DistributedTypedRecordProcessor<User
     responseWriter = writers.response();
     this.distributionBehavior = distributionBehavior;
     this.permissionsBehavior = permissionsBehavior;
+    this.policyUpdateBehavior = policyUpdateBehavior;
   }
 
   @Override
   public void processNewCommand(final TypedRecord<UserRecord> command) {
+    final var notFromHub = policyUpdateBehavior.checkWrittenByHub(command);
+    if (notFromHub.isPresent()) {
+      final var rejection = notFromHub.get();
+      rejectionWriter.appendRejection(command, rejection.type(), rejection.reason());
+      responseWriter.writeRejectedResponseOnCommand(command, rejection.type(), rejection.reason());
+      return;
+    }
+
     final var record = command.getValue();
     final String username = record.getUsername();
     final var persistedUserOptional = userState.getUser(username);

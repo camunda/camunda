@@ -9,6 +9,7 @@ package io.camunda.zeebe.engine.processing.user;
 
 import io.camunda.zeebe.engine.processing.distribution.CommandDistributionBehavior;
 import io.camunda.zeebe.engine.processing.identity.PermissionsBehavior;
+import io.camunda.zeebe.engine.processing.policy.PolicyUpdateBehavior;
 import io.camunda.zeebe.engine.processing.streamprocessor.DistributedTypedRecordProcessor;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedRejectionWriter;
@@ -55,6 +56,7 @@ public class UserDeleteProcessor implements DistributedTypedRecordProcessor<User
   private final TypedResponseWriter responseWriter;
   private final CommandDistributionBehavior distributionBehavior;
   private final PermissionsBehavior permissionsBehavior;
+  private final PolicyUpdateBehavior policyUpdateBehavior;
   private final TenantState tenantState;
   private final MembershipState membershipState;
   private final RoleState roleState;
@@ -65,7 +67,8 @@ public class UserDeleteProcessor implements DistributedTypedRecordProcessor<User
       final ProcessingState state,
       final Writers writers,
       final CommandDistributionBehavior distributionBehavior,
-      final PermissionsBehavior permissionsBehavior) {
+      final PermissionsBehavior permissionsBehavior,
+      final PolicyUpdateBehavior policyUpdateBehavior) {
     this.keyGenerator = keyGenerator;
     userState = state.getUserState();
     tenantState = state.getTenantState();
@@ -78,10 +81,19 @@ public class UserDeleteProcessor implements DistributedTypedRecordProcessor<User
     responseWriter = writers.response();
     this.distributionBehavior = distributionBehavior;
     this.permissionsBehavior = permissionsBehavior;
+    this.policyUpdateBehavior = policyUpdateBehavior;
   }
 
   @Override
   public void processNewCommand(final TypedRecord<UserRecord> command) {
+    final var notFromHub = policyUpdateBehavior.checkWrittenByHub(command);
+    if (notFromHub.isPresent()) {
+      final var rejection = notFromHub.get();
+      rejectionWriter.appendRejection(command, rejection.type(), rejection.reason());
+      responseWriter.writeRejectedResponseOnCommand(command, rejection.type(), rejection.reason());
+      return;
+    }
+
     final var record = command.getValue();
     final String username = record.getUsername();
     final var persistedUser = userState.getUser(username);
