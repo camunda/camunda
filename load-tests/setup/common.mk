@@ -376,13 +376,22 @@ check-deadline:
 # secrets on a non-existent namespace (instead of "not found"), which stop Helm
 # prematurely with an error instead of proceeding with the creation of a new
 # namespace.
-# The chart sets the namespace labels (for example the TTL deadline). Thus, render the chart
-# first: if the render fails, no namespace without labels stays behind.
+# The namespace gets the labels of the chart at creation (see templates/namespace.yaml). If the
+# install fails later, the TTL cleanup and the delete workflow still find the namespace.
 .PHONY: create-namespace
-create-namespace: validate-load-test-setup
+create-namespace:
 	@echo "Making sure the namespace $(namespace) exists..."
 	@# Sleep a bit to let Kubernetes finish the creation of the namespace and make it fully consistent for read and write operations.
-	kubectl get namespace "$(namespace)" > /dev/null 2>&1 || (kubectl create namespace "$(namespace)" && sleep 1)
+	author=$$(awk -F'"' '/^[[:space:]]*author:/ {print $$2; exit}' load-test-setup-values.yaml); \
+	deadline_date=$$(awk -F'"' '/^[[:space:]]*deadlineDate:/ {print $$2; exit}' load-test-setup-values.yaml); \
+	kubectl get namespace "$(namespace)" > /dev/null 2>&1 || ( \
+		kubectl create namespace "$(namespace)" --dry-run=client -o yaml \
+		| kubectl label --local -f - -o yaml \
+			camunda.io/purpose=load-test \
+			"camunda.io/created-by=$$author" \
+			"deadline-date=$$deadline_date" \
+		| kubectl create -f - \
+		&& sleep 1)
 
 ifneq ($(install_storage_target),)
 # Install secondary storage based on configuration
@@ -548,14 +557,6 @@ template-stable:
 		$(_scenario_platform_flags) \
 		$(additional_platform_configuration) \
 		--output-dir $(template_output_dir)
-
-# Renders the load-test-setup chart without output, to find errors before anything is installed.
-.PHONY: validate-load-test-setup
-validate-load-test-setup:
-	helm template load-test-setup $(helm_chart_load_test_setup) \
-		--namespace $(namespace) \
-		$(load_test_setup_flags) \
-		> /dev/null
 
 .PHONY: template-load-test-setup
 template-load-test-setup:

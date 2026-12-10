@@ -379,16 +379,15 @@ func TestInstallLoadTestSetupKeepsMakefileFlagsWhenAdditionalConfigurationIsProv
 	}
 }
 
-// TestShouldRenderLoadTestSetupBeforeCreatingTheNamespace checks that a render failure stops the
-// install before the namespace exists. The chart sets the namespace labels, for example the TTL
-// deadline. A namespace without these labels stays behind if the render fails after its creation.
-func TestShouldRenderLoadTestSetupBeforeCreatingTheNamespace(t *testing.T) {
+// TestShouldLabelTheNamespaceAtCreation checks that the namespace gets the labels of the chart
+// before the install. If the install fails, the TTL cleanup and the delete workflow still find it.
+func TestShouldLabelTheNamespaceAtCreation(t *testing.T) {
 	for _, version := range versions {
 		t.Run(version, func(t *testing.T) {
 			t.Parallel()
 
 			// given
-			ns := Scaffold(t, version, "c8-golden-validate-first-"+version, "elasticsearch", "false")
+			ns := Scaffold(t, version, "c8-golden-namespace-labels-"+version, "elasticsearch", "false")
 			defer ns.Cleanup()
 
 			// when
@@ -399,13 +398,13 @@ func TestShouldRenderLoadTestSetupBeforeCreatingTheNamespace(t *testing.T) {
 
 			// then
 			commands := string(out)
-			render := strings.Index(commands, "helm template load-test-setup")
-			createNamespace := strings.Index(commands, "kubectl create namespace")
 			install := strings.Index(commands, "helm upgrade load-test-setup")
-			require.NotEqual(t, -1, render, "expected a render step:\n%s", commands)
-			require.NotEqual(t, -1, createNamespace, "expected a namespace step:\n%s", commands)
-			require.Less(t, render, createNamespace)
-			require.Less(t, createNamespace, install)
+			require.NotEqual(t, -1, install, "expected an install step:\n%s", commands)
+			createNamespace := commands[:install]
+			require.Contains(t, createNamespace, "kubectl create namespace")
+			require.Contains(t, createNamespace, "camunda.io/purpose=load-test")
+			require.Contains(t, createNamespace, `"camunda.io/created-by=$author"`)
+			require.Contains(t, createNamespace, `"deadline-date=$deadline_date"`)
 		})
 	}
 }
