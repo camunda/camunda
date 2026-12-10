@@ -37,6 +37,7 @@ import io.camunda.zeebe.backup.common.BackupMetadata.RangeEntry;
 import io.camunda.zeebe.backup.common.BackupStatusImpl;
 import io.camunda.zeebe.backup.segment.BackupSegmentEntry;
 import io.camunda.zeebe.backup.segment.BackupSegmentKey;
+import io.camunda.zeebe.backup.segment.BackupSegmentLevel;
 import io.camunda.zeebe.backup.segment.BackupSegmentWriter;
 import io.camunda.zeebe.backup.segment.HistoryManifest;
 import io.camunda.zeebe.backup.segment.LogId;
@@ -56,6 +57,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -70,6 +72,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.LongStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -216,11 +219,82 @@ final class RestoreValidatorUploadedLogTailTest {
   }
 
   @Test
-  void shouldRestoreToAMarkerWhenTheUploadedLogStartsRightAfterTheBackupsCheckpoint()
+  void shouldRestoreToAMarkerWhenTheUploadedLogHoldsEveryEntryFromTheBackupsCheckpoint()
       throws IOException {
-    // given - the log was uploaded from the record after the backup's checkpoint on
+    // given - the log was uploaded from the backup's checkpoint at index 100 on, and a
+    // configuration entry without records follows it at index 101
     stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), streamingBackup(1));
-    uploadLog(1, HISTORY_ID, BACKUP_POSITION + 1, BACKUP_POSITION + 20);
+    final var checkpointAndConfiguration = new ArrayList<BackupSegmentEntry>();
+    checkpointAndConfiguration.addAll(records(BACKUP_POSITION, BACKUP_POSITION, BACKUP_POSITION));
+    checkpointAndConfiguration.add(configurationEntry(BACKUP_POSITION + 1));
+    uploadEntries(1, HISTORY_ID, BackupSegmentLevel.BROKER, checkpointAndConfiguration);
+    uploadEntries(
+        1,
+        HISTORY_ID,
+        BackupSegmentLevel.BROKER,
+        records(BACKUP_POSITION + 2, BACKUP_POSITION + 1, MARKER_POSITION));
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when
+    final var result = validator.validate(timeRangeRequest());
+
+    // then
+    assertRestoredToMarker(result, 1);
+  }
+
+  @Test
+  void shouldNotRestoreToAMarkerWhenTheEntryWithoutRecordsAfterTheCheckpointIsMissing()
+      throws IOException {
+    // given - the record after the backup's checkpoint at index 100 is at index 102, but no object
+    // holds the checkpoint or the configuration entry at index 101 between them
+    stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    uploadEntries(
+        1,
+        HISTORY_ID,
+        BackupSegmentLevel.BROKER,
+        records(BACKUP_POSITION + 2, BACKUP_POSITION + 1, MARKER_POSITION));
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when
+    final var result = validator.validate(timeRangeRequest());
+
+    // then - streaming would only miss entry 101 after the restore wiped the partition
+    assertRestoredTo(result, 1, BACKUP_POSITION);
+  }
+
+  @Test
+  void shouldReportACorruptObjectBetweenTheCheckpointAndTheMarkerAsInconsistent()
+      throws IOException {
+    // given - the latest object is valid, but the one before it is corrupt and nothing replaces it
+    stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    uploadLog(1, HISTORY_ID, 1, BACKUP_POSITION);
+    corruptFooter(uploadLog(1, HISTORY_ID, BACKUP_POSITION + 1, BACKUP_POSITION + 20));
+    uploadLog(1, HISTORY_ID, BACKUP_POSITION + 21, MARKER_POSITION);
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when
+    final var result = validator.validate(timeRangeRequest());
+
+    // then - the corrupt object may hold the entries, so it must not pass for a gap
+    assertThat(result.isLeft()).isTrue();
+    assertThat(result.getLeft())
+        .isInstanceOfSatisfying(
+            RestoreFailure.class,
+            failure -> assertThat(failure.reason()).isEqualTo(Reason.BACKUPS_INCONSISTENT))
+        .hasStackTraceContaining("ignored an invalid segment");
+  }
+
+  @Test
+  void shouldRestoreToAMarkerPastACorruptObjectThatARollupReplaces() throws IOException {
+    // given - a valid rollup holds the entries of the corrupt object
+    stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    uploadLog(1, HISTORY_ID, 1, BACKUP_POSITION);
+    corruptFooter(uploadLog(1, HISTORY_ID, BACKUP_POSITION + 1, BACKUP_POSITION + 20));
+    uploadEntries(
+        1,
+        HISTORY_ID,
+        BackupSegmentLevel.ROLLUP,
+        records(BACKUP_POSITION + 1, BACKUP_POSITION + 1, BACKUP_POSITION + 20));
     uploadLog(1, HISTORY_ID, BACKUP_POSITION + 21, MARKER_POSITION);
     final var validator = new RestoreValidator(1, backupStore, null);
 
@@ -528,10 +602,7 @@ final class RestoreValidatorUploadedLogTailTest {
   void shouldReportACorruptUploadedLogAsInconsistent() throws IOException {
     // given
     stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), streamingBackup(1));
-    final var key = uploadLog(1, HISTORY_ID, MARKER_POSITION);
-    final var corrupt = objectStore.get(key).orElseThrow();
-    corrupt[corrupt.length - 60] ^= 0x01;
-    objectStore.put(key, corrupt);
+    corruptFooter(uploadLog(1, HISTORY_ID, MARKER_POSITION));
     final var validator = new RestoreValidator(1, backupStore, null);
 
     // when
@@ -991,22 +1062,64 @@ final class RestoreValidatorUploadedLogTailTest {
       final long firstPosition,
       final long lastPosition)
       throws IOException {
+    return uploadEntries(
+        partitionId,
+        historyId,
+        BackupSegmentLevel.BROKER,
+        records(firstPosition, firstPosition, lastPosition));
+  }
+
+  /** Uploads the given entries as one segment of the given level, and returns its key. */
+  private String uploadEntries(
+      final int partitionId,
+      final UUID historyId,
+      final BackupSegmentLevel level,
+      final List<BackupSegmentEntry> entries)
+      throws IOException {
     final var logId = new LogId(CLUSTER_ID, TENANT_ID, partitionId);
     objectStore.put(
         logId.historyManifestKey(historyId),
         HistoryManifest.root(historyId, partitionId, BACKUP_TIME).toJson());
     final var out = new ByteArrayOutputStream();
-    try (final var writer = BackupSegmentWriter.open(out, logId, historyId)) {
-      for (long position = firstPosition; position <= lastPosition; position++) {
-        writer.append(
-            BackupSegmentEntry.create(
-                position, position, TestRaftEntries.applicationEntry(position, 1)));
+    try (final var writer =
+        BackupSegmentWriter.open(
+            out, logId, historyId, BackupSegmentWriter.Options.DEFAULT.withLevel(level))) {
+      for (final var entry : entries) {
+        writer.append(entry);
       }
       writer.finish();
     }
-    final var key = BackupSegmentKey.random(logId, historyId, lastPosition).key();
+    final var key = BackupSegmentKey.random(logId, historyId, entries.getLast().index()).key();
     objectStore.put(key, out.toByteArray());
     return key;
+  }
+
+  /**
+   * Entries holding one record each, from index {@code firstIndex} and position {@code
+   * firstPosition} up to position {@code lastPosition}.
+   */
+  private static List<BackupSegmentEntry> records(
+      final long firstIndex, final long firstPosition, final long lastPosition) {
+    return LongStream.rangeClosed(firstPosition, lastPosition)
+        .mapToObj(
+            position ->
+                BackupSegmentEntry.create(
+                    firstIndex + position - firstPosition,
+                    position,
+                    TestRaftEntries.applicationEntry(position, 1)))
+        .toList();
+  }
+
+  /** A configuration entry at {@code index}, which holds no records. */
+  private static BackupSegmentEntry configurationEntry(final long index) {
+    return BackupSegmentEntry.create(index, -1, TestRaftEntries.configurationEntry());
+  }
+
+  /** Flips a bit of the object's footer, so reading it fails. */
+  private void corruptFooter(final String key) {
+    final var corrupt = objectStore.get(key).orElseThrow();
+    corrupt[corrupt.length - 60] ^= 0x01;
+    objectStore.put(key, corrupt);
   }
 
   private static byte[] serialize(final BackupMetadata metadata) {
