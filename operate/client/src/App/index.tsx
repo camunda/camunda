@@ -7,13 +7,11 @@
  */
 
 import {
-  Navigate,
   Outlet,
   Route,
   RouterProvider,
   createBrowserRouter,
   createRoutesFromElements,
-  useLocation,
 } from 'react-router';
 import {ErrorBoundary} from 'react-error-boundary';
 import {ThemeProvider} from 'modules/theme/ThemeProvider';
@@ -30,15 +28,7 @@ import {ThemeSwitcher} from 'modules/components/ThemeSwitcher';
 import {ForbiddenPage} from 'modules/components/ForbiddenPage';
 import {ReactQueryProvider} from 'modules/react-query/ReactQueryProvider';
 import {PageErrorBoundary} from 'modules/components/PageErrorBoundary';
-import {useProcessInstance} from 'modules/queries/processInstance/useProcessInstance';
-
-const DefaultTabRedirect: React.FC = () => {
-  const location = useLocation();
-  const {data: processInstance} = useProcessInstance();
-  const pathname =
-    processInstance?.hasIncident === true ? 'incidents' : 'variables';
-  return <Navigate to={{pathname, search: location.search}} replace />;
-};
+import {DefaultTabRedirect} from './DefaultTabRedirect';
 
 const Wrapper: React.FC = () => {
   return (
