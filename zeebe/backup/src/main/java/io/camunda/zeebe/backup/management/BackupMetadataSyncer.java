@@ -31,11 +31,13 @@ import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.SequencedCollection;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import org.jspecify.annotations.NonNull;
@@ -106,6 +108,14 @@ public final class BackupMetadataSyncer implements AutoCloseable {
   private final HistorySupplier historySupplier;
   private final ConcurrencyControl concurrencyControl;
   private final OutageBackoff backoff = new OutageBackoff(INITIAL_RETRY_DELAY, MAX_RETRY_DELAY);
+  private final Object submissionLock = new Object();
+
+  /**
+   * Callers of {@link #store} and {@link #storeLatest} whose job has not run on the actor yet,
+   * guarded by {@link #submissionLock}: a closing actor drops queued jobs without running them, so
+   * {@link #close()} fails them instead.
+   */
+  private final Set<CompletableFuture<BackupMetadataSnapshot>> submittedWaiters = new HashSet<>();
 
   // Confined to concurrencyControl.
   private @Nullable BackupMetadataSnapshot latest;
@@ -120,6 +130,11 @@ public final class BackupMetadataSyncer implements AutoCloseable {
   private long retryTimerGeneration;
 
   private boolean behind;
+
+  /**
+   * Set on the actor by {@link #close()}, and guarded by {@link #submissionLock} with {@link
+   * #submittedWaiters}, so that a caller arriving from another thread sees it.
+   */
   private boolean closed;
 
   public BackupMetadataSyncer(
@@ -143,7 +158,8 @@ public final class BackupMetadataSyncer implements AutoCloseable {
   public CompletableFuture<BackupMetadataSnapshot> store(final BackupMetadataSnapshot snapshot) {
     Objects.requireNonNull(snapshot, "snapshot");
     final var stored = new CompletableFuture<BackupMetadataSnapshot>();
-    concurrencyControl.run(
+    submit(
+        stored,
         () -> {
           accept(snapshot);
           enqueue(Objects.requireNonNull(latest), stored);
@@ -180,7 +196,8 @@ public final class BackupMetadataSyncer implements AutoCloseable {
    */
   public CompletableFuture<BackupMetadataSnapshot> storeLatest() {
     final var stored = new CompletableFuture<BackupMetadataSnapshot>();
-    concurrencyControl.run(
+    submit(
+        stored,
         () -> {
           if (latest == null) {
             stored.completeExceptionally(
@@ -215,17 +232,67 @@ public final class BackupMetadataSyncer implements AutoCloseable {
             executor);
   }
 
-  /** Stops retrying and fails every caller still waiting for a write. Call on the actor. */
+  /**
+   * Stops retrying and fails every caller still waiting for a write, including callers whose job
+   * has not run on the actor yet. Call on the actor.
+   */
   @Override
   public void close() {
-    closed = true;
+    final List<CompletableFuture<BackupMetadataSnapshot>> submitted;
+    synchronized (submissionLock) {
+      closed = true;
+      submitted = List.copyOf(submittedWaiters);
+      submittedWaiters.clear();
+    }
     cancelRetryTimer();
-    final var error = new IllegalStateException("BackupMetadataSyncer is closed");
+    final var error = closedException();
+    submitted.forEach(waiter -> waiter.completeExceptionally(error));
     failWaiters(writing, error);
     failWaiters(pending, error);
     writing = null;
     pending = null;
     metrics.close();
+  }
+
+  /**
+   * Runs {@code action} on the actor for the caller of {@code stored}, from any thread, including
+   * the actor's: if the syncer closes before the job runs, {@code stored} fails instead.
+   */
+  private void submit(
+      final CompletableFuture<BackupMetadataSnapshot> stored, final Runnable action) {
+    final boolean submitted;
+    synchronized (submissionLock) {
+      submitted = !closed && submittedWaiters.add(stored);
+    }
+    if (!submitted) {
+      stored.completeExceptionally(closedException());
+      return;
+    }
+    try {
+      concurrencyControl.run(
+          () -> {
+            if (claimSubmitted(stored)) {
+              action.run();
+            }
+          });
+    } catch (final RuntimeException e) {
+      // a job that ran inline claimed the caller, so only a job that was never queued fails it
+      if (!claimSubmitted(stored)) {
+        throw e;
+      }
+      stored.completeExceptionally(e);
+    }
+  }
+
+  /** Whether the caller of {@code stored} is still to be handled here, rather than by close. */
+  private boolean claimSubmitted(final CompletableFuture<BackupMetadataSnapshot> stored) {
+    synchronized (submissionLock) {
+      return !closed && submittedWaiters.remove(stored);
+    }
+  }
+
+  private static IllegalStateException closedException() {
+    return new IllegalStateException("BackupMetadataSyncer is closed");
   }
 
   private static void failWaiters(final @Nullable Payload payload, final Throwable error) {
@@ -251,7 +318,7 @@ public final class BackupMetadataSyncer implements AutoCloseable {
       final @Nullable CompletableFuture<BackupMetadataSnapshot> waiter) {
     if (closed) {
       if (waiter != null) {
-        waiter.completeExceptionally(new IllegalStateException("BackupMetadataSyncer is closed"));
+        waiter.completeExceptionally(closedException());
       }
       return;
     }
