@@ -168,7 +168,7 @@ test.describe('Operate Process Instance DS preview (/operate/processes/:processI
 			}),
 		);
 		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID, '/variables');
-		await page.getByRole('switch', {name: 'End date'}).click();
+		await operatePreviewProcessInstancePage.toggleEndDateTimestamps();
 		await page.getByRole('searchbox', {name: 'Search instance history'}).fill('draft');
 		await expect(page.getByRole('searchbox', {name: 'Search instance history'})).toHaveValue('draft');
 
@@ -238,7 +238,12 @@ test.describe('Operate Process Instance DS preview (/operate/processes/:processI
 			network,
 			operatePreviewProcessInstancePage,
 			page,
+			enableOperateDesignSystem,
 		}) => {
+			test.skip(
+				!enableOperateDesignSystem,
+				'Carbon incidents rows have no Selected marker; the DS incidents table exposes row selection state',
+			);
 			const incident = createIncident({errorMessage: 'Payment failed'});
 			const incidents = HttpResponse.json(
 				createPaginatedResponse({
@@ -280,7 +285,12 @@ test.describe('Operate Process Instance DS preview (/operate/processes/:processI
 			network,
 			operatePreviewProcessInstancePage,
 			page,
+			enableOperateDesignSystem,
 		}) => {
+			test.skip(
+				!enableOperateDesignSystem,
+				'Carbon incidents rows do not expose the error message as an activatable button',
+			);
 			const incident = createIncident({errorMessage: 'Payment failed'});
 			const incidents = HttpResponse.json(
 				createPaginatedResponse({
@@ -315,7 +325,12 @@ test.describe('Operate Process Instance DS preview (/operate/processes/:processI
 			network,
 			operatePreviewProcessInstancePage,
 			page,
+			enableOperateDesignSystem,
 		}) => {
+			test.skip(
+				!enableOperateDesignSystem,
+				'Carbon incidents rows do not expose the error message as an activatable button',
+			);
 			const incident = createIncident({errorMessage: 'Payment failed'});
 			const incidents = HttpResponse.json(
 				createPaginatedResponse({
@@ -414,16 +429,21 @@ test.describe('Operate Process Instance DS preview (/operate/processes/:processI
 
 		await expect(page).toHaveURL(`/operate/processes/${PROCESS_INSTANCE_ID}/incidents`);
 
-		await page.getByRole('tab', {name: 'Variables'}).click();
+		await operatePreviewProcessInstancePage.tab('Variables').click();
 
 		await expect(page).toHaveURL(`/operate/processes/${PROCESS_INSTANCE_ID}/variables`);
-		await expect(page.getByRole('tab', {name: 'Variables'})).toHaveAttribute('aria-selected', 'true');
+		await operatePreviewProcessInstancePage.expectTabSelected('Variables');
 	});
 
 	test('should show a panel error and open the details tab after retrying a failed wait-state statistics load', async ({
 		network,
 		operatePreviewProcessInstancePage,
+		enableOperateDesignSystem,
 	}) => {
+		test.skip(
+			!enableOperateDesignSystem,
+			'Carbon panels only show a refresh hint on failure; the per-panel Try again retry is DS-only',
+		);
 		const processInstanceId = '2251799813685281';
 		network.use(
 			mockGetProcessInstanceEndpoint({
@@ -443,7 +463,7 @@ test.describe('Operate Process Instance DS preview (/operate/processes/:processI
 
 		await operatePreviewProcessInstancePage.goto(processInstanceId);
 
-		await expect(operatePreviewProcessInstancePage.variablesTab).toHaveAttribute('aria-selected', 'true');
+		await operatePreviewProcessInstancePage.expectTabSelected('Variables');
 		const retryButton = operatePreviewProcessInstancePage.tabPanel.getByRole('button', {name: 'Try again'});
 		await expect(retryButton).toBeVisible();
 
@@ -463,7 +483,7 @@ test.describe('Operate Process Instance DS preview (/operate/processes/:processI
 		);
 		await retryButton.click();
 
-		await expect(operatePreviewProcessInstancePage.tab('Details')).toHaveAttribute('aria-selected', 'true');
+		await operatePreviewProcessInstancePage.expectTabSelected('Details');
 		await expect(
 			operatePreviewProcessInstancePage.tabPanel.getByText('Waiting for message: payment-received'),
 		).toBeVisible();
@@ -614,12 +634,12 @@ test.describe('Operate Process Instance DS preview (/operate/processes/:processI
 		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
 		await operatePreviewProcessInstancePage.diagramElement('task-1').click();
 		await operatePreviewProcessInstancePage.tab('Input Mappings').click();
-		await expect(operatePreviewProcessInstancePage.tab('Input Mappings')).toHaveAttribute('aria-selected', 'true');
+		await operatePreviewProcessInstancePage.expectTabSelected('Input Mappings');
 
 		await operatePreviewProcessInstancePage.diagram.click({position: {x: 5, y: 5}});
 
 		await expect(page).toHaveURL(`/operate/processes/${PROCESS_INSTANCE_ID}/variables`);
-		await expect(operatePreviewProcessInstancePage.variablesTab).toHaveAttribute('aria-selected', 'true');
+		await operatePreviewProcessInstancePage.expectTabSelected('Variables');
 	});
 
 	test('should not render a breadcrumb for a root instance', async ({network, operatePreviewProcessInstancePage}) => {
@@ -700,7 +720,12 @@ test.describe('Operate Process Instance DS preview (/operate/processes/:processI
 		network,
 		operatePreviewProcessInstancePage,
 		page,
+		enableOperateDesignSystem,
 	}) => {
+		test.skip(
+			!enableOperateDesignSystem,
+			'Full-name tooltips on truncated history rows use the DS tooltip trigger; Carbon history has no such tooltip',
+		);
 		const longElementName = `Task ${'with an exceptionally long history label '.repeat(32)}`.trim();
 		const longElementNamePattern = /Task with an exceptionally long history label/;
 		const longTask = createElementInstance({
@@ -743,7 +768,12 @@ test.describe('Operate Process Instance DS preview (/operate/processes/:processI
 		network,
 		operatePreviewProcessInstancePage,
 		page,
+		enableOperateDesignSystem,
 	}) => {
+		test.skip(
+			!enableOperateDesignSystem,
+			'DS history state icons sit in a fixed outer-left gutter; the Carbon history tree has no such layout',
+		);
 		const subprocess = createElementInstance({
 			elementId: 'start',
 			elementName: 'Start',
@@ -825,7 +855,7 @@ test.describe('Operate Process Instance DS preview (/operate/processes/:processI
 	}) => {
 		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID, '/history');
 
-		await expect(operatePreviewProcessInstancePage.tab('Variables')).toHaveAttribute('aria-selected', 'true');
+		await operatePreviewProcessInstancePage.expectTabSelected('Variables');
 	});
 
 	test.describe('on a narrow viewport', () => {
@@ -849,7 +879,7 @@ test.describe('Operate Process Instance DS preview (/operate/processes/:processI
 
 			await page.getByRole('treeitem', {name: /Task 1/}).click();
 
-			await expect(operatePreviewProcessInstancePage.tab('Details')).toHaveAttribute('aria-selected', 'true');
+			await operatePreviewProcessInstancePage.expectTabSelected('Details');
 		});
 
 		test('should leave the history tab for the incidents tab when an element with an incident is selected', async ({
@@ -880,7 +910,7 @@ test.describe('Operate Process Instance DS preview (/operate/processes/:processI
 
 			await page.getByRole('treeitem', {name: /Task 1/}).click();
 
-			await expect(operatePreviewProcessInstancePage.tab('Incidents')).toHaveAttribute('aria-selected', 'true');
+			await operatePreviewProcessInstancePage.expectTabSelected('Incidents');
 		});
 	});
 
@@ -1013,7 +1043,12 @@ test.describe('Operate Process Instance DS preview (/operate/processes/:processI
 
 			test('should keep the Incidents operations column pinned when the table overflows', async ({
 				operatePreviewProcessInstancePage,
+				enableOperateDesignSystem,
 			}) => {
+				test.skip(
+					!enableOperateDesignSystem,
+					'Sticky operations column on narrow viewports exists only in the DS incidents table; Carbon tables do not pin it',
+				);
 				await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID, '/incidents');
 				const row = operatePreviewProcessInstancePage.incidentsTable
 					.getByRole('row')
@@ -1025,7 +1060,12 @@ test.describe('Operate Process Instance DS preview (/operate/processes/:processI
 			test('should keep the Operations Log details column pinned when the table overflows', async ({
 				operatePreviewProcessInstancePage,
 				page,
+				enableOperateDesignSystem,
 			}) => {
+				test.skip(
+					!enableOperateDesignSystem,
+					'Sticky details column on narrow viewports exists only in the DS operations log table; Carbon tables do not pin it',
+				);
 				await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID, '/operations-log');
 				const row = operatePreviewProcessInstancePage.operationsLogTable
 					.getByRole('row')
