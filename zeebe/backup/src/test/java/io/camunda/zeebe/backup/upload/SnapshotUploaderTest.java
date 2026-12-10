@@ -1068,6 +1068,49 @@ final class SnapshotUploaderTest {
   }
 
   @Test
+  void shouldIncreaseAgeGaugeWhileFirstUploadStallsInHistoryLookup() throws Exception {
+    // given - the first upload blocks in the history lookup and records no outcome yet
+    final var lookupStarted = new CountDownLatch(1);
+    final var releaseLookup = new CountDownLatch(1);
+    final HistorySupplier stallingHistory =
+        () -> {
+          lookupStarted.countDown();
+          try {
+            releaseLookup.await(5, TimeUnit.SECONDS);
+          } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+          }
+          return HISTORY.current();
+        };
+    final var clock = new MutableClock(T0);
+    final var archive = new SnapshotArchive(new InMemoryObjectStore(), clock);
+    final var metrics = new SnapshotUploadMetrics(meterRegistry, clock);
+    final var uploader =
+        new SnapshotUploader(
+            PARTITION_ID,
+            archive,
+            stallingHistory,
+            BackupFormatGate.alwaysNewLayout(),
+            SnapshotUploadPolicy.uploadEverySnapshot(),
+            executor,
+            clock,
+            metrics);
+
+    try {
+      // when
+      uploader.onNewSnapshot(createSnapshot("100-1-50-200-0", 100L, 1L));
+      assertThat(lookupStarted.await(5, TimeUnit.SECONDS)).isTrue();
+      clock.advance(Duration.ofSeconds(30));
+
+      // then - the unfinished upload already shows up as staleness
+      assertThat(metrics.uploadedAgeSeconds()).isEqualTo(30.0);
+    } finally {
+      releaseLookup.countDown();
+      uploader.closeAsync().get(5, TimeUnit.SECONDS);
+    }
+  }
+
+  @Test
   void shouldResetAgeGaugeAfterSuccessfulUpload() throws Exception {
     // given
     final var fail = new AtomicBoolean(true);

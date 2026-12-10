@@ -570,10 +570,10 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
 
   private UploadOutcome uploadOne(final PersistedSnapshot snapshot) {
     final long startNanos = System.nanoTime();
+    metrics.recordAttemptStarted();
     try {
       final Optional<HistoryInfo> historyOpt = historySupplier.current();
       if (historyOpt.isEmpty()) {
-        metrics.recordDeferred();
         LOG.debug(
             "Deferring snapshot {} upload on partition {}: cluster history not yet available",
             snapshot.getId(),
