@@ -167,6 +167,18 @@ additional_load_test_setup_configuration ?=
 # which CI sets on the make command line and would suppress `+=` here.
 _load_test_setup_flags =
 
+# Custom process models and payloads (see charts/load-test-setup/models/README.md). If the models
+# folder has files, the chart puts them into the load-test-models ConfigMap. Mount it at /models
+# in the starter and the workers.
+_custom_models = $(wildcard $(addprefix $(helm_chart_load_test_setup)/models/*.,bpmn dmn form json))
+ifneq ($(_custom_models),)
+_load_test_setup_flags += --set global.extraVolumes[0].name=load-test-models \
+    --set global.extraVolumes[0].configMap.name=load-test-models \
+    --set global.extraVolumeMounts[0].name=load-test-models \
+    --set global.extraVolumeMounts[0].mountPath=/models \
+    --set global.extraVolumeMounts[0].readOnly=true
+endif
+
 # load-tester-values-defaults.yaml defaults preferRest to true. Only emit an explicit
 # override when a version opts out of the REST default (e.g. 8.7, which keeps gRPC).
 ifneq ($(prefer_rest),true)
