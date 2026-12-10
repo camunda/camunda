@@ -22,7 +22,9 @@ import io.camunda.zeebe.broker.backup.upload.LogUploadService;
 import io.camunda.zeebe.broker.backup.upload.RaftJournalReaderAdapter;
 import io.camunda.zeebe.broker.system.partitions.PartitionTransitionContext;
 import io.camunda.zeebe.broker.system.partitions.PartitionTransitionStep;
+import io.camunda.zeebe.db.ZeebeDb;
 import io.camunda.zeebe.journal.JournalReader;
+import io.camunda.zeebe.protocol.ZbColumnFamilies;
 import io.camunda.zeebe.scheduler.SchedulingHints;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
@@ -40,6 +42,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -186,13 +189,12 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
     return "LogUploader";
   }
 
-  /** Reads the latest backup's checkpoint position on every call, so a failed read is retried. */
   private static LongSupplier latestBackupPosition(final PartitionTransitionContext context) {
-    final var zeebeDb = context.getZeebeDb();
+    final ZeebeDb<ZbColumnFamilies> zeebeDb = context.getZeebeDb();
     if (zeebeDb == null) {
       return () -> -1L;
     }
-    return () -> new DbCheckpointState(zeebeDb, zeebeDb.createContext()).getLatestBackupPosition();
+    return new LatestBackupPosition(zeebeDb);
   }
 
   /** Reads the latest snapshot's index without going through the snapshot store's actor. */
@@ -235,6 +237,31 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
       store.close();
     } catch (final RuntimeException e) {
       LOG.debug("Failed to close the log upload object store after failed actor startup", e);
+    }
+  }
+
+  /**
+   * Reads the latest backup's checkpoint position on every call, so a failed read is retried. All
+   * reads share one transaction context, created by the first read: a context holds native RocksDB
+   * resources until the database closes, so one per read would leak them on every upload run. The
+   * context is not thread-safe, so reads are serialized.
+   */
+  static final class LatestBackupPosition implements LongSupplier {
+    private final ZeebeDb<ZbColumnFamilies> zeebeDb;
+    private @Nullable DbCheckpointState checkpointState;
+
+    LatestBackupPosition(final ZeebeDb<ZbColumnFamilies> zeebeDb) {
+      this.zeebeDb = zeebeDb;
+    }
+
+    @Override
+    public synchronized long getAsLong() {
+      var state = checkpointState;
+      if (state == null) {
+        state = new DbCheckpointState(zeebeDb, zeebeDb.createContext());
+        checkpointState = state;
+      }
+      return state.getLatestBackupPosition();
     }
   }
 

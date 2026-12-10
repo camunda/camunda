@@ -10,6 +10,7 @@ package io.camunda.zeebe.broker.system.partitions.impl.steps;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -34,6 +35,8 @@ import io.camunda.zeebe.backup.common.BackupCompressionBudget;
 import io.camunda.zeebe.backup.common.BackupCompressor;
 import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore;
+import io.camunda.zeebe.backup.processing.state.CheckpointState;
+import io.camunda.zeebe.backup.processing.state.DbCheckpointState;
 import io.camunda.zeebe.backup.upload.DeterministicHistorySupplier;
 import io.camunda.zeebe.backup.upload.FileUploadProgress;
 import io.camunda.zeebe.backup.upload.LogUploadMetrics;
@@ -46,9 +49,13 @@ import io.camunda.zeebe.broker.backup.upload.ObjectStoreUnsupportedException;
 import io.camunda.zeebe.broker.partitioning.topology.ClusterConfigurationService;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.partitions.TestPartitionTransitionContext;
+import io.camunda.zeebe.broker.test.TestZeebeDbFactory;
+import io.camunda.zeebe.db.ZeebeDb;
 import io.camunda.zeebe.dynamic.config.state.CurrentClusterConfiguration;
 import io.camunda.zeebe.journal.JournalReader;
 import io.camunda.zeebe.journal.JournalRecord;
+import io.camunda.zeebe.protocol.ZbColumnFamilies;
+import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
 import io.micrometer.core.instrument.Meter;
@@ -152,6 +159,30 @@ final class LogUploadPartitionTransitionStepTest {
     verify(backupStore, never()).objectStore();
     verify(backupStore, never()).objectStore(any());
     verifyNoInteractions(objectStore);
+  }
+
+  @Test
+  void shouldReadUpdatedLatestBackupPositionsThroughOneTransactionContext(
+      @TempDir final Path dbDirectory) throws Exception {
+    // given
+    try (final ZeebeDb<ZbColumnFamilies> zeebeDb =
+        TestZeebeDbFactory.defaultFactory().createDb(dbDirectory.toFile())) {
+      @SuppressWarnings("unchecked")
+      final ZeebeDb<ZbColumnFamilies> countingDb = mock(ZeebeDb.class, delegatesTo(zeebeDb));
+      final var checkpointState = new DbCheckpointState(zeebeDb, zeebeDb.createContext());
+      final var latestBackupPosition =
+          new LogUploadPartitionTransitionStep.LatestBackupPosition(countingDb);
+
+      // when / then - every read sees the latest backup
+      assertThat(latestBackupPosition.getAsLong()).isEqualTo(CheckpointState.NO_CHECKPOINT);
+      checkpointState.setLatestBackupInfo(1L, 120L, 1_000L, CheckpointType.SCHEDULED_BACKUP, 1L);
+      assertThat(latestBackupPosition.getAsLong()).isEqualTo(120L);
+      checkpointState.setLatestBackupInfo(2L, 240L, 2_000L, CheckpointType.SCHEDULED_BACKUP, 2L);
+      assertThat(latestBackupPosition.getAsLong()).isEqualTo(240L);
+
+      // then - without creating a transaction context, with its native resources, per read
+      verify(countingDb, times(1)).createContext();
+    }
   }
 
   @Test
