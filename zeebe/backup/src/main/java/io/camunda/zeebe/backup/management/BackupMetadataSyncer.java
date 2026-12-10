@@ -62,6 +62,8 @@ import org.slf4j.LoggerFactory;
  * write keeps its snapshot pending, unless a newer one replaced it, and retries with backoff until
  * a write succeeds or the syncer is closed. New snapshots wait for a running backoff instead of
  * resetting it; only {@link #storeLatest} ends it early, keeping its delay for the next failure.
+ * Once a write failed, writes continue until the newest snapshot received, even one only recorded,
+ * is written, so the stored metadata catches up with the partition's state.
  *
  * <pre>
  *          store            succeeded, nothing pending
@@ -107,6 +109,7 @@ public final class BackupMetadataSyncer implements AutoCloseable {
   private @Nullable Payload pending;
   private @Nullable Payload writing;
   private @Nullable ScheduledTimer retryTimer;
+  private boolean behind;
   private boolean closed;
 
   public BackupMetadataSyncer(
@@ -318,15 +321,22 @@ public final class BackupMetadataSyncer implements AutoCloseable {
       LOG.info("Recovered writing backup metadata of partition {}", partitionId);
     }
     payload.waiters().forEach(waiter -> waiter.complete(payload.snapshot()));
+    final var newest = Objects.requireNonNull(latest);
+    if (pending == null && behind && newest.revision() > payload.snapshot().revision()) {
+      // recorded while catching up, so the stored metadata is still behind until it is written
+      pending = new Payload(newest, new ArrayList<>());
+    }
     if (pending != null) {
       writeNext();
     } else {
+      behind = false;
       metrics.setBehind(partitionId, false);
     }
   }
 
   private void onWriteFailed(final Payload payload, final Throwable error) {
     metrics.recordFailedSync(partitionId);
+    behind = true;
     metrics.setBehind(partitionId, true);
     final var outcome = backoff.onFailure();
     if (outcome.outageStarted()) {

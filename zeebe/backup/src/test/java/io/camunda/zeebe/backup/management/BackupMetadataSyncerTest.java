@@ -708,6 +708,46 @@ final class BackupMetadataSyncerTest {
     }
 
     @Test
+    void shouldCatchUpWithASnapshotRecordedDuringTheRetryWrite() throws IOException {
+      // given - the retry of a failed write is in flight
+      store(syncer, state(1), List.of());
+      fail(writes.getFirst());
+      concurrencyControl.runAll();
+
+      // when - a marker is only recorded while the retry writes
+      syncer.record(new BackupMetadataSnapshot(++revision, state(1, 2), List.of()));
+      succeed(writes.get(1));
+
+      // then - the stored metadata is still behind, so the marker is written next
+      assertThat(checkpointIds(writes.get(1).content())).containsExactly(1L);
+      assertThat(writes).hasSize(3);
+      assertThat(behind()).isOne();
+
+      // when
+      succeed(writes.get(2));
+
+      // then
+      assertThat(checkpointIds(storedContent)).containsExactly(1L, 2L);
+      assertThat(behind()).isZero();
+      assertThat(writes).hasSize(3);
+    }
+
+    @Test
+    void shouldOnlyRecordASnapshotRecordedDuringAWriteThatSucceeds() throws IOException {
+      // given
+      store(syncer, state(1), List.of());
+
+      // when - a marker is only recorded while the write is in flight, which succeeds
+      syncer.record(new BackupMetadataSnapshot(++revision, state(1, 2), List.of()));
+      succeed(writes.getFirst());
+
+      // then - nothing failed, so the marker waits for the next store
+      assertThat(writes).hasSize(1);
+      assertThat(checkpointIds(storedContent)).containsExactly(1L);
+      assertThat(behind()).isZero();
+    }
+
+    @Test
     void shouldRetryAWriteThatThrowsImmediately() {
       // given
       doThrow(new IllegalStateException("store closed"))
