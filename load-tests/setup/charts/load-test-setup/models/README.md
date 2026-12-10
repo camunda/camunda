@@ -1,5 +1,8 @@
 # Custom process models and payloads
 
+Use this folder to run a custom process with the generic load test images. You do not need to
+build a custom image.
+
 Put process models (`.bpmn`, `.dmn`, `.form`) and payloads (`.json`) in this folder. The chart
 puts them into the `load-test-models` ConfigMap and mounts it at `/models` in the starter and the
 workers. A ConfigMap holds at most 1 MiB.
@@ -15,4 +18,4 @@ make install \
   --set load-tester.workers.worker.payloadPath=/models/worker-payload.json"
 ```
 
-This README is not part of the ConfigMap.
+The chart ignores this README.

@@ -80,7 +80,7 @@ final class ProcessDeployerTest {
     verify(mainStep).addResourceFile(extraModel);
   }
 
-  /** Stubs the deployment result. Clears the invocations that the stubbing made. */
+  /** Clears the invocations of the stubbing, so that the test verifies only its own calls. */
   private void returnNoProcesses(final DeployResourceCommandStep2 command) {
     when(command.send().join().getProcesses()).thenReturn(List.of());
     clearInvocations(client.newDeployResourceCommand(), command);

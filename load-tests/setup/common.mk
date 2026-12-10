@@ -167,9 +167,8 @@ additional_load_test_setup_configuration ?=
 # which CI sets on the make command line and would suppress `+=` here.
 _load_test_setup_flags =
 
-# Custom process models and payloads (see charts/load-test-setup/models/README.md). If the models
-# folder has files, the chart puts them into the load-test-models ConfigMap. Mount it at /models
-# in the starter and the workers.
+# Mount the custom models only if the models folder has files. The ConfigMap exists only then,
+# and load tests without custom models do not change. See charts/load-test-setup/models/README.md.
 _custom_models = $(wildcard $(addprefix $(helm_chart_load_test_setup)/models/*.,bpmn dmn form json))
 ifneq ($(_custom_models),)
 _load_test_setup_flags += --set global.extraVolumes[0].name=load-test-models \
