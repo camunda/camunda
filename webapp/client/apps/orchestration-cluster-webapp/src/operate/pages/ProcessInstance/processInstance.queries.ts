@@ -180,7 +180,7 @@ function useProcessInstance(processInstanceKey: string) {
 	const query = useQuery({
 		...processInstanceQuery(processInstanceKey),
 		retry: (failureCount, error) =>
-			isNumericKey(processInstanceKey) && getResponseStatus(error) !== 400 && failureCount < 3,
+			isNumericKey(processInstanceKey) && getProcessInstanceErrorKind(error) === 'generic' && failureCount < 3,
 	});
 	const errorKind = query.isError ? getProcessInstanceErrorKind(query.error) : null;
 
