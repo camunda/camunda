@@ -7,6 +7,7 @@
  */
 package io.camunda.exporter.tasks.retention;
 
+import io.camunda.exporter.tasks.util.FilterByKeysQuery;
 import io.camunda.webapps.schema.descriptors.IndexTemplateDescriptor;
 import io.camunda.webapps.schema.descriptors.ProcessInstanceDependant;
 import io.camunda.webapps.schema.descriptors.template.ListViewTemplate;
@@ -20,14 +21,15 @@ public interface ProcessInstanceRetentionBatch {
   List<Long> rootProcessInstanceKeys();
 
   /**
-   * Creates a map of field names to lists of document IDs for the process instances and root
+   * Creates a filter of field names to lists of document IDs for the process instances and root
    * process instances in this batch. The field names are determined based on the provided template
    * descriptor.
    *
    * @param templateDescriptor the template descriptor used to determine the field names
-   * @return a map where keys are field names and values are lists of document IDs
+   * @return a FilterByKeysQuery filter where the keysByField has keys that are the field name (e.g.
+   *     "processInstanceKey" or "rootProcessInstanceKey") and the values are the list of IDs
    */
-  default Map<String, List<String>> createIdsByFieldMap(
+  default FilterByKeysQuery<String> createFilterForBatch(
       final IndexTemplateDescriptor templateDescriptor) {
     final Map<String, List<String>> idsMap = new HashMap<>();
     final String processInstanceKeyField;
@@ -54,6 +56,6 @@ public interface ProcessInstanceRetentionBatch {
           rootProcessInstanceKeyField,
           rootProcessInstanceKeys().stream().map(String::valueOf).toList());
     }
-    return idsMap;
+    return FilterByKeysQuery.of(idsMap);
   }
 }

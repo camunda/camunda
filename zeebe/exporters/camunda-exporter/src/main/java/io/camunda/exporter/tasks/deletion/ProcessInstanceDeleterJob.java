@@ -110,9 +110,7 @@ public class ProcessInstanceDeleterJob implements BackgroundTask {
       Map<String, String> inclusions,
       Map<String, String> exclusions) {
     FilterByKeysQuery<String> createFilter(final ProcessInstanceDeletionBatch batch) {
-      return FilterByKeysQuery.of(batch.createIdsByFieldMap(template))
-          .inclusions(inclusions)
-          .exclusions(exclusions);
+      return batch.createFilterForBatch(template).inclusions(inclusions).exclusions(exclusions);
     }
   }
 }
