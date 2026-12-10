@@ -38,6 +38,7 @@ import io.camunda.zeebe.backup.common.BackupImpl;
 import io.camunda.zeebe.backup.common.BackupStatusImpl;
 import io.camunda.zeebe.backup.common.BackupStoreException.UnexpectedManifestState;
 import io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore;
+import io.camunda.zeebe.backup.common.InProgressCompletion;
 import io.camunda.zeebe.backup.common.Manifest;
 import io.camunda.zeebe.backup.common.Manifest.StatusCode;
 import io.camunda.zeebe.backup.common.SemaphoreLeasedScheduler;
@@ -310,8 +311,11 @@ public final class AzureBackupStore implements BackupStore {
 
   @Override
   public CompletableFuture<Void> completeInProgress(final Backup backup) {
-    return CompletableFuture.runAsync(
-        () -> manifestManager.completeInProgressManifest(backup), executor);
+    return InProgressCompletion.withoutFiles(
+        backup,
+        () ->
+            CompletableFuture.runAsync(
+                () -> manifestManager.completeInProgressManifest(backup), executor));
   }
 
   @Override

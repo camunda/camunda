@@ -15,6 +15,8 @@ import static org.mockito.Mockito.verify;
 
 import io.camunda.zeebe.backup.api.Backup;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
+import io.camunda.zeebe.backup.common.BackupImpl;
+import io.camunda.zeebe.backup.common.NamedFileSetImpl;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.BackupInInvalidStateException;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.BackupReplicationFailed;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.BackupReplicationTimedOut;
@@ -24,6 +26,7 @@ import io.camunda.zeebe.backup.testkit.CompletingInProgressBackup;
 import io.camunda.zeebe.backup.testkit.support.TestBackupProvider;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
@@ -455,6 +458,34 @@ final class S3BackupStoreReplicationTest {
         .havingCause()
         .isInstanceOf(BackupReplicationFailed.class);
     assertThat(store.getStatus(backup.id()).join().statusCode()).isEqualTo(BackupStatusCode.FAILED);
+  }
+
+  @Test
+  void shouldRejectCompletionWithFilesWithoutWritingManifest() throws IOException {
+    // given
+    store = storeWaitingForReplication(WAIT);
+    final var backup = TestBackupProvider.manifestOnlyBackup();
+    store.saveInProgress(backup).join();
+    final var writesBeforeCompletion = uploads.size();
+    final var finalized = CompletingInProgressBackup.finalized(backup);
+    final var withFiles =
+        new BackupImpl(
+            finalized.id(),
+            finalized.descriptor(),
+            new NamedFileSetImpl(Map.of("snapshot-file", Path.of("snapshot-file"))),
+            new NamedFileSetImpl(Map.of("segment-file", Path.of("segment-file"))));
+
+    // when
+    final var completed = store.completeInProgress(withFiles);
+
+    // then - completing only writes the manifest, so it must not publish unuploaded files
+    assertThat(completed)
+        .failsWithin(WAIT)
+        .withThrowableThat()
+        .withCauseInstanceOf(IllegalArgumentException.class);
+    assertThat(uploads).hasSize(writesBeforeCompletion);
+    assertThat(store.getStatus(backup.id()).join().statusCode())
+        .isEqualTo(BackupStatusCode.IN_PROGRESS);
   }
 
   @Test
