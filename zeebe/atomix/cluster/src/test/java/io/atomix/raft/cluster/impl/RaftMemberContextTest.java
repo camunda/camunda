@@ -531,6 +531,30 @@ final class RaftMemberContextTest {
   }
 
   @Test
+  void shouldNotFailResetAcrossAMissingEntryThatIsNotCommitted() throws IOException {
+    // given - the member is reset beyond the zeroed entries 4 to 6, none of them committed
+    setupLog();
+    raftLog.setCommitIndex(3);
+
+    final var context = newContext();
+    context.openReplicationContext(raftLog);
+    zeroRange();
+
+    // when
+    context.reset(9);
+
+    // then - like any other uncommitted end of the log, until the missing entries are committed
+    assertThat(context.hasNextEntry()).isFalse();
+    assertThat(meterRegistry.get("zeebe.raft.log.missing.committed.entries").counter().count())
+        .isZero();
+
+    raftLog.setCommitIndex(9);
+    assertThatThrownBy(context::hasNextEntry)
+        .isInstanceOf(CorruptedJournalException.class)
+        .hasMessageContaining("committed entry at index 4");
+  }
+
+  @Test
   void shouldReadAgainAfterASuccessfulResetFollowingAFailedOne() throws IOException {
     // given
     setupLog();
