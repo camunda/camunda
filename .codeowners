@@ -283,9 +283,9 @@ mwnw*                       @camunda/engineering-operations
 /zeebe/broker/src/test/java/io/camunda/zeebe/broker/engine/ @camunda/core-features
 
 # Optimize
-/optimize/                  @camunda/core-features
-/optimize-distro/           @camunda/core-features
-optimize.Dockerfile         @camunda/core-features
+/optimize/                  @camunda/optimize
+/optimize-distro/           @camunda/optimize
+optimize.Dockerfile         @camunda/optimize
 
 # Shared modules
 /document/                  @camunda/core-features
@@ -319,12 +319,12 @@ optimize.Dockerfile         @camunda/core-features
 /.github/actions/execute-healthcheck-and-push-image/ @camunda/core-features
 /.github/actions/git-environment/ @camunda/core-features
 /.github/actions/run-maven/ @camunda/core-features
-/.github/optimize/scripts/ @camunda/core-features
+/.github/optimize/scripts/ @camunda/optimize
 /.github/workflows/assign-urgency-to-issue* @camunda/core-features
 /.github/workflows/ci-webapp-client.yml @camunda/orchestration-cluster-webapps
 /.github/workflows/ci-webapp-run-ut-reuseable.yml @camunda/core-features
-/.github/workflows/ci-optimize.yml @camunda/core-features
-/.github/workflows/optimize-*.yml @camunda/core-features
+/.github/workflows/ci-optimize.yml @camunda/optimize
+/.github/workflows/optimize-*.yml @camunda/optimize
 /.github/workflows/ci-zeebe.yml @camunda/core-features
 /.github/workflows/zeebe* @camunda/core-features
 /.github/workflows/c8-orchestration-cluster-*.yml @camunda/core-features
