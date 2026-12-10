@@ -1,3 +1,6 @@
+import buildlogic.ArtifactKind
+import buildlogic.projectArtifact
+
 plugins {
   id("buildlogic.server-conventions")
   id("buildlogic.mutation-testing-conventions")
@@ -5,6 +8,8 @@ plugins {
 
 dependencies {
   api(project(":zeebe-cluster-behavior-api"))
+  // LocalViewTracker extends Actor, so the broker that submits it needs the scheduler to compile
+  api(project(":zeebe-scheduler"))
   implementation(project(":zeebe-cluster-behavior-encoding"))
   implementation(project(":zeebe-util"))
   implementation(libs.org.agrona.agrona)
@@ -12,6 +17,7 @@ dependencies {
   implementation(libs.org.jspecify.jspecify)
 
   testImplementation(project(":zeebe-test-util"))
+  testImplementation(projectArtifact(":zeebe-scheduler", ArtifactKind.TESTS))
   testImplementation(libs.org.apache.logging.log4j.log4j.api)
 }
 
