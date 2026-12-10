@@ -42,10 +42,12 @@ import org.jspecify.annotations.Nullable;
  *       range even if its log starts before the previous backup. An exported position of -1 means
  *       nothing was exported, so the log has to hold position 1. If the partition's log was
  *       uploaded past the range's last backup, the range continues up to the last of the markers
- *       right after that backup, before any later backup, that were taken with that backup's
- *       partition count and whose position the uploaded log covers; in time, it then ends at the
- *       later of that marker and its last backup, as a marker taken while the backup was uploaded
- *       is stamped before the backup's confirmation.
+ *       right after that backup, before any later backup or marker taken with another partition
+ *       count, that were taken with that backup's partition count and whose position the uploaded
+ *       log covers; in time, it then ends at the later of that marker and its last backup, as a
+ *       marker taken while the backup was uploaded is stamped before the backup's confirmation.
+ *       Markers past the last backup that recorded no partition count are never restored, but do
+ *       not end the range either.
  *   <li>A checkpoint of any such range of the first partition is a restore point if every partition
  *       has such a range that can restore it, has a backup at or before it, and records it at or
  *       after the partition's exported position; the partition then restores from the oldest of
@@ -301,7 +303,7 @@ final class RestorePointModel {
   /**
    * The log a backup range holds, from its first backup's first log position to its end: its last
    * backup, or the last marker after it that the log uploaded past that backup covers, as long as
-   * every marker up to it was taken with the backup's partition count.
+   * every marker up to it that recorded a partition count was taken with the backup's.
    */
   private record RangeLog(CheckpointEntry start, CheckpointEntry lastBackup, CheckpointEntry end) {
 
@@ -320,6 +322,7 @@ final class RestorePointModel {
       final var coveredMarkers =
           partition.checkpoints().stream()
               .filter(checkpoint -> checkpoint.checkpointId() > range.end())
+              .filter(checkpoint -> !isUncountedMarker(checkpoint))
               .takeWhile(
                   checkpoint ->
                       !checkpoint.checkpointType().shouldCreateBackup()
@@ -353,7 +356,13 @@ final class RestorePointModel {
       final var id = checkpoint.checkpointId();
       return covers(checkpoint.checkpointPosition())
           && (!checkpoint.checkpointType().shouldCreateBackup()
-              || start.checkpointId() <= id && id <= end.checkpointId());
+              || start.checkpointId() <= id && id <= end.checkpointId())
+          && (id <= lastBackup.checkpointId() || !isUncountedMarker(checkpoint));
+    }
+
+    private static boolean isUncountedMarker(final CheckpointEntry checkpoint) {
+      return !checkpoint.checkpointType().shouldCreateBackup()
+          && checkpoint.numberOfPartitions().isEmpty();
     }
 
     boolean covers(final long position) {
