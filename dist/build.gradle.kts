@@ -114,6 +114,15 @@ tasks.named<ProcessResources>("processResources") {
   from(generateGitProperties.map { it.destinationFile })
 }
 
+tasks.named<ProcessResources>("processTestResources") {
+  filterMavenResources(
+    this,
+    "distTestResourceTokens",
+    mapOf("version.lowkey-vault.container" to libs.versions.parent.lowkey.vault.container.get()),
+    matching = "dist-testcontainers.properties",
+  )
+}
+
 val versionCatalog = extensions.getByType<VersionCatalogsExtension>().named("libs")
 val elasticsearchVersion = versionCatalog.requiredVersion("co-elastic-clients-elasticsearch-java")
 val distName = "camunda-zeebe"
