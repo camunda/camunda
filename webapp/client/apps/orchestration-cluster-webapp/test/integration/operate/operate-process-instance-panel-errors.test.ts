@@ -117,7 +117,7 @@ test.describe('Operate Process Instance DS preview panel errors', () => {
 		await operatePreviewProcessInstancePage.incidentsTab.click();
 		await operatePreviewProcessInstancePage.expectTabSelected('Incidents');
 		await expectAfterRetries(operatePreviewProcessInstancePage.incidentsList.getByText("Couldn't fetch data"));
-		await page.clock.pauseAt(new Date());
+		await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
 		const retryButton = operatePreviewProcessInstancePage.incidentsList.getByRole('button', {name: 'Try again'});
 		const retryRequest = page.waitForRequest(isIncidentsListRequest);
 		network.use(mockQueryProcessInstanceIncidentsEndpoint({successResponse: incidents}));
