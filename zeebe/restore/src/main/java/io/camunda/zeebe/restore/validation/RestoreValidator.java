@@ -20,7 +20,6 @@ import io.camunda.zeebe.backup.common.BackupIdentifierWildcardImpl;
 import io.camunda.zeebe.backup.common.BackupMetadata;
 import io.camunda.zeebe.backup.log.BackupLogException;
 import io.camunda.zeebe.backup.log.BackupLogView;
-import io.camunda.zeebe.backup.segment.LogId;
 import io.camunda.zeebe.dynamic.config.api.ClusterConfigurationManagementRequest.RestoreRequest;
 import io.camunda.zeebe.dynamic.config.api.ClusterConfigurationManagementRequest.RestoreResolvedRequest;
 import io.camunda.zeebe.dynamic.config.api.ClusterConfigurationRequestValidator;
@@ -54,7 +53,6 @@ import java.util.Map.Entry;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -608,6 +606,14 @@ public final class RestoreValidator
    * backup's count. That count comes from the backup's descriptor rather than the group's: the
    * group may have been scaled up since, and a standalone restore is only given the configured
    * count, which a dynamic scale-up does not change.
+   *
+   * <p>The tail must hold every entry without a gap from an object holding the backup's checkpoint
+   * record, which a partition uploads from both a streaming backup and a legacy backup it switched
+   * to uploads after, through its latest record. Checking from the checkpoint record rather than
+   * the record after it also proves entries without records in between, such as a configuration
+   * entry right after the checkpoint. An entry missing in between would only fail the restore while
+   * streaming, after it wiped the partitions. An invalid object that no valid one replaces fails
+   * the validation instead of being taken for a gap, as it may hold the entries.
    */
   private Optional<UploadedLogTail> uploadedLogTail(
       final BackupStore store, final BackupLogView logView, final BackupMetadata metadata)
@@ -664,10 +670,10 @@ public final class RestoreValidator
       return Optional.empty();
     }
     final long latestUploadedIndex = latestSegment.get().footer().indices().last();
-    if (!holdsEveryEntryFrom(
-        logView, logId, historyId, latestUploadedIndex, checkpointPosition + 1)) {
+    if (!logView.hasContiguousCoverageBackTo(
+        logId, historyId, latestUploadedIndex, checkpointPosition)) {
       LOG.warn(
-          "Not restoring partition {} past backup {}: its log uploaded up to position {} misses entries after the backup's checkpoint at position {}",
+          "Not restoring partition {} past backup {}: its log uploaded up to position {} misses entries from the backup's checkpoint at position {} on",
           partitionId,
           rangeEndBackupId,
           latestUploadedPosition,
@@ -676,31 +682,6 @@ public final class RestoreValidator
     }
     return Optional.of(
         new UploadedLogTail(rangeEndBackupId, latestUploadedPosition, backupPartitionCount));
-  }
-
-  /**
-   * Whether the uploaded objects of {@code historyId} hold every entry from the one with the record
-   * at {@code firstPosition} through {@code latestIndex}. The latest object alone only bounds how
-   * far the log reaches: an object missing in between would only fail the restore while streaming,
-   * after it wiped the partitions, so a marker past such a gap must not be chosen.
-   */
-  private static boolean holdsEveryEntryFrom(
-      final BackupLogView logView,
-      final LogId logId,
-      final UUID historyId,
-      final long latestIndex,
-      final long firstPosition) {
-    final var covering =
-        logView.segmentsCoveringBackTo(logId, historyId, latestIndex, firstPosition);
-    // the walk back stops at the first object holding a record at or before firstPosition, or
-    // else at a gap or the start of the history
-    return !covering.isEmpty()
-        && covering
-            .getFirst()
-            .footer()
-            .positions()
-            .filter(positions -> positions.first() <= firstPosition)
-            .isPresent();
   }
 
   /**
