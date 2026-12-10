@@ -1495,9 +1495,9 @@ final class BackupLogViewTest {
       put(memory, H0, log.subList(40, 70), BROKER);
 
       // when / then
-      assertThat(view().streamStartTowardPosition(LOG_ID, H0, 25, 50)).isEqualTo(21L);
-      assertThat(view().streamStartTowardPosition(LOG_ID, H0, 45, 50)).isEqualTo(41L);
-      assertThat(view().streamStartTowardPosition(LOG_ID, H0, 5, 50)).isEqualTo(1L);
+      assertThat(view().streamStartTowardPosition(LOG_ID, H0, 25, 50, 70)).isEqualTo(21L);
+      assertThat(view().streamStartTowardPosition(LOG_ID, H0, 45, 50, 70)).isEqualTo(41L);
+      assertThat(view().streamStartTowardPosition(LOG_ID, H0, 5, 50, 70)).isEqualTo(1L);
     }
 
     @Test
@@ -1511,7 +1511,7 @@ final class BackupLogViewTest {
       put(memory, H1, entries(21, 21, 20, 1), BROKER);
 
       // when
-      final var start = view().streamStartTowardPosition(LOG_ID, H1, 15, 35);
+      final var start = view().streamStartTowardPosition(LOG_ID, H1, 15, 35, 40);
 
       // then
       assertThat(start).isEqualTo(11L);
@@ -1526,7 +1526,7 @@ final class BackupLogViewTest {
       put(memory, H0, log.subList(40, 70), BROKER);
 
       // when / then
-      assertThatThrownBy(() -> view().streamStartTowardPosition(LOG_ID, H0, 25, 50))
+      assertThatThrownBy(() -> view().streamStartTowardPosition(LOG_ID, H0, 25, 50, 70))
           .isInstanceOf(BackupLogException.class)
           .hasMessageContaining(
               "to hold every entry from position 25 through index 50, but entry 40 is missing");
@@ -1540,7 +1540,7 @@ final class BackupLogViewTest {
       put(memory, H1, entries(11, 11, 30, 1), BROKER);
 
       // when
-      final long start = view().streamStartTowardPosition(LOG_ID, H1, 25, 35);
+      final long start = view().streamStartTowardPosition(LOG_ID, H1, 25, 35, 40);
 
       // then
       assertThat(start).isEqualTo(21);
@@ -1555,7 +1555,7 @@ final class BackupLogViewTest {
       put(memory, H1, entries(11, 11, 30, 1), BROKER);
 
       // when
-      final long start = view().streamStartTowardPosition(LOG_ID, H1, 15, 35);
+      final long start = view().streamStartTowardPosition(LOG_ID, H1, 15, 35, 40);
 
       // then
       assertThat(start).isEqualTo(1);
@@ -1572,7 +1572,7 @@ final class BackupLogViewTest {
       final var laterReads = corruptObjectsEndingAt(80, 90, 100);
 
       // when
-      final long start = view().streamStartTowardPosition(LOG_ID, H0, 25, 50);
+      final long start = view().streamStartTowardPosition(LOG_ID, H0, 25, 50, 70);
 
       // then
       assertThat(start).isEqualTo(21);
@@ -1580,14 +1580,15 @@ final class BackupLogViewTest {
     }
 
     @Test
-    void shouldReportMissingEntryWithoutReadingLaterObjects() {
-      // given - uploads started at index 41
+    void shouldReportMissingEntryWithoutReadingObjectsPastUntilPosition() {
+      // given - uploads started at index 41, and the records after position 70 are not streamed
       putRoot(memory, H0);
       put(memory, H0, entries(41, 41, 30, 0), BROKER);
-      final var laterReads = corruptObjectsEndingAt(80, 90, 100);
+      put(memory, H0, entries(71, 71, 10, 0), BROKER);
+      final var laterReads = corruptObjectsEndingAt(90, 100);
 
       // when / then
-      assertThatThrownBy(() -> view().streamStartTowardPosition(LOG_ID, H0, 25, 50))
+      assertThatThrownBy(() -> view().streamStartTowardPosition(LOG_ID, H0, 25, 50, 70))
           .isInstanceOf(BackupLogException.class)
           .hasMessageContaining("but entry 40 is missing");
       assertThat(laterReads).isEmpty();
@@ -1603,10 +1604,58 @@ final class BackupLogViewTest {
       put(memory, H0, log.subList(50, 60), BROKER);
 
       // when
-      final long start = view().streamStartTowardPosition(LOG_ID, H0, 25, 70);
+      final long start = view().streamStartTowardPosition(LOG_ID, H0, 25, 70, 70);
 
       // then
       assertThat(start).isEqualTo(1);
+    }
+
+    @Test
+    void shouldFindRollupListedAfterSurvivingObjectEndingAfterMaxIndex() {
+      // given - rollup [1, 70] replaced every broker object but [51, 60]
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 80, 0);
+      put(memory, H0, log.subList(50, 60), BROKER);
+      put(memory, H0, log.subList(0, 70), ROLLUP);
+      put(memory, H0, log.subList(70, 80), BROKER);
+
+      // when
+      final long start = view().streamStartTowardPosition(LOG_ID, H0, 25, 50, 80);
+
+      // then
+      assertThat(start).isEqualTo(1);
+    }
+
+    @Test
+    void shouldFindRollupEndingAfterObjectFoundForMaxIndex() {
+      // given - rollup [1, 70] replaced every broker object but [51, 60]
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 80, 0);
+      put(memory, H0, log.subList(50, 60), BROKER);
+      put(memory, H0, log.subList(0, 70), ROLLUP);
+      put(memory, H0, log.subList(70, 80), BROKER);
+
+      // when
+      final long start = view().streamStartTowardPosition(LOG_ID, H0, 25, 55, 80);
+
+      // then
+      assertThat(start).isEqualTo(1);
+    }
+
+    @Test
+    void shouldNotLookForRollupsPastUntilPosition() {
+      // given - a rollup [1, 90] holds the missing entries, but ends past the streamed records
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 90, 0);
+      put(memory, H0, log.subList(50, 60), BROKER);
+      put(memory, H0, log.subList(60, 80), BROKER);
+      put(memory, H0, log, ROLLUP);
+
+      // when / then
+      assertThatThrownBy(() -> view().streamStartTowardPosition(LOG_ID, H0, 25, 55, 60))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("but entry 50 is missing");
+      assertThat(view().streamStartTowardPosition(LOG_ID, H0, 25, 55, 61)).isEqualTo(1);
     }
 
     /** Stores objects with corrupt footers and returns the keys whose footer is read later. */
@@ -1627,7 +1676,7 @@ final class BackupLogViewTest {
       put(memory, H0, entries(1, 41, 30, 0), BROKER);
 
       // when
-      final var start = view().streamStartTowardPosition(LOG_ID, H0, 25, 20);
+      final var start = view().streamStartTowardPosition(LOG_ID, H0, 25, 20, 70);
 
       // then
       assertThat(start).isEqualTo(1L);
@@ -1640,7 +1689,7 @@ final class BackupLogViewTest {
       put(memory, H0, entries(41, 41, 30, 0), BROKER);
 
       // when / then
-      assertThatThrownBy(() -> view().streamStartTowardPosition(LOG_ID, H0, 25, 30))
+      assertThatThrownBy(() -> view().streamStartTowardPosition(LOG_ID, H0, 25, 30, 70))
           .isInstanceOf(BackupLogException.class)
           .hasMessageContaining("to hold index 30, but it is missing");
     }

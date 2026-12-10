@@ -157,7 +157,8 @@ public class PartitionRestoreService {
               snapshotIndex = installArchivedSnapshot(backup, streamedLogId, restoreTarget);
               firstLogPosition = backup.descriptor().firstLogPosition();
               restoredJournal.reset(
-                  streamStart(backup, streamedLogId, snapshotIndex, firstLogPosition));
+                  streamStart(
+                      backup, streamedLogId, snapshotIndex, firstLogPosition, untilPosition));
             } else {
               requireLineageHoldsRestoredJournal(
                   lastStreamedRun, backup, streamedLogId, restoredJournal);
@@ -201,13 +202,15 @@ public class PartitionRestoreService {
    * or earlier if the backup advertises a first log position before the snapshot, such as records a
    * lagging exporter has not exported yet, which must survive the restore. A backup only advertises
    * a first log position that its uploaded log holds without a gap up to the snapshot, so a missing
-   * entry in between fails the restore rather than dropping records an exporter still needs.
+   * entry in between fails the restore rather than dropping records an exporter still needs. The
+   * journal is streamed until {@code untilPosition}, so no later object needs to be examined.
    */
   private long streamStart(
       final Backup backup,
       final LogId logId,
       final long snapshotIndex,
-      final OptionalLong firstLogPosition) {
+      final OptionalLong firstLogPosition,
+      final long untilPosition) {
     if (snapshotIndex == 0 || firstLogPosition.isEmpty()) {
       return snapshotIndex + 1;
     }
@@ -218,7 +221,8 @@ public class PartitionRestoreService {
               logId,
               backup.descriptor().historyId().orElseThrow(),
               firstLogPosition.getAsLong(),
-              snapshotIndex + 1);
+              snapshotIndex + 1,
+              untilPosition);
     } catch (final BackupLogException e) {
       throw new IllegalStateException(
           "Failed to find the log of backup %s from its first log position %d: %s"

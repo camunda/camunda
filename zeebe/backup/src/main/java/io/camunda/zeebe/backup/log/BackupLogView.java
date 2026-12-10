@@ -8,6 +8,7 @@
 package io.camunda.zeebe.backup.log;
 
 import io.camunda.zeebe.backup.api.ObjectStore;
+import io.camunda.zeebe.backup.log.RetryingObjectReader.FooterOutcome;
 import io.camunda.zeebe.backup.log.RetryingObjectReader.SegmentOutcome;
 import io.camunda.zeebe.backup.log.RetryingObjectReader.Sleeper;
 import io.camunda.zeebe.backup.log.SegmentListing.CandidateCheck;
@@ -214,15 +215,31 @@ public final class BackupLogView {
    * the objects ending from it up to the entry looked up before it, and the objects examined before
    * that still hold it, such as a rollup also holding the object found for the entry after it; so
    * the cost and memory grow with the distance walked and the objects overlapping one entry, not
-   * with the length of the log, and no later object is read.
+   * with the length of the log.
+   *
+   * <p>Only if none of them holds an entry, such as while the objects a rollup replaced are
+   * deleted, are objects ending later examined, in key order, until one holds it. That search ends
+   * at the first object whose records all follow {@code untilPosition}, the position the journal is
+   * streamed until, or the fork position of the next history on the lineage: objects ending after
+   * it are not streamed, so a gap costs no more than streaming would. A rollup ending after it that
+   * holds an entry while the broker objects it replaced are deleted is thus missed, and the entry
+   * reported missing until they are gone.
    *
    * @throws BackupLogException if the log does not hold {@code maxIndex}, or misses an entry
    *     between it and the record at {@code position}
    */
   public long streamStartTowardPosition(
-      final LogId logId, final UUID historyId, final long position, final long maxIndex) {
+      final LogId logId,
+      final UUID historyId,
+      final long position,
+      final long maxIndex,
+      final long untilPosition) {
     if (maxIndex < 1) {
       throw new IllegalArgumentException("Expected maxIndex >= 1, but got " + maxIndex);
+    }
+    if (untilPosition < position) {
+      throw new IllegalArgumentException(
+          "Expected untilPosition >= position, but got %d < %d".formatted(untilPosition, position));
     }
     final Map<UUID, HistoryManifest> manifests = new HashMap<>();
     final var stretches = resolveLineage(logId, historyId, maxIndex, manifests::put).stretches();
@@ -237,7 +254,11 @@ public final class BackupLogView {
         continue;
       }
       if (walk == null) {
-        walk = new WalkBack(logId, current.historyId());
+        final long positionBound =
+            stretch == stretches.size() - 1
+                ? untilPosition
+                : Math.min(untilPosition, forkPosition(stretches.get(stretch + 1), manifests));
+        walk = new WalkBack(logId, current.historyId(), positionBound);
       }
       final var found = walk.holding(index);
       if (found == null) {
@@ -258,6 +279,13 @@ public final class BackupLogView {
       index = earliestIndex - 1;
     }
     return earliestIndex;
+  }
+
+  /** The position the history of {@code stretch}, which is not the lineage's first, forks at. */
+  private static long forkPosition(
+      final Stretch stretch, final Map<UUID, HistoryManifest> manifests) {
+    return ((HistoryManifest.Fork) Objects.requireNonNull(manifests.get(stretch.historyId())))
+        .forkPosition();
   }
 
   /**
@@ -1090,29 +1118,34 @@ public final class BackupLogView {
     private final LogId logId;
     private final UUID historyId;
     private final String prefix;
+    private final long positionBound;
 
     /** Examined objects holding the index looked up last. */
     private final List<Probed> holdingLast = new ArrayList<>();
 
-    /** Every object listed after this cursor was examined, up to the lowest last index group. */
+    /** Every object listed after this cursor through {@link #examinedThrough} was examined. */
     private @Nullable String examinedAfter;
 
+    private @Nullable String examinedThrough;
     private boolean started;
     private boolean vanished;
 
-    private WalkBack(final LogId logId, final UUID historyId) {
+    private WalkBack(final LogId logId, final UUID historyId, final long positionBound) {
       this.logId = logId;
       this.historyId = historyId;
+      this.positionBound = positionBound;
       prefix = logId.segmentsPrefix(historyId);
     }
 
     /**
      * Selects the object holding {@code index}, lower than every index looked up before, like
      * {@link SegmentListing#select}: of the lowest last index, preferring rollups and then the
-     * smallest key. The first lookup examines the objects of the lowest last index from {@code
-     * index} on; every later one the objects ending before the indices looked up before. Lists once
-     * more if a candidate was deleted and none holds {@code index}, since a rollup replacing it may
-     * only be listed now. Returns {@code null} if none holds it.
+     * smallest key. Every lookup but the first examines the objects ending before the indices
+     * looked up before; the first, or one finding no object holding {@code index} among them and
+     * the objects kept, examines the objects ending after the ones examined so far, see {@link
+     * #examineUntilHolding}. Lists once more if a candidate was deleted and none holds {@code
+     * index}, since a rollup replacing it may only be listed now. Returns {@code null} if none
+     * holds it.
      */
     private @Nullable Probed holding(final long index) {
       for (int listing = 1; ; listing++) {
@@ -1130,8 +1163,12 @@ public final class BackupLogView {
       final String from = SegmentListing.startAfter(logId, historyId, index);
       if (started) {
         examineThrough(index, from, examinedAfter);
+        if (holdingLast.isEmpty()) {
+          examineUntilHolding(index, examinedThrough);
+        }
       } else {
-        examineLowestGroup(index, from);
+        examinedThrough = from;
+        examineUntilHolding(index, from);
         started = true;
       }
       examinedAfter = from;
@@ -1147,21 +1184,35 @@ public final class BackupLogView {
       return selected;
     }
 
-    /** Examines the objects listed after {@code from} that end at the lowest listed last index. */
-    private void examineLowestGroup(final long index, final @Nullable String from) {
-      final long[] groupLastIndex = {-1};
+    /**
+     * Examines the objects listed after {@code from}, one at a time, through the objects of the
+     * lowest last index one of which holds {@code index} or has records only after the position
+     * bound, as objects ending later are not streamed.
+     */
+    private void examineUntilHolding(final long index, final @Nullable String from) {
+      final long[] lastIndexReached = {-1};
       forEachListedAfter(
           from,
           listed -> {
-            if (groupLastIndex[0] < 0) {
-              groupLastIndex[0] = listed.key().lastIndex();
-            }
-            if (listed.key().lastIndex() > groupLastIndex[0]) {
+            final long lastIndex = listed.key().lastIndex();
+            if (lastIndexReached[0] >= 0 && lastIndex > lastIndexReached[0]) {
               return false;
             }
-            examine(index, List.of(listed));
+            final var probed = examine(index, listed);
+            examinedThrough = listed.object().key();
+            if (probed != null && (holds(probed, index) || isPastPositionBound(probed))) {
+              lastIndexReached[0] = lastIndex;
+            }
             return true;
           });
+    }
+
+    private boolean isPastPositionBound(final Probed probed) {
+      return probed
+          .footer()
+          .positions()
+          .filter(positions -> positions.first() > positionBound)
+          .isPresent();
     }
 
     /**
@@ -1195,21 +1246,38 @@ public final class BackupLogView {
       final var footerReads =
           objects.stream().map(listed -> reader.startFooterRead(listed.object())).toList();
       for (int i = 0; i < objects.size(); i++) {
-        final var listed = objects.get(i);
-        final var footer = reader.await(footerReads.get(i), footerReads).footer();
-        if (footer.isEmpty()) {
-          vanished = true;
-          continue;
-        }
-        final var probed =
-            new Probed(
-                listed.key(),
-                listed.object(),
-                SegmentListing.requireMatchingFooter(listed, footer.get(), historyId));
-        if (probed.footer().indices().first() <= index) {
-          holdingLast.add(probed);
-        }
+        probed(index, objects.get(i), reader.await(footerReads.get(i), footerReads));
       }
+    }
+
+    private @Nullable Probed examine(final long index, final Listed listed) {
+      return probed(index, listed, reader.footer(listed.object()));
+    }
+
+    /**
+     * Returns {@code listed} with its footer, kept if it holds {@code index}, or {@code null} if it
+     * was deleted.
+     */
+    private @Nullable Probed probed(
+        final long index, final Listed listed, final FooterOutcome outcome) {
+      final var footer = outcome.footer();
+      if (footer.isEmpty()) {
+        vanished = true;
+        return null;
+      }
+      final var probed =
+          new Probed(
+              listed.key(),
+              listed.object(),
+              SegmentListing.requireMatchingFooter(listed, footer.get(), historyId));
+      if (holds(probed, index)) {
+        holdingLast.add(probed);
+      }
+      return probed;
+    }
+
+    private static boolean holds(final Probed probed, final long index) {
+      return probed.footer().indices().first() <= index;
     }
 
     /**
