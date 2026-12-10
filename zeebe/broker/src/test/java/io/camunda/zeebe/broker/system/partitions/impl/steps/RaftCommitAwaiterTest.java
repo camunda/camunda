@@ -139,6 +139,36 @@ final class RaftCommitAwaiterTest {
   }
 
   @Test
+  void shouldCompleteWaiterOnExecutorInsteadOfCommitListenerThread() {
+    // given - the probe finds nothing, so the waiter waits for a commit notification
+    final var emptyReader = mock(RaftLogReader.class);
+    when(emptyReader.hasNext()).thenReturn(false);
+    final var listenerRef = new AtomicReference<RaftApplicationEntryCommittedPositionListener>();
+    final var tasks = new ArrayDeque<Runnable>();
+
+    try (final var awaiter =
+        new RaftCommitAwaiter(
+            () -> 25L, () -> emptyReader, tasks::add, listenerRef::set, ignored -> {})) {
+      final var future = awaiter.awaitCommitIndexForPosition(100L);
+      tasks.removeFirst().run();
+      assertThat(future).isNotDone();
+
+      // when - Raft notifies the commit on its own thread
+      listenerRef.get().onCommit(100L);
+
+      // then - the waiter's continuation does not run on the Raft thread
+      assertThat(future).isNotDone();
+      assertThat(tasks).hasSize(1);
+
+      // when
+      tasks.removeFirst().run();
+
+      // then
+      assertThat(future).isCompletedWithValue(25L);
+    }
+  }
+
+  @Test
   void shouldRetryProbeWhenCompactionRemovesEntryWhileReading() {
     // given - compaction removes the entry between hasNext() and next() on the first read
     final var compactedReader = mock(RaftLogReader.class);

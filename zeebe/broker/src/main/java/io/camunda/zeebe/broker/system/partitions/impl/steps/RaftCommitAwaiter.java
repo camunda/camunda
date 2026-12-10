@@ -37,7 +37,9 @@ import org.slf4j.LoggerFactory;
  * record. Awaiting commit via {@link RaftApplicationEntryCommittedPositionListener} (with a
  * committed-log fallback for already-committed positions) prevents normal replication lag from
  * failing streaming backups. The fallback reads the log on a caller-supplied executor, so the
- * blocking read never runs on the actor that asks for the commit index.
+ * blocking read never runs on the actor that asks for the commit index. Waiters are completed on
+ * the same executor, never on the Raft thread that notifies the commit, because completing a waiter
+ * runs the backup's continuation, such as requesting a log upload.
  */
 final class RaftCommitAwaiter implements CommitAwaiter, AutoCloseable {
 
@@ -47,7 +49,7 @@ final class RaftCommitAwaiter implements CommitAwaiter, AutoCloseable {
 
   private final LongSupplier commitIndexSupplier;
   private final Supplier<RaftLogReader> committedReaderSupplier;
-  private final Executor probeExecutor;
+  private final Executor executor;
   private final Consumer<RaftApplicationEntryCommittedPositionListener> unregisterListener;
   private final RaftApplicationEntryCommittedPositionListener listener = this::onCommittedPosition;
 
@@ -56,11 +58,11 @@ final class RaftCommitAwaiter implements CommitAwaiter, AutoCloseable {
   private long latestCommittedPosition = -1L;
   private boolean closed;
 
-  RaftCommitAwaiter(final RaftPartitionServer server, final Executor probeExecutor) {
+  RaftCommitAwaiter(final RaftPartitionServer server, final Executor executor) {
     this(
         server::getCommitIndex,
         server::openReader,
-        probeExecutor,
+        executor,
         server::addCommittedEntryListener,
         server::removeCommittedEntryListener);
   }
@@ -68,13 +70,13 @@ final class RaftCommitAwaiter implements CommitAwaiter, AutoCloseable {
   RaftCommitAwaiter(
       final LongSupplier commitIndexSupplier,
       final Supplier<RaftLogReader> committedReaderSupplier,
-      final Executor probeExecutor,
+      final Executor executor,
       final Consumer<RaftApplicationEntryCommittedPositionListener> registerListener,
       final Consumer<RaftApplicationEntryCommittedPositionListener> unregisterListener) {
     this.commitIndexSupplier = Objects.requireNonNull(commitIndexSupplier, "commitIndexSupplier");
     this.committedReaderSupplier =
         Objects.requireNonNull(committedReaderSupplier, "committedReaderSupplier");
-    this.probeExecutor = Objects.requireNonNull(probeExecutor, "probeExecutor");
+    this.executor = Objects.requireNonNull(executor, "executor");
     this.unregisterListener = Objects.requireNonNull(unregisterListener, "unregisterListener");
     Objects.requireNonNull(registerListener, "registerListener").accept(listener);
   }
@@ -103,7 +105,7 @@ final class RaftCommitAwaiter implements CommitAwaiter, AutoCloseable {
     // Re-check committed log entries in case checkpointPosition was already committed before this
     // listener observed any commit callbacks (e.g. immediately after leader transition/replay).
     try {
-      probeExecutor.execute(() -> probeCommittedLog(waiter));
+      executor.execute(() -> probeCommittedLog(waiter));
     } catch (final RejectedExecutionException e) {
       LOG.debug(
           "Could not probe committed Raft log for position {}; waiting for commit listener",
@@ -192,8 +194,13 @@ final class RaftCommitAwaiter implements CommitAwaiter, AutoCloseable {
         }
       }
     }
-    for (final Waiter waiter : ready) {
-      waiter.future().complete(commitIndex);
+    if (ready.isEmpty()) {
+      return;
+    }
+    try {
+      executor.execute(() -> ready.forEach(waiter -> waiter.future().complete(commitIndex)));
+    } catch (final RejectedExecutionException e) {
+      ready.forEach(waiter -> waiter.future().completeExceptionally(e));
     }
   }
 
