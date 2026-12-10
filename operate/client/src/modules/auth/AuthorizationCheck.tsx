@@ -17,7 +17,11 @@ type Props = {
 
 const AuthorizationCheck: React.FC<Props> = ({children}) => {
   const location = useLocation();
-  const {data: currentUser} = useCurrentUser();
+  const {data: currentUser, isFetched} = useCurrentUser();
+
+  if (!isFetched) {
+    return null;
+  }
 
   if (
     isForbidden(currentUser) &&
