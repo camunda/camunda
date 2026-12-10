@@ -27,9 +27,9 @@ import java.util.Optional;
 /**
  * Enables an exporter, either for a single physical tenant or, when none is given, for every
  * physical tenant. Like disable and delete, only partitions that have the exporter configured can
- * be enabled; if no partition has it, the request fails with {@link NotFound}. The one exception is
- * the bootstrap with {@code initializeFrom}: an exporter that does not exist on a partition yet can
- * be enabled there, initialized from an existing exporter of the same type.
+ * be enabled; if no partition has it, the request fails with {@link NotFound}. This holds with
+ * {@code initializeFrom} too: brokers add every configured exporter to their partitions on
+ * start-up, so a partition without the exporter is on a broker that cannot enable it.
  */
 public final class ExporterEnableRequestTransformer implements ConfigurationChangeRequest {
 
@@ -106,12 +106,11 @@ public final class ExporterEnableRequestTransformer implements ConfigurationChan
   /**
    * Skips only partitions that do not have the exporter at all: the applier accepts those, but the
    * broker cannot enable an exporter it has no configuration for, so the operation would be retried
-   * forever. The {@code initializeFrom} bootstrap is the exception, as it adds an exporter that
-   * does not exist on the partition yet. Every other invalid state (already enabled, configuration
-   * not found, a missing or disabled exporter to initialize from) is left to the applier, which
-   * rejects it when the request is validated.
+   * forever. Every other invalid state (already enabled, configuration not found, a missing or
+   * disabled exporter to initialize from) is left to the applier, which rejects it when the request
+   * is validated.
    */
   private boolean canEnable(final DynamicPartitionConfig config) {
-    return initializeFrom.isPresent() || config.exporting().exporters().containsKey(exporterId);
+    return config.exporting().exporters().containsKey(exporterId);
   }
 }
