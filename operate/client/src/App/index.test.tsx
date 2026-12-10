@@ -25,7 +25,7 @@ describe('<App />', () => {
   }, 30000);
 
   beforeEach(() => {
-    mockMe().withSuccess(createUser());
+    mockMe().withSuccess(createUser({authorizedComponents: ['operate']}));
   });
 
   it('should redirect the deprecated instances list route to the processes route', async () => {
