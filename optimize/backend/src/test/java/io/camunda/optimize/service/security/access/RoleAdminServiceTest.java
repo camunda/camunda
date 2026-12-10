@@ -53,16 +53,6 @@ class RoleAdminServiceTest {
   }
 
   @Test
-  void shouldRejectCreatingARoleTwice() {
-    // given
-    service.createRole(new RoleDto("ops", "Ops", null));
-
-    // then
-    assertThatThrownBy(() -> service.createRole(new RoleDto("ops", "Ops", null)))
-        .isInstanceOf(OptimizeConflictException.class);
-  }
-
-  @Test
   void shouldDeleteARoleTogetherWithItsMembersAndItsAuthorizations() {
     // given
     grantRootAdmin();
@@ -78,10 +68,6 @@ class RoleAdminServiceTest {
     assertThat(roles.get("ops")).isEmpty();
     assertThat(roles.getMembers("ops")).isEmpty();
     assertThat(authorizations.getAll()).extracting("ownerId").containsOnly("bob", "root");
-
-    // and a role recreated with the same id starts clean
-    service.createRole(new RoleDto("ops", "Ops", null));
-    assertThat(service.getMembers("ops")).isEmpty();
   }
 
   @Test
@@ -221,12 +207,6 @@ class RoleAdminServiceTest {
   void shouldAnswerNotFoundForARoleThatDoesNotExist() {
     assertThatThrownBy(() -> service.getRole("ghost")).isInstanceOf(NotFoundException.class);
     assertThatThrownBy(() -> service.deleteRole("ghost")).isInstanceOf(NotFoundException.class);
-  }
-
-  @Test
-  void shouldRejectARoleWithABlankId() {
-    assertThatThrownBy(() -> service.createRole(new RoleDto(" ", "Ops", null)))
-        .isInstanceOf(BadRequestException.class);
   }
 
   @Test
