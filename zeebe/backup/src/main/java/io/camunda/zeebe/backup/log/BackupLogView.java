@@ -626,14 +626,8 @@ public final class BackupLogView {
         final Map<UUID, HistoryManifest> manifests,
         final long toIndex) {
       for (final Stretch stretch : lineage.stretches()) {
-        if (nextIndex == stretch.afterIndex() + 1 && !recordPassed) {
-          // no record was passed on yet, so the start of the history tells where the next record
-          // must continue: after the fork position, or after position 0 at the root's first index
-          lastPassedPosition =
-              switch (Objects.requireNonNull(manifests.get(stretch.historyId()))) {
-                case final HistoryManifest.Fork fork -> fork.forkPosition();
-                case HistoryManifest.Root ignored -> 0;
-              };
+        if (nextIndex == stretch.afterIndex() + 1) {
+          enterHistory(stretch.historyId(), manifests);
         }
         final long lastIndex = Math.min(stretch.throughIndex(), toIndex);
         if (nextIndex > lastIndex) {
@@ -663,6 +657,26 @@ public final class BackupLogView {
         throw new BackupLogException(
             "Expected a record at position %d on partition %d, but the log ends before index %d"
                 .formatted(untilPosition, logId.partitionId(), nextIndex));
+      }
+    }
+
+    /**
+     * The start of a history tells where the next record must continue: after the fork position, or
+     * after position 0 at the root's first index. Records passed on from the parent must end right
+     * there.
+     */
+    private void enterHistory(final UUID historyId, final Map<UUID, HistoryManifest> manifests) {
+      final long continuesAfter =
+          switch (Objects.requireNonNull(manifests.get(historyId))) {
+            case final HistoryManifest.Fork fork -> fork.forkPosition();
+            case HistoryManifest.Root ignored -> 0;
+          };
+      if (!recordPassed) {
+        lastPassedPosition = continuesAfter;
+      } else if (lastPassedPosition != continuesAfter) {
+        throw new BackupLogException(
+            "Expected the records before history %s on partition %d to end at its fork position %d, but they end at position %d"
+                .formatted(historyId, logId.partitionId(), continuesAfter, lastPassedPosition));
       }
     }
 

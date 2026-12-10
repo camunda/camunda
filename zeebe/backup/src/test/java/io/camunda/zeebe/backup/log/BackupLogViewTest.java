@@ -360,6 +360,23 @@ final class BackupLogViewTest {
           .hasMessageContaining("entry 103 starts at position 150 after position 98");
     }
 
+    @Test
+    void shouldRejectParentRecordsEndingBeforeForkPosition() {
+      // given - the parent's records passed on end at position 100, but the fork declares that it
+      // continues after position 150
+      putRoot(memory, H0);
+      putFork(memory, H1, H0, 100, 150);
+      put(memory, H0, entries(1, 1, 100, 0), BROKER);
+      put(memory, H1, entries(101, 101, 3, 1), BROKER);
+      final List<BackupSegmentEntry> streamed = new ArrayList<>();
+
+      // when / then
+      assertThatThrownBy(() -> view().streamIndexRange(LOG_ID, H1, 99, 103, collectInto(streamed)))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("to end at its fork position 150, but they end at position 100");
+      assertThat(indices(streamed)).containsExactly(99L, 100L);
+    }
+
     @ParameterizedTest
     @ValueSource(longs = {99, 101})
     void shouldStreamFromForkBoundaryContinuingAtForkPosition(final long fromIndex) {
