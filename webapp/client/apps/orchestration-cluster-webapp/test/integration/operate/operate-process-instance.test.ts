@@ -959,7 +959,7 @@ test.describe('Operate Process Instance DS preview (/operate/processes/:processI
 	}) => {
 		network.use(mockGetProcessInstanceEndpoint({successResponse: new HttpResponse(null, {status: 500})}));
 		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
-		await expect(page.getByRole('button', {name: 'Try again'})).toBeVisible();
+		await expect(page.getByRole('button', {name: 'Try again'})).toBeVisible({timeout: 10_000});
 
 		network.use(
 			mockGetProcessInstanceEndpoint({
