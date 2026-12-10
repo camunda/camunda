@@ -52,6 +52,7 @@ public final class OptimizeSecurityPathAdapter implements SecurityPathPort {
         OptimizePublicApiAccessFilter.PUBLIC_API_PATTERN,
         OptimizePublicApiAccessFilter.INGESTION_VARIABLE_PATTERN,
         // Internal API, reachable with a bearer token as well as the session.
+        "/api/admin/**",
         "/api/alert/**",
         "/api/analysis/**",
         "/api/assignee/**",

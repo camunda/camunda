@@ -54,8 +54,8 @@ import org.springframework.stereotype.Component;
 @Conditional(CslAccessStoreCondition.class)
 public class CslAccessStoreInitializer implements SmartInitializingSingleton {
 
-  static final String OPTIMIZE_COMPONENT = "optimize";
-  static final String OPTIMIZE_ADMIN_COMPONENT = "optimize-admin";
+  public static final String OPTIMIZE_COMPONENT = "optimize";
+  public static final String OPTIMIZE_ADMIN_COMPONENT = "optimize-admin";
   static final String ADMIN_ROLE_ID = "admin";
 
   private static final Logger LOG = LoggerFactory.getLogger(CslAccessStoreInitializer.class);
