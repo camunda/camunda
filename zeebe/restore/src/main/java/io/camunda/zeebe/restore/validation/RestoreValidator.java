@@ -278,6 +278,10 @@ public final class RestoreValidator
       }
       // Partition 1 resolves the partition count; its metadata and log tail are reused for all.
       final var firstPartition = loadMetadataForPartitions(1, 1, deadline);
+      final var takenAtTo = findBackupsTakenAt(firstPartition, instantFrom, instantTo, deadline);
+      if (takenAtTo.isPresent()) {
+        return takenAtTo.get();
+      }
       final var firstPartitionTails = uploadedLogTails(firstPartition, instantFrom, null, deadline);
       final var restoredPartitionCount =
           timeRangePartitionCount(
@@ -299,14 +303,85 @@ public final class RestoreValidator
     final var metadataByPartition =
         loadMetadataForPartitions(1, exportedPositions.size(), deadline);
     final var restorableBackups =
-        RestorePointResolver.resolve(
-            metadataByPartition,
-            instantFrom,
-            instantTo,
-            exportedPositions,
-            uploadedLogTails(metadataByPartition, instantFrom, exportedPositions, deadline));
+        resolveFromBackupsTakenAt(metadataByPartition, instantFrom, instantTo, exportedPositions)
+            .orElseGet(
+                () ->
+                    RestorePointResolver.resolve(
+                        metadataByPartition,
+                        instantFrom,
+                        instantTo,
+                        exportedPositions,
+                        uploadedLogTails(
+                            metadataByPartition, instantFrom, exportedPositions, deadline)));
     verifyLastBackupsHoldThePartitions(restorableBackups, exportedPositions.size(), deadline);
     return restorableBackups;
+  }
+
+  /**
+   * Like {@link #resolveFromBackupsTakenAt}, but without exported positions, so the partitions to
+   * restore are those of the first backup partition 1 resolves to, like in {@link
+   * #timeRangePartitionCount}.
+   */
+  private Optional<RestorableBackups> findBackupsTakenAt(
+      final List<BackupMetadata> firstPartition,
+      final Instant from,
+      final @Nullable Instant to,
+      final Instant deadline) {
+    final var firstPartitionRestore = resolveFromBackupsTakenAt(firstPartition, from, to, null);
+    if (firstPartitionRestore.isEmpty()) {
+      return Optional.empty();
+    }
+    final var store =
+        requireNonNull(backupStore, "Backup store must be configured to load backups");
+    final var firstBackup =
+        requireNonNull(
+                firstPartitionRestore.get().partitions().get(1), "Partition 1 must be resolved")
+            .backupIds()
+            .first();
+    final var restoredPartitionCount = backupPartitionCount(store, firstBackup, deadline);
+    final var metadataByPartition =
+        Stream.concat(
+                firstPartition.stream(),
+                loadMetadataForPartitions(2, restoredPartitionCount, deadline).stream())
+            .toList();
+    final var restorableBackups = resolveFromBackupsTakenAt(metadataByPartition, from, to, null);
+    restorableBackups.ifPresent(
+        backups -> verifyLastBackupsHoldThePartitions(backups, restoredPartitionCount, deadline));
+    return restorableBackups;
+  }
+
+  /**
+   * The backups restoring every partition to a checkpoint taken exactly at {@code to}, resolved
+   * from the backups alone, or empty if they resolve to another checkpoint or none. No checkpoint
+   * can be closer to {@code to} then: a marker after the last backup, which only the log uploaded
+   * past that backup could restore, at most ties with it and ties resolve to the earlier
+   * checkpoint. So that log is not read, and cannot fail a request it would not change.
+   */
+  private static Optional<RestorableBackups> resolveFromBackupsTakenAt(
+      final List<BackupMetadata> metadataByPartition,
+      final @Nullable Instant from,
+      final @Nullable Instant to,
+      final @Nullable Map<Integer, Long> exportedPositions) {
+    if (to == null) {
+      return Optional.empty();
+    }
+    final RestorableBackups restorableBackups;
+    try {
+      restorableBackups =
+          RestorePointResolver.resolve(metadataByPartition, from, to, exportedPositions);
+    } catch (final InvalidState e) {
+      LOG.debug("The backups alone restore no checkpoint, reading the logs uploaded past them", e);
+      return Optional.empty();
+    }
+    // the resolver chooses the checkpoint closest to `to` by the first partition's timestamps
+    final var takenAtTo =
+        metadataByPartition.getFirst().checkpoints().stream()
+            .filter(
+                checkpoint ->
+                    checkpoint.checkpointId() == restorableBackups.globalCheckpointId()
+                        && checkpoint.checkpointTimestamp().equals(to))
+            .findAny();
+    return takenAtTo.map(checkpoint -> restorableBackups);
   }
 
   /**
