@@ -129,9 +129,8 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
             new RaftJournalReaderAdapter(
                 context.getRaftPartition().getServer().openReader(), readRateLimiter);
 
-    final long initialBackupPosition = readInitialBackupPosition(context);
-    final LongSupplier initialStartIndexSupplier =
-        () -> resolveInitialStartIndex(initialBackupPosition, readerSupplier);
+    final var initialStartIndex =
+        new InitialUploadStartIndex(latestBackupPosition(context), readerSupplier);
 
     final var metrics = new LogUploadMetrics(meterRegistry, InstantSource.system());
     final var progressBroadcaster = context.getUploadProgressBroadcaster();
@@ -143,7 +142,7 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
             context.getUploadProgress(),
             ignored -> progressBroadcaster.broadcastCurrent(),
             historySupplier,
-            initialStartIndexSupplier,
+            initialStartIndex,
             compressor,
             scratchDirectory,
             metrics,
@@ -179,51 +178,13 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
     return "LogUploader";
   }
 
-  private static long readInitialBackupPosition(final PartitionTransitionContext context) {
+  /** Reads the latest backup's checkpoint position on every call, so a failed read is retried. */
+  private static LongSupplier latestBackupPosition(final PartitionTransitionContext context) {
     final var zeebeDb = context.getZeebeDb();
     if (zeebeDb == null) {
-      return -1L;
+      return () -> -1L;
     }
-    try {
-      final var checkpointState = new DbCheckpointState(zeebeDb, zeebeDb.createContext());
-      return checkpointState.getLatestBackupPosition();
-    } catch (final RuntimeException e) {
-      LOG.warn(
-          "Failed to read latest backup position on partition {}; starting log upload from journal head",
-          context.getPartitionId(),
-          e);
-      return -1L;
-    }
-  }
-
-  static long resolveInitialStartIndex(
-      final long initialBackupPosition, final Supplier<JournalReader> readerSupplier) {
-    if (initialBackupPosition <= 0L) {
-      return 0L;
-    }
-    try (final JournalReader reader = readerSupplier.get()) {
-      final long journalFirstIndex = reader.seekToFirst();
-      reader.seekToAsqn(initialBackupPosition);
-      // Verify that a retained application entry actually covers initialBackupPosition.
-      // seekToAsqn() falls back to journalFirstIndex when no retained entry has ASQN <= target;
-      // treating that fallback as contiguous would silently drop records after the backup.
-      while (reader.hasNext()) {
-        final var record = reader.next();
-        final long asqn = record.asqn();
-        if (asqn < 0L) {
-          continue;
-        }
-        if (asqn <= initialBackupPosition) {
-          return record.index();
-        }
-        // First retained application entry already starts past initialBackupPosition -> compacted.
-        return journalFirstIndex > 1L ? journalFirstIndex - 1L : 0L;
-      }
-      // Empty journal or only non-application entries remain; if already compacted past index 1,
-      // signal a pre-head start index so LogUploader flags a gap unless upload progress or store
-      // segments already cover past journalFirstIndex.
-      return journalFirstIndex > 1L ? journalFirstIndex - 1L : 0L;
-    }
+    return () -> new DbCheckpointState(zeebeDb, zeebeDb.createContext()).getLatestBackupPosition();
   }
 
   private static void cleanStaleScratchFiles(final Path scratchDirectory) {
