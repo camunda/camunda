@@ -11800,6 +11800,14 @@ components:
     ProcessInstanceMigrationBatchOperationRequest:
       type: object
       additionalProperties: false
+      description: |
+        A filter property whose `$in` or `$notIn` list contains `null`, or that has no usable value
+        at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
+        rather than being silently ignored.
+        An empty list next to another operator (for example, `{"$eq": "1", "$in": []}`) is
+        accepted and the empty list is ignored.
+        This also applies to the properties of each `$or` branch and to the `value` of each
+        `variables` entry.
       properties:
         filter:
           $ref: "#/components/schemas/ProcessInstanceFilter"
@@ -12407,7 +12415,15 @@ components:
     ProcessInstanceCancellationBatchOperationRequest:
       type: object
       additionalProperties: false
-      description: The process instance filter that defines which process instances should be canceled.
+      description: |
+        The process instance filter that defines which process instances should be canceled.
+        A filter property whose `$in` or `$notIn` list contains `null`, or that has no usable value
+        at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
+        rather than being silently ignored.
+        An empty list next to another operator (for example, `{"$eq": "1", "$in": []}`) is
+        accepted and the empty list is ignored.
+        This also applies to the properties of each `$or` branch and to the `value` of each
+        `variables` entry.
       properties:
         filter:
           $ref: "#/components/schemas/ProcessInstanceFilter"
@@ -12416,7 +12432,15 @@ components:
     ProcessInstanceIncidentResolutionBatchOperationRequest:
       type: object
       additionalProperties: false
-      description: The process instance filter that defines which process instances should have their incidents resolved.
+      description: |
+        The process instance filter that defines which process instances should have their incidents resolved.
+        A filter property whose `$in` or `$notIn` list contains `null`, or that has no usable value
+        at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
+        rather than being silently ignored.
+        An empty list next to another operator (for example, `{"$eq": "1", "$in": []}`) is
+        accepted and the empty list is ignored.
+        This also applies to the properties of each `$or` branch and to the `value` of each
+        `variables` entry.
       properties:
         filter:
           $ref: "#/components/schemas/ProcessInstanceFilter"
@@ -12428,7 +12452,14 @@ components:
       description: |
         The process instance filter to define on which process instances tokens should be moved,
         as well as mapping instructions which active element instances should be terminated and which
-        new element instances should be activated
+        new element instances should be activated.
+        A filter property whose `$in` or `$notIn` list contains `null`, or that has no usable value
+        at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
+        rather than being silently ignored.
+        An empty list next to another operator (for example, `{"$eq": "1", "$in": []}`) is
+        accepted and the empty list is ignored.
+        This also applies to the properties of each `$or` branch and to the `value` of each
+        `variables` entry.
       properties:
         filter:
           $ref: "#/components/schemas/ProcessInstanceFilter"
