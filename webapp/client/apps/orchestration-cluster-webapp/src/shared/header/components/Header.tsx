@@ -246,6 +246,7 @@ const Header: React.FC<Props> = observer(({currentUser, license}) => {
 						/>
 						{hasSidebar && (
 							<AppSidebar
+								// oxlint-disable-next-line camunda-ds/no-hardcoded-i18n-prop -- product name, not translated
 								ariaLabel="Camunda Operate"
 								items={sidebarChildren}
 								activeItemKey={currentPage ?? ''}

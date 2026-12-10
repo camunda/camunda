@@ -1013,6 +1013,7 @@ describe('Processes migration', () => {
 	});
 
 	// Skipped for Carbon: the Carbon migration view has no "Migration step 1" frame, so these hand-over steps cannot be asserted until it renders them.
+	// oxlint-disable-next-line vitest/no-disabled-tests -- skipped until the Carbon migration view renders the wizard frame
 	describe.skip('from a process instance', () => {
 		const INSTANCE = createProcessInstance({
 			processInstanceKey: '2251799813685249',
