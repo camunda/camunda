@@ -53,6 +53,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -360,6 +361,38 @@ final class BackupMetadataSyncerTest {
       assertThat(serializedCheckpoints.get(0).has("contiguous")).isFalse();
       assertThat(serializedCheckpoints.get(1).get("contiguous").asBoolean()).isTrue();
       assertThat(loaded.ranges()).containsExactly(new RangeEntry(1L, 2L));
+    }
+
+    @Test
+    void shouldRoundTripTheNumberOfPartitionsOfMarkersThatRecordedIt() throws IOException {
+      // given - a marker taken while the group had three partitions, and one that did not record
+      // it, as during scaling or on an older broker
+      checkpoints.addBackupCheckpoint(1L, 100L, 1000L, CheckpointType.SCHEDULED_BACKUP, 50L, false);
+      checkpoints.addMarkerCheckpoint(2L, 200L, 2000L, 3);
+      checkpoints.addMarkerCheckpoint(3L, 300L, 3000L);
+      ranges.startNewRange(1L);
+      final var syncer = newRoundTripSyncer(Optional::empty);
+
+      // when
+      syncer
+          .store(
+              new BackupMetadataSnapshot(
+                  1, checkpoints.getAllCheckpoints(), List.copyOf(ranges.getAllRanges())))
+          .join();
+      final var loaded =
+          BackupMetadataSyncer.load(store, PARTITION_ID, Runnable::run).join().orElseThrow();
+
+      // then - only the marker that recorded it carries the count; the others omit the field
+      assertThat(loaded.checkpoints())
+          .extracting(CheckpointEntry::checkpointId, CheckpointEntry::numberOfPartitions)
+          .containsExactly(
+              tuple(1L, OptionalInt.empty()),
+              tuple(2L, OptionalInt.of(3)),
+              tuple(3L, OptionalInt.empty()));
+      final var serializedCheckpoints = storedJson().get("checkpoints");
+      assertThat(serializedCheckpoints.get(0).has("numberOfPartitions")).isFalse();
+      assertThat(serializedCheckpoints.get(1).get("numberOfPartitions").asInt()).isEqualTo(3);
+      assertThat(serializedCheckpoints.get(2).has("numberOfPartitions")).isFalse();
     }
 
     @Test

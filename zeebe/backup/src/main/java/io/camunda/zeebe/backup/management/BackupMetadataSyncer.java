@@ -35,6 +35,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.SequencedCollection;
 import java.util.Set;
@@ -487,7 +488,10 @@ public final class BackupMetadataSyncer implements AutoCloseable {
                         entry.firstLogPosition() > 0
                             ? OptionalLong.of(entry.firstLogPosition())
                             : OptionalLong.empty(),
-                        entry.contiguous() ? Optional.of(true) : Optional.empty()))
+                        entry.contiguous() ? Optional.of(true) : Optional.empty(),
+                        entry.numberOfPartitions() > 0
+                            ? OptionalInt.of(entry.numberOfPartitions())
+                            : OptionalInt.empty()))
             .toList(),
         ranges.stream().map(range -> new RangeEntry(range.start(), range.end())).toList(),
         history.map(HistoryInfo::clusterId),
