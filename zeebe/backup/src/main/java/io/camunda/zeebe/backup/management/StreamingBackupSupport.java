@@ -1,0 +1,61 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.zeebe.backup.management;
+
+import io.camunda.zeebe.backup.upload.BackupFormatGate;
+import io.camunda.zeebe.backup.upload.HistorySupplier;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Integration boundary providing {@link BackupService} with the streaming backup format gate,
+ * active history identity, and lazily resolved {@link StreamingBackupCoordinator}.
+ *
+ * @param formatGate policy deciding whether newly created backups use the streaming backup layout
+ * @param historySupplier active history identity used to stamp {@code clusterId}/{@code tenantId}
+ *     metadata
+ * @param coordinatorSupplier resolves the active coordinator, or {@code null} while streaming
+ *     backups are unavailable
+ * @param onClose best-effort cleanup of scoped meters and resources on partition close
+ */
+public record StreamingBackupSupport(
+    BackupFormatGate formatGate,
+    HistorySupplier historySupplier,
+    Supplier<@Nullable StreamingBackupCoordinator> coordinatorSupplier,
+    AutoCloseable onClose)
+    implements AutoCloseable {
+
+  public StreamingBackupSupport {
+    Objects.requireNonNull(formatGate, "formatGate");
+    Objects.requireNonNull(historySupplier, "historySupplier");
+    Objects.requireNonNull(coordinatorSupplier, "coordinatorSupplier");
+    Objects.requireNonNull(onClose, "onClose");
+  }
+
+  /** Disabled streaming support selecting legacy backup behavior everywhere. */
+  public static StreamingBackupSupport disabled() {
+    return new StreamingBackupSupport(
+        BackupFormatGate.alwaysLegacy(), Optional::empty, () -> null, () -> {});
+  }
+
+  /** Returns the active streaming backup coordinator when streaming layout is enabled. */
+  public @Nullable StreamingBackupCoordinator coordinator() {
+    return coordinatorSupplier.get();
+  }
+
+  @Override
+  public void close() {
+    try {
+      onClose.close();
+    } catch (final Exception ignored) {
+      // Best-effort cleanup of scoped meters/resources on partition close.
+    }
+  }
+}

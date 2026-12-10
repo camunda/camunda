@@ -131,9 +131,11 @@ class BackupServiceImplTest {
     backupService.takeBackup(backup2, concurrencyControl);
 
     // when
-    backupService.close();
+    final var closed = backupService.closeAsync(concurrencyControl);
+    backupService.closeResources();
 
     // then
+    assertThat(closed).succeedsWithin(Duration.ofMillis(100));
     assertThat(backup1.isClosed()).isTrue();
     assertThat(backup2.isClosed()).isTrue();
   }
@@ -244,7 +246,8 @@ class BackupServiceImplTest {
     backupService.takeBackup(inProgressBackup, concurrencyControl);
 
     // when
-    backupService.close();
+    backupService.closeAsync(concurrencyControl);
+    backupService.closeResources();
 
     // then
     assertThat(inProgressBackup.isClosed()).isTrue();
