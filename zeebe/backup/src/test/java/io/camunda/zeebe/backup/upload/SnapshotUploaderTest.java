@@ -601,7 +601,7 @@ final class SnapshotUploaderTest {
     metrics.recordError();
     clock.advance(Duration.ofSeconds(20));
     assertThat(metrics.uploadedAgeSeconds()).isEqualTo(20.0);
-    metrics.recordUploaded(archived.manifest().uploadedAt(), 0L, true, Duration.ofMillis(1));
+    metrics.recordNewestUploadedAt(archived.manifest().uploadedAt());
 
     // then - age reflects actual manifest uploadedAt (120s ago), not failure fallback (20s ago)
     assertThat(metrics.uploadedAgeSeconds()).isEqualTo(120.0);
@@ -1135,6 +1135,78 @@ final class SnapshotUploaderTest {
     // then - the admitted snapshot shows up as staleness although no upload ever started
     assertThat(acceptedDrains).hasSize(1);
     assertThat(metrics.uploadedAgeSeconds()).isEqualTo(30.0);
+  }
+
+  @Test
+  void shouldKeepAgeOfNewestSnapshotWhenOlderSnapshotIsRecordedExternallyLater() throws Exception {
+    // given - the newer snapshot was archived at T0, the older one only 60s later
+    final var store = new InMemoryObjectStore();
+    final var clock = new MutableClock(T0);
+    final var archive = new SnapshotArchive(store, clock);
+    final var metrics = new SnapshotUploadMetrics(meterRegistry, clock);
+    final var uploader =
+        new SnapshotUploader(
+            PARTITION_ID,
+            archive,
+            HISTORY,
+            BackupFormatGate.alwaysNewLayout(),
+            SnapshotUploadPolicy.uploadEverySnapshot(),
+            Runnable::run,
+            clock,
+            metrics);
+    final var newer =
+        archive.uploadIfAbsent(
+            LOG_ID, createSnapshot("200-1-60-200-0", 200L, 1L), Optional.of(HISTORY_ID));
+    uploader.recordUploadedExternally(newer, Duration.ofMillis(10));
+    clock.advance(Duration.ofSeconds(60));
+    final var older =
+        archive.uploadIfAbsent(
+            LOG_ID, createSnapshot("100-1-50-100-0", 100L, 1L), Optional.of(HISTORY_ID));
+
+    // when
+    uploader.recordUploadedExternally(older, Duration.ofMillis(10));
+    clock.advance(Duration.ofSeconds(10));
+
+    // then - the age still follows the newest snapshot, but both transfers are counted
+    assertThat(uploader.latestUploaded()).contains(newer.manifest());
+    assertThat(metrics.uploadedAgeSeconds()).isEqualTo(70.0);
+    assertThat(metrics.uploadedObjectCount()).isEqualTo(2.0);
+    assertThat(metrics.uploadedByteCount())
+        .isEqualTo((double) (newer.uploadedBytes() + older.uploadedBytes()));
+  }
+
+  @Test
+  void shouldKeepAgeOfNewestSnapshotWhenOlderSnapshotUploadsInBackgroundLater() throws Exception {
+    // given - an on-demand upload archived the newer snapshot at T0
+    final var store = new InMemoryObjectStore();
+    final var clock = new MutableClock(T0);
+    final var archive = new SnapshotArchive(store, clock);
+    final var metrics = new SnapshotUploadMetrics(meterRegistry, clock);
+    final var uploader =
+        new SnapshotUploader(
+            PARTITION_ID,
+            archive,
+            HISTORY,
+            BackupFormatGate.alwaysNewLayout(),
+            SnapshotUploadPolicy.uploadEverySnapshot(),
+            Runnable::run,
+            clock,
+            metrics);
+    final var newer =
+        archive.uploadIfAbsent(
+            LOG_ID, createSnapshot("200-1-60-200-0", 200L, 1L), Optional.of(HISTORY_ID));
+    uploader.recordUploadedExternally(newer, Duration.ofMillis(10));
+    clock.advance(Duration.ofSeconds(60));
+
+    // when - the background uploader archives an older snapshot afterwards
+    uploader.onNewSnapshot(createSnapshot("100-1-50-100-0", 100L, 1L));
+    clock.advance(Duration.ofSeconds(10));
+
+    // then - the age still follows the newest snapshot, but both transfers are counted
+    assertThat(archive.getManifest(LOG_ID, "100-1-50-100-0")).isPresent();
+    assertThat(uploader.latestUploaded()).contains(newer.manifest());
+    assertThat(metrics.uploadedAgeSeconds()).isEqualTo(70.0);
+    assertThat(metrics.uploadedObjectCount()).isEqualTo(2.0);
   }
 
   @Test

@@ -20,11 +20,11 @@ import java.util.concurrent.atomic.AtomicLong;
 /**
  * Micrometer metrics for background and on-demand {@link SnapshotArchive} uploads.
  *
- * <p>Tracks the age of the last successfully uploaded snapshot alongside error, byte, object, and
- * duration meters. Before any snapshot has succeeded on the current leader, the age reference is
- * anchored at the first admitted upload attempt, so broken snapshot archiving (including an attempt
- * that never runs, stalls, fails, or waits for cluster history that never becomes available)
- * surfaces as monotonically increasing staleness rather than remaining silently at {@code 0}.
+ * <p>Tracks the age of the newest archived snapshot alongside error, byte, object, and duration
+ * meters. Before any snapshot has succeeded on the current leader, the age reference is anchored at
+ * the first admitted upload attempt, so broken snapshot archiving (including an attempt that never
+ * runs, stalls, fails, or waits for cluster history that never becomes available) surfaces as
+ * monotonically increasing staleness rather than remaining silently at {@code 0}.
  */
 public final class SnapshotUploadMetrics implements AutoCloseable {
 
@@ -65,14 +65,10 @@ public final class SnapshotUploadMetrics implements AutoCloseable {
             .register(registry);
   }
 
+  /** Counts a finished upload; snapshots that were already archived transferred nothing. */
   public void recordUploaded(
-      final Instant uploadedAt,
-      final long bytes,
-      final boolean alreadyPresent,
-      final Duration duration) {
-    Objects.requireNonNull(uploadedAt, "uploadedAt");
+      final long bytes, final boolean alreadyPresent, final Duration duration) {
     Objects.requireNonNull(duration, "duration");
-    lastUploadedAtMillis.accumulateAndGet(uploadedAt.toEpochMilli(), Math::max);
     if (!alreadyPresent) {
       uploadedObjects.increment();
       if (bytes > 0L) {
@@ -80,6 +76,15 @@ public final class SnapshotUploadMetrics implements AutoCloseable {
       }
       uploadDuration.record(duration);
     }
+  }
+
+  /**
+   * Moves the age reference to the upload time of the newest archived snapshot. Never moves it
+   * backwards.
+   */
+  public void recordNewestUploadedAt(final Instant uploadedAt) {
+    Objects.requireNonNull(uploadedAt, "uploadedAt");
+    lastUploadedAtMillis.accumulateAndGet(uploadedAt.toEpochMilli(), Math::max);
   }
 
   public void recordError() {
