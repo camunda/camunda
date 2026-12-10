@@ -41,6 +41,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -581,6 +582,64 @@ final class SnapshotArchiveTest {
       pool.shutdownNow();
       uploadCaller.interrupt();
       uploadCaller.join(TimeUnit.SECONDS.toMillis(5));
+    }
+  }
+
+  @Test
+  void shouldShareInFlightUploadAcrossDistinctStoreViewsWithSameCoordinationKey() throws Exception {
+    // given - two separately created views of one backend, as two lazily opened layered stores
+    final var backing = new InMemoryObjectStore();
+    final var firstPutStarted = new CountDownLatch(1);
+    final var releaseFirstPut = new CountDownLatch(1);
+    final var filePuts = new AtomicInteger();
+    final Supplier<ObjectStore> gatedView =
+        () ->
+            new ForwardingObjectStore(backing) {
+              @Override
+              public void putFile(final String key, final Path file) {
+                filePuts.incrementAndGet();
+                firstPutStarted.countDown();
+                try {
+                  releaseFirstPut.await(5, TimeUnit.SECONDS);
+                } catch (final InterruptedException e) {
+                  Thread.currentThread().interrupt();
+                }
+                super.putFile(key, file);
+              }
+            };
+    final var coordinationKey = new Object();
+    final var archiveA =
+        new SnapshotArchive(gatedView.get(), InstantSource.fixed(FIXED_NOW), coordinationKey);
+    final var archiveB =
+        new SnapshotArchive(gatedView.get(), InstantSource.fixed(FIXED_NOW), coordinationKey);
+    final var snapshot =
+        createSnapshot("100-1-50-200-0", 100L, 1L, 50L, 40L, 45L, Map.of("000001.sst", "abc"), "c");
+
+    // when - both archives upload the same snapshot concurrently
+    final var pool = Executors.newSingleThreadExecutor();
+    final var secondFuture =
+        new FutureTask<>(() -> archiveB.uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID)));
+    final var secondCaller = new Thread(secondFuture, "second-view-snapshot-upload");
+    try {
+      final var firstFuture =
+          pool.submit(() -> archiveA.uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID)));
+      assertThat(firstPutStarted.await(5, TimeUnit.SECONDS)).isTrue();
+      secondCaller.start();
+      awaitBlockedOnActiveOperation(secondCaller);
+      releaseFirstPut.countDown();
+
+      final UploadResult first = firstFuture.get(5, TimeUnit.SECONDS);
+      final UploadResult second = secondFuture.get(5, TimeUnit.SECONDS);
+
+      // then - the second archive waited for the first upload instead of copying the files again
+      assertThat(filePuts.get()).isEqualTo(2);
+      assertThat(second.alreadyPresent()).isTrue();
+      assertThat(second.manifest()).isEqualTo(first.manifest());
+    } finally {
+      releaseFirstPut.countDown();
+      pool.shutdownNow();
+      secondCaller.interrupt();
+      secondCaller.join(TimeUnit.SECONDS.toMillis(5));
     }
   }
 
