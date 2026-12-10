@@ -814,6 +814,25 @@ final class RestorePointResolverTest {
   }
 
   @Test
+  void shouldNotRestoreBackupAcrossVerifiedGapFromOverlappingRange() {
+    // given - a gap was verified after backup 1, so backup 2 starts a new range, although its
+    // first log position (90) precedes backup 1's position (100)
+    final var t1 = Instant.parse("2025-01-01T00:00:00Z");
+    final var t2 = Instant.parse("2025-01-02T00:00:00Z");
+    final var cp1 = entry(1, 100, t1, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(50));
+    final var cp2 = entry(2, 200, t2, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(90));
+    final var meta =
+        metadata(1, List.of(cp1, cp2), List.of(new RangeEntry(1, 1), new RangeEntry(2, 2)));
+
+    // when - only backup 2's range covers the exported position
+    final var result = RestorePointResolver.resolve(List.of(meta), null, null, Map.of(1, 150L));
+
+    // then
+    assertThat(result.globalCheckpointId()).isEqualTo(2);
+    assertThat(result.partitions().get(1).backupIds()).containsExactly(2L);
+  }
+
+  @Test
   void shouldThrowWhenBackupsHaveDataGap() {
     // given – two backup checkpoints with a gap: cp2.firstLogPosition (300) >
     // cp1.checkpointPosition

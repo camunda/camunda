@@ -383,15 +383,25 @@ public class RestorePointResolver {
     return null;
   }
 
-  /** Finds all checkpoints that fit within the given range. */
+  /**
+   * Finds all checkpoints that fit within the given range. Backups must also belong to the range by
+   * checkpoint ID: a backup after a verified gap starts a new range even if its first log position
+   * precedes the previous backup's position, so that backup must not be pulled across the gap.
+   */
   private static @NonNull List<CheckpointEntry> findRestorableCheckpointsInRange(
       @NonNull final BackupMetadata metadata, @NonNull final RestorableRange restorableRange) {
+    final var start = restorableRange.start();
+    final var end = restorableRange.end();
     return metadata.checkpoints().stream()
         .filter(
             checkpointEntry -> {
               final var checkpointPosition = checkpointEntry.checkpointPosition();
-              return (checkpointPosition >= restorableRange.start().getFirstLogPositionOrDefault())
-                  && (checkpointPosition <= restorableRange.end().checkpointPosition());
+              final var checkpointId = checkpointEntry.checkpointId();
+              return (checkpointPosition >= start.getFirstLogPositionOrDefault())
+                  && (checkpointPosition <= end.checkpointPosition())
+                  && (!checkpointEntry.checkpointType().shouldCreateBackup()
+                      || (checkpointId >= start.checkpointId()
+                          && checkpointId <= end.checkpointId()));
             })
         .collect(Collectors.toCollection(ArrayList::new));
   }
