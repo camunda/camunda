@@ -94,6 +94,13 @@ public final class LogUploader {
 
   private static final int LIST_PAGE_SIZE = 1000;
 
+  /**
+   * How often one {@link #uploadUpTo(long)} call resolves the upload start again after the journal
+   * head moved past the next index to upload. Moving it requires compaction beyond the upload
+   * progress, so repeated moves within one call are not expected.
+   */
+  private static final int MAX_UPLOAD_ATTEMPTS_PER_RUN = 3;
+
   /** The highest random suffix of a segment key, so its key sorts last among those of its index. */
   private static final String LAST_SEGMENT_KEY_RAND = "ffffffffffff";
 
@@ -214,6 +221,25 @@ public final class LogUploader {
   }
 
   private UploadResult uploadUpToLocked(final long targetIndex) {
+    for (int attempt = 1; ; attempt++) {
+      try {
+        return attemptUpload(targetIndex);
+      } catch (final JournalHeadMovedException e) {
+        if (attempt >= MAX_UPLOAD_ATTEMPTS_PER_RUN) {
+          throw new IllegalStateException(
+              "Journal head of partition %d kept moving past the upload in %d attempts"
+                  .formatted(partitionId, attempt),
+              e);
+        }
+        LOG.info(
+            "Journal head of partition {} moved while uploading ({}); resolving the upload start again",
+            partitionId,
+            e.getMessage());
+      }
+    }
+  }
+
+  private UploadResult attemptUpload(final long targetIndex) {
     final var historyOpt = historySupplier.current();
     if (historyOpt.isEmpty()) {
       updateDeferredMetrics(targetIndex);
@@ -248,7 +274,7 @@ public final class LogUploader {
       final long nextIndexToUpload = start.resumeAfterIndex() + 1L;
       // Refine lag and held metrics after resolving start state (e.g. after store recovery).
       lagProbe.record(nextIndexToUpload, start.lastPosition());
-      reader.seek(nextIndexToUpload);
+      seekExactly(reader, nextIndexToUpload);
       if (!journalHasEntries
           || nextIndexToUpload > targetIndex
           || !reader.hasNext()
@@ -268,7 +294,14 @@ public final class LogUploader {
 
       while (reader.hasNext() && reader.getNextIndex() <= targetIndex) {
         final ChunkResult chunk =
-            stageAndUploadChunk(reader, targetIndex, logId, historyId, contiguous, raftEntryReader);
+            stageAndUploadChunk(
+                reader,
+                lastUploadedIndex + 1L,
+                targetIndex,
+                logId,
+                historyId,
+                contiguous,
+                raftEntryReader);
         final BackupSegmentFooter footer = chunk.footer();
 
         lastUploadedIndex = footer.indices().last();
@@ -311,7 +344,7 @@ public final class LogUploader {
         objectsWritten++;
         totalCompressedBytes += chunk.compressedBytes();
         metrics.recordUploaded(chunk.compressedBytes(), footer.latestRecordTimestamp());
-        reader.seek(lastUploadedIndex + 1L);
+        seekExactly(reader, lastUploadedIndex + 1L);
       }
 
       // Measure lag once per run rather than per object: each measurement walks the journal from
@@ -599,8 +632,21 @@ public final class LogUploader {
     manifestVerifiedForHistory = historyId;
   }
 
+  /**
+   * Seeks to {@code index}, failing if the journal no longer holds it because compaction or a reset
+   * moved its head past it after the upload start was resolved. Uploading from the new head would
+   * silently skip the entries in between while still advancing the progress as contiguous.
+   */
+  private static void seekExactly(final JournalReader reader, final long index) {
+    final long nextIndex = reader.seek(index);
+    if (nextIndex > index) {
+      throw new JournalHeadMovedException(index, nextIndex);
+    }
+  }
+
   private ChunkResult stageAndUploadChunk(
       final JournalReader reader,
+      final long firstIndex,
       final long targetIndex,
       final LogId logId,
       final UUID historyId,
@@ -618,7 +664,7 @@ public final class LogUploader {
     try (final var staging = new StagingBuffer(scratchDirectory, options.spillThresholdBytes());
         final var writer = BackupSegmentWriter.open(staging, logId, historyId, writerOptions)) {
       final BackupSegmentFooter footer =
-          writeChunkFrames(reader, targetIndex, writer, raftEntryReader);
+          writeChunkFrames(reader, firstIndex, targetIndex, writer, raftEntryReader);
       final String key = BackupSegmentKey.random(logId, historyId, footer.indices().last()).key();
       staging.uploadTo(objectStore, key);
       return new ChunkResult(footer, staging.size());
@@ -627,6 +673,7 @@ public final class LogUploader {
 
   private BackupSegmentFooter writeChunkFrames(
       final JournalReader reader,
+      final long firstIndex,
       final long targetIndex,
       final BackupSegmentWriter writer,
       final RaftEntryReader raftEntryReader)
@@ -637,9 +684,15 @@ public final class LogUploader {
     long objectRawBytes = 0L;
     boolean sawApplicationEntry = false;
     final long hardObjectCap = Math.max(options.maxObjectBytes(), options.maxObjectBytes() * 2L);
+    long expectedIndex = firstIndex;
 
     while (reader.hasNext() && reader.getNextIndex() <= targetIndex) {
       final JournalRecord record = reader.next();
+      if (record.index() != expectedIndex) {
+        // The reader skipped entries, e.g. because compaction removed them while reading.
+        throw new JournalHeadMovedException(expectedIndex, record.index());
+      }
+      expectedIndex++;
       final var serialized = record.serializedRecord();
       final int serializedLen = serialized.capacity();
       final byte[] copy = new byte[serializedLen];
@@ -895,6 +948,21 @@ public final class LogUploader {
     /** Uploaded one or more {@code .seg} objects advancing progress to {@code position}. */
     record Uploaded(UploadedPosition position, int objectsWritten, long compressedBytes)
         implements UploadResult {}
+  }
+
+  /**
+   * The journal no longer holds the next index to upload, e.g. because compaction moved its head
+   * past it while uploading. The upload must resolve its start again instead of continuing from the
+   * new head.
+   */
+  private static final class JournalHeadMovedException extends RuntimeException {
+    private JournalHeadMovedException(final long expectedIndex, final long actualIndex) {
+      super(
+          "expected index %d but the journal continues at %d".formatted(expectedIndex, actualIndex),
+          null,
+          false,
+          false);
+    }
   }
 
   private record StartState(

@@ -541,6 +541,199 @@ final class LogUploaderTest {
   }
 
   @Test
+  void shouldReportGapWhenJournalHeadMovesPastNextIndexDuringUpload(@TempDir final Path dir) {
+    // given - the journal is compacted up to 6 while the first segment is written
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 10; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L, 200);
+    }
+    final var store = compactingOnFirstSegmentWrite(journal, 6L);
+    final var progress = FileUploadProgress.open(dir.resolve("progress"));
+    final var uploader =
+        defaultUploader(store, journal, progress, dir, Options.DEFAULT.withMaxObjectBytes(300));
+
+    // when / then - the entries skipped by the compaction surface as a gap
+    assertThatThrownBy(() -> uploader.uploadUpTo(10L))
+        .isInstanceOfSatisfying(
+            UploadGapException.class,
+            gap -> {
+              final long uploadedIndex = progress.current().orElseThrow().index();
+              assertThat(uploadedIndex).isLessThan(5L);
+              assertThat(gap.expectedNextIndex()).isEqualTo(uploadedIndex + 1L);
+              assertThat(gap.journalFirstIndex()).isEqualTo(6L);
+              assertThat(gap.storeLastIndex()).hasValue(uploadedIndex);
+            });
+  }
+
+  @Test
+  void shouldMarkNonContiguousWhenJournalHeadMovesPastNextIndexAndGapsAllowed(
+      @TempDir final Path dir) {
+    // given - the journal is compacted up to 6 while the first segment is written
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 10; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L, 200);
+    }
+    final var store = compactingOnFirstSegmentWrite(journal, 6L);
+    final var progress = FileUploadProgress.open(dir.resolve("progress"));
+    final var uploader =
+        defaultUploader(
+            store,
+            journal,
+            progress,
+            dir,
+            Options.DEFAULT.withMaxObjectBytes(300).withAllowGaps(true));
+
+    // when
+    final var result = (UploadResult.Uploaded) uploader.uploadUpTo(10L);
+
+    // then
+    assertThat(result.position().index()).isEqualTo(10L);
+    assertThat(result.position().contiguous()).isFalse();
+  }
+
+  @Test
+  void shouldReportGapWhenReaderSkipsEntriesWhileReadingObject(@TempDir final Path dir) {
+    // given - once the first segment is written, the reader jumps from its next index to the head
+    // of a journal compacted up to 6, like a reader whose segment was deleted under it
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 10; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L, 200);
+    }
+    final var firstSegmentWritten = new AtomicBoolean(false);
+    final var segmentStore =
+        new ForwardingObjectStore(store) {
+          @Override
+          public void put(final String key, final byte[] content) {
+            super.put(key, content);
+            afterWrite(key);
+          }
+
+          @Override
+          public void putFile(final String key, final Path file) {
+            super.putFile(key, file);
+            afterWrite(key);
+          }
+
+          @Override
+          public void putStagedFile(final String key, final Path file) {
+            super.putStagedFile(key, file);
+            afterWrite(key);
+          }
+
+          private void afterWrite(final String key) {
+            if (key.endsWith(".seg")) {
+              firstSegmentWritten.set(true);
+            }
+          }
+        };
+    final var progress = FileUploadProgress.open(dir.resolve("progress"));
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            segmentStore,
+            () ->
+                new ForwardingJournalReader(journal.openReader()) {
+                  @Override
+                  public JournalRecord next() {
+                    if (firstSegmentWritten.get() && getNextIndex() < 6L) {
+                      journal.compactBefore(6L);
+                      seek(6L);
+                    }
+                    return super.next();
+                  }
+                },
+            progress,
+            ignored -> {},
+            new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID),
+            () -> 0L,
+            COMPRESSOR,
+            dir.resolve("scratch"),
+            new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
+            Options.DEFAULT.withMaxObjectBytes(300));
+
+    // when / then
+    assertThatThrownBy(() -> uploader.uploadUpTo(10L))
+        .isInstanceOfSatisfying(
+            UploadGapException.class, gap -> assertThat(gap.journalFirstIndex()).isEqualTo(6L));
+    assertThat(progress.current().orElseThrow().index()).isLessThan(5L);
+  }
+
+  @Test
+  void shouldReportGapWhenJournalHeadMovesPastTargetWhileResolvingStart(@TempDir final Path dir) {
+    // given - 1..3 uploaded; a new leader's store recovery races with compaction up to 8
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 10; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    defaultUploader(
+            store, journal, FileUploadProgress.open(dir.resolve("p1")), dir, Options.DEFAULT)
+        .uploadUpTo(3L);
+    final var compacted = new AtomicBoolean(false);
+    final var compactingStore =
+        new ForwardingObjectStore(store) {
+          @Override
+          public List<StoredObject> list(
+              final String prefix, final @Nullable String startAfter, final int limit) {
+            if (compacted.compareAndSet(false, true)) {
+              journal.compactBefore(8L);
+            }
+            return super.list(prefix, startAfter, limit);
+          }
+        };
+    final var uploader =
+        defaultUploader(
+            compactingStore,
+            journal,
+            FileUploadProgress.open(dir.resolve("p2")),
+            dir,
+            Options.DEFAULT);
+
+    // when / then - entries 4..7 are gone, so the upload up to 5 cannot be up to date
+    assertThatThrownBy(() -> uploader.uploadUpTo(5L))
+        .isInstanceOfSatisfying(
+            UploadGapException.class,
+            gap -> {
+              assertThat(gap.expectedNextIndex()).isEqualTo(4L);
+              assertThat(gap.journalFirstIndex()).isEqualTo(8L);
+            });
+  }
+
+  /**
+   * Returns a store that compacts {@code journal} up to {@code newFirstIndex} on a segment write.
+   */
+  private static ObjectStore compactingOnFirstSegmentWrite(
+      final FakeJournal journal, final long newFirstIndex) {
+    final var compacted = new AtomicBoolean(false);
+    return new ForwardingObjectStore(new InMemoryObjectStore()) {
+      @Override
+      public void put(final String key, final byte[] content) {
+        super.put(key, content);
+        afterWrite(key);
+      }
+
+      @Override
+      public void putFile(final String key, final Path file) {
+        super.putFile(key, file);
+        afterWrite(key);
+      }
+
+      @Override
+      public void putStagedFile(final String key, final Path file) {
+        super.putStagedFile(key, file);
+        afterWrite(key);
+      }
+
+      private void afterWrite(final String key) {
+        if (key.endsWith(".seg") && compacted.compareAndSet(false, true)) {
+          journal.compactBefore(newFirstIndex);
+        }
+      }
+    };
+  }
+
+  @Test
   void shouldNeverReadJournalOrCallStoreInsideCompression(@TempDir final Path dir) {
     // given
     final var store = new InMemoryObjectStore();
