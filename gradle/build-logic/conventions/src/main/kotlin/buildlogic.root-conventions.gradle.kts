@@ -58,6 +58,10 @@ extensions.configure<SpotlessExtension> {
           ".github/workflows/**",
           "load-tests/skills/**",
           "docs/monorepo-docs/**",
+          // The risk files start with a YAML front matter that agents read, see
+          // docs/zeebe/risks/README.md; flexmark would reformat the markdown around it. Mirrors the
+          // exclude in the root pom.xml.
+          "docs/zeebe/risks/**",
         )
       }
     )
