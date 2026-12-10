@@ -58,6 +58,8 @@ import org.springframework.stereotype.Component;
 @Deprecated
 @Component
 @EnableConfigurationProperties({ConsolePingConfiguration.class})
+// both must match: runs only when the console ping is enabled and the Hub ping that replaces it is
+// not, so a cluster that has both flags set pings once, through PingHubRunner
 @ConditionalOnBooleanProperty("camunda.console.ping.enabled")
 @Conditional(PingConsoleRunner.HubPingNotEnabled.class)
 public class PingConsoleRunner implements ApplicationRunner, BrokerTopologyListener {
