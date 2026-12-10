@@ -301,7 +301,59 @@ final class BackupServiceStreamingTest {
     // when
     service.takeBackup(inProgress, new TestConcurrencyControl()).join();
 
-    // then - conservatively reports no verified continuity rather than merging across a gap
+    // then - reports the log as not contiguous, so no legacy boundary check merges across a gap
+    final var entryCaptor = ArgumentCaptor.forClass(LogAppendEntry.class);
+    verify(logStreamWriter).tryWrite(any(), entryCaptor.capture());
+    final var confirmRecord = (CheckpointRecord) entryCaptor.getValue().recordValue();
+    assertThat(confirmRecord.getFirstLogPosition()).isEqualTo(35L);
+    assertThat(confirmRecord.getContiguousWithBackupPosition())
+        .isEqualTo(CheckpointRecord.NOT_CONTIGUOUS);
+  }
+
+  @Test
+  void shouldKeepLegacyBoundaryCheckWhenReusingCompletedLegacyBackup() {
+    // given - an existing COMPLETED legacy backup without a history
+    final var backupId = new BackupIdentifierImpl(0, PARTITION_ID, 5L);
+    final var existingDescriptor =
+        new BackupDescriptorImpl(
+            Optional.of("50-1-40-35-38"),
+            OptionalLong.of(35L),
+            100L,
+            1,
+            "8.10.0",
+            T0,
+            CheckpointType.SCHEDULED_BACKUP);
+    final var existingStatus =
+        new BackupStatusImpl(
+            backupId,
+            Optional.of(existingDescriptor),
+            BackupStatusCode.COMPLETED,
+            Optional.empty(),
+            Optional.of(T0),
+            Optional.of(T0));
+    final var backupStore = mock(BackupStore.class);
+    when(backupStore.list(any()))
+        .thenReturn(CompletableFuture.completedFuture(List.of(existingStatus)));
+    final var logStreamWriter = mock(LogStreamWriter.class);
+    when(logStreamWriter.tryWrite(any(), any(LogAppendEntry.class))).thenReturn(Either.right(100L));
+    final var service =
+        new BackupServiceImpl(
+            backupStore,
+            logStreamWriter,
+            mock(DbBackupRangeState.class),
+            mock(DbCheckpointMetadataState.class),
+            PARTITION_ID,
+            new SimpleMeterRegistry(),
+            new StreamingBackupSupport(
+                BackupFormatGate.alwaysNewLayout(), HISTORY, () -> null, NOTHING_TO_CLOSE));
+    final var inProgress = mock(InProgressBackup.class);
+    when(inProgress.id()).thenReturn(backupId);
+    when(inProgress.backupDescriptor()).thenReturn(existingDescriptor);
+
+    // when
+    service.takeBackup(inProgress, new TestConcurrencyControl()).join();
+
+    // then - its firstLogPosition boundary still decides whether it extends the range
     final var entryCaptor = ArgumentCaptor.forClass(LogAppendEntry.class);
     verify(logStreamWriter).tryWrite(any(), entryCaptor.capture());
     final var confirmRecord = (CheckpointRecord) entryCaptor.getValue().recordValue();

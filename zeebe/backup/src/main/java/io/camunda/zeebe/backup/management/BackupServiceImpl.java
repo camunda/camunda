@@ -215,15 +215,18 @@ final class BackupServiceImpl {
             .log();
         if (highestStatus != null && highestStatus.descriptor().isPresent()) {
           final var existingDescriptor = highestStatus.descriptor().get();
-          // Conservatively report no verified continuity when reconfirming an already-completed
-          // backup:
-          // the manifest does not record whether an upload gap preceded it, so merging ranges
-          // unconditionally would risk bridging across a real gap. Legacy firstLogPosition checks
-          // still extend the range whenever the backup's own boundary covers the previous backup.
+          // The manifest does not record whether the log continued the previous backup without a
+          // gap. A streaming backup is confirmed as not contiguous, so that a non-application gap
+          // between adjacent record positions never merges ranges. Legacy backups keep reporting
+          // no continuity, so their firstLogPosition boundary check still extends the range.
+          final long contiguousWithBackupPosition =
+              existingDescriptor.historyId().isPresent() ? CheckpointRecord.NOT_CONTIGUOUS : -1L;
           existingDescriptor
               .firstLogPosition()
               .ifPresent(
-                  firstLogPos -> confirmationInfo.set(new ConfirmationInfo(firstLogPos, -1L)));
+                  firstLogPos ->
+                      confirmationInfo.set(
+                          new ConfirmationInfo(firstLogPos, contiguousWithBackupPosition)));
         }
         backupSaved.complete(unit());
       }
