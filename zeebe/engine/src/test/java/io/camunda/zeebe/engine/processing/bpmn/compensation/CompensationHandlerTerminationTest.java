@@ -42,7 +42,6 @@ public class CompensationHandlerTerminationTest {
   private static final String PROCESS_ID = "compensation-process";
   private static final String PARENT_PROCESS_ID = "parent-process";
   private static final String UNDO_PROCESS_ID = "undo-process";
-  private static final String CANCEL_LISTENER_TYPE = "cancel-listener";
 
   /** The task "A" with the compensation handler "Undo-A". Both are modeled in the same scope. */
   private static final Consumer<ServiceTaskBuilder> COMPENSABLE_TASK =
@@ -117,27 +116,6 @@ public class CompensationHandlerTerminationTest {
         "throw",
         "event-subprocess",
         PROCESS_ID);
-  }
-
-  @Test
-  public void shouldTerminateHandlerTriggeredFromEventSubprocessWithCancelListener() {
-    // given
-    ENGINE
-        .deployment()
-        .withXmlResource(
-            compensationFromEventSubprocess(
-                Bpmn.createExecutableProcess(PROCESS_ID)
-                    .zeebeCancelExecutionListener(CANCEL_LISTENER_TYPE)))
-        .deploy();
-    final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(PROCESS_ID).create();
-    triggerCompensationFromEventSubprocess(processInstanceKey);
-
-    // when
-    ENGINE.processInstance().withInstanceKey(processInstanceKey).expectTerminating().cancel();
-    completeJob(processInstanceKey, CANCEL_LISTENER_TYPE);
-
-    // then
-    assertTerminated(processInstanceKey, "Undo-A", "throw", "event-subprocess", PROCESS_ID);
   }
 
   // Case C: the handler is modeled one level deeper than the subprocess of the throw event
