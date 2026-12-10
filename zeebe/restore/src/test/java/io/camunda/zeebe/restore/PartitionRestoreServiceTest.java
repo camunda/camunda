@@ -1135,6 +1135,28 @@ class PartitionRestoreServiceTest {
     }
 
     @Test
+    void shouldRejectStreamingBackupOfForkBeforeLegacySnapshot() throws Exception {
+      // given - history F of backup 2 forked at index 2, but backup 1's journal starts at index 5
+      // after its snapshot at index 4, whose state of entries 3 and 4 cannot be checked against F
+      appendRecords(1, 3);
+      appendConfiguration();
+      appendRecords(4, 8);
+      final var snapshot = takeSnapshot(4, 3);
+      saveLegacyBackup(1, 5, snapshot, legacyJournal(5, journal -> appendRecords(journal, 4, 5)));
+      putRootHistory();
+      putFork(FORK_ID, HISTORY_ID, 2, 2);
+      uploadLog(FORK_ID, 3, 9);
+      saveStreamingBackup(2, 8, Optional.empty(), OptionalLong.empty(), FORK_ID);
+
+      // when - then
+      assertThatThrownBy(
+              () -> restoreService.restore(restoreUpTo(8, 1L, 2L), BackupValidator.none()))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining(
+              "its lineage forks at index 2 and the restored journal starts at index 5 after the snapshot, so the entries [3, 4]");
+    }
+
+    @Test
     void shouldContinueLegacyBackupWithStreamingBackupOfForkHoldingItsEntries() throws Exception {
       // given - backup 1 was taken on history F, which forked at index 2
       appendRecords(1, 3);
