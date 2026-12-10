@@ -151,12 +151,20 @@ final class AzureKeyVaultPhysicalTenantDockerIT {
             .references(List.of(REFERENCE_PREFIX + ONLY_B))
             .send()
             .join();
+    final var responseOfTenantB =
+        tenantBClient
+            .newResolveSecretsCommand()
+            .references(List.of(REFERENCE_PREFIX + ONLY_B))
+            .send()
+            .join();
 
     // then - tenant B's secret is unknown to tenant A, though both live in the same vault
     assertThat(response.getResolved()).isEmpty();
     assertThat(response.getErrors())
         .singleElement()
         .satisfies(error -> assertThat(error.getCode()).isEqualTo(SecretErrorCode.NOT_FOUND));
+    assertThat(responseOfTenantB.getValue(REFERENCE_PREFIX + ONLY_B)).hasValue(VALUE_ONLY_B);
+    assertThat(responseOfTenantB.getErrors()).isEmpty();
   }
 
   private static String pathPrefix(final String tenantId) {
