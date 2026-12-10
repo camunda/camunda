@@ -12,9 +12,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * A thread group without workers that records every task submitted to it and every {@code
- * wakeAll}, so the CPU budget tests can observe what {@link CpuBudgetGate} released and how often
- * each group was woken. One fixture instead of one bespoke recording group per test class.
+ * A thread group without workers that records every task submitted to it and every {@code wakeAll},
+ * so the CPU budget tests can observe what {@link CpuBudgetGate} released and how often each group
+ * was woken. One fixture instead of one bespoke recording group per test class.
  *
  * <p>Submits can arrive from model-checked threads (see the Lincheck test), so the recordings are
  * concurrent collections.

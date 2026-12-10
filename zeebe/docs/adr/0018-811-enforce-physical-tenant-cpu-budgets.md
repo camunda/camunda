@@ -94,3 +94,4 @@ limiter still rejects when its own partition has too many unprocessed commands i
   in the tenant group still count toward its measured CPU time.
 - `isCpuBudgetExhausted()` reads the gate of the scheduler that runs the calling thread. Called
   from any other thread, it returns `false`.
+

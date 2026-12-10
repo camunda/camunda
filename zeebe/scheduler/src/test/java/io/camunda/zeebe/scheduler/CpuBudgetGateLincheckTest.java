@@ -33,8 +33,7 @@ import org.junit.jupiter.api.parallel.Isolated;
 @Isolated
 public final class CpuBudgetGateLincheckTest {
 
-  private final CpuBudgetGate gate =
-      new ActorScheduler.ActorSchedulerBuilder().getCpuBudgetGate();
+  private final CpuBudgetGate gate = new ActorScheduler.ActorSchedulerBuilder().getCpuBudgetGate();
   private final AtomicLong seq = new AtomicLong();
   private final ConcurrentLinkedQueue<ActorTask> pending = new ConcurrentLinkedQueue<>();
   private final ConcurrentLinkedQueue<ActorTask> dispatched = new ConcurrentLinkedQueue<>();
@@ -172,9 +171,7 @@ public final class CpuBudgetGateLincheckTest {
     private final AtomicLong lastWakeSeq = new AtomicLong();
 
     private LincheckThreadGroup(
-        final String name,
-        final ConcurrentLinkedQueue<ActorTask> queue,
-        final AtomicLong seq) {
+        final String name, final ConcurrentLinkedQueue<ActorTask> queue, final AtomicLong seq) {
       super(name);
       this.queue = queue;
       this.seq = seq;
