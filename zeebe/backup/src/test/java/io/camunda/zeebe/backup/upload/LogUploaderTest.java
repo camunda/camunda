@@ -24,6 +24,7 @@ import io.camunda.zeebe.backup.segment.BackupSegment;
 import io.camunda.zeebe.backup.segment.BackupSegmentEntry;
 import io.camunda.zeebe.backup.segment.BackupSegmentFooter;
 import io.camunda.zeebe.backup.segment.BackupSegmentKey;
+import io.camunda.zeebe.backup.segment.BackupSegmentWriter;
 import io.camunda.zeebe.backup.segment.HistoryManifest;
 import io.camunda.zeebe.backup.segment.LogId;
 import io.camunda.zeebe.backup.upload.LogUploader.InitialUploadStart;
@@ -40,6 +41,7 @@ import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.VariableIntent;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
@@ -1848,6 +1850,121 @@ final class LogUploaderTest {
   }
 
   @Test
+  void shouldLetNewerCheckpointSupersedeStaleNonContiguousProgressOverMarkerlessStoreTail(
+      @TempDir final Path dir) {
+    // given - uploads across a gap ending at 7 up to 10; a later leader with the confirmed
+    // checkpoint at 8 uploaded 11..12 contiguously, but this replica missed that and still holds
+    // non-contiguous progress at 10
+    final var store = new InMemoryObjectStore();
+    final var staleProgress = FileUploadProgress.open(dir.resolve("stale"));
+    uploadAcrossGapUpTo10(store, staleProgress, dir);
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 14; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    final var contiguousAgain =
+        (UploadResult.Uploaded)
+            uploaderWithCheckpoint(
+                    store, journal, FileUploadProgress.open(dir.resolve("leader")), dir, 8L)
+                .uploadUpTo(12L);
+    assertThat(contiguousAgain.position().contiguous()).isTrue();
+    final var checkpoint = new AtomicLong(8L);
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            store,
+            journal::openReader,
+            staleProgress,
+            ignored -> {},
+            new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID),
+            checkpoint::get,
+            COMPRESSOR,
+            dir.resolve("scratch"),
+            new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
+            Options.DEFAULT.withAllowGaps(true));
+
+    // when - the checkpoint at 8 lies before the progress at 10 that bounds the gap
+    final var beforeBound = (UploadResult.Uploaded) uploader.uploadUpTo(13L);
+
+    // then
+    assertThat(beforeBound.position().contiguous()).isFalse();
+
+    // when - a newer checkpoint at 13 lies after it
+    checkpoint.set(13L);
+    final var afterBound = (UploadResult.Uploaded) uploader.uploadUpTo(14L);
+
+    // then
+    assertThat(afterBound.position().contiguous()).isTrue();
+    assertThat(staleProgress.current().orElseThrow().contiguous()).isTrue();
+  }
+
+  @Test
+  void shouldLetNewerCheckpointSupersedeStaleNonContiguousProgressWhenRecoveringStoreTail(
+      @TempDir final Path dir) {
+    // given - like above, but compaction already removed the entries after the stale progress
+    final var store = new InMemoryObjectStore();
+    final var staleProgress = FileUploadProgress.open(dir.resolve("stale"));
+    uploadAcrossGapUpTo10(store, staleProgress, dir);
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 14; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    uploaderWithCheckpoint(store, journal, FileUploadProgress.open(dir.resolve("leader")), dir, 8L)
+        .uploadUpTo(12L);
+    journal.compactBefore(13L);
+
+    // when - the retained checkpoint at 13 lies after the stale progress at 10
+    final var result =
+        (UploadResult.Uploaded)
+            uploaderWithCheckpoint(store, journal, staleProgress, dir, 13L).uploadUpTo(14L);
+
+    // then
+    assertThat(result.position().contiguous()).isTrue();
+  }
+
+  @Test
+  void shouldBoundGapOfNonContiguousMarkerWithoutIndexByItsSegment(@TempDir final Path dir)
+      throws IOException {
+    // given - the store tail 8..10 is marked non-contiguous without the index since which
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 12; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    final var historyId =
+        new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID).current().orElseThrow().historyId();
+    final var logId = new LogId(CLUSTER_ID, TENANT_ID, PARTITION_ID);
+    final var segment = new ByteArrayOutputStream();
+    try (final var writer =
+        BackupSegmentWriter.open(
+            segment,
+            logId,
+            historyId,
+            BackupSegmentWriter.Options.DEFAULT.withExtraMetadata(
+                Map.of(LogUploader.METADATA_KEY_NON_CONTIGUOUS, new byte[Long.BYTES])))) {
+      for (long i = 8; i <= 10; i++) {
+        writer.append(journal.serializedRecord(i));
+      }
+      writer.finish();
+    }
+    store.put(BackupSegmentKey.random(logId, historyId, 10L).key(), segment.toByteArray());
+
+    // when - recovering it with the latest confirmed checkpoint before / at its end
+    final var beforeEndProgress = FileUploadProgress.open(dir.resolve("before"));
+    final var beforeEnd =
+        uploaderWithCheckpoint(store, journal, beforeEndProgress, dir, 9L).uploadUpTo(10L);
+    final var atEndProgress = FileUploadProgress.open(dir.resolve("at"));
+    final var atEnd =
+        uploaderWithCheckpoint(store, journal, atEndProgress, dir, 10L).uploadUpTo(10L);
+
+    // then
+    assertThat(beforeEnd).isEqualTo(new UploadResult.UpToDate(10L));
+    assertThat(beforeEndProgress.current().orElseThrow().contiguous()).isFalse();
+    assertThat(atEnd).isEqualTo(new UploadResult.UpToDate(10L));
+    assertThat(atEndProgress.current().orElseThrow().contiguous()).isTrue();
+  }
+
+  @Test
   void shouldStartUploadsFromScratchAtUploadStartBeforeConfirmedCheckpoint(@TempDir final Path dir)
       throws IOException {
     // given - the journal holds 51..125, e.g. after a snapshot at 50; the latest confirmed
@@ -2879,6 +2996,10 @@ final class LogUploaderTest {
 
     int entrySize(final long index) {
       return entries.get(index).serializedRecord().capacity();
+    }
+
+    DirectBuffer serializedRecord(final long index) {
+      return entries.get(index).serializedRecord();
     }
 
     long firstIndex() {

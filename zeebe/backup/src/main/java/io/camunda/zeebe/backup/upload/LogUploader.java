@@ -80,9 +80,10 @@ public final class LogUploader {
   /**
    * Optional metadata key persisted in a segment's metadata block when the segment belongs to a
    * history that resumed across a log-compaction gap ({@link Options#allowGaps()}). Its value is
-   * the first index uploaded after the gap as 8 big-endian bytes, or 0 if unknown. Preserving this
-   * marker lets store-tail recovery retain {@code contiguous = false} without scanning the entire
-   * history, and tell whether a newer confirmed backup checkpoint supersedes the gap.
+   * the first index uploaded after the gap, or a later index bounding it, as 8 big-endian bytes.
+   * Preserving this marker lets store-tail recovery retain {@code contiguous = false} without
+   * scanning the entire history, and tell whether a newer confirmed backup checkpoint supersedes
+   * the gap.
    */
   static final int METADATA_KEY_NON_CONTIGUOUS = 0x7001;
 
@@ -478,7 +479,7 @@ public final class LogUploader {
       final Continuity continuity =
           rememberContinuity(
               historyId,
-              knownContinuity(logId, historyId, journalFirstIndex)
+              knownContinuity(logId, historyId, journalFirstIndex, matching.index())
                   .supersededBy(confirmedCheckpointIndex));
       return new StartState(matching.index(), matching.position(), continuity, false);
     }
@@ -487,9 +488,12 @@ public final class LogUploader {
     // (e.g. Raft snapshot transfer while missing UploadProgress broadcasts). Verify the object
     // store before declaring a gap.
     final boolean switchingHistory = anyLocal.isPresent() && local.isEmpty();
-    final boolean knownNonContiguous = local.isPresent() && !local.get().contiguous();
+    final Continuity markerlessContinuity =
+        local.isPresent() && !local.get().contiguous()
+            ? new Continuity.NonContiguous(local.get().index())
+            : Continuity.CONTIGUOUS;
     final var storeLatest =
-        findLatestUploadedInStore(logId, historyId, journalFirstIndex, knownNonContiguous);
+        findLatestUploadedInStore(logId, historyId, journalFirstIndex, markerlessContinuity);
     if (storeLatest.isPresent() && storeLatest.get().index() >= journalFirstIndex - 1L) {
       final var storeTail = storeLatest.get();
       awaitReplication(logId, historyId, storeTail.segmentKey());
@@ -592,8 +596,7 @@ public final class LogUploader {
     final Continuity continuity =
         rememberContinuity(
             historyId,
-            new Continuity.NonContiguous(OptionalLong.of(journalFirstIndex))
-                .supersededBy(confirmedCheckpointIndex));
+            new Continuity.NonContiguous(journalFirstIndex).supersededBy(confirmedCheckpointIndex));
     return new StartState(
         journalFirstIndex - 1L, OptionalLong.empty(), continuity, switchingHistory);
   }
@@ -610,18 +613,23 @@ public final class LogUploader {
   }
 
   /**
-   * Returns the continuity of non-contiguous local progress: as this uploader last resolved it or,
-   * once per history, from the store tail's marker, which records since which index it is
-   * non-contiguous.
+   * Returns the continuity of non-contiguous local progress up to {@code localIndex}: as this
+   * uploader last resolved it or, once per history, from the store tail's marker, which records
+   * since which index it is non-contiguous. Without a marker, the gap lies at or before {@code
+   * localIndex}, so a confirmed checkpoint from there on supersedes it.
    */
   private Continuity knownContinuity(
-      final LogId logId, final UUID historyId, final long journalFirstIndex) {
+      final LogId logId,
+      final UUID historyId,
+      final long journalFirstIndex,
+      final long localIndex) {
     if (knownContinuity != null && knownContinuity.historyId().equals(historyId)) {
       return knownContinuity.continuity();
     }
-    return findLatestUploadedInStore(logId, historyId, journalFirstIndex, true)
+    final var sinceLocalIndex = new Continuity.NonContiguous(localIndex);
+    return findLatestUploadedInStore(logId, historyId, journalFirstIndex, sinceLocalIndex)
         .map(StoreTail::continuity)
-        .orElse(Continuity.NonContiguous.UNKNOWN);
+        .orElse(sinceLocalIndex);
   }
 
   /**
@@ -640,12 +648,16 @@ public final class LogUploader {
    * on a long-lived history does not list its whole past. Falls back to listing the whole history
    * if that finds no segment (to report the gap against the true store tail) or only segments
    * without records (to look further back for the uploaded position).
+   *
+   * @param markerlessContinuity the continuity of a tail without a non-contiguous marker. Its
+   *     writer considered the log contiguous, but if local progress knows of a gap without knowing
+   *     which checkpoint superseded it, a checkpoint at or after the gap's bound must supersede it.
    */
   private Optional<StoreTail> findLatestUploadedInStore(
       final LogId logId,
       final UUID historyId,
       final long journalFirstIndex,
-      final boolean knownNonContiguous) {
+      final Continuity markerlessContinuity) {
     if (journalFirstIndex >= 2L) {
       // Sorts after every key of a segment ending at journalFirstIndex - 2, and before every key
       // of a segment ending at journalFirstIndex - 1.
@@ -653,19 +665,19 @@ public final class LogUploader {
           new BackupSegmentKey(logId, historyId, journalFirstIndex - 2L, LAST_SEGMENT_KEY_RAND)
               .key();
       final var bounded =
-          findLatestUploadedInStore(logId, historyId, startAfter, knownNonContiguous);
+          findLatestUploadedInStore(logId, historyId, startAfter, markerlessContinuity);
       if (bounded.isPresent() && bounded.get().position().isPresent()) {
         return bounded;
       }
     }
-    return findLatestUploadedInStore(logId, historyId, null, knownNonContiguous);
+    return findLatestUploadedInStore(logId, historyId, null, markerlessContinuity);
   }
 
   private Optional<StoreTail> findLatestUploadedInStore(
       final LogId logId,
       final UUID historyId,
       final @Nullable String firstStartAfter,
-      final boolean knownNonContiguous) {
+      final Continuity markerlessContinuity) {
     final String prefix = logId.segmentsPrefix(historyId);
     // Record only one pagination cursor per page (1000 objects) and retain only the current page's
     // matching descriptors so heap stays O(LIST_PAGE_SIZE) even for long-lived histories.
@@ -732,14 +744,11 @@ public final class LogUploader {
 
     final long latestIndex = tailSegment.footer().indices().last();
     final byte[] marker = tailSegment.metadata().unknown().get(METADATA_KEY_NON_CONTIGUOUS);
-    final Continuity continuity;
-    if (marker != null) {
-      continuity = Continuity.NonContiguous.decode(marker);
-    } else if (knownNonContiguous) {
-      continuity = Continuity.NonContiguous.UNKNOWN;
-    } else {
-      continuity = Continuity.CONTIGUOUS;
-    }
+    // A marker without a valid index still bounds the gap by the segment it marks.
+    final Continuity continuity =
+        marker != null
+            ? Continuity.NonContiguous.decode(marker, latestIndex)
+            : markerlessContinuity;
     return Optional.of(new StoreTail(tailSegmentKey, latestIndex, latestPosition, continuity));
   }
 
@@ -1240,21 +1249,18 @@ public final class LogUploader {
     }
 
     /**
-     * @param sinceIndex the first index uploaded after the most recent gap, or empty if unknown
+     * @param sinceIndex the first index uploaded after the most recent gap, or a later index if
+     *     only that is known to bound it; a confirmed checkpoint at or after it supersedes the gap
      */
-    record NonContiguous(OptionalLong sinceIndex) implements Continuity {
-      static final NonContiguous UNKNOWN = new NonContiguous(OptionalLong.empty());
+    record NonContiguous(long sinceIndex) implements Continuity {
 
-      static NonContiguous decode(final byte[] marker) {
-        if (marker.length != Long.BYTES) {
-          return UNKNOWN;
-        }
-        final long since = ByteBuffer.wrap(marker).getLong();
-        return since > 0L ? new NonContiguous(OptionalLong.of(since)) : UNKNOWN;
+      static NonContiguous decode(final byte[] marker, final long fallbackSinceIndex) {
+        final long since = marker.length == Long.BYTES ? ByteBuffer.wrap(marker).getLong() : 0L;
+        return new NonContiguous(since > 0L ? since : fallbackSinceIndex);
       }
 
       byte[] encode() {
-        return ByteBuffer.allocate(Long.BYTES).putLong(sinceIndex.orElse(0L)).array();
+        return ByteBuffer.allocate(Long.BYTES).putLong(sinceIndex).array();
       }
 
       @Override
@@ -1264,9 +1270,7 @@ public final class LogUploader {
 
       @Override
       public Continuity supersededBy(final long confirmedCheckpointIndex) {
-        return sinceIndex.isPresent() && confirmedCheckpointIndex >= sinceIndex.getAsLong()
-            ? CONTIGUOUS
-            : this;
+        return confirmedCheckpointIndex >= sinceIndex ? CONTIGUOUS : this;
       }
     }
   }
