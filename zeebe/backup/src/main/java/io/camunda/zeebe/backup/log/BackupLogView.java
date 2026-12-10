@@ -8,6 +8,8 @@
 package io.camunda.zeebe.backup.log;
 
 import io.camunda.zeebe.backup.api.ObjectStore;
+import io.camunda.zeebe.backup.api.StoredObject;
+import io.camunda.zeebe.backup.log.RetryingObjectReader.FooterOutcome;
 import io.camunda.zeebe.backup.log.RetryingObjectReader.SegmentOutcome;
 import io.camunda.zeebe.backup.log.RetryingObjectReader.Sleeper;
 import io.camunda.zeebe.backup.log.SegmentListing.CandidateCheck;
@@ -210,8 +212,9 @@ public final class BackupLogView {
    * Returns the index at or before {@code maxIndex} to stream the journal of {@code historyId} from
    * so that it holds the record at {@code position}, or starts with the log if the log starts after
    * it. The log is walked back on the lineage from {@code maxIndex}, newest object first, until an
-   * object starts at or before {@code position} or the log starts; the cost grows with the distance
-   * walked, not with the length of the log.
+   * object starts at or before {@code position} or the log starts. Each entry is looked up only
+   * among the objects ending from it through the object found for the entry after it, so the cost
+   * grows with the distance walked, not with the length of the log, and no later object is read.
    *
    * @throws BackupLogException if the log does not hold {@code maxIndex}, or misses an entry
    *     between it and the record at {@code position}
@@ -222,17 +225,19 @@ public final class BackupLogView {
       throw new IllegalArgumentException("Expected maxIndex >= 1, but got " + maxIndex);
     }
     final var stretches = resolveLineage(logId, historyId, maxIndex).stretches();
+    final var walk = new StartWalk(logId);
     long index = maxIndex;
     long earliestIndex = maxIndex;
+    OptionalLong throughLastIndex = OptionalLong.empty();
     for (int stretch = stretches.size() - 1; stretch >= 0 && index >= 1; ) {
       final var current = stretches.get(stretch);
       if (index <= current.afterIndex()) {
         stretch--;
+        throughLastIndex = OptionalLong.empty();
         continue;
       }
-      final var listing =
-          new SegmentListing(reader, logId, current.historyId(), index, listPageSize);
-      if (!(listing.select(index) instanceof final Selection.Found found)) {
+      final var found = walk.holding(current.historyId(), index, throughLastIndex);
+      if (found == null) {
         throw new BackupLogException(
             index == maxIndex
                 ? "Expected the log of history %s on partition %d to hold index %d, but it is missing"
@@ -241,12 +246,13 @@ public final class BackupLogView {
                     .formatted(
                         current.historyId(), logId.partitionId(), position, maxIndex, index));
       }
-      final var footer = found.segment().footer();
+      final var footer = found.footer();
       earliestIndex = footer.indices().first();
       if (footer.positions().isPresent() && footer.positions().get().first() <= position) {
         return earliestIndex;
       }
       index = earliestIndex - 1;
+      throughLastIndex = OptionalLong.of(footer.indices().last());
     }
     return earliestIndex;
   }
@@ -1043,6 +1049,108 @@ public final class BackupLogView {
           ? new BackupLogException(message)
           : new BackupLogException(
               message + "; ignored an invalid segment: " + invalid.getMessage(), invalid);
+    }
+  }
+
+  /**
+   * Looks up the objects a walk back through one log steps through, reading each footer at most
+   * once. Used once and discarded.
+   */
+  private final class StartWalk {
+
+    private final LogId logId;
+    private final Map<String, FooterOutcome> footers = new HashMap<>();
+
+    private StartWalk(final LogId logId) {
+      this.logId = logId;
+    }
+
+    /**
+     * Selects the object of {@code historyId} holding {@code index} among those ending from {@code
+     * index} through {@code throughLastIndex}, or through the first such object if it is empty,
+     * like {@link SegmentListing#select}: of the lowest last index, preferring rollups and then the
+     * smallest key. Lists once more if a candidate was deleted and none holds {@code index}, since
+     * a rollup replacing it may only be listed now. Returns {@code null} if none holds it.
+     */
+    private @Nullable Probed holding(
+        final UUID historyId, final long index, final OptionalLong throughLastIndex) {
+      for (int listing = 1; ; listing++) {
+        final var candidates = listEnding(historyId, index, throughLastIndex);
+        probe(candidates);
+        Probed selected = null;
+        boolean vanished = false;
+        for (final Listed candidate : candidates) {
+          final var footer = Objects.requireNonNull(footers.get(candidate.object().key())).footer();
+          if (footer.isEmpty()) {
+            vanished = true;
+            continue;
+          }
+          final var probed =
+              new Probed(
+                  candidate.key(),
+                  candidate.object(),
+                  SegmentListing.requireMatchingFooter(candidate, footer.get(), historyId));
+          if (probed.footer().indices().first() <= index
+              && (selected == null
+                  || probed.key().lastIndex() == selected.key().lastIndex()
+                      && probed.isPreferredOver(selected))) {
+            selected = probed;
+          }
+        }
+        if (selected != null || !vanished || listing == 2) {
+          return selected;
+        }
+      }
+    }
+
+    /** Lists the objects ending from {@code index} on, in key order, up to the given bound. */
+    private List<Listed> listEnding(
+        final UUID historyId, final long index, final OptionalLong throughLastIndex) {
+      final String prefix = logId.segmentsPrefix(historyId);
+      final List<Listed> ending = new ArrayList<>();
+      long bound = throughLastIndex.orElse(-1);
+      String cursor = SegmentListing.startAfter(logId, historyId, index);
+      while (true) {
+        final var page = reader.list(prefix, cursor, listPageSize);
+        for (final Listed listed : SegmentListing.matching(page, logId, historyId)) {
+          final long lastIndex = listed.key().lastIndex();
+          if (bound < 0) {
+            bound = lastIndex;
+          }
+          if (lastIndex > bound) {
+            return ending;
+          }
+          ending.add(listed);
+        }
+        if (page.size() < listPageSize) {
+          return ending;
+        }
+        cursor = page.getLast().key();
+      }
+    }
+
+    /**
+     * Reads the footers of {@code candidates} not read yet, at most {@value
+     * RetryingObjectReader#MAX_PARALLEL_FOOTER_FETCHES} at a time.
+     */
+    private void probe(final List<Listed> candidates) {
+      final List<StoredObject> unknown =
+          candidates.stream()
+              .map(Listed::object)
+              .filter(object -> !footers.containsKey(object.key()))
+              .toList();
+      for (int from = 0;
+          from < unknown.size();
+          from += RetryingObjectReader.MAX_PARALLEL_FOOTER_FETCHES) {
+        final var batch =
+            unknown.subList(
+                from,
+                Math.min(unknown.size(), from + RetryingObjectReader.MAX_PARALLEL_FOOTER_FETCHES));
+        final var reads = batch.stream().map(reader::startFooterRead).toList();
+        for (int i = 0; i < batch.size(); i++) {
+          footers.put(batch.get(i).key(), reader.await(reads.get(i), reads));
+        }
+      }
     }
   }
 

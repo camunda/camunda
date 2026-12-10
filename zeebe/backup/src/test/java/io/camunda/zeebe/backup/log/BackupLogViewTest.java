@@ -1533,6 +1533,49 @@ final class BackupLogViewTest {
     }
 
     @Test
+    void shouldNotReadObjectsEndingAfterTheObjectHoldingMaxIndex() {
+      // given
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 70, 0);
+      put(memory, H0, log.subList(0, 20), BROKER);
+      put(memory, H0, log.subList(20, 40), BROKER);
+      put(memory, H0, log.subList(40, 70), BROKER);
+      final var laterReads = corruptObjectsEndingAt(80, 90, 100);
+
+      // when
+      final long start = view().streamStartTowardPosition(LOG_ID, H0, 25, 50);
+
+      // then
+      assertThat(start).isEqualTo(21);
+      assertThat(laterReads).isEmpty();
+    }
+
+    @Test
+    void shouldReportMissingEntryWithoutReadingLaterObjects() {
+      // given - uploads started at index 41
+      putRoot(memory, H0);
+      put(memory, H0, entries(41, 41, 30, 0), BROKER);
+      final var laterReads = corruptObjectsEndingAt(80, 90, 100);
+
+      // when / then
+      assertThatThrownBy(() -> view().streamStartTowardPosition(LOG_ID, H0, 25, 50))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("but entry 40 is missing");
+      assertThat(laterReads).isEmpty();
+    }
+
+    /** Stores objects with corrupt footers and returns the keys whose footer is read later. */
+    private List<String> corruptObjectsEndingAt(final long... lastIndices) {
+      final List<String> read = new CopyOnWriteArrayList<>();
+      for (final long lastIndex : lastIndices) {
+        final var key = new BackupSegmentKey(LOG_ID, H0, lastIndex, "000000000000").key();
+        memory.put(key, new byte[100]);
+        store.onFooterReadOf(key, () -> read.add(key));
+      }
+      return read;
+    }
+
+    @Test
     void shouldStartAtLogStartWhenItStartsAfterPosition() {
       // given
       putRoot(memory, H0);
