@@ -420,6 +420,52 @@ final class LogUploadServiceTest {
     }
   }
 
+  @Test
+  void shouldStopPeriodicUploadsWithoutOutageWhenStoreExposesNoObjectStore() {
+    // given
+    final var uploads = new AtomicInteger();
+    final var unsupported =
+        new ObjectStoreUnsupportedException(1, new UnsupportedOperationException("no store"));
+    final var uploader =
+        stubUploader(
+            targetIndex -> {
+              uploads.incrementAndGet();
+              throw unsupported;
+            });
+    final var service =
+        new LogUploadService(
+            1,
+            uploader,
+            metrics,
+            Duration.ofMillis(25),
+            () -> 5L,
+            Duration.ofMillis(50),
+            Duration.ofSeconds(5),
+            new Random(1L),
+            () -> {});
+
+    // when
+    scheduler.submitActor(service).join();
+    try {
+      await("stops periodic uploads")
+          .atMost(Duration.ofSeconds(5))
+          .until(() -> service.isPeriodicUploadsStopped().join(5, TimeUnit.SECONDS));
+
+      // then - no further periodic uploads, no outage, and on-demand requests still fail
+      await("schedules no further periodic upload")
+          .during(Duration.ofMillis(300))
+          .atMost(Duration.ofSeconds(2))
+          .until(() -> uploads.get() == 1);
+      assertThat(metrics.isOutage()).isFalse();
+      assertThat(service.uploadUpTo(5L))
+          .failsWithin(Duration.ofSeconds(5))
+          .withThrowableThat()
+          .withCause(unsupported);
+    } finally {
+      service.closeAsync().join(5, TimeUnit.SECONDS);
+    }
+  }
+
   private static LogUploader stubUploader(final UploadStub stub) {
     // stubOnly: periodic ticks would otherwise accumulate recorded invocations on the mock.
     final var uploader = mock(LogUploader.class, withSettings().stubOnly());

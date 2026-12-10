@@ -9,6 +9,7 @@ package io.camunda.zeebe.broker.system.partitions.impl.steps;
 
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.StoredObject;
+import io.camunda.zeebe.broker.backup.upload.ObjectStoreUnsupportedException;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.LogUploadPartitionTransitionStep.LayeredObjectStore;
 import java.io.InputStream;
 import java.nio.file.Path;
@@ -18,8 +19,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * Opens the partition's {@link LayeredObjectStore} on first use instead of during the leader
@@ -28,19 +27,18 @@ import org.slf4j.LoggerFactory;
  * with the upload's outage backoff, instead of failing the transition to leader.
  *
  * <p>A failed open is retried on the next use. A store that does not expose an object store is only
- * asked once: every later use fails with the same {@link UnsupportedOperationException}. {@link
- * #close()} closes the opened store's meters, never the store shared by the physical tenant.
+ * asked once: that and every later use fail with the same {@link ObjectStoreUnsupportedException},
+ * which tells the upload service to stop its periodic uploads. {@link #close()} closes the opened
+ * store's meters, never the store shared by the physical tenant.
  */
 final class LazyLayeredObjectStore implements ObjectStore, AutoCloseable {
-
-  private static final Logger LOG = LoggerFactory.getLogger(LazyLayeredObjectStore.class);
 
   private final int partitionId;
   private final Supplier<LayeredObjectStore> opener;
   private final Object lock = new Object();
 
   private @Nullable LayeredObjectStore opened;
-  private @Nullable UnsupportedOperationException unsupported;
+  private @Nullable ObjectStoreUnsupportedException unsupported;
   private boolean closed;
 
   LazyLayeredObjectStore(final int partitionId, final Supplier<LayeredObjectStore> opener) {
@@ -148,12 +146,9 @@ final class LazyLayeredObjectStore implements ObjectStore, AutoCloseable {
     try {
       return opener.get();
     } catch (final UnsupportedOperationException e) {
-      LOG.warn(
-          "Backup store of partition {} does not expose an object store; continuous log uploads cannot run",
-          partitionId,
-          e);
-      unsupported = e;
-      throw e;
+      final var objectStoreUnsupported = new ObjectStoreUnsupportedException(partitionId, e);
+      unsupported = objectStoreUnsupported;
+      throw objectStoreUnsupported;
     }
   }
 }
