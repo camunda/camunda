@@ -91,6 +91,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 import org.agrona.ExpandableArrayBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.Nullable;
@@ -789,8 +791,8 @@ final class StreamingBackupCoordinatorTest {
       throws Exception {
     // given - background SnapshotUploader and StreamingBackupCoordinator use distinct
     // SnapshotArchive instances over separate ForwardingObjectStore decorators on the same backing
-    // store, mirroring MeteredObjectStore("snapshot-uploader") vs
-    // MeteredObjectStore("backup-service").
+    // store, mirroring MeteredObjectStore("snapshot-uploader") vs a traced, metered
+    // "backup-service" view nested two decorators deep.
     final var backing = new InMemoryObjectStore();
     backing.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
     // the uploaded log does not start at index 1, so a snapshot is required
@@ -817,7 +819,7 @@ final class StreamingBackupCoordinatorTest {
           }
         };
     final ObjectStore coordinatorStore =
-        new ForwardingObjectStore(backing) {
+        new ForwardingObjectStore(new ForwardingObjectStore(backing) {}) {
           @Override
           public void putFile(final String key, final Path file) {
             if (key.endsWith(".sst")) {
@@ -833,7 +835,14 @@ final class StreamingBackupCoordinatorTest {
         .thenReturn(CompletableActorFuture.completed(Set.of(localSnap)));
 
     final ExecutorService bgPool = Executors.newSingleThreadExecutor();
-    final ExecutorService coordPool = Executors.newSingleThreadExecutor();
+    final var coordinatorWorker = new AtomicReference<Thread>();
+    final ExecutorService coordPool =
+        Executors.newSingleThreadExecutor(
+            task -> {
+              final var thread = new Thread(task, "coordinator-worker");
+              coordinatorWorker.set(thread);
+              return thread;
+            });
     final var registry = new SimpleMeterRegistry();
     final var snapshotUploader =
         new SnapshotUploader(
@@ -877,6 +886,8 @@ final class StreamingBackupCoordinatorTest {
                   T0,
                   CheckpointType.MANUAL_BACKUP));
 
+      // then - the fallback upload joins the background upload while that is still blocked
+      awaitBlockedOnActiveSnapshotOperation(coordinatorWorker);
       allowUploadFinish.countDown();
       final var prepared = prepareFuture.get(10, TimeUnit.SECONDS);
 
@@ -1754,6 +1765,31 @@ final class StreamingBackupCoordinatorTest {
 
     // then
     assertThat(handle.workerExited()).isCompleted();
+  }
+
+  /**
+   * Waits until {@code worker} waits for a snapshot operation that another {@link SnapshotArchive}
+   * coordinates, as no store call reveals that it joined the operation instead of running its own.
+   */
+  private static void awaitBlockedOnActiveSnapshotOperation(final AtomicReference<Thread> worker) {
+    final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    while (!isBlockedOnActiveSnapshotOperation(worker.get())) {
+      if (System.nanoTime() - deadline > 0) {
+        throw new AssertionError("Expected the worker to wait on the active snapshot operation");
+      }
+      LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1));
+    }
+  }
+
+  private static boolean isBlockedOnActiveSnapshotOperation(final @Nullable Thread worker) {
+    if (worker == null || worker.getState() != Thread.State.WAITING) {
+      return false;
+    }
+    final var frames = List.of(worker.getStackTrace());
+    return frames.stream()
+            .anyMatch(frame -> frame.getClassName().equals(CompletableFuture.class.getName()))
+        && frames.stream()
+            .anyMatch(frame -> frame.getClassName().startsWith(SnapshotArchive.class.getName()));
   }
 
   private static void awaitUninterruptibly(final CountDownLatch latch) {

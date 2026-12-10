@@ -614,6 +614,62 @@ final class SnapshotArchiveTest {
   }
 
   @Test
+  void shouldSerializeUploadAndDeleteAcrossNestedDecoratorsOfOneStore() throws Exception {
+    // given - the deleting and uploading archives see one store through different decorators,
+    // one of them nested two levels deep
+    final var backing = new InMemoryObjectStore();
+    final var deletePrefixStarted = new CountDownLatch(1);
+    final var releaseDeletePrefix = new CountDownLatch(1);
+    final ObjectStore gatedView =
+        new ForwardingObjectStore(new ForwardingObjectStore(backing) {}) {
+          @Override
+          public void deletePrefix(final String prefix) {
+            deletePrefixStarted.countDown();
+            try {
+              releaseDeletePrefix.await(5, TimeUnit.SECONDS);
+            } catch (final InterruptedException e) {
+              Thread.currentThread().interrupt();
+            }
+            super.deletePrefix(prefix);
+          }
+        };
+    final var deleterArchive = new SnapshotArchive(gatedView, InstantSource.fixed(FIXED_NOW));
+    final var uploaderArchive =
+        new SnapshotArchive(new ForwardingObjectStore(backing) {}, InstantSource.fixed(FIXED_NOW));
+    final var snapshot =
+        createSnapshot("100-1-50-200-0", 100L, 1L, 50L, 40L, 45L, Map.of("000001.sst", "abc"), "c");
+    uploaderArchive.uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID));
+
+    // when - an upload of the same snapshot starts while the delete pauses in deletePrefix
+    final var pool = Executors.newSingleThreadExecutor();
+    final var uploadFuture =
+        new FutureTask<>(
+            () -> uploaderArchive.uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID)));
+    final var uploadCaller = new Thread(uploadFuture, "nested-view-snapshot-upload");
+    try {
+      final var deleteFuture = pool.submit(() -> deleterArchive.delete(LOG_ID, "100-1-50-200-0"));
+      assertThat(deletePrefixStarted.await(5, TimeUnit.SECONDS)).isTrue();
+      uploadCaller.start();
+      awaitBlockedOnActiveOperation(uploadCaller);
+      releaseDeletePrefix.countDown();
+
+      deleteFuture.get(5, TimeUnit.SECONDS);
+      final UploadResult uploaded = uploadFuture.get(5, TimeUnit.SECONDS);
+
+      // then - the upload waited for the delete, so it re-uploaded an intact snapshot
+      assertThat(uploaded.alreadyPresent()).isFalse();
+      final DownloadedSnapshot downloaded =
+          uploaderArchive.download(LOG_ID, "100-1-50-200-0", tempDir.resolve("restored-nested"));
+      assertThat(downloaded.files()).containsKeys("000001.sst", "100-1-50-200-0.checksum");
+    } finally {
+      releaseDeletePrefix.countDown();
+      pool.shutdownNow();
+      uploadCaller.interrupt();
+      uploadCaller.join(TimeUnit.SECONDS.toMillis(5));
+    }
+  }
+
+  @Test
   void shouldShareInFlightUploadAcrossDistinctStoreViewsWithSameCoordinationKey() throws Exception {
     // given - two separately created views of one backend, as two lazily opened layered stores
     final var backing = new InMemoryObjectStore();
