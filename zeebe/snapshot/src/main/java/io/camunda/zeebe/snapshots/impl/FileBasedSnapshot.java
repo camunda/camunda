@@ -143,27 +143,41 @@ public final class FileBasedSnapshot implements PersistedSnapshot {
 
   @Override
   public ActorFuture<SnapshotReservation> reserve() {
+    final CompletableActorFuture<SnapshotReservation> reserved = new CompletableActorFuture<>();
     try {
-      // call() fails the returned future if the actor closes before running the job, so a caller
-      // waiting for the reservation is never left hanging
-      return actor.call(this::reserveOrThrow);
+      // The job completes the reservation itself: a deleted snapshot is an expected race, not an
+      // actor failure. call() still fails its own future if the actor closes before running the
+      // job, which is forwarded so a caller waiting for the reservation is never left hanging.
+      actor
+          .call(
+              () -> {
+                completeReservation(reserved);
+                return null;
+              })
+          .onComplete(
+              (ignored, error) -> {
+                if (error != null && !reserved.isDone()) {
+                  reserved.completeExceptionally(error);
+                }
+              },
+              Runnable::run);
     } catch (final UnsupportedOperationException e) {
       // Already running on the snapshot store's actor thread
-      try {
-        return CompletableActorFuture.completed(reserveOrThrow());
-      } catch (final SnapshotNotFoundException notFound) {
-        return CompletableActorFuture.completedExceptionally(notFound);
-      }
+      completeReservation(reserved);
     }
+    return reserved;
   }
 
-  private SnapshotReservation reserveOrThrow() {
+  private void completeReservation(
+      final CompletableActorFuture<SnapshotReservation> reservedFuture) {
     final var reservation = reserveOnActor();
     if (reservation == null) {
-      throw new SnapshotNotFoundException(
-          String.format("Expected to reserve snapshot %s, but snapshot is deleted.", getId()));
+      reservedFuture.completeExceptionally(
+          new SnapshotNotFoundException(
+              String.format("Expected to reserve snapshot %s, but snapshot is deleted.", getId())));
+    } else {
+      reservedFuture.complete(reservation);
     }
-    return reservation;
   }
 
   /**
