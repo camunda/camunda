@@ -110,7 +110,12 @@ public final class StreamingBackupCoordinator {
   private final Object replicatedLock = new Object();
   private @Nullable ReplicatedInterval lastReplicatedInterval;
 
-  public StreamingBackupCoordinator(
+  /**
+   * Creates a coordinator that treats {@code commitIndexSupplier}'s current commit index as already
+   * covering every checkpoint position, instead of waiting for Raft to commit it. Callers must only
+   * prepare backups of checkpoints committed at or below that index, as tests do.
+   */
+  StreamingBackupCoordinator(
       final int partitionId,
       final ObjectStore objectStore,
       final SnapshotArchive snapshotArchive,
