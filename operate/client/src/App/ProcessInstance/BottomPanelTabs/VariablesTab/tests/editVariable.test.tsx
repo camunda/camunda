@@ -26,6 +26,8 @@ import {VariablesTab} from '../index';
 import {mockSearchJobs} from 'modules/mocks/api/v2/jobs/searchJobs';
 import {mockUpdateElementInstanceVariables} from 'modules/mocks/api/v2/elementInstances/updateElementInstanceVariables';
 import {act} from 'react';
+import {mockServer} from 'modules/mock-server/node';
+import {http, HttpResponse} from 'msw';
 
 vi.mock('modules/stores/notifications', () => ({
   notificationsStore: {
@@ -546,6 +548,72 @@ describe('Edit variable', () => {
       });
     });
   });
+
+  it('should show the updated value after the update is confirmed while the export lags', async () => {
+    const exportLag = {
+      staleReadsLeft: Number.POSITIVE_INFINITY,
+      isExported: false,
+    };
+    const getStoredVariable = () =>
+      createVariable({
+        name: 'testVariable',
+        value: exportLag.isExported ? '"updatedValue"' : '"testValue"',
+      });
+
+    mockServer.use(
+      http.get('/v2/variables/:variableKey', () => {
+        if (exportLag.staleReadsLeft === 0) {
+          exportLag.isExported = true;
+        } else {
+          exportLag.staleReadsLeft -= 1;
+        }
+        return HttpResponse.json(getStoredVariable());
+      }),
+      http.post('/v2/variables/search', () =>
+        HttpResponse.json({
+          items: [getStoredVariable()],
+          page: {
+            totalItems: 1,
+            startCursor: null,
+            endCursor: null,
+            hasMoreTotalItems: false,
+          },
+        }),
+      ),
+    );
+
+    const {user} = render(<VariablesTab />, {wrapper: getWrapper()});
+    const variableRow = await screen.findByRole('row', {name: /testVariable/});
+
+    mockFetchProcessDefinitionXml().withSuccess('');
+    await user.click(within(variableRow).getByRole('button', {name: /edit/i}));
+
+    const input = await within(variableRow).findByRole('textbox', {
+      name: 'Value',
+    });
+    await user.clear(input);
+    await user.type(input, '"updatedValue"');
+
+    await waitFor(() => {
+      expect(
+        within(variableRow).getByRole('button', {name: /save/i}),
+      ).toBeEnabled();
+    });
+
+    mockUpdateElementInstanceVariables('1').withSuccess(null);
+    mockFetchProcessInstance().withSuccess(mockProcessInstance);
+    exportLag.staleReadsLeft = 2;
+    await user.click(within(variableRow).getByRole('button', {name: /save/i}));
+
+    await within(variableRow).findByRole(
+      'button',
+      {name: /^edit( variable testVariable)?$/i},
+      {timeout: 5000},
+    );
+    expect(
+      await within(variableRow).findByText('"updatedValue"'),
+    ).toBeInTheDocument();
+  }, 10000);
 
   it('should display notification if error occurs when getting single variable details', async () => {
     mockSearchVariables().withSuccess({
