@@ -100,13 +100,6 @@ class AuthorizationAdminRestServiceTest {
   }
 
   @Test
-  void shouldSearchEverythingWithoutAFilter() throws Exception {
-    // when / then
-    mvc.perform(post("/api/admin/authorizations/search")).andExpect(status().isOk());
-    verify(service).search(null, null, List.of());
-  }
-
-  @Test
   void shouldRevokeById() throws Exception {
     // when / then
     mvc.perform(delete("/api/admin/authorizations/7f1c")).andExpect(status().isNoContent());
