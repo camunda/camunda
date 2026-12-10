@@ -10,9 +10,11 @@ package io.camunda.optimize.service.security.access;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
 import io.camunda.optimize.rest.exceptions.BadRequestException;
+import io.camunda.optimize.rest.exceptions.NotFoundException;
 import io.camunda.optimize.service.exceptions.conflict.OptimizeConflictException;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.EntityType;
@@ -200,7 +202,7 @@ class RoleAdminServiceTest {
         .isInstanceOf(BadRequestException.class);
     assertThatThrownBy(
             () -> service.addMember("ghost", new RoleMemberDto(EntityType.USER, "alice")))
-        .isInstanceOf(io.camunda.optimize.rest.exceptions.NotFoundException.class);
+        .isInstanceOf(NotFoundException.class);
   }
 
   @Test
@@ -217,10 +219,8 @@ class RoleAdminServiceTest {
 
   @Test
   void shouldAnswerNotFoundForARoleThatDoesNotExist() {
-    assertThatThrownBy(() -> service.getRole("ghost"))
-        .isInstanceOf(io.camunda.optimize.rest.exceptions.NotFoundException.class);
-    assertThatThrownBy(() -> service.deleteRole("ghost"))
-        .isInstanceOf(io.camunda.optimize.rest.exceptions.NotFoundException.class);
+    assertThatThrownBy(() -> service.getRole("ghost")).isInstanceOf(NotFoundException.class);
+    assertThatThrownBy(() -> service.deleteRole("ghost")).isInstanceOf(NotFoundException.class);
   }
 
   @Test
@@ -240,6 +240,48 @@ class RoleAdminServiceTest {
     assertThatThrownBy(() -> service.createRole(new RoleDto("ops", " ", null)))
         .isInstanceOf(BadRequestException.class);
     assertThat(roles.get("ops")).isEmpty();
+  }
+
+  @Test
+  void shouldRejectAddingAGroupOrMappingRuleThatDoesNotExist() {
+    // given
+    service.createRole(new RoleDto("ops", "Ops", null));
+
+    // then
+    assertThatThrownBy(() -> service.addMember("ops", new RoleMemberDto(EntityType.GROUP, "devs")))
+        .isInstanceOf(NotFoundException.class);
+    assertThatThrownBy(
+            () -> service.addMember("ops", new RoleMemberDto(EntityType.MAPPING_RULE, "mr")))
+        .isInstanceOf(NotFoundException.class);
+    assertThat(roles.getMembers("ops")).isEmpty();
+  }
+
+  @Test
+  void shouldAddAMappingRuleThatExists() {
+    // given
+    service.createRole(new RoleDto("ops", "Ops", null));
+    mappingRules.upsert(new MappingRuleDto("mr", "groups", "ops", "Ops"));
+
+    // when
+    service.addMember("ops", new RoleMemberDto(EntityType.MAPPING_RULE, "mr"));
+
+    // then
+    assertThat(roles.getMembers("ops"))
+        .containsExactly(new RoleMemberDto(EntityType.MAPPING_RULE, "mr"));
+  }
+
+  @Test
+  void shouldAddAGroupFromTheGroupsClaimWithoutLookingItUp() {
+    // given groups that come from the token, so the store holds none
+    properties.getAuthentication().getOidc().setGroupsClaim("groups");
+    service.createRole(new RoleDto("ops", "Ops", null));
+
+    // when
+    service.addMember("ops", new RoleMemberDto(EntityType.GROUP, "devs"));
+
+    // then
+    assertThat(roles.getMembers("ops"))
+        .containsExactly(new RoleMemberDto(EntityType.GROUP, "devs"));
   }
 
   /** Somebody who holds both, so that removing what a test removes never leaves nobody. */
