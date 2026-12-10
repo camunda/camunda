@@ -25,6 +25,7 @@ import org.jspecify.annotations.NullMarked;
 @NullMarked
 public final class CpuBudgetGate {
 
+  // Written only under `this`, read lock-free on the dispatch fast path via isExhausted().
   private volatile State state = State.OPEN;
 
   @GuardedBy("this")
