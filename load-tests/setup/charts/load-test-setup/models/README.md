@@ -6,9 +6,13 @@ build a custom image.
 This needs a starter image that deploys models from a file path: `main`, or 8.8 and later after
 the backport. 8.7 does not support it.
 
-Put process models (`.bpmn`, `.dmn`, `.form`) and payloads (`.json`) in this folder. The chart
-puts them into the `load-test-models` ConfigMap and mounts it at `/models` in the starter and the
-workers. A ConfigMap holds at most 1 MiB.
+Put process models (`.bpmn`, `.dmn`, `.form`) and payloads (`.json`) into
+`charts/load-test-setup/models` of your load test folder, which `newLoadTest.sh` creates. Do not
+add them to this folder in the repository. The chart puts them into the `load-test-models`
+ConfigMap and mounts it at `/models` in the starter and the workers.
+
+- A ConfigMap holds at most 1 MiB.
+- File names can contain only letters, digits, `-`, `_` and `.`.
 
 Then use the files by path, for example:
 
