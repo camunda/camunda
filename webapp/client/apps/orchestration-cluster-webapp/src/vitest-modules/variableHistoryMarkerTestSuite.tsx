@@ -118,6 +118,26 @@ const reviewed = createHistoryItem({
 	variableOperationType: 'API',
 	value: '{"status":"reviewed"}',
 });
+const newerFilteredUpdate = createHistoryItem({
+	variableHistoryItemKey: '4',
+	elementId: 'task-1',
+	elementInstanceKey: '3001',
+	variableOperationType: 'API',
+	actorType: 'USER',
+	actorId: 'reviewer',
+	timestamp: '2026-01-01T11:00:00.000Z',
+	value: '"newer-filtered-change"',
+});
+const olderFilteredUpdate = createHistoryItem({
+	variableHistoryItemKey: '5',
+	elementId: 'task-1',
+	elementInstanceKey: '3001',
+	variableOperationType: 'API',
+	actorType: 'USER',
+	actorId: 'reviewer',
+	timestamp: '2026-01-01T09:00:00.000Z',
+	value: '"older-filtered-change"',
+});
 
 function historyResponse(items: VariableHistoryItem[]) {
 	return HttpResponse.json(
@@ -406,14 +426,20 @@ function runVariableHistoryMarkerTestSuite({
 			async ({search, descendingSchema, ascendingSchema, mockElement}, {worker}) => {
 				mockVariables(worker);
 				mockElement(worker);
-				mockFilteredAndOldestDescending(worker, descendingSchema, [updated], created);
+				mockFilteredAndOldestDescending(worker, descendingSchema, [newerFilteredUpdate, olderFilteredUpdate], created);
 
 				const screen = await renderVariables({search});
 				await expect.element(screen.getByRole('heading', {name: 'History of order'})).toBeVisible();
+				await expect.element(screen.getByText('2 of 2 changes')).toBeVisible();
+				await expect.element(screen.getByRole('row').nth(1)).toMatchTextContent('newer-filtered-change');
+				await expect.element(screen.getByRole('row').nth(2)).toMatchTextContent('older-filtered-change');
 				await expect.element(screen.getByText('Earlier changes not recorded')).not.toBeInTheDocument();
 
-				mockFilteredAndOldestAscending(worker, ascendingSchema, [updated], created);
+				mockFilteredAndOldestAscending(worker, ascendingSchema, [olderFilteredUpdate, newerFilteredUpdate], created);
 				await userEvent.click(screen.getByRole('button', {name: 'Sort by time, currently latest first'}));
+				await expect.element(screen.getByRole('button', {name: 'Sort by time, currently oldest first'})).toBeVisible();
+				await expect.element(screen.getByRole('row').nth(1)).toMatchTextContent('older-filtered-change');
+				await expect.element(screen.getByRole('row').nth(2)).toMatchTextContent('newer-filtered-change');
 
 				await expect.element(screen.getByText('Earlier changes not recorded')).not.toBeInTheDocument();
 			},
