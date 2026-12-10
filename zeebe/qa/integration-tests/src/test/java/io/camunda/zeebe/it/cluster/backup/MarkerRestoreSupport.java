@@ -23,6 +23,7 @@ import io.camunda.zeebe.backup.management.BackupMetadataSyncer;
 import io.camunda.zeebe.backup.segment.LogId;
 import io.camunda.zeebe.backup.upload.DeterministicHistorySupplier;
 import io.camunda.zeebe.model.bpmn.Bpmn;
+import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import io.camunda.zeebe.qa.util.actuator.BackupActuator;
 import io.camunda.zeebe.qa.util.cluster.TestRestoreApp;
@@ -33,11 +34,15 @@ import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 import java.util.stream.IntStream;
 
 /**
@@ -51,6 +56,7 @@ final class MarkerRestoreSupport {
   static final String JOB_TYPE = "task";
   static final Duration LOG_UPLOAD_INTERVAL = Duration.ofMillis(200);
   static final Duration CHECKPOINT_INTERVAL = Duration.ofSeconds(2);
+  static final String INSTANCE_TAG = "instanceTag";
 
   private MarkerRestoreSupport() {}
 
@@ -77,9 +83,37 @@ final class MarkerRestoreSupport {
         .join();
   }
 
-  static List<Long> createInstances(final CamundaClient client, final int partitionCount) {
-    return InProcessRestoreTestUtil.createInstancesOnEveryPartition(
-        client, PROCESS_ID, partitionCount);
+  /**
+   * Creates instances until every partition has one, each with a unique {@link #INSTANCE_TAG}, and
+   * returns their tags. A restore rewinds the key generator, so an instance created after it can
+   * get the key of a discarded one; only the tag tells them apart.
+   */
+  static List<String> createInstances(final CamundaClient client, final int partitionCount) {
+    final List<String> tags = new ArrayList<>();
+    final Set<Integer> partitionsWithInstance = new HashSet<>();
+    await("every partition has at least one process instance with a pending job")
+        .timeout(Duration.ofSeconds(60))
+        // might throw an exception when a partition has not yet received deployment distribution
+        .ignoreExceptions()
+        .untilAsserted(
+            () -> {
+              final var tag = UUID.randomUUID().toString();
+              final var instance =
+                  client
+                      .newCreateInstanceCommand()
+                      .bpmnProcessId(PROCESS_ID)
+                      .latestVersion()
+                      .variables(Map.of(INSTANCE_TAG, tag))
+                      .send()
+                      .join();
+              tags.add(tag);
+              partitionsWithInstance.add(
+                  Protocol.decodePartitionId(instance.getProcessInstanceKey()));
+              assertThat(partitionsWithInstance)
+                  .containsExactlyInAnyOrderElementsOf(
+                      IntStream.rangeClosed(1, partitionCount).boxed().toList());
+            });
+    return tags;
   }
 
   static long takeAndAwaitBackup(final BackupActuator backupActuator) {
@@ -205,27 +239,50 @@ final class MarkerRestoreSupport {
 
   /**
    * Asserts that exactly the expected instances survive the restore, and none of the discarded ones
-   * created after the restore point. Instances created on every partition after the restore are a
-   * barrier: a partition only processes them once it replayed all its restored records, so once
-   * their jobs are activated, the job of every restored instance was activatable too.
+   * created after the restore point, by their {@link #INSTANCE_TAG}s. Instances created on every
+   * partition after the restore are a barrier: a partition only processes them once it replayed all
+   * its restored records, so once their jobs are activated, the job of every restored instance was
+   * activatable too.
    */
   static void assertOnlyInstancesRestored(
       final TestStandaloneBroker broker,
-      final Collection<Long> expectedInstances,
-      final Collection<Long> discardedInstances) {
+      final Collection<String> expectedInstances,
+      final Collection<String> discardedInstances) {
     try (final var client = broker.newClientBuilder().build()) {
       final var barrier =
           createInstances(client, broker.unifiedConfig().getCluster().getPartitionCount());
       final var expectedWithBarrier = new HashSet<>(expectedInstances);
       expectedWithBarrier.addAll(barrier);
-      final var activatedInstances =
-          InProcessRestoreTestUtil.awaitJobsOfInstancesActivatable(
-              client, JOB_TYPE, expectedWithBarrier);
+      final var activatedInstances = awaitJobsOfInstancesActivatable(client, expectedWithBarrier);
       assertThat(activatedInstances)
           .describedAs("no instance created after the restore point survives the restore")
           .doesNotContainAnyElementsOf(discardedInstances)
           .describedAs("only the instances up to the restore point survive the restore")
           .containsExactlyInAnyOrderElementsOf(expectedWithBarrier);
     }
+  }
+
+  /** Activates jobs until those of the given instances are, and returns every activated tag. */
+  private static Set<String> awaitJobsOfInstancesActivatable(
+      final CamundaClient client, final Collection<String> instanceTags) {
+    final Set<String> activatedTags = new HashSet<>();
+    await("the jobs of the restored instances can be activated")
+        .timeout(Duration.ofSeconds(60))
+        .ignoreExceptions()
+        .untilAsserted(
+            () -> {
+              client
+                  .newActivateJobsCommand()
+                  .jobType(JOB_TYPE)
+                  .maxJobsToActivate(1000)
+                  .fetchVariables(INSTANCE_TAG)
+                  .send()
+                  .join()
+                  .getJobs()
+                  .forEach(
+                      job -> activatedTags.add((String) job.getVariablesAsMap().get(INSTANCE_TAG)));
+              assertThat(activatedTags).containsAll(instanceTags);
+            });
+    return activatedTags;
   }
 }
