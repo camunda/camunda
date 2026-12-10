@@ -21,8 +21,13 @@ import io.atomix.cluster.MemberId;
 import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.partition.RaftPartition;
 import io.atomix.raft.partition.impl.RaftPartitionServer;
+import io.atomix.raft.storage.log.IndexedRaftLogEntry;
+import io.atomix.raft.storage.log.RaftLogReader;
+import io.atomix.raft.storage.log.entry.ApplicationEntry;
 import io.camunda.zeebe.backup.api.BackupManager;
 import io.camunda.zeebe.backup.api.BackupStore;
+import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
+import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
 import io.camunda.zeebe.backup.management.BackupService;
 import io.camunda.zeebe.backup.management.NoopBackupManager;
 import io.camunda.zeebe.backup.processing.CheckpointRecordsProcessor;
@@ -43,6 +48,7 @@ import io.camunda.zeebe.dynamic.config.state.BrokerState;
 import io.camunda.zeebe.dynamic.config.state.CurrentClusterConfiguration;
 import io.camunda.zeebe.logstreams.log.LogStream;
 import io.camunda.zeebe.logstreams.log.LogStreamWriter.WriteFailure;
+import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
@@ -52,7 +58,13 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -360,6 +372,61 @@ class BackupServiceTransitionStepTest {
   }
 
   @Test
+  void shouldNotStallPreparationsOfOnePartitionBehindBlockedPreparationsOfAnother()
+      throws Exception {
+    // given - this broker leads two partitions with continuous log uploads
+    final var backupCfg = new BackupCfg();
+    backupCfg.setLogUploadInterval(Duration.ofSeconds(5));
+    when(brokerCfg.getData().getBackup()).thenReturn(backupCfg);
+    final var probesBlocked =
+        new CountDownLatch(BackupServiceTransitionStep.MAX_CONCURRENT_PREPARATIONS);
+    final var releaseProbes = new CountDownLatch(1);
+    final var blockingReader = mock(RaftLogReader.class);
+    when(blockingReader.hasNext())
+        .thenAnswer(
+            invocation -> {
+              probesBlocked.countDown();
+              releaseProbes.await();
+              return false;
+            });
+    setUpStreamingLeader(transitionContext, raftPartition, blockingReader);
+    final var otherContext =
+        new TestPartitionTransitionContext() {
+          @Override
+          public int getPartitionId() {
+            return 2;
+          }
+        };
+    otherContext.setBackupStore(backupStore);
+    otherContext.setBrokerCfg(brokerCfg);
+    setUpStreamingLeader(otherContext, mock(RaftPartition.class), readerCovering(100L, 25L));
+
+    final var blockedSupport =
+        BackupServiceTransitionStep.createStreamingBackupSupport(transitionContext);
+    final var otherSupport = BackupServiceTransitionStep.createStreamingBackupSupport(otherContext);
+    try {
+      // given - every preparation of the first partition blocks reading its committed log
+      for (int i = 1; i <= BackupServiceTransitionStep.MAX_CONCURRENT_PREPARATIONS; i++) {
+        Objects.requireNonNull(blockedSupport.coordinator())
+            .startPrepare(new BackupIdentifierImpl(0, 1, i), checkpointAt(100L));
+      }
+      assertThat(probesBlocked.await(5, TimeUnit.SECONDS)).isTrue();
+
+      // when
+      final var handle =
+          Objects.requireNonNull(otherSupport.coordinator())
+              .startPrepare(new BackupIdentifierImpl(0, 2, 1), checkpointAt(100L));
+
+      // then - the other partition proves its checkpoint commit without waiting for a free slot
+      assertThat(handle.checkpointCommitted()).succeedsWithin(Duration.ofSeconds(5));
+    } finally {
+      releaseProbes.countDown();
+      assertThat(blockedSupport.closeAsync()).succeedsWithin(Duration.ofSeconds(5));
+      assertThat(otherSupport.closeAsync()).succeedsWithin(Duration.ofSeconds(5));
+    }
+  }
+
+  @Test
   void shouldNotFailLeaderTransitionWhenObjectStoreIsUnavailable() {
     // given - continuous log uploads are on, but the backup volume is unavailable
     setUpCurrentRole(Role.FOLLOWER);
@@ -396,6 +463,43 @@ class BackupServiceTransitionStepTest {
     when(topologyManager.getTopology(transitionContext.partitionId().group())).thenReturn(topology);
     transitionContext.setBrokerClient(brokerClient);
     return topology;
+  }
+
+  private static void setUpStreamingLeader(
+      final TestPartitionTransitionContext context,
+      final RaftPartition partition,
+      final RaftLogReader committedReader) {
+    final var server = mock(RaftPartitionServer.class);
+    lenient().when(server.getCommitIndex()).thenReturn(25L);
+    lenient().when(server.openReader()).thenReturn(committedReader);
+    when(partition.getServer()).thenReturn(server);
+    context.setRaftPartition(partition);
+    context.setPersistedSnapshotStore(mock(PersistedSnapshotStore.class));
+    context.setLogUploadService(mock(LogUploadService.class));
+  }
+
+  private static RaftLogReader readerCovering(final long position, final long index) {
+    final var reader = mock(RaftLogReader.class);
+    final var entry = mock(IndexedRaftLogEntry.class);
+    final var applicationEntry = mock(ApplicationEntry.class);
+    when(reader.hasNext()).thenReturn(true, false);
+    when(reader.next()).thenReturn(entry);
+    when(entry.isApplicationEntry()).thenReturn(true);
+    when(entry.getApplicationEntry()).thenReturn(applicationEntry);
+    when(entry.index()).thenReturn(index);
+    when(applicationEntry.highestPosition()).thenReturn(position);
+    return reader;
+  }
+
+  private static BackupDescriptorImpl checkpointAt(final long checkpointPosition) {
+    return new BackupDescriptorImpl(
+        Optional.empty(),
+        OptionalLong.empty(),
+        checkpointPosition,
+        3,
+        "8.11.0",
+        Instant.EPOCH,
+        CheckpointType.SCHEDULED_BACKUP);
   }
 
   private void transitionTo(final Role role) {
