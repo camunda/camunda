@@ -26,6 +26,13 @@ import org.jspecify.annotations.Nullable;
  * <p>A created marker is appended to the previous snapshot with one point lookup, so frequent
  * markers do not scan the retained checkpoints; rarer changes, which may rewrite ranges, read the
  * whole state again. Confined to the stream processor.
+ *
+ * <p>The previous snapshot reflects the last processed record, which is only committed if its
+ * transaction is. The stream processor offers no hook on rollback, but it hands every failed
+ * checkpoint command to the checkpoint processor's {@code onProcessingError} after rolling back,
+ * and checkpoint commands are processed alone, never batched with commands that could fail in their
+ * place. The processor then {@link #invalidate() invalidates} the mirror, so the next change reads
+ * the state again instead of building on a snapshot that was rolled back.
  */
 final class BackupMetadataMirror {
 
@@ -71,6 +78,14 @@ final class BackupMetadataMirror {
     checkpoints.addAll(previous.checkpoints());
     checkpoints.add(added);
     return publish(checkpoints, previous.ranges());
+  }
+
+  /**
+   * Forgets the previous snapshot, which may hold changes of a rolled back transaction, so the next
+   * change reads the whole state again.
+   */
+  void invalidate() {
+    current = null;
   }
 
   private BackupMetadataSnapshot publish(
