@@ -251,9 +251,13 @@ test.describe('Batch Operations', () => {
     operateOperationsDetailsPage,
   }) => {
     test.slow();
+    // The batch must stay ACTIVE long enough for the cancel command path to
+    // recognise the freshly created batch before the engine finishes it: a
+    // smaller batch cancels every instance and reaches COMPLETED while every
+    // cancel click still 404s against the not-yet-propagated batch.
     const batchKey = await createCancellationBatch(
       request,
-      2000,
+      6000,
       'batch_suspension_long_process',
     );
     await operateOperationsDetailsPage.goto(batchKey);
