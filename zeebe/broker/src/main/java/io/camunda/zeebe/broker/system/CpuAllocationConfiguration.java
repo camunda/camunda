@@ -8,6 +8,7 @@
 package io.camunda.zeebe.broker.system;
 
 import java.time.Duration;
+import java.util.Objects;
 import org.jspecify.annotations.NullMarked;
 
 /** Broker-level CPU allocation settings bridged from {@code camunda.system.cpu-allocation.*}. */
@@ -28,6 +29,7 @@ public sealed interface CpuAllocationConfiguration {
 
   record Enabled(Duration samplePeriod) implements CpuAllocationConfiguration {
     public Enabled {
+      Objects.requireNonNull(samplePeriod, "CPU sample period must not be null");
       if (samplePeriod.isZero() || samplePeriod.isNegative()) {
         throw new IllegalArgumentException("CPU sample period must be positive");
       }

@@ -11,11 +11,13 @@ import io.camunda.configuration.Camunda;
 import io.camunda.configuration.UnifiedConfigurationException;
 import io.camunda.configuration.system.CpuAllocation;
 import io.camunda.configuration.system.CpuAllocation.CpuAllocationMode;
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Broker-only startup validation for {@code camunda.system.cpu-allocation} and per-tenant CPU
@@ -26,6 +28,8 @@ import org.jspecify.annotations.NullMarked;
 public final class CpuAllocationValidation {
 
   private static final String MODE_PROPERTY = "camunda.system.cpu-allocation.mode";
+  private static final String SAMPLE_PERIOD_PROPERTY =
+      "camunda.system.cpu-allocation.sample-period";
   private static final String MINIMUM_SHARE_PROPERTY =
       "camunda.system.cpu-allocation.minimum-share";
   private static final String ROOT_SHARE_PROPERTY = "camunda.system.cpu-allocation.share";
@@ -56,11 +60,14 @@ public final class CpuAllocationValidation {
               ACTOR_POOL_ENABLED_PROPERTY));
     }
 
-    final var samplePeriod = rootAllocation.getSamplePeriod();
-    if (samplePeriod.isZero() || samplePeriod.isNegative()) {
+    final @Nullable Duration samplePeriod = rootAllocation.getSamplePeriod();
+    if (samplePeriod == null || samplePeriod.isZero() || samplePeriod.isNegative()) {
       throw new UnifiedConfigurationException(
-          "camunda.system.cpu-allocation.sample-period must be a positive duration, but was %s."
-              .formatted(samplePeriod));
+          String.format(
+              Locale.ROOT,
+              "%s must be a positive duration, but was %s.",
+              SAMPLE_PERIOD_PROPERTY,
+              samplePeriod));
     }
 
     final double minimumShare = rootAllocation.getMinimumShare();
