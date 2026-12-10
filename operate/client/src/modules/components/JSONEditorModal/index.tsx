@@ -9,6 +9,7 @@
 import {lazy, Suspense, useEffect, useRef, useState} from 'react';
 import {observer} from 'mobx-react';
 import {beautifyJSON} from 'modules/utils/editor/beautifyJSON';
+import {isValidJSON} from 'modules/utils';
 import {Modal} from '@carbon/react';
 
 type EditorFirstParam = Parameters<
@@ -39,8 +40,10 @@ const JSONEditorModal: React.FC<Props> = observer(
   ({value, isVisible, onClose, onApply, title, readOnly = false}) => {
     const [editedValue, setEditedValue] = useState(value);
     const [isValid, setIsValid] = useState(true);
+    const [hasValidationError, setHasValidationError] = useState(false);
     const editorRef = useRef<EditorFirstParam | null>(null);
     useEffect(() => {
+      setHasValidationError(false);
       if (isVisible) {
         setEditedValue(beautifyJSON(value));
       } else {
@@ -67,11 +70,16 @@ const JSONEditorModal: React.FC<Props> = observer(
           onClose?.();
         }}
         onRequestSubmit={() => {
-          if (isValid) {
-            onApply?.(JSON.stringify(JSON.parse(editedValue)));
-          } else {
+          if (!isValidJSON(editedValue)) {
+            setHasValidationError(true);
             editorRef.current?.showMarkers();
+            return;
           }
+          if (!isValid) {
+            editorRef.current?.showMarkers();
+            return;
+          }
+          onApply?.(JSON.stringify(JSON.parse(editedValue)));
         }}
         size="lg"
         primaryButtonText="Apply"
@@ -82,7 +90,10 @@ const JSONEditorModal: React.FC<Props> = observer(
         <Suspense>
           <JSONEditor
             value={editedValue}
-            onChange={setEditedValue}
+            onChange={(nextValue) => {
+              setEditedValue(nextValue);
+              setHasValidationError(false);
+            }}
             readOnly={readOnly}
             onValidate={setIsValid}
             onMount={(editor) => {
@@ -90,6 +101,9 @@ const JSONEditorModal: React.FC<Props> = observer(
             }}
           />
         </Suspense>
+        {hasValidationError && (
+          <div role="alert">Enter a valid JSON value.</div>
+        )}
       </Modal>
     );
   },
