@@ -848,6 +848,31 @@ final class BackupLogViewTest {
     }
 
     @Test
+    void shouldReadSegmentWhoseFrameIndexExceedsOneMebibyte() throws IOException {
+      // given - one frame per entry, as written with the smallest frame size, so the frame index of
+      // 70,000 entries alone takes more than 1 MiB
+      putRoot(memory, H0);
+      final int count = 70_000;
+      final var log =
+          LongStream.rangeClosed(1, count).mapToObj(i -> entry(i, -1, 0, 0, 0)).toList();
+      final var key = new BackupSegmentKey(LOG_ID, H0, count, "000000000000").key();
+      final var bytes = segment(LOG_ID, H0, log, BROKER, 1);
+      memory.put(key, bytes);
+      final long metadataLength =
+          bytes.length
+              - BackupSegmentFooter.decode(bytes).bodyLength()
+              - BackupSegmentFooter.LENGTH;
+      final AtomicInteger streamed = new AtomicInteger();
+
+      // when
+      view().streamIndexRange(LOG_ID, H0, 1, count, entry -> streamed.incrementAndGet());
+
+      // then
+      assertThat(metadataLength).isGreaterThan(1024 * 1024);
+      assertThat(streamed).hasValue(count);
+    }
+
+    @Test
     void shouldRejectOversizedMetadataBeforeFetchingIt() {
       // given
       putRoot(memory, H0);
@@ -856,7 +881,7 @@ final class BackupLogViewTest {
           LongStream.rangeClosed(1, 40).mapToObj(i -> entry(i, i, 1, 0, 64 * 1024)).toList();
       final var bytes =
           TestBackupLog.withFooterBodyLength(segment(LOG_ID, H0, log, BROKER, 1024 * 1024), 1);
-      assertThat(bytes.length).isGreaterThan(RetryingObjectReader.MAX_METADATA_BYTES + 80);
+      assertThat((long) bytes.length).isGreaterThan(RetryingObjectReader.maxMetadataBytes(1) + 80);
       memory.put(key, bytes);
 
       // when / then
@@ -864,7 +889,8 @@ final class BackupLogViewTest {
           .isInstanceOf(BackupLogException.class)
           .hasMessageContaining(key)
           .hasMessageContaining("bytes of metadata");
-      assertThat(store.largestRange()).isLessThanOrEqualTo(RetryingObjectReader.MAX_METADATA_BYTES);
+      assertThat((long) store.largestRange())
+          .isLessThanOrEqualTo(RetryingObjectReader.maxMetadataBytes(1));
     }
 
     @Test

@@ -46,10 +46,17 @@ final class RetryingObjectReader {
   static final int MAX_PARALLEL_FOOTER_FETCHES = 8;
 
   /**
-   * The most bytes fetched for a segment's metadata block, 65,536 frame index entries; a 256 MiB
-   * rollup with the default 4 MiB frames has 64 frames, about 1 KiB of metadata.
+   * Room in a metadata block besides its frame index: the directory, the identity with a cluster
+   * and tenant ID of up to 65,535 UTF-8 bytes each, and unknown entries.
    */
-  static final int MAX_METADATA_BYTES = 1024 * 1024;
+  static final int METADATA_BYTES_BESIDES_FRAME_INDEX = 1024 * 1024;
+
+  /**
+   * Frame index bytes per body byte a valid segment can have at most: each 16-byte index entry
+   * describes a zstd frame of more than 8 bytes (4-byte magic number, at least 2-byte frame header,
+   * and 3-byte block header), however small the writer's frames are.
+   */
+  private static final int MAX_FRAME_INDEX_BYTES_PER_BODY_BYTE = 2;
 
   private static final Duration INITIAL_RETRY_DELAY = Duration.ofMillis(100);
   private static final Duration MAX_RETRY_DELAY = Duration.ofSeconds(5);
@@ -162,11 +169,11 @@ final class RetryingObjectReader {
       segment =
           BackupSegment.open(
               object.size(),
-              (offset, length) ->
-                  retrying(
-                          "read " + key,
-                          () -> store.getRange(key, offset, requireMetadataSized(key, length)))
-                      .orElseThrow(ObjectVanished::new));
+              (offset, length) -> {
+                final int fetchLength = requireMetadataSized(key, offset, length);
+                return retrying("read " + key, () -> store.getRange(key, offset, fetchLength))
+                    .orElseThrow(ObjectVanished::new);
+              });
     } catch (final ObjectVanished e) {
       return Optional.empty();
     } catch (final IOException e) {
@@ -180,14 +187,25 @@ final class RetryingObjectReader {
     return Optional.of(segment);
   }
 
-  /** Rejects a range larger than any metadata block before it is fetched into memory. */
-  private static int requireMetadataSized(final String key, final long length) {
-    if (length > MAX_METADATA_BYTES) {
+  /**
+   * Rejects a range larger than any metadata block before it is fetched into memory. A metadata
+   * block is fetched at its offset, which is the body length, while the tail fetched first to find
+   * the footer is small enough for any offset.
+   */
+  private static int requireMetadataSized(final String key, final long offset, final long length) {
+    final long maxLength = Math.min(Integer.MAX_VALUE, maxMetadataBytes(offset));
+    if (length > maxLength) {
       throw new BackupLogException(
-          "Segment %s has %d bytes of metadata, more than the %d bytes a segment may have"
-              .formatted(key, length, MAX_METADATA_BYTES));
+          "Segment %s has %d bytes of metadata, more than the %d bytes a segment with a body of %d bytes may have"
+              .formatted(key, length, maxLength, offset));
     }
     return (int) length;
+  }
+
+  /** The most bytes the metadata block of a segment with a body of {@code bodyLength} may have. */
+  static long maxMetadataBytes(final long bodyLength) {
+    return METADATA_BYTES_BESIDES_FRAME_INDEX
+        + Math.min(bodyLength, Integer.MAX_VALUE) * MAX_FRAME_INDEX_BYTES_PER_BODY_BYTE;
   }
 
   /** Sleeps for the next backoff delay after a failed attempt. */
