@@ -586,11 +586,18 @@ final class SegmentsManager implements AutoCloseable {
         previousSegment = segment;
       } catch (final CorruptedJournalException e) {
         closeRejectedSegment(segment);
-        if (handleSegmentCorruption(files, segments, i, lastFlushedIndex)) {
-          return segments;
+        final CorruptedJournalException failure;
+        try {
+          if (handleSegmentCorruption(files, segments, i, lastFlushedIndex)) {
+            return segments;
+          }
+          failure = missingFlushedRecords(file, segments, lastFlushedIndex, e);
+        } catch (final RuntimeException recoveryFailure) {
+          recoveryFailure.addSuppressed(e);
+          segments.forEach(Segment::close);
+          throw recoveryFailure;
         }
 
-        final var failure = missingFlushedRecords(file, segments, lastFlushedIndex, e);
         segments.forEach(Segment::close);
         throw failure;
       } catch (final RuntimeException e) {
@@ -633,10 +640,17 @@ final class SegmentsManager implements AutoCloseable {
     }
   }
 
+  /** A segment pre-created for the next roll has no descriptor yet, so its header is all zeros. */
   private static boolean isUnwritten(final Path segmentFile) {
     try (final var channel = FileChannel.open(segmentFile, StandardOpenOption.READ)) {
-      final var firstByte = ByteBuffer.allocate(1);
-      return channel.read(firstByte) < 1 || firstByte.get(0) == 0;
+      final var header = ByteBuffer.allocate(SegmentDescriptorSerializer.currentEncodingLength());
+      while (header.hasRemaining() && channel.read(header) > 0) {}
+      for (int i = 0; i < header.position(); i++) {
+        if (header.get(i) != 0) {
+          return false;
+        }
+      }
+      return true;
     } catch (final IOException e) {
       return false;
     }

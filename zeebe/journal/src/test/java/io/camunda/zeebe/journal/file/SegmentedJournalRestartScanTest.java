@@ -9,12 +9,15 @@ package io.camunda.zeebe.journal.file;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assumptions.assumeThat;
 
 import io.camunda.zeebe.journal.CorruptedJournalException;
+import io.camunda.zeebe.journal.JournalException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFilePermissions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -99,6 +102,46 @@ final class SegmentedJournalRestartScanTest {
   }
 
   @Test
+  void shouldOpenRestartWhenAnUnflushedRecordOfARolledSegmentIsZeroed() throws IOException {
+    // given - the hole is in a rolled segment, but above the last flushed index
+    appendEntries(6);
+    JournalCorruption.zeroRecord(segmentFile(2), 3, 4);
+    journalFactory.metaStore().storeLastFlushedIndex(3);
+
+    // when / then
+    try (final var journal = openJournal()) {
+      assertThat(journal.getLastIndex()).isEqualTo(3);
+    }
+  }
+
+  @Test
+  void shouldKeepTheCorruptionWhenDeletingTheUnflushedSegmentsFails() throws IOException {
+    // given - restart must delete the segments after an unflushed hole, but cannot
+    appendEntries(6);
+    JournalCorruption.zeroRecord(segmentFile(3), 5, 5);
+    journalFactory.metaStore().storeLastFlushedIndex(3);
+    final var dataDirectory = segmentFile(3).getParent();
+    final var permissions = Files.getPosixFilePermissions(dataDirectory);
+    Files.setPosixFilePermissions(dataDirectory, PosixFilePermissions.fromString("r-xr-xr-x"));
+
+    try {
+      assumeThat(Files.isWritable(dataDirectory)).isFalse();
+
+      // when / then
+      assertThatThrownBy(this::openJournal)
+          .isInstanceOf(JournalException.class)
+          .hasMessageContaining("Failed to delete log segment")
+          .satisfies(
+              e ->
+                  assertThat(e.getSuppressed())
+                      .singleElement()
+                      .isInstanceOf(CorruptedJournalException.class));
+    } finally {
+      Files.setPosixFilePermissions(dataDirectory, permissions);
+    }
+  }
+
+  @Test
   void shouldNameTheMissingRecordWhenItIsTheOnlyRecordOfTheLastSegment() throws IOException {
     // given
     appendEntries(5);
@@ -127,6 +170,18 @@ final class SegmentedJournalRestartScanTest {
     // given - the descriptor of the last segment is unreadable, and the segment before is intact
     appendEntries(6);
     Files.write(segmentFile(3), new byte[] {0x7F}, StandardOpenOption.WRITE);
+
+    // when / then
+    assertThatThrownBy(this::openJournal)
+        .isInstanceOf(CorruptedJournalException.class)
+        .hasMessageContaining("version of segment");
+  }
+
+  @Test
+  void shouldReportTheLoadFailureWhenOnlyTheVersionOfAWrittenSegmentIsZeroed() throws IOException {
+    // given - a zero first byte, like the unwritten segment pre-created for the next roll
+    appendEntries(6);
+    Files.write(segmentFile(3), new byte[] {0}, StandardOpenOption.WRITE);
 
     // when / then
     assertThatThrownBy(this::openJournal)
