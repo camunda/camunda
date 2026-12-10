@@ -405,26 +405,29 @@ public class RestorePointResolver {
   }
 
   /**
-   * Finds all checkpoints that fit within the given range. Backups must also belong to the range by
-   * checkpoint ID: a backup after a verified gap starts a new range even if its first log position
-   * precedes the previous backup's position, so that backup must not be pulled across the gap.
+   * Finds the checkpoints the given range can be restored to: those from its start through its end
+   * by checkpoint ID, sliced from the partition's checkpoints sorted by ID, so a range never
+   * examines or holds the checkpoints of another one. A marker before the range's first backup
+   * cannot be restored from the range, as that backup's snapshot can be ahead of the marker, and a
+   * backup after a verified gap starts a new range even if its first log position precedes the
+   * previous backup's position, so that backup must not be pulled across the gap. Checkpoints whose
+   * position lies outside the range's log are left out as well.
    */
   private static @NonNull List<CheckpointEntry> findRestorableCheckpointsInRange(
       @NonNull final BackupMetadata metadata, @NonNull final RestorableRange restorableRange) {
     final var start = restorableRange.start();
     final var end = restorableRange.end();
-    return metadata.checkpoints().stream()
+    final var checkpoints = metadata.checkpoints();
+    final var inRange =
+        checkpoints.subList(
+            indexOfCheckpoint(checkpoints, start.checkpointId()),
+            indexOfCheckpoint(checkpoints, end.checkpointId()) + 1);
+    return inRange.stream()
         .filter(
-            checkpointEntry -> {
-              final var checkpointPosition = checkpointEntry.checkpointPosition();
-              final var checkpointId = checkpointEntry.checkpointId();
-              return (checkpointPosition >= start.getFirstLogPositionOrDefault())
-                  && (checkpointPosition <= end.checkpointPosition())
-                  && (!checkpointEntry.checkpointType().shouldCreateBackup()
-                      || (checkpointId >= start.checkpointId()
-                          && checkpointId <= end.checkpointId()));
-            })
-        .collect(Collectors.toCollection(ArrayList::new));
+            checkpoint ->
+                checkpoint.checkpointPosition() >= start.getFirstLogPositionOrDefault()
+                    && checkpoint.checkpointPosition() <= end.checkpointPosition())
+        .toList();
   }
 
   /**
@@ -524,23 +527,32 @@ public class RestorePointResolver {
   /** Binary search for a checkpoint entry in a sorted list of checkpoint entries. */
   private static @Nullable CheckpointEntry findCheckpointInfo(
       @NonNull final List<CheckpointEntry> list, final long checkpointId) {
+    final int index = indexOfCheckpoint(list, checkpointId);
+    return index >= 0 ? list.get(index) : null;
+  }
+
+  /**
+   * Binary search for the index of a checkpoint in a list sorted by checkpoint ID, or -1 if it is
+   * not found.
+   */
+  private static int indexOfCheckpoint(
+      @NonNull final List<CheckpointEntry> list, final long checkpointId) {
     int low = 0;
     int high = list.size() - 1;
 
     while (low <= high) {
       final int mid = (low + high) >>> 1;
-      final var midVal = list.get(mid);
-      final int cmp = Long.compare(midVal.checkpointId(), checkpointId);
+      final int cmp = Long.compare(list.get(mid).checkpointId(), checkpointId);
 
       if (cmp < 0) {
         low = mid + 1;
       } else if (cmp > 0) {
         high = mid - 1;
       } else {
-        return midVal; // checkpoint found
+        return mid; // checkpoint found
       }
     }
-    return null; // key not found
+    return -1; // key not found
   }
 
   public record RestorableRange(@NonNull CheckpointEntry start, @NonNull CheckpointEntry end) {}
@@ -555,11 +567,12 @@ public class RestorePointResolver {
      * from a backup's snapshot, which can be ahead of a marker taken before that backup.
      */
     boolean hasBackupUpTo(final long checkpointId) {
-      final var backups =
-          checkpoints.stream()
-              .filter(checkpoint -> checkpoint.checkpointType().shouldCreateBackup())
-              .toList();
-      return lastBackupAtOrBefore(backups, CheckpointEntry::checkpointId, checkpointId) >= 0;
+      for (final var checkpoint : checkpoints) {
+        if (checkpoint.checkpointType().shouldCreateBackup()) {
+          return checkpoint.checkpointId() <= checkpointId;
+        }
+      }
+      return false;
     }
   }
 
