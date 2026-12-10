@@ -32,6 +32,8 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.channels.FileChannel;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileSystemException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
@@ -81,13 +83,38 @@ public final class ManifestManager {
     return manifest;
   }
 
-  /** Must hold the partition lock: publishes {@code manifest} if no manifest exists yet. */
+  /**
+   * Must hold the partition lock: publishes {@code manifest} only if no manifest exists yet.
+   * Brokers that predate the partition lock create manifests without taking it, so checking for an
+   * existing manifest and publishing this one must be a single filesystem operation: the fully
+   * written temporary file is hard-linked to the manifest path, which fails if a manifest exists.
+   * Where hard links are not supported, the manifest is created in place with {@code CREATE_NEW}:
+   * still create-only, but readers may observe a partially written manifest, as with older brokers.
+   */
   private void writeNewManifest(final Manifest manifest) {
     final var path = manifestPath(manifest);
-    if (Files.exists(path)) {
+    final Path directory = requireNonNull(path.getParent());
+    final Path temporary = temporaryManifestPath(directory);
+    try {
+      FileUtil.ensureDirectoryExists(directory);
+      final byte[] content = MAPPER.writeValueAsBytes(manifest);
+      Files.write(temporary, content, StandardOpenOption.CREATE_NEW, StandardOpenOption.SYNC);
+      try {
+        Files.createLink(path, temporary);
+      } catch (final FileAlreadyExistsException e) {
+        throw e;
+      } catch (final UnsupportedOperationException | FileSystemException e) {
+        LOGGER.debug("Cannot hard-link manifest {}, creating it in place", path, e);
+        Files.write(path, content, StandardOpenOption.CREATE_NEW, StandardOpenOption.SYNC);
+      }
+      FileUtil.flushDirectory(directory);
+    } catch (final FileAlreadyExistsException e) {
       throw new UnexpectedManifestState("Manifest already exists.");
+    } catch (final IOException e) {
+      throw new UncheckedIOException("Unable to write manifest to " + path, e);
+    } finally {
+      deleteTemporaryManifest(temporary);
     }
-    publish(path, manifest);
   }
 
   void completeManifest(final InProgressManifest inProgressManifest) {
@@ -193,7 +220,7 @@ public final class ManifestManager {
    */
   private void publish(final Path path, final Manifest manifest) {
     final Path directory = requireNonNull(path.getParent());
-    final Path temporary = directory.resolve(MANIFEST_OBJECT_NAME + ".tmp-" + UUID.randomUUID());
+    final Path temporary = temporaryManifestPath(directory);
     try {
       FileUtil.ensureDirectoryExists(directory);
       Files.write(
@@ -207,11 +234,19 @@ public final class ManifestManager {
     } catch (final IOException e) {
       throw new UncheckedIOException("Unable to write manifest to " + path, e);
     } finally {
-      try {
-        Files.deleteIfExists(temporary);
-      } catch (final IOException e) {
-        LOGGER.warn("Failed to remove temporary manifest {}", temporary, e);
-      }
+      deleteTemporaryManifest(temporary);
+    }
+  }
+
+  private static Path temporaryManifestPath(final Path directory) {
+    return directory.resolve(MANIFEST_OBJECT_NAME + ".tmp-" + UUID.randomUUID());
+  }
+
+  private static void deleteTemporaryManifest(final Path temporary) {
+    try {
+      Files.deleteIfExists(temporary);
+    } catch (final IOException e) {
+      LOGGER.warn("Failed to remove temporary manifest {}", temporary, e);
     }
   }
 

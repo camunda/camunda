@@ -93,6 +93,25 @@ class ManifestManagerTest {
   }
 
   @Test
+  void shouldNotOverwriteManifestCreatedWithoutPartitionLock() throws IOException {
+    // given - an older broker created the manifest without taking the partition lock, so only the
+    // publication itself can detect it
+    final var manifestPath = tempDir.resolve("0/42/1337/manifest.json");
+    Files.createDirectories(manifestPath.getParent());
+    final byte[] olderBrokerContent = "manifest of an older broker".getBytes();
+    Files.write(manifestPath, olderBrokerContent, StandardOpenOption.CREATE_NEW);
+
+    // when / then
+    assertThatThrownBy(this::createInitialManifest)
+        .isInstanceOf(UnexpectedManifestState.class)
+        .hasMessageContaining("Manifest already exists.");
+    assertThat(manifestPath).hasBinaryContent(olderBrokerContent);
+    try (final var files = Files.list(manifestPath.getParent())) {
+      assertThat(files.map(path -> path.getFileName().toString())).containsExactly("manifest.json");
+    }
+  }
+
+  @Test
   void shouldFailToCreateManifestIfNotValidJson() throws IOException {
     final var manifestPath = tempDir.resolve("0/42/1337/manifest.json");
     Files.createDirectories(manifestPath.getParent());
