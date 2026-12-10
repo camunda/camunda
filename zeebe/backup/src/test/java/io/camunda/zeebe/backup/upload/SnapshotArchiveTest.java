@@ -237,20 +237,23 @@ final class SnapshotArchiveTest {
   }
 
   @Test
-  void shouldOrderEqualProgressSnapshotsByUploadTimeRatherThanChecksumSuffix() throws Exception {
-    // given - a forced snapshot keeps index, term, and positions; only the checksum suffix changes
+  void shouldRankNewerEqualProgressSnapshotFirstWhenOlderFinishesUploadingLater() throws Exception {
+    // given - a forced snapshot keeps index, term, processed and minimum exported position, but a
+    // newer one can only have a higher maximum exported position; the older upload finishes last
     final var store = new InMemoryObjectStore();
     final var now = new AtomicReference<>(FIXED_NOW);
     final var archive = new SnapshotArchive(store, now::get);
-    archive.uploadIfAbsent(
-        LOG_ID,
-        createSnapshot("100-1-50-40-9", 100L, 1L, 50L, 40L, 45L, Map.of("a", "1"), "c"),
-        Optional.of(HISTORY_ID));
+    final var newer =
+        archive.uploadIfAbsent(
+            LOG_ID,
+            createSnapshot("100-1-50-40-1", 100L, 1L, 50L, 40L, 48L, Map.of("a", "1"), "c"),
+            Optional.of(HISTORY_ID));
     now.set(FIXED_NOW.plusSeconds(1));
-    archive.uploadIfAbsent(
-        LOG_ID,
-        createSnapshot("100-1-50-40-1", 100L, 1L, 50L, 40L, 45L, Map.of("a", "2"), "c"),
-        Optional.of(HISTORY_ID));
+    final var older =
+        archive.uploadIfAbsent(
+            LOG_ID,
+            createSnapshot("100-1-50-40-9", 100L, 1L, 50L, 40L, 45L, Map.of("a", "2"), "c"),
+            Optional.of(HISTORY_ID));
 
     // when
     final List<ArchivedSnapshot> listed = archive.listComplete(LOG_ID);
@@ -259,6 +262,35 @@ final class SnapshotArchiveTest {
     assertThat(listed)
         .extracting(a -> a.manifest().snapshotId())
         .containsExactly("100-1-50-40-1", "100-1-50-40-9");
+    assertThat(SnapshotArchive.compareManifests(newer.manifest(), older.manifest())).isPositive();
+  }
+
+  @Test
+  void shouldOrderIndistinguishableSnapshotsBySnapshotIdRegardlessOfUploadTime() throws Exception {
+    // given - two snapshots with identical progress, uploaded in both possible orders
+    final var now = new AtomicReference<>(FIXED_NOW);
+    final var firstStore = new InMemoryObjectStore();
+    final var firstArchive = new SnapshotArchive(firstStore, now::get);
+    final var secondStore = new InMemoryObjectStore();
+    final var secondArchive = new SnapshotArchive(secondStore, now::get);
+    final var low = createSnapshot("100-1-50-40-1", 100L, 1L, 50L, 40L, 45L, Map.of("a", "1"), "c");
+    final var high =
+        createSnapshot("100-1-50-40-9", 100L, 1L, 50L, 40L, 45L, Map.of("a", "2"), "c");
+
+    // when
+    firstArchive.uploadIfAbsent(LOG_ID, low, Optional.of(HISTORY_ID));
+    secondArchive.uploadIfAbsent(LOG_ID, high, Optional.of(HISTORY_ID));
+    now.set(FIXED_NOW.plusSeconds(1));
+    firstArchive.uploadIfAbsent(LOG_ID, high, Optional.of(HISTORY_ID));
+    secondArchive.uploadIfAbsent(LOG_ID, low, Optional.of(HISTORY_ID));
+
+    // then
+    assertThat(firstArchive.listComplete(LOG_ID))
+        .extracting(a -> a.manifest().snapshotId())
+        .containsExactly("100-1-50-40-9", "100-1-50-40-1");
+    assertThat(secondArchive.listComplete(LOG_ID))
+        .extracting(a -> a.manifest().snapshotId())
+        .containsExactly("100-1-50-40-9", "100-1-50-40-1");
   }
 
   @Test

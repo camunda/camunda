@@ -686,11 +686,12 @@ final class SnapshotUploaderTest {
     clock.advance(Duration.ofSeconds(1));
     uploader.onNewSnapshot(later);
 
-    // then - notification order wins over the checksum suffix, in the uploader and the archive
-    assertThat(uploader.latestUploaded().orElseThrow().snapshotId()).isEqualTo("100-1-100-95-1");
+    // then - notification order decides what is uploaded; equal-progress snapshots are ranked by
+    // their ID, independent of upload time, in the uploader and the archive alike
     assertThat(archive.listComplete(LOG_ID))
         .extracting(a -> a.manifest().snapshotId())
-        .containsExactly("100-1-100-95-1", "100-1-100-95-9");
+        .containsExactly("100-1-100-95-9", "100-1-100-95-1");
+    assertThat(uploader.latestUploaded().orElseThrow().snapshotId()).isEqualTo("100-1-100-95-9");
     assertThat(earlier.activeReservations()).isZero();
     assertThat(later.activeReservations()).isZero();
   }
