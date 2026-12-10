@@ -147,6 +147,20 @@ class OperatePreviewProcessInstancePage extends BasePage {
 		return this.page.getByRole('table').filter({has: this.page.getByRole('columnheader', {name: 'Failing Element'})});
 	}
 
+	get expandIncidentRowButton() {
+		if (this.#isDesignSystem) {
+			return this.incidentsTable.getByRole('button', {name: 'Expand row'});
+		}
+		return this.incidentsTable.getByRole('button', {name: 'Expand current row'});
+	}
+
+	get headerOperationFailureStatus() {
+		if (this.#isDesignSystem) {
+			return this.page.getByRole('status').getByText('Failed');
+		}
+		return this.page.getByRole('status').getByText(/Couldn.t create operation/);
+	}
+
 	get incidentsTab() {
 		return this.tab('Incidents');
 	}
