@@ -56,6 +56,7 @@ const VariableFilterRow: React.FC<Props> = ({
 				onChange={(event) => onChange({name: event.target.value})}
 				invalid={errors.name !== undefined}
 				invalidText={errors.name}
+				aria-describedby={errors.name !== undefined ? `${id}.name-error-msg` : undefined}
 				size="sm"
 				autoComplete="off"
 			/>
@@ -87,6 +88,7 @@ const VariableFilterRow: React.FC<Props> = ({
 						onChange={(event) => onChange({value: event.target.value})}
 						invalid={errors.value !== undefined}
 						invalidText={errors.value}
+						aria-describedby={errors.value !== undefined ? `${id}.value-error-msg` : undefined}
 						size="sm"
 						Icon={Maximize}
 						buttonLabel={t('operate.processes.variableFilter.openEditor')}
