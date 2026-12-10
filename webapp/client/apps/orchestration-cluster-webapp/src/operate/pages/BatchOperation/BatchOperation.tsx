@@ -149,7 +149,7 @@ const BatchOperation: React.FC<Props> = ({batchOperationKey}) => {
 					>
 						<ArrowLeft />
 					</IconButton>
-					<h3>{operationType}</h3>
+					<h2>{operationType}</h2>
 				</HeaderTitleContainer>
 				{data && (
 					<BatchOperationActions

@@ -92,7 +92,7 @@ const MessageHeader = styled.div`
 	gap: var(--cds-spacing-03);
 `;
 
-const ActorLabel = styled.h5`
+const ActorLabel = styled.h3`
 	font-size: var(--cds-label-01-font-size);
 	font-weight: var(--cds-heading-compact-01-font-weight);
 	line-height: var(--cds-label-01-line-height);
