@@ -353,7 +353,7 @@
 
   <delete id="deleteLookupByProcessDefinitionKeys" databaseId="postgresql">
     DELETE FROM ${prefix}PROCESS_DEF_VAR_NAME_LOOKUP
-    WHERE ctid IN (SELECT ctid
+    WHERE (PROCESS_DEFINITION_KEY, VAR_NAME) IN (SELECT PROCESS_DEFINITION_KEY, VAR_NAME
                    FROM ${prefix}PROCESS_DEF_VAR_NAME_LOOKUP
                    WHERE PROCESS_DEFINITION_KEY IN
                    <foreach collection="processDefinitionKeys" item="key" open="(" separator="," close=")">

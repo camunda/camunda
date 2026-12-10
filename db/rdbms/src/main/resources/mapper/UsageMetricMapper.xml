@@ -131,7 +131,7 @@
           databaseId="postgresql">
     DELETE
     FROM ${prefix}USAGE_METRIC
-    WHERE ctid IN (SELECT ctid
+    WHERE (USAGE_METRIC_KEY, TENANT_ID) IN (SELECT USAGE_METRIC_KEY, TENANT_ID
                    FROM ${prefix}USAGE_METRIC
                    WHERE PARTITION_ID = #{partitionId}
                      AND END_TIME &lt; #{cleanupDate}

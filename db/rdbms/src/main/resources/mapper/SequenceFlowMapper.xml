@@ -204,6 +204,31 @@
     <include refid="io.camunda.db.rdbms.sql.Commons.processInstanceHistoryDeletion"/>
   </delete>
 
+  <!--
+    Special handling for PostgreSQL: SEQUENCE_FLOW has a composite primary key (FLOW_NODE_ID, PROCESS_INSTANCE_KEY),
+    so the generic Commons fragment (single key column) cannot be used. Delete by primary key in
+    batches, passing the keys as an array parameter to avoid large IN clauses.
+  -->
+  <delete id="deleteRootProcessInstanceRelatedData" databaseId="postgresql">
+    DELETE
+    FROM ${prefix}SEQUENCE_FLOW t1
+    USING (SELECT FLOW_NODE_ID, PROCESS_INSTANCE_KEY
+    FROM ${prefix}SEQUENCE_FLOW
+    WHERE ROOT_PROCESS_INSTANCE_KEY = ANY(#{rootProcessInstanceKeys, jdbcType=ARRAY, typeHandler=io.camunda.db.rdbms.sql.typehandler.PostgresLongListToArrayTypeHandler})
+    LIMIT #{limit}) t2
+    WHERE t1.FLOW_NODE_ID = t2.FLOW_NODE_ID AND t1.PROCESS_INSTANCE_KEY = t2.PROCESS_INSTANCE_KEY
+  </delete>
+
+  <delete id="deleteProcessInstanceRelatedData" databaseId="postgresql">
+    DELETE
+    FROM ${prefix}SEQUENCE_FLOW t1
+    USING (SELECT FLOW_NODE_ID, PROCESS_INSTANCE_KEY
+    FROM ${prefix}SEQUENCE_FLOW
+    WHERE PROCESS_INSTANCE_KEY = ANY(#{processInstanceKeys, jdbcType=ARRAY, typeHandler=io.camunda.db.rdbms.sql.typehandler.PostgresLongListToArrayTypeHandler})
+    LIMIT #{limit}) t2
+    WHERE t1.FLOW_NODE_ID = t2.FLOW_NODE_ID AND t1.PROCESS_INSTANCE_KEY = t2.PROCESS_INSTANCE_KEY
+  </delete>
+
   <delete id="delete" parameterType="io.camunda.db.rdbms.write.domain.SequenceFlowDbModel">
     DELETE FROM ${prefix}SEQUENCE_FLOW
     WHERE FLOW_NODE_ID = #{flowNodeId}

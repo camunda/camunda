@@ -741,7 +741,7 @@
 
   <delete id="deleteStartEventSubscriptionsByProcessDefinitionKeys" databaseId="postgresql">
     DELETE FROM ${prefix}MESSAGE_SUBSCRIPTION
-    WHERE ctid IN (SELECT ctid
+    WHERE MESSAGE_SUBSCRIPTION_KEY IN (SELECT MESSAGE_SUBSCRIPTION_KEY
                    FROM ${prefix}MESSAGE_SUBSCRIPTION
                    WHERE PROCESS_DEFINITION_KEY IN
                    <foreach collection="processDefinitionKeys" item="key" open="(" separator="," close=")">
