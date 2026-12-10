@@ -20,6 +20,7 @@ import io.camunda.zeebe.protocol.impl.record.value.decision.DecisionEvaluationRe
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
 import io.camunda.zeebe.protocol.impl.record.value.job.JobBatchRecord;
 import io.camunda.zeebe.protocol.impl.record.value.job.JobRecord;
+import io.camunda.zeebe.protocol.impl.record.value.management.CheckpointRecord;
 import io.camunda.zeebe.protocol.impl.record.value.usertask.UserTaskRecord;
 import io.camunda.zeebe.protocol.jackson.ZeebeProtocolModule;
 import io.camunda.zeebe.protocol.record.Record;
@@ -931,6 +932,69 @@ final class BulkIndexRequestTest {
                             "secretReference", "secret",
                             "path", "/customHeaders"));
               });
+    }
+
+    @Test
+    void shouldIndexCheckpointRecordWithoutContiguousWithBackupPositionOnPreviousVersion() {
+      // given
+      final var record =
+          recordFactory.generateRecord(
+              ValueType.CHECKPOINT,
+              r ->
+                  r.withBrokerVersion(VersionUtil.getPreviousVersion())
+                      .withValue(
+                          new CheckpointRecord()
+                              .setCheckpointId(1)
+                              .setContiguousWithBackupPosition(100)));
+
+      final var actions = List.of(new BulkIndexAction("index", "id", "routing"));
+
+      // when
+      request.index(actions.getFirst(), record, new RecordSequence(PARTITION_ID, 10));
+
+      // then
+      assertThat(request.bulkOperations())
+          .hasSize(1)
+          .map(operation -> MAPPER.readValue(operation.source(), MAP_TYPE_REFERENCE))
+          .extracting(source -> source.get("value"))
+          .describedAs(
+              "Expect that checkpoint records are NOT serialized with contiguousWithBackupPosition"
+                  + " on previous version")
+          .allSatisfy(
+              value ->
+                  assertThat((Map<String, Object>) value)
+                      .containsKey("checkpointId")
+                      .doesNotContainKey("contiguousWithBackupPosition"));
+    }
+
+    @Test
+    void shouldIndexCheckpointRecordWithContiguousWithBackupPositionOnCurrentVersion() {
+      // given
+      final var record =
+          recordFactory.generateRecord(
+              ValueType.CHECKPOINT,
+              r ->
+                  r.withBrokerVersion(VersionUtil.getVersion())
+                      .withValue(
+                          new CheckpointRecord()
+                              .setCheckpointId(1)
+                              .setContiguousWithBackupPosition(100)));
+
+      final var actions = List.of(new BulkIndexAction("index", "id", "routing"));
+
+      // when
+      request.index(actions.getFirst(), record, new RecordSequence(PARTITION_ID, 10));
+
+      // then
+      assertThat(request.bulkOperations())
+          .hasSize(1)
+          .map(operation -> MAPPER.readValue(operation.source(), MAP_TYPE_REFERENCE))
+          .extracting(source -> source.get("value"))
+          .extracting(source -> ((Map<String, Object>) source).get("contiguousWithBackupPosition"))
+          .describedAs(
+              "Expect that checkpoint records are serialized with contiguousWithBackupPosition on"
+                  + " current version")
+          .containsExactly(100);
     }
 
     private Record<?> deserializeSource(final IndexOperation operation) {
