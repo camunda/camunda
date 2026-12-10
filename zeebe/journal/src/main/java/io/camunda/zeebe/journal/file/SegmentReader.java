@@ -10,6 +10,7 @@ package io.camunda.zeebe.journal.file;
 import com.google.common.base.Preconditions;
 import io.camunda.zeebe.journal.JournalRecord;
 import io.camunda.zeebe.journal.record.JournalRecordReaderUtil;
+import io.camunda.zeebe.journal.record.RecordData;
 import io.camunda.zeebe.journal.record.SBESerializer;
 import java.nio.ByteBuffer;
 import java.util.Iterator;
@@ -77,6 +78,22 @@ final class SegmentReader implements Iterator<JournalRecord> {
     return currentEntry;
   }
 
+  /**
+   * Moves past the next record, like {@link #next()}, without reading or verifying its payload.
+   *
+   * @return the skipped record's index and ASQN
+   */
+  RecordData skipNext() {
+    if (!hasNext()) {
+      throw new NoSuchElementException();
+    }
+
+    FrameUtil.readVersion(buffer);
+    final var skipped = recordReader.skip(buffer, getNextIndex());
+    currentIndex = skipped.index();
+    return skipped;
+  }
+
   void reset() {
     buffer.position(descriptorLength);
     currentIndex = segment.index() - 1;
@@ -99,11 +116,12 @@ final class SegmentReader implements Iterator<JournalRecord> {
     // indexed before. So we try to index them during the seek.
     final boolean shouldIndex = !this.index.hasIndexed(index);
 
+    // only the target record is read; the ones before it are skipped without touching payloads
     while (getNextIndex() < index && hasNext()) {
       final var nextPosition = buffer.position();
-      final var nextEntry = next();
+      final var skipped = skipNext();
       if (shouldIndex) {
-        this.index.index(nextEntry, nextPosition);
+        this.index.index(skipped.index(), skipped.asqn(), nextPosition);
       }
     }
   }

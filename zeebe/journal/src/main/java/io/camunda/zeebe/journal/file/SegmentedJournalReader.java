@@ -20,6 +20,7 @@ import static io.camunda.zeebe.journal.file.SegmentedJournal.ASQN_IGNORE;
 
 import io.camunda.zeebe.journal.JournalReader;
 import io.camunda.zeebe.journal.JournalRecord;
+import io.camunda.zeebe.journal.record.RecordData;
 import java.util.NoSuchElementException;
 import java.util.function.IntConsumer;
 import org.jspecify.annotations.Nullable;
@@ -177,10 +178,11 @@ class SegmentedJournalReader implements JournalReader {
         }
 
         // potential beneficiary of a peek() call, which would avoid the duplicate seek or
-        // being at the second position if the first entry has a greater ASQN
-        JournalRecord record = null;
+        // being at the second position if the first entry has a greater ASQN; records are only
+        // skipped, so their payloads are neither read nor checksummed
+        RecordData record = null;
         while (unsafeHasNext()) {
-          final var currentRecord = next();
+          final var currentRecord = currentReader.skipNext();
           if (currentRecord.index() > indexUpperBound) {
             break;
           }
@@ -270,8 +272,9 @@ class SegmentedJournalReader implements JournalReader {
 
   /**
    * Returns the offset right after the record with {@code inclusiveEndIndex} in {@code segment}.
-   * The segment's appended bytes are no shortcut: a concurrent append can advance them before the
-   * last index.
+   * Seeking only skips records, so this reads their metadata but never their payloads. The
+   * segment's appended bytes are no shortcut: a concurrent append can advance them before the last
+   * index.
    */
   private static long offsetAfterIndex(final Segment segment, final long inclusiveEndIndex) {
     final SegmentReader probe = segment.createReader();
