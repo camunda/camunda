@@ -429,6 +429,64 @@ final class BackupRestoreRoundTripPropertyTest {
   }
 
   /**
+   * Log uploads start at backup 2, which follows a configuration entry after backup 1, and backup 2
+   * is deleted. The uploaded log starts at the position right after backup 1, but without the
+   * configuration entry in between, so the streaming backup 3 must not be confirmed as continuing
+   * backup 1.
+   */
+  @Example
+  void shouldNotConfirmAStreamingBackupWhoseUploadedLogMissesEntriesAfterThePreviousBackup()
+      throws Exception {
+    try (final var partition = new BackedUpPartition()) {
+      // when
+      new History(
+              4, List.of(append(1), backup(), append(0), backup(), new DeleteBackup(1), backup()))
+          .applyTo(partition);
+
+      // then
+      final var backups = partition.backups();
+      assertThat(backups).extracting(CheckpointRecord::checkpointId).containsExactly(1L, 3L);
+      final var legacyBackup = backups.getFirst();
+      final var streamingBackup = backups.getLast();
+      assertThat(partition.descriptor(Layout.STREAMING, streamingBackup).historyId()).isPresent();
+      assertThat(partition.written(legacyBackup.index() + 1, legacyBackup.index() + 1))
+          .extracting(JournalEntry::asqn)
+          .containsExactly(SegmentedJournal.ASQN_IGNORE);
+      assertThat(partition.uploadedLogContinues(legacyBackup)).isFalse();
+      assertThat(partition.isConfirmedContinuation(Layout.STREAMING, streamingBackup)).isFalse();
+      assertEveryRestorePointRestores(partition);
+    }
+  }
+
+  /**
+   * Log uploads start at backup 2, right after backup 1, and backup 2 is deleted. The uploaded log
+   * continues backup 1's journal but lacks its checkpoint record, from which alone the coordinator
+   * proves continuity, so backup 3 is not confirmed as continuing backup 1. Restores still join
+   * them, as no entry between them is missing.
+   */
+  @Example
+  void shouldConfirmContinuityOnlyFromAnUploadedLogHoldingThePreviousCheckpoint() throws Exception {
+    try (final var partition = new BackedUpPartition()) {
+      // when
+      new History(3, List.of(append(1), backup(), backup(), new DeleteBackup(1), backup()))
+          .applyTo(partition);
+
+      // then
+      final var backups = partition.backups();
+      assertThat(backups).extracting(CheckpointRecord::checkpointId).containsExactly(1L, 3L);
+      final var legacyBackup = backups.getFirst();
+      final var streamingBackup = backups.getLast();
+      assertThat(partition.descriptor(Layout.STREAMING, streamingBackup).historyId()).isPresent();
+      assertThat(partition.uploadedLogContinues(legacyBackup)).isTrue();
+      assertThat(partition.uploadedLogHoldsCheckpointOf(legacyBackup)).isFalse();
+      assertThat(partition.isConfirmedContinuation(Layout.STREAMING, streamingBackup)).isFalse();
+      assertThat(partition.restorableChains(Layout.STREAMING))
+          .contains(new RestoreChain(backups, streamingBackup));
+      assertEveryRestorePointRestores(partition);
+    }
+  }
+
+  /**
    * Restores every chain of backups the backup metadata of a layout considers restorable, and
    * resolves every checkpoint as a time range from and to its timestamp in both layouts, restoring
    * what it resolves to unless that was restored already. Every backup resolves in both layouts. A
@@ -937,8 +995,26 @@ final class BackupRestoreRoundTripPropertyTest {
       return logUploads != null && backup.index() + 1 >= logUploads.uploadStartIndex();
     }
 
+    /**
+     * Whether the uploaded log holds the given backup's checkpoint record, from which alone the
+     * streaming backup coordinator proves that a later backup continues it: by positions, an
+     * uploaded log starting right after the record could still miss entries without records.
+     */
+    boolean uploadedLogHoldsCheckpointOf(final CheckpointRecord backup) {
+      return logUploads != null && backup.index() >= logUploads.uploadStartIndex();
+    }
+
     List<CheckpointRecord> checkpoints() {
       return List.copyOf(checkpoints);
+    }
+
+    /** Whether the layout's metadata records the backup as verified to continue its predecessor. */
+    boolean isConfirmedContinuation(final Layout layout, final CheckpointRecord backup) {
+      return metadata.get(layout).metadata().checkpoints().stream()
+          .filter(entry -> entry.checkpointId() == backup.checkpointId())
+          .findFirst()
+          .orElseThrow()
+          .isExplicitlyContiguous();
     }
 
     List<CheckpointRecord> backups() {
@@ -1209,7 +1285,7 @@ final class BackupRestoreRoundTripPropertyTest {
           Layout.STREAMING,
           position,
           timestamp,
-          streamed && previous != null && uploadedLogContinues(previous));
+          streamed && previous != null && uploadedLogHoldsCheckpointOf(previous));
       checkpoints.add(record);
     }
 
@@ -1217,7 +1293,7 @@ final class BackupRestoreRoundTripPropertyTest {
      * Records the backup in the layout's metadata as the checkpoint appliers do with its
      * confirmation: it is explicitly contiguous if it was verified to continue the latest backup.
      * That must be what the test expects of the layout: a streaming backup continues the previous
-     * one if the uploaded log does, a legacy backup is never verified.
+     * one if the uploaded log holds its checkpoint record, a legacy backup is never verified.
      */
     private void recordConfirmedBackup(
         final Layout layout,
