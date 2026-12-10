@@ -56,6 +56,37 @@ final class CheckpointBackupConfirmedApplierTest {
   }
 
   @Test
+  void shouldExtendRangeWhenBackupWithinVerifiedLogWasConfirmedFirst() {
+    // given - B3 verified continuity with B1 (position 100), but B2 (position 300) was confirmed
+    // first, and the log from B1 to B3 was verified to have no gaps
+    final var checkpointState = mock(CheckpointState.class);
+    final var metadataState = mock(DbCheckpointMetadataState.class);
+    final var rangeState = mock(DbBackupRangeState.class);
+    when(checkpointState.getLatestBackupId()).thenReturn(2L);
+    when(checkpointState.getLatestBackupPosition()).thenReturn(300L);
+    when(rangeState.findRangeContaining(2L)).thenReturn(Optional.of(new BackupRange(1L, 2L)));
+
+    final var applier =
+        new CheckpointBackupConfirmedApplier(checkpointState, metadataState, rangeState, true);
+    final var record =
+        new CheckpointRecord()
+            .setCheckpointId(3L)
+            .setCheckpointPosition(500L)
+            .setCheckpointType(CheckpointType.SCHEDULED_BACKUP)
+            .setFirstLogPosition(400L)
+            .setContiguousWithBackupPosition(100L);
+
+    // when
+    applier.apply(record, 1_000L, CheckpointBackupConfirmedApplier.CONTIGUOUS_RECORD_VERSION);
+
+    // then
+    verify(rangeState).updateRangeEnd(1L, 3L);
+    verify(rangeState, never()).startNewRange(anyLong());
+    verify(metadataState)
+        .addBackupCheckpoint(3L, 500L, 1_000L, CheckpointType.SCHEDULED_BACKUP, 400L, true);
+  }
+
+  @Test
   void shouldStartNewRangeWhenVerifiedPredecessorWasDeletedBeforeConfirmation() {
     // given - B3 verified continuity with B2 (position 300), but B2 was deleted before B3
     // confirmed, so the latest backup rolled back to B1 (position 100)

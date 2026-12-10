@@ -76,10 +76,12 @@ public class CheckpointBackupConfirmedApplier {
   }
 
   /**
-   * Explicit continuity only holds for the predecessor it was verified against. If that backup was
-   * deleted after verification, the latest backup rolled back to an older one whose continuity with
-   * this backup was never checked, so the legacy boundary check applies instead. A verified gap
-   * after the predecessor is also a gap after any older backup, so it holds regardless.
+   * Explicit continuity holds for the predecessor it was verified against, and for any backup
+   * confirmed in between, since the log was verified to be free of gaps from the predecessor up to
+   * this checkpoint. If the predecessor was deleted after verification, the latest backup rolled
+   * back to an older one whose continuity with this backup was never checked, so the legacy
+   * boundary check applies instead. A verified gap after the predecessor is also a gap after any
+   * older backup, so it holds regardless.
    */
   private static Continuity continuityWithLatestBackup(
       final CheckpointRecord checkpointRecord,
@@ -94,7 +96,9 @@ public class CheckpointBackupConfirmedApplier {
     if (verifiedPosition == CheckpointRecord.NOT_CONTIGUOUS) {
       return Continuity.VERIFIED_NOT_CONTIGUOUS;
     }
-    return verifiedPosition > 0 && verifiedPosition == latestBackupPosition
+    return verifiedPosition > 0
+            && verifiedPosition <= latestBackupPosition
+            && latestBackupPosition <= checkpointRecord.getCheckpointPosition()
         ? Continuity.VERIFIED_CONTIGUOUS
         : Continuity.UNVERIFIED;
   }
