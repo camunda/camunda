@@ -17,9 +17,11 @@ import {useVariableScope} from './useVariableScope';
 import {variablesQuery} from './variables.queries';
 import {VariablesError} from './VariablesError';
 import {VariablesForm} from './VariablesForm';
+import {VariableHistory} from './VariableHistory';
+import {VariableHistoryPanel} from './VariableHistoryPanel';
 import {Content, EmptyMessageContainer} from './variables.styled';
 
-const ProcessInstanceVariables: React.FC = () => {
+const VariablesList: React.FC = () => {
 	const {t} = useTranslation();
 	const {processInstanceId} = useProcessInstancePage();
 	const {isFetchingElementError} = useProcessInstanceElementSelection();
@@ -28,6 +30,7 @@ const ProcessInstanceVariables: React.FC = () => {
 	const {data, error, isError, isLoading} = useInfiniteQuery(
 		variablesQuery({processInstanceKey: processInstanceId, scopeKey: canQuery ? scopeKey : null}),
 	);
+
 	const emptyMessage = (
 		<EmptyMessageContainer>
 			<EmptyMessage message={t('operate.processInstance.variables.empty')} />
@@ -75,5 +78,11 @@ const ProcessInstanceVariables: React.FC = () => {
 		</Content>
 	);
 };
+
+const ProcessInstanceVariables: React.FC = () => (
+	<VariableHistoryPanel history={VariableHistory}>
+		<VariablesList />
+	</VariableHistoryPanel>
+);
 
 export {ProcessInstanceVariables};

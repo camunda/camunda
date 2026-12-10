@@ -1,0 +1,271 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+
+import type {VariableHistoryItem} from '@camunda/camunda-api-zod-schemas/8.11';
+import {HttpResponse} from 'msw';
+import {z} from 'zod';
+import {test, expect} from '#/pw-modules/test-extend';
+import {createDocumentReference} from '#/shared-test-modules/api-mocks/documents';
+import {createProcessInstance} from '#/shared-test-modules/api-mocks/process-instances';
+import {createPaginatedResponse} from '#/shared-test-modules/api-mocks/shared';
+import {createVariable} from '#/shared-test-modules/api-mocks/variables';
+import {
+	mockGetProcessInstanceEndpoint,
+	mockGetVariableEndpoint,
+	mockGetVariableHistoryItemEndpoint,
+	mockQueryVariableHistoryEndpoint,
+	mockQueryVariablesEndpoint,
+} from '#/shared-test-modules/mock-handlers';
+import {
+	PROCESS_INSTANCE_ID,
+	processInstancePanelErrorBaseHandlers,
+} from '../../fixtures/operate/processInstancePanelErrors';
+
+const variable = createVariable({
+	variableKey: '9001',
+	name: 'order',
+	value: '"paid"',
+	scopeKey: PROCESS_INSTANCE_ID,
+	processInstanceKey: PROCESS_INSTANCE_ID,
+});
+const created: VariableHistoryItem = {
+	variableHistoryItemKey: '41',
+	variableKey: variable.variableKey,
+	name: variable.name,
+	scopeKey: PROCESS_INSTANCE_ID,
+	elementInstanceKey: null,
+	elementId: null,
+	processInstanceKey: PROCESS_INSTANCE_ID,
+	rootProcessInstanceKey: null,
+	processDefinitionKey: '2251799813685279',
+	processDefinitionId: 'my-process',
+	tenantId: '<default>',
+	timestamp: '2026-01-15T10:00:00Z',
+	operationType: 'CREATE',
+	variableOperationType: 'PROCESS_INSTANCE_CREATION',
+	actorType: 'USER',
+	actorId: 'demo',
+	agentElementId: null,
+	value: '"new"',
+	isTruncated: false,
+};
+const updated: VariableHistoryItem = {
+	...created,
+	variableHistoryItemKey: '42',
+	timestamp: '2026-01-16T10:00:00Z',
+	operationType: 'UPDATE',
+	variableOperationType: 'API',
+	value: '"paid…',
+	isTruncated: true,
+};
+
+function historyPage(items: VariableHistoryItem[], totalItems = items.length, endCursor: string | null = null) {
+	return mockQueryVariableHistoryEndpoint({
+		successResponse: HttpResponse.json(
+			createPaginatedResponse({items, page: {totalItems, endCursor, startCursor: null, hasMoreTotalItems: false}}),
+		),
+	});
+}
+
+for (const [view, documentsRole, selectedAttribute] of [
+	['Carbon', 'button', 'aria-pressed'],
+	['Design System', 'radio', 'aria-checked'],
+] as const) {
+	const historyTest = test.extend<{openVariables: (query?: string) => Promise<void>; openHistory: () => Promise<void>}>(
+		{
+			openVariables: async ({operateProcessInstancePage, operatePreviewProcessInstancePage}, use) => {
+				const instancePage = view === 'Carbon' ? operateProcessInstancePage : operatePreviewProcessInstancePage;
+				await use(async (query = '') => {
+					await instancePage.goto(PROCESS_INSTANCE_ID, `/variables${query}`);
+				});
+			},
+			openHistory: async ({openVariables}, use) => {
+				await use(() => openVariables(`?enableVariableHistory=true&variableHistory=${variable.variableKey}`));
+			},
+		},
+	);
+
+	historyTest.describe(`${view} variable history recovery`, () => {
+		historyTest.use({handlers: [processInstancePanelErrorBaseHandlers, {scope: 'test'}]});
+		historyTest.beforeEach(({network}) => {
+			network.use(
+				mockGetProcessInstanceEndpoint({
+					successResponse: HttpResponse.json(createProcessInstance({state: 'COMPLETED'})),
+				}),
+				mockQueryVariablesEndpoint({successResponse: HttpResponse.json(createPaginatedResponse({items: [variable]}))}),
+				mockGetVariableEndpoint({successResponse: HttpResponse.json(variable)}),
+				historyPage([updated, created]),
+			);
+		});
+
+		historyTest(
+			'should return from history to the filtered document and its history button',
+			async ({network, openVariables, page}) => {
+				const document = {...variable, value: JSON.stringify(createDocumentReference())};
+				network.use(
+					mockQueryVariablesEndpoint({
+						schema: z.object({filter: z.object({name: z.object({$like: z.literal('*ord*')})})}),
+						successResponse: HttpResponse.json(createPaginatedResponse({items: [document]})),
+						failureResponse: HttpResponse.json(createPaginatedResponse({items: [createVariable({name: 'amount'})]})),
+					}),
+					mockGetVariableEndpoint({successResponse: HttpResponse.json(document)}),
+				);
+				const search = page.getByRole('searchbox', {name: 'Search variables by name'});
+				const documents = page.getByRole(documentsRole, {name: 'Documents', exact: true});
+				const history = page.getByRole('button', {name: 'View history of order'});
+				const heading = page.getByRole('heading', {name: 'History of order'});
+
+				await openVariables();
+				await search.fill('ord');
+				await expect(page.getByText('order', {exact: true})).toBeVisible();
+				await expect(history).toBeHidden();
+
+				await openVariables('?enableVariableHistory=true');
+				await search.fill('ord');
+				await documents.click();
+				await history.click();
+				await expect(heading).toBeFocused();
+				await expect(page).toHaveURL(/[?&]variableHistory=/);
+				await page.getByRole('button', {name: 'Back to variables'}).click();
+
+				await expect(history).toBeFocused();
+				await expect(search).toHaveValue('ord');
+				await expect(documents).toHaveAttribute(selectedAttribute, 'true');
+				await expect(page).not.toHaveURL(/[?&]variableHistory=/);
+				await page.goBack();
+				await expect(heading).toBeFocused();
+			},
+		);
+
+		historyTest(
+			'should retain the visible order and keyboard focus when sorting fails',
+			async ({network, openHistory, page}) => {
+				await openHistory();
+				const table = page.getByRole('table', {name: 'Changes of order'});
+				const firstChange = table.getByRole('row').nth(1);
+				await expect(firstChange).toContainText('Variables set');
+				network.use(mockQueryVariableHistoryEndpoint({successResponse: new HttpResponse(null, {status: 500})}));
+				const sort = table.getByRole('button', {name: 'Sort by time, currently latest first'});
+				await sort.click();
+
+				await expect(page.getByText("Couldn't sort the changes. Showing the previous order.")).toBeVisible({
+					timeout: 20_000,
+				});
+				await expect(sort).toBeFocused();
+				await expect(firstChange).toContainText('Variables set');
+				network.use(historyPage([created, updated]));
+				await page.getByRole('button', {name: 'Try again'}).click();
+
+				await expect(firstChange).toContainText('Instance created');
+				await expect(table.getByRole('button', {name: 'Sort by time, currently oldest first'})).toBeVisible();
+			},
+		);
+
+		historyTest(
+			'should recover from a failed refresh after showing no recorded changes',
+			async ({network, openHistory, page}) => {
+				network.use(
+					mockGetProcessInstanceEndpoint({
+						successResponse: HttpResponse.json(createProcessInstance({state: 'ACTIVE'})),
+					}),
+					historyPage([]),
+				);
+				await openHistory();
+				await expect(page.getByText('No recorded changes')).toBeVisible();
+				network.use(mockQueryVariableHistoryEndpoint({successResponse: new HttpResponse(null, {status: 500})}));
+
+				await expect(page.getByText("Couldn't refresh the changes")).toBeVisible({timeout: 20_000});
+				network.use(historyPage([created]));
+				await page.getByRole('button', {name: 'Try again'}).click();
+
+				await expect(page.getByText('1 of 1 change')).toBeVisible();
+				await expect(page.getByRole('cell', {name: 'Instance created'})).toBeVisible();
+			},
+		);
+
+		historyTest(
+			'should show past changes while the current value is unavailable and recover on retry',
+			async ({network, openHistory, page}) => {
+				network.use(mockGetVariableEndpoint({successResponse: new HttpResponse(null, {status: 500})}));
+				await openHistory();
+				const panel = page.getByRole('region', {name: 'History of order'});
+				const status = panel.getByRole('status', {name: 'Current value'});
+				await expect(status).toHaveText('Loading variable value');
+				await expect(page.getByRole('cell', {name: 'Instance created'})).toBeVisible();
+				await expect(page.getByText("Couldn't load the current variable")).toBeVisible({timeout: 20_000});
+
+				network.use(mockGetVariableEndpoint({successResponse: HttpResponse.json(variable)}));
+				await page.getByRole('button', {name: 'Try again'}).click();
+
+				await expect(panel.getByText('Global', {exact: true})).toBeVisible();
+				await expect(panel.getByText('"paid"', {exact: true})).toBeVisible();
+				await expect(status).toBeEmpty();
+				await expect(panel.getByText("Couldn't load the current variable")).not.toBeVisible();
+			},
+		);
+
+		historyTest(
+			'should let the user inspect each full historical value and retry an unavailable one',
+			async ({network, openHistory, page}) => {
+				const mockFullValue = mockGetVariableHistoryItemEndpoint(updated.variableHistoryItemKey);
+				network.use(mockFullValue({successResponse: new HttpResponse(null, {status: 500})}));
+				await openHistory();
+				const table = page.getByRole('table', {name: 'Changes of order'});
+				const first = table.getByRole('row').filter({hasText: 'Instance created'});
+				await first.getByRole('button', {name: 'Show full value'}).click();
+				await expect(table.getByRole('code')).toHaveText('"new"');
+				await first.getByRole('button', {name: 'Hide full value'}).click();
+				await table
+					.getByRole('row')
+					.filter({hasText: 'Variables set'})
+					.getByRole('button', {name: 'Show full value'})
+					.click();
+				await expect(table.getByText("Couldn't load the full historical value")).toBeVisible({timeout: 20_000});
+
+				network.use(mockFullValue({successResponse: HttpResponse.json({...updated, value: '"paid in full"'})}));
+				await table.getByRole('button', {name: 'Try again'}).click();
+				await expect(table.getByRole('code')).toHaveText('"paid in full"');
+				await table.getByRole('button', {name: 'Hide full value'}).click();
+				await expect(table.getByText('"paid in full"')).not.toBeVisible();
+			},
+		);
+
+		historyTest('should keep earlier changes when loading more fails', async ({network, openHistory, page}) => {
+			const changes = Array.from({length: 50}, (_, i) => ({
+				...updated,
+				variableHistoryItemKey: String(100 - i),
+				value: `value ${100 - i}`,
+			}));
+			network.use(historyPage(changes, 51, 'next'));
+			await openHistory();
+			const table = page.getByRole('table', {name: 'Changes of order'});
+			await expect(page.getByText('50 of 51 changes')).toBeVisible();
+			network.use(mockQueryVariableHistoryEndpoint({successResponse: new HttpResponse(null, {status: 500})}));
+			await table.getByText('value 51', {exact: true}).scrollIntoViewIfNeeded();
+
+			await expect(page.getByText("Couldn't load more changes")).toBeVisible({timeout: 20_000});
+			await expect(table.getByText('value 51', {exact: true})).toBeVisible();
+			network.use(historyPage([created], 51));
+			await page.getByRole('button', {name: 'Try again'}).click();
+			await expect(page.getByText('51 of 51 changes')).toBeVisible();
+			await expect(table.getByRole('cell', {name: 'Instance created'})).toBeVisible();
+		});
+
+		historyTest(
+			'should explain a missing permission and keep the way back to variables',
+			async ({network, openHistory, page}) => {
+				network.use(mockQueryVariableHistoryEndpoint({successResponse: new HttpResponse(null, {status: 403})}));
+				await openHistory();
+				await expect(page.getByText("You don't have permission to view the history of this variable")).toBeVisible();
+				await expect(page.getByRole('button', {name: 'Try again'})).not.toBeVisible();
+				await page.getByRole('button', {name: 'Back to variables'}).click();
+				await expect(page.getByRole('button', {name: 'View history of order'})).toBeVisible();
+			},
+		);
+	});
+}

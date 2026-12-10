@@ -59,6 +59,7 @@ import {
 	type DecisionInstance,
 	type Variable,
 	type QueryVariablesRequestBody,
+	type QueryVariableHistoryRequestBody,
 	type ProcessInstance,
 	type MappingRule,
 	type CreateMappingRuleRequestBody,
@@ -791,6 +792,20 @@ const endpoints = {
 			...BASE_REQUEST_OPTIONS,
 			method: unifiedAPIEndpoints.getVariable.method,
 			headers: {'Content-Type': 'application/json'},
+		}),
+
+	queryVariableHistory: ({truncateValues, ...body}: QueryVariableHistoryRequestBody & {truncateValues?: boolean}) =>
+		new Request(getFullURL(unifiedAPIEndpoints.queryVariableHistory.getUrl({truncateValues})), {
+			...BASE_REQUEST_OPTIONS,
+			method: unifiedAPIEndpoints.queryVariableHistory.method,
+			body: JSON.stringify(body),
+			headers: {'Content-Type': 'application/json'},
+		}),
+
+	getVariableHistoryItem: (variableHistoryItemKey: string) =>
+		new Request(getFullURL(unifiedAPIEndpoints.getVariableHistoryItem.getUrl({variableHistoryItemKey})), {
+			...BASE_REQUEST_OPTIONS,
+			method: unifiedAPIEndpoints.getVariableHistoryItem.method,
 		}),
 
 	createDocuments: ({documentsPayload}: {documentsPayload: Map<string, CreateDocumentsFileEntry>}) => {

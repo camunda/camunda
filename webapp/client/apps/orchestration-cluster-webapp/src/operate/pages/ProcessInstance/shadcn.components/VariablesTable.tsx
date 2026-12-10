@@ -34,6 +34,8 @@ import {VariableEditButtons} from './VariableEditButtons';
 import {parseDocumentVariable} from '../parseDocumentVariable';
 import {ViewDocumentListButton} from './ViewDocumentListButton';
 import {VariablesError} from './VariablesError';
+import {VariableHistoryButton} from './VariableHistoryButton';
+import {ENABLE_VARIABLE_HISTORY} from '#/shared/feature-flags';
 import {NewVariableName} from './NewVariableName';
 import {NewVariableValue} from './NewVariableValue';
 import {NewVariableOperations} from './NewVariableOperations';
@@ -45,6 +47,7 @@ const OPERATIONS_CLASS = 'flex min-w-10 justify-end';
 const NAME_COLUMN_WIDTH = '35%';
 const VALUE_COLUMN_WIDTH = 'auto';
 const OPERATIONS_COLUMN_WIDTH = '120px';
+const OPERATIONS_WITH_HISTORY_COLUMN_WIDTH = '152px';
 
 const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 	const {t} = useTranslation();
@@ -54,6 +57,8 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 	const {isModificationModeEnabled} = useProcessInstanceModification();
 	const {canQuery, isVariableModificationAllowed} = useVariableScope();
 	const canEditVariables = useCanEditVariables();
+	const showHistoryButton = ENABLE_VARIABLE_HISTORY && !isModificationModeEnabled;
+	const operationsColumnWidth = showHistoryButton ? OPERATIONS_WITH_HISTORY_COLUMN_WIDTH : OPERATIONS_COLUMN_WIDTH;
 	const [searchValue, setSearchValue] = useState('');
 	const [showDocumentsOnly, setShowDocumentsOnly] = useState(false);
 	const debouncedSearchValue = useDebouncedValue(searchValue, SEARCH_DEBOUNCE_MS);
@@ -173,7 +178,7 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 							{cellContent: t('operate.processInstance.variables.value'), width: VALUE_COLUMN_WIDTH},
 							{
 								cellContent: <span className="sr-only">{t('operate.processInstance.operations.actions')}</span>,
-								width: OPERATIONS_COLUMN_WIDTH,
+								width: operationsColumnWidth,
 							},
 						]}
 						onVerticalScrollEndReach={() => {
@@ -206,7 +211,7 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 																}}
 															/>
 														),
-														width: OPERATIONS_COLUMN_WIDTH,
+														width: operationsColumnWidth,
 													},
 												],
 											}))}
@@ -271,6 +276,9 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 														variableName={name}
 													/>
 												)}
+												{showHistoryButton && initialValues?.name !== name && (
+													<VariableHistoryButton variableKey={variableKey} variableName={name} />
+												)}
 												{documentResult === null &&
 													canEditRow &&
 													(initialValues?.name === name ? (
@@ -292,7 +300,7 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 													))}
 											</div>
 										),
-										width: OPERATIONS_COLUMN_WIDTH,
+										width: operationsColumnWidth,
 									},
 								],
 							};

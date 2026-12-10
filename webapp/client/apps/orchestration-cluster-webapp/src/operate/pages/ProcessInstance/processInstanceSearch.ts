@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import type {ProcessInstance} from '@camunda/camunda-api-zod-schemas/8.11';
+import {querySortOrderSchema, type ProcessInstance, type QuerySortOrder} from '@camunda/camunda-api-zod-schemas/8.11';
 import {z} from 'zod';
 
 const processInstanceSelectionSchema = z.object({
@@ -24,6 +24,8 @@ const processInstanceSearchSchema = processInstanceSelectionSchema
 		tenantId: z.coerce.string().optional(),
 		elementSearch: z.coerce.string().optional(),
 		elementStatus: elementStatusSchema.optional().catch(undefined),
+		variableHistory: z.coerce.string().optional(),
+		variableHistorySort: querySortOrderSchema.unwrap().optional().catch(undefined),
 	})
 	.loose();
 
@@ -45,8 +47,16 @@ function validateProcessInstanceRouteSearch(
 		tenantId?: string;
 		elementSearch?: string;
 		elementStatus?: string;
+		variableHistory?: string;
+		variableHistorySort?: string;
 	},
-): ProcessInstanceSelection & {tenantId?: string; elementSearch?: string; elementStatus?: ElementStatusFilter} {
+): ProcessInstanceSelection & {
+	tenantId?: string;
+	elementSearch?: string;
+	elementStatus?: ElementStatusFilter;
+	variableHistory?: string;
+	variableHistorySort?: QuerySortOrder;
+} {
 	return processInstanceSearchSchema.parse(search);
 }
 
