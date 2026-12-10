@@ -84,8 +84,7 @@ public class AgentRunExecutionPlanInterpreterES extends AbstractProcessExecution
   private Query definedAgentsQuery(
       final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context) {
     final Map<String, Set<String>> agentIdsByTenant =
-        AgentRunExecutionPlanInterpreter.definedAgentIdsByTenant(
-            agentDefinitionReader, context.getReportData());
+        AgentRunExecutionPlanInterpreter.definedAgentIdsByTenant(agentDefinitionReader, context);
     if (agentIdsByTenant.isEmpty()) {
       return Query.of(q -> q.matchNone(n -> n));
     }

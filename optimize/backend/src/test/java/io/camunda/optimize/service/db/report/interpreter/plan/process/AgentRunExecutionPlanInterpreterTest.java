@@ -18,6 +18,10 @@ import static io.camunda.optimize.service.db.report.plan.process.ProcessExecutio
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import io.camunda.optimize.dto.optimize.query.agent.AgentDefinitionDto;
 import io.camunda.optimize.dto.optimize.query.report.CommandEvaluationResult;
@@ -26,16 +30,19 @@ import io.camunda.optimize.dto.optimize.query.report.single.filter.data.date.Dat
 import io.camunda.optimize.dto.optimize.query.report.single.process.ProcessReportDataDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.filter.ProcessFilterDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.filter.util.ProcessFilterBuilder;
+import io.camunda.optimize.service.db.reader.AgentDefinitionReader;
 import io.camunda.optimize.service.db.report.ExecutionContext;
 import io.camunda.optimize.service.db.report.MinMaxStatDto;
 import io.camunda.optimize.service.db.report.plan.process.ProcessExecutionPlan;
 import io.camunda.optimize.service.exceptions.OptimizeValidationException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 
 class AgentRunExecutionPlanInterpreterTest {
@@ -106,21 +113,20 @@ class AgentRunExecutionPlanInterpreterTest {
   @Test
   void shouldReadAgentDefinitionsOnTheTenantsOfEachReportDefinition() {
     // given two versions of one process on different tenants, and a process on a null tenant
-    final ProcessReportDataDto reportData = new ProcessReportDataDto();
-    reportData.setDefinitions(
-        List.of(
+    final List<Map<String, Set<String>>> requests = new ArrayList<>();
+    final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context =
+        context(
             definition("process-a", "tenant-1"),
             definition("process-a", "tenant-2"),
-            definition("process-b", (String) null)));
-    final List<Map<String, Set<String>>> requests = new ArrayList<>();
+            definition("process-b", (String) null));
 
     // when
-    AgentRunExecutionPlanInterpreter.definedAgentIdsByTenant(
+    AgentRunExecutionPlanInterpreter.definedAgents(
         tenantIdsByKey -> {
           requests.add(tenantIdsByKey);
           return List.of();
         },
-        reportData);
+        context);
 
     // then
     assertThat(requests)
@@ -135,21 +141,37 @@ class AgentRunExecutionPlanInterpreterTest {
   }
 
   @Test
-  void shouldGroupDefinedAgentIdsByTenant() {
-    // given
-    final ProcessReportDataDto reportData = new ProcessReportDataDto();
-    reportData.setDefinitions(List.of(definition("process-a", "tenant-1", "tenant-2")));
+  void shouldReadAgentDefinitionsOncePerEvaluation() {
+    // given the gate of the search and of the unfiltered count, and the inventory rows, all
+    // asking for the definitions within one evaluation
+    final List<Map<String, Set<String>>> requests = new ArrayList<>();
+    final AgentDefinitionReader reader =
+        tenantIdsByKey -> {
+          requests.add(tenantIdsByKey);
+          return List.of(agentDefinition("process-a:agent", "tenant-1"));
+        };
+    final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context =
+        context(definition("process-a", "tenant-1"));
 
+    // when
+    AgentRunExecutionPlanInterpreter.definedAgentIdsByTenant(reader, context);
+    AgentRunExecutionPlanInterpreter.definedAgentIdsByTenant(reader, context);
+    AgentRunExecutionPlanInterpreter.definedAgents(reader, context);
+
+    // then
+    assertThat(requests).hasSize(1);
+  }
+
+  @Test
+  void shouldGroupDefinedAgentIdsByTenant() {
     // when
     final Map<String, Set<String>> agentIdsByTenant =
         AgentRunExecutionPlanInterpreter.definedAgentIdsByTenant(
-            tenantIdsByKey ->
-                List.of(
-                    agentDefinition("process-a:agent-1", "tenant-1"),
-                    agentDefinition("process-a:agent-2", "tenant-1"),
-                    agentDefinition("process-a:agent-1", "tenant-2"),
-                    agentDefinition("process-a:agent-3", null)),
-            reportData);
+            List.of(
+                agentDefinition("process-a:agent-1", "tenant-1"),
+                agentDefinition("process-a:agent-2", "tenant-1"),
+                agentDefinition("process-a:agent-1", "tenant-2"),
+                agentDefinition("process-a:agent-3", null)));
 
     // then
     assertThat(agentIdsByTenant)
@@ -162,8 +184,7 @@ class AgentRunExecutionPlanInterpreterTest {
   @Test
   void shouldFindNoDefinedAgentsWhenTheReportHasNoDefinitions() {
     // given
-    final ProcessReportDataDto reportData = new ProcessReportDataDto();
-    reportData.setDefinitions(List.of());
+    final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context = context();
 
     // when
     final Map<String, Set<String>> agentIdsByTenant =
@@ -172,10 +193,29 @@ class AgentRunExecutionPlanInterpreterTest {
               assertThat(tenantIdsByKey).isEmpty();
               return List.of();
             },
-            reportData);
+            context);
 
     // then
     assertThat(agentIdsByTenant).isEmpty();
+  }
+
+  /** A context that keeps its computed attributes, as the real one does within an evaluation. */
+  @SuppressWarnings("unchecked")
+  private static ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context(
+      final ReportDataDefinitionDto... definitions) {
+    final ProcessReportDataDto reportData = new ProcessReportDataDto();
+    reportData.setDefinitions(new ArrayList<>(List.of(definitions)));
+    final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context =
+        mock(ExecutionContext.class);
+    final Map<String, Object> attributes = new HashMap<>();
+    when(context.getReportData()).thenReturn(reportData);
+    when(context.getOrComputeAttribute(anyString(), any()))
+        .thenAnswer(
+            invocation ->
+                attributes.computeIfAbsent(
+                    invocation.getArgument(0),
+                    key -> ((Supplier<?>) invocation.getArgument(1)).get()));
+    return context;
   }
 
   private static ReportDataDefinitionDto definition(final String key, final String... tenantIds) {

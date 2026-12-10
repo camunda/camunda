@@ -17,6 +17,7 @@ import io.camunda.optimize.dto.optimize.query.report.single.process.filter.Insta
 import io.camunda.optimize.dto.optimize.query.report.single.process.filter.ProcessFilterDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.view.ProcessViewEntity;
 import io.camunda.optimize.service.db.reader.AgentDefinitionReader;
+import io.camunda.optimize.service.db.report.ExecutionContext;
 import io.camunda.optimize.service.db.report.plan.process.ProcessExecutionPlan;
 import io.camunda.optimize.service.exceptions.OptimizeValidationException;
 import java.util.Arrays;
@@ -41,6 +42,9 @@ public interface AgentRunExecutionPlanInterpreter extends ProcessExecutionPlanIn
 
   List<Class<? extends ProcessFilterDto<?>>> SUPPORTED_FILTERS =
       List.of(InstanceEndDateFilterDto.class, CompletedInstancesOnlyFilterDto.class);
+
+  String DEFINED_AGENTS_ATTRIBUTE = "agentRunDefinedAgents";
+  String DEFINED_AGENT_IDS_BY_TENANT_ATTRIBUTE = "agentRunDefinedAgentIdsByTenant";
 
   @Override
   default Set<ProcessExecutionPlan> getSupportedExecutionPlans() {
@@ -70,18 +74,40 @@ public interface AgentRunExecutionPlanInterpreter extends ProcessExecutionPlanIn
   }
 
   /**
-   * The agent ids with an imported definition, per tenant, within the processes and tenants the
-   * report is scoped to. A {@code null} key holds the definitions without a tenant.
+   * The agent definitions in the report's scope. The search, the unfiltered count and the inventory
+   * rows all need them, so they are read once per evaluation.
+   */
+  static List<AgentDefinitionDto> definedAgents(
+      final AgentDefinitionReader agentDefinitionReader,
+      final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context) {
+    return context.getOrComputeAttribute(
+        DEFINED_AGENTS_ATTRIBUTE,
+        () ->
+            agentDefinitionReader.getAgentDefinitions(
+                tenantIdsByProcessDefinitionKey(context.getReportData())));
+  }
+
+  /**
+   * The ids of the agents with an imported definition in the report's scope, per tenant. A {@code
+   * null} key holds the definitions without a tenant.
    */
   static Map<String, Set<String>> definedAgentIdsByTenant(
-      final AgentDefinitionReader agentDefinitionReader, final ProcessReportDataDto reportData) {
+      final AgentDefinitionReader agentDefinitionReader,
+      final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context) {
+    // Read outside the computation below: the context's attribute map refuses a nested computation.
+    final List<AgentDefinitionDto> agentDefinitions = definedAgents(agentDefinitionReader, context);
+    return context.getOrComputeAttribute(
+        DEFINED_AGENT_IDS_BY_TENANT_ATTRIBUTE, () -> definedAgentIdsByTenant(agentDefinitions));
+  }
+
+  static Map<String, Set<String>> definedAgentIdsByTenant(
+      final List<AgentDefinitionDto> agentDefinitions) {
     final Map<String, Set<String>> agentIdsByTenant = new HashMap<>();
-    for (final AgentDefinitionDto agentDefinition :
-        agentDefinitionReader.getAgentDefinitions(tenantIdsByProcessDefinitionKey(reportData))) {
-      agentIdsByTenant
-          .computeIfAbsent(agentDefinition.getTenantId(), tenantId -> new HashSet<>())
-          .add(agentDefinition.getAgentId());
-    }
+    agentDefinitions.forEach(
+        agentDefinition ->
+            agentIdsByTenant
+                .computeIfAbsent(agentDefinition.getTenantId(), tenantId -> new HashSet<>())
+                .add(agentDefinition.getAgentId()));
     return agentIdsByTenant;
   }
 
