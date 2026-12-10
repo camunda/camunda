@@ -179,47 +179,45 @@ const VariableHistoryTable: React.FC<Props> = ({
 	);
 
 	return (
-		<div className="flex h-full min-h-0 flex-col">
-			<DataTable<HistoryRow>
-				columns={columns}
-				data={rows}
-				getRowId={(row) => (row.kind === 'entry' ? row.item.variableHistoryItemKey : row.rowId)}
-				expansion={expansion}
-				getRowCanExpand={(row) => row.kind === 'entry'}
-				expandRowLabel={t('operate.processInstance.variableHistory.expandRow')}
-				collapseRowLabel={t('operate.processInstance.variableHistory.collapseRow')}
-				aria-label={t('operate.processInstance.variableHistory.list', {name: variableName})}
-				size="sm"
-				borderless
-				fillHeight={items.length === 0}
-				loading={isLoading}
-				sorting={{manual: true, sortState: [{id: 'time', desc: order === 'DESC'}], onSortingChange: onSort}}
-				infiniteScroll={{root: 'self', hasNextPage, isFetchingNextPage, onLoadNext}}
-				emptyState={
-					filterLabel === null ? (
-						<EmptyState
-							size="sm"
-							headingLevel={4}
-							icon={<History aria-hidden />}
-							heading={t('operate.processInstance.variableHistory.emptyHeading')}
-							description={t('operate.processInstance.variableHistory.emptyDescription')}
-						/>
-					) : (
-						<EmptyState
-							size="sm"
-							headingLevel={4}
-							icon={<History aria-hidden />}
-							heading={t('operate.processInstance.variableHistory.emptyFiltered', {element: filterLabel})}
-							action={
-								<Button variant="secondary" size="sm" onClick={onRemoveFilter}>
-									{t('operate.processInstance.variableHistory.removeFilter')}
-								</Button>
-							}
-						/>
-					)
-				}
-			/>
-		</div>
+		<DataTable<HistoryRow>
+			columns={columns}
+			data={rows}
+			getRowId={(row) => (row.kind === 'entry' ? row.item.variableHistoryItemKey : row.rowId)}
+			expansion={expansion}
+			getRowCanExpand={(row) => row.kind === 'entry'}
+			expandRowLabel={t('operate.processInstance.variableHistory.expandRow')}
+			collapseRowLabel={t('operate.processInstance.variableHistory.collapseRow')}
+			aria-label={t('operate.processInstance.variableHistory.list', {name: variableName})}
+			size="sm"
+			borderless
+			fillHeight
+			loading={isLoading}
+			sorting={{manual: true, sortState: [{id: 'time', desc: order === 'DESC'}], onSortingChange: onSort}}
+			infiniteScroll={{root: 'self', hasNextPage, isFetchingNextPage, onLoadNext}}
+			emptyState={
+				filterLabel === null ? (
+					<EmptyState
+						size="sm"
+						headingLevel={4}
+						icon={<History aria-hidden />}
+						heading={t('operate.processInstance.variableHistory.emptyHeading')}
+						description={t('operate.processInstance.variableHistory.emptyDescription')}
+					/>
+				) : (
+					<EmptyState
+						size="sm"
+						headingLevel={4}
+						icon={<History aria-hidden />}
+						heading={t('operate.processInstance.variableHistory.emptyFiltered', {element: filterLabel})}
+						action={
+							<Button variant="secondary" size="sm" onClick={onRemoveFilter}>
+								{t('operate.processInstance.variableHistory.removeFilter')}
+							</Button>
+						}
+					/>
+				)
+			}
+		/>
 	);
 };
 
