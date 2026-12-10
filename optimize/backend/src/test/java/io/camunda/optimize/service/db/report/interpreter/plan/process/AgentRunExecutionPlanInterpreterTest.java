@@ -43,6 +43,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.Test;
 
 class AgentRunExecutionPlanInterpreterTest {
@@ -165,20 +166,66 @@ class AgentRunExecutionPlanInterpreterTest {
   @Test
   void shouldGroupDefinedAgentIdsByTenant() {
     // when
-    final Map<String, Set<String>> agentIdsByTenant =
+    final Map<String, List<List<String>>> agentIdsByTenant =
         AgentRunExecutionPlanInterpreter.definedAgentIdsByTenant(
             List.of(
                 agentDefinition("process-a:agent-1", "tenant-1"),
                 agentDefinition("process-a:agent-2", "tenant-1"),
                 agentDefinition("process-a:agent-1", "tenant-2"),
-                agentDefinition("process-a:agent-3", null)));
+                agentDefinition("process-a:agent-3", null)),
+            AgentRunExecutionPlanInterpreter.MAX_TERMS_PER_QUERY);
 
     // then
-    assertThat(agentIdsByTenant)
-        .containsOnlyKeys("tenant-1", "tenant-2", null)
-        .containsEntry("tenant-1", Set.of("process-a:agent-1", "process-a:agent-2"))
-        .containsEntry("tenant-2", Set.of("process-a:agent-1"))
-        .containsEntry(null, Set.of("process-a:agent-3"));
+    assertThat(agentIdsByTenant).containsOnlyKeys("tenant-1", "tenant-2", null);
+    assertThat(agentIdsByTenant.get("tenant-1"))
+        .singleElement()
+        .asInstanceOf(InstanceOfAssertFactories.LIST)
+        .containsExactlyInAnyOrder("process-a:agent-1", "process-a:agent-2");
+    assertThat(agentIdsByTenant.get("tenant-2")).containsExactly(List.of("process-a:agent-1"));
+    assertThat(agentIdsByTenant.get(null)).containsExactly(List.of("process-a:agent-3"));
+  }
+
+  @Test
+  void shouldSplitTheAgentIdsOfATenantIntoTermsQueriesOfLimitedSize() {
+    // given more agents on one tenant than one terms query may hold
+    final List<AgentDefinitionDto> agentDefinitions =
+        List.of(
+            agentDefinition("p:agent-1", "tenant-1"),
+            agentDefinition("p:agent-2", "tenant-1"),
+            agentDefinition("p:agent-3", "tenant-1"),
+            agentDefinition("p:agent-4", "tenant-1"),
+            agentDefinition("p:agent-5", "tenant-1"));
+
+    // when
+    final Map<String, List<List<String>>> agentIdsByTenant =
+        AgentRunExecutionPlanInterpreter.definedAgentIdsByTenant(agentDefinitions, 2);
+
+    // then every agent is in exactly one list, and no list holds more than two
+    final List<List<String>> agentIdLists = agentIdsByTenant.get("tenant-1");
+    assertThat(agentIdLists).hasSize(3).allSatisfy(ids -> assertThat(ids).hasSizeLessThan(3));
+    assertThat(agentIdLists.stream().flatMap(List::stream))
+        .containsExactlyInAnyOrder("p:agent-1", "p:agent-2", "p:agent-3", "p:agent-4", "p:agent-5");
+  }
+
+  @Test
+  void shouldScopeTheReportToProcessesWithAgentDefinitions() {
+    // given every process the user may see, as with no process selected, and only one of them
+    // with an agent
+    final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context =
+        context(
+            definition("agentic", "tenant-1"),
+            definition("not-agentic", "tenant-1"),
+            definition("also-not-agentic", (String) null));
+    final AgentDefinitionReader reader =
+        tenantIdsByKey -> List.of(agentDefinition("agentic:agent", "agentic", "tenant-1"));
+
+    // when
+    AgentRunExecutionPlanInterpreter.scopeToAgenticProcesses(reader, context);
+
+    // then
+    assertThat(context.getReportData().getDefinitions())
+        .extracting(ReportDataDefinitionDto::getKey)
+        .containsExactly("agentic");
   }
 
   @Test
@@ -187,7 +234,7 @@ class AgentRunExecutionPlanInterpreterTest {
     final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context = context();
 
     // when
-    final Map<String, Set<String>> agentIdsByTenant =
+    final Map<String, List<List<String>>> agentIdsByTenant =
         AgentRunExecutionPlanInterpreter.definedAgentIdsByTenant(
             tenantIdsByKey -> {
               assertThat(tenantIdsByKey).isEmpty();
@@ -225,8 +272,14 @@ class AgentRunExecutionPlanInterpreterTest {
   }
 
   private static AgentDefinitionDto agentDefinition(final String agentId, final String tenantId) {
+    return agentDefinition(agentId, null, tenantId);
+  }
+
+  private static AgentDefinitionDto agentDefinition(
+      final String agentId, final String processDefinitionKey, final String tenantId) {
     final AgentDefinitionDto agentDefinition = new AgentDefinitionDto();
     agentDefinition.setAgentId(agentId);
+    agentDefinition.setProcessDefinitionKey(processDefinitionKey);
     agentDefinition.setTenantId(tenantId);
     return agentDefinition;
   }

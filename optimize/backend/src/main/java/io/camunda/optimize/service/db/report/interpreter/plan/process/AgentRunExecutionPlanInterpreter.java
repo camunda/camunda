@@ -7,8 +7,10 @@
  */
 package io.camunda.optimize.service.db.report.interpreter.plan.process;
 
+import static java.util.stream.Collectors.toCollection;
 import static java.util.stream.Collectors.toSet;
 
+import com.google.common.collect.Lists;
 import io.camunda.optimize.dto.optimize.query.agent.AgentDefinitionDto;
 import io.camunda.optimize.dto.optimize.query.report.single.ReportDataDefinitionDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.ProcessReportDataDto;
@@ -20,6 +22,7 @@ import io.camunda.optimize.service.db.reader.AgentDefinitionReader;
 import io.camunda.optimize.service.db.report.ExecutionContext;
 import io.camunda.optimize.service.db.report.plan.process.ProcessExecutionPlan;
 import io.camunda.optimize.service.exceptions.OptimizeValidationException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -42,6 +45,12 @@ public interface AgentRunExecutionPlanInterpreter extends ProcessExecutionPlanIn
 
   List<Class<? extends ProcessFilterDto<?>>> SUPPORTED_FILTERS =
       List.of(InstanceEndDateFilterDto.class, CompletedInstancesOnlyFilterDto.class);
+
+  /**
+   * The most agent ids the gate puts in one terms query: Elasticsearch and OpenSearch reject a
+   * terms query with more values than {@code index.max_terms_count}, 65,536 by default.
+   */
+  int MAX_TERMS_PER_QUERY = 65_536;
 
   String DEFINED_AGENTS_ATTRIBUTE = "agentRunDefinedAgents";
   String DEFINED_AGENT_IDS_BY_TENANT_ATTRIBUTE = "agentRunDefinedAgentIdsByTenant";
@@ -88,27 +97,55 @@ public interface AgentRunExecutionPlanInterpreter extends ProcessExecutionPlanIn
   }
 
   /**
-   * The ids of the agents with an imported definition in the report's scope, per tenant. A {@code
-   * null} key holds the definitions without a tenant.
+   * Drops the report's process definitions that have no agent definition in scope. With no process
+   * selected, the report holds every process the user may see, agentic or not, and each one adds
+   * clauses to the run query: OpenSearch rejects a query with more than 1,024 clauses by default
+   * ({@code indices.query.bool.max_clause_count}), which a few hundred processes reach. The gate
+   * leaves the runs of the dropped processes out anyway.
    */
-  static Map<String, Set<String>> definedAgentIdsByTenant(
+  static void scopeToAgenticProcesses(
+      final AgentDefinitionReader agentDefinitionReader,
+      final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context) {
+    final Set<String> agenticProcessKeys =
+        definedAgents(agentDefinitionReader, context).stream()
+            .map(AgentDefinitionDto::getProcessDefinitionKey)
+            .collect(toSet());
+    final ProcessReportDataDto reportData = context.getReportData();
+    reportData.setDefinitions(
+        reportData.getDefinitions().stream()
+            .filter(definition -> agenticProcessKeys.contains(definition.getKey()))
+            .collect(toCollection(ArrayList::new)));
+  }
+
+  /**
+   * The ids of the agents with an imported definition in the report's scope, per tenant, in lists
+   * of at most {@link #MAX_TERMS_PER_QUERY}. A {@code null} key holds the definitions without a
+   * tenant.
+   */
+  static Map<String, List<List<String>>> definedAgentIdsByTenant(
       final AgentDefinitionReader agentDefinitionReader,
       final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context) {
     // Read outside the computation below: the context's attribute map refuses a nested computation.
     final List<AgentDefinitionDto> agentDefinitions = definedAgents(agentDefinitionReader, context);
     return context.getOrComputeAttribute(
-        DEFINED_AGENT_IDS_BY_TENANT_ATTRIBUTE, () -> definedAgentIdsByTenant(agentDefinitions));
+        DEFINED_AGENT_IDS_BY_TENANT_ATTRIBUTE,
+        () -> definedAgentIdsByTenant(agentDefinitions, MAX_TERMS_PER_QUERY));
   }
 
-  static Map<String, Set<String>> definedAgentIdsByTenant(
-      final List<AgentDefinitionDto> agentDefinitions) {
+  static Map<String, List<List<String>>> definedAgentIdsByTenant(
+      final List<AgentDefinitionDto> agentDefinitions, final int maxTermsPerQuery) {
     final Map<String, Set<String>> agentIdsByTenant = new HashMap<>();
     agentDefinitions.forEach(
         agentDefinition ->
             agentIdsByTenant
                 .computeIfAbsent(agentDefinition.getTenantId(), tenantId -> new HashSet<>())
                 .add(agentDefinition.getAgentId()));
-    return agentIdsByTenant;
+    final Map<String, List<List<String>>> agentIdListsByTenant = new HashMap<>();
+    agentIdsByTenant.forEach(
+        (tenantId, agentIds) ->
+            agentIdListsByTenant.put(
+                tenantId, Lists.partition(new ArrayList<>(agentIds), maxTermsPerQuery)));
+    return agentIdListsByTenant;
   }
 
   /** The tenants the report is scoped to, per process definition key. */

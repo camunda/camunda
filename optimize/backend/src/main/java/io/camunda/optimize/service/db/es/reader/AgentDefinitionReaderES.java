@@ -10,6 +10,7 @@ package io.camunda.optimize.service.db.es.reader;
 import static io.camunda.optimize.service.db.DatabaseConstants.AGENT_DEFINITION_INDEX_NAME;
 import static io.camunda.optimize.service.db.DatabaseConstants.LIST_FETCH_LIMIT;
 
+import co.elastic.clients.elasticsearch._types.FieldValue;
 import co.elastic.clients.elasticsearch.core.SearchResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.optimize.dto.optimize.query.agent.AgentDefinitionDto;
@@ -61,10 +62,31 @@ public class AgentDefinitionReaderES implements AgentDefinitionReader {
                   s ->
                       s.optimizeIndex(esClient, AGENT_DEFINITION_INDEX_NAME)
                           .query(
-                              DefinitionQueryUtilES.createDefinitionQuery(
-                                  tenantIdsByProcessDefinitionKey,
-                                  AgentDefinitionIndex.PROCESS_DEFINITION_KEY,
-                                  AgentDefinitionIndex.TENANT_ID))
+                              q ->
+                                  q.bool(
+                                      b ->
+                                          b.filter(
+                                                  f ->
+                                                      f.terms(
+                                                          t ->
+                                                              t.field(
+                                                                      AgentDefinitionIndex
+                                                                          .PROCESS_DEFINITION_KEY)
+                                                                  .terms(
+                                                                      tt ->
+                                                                          tt.value(
+                                                                              tenantIdsByProcessDefinitionKey
+                                                                                  .keySet()
+                                                                                  .stream()
+                                                                                  .map(
+                                                                                      FieldValue
+                                                                                          ::of)
+                                                                                  .toList()))))
+                                              .filter(
+                                                  DefinitionQueryUtilES.createTenantIdQuery(
+                                                      AgentDefinitionIndex.TENANT_ID,
+                                                      AgentDefinitionReader.allTenantIds(
+                                                          tenantIdsByProcessDefinitionKey)))))
                           .size(LIST_FETCH_LIMIT)
                           .scroll(ss -> ss.time(scrollTimeoutInSeconds + "s"))),
               AgentDefinitionDto.class);
@@ -72,6 +94,11 @@ public class AgentDefinitionReaderES implements AgentDefinitionReader {
       throw new OptimizeRuntimeException("Was not able to retrieve agent definitions!", e);
     }
     return ElasticsearchReaderUtil.retrieveAllScrollResults(
-        response, AgentDefinitionDto.class, objectMapper, esClient, scrollTimeoutInSeconds);
+            response, AgentDefinitionDto.class, objectMapper, esClient, scrollTimeoutInSeconds)
+        .stream()
+        .filter(
+            definition ->
+                AgentDefinitionReader.isRequested(definition, tenantIdsByProcessDefinitionKey))
+        .toList();
   }
 }
