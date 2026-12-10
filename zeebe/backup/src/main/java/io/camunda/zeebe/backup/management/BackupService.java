@@ -118,7 +118,17 @@ public final class BackupService extends Actor implements BackupManager {
           // Completed directly by the streaming support's background tasks, since the closing
           // actor no longer runs externally submitted jobs.
           final ActorFuture<Void> streamingClosed = new CompletableActorFuture<>();
-          streamingSupport.closeAsync().thenRun(() -> streamingClosed.complete(unit()));
+          streamingSupport
+              .closeAsync()
+              .whenCompleteAsync(
+                  (none, error) -> {
+                    if (error != null) {
+                      streamingClosed.completeExceptionally(error);
+                    } else {
+                      streamingClosed.complete(unit());
+                    }
+                  },
+                  Runnable::run);
           actor.runOnCompletionBlockingCurrentPhase(streamingClosed, (none, error) -> {});
         });
   }
