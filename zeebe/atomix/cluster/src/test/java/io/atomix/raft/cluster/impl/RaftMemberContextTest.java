@@ -486,7 +486,67 @@ final class RaftMemberContextTest {
     assertThatThrownBy(() -> context.reset(9)).isInstanceOf(CorruptedJournalException.class);
 
     // when / then - the failure is not lost when the reset was called from a response handler
+    assertThatThrownBy(context::hasNextEntry)
+        .isInstanceOf(CorruptedJournalException.class)
+        .hasMessageContaining("committed entry at index 4");
+    assertThat(meterRegistry.get("zeebe.raft.log.missing.committed.entries").counter().count())
+        .isEqualTo(1);
+  }
+
+  @Test
+  void shouldFailResetWhenTheEntryBeforeTheNextIndexIsMissing() throws IOException {
+    // given - the reset seeks straight to the zeroed entry 4, without walking across it
+    setupLog();
+    raftLog.setCommitIndex(9);
+
+    final var context = newContext();
+    context.openReplicationContext(raftLog);
+    zeroRange();
+
+    // when / then
+    assertThatThrownBy(() -> context.reset(5))
+        .isInstanceOf(CorruptedJournalException.class)
+        .hasMessageContaining("committed entry at index 4");
     assertThatThrownBy(context::hasNextEntry).isInstanceOf(CorruptedJournalException.class);
+    assertThat(meterRegistry.get("zeebe.raft.log.missing.committed.entries").counter().count())
+        .isEqualTo(1);
+  }
+
+  @Test
+  void shouldFailResetForAPassiveMemberAcrossAMissingCommittedEntry() throws IOException {
+    // given - the committed reader of a PASSIVE member stops at entry 4 without failing, and the
+    // member's next index is beyond the commit index, so no later read would notice
+    setupLog();
+    raftLog.setCommitIndex(6);
+
+    final var member = new DefaultRaftMember(MemberId.from("1"), Type.PASSIVE, Instant.now());
+    final var context = new RaftMemberContext(member, mock(RaftClusterContext.class), 1);
+    context.openReplicationContext(raftLog);
+    zeroRange();
+
+    // when / then
+    assertThatThrownBy(() -> context.reset(9))
+        .isInstanceOf(CorruptedJournalException.class)
+        .hasMessageContaining("committed entry at index 4");
+  }
+
+  @Test
+  void shouldReadAgainAfterASuccessfulResetFollowingAFailedOne() throws IOException {
+    // given
+    setupLog();
+    raftLog.setCommitIndex(6);
+
+    final var context = newContext();
+    context.openReplicationContext(raftLog);
+    zeroRange();
+    assertThatThrownBy(() -> context.reset(9)).isInstanceOf(CorruptedJournalException.class);
+
+    // when
+    context.reset(3);
+
+    // then
+    assertThat(context.hasNextEntry()).isTrue();
+    assertThat(context.nextEntry().index()).isEqualTo(3);
   }
 
   @Test
@@ -632,8 +692,8 @@ final class RaftMemberContextTest {
 
   @Test
   void shouldFailWhenTheNextCommittedEntryIsTheLastIndex() throws IOException {
-    // given - the log's last records read back as zeros, and the member is one entry behind
-    setupLog(6, 9);
+    // given - only the log's last record reads back as zeros, and the member is one entry behind
+    setupLog(8, 9);
     raftLog.setCommitIndex(9);
 
     final var member = new DefaultRaftMember(MemberId.from("1"), Type.ACTIVE, Instant.now());
