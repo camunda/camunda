@@ -108,8 +108,8 @@ final class StreamingSnapshotAndManifestIT {
       final String snapshotBeforeBackup1 =
           partitionsActuator.query().get(PARTITION_ID).snapshotId();
       if (snapshotBeforeBackup1 != null) {
-        // The log is uploaded from index 1, so backup 1 only references this snapshot once the
-        // background uploader archived it; it never uploads it on demand.
+        // Let the background uploader archive this snapshot, so backup 1 reuses it instead of
+        // uploading it on demand.
         await("background SnapshotUploader archives the snapshot taken before backup 1")
             .atMost(Duration.ofSeconds(30))
             .untilAsserted(
@@ -166,15 +166,15 @@ final class StreamingSnapshotAndManifestIT {
           .until(
               () -> maxUploadedIndex(objectStore, logId, expectedHistoryId),
               idx -> idx > postBackup1UploadedIndex);
+      // takeSnapshot() only schedules a snapshot, so it is requested once and then only observed:
+      // requesting it while polling would take more snapshots right before backups 2 and 3.
+      partitionsActuator.takeSnapshot();
       final String snapshotId =
           await("new local snapshot persisted past first post-backup-1 segment")
               .atMost(Duration.ofSeconds(30))
               .pollInterval(Duration.ofMillis(200))
               .until(
-                  () -> {
-                    partitionsActuator.takeSnapshot();
-                    return partitionsActuator.query().get(PARTITION_ID).snapshotId();
-                  },
+                  () -> partitionsActuator.query().get(PARTITION_ID).snapshotId(),
                   id ->
                       Objects.nonNull(id)
                           && !id.equals(snapshotBeforeBackup1)
