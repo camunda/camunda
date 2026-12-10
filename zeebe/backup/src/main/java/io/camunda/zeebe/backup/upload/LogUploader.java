@@ -191,7 +191,7 @@ public final class LogUploader {
   private UploadResult uploadUpToLocked(final long targetIndex) {
     final var historyOpt = historySupplier.current();
     if (historyOpt.isEmpty()) {
-      updateDeferredMetrics();
+      updateDeferredMetrics(targetIndex);
       return UploadResult.Deferred.INSTANCE;
     }
     final HistoryInfo history = historyOpt.get();
@@ -203,15 +203,13 @@ public final class LogUploader {
       final long journalFirstIndex = reader.seekToFirst();
       final boolean journalHasEntries = reader.hasNext();
       final long initialStartIndex = initialStartIndexSupplier.getAsLong();
+      final var lagProbe =
+          new LagProbe(reader, raftEntryReader, journalFirstIndex, initialStartIndex, targetIndex);
 
       // Publish lag and upload-held bytes from local progress before performing any store I/O so
       // an initial outage immediately reflects the committed backlog and its true record age.
-      recordLagFromLocalProgress(
-          reader,
-          uploadProgress.current().filter(p -> p.historyId().equals(historyId.toString())),
-          journalFirstIndex,
-          initialStartIndex,
-          raftEntryReader);
+      lagProbe.recordFromLocalProgress(
+          uploadProgress.current().filter(p -> p.historyId().equals(historyId.toString())));
 
       if (!journalHasEntries
           && journalFirstIndex <= 1L
@@ -224,13 +222,7 @@ public final class LogUploader {
           resolveStartState(logId, historyId, journalFirstIndex, initialStartIndex);
       final long nextIndexToUpload = start.resumeAfterIndex() + 1L;
       // Refine lag and held metrics after resolving start state (e.g. after store recovery).
-      recordLagAndHeldMetrics(
-          reader,
-          nextIndexToUpload,
-          start.lastPosition(),
-          journalFirstIndex,
-          initialStartIndex,
-          raftEntryReader);
+      lagProbe.record(nextIndexToUpload, start.lastPosition());
       reader.seek(nextIndexToUpload);
       if (!journalHasEntries
           || nextIndexToUpload > targetIndex
@@ -272,16 +264,13 @@ public final class LogUploader {
         objectsWritten++;
         totalCompressedBytes += chunk.compressedBytes();
         metrics.recordUploaded(chunk.compressedBytes(), footer.latestRecordTimestamp());
-        recordLagAndHeldMetrics(
-            reader,
-            lastUploadedIndex + 1L,
-            lastPosition,
-            journalFirstIndex,
-            initialStartIndex,
-            raftEntryReader);
         reader.seek(lastUploadedIndex + 1L);
       }
 
+      // Measure lag once per run rather than per object: each measurement walks the journal from
+      // the next index to upload, so per-object measurements would grow quadratically with the
+      // catch-up backlog.
+      lagProbe.record(lastUploadedIndex + 1L, lastPosition);
       if (latestUploaded == null) {
         return new UploadResult.UpToDate(lastUploadedIndex);
       }
@@ -291,117 +280,17 @@ public final class LogUploader {
     }
   }
 
-  /**
-   * Records lag and held bytes from {@code localProgress}, or from the initial backup checkpoint
-   * (or journal head) when no applicable local progress exists.
-   */
-  private void recordLagFromLocalProgress(
-      final JournalReader reader,
-      final Optional<UploadedPosition> localProgress,
-      final long journalFirstIndex,
-      final long initialStartIndex,
-      final RaftEntryReader raftEntryReader) {
-    final long nextIndexToUpload =
-        localProgress
-            .map(local -> local.index() + 1L)
-            .orElse(Math.max(journalFirstIndex, initialStartIndex));
-    final OptionalLong lastUploadedPosition =
-        localProgress.map(UploadedPosition::position).orElse(OptionalLong.empty());
-    recordLagAndHeldMetrics(
-        reader,
-        nextIndexToUpload,
-        lastUploadedPosition,
-        journalFirstIndex,
-        initialStartIndex,
-        raftEntryReader);
-  }
-
-  private void recordLagAndHeldMetrics(
-      final JournalReader reader,
-      final long nextIndexToUpload,
-      final OptionalLong lastUploadedPosition,
-      final long journalFirstIndex,
-      final long initialStartIndex,
-      final RaftEntryReader raftEntryReader) {
-    reader.seek(nextIndexToUpload);
-    final long lagBytes = reader.bytesUntilEnd();
-    final OptionalLong oldestPendingTimestamp =
-        lagBytes > 0L
-            ? peekOldestPendingRecordTimestamp(reader, nextIndexToUpload, raftEntryReader)
-            : OptionalLong.empty();
-    final long heldBytes =
-        computeHeldBytes(
-            reader,
-            nextIndexToUpload,
-            lagBytes,
-            lastUploadedPosition,
-            journalFirstIndex,
-            initialStartIndex);
-    metrics.recordLag(lagBytes, heldBytes, oldestPendingTimestamp);
-  }
-
-  private long computeHeldBytes(
-      final JournalReader reader,
-      final long nextIndexToUpload,
-      final long lagBytes,
-      final OptionalLong lastUploadedPosition,
-      final long journalFirstIndex,
-      final long initialStartIndex) {
-    if (lastUploadedPosition.isPresent()) {
-      final long position = lastUploadedPosition.getAsLong();
-      try {
-        final long posIndex = reader.seekToAsqn(position);
-        // Compaction can reclaim up through posIndex; entries after posIndex remain held by upload
-        // retention (0 when caught up on an application entry, or trailing recordless entries when
-        // the latest uploaded entry carried no application records).
-        final long retentionBoundary = Math.min(nextIndexToUpload, posIndex + 1L);
-        if (retentionBoundary == nextIndexToUpload) {
-          return lagBytes;
-        }
-        reader.seek(retentionBoundary);
-        return Math.max(lagBytes, reader.bytesUntilEnd());
-      } catch (final UnsupportedOperationException e) {
-        return lagBytes;
-      }
-    }
-    // Without an uploaded record position, compaction falls back to the initial backup checkpoint
-    // boundary (or journal head when no prior backup exists).
-    final long fallbackBoundary = Math.max(journalFirstIndex, initialStartIndex);
-    if (fallbackBoundary >= nextIndexToUpload) {
-      return lagBytes;
-    }
-    reader.seek(fallbackBoundary);
-    return Math.max(lagBytes, reader.bytesUntilEnd());
-  }
-
-  private static OptionalLong peekOldestPendingRecordTimestamp(
-      final JournalReader reader, final long fromIndex, final RaftEntryReader raftEntryReader) {
-    reader.seek(fromIndex);
-    int scanned = 0;
-    while (reader.hasNext() && scanned < MAX_LAG_TIMESTAMP_SCAN_ENTRIES) {
-      final JournalRecord journalRecord = reader.next();
-      scanned++;
-      final RaftEntry entry = raftEntryReader.read(journalRecord.data());
-      if (entry instanceof RaftEntry.Application) {
-        final var rawRecord = entry.records().next();
-        if (rawRecord != null && rawRecord.timestamp() > 0L) {
-          return OptionalLong.of(rawRecord.timestamp());
-        }
-      }
-    }
-    return OptionalLong.empty();
-  }
-
-  private void updateDeferredMetrics() {
+  private void updateDeferredMetrics(final long targetIndex) {
     try (final JournalReader reader = readerSupplier.get()) {
       final long journalFirstIndex = reader.seekToFirst();
       // The history is unknown while deferred, so any local progress is the best lag estimate.
-      recordLagFromLocalProgress(
-          reader,
-          uploadProgress.current(),
-          journalFirstIndex,
-          initialStartIndexSupplier.getAsLong(),
-          new RaftEntryReader());
+      new LagProbe(
+              reader,
+              new RaftEntryReader(),
+              journalFirstIndex,
+              initialStartIndexSupplier.getAsLong(),
+              targetIndex)
+          .recordFromLocalProgress(uploadProgress.current());
     } catch (final RuntimeException e) {
       LOG.debug("Failed to refresh deferred upload lag metrics on partition {}", partitionId, e);
     }
@@ -789,6 +678,107 @@ public final class LogUploader {
       final JournalRecord record, final RaftEntryReader reader) {
     final var entry = reader.read(record.data());
     return entry instanceof RaftEntry.Application;
+  }
+
+  /**
+   * Measures upload lag and upload-held journal bytes for one upload run. Both only count records
+   * up to the run's {@code targetIndex}, so records past it, e.g. uncommitted ones, never inflate
+   * lag bytes or keep the lag age growing once everything up to {@code targetIndex} is uploaded.
+   */
+  private final class LagProbe {
+    private final JournalReader reader;
+    private final RaftEntryReader raftEntryReader;
+    private final long journalFirstIndex;
+    private final long initialStartIndex;
+    private final long targetIndex;
+
+    private LagProbe(
+        final JournalReader reader,
+        final RaftEntryReader raftEntryReader,
+        final long journalFirstIndex,
+        final long initialStartIndex,
+        final long targetIndex) {
+      this.reader = reader;
+      this.raftEntryReader = raftEntryReader;
+      this.journalFirstIndex = journalFirstIndex;
+      this.initialStartIndex = initialStartIndex;
+      this.targetIndex = targetIndex;
+    }
+
+    /**
+     * Records lag and held bytes from {@code localProgress}, or from the initial backup checkpoint
+     * (or journal head) when no applicable local progress exists.
+     */
+    private void recordFromLocalProgress(final Optional<UploadedPosition> localProgress) {
+      final long nextIndexToUpload =
+          localProgress
+              .map(local -> local.index() + 1L)
+              .orElse(Math.max(journalFirstIndex, initialStartIndex));
+      final OptionalLong lastUploadedPosition =
+          localProgress.map(UploadedPosition::position).orElse(OptionalLong.empty());
+      record(nextIndexToUpload, lastUploadedPosition);
+    }
+
+    private void record(final long nextIndexToUpload, final OptionalLong lastUploadedPosition) {
+      reader.seek(nextIndexToUpload);
+      final long lagBytes = reader.bytesUntilIndex(targetIndex);
+      final OptionalLong oldestPendingTimestamp =
+          lagBytes > 0L
+              ? peekOldestPendingRecordTimestamp(nextIndexToUpload)
+              : OptionalLong.empty();
+      final long heldBytes = computeHeldBytes(nextIndexToUpload, lagBytes, lastUploadedPosition);
+      metrics.recordLag(lagBytes, heldBytes, oldestPendingTimestamp);
+    }
+
+    private long computeHeldBytes(
+        final long nextIndexToUpload,
+        final long lagBytes,
+        final OptionalLong lastUploadedPosition) {
+      if (lastUploadedPosition.isPresent()) {
+        final long position = lastUploadedPosition.getAsLong();
+        try {
+          final long posIndex = reader.seekToAsqn(position);
+          // Compaction can reclaim up through posIndex; entries after posIndex remain held by
+          // upload retention (0 when caught up on an application entry, or trailing recordless
+          // entries when the latest uploaded entry carried no application records).
+          final long retentionBoundary = Math.min(nextIndexToUpload, posIndex + 1L);
+          if (retentionBoundary == nextIndexToUpload) {
+            return lagBytes;
+          }
+          reader.seek(retentionBoundary);
+          return Math.max(lagBytes, reader.bytesUntilIndex(targetIndex));
+        } catch (final UnsupportedOperationException e) {
+          return lagBytes;
+        }
+      }
+      // Without an uploaded record position, compaction falls back to the initial backup checkpoint
+      // boundary (or journal head when no prior backup exists).
+      final long fallbackBoundary = Math.max(journalFirstIndex, initialStartIndex);
+      if (fallbackBoundary >= nextIndexToUpload) {
+        return lagBytes;
+      }
+      reader.seek(fallbackBoundary);
+      return Math.max(lagBytes, reader.bytesUntilIndex(targetIndex));
+    }
+
+    private OptionalLong peekOldestPendingRecordTimestamp(final long fromIndex) {
+      reader.seek(fromIndex);
+      int scanned = 0;
+      while (reader.hasNext()
+          && reader.getNextIndex() <= targetIndex
+          && scanned < MAX_LAG_TIMESTAMP_SCAN_ENTRIES) {
+        final JournalRecord journalRecord = reader.next();
+        scanned++;
+        final RaftEntry entry = raftEntryReader.read(journalRecord.data());
+        if (entry instanceof RaftEntry.Application) {
+          final var rawRecord = entry.records().next();
+          if (rawRecord != null && rawRecord.timestamp() > 0L) {
+            return OptionalLong.of(rawRecord.timestamp());
+          }
+        }
+      }
+      return OptionalLong.empty();
+    }
   }
 
   /** Immutable configuration for {@link LogUploader}. */

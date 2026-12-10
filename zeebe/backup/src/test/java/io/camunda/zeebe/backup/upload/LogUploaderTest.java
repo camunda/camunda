@@ -1045,6 +1045,85 @@ final class LogUploaderTest {
   }
 
   @Test
+  void shouldNotCountRecordsPastTargetIndexAsLag(@TempDir final Path dir) {
+    // given - records 4 and 5 are past the target index, e.g. not yet committed
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 5; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    final var metrics =
+        new LogUploadMetrics(new SimpleMeterRegistry(), () -> Instant.ofEpochMilli(3_601_000L));
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            store,
+            journal::openReader,
+            FileUploadProgress.open(dir.resolve("progress")),
+            ignored -> {},
+            new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID),
+            () -> 0L,
+            COMPRESSOR,
+            dir.resolve("scratch"),
+            metrics,
+            Options.DEFAULT);
+
+    // when
+    uploader.uploadUpTo(3L);
+
+    // then
+    assertThat(metrics.lagBytes()).isZero();
+    assertThat(metrics.lagSeconds()).isZero();
+    assertThat(metrics.heldLogBytes()).isZero();
+  }
+
+  @Test
+  void shouldMeasureLagAFixedNumberOfTimesPerRunRegardlessOfUploadedObjects(
+      @TempDir final Path dir) {
+    // given - a backlog that is uploaded as many small objects
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 20; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L, 200);
+    }
+    final var lagMeasurements = new AtomicInteger();
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            store,
+            () ->
+                new ForwardingJournalReader(journal.openReader()) {
+                  @Override
+                  public long bytesUntilEnd() {
+                    lagMeasurements.incrementAndGet();
+                    return super.bytesUntilEnd();
+                  }
+
+                  @Override
+                  public long bytesUntilIndex(final long inclusiveEndIndex) {
+                    lagMeasurements.incrementAndGet();
+                    return super.bytesUntilIndex(inclusiveEndIndex);
+                  }
+                },
+            FileUploadProgress.open(dir.resolve("progress")),
+            ignored -> {},
+            new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID),
+            () -> 0L,
+            COMPRESSOR,
+            dir.resolve("scratch"),
+            new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
+            Options.DEFAULT.withMaxObjectBytes(300));
+
+    // when
+    final var result = (UploadResult.Uploaded) uploader.uploadUpTo(Long.MAX_VALUE);
+
+    // then - before store I/O, after resolving the start, and after uploading; at most two
+    // measurements (lag and held bytes) each
+    assertThat(result.objectsWritten()).isGreaterThanOrEqualTo(10);
+    assertThat(lagMeasurements.get()).isLessThanOrEqualTo(6);
+  }
+
+  @Test
   void shouldResumeFromNewerConfirmedCheckpointWhenReEnabledOverStaleStoreTail(
       @TempDir final Path dir) {
     // given - upload 1..3, disable (clearing local progress), advance & compact to checkpoint 100
@@ -1438,6 +1517,70 @@ final class LogUploaderTest {
     record DropLocalProgress() implements Step {}
   }
 
+  /** Forwards every call to {@code delegate}, so tests override only the calls they observe. */
+  private static class ForwardingJournalReader implements JournalReader {
+    private final JournalReader delegate;
+
+    ForwardingJournalReader(final JournalReader delegate) {
+      this.delegate = delegate;
+    }
+
+    @Override
+    public long seek(final long index) {
+      return delegate.seek(index);
+    }
+
+    @Override
+    public long seekToFirst() {
+      return delegate.seekToFirst();
+    }
+
+    @Override
+    public long seekToLast() {
+      return delegate.seekToLast();
+    }
+
+    @Override
+    public long seekToAsqn(final long asqn) {
+      return delegate.seekToAsqn(asqn);
+    }
+
+    @Override
+    public long seekToAsqn(final long asqn, final long indexUpperBound) {
+      return delegate.seekToAsqn(asqn, indexUpperBound);
+    }
+
+    @Override
+    public long getNextIndex() {
+      return delegate.getNextIndex();
+    }
+
+    @Override
+    public long bytesUntilEnd() {
+      return delegate.bytesUntilEnd();
+    }
+
+    @Override
+    public long bytesUntilIndex(final long inclusiveEndIndex) {
+      return delegate.bytesUntilIndex(inclusiveEndIndex);
+    }
+
+    @Override
+    public boolean hasNext() {
+      return delegate.hasNext();
+    }
+
+    @Override
+    public JournalRecord next() {
+      return delegate.next();
+    }
+
+    @Override
+    public void close() {
+      delegate.close();
+    }
+  }
+
   /** Lightweight in-memory journal producing real SBE-encoded Raft/RecordData entries. */
   private static final class FakeJournal {
     private final TreeMap<Long, BackupSegmentEntry> entries = new TreeMap<>();
@@ -1608,9 +1751,17 @@ final class LogUploaderTest {
 
       @Override
       public long bytesUntilEnd() {
+        return bytesUntilIndex(Long.MAX_VALUE);
+      }
+
+      @Override
+      public long bytesUntilIndex(final long inclusiveEndIndex) {
+        if (nextIndex > inclusiveEndIndex) {
+          return 0L;
+        }
         long bytes = 0L;
         for (final Map.Entry<Long, BackupSegmentEntry> e :
-            entries.tailMap(nextIndex, true).entrySet()) {
+            entries.subMap(nextIndex, true, inclusiveEndIndex, true).entrySet()) {
           bytes += e.getValue().serializedRecord().capacity();
         }
         return bytes;
