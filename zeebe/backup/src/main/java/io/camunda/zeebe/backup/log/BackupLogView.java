@@ -400,6 +400,22 @@ public final class BackupLogView {
    */
   public OptionalLong latestCoveredPosition(
       final LogId logId, final UUID historyId, final long startAfterIndexHint) {
+    return latestSegmentWithRecords(logId, historyId, startAfterIndexHint)
+        .map(segment -> OptionalLong.of(segment.footer().positions().orElseThrow().last()))
+        .orElse(OptionalLong.empty());
+  }
+
+  /**
+   * Returns the uploaded object of {@code historyId} alone that holds the last record position, as
+   * {@link #latestCoveredPosition} finds it, or empty if no object holds records. Its footer tells
+   * the index the last record is at, which {@link #segmentsCoveringBackTo} can walk back from to
+   * prove that no entry before it is missing.
+   *
+   * @throws BackupLogException if a segment that may hold the latest records is invalid or cannot
+   *     be read, and no valid segment supersedes it
+   */
+  public Optional<UploadedSegment> latestSegmentWithRecords(
+      final LogId logId, final UUID historyId, final long startAfterIndexHint) {
     Objects.requireNonNull(logId, "logId");
     Objects.requireNonNull(historyId, "historyId");
     if (startAfterIndexHint < 0) {
@@ -408,12 +424,12 @@ public final class BackupLogView {
     }
     final String hintCursor = SegmentListing.startAfter(logId, historyId, startAfterIndexHint);
     if (hintCursor != null) {
-      final var fromHint = latestCoveredPosition(logId, historyId, hintCursor);
+      final var fromHint = latestSegmentWithRecords(logId, historyId, hintCursor);
       if (fromHint.isPresent()) {
         return fromHint;
       }
     }
-    return latestCoveredPosition(logId, historyId, null);
+    return latestSegmentWithRecords(logId, historyId, null);
   }
 
   /**
@@ -620,10 +636,11 @@ public final class BackupLogView {
 
   /**
    * Lists the history once, probing each page from its end back to its newest valid segment holding
-   * records, which supersedes every segment before it. Returns empty if no listed segment holds
-   * records, or if only a segment ending before {@code startAfter} could supersede an invalid one.
+   * records, which supersedes every segment before it, and returns that segment. Returns empty if
+   * no listed segment holds records, or if only a segment ending before {@code startAfter} could
+   * supersede an invalid one.
    */
-  private OptionalLong latestCoveredPosition(
+  private Optional<UploadedSegment> latestSegmentWithRecords(
       final LogId logId, final UUID historyId, final @Nullable String startAfter) {
     final String prefix = logId.segmentsPrefix(historyId);
     Probe.@Nullable Valid newest = null;
@@ -660,8 +677,8 @@ public final class BackupLogView {
     }
     // without records from startAfter on, a segment ending before it may supersede an invalid one
     return newest == null
-        ? OptionalLong.empty()
-        : OptionalLong.of(newest.footer().positions().orElseThrow().last());
+        ? Optional.empty()
+        : Optional.of(new UploadedSegment(newest.listed().object().key(), newest.footer()));
   }
 
   /**

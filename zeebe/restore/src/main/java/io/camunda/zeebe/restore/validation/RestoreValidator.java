@@ -20,6 +20,7 @@ import io.camunda.zeebe.backup.common.BackupIdentifierWildcardImpl;
 import io.camunda.zeebe.backup.common.BackupMetadata;
 import io.camunda.zeebe.backup.log.BackupLogException;
 import io.camunda.zeebe.backup.log.BackupLogView;
+import io.camunda.zeebe.backup.segment.LogId;
 import io.camunda.zeebe.dynamic.config.api.ClusterConfigurationManagementRequest.RestoreRequest;
 import io.camunda.zeebe.dynamic.config.api.ClusterConfigurationManagementRequest.RestoreResolvedRequest;
 import io.camunda.zeebe.dynamic.config.api.ClusterConfigurationRequestValidator;
@@ -53,6 +54,7 @@ import java.util.Map.Entry;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -573,16 +575,56 @@ public final class RestoreValidator
             .filter(Parsed.class::isInstance)
             .map(parsed -> parsed.getOrThrow().getIndex())
             .orElse(0L);
-    final var latestUploadedPosition =
-        logView.latestCoveredPosition(
-            source.get().logId(), source.get().historyId(), snapshotIndex);
-    if (latestUploadedPosition.isEmpty()
-        || latestUploadedPosition.getAsLong() <= descriptor.get().checkpointPosition()) {
+    final var logId = source.get().logId();
+    final var historyId = source.get().historyId();
+    final var latestSegment = logView.latestSegmentWithRecords(logId, historyId, snapshotIndex);
+    final long checkpointPosition = descriptor.get().checkpointPosition();
+    if (latestSegment.isEmpty()) {
+      return Optional.empty();
+    }
+    final long latestUploadedPosition =
+        latestSegment.get().footer().positions().orElseThrow().last();
+    if (latestUploadedPosition <= checkpointPosition) {
+      return Optional.empty();
+    }
+    final long latestUploadedIndex = latestSegment.get().footer().indices().last();
+    if (!holdsEveryEntryFrom(
+        logView, logId, historyId, latestUploadedIndex, checkpointPosition + 1)) {
+      LOG.warn(
+          "Not restoring partition {} past backup {}: its log uploaded up to position {} misses entries after the backup's checkpoint at position {}",
+          partitionId,
+          rangeEndBackupId,
+          latestUploadedPosition,
+          checkpointPosition);
       return Optional.empty();
     }
     return Optional.of(
-        new UploadedLogTail(
-            rangeEndBackupId, latestUploadedPosition.getAsLong(), backupPartitionCount));
+        new UploadedLogTail(rangeEndBackupId, latestUploadedPosition, backupPartitionCount));
+  }
+
+  /**
+   * Whether the uploaded objects of {@code historyId} hold every entry from the one with the record
+   * at {@code firstPosition} through {@code latestIndex}. The latest object alone only bounds how
+   * far the log reaches: an object missing in between would only fail the restore while streaming,
+   * after it wiped the partitions, so a marker past such a gap must not be chosen.
+   */
+  private static boolean holdsEveryEntryFrom(
+      final BackupLogView logView,
+      final LogId logId,
+      final UUID historyId,
+      final long latestIndex,
+      final long firstPosition) {
+    final var covering =
+        logView.segmentsCoveringBackTo(logId, historyId, latestIndex, firstPosition);
+    // the walk back stops at the first object holding a record at or before firstPosition, or
+    // else at a gap or the start of the history
+    return !covering.isEmpty()
+        && covering
+            .getFirst()
+            .footer()
+            .positions()
+            .filter(positions -> positions.first() <= firstPosition)
+            .isPresent();
   }
 
   /**

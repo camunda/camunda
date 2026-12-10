@@ -199,6 +199,37 @@ final class RestoreValidatorUploadedLogTailTest {
   }
 
   @Test
+  void shouldNotRestoreToAMarkerPastEntriesMissingFromTheUploadedLog() throws IOException {
+    // given - the log after the backup's checkpoint misses the entries before the marker's object
+    stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    uploadLog(1, HISTORY_ID, 1, BACKUP_POSITION);
+    uploadLog(1, HISTORY_ID, BACKUP_POSITION + 21, MARKER_POSITION + 10);
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when
+    final var result = validator.validate(timeRangeRequest());
+
+    // then - streaming would only find the gap after the restore wiped the partition
+    assertRestoredTo(result, 1, BACKUP_POSITION);
+  }
+
+  @Test
+  void shouldRestoreToAMarkerWhenTheUploadedLogStartsRightAfterTheBackupsCheckpoint()
+      throws IOException {
+    // given - the log was uploaded from the record after the backup's checkpoint on
+    stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    uploadLog(1, HISTORY_ID, BACKUP_POSITION + 1, BACKUP_POSITION + 20);
+    uploadLog(1, HISTORY_ID, BACKUP_POSITION + 21, MARKER_POSITION);
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when
+    final var result = validator.validate(timeRangeRequest());
+
+    // then
+    assertRestoredToMarker(result, 1);
+  }
+
+  @Test
   void shouldRestoreToTheLastBackupWhenTheStoreExposesNoObjectStore() {
     // given
     doThrow(new UnsupportedOperationException()).when(backupStore).objectStore();
@@ -518,13 +549,16 @@ final class RestoreValidatorUploadedLogTailTest {
     // given - partition 1's log takes almost the whole timeout to read, partition 2's never ends
     final var now = new AtomicReference<>(Instant.parse("2026-01-01T12:00:00Z"));
     final var interrupted = new CountDownLatch(1);
+    final var partitionOneRead = new AtomicBoolean();
     final var slowStore =
         new ForwardingObjectStore(objectStore) {
           @Override
           public List<StoredObject> list(
               final String prefix, final @Nullable String startAfter, final int limit) {
             if (prefix.contains("/1/")) {
-              now.updateAndGet(instant -> instant.plusMillis(9_800));
+              if (partitionOneRead.compareAndSet(false, true)) {
+                now.updateAndGet(instant -> instant.plusMillis(9_800));
+              }
               return super.list(prefix, startAfter, limit);
             }
             try {
@@ -865,13 +899,26 @@ final class RestoreValidatorUploadedLogTailTest {
    */
   private String uploadLog(final int partitionId, final UUID historyId, final long lastPosition)
       throws IOException {
+    return uploadLog(partitionId, historyId, 1, lastPosition);
+  }
+
+  /**
+   * Uploads one record per entry, at index and position {@code firstPosition} up to {@code
+   * lastPosition}, as one segment, and returns its key.
+   */
+  private String uploadLog(
+      final int partitionId,
+      final UUID historyId,
+      final long firstPosition,
+      final long lastPosition)
+      throws IOException {
     final var logId = new LogId(CLUSTER_ID, TENANT_ID, partitionId);
     objectStore.put(
         logId.historyManifestKey(historyId),
         HistoryManifest.root(historyId, partitionId, BACKUP_TIME).toJson());
     final var out = new ByteArrayOutputStream();
     try (final var writer = BackupSegmentWriter.open(out, logId, historyId)) {
-      for (long position = 1; position <= lastPosition; position++) {
+      for (long position = firstPosition; position <= lastPosition; position++) {
         writer.append(
             BackupSegmentEntry.create(
                 position, position, TestRaftEntries.applicationEntry(position, 1)));
