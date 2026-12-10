@@ -31,6 +31,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 final class FilesystemBackupStoreTest {
 
@@ -90,6 +92,25 @@ final class FilesystemBackupStoreTest {
           .extracting(path -> path.getFileName().toString())
           .containsExactly(BackupStorePaths.METADATA_OBJECT_NAME);
     }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"rw-------", "rw-r-----"})
+  void shouldKeepThePermissionsOfReplacedMetadata(final String permissions) throws Exception {
+    // given
+    assumeThat(supportsPosixPermissions())
+        .describedAs("the test sets POSIX permissions on the metadata file")
+        .isTrue();
+    store.storeBackupMetadata(1, "{\"version\":1}".getBytes(StandardCharsets.UTF_8)).join();
+    final var metadataFile = metadataDirectory().resolve(BackupStorePaths.METADATA_OBJECT_NAME);
+    Files.setPosixFilePermissions(metadataFile, PosixFilePermissions.fromString(permissions));
+
+    // when
+    store.storeBackupMetadata(1, "{\"version\":2}".getBytes(StandardCharsets.UTF_8)).join();
+
+    // then
+    assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(metadataFile)))
+        .isEqualTo(permissions);
   }
 
   @Test
