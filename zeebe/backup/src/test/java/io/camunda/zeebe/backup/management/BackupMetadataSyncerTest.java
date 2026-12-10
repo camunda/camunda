@@ -8,30 +8,49 @@
 package io.camunda.zeebe.backup.management;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import io.camunda.zeebe.backup.api.BackupRange;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.Checkpoint;
 import io.camunda.zeebe.backup.common.BackupMetadata;
+import io.camunda.zeebe.backup.common.BackupMetadata.CheckpointEntry;
 import io.camunda.zeebe.backup.common.BackupMetadata.RangeEntry;
 import io.camunda.zeebe.backup.metrics.BackupMetadataSyncerMetricsDoc;
+import io.camunda.zeebe.backup.processing.state.DbBackupRangeState;
+import io.camunda.zeebe.backup.processing.state.DbCheckpointMetadataState;
+import io.camunda.zeebe.backup.upload.HistorySupplier.HistoryInfo;
+import io.camunda.zeebe.db.AccessMetricsConfiguration;
+import io.camunda.zeebe.db.AccessMetricsConfiguration.Kind;
+import io.camunda.zeebe.db.ConsistencyChecksSettings;
+import io.camunda.zeebe.db.ZeebeDb;
+import io.camunda.zeebe.db.impl.rocksdb.RocksDbConfiguration;
+import io.camunda.zeebe.db.impl.rocksdb.ZeebeRocksDbFactory;
+import io.camunda.zeebe.protocol.ZbColumnFamilies;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -222,6 +241,114 @@ final class BackupMetadataSyncerTest {
       return BackupMetadataSyncer.MAPPER.writeValueAsBytes(manifest);
     } catch (final Exception e) {
       throw new RuntimeException(e);
+    }
+  }
+
+  /**
+   * Round trip from the checkpoint state a partition keeps to the metadata a restore reads: the
+   * explicit continuity flag and the history identity must survive syncing, and legacy entries must
+   * keep serializing without the fields older readers do not know.
+   */
+  @Nested
+  final class CheckpointStateRoundTripTest {
+
+    private static final int PARTITION_ID = 1;
+
+    @TempDir Path database;
+    private ZeebeDb<ZbColumnFamilies> zeebeDb;
+    private DbCheckpointMetadataState checkpoints;
+    private DbBackupRangeState ranges;
+    private final AtomicReference<byte @Nullable []> storedMetadata = new AtomicReference<>();
+    private final BackupStore store = mock(BackupStore.class);
+
+    @BeforeEach
+    void setUp() {
+      zeebeDb =
+          new ZeebeRocksDbFactory<ZbColumnFamilies>(
+                  new RocksDbConfiguration(),
+                  new ConsistencyChecksSettings(true, true),
+                  new AccessMetricsConfiguration(Kind.NONE),
+                  SimpleMeterRegistry::new)
+              .createDb(database.toFile());
+      checkpoints = new DbCheckpointMetadataState(zeebeDb, zeebeDb.createContext());
+      ranges = new DbBackupRangeState(zeebeDb, zeebeDb.createContext());
+      when(store.storeBackupMetadata(eq(PARTITION_ID), any()))
+          .thenAnswer(
+              call -> {
+                storedMetadata.set(call.getArgument(1));
+                return CompletableFuture.completedFuture(null);
+              });
+      when(store.loadBackupMetadata(PARTITION_ID))
+          .thenAnswer(
+              call -> CompletableFuture.completedFuture(Optional.ofNullable(storedMetadata.get())));
+    }
+
+    @AfterEach
+    void tearDown() throws Exception {
+      zeebeDb.close();
+    }
+
+    @Test
+    void shouldRoundTripExplicitContinuityAndLegacyEntries() throws IOException {
+      // given - a legacy backup followed by a streaming backup whose continuity was verified
+      checkpoints.addBackupCheckpoint(1L, 100L, 1000L, CheckpointType.SCHEDULED_BACKUP, 50L, false);
+      checkpoints.addBackupCheckpoint(2L, 500L, 2000L, CheckpointType.SCHEDULED_BACKUP, 400L, true);
+      ranges.startNewRange(1L);
+      ranges.updateRangeEnd(1L, 2L);
+      final var syncer = new BackupMetadataSyncer(store, new SimpleMeterRegistry());
+
+      // when
+      syncer.store(PARTITION_ID, checkpoints.getAllCheckpoints(), ranges.getAllRanges()).join();
+      final var loaded = syncer.load(PARTITION_ID).join().orElseThrow();
+
+      // then - only the verified backup carries the flag; the legacy entry omits the field
+      assertThat(loaded.checkpoints())
+          .extracting(CheckpointEntry::checkpointId, CheckpointEntry::isExplicitlyContiguous)
+          .containsExactly(tuple(1L, false), tuple(2L, true));
+      final var serializedCheckpoints = storedJson().get("checkpoints");
+      assertThat(serializedCheckpoints.get(0).has("contiguous")).isFalse();
+      assertThat(serializedCheckpoints.get(1).get("contiguous").asBoolean()).isTrue();
+      assertThat(loaded.ranges()).containsExactly(new RangeEntry(1L, 2L));
+    }
+
+    @Test
+    void shouldStampKnownHistoryIdentity() throws IOException {
+      // given
+      checkpoints.addBackupCheckpoint(1L, 100L, 1000L, CheckpointType.SCHEDULED_BACKUP, 50L, true);
+      final var history =
+          new HistoryInfo("cluster-a", "tenant-b", UUID.randomUUID(), Instant.ofEpochMilli(1));
+      final var syncer =
+          new BackupMetadataSyncer(store, new SimpleMeterRegistry(), () -> Optional.of(history));
+
+      // when
+      syncer.store(PARTITION_ID, checkpoints.getAllCheckpoints(), ranges.getAllRanges()).join();
+      final var loaded = syncer.load(PARTITION_ID).join().orElseThrow();
+
+      // then
+      assertThat(loaded.clusterId()).contains("cluster-a");
+      assertThat(loaded.tenantId()).contains("tenant-b");
+    }
+
+    @Test
+    void shouldOmitUnknownHistoryIdentity() throws IOException {
+      // given
+      checkpoints.addBackupCheckpoint(1L, 100L, 1000L, CheckpointType.SCHEDULED_BACKUP, 50L, true);
+      final var syncer =
+          new BackupMetadataSyncer(store, new SimpleMeterRegistry(), Optional::empty);
+
+      // when
+      syncer.store(PARTITION_ID, checkpoints.getAllCheckpoints(), ranges.getAllRanges()).join();
+      final var loaded = syncer.load(PARTITION_ID).join().orElseThrow();
+
+      // then
+      assertThat(loaded.clusterId()).isEmpty();
+      assertThat(loaded.tenantId()).isEmpty();
+      assertThat(storedJson().has("clusterId")).isFalse();
+      assertThat(storedJson().has("tenantId")).isFalse();
+    }
+
+    private JsonNode storedJson() throws IOException {
+      return BackupMetadataSyncer.MAPPER.readTree(storedMetadata.get());
     }
   }
 

@@ -10,15 +10,23 @@ package io.camunda.zeebe.restore;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.camunda.zeebe.backup.api.BackupRange;
+import io.camunda.zeebe.backup.api.Checkpoint;
 import io.camunda.zeebe.backup.common.BackupMetadata;
 import io.camunda.zeebe.backup.common.BackupMetadata.CheckpointEntry;
 import io.camunda.zeebe.backup.common.BackupMetadata.RangeEntry;
+import io.camunda.zeebe.backup.management.BackupMetadataSyncer;
+import io.camunda.zeebe.backup.upload.HistorySupplier;
+import io.camunda.zeebe.backup.upload.HistorySupplier.HistoryInfo;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import io.camunda.zeebe.restore.RestoreFailure.Reason;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
@@ -757,6 +765,55 @@ final class RestorePointResolverTest {
   }
 
   @Test
+  void shouldAcceptSyncedStreamingBackupWhoseContinuityWasVerified() {
+    // given - partition state synced by a broker: a legacy backup, then a streaming backup whose
+    // snapshot boundary (400) is past the previous checkpoint (100) but whose log was verified to
+    // continue it
+    final var t1 = Instant.parse("2025-01-01T00:00:00Z").toEpochMilli();
+    final var t2 = Instant.parse("2025-01-02T00:00:00Z").toEpochMilli();
+    final var history =
+        new HistoryInfo("cluster-a", "tenant-b", UUID.randomUUID(), Instant.ofEpochMilli(t1));
+    final var meta =
+        syncedMetadata(
+            () -> Optional.of(history),
+            List.of(
+                new Checkpoint(CheckpointType.SCHEDULED_BACKUP, 1, t1, 100, 50, false),
+                new Checkpoint(CheckpointType.SCHEDULED_BACKUP, 2, t2, 500, 400, true)),
+            List.of(new BackupRange(1, 2)));
+
+    // when
+    final var result = RestorePointResolver.resolve(List.of(meta), null, null, Map.of());
+
+    // then
+    assertThat(result.globalCheckpointId()).isEqualTo(2);
+    assertThat(result.partitions().get(1).backupIds()).containsExactly(1L, 2L);
+    assertThat(meta.clusterId()).contains("cluster-a");
+    assertThat(meta.tenantId()).contains("tenant-b");
+  }
+
+  @Test
+  void shouldRejectSyncedBackupWithGapWhoseContinuityWasNotVerified() {
+    // given - the same positions synced without verified continuity and without a known history
+    final var t1 = Instant.parse("2025-01-01T00:00:00Z").toEpochMilli();
+    final var t2 = Instant.parse("2025-01-02T00:00:00Z").toEpochMilli();
+    final var meta =
+        syncedMetadata(
+            Optional::empty,
+            List.of(
+                new Checkpoint(CheckpointType.SCHEDULED_BACKUP, 1, t1, 100, 50, false),
+                new Checkpoint(CheckpointType.SCHEDULED_BACKUP, 2, t2, 500, 400, false)),
+            List.of(new BackupRange(1, 2)));
+
+    // when / then - the legacy boundary check still finds the gap
+    assertThat(meta.clusterId()).isEmpty();
+    assertThat(meta.tenantId()).isEmpty();
+    assertThatThrownBy(() -> RestorePointResolver.resolve(List.of(meta), null, null, Map.of()))
+        .isInstanceOf(IllegalStateException.class)
+        .satisfies(RestorePointResolverTest::isBackupsInconsistent)
+        .hasMessageContaining("Unexpected data gaps");
+  }
+
+  @Test
   void shouldThrowWhenBackupsHaveDataGap() {
     // given – two backup checkpoints with a gap: cp2.firstLogPosition (300) >
     // cp1.checkpointPosition
@@ -1262,6 +1319,18 @@ final class RestorePointResolverTest {
       final CheckpointType type,
       final OptionalLong firstLogPosition) {
     return new CheckpointEntry(id, position, timestamp, type, firstLogPosition);
+  }
+
+  /** Metadata of partition 1 as a broker syncs it to the backup store and a restore loads it. */
+  private static BackupMetadata syncedMetadata(
+      final HistorySupplier history,
+      final List<Checkpoint> checkpoints,
+      final List<BackupRange> ranges) {
+    final var syncer =
+        new BackupMetadataSyncer(
+            new TestRestorableBackupStore(), new SimpleMeterRegistry(), history);
+    syncer.store(1, checkpoints, ranges).join();
+    return syncer.load(1).join().orElseThrow();
   }
 
   private static BackupMetadata metadata(
