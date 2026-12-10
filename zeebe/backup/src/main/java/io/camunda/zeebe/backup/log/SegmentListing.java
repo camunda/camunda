@@ -12,6 +12,7 @@ import io.camunda.zeebe.backup.log.RetryingObjectReader.FooterOutcome;
 import io.camunda.zeebe.backup.segment.BackupSegmentFooter;
 import io.camunda.zeebe.backup.segment.BackupSegmentKey;
 import io.camunda.zeebe.backup.segment.BackupSegmentLevel;
+import io.camunda.zeebe.backup.segment.IndexRange;
 import io.camunda.zeebe.backup.segment.LogId;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -30,9 +31,10 @@ import org.slf4j.LoggerFactory;
  * object that can hold a given index, which selects the object to read for each next index.
  *
  * <p>Holds at most one listed page plus the footers of up to {@value
- * RetryingObjectReader#MAX_PARALLEL_FOOTER_FETCHES} objects ahead of the current object, so memory
- * does not grow with the length of the history. Keys that are not canonical segment keys of this
- * log and history are ignored. Selection does not depend on how keys are split into pages.
+ * RetryingObjectReader#MAX_PARALLEL_FOOTER_FETCHES} objects ahead of the current object, and, while
+ * examining the objects after a gap, one index range per further gap between them, so memory does
+ * not grow with the number of objects in the history. Keys that are not canonical segment keys of
+ * this log and history are ignored. Selection does not depend on how keys are split into pages.
  *
  * <p>When the footer of an object is needed, a listing that reads ahead also reads the footers of
  * the following listed objects ending by the index the caller selects up to in parallel, at most
@@ -122,7 +124,9 @@ final class SegmentListing implements AutoCloseable {
    * <p>An examined object that is too short for a footer, has a corrupt footer, or has a footer not
    * matching its key, or that {@code check} finds invalid, is logged and ignored, so only a lack of
    * valid objects fails the selection; {@link Selection.Missing} then tells why the first of them
-   * was ignored. A footer that cannot be read fails the selection.
+   * was ignored, and where the last run of indices through the index this listing selects up to
+   * starts that the other examined objects cover, so a caller looking for that run can skip every
+   * earlier gap at once. A footer that cannot be read fails the selection.
    */
   Selection select(final long index, final Function<Probed, CandidateCheck> check) {
     final var selection = selectListed(index, check);
@@ -154,6 +158,7 @@ final class SegmentListing implements AutoCloseable {
     firstInvalid = null;
     Probed selected = null;
     Probed nextAvailable = null;
+    final var laterRuns = new RunsThrough(untilIndex);
     for (Listed next; (next = peek()) != null; ) {
       final long lastIndex = next.key().lastIndex();
       if (lastIndex < index) {
@@ -190,15 +195,20 @@ final class SegmentListing implements AutoCloseable {
             && accepts(check, candidate)) {
           selected = candidate;
         }
-      } else if (selected == null
-          && (nextAvailable == null || first < nextAvailable.footer().indices().first())
-          && accepts(check, candidate)) {
-        nextAvailable = candidate;
+      } else if (selected == null) {
+        if (nextAvailable == null || first < nextAvailable.footer().indices().first()) {
+          if (accepts(check, candidate)) {
+            nextAvailable = candidate;
+            laterRuns.add(candidate.footer().indices());
+          }
+        } else {
+          laterRuns.add(candidate.footer().indices());
+        }
       }
     }
     return selected != null
         ? new Selection.Found(selected)
-        : new Selection.Missing(nextAvailable, firstInvalid);
+        : new Selection.Missing(nextAvailable, firstInvalid, laterRuns.lastRunFrom());
   }
 
   private boolean accepts(final Function<Probed, CandidateCheck> check, final Probed candidate) {
@@ -350,9 +360,48 @@ final class SegmentListing implements AutoCloseable {
     /**
      * No listed object covers the requested index; {@code nextAvailable} is the accepted later
      * object starting at the lowest index, if any, and {@code firstInvalid} tells why the first
-     * invalid object examined was ignored, if any.
+     * invalid object examined was ignored, if any. {@code lastRunFrom} is the first index of the
+     * run through the index the listing selects up to that the footers of the later objects not
+     * found invalid cover without a gap, or that index plus one if they do not cover it; objects
+     * not checked yet may still be found invalid when selecting from there.
      */
-    record Missing(@Nullable Probed nextAvailable, @Nullable BackupLogException firstInvalid)
+    record Missing(
+        @Nullable Probed nextAvailable, @Nullable BackupLogException firstInvalid, long lastRunFrom)
         implements Selection {}
+  }
+
+  /**
+   * Merges index ranges, added in order of their last index, into runs without a gap, to tell where
+   * the run through {@code untilIndex} starts. Holds one range per gap between the ranges added.
+   */
+  private static final class RunsThrough {
+
+    private final long untilIndex;
+    private final ArrayDeque<IndexRange> runs = new ArrayDeque<>();
+
+    private RunsThrough(final long untilIndex) {
+      this.untilIndex = untilIndex;
+    }
+
+    /** Adds {@code indices}, which ends at or after every range added before. */
+    void add(final IndexRange indices) {
+      if (indices.first() > untilIndex) {
+        return;
+      }
+      long first = indices.first();
+      long last = indices.last();
+      for (IndexRange latest; (latest = runs.peekLast()) != null && latest.last() >= first - 1; ) {
+        runs.pollLast();
+        first = Math.min(first, latest.first());
+        last = Math.max(last, latest.last());
+      }
+      runs.addLast(new IndexRange(first, last));
+    }
+
+    /** The first index of the run holding {@code untilIndex}, or {@code untilIndex + 1}. */
+    long lastRunFrom() {
+      final var latest = runs.peekLast();
+      return latest != null && latest.last() >= untilIndex ? latest.first() : untilIndex + 1;
+    }
   }
 }

@@ -11,6 +11,7 @@ import static io.camunda.zeebe.backup.log.TestBackupLog.LOG_ID;
 import static io.camunda.zeebe.backup.log.TestBackupLog.entries;
 import static io.camunda.zeebe.backup.log.TestBackupLog.put;
 import static io.camunda.zeebe.backup.segment.BackupSegmentLevel.BROKER;
+import static io.camunda.zeebe.backup.segment.BackupSegmentLevel.ROLLUP;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.zeebe.backup.api.InMemoryObjectStore;
@@ -46,5 +47,54 @@ final class SegmentListingTest {
     final var nextAvailable = ((Selection.Missing) selection).nextAvailable();
     assertThat(nextAvailable).isNotNull();
     assertThat(Objects.requireNonNull(nextAvailable).object().key()).isEqualTo(wider);
+  }
+
+  @Test
+  void shouldTellWhereLastRunStartsWhenLaterObjectCoversEarlierGaps() {
+    // given - entries 81 and 82 were never uploaded; objects ending first leave gaps at 85 and 89,
+    // which a rollup ending last covers
+    final var log = entries(81, 81, 30, 0);
+    put(store, HISTORY, log.subList(2, 4), BROKER);
+    put(store, HISTORY, log.subList(5, 8), BROKER);
+    put(store, HISTORY, log.subList(9, 12), BROKER);
+    put(store, HISTORY, log.subList(4, 30), ROLLUP);
+    final var reader = new RetryingObjectReader(store, Runnable::run, duration -> {});
+
+    // when
+    final Selection selection;
+    try (final var listing = new SegmentListing(reader, LOG_ID, HISTORY, 81, 110, 1_000, true)) {
+      selection = listing.select(81, candidate -> CandidateCheck.Accepted.INSTANCE);
+    }
+
+    // then
+    assertThat(selection).isInstanceOf(Selection.Missing.class);
+    assertThat(((Selection.Missing) selection).lastRunFrom()).isEqualTo(83);
+  }
+
+  @Test
+  void shouldTellWhereLastRunStartsWithoutObjectsFoundInvalid() {
+    // given - entries 81 and 82 were never uploaded, and only an invalid object starting before the
+    // next available one holds 83, 84, and 91 to 100
+    final var log = entries(81, 81, 30, 0);
+    put(store, HISTORY, log.subList(4, 10), BROKER);
+    final var invalid = put(store, HISTORY, log.subList(2, 20), BROKER);
+    put(store, HISTORY, log.subList(20, 30), BROKER);
+    final var reader = new RetryingObjectReader(store, Runnable::run, duration -> {});
+
+    // when
+    final Selection selection;
+    try (final var listing = new SegmentListing(reader, LOG_ID, HISTORY, 81, 110, 1_000, true)) {
+      selection =
+          listing.select(
+              81,
+              candidate ->
+                  candidate.object().key().equals(invalid)
+                      ? new CandidateCheck.Invalid(new BackupLogException("invalid"))
+                      : CandidateCheck.Accepted.INSTANCE);
+    }
+
+    // then
+    assertThat(selection).isInstanceOf(Selection.Missing.class);
+    assertThat(((Selection.Missing) selection).lastRunFrom()).isEqualTo(101);
   }
 }

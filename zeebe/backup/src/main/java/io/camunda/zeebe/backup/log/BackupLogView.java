@@ -307,7 +307,9 @@ public final class BackupLogView {
    * <p>The history is listed in windows ending right before the objects found so far, each as long
    * as the entries found so far, so finding {@code n} entries takes {@code O(log n)} listings, and
    * footers are only read for the window being walked. A gap is found by examining every object
-   * listed after it, like {@link #segmentsCovering} does.
+   * listed after it, like {@link #segmentsCovering} does; the walk then continues with one new
+   * listing from the start of the last run their footers cover, skipping every earlier gap in the
+   * window at once.
    *
    * @throws BackupLogException if the store keeps failing
    */
@@ -366,15 +368,14 @@ public final class BackupLogView {
             next = footer.indices().last() + 1;
           }
           case Selection.Missing missing -> {
-            // the listing examined every later object, so continue with a new one from the valid
-            // object starting first after the gap
-            final var after = missing.nextAvailable();
-            if (after == null) {
-              return List.of();
-            }
-            next = after.footer().indices().first();
+            // the listing examined every later object, so continue with a new one from where the
+            // last run their footers cover starts, past every earlier gap
+            next = missing.lastRunFrom();
             run.clear();
             listing.close();
+            if (next > end) {
+              return List.of();
+            }
             listing = coverageListing(logId, historyId, next, end);
           }
         }

@@ -1929,6 +1929,30 @@ final class BackupLogViewTest {
     }
 
     @Test
+    void shouldSkipEveryGapOfWindowWithOneMoreListing() {
+      // given - singleton objects at the even indices 2 to 512 leave 256 gaps before an object
+      // holding the entries 513 to 1024
+      String lastSingleton = "";
+      for (long index = 2; index <= 512; index += 2) {
+        lastSingleton = put(memory, H0, List.of(entry(index, index, 1, 0, 8)), BROKER);
+      }
+      final var last = put(memory, H0, entries(513, 513, 512, 0), BROKER);
+      final AtomicInteger footerReads = new AtomicInteger();
+      store.onFooterRead(footerReads::incrementAndGet);
+
+      // when
+      final var covering = view().segmentsCoveringBackTo(LOG_ID, H0, 1_024, 1);
+
+      // then - window [1024, 1024] is listed once, and window [1, 512] once to examine every object
+      // after its first gap and once more from the start of its last run, rather than once per gap
+      assertThat(covering)
+          .map(BackupLogView.UploadedSegment::key)
+          .containsExactly(lastSingleton, last);
+      assertThat(store.listCalls()).isEqualTo(3);
+      assertThat(footerReads).hasValueLessThanOrEqualTo(2 * 257);
+    }
+
+    @Test
     void shouldReturnNothingWhenNoObjectHoldsTheIndex() {
       // given
       put(memory, H0, entries(1, 1, 10, 0), BROKER);
