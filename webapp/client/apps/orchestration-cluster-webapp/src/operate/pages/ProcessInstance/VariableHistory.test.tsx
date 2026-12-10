@@ -31,12 +31,15 @@ import {createQueryVariablesByUserTaskResponse, createVariable} from '#/shared-t
 import {BPMN_XML} from '#/shared-test-modules/api-mocks/process-definition-xmls';
 import {clearSessionState, storeSessionState} from '#/shared/browser-storage/session-storage';
 import {ProcessInstancePageProvider} from './ProcessInstancePageProvider';
-import {ProcessInstanceVariables} from './ProcessInstanceVariables';
 import {processInstanceSearchSchema} from './processInstanceSearch';
 import {initialModificationState} from './modifications/modificationReducer';
 
 const PROCESS_INSTANCE_ID = '2251799813685280';
 const VARIABLE_KEY = '9001';
+
+storeSessionState('enabledFeatureFlags', ['variableHistory']);
+const {ProcessInstanceVariables} = await import('./ProcessInstanceVariables');
+clearSessionState('enabledFeatureFlags');
 
 const mockQueryVariableHistoryEndpoint = createEndpointMock({
 	endpoint: endpoints.queryVariableHistory.getUrl(),
@@ -189,10 +192,7 @@ function mockFilteredAndUnfilteredAscending(
 	);
 }
 
-function renderVariables({
-	search = '',
-	state = 'COMPLETED',
-}: {search?: string; state?: ProcessInstance['state']} = {}) {
+function renderVariables({search = '', state = 'COMPLETED'}: {search?: string; state?: ProcessInstance['state']} = {}) {
 	const searchParams = new URLSearchParams(search);
 	searchParams.set('enableVariableHistory', 'true');
 	const initialEntry = `/operate/processes/${PROCESS_INSTANCE_ID}/variables?${searchParams.toString()}`;
@@ -270,9 +270,7 @@ describe('<VariableHistory /> earlier changes not recorded', () => {
 		await expect.element(screen.getByText('Earlier changes not recorded')).not.toBeInTheDocument();
 	});
 
-	it('should keep the marker for a genuine oldest update in latest-first and oldest-first order', async ({
-		worker,
-	}) => {
+	it('should keep the marker for a genuine oldest update in latest-first and oldest-first order', async ({worker}) => {
 		const screen = await openHistory(worker, [updated, reviewed]);
 
 		await expect.element(screen.getByText('Earlier changes not recorded')).toBeVisible();
@@ -298,7 +296,9 @@ describe('<VariableHistory /> earlier changes not recorded', () => {
 			mockElement: (worker: SetupWorker) =>
 				worker.use(
 					mockGetElementInstanceEndpoint({
-						successResponse: HttpResponse.json(createElementInstance({elementId: 'task-1', elementInstanceKey: '3001'})),
+						successResponse: HttpResponse.json(
+							createElementInstance({elementId: 'task-1', elementInstanceKey: '3001'}),
+						),
 					}),
 				),
 		},
@@ -336,7 +336,9 @@ describe('<VariableHistory /> earlier changes not recorded', () => {
 			mockElement: (worker: SetupWorker) =>
 				worker.use(
 					mockGetElementInstanceEndpoint({
-						successResponse: HttpResponse.json(createElementInstance({elementId: 'task-1', elementInstanceKey: '3001'})),
+						successResponse: HttpResponse.json(
+							createElementInstance({elementId: 'task-1', elementInstanceKey: '3001'}),
+						),
 					}),
 				),
 		},
