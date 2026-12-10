@@ -1011,6 +1011,17 @@ public final class StreamingBackupCoordinator {
         }
         result.completeExceptionally(t);
         workerExited.complete(null);
+        return;
+      }
+      // cancel() may have run between publishing the task and queuing it, when removing it from
+      // the queue was still a no-op
+      final boolean cancelledBeforeQueued;
+      synchronized (lock) {
+        cancelledBeforeQueued = cancelled;
+      }
+      if (cancelledBeforeQueued
+          && workerExecutor instanceof final BoundedVirtualThreadExecutor bounded) {
+        bounded.remove(task);
       }
     }
 

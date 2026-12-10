@@ -78,6 +78,8 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.management.ManagementFactory;
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -1230,6 +1232,59 @@ final class StreamingBackupCoordinatorTest {
   }
 
   @Test
+  void shouldDropPreparationCancelledBeforeItsTaskIsQueued() throws Exception {
+    // given - the only worker slot is blocked, and the log flush completes on another thread
+    final var store = new InMemoryObjectStore();
+    final var executor = new BoundedVirtualThreadExecutor("test-cancel-before-queued-", 1);
+    final var blockerStarted = new CountDownLatch(1);
+    final var releaseBlocker = new CountDownLatch(1);
+    final var flush = new CompletableActorFuture<LogUploader.UploadResult>();
+    try {
+      executor.execute(
+          () -> {
+            blockerStarted.countDown();
+            awaitUninterruptibly(releaseBlocker);
+          });
+      assertThat(blockerStarted.await(5, TimeUnit.SECONDS)).isTrue();
+      final var coordinator =
+          new StreamingBackupCoordinator(
+              PARTITION_ID,
+              store,
+              new SnapshotArchive(store, InstantSource.fixed(T0)),
+              mock(PersistedSnapshotStore.class),
+              HISTORY,
+              new StubUploadProgress(UploadedPosition.of(HISTORY_ID.toString(), 25L, 20L, true)),
+              () -> 25L,
+              target -> flush,
+              null,
+              executor);
+      final var handle =
+          coordinator.startPrepare(
+              new BackupIdentifierImpl(0, PARTITION_ID, 1L), descriptor(-1L, 20L));
+      final var flushCompleter =
+          new Thread(() -> flush.complete(new LogUploader.UploadResult.UpToDate(25L)));
+
+      // when - the preparation is cancelled after publishing its worker task, while the flush
+      // callback waits to queue it
+      final Object queueLock = queueLockOf(executor);
+      synchronized (queueLock) {
+        flushCompleter.start();
+        awaitBlockedOn(flushCompleter, queueLock);
+        handle.cancel();
+      }
+      flushCompleter.join(TimeUnit.SECONDS.toMillis(5));
+
+      // then - the cancelled preparation is not retained by the executor
+      assertThat(flushCompleter.isAlive()).isFalse();
+      assertThat(handle.workerExited()).isDone();
+      assertThat(executor.queuedTaskCount()).isZero();
+    } finally {
+      releaseBlocker.countDown();
+      executor.close();
+    }
+  }
+
+  @Test
   void shouldReleaseReservationGrantedAfterCancellationBeforeWorkerExits() throws Exception {
     // given - the snapshot store has not granted the reservation when the backup is cancelled
     final var store = new InMemoryObjectStore();
@@ -1993,6 +2048,35 @@ final class StreamingBackupCoordinatorTest {
             })
         .join();
     return transientSnapshot.persist().join();
+  }
+
+  /**
+   * Returns the private monitor guarding the executor's queue: holding it lets a test pause a
+   * thread right before it queues a task, a window no public method exposes.
+   */
+  private static Object queueLockOf(final BoundedVirtualThreadExecutor executor)
+      throws ReflectiveOperationException {
+    final Field lock = BoundedVirtualThreadExecutor.class.getDeclaredField("lock");
+    lock.setAccessible(true);
+    return lock.get(executor);
+  }
+
+  private static void awaitBlockedOn(final Thread thread, final Object monitor) {
+    final var threads = ManagementFactory.getThreadMXBean();
+    final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    while (true) {
+      final var info = threads.getThreadInfo(thread.threadId());
+      if (info != null
+          && info.getThreadState() == Thread.State.BLOCKED
+          && info.getLockInfo() != null
+          && info.getLockInfo().getIdentityHashCode() == System.identityHashCode(monitor)) {
+        return;
+      }
+      if (System.nanoTime() - deadline > 0) {
+        throw new AssertionError("Expected " + thread + " to block on the executor's queue");
+      }
+      LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1));
+    }
   }
 
   private static void awaitUninterruptibly(final CountDownLatch latch) {
