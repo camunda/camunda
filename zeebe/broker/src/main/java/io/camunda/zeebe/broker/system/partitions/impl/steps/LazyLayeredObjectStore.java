@@ -10,7 +10,6 @@ package io.camunda.zeebe.broker.system.partitions.impl.steps;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.StoredObject;
 import io.camunda.zeebe.broker.backup.upload.ObjectStoreUnsupportedException;
-import io.camunda.zeebe.broker.system.partitions.impl.steps.LogUploadPartitionTransitionStep.LayeredObjectStore;
 import java.io.InputStream;
 import java.nio.file.Path;
 import java.util.Collection;
