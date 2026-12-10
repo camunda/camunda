@@ -43,7 +43,9 @@ import org.jspecify.annotations.Nullable;
  *       nothing was exported, so the log has to hold position 1. If the partition's log was
  *       uploaded past the range's last backup, the range continues up to the last of the markers
  *       right after that backup, before any later backup, that were taken with that backup's
- *       partition count and whose position the uploaded log covers.
+ *       partition count and whose position the uploaded log covers; in time, it then ends at the
+ *       later of that marker and its last backup, as a marker taken while the backup was uploaded
+ *       is stamped before the backup's confirmation.
  *   <li>A checkpoint of any such range of the first partition is a restore point if every partition
  *       has such a range that can restore it, has a backup at or before it, and records it at or
  *       after the partition's exported position; the partition then restores from the oldest of
@@ -301,7 +303,7 @@ final class RestorePointModel {
    * backup, or the last marker after it that the log uploaded past that backup covers, as long as
    * every marker up to it was taken with the backup's partition count.
    */
-  private record RangeLog(CheckpointEntry start, CheckpointEntry end) {
+  private record RangeLog(CheckpointEntry start, CheckpointEntry lastBackup, CheckpointEntry end) {
 
     static Optional<RangeLog> of(
         final BackupMetadata partition,
@@ -313,7 +315,7 @@ final class RestorePointModel {
         return Optional.empty();
       }
       if (uploadedLogTail == null || uploadedLogTail.rangeEndBackupId() != range.end()) {
-        return Optional.of(new RangeLog(start.get(), end.get()));
+        return Optional.of(new RangeLog(start.get(), end.get(), end.get()));
       }
       final var coveredMarkers =
           partition.checkpoints().stream()
@@ -329,14 +331,17 @@ final class RestorePointModel {
               .toList();
       return Optional.of(
           new RangeLog(
-              start.get(), coveredMarkers.isEmpty() ? end.get() : coveredMarkers.getLast()));
+              start.get(),
+              end.get(),
+              coveredMarkers.isEmpty() ? end.get() : coveredMarkers.getLast()));
     }
 
     boolean holds(final @Nullable Instant from, final @Nullable Long exportedPosition) {
       final var holdsFrom =
           from == null
               || (!start.checkpointTimestamp().isAfter(from)
-                  && !end.checkpointTimestamp().isBefore(from));
+                  && (!lastBackup.checkpointTimestamp().isBefore(from)
+                      || !end.checkpointTimestamp().isBefore(from)));
       if (exportedPosition == null) {
         return holdsFrom;
       }
