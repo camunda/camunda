@@ -25,10 +25,8 @@ import io.camunda.zeebe.metadata.store.api.StoreKey;
 import io.camunda.zeebe.metadata.store.api.Subscription;
 import io.camunda.zeebe.metadata.store.api.WatchListener;
 import io.camunda.zeebe.metadata.store.log.CommittedLog;
-import io.camunda.zeebe.metadata.store.log.LeaderWriter;
 import io.camunda.zeebe.metadata.store.log.MetaStoreStateMachine;
 import io.camunda.zeebe.metadata.store.log.RaftClusterMetadataStore;
-import io.camunda.zeebe.metadata.store.log.routing.WriteRequestReceiver;
 import io.camunda.zeebe.metadata.store.log.routing.WriteRequestSender;
 import io.camunda.zeebe.metadata.store.testkit.ClusterMetadataStoreContractTest;
 import io.camunda.zeebe.qa.util.cluster.TestCluster;
@@ -36,7 +34,6 @@ import io.camunda.zeebe.qa.util.cluster.TestStandaloneBroker;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
-import io.camunda.zeebe.util.VersionUtil;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -213,23 +210,10 @@ abstract class RaftMetaStoreContractIT extends ClusterMetadataStoreContractTest 
         .atMost(Duration.ofSeconds(30))
         .until(() -> machine.isReady(0));
 
-    final var writer =
-        new LeaderWriter(
-            machine,
-            server::getAppender,
-            server::getTerm,
-            VersionUtil.getVersion(),
-            System::currentTimeMillis,
-            Duration.ofSeconds(30));
-    scheduler.submitActor(writer).join();
-    closers.add(() -> writer.closeAsync().join());
-
+    // the broker runs the leader writer and the receiver of the writes; the test adds a replica
+    // and a sender of its own, so that a write can wait until this broker applied it
     final var communication =
         broker.bean(Broker.class).getBrokerContext().getClusterServices().getCommunicationService();
-    final var receiver =
-        WriteRequestReceiver.register(
-            communication, () -> systemPartition(broker).getRole() == Role.LEADER, writer);
-    closers.add(receiver);
     final var sender =
         new WriteRequestSender(
             communication,

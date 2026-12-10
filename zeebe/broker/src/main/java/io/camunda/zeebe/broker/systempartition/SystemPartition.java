@@ -265,6 +265,16 @@ public final class SystemPartition extends Actor implements HealthMonitorable, F
     return raftPartition;
   }
 
+  /** Adds a component that runs on the replica, such as the meta store, to its health. */
+  public void registerHealthComponent(final HealthMonitorable component) {
+    actor.run(() -> healthMonitor.registerComponent(component));
+  }
+
+  /** Removes a component that was added with {@link #registerHealthComponent}. */
+  public void removeHealthComponent(final HealthMonitorable component) {
+    actor.run(() -> healthMonitor.removeComponent(component));
+  }
+
   @Override
   protected void onActorStarted() {
     healthMonitor.startMonitoring();
