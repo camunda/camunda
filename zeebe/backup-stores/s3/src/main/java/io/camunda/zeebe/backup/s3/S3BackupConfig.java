@@ -39,7 +39,9 @@ import org.jspecify.annotations.Nullable;
  *     reads must see exact byte offsets.
  * @param basePath Prefix to use for all objects in this bucket. Leading and trailing '/' are
  *     removed, and a blank value means no prefix.
- * @param maxConcurrentConnections Maximum number of connections allowed in a connection pool.
+ * @param maxConcurrentConnections Maximum number of connections allowed in a connection pool. The
+ *     broker creates one store per physical tenant, so this limit is shared by all partitions of
+ *     the tenant.
  * @param connectionAcquisitionTimeout Timeout for acquiring an already-established connection from
  *     a connection pool to a remote service.
  * @param readTimeout Timeout for reading a response from an already-established connection. A

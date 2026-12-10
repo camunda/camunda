@@ -49,6 +49,7 @@ import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.testing.TestActorFuture;
 import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
+import io.camunda.zeebe.snapshots.SnapshotReservation;
 import io.camunda.zeebe.util.Either;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
@@ -64,6 +65,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -227,6 +229,71 @@ class BackupServiceImplTest {
         .failsWithin(Duration.ofMillis(100))
         .withThrowableOfType(ExecutionException.class)
         .withMessageContaining("Expected");
+    verifyInProgressBackupIsCleanedUpAfterFailure(inProgressBackup);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void shouldKeepSnapshotFilesReservedUntilSaveCompletesAfterClose(final boolean saveSucceeds) {
+    // given
+    final var filesReservation = mock(SnapshotReservation.class);
+    final var inProgressBackup =
+        new ControllableInProgressBackup().withSnapshotFilesReservation(filesReservation);
+    final var save = new CompletableFuture<Void>();
+    when(backupStore.save(any())).thenReturn(save);
+    backupService.takeBackup(inProgressBackup, concurrencyControl);
+
+    // when
+    backupService.close();
+
+    // then
+    assertThat(inProgressBackup.isClosed()).isTrue();
+    verify(filesReservation, never()).release();
+
+    // when
+    if (saveSucceeds) {
+      save.complete(null);
+    } else {
+      save.completeExceptionally(new RuntimeException("Expected"));
+    }
+
+    // then
+    verify(filesReservation).release();
+  }
+
+  @Test
+  void shouldReleaseSnapshotFilesReservationWhenSaveThrows() {
+    // given
+    final var filesReservation = mock(SnapshotReservation.class);
+    final var inProgressBackup =
+        new ControllableInProgressBackup().withSnapshotFilesReservation(filesReservation);
+    when(backupStore.save(any())).thenThrow(new IllegalStateException("Expected"));
+
+    // when
+    final var result = backupService.takeBackup(inProgressBackup, concurrencyControl);
+
+    // then
+    assertThat(result)
+        .failsWithin(Duration.ofMillis(100))
+        .withThrowableOfType(ExecutionException.class)
+        .withMessageContaining("Expected");
+    verify(filesReservation).release();
+  }
+
+  @Test
+  void shouldNotSaveBackupWhenSnapshotFilesCannotBeReserved() {
+    // given
+    final var inProgressBackup = new ControllableInProgressBackup().failOnReserveSnapshotFiles();
+
+    // when
+    final var result = backupService.takeBackup(inProgressBackup, concurrencyControl);
+
+    // then
+    assertThat(result)
+        .failsWithin(Duration.ofMillis(100))
+        .withThrowableOfType(ExecutionException.class)
+        .withMessageContaining("Expected");
+    verify(backupStore, never()).save(any());
     verifyInProgressBackupIsCleanedUpAfterFailure(inProgressBackup);
   }
 
@@ -960,6 +1027,8 @@ class BackupServiceImplTest {
     private ActorFuture<Void> reserveSnapshotFuture = TestActorFuture.completedFuture(null);
     private ActorFuture<Void> findSnapshotFilesFuture = TestActorFuture.completedFuture(null);
     private ActorFuture<Void> findSegmentFilesFuture = TestActorFuture.completedFuture(null);
+    private ActorFuture<Optional<SnapshotReservation>> reserveSnapshotFilesFuture =
+        TestActorFuture.completedFuture(Optional.empty());
     private boolean closed;
 
     ControllableInProgressBackup() {
@@ -1004,6 +1073,11 @@ class BackupServiceImplTest {
     }
 
     @Override
+    public ActorFuture<Optional<SnapshotReservation>> reserveSnapshotFiles() {
+      return reserveSnapshotFilesFuture;
+    }
+
+    @Override
     public void close() {
       closed = true;
     }
@@ -1024,6 +1098,17 @@ class BackupServiceImplTest {
 
     ControllableInProgressBackup failOnFindSnapshotFiles() {
       findSnapshotFilesFuture = failedFuture();
+      return this;
+    }
+
+    ControllableInProgressBackup withSnapshotFilesReservation(
+        final SnapshotReservation reservation) {
+      reserveSnapshotFilesFuture = TestActorFuture.completedFuture(Optional.of(reservation));
+      return this;
+    }
+
+    ControllableInProgressBackup failOnReserveSnapshotFiles() {
+      reserveSnapshotFilesFuture = failedFuture();
       return this;
     }
 
