@@ -65,6 +65,10 @@ public class GroupAdminService {
 
   public GroupDto createGroup(final GroupDto group) {
     validation.requireValidId(group.groupId(), "groupId");
+    if (groupRepository.get(group.groupId()).isPresent()) {
+      throw new OptimizeConflictException("Group '" + group.groupId() + "' already exists");
+    }
+    authorizationAdminService.deleteAllOf(AuthorizationOwnerType.GROUP, group.groupId());
     if (!groupRepository.insertIfAbsent(group)) {
       throw new OptimizeConflictException("Group '" + group.groupId() + "' already exists");
     }

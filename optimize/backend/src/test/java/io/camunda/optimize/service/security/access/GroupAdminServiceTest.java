@@ -60,6 +60,35 @@ class GroupAdminServiceTest {
   }
 
   @Test
+  void shouldNotInheritTheGrantsLeftBehindByADeletedGroupWithTheSameId() {
+    // given a grant that outlived its group, as a grant racing the group's deletion can
+    grantRootAdmin();
+    service.createGroup(new GroupDto("devs", "Devs", null));
+    authorizationService.grant(AuthorizationOwnerType.GROUP, "devs", "optimize-admin");
+    groups.delete("devs");
+
+    // when
+    service.createGroup(new GroupDto("devs", "Devs", null));
+
+    // then
+    assertThat(authorizations.getAll()).extracting("ownerId").containsOnly("root");
+  }
+
+  @Test
+  void shouldKeepTheGrantsOfAnExistingGroupWhenCreatingItAgain() {
+    // given
+    service.createGroup(new GroupDto("devs", "Devs", null));
+    authorizationService.grant(AuthorizationOwnerType.GROUP, "devs", "optimize");
+
+    // when
+    assertThatThrownBy(() -> service.createGroup(new GroupDto("devs", "Devs", null)))
+        .isInstanceOf(OptimizeConflictException.class);
+
+    // then
+    assertThat(authorizations.getAll()).extracting("ownerId").containsOnly("devs");
+  }
+
+  @Test
   void shouldDeleteAGroupWithItsMembersAuthorizationsAndRoleMemberships() {
     // given
     grantRootAdmin();
