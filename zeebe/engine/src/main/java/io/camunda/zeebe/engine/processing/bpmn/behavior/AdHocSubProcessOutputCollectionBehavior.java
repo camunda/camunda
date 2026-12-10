@@ -9,7 +9,6 @@ package io.camunda.zeebe.engine.processing.bpmn.behavior;
 
 import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContext;
 import io.camunda.zeebe.engine.processing.common.Failure;
-import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableAdHocSubProcess;
 import io.camunda.zeebe.msgpack.spec.MsgPackHelper;
 import io.camunda.zeebe.msgpack.spec.MsgPackReader;
 import io.camunda.zeebe.msgpack.spec.MsgPackType;
@@ -47,14 +46,12 @@ public class AdHocSubProcessOutputCollectionBehavior {
 
   /** Creates the output collection in the scope of the ad-hoc sub-process, as an empty list. */
   public void initializeOutputCollection(
-      final ExecutableAdHocSubProcess adHocSubProcess,
-      final BpmnElementContext adHocSubProcessContext,
-      final DirectBuffer variableName) {
+      final BpmnElementContext adHocSubProcessContext, final DirectBuffer variableName) {
     stateBehavior.setLocalVariable(
         adHocSubProcessContext,
         variableName,
         BufferUtil.wrapArray(MsgPackHelper.EMPTY_ARRAY),
-        outputCollectionSource(adHocSubProcess, adHocSubProcessContext, NO_ITEM_INDEX));
+        outputCollectionSource(adHocSubProcessContext, NO_ITEM_INDEX));
   }
 
   /**
@@ -62,13 +59,11 @@ public class AdHocSubProcessOutputCollectionBehavior {
    * has it, or else to the process instance.
    */
   public void propagateOutputCollection(
-      final ExecutableAdHocSubProcess adHocSubProcess,
-      final BpmnElementContext adHocSubProcessContext,
-      final DirectBuffer variableName) {
+      final BpmnElementContext adHocSubProcessContext, final DirectBuffer variableName) {
     stateBehavior.propagateVariable(
         adHocSubProcessContext,
         variableName,
-        outputCollectionSource(adHocSubProcess, adHocSubProcessContext, NO_ITEM_INDEX));
+        outputCollectionSource(adHocSubProcessContext, NO_ITEM_INDEX));
   }
 
   /**
@@ -77,7 +72,6 @@ public class AdHocSubProcessOutputCollectionBehavior {
    * you call this, because reading the collection reuses a shared buffer.
    */
   public Either<Failure, Void> appendToOutputCollection(
-      final ExecutableAdHocSubProcess adHocSubProcess,
       final BpmnElementContext adHocSubProcessContext,
       final DirectBuffer variableName,
       final DirectBuffer newValue) {
@@ -113,7 +107,7 @@ public class AdHocSubProcessOutputCollectionBehavior {
         adHocSubProcessContext,
         variableName,
         updatedOutputCollectionBuffer,
-        outputCollectionSource(adHocSubProcess, adHocSubProcessContext, currentSize));
+        outputCollectionSource(adHocSubProcessContext, currentSize));
 
     return Either.rightVoid();
   }
@@ -123,12 +117,10 @@ public class AdHocSubProcessOutputCollectionBehavior {
    * returned record is reused by the next call, so write the variable before you call again.
    */
   private VariableSourceRecord outputCollectionSource(
-      final ExecutableAdHocSubProcess adHocSubProcess,
-      final BpmnElementContext adHocSubProcessContext,
-      final int itemIndex) {
+      final BpmnElementContext adHocSubProcessContext, final int itemIndex) {
     return outputCollectionSource
         .setElementInstanceKey(adHocSubProcessContext.getElementInstanceKey())
-        .setElementId(adHocSubProcess.getId())
+        .setElementId(adHocSubProcessContext.getElementId())
         .setItemIndex(itemIndex);
   }
 }

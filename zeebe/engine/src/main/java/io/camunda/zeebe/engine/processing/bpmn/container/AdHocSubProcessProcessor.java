@@ -105,7 +105,7 @@ public class AdHocSubProcessProcessor
         .ifPresent(
             outputCollectionVariableName ->
                 adHocSubProcessOutputCollectionBehavior.initializeOutputCollection(
-                    element, context, outputCollectionVariableName));
+                    context, outputCollectionVariableName));
     return variableMappingBehavior.applyInputMappings(context, element);
   }
 
@@ -134,7 +134,7 @@ public class AdHocSubProcessProcessor
         .ifPresent(
             variableName ->
                 adHocSubProcessOutputCollectionBehavior.propagateOutputCollection(
-                    element, context, variableName));
+                    context, variableName));
 
     return variableMappingBehavior
         .applyOutputMappings(context, element)
@@ -328,10 +328,7 @@ public class AdHocSubProcessProcessor
         .flatMap(
             outputElementValue ->
                 adHocSubProcessOutputCollectionBehavior.appendToOutputCollection(
-                    adHocSubProcess,
-                    adHocSubProcessContext,
-                    outputCollectionVariableName,
-                    outputElementValue));
+                    adHocSubProcessContext, outputCollectionVariableName, outputElementValue));
   }
 
   private interface AdHocSubProcessBehavior {
