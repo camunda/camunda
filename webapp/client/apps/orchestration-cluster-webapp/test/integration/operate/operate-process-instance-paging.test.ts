@@ -45,6 +45,11 @@ test.beforeEach(({network}) => {
 });
 
 test.describe('Instance history paging', () => {
+	test.skip(
+		({enableOperateDesignSystem}) => !enableOperateDesignSystem,
+		'Paging relies on the DS history sentinel treeitem ("Loading more elements"), which the Carbon history does not render',
+	);
+
 	test('should keep the rows the user was looking at in view when paging forward and back', async ({
 		network,
 		operatePreviewProcessInstancePage,
