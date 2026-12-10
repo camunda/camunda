@@ -12,15 +12,18 @@ import io.camunda.zeebe.db.ZeebeDb;
 import io.camunda.zeebe.engine.state.batchoperation.DbBatchOperationState;
 import io.camunda.zeebe.engine.state.deployment.DbDeploymentState;
 import io.camunda.zeebe.engine.state.distribution.DbDistributionState;
+import io.camunda.zeebe.engine.state.hub.DbHubEventState;
 import io.camunda.zeebe.engine.state.immutable.BatchOperationState;
 import io.camunda.zeebe.engine.state.immutable.DeploymentState;
 import io.camunda.zeebe.engine.state.immutable.DistributionState;
+import io.camunda.zeebe.engine.state.immutable.HubEventState;
 import io.camunda.zeebe.engine.state.immutable.JobState;
 import io.camunda.zeebe.engine.state.immutable.MessageStartProcessInstanceAskState;
 import io.camunda.zeebe.engine.state.immutable.MessageStartProcessInstanceDedupState;
 import io.camunda.zeebe.engine.state.immutable.MessageState;
 import io.camunda.zeebe.engine.state.immutable.PendingMessageSubscriptionState;
 import io.camunda.zeebe.engine.state.immutable.PendingProcessMessageSubscriptionState;
+import io.camunda.zeebe.engine.state.immutable.PolicyUpdateState;
 import io.camunda.zeebe.engine.state.immutable.ProbeState;
 import io.camunda.zeebe.engine.state.immutable.ScheduledTaskState;
 import io.camunda.zeebe.engine.state.immutable.SecretReferenceState;
@@ -36,6 +39,7 @@ import io.camunda.zeebe.engine.state.message.DbMessageSubscriptionState;
 import io.camunda.zeebe.engine.state.message.DbProcessMessageSubscriptionState;
 import io.camunda.zeebe.engine.state.message.TransientPendingMessageStartProcessInstanceAskState;
 import io.camunda.zeebe.engine.state.message.TransientPendingSubscriptionState;
+import io.camunda.zeebe.engine.state.policy.DbPolicyUpdateState;
 import io.camunda.zeebe.engine.state.probe.DbProbeState;
 import io.camunda.zeebe.engine.state.routing.DbRoutingState;
 import io.camunda.zeebe.engine.state.secretreference.DbSecretReferenceState;
@@ -59,6 +63,8 @@ public final class ScheduledTaskDbState implements ScheduledTaskState {
   private final DbRoutingState routingState;
   private final SecretReferenceState secretReferenceState;
   private final ProbeState probeState;
+  private final HubEventState hubEventState;
+  private final PolicyUpdateState policyUpdateState;
 
   public ScheduledTaskDbState(
       final ZeebeDb<ZbColumnFamilies> zeebeDb,
@@ -88,6 +94,8 @@ public final class ScheduledTaskDbState implements ScheduledTaskState {
     routingState = new DbRoutingState(zeebeDb, transactionContext);
     secretReferenceState = new DbSecretReferenceState(zeebeDb, transactionContext);
     probeState = new DbProbeState(zeebeDb, transactionContext);
+    hubEventState = new DbHubEventState(partitionId, zeebeDb, transactionContext);
+    policyUpdateState = new DbPolicyUpdateState(zeebeDb, transactionContext);
   }
 
   @Override
@@ -158,5 +166,15 @@ public final class ScheduledTaskDbState implements ScheduledTaskState {
   @Override
   public DbRoutingState getRoutingState() {
     return routingState;
+  }
+
+  @Override
+  public HubEventState getHubEventState() {
+    return hubEventState;
+  }
+
+  @Override
+  public PolicyUpdateState getPolicyUpdateState() {
+    return policyUpdateState;
   }
 }
