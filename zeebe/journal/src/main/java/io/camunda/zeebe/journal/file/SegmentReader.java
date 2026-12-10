@@ -102,6 +102,7 @@ final class SegmentReader implements Iterator<JournalRecord> {
     // later one could cover a record that simply was not written yet when the walk passed it
     if (segment.isOpen() && getNextIndex() < index && getNextIndex() <= lastIndex) {
       throw new MissingRecord(
+          getNextIndex(),
           ("Expected to seek to the record at index %d, but the record at index %d of %s cannot be"
                   + " read; the journal is likely corrupted")
               .formatted(index, getNextIndex(), segment));
