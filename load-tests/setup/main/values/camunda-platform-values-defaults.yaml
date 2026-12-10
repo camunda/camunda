@@ -156,6 +156,19 @@ orchestration:
             - UPDATE_PROCESS_INSTANCE
             - READ_PROCESS_INSTANCE
             - READ_PROCESS_DEFINITION
+            # Definition suspend/resume load test (load-tester.definition-suspender.*): suspending
+            # or resuming a definition with its instances also takes SUSPEND_PROCESS_INSTANCE.
+            - SUSPEND_PROCESS_DEFINITION
+            - SUSPEND_PROCESS_INSTANCE
+        # Definition suspend/resume load test: the instances are suspended and resumed by a batch
+        # operation, which the client must be allowed to create and read.
+        - ownerType: CLIENT
+          ownerId: orchestration
+          resourceType: BATCH
+          resourceId: "*"
+          permissions:
+            - CREATE_BATCH_OPERATION_SUSPEND_PROCESS_INSTANCE
+            - READ
         # Grant the orchestration client permission to publish messages
         # (required by realistic benchmark workers: customer_notification,
         # dispute_process_request_proof_from_vendor)

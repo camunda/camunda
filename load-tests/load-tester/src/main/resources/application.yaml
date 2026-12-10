@@ -123,6 +123,31 @@ load-tester:
     message-name: ${LOAD_TESTER_WORKER_MESSAGE_NAME:messageName}
     correlation-key-variable-name: ${LOAD_TESTER_WORKER_CORRELATION_KEY_VARIABLE_NAME:correlationKey-var}
 
+  # Process definition suspend/resume load test (DefinitionSuspensionMeter, starter-only). Each
+  # cycle creates instance-count instances of a dedicated target process, waits until secondary
+  # storage shows them, suspends the definition, holds, resumes, settles, then idles cycle-gap.
+  # See load-tests/docs/definition-suspend-resume-load-test.md for the S1/S2 settings.
+  definition-suspender:
+    enabled: ${LOAD_TESTER_DEFINITION_SUSPENDER_ENABLED:false}
+    # false = baseline arm: the same cycle without suspending anything
+    suspend-enabled: ${LOAD_TESTER_DEFINITION_SUSPENDER_SUSPEND_ENABLED:true}
+    include-process-instances: ${LOAD_TESTER_DEFINITION_SUSPENDER_INCLUDE_PROCESS_INSTANCES:true}
+    instance-count: ${LOAD_TESTER_DEFINITION_SUSPENDER_INSTANCE_COUNT:100000}
+    fill-rate: ${LOAD_TESTER_DEFINITION_SUSPENDER_FILL_RATE:500}
+    fill-max-in-flight: ${LOAD_TESTER_DEFINITION_SUSPENDER_FILL_MAX_IN_FLIGHT:200}
+    # the suspend is planned for instance-count / fill-rate + fill-margin after the cycle starts
+    fill-margin: ${LOAD_TESTER_DEFINITION_SUSPENDER_FILL_MARGIN:2m}
+    visibility-timeout: ${LOAD_TESTER_DEFINITION_SUSPENDER_VISIBILITY_TIMEOUT:10m}
+    hold-duration: ${LOAD_TESTER_DEFINITION_SUSPENDER_HOLD_DURATION:10m}
+    # timers come due timer-offset after the planned suspend, spread over timer-spread: inside the
+    # hold for S2 (buffered timer triggers drained on resume), after the cycle for S1
+    timer-offset: ${LOAD_TESTER_DEFINITION_SUSPENDER_TIMER_OFFSET:20m}
+    timer-spread: ${LOAD_TESTER_DEFINITION_SUSPENDER_TIMER_SPREAD:5m}
+    settle: ${LOAD_TESTER_DEFINITION_SUSPENDER_SETTLE:5m}
+    cycle-gap: ${LOAD_TESTER_DEFINITION_SUSPENDER_CYCLE_GAP:15m}
+    batch-poll-interval: ${LOAD_TESTER_DEFINITION_SUSPENDER_BATCH_POLL_INTERVAL:1s}
+    batch-timeout: ${LOAD_TESTER_DEFINITION_SUSPENDER_BATCH_TIMEOUT:30m}
+
   # Optional Optimize report-evaluation meter (starter-only); requires api.jwtAuthForApiEnabled=true.
   optimize:
     report-evaluation-enabled: ${LOAD_TESTER_OPTIMIZE_ENABLED:false}
