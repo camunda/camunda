@@ -8,6 +8,8 @@
 package io.camunda.zeebe.backup.segment;
 
 import io.camunda.zeebe.log.format.MalformedLogEntryException;
+import io.camunda.zeebe.log.format.RaftEntry;
+import io.camunda.zeebe.log.format.RaftEntryReader;
 import java.util.Objects;
 
 /**
@@ -18,14 +20,16 @@ import java.util.Objects;
  * #verifyComplete()} once the body has been read to its end. Each entry must directly follow the
  * previous one starting at {@code footer.indices().first()}, hold valid Raft entry bytes whose
  * record positions are non-negative and strictly increasing, and carry an ASQN equal to its first
- * record position, or {@code -1} if it holds no records. Once complete, the verified indices,
- * positions, and latest record timestamp must equal the footer's exactly. Instances are single-use
- * and not thread-safe.
+ * record position, or {@code -1} if it holds no records. An application entry's own lowest and
+ * highest position must equal its first and last record position. Once complete, the verified
+ * indices, positions, and latest record timestamp must equal the footer's exactly. Instances are
+ * single-use and not thread-safe.
  */
 public final class BackupSegmentVerifier {
 
   private final BackupSegmentFooter footer;
   private final SegmentCoverage coverage = new SegmentCoverage();
+  private final RaftEntryReader raftEntryReader = new RaftEntryReader();
 
   public BackupSegmentVerifier(final BackupSegmentFooter footer) {
     this.footer = Objects.requireNonNull(footer, "footer");
@@ -43,11 +47,13 @@ public final class BackupSegmentVerifier {
     }
     try {
       coverage.validate(entry.index(), entry.data());
+      verifyApplicationBounds(entry);
     } catch (final IllegalArgumentException | MalformedLogEntryException e) {
       throw new BackupSegmentException.Corrupt(
           "Invalid entry at index %d: %s".formatted(entry.index(), e.getMessage()), e);
     } finally {
       coverage.reset();
+      raftEntryReader.reset();
     }
     if (entry.asqn() != coverage.pendingFirstPosition()) {
       throw new BackupSegmentException.Corrupt(
@@ -55,6 +61,24 @@ public final class BackupSegmentVerifier {
               .formatted(coverage.pendingFirstPosition(), entry.index(), entry.asqn()));
     }
     coverage.commit();
+  }
+
+  /**
+   * Requires an application entry's own lowest and highest position, which the journal and Raft
+   * rely on, to equal the first and last position of the records it carries.
+   */
+  private void verifyApplicationBounds(final BackupSegmentEntryView entry) {
+    if (raftEntryReader.read(entry.data()) instanceof final RaftEntry.Application application
+        && (application.lowestPosition() != coverage.pendingFirstPosition()
+            || application.highestPosition() != coverage.pendingLastPosition())) {
+      throw new IllegalArgumentException(
+          "Expected the application entry to declare its record positions [%d, %d], but it declares [%d, %d]"
+              .formatted(
+                  coverage.pendingFirstPosition(),
+                  coverage.pendingLastPosition(),
+                  application.lowestPosition(),
+                  application.highestPosition()));
+    }
   }
 
   /** The last record position verified so far, or {@code -1} if no verified entry held records. */

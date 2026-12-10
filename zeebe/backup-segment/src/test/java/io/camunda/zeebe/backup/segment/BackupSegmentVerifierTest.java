@@ -62,6 +62,30 @@ final class BackupSegmentVerifierTest {
   }
 
   @Test
+  void shouldRejectApplicationEntryDeclaringOtherLowestPosition() throws IOException {
+    // given
+    final var entry = TestJournals.entryDeclaringPositions(7, 40, 2, 39, 41);
+    final var verifier = new BackupSegmentVerifier(footerOf(List.of(entry)));
+
+    // when / then
+    assertThatThrownBy(() -> verifier.verify(entry))
+        .isInstanceOf(BackupSegmentException.Corrupt.class)
+        .hasMessageContaining("declare its record positions [40, 41], but it declares [39, 41]");
+  }
+
+  @Test
+  void shouldRejectApplicationEntryDeclaringOtherHighestPosition() throws IOException {
+    // given
+    final var entry = TestJournals.entryDeclaringPositions(7, 40, 2, 40, 42);
+    final var verifier = new BackupSegmentVerifier(footerOf(List.of(entry)));
+
+    // when / then
+    assertThatThrownBy(() -> verifier.verify(entry))
+        .isInstanceOf(BackupSegmentException.Corrupt.class)
+        .hasMessageContaining("declare its record positions [40, 41], but it declares [40, 42]");
+  }
+
+  @Test
   void shouldRejectRecordlessEntryWithAsqn() throws IOException {
     // given
     final var recordless = BackupSegmentEntry.create(7, 40, TestJournals.initialEntry());

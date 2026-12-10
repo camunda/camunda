@@ -98,6 +98,11 @@ final class SegmentCoverage {
     return pendingFirstPos;
   }
 
+  /** The last record position of the pending entry, or {@code -1} if it holds no records. */
+  long pendingLastPosition() {
+    return pendingHasRecords ? pendingLastPos : -1;
+  }
+
   /** Extends the committed bounds by the pending entry from the last successful validation. */
   void commit() {
     if (pendingIndex < 0) {
