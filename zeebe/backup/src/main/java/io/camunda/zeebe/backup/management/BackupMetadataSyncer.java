@@ -53,13 +53,14 @@ import org.slf4j.LoggerFactory;
  * never pay for serialization, and snapshots replaced before their write never are serialized.
  *
  * <p>Snapshots are ordered by revision, not by arrival: the actor keeps the newest snapshot it
- * received, and a snapshot older than that is never written, the newest one is written instead. At
- * most one write is in flight. A snapshot stored while a write is in flight or backing off replaces
- * the pending one, so intermediate states are coalesced. Each future returned by {@link #store}
- * settles with the first write that covers its snapshot: it completes when that write succeeds and
- * fails as soon as that write fails. A failed write keeps its snapshot pending, unless a newer one
- * replaced it, and retries with backoff until a write succeeds or the syncer is closed. New
- * snapshots wait for a running backoff instead of resetting it.
+ * received, and every write, including a retry, writes that newest one, even if it was only {@link
+ * #record recorded} after the write was queued. At most one write is in flight. A snapshot stored
+ * while a write is in flight or backing off replaces the pending one, so intermediate states are
+ * coalesced. Each future returned by {@link #store} settles with the first write that covers its
+ * snapshot: it completes when that write succeeds and fails as soon as that write fails. A failed
+ * write keeps its snapshot pending, unless a newer one replaced it, and retries with backoff until
+ * a write succeeds or the syncer is closed. New snapshots wait for a running backoff instead of
+ * resetting it.
  *
  * <pre>
  *          store            succeeded, nothing pending
@@ -231,7 +232,9 @@ public final class BackupMetadataSyncer implements AutoCloseable {
   }
 
   private void writeNext() {
-    final var payload = Objects.requireNonNull(pending);
+    final var queued = Objects.requireNonNull(pending);
+    // a snapshot recorded after the pending one was queued, such as during a backoff, is newer
+    final var payload = new Payload(Objects.requireNonNull(latest), queued.waiters());
     pending = null;
     final byte[] content;
     try {
