@@ -60,6 +60,8 @@ const routes = createRoutesFromElements(
       }}
     />
     <Route path={Paths.forbidden()} element={<ForbiddenPage />} />
+    <Route path="instances" caseSensitive element={null} />
+    <Route path="instances/:id" caseSensitive element={null} />
     <Route
       path={Paths.dashboard()}
       lazy={async () => {
