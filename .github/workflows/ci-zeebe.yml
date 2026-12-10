@@ -60,6 +60,42 @@ jobs:
             arch: arm64
     steps:
       - uses: camunda/infra-global-github-actions/start-build-monitor@95c6f97de08ce6befa8e1b222140676204d792fb # main
+      # Git for Windows 2.56.1.windows.2 no longer ships unzip (git-for-windows/git#6585, not planned).
+      # Without it, mvnw downloads the .tar.gz but checks it against the .zip distributionSha256Sum,
+      # and the build fails (apache/maven-wrapper#425, still open; its proposed fix only makes mvnw
+      # fail fast). Provide an unzip backed by Windows' bsdtar, which reads zip archives.
+      # Runs before setup-build, because setup-maven-cache already calls ./mvnw.
+      - name: Provide unzip for the Maven wrapper
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          if command -v unzip >/dev/null; then
+            echo "unzip found at $(command -v unzip), nothing to do"
+            exit 0
+          fi
+          shim_dir="$(cygpath -u "${RUNNER_TEMP}")/unzip-shim"
+          mkdir -p "${shim_dir}"
+          cat >"${shim_dir}/unzip" <<'EOF'
+          #!/bin/sh
+          # Supports only the call mvnw makes: unzip [-q] <archive> -d <dir>
+          set -eu
+          archive='' dest=.
+          while [ $# -gt 0 ]; do
+            case "$1" in
+              -q) ;;
+              -d) dest="$2"; shift ;;
+              -*) echo "unzip stand-in: unsupported option $1" >&2; exit 2 ;;
+              *) archive="$1" ;;
+            esac
+            shift
+          done
+          [ -n "${archive}" ] || { echo "unzip stand-in: missing archive" >&2; exit 2; }
+          mkdir -p "${dest}"
+          exec "$(cygpath -S)/tar.exe" -xf "$(cygpath -w "${archive}")" -C "$(cygpath -w "${dest}")"
+          EOF
+          chmod +x "${shim_dir}/unzip"
+          cygpath -w "${shim_dir}" >> "${GITHUB_PATH}"
+          echo "Installed unzip stand-in at ${shim_dir}"
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           persist-credentials: false
