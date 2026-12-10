@@ -129,10 +129,10 @@ final class LowRpoMarkerRestoreIT {
    */
   private History takeBackupAndMarkerAfterIt() {
     final var backupActuator = BackupActuator.of(broker);
-    final List<Long> createdUntilMarker = new ArrayList<>();
+    final List<String> createdUntilMarker = new ArrayList<>();
     final Instant from;
     final CheckpointEntry marker;
-    final List<Long> createdAfterMarker;
+    final List<String> createdAfterMarker;
     try (final var client = broker.newClientBuilder().build()) {
       deployProcess(client);
       createdUntilMarker.addAll(createInstances(client, PARTITION_COUNT));
@@ -164,12 +164,12 @@ final class LowRpoMarkerRestoreIT {
   /**
    * @param from a time after the backup, before the marker
    * @param marker the marker after the backup, as partition 1 took it
-   * @param createdUntilMarker the instances created before the marker
-   * @param createdAfterMarker the instances created after the marker
+   * @param createdUntilMarker the tags of the instances created before the marker
+   * @param createdAfterMarker the tags of the instances created after the marker
    */
   private record History(
       Instant from,
       CheckpointEntry marker,
-      List<Long> createdUntilMarker,
-      List<Long> createdAfterMarker) {}
+      List<String> createdUntilMarker,
+      List<String> createdAfterMarker) {}
 }
