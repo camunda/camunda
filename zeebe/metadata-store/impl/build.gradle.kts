@@ -6,6 +6,10 @@ plugins {
 
 dependencies {
   api(project(":zeebe-metadata-store-api"))
+  implementation(project(":zeebe-util"))
+  implementation(project(":zeebe-msgpack-core"))
+  implementation(project(":zeebe-msgpack-value"))
+  implementation(libs.org.agrona.agrona)
   implementation(libs.org.jspecify.jspecify)
   implementation(libs.org.slf4j.slf4j.api)
 
