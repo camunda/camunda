@@ -18,6 +18,7 @@ import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.intent.ConditionalSubscriptionIntent;
+import io.camunda.zeebe.protocol.record.intent.IncidentIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessMessageSubscriptionIntent;
 import io.camunda.zeebe.protocol.record.intent.TimerIntent;
@@ -25,6 +26,7 @@ import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceRecordValue;
 import io.camunda.zeebe.protocol.record.value.ProcessMessageSubscriptionRecordValue;
 import io.camunda.zeebe.protocol.record.value.TimerRecordValue;
+import io.camunda.zeebe.test.util.Strings;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
 import java.time.Duration;
@@ -721,5 +723,53 @@ public final class EventBasedGatewayTest {
 
     assertThat(List.of(triggeredConditionalCatchEventId, deletedConditionalCatchEventId))
         .containsExactlyInAnyOrder("conditional1", "conditional2");
+  }
+
+  @Test
+  public void shouldResolveEventBasedGatewayIncidentWhenTerminating() {
+    // given
+    final String processId = Strings.newRandomValidBpmnId();
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .eventBasedGateway("gateway")
+                .intermediateCatchEvent(
+                    "message",
+                    c ->
+                        c.message(
+                            m -> m.name("msg").zeebeCorrelationKeyExpression("nonexisting_key")))
+                .endEvent("message-end")
+                .moveToLastGateway()
+                .intermediateCatchEvent("timer", c -> c.timerWithDuration("PT1H"))
+                .endEvent("timer-end")
+                .done())
+        .deploy();
+    final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+    final var incident =
+        RecordingExporter.incidentRecords(IncidentIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .getFirst();
+    assertThat(incident.getValue().getElementId()).isEqualTo("gateway");
+
+    // when
+    ENGINE.processInstance().withInstanceKey(processInstanceKey).cancel();
+
+    // then
+    assertThat(
+            RecordingExporter.records()
+                .limitToProcessInstance(processInstanceKey)
+                .incidentRecords()
+                .withProcessInstanceKey(processInstanceKey))
+        .extracting(Record::getIntent)
+        .containsExactly(IncidentIntent.CREATED, IncidentIntent.RESOLVED);
+    assertThat(
+            RecordingExporter.processInstanceRecords()
+                .withProcessInstanceKey(processInstanceKey)
+                .limitToProcessInstanceTerminated()
+                .withElementType(BpmnElementType.EVENT_BASED_GATEWAY))
+        .extracting(r -> tuple(r.getValue().getElementId(), r.getIntent()))
+        .contains(tuple("gateway", ProcessInstanceIntent.ELEMENT_TERMINATED));
   }
 }

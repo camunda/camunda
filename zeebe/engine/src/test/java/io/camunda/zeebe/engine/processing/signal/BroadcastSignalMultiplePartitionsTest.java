@@ -23,6 +23,7 @@ import io.camunda.zeebe.protocol.record.intent.CommandDistributionIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.SignalIntent;
 import io.camunda.zeebe.protocol.record.intent.SignalSubscriptionIntent;
+import io.camunda.zeebe.protocol.record.intent.VariableIntent;
 import io.camunda.zeebe.protocol.record.value.AuthorizationOwnerType;
 import io.camunda.zeebe.protocol.record.value.AuthorizationResourceMatcher;
 import io.camunda.zeebe.protocol.record.value.AuthorizationResourceType;
@@ -339,6 +340,51 @@ public class BroadcastSignalMultiplePartitionsTest {
   }
 
   // --- helpers -------------------------------------------------------------------------------
+
+  @Test
+  public void shouldMergeSignalVariablesIntoCatchingInstancesOnEveryPartition() {
+    // given
+    final String processId = Strings.newRandomValidBpmnId();
+    final String signalName = newRandomSignal();
+    deployProcess(processId, "catch", signalName);
+    final List<Long> processInstanceKeys =
+        IntStream.rangeClosed(1, PARTITION_COUNT)
+            .mapToObj(
+                partition ->
+                    ENGINE
+                        .processInstance()
+                        .ofBpmnProcessId(processId)
+                        .onPartition(partition)
+                        .create(DEFAULT_USER.getUsername()))
+            .toList();
+    waitForSignalSubscriptions(signalName, PARTITION_COUNT);
+
+    // when
+    ENGINE
+        .signal()
+        .withSignalName(signalName)
+        .withVariable("signalPayload", "foo")
+        .broadcast(DEFAULT_USER.getUsername());
+
+    // then
+    for (final long processInstanceKey : processInstanceKeys) {
+      assertThat(
+              RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_COMPLETED)
+                  .withProcessInstanceKey(processInstanceKey)
+                  .withElementType(BpmnElementType.PROCESS)
+                  .exists())
+          .describedAs("instance %d completed", processInstanceKey)
+          .isTrue();
+      assertThat(
+              RecordingExporter.variableRecords(VariableIntent.CREATED)
+                  .withProcessInstanceKey(processInstanceKey)
+                  .withScopeKey(processInstanceKey)
+                  .withName("signalPayload")
+                  .exists())
+          .describedAs("instance %d received the signal variables", processInstanceKey)
+          .isTrue();
+    }
+  }
 
   private static String newRandomSignal() {
     return "sig_" + UUID.randomUUID();
