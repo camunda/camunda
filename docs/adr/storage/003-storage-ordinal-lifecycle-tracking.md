@@ -32,15 +32,16 @@ Elasticsearch and OpenSearch only.
 **D1. Each ordinal's lifecycle is one document in a dedicated index per physical tenant, with a
 timestamp for every transition.**
 The document is keyed by the ordinal and records its current state (`ACTIVE`, `FINISHED`,
-`DELETE_PENDING`, `DELETING`, `DELETED`). Every transition also sets a timestamp field named
-after the state it enters, for example `finishedAt`, `deletePendingAt`, `deletingAt` and
-`deletedAt`, so the document keeps the history of when each transition happened rather than only
-the latest one. A timestamp is written once, together with its transition, and never changed; a
-state that is skipped has none. Transitions driven by an engine record take that record's
-timestamp, so replay produces the same values; transitions the exporter makes itself, such as
-claiming an ordinal for deletion, take the exporter's clock. The index is a plain index under the
-tenant's prefix; it is never ordinal-suffixed and never archived. Physical tenants never share
-indices, so no tenant dimension is needed in the key.
+`DELETE_PENDING`, `DELETING`, `DELETED`). Every transition also sets a timestamp field named after
+the state it enters, for example `finishedAt`, `deletePendingAt`, `deletingAt` and `deletedAt`, so
+the document keeps the history of when each transition happened rather than only the latest one. A
+timestamp is written together with its transition and otherwise never changed; a state that is
+skipped has none. The one exception is `deletingAt`, which each new deletion attempt resets (D5);
+the document also counts those attempts in `deleteAttempts`. Transitions driven by an engine record
+take that record's timestamp, so replay produces the same values; transitions the exporter makes
+itself, such as claiming an ordinal for deletion, take the exporter's clock. The index is a plain
+index under the tenant's prefix; it is never ordinal-suffixed and never archived. Physical tenants
+never share indices, so no tenant dimension is needed in the key.
 
 **D2. The engine owns the lifecycle; the exporter only records it.**
 Two cluster-wide engine records drive it (names to be confirmed). "Ordinal finished" moves the
@@ -52,9 +53,10 @@ retention itself. That confirmation covers the engine's processing, not exportin
 left to D5.
 
 **D3. Only partition 1's exporter writes, using forward-only transitions under optimistic
-concurrency.**
+concurrency, except when a deletion fails.**
 Every write is a transition from one state to a later one, setting the new state and its timestamp
-together, conditioned on `if_seq_no` / `if_primary_term`. On conflict the writer re-reads; a
+together, conditioned on `if_seq_no` / `if_primary_term`. The only backward transition is a failed
+deletion moving `DELETING` back to `DELETE_PENDING` (D5). On conflict the writer re-reads; a
 transition that is already applied is a no-op, so replay never moves a timestamp. This keeps writes
 correct under replay and during leader-change overlap. The write completes before the triggering
 record's position is acknowledged, so a crash cannot lose it.
@@ -65,25 +67,31 @@ ordinal becomes eligible for deletion only on the "ordinal retention elapsed" re
 timing is deterministic under replay and independent of the exporter's clock.
 
 **D5. Deletion is a partition-1 background job guarded by the data itself.**
-The job claims a `DELETE_PENDING` ordinal by moving it to `DELETING`, then verifies that the
-ordinal's indices contain no unfinished root entity (one not yet completed, cancelled or failed)
-for any ordinal-controlled root type — process instances in list-view, batch operations, and any
-root type added later, each of which must declare this check. Because each partition exports its
-log in order, a root entity stored as finished implies its earlier records on that partition were
-stored in the same flush or before it, so the check also holds back deletion while an exporter
-lags. The exception is a flush that partly failed: bulk items succeed independently and the
-exporter writes entities in first-insertion order, so the finished root can be stored while an
-earlier record from the same flush is not. The exporter retries that flush in full and does not
-acknowledge its position until it succeeds, so the gap lasts only while the flush keeps failing.
-The job then drops the indices (not-found counts as success), records `DELETED` as a tombstone,
-and on each run drops any index of a `DELETED` ordinal that templates have recreated. Reserved
-ordinals (≤ 1000) are never deleted, and `snapshot_in_progress_exception` is retried on the next
-run.
+The job claims a `DELETE_PENDING` ordinal by moving it to `DELETING`, which sets `deletingAt` and
+increments `deleteAttempts`. It then verifies that the ordinal's indices contain no unfinished root
+entity (one not yet completed, cancelled or failed) for any ordinal-controlled root type — process
+instances in list-view, batch operations, and any root type added later, each of which must declare
+this check. Because each partition exports its log in order, a root entity stored as finished
+implies its earlier records on that partition were stored in the same flush or before it, so the
+check also holds back deletion while an exporter lags. The exception is a flush that partly failed:
+bulk items succeed independently and the exporter writes entities in first-insertion order, so the
+finished root can be stored while an earlier record from the same flush is not. The exporter retries
+that flush in full and does not acknowledge its position until it succeeds, so the gap lasts only
+while the flush keeps failing. The job then drops the indices (not-found counts as success), records
+`DELETED` as a tombstone, and on each run drops any index of a `DELETED` ordinal that templates have
+recreated. Reserved ordinals (≤ 1000) are never deleted.
+
+An attempt fails when the check finds an unfinished root entity, when dropping an index fails (for
+example with `snapshot_in_progress_exception`), or when an ordinal stays in `DELETING` past a
+timeout measured from `deletingAt`, because the job stopped part way. The job then moves the
+ordinal back to `DELETE_PENDING`, leaving `deletePendingAt` unchanged, and claims it again on a
+later run, backing off further as `deleteAttempts` grows. Each new claim resets `deletingAt`,
+which restarts the timeout for that attempt.
 
 **D6. The ordinal-state index is backed up at Prio1.**
 Snapshotting it before the data it controls means a restored ordinal state is never ahead of
 the restored data, so recovery is repeating idempotent work: re-exported finished records
-re-apply D3, and an interrupted deletion resumes under D5.
+re-apply D3, and an interrupted deletion times out and is retried under D5.
 
 ## Alternatives considered
 
@@ -119,7 +127,7 @@ re-apply D3, and an interrupted deletion resumes under D5.
 - Every new ordinal-controlled root type must register its unfinished-entity check with the
   deletion job.
 - Leaking is the failure mode: a lost or stuck transition delays deletion and never deletes
-  early.
+  early. A growing `deleteAttempts` shows an ordinal whose deletion keeps failing.
 
 ## Source
 
