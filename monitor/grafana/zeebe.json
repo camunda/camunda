@@ -45941,7 +45941,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "max(kube_pod_container_resource_limits_memory_bytes{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", container=~\".*(orchestration|zeebe|camunda).*\"})",
+                        "expr": "max(kube_pod_container_resource_limits{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", container=~\".*(orchestration|zeebe|camunda).*\", resource=\"memory\"}) or max(kube_pod_container_resource_limits_memory_bytes{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", container=~\".*(orchestration|zeebe|camunda).*\"})",
                         "format": "time_series",
                         "instant": false,
                         "interval": "",
