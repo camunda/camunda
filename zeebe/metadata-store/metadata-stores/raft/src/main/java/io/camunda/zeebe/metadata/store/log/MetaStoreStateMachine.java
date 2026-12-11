@@ -55,14 +55,14 @@ public final class MetaStoreStateMachine extends Actor {
   private final WatchRegistry watches;
   private final TreeMap<Long, List<CompletableActorFuture<Void>>> waiters = new TreeMap<>();
 
-  private final Set<CompletableActorFuture<Void>> pending = ConcurrentHashMap.newKeySet();
+  private final Set<CompletableActorFuture<?>> pending = ConcurrentHashMap.newKeySet();
   private volatile boolean closed;
   private volatile StoreState state = StoreState.empty();
   private volatile long appliedIndex;
   private volatile long lastSequence;
   private volatile long appliedTerm;
   private @Nullable RaftLogReader reader;
-  private @Nullable ViewStalledException stalled;
+  private volatile @Nullable ViewStalledException stalled;
 
   public MetaStoreStateMachine(final CommittedLog log) {
     this.log = log;
@@ -72,6 +72,16 @@ public final class MetaStoreStateMachine extends Actor {
   /** The state after the last applied entry; safe to read from any thread. */
   public StoreState state() {
     return state;
+  }
+
+  /** The reason the machine stopped applying the log, or null while it applies it. */
+  public @Nullable ViewStalledException stalled() {
+    return stalled;
+  }
+
+  /** Whether the machine closed, after which every call to it fails. */
+  public boolean isClosed() {
+    return closed;
   }
 
   /**
@@ -166,7 +176,7 @@ public final class MetaStoreStateMachine extends Actor {
    * Fails the request, if no one else has: the closing and a caller that sees the flag compete for
    * it, and a future must not be completed twice.
    */
-  private void failClosed(final CompletableActorFuture<Void> future) {
+  private void failClosed(final CompletableActorFuture<?> future) {
     if (pending.remove(future)) {
       future.completeExceptionally(closedException());
     }
