@@ -127,6 +127,16 @@ public abstract class Es7MigratedClusterIT {
     }
   }
 
+  /** Settings that see only the given variables, not those of the shell the test runs in. */
+  protected static MigratorSettings settings(final Map<String, Object> variables) {
+    final var environment = new StandardEnvironment();
+    environment
+        .getPropertySources()
+        .remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
+    environment.getPropertySources().addFirst(new MapPropertySource("test", variables));
+    return new MigratorSettings(environment);
+  }
+
   protected static String elasticsearchUrl() {
     return "http://" + elasticsearch.getHttpHostAddress();
   }

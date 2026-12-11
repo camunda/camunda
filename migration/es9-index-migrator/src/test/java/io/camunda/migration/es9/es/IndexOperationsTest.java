@@ -18,6 +18,7 @@ import co.elastic.clients.transport.rest5_client.low_level.ResponseException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
+import io.camunda.migration.es9.MigratorSettings;
 import io.camunda.zeebe.util.retry.RetryConfiguration;
 import java.io.IOException;
 import java.io.StringReader;
@@ -101,7 +102,7 @@ final class IndexOperationsTest {
     elasticsearch.answer("GET /_cluster/health/idx", 200, HEALTH.formatted("green", false));
 
     // when
-    operations(Duration.ofHours(1)).awaitGreen("idx");
+    operations().awaitGreen("idx");
 
     // then
     assertThat(elasticsearch.requests("GET /_cluster/health/idx")).isEqualTo(3);
@@ -113,7 +114,7 @@ final class IndexOperationsTest {
     elasticsearch.answer("GET /_cluster/health/idx", 200, HEALTH.formatted("yellow", true));
 
     // when / then
-    assertThatThrownBy(() -> operations(Duration.ZERO).awaitGreen("idx"))
+    assertThatThrownBy(() -> operations(new Retrier(), "1ns").awaitGreen("idx"))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("idx is not green");
   }
@@ -127,7 +128,7 @@ final class IndexOperationsTest {
     elasticsearch.answer("GET /_tasks/n:1", 200, TASK.formatted(true, ""));
 
     // when
-    operations(Duration.ofHours(1)).reindex("source", "tmp");
+    operations().reindex("source", "tmp");
 
     // then
     assertThat(elasticsearch.requests("GET /_tasks/n:1")).isEqualTo(3);
@@ -140,7 +141,7 @@ final class IndexOperationsTest {
     elasticsearch.answer("GET /_tasks/n:1", 500, error("illegal_state_exception"));
 
     // when / then
-    assertThatThrownBy(() -> operations(Duration.ofHours(1)).reindex("source", "tmp"))
+    assertThatThrownBy(() -> operations().reindex("source", "tmp"))
         .isInstanceOf(ResponseException.class);
   }
 
@@ -154,7 +155,7 @@ final class IndexOperationsTest {
     elasticsearch.answer("GET /_tasks/n:1", 200, failed);
 
     // when / then
-    assertThatThrownBy(() -> operations(Duration.ofHours(1)).reindex("source", "tmp"))
+    assertThatThrownBy(() -> operations().reindex("source", "tmp"))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("the reindex of source failed");
   }
@@ -167,7 +168,7 @@ final class IndexOperationsTest {
     elasticsearch.answer("GET /_tasks/n:1", 200, failed);
 
     // when / then
-    assertThatThrownBy(() -> operations(Duration.ofHours(1)).reindex("source", "tmp"))
+    assertThatThrownBy(() -> operations().reindex("source", "tmp"))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("the reindex of source failed");
   }
@@ -180,8 +181,7 @@ final class IndexOperationsTest {
         "GET /_tasks/n:1", 200, TASK.formatted(true, "\"response\":{\"failures\":[]},"));
 
     // when / then
-    assertThatCode(() -> operations(Duration.ofHours(1)).reindex("source", "tmp"))
-        .doesNotThrowAnyException();
+    assertThatCode(() -> operations().reindex("source", "tmp")).doesNotThrowAnyException();
   }
 
   @Test
@@ -191,7 +191,7 @@ final class IndexOperationsTest {
     elasticsearch.answer("PUT /idx/_settings", 200, "{\"acknowledged\":true}");
 
     // when
-    operations(Duration.ofHours(1), fastRetries()).putSetting("idx", "index.blocks.write", "true");
+    operations(fastRetries()).putSetting("idx", "index.blocks.write", "true");
 
     // then
     assertThat(elasticsearch.requests("PUT /idx/_settings")).isEqualTo(2);
@@ -204,7 +204,7 @@ final class IndexOperationsTest {
     elasticsearch.answer("POST /idx/_refresh", 200, REFRESH.formatted(2, 0));
 
     // when
-    operations(Duration.ofHours(1), fastRetries()).refresh("idx");
+    operations(fastRetries()).refresh("idx");
 
     // then
     assertThat(elasticsearch.requests("POST /idx/_refresh")).isEqualTo(2);
@@ -216,7 +216,7 @@ final class IndexOperationsTest {
     elasticsearch.answer("POST /idx/_refresh", 200, REFRESH.formatted(1, 1));
 
     // when / then
-    assertThatThrownBy(() -> operations(Duration.ofHours(1), fastRetries()).refresh("idx"))
+    assertThatThrownBy(() -> operations(fastRetries()).refresh("idx"))
         .isInstanceOf(IOException.class)
         .hasMessageContaining("the refresh of idx failed on 1 shards");
     assertThat(elasticsearch.requests("POST /idx/_refresh")).isGreaterThan(1);
@@ -228,7 +228,7 @@ final class IndexOperationsTest {
     elasticsearch.answer("POST /idx/_refresh", 200, REFRESH.formatted(2, 0));
 
     // when / then
-    assertThatCode(() -> operations(Duration.ofHours(1)).refresh("idx")).doesNotThrowAnyException();
+    assertThatCode(() -> operations().refresh("idx")).doesNotThrowAnyException();
   }
 
   private static Retrier fastRetries() {
@@ -239,11 +239,15 @@ final class IndexOperationsTest {
     return new Retrier(configuration);
   }
 
-  private IndexOperations operations(final Duration greenBudget) {
-    return operations(greenBudget, new Retrier());
+  private IndexOperations operations() {
+    return operations(new Retrier());
   }
 
-  private IndexOperations operations(final Duration greenBudget, final Retrier retrier) {
+  private IndexOperations operations(final Retrier retrier) {
+    return operations(retrier, "1h");
+  }
+
+  private IndexOperations operations(final Retrier retrier, final String greenTimeout) {
     final var environment = new StandardEnvironment();
     environment
         .getPropertySources()
@@ -254,10 +258,14 @@ final class IndexOperationsTest {
                     "camunda.data.secondary-storage.type",
                     "elasticsearch",
                     "camunda.data.secondary-storage.elasticsearch.url",
-                    elasticsearch.url())));
+                    elasticsearch.url(),
+                    MigratorSettings.WAIT_SLICE_VARIABLE,
+                    "1s",
+                    MigratorSettings.GREEN_TIMEOUT_VARIABLE,
+                    greenTimeout)));
     final var client = ElasticsearchClientFactory.create(environment);
     clients.add(client);
-    return new IndexOperations(client, retrier, "1s", greenBudget);
+    return new IndexOperations(client, retrier, new MigratorSettings(environment));
   }
 
   private static String error(final String type) {

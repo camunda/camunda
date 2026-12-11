@@ -24,12 +24,6 @@ public final class PreflightChecks {
   public static final String TMP_PREFIX = "es9-migration-tmp-";
   public static final int MAX_INDEX_NAME_BYTES = 255;
 
-  /**
-   * Shards that must be free below the limit: 20 for the copy of one index, and 50 for what is
-   * created meanwhile, such as the dated indices of the archiver.
-   */
-  public static final int DEFAULT_REQUIRED_FREE_SHARDS = 70;
-
   private PreflightChecks() {}
 
   /** Whether the server is older than 8.19, the first version that {@code migrate} supports. */

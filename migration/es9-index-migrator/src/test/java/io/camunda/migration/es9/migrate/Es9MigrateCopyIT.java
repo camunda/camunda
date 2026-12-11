@@ -22,6 +22,7 @@ import co.elastic.clients.transport.TransportOptions;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.migration.es9.Es7MigratedClusterIT;
+import io.camunda.migration.es9.MigratorSettings;
 import io.camunda.migration.es9.classify.PreflightChecks;
 import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.IndexDeleter;
@@ -30,7 +31,6 @@ import io.camunda.migration.es9.es.Retrier;
 import io.camunda.migration.es9.model.TmpCopy;
 import java.io.IOException;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -228,7 +228,10 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
     // a slice of one second, so that the wait that runs out does not take the 20 seconds of a run
     final var copier =
         new IndexCopier(
-            new IndexOperations(waitingClient, retrier, "1s", Duration.ofHours(1)),
+            new IndexOperations(
+                waitingClient,
+                retrier,
+                settings(Map.of(MigratorSettings.WAIT_SLICE_VARIABLE, "1s"))),
             new ClusterInspector(waitingClient, retrier),
             new IndexDeleter(waitingClient, retrier));
     final var copied = copier.copy(DATED);
@@ -335,8 +338,7 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
   private static IndexCopier copier(final ElasticsearchClient copyClient) {
     final var retrier = new Retrier();
     return new IndexCopier(
-        copyClient,
-        retrier,
+        new IndexOperations(copyClient, retrier, settings(Map.of())),
         new ClusterInspector(copyClient, retrier),
         new IndexDeleter(copyClient, retrier));
   }

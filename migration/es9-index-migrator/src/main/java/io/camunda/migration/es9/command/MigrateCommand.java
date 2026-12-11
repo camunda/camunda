@@ -7,10 +7,12 @@
  */
 package io.camunda.migration.es9.command;
 
+import io.camunda.migration.es9.MigratorSettings;
 import io.camunda.migration.es9.classify.IndexClassifier;
 import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.ElasticsearchClientFactory;
 import io.camunda.migration.es9.es.IndexDeleter;
+import io.camunda.migration.es9.es.IndexOperations;
 import io.camunda.migration.es9.es.Retrier;
 import io.camunda.migration.es9.migrate.IndexCopier;
 import io.camunda.migration.es9.migrate.MigrateExecutor;
@@ -39,7 +41,9 @@ public final class MigrateCommand implements Mode {
   @Override
   public ModeResult run() throws Exception {
     LOG.info("migrate --group={}", group.id());
-    try (final var client = ElasticsearchClientFactory.create(new StandardEnvironment())) {
+    final var environment = new StandardEnvironment();
+    final var settings = new MigratorSettings(environment);
+    try (final var client = ElasticsearchClientFactory.create(environment)) {
       final var retrier = new Retrier();
       final var inspector = new ClusterInspector(client, retrier);
       final var deleter = new IndexDeleter(client, retrier);
@@ -47,7 +51,7 @@ public final class MigrateCommand implements Mode {
               inspector,
               deleter,
               new IndexClassifier(),
-              new IndexCopier(client, retrier, inspector, deleter))
+              new IndexCopier(new IndexOperations(client, retrier, settings), inspector, deleter))
           .run(group);
     }
   }

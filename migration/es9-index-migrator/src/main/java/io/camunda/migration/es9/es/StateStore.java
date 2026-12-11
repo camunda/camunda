@@ -21,7 +21,6 @@ import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.core.env.Environment;
 
 /**
  * The one-document state index of the migrator: it holds the fencing token and the Job's persistent
@@ -44,7 +43,6 @@ public final class StateStore {
 
   public static final String INDEX = "es9-migration-state";
   public static final String DOC_ID = "state";
-  public static final String JOB_UID_VARIABLE = "ES9_MIGRATION_JOB_UID";
 
   private static final String INDEX_ACTIVE_TIMEOUT = "30s";
   private static final int MAX_ATTEMPTS = 5;
@@ -63,16 +61,6 @@ public final class StateStore {
   public StateStore(final ElasticsearchClient client, final Retrier retry) {
     this.client = client;
     this.retry = retry;
-  }
-
-  /** The Kubernetes Job UID; it is the same for the retry pods of one Job. */
-  public static String jobUid(final Environment environment) {
-    final var jobUid = environment.getRequiredProperty(JOB_UID_VARIABLE);
-    if (jobUid.isBlank()) {
-      // a shared blank UID would make every Job look like the same Job
-      throw new IllegalStateException(JOB_UID_VARIABLE + " must not be blank");
-    }
-    return jobUid;
   }
 
   public String token() {
