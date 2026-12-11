@@ -1435,6 +1435,10 @@ public final class SearchQueryResponseMapper {
         .followUpDate(formatDateOrNull(t.followUpDate()))
         .processDefinitionVersion(t.processDefinitionVersion())
         .formKey(keyToStringOrNull(t.formKey()))
+        // TODO: return the variables named in includeVariables once the search serves them
+        // (camunda/camunda#72353); until then the request field is ignored and Get user task
+        // never fills it
+        .variables(List.of())
         .build();
   }
 
