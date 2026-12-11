@@ -63,7 +63,7 @@ jobs:
           vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
       - name: "Read Java / Version Info"
         id: "pom-info"
-        uses: YunaBraska/java-info-action@7a178ff2b0222107efbaab0c457c2ff09a84a801 # 3.0.14
+        uses: YunaBraska/java-info-action@edd468c7de6a4899aba16783c6dea2c9ebf7d194 # 3.0.15
         with:
           work-dir: ./optimize
       - name: Start Elasticsearch - Old
@@ -152,7 +152,7 @@ jobs:
           vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
       - name: "Read Java / Version Info"
         id: "pom-info"
-        uses: YunaBraska/java-info-action@7a178ff2b0222107efbaab0c457c2ff09a84a801 # 3.0.14
+        uses: YunaBraska/java-info-action@edd468c7de6a4899aba16783c6dea2c9ebf7d194 # 3.0.15
         with:
           work-dir: ./optimize
       - name: Start OpenSearch - Old
@@ -247,7 +247,7 @@ jobs:
           vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
       - name: Read Java/version info
         id: "pom-info"
-        uses: YunaBraska/java-info-action@7a178ff2b0222107efbaab0c457c2ff09a84a801 # 3.0.14
+        uses: YunaBraska/java-info-action@edd468c7de6a4899aba16783c6dea2c9ebf7d194 # 3.0.15
       - name: Start Database
         uses: ./.github/actions/compose
         with:
