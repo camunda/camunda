@@ -15,6 +15,8 @@ import io.camunda.search.connect.configuration.SecurityConfiguration;
 import io.camunda.search.connect.jackson.JacksonConfiguration;
 import io.camunda.search.connect.os.json.SearchRequestJacksonJsonpMapperWrapper;
 import io.camunda.search.connect.plugin.PluginRepository;
+import io.camunda.search.connect.transport.Credentials;
+import io.camunda.search.connect.transport.ForwardingOpenSearchTransport;
 import io.camunda.search.connect.util.SecurityUtil;
 import io.camunda.zeebe.util.VisibleForTesting;
 import java.net.URI;
@@ -147,9 +149,16 @@ public final class OpensearchConnector {
   private OpenSearchTransport createTransport(final ConnectConfiguration configuration) {
     if (shouldCreateAWSBasedTransport()) {
       return createAWSBasedTransport(configuration);
-    } else {
-      return createDefaultTransport(configuration);
     }
+    final var credentials =
+        new Credentials(configuration.getUsername(), configuration.getPassword());
+    final var replaceable = configuration.replaceableTransports();
+    if (replaceable == null) {
+      return createDefaultTransport(configuration, credentials);
+    }
+    return new ForwardingOpenSearchTransport(
+        replaceable.leases(
+            credentials, replacement -> createDefaultTransport(configuration, replacement)));
   }
 
   private OpenSearchTransport createAWSBasedTransport(final ConnectConfiguration configuration) {
@@ -168,14 +177,18 @@ public final class OpensearchConnector {
     return httpHosts != null ? httpHosts.get() : getHttpHosts(configuration);
   }
 
-  private OpenSearchTransport createDefaultTransport(final ConnectConfiguration configuration) {
+  private OpenSearchTransport createDefaultTransport(
+      final ConnectConfiguration configuration, final Credentials credentials) {
     final var hosts = hosts(configuration);
     final var builder = ApacheHttpClient5TransportBuilder.builder(hosts);
 
     builder.setHttpClientConfigCallback(
         httpClientBuilder -> {
           configureHttpClient(
-              httpClientBuilder, configuration, pluginRepository.asRequestInterceptor());
+              httpClientBuilder,
+              configuration,
+              credentials,
+              pluginRepository.asRequestInterceptor());
           return httpClientBuilder;
         });
 
@@ -237,8 +250,20 @@ public final class OpensearchConnector {
       final HttpAsyncClientBuilder httpAsyncClientBuilder,
       final ConnectConfiguration osConfig,
       final HttpRequestInterceptor... interceptors) {
+    return configureHttpClient(
+        httpAsyncClientBuilder,
+        osConfig,
+        new Credentials(osConfig.getUsername(), osConfig.getPassword()),
+        interceptors);
+  }
+
+  private HttpAsyncClientBuilder configureHttpClient(
+      final HttpAsyncClientBuilder httpAsyncClientBuilder,
+      final ConnectConfiguration osConfig,
+      final Credentials credentials,
+      final HttpRequestInterceptor... interceptors) {
     httpAsyncClientBuilder.disableContentCompression();
-    setupAuthentication(httpAsyncClientBuilder, osConfig);
+    setupAuthentication(httpAsyncClientBuilder, credentials);
 
     for (final HttpRequestInterceptor interceptor : interceptors) {
       httpAsyncClientBuilder.addRequestInterceptorLast(interceptor);
@@ -277,9 +302,9 @@ public final class OpensearchConnector {
   }
 
   private HttpAsyncClientBuilder setupAuthentication(
-      final HttpAsyncClientBuilder builder, final ConnectConfiguration configuration) {
-    final var username = configuration.getUsername();
-    final var password = configuration.getPassword();
+      final HttpAsyncClientBuilder builder, final Credentials credentials) {
+    final var username = credentials.username();
+    final var password = credentials.password();
 
     if (username == null || password == null || username.isEmpty() || password.isEmpty()) {
       LOGGER.warn(
@@ -290,8 +315,7 @@ public final class OpensearchConnector {
     final var credentialsProvider = new BasicCredentialsProvider();
     credentialsProvider.setCredentials(
         SecurityUtil.ANY_AUTH_SCOPE,
-        new UsernamePasswordCredentials(
-            configuration.getUsername(), configuration.getPassword().toCharArray()));
+        new UsernamePasswordCredentials(username, password.toCharArray()));
 
     builder.setDefaultCredentialsProvider(credentialsProvider);
     return builder;

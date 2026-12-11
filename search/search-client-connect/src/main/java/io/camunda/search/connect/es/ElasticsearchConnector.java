@@ -10,6 +10,7 @@ package io.camunda.search.connect.es;
 import co.elastic.clients.elasticsearch.ElasticsearchAsyncClient;
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.json.jackson.JacksonJsonpMapper;
+import co.elastic.clients.transport.ElasticsearchTransport;
 import co.elastic.clients.transport.rest5_client.Rest5ClientTransport;
 import co.elastic.clients.transport.rest5_client.low_level.Rest5Client;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -19,6 +20,8 @@ import io.camunda.search.connect.configuration.ProxyConfiguration;
 import io.camunda.search.connect.configuration.SecurityConfiguration;
 import io.camunda.search.connect.jackson.JacksonConfiguration;
 import io.camunda.search.connect.plugin.PluginRepository;
+import io.camunda.search.connect.transport.Credentials;
+import io.camunda.search.connect.transport.ForwardingElasticsearchTransport;
 import io.camunda.search.connect.util.SecurityUtil;
 import io.camunda.zeebe.util.VisibleForTesting;
 import java.nio.charset.StandardCharsets;
@@ -122,43 +125,39 @@ public final class ElasticsearchConnector {
 
   public ElasticsearchClient createClient() {
     LOGGER.debug("Creating Elasticsearch Client ...");
-
-    // Load plugins
-    pluginRepository.load(configuration.getInterceptorPlugins());
-
-    // create rest client
-    final var restClient = createRestClient(configuration);
-
-    // Create the transport with a Jackson mapper
-    final var transport =
-        new Rest5ClientTransport(restClient, new JacksonJsonpMapper(objectMapper));
-
-    // And create the API client
-    return new ElasticsearchClient(transport);
+    return new ElasticsearchClient(createTransport());
   }
 
   public ElasticsearchAsyncClient createAsyncClient() {
     LOGGER.debug("Creating async Elasticsearch Client ...");
-
-    // Load plugins
-    pluginRepository.load(configuration.getInterceptorPlugins());
-
-    // create rest client
-    final var restClient = createRestClient(configuration);
-
-    // Create the transport with a Jackson mapper
-    final var transport =
-        new Rest5ClientTransport(restClient, new JacksonJsonpMapper(objectMapper));
-
-    // And create the API client
-    return new ElasticsearchAsyncClient(transport);
+    return new ElasticsearchAsyncClient(createTransport());
   }
 
   public ObjectMapper objectMapper() {
     return objectMapper;
   }
 
-  private Rest5Client createRestClient(final ConnectConfiguration configuration) {
+  private ElasticsearchTransport createTransport() {
+    // Load plugins
+    pluginRepository.load(configuration.getInterceptorPlugins());
+
+    final var credentials =
+        new Credentials(configuration.getUsername(), configuration.getPassword());
+    final var replaceable = configuration.replaceableTransports();
+    if (replaceable == null) {
+      return createTransport(credentials);
+    }
+    return new ForwardingElasticsearchTransport(
+        replaceable.leases(credentials, this::createTransport));
+  }
+
+  private ElasticsearchTransport createTransport(final Credentials credentials) {
+    final var restClient = createRestClient(configuration, credentials);
+    return new Rest5ClientTransport(restClient, new JacksonJsonpMapper(objectMapper));
+  }
+
+  private Rest5Client createRestClient(
+      final ConnectConfiguration configuration, final Credentials credentials) {
     final var httpHosts = getHttpHosts(configuration);
     final var restClientBuilder = Rest5Client.builder(httpHosts);
 
@@ -172,7 +171,7 @@ public final class ElasticsearchConnector {
     // lets anonymous users through for some requests never challenges them, so those requests
     // would run as anonymous. The Elasticsearch 8 client sent credentials with every request, so
     // do the same.
-    SecurityUtil.basicAuthorizationHeader(configuration.getUsername(), configuration.getPassword())
+    SecurityUtil.basicAuthorizationHeader(credentials.username(), credentials.password())
         .ifPresentOrElse(
             defaultHeaders::add,
             () -> {
