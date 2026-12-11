@@ -11,6 +11,7 @@ import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.UUID;
 
 /**
  * Additional information about the backup that might be required for restoring or querying the
@@ -64,4 +65,28 @@ public interface BackupDescriptor {
    * @return the type of the checkpoint that triggered the backup
    */
   CheckpointType checkpointType();
+
+  /**
+   * @return the log history id for streaming-layout backups, or empty for legacy backups that copy
+   *     segment files under {@code contents/}
+   */
+  default Optional<UUID> historyId() {
+    return Optional.empty();
+  }
+
+  /**
+   * @return the cluster id under which the streaming backup log and snapshots were uploaded, or
+   *     empty for legacy backups
+   */
+  default Optional<String> clusterId() {
+    return Optional.empty();
+  }
+
+  /**
+   * @return the physical tenant id under which the streaming backup log and snapshots were
+   *     uploaded, or empty for legacy backups
+   */
+  default Optional<String> tenantId() {
+    return Optional.empty();
+  }
 }
