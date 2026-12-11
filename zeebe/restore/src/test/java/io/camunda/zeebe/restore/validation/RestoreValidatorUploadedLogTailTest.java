@@ -181,6 +181,28 @@ final class RestoreValidatorUploadedLogTailTest {
   }
 
   @Test
+  void shouldReportALogUploadedAfterALegacyBackupWithoutAHistoryManifestAsInconsistent()
+      throws IOException {
+    // given - the log was uploaded past the backup's checkpoint, but its history manifest is gone
+    final var historyId = DeterministicHistorySupplier.historyId(CLUSTER_ID, TENANT_ID);
+    stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), legacyBackup());
+    uploadLog(1, historyId, MARKER_POSITION);
+    objectStore.delete(new LogId(CLUSTER_ID, TENANT_ID, 1).historyManifestKey(historyId));
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when
+    final var result = validator.validate(timeRangeRequest());
+
+    // then - the restore could not follow the log's lineage after wiping the partition
+    assertThat(result.isLeft()).isTrue();
+    assertThat(result.getLeft())
+        .isInstanceOfSatisfying(
+            RestoreFailure.class,
+            failure -> assertThat(failure.reason()).isEqualTo(Reason.BACKUPS_INCONSISTENT))
+        .hasStackTraceContaining("Cannot resolve the lineage of history " + historyId);
+  }
+
+  @Test
   void shouldRestoreToTheLegacyBackupWhenNoLogWasUploadedAfterIt() {
     // given
     stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), legacyBackup());

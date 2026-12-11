@@ -682,7 +682,9 @@ public final class RestoreValidator
    * the record after it also proves entries without records in between, such as a configuration
    * entry right after the checkpoint. An entry missing in between would only fail the restore while
    * streaming, after it wiped the partitions. An invalid object that no valid one replaces fails
-   * the validation instead of being taken for a gap, as it may hold the entries.
+   * the validation instead of being taken for a gap, as it may hold the entries. So does a tail
+   * whose history manifest is missing or corrupt, as the restore cannot follow its lineage; a
+   * partition that uploaded nothing past the checkpoint needs no manifest.
    */
   private Optional<UploadedLogTail> uploadedLogTail(
       final BackupStore store, final BackupLogView logView, final BackupMetadata metadata)
@@ -749,6 +751,9 @@ public final class RestoreValidator
           checkpointPosition);
       return Optional.empty();
     }
+    // the restore streams the tail along the history's lineage, so a missing or corrupt history
+    // manifest fails the validation rather than the restore after it wiped the partitions
+    logView.resolveLineage(logId, historyId, latestUploadedIndex);
     return Optional.of(
         new UploadedLogTail(rangeEndBackupId, latestUploadedPosition, backupPartitionCount));
   }
