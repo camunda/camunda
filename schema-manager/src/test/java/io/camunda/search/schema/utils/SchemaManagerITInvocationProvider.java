@@ -35,6 +35,7 @@ import org.opensearch.client.opensearch.OpenSearchClient;
 import org.opensearch.testcontainers.OpenSearchContainer;
 import org.testcontainers.containers.Network;
 import org.testcontainers.elasticsearch.ElasticsearchContainer;
+import org.testcontainers.lifecycle.Startables;
 
 public class SchemaManagerITInvocationProvider
     implements TestTemplateInvocationContextProvider,
@@ -98,8 +99,7 @@ public class SchemaManagerITInvocationProvider
 
   @Override
   public void beforeAll(final ExtensionContext context) {
-    elsContainer.start();
-    osContainer.start();
+    Startables.deepStart(elsContainer, osContainer).join();
 
     final var osConfig = getConfigWithConnectionDetails(DatabaseType.OPENSEARCH);
     final var osConnector = new OpensearchConnector(osConfig.connect());
