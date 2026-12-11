@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.Assume.assumeTrue;
 
 import io.camunda.secretstore.SecretStoreRegistry;
+import io.camunda.zeebe.engine.EngineConfiguration;
 import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.protocol.record.Record;
@@ -31,6 +32,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import org.junit.After;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
@@ -45,9 +47,8 @@ import org.junit.Test;
  * budget is used up. Only then may a secret resolution incident be raised: an incident on the first
  * throttled answer would turn every throttling burst into incidents.
  *
- * <p>The gaps between the engine's attempts are not asserted: its backoff is measured from when a
- * resolution started, so a throttled resolution that takes longer than the backoff is retried at
- * once (#72941).
+ * <p>Each throttled resolution takes longer than the engine's backoff, so this also covers the
+ * backoff being measured from when a resolution failed rather than when it started (#72941).
  *
  * <p>JUnit 4, as {@link EngineRule} is a JUnit 4 rule.
  */
@@ -62,6 +63,7 @@ public final class AzureKeyVaultThrottlingEngineIT {
 
   private static final int ENGINE_MAX_ATTEMPTS = 3;
   private static final Duration ENGINE_INITIAL_DELAY = Duration.ofMillis(200);
+  private static final long CLOCK_GRANULARITY_MILLIS = 5;
 
   /**
    * Reads of one resolution while Key Vault answers every one with {@code Retry-After: 1}: the
@@ -156,6 +158,22 @@ public final class AzureKeyVaultThrottlingEngineIT {
     final var reads = azure.signedInReadsOf(vaultHost, SECRET_NAME);
     assertThat(reads).hasSize(ENGINE_MAX_ATTEMPTS * READS_PER_RESOLUTION);
 
+    // and - each engine attempt read the vault only once the backoff had passed since the attempt
+    // before it failed, even though every attempt took longer than that backoff
+    final List<Long> readsAtMillis =
+        reads.stream().map(read -> read.getLoggedDate().getTime()).sorted().toList();
+    final List<Long> gapsBetweenAttemptsMillis =
+        IntStream.range(1, ENGINE_MAX_ATTEMPTS)
+            .mapToObj(
+                attempt ->
+                    readsAtMillis.get(attempt * READS_PER_RESOLUTION)
+                        - readsAtMillis.get(attempt * READS_PER_RESOLUTION - 1))
+            .toList();
+    assertThat(gapsBetweenAttemptsMillis)
+        .satisfiesExactly(
+            gap -> assertThat(gap).isGreaterThanOrEqualTo(backoffMillis(1)),
+            gap -> assertThat(gap).isGreaterThanOrEqualTo(backoffMillis(2)));
+
     // and - the reference failed once, as the store being unavailable rather than the secret
     // missing, and that is what raised the incident
     assertThat(RecordingExporter.getRecords())
@@ -167,6 +185,15 @@ public final class AzureKeyVaultThrottlingEngineIT {
                   .isEqualTo(ResolutionState.STORE_UNAVAILABLE);
               assertThat(failed.getPosition()).isLessThan(incident.getPosition());
             });
+  }
+
+  /** The engine's backoff after {@code attempt}, less the leeway of a clock in whole millis. */
+  private static long backoffMillis(final int attempt) {
+    return ENGINE_INITIAL_DELAY.toMillis()
+            * (long)
+                Math.pow(
+                    EngineConfiguration.DEFAULT_SECRET_RESOLUTION_RETRY_BACKOFF_FACTOR, attempt - 1)
+        - CLOCK_GRANULARITY_MILLIS;
   }
 
   private AzureKeyVaultSecretStore throttledStore() {

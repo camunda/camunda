@@ -1228,6 +1228,47 @@ final class SecretResolutionSchedulerTest {
   }
 
   @Test
+  void shouldNotShortenCooldownOfAStoreResolvedAfterASlowStoreInTheSameCycle() throws Exception {
+    // given — a slow store resolved first, taking longer than the backoff, then a store that fails
+    // at once; the cycle made progress, so the next one runs after only wakeDelay
+    final long callMillis = 2_000L;
+    final long backoffMillis =
+        EngineConfiguration.DEFAULT_SECRET_RESOLUTION_RETRY_INITIAL_DELAY.toMillis();
+    final var nowMs = new AtomicLong(0);
+    when(clock.millis()).thenAnswer(inv -> nowMs.get());
+    final var slowStore = mock(SecretStore.class);
+    final var failingStore = mock(SecretStore.class);
+    when(slowStore.resolve(Set.of("ref-slow")))
+        .thenAnswer(
+            inv -> {
+              nowMs.addAndGet(callMillis);
+              return Map.of("ref-slow", new SecretResolutionResult.Resolved("value"));
+            });
+    when(failingStore.resolve(any())).thenThrow(new SecretStoreUnavailableException("down"));
+    final var localScheduler =
+        new SecretResolutionScheduler(
+            () -> scheduledTaskState,
+            new SecretStoreRegistry(Map.of("slow", slowStore, "failing", failingStore), Map.of()),
+            new EngineConfiguration(),
+            metrics);
+    localScheduler.onRecovered(context);
+    final var refsByStore = new LinkedHashMap<String, String>();
+    refsByStore.put("slow", "ref-slow");
+    refsByStore.put("failing", "ref-failing");
+    stubPending(refsByStore);
+    localScheduler.resolveSecrets(resultBuilder);
+
+    // when — the next cycle runs after the backoff measured from the cycle start, but before the
+    // one measured from when the failing store failed
+    nowMs.set(callMillis + backoffMillis - 1);
+    stubPending("failing", "ref-failing");
+    localScheduler.resolveSecrets(resultBuilder);
+
+    // then — the failing store is still cooling down and is not read again
+    verify(failingStore, times(1)).resolve(any());
+  }
+
+  @Test
   void shouldCountResolvedOutcomeOncePerSecretReference() throws Exception {
     // given
     stubPending(STORE_ID, "ref-1", "ref-2");
