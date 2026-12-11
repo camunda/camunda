@@ -48,6 +48,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -496,10 +497,16 @@ public class UserTaskQueryControllerTest extends RestControllerTest {
   }
 
   @Test
-  void shouldReturnEmptyVariablesWhenIncludeVariablesIsSet() {
+  void shouldSearchUserTasksWithIncludeVariables() {
     // given
-    // TODO: serve the named variables and replace this test (camunda/camunda#72353)
-    when(userTaskServices.search(any(UserTaskQuery.class), any())).thenReturn(SEARCH_QUERY_RESULT);
+    final var variable =
+        new VariableEntity(5L, "orderNumber", "\"A-1", null, true, 3L, 1L, 37L, "b", "t");
+    final var result =
+        new Builder<UserTaskEntity>()
+            .total(1L)
+            .items(List.of(SEARCH_QUERY_RESULT.items().getFirst().withVariables(List.of(variable))))
+            .build();
+    when(userTaskServices.search(any(UserTaskQuery.class), any())).thenReturn(result);
     final var request =
         """
         {
@@ -517,7 +524,183 @@ public class UserTaskQueryControllerTest extends RestControllerTest {
         .expectStatus()
         .isOk()
         .expectBody()
-        .json(EXPECTED_SEARCH_RESPONSE, JsonCompareMode.STRICT);
+        .json(
+            """
+            {
+              "items": [
+                {
+                  "userTaskKey": "0",
+                  "variables": [
+                    {
+                      "variableKey": "5",
+                      "name": "orderNumber",
+                      "value": "\\"A-1",
+                      "isTruncated": true,
+                      "scopeKey": "3",
+                      "processInstanceKey": "1",
+                      "rootProcessInstanceKey": "37",
+                      "tenantId": "t"
+                    }
+                  ]
+                }
+              ]
+            }""",
+            JsonCompareMode.LENIENT);
+
+    verify(userTaskServices)
+        .search(
+            eq(
+                new UserTaskQuery.Builder()
+                    .includeVariables(List.of("orderNumber", "customerName"))
+                    .build()),
+            any());
+  }
+
+  @Test
+  void shouldAcceptIncludeVariablesAtTheLimits() {
+    // given
+    when(userTaskServices.search(any(UserTaskQuery.class), any())).thenReturn(SEARCH_QUERY_RESULT);
+    final var request =
+        """
+        {
+          "includeVariables": ["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10"],
+          "page": { "limit": 100 }
+        }
+        """;
+
+    // when / then
+    webClient
+        .post()
+        .uri(USER_TASKS_SEARCH_URL)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isOk();
+  }
+
+  @Test
+  void shouldRejectMoreThanTenIncludeVariables() {
+    // given
+    final var request =
+        """
+        {
+          "includeVariables": ["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11"]
+        }
+        """;
+
+    // when / then
+    webClient
+        .post()
+        .uri(USER_TASKS_SEARCH_URL)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .json(
+            """
+            {
+              "type": "about:blank",
+              "title": "INVALID_ARGUMENT",
+              "status": 400,
+              "detail": "includeVariables names 11 variables, but at most 10 are allowed.",
+              "instance": "%s"
+            }"""
+                .formatted(USER_TASKS_SEARCH_URL),
+            JsonCompareMode.STRICT);
+
+    verify(userTaskServices, never()).search(any(UserTaskQuery.class), any());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{ \"limit\": 101 }",
+        "{ \"from\": 0, \"limit\": 101 }",
+        "{ \"after\": \"cursor\", \"limit\": 101 }",
+        "{ \"before\": \"cursor\", \"limit\": 101 }"
+      })
+  void shouldRejectPageLimitAbove100WithIncludeVariables(final String page) {
+    // given
+    final var request =
+        """
+        {
+          "includeVariables": ["orderNumber"],
+          "page": %s
+        }
+        """
+            .formatted(page);
+
+    // when / then
+    webClient
+        .post()
+        .uri(USER_TASKS_SEARCH_URL)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.detail")
+        .isEqualTo("page.limit is 101, but at most 100 are allowed when includeVariables is set.");
+
+    verify(userTaskServices, never()).search(any(UserTaskQuery.class), any());
+  }
+
+  @Test
+  void shouldReportBothIncludeVariablesViolationsTogether() {
+    // given
+    final var request =
+        """
+        {
+          "includeVariables": ["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11"],
+          "page": { "limit": 150 }
+        }
+        """;
+
+    // when / then
+    webClient
+        .post()
+        .uri(USER_TASKS_SEARCH_URL)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.detail")
+        .isEqualTo(
+            "includeVariables names 11 variables, but at most 10 are allowed. "
+                + "page.limit is 150, but at most 100 are allowed when includeVariables is set.");
+
+    verify(userTaskServices, never()).search(any(UserTaskQuery.class), any());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "\"includeVariables\": [],"})
+  void shouldNotLimitPageWithoutIncludeVariables(final String includeVariables) {
+    // given
+    when(userTaskServices.search(any(UserTaskQuery.class), any())).thenReturn(SEARCH_QUERY_RESULT);
+    final var request =
+        """
+        {
+          %s
+          "page": { "limit": 200 }
+        }
+        """
+            .formatted(includeVariables);
+
+    // when / then
+    webClient
+        .post()
+        .uri(USER_TASKS_SEARCH_URL)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isOk();
   }
 
   @Test
