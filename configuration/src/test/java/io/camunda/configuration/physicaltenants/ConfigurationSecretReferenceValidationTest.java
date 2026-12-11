@@ -63,6 +63,42 @@ final class ConfigurationSecretReferenceValidationTest {
   }
 
   @Test
+  void shouldAcceptAReferenceInTheCredentialsOfAnExporterThatComesWithCamunda() {
+    // given
+    final var properties =
+        Map.<String, Object>of(
+            STORE,
+            "/etc/secrets",
+            "camunda.data.exporters.optimize.class-name",
+            "io.camunda.zeebe.exporter.ElasticsearchExporter",
+            "camunda.data.exporters.optimize.args.authentication.username",
+            "secret:optimize-username",
+            "camunda.data.exporters.optimize.args.authentication.password",
+            "secret:optimize-password");
+
+    // when / then
+    assertThatCode(() -> resolve(properties)).doesNotThrowAnyException();
+  }
+
+  @Test
+  void shouldRejectAReferenceInAnotherArgumentOfAnExporterThatComesWithCamunda() {
+    // given
+    final var properties =
+        Map.<String, Object>of(
+            STORE,
+            "/etc/secrets",
+            "camunda.data.exporters.optimize.class-name",
+            "io.camunda.zeebe.exporter.ElasticsearchExporter",
+            "camunda.data.exporters.optimize.args.url",
+            "secret:optimize-url");
+
+    // when / then
+    assertThatThrownBy(() -> resolve(properties))
+        .isInstanceOf(UnifiedConfigurationException.class)
+        .hasMessageContaining("data.exporters.optimize.args.url doesn't accept");
+  }
+
+  @Test
   void shouldRejectAReferenceInAnExporterArgument() {
     // given
     final var properties =

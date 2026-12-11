@@ -12,9 +12,11 @@ import io.camunda.configuration.ConfigurationSecretReference;
 import io.camunda.configuration.ConfigurationValues;
 import io.camunda.configuration.SecretReferenceProperties;
 import io.camunda.configuration.UnifiedConfigurationException;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Rejects a secret reference that is malformed, is in a property that doesn't accept one, or
@@ -42,7 +44,7 @@ final class ConfigurationSecretReferenceValidation {
           }
           if (ConfigurationSecretReference.parse(value).isEmpty()) {
             problems.add(property + " holds a malformed reference");
-          } else if (field == null || !SecretReferenceProperties.acceptsReference(field)) {
+          } else if (!acceptsReference(camunda, property, field)) {
             problems.add(property + " doesn't accept a reference");
           } else if (!hasStore) {
             problems.add(
@@ -58,5 +60,11 @@ final class ConfigurationSecretReferenceValidation {
                   String.join("; ", problems),
                   ConfigurationSecretReference.PREFIX));
     }
+  }
+
+  private static boolean acceptsReference(
+      final Camunda camunda, final String property, final @Nullable Field field) {
+    return field != null && SecretReferenceProperties.acceptsReference(field)
+        || SecretReferenceProperties.acceptsReference(camunda, property);
   }
 }

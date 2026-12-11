@@ -22,7 +22,7 @@ import org.apache.hc.core5.http.HttpRequestInterceptor;
  * Creates the exporter's Elasticsearch client with the shared {@link ElasticsearchConnector}, from
  * the exporter's own configuration.
  */
-final class ElasticsearchClientFactory {
+public final class ElasticsearchClientFactory {
 
   private ElasticsearchClientFactory() {}
 
@@ -31,7 +31,7 @@ final class ElasticsearchClientFactory {
    * parsed as a comma separated list of "host:port" formatted strings. Authentication is supported
    * only as basic auth; if there is no authentication present, then nothing is configured for it.
    */
-  static ElasticsearchClient of(
+  public static ElasticsearchClient of(
       final ElasticsearchExporterConfiguration config,
       final HttpRequestInterceptor... interceptors) {
     return of(config, new ObjectMapper(), interceptors);

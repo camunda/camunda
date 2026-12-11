@@ -56,8 +56,8 @@ final class LiteralCredentialValidation {
           ConfigurationValues.walk(
               own,
               (property, field, value) -> {
-                if (field != null
-                    && SecretReferenceProperties.isCredential(field)
+                if ((field != null && SecretReferenceProperties.isCredential(field)
+                        || SecretReferenceProperties.isCredential(camunda, property))
                     && PhysicalTenantResolver.isReadFromTenant(physicalTenantId, property)
                     && !value.isBlank()
                     && !ConfigurationSecretReference.isReference(value)) {

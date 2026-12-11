@@ -75,7 +75,7 @@ public final class SearchTransports implements AutoCloseable {
               tenantId,
               new TenantTransports(
                   database.databaseName(),
-                  new SearchConnectionCheck(
+                  SearchConnectionCheck.readingSchemaVersion(
                       connect.getTypeEnum().isElasticSearch(),
                       connect.getIndexPrefix(),
                       database.isHealthCheckEnabled()),

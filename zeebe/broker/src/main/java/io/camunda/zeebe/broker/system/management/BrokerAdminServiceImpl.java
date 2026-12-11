@@ -86,6 +86,17 @@ public final class BrokerAdminServiceImpl extends Actor implements BrokerAdminSe
   }
 
   @Override
+  public CompletableFuture<Void> restartExporter(
+      final String exporterId, final Map<String, Object> args) {
+    final var currentPartitionManager = partitionManager.get();
+    if (currentPartitionManager == null) {
+      return CompletableFuture.failedFuture(
+          new IllegalStateException("The partitions haven't started yet"));
+    }
+    return currentPartitionManager.restartExporter(exporterId, args).toCompletableFuture();
+  }
+
+  @Override
   public Map<Integer, PartitionStatus> getPartitionStatus() {
     final CompletableFuture<Map<Integer, PartitionStatus>> future = new CompletableFuture<>();
     final Map<Integer, PartitionStatus> partitionStatuses = new ConcurrentHashMap<>();
