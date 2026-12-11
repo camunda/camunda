@@ -191,6 +191,7 @@ public class PartitionRestoreService {
               restoreTarget,
               restoredJournal);
           if (untilPosition > checkpointPosition) {
+            requireEndsAtCheckpoint(restoredJournal, backup);
             // only the last backup reaches past its checkpoint, so the run is read after the loop
             final var uploaded = uploadedLogAfter(backup, untilPosition);
             run =
@@ -422,6 +423,36 @@ public class PartitionRestoreService {
                 .formatted(
                     firstBackupId,
                     expectedLastPosition,
+                    lastEntry.index(),
+                    lastEntry.asqn(),
+                    lastPosition));
+      }
+    }
+  }
+
+  /**
+   * Requires the journal copied from a legacy backup to end with the backup's checkpoint record, so
+   * that the log uploaded after the backup continues it. The copy ends with the entry the
+   * checkpoint record starts, so a checkpoint record batched with later records leaves them in the
+   * journal, which the uploaded log would then hold again.
+   */
+  private static void requireEndsAtCheckpoint(final Journal restoredJournal, final Backup backup) {
+    final long checkpointPosition = backup.descriptor().checkpointPosition();
+    if (restoredJournal.isEmpty()) {
+      throw new IllegalStateException(
+          "Expected the journal restored from legacy backup %d to end with its checkpoint record at position %d, but it is empty"
+              .formatted(backup.id().checkpointId(), checkpointPosition));
+    }
+    try (final var reader = restoredJournal.openReader()) {
+      reader.seekToLast();
+      final var lastEntry = reader.next();
+      final long lastPosition = lastRecordPosition(new RaftEntryReader(), lastEntry.data());
+      if (lastPosition != checkpointPosition) {
+        throw new IllegalStateException(
+            "Expected the journal restored from legacy backup %d to end with its checkpoint record at position %d to continue with the log uploaded after it, but its last entry %d holds positions %d to %d"
+                .formatted(
+                    backup.id().checkpointId(),
+                    checkpointPosition,
                     lastEntry.index(),
                     lastEntry.asqn(),
                     lastPosition));

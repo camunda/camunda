@@ -1446,6 +1446,28 @@ class PartitionRestoreServiceTest {
               "Expected the backup metadata of partition 1 to name the cluster and tenant of the log uploaded after backup");
     }
 
+    @Test
+    void shouldRejectMarkerAfterLegacyBackupWhoseCheckpointRecordIsBatchedWithLaterRecords()
+        throws Exception {
+      // given - the backup's checkpoint record at position 4 shares entry 4 with position 5
+      final Consumer<SegmentedJournal> log =
+          journal -> {
+            appendRecords(journal, 1, 3);
+            appendBatch(journal, 4, 2);
+            appendRecords(journal, 6, 8);
+          };
+      saveLegacyBackup(1, 4, legacyJournal(1, log));
+      log.accept(journal);
+      storeBackupMetadata(Optional.of(CLUSTER_ID));
+      uploadLog(UPLOADED_HISTORY_ID, 1, 7);
+
+      // when - then - continuing after entry 4 would restore position 5 from the backup's files
+      assertThatThrownBy(() -> restoreService.restore(restoreUpTo(7, 1L), BackupValidator.none()))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessage(
+              "Expected the journal restored from legacy backup 1 to end with its checkpoint record at position 4 to continue with the log uploaded after it, but its last entry 4 holds positions 4 to 5");
+    }
+
     /** Appends records at the given positions whose content belongs to other positions. */
     private static void appendDivergingRecords(
         final SegmentedJournal journal, final long fromPosition, final long toPosition) {
