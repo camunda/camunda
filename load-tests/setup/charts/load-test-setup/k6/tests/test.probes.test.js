@@ -1,5 +1,4 @@
-// Unit tests for `scripts/test.probes.js` with its default configuration. The k6 modules are mocked,
-// the Camunda client is real.
+// Unit tests for `scripts/test.probes.js`. The k6 modules are mocked, the Camunda client is real.
 import { afterEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -39,7 +38,6 @@ describe("test.probes.js k6 test script", () => {
     // then
     assert.deepEqual(script.timeline, {
       steady: 10,
-      coldSecret: undefined,
       burst: 30,
       emptyPoll: 75,
       end: 110,
@@ -58,6 +56,8 @@ describe("test.probes.js k6 test script", () => {
       startTime: "30m",
       maxDuration: "45m",
     });
+    assert.equal(script.options.scenarios.steady.startTime, "10m");
+    assert.equal(script.options.scenarios.emptyPoll.startTime, "75m");
     assert.deepEqual(
       script.options.scenarios.emptyPoll.stages.map((s) => s.target),
       [20, 20, 100, 100, 0],

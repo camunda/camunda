@@ -18,9 +18,8 @@ const camundaEnv = () => ({
 });
 
 // Mocks the k6 runtime modules, sets the Camunda environment, imports the module and registers the
-// `beforeEach` hook that resets the mocks. Call it once at the top level of a test file. `env` adds
-// variables to the environment, for scripts that read their configuration when they are imported.
-export async function loadK6Module(path, { data, env = {} } = {}) {
+// `beforeEach` hook that resets the mocks. Call it once at the top level of a test file.
+export async function loadK6Module(path, { data } = {}) {
   const http = {
     request: mock.fn(),
     asyncRequest: mock.fn(),
@@ -40,12 +39,12 @@ export async function loadK6Module(path, { data, env = {} } = {}) {
     });
   }
 
-  globalThis.__ENV = { ...camundaEnv(), ...env };
+  globalThis.__ENV = camundaEnv();
 
   const script = await import(path);
 
   beforeEach(() => {
-    globalThis.__ENV = { ...camundaEnv(), ...env };
+    globalThis.__ENV = camundaEnv();
     http.request.mock.resetCalls();
     http.asyncRequest.mock.resetCalls();
     http.post.mock.resetCalls();

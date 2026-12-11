@@ -523,7 +523,7 @@ postgresql:
 
 k6:
   # Each test runs as a StatefulSet, which restarts the k6 pods when they stop. A test can set its own
-  # `replicas` (default 1), `resources` and `env` (a list of extra container environment variables).
+  # `replicas` (default 1) and `resources`.
   tests:
     default:
       enabled: true
@@ -537,13 +537,11 @@ k6:
       script: test.data-read.js
 
     # Probes (`POST /v2/probes`) against the 2-second target (camunda/camunda#68875): steady probes,
-    # Desktop Modeler bursts and idle pollers; the header of the script lists the phases and the
-    # `PROBE_*` variables that tune them. Off by default: it needs a connector runtime that answers
-    # probes.
+    # Desktop Modeler bursts and idle pollers; the header of the script lists the phases. Off by
+    # default: it needs a connector runtime that answers probes.
     probes:
       enabled: false
       script: test.probes.js
-      env: []
       # About 200 VUs: the burst users, the pollers, and the VUs of the steady rates.
       resources:
         requests:
