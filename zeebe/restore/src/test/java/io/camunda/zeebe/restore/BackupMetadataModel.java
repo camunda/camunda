@@ -52,6 +52,18 @@ final class BackupMetadataModel {
     checkpoints.put(checkpoint.checkpointId(), checkpoint);
   }
 
+  /**
+   * Whether a backup confirmed as continuing the backup at {@code contiguousWithBackupPosition}
+   * continues the latest backup, as the confirmed backup applier checks: a backup deleted after the
+   * confirmation was verified leaves a latest backup it was never verified against.
+   */
+  boolean isVerifiedContinuation(final long contiguousWithBackupPosition) {
+    final var latest = latestBackup();
+    return latest != null
+        && contiguousWithBackupPosition > 0
+        && contiguousWithBackupPosition == latest.checkpointPosition();
+  }
+
   void deleteBackup(final long checkpointId) {
     checkpoints.remove(checkpointId);
     final var range = rangeContaining(checkpointId);

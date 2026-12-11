@@ -14,6 +14,7 @@ import static io.camunda.zeebe.it.cluster.backup.MarkerRestoreSupport.createInst
 import static io.camunda.zeebe.it.cluster.backup.MarkerRestoreSupport.deployProcess;
 import static io.camunda.zeebe.it.cluster.backup.MarkerRestoreSupport.latestCheckpointId;
 import static io.camunda.zeebe.it.cluster.backup.MarkerRestoreSupport.restoreWithRestoreApp;
+import static io.camunda.zeebe.it.cluster.backup.MarkerRestoreSupport.storedMetadata;
 import static io.camunda.zeebe.it.cluster.backup.MarkerRestoreSupport.takeAndAwaitBackup;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -24,8 +25,12 @@ import io.camunda.configuration.data.SecondaryStorage.SecondaryStorageType;
 import io.camunda.management.backups.BackupInfo;
 import io.camunda.management.backups.StateCode;
 import io.camunda.management.backups.TakeBackupRuntimeResponse;
+import io.camunda.zeebe.backup.api.BackupDescriptor;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
+import io.camunda.zeebe.backup.common.BackupMetadata.CheckpointEntry;
+import io.camunda.zeebe.backup.segment.LogId;
+import io.camunda.zeebe.backup.upload.SnapshotArchive;
 import io.camunda.zeebe.qa.util.actuator.BackupActuator;
 import io.camunda.zeebe.qa.util.actuator.PartitionsActuator;
 import io.camunda.zeebe.qa.util.cluster.TestRestoreApp;
@@ -34,7 +39,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import org.awaitility.Awaitility;
@@ -64,7 +68,7 @@ public interface RestoreAcceptance {
 
   /**
    * Restores a backup of a broker uploading its log continuously: the backup only refers to the
-   * uploaded log and archived snapshot, and the restore brings back the state up to it.
+   * uploaded log and an archived snapshot, and the restore brings back the state up to it.
    */
   @Test
   default void shouldRestoreStreamingBackupById(@TempDir final Path workingDirectory)
@@ -72,19 +76,26 @@ public interface RestoreAcceptance {
     final var store = createBackupStore();
     try (final var broker = startStreamingBroker(workingDirectory);
         final var client = broker.newClientBuilder().build()) {
-      // given
+      // given - a streaming backup does not force a snapshot, so one is archived before it
+      final var backupActuator = BackupActuator.of(broker);
       deployProcess(client);
-      final var createdBeforeBackup = createInstances(client, 1);
-      final long backupId = takeAndAwaitBackup(BackupActuator.of(broker));
-      createInstances(client, 1);
+      final var createdBeforeBackup = new ArrayList<>(createInstances(client, 1));
+      takeAndAwaitBackup(backupActuator);
+      awaitArchivedSnapshot(broker, store);
+      createdBeforeBackup.addAll(createInstances(client, 1));
+      final long backupId = takeAndAwaitBackup(backupActuator);
+      final var createdAfterBackup = createInstances(client, 1);
       assertStreamingBackup(store, backupId, workingDirectory.resolve("downloaded-backup"));
+      assertThat(backupDescriptor(store, backupId).snapshotId())
+          .describedAs("the backup restores from an archived snapshot")
+          .isPresent();
 
       // when
       restoreWithRestoreApp(
           broker, 1, this::configureStreamingBackups, app -> app.withBackupId(backupId));
 
       // then
-      assertOnlyInstancesRestored(broker, createdBeforeBackup, List.of());
+      assertOnlyInstancesRestored(broker, createdBeforeBackup, createdAfterBackup);
     } finally {
       store.closeAsync().join();
     }
@@ -108,8 +119,11 @@ public interface RestoreAcceptance {
       assertStreamingBackup(store, backupId, workingDirectory.resolve("downloaded-backup"));
       createdUntilMarker.addAll(createInstances(client, 1));
       final var marker = awaitUploadedMarkerAfter(store, 1, latestCheckpointId(backupActuator));
-      createInstances(client, 1);
-      assertThat(backupActuator.list()).describedAs("no backup after the first one").hasSize(1);
+      final var createdAfterMarker = createInstances(client, 1);
+      // the store may hold other tests' backups, so only this broker's checkpoints count
+      assertThat(latestBackupCheckpointId(store))
+          .describedAs("no backup after backup %d", backupId)
+          .isEqualTo(backupId);
 
       // when
       restoreWithRestoreApp(
@@ -121,7 +135,7 @@ public interface RestoreAcceptance {
                   checkpointTimestamp(store, backupId), marker.checkpointTimestamp()));
 
       // then
-      assertOnlyInstancesRestored(broker, createdUntilMarker, List.of());
+      assertOnlyInstancesRestored(broker, createdUntilMarker, createdAfterMarker);
     } finally {
       store.closeAsync().join();
     }
@@ -152,12 +166,51 @@ public interface RestoreAcceptance {
    */
   private static void assertStreamingBackup(
       final BackupStore store, final long backupId, final Path downloadDirectory) throws Exception {
-    final var id = new BackupIdentifierImpl(0, 1, backupId);
-    assertThat(store.getStatus(id).join().descriptor())
-        .hasValueSatisfying(descriptor -> assertThat(descriptor.historyId()).isPresent());
-    final var downloaded = store.restore(id, Files.createDirectories(downloadDirectory)).join();
+    assertThat(backupDescriptor(store, backupId).historyId()).isPresent();
+    final var downloaded =
+        store
+            .restore(
+                new BackupIdentifierImpl(0, 1, backupId),
+                Files.createDirectories(downloadDirectory))
+            .join();
     assertThat(downloaded.snapshot().names()).isEmpty();
     assertThat(downloaded.segments().names()).isEmpty();
+  }
+
+  private static BackupDescriptor backupDescriptor(final BackupStore store, final long backupId) {
+    return store
+        .getStatus(new BackupIdentifierImpl(0, 1, backupId))
+        .join()
+        .descriptor()
+        .orElseThrow();
+  }
+
+  /** The id of the latest backup checkpoint partition 1 published to its backup metadata. */
+  private static long latestBackupCheckpointId(final BackupStore store) {
+    return storedMetadata(store, 1).checkpoints().stream()
+        .filter(checkpoint -> checkpoint.checkpointType().shouldCreateBackup())
+        .mapToLong(CheckpointEntry::checkpointId)
+        .max()
+        .orElseThrow();
+  }
+
+  /** Takes a snapshot on partition 1 and waits until the broker has archived it in the store. */
+  private static void awaitArchivedSnapshot(
+      final TestStandaloneBroker broker, final BackupStore store) {
+    final var partitions = PartitionsActuator.of(broker);
+    partitions.takeSnapshot();
+    final String snapshotId =
+        Awaitility.await("a snapshot is taken")
+            .atMost(Duration.ofSeconds(60))
+            .until(() -> partitions.query().get(1).snapshotId(), Objects::nonNull);
+    final var metadata = storedMetadata(store, 1);
+    final var logId =
+        new LogId(metadata.clusterId().orElseThrow(), metadata.tenantId().orElseThrow(), 1);
+    final var archive = new SnapshotArchive(store.objectStore());
+    Awaitility.await("snapshot %s is archived".formatted(snapshotId))
+        .atMost(Duration.ofSeconds(60))
+        .ignoreExceptions()
+        .until(() -> archive.getManifest(logId, snapshotId).isPresent());
   }
 
   private void takeBackup(final long backupId) {
