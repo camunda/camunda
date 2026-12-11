@@ -19,9 +19,12 @@ import io.camunda.zeebe.backup.api.Checkpoint;
 import io.camunda.zeebe.backup.common.BackupMetadata;
 import io.camunda.zeebe.backup.common.BackupMetadata.RangeEntry;
 import io.camunda.zeebe.backup.metrics.BackupMetadataSyncerMetrics;
+import io.camunda.zeebe.backup.upload.HistorySupplier;
+import io.camunda.zeebe.backup.upload.HistorySupplier.HistoryInfo;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.SequencedCollection;
@@ -44,10 +47,19 @@ public final class BackupMetadataSyncer implements AutoCloseable {
   private static final Logger LOG = LoggerFactory.getLogger(BackupMetadataSyncer.class);
   private final BackupStore backupStore;
   private final BackupMetadataSyncerMetrics metrics;
+  private final HistorySupplier historySupplier;
 
   public BackupMetadataSyncer(final BackupStore backupStore, final MeterRegistry meterRegistry) {
+    this(backupStore, meterRegistry, Optional::empty);
+  }
+
+  public BackupMetadataSyncer(
+      final BackupStore backupStore,
+      final MeterRegistry meterRegistry,
+      final HistorySupplier historySupplier) {
     this.backupStore = backupStore;
     metrics = new BackupMetadataSyncerMetrics(meterRegistry);
+    this.historySupplier = Objects.requireNonNull(historySupplier, "historySupplier");
   }
 
   /**
@@ -65,7 +77,7 @@ public final class BackupMetadataSyncer implements AutoCloseable {
       final SequencedCollection<Checkpoint> checkpoints,
       final SequencedCollection<BackupRange> ranges) {
     final var timer = metrics.startSyncTimer(partitionId);
-    final var metadata = createMetadata(partitionId, checkpoints, ranges);
+    final var metadata = createMetadata(partitionId, checkpoints, ranges, historySupplier);
 
     try {
       final var content = MAPPER.writeValueAsBytes(metadata);
@@ -94,7 +106,9 @@ public final class BackupMetadataSyncer implements AutoCloseable {
   private static @NonNull BackupMetadata createMetadata(
       final int partitionId,
       @NonNull final SequencedCollection<Checkpoint> checkpoints,
-      @NonNull final SequencedCollection<BackupRange> ranges) {
+      @NonNull final SequencedCollection<BackupRange> ranges,
+      final HistorySupplier historySupplier) {
+    final Optional<HistoryInfo> history = historySupplier.current();
     return new BackupMetadata(
         BackupMetadata.VERSION,
         partitionId,
@@ -113,8 +127,8 @@ public final class BackupMetadataSyncer implements AutoCloseable {
                         entry.contiguous() ? Optional.of(true) : Optional.empty()))
             .toList(),
         ranges.stream().map(range -> new RangeEntry(range.start(), range.end())).toList(),
-        Optional.empty(),
-        Optional.empty());
+        history.map(HistoryInfo::clusterId),
+        history.map(HistoryInfo::tenantId));
   }
 
   /**
