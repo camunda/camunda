@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -530,6 +531,56 @@ public class CompletableActorFutureTest {
 
   @Nested
   public class BlockingGet {
+
+    @ParameterizedTest
+    @ValueSource(longs = {Long.MIN_VALUE, -1, 0})
+    @Timeout(5)
+    void shouldTimeOutImmediatelyForNonpositiveTimeout(final long timeout) {
+      // given
+      final var future = new CompletableActorFuture<String>();
+
+      for (final var unit : TimeUnit.values()) {
+        // when
+        final var thrown = catchThrowable(() -> future.get(timeout, unit));
+
+        // then
+        assertThat(thrown).as("timeout %s %s", timeout, unit).isInstanceOf(TimeoutException.class);
+      }
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {Long.MIN_VALUE, -1, 0})
+    void shouldReturnCompletedResultForNonpositiveTimeout(final long timeout) throws Exception {
+      // given
+      final var future = CompletableActorFuture.completed("done");
+
+      for (final var unit : TimeUnit.values()) {
+        // when
+        final var result = future.get(timeout, unit);
+
+        // then
+        assertThat(result).as("timeout %s %s", timeout, unit).isEqualTo("done");
+      }
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {Long.MIN_VALUE, -1, 0})
+    void shouldReturnCompletedFailureForNonpositiveTimeout(final long timeout) {
+      // given
+      final var failure = new IllegalStateException("failed");
+      final var future = CompletableActorFuture.completedExceptionally(failure);
+
+      for (final var unit : TimeUnit.values()) {
+        // when
+        final var thrown = catchThrowable(() -> future.get(timeout, unit));
+
+        // then
+        assertThat(thrown)
+            .as("timeout %s %s", timeout, unit)
+            .isInstanceOf(ExecutionException.class)
+            .hasCause(failure);
+      }
+    }
 
     @Test
     @Timeout(30)
