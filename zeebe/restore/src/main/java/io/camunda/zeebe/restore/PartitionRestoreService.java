@@ -53,7 +53,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
-import java.util.OptionalLong;
 import java.util.SortedSet;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -129,7 +128,7 @@ public class PartitionRestoreService {
       StreamedRun run = null;
       StreamedRun lastStreamedRun = null;
       long snapshotIndex = 0;
-      OptionalLong firstLogPosition = OptionalLong.empty();
+      Optional<FirstPositionBound> firstPositionBound = Optional.empty();
       long untilPosition = -1;
       final long lastBackupId = restore.backupIds().last();
       for (final var backupId : restore.backupIds()) {
@@ -154,10 +153,16 @@ public class PartitionRestoreService {
             }
             if (previousBackup == null) {
               // Only the first snapshot is needed, the log covers everything after it.
-              snapshotIndex = installArchivedSnapshot(backup, streamedLogId, restoreTarget);
-              firstLogPosition = backup.descriptor().firstLogPosition();
-              restoredJournal.reset(
-                  streamStart(backup, streamedLogId, snapshotIndex, firstLogPosition));
+              final var snapshot = installArchivedSnapshot(backup, streamedLogId, restoreTarget);
+              snapshotIndex = snapshot.index();
+              final var streamFrom =
+                  FirstPositionBound.earliest(
+                      backup.descriptor().firstLogPosition().stream()
+                          .mapToObj(FirstPositionBound::firstLogPosition)
+                          .findFirst(),
+                      snapshot.exportBound());
+              restoredJournal.reset(streamStart(backup, streamedLogId, snapshotIndex, streamFrom));
+              firstPositionBound = FirstPositionBound.earliest(streamFrom, snapshot.replayBound());
             } else {
               requireLineageHoldsRestoredJournal(
                   lastStreamedRun, backup, streamedLogId, restoredJournal);
@@ -190,7 +195,7 @@ public class PartitionRestoreService {
           restoredJournal,
           restore.backupIds().first(),
           snapshotIndex,
-          firstLogPosition,
+          firstPositionBound,
           untilPosition,
           endsStreamed);
     }
@@ -198,31 +203,34 @@ public class PartitionRestoreService {
 
   /**
    * Where the journal restored from the first, streaming backup starts: right after the snapshot,
-   * or earlier if the backup advertises a first log position before the snapshot, such as records a
-   * lagging exporter has not exported yet, which must survive the restore. A backup only advertises
-   * a first log position that its uploaded log holds without a gap up to the snapshot, so a missing
-   * entry in between fails the restore rather than dropping records an exporter still needs.
+   * or earlier if {@code streamFrom}, the backup's first log position or the position exporters
+   * resume after the snapshot from, lies before the snapshot, as records a lagging exporter has not
+   * exported yet must survive the restore. Rewinding toward the exporters' position even if the
+   * backup advertises a later first log position keeps the restored partition able to start
+   * exporting. A missing entry between that position and the snapshot fails the restore rather than
+   * dropping records an exporter still needs.
    */
   private long streamStart(
       final Backup backup,
       final LogId logId,
       final long snapshotIndex,
-      final OptionalLong firstLogPosition) {
-    if (snapshotIndex == 0 || firstLogPosition.isEmpty()) {
+      final Optional<FirstPositionBound> streamFrom) {
+    if (snapshotIndex == 0 || streamFrom.isEmpty()) {
       return snapshotIndex + 1;
     }
+    final var bound = streamFrom.get();
     try {
       return streamingBackupReader(backup)
           .logView()
           .streamStartTowardPosition(
               logId,
               backup.descriptor().historyId().orElseThrow(),
-              firstLogPosition.getAsLong(),
+              bound.position(),
               snapshotIndex + 1);
     } catch (final BackupLogException e) {
       throw new IllegalStateException(
-          "Failed to find the log of backup %s from its first log position %d: %s"
-              .formatted(backup.id(), firstLogPosition.getAsLong(), e.getMessage()),
+          "Failed to find the log of backup %s from position %d, %s: %s"
+              .formatted(backup.id(), bound.position(), bound.requiredBy(), e.getMessage()),
           e);
     }
   }
@@ -352,16 +360,16 @@ public class PartitionRestoreService {
 
   /**
    * Verifies that the restored journal continues the installed snapshot without a gap, starting at
-   * index 1 if no snapshot was installed, holds {@code firstLogPosition} if the first backup is a
-   * streaming backup advertising it, and ends with an entry whose last record is at the restore
-   * position. A journal ending with a legacy backup's log only has its last entry's first record
-   * position checked, the way that log was copied.
+   * index 1 if no snapshot was installed, has its first record at or before {@code
+   * firstPositionBound} if the first backup is a streaming backup, and ends with an entry whose
+   * last record is at the restore position. A journal ending with a legacy backup's log only has
+   * its last entry's first record position checked, the way that log was copied.
    */
   private static void verifyRestoredJournal(
       final Journal restoredJournal,
       final long firstBackupId,
       final long snapshotIndex,
-      final OptionalLong firstLogPosition,
+      final Optional<FirstPositionBound> firstPositionBound,
       final long expectedLastPosition,
       final boolean endsStreamed) {
     if (restoredJournal.isEmpty()) {
@@ -380,12 +388,13 @@ public class PartitionRestoreService {
     }
     final var entryReader = new RaftEntryReader();
     try (final var reader = restoredJournal.openReader()) {
-      if (firstLogPosition.isPresent()) {
+      if (firstPositionBound.isPresent()) {
+        final var bound = firstPositionBound.get();
         final long firstPosition = firstRecordPosition(reader);
-        if (firstPosition < 0 || firstPosition > firstLogPosition.getAsLong()) {
+        if (firstPosition < 0 || firstPosition > bound.position()) {
           throw new IllegalStateException(
-              "Expected the journal restored from backup %d to hold its first log position %d, but its first record is at position %d"
-                  .formatted(firstBackupId, firstLogPosition.getAsLong(), firstPosition));
+              "Expected the journal restored from backup %d to hold a record at or before position %d, %s, but its first record is at position %d"
+                  .formatted(firstBackupId, bound.position(), bound.requiredBy(), firstPosition));
         }
       }
       reader.seekToLast();
@@ -598,16 +607,16 @@ public class PartitionRestoreService {
   }
 
   /**
-   * Installs the archived snapshot named by a streaming backup and returns its index, or 0 if the
-   * backup has none. The archive's manifest must describe the named snapshot, which must lie on the
-   * backup's history before its checkpoint, so that the journal is reset to the index of the
-   * snapshot actually installed.
+   * Installs the archived snapshot named by a streaming backup and returns it, or {@link
+   * InstalledSnapshot#NONE} if the backup has none. The archive's manifest must describe the named
+   * snapshot, which must lie on the backup's history before its checkpoint, so that the journal is
+   * reset to the index of the snapshot actually installed.
    */
-  private long installArchivedSnapshot(
+  private InstalledSnapshot installArchivedSnapshot(
       final Backup backup, final LogId logId, final Path restoreTarget) {
     final var descriptor = backup.descriptor();
     if (descriptor.snapshotId().isEmpty()) {
-      return 0;
+      return InstalledSnapshot.NONE;
     }
     final String snapshotId = descriptor.snapshotId().get();
     final long snapshotIndex = snapshotIndex(snapshotId);
@@ -646,7 +655,8 @@ public class PartitionRestoreService {
                   metadata.maxExportedPosition(),
                   manifest));
     }
-    return snapshotIndex;
+    return new InstalledSnapshot(
+        snapshotIndex, metadata.processedPosition(), metadata.minExportedPosition());
   }
 
   /** Installs and verifies the snapshot, and returns it as installed. */
@@ -786,6 +796,65 @@ public class PartitionRestoreService {
 
   /** Reads streaming backups from the backup store's object store. */
   private record StreamingBackupReader(BackupLogView logView, SnapshotArchive snapshotArchive) {}
+
+  /**
+   * The archived snapshot installed from the first, streaming backup, with the positions the
+   * restored journal must hold records from for the partition to start on it.
+   */
+  private record InstalledSnapshot(long index, long processedPosition, long minExportedPosition) {
+    private static final InstalledSnapshot NONE = new InstalledSnapshot(0, 0, 0);
+
+    /**
+     * The stream processor replays the journal from the record after the processed position, so a
+     * journal starting after it misses records; none if the snapshot processed no record.
+     */
+    private Optional<FirstPositionBound> replayBound() {
+      return processedPosition > 0
+          ? Optional.of(
+              new FirstPositionBound(
+                  processedPosition + 1,
+                  "the position after the snapshot's processed position %d"
+                      .formatted(processedPosition)))
+          : Optional.empty();
+    }
+
+    /**
+     * Exporters resume from the record after their lowest exported position, and the partition
+     * fails to start if the journal starts after it. None if the snapshot has no exporters ({@link
+     * Long#MAX_VALUE}) or was taken before their position was known ({@code 0}).
+     */
+    private Optional<FirstPositionBound> exportBound() {
+      return minExportedPosition > 0 && minExportedPosition < Long.MAX_VALUE
+          ? Optional.of(
+              new FirstPositionBound(
+                  minExportedPosition + 1,
+                  "the position after the snapshot's lowest exported position %d"
+                      .formatted(minExportedPosition)))
+          : Optional.empty();
+    }
+  }
+
+  /**
+   * A position the journal restored from the first, streaming backup must hold a record at or
+   * before; {@code requiredBy} names what requires it.
+   */
+  private record FirstPositionBound(long position, String requiredBy) {
+
+    private static FirstPositionBound firstLogPosition(final long position) {
+      return new FirstPositionBound(position, "its first log position");
+    }
+
+    private static Optional<FirstPositionBound> earliest(
+        final Optional<FirstPositionBound> first, final Optional<FirstPositionBound> second) {
+      if (first.isEmpty()) {
+        return second;
+      }
+      if (second.isEmpty()) {
+        return first;
+      }
+      return first.get().position() <= second.get().position() ? first : second;
+    }
+  }
 
   /**
    * Consecutive streaming backups of one history, read from the restored journal's end up to the
