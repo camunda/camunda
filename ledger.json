@@ -937,5 +937,18 @@
     "last_run": "https://github.com/camunda/camunda/actions/runs/48487752399",
     "updated_at": "2026-12-10T06:58:16Z",
     "cooldown_until": "2026-12-13T06:58:16Z"
+  },
+  "35cd2d2b": {
+    "version": "main",
+    "file": "tests/api/v2/process-instance/process-instance-create-batch-to-migrate-api.spec.ts",
+    "titlePath": [
+      "Create Process Instance Batch to Migrate Tests",
+      "Create a Batch Operation to Migrate Process Instances - Success"
+    ],
+    "last_action": "not_reproduced",
+    "last_reason": "baseline passed all 80 runs; the nightly flake did not reproduce",
+    "last_run": "https://github.com/camunda/camunda/actions/runs/48728749946",
+    "updated_at": "2026-12-11T06:57:56Z",
+    "cooldown_until": "2026-12-14T06:57:56Z"
   }
 }
