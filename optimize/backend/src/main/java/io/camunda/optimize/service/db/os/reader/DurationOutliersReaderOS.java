@@ -588,7 +588,7 @@ public class DurationOutliersReaderOS implements DurationOutliersReader {
                                                                       VARIABLES
                                                                           + "."
                                                                           + VARIABLE_VALUE)
-                                                                  .minDocCount(3)))))));
+                                                                  .minDocCount(3L)))))));
               return nested;
             });
 
