@@ -15,15 +15,15 @@
     "post_merge": {
       "unit": "nights",
       "merged_at": "2026-11-13T10:05:11Z",
-      "nightlies": 4,
+      "nightlies": 5,
       "flaked": 0,
       "confirmed": 0,
       "verdict": "clean-in-window",
-      "summary": "clean 4 night(s) — the report window starts after the merge, so earlier nights are unmeasured",
+      "summary": "clean 5 night(s) — the report window starts after the merge, so earlier nights are unmeasured",
       "window_covers_merge": false,
       "window_start": "2026-12-07T11:42:22Z",
       "last_flake_run_id": "",
-      "checked_at": "2026-12-10T06:29:02.791Z"
+      "checked_at": "2026-12-11T06:29:28.662Z"
     }
   },
   "d64e1205": {
@@ -42,15 +42,15 @@
     "post_merge": {
       "unit": "nights",
       "merged_at": "2026-11-13T10:27:48Z",
-      "nightlies": 4,
+      "nightlies": 5,
       "flaked": 0,
       "confirmed": 0,
       "verdict": "clean-in-window",
-      "summary": "clean 4 night(s) — the report window starts after the merge, so earlier nights are unmeasured",
+      "summary": "clean 5 night(s) — the report window starts after the merge, so earlier nights are unmeasured",
       "window_covers_merge": false,
       "window_start": "2026-12-07T11:42:35Z",
       "last_flake_run_id": "",
-      "checked_at": "2026-12-10T06:29:02.791Z"
+      "checked_at": "2026-12-11T06:29:28.662Z"
     }
   },
   "f9a130cc": {
@@ -69,15 +69,15 @@
     "post_merge": {
       "unit": "nights",
       "merged_at": "2026-11-12T12:35:04Z",
-      "nightlies": 4,
+      "nightlies": 5,
       "flaked": 0,
       "confirmed": 0,
       "verdict": "clean-in-window",
-      "summary": "clean 4 night(s) — the report window starts after the merge, so earlier nights are unmeasured",
+      "summary": "clean 5 night(s) — the report window starts after the merge, so earlier nights are unmeasured",
       "window_covers_merge": false,
       "window_start": "2026-12-07T11:41:54Z",
       "last_flake_run_id": "",
-      "checked_at": "2026-12-10T06:29:02.791Z"
+      "checked_at": "2026-12-11T06:29:28.662Z"
     }
   },
   "0acc0fd5": {
@@ -123,15 +123,15 @@
     "post_merge": {
       "unit": "nights",
       "merged_at": "2026-11-16T14:56:44Z",
-      "nightlies": 4,
+      "nightlies": 5,
       "flaked": 0,
       "confirmed": 0,
       "verdict": "clean-in-window",
-      "summary": "clean 4 night(s) — the report window starts after the merge, so earlier nights are unmeasured",
+      "summary": "clean 5 night(s) — the report window starts after the merge, so earlier nights are unmeasured",
       "window_covers_merge": false,
       "window_start": "2026-12-07T11:42:22Z",
       "last_flake_run_id": "",
-      "checked_at": "2026-12-10T06:29:02.791Z"
+      "checked_at": "2026-12-11T06:29:28.662Z"
     }
   },
   "bb4828fb": {
@@ -163,15 +163,15 @@
     "post_merge": {
       "unit": "nights",
       "merged_at": "2026-11-16T10:41:30Z",
-      "nightlies": 4,
+      "nightlies": 5,
       "flaked": 0,
       "confirmed": 0,
       "verdict": "clean-in-window",
-      "summary": "clean 4 night(s) — the report window starts after the merge, so earlier nights are unmeasured",
+      "summary": "clean 5 night(s) — the report window starts after the merge, so earlier nights are unmeasured",
       "window_covers_merge": false,
       "window_start": "2026-12-07T11:41:58Z",
       "last_flake_run_id": "",
-      "checked_at": "2026-12-10T06:29:02.791Z"
+      "checked_at": "2026-12-11T06:29:28.662Z"
     }
   },
   "3b4d6f3c": {
@@ -190,15 +190,15 @@
     "post_merge": {
       "unit": "nights",
       "merged_at": "2026-11-12T15:44:16Z",
-      "nightlies": 4,
+      "nightlies": 5,
       "flaked": 0,
       "confirmed": 0,
       "verdict": "clean-in-window",
-      "summary": "clean 4 night(s) — the report window starts after the merge, so earlier nights are unmeasured",
+      "summary": "clean 5 night(s) — the report window starts after the merge, so earlier nights are unmeasured",
       "window_covers_merge": false,
       "window_start": "2026-12-07T11:41:54Z",
       "last_flake_run_id": "",
-      "checked_at": "2026-12-10T06:29:02.791Z"
+      "checked_at": "2026-12-11T06:29:28.662Z"
     }
   },
   "b1ba4e19": {
@@ -269,15 +269,15 @@
     "post_merge": {
       "unit": "nights",
       "merged_at": "2026-11-13T14:12:55Z",
-      "nightlies": 4,
+      "nightlies": 5,
       "flaked": 0,
       "confirmed": 0,
       "verdict": "clean-in-window",
-      "summary": "clean 4 night(s) — the report window starts after the merge, so earlier nights are unmeasured",
+      "summary": "clean 5 night(s) — the report window starts after the merge, so earlier nights are unmeasured",
       "window_covers_merge": false,
       "window_start": "2026-12-07T11:41:50Z",
       "last_flake_run_id": "",
-      "checked_at": "2026-12-10T06:29:02.791Z"
+      "checked_at": "2026-12-11T06:29:28.662Z"
     }
   },
   "3d80a605": {
@@ -295,7 +295,7 @@
     "post_merge": {
       "unit": "nights",
       "merged_at": "2026-11-16T14:27:14Z",
-      "nightlies": 4,
+      "nightlies": 5,
       "flaked": 0,
       "confirmed": 1,
       "verdict": "re-flaked",
@@ -303,7 +303,7 @@
       "window_covers_merge": false,
       "window_start": "2026-12-07T11:41:50Z",
       "last_flake_run_id": "46781873589",
-      "checked_at": "2026-12-10T06:29:02.791Z",
+      "checked_at": "2026-12-11T06:29:28.662Z",
       "pr_flagged_at": "2026-12-02T06:34:43Z"
     }
   },
@@ -323,15 +323,15 @@
     "post_merge": {
       "unit": "nights",
       "merged_at": "2026-11-16T14:59:04Z",
-      "nightlies": 4,
+      "nightlies": 5,
       "flaked": 0,
       "confirmed": 0,
       "verdict": "clean-in-window",
-      "summary": "clean 4 night(s) — the report window starts after the merge, so earlier nights are unmeasured",
+      "summary": "clean 5 night(s) — the report window starts after the merge, so earlier nights are unmeasured",
       "window_covers_merge": false,
       "window_start": "2026-12-07T11:42:27Z",
       "last_flake_run_id": "",
-      "checked_at": "2026-12-10T06:29:02.791Z"
+      "checked_at": "2026-12-11T06:29:28.662Z"
     }
   },
   "df6c1204": {
@@ -363,15 +363,15 @@
     "post_merge": {
       "unit": "nights",
       "merged_at": "2026-11-23T11:52:47Z",
-      "nightlies": 4,
+      "nightlies": 5,
       "flaked": 0,
       "confirmed": 0,
       "verdict": "clean-in-window",
-      "summary": "clean 4 night(s) — the report window starts after the merge, so earlier nights are unmeasured",
+      "summary": "clean 5 night(s) — the report window starts after the merge, so earlier nights are unmeasured",
       "window_covers_merge": false,
       "window_start": "2026-12-07T11:42:27Z",
       "last_flake_run_id": "",
-      "checked_at": "2026-12-10T06:29:02.791Z"
+      "checked_at": "2026-12-11T06:29:28.662Z"
     }
   },
   "449b7818": {
@@ -390,15 +390,15 @@
     "post_merge": {
       "unit": "nights",
       "merged_at": "2026-11-16T10:20:17Z",
-      "nightlies": 4,
+      "nightlies": 5,
       "flaked": 0,
       "confirmed": 0,
       "verdict": "clean-in-window",
-      "summary": "clean 4 night(s) — the report window starts after the merge, so earlier nights are unmeasured",
+      "summary": "clean 5 night(s) — the report window starts after the merge, so earlier nights are unmeasured",
       "window_covers_merge": false,
       "window_start": "2026-12-07T11:42:10Z",
       "last_flake_run_id": "",
-      "checked_at": "2026-12-10T06:29:02.791Z"
+      "checked_at": "2026-12-11T06:29:28.662Z"
     }
   },
   "ef2bd44f": {
@@ -417,15 +417,15 @@
     "post_merge": {
       "unit": "nights",
       "merged_at": "2026-11-17T08:04:48Z",
-      "nightlies": 4,
+      "nightlies": 5,
       "flaked": 0,
       "confirmed": 0,
       "verdict": "clean-in-window",
-      "summary": "clean 4 night(s) — the report window starts after the merge, so earlier nights are unmeasured",
+      "summary": "clean 5 night(s) — the report window starts after the merge, so earlier nights are unmeasured",
       "window_covers_merge": false,
       "window_start": "2026-12-07T11:41:58Z",
       "last_flake_run_id": "",
-      "checked_at": "2026-12-10T06:29:02.791Z"
+      "checked_at": "2026-12-11T06:29:28.662Z"
     }
   },
   "9932e04a": {
@@ -457,15 +457,15 @@
     "post_merge": {
       "unit": "nights",
       "merged_at": "2026-11-18T08:46:59Z",
-      "nightlies": 4,
+      "nightlies": 5,
       "flaked": 0,
       "confirmed": 0,
       "verdict": "clean-in-window",
-      "summary": "clean 4 night(s) — the report window starts after the merge, so earlier nights are unmeasured",
+      "summary": "clean 5 night(s) — the report window starts after the merge, so earlier nights are unmeasured",
       "window_covers_merge": false,
       "window_start": "2026-12-07T11:42:02Z",
       "last_flake_run_id": "",
-      "checked_at": "2026-12-10T06:29:02.791Z"
+      "checked_at": "2026-12-11T06:29:28.662Z"
     }
   },
   "8819ad24": {
@@ -510,15 +510,15 @@
     "post_merge": {
       "unit": "nights",
       "merged_at": "2026-11-19T08:10:45Z",
-      "nightlies": 4,
+      "nightlies": 5,
       "flaked": 1,
       "confirmed": 2,
       "verdict": "re-flaked",
-      "summary": "re-flaked in 1 of 4 night(s) since the merge",
+      "summary": "re-flaked in 1 of 5 night(s) since the merge",
       "window_covers_merge": false,
       "window_start": "2026-12-07T11:42:10Z",
       "last_flake_run_id": "48203785118",
-      "checked_at": "2026-12-10T06:29:02.791Z",
+      "checked_at": "2026-12-11T06:29:28.662Z",
       "pr_flagged_at": "2026-11-25T06:26:44Z"
     },
     "cooldown_until": "2026-12-01T06:42:04Z"
@@ -686,15 +686,15 @@
     "post_merge": {
       "unit": "nights",
       "merged_at": "2026-11-27T10:10:33Z",
-      "nightlies": 4,
+      "nightlies": 5,
       "flaked": 0,
       "confirmed": 0,
       "verdict": "clean-in-window",
-      "summary": "clean 4 night(s) — the report window starts after the merge, so earlier nights are unmeasured",
+      "summary": "clean 5 night(s) — the report window starts after the merge, so earlier nights are unmeasured",
       "window_covers_merge": false,
       "window_start": "2026-12-07T11:41:50Z",
       "last_flake_run_id": "",
-      "checked_at": "2026-12-10T06:29:02.791Z"
+      "checked_at": "2026-12-11T06:29:28.662Z"
     }
   },
   "d1315db0": {
@@ -726,15 +726,15 @@
     "post_merge": {
       "unit": "nights",
       "merged_at": "2026-12-04T07:54:23Z",
-      "nightlies": 4,
+      "nightlies": 5,
       "flaked": 0,
       "confirmed": 0,
       "verdict": "clean-in-window",
-      "summary": "clean 4 night(s) — the report window starts after the merge, so earlier nights are unmeasured",
+      "summary": "clean 5 night(s) — the report window starts after the merge, so earlier nights are unmeasured",
       "window_covers_merge": false,
       "window_start": "2026-12-07T11:41:58Z",
       "last_flake_run_id": "",
-      "checked_at": "2026-12-10T06:29:02.791Z"
+      "checked_at": "2026-12-11T06:29:28.662Z"
     }
   },
   "faa43122": {
@@ -795,15 +795,15 @@
     "post_merge": {
       "unit": "nights",
       "merged_at": "2026-12-07T13:22:53Z",
-      "nightlies": 3,
+      "nightlies": 4,
       "flaked": 0,
       "confirmed": 0,
       "verdict": "clean",
-      "summary": "clean 3 night(s)",
+      "summary": "clean 4 night(s)",
       "window_covers_merge": true,
       "window_start": "2026-12-07T11:41:54Z",
       "last_flake_run_id": "",
-      "checked_at": "2026-12-10T06:29:02.791Z"
+      "checked_at": "2026-12-11T06:29:28.662Z"
     }
   },
   "f937bd17": {
@@ -822,15 +822,15 @@
     "post_merge": {
       "unit": "nights",
       "merged_at": "2026-12-07T15:31:05Z",
-      "nightlies": 3,
+      "nightlies": 4,
       "flaked": 0,
       "confirmed": 0,
       "verdict": "clean",
-      "summary": "clean 3 night(s)",
+      "summary": "clean 4 night(s)",
       "window_covers_merge": true,
       "window_start": "2026-12-07T11:42:35Z",
       "last_flake_run_id": "",
-      "checked_at": "2026-12-10T06:29:02.791Z"
+      "checked_at": "2026-12-11T06:29:28.662Z"
     }
   },
   "29aa8d69": {
