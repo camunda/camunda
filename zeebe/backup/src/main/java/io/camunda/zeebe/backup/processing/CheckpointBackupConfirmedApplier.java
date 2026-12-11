@@ -76,31 +76,35 @@ public class CheckpointBackupConfirmedApplier {
   }
 
   /**
-   * Explicit continuity holds for the predecessor it was verified against, and for any backup
-   * confirmed in between, since the log was verified to be free of gaps from the predecessor up to
-   * this checkpoint. If the predecessor was deleted after verification, the latest backup rolled
-   * back to an older one whose continuity with this backup was never checked, so the legacy
-   * boundary check applies instead. A verified gap after the predecessor is also a gap after any
-   * older backup, so it holds regardless.
+   * Continuity is only unverified for events that do not record it: events before {@link
+   * #CONTIGUOUS_RECORD_VERSION}, and backups taken without verifying the log, which record a
+   * negative position. Explicit continuity holds for the predecessor it was verified against, and
+   * for any backup confirmed in between, since the log was verified to be free of gaps from the
+   * predecessor up to this checkpoint. If the predecessor was deleted after verification, the
+   * latest backup rolled back to an older one whose continuity with this backup was never checked:
+   * the log between them may lack entries without records that {@code firstLogPosition} cannot
+   * show, so this backup starts a new range rather than falling back to the legacy boundary check.
+   * A verified gap after the predecessor is also a gap after any older backup, so it holds
+   * regardless.
    */
   private static Continuity continuityWithLatestBackup(
       final CheckpointRecord checkpointRecord,
       final int recordVersion,
       final long latestBackupId,
       final long latestBackupPosition) {
+    final long verifiedPosition = checkpointRecord.getContiguousWithBackupPosition();
     if (recordVersion < CONTIGUOUS_RECORD_VERSION
-        || latestBackupId == CheckpointState.NO_CHECKPOINT) {
+        || latestBackupId == CheckpointState.NO_CHECKPOINT
+        || verifiedPosition < 0) {
       return Continuity.UNVERIFIED;
     }
-    final long verifiedPosition = checkpointRecord.getContiguousWithBackupPosition();
     if (verifiedPosition == CheckpointRecord.NOT_CONTIGUOUS) {
       return Continuity.VERIFIED_NOT_CONTIGUOUS;
     }
-    return verifiedPosition > 0
-            && verifiedPosition <= latestBackupPosition
+    return verifiedPosition <= latestBackupPosition
             && latestBackupPosition <= checkpointRecord.getCheckpointPosition()
         ? Continuity.VERIFIED_CONTIGUOUS
-        : Continuity.UNVERIFIED;
+        : Continuity.VERIFIED_NOT_CONTIGUOUS;
   }
 
   private void updateRangeState(
