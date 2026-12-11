@@ -24,6 +24,8 @@ val versionCatalog = extensions.getByType<VersionCatalogsExtension>().named("lib
 val springBootVersion = versionCatalog.requiredVersion("spring-boot")
 val springVersion = versionCatalog.requiredVersion("spring")
 val micrometerVersion =versionCatalog.requiredVersion("micrometer")
+val swaggerVersion =
+  versionCatalog.requiredVersion("io-swagger-core-v3-swagger-annotations-jakarta")
 
 // Module coordinates pinned by the parent POM, mapped to the catalog entry holding their version.
 val forcedModules =
@@ -166,6 +168,14 @@ configurations.configureEach {
         !requested.name.startsWith("micrometer-tracing")
     ) {
       useVersion(micrometerVersion)
+    }
+    // swagger-core generates the OpenAPI docs from the swagger-annotations at runtime, so every
+    // io.swagger.core.v3 artifact must share one version. Maven manages them all with
+    // version.swagger-annotations and enforces it (enforce-same-swagger-versions); without this,
+    // swagger-core would stay on whatever springdoc and swagger-parser bring.
+    if (requested.group == "io.swagger.core.v3") {
+      useVersion(swaggerVersion)
+      because("Maven pins every io.swagger.core.v3 artifact to version.swagger-annotations")
     }
   }
   // The global test-scoped log4j-slf4j2-impl (SLF4J → Log4j) conflicts with
