@@ -50,8 +50,8 @@ import java.util.stream.IntStream;
 
 /**
  * Restores a time range up to a marker checkpoint taken after the last backup, which only the log
- * uploaded continuously past that backup holds. Shared by {@link LowRpoMarkerRestoreIT} and {@link
- * MixedLayoutRestoreIT}.
+ * uploaded continuously past that backup holds. Shared by {@link LowRpoMarkerRestoreIT}, {@link
+ * InProcessStreamingMarkerRestoreIT} and {@link MixedLayoutRestoreIT}.
  */
 final class MarkerRestoreSupport {
 
