@@ -122,7 +122,7 @@ public class RestoreManager implements CloseableSilently {
     final RaftPartition raftPartition = partition.partition();
 
     if (validateConfig) {
-      validator = new ValidatePartitionCount(partitionCount);
+      validator = new ValidatePartitionCount(partitionCount, restore.checkpointPosition());
     } else {
       LOG.warn("Restoring without validating backup");
       validator = BackupValidator.none();
