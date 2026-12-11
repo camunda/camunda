@@ -10,11 +10,13 @@ package io.camunda.zeebe.broker.bootstrap;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
+import io.camunda.zeebe.broker.transport.commandapi.ResponseForwarder;
 import io.camunda.zeebe.protocol.impl.encoding.BrokerInfo;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
@@ -22,6 +24,9 @@ import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
 import io.camunda.zeebe.transport.impl.AtomixServerTransport;
 import java.time.Duration;
 import java.util.Random;
+import java.util.concurrent.Executor;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -95,6 +100,22 @@ class GatewayBrokerTransportStepTest {
       assertThat(transport).isNotNull();
       verify(mockActorSchedulingService).submitActor(transport);
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void shouldStartReceivingForwardedResponses() {
+      // when
+      sut.startupInternal(testBrokerStartupContext, CONCURRENCY_CONTROL, startupFuture);
+      await().until(startupFuture::isDone);
+
+      // then
+      verify(testBrokerStartupContext.getClusterServices().getCommunicationService())
+          .consume(
+              eq(ResponseForwarder.SUBJECT),
+              any(Function.class),
+              any(Consumer.class),
+              any(Executor.class));
+    }
   }
 
   @Nested
@@ -125,6 +146,23 @@ class GatewayBrokerTransportStepTest {
       verify(mockTransport).closeAsync();
       final var serverTransport = testBrokerStartupContext.getGatewayBrokerTransport();
       assertThat(serverTransport).isNull();
+    }
+
+    @Test
+    void shouldStopReceivingForwardedResponses() {
+      // given
+      final var startupFuture = CONCURRENCY_CONTROL.<BrokerStartupContext>createFuture();
+      sut.startupInternal(testBrokerStartupContext, CONCURRENCY_CONTROL, startupFuture);
+      await().until(startupFuture::isDone);
+      testBrokerStartupContext.setGatewayBrokerTransport(mockTransport);
+
+      // when
+      sut.shutdownInternal(testBrokerStartupContext, CONCURRENCY_CONTROL, shutdownFuture);
+      await().until(shutdownFuture::isDone);
+
+      // then
+      verify(testBrokerStartupContext.getClusterServices().getCommunicationService())
+          .unsubscribe(ResponseForwarder.SUBJECT);
     }
 
     @Test
