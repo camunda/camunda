@@ -64,6 +64,11 @@ public class UserTaskBuilder implements UserTask {
   }
 
   @Override
+  public String getDisplayName() {
+    return null;
+  }
+
+  @Override
   public UserTaskState getState() {
     return state;
   }

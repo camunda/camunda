@@ -129,6 +129,7 @@ public class RestGatewayPaths {
   private static final String URL_USER = REST_API_PATH + "/users/%s";
   private static final String URL_USERS = REST_API_PATH + "/users";
   private static final String URL_USER_TASK = REST_API_PATH + "/user-tasks/%s";
+  private static final String URL_USER_TASK_SEARCH = REST_API_PATH + "/user-tasks/search";
   private static final String URL_USER_TASK_ASSIGNMENT =
       REST_API_PATH + "/user-tasks/%s/assignment";
   private static final String URL_USER_TASK_COMPLETION =
@@ -475,6 +476,10 @@ public class RestGatewayPaths {
 
   public static String getUserTaskUrl(final long userTaskKey) {
     return String.format(URL_USER_TASK, userTaskKey);
+  }
+
+  public static String getUserTaskSearchUrl() {
+    return URL_USER_TASK_SEARCH;
   }
 
   public static String getUserTaskLookupUrl(final long userTaskKey) {

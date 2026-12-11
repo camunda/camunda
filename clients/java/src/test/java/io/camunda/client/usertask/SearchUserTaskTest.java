@@ -16,7 +16,9 @@
 package io.camunda.client.usertask;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.github.tomakehurst.wiremock.http.RequestMethod;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import io.camunda.client.api.search.enums.UserTaskState;
@@ -24,12 +26,17 @@ import io.camunda.client.api.search.filter.UserTaskFilterBase;
 import io.camunda.client.api.search.filter.builder.BasicLongProperty;
 import io.camunda.client.api.search.filter.builder.StringProperty;
 import io.camunda.client.api.search.filter.builder.UserTaskStateProperty;
+import io.camunda.client.api.search.response.SearchResponse;
+import io.camunda.client.api.search.response.UserTask;
 import io.camunda.client.protocol.rest.BasicStringFilterProperty;
 import io.camunda.client.protocol.rest.FormResult;
 import io.camunda.client.protocol.rest.IntegerFilterProperty;
+import io.camunda.client.protocol.rest.SearchQueryPageResponse;
 import io.camunda.client.protocol.rest.StringFilterProperty;
 import io.camunda.client.protocol.rest.UserTaskFilter;
+import io.camunda.client.protocol.rest.UserTaskResult;
 import io.camunda.client.protocol.rest.UserTaskSearchQuery;
+import io.camunda.client.protocol.rest.UserTaskSearchQueryResult;
 import io.camunda.client.protocol.rest.UserTaskStateEnum;
 import io.camunda.client.protocol.rest.UserTaskStateFilterProperty;
 import io.camunda.client.protocol.rest.VariableValueFilterProperty;
@@ -62,6 +69,25 @@ public final class SearchUserTaskTest extends ClientRestTest {
     // then
     final UserTaskSearchQuery request = gatewayService.getLastRequest(UserTaskSearchQuery.class);
     assertThat(request.getFilter()).isNull();
+  }
+
+  @Test
+  void shouldReturnUserTaskDisplayNames() {
+    // given
+    gatewayService.onUserTaskSearchRequest(
+        new UserTaskSearchQueryResult()
+            .page(new SearchQueryPageResponse().totalItems(2L))
+            .addItemsItem(
+                new UserTaskResult().userTaskKey("1").name("Review order").displayName("Order A12"))
+            .addItemsItem(new UserTaskResult().userTaskKey("2").name("Review order")));
+
+    // when
+    final SearchResponse<UserTask> response = client.newUserTaskSearchRequest().send().join();
+
+    // then
+    assertThat(response.items())
+        .extracting(UserTask::getName, UserTask::getDisplayName)
+        .containsExactly(tuple("Review order", "Order A12"), tuple("Review order", null));
   }
 
   @Test
@@ -125,8 +151,9 @@ public final class SearchUserTaskTest extends ClientRestTest {
     client.newUserTaskSearchRequest().filter(f -> f.name("myTask")).send().join();
 
     // then
-    final UserTaskSearchQuery request = gatewayService.getLastRequest(UserTaskSearchQuery.class);
-    assertThat(request.getFilter().getName().get$Eq()).isEqualTo("myTask");
+    final JsonNode filter = gatewayService.getLastRequest(JsonNode.class).path("filter");
+    assertThat(filter.path("name").textValue()).isEqualTo("myTask");
+    assertThat(filter.has("displayName")).isFalse();
   }
 
   @Test
@@ -137,6 +164,56 @@ public final class SearchUserTaskTest extends ClientRestTest {
     // then
     final UserTaskSearchQuery request = gatewayService.getLastRequest(UserTaskSearchQuery.class);
     assertThat(request.getFilter().getName().get$Neq()).isEqualTo("otherTask");
+  }
+
+  @Test
+  void shouldSearchUserTaskByDisplayName() {
+    // when
+    client.newUserTaskSearchRequest().filter(f -> f.displayName("Order A12")).send().join();
+
+    // then
+    final JsonNode filter = gatewayService.getLastRequest(JsonNode.class).path("filter");
+    assertThat(filter.path("displayName").textValue()).isEqualTo("Order A12");
+    assertThat(filter.has("name")).isFalse();
+  }
+
+  @Test
+  void shouldSearchUserTaskByDisplayNameUsingAdvancedFilter() {
+    // when
+    client
+        .newUserTaskSearchRequest()
+        .filter(f -> f.displayName(p -> p.like("Order *")))
+        .send()
+        .join();
+
+    // then
+    final JsonNode request = gatewayService.getLastRequest(JsonNode.class);
+    assertThat(request.at("/filter/displayName/$like").textValue()).isEqualTo("Order *");
+  }
+
+  @Test
+  void shouldSearchUserTaskByDisplayNameInOrFilter() {
+    // when
+    client
+        .newUserTaskSearchRequest()
+        .filter(f -> f.orFilters(Collections.singletonList(o -> o.displayName("Order A12"))))
+        .send()
+        .join();
+
+    // then
+    final JsonNode request = gatewayService.getLastRequest(JsonNode.class);
+    assertThat(request.at("/filter/$or/0/displayName").textValue()).isEqualTo("Order A12");
+  }
+
+  @Test
+  void shouldSortUserTasksByDisplayName() {
+    // when
+    client.newUserTaskSearchRequest().sort(s -> s.displayName().desc()).send().join();
+
+    // then
+    final JsonNode request = gatewayService.getLastRequest(JsonNode.class);
+    assertThat(request.at("/sort/0/field").textValue()).isEqualTo("displayName");
+    assertThat(request.at("/sort/0/order").textValue()).isEqualTo("DESC");
   }
 
   @Test

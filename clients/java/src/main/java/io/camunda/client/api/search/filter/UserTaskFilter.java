@@ -67,6 +67,12 @@ public interface UserTaskFilter extends UserTaskFilterBase {
   UserTaskFilter name(final Consumer<StringProperty> fn);
 
   @Override
+  UserTaskFilter displayName(final String displayName);
+
+  @Override
+  UserTaskFilter displayName(final Consumer<StringProperty> fn);
+
+  @Override
   UserTaskFilter tags(final Set<String> tags);
 
   @Override

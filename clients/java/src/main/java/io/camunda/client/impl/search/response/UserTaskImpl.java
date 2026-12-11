@@ -29,6 +29,7 @@ public class UserTaskImpl implements UserTask {
 
   private final Long userTaskKey;
   private final String name;
+  private final String displayName;
   private final UserTaskState state;
   private final String assignee;
   private final String elementId;
@@ -57,6 +58,7 @@ public class UserTaskImpl implements UserTask {
   public UserTaskImpl(final UserTaskResult item) {
     userTaskKey = ParseUtil.parseLongOrNull(item.getUserTaskKey());
     name = item.getName();
+    displayName = item.getDisplayName();
     state = EnumUtil.convert(item.getState(), UserTaskState.class);
     assignee = item.getAssignee();
     elementId = item.getElementId();
@@ -91,6 +93,11 @@ public class UserTaskImpl implements UserTask {
   @Override
   public String getName() {
     return name;
+  }
+
+  @Override
+  public String getDisplayName() {
+    return displayName;
   }
 
   @Override

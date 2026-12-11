@@ -92,6 +92,7 @@ import io.camunda.client.protocol.rest.UserCreateResult;
 import io.camunda.client.protocol.rest.UserResult;
 import io.camunda.client.protocol.rest.UserTaskLookupResult;
 import io.camunda.client.protocol.rest.UserTaskResult;
+import io.camunda.client.protocol.rest.UserTaskSearchQueryResult;
 import io.camunda.client.protocol.rest.UserUpdateResult;
 import io.camunda.client.protocol.rest.VariableResult;
 import java.util.Collections;
@@ -501,6 +502,10 @@ public class RestGatewayService {
 
   public void onUserTaskRequest(final long userTaskKey, final UserTaskResult response) {
     registerGet(RestGatewayPaths.getUserTaskUrl(userTaskKey), response);
+  }
+
+  public void onUserTaskSearchRequest(final UserTaskSearchQueryResult response) {
+    registerPost(RestGatewayPaths.getUserTaskSearchUrl(), response);
   }
 
   public void onLookupUserTaskRequest(final long userTaskKey, final UserTaskLookupResult response) {

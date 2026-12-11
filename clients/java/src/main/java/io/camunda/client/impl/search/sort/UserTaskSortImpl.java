@@ -51,6 +51,11 @@ public class UserTaskSortImpl extends SearchRequestSortBase<UserTaskSort> implem
   }
 
   @Override
+  public UserTaskSort displayName() {
+    return field("displayName");
+  }
+
+  @Override
   public UserTaskSort businessId() {
     return field("businessId");
   }
