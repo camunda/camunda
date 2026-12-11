@@ -183,30 +183,32 @@ only selects the checkout and the workflow on `main` calls scripts the stable br
 Swap the image into an existing namespace with `kubectl set image` on the worker deployments, to
 the image digest (the same tag is a no-op) or follow with `kubectl rollout restart`.
 
-- With push access to a registry the cluster can pull from, build the image yourself instead. From
-  `load-tests/load-tester`, run `make build`, then `make docker-worker` (or `make docker-starter`).
-  It pushes `${docker.registry}/worker:SNAPSHOT` (default
-  `registry.camunda.cloud/team-reliability-testing`). That tag is shared by everyone who builds
-  locally and the targets have no tag override, so use them only when overwriting `SNAPSHOT` is
-  fine. They also take the Java client from the local Maven cache, not from your checkout, so use
-  the dispatch above for a client A/B. No cluster is deployed, so there is nothing to delete.
+- With push access to a registry the cluster can pull from, build the image yourself instead. Check
+  out the ref, then from `load-tests/load-tester` run
+  `make docker-worker IMAGE=REGISTRY/worker:UNIQUE_TAG` (or
+  `make docker-starter IMAGE=REGISTRY/starter:UNIQUE_TAG`). The target first builds and installs the
+  upstream modules, so the image carries the Java client of your checkout, then pushes exactly `IMAGE`.
+  Use a tag nobody else uses: without `IMAGE` it pushes the shared `${docker.registry}/worker:SNAPSHOT`
+  (or `starter:SNAPSHOT`). `stable/8.8` and newer have these targets, `stable/8.7` has no Makefile there. No cluster is deployed, so there is nothing to delete.
 - The dispatch still deploys a full cluster under the `name` you pass. Delete that namespace
   when you have the image, see [Stop / clean up](#stop--clean-up).
 - The build overwrites `starter:<released tag>` and `worker:<released tag>`, which every cluster
   on that tag shares, including release-pinned load tests. See the next section.
 
-### Client images share a tag: pin by digest when branches differ
+### Client A/B: one image per arm
 
-With `orchestration-tag` set, the workflow still builds starter and worker from `ref` and pushes them as
-`starter:<orchestration-tag>` and `worker:<orchestration-tag>`, so every cluster on that tag shares them. Two
-dispatches from different refs at the same time overwrite each other (seen: a cluster meant to run a client
-fix ran the build without it, and the result was worthless). Pods pull `Always`, so a restart can swap the
-image too, so dispatching one at a time only avoids the race during the builds: a later restart of
-an earlier arm pulls the newer image. For an A/B of client code, pin each cluster with
-`kubectl set image` to the digest from `status.containerStatuses[0].imageID`. Verify before measuring with
-`sha256sum /app/libs/camunda-client-java-*.jar` in each pod, never the file size: different clients can have
-the same byte count. Compare each hash with the jar of that arm's intended build (for example the jar in the
-build's `~/.m2` or the workflow's artifact), and check that the arms differ when the client code differs.
+With `orchestration-tag` set, the workflow pushes `starter:<orchestration-tag>` and
+`worker:<orchestration-tag>`, and the tag must be an existing Docker Hub tag, so every cluster on it shares
+those images. Two dispatches from different refs overwrite each other (seen: a cluster meant to run a
+client fix ran the build without it, and the result was worthless). Do not use the workflow for a client A/B.
+
+Build one image per arm with the make targets from the build section, each with its own tag, for
+example `IMAGE=REGISTRY/worker:ab-baseline` on the baseline ref and `IMAGE=REGISTRY/worker:ab-fix` on
+the fix ref. Both refs need the `IMAGE` targets: the tip of `main` and of `stable/8.8` and newer have them,
+older commits and `stable/8.7` do not, and there `IMAGE` is silently ignored and the push lands on the
+shared `SNAPSHOT`. Use the tip of the stable branch for the baseline, not an older release commit.
+Point each cluster at its own tag with `kubectl set image`. Before measuring, run
+`sha256sum /app/libs/camunda-client-java-*.jar` in one pod per arm and expect different hashes.
 
 ### Via manual setup (kubectl, existing image only)
 
