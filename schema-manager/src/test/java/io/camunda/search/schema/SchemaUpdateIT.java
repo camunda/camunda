@@ -15,6 +15,7 @@ import static io.camunda.search.schema.utils.SchemaTestUtil.searchEngineClientFr
 import static io.camunda.search.schema.utils.SchemaTestUtil.startupWithRetry;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.google.common.collect.Maps;
 import io.camunda.search.schema.config.SearchEngineConfiguration;
 import io.camunda.search.schema.utils.SchemaManagerITInvocationProvider;
@@ -27,8 +28,10 @@ import java.io.IOException;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.stream.IntStream;
 import org.awaitility.Awaitility;
@@ -53,6 +56,11 @@ class SchemaUpdateIT {
   private static String currentMinorVersion; // e.g. "8.9"
 
   private static String previousMinorSnapshotVersion; // e.g. "8.8-SNAPSHOT"
+
+  private static final String CURRENT_VERSION_PREFIX = "current-version";
+
+  // the keys under which a mapping nests fields: object fields and multi-fields
+  private static final Set<String> FIELD_CONTAINERS = Set.of("properties", "fields");
 
   @BeforeAll
   static void beforeAll() {
@@ -192,6 +200,114 @@ class SchemaUpdateIT {
           assertThat(index.get("aliases").fieldNames().next())
               .isEqualTo(matchingIndexDescriptor.getAlias());
         });
+  }
+
+  /**
+   * After a rollback, the previous version runs on the schema the current version created. That
+   * only works if the current version adds to the previous version's schema: every index keeps its
+   * name and version part, and every field, field parameter and analysis setting keeps its value.
+   */
+  @TestTemplate
+  void shouldOnlyAddToPreviousVersionSchema(
+      final SearchEngineConfiguration config, final SearchClientAdapter searchClientAdapter)
+      throws IOException {
+    // given
+    final var previousPrefix = config.connect().getIndexPrefix();
+    final var previousIndices = searchClientAdapter.getAllIndicesAsNode(previousPrefix);
+
+    // when
+    config.connect().setIndexPrefix(CURRENT_VERSION_PREFIX);
+    final var indexDescriptors =
+        new IndexDescriptors(
+            CURRENT_VERSION_PREFIX, config.connect().getTypeEnum().isElasticSearch());
+    try (final var searchEngineClient = searchEngineClientFromConfig(config);
+        final SchemaManager schemaManager =
+            createSchemaManager(
+                searchEngineClient,
+                indexDescriptors.indices(),
+                indexDescriptors.templates(),
+                config)) {
+      schemaManager.startupOnce();
+    }
+    final var currentIndices = searchClientAdapter.getAllIndicesAsNode(CURRENT_VERSION_PREFIX);
+
+    // then
+    final var changes = new ArrayList<String>();
+    previousIndices.forEach(
+        (indexName, previousIndex) -> {
+          final var currentIndex =
+              currentIndices.get(
+                  CURRENT_VERSION_PREFIX + indexName.substring(previousPrefix.length()));
+          if (currentIndex == null) {
+            changes.add(indexName + " removed, renamed or its version part changed");
+            return;
+          }
+          collectNonAdditiveChanges(
+              indexName + "/mappings",
+              previousIndex.get("mappings"),
+              currentIndex.get("mappings"),
+              false,
+              false,
+              changes);
+          collectNonAdditiveChanges(
+              indexName + "/settings/index/analysis",
+              previousIndex.at("/settings/index/analysis"),
+              currentIndex.at("/settings/index/analysis"),
+              false,
+              false,
+              changes);
+        });
+    assertThat(previousIndices).isNotEmpty();
+    assertThat(changes)
+        .describedAs(
+            """
+            Changes the previous version (%s) can't run on after a rollback. Only add new \
+            indices, fields and settings; to change a field, add a new one instead.""",
+            previousMinorSnapshotVersion)
+        .isEmpty();
+  }
+
+  private static void collectNonAdditiveChanges(
+      final String path,
+      final JsonNode previous,
+      final JsonNode current,
+      final boolean isFieldContainer,
+      final boolean isField,
+      final List<String> changes) {
+    if (previous.isMissingNode()) {
+      return;
+    }
+    if (current == null || current.isMissingNode()) {
+      changes.add("removed " + path);
+      return;
+    }
+    if (!previous.isObject() || !current.isObject()) {
+      if (!previous.equals(current)) {
+        changes.add("changed %s from %s to %s".formatted(path, previous, current));
+      }
+      return;
+    }
+    if (isField) {
+      current
+          .fieldNames()
+          .forEachRemaining(
+              name -> {
+                if (!previous.has(name) && !FIELD_CONTAINERS.contains(name)) {
+                  changes.add("added parameter %s/%s to an existing field".formatted(path, name));
+                }
+              });
+    }
+    previous
+        .fieldNames()
+        .forEachRemaining(
+            name ->
+                collectNonAdditiveChanges(
+                    path + "/" + name,
+                    previous.get(name),
+                    current.get(name),
+                    !isFieldContainer && FIELD_CONTAINERS.contains(name),
+                    isFieldContainer,
+                    changes));
   }
 
   private static Optional<IndexDescriptor> getMatchingIndexDescriptor(
