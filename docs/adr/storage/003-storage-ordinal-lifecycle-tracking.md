@@ -22,6 +22,18 @@ completed and the retention period has elapsed, the ordinal's indices are droppe
 replacing the archiver's per-document moves. Ordinal indices are created on first write by
 index templates.
 
+The engine tracks each ordinal through the following states, announcing each change with a
+cluster-wide record (names to be confirmed):
+
+- `ACTIVE` ("active ordinal"): the engine assigns new root entities to the ordinal.
+- `CLOSED` ("ordinal closed"): the ordinal no longer accepts new root entities, but those already in
+  it carry on.
+- `FINISHED` ("ordinal finished"): every root entity in the ordinal has finished. The engine sends
+  this only after every relevant partition has confirmed it, and writes no further records for the
+  ordinal.
+- `DELETE_PENDING` ("ordinal retention elapsed"): the retention period has passed since the ordinal
+  finished, so its indices may be deleted. This is also confirmed by every relevant partition first.
+
 Dropping indices is irreversible, so the exporter needs durable, shared state recording where
 each ordinal is in its lifecycle, with updates that stay correct under exporter replay, leader
 changes, lagging exporters on other partitions, and restore from backup. This applies to
@@ -31,34 +43,27 @@ Elasticsearch and OpenSearch only.
 
 **D1. Each ordinal's lifecycle is one document in a dedicated index per physical tenant, with a
 timestamp for every transition.**
-The document is keyed by the ordinal and records its current state (e.g. `ACTIVE`, `CLOSED`,
-`FINISHED`, `DELETE_PENDING`, `DELETING`, `DELETED`). Every transition also sets a timestamp field
-named after the state it enters, for example `activeAt`, `closedAt`, `finishedAt`,
-`deletePendingAt`, `deletingAt` and `deletedAt`, so the document keeps the history of when each
-transition happened rather than only the latest one. A timestamp is written together with its
-transition and otherwise never changed; a state that is skipped has none. The one exception is
-`deletingAt` (see D5). Transitions driven by an engine record take that record's timestamp, so
-replaying produces the same values; transitions the exporter makes itself, such as claiming an
-ordinal for deletion, use the exporter's clock. The index is a plain index under the tenant's
-prefix; it is never ordinal-suffixed and never archived. Physical tenants never share indices, so no
-tenant dimension is needed in the key.
+The document is keyed by the ordinal and records its current state: one of the engine's states (see
+Context), or one of the exporter's own deletion states, `DELETING` and `DELETED` (D5). Every
+transition also sets a timestamp field named after the state it enters, for example `finishedAt` or
+`deletedAt`, so the document keeps the history of when each transition happened rather than only the
+latest one. A timestamp is written together with its transition and otherwise never changed; a state
+that is skipped has none. The one exception is `deletingAt` (see D5). Transitions driven by an
+engine record take that record's timestamp, so replaying produces the same values; transitions the
+exporter makes itself, such as claiming an ordinal for deletion, use the exporter's clock. The index
+is a plain index under the tenant's prefix; it is never ordinal-suffixed and never archived.
+Physical tenants never share indices, so no tenant dimension is needed in the key.
 
 The index is an eventually consistent view of the lifecycle. An ordinal's data can be exported, and
 its indices created by index templates, before its "active ordinal" record is. An ordinal's indices
 can briefly exist without a document in the ordinal index.
 
 **D2. The engine owns the lifecycle; the exporter only records it.**
-The engine sends a cluster-wide record for each step of an ordinal's lifecycle (names to be
-confirmed), and may add more over time. "Active ordinal" creates the ordinal's document in the
-`ACTIVE` state. "Ordinal closed" moves the ordinal to `CLOSED`; this is mainly informational, but
-lets readers see which ordinals are closed. "Ordinal finished" follows once every root entity in the
-ordinal has finished and moves it to `FINISHED`. "Ordinal retention elapsed" follows once the
-retention period has passed and moves it to `DELETE_PENDING`.
-
-We assume the engine sends the finished and retention-elapsed records only after every relevant
-partition has confirmed them, so the exporter neither tracks per-partition state, infers completion,
-nor calculates retention itself. That confirmation covers the engine's processing, not exporting;
-exporter lag is left to D5.
+Each of the engine's lifecycle records (see Context) moves the ordinal's document to the matching
+state, the first one creating it; the engine may add more records over time. Because the engine only
+sends the finished and retention-elapsed records once every relevant partition has confirmed them,
+the exporter neither tracks per-partition state, infers completion, nor calculates retention itself.
+That confirmation covers the engine's processing, not exporting; exporter lag is left to D5.
 
 **D3. Only partition 1's exporter writes, using forward-only transitions that are safe to repeat,
 except when a deletion fails.**
@@ -137,10 +142,9 @@ re-apply D3, and an interrupted deletion times out and is retried under D5.
 
 ## Consequences
 
-- The engine must provide the "active ordinal", "ordinal closed", "ordinal finished" and "ordinal
-  retention elapsed" records, send the last two only after every relevant partition has confirmed,
-  and guarantee that no records for an ordinal are written after "ordinal finished"; the exporter's
-  correctness depends on this contract.
+- The engine must provide the lifecycle records described in Context, send the finished and
+  retention-elapsed records only after every relevant partition has confirmed, and write no records
+  for an ordinal after "ordinal finished"; the exporter's correctness depends on this contract.
 - Root types written directly as finished, such as standalone decision instances, give the D5 check
   nothing to observe, so for them the retention period, or the minimum delay if longer, alone covers
   exporter lag.
