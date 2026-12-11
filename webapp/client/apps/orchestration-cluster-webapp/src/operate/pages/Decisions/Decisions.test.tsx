@@ -598,8 +598,6 @@ describe('<Decisions />', () => {
 			const screen = await renderDecisionsPage();
 			const getSearch = () => screen.router.state.location.search as Record<string, unknown>;
 
-			// force: the checkbox's labelText is a Stack with an icon, which visually covers the
-			// native input and fails real-browser click actionability (see Processes' own tests).
 			await screen.getByRole('checkbox', {name: 'Failed'}).click({force: true});
 
 			await expect.poll(() => getSearch().failed).toBe(false);

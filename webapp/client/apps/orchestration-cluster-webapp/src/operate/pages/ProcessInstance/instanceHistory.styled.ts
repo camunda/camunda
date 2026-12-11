@@ -38,9 +38,6 @@ const HistoryScroll = styled.div`
 	flex: 1;
 	min-height: 0;
 `;
-// Mirrors the legacy Operate tree: the label spans the full row (Carbon offsets it with a negative margin),
-// so the state icon sits in a fixed gutter, the caret and leaf icons are shifted by one spacing-05 step and
-// selected rows keep the active left bar even after focus moves away.
 const HistoryTreeNode = styled(TreeNode)`
 	> .cds--tree-node__label {
 		height: 2rem;
@@ -67,7 +64,6 @@ const HistoryIcon = styled.span<{$leaf: boolean}>`
 	flex-shrink: 0;
 	margin-inline-start: ${({$leaf}) => ($leaf ? 'var(--cds-spacing-05)' : '0')};
 `;
-// Overflow stays inside the bar so Carbon never wraps the label in its ellipsis tooltip button.
 const HistoryBar = styled.span`
 	display: flex;
 	align-items: center;

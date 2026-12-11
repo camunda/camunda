@@ -29,7 +29,6 @@ type Props = {
 const RouterItemLink = createLink<React.FC<React.ComponentProps<'a'>>>(ItemLink);
 
 type ProcessInstanceKeyCellProps = {
-	/** `null` for items that do not target a process instance (e.g. decision or definition items). */
 	processInstanceKey: string | null;
 	fallbackText: string;
 	label: string;

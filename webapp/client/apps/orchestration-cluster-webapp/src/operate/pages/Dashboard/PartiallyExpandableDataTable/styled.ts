@@ -24,8 +24,6 @@ const TableContainer = styled(BaseTableContainer)`
 
 const Table = styled(BaseTable)`
 	table-layout: fixed;
-	// keep the data column readable on narrow viewports: overflow horizontally
-	// instead of collapsing the label to zero width.
 	min-width: 22rem;
 `;
 
@@ -68,7 +66,6 @@ const TableExpandedRow = styled(BaseTableExpandedRow)`
 	&& td {
 		padding-top: 0;
 		padding-bottom: 0;
-		// give the expanded child rows the layer background
 		background-color: var(--cds-layer);
 	}
 `;

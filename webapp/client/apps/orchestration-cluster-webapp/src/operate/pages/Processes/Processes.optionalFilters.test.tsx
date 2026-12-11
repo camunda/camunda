@@ -143,8 +143,6 @@ describe('Optional Filters', () => {
 
 		await expect.element(screen.getByLabelText(label, {exact: true})).toBeVisible();
 
-		// Reopening must show the menu again with a remaining item, not merely lack the selected one —
-		// a menu that fails to reopen at all also satisfies a bare "selected item absent" assertion.
 		await userEvent.click(screen.getByRole('button', {name: 'More Filters'}));
 		await expect.element(screen.getByTestId(`optional-filter-menuitem-${filter}`)).not.toBeInTheDocument();
 		await expect.element(screen.getByTestId(`optional-filter-menuitem-${remainingFilter}`)).toBeVisible();
@@ -251,8 +249,6 @@ describe('Optional Filters', () => {
 		];
 
 		for (const {label, removedKeys, isCheckbox} of removals) {
-			// The checkbox's native input is visually covered by its own label, which fails
-			// real-browser hover actionability — hover the visible label text instead.
 			await userEvent.hover(
 				isCheckbox ? screen.getByText(label, {exact: true}) : screen.getByLabelText(label, {exact: true}),
 			);

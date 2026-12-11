@@ -75,7 +75,6 @@ type ProcessItem = {
 
 const SESSION_FILTER_FIELDS = new Set(['variableName', 'variableValues']);
 
-// The variable fields follow session storage; re-initialising on their change would discard unsubmitted URL filter edits.
 function areUrlFilterValuesEqual(previous: Record<string, unknown> = {}, next: Record<string, unknown> = {}) {
 	const keys = new Set([...Object.keys(previous), ...Object.keys(next)]);
 	return [...keys].every((key) => SESSION_FILTER_FIELDS.has(key) || previous[key] === next[key]);
@@ -157,7 +156,6 @@ const Processes: React.FC<Props> = ({
 		}
 	}, [instanceMigrationState, navigate]);
 	const blocker = useBlocker({
-		// Like legacy, only a change of page interrupts the mode; search-only changes, such as browser back, pass.
 		shouldBlockFn: ({current, next}) => current.pathname !== next.pathname,
 		withResolver: true,
 		disabled: mode !== 'batch-modification',

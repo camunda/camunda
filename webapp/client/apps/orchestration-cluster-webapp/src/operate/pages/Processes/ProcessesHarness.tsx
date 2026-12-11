@@ -9,9 +9,6 @@
 import {useSearch} from '@tanstack/react-router';
 import {Processes} from './Processes';
 
-// Test-only wrapper: the ad-hoc test route has no validateSearch, so mirror the
-// real route schema's coercions here — numeric-looking values arrive as numbers
-// from the default search parser and the state booleans have defaults.
 function toOptionalString(value: unknown) {
 	return value === undefined ? undefined : String(value);
 }
@@ -20,8 +17,6 @@ function ProcessesHarness() {
 	const search = useSearch({strict: false}) as Record<string, unknown>;
 
 	return (
-		// The app shell gives #app a viewport height; without it the filters
-		// panel (absolutely positioned content) collapses to zero height.
 		<div style={{height: '100vh'}}>
 			<Processes
 				process={toOptionalString(search.process)}

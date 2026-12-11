@@ -97,7 +97,6 @@ function isInferredParentScope({state, type}: Pick<ElementInstance, 'state' | 't
 function nodeId(key: string) {
 	return `instance-history-${key}`;
 }
-// Carbon renders the icon slot itself; the legacy layout ignores Carbon's icon class and offsets leaf icons.
 function NodeIcon() {
 	const {businessObject, root, leaf} = useContext(NodeIconContext);
 	return (
@@ -106,7 +105,6 @@ function NodeIcon() {
 		</HistoryIcon>
 	);
 }
-// InfiniteScroller observes the rows of the element it receives, so hand it the tree node's child group.
 function HistoryTreeItem({ref, ...props}: ComponentProps<typeof HistoryTreeNode> & {ref?: RefCallback<Element>}) {
 	const observeGroup = useCallback(
 		(node: HTMLElement | null) => ref?.(node?.querySelector(':scope > [role="group"]') ?? null),
@@ -198,7 +196,6 @@ function InstanceHistory({showHeader = true}: {showHeader?: boolean}) {
 		if (within && element && !element.isConnected && document.activeElement === document.body) {
 			document.getElementById(focusTarget)?.focus();
 		}
-		// Carbon's TreeView makes its first node tabbable after every render; keep a single roving tab stop.
 		scrollRef.current?.querySelectorAll<HTMLElement>('[role="treeitem"]').forEach((item) => {
 			item.tabIndex = item.id === focusTarget ? 0 : -1;
 		});

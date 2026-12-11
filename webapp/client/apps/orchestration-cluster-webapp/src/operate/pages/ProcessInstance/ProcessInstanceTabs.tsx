@@ -48,7 +48,6 @@ const ProcessInstanceTabs: React.FC<{isHistoryTabVisible: boolean}> = ({isHistor
 		{
 			key: 'incidents',
 			label: t('operate.processInstance.history.incidents'),
-			// A call activity or business rule task can have no incident of its own while the incident is below it.
 			visible:
 				processInstance.hasIncident &&
 				(incidentsCount === undefined || incidentsCount > 0 || resolvedElementInstance?.hasIncident === true),

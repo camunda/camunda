@@ -514,7 +514,6 @@ describe('<IncidentsTab />', () => {
 			mockResolveIncidentEndpoint({successResponse: new HttpResponse(null, {status: 204})}),
 			mockGetIncidentEndpoint({successResponse: HttpResponse.json(createIncident({state: 'RESOLVED'}))}),
 		);
-		// The list also polls, so it empties even if the retry fails; the resolution request proves the job update passed.
 		const resolutions: string[] = [];
 		const onRequest = ({request}: {request: Request}) => {
 			if (request.url.endsWith('/resolution')) {

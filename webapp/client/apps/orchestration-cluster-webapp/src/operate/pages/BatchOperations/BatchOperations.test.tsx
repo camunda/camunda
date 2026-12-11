@@ -50,7 +50,6 @@ const RESPONSE_WITH_OPERATIONS = HttpResponse.json(
 	}),
 );
 
-// Legacy Operate batches and documents written before the exporter fix carry no type
 const RESPONSE_WITH_UNTYPED_OPERATION = HttpResponse.json(
 	createQueryBatchOperationsResponse({
 		items: [
@@ -117,7 +116,6 @@ describe('<BatchOperations />', () => {
 
 		const screen = await renderPage();
 
-		// Use regex to avoid case-insensitive collision with "completed" from item count labels
 		await expect.element(screen.getByText(/^Completed$/)).toBeVisible();
 		await expect.element(screen.getByText(/^Active$/)).toBeVisible();
 	});

@@ -162,9 +162,6 @@ describe('<Processes />', () => {
 
 		const screen = await renderPage({process: 'payment-process', version: 1, elementId: 'some-element'});
 
-		// force: the FiltersPanel Container is absolutely positioned (verbatim legacy port) and
-		// overlaps the header/footer outside the full app shell's height constraints in this isolated render.
-		// Type + Enter instead of clicking the popover option, which sits behind the same overlap.
 		const nameCombobox = screen.getByRole('combobox', {name: 'Name'});
 		await nameCombobox.click({force: true});
 		await nameCombobox.fill('Order Process');
@@ -354,10 +351,6 @@ describe('<Processes />', () => {
 
 		const screen = await renderPage({process: 'order-process', elementId: 'some-element'});
 
-		// The FiltersPanel Container is absolutely positioned (verbatim legacy port) and overlaps
-		// the header/footer outside the full app shell's height constraints in this isolated render,
-		// so a real click on the Version toggle hits the overlapping footer instead. Reach it via
-		// keyboard focus from the Name field instead, which `fill` focuses directly regardless of the overlap.
 		await screen.getByRole('combobox', {name: 'Name'}).fill('Order Process');
 		await userEvent.keyboard('{Tab}{ArrowDown}{ArrowDown}{Enter}');
 

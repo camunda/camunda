@@ -133,7 +133,6 @@ describe('<BatchOperation />', () => {
 		);
 
 		const renderedErrors: string[] = [];
-		// Capture transient alerts that disappear before the redirect completes.
 		const observer = new MutationObserver((mutations) => {
 			for (const mutation of mutations) {
 				for (const node of mutation.addedNodes) {

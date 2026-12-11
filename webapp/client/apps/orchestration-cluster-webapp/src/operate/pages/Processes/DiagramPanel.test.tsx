@@ -264,8 +264,6 @@ describe('<DiagramPanel />', () => {
 			suspended: false,
 		});
 
-		// bpmn-js positions overlays via zero-size anchor divs in this test environment, so the
-		// rendered content never reports a non-zero bounding box - assert presence, not visibility.
 		await expect.element(screen.getByTestId('state-overlay-innerTask_1-incidents')).toBeInTheDocument();
 		await expect.element(screen.getByTestId('state-overlay-subProcess_1-incidents')).toBeInTheDocument();
 	});

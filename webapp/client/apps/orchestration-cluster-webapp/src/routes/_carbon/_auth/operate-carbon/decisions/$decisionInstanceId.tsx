@@ -31,8 +31,6 @@ export const Route = createFileRoute('/_carbon/_auth/operate-carbon/decisions/$d
 				]
 			: [],
 	}),
-	// Mirrors Header's own pending state (same `getHeaderColumns` + `InstanceHeaderSkeleton`) so
-	// navigation shows the same loading row legacy did, instead of a blank page while the loader awaits.
 	pendingComponent: () => (
 		<DecisionInstanceShell
 			header={

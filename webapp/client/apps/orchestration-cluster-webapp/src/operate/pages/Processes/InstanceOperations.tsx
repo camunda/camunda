@@ -25,8 +25,6 @@ const InstanceOperations: React.FC<Props> = ({processInstance, activeOperations}
 	const isActive = state === 'ACTIVE';
 	const isSuspended = state === 'SUSPENDED';
 	const isFinished = state === 'COMPLETED' || state === 'TERMINATED';
-	// A row is busy while its own command is in flight or while the server still reports an
-	// operation running against this instance from elsewhere (a batch operation, another tab).
 	const isLoading = pendingOperations.size > 0 || activeOperations.length > 0;
 
 	const operations = useMemo<OperationSlot[]>(() => {

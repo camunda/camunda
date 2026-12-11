@@ -196,9 +196,6 @@ const InstancesTable: React.FC<Props> = ({
 			: null;
 	const canSelect = status === 'success' && !isPlaceholderData && !isSubmitting;
 
-	// The operation-state column only exists while the list is filtered by a batch operation —
-	// outside that filter there is no operation for a row to report on. Truthiness, as in legacy,
-	// so an empty key from a hand-edited URL behaves like no filter at all.
 	const batchOperationKey = search.batchOperationKey || undefined;
 	const isOperationStateColumnVisible = batchOperationKey !== undefined;
 	const processInstanceKeys = processInstances.map((instance) => instance.processInstanceKey);
@@ -237,8 +234,6 @@ const InstancesTable: React.FC<Props> = ({
 		getClientConfig().deployment.isMultiTenancyEnabled && !isSpecificTenant(search.tenantId);
 	const hasVersionTags = processInstances.some(({processDefinitionVersionTag}) => Boolean(processDefinitionVersionTag));
 	const hasBusinessIds = processInstances.some(({businessId}) => Boolean(businessId));
-	// End date is only meaningful once the list can contain finished instances; legacy disables
-	// sorting on the column otherwise.
 	const listHasFinishedInstances = search.canceled || search.completed;
 
 	const columns = [
@@ -497,8 +492,6 @@ const InstancesTable: React.FC<Props> = ({
 							selection.toggle(key);
 						}
 					}}
-					// `isPlaceholderData` keeps the overlay to filter and sort changes, where the rows on
-					// screen are stale. A background poll refetches the same key and must not dim the table.
 					isFetching={isFetching && isPlaceholderData && !isFetchingPreviousPage && !isFetchingNextPage}
 					emptyState={emptyState}
 					pagination={{
