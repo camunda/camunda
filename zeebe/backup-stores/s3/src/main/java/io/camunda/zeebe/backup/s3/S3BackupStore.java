@@ -1116,10 +1116,10 @@ public final class S3BackupStore implements BackupStore {
         .thenApply(response -> new WrittenManifest<>(completed, response.eTag()))
         .exceptionallyCompose(
             error -> {
-              if (isPreconditionFailed(error)) {
+              if (isPreconditionFailed(error) || isNotFound(error)) {
                 return CompletableFuture.failedFuture(
                     new BackupInInvalidStateException(
-                        "Manifest of backup %s changed after it was read as IN_PROGRESS; refusing stale completion"
+                        "Manifest of backup %s changed or was deleted after it was read as IN_PROGRESS; refusing stale completion"
                             .formatted(backup.id())));
               }
               return CompletableFuture.failedFuture(error);

@@ -111,6 +111,10 @@ final class S3BackupStoreReplicationTest {
               final var request = putRequest(invocation.getArgument(0));
               final var key = request.key();
               final var ifMatch = request.ifMatch();
+              if (ifMatch != null && !manifests.containsKey(key)) {
+                return CompletableFuture.failedFuture(
+                    S3Exception.builder().statusCode(404).message("NoSuchKey").build());
+              }
               if (ifMatch != null && !ifMatch.equals(eTagOf(manifests.get(key)))) {
                 return CompletableFuture.failedFuture(
                     S3Exception.builder().statusCode(412).message("PreconditionFailed").build());
@@ -571,6 +575,28 @@ final class S3BackupStoreReplicationTest {
     final var status = store.getStatus(backup.id()).join();
     assertThat(status.statusCode()).isEqualTo(BackupStatusCode.FAILED);
     assertThat(status.failureReason()).hasValue("leader changed");
+  }
+
+  @Test
+  void shouldRejectStaleCompletionWhenManifestWasDeletedAfterItWasRead() throws IOException {
+    // given - the IN_PROGRESS manifest was deleted after a former leader read it
+    store = storeWaitingForReplication(WAIT);
+    final var backup = TestBackupProvider.manifestOnlyBackup();
+    store.saveInProgress(backup).join();
+    final var staleRead = store.readVersionedManifest(backup.id()).join();
+    manifests.clear();
+
+    // when
+    final var completed =
+        store.completeIfUnchanged(staleRead, CompletingInProgressBackup.finalized(backup));
+
+    // then - the conditional write is rejected as a stale completion without recreating it
+    assertThat(completed)
+        .failsWithin(WAIT)
+        .withThrowableThat()
+        .havingCause()
+        .isInstanceOf(BackupInInvalidStateException.class);
+    assertThat(manifests).isEmpty();
   }
 
   @Test
