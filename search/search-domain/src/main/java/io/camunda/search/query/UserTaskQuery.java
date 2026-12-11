@@ -14,11 +14,27 @@ import io.camunda.search.page.SearchQueryPage;
 import io.camunda.search.sort.SortOptionBuilders;
 import io.camunda.search.sort.UserTaskSort;
 import io.camunda.util.ObjectBuilder;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
 
-public final record UserTaskQuery(UserTaskFilter filter, UserTaskSort sort, SearchQueryPage page)
+/**
+ * @param includeVariables names of the variables to return, with their effective value, on each
+ *     user task of the page. Never filters the tasks. Not part of the store query: the service
+ *     reads them after the page has been found. Empty when no variables are requested.
+ */
+public final record UserTaskQuery(
+    UserTaskFilter filter, UserTaskSort sort, SearchQueryPage page, List<String> includeVariables)
     implements TypedSearchQuery<UserTaskFilter, UserTaskSort> {
+
+  public UserTaskQuery {
+    includeVariables = List.copyOf(includeVariables);
+  }
+
+  public UserTaskQuery(
+      final UserTaskFilter filter, final UserTaskSort sort, final SearchQueryPage page) {
+    this(filter, sort, page, List.of());
+  }
 
   public static UserTaskQuery of(final Function<Builder, ObjectBuilder<UserTaskQuery>> fn) {
     return fn.apply(new Builder()).build();
@@ -32,6 +48,7 @@ public final record UserTaskQuery(UserTaskFilter filter, UserTaskSort sort, Sear
 
     private UserTaskFilter filter;
     private UserTaskSort sort;
+    private List<String> includeVariables = List.of();
 
     @Override
     public Builder filter(final UserTaskFilter value) {
@@ -54,6 +71,11 @@ public final record UserTaskQuery(UserTaskFilter filter, UserTaskSort sort, Sear
       return sort(SortOptionBuilders.userTask(fn));
     }
 
+    public Builder includeVariables(final List<String> value) {
+      includeVariables = Objects.requireNonNullElse(value, List.of());
+      return this;
+    }
+
     @Override
     protected Builder self() {
       return this;
@@ -63,7 +85,7 @@ public final record UserTaskQuery(UserTaskFilter filter, UserTaskSort sort, Sear
     public UserTaskQuery build() {
       filter = Objects.requireNonNullElse(filter, EMPTY_FILTER);
       sort = Objects.requireNonNullElse(sort, EMPTY_SORT);
-      return new UserTaskQuery(filter, sort, page());
+      return new UserTaskQuery(filter, sort, page(), includeVariables);
     }
   }
 }

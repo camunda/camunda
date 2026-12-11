@@ -67,7 +67,8 @@ public class VariableDbReader extends AbstractEntityReader<VariableEntity>
                     .authorizedResourceIds(authorizedResourceIds)
                     .authorizedTenantIds(resourceAccessChecks.getAuthorizedTenantIds())
                     .sort(dbSort)
-                    .page(dbPage));
+                    .page(dbPage)
+                    .skipFullValue(!query.resultConfig().includeFullValue()));
     LOG.trace("[RDBMS DB] Search for variables with filter {}", query);
     return executePagedQuery(
         () -> variableMapper.count(dbQuery), () -> variableMapper.search(dbQuery), dbPage, dbSort);
