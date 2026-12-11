@@ -18,6 +18,7 @@ import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.common.BackupIdentifierWildcardImpl;
 import io.camunda.zeebe.backup.common.BackupMetadata;
+import io.camunda.zeebe.backup.common.BackupMetadata.CheckpointEntry;
 import io.camunda.zeebe.backup.log.BackupLogException;
 import io.camunda.zeebe.backup.log.BackupLogView;
 import io.camunda.zeebe.dynamic.config.api.ClusterConfigurationManagementRequest.RestoreRequest;
@@ -280,9 +281,10 @@ public final class RestoreValidator
       }
       // Partition 1 resolves the partition count; its metadata and log tail are reused for all.
       final var firstPartition = loadMetadataForPartitions(1, 1, deadline);
-      final var takenAtTo = findBackupsTakenAt(firstPartition, instantFrom, instantTo, deadline);
-      if (takenAtTo.isPresent()) {
-        return takenAtTo.get();
+      final var fromBackupsAlone =
+          findFromBackupsAlone(firstPartition, instantFrom, instantTo, deadline);
+      if (fromBackupsAlone.isPresent()) {
+        return fromBackupsAlone.get();
       }
       final var firstPartitionTails = uploadedLogTails(firstPartition, instantFrom, null, deadline);
       final var restoredPartitionCount =
@@ -305,7 +307,7 @@ public final class RestoreValidator
     final var metadataByPartition =
         loadMetadataForPartitions(1, exportedPositions.size(), deadline);
     final var restorableBackups =
-        resolveFromBackupsTakenAt(metadataByPartition, instantFrom, instantTo, exportedPositions)
+        resolveFromBackupsAlone(metadataByPartition, instantFrom, instantTo, exportedPositions)
             .orElseGet(
                 () ->
                     RestorePointResolver.resolve(
@@ -320,16 +322,16 @@ public final class RestoreValidator
   }
 
   /**
-   * Like {@link #resolveFromBackupsTakenAt}, but without exported positions, so the partitions to
+   * Like {@link #resolveFromBackupsAlone}, but without exported positions, so the partitions to
    * restore are those of the first backup partition 1 resolves to, like in {@link
    * #timeRangePartitionCount}.
    */
-  private Optional<RestorableBackups> findBackupsTakenAt(
+  private Optional<RestorableBackups> findFromBackupsAlone(
       final List<BackupMetadata> firstPartition,
       final Instant from,
       final @Nullable Instant to,
       final Instant deadline) {
-    final var firstPartitionRestore = resolveFromBackupsTakenAt(firstPartition, from, to, null);
+    final var firstPartitionRestore = resolveFromBackupsAlone(firstPartition, from, to, null);
     if (firstPartitionRestore.isEmpty()) {
       return Optional.empty();
     }
@@ -346,20 +348,23 @@ public final class RestoreValidator
                 firstPartition.stream(),
                 loadMetadataForPartitions(2, restoredPartitionCount, deadline).stream())
             .toList();
-    final var restorableBackups = resolveFromBackupsTakenAt(metadataByPartition, from, to, null);
+    final var restorableBackups = resolveFromBackupsAlone(metadataByPartition, from, to, null);
     restorableBackups.ifPresent(
         backups -> verifyRequiredBackups(backups, restoredPartitionCount, deadline));
     return restorableBackups;
   }
 
   /**
-   * The backups restoring every partition to a checkpoint taken exactly at {@code to}, resolved
-   * from the backups alone, or empty if they resolve to another checkpoint or none. No checkpoint
-   * can be closer to {@code to} then: a marker after the last backup, which only the log uploaded
-   * past that backup could restore, at most ties with it and ties resolve to the earlier
-   * checkpoint. So that log is not read, and cannot fail a request it would not change.
+   * The backups restoring every partition to the checkpoint closest to {@code to}, resolved from
+   * the backups alone, or empty if they resolve to none or a marker after the last backup of
+   * partition 1's latest range may be chosen instead. Only the log uploaded past that backup could
+   * restore such a marker. The resolver tries partition 1's checkpoints by their distance to {@code
+   * to}, ties going to the earlier one, and the checkpoint resolved from the backups alone precedes
+   * every such marker, so a marker is only chosen if it is strictly closer to {@code to}. If none
+   * is, that log cannot change the result, so it is not read, and cannot fail a request it would
+   * not change. Without {@code to}, the latest checkpoint is chosen, which such a marker would be.
    */
-  private static Optional<RestorableBackups> resolveFromBackupsTakenAt(
+  private static Optional<RestorableBackups> resolveFromBackupsAlone(
       final List<BackupMetadata> metadataByPartition,
       final @Nullable Instant from,
       final @Nullable Instant to,
@@ -375,15 +380,46 @@ public final class RestoreValidator
       LOG.debug("The backups alone restore no checkpoint, reading the logs uploaded past them", e);
       return Optional.empty();
     }
-    // the resolver chooses the checkpoint closest to `to` by the first partition's timestamps
-    final var takenAtTo =
-        metadataByPartition.getFirst().checkpoints().stream()
+    final var firstPartition = metadataByPartition.getFirst();
+    final var resolved =
+        firstPartition.checkpoints().stream()
             .filter(
-                checkpoint ->
-                    checkpoint.checkpointId() == restorableBackups.globalCheckpointId()
-                        && checkpoint.checkpointTimestamp().equals(to))
+                checkpoint -> checkpoint.checkpointId() == restorableBackups.globalCheckpointId())
             .findAny();
-    return takenAtTo.map(checkpoint -> restorableBackups);
+    if (resolved.isEmpty()) {
+      return Optional.empty();
+    }
+    final var resolvedDistance = distance(to, resolved.get());
+    final var closerMarker =
+        markersAfterLatestRange(firstPartition)
+            .filter(marker -> distance(to, marker).compareTo(resolvedDistance) < 0)
+            .findFirst();
+    if (closerMarker.isPresent()) {
+      LOG.debug(
+          "Marker {} after the last backup may be closer to {} than checkpoint {}, reading the logs uploaded past the last backups",
+          closerMarker.get().checkpointId(),
+          to,
+          resolved.get().checkpointId());
+      return Optional.empty();
+    }
+    return Optional.of(restorableBackups);
+  }
+
+  private static Duration distance(final Instant to, final CheckpointEntry checkpoint) {
+    return Duration.between(to, checkpoint.checkpointTimestamp()).abs();
+  }
+
+  /** The markers after the last backup of the partition's latest range. */
+  private static Stream<CheckpointEntry> markersAfterLatestRange(final BackupMetadata metadata) {
+    if (metadata.ranges().isEmpty()) {
+      return Stream.empty();
+    }
+    final long latestRangeEnd = metadata.ranges().getLast().end();
+    return metadata.checkpoints().stream()
+        .filter(
+            checkpoint ->
+                checkpoint.checkpointId() > latestRangeEnd
+                    && !checkpoint.checkpointType().shouldCreateBackup());
   }
 
   /**

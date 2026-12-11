@@ -803,6 +803,24 @@ final class RestoreValidatorUploadedLogTailTest {
   }
 
   @Test
+  void shouldRestoreTheBackupCloserToTheEndOfTheTimeRangeWithoutReadingTheUploadedLog() {
+    // given - the uploaded log cannot be read, and the range ends a minute after the backup, four
+    // minutes before the marker after it
+    final var failingStore = failingObjectStore();
+    when(backupStore.objectStore()).thenReturn(failingStore);
+    stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when
+    final var result =
+        validator.validate(
+            timeRangeRequest(BACKUP_TIME.toString(), BACKUP_TIME.plusSeconds(60).toString()));
+
+    // then - the marker could not be chosen even if the log reached it
+    assertRestoredTo(result, 1, BACKUP_POSITION);
+  }
+
+  @Test
   void shouldRestoreTheBackupTakenAtToAndPastTheExportedPositionWithoutReadingTheUploadedLog() {
     // given - the uploaded log cannot be read, and the backup covers the exported position
     final var failingStore = failingObjectStore();
