@@ -317,6 +317,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions: {}
     steps:
+      # Workflow expressions cannot lowercase, so match the normalization in load-tests/setup/utils.sh here
+      - name: Normalize namespace
+        run: echo "NAMESPACE=$(printf '%s' "${NAMESPACE}" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+
       - name: Show summary
         run: |-
           dashboard="https://dashboard.benchmark.camunda.cloud/d/zeebe-dashboard/zeebe"
@@ -495,6 +499,9 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
+
+      - name: Normalize namespace
+        run: echo "NAMESPACE=$(printf '%s' "${NAMESPACE}" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
 
       - name: Set up Helm
         uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
