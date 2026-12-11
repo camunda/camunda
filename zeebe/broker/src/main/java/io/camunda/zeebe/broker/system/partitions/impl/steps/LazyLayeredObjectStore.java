@@ -10,7 +10,6 @@ package io.camunda.zeebe.broker.system.partitions.impl.steps;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.StoredObject;
 import io.camunda.zeebe.broker.backup.upload.ObjectStoreUnsupportedException;
-import io.camunda.zeebe.broker.system.partitions.impl.steps.LogUploadPartitionTransitionStep.LayeredObjectStore;
 import java.io.InputStream;
 import java.nio.file.Path;
 import java.util.Collection;
@@ -21,15 +20,15 @@ import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Opens the partition's {@link LayeredObjectStore} on first use instead of during the leader
- * transition. Opening can touch the backend (e.g. creating the streaming directory of a filesystem
- * store), so it runs on the upload worker, where a failure only fails that upload and is retried
- * with the upload's outage backoff, instead of failing the transition to leader.
+ * Opens a partition component's {@link LayeredObjectStore} on first use instead of during the
+ * leader transition. Opening can touch the backend (e.g. creating the streaming directory of a
+ * filesystem store), so it runs on the worker of the first upload or backup, where a failure only
+ * fails that operation and is retried by its owner, instead of failing the transition to leader.
  *
  * <p>A failed open is retried on the next use. A store that does not expose an object store is only
  * asked once: that and every later use fail with the same {@link ObjectStoreUnsupportedException},
- * which tells the upload service to stop its periodic uploads. {@link #close()} closes the opened
- * store's meters, never the store shared by the physical tenant.
+ * which tells the upload service to stop its periodic log uploads. {@link #close()} closes the
+ * opened store's meters, never the store shared by the physical tenant.
  */
 final class LazyLayeredObjectStore implements ObjectStore, AutoCloseable {
 
@@ -129,8 +128,7 @@ final class LazyLayeredObjectStore implements ObjectStore, AutoCloseable {
   private ObjectStore store() {
     synchronized (lock) {
       if (closed) {
-        throw new IllegalStateException(
-            "Log upload object store of partition " + partitionId + " is closed");
+        throw new IllegalStateException("Object store of partition " + partitionId + " is closed");
       }
       if (unsupported != null) {
         throw unsupported;

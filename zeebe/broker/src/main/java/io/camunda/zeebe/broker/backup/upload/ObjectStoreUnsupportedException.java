@@ -9,7 +9,8 @@ package io.camunda.zeebe.broker.backup.upload;
 
 /**
  * The partition's backup store does not expose an {@link io.camunda.zeebe.backup.api.ObjectStore},
- * so continuous log uploads cannot run against it. Unlike a store outage, retrying never helps.
+ * so continuous log uploads, snapshot uploads, and streaming backups cannot run against it. Unlike
+ * a store outage, retrying never helps.
  */
 public final class ObjectStoreUnsupportedException extends UnsupportedOperationException {
 
@@ -18,7 +19,7 @@ public final class ObjectStoreUnsupportedException extends UnsupportedOperationE
     super(
         "Backup store of partition "
             + partitionId
-            + " does not expose an object store; continuous log uploads cannot run",
+            + " does not expose an object store; streaming backups cannot use it",
         cause);
   }
 }
