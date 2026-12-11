@@ -31,6 +31,7 @@ import io.camunda.zeebe.dynamic.config.state.CurrentClusterConfiguration;
 import io.camunda.zeebe.scheduler.ConcurrencyControl;
 import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
@@ -136,5 +137,6 @@ final class TenantCpuAccountingStepTest {
         .thenReturn(MemberId.from("0"));
     when(configurationService.getCurrentClusterConfiguration())
         .thenReturn(CurrentClusterConfiguration.init());
+    when(context.getMeterRegistry()).thenReturn(new SimpleMeterRegistry());
   }
 }

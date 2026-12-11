@@ -13,9 +13,12 @@ import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers.PoolLi
 import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers.TenantScheduler;
 import io.camunda.zeebe.dynamic.config.ClusterConfigurationUpdateNotifier.ClusterConfigurationUpdateListener;
 import io.camunda.zeebe.dynamic.config.state.CurrentClusterConfiguration;
+import io.camunda.zeebe.scheduler.cpu.CpuBudgetMetrics;
 import io.camunda.zeebe.scheduler.cpu.CpuUsage;
 import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler;
 import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler.Registration;
+import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler.Target;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
@@ -26,7 +29,8 @@ import org.jspecify.annotations.Nullable;
  * Charges the CPU use of each active tenant pool to that tenant's local replica budget.
  *
  * <p>The accounting monitor serializes bookkeeping and snapshot publication. Pool lookup and
- * publication do not acquire another monitor. Sampler shutdown runs outside the accounting monitor.
+ * publication do not acquire another monitor. Sampler shutdown and metric cleanup run outside the
+ * accounting monitor.
  */
 public final class PhysicalTenantCpuAccounting
     implements ClusterConfigurationUpdateListener, PoolListener, AutoCloseable {
@@ -37,6 +41,7 @@ public final class PhysicalTenantCpuAccounting
   private final Map<String, Double> shares;
   private final ThreadGroupCpuSampler sampler;
   private final PhysicalTenantActorSchedulers schedulers;
+  private final CpuBudgetMetrics metrics;
 
   @GuardedBy("this")
   private final Map<String, TenantScheduler> pools = new HashMap<>();
@@ -58,13 +63,15 @@ public final class PhysicalTenantCpuAccounting
       final Map<String, Double> shares,
       final CurrentClusterConfiguration initialConfiguration,
       final PhysicalTenantActorSchedulers schedulers,
-      final Duration samplePeriod) {
+      final Duration samplePeriod,
+      final MeterRegistry meterRegistry) {
     this(
         localMember,
         shares,
         initialConfiguration,
         schedulers,
-        new ThreadGroupCpuSampler(samplePeriod, MAX_REPAY_TIME));
+        new ThreadGroupCpuSampler(samplePeriod, MAX_REPAY_TIME),
+        new CpuBudgetMetrics(meterRegistry));
   }
 
   PhysicalTenantCpuAccounting(
@@ -72,11 +79,13 @@ public final class PhysicalTenantCpuAccounting
       final Map<String, Double> shares,
       final CurrentClusterConfiguration initialConfiguration,
       final PhysicalTenantActorSchedulers schedulers,
-      final ThreadGroupCpuSampler sampler) {
+      final ThreadGroupCpuSampler sampler,
+      final CpuBudgetMetrics metrics) {
     this.localMember = localMember;
     this.shares = Map.copyOf(shares);
     this.sampler = sampler;
     this.schedulers = schedulers;
+    this.metrics = metrics;
     localReplicaCounts = initialConfiguration.partitionCountsByTenant(localMember);
   }
 
@@ -124,6 +133,7 @@ public final class PhysicalTenantCpuAccounting
       desired.clear();
     }
     sampler.close();
+    metrics.close();
   }
 
   @GuardedBy("this")
@@ -131,20 +141,21 @@ public final class PhysicalTenantCpuAccounting
     final int replicas = localReplicaCounts.getOrDefault(id, 0);
     if (pool == null || replicas == 0) {
       desired.remove(id);
+      metrics.remove(id);
       return;
     }
     final double cpus = replicas * shares.get(id);
+    final var tenantMetrics = metrics.register(id);
+    tenantMetrics.setLimitCpus(cpus);
+
     final var previous = desired.get(id);
     // Preserve the baseline on quota changes, but distinguish a pool that went through zero
     // replicas even if the sampler receives the next positive quota before the removal. Each pool
     // creates its own group and gate, so the group identifies the pool.
-    final long registrationGeneration =
-        previous != null && previous.group() == pool.threadGroup()
-            ? previous.generation()
-            : ++generation;
-    desired.put(
-        id,
-        new Registration(
-            pool.threadGroup(), cpus, registrationGeneration, pool.scheduler().cpuBudgetGate()));
+    final var target =
+        previous != null && previous.target().group() == pool.threadGroup()
+            ? previous.target()
+            : new Target(pool.threadGroup(), ++generation, pool.scheduler().cpuBudgetGate());
+    desired.put(id, new Registration(target, cpus, tenantMetrics));
   }
 }

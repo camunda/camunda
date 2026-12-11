@@ -47,7 +47,8 @@ final class TenantCpuAccountingStep extends AbstractBrokerStartupStep {
             shares,
             configurationService.getCurrentClusterConfiguration(),
             schedulers,
-            enabled.samplePeriod());
+            enabled.samplePeriod(),
+            context.getMeterRegistry());
     try {
       // The listener replays the latest topology, including updates since the snapshot above.
       configurationService.addUpdateListener(accounting);

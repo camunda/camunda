@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import io.camunda.zeebe.scheduler.ActorScheduler.DefaultActorThreadFactory;
 import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler;
 import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler.Registration;
+import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler.Target;
 import java.lang.management.ManagementFactory;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -140,8 +141,8 @@ final class ActorSchedulerCpuBudgetTest {
       saturate(small);
       sampler.publishRegistrations(
           Map.of(
-              "large", new Registration(largeGroup, 2, 1, large.cpuBudgetGate()),
-              "small", new Registration(smallGroup, 1, 1, small.cpuBudgetGate())));
+              "large", new Registration(new Target(largeGroup, 1, large.cpuBudgetGate()), 2),
+              "small", new Registration(new Target(smallGroup, 1, small.cpuBudgetGate()), 1)));
       sampler.sampleAndApplyRegistrations();
       final var largeThreads = threadsIn(largeGroup);
       final var smallThreads = threadsIn(smallGroup);
