@@ -18,6 +18,7 @@ package io.atomix.raft.storage.serializer;
 import static io.atomix.raft.storage.serializer.SerializerUtil.getSBEType;
 
 import io.atomix.cluster.MemberId;
+import io.atomix.raft.cluster.FencedMember;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.impl.DefaultRaftMember;
 import io.atomix.raft.storage.log.entry.ApplicationEntry;
@@ -25,6 +26,7 @@ import io.atomix.raft.storage.log.entry.ConfigurationEntry;
 import io.atomix.raft.storage.log.entry.InitialEntry;
 import io.atomix.raft.storage.log.entry.RaftLogEntry;
 import io.atomix.raft.storage.log.entry.SerializedApplicationEntry;
+import io.atomix.raft.storage.serializer.ConfigurationEntryDecoder.FencedDecoder;
 import io.atomix.raft.storage.serializer.ConfigurationEntryDecoder.NewMembersDecoder;
 import io.atomix.raft.storage.serializer.ConfigurationEntryDecoder.OldMembersDecoder;
 import io.camunda.zeebe.journal.file.RecordDataEncoder;
@@ -78,7 +80,11 @@ public class RaftEntrySBESerializer implements RaftEntrySerializer {
         // old members header
         + OldMembersDecoder.sbeHeaderSize()
         // old member entries
-        + entry.oldMembers().stream().mapToInt(this::getOldMemberEntryLength).sum();
+        + entry.oldMembers().stream().mapToInt(this::getOldMemberEntryLength).sum()
+        // fenced header
+        + FencedDecoder.sbeHeaderSize()
+        // fenced entries
+        + entry.fenced().stream().mapToInt(this::getFencedEntryLength).sum();
   }
 
   @Override
@@ -134,7 +140,9 @@ public class RaftEntrySBESerializer implements RaftEntrySerializer {
 
     configurationEntryEncoder.wrap(buffer, offset + entryOffset + headerEncoder.encodedLength());
 
-    configurationEntryEncoder.timestamp(entry.timestamp());
+    configurationEntryEncoder
+        .timestamp(entry.timestamp())
+        .membershipVersion(entry.membershipVersion());
 
     final var newMembersEncoder =
         configurationEntryEncoder.newMembersCount(entry.newMembers().size());
@@ -144,6 +152,7 @@ public class RaftEntrySBESerializer implements RaftEntrySerializer {
           .next()
           .type(getSBEType(member.getType()))
           .updated(member.getLastUpdated().toEpochMilli())
+          .incarnation(member.incarnation())
           .memberId(memberId);
     }
 
@@ -155,7 +164,13 @@ public class RaftEntrySBESerializer implements RaftEntrySerializer {
           .next()
           .type(getSBEType(member.getType()))
           .updated(member.getLastUpdated().toEpochMilli())
+          .incarnation(member.incarnation())
           .memberId(memberId);
+    }
+
+    final var fencedEncoder = configurationEntryEncoder.fencedCount(entry.fenced().size());
+    for (final FencedMember fenced : entry.fenced()) {
+      fencedEncoder.next().incarnation(fenced.incarnation()).memberId(fenced.memberId().id());
     }
 
     return entryOffset + headerEncoder.encodedLength() + configurationEntryEncoder.encodedLength();
@@ -175,7 +190,14 @@ public class RaftEntrySBESerializer implements RaftEntrySerializer {
               new ConfigurationEntry(
                   config.timestamp(),
                   toRaftMembers(config.newMembers()),
-                  toRaftMembers(config.oldMembers())));
+                  toRaftMembers(config.oldMembers()),
+                  config.fenced().stream()
+                      .<FencedMember>map(
+                          fenced ->
+                              new FencedMember(
+                                  MemberId.from(fenced.memberId()), fenced.incarnation()))
+                      .toList(),
+                  config.membershipVersion()));
       case final RaftEntry.Initial initial -> new RaftLogEntry(initial.term(), new InitialEntry());
       // a Raft node must not replicate or apply an entry type it cannot interpret
       case final RaftEntry.Unknown unknown ->
@@ -191,7 +213,8 @@ public class RaftEntrySBESerializer implements RaftEntrySerializer {
                 new DefaultRaftMember(
                     MemberId.from(member.memberId()),
                     toRaftMemberType(member.type()),
-                    Instant.ofEpochMilli(member.updated())))
+                    Instant.ofEpochMilli(member.updated()),
+                    member.incarnation()))
         .toList();
   }
 
@@ -216,6 +239,13 @@ public class RaftEntrySBESerializer implements RaftEntrySerializer {
     final String id = raftMember.memberId().id();
     return OldMembersDecoder.sbeBlockLength()
         + OldMembersDecoder.memberIdHeaderLength()
+        + ((null == id || id.isEmpty()) ? 0 : id.length());
+  }
+
+  private int getFencedEntryLength(final FencedMember fenced) {
+    final String id = fenced.memberId().id();
+    return FencedDecoder.sbeBlockLength()
+        + FencedDecoder.memberIdHeaderLength()
         + ((null == id || id.isEmpty()) ? 0 : id.length());
   }
 

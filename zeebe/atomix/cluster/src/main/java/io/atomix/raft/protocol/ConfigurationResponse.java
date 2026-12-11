@@ -21,8 +21,12 @@ import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkNotNull;
 
 import io.atomix.raft.RaftError;
+import io.atomix.raft.cluster.FencedMember;
 import io.atomix.raft.cluster.RaftMember;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.List;
 import java.util.Objects;
 
 /** Server configuration response. */
@@ -32,6 +36,10 @@ public abstract class ConfigurationResponse extends AbstractRaftResponse {
   protected final long term;
   protected final long timestamp;
   protected final Collection<RaftMember> members;
+  // Absent (null and 0) from responses built by members that predate them, which read as no fenced
+  // members and membership version 0, as in a version 4 configuration.
+  protected final Collection<FencedMember> fenced;
+  protected final long membershipVersion;
 
   public ConfigurationResponse(
       final Status status,
@@ -40,11 +48,25 @@ public abstract class ConfigurationResponse extends AbstractRaftResponse {
       final long term,
       final long timestamp,
       final Collection<RaftMember> members) {
+    this(status, error, index, term, timestamp, members, Collections.emptyList(), 0L);
+  }
+
+  public ConfigurationResponse(
+      final Status status,
+      final RaftError error,
+      final long index,
+      final long term,
+      final long timestamp,
+      final Collection<RaftMember> members,
+      final Collection<FencedMember> fenced,
+      final long membershipVersion) {
     super(status, error);
     this.index = index;
     this.term = term;
     this.timestamp = timestamp;
     this.members = members;
+    this.fenced = fenced;
+    this.membershipVersion = membershipVersion;
   }
 
   /**
@@ -83,9 +105,27 @@ public abstract class ConfigurationResponse extends AbstractRaftResponse {
     return members;
   }
 
+  /**
+   * Returns the members that the configuration fences.
+   *
+   * @return The fenced members, empty if the responder did not send any.
+   */
+  public Collection<FencedMember> fenced() {
+    return fenced == null ? List.of() : fenced;
+  }
+
+  /**
+   * Returns the membership version of the configuration.
+   *
+   * @return The membership version, 0 if the responder did not send one.
+   */
+  public long membershipVersion() {
+    return membershipVersion;
+  }
+
   @Override
   public int hashCode() {
-    return Objects.hash(getClass(), status, index, term, members);
+    return Objects.hash(getClass(), status, index, term, members, fenced(), membershipVersion);
   }
 
   @Override
@@ -102,7 +142,9 @@ public abstract class ConfigurationResponse extends AbstractRaftResponse {
         && response.index == index
         && response.term == term
         && response.timestamp == timestamp
-        && response.members.equals(members);
+        && response.members.equals(members)
+        && response.membershipVersion == membershipVersion
+        && Objects.equals(response.fenced(), fenced());
   }
 
   @Override
@@ -114,6 +156,8 @@ public abstract class ConfigurationResponse extends AbstractRaftResponse {
           .add("term", term)
           .add("timestamp", timestamp)
           .add("members", members)
+          .add("fenced", fenced())
+          .add("membershipVersion", membershipVersion)
           .toString();
     } else {
       return toStringHelper(this).add("status", status).add("error", error).toString();
@@ -128,6 +172,8 @@ public abstract class ConfigurationResponse extends AbstractRaftResponse {
     protected long term;
     protected long timestamp;
     protected Collection<RaftMember> members;
+    protected Collection<FencedMember> fenced = Collections.emptyList();
+    protected long membershipVersion;
 
     /**
      * Sets the response index.
@@ -181,6 +227,31 @@ public abstract class ConfigurationResponse extends AbstractRaftResponse {
     @SuppressWarnings("unchecked")
     public T withMembers(final Collection<RaftMember> members) {
       this.members = checkNotNull(members, "members cannot be null");
+      return (T) this;
+    }
+
+    /**
+     * Sets the members that the configuration fences.
+     *
+     * @param fenced The fenced members.
+     * @return The response builder.
+     * @throws NullPointerException if {@code fenced} is null
+     */
+    @SuppressWarnings("unchecked")
+    public T withFenced(final Collection<FencedMember> fenced) {
+      this.fenced = new ArrayList<>(checkNotNull(fenced, "fenced cannot be null"));
+      return (T) this;
+    }
+
+    /**
+     * Sets the membership version of the configuration.
+     *
+     * @param membershipVersion The membership version.
+     * @return The response builder.
+     */
+    @SuppressWarnings("unchecked")
+    public T withMembershipVersion(final long membershipVersion) {
+      this.membershipVersion = membershipVersion;
       return (T) this;
     }
 
