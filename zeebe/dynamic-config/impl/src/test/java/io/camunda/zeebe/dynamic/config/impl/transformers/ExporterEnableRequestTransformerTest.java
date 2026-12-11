@@ -28,6 +28,8 @@ import io.camunda.zeebe.test.util.asserts.EitherAssert;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 final class ExporterEnableRequestTransformerTest {
 
@@ -43,12 +45,6 @@ final class ExporterEnableRequestTransformerTest {
           new ExportingConfig(
               ExportingState.EXPORTING,
               Map.of(EXPORTER_ID, new ExporterState(1, State.DISABLED, Optional.empty()))));
-
-  private final DynamicPartitionConfig configWithEnabledExporter =
-      new DynamicPartitionConfig(
-          new ExportingConfig(
-              ExportingState.EXPORTING,
-              Map.of(EXPORTER_ID, new ExporterState(1, State.ENABLED, Optional.empty()))));
 
   private final DynamicPartitionConfig configWithoutExporter =
       new DynamicPartitionConfig(new ExportingConfig(ExportingState.EXPORTING, Map.of()));
@@ -81,11 +77,104 @@ final class ExporterEnableRequestTransformerTest {
   }
 
   @Test
-  void shouldGenerateOperationsForATenantThatHasNeverConfiguredTheExporter() {
-    // given — enable does not require the exporter to already exist on the partition
+  void shouldRejectAnExporterThatIsNotConfiguredAnywhere() {
+    // given — enable, like disable, requires the exporter to be configured on a partition
     final var transformer = new ExporterEnableRequestTransformer(EXPORTER_ID, Optional.empty());
     final var clusterConfiguration =
         withPartitionGroups(Map.of(TENANT_A, groupWithMembers(configWithoutExporter)));
+
+    // when
+    final var result = transformer.phases(clusterConfiguration);
+
+    // then
+    EitherAssert.assertThat(result).isLeft();
+    assertThat(result.getLeft())
+        .isInstanceOf(NotFound.class)
+        .hasMessageContaining("no matching exporters were found");
+  }
+
+  @Test
+  void shouldRejectAnExporterThatIsNotConfiguredAnywhereWhenInitializingFrom() {
+    // given — brokers add every configured exporter to their partitions on start-up, so a
+    // partition without the exporter is on a broker that cannot enable it
+    final var transformer =
+        new ExporterEnableRequestTransformer(EXPORTER_ID, Optional.of("otherExporter"));
+    final var clusterConfiguration =
+        withPartitionGroups(Map.of(TENANT_A, groupWithMembers(configWithoutExporter)));
+
+    // when
+    final var result = transformer.phases(clusterConfiguration);
+
+    // then
+    EitherAssert.assertThat(result).isLeft();
+    assertThat(result.getLeft())
+        .isInstanceOf(NotFound.class)
+        .hasMessageContaining("no matching exporters were found");
+  }
+
+  @Test
+  void shouldGenerateOperationsOnlyForTenantsThatHaveTheExporterWhenInitializingFrom() {
+    // given
+    final var initializeFrom = Optional.of("otherExporter");
+    final var transformer = new ExporterEnableRequestTransformer(EXPORTER_ID, initializeFrom);
+    final var clusterConfiguration =
+        withPartitionGroups(
+            Map.of(
+                TENANT_A, groupWithMembers(configWithDisabledExporter),
+                TENANT_B, groupWithMembers(configWithoutExporter)));
+
+    // when
+    final var result = transformer.phases(clusterConfiguration);
+
+    // then
+    EitherAssert.assertThat(result).isRight();
+    final var phase = (PartitionGroupPhase) result.get().getFirst();
+    assertThat(phase.groupOperations())
+        .containsOnlyKeys(TENANT_A)
+        .hasEntrySatisfying(
+            TENANT_A,
+            operations ->
+                assertThat(operations)
+                    .containsExactlyInAnyOrder(
+                        new PartitionEnableExporterOperation(id0, 1, EXPORTER_ID, initializeFrom),
+                        new PartitionEnableExporterOperation(id1, 1, EXPORTER_ID, initializeFrom)));
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = State.class,
+      names = {"ENABLED", "CONFIG_NOT_FOUND"})
+  void shouldLeaveRejectingAnExporterStateTheApplierCannotEnableToTheApplier(final State state) {
+    // given — the applier rejects these states when the request is validated, which the
+    // actuator answers with 400; filtering them out here would change that to 404
+    final var configWithExporterInState =
+        new DynamicPartitionConfig(
+            new ExportingConfig(
+                ExportingState.EXPORTING,
+                Map.of(EXPORTER_ID, new ExporterState(1, state, Optional.empty()))));
+    final var transformer = new ExporterEnableRequestTransformer(EXPORTER_ID, Optional.empty());
+    final var clusterConfiguration =
+        withPartitionGroups(Map.of(TENANT_A, groupWithMembers(configWithExporterInState)));
+
+    // when
+    final var result = transformer.phases(clusterConfiguration);
+
+    // then
+    EitherAssert.assertThat(result).isRight();
+    final var phase = (PartitionGroupPhase) result.get().getFirst();
+    assertThat(phase.groupOperations()).containsOnlyKeys(TENANT_A);
+  }
+
+  @Test
+  void shouldSkipATenantThatHasNeverConfiguredTheExporter() {
+    // given — the applier accepts an absent exporter, but the broker has no configuration for
+    // it, so an operation there would be retried forever
+    final var transformer = new ExporterEnableRequestTransformer(EXPORTER_ID, Optional.empty());
+    final var clusterConfiguration =
+        withPartitionGroups(
+            Map.of(
+                TENANT_A, groupWithMembers(configWithDisabledExporter),
+                TENANT_B, groupWithMembers(configWithoutExporter)));
 
     // when
     final var result = transformer.phases(clusterConfiguration);

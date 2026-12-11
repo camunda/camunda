@@ -10,6 +10,7 @@ package io.camunda.zeebe.dynamic.config.impl.transformers;
 import io.camunda.zeebe.dynamic.config.api.ClusterConfigurationRequestFailedException.NotFound;
 import io.camunda.zeebe.dynamic.config.impl.changes.ConfigurationChangeCoordinator.ConfigurationChangeRequest;
 import io.camunda.zeebe.dynamic.config.state.CurrentClusterConfiguration;
+import io.camunda.zeebe.dynamic.config.state.DynamicPartitionConfig;
 import io.camunda.zeebe.dynamic.config.state.PartitionGroupConfiguration;
 import io.camunda.zeebe.dynamic.config.state.PartitionGroupOperation;
 import io.camunda.zeebe.dynamic.config.state.PartitionGroupOperation.PartitionChangeOperation.PartitionEnableExporterOperation;
@@ -25,8 +26,10 @@ import java.util.Optional;
 
 /**
  * Enables an exporter, either for a single physical tenant or, when none is given, for every
- * physical tenant. Unlike disable and delete, an exporter does not need to already exist on a
- * partition to be enabled there.
+ * physical tenant. Like disable and delete, only partitions that have the exporter configured can
+ * be enabled; if no partition has it, the request fails with {@link NotFound}. This holds with
+ * {@code initializeFrom} too: brokers add every configured exporter to their partitions on
+ * start-up, so a partition without the exporter is on a broker that cannot enable it.
  */
 public final class ExporterEnableRequestTransformer implements ConfigurationChangeRequest {
 
@@ -72,6 +75,13 @@ public final class ExporterEnableRequestTransformer implements ConfigurationChan
         groupOperations.put(groupId, operations);
       }
     }
+
+    if (groupOperations.isEmpty()) {
+      return Either.left(
+          new NotFound(
+              "Expected to enable exporter '%s' for physical tenant '%s', but no matching exporters were found"
+                  .formatted(exporterId, physicalTenantId.orElse("all tenants"))));
+    }
     return Either.right(List.of(PartitionGroupPhase.sequential(groupOperations)));
   }
 
@@ -82,11 +92,25 @@ public final class ExporterEnableRequestTransformer implements ConfigurationChan
       final var memberId = member.getKey();
       for (final var partition : member.getValue().partitions().entrySet()) {
         final var partitionId = partition.getKey();
+        if (!canEnable(partition.getValue().config())) {
+          continue;
+        }
         operations.add(
             new PartitionEnableExporterOperation(
                 memberId, partitionId, exporterId, initializeFrom));
       }
     }
     return operations;
+  }
+
+  /**
+   * Skips only partitions that do not have the exporter at all: the applier accepts those, but the
+   * broker cannot enable an exporter it has no configuration for, so the operation would be retried
+   * forever. Every other invalid state (already enabled, configuration not found, a missing or
+   * disabled exporter to initialize from) is left to the applier, which rejects it when the request
+   * is validated.
+   */
+  private boolean canEnable(final DynamicPartitionConfig config) {
+    return config.exporting().exporters().containsKey(exporterId);
   }
 }
