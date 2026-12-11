@@ -9,7 +9,9 @@ package io.camunda.it.probe;
 
 import static io.camunda.client.api.search.enums.PermissionType.ANSWER;
 import static io.camunda.client.api.search.enums.PermissionType.CREATE;
+import static io.camunda.client.api.search.enums.PermissionType.READ;
 import static io.camunda.client.api.search.enums.ResourceType.PROBE;
+import static io.camunda.client.api.search.enums.ResourceType.SECRET;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
@@ -17,6 +19,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import io.camunda.client.CamundaClient;
 import io.camunda.client.api.command.ProblemException;
 import io.camunda.client.api.response.ProbeOutcome;
+import io.camunda.client.api.search.enums.OwnerType;
 import io.camunda.client.api.worker.probe.ActivatedProbe;
 import io.camunda.client.api.worker.probe.ProbeAnswer;
 import io.camunda.qa.util.auth.Authenticated;
@@ -62,6 +65,7 @@ final class ProbeAuthorizationIT {
           .withProcessingConfig(p -> p.setScheduledTasksCheckInterval(Duration.ofMillis(200)));
 
   private static final String CREATOR = "probeCreator";
+  private static final String SECRET_READER = "probeSecretReader";
   private static final String NO_PERMISSION_USER = "probeNoPermissionUser";
   private static final String ANSWERER = "probeAnswerer";
   private static final Duration NO_WORKER_TIMEOUT = Duration.ofSeconds(2);
@@ -69,6 +73,11 @@ final class ProbeAuthorizationIT {
   @UserDefinition
   private static final TestUser CREATOR_USER =
       new TestUser(CREATOR, "password", List.of(new Permissions(PROBE, CREATE, List.of("*"))));
+
+  @UserDefinition
+  private static final TestUser SECRET_READER_USER =
+      new TestUser(
+          SECRET_READER, "password", List.of(new Permissions(PROBE, CREATE, List.of("*"))));
 
   @UserDefinition
   private static final TestUser NO_PERMISSION_USER_DEF =
@@ -89,6 +98,40 @@ final class ProbeAuthorizationIT {
     // when / then
     assertForbidden(() -> createProbe(creator, input));
     assertNoProbeCreated();
+  }
+
+  @Test
+  void shouldCreateAProbeWithSecretReadGrantedThroughTheApiOnTheSecret(
+      @Authenticated final CamundaClient admin,
+      @Authenticated(SECRET_READER) final CamundaClient creator,
+      @Authenticated(ANSWERER) final CamundaClient workerClient) {
+    // given - the grant goes through the API's resource ID validation, unlike a user definition's
+    admin
+        .newCreateAuthorizationCommand()
+        .ownerId(SECRET_READER)
+        .ownerType(OwnerType.USER)
+        .resourceId("camunda.secrets.token")
+        .resourceType(SECRET)
+        .permissionTypes(READ)
+        .send()
+        .join();
+
+    try (final var ignored =
+        workerClient.newProbeWorker().probeId(probeId, probe -> ProbeAnswer.unsupported()).open()) {
+
+      // when
+      final var result =
+          creator
+              .newCreateProbeCommand()
+              .probeId(probeId)
+              .input("={token: camunda.secrets.token}")
+              .requestTimeout(Duration.ofSeconds(20))
+              .send()
+              .join();
+
+      // then
+      assertThat(result.getOutcome()).isEqualTo(ProbeOutcome.UNSUPPORTED);
+    }
   }
 
   @Test
