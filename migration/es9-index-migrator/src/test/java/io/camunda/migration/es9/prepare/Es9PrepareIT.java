@@ -13,8 +13,8 @@ import static org.awaitility.Awaitility.await;
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.ExpandWildcard;
 import io.camunda.migration.es9.Es7MigratedClusterIT;
+import io.camunda.migration.es9.MigratorSettings;
 import io.camunda.migration.es9.classify.IndexClassifier;
-import io.camunda.migration.es9.classify.PreflightChecks;
 import io.camunda.migration.es9.command.ModeResult;
 import io.camunda.migration.es9.command.ReasonCode;
 import io.camunda.migration.es9.es.ClusterInspector;
@@ -172,7 +172,7 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
   void shouldNotBlockOnFreeShardsWhenThereIsNoWork() throws Exception {
     // given: a limit one below the required free shards leaves too few, but nothing is to be
     // migrated
-    limitShardsPerNode(PreflightChecks.DEFAULT_REQUIRED_FREE_SHARDS - 1);
+    limitShardsPerNode(MigratorSettings.DEFAULT_REQUIRED_FREE_SHARDS - 1);
 
     // when
     final var result = prepare();
@@ -185,7 +185,7 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
   void shouldBlockWhenShardBudgetIsExceeded() throws Exception {
     // given: a limit one below the required free shards leaves too few
     restore(COPIED_OC);
-    limitShardsPerNode(PreflightChecks.DEFAULT_REQUIRED_FREE_SHARDS - 1);
+    limitShardsPerNode(MigratorSettings.DEFAULT_REQUIRED_FREE_SHARDS - 1);
 
     // when
     final var result = prepare();
@@ -274,9 +274,9 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
     assertThat(health.unassignedShards()).isPositive();
 
     // when: the limit leaves one shard less than required, and exactly the required
-    limitShardsPerNode(inUse + PreflightChecks.DEFAULT_REQUIRED_FREE_SHARDS - 1);
+    limitShardsPerNode(inUse + MigratorSettings.DEFAULT_REQUIRED_FREE_SHARDS - 1);
     final var blocked = prepare();
-    limitShardsPerNode(inUse + PreflightChecks.DEFAULT_REQUIRED_FREE_SHARDS);
+    limitShardsPerNode(inUse + MigratorSettings.DEFAULT_REQUIRED_FREE_SHARDS);
     final var allowed = prepare();
 
     // then
@@ -299,8 +299,8 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
             {"persistent":{"cluster.max_shards_per_node":%d},
             "transient":{"cluster.max_shards_per_node":%d}}\
             """,
-            inUse + PreflightChecks.DEFAULT_REQUIRED_FREE_SHARDS,
-            inUse + PreflightChecks.DEFAULT_REQUIRED_FREE_SHARDS - 1));
+            inUse + MigratorSettings.DEFAULT_REQUIRED_FREE_SHARDS,
+            inUse + MigratorSettings.DEFAULT_REQUIRED_FREE_SHARDS - 1));
 
     // when
     final var result = prepare();
@@ -570,7 +570,7 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
             new ClusterInspector(client, retry),
             new StateStore(client, retry),
             new IndexClassifier(),
-            PreflightChecks.DEFAULT_REQUIRED_FREE_SHARDS)
+            MigratorSettings.DEFAULT_REQUIRED_FREE_SHARDS)
         .run(terminationLog);
   }
 

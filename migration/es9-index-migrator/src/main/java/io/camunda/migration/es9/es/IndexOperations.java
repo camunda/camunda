@@ -19,6 +19,7 @@ import co.elastic.clients.elasticsearch.tasks.GetTasksResponse;
 import co.elastic.clients.json.JsonData;
 import co.elastic.clients.transport.rest5_client.low_level.ResponseException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.camunda.migration.es9.MigratorSettings;
 import io.camunda.zeebe.util.logging.ThrottledLogger;
 import jakarta.json.JsonArray;
 import java.io.IOException;
@@ -40,32 +41,18 @@ public final class IndexOperations {
 
   private static final Logger LOG = LoggerFactory.getLogger(IndexOperations.class);
   private static final ObjectMapper JSON = new ObjectMapper();
-  // For the current largest index of 218 GB at the default recovery throttle of 40 MB/s is about 90
-  // minutes per replica. Set it to 4 times that to account for slower recoveries and multiple
-  // replicas.
-  private static final Duration GREEN_BUDGET = Duration.ofHours(6);
-  // shorter than the HTTP client socket timeout, so one call never outlives the connection
-  private static final String WAIT_SLICE = "20s";
-
   private final ThrottledLogger throttledLog = new ThrottledLogger(LOG, Duration.ofMinutes(1));
   private final ElasticsearchClient client;
   private final Retrier retrier;
-  private final String waitSlice;
-  private final Duration greenBudget;
-
-  public IndexOperations(final ElasticsearchClient client, final Retrier retrier) {
-    this(client, retrier, WAIT_SLICE, GREEN_BUDGET);
-  }
+  private final Time waitSlice;
+  private final Duration greenTimeout;
 
   public IndexOperations(
-      final ElasticsearchClient client,
-      final Retrier retrier,
-      final String waitSlice,
-      final Duration greenBudget) {
+      final ElasticsearchClient client, final Retrier retrier, final MigratorSettings settings) {
     this.client = client;
     this.retrier = retrier;
-    this.waitSlice = waitSlice;
-    this.greenBudget = greenBudget;
+    waitSlice = Time.of(t -> t.time(settings.waitSlice().toMillis() + "ms"));
+    greenTimeout = settings.greenTimeout();
   }
 
   public IndexState read(final String index) throws IOException {
@@ -163,13 +150,7 @@ public final class IndexOperations {
       return retrier.call(
           "wait for task " + taskId,
           () ->
-              client
-                  .tasks()
-                  .get(
-                      g ->
-                          g.taskId(taskId)
-                              .waitForCompletion(true)
-                              .timeout(Time.of(t -> t.time(waitSlice)))));
+              client.tasks().get(g -> g.taskId(taskId).waitForCompletion(true).timeout(waitSlice)));
     } catch (final ResponseException e) {
       // the client throws the low-level exception for this status, the message carries the body
       if (e.getResponse().getStatusCode() == 500
@@ -205,9 +186,9 @@ public final class IndexOperations {
                                         new StringReader("{\"" + key + "\":\"" + value + "\"}")))));
   }
 
-  /** Waits for the index to be green, slice by slice, until the budget is spent. */
+  /** Waits for the index to be green, slice by slice, until the timeout is spent. */
   public void awaitGreen(final String index) throws IOException {
-    final var deadline = System.nanoTime() + greenBudget.toNanos();
+    final var deadline = System.nanoTime() + greenTimeout.toNanos();
     while (true) {
       final var health =
           retrier.call(
@@ -217,15 +198,13 @@ public final class IndexOperations {
                       .cluster()
                       .health(
                           h ->
-                              h.index(index)
-                                  .waitForStatus(HealthStatus.Green)
-                                  .timeout(Time.of(t -> t.time(waitSlice)))));
+                              h.index(index).waitForStatus(HealthStatus.Green).timeout(waitSlice)));
       if (!health.timedOut()) {
         return;
       }
       throttledLog.info("{} is not green yet", index);
       if (System.nanoTime() - deadline > 0) {
-        throw new IllegalStateException(index + " is not green after " + greenBudget);
+        throw new IllegalStateException(index + " is not green after " + greenTimeout);
       }
     }
   }

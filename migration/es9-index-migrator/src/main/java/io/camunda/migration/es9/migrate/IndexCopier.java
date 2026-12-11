@@ -7,7 +7,6 @@
  */
 package io.camunda.migration.es9.migrate;
 
-import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.mapping.TypeMapping;
 import co.elastic.clients.elasticsearch.indices.Alias;
 import co.elastic.clients.elasticsearch.indices.IndexState;
@@ -20,7 +19,6 @@ import io.camunda.migration.es9.classify.PreflightChecks;
 import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.IndexDeleter;
 import io.camunda.migration.es9.es.IndexOperations;
-import io.camunda.migration.es9.es.Retrier;
 import io.camunda.migration.es9.model.TmpCopy;
 import java.io.IOException;
 import java.util.HashMap;
@@ -66,14 +64,6 @@ public final class IndexCopier {
   private final IndexDeleter deleter;
 
   public IndexCopier(
-      final ElasticsearchClient client,
-      final Retrier retrier,
-      final ClusterInspector inspector,
-      final IndexDeleter deleter) {
-    this(new IndexOperations(client, retrier), inspector, deleter);
-  }
-
-  IndexCopier(
       final IndexOperations ops, final ClusterInspector inspector, final IndexDeleter deleter) {
     this.ops = ops;
     this.inspector = inspector;

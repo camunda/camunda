@@ -9,6 +9,7 @@ package io.camunda.migration.es9.classify;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.migration.es9.MigratorSettings;
 import io.camunda.migration.es9.classify.IndexClassifier.Action;
 import io.camunda.migration.es9.classify.IndexClassifier.Classification;
 import io.camunda.migration.es9.command.ReasonCode;
@@ -23,7 +24,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 final class PreflightChecksTest {
 
-  private static final int REQUIRED_FREE_SHARDS = PreflightChecks.DEFAULT_REQUIRED_FREE_SHARDS;
+  private static final int REQUIRED_FREE_SHARDS = MigratorSettings.DEFAULT_REQUIRED_FREE_SHARDS;
 
   private static Classification of(
       final String name, final boolean closed, final int shards, final Action action) {
