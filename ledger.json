@@ -963,5 +963,18 @@
     "last_run": "https://github.com/camunda/camunda/actions/runs/48728822486",
     "updated_at": "2026-12-11T06:58:29Z",
     "cooldown_until": "2026-12-14T06:58:29Z"
+  },
+  "4dd25284": {
+    "version": "main",
+    "file": "tests/api/v2/process-instance/process-instance-create-batch-to-modify-api.spec.ts",
+    "titlePath": [
+      "Create Process Instance Batch to Modify Tests",
+      "Create a Batch Operation to Modify Process Instances - With Multiple Filters"
+    ],
+    "last_action": "not_reproduced",
+    "last_reason": "baseline passed all 80 runs; the nightly flake did not reproduce",
+    "last_run": "https://github.com/camunda/camunda/actions/runs/48728785550",
+    "updated_at": "2026-12-11T06:59:47Z",
+    "cooldown_until": "2026-12-14T06:59:47Z"
   }
 }
