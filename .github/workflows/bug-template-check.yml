@@ -1,0 +1,77 @@
+# description: Comments on a bug issue that does not follow the bug report issue form and asks the author to use the template. Comment only, nothing is closed or labelled. Bots are skipped. Can be run manually for one issue (dry run by default).
+# test location: .github/scripts/bug-template-check.test.mjs
+# type: CI Helper
+# owner: @camunda/engineering-operations
+---
+name: Bug Template Check
+
+on:
+  issues:
+    types: [opened, labeled, typed]
+  # Manual trial on one issue. Dry run by default: prints the verdict, posts nothing.
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: Issue to check
+        required: true
+        type: string
+      dry_run:
+        description: Only print the verdict, do not comment
+        type: boolean
+        default: true
+
+defaults:
+  run:
+    shell: bash
+
+permissions: {}
+
+env:
+  TEST_OWNER: '@camunda/engineering-operations'
+
+jobs:
+  check:
+    name: Check bug template
+    # The form sets the issue type Bug and the label `kind/bug`. An issue filed without the form
+    # is only checked once it is a bug: at creation, or when the type or label is added later.
+    # An issue that never becomes a bug is not checked.
+    # A manual run checks the given issue whatever its type or labels.
+    if: >-
+      github.event_name == 'workflow_dispatch' || (
+        github.event.issue.user.type != 'Bot' &&
+        (github.event.action != 'labeled' || github.event.label.name == 'kind/bug') &&
+        (github.event.issue.type.name == 'Bug' || contains(github.event.issue.labels.*.name, 'kind/bug')))
+    # One run per issue at a time, so an opened and a labeled event cannot both comment.
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.event.issue.number || inputs.issue_number }}
+      cancel-in-progress: false
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      id-token: write # Vault JWT login in observe-build-status
+      issues: write # comment on the issue
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github
+          persist-credentials: false
+
+      - name: Check bug template
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: node .github/scripts/bug-template-check.mjs
+
+      - name: Observe build status
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/observe-build-status
+        with:
+          build_status: ${{ job.status }}
+          secret_vault_address: ${{ secrets.VAULT_ADDR }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
