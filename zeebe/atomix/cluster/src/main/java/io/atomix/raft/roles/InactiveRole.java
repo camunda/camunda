@@ -80,7 +80,10 @@ public class InactiveRole extends AbstractRole {
             configurationTerm,
             request.timestamp(),
             request.newMembers(),
-            request.oldMembers() != null ? request.oldMembers() : List.of());
+            request.oldMembers() != null ? request.oldMembers() : List.of(),
+            false,
+            request.fenced(),
+            request.membershipVersion());
 
     // Configure the cluster membership. This will cause this server to transition to the
     // appropriate state if its type has changed.

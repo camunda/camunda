@@ -18,6 +18,7 @@ package io.atomix.raft.storage.log.entry;
 
 import static io.netty.util.internal.ObjectUtil.checkNotNull;
 
+import io.atomix.raft.cluster.FencedMember;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.storage.serializer.RaftEntrySerializer;
 import io.atomix.raft.storage.serializer.RaftEntrySerializer.SerializedBufferWriterAdapter;
@@ -36,12 +37,24 @@ import java.util.Collections;
  * quorum of the old members and a quorum of the new members.
  */
 public record ConfigurationEntry(
-    long timestamp, Collection<RaftMember> newMembers, Collection<RaftMember> oldMembers)
+    long timestamp,
+    Collection<RaftMember> newMembers,
+    Collection<RaftMember> oldMembers,
+    Collection<FencedMember> fenced,
+    long membershipVersion)
     implements RaftEntry {
 
   public ConfigurationEntry {
     checkNotNull(newMembers, "newMembers cannot be null");
     checkNotNull(oldMembers, "oldMembers cannot be null");
+    checkNotNull(fenced, "fenced cannot be null");
+  }
+
+  public ConfigurationEntry(
+      final long timestamp,
+      final Collection<RaftMember> newMembers,
+      final Collection<RaftMember> oldMembers) {
+    this(timestamp, newMembers, oldMembers, Collections.emptyList(), 0L);
   }
 
   public ConfigurationEntry(final long timestamp, final Collection<RaftMember> newMembers) {

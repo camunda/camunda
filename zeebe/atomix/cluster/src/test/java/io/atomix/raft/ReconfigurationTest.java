@@ -8,10 +8,12 @@
 package io.atomix.raft;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import io.atomix.cluster.ClusterMembershipService;
 import io.atomix.cluster.MemberId;
 import io.atomix.raft.RaftServer.CancelledBootstrapException;
+import io.atomix.raft.cluster.FencedMember;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.cluster.impl.DefaultRaftMember;
@@ -2373,6 +2375,96 @@ final class ReconfigurationTest {
       assertThat(m3.join(Type.PASSIVE, List.of(id1, id2, id3)))
           .succeedsWithin(Duration.ofSeconds(30));
       return List.of(m1, m2, m3);
+    }
+  }
+
+  /**
+   * The incarnations, the fence list and the membership version of a configuration are stored and
+   * replicated as they are. Raft does not use them yet, so a configuration that sets them only
+   * changes what the members report.
+   */
+  @Nested
+  final class MembershipFields {
+
+    @Test
+    void shouldReplicateAndKeepTheFieldsOnEveryMemberAfterARestartOfAllMembers(
+        @TempDir final Path tmp) {
+      // given - a cluster of 3 members
+      final var id1 = MemberId.from("1");
+      final var id2 = MemberId.from("2");
+      final var id3 = MemberId.from("3");
+      final var m1 = createServer(tmp, StaticClusterMembershipService.of(id1, id2, id3));
+      final var m2 = createServer(tmp, StaticClusterMembershipService.of(id2, id1, id3));
+      final var m3 = createServer(tmp, StaticClusterMembershipService.of(id3, id1, id2));
+      CompletableFuture.allOf(
+              m1.bootstrap(id1, id2, id3), m2.bootstrap(id1, id2, id3), m3.bootstrap(id1, id2, id3))
+          .join();
+      assertThat(appendEntry(awaitLeader(m1, m2, m3)).commit())
+          .succeedsWithin(Duration.ofSeconds(1));
+      final var leader = getLeaderServer(List.of(m1, m2, m3)).orElseThrow();
+      final var leaderId = leader.cluster().getLocalMember().memberId();
+      final var configuration = leader.getContext().getCluster().getConfiguration();
+
+      // when - the leader is asked for a configuration with incarnations, a fence list and a
+      // membership version
+      final var fenced = List.of(new FencedMember(MemberId.from("5"), 1L));
+      final var response =
+          protocolFactory
+              .newServerProtocol(MemberId.from("test-client"))
+              .reconfigure(
+                  leaderId,
+                  ReconfigureRequest.builder()
+                      .withIndex(configuration.index())
+                      .withTerm(configuration.term())
+                      .withMembers(
+                          List.of(
+                              new DefaultRaftMember(id1, Type.ACTIVE, Instant.now(), 0L),
+                              new DefaultRaftMember(id2, Type.ACTIVE, Instant.now(), 3L),
+                              new DefaultRaftMember(id3, Type.ACTIVE, Instant.now(), 7L)))
+                      .withFenced(fenced)
+                      .withMembershipVersion(42L)
+                      .from(leaderId.id())
+                      .build());
+      assertThat(response)
+          .succeedsWithin(Duration.ofSeconds(10))
+          .satisfies(r -> assertThat(r.status()).isEqualTo(Status.OK));
+
+      // then - every member has the final configuration, committed
+      awaitMembershipFields(List.of(m1, m2, m3), fenced);
+
+      // when - every member restarts with its data
+      List.of(m1, m2, m3).forEach(server -> server.shutdown().join());
+      servers.removeAll(List.of(m1, m2, m3));
+      final var r1 = createServer(tmp, StaticClusterMembershipService.of(id1, id2, id3));
+      final var r2 = createServer(tmp, StaticClusterMembershipService.of(id2, id1, id3));
+      final var r3 = createServer(tmp, StaticClusterMembershipService.of(id3, id1, id2));
+      CompletableFuture.allOf(
+              r1.bootstrap(id1, id2, id3), r2.bootstrap(id1, id2, id3), r3.bootstrap(id1, id2, id3))
+          .join();
+
+      // then - they recovered the fields from the stored configuration and the log
+      awaitMembershipFields(List.of(r1, r2, r3), fenced);
+    }
+
+    private void awaitMembershipFields(
+        final List<RaftServer> members, final List<FencedMember> expectedFenced) {
+      Awaitility.await("every member has the incarnations, the fence list and the version")
+          .untilAsserted(
+              () ->
+                  assertThat(members)
+                      .allSatisfy(
+                          member -> {
+                            final var configuration =
+                                member.getContext().getCluster().getConfiguration();
+                            assertThat(configuration.requiresJointConsensus()).isFalse();
+                            assertThat(configuration.newMembers())
+                                .extracting(m -> m.memberId().id(), RaftMember::incarnation)
+                                .containsExactlyInAnyOrder(
+                                    tuple("1", 0L), tuple("2", 3L), tuple("3", 7L));
+                            assertThat(configuration.fenced())
+                                .containsExactlyElementsOf(expectedFenced);
+                            assertThat(configuration.membershipVersion()).isEqualTo(42L);
+                          }));
     }
   }
 }

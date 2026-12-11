@@ -14,6 +14,7 @@ import io.atomix.raft.RaftCommitListener;
 import io.atomix.raft.RaftError;
 import io.atomix.raft.RaftException.ProtocolException;
 import io.atomix.raft.RaftServer.Role;
+import io.atomix.raft.cluster.FencedMember;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.cluster.impl.DefaultRaftMember;
@@ -373,20 +374,45 @@ public final class ReconfigurationHelper {
   public CompletableFuture<Void> forceConfigure(final Map<MemberId, Type> newMembersIds) {
     final CompletableFuture<Void> future = new CompletableFuture<>();
 
-    threadContext.execute(() -> triggerForceConfigure(newMembersIds, future));
+    threadContext.execute(
+        () -> {
+          // Members of incarnation 0, which keep the fence list and the membership version that
+          // this member knows.
+          final var current = raftContext.getCluster().getConfiguration();
+          triggerForceConfigure(
+              newMembersIds.entrySet().stream()
+                  .<RaftMember>map(
+                      entry ->
+                          new DefaultRaftMember(entry.getKey(), entry.getValue(), Instant.now()))
+                  .collect(Collectors.toSet()),
+              current == null ? List.of() : current.fenced(),
+              current == null ? 0L : current.membershipVersion(),
+              future);
+        });
+    return future;
+  }
+
+  /**
+   * Forces the configuration to the given members, with their incarnations, the fence list and the
+   * membership version. See {@link #forceConfigure(Map)}.
+   */
+  public CompletableFuture<Void> forceConfigure(
+      final Collection<RaftMember> members,
+      final Collection<FencedMember> fenced,
+      final long membershipVersion) {
+    final CompletableFuture<Void> future = new CompletableFuture<>();
+    final Set<RaftMember> newMembers = new HashSet<>(members);
+    threadContext.execute(
+        () -> triggerForceConfigure(newMembers, List.copyOf(fenced), membershipVersion, future));
     return future;
   }
 
   private void triggerForceConfigure(
-      final Map<MemberId, Type> newMembersIds, final CompletableFuture<Void> future) {
+      final Set<RaftMember> newMembers,
+      final Collection<FencedMember> fenced,
+      final long membershipVersion,
+      final CompletableFuture<Void> future) {
     final var currentConfiguration = raftContext.getCluster().getConfiguration();
-    final Set<RaftMember> newMembers =
-        newMembersIds.entrySet().stream()
-            .map(
-                memberEntry ->
-                    new DefaultRaftMember(
-                        memberEntry.getKey(), memberEntry.getValue(), Instant.now()))
-            .collect(Collectors.toSet());
 
     if (currentConfiguration == null || !currentConfiguration.force()) {
       // No need to overwrite if it is already in force configure and this is a retry
@@ -408,7 +434,9 @@ public final class ReconfigurationHelper {
               Instant.now().toEpochMilli(),
               newMembers,
               Set.of(),
-              true);
+              true,
+              fenced,
+              membershipVersion);
 
       raftContext.getCluster().configure(newConfiguration);
     } else if (!(currentConfiguration.allMembers().equals(newMembers))) {
@@ -460,6 +488,8 @@ public final class ReconfigurationHelper {
             .withTime(configuration.time())
             // Beware that using ImmutableCollections can break Kryo serialization
             .withNewMembers(new HashSet<>(configuration.newMembers()))
+            .withFenced(configuration.fenced())
+            .withMembershipVersion(configuration.membershipVersion())
             .from(raftContext.getCluster().getLocalMember().memberId())
             .build();
 

@@ -38,6 +38,11 @@ public class TestMember implements RaftMember {
   }
 
   @Override
+  public long incarnation() {
+    return 0L;
+  }
+
+  @Override
   public int hash() {
     return 0;
   }

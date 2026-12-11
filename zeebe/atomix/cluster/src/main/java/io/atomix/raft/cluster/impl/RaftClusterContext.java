@@ -468,7 +468,9 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
                   configurationEntry.timestamp(),
                   configurationEntry.newMembers(),
                   configurationEntry.oldMembers(),
-                  false);
+                  false,
+                  configurationEntry.fenced(),
+                  configurationEntry.membershipVersion());
         }
       }
       return Optional.ofNullable(newest);
@@ -600,7 +602,7 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
             member.memberId(),
             memberId ->
                 new RaftMemberContext(
-                    new DefaultRaftMember(memberId, member.getType(), time),
+                    new DefaultRaftMember(memberId, member.getType(), time, member.incarnation()),
                     this,
                     raft.getMaxAppendsPerFollower()));
 
