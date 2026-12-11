@@ -13,8 +13,8 @@ import static org.awaitility.Awaitility.await;
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.ExpandWildcard;
 import io.camunda.migration.es9.Es7MigratedClusterIT;
+import io.camunda.migration.es9.MigratorSettings;
 import io.camunda.migration.es9.classify.IndexClassifier;
-import io.camunda.migration.es9.classify.PreflightChecks;
 import io.camunda.migration.es9.command.ModeResult;
 import io.camunda.migration.es9.command.ReasonCode;
 import io.camunda.migration.es9.es.ClusterInspector;
@@ -77,7 +77,7 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
 
   @AfterEach
   void removeEverythingTheTestAdded() throws Exception {
-    final var url = "http://" + elasticsearch.getHttpHostAddress();
+    final var url = elasticsearchUrl();
     http(
         "DELETE",
         url + "/" + String.join(",", FIXTURES.keySet()) + "?ignore_unavailable=true",
@@ -172,7 +172,7 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
   void shouldNotBlockOnFreeShardsWhenThereIsNoWork() throws Exception {
     // given: a limit one below the required free shards leaves too few, but nothing is to be
     // migrated
-    limitShardsPerNode(PreflightChecks.DEFAULT_REQUIRED_FREE_SHARDS - 1);
+    limitShardsPerNode(MigratorSettings.DEFAULT_REQUIRED_FREE_SHARDS - 1);
 
     // when
     final var result = prepare();
@@ -185,7 +185,7 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
   void shouldBlockWhenShardBudgetIsExceeded() throws Exception {
     // given: a limit one below the required free shards leaves too few
     restore(COPIED_OC);
-    limitShardsPerNode(PreflightChecks.DEFAULT_REQUIRED_FREE_SHARDS - 1);
+    limitShardsPerNode(MigratorSettings.DEFAULT_REQUIRED_FREE_SHARDS - 1);
 
     // when
     final var result = prepare();
@@ -199,11 +199,7 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
     // given
     http(
         "PUT",
-        "http://"
-            + elasticsearch.getHttpHostAddress()
-            + "/"
-            + StateStore.INDEX
-            + "/_doc/state?refresh=true",
+        elasticsearchUrl() + "/" + StateStore.INDEX + "/_doc/state?refresh=true",
         String.format(
             """
             {"token":"t","job":"j","outcome":"running","hold":"%s","redo":{}}\
@@ -220,7 +216,7 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
   @Test
   void shouldBlockWhenFinishingAnInterruptedSwapNeedsAClosedCopy() throws Exception {
     // given: the source is gone and the copy that migrate would clone is closed
-    final var url = "http://" + elasticsearch.getHttpHostAddress();
+    final var url = elasticsearchUrl();
     createCopy(true, 0);
     http("POST", url + "/" + COPY_OF_COPIED_OC + "/_close", "");
 
@@ -239,10 +235,7 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
     // given: the swap stopped before the source was deleted, and the copy is closed
     restore(COPIED_OC);
     createCopy(true, 0);
-    http(
-        "POST",
-        "http://" + elasticsearch.getHttpHostAddress() + "/" + COPY_OF_COPIED_OC + "/_close",
-        "");
+    http("POST", elasticsearchUrl() + "/" + COPY_OF_COPIED_OC + "/_close", "");
 
     // when
     final var result = prepare();
@@ -258,10 +251,7 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
     // given: migrate does not clone a copy before its swap started, so closed does not matter
     restore(COPIED_OC);
     createCopy(false, 0);
-    http(
-        "POST",
-        "http://" + elasticsearch.getHttpHostAddress() + "/" + COPY_OF_COPIED_OC + "/_close",
-        "");
+    http("POST", elasticsearchUrl() + "/" + COPY_OF_COPIED_OC + "/_close", "");
 
     // when
     final var result = prepare();
@@ -276,7 +266,7 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
     restore(COPIED_OC);
     http(
         "PUT",
-        "http://" + elasticsearch.getHttpHostAddress() + "/unrelated-index",
+        elasticsearchUrl() + "/unrelated-index",
         "{\"settings\":{\"number_of_replicas\":1}}");
     final var health = client.cluster().health();
     final int inUse =
@@ -284,9 +274,9 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
     assertThat(health.unassignedShards()).isPositive();
 
     // when: the limit leaves one shard less than required, and exactly the required
-    limitShardsPerNode(inUse + PreflightChecks.DEFAULT_REQUIRED_FREE_SHARDS - 1);
+    limitShardsPerNode(inUse + MigratorSettings.DEFAULT_REQUIRED_FREE_SHARDS - 1);
     final var blocked = prepare();
-    limitShardsPerNode(inUse + PreflightChecks.DEFAULT_REQUIRED_FREE_SHARDS);
+    limitShardsPerNode(inUse + MigratorSettings.DEFAULT_REQUIRED_FREE_SHARDS);
     final var allowed = prepare();
 
     // then
@@ -303,14 +293,14 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
         health.activeShards() + health.initializingShards() + health.unassignedShards();
     http(
         "PUT",
-        "http://" + elasticsearch.getHttpHostAddress() + "/_cluster/settings",
+        elasticsearchUrl() + "/_cluster/settings",
         String.format(
             """
             {"persistent":{"cluster.max_shards_per_node":%d},
             "transient":{"cluster.max_shards_per_node":%d}}\
             """,
-            inUse + PreflightChecks.DEFAULT_REQUIRED_FREE_SHARDS,
-            inUse + PreflightChecks.DEFAULT_REQUIRED_FREE_SHARDS - 1));
+            inUse + MigratorSettings.DEFAULT_REQUIRED_FREE_SHARDS,
+            inUse + MigratorSettings.DEFAULT_REQUIRED_FREE_SHARDS - 1));
 
     // when
     final var result = prepare();
@@ -325,7 +315,7 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
     restore(UNKNOWN_OUT_OF_DATE);
     http(
         "POST",
-        "http://" + elasticsearch.getHttpHostAddress() + "/_aliases",
+        elasticsearchUrl() + "/_aliases",
         String.format(
             """
             {"actions":[{"add":{"index":"%s","alias":"operate-variable-alias"}}]}\
@@ -345,7 +335,7 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
     // given: an ES 8 index that the swap already created, with the marker not yet removed
     http(
         "PUT",
-        "http://" + elasticsearch.getHttpHostAddress() + "/" + COPIED_OC,
+        elasticsearchUrl() + "/" + COPIED_OC,
         String.format(
             """
             {"settings":{"number_of_replicas":0},"mappings":{"_meta":{"es9_migration":
@@ -390,7 +380,7 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
   @Test
   void shouldBlockWhenAFreshNonEmptySourceFollowsASwap() throws Exception {
     // given: an ES 8 index of the same name, written to after the source was deleted
-    final var url = "http://" + elasticsearch.getHttpHostAddress();
+    final var url = elasticsearchUrl();
     http("PUT", url + "/" + COPIED_OC + "/_doc/1?refresh=true", "{\"a\":1}");
     createCopy(true, 0);
 
@@ -420,7 +410,7 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
     // given
     restore(COPIED_OC);
     createCopy(true, 0);
-    http("POST", "http://" + elasticsearch.getHttpHostAddress() + "/" + COPIED_OC + "/_close", "");
+    http("POST", elasticsearchUrl() + "/" + COPIED_OC + "/_close", "");
 
     // when
     final var result = prepare();
@@ -434,7 +424,7 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
   @Test
   void shouldNotTakeAnAliasForTheSourceNextToItsCopy() throws Exception {
     // given: the name of the source is an alias of an unrelated index
-    final var url = "http://" + elasticsearch.getHttpHostAddress();
+    final var url = elasticsearchUrl();
     http("PUT", url + "/unrelated-index", "{}");
     http(
         "POST",
@@ -456,10 +446,7 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
   @Test
   void shouldReportTheGroupOfACopyWithoutAnyMarker() throws Exception {
     // given
-    http(
-        "PUT",
-        "http://" + elasticsearch.getHttpHostAddress() + "/es9-migration-tmp-optimize-foo",
-        "{}");
+    http("PUT", elasticsearchUrl() + "/es9-migration-tmp-optimize-foo", "{}");
 
     // when
     final var result = prepare();
@@ -474,7 +461,7 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
     // given
     http(
         "PUT",
-        "http://" + elasticsearch.getHttpHostAddress() + "/" + COPY_OF_COPIED_OC,
+        elasticsearchUrl() + "/" + COPY_OF_COPIED_OC,
         String.format(
             """
             {"settings":{"number_of_replicas":0},"mappings":{"_meta":{"es9_migration":
@@ -492,7 +479,7 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
   @Test
   void shouldBlockUnreadableIndex() throws Exception {
     // given: a primary shard that no node may hold leaves the index red
-    final var url = "http://" + elasticsearch.getHttpHostAddress();
+    final var url = elasticsearchUrl();
     http(
         "POST",
         url + "/_snapshot/fixtures/all/_restore",
@@ -556,14 +543,14 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
   private static void limitShardsPerNode(final int limit) throws Exception {
     http(
         "PUT",
-        "http://" + elasticsearch.getHttpHostAddress() + "/_cluster/settings",
+        elasticsearchUrl() + "/_cluster/settings",
         "{\"persistent\":{\"cluster.max_shards_per_node\":" + limit + "}}");
   }
 
   private static void createCopy(final boolean swapStarted, final long baseline) throws Exception {
     http(
         "PUT",
-        "http://" + elasticsearch.getHttpHostAddress() + "/" + COPY_OF_COPIED_OC,
+        elasticsearchUrl() + "/" + COPY_OF_COPIED_OC,
         String.format(
             """
             {"settings":{"number_of_shards":1,"number_of_replicas":0},"mappings":{"_meta":{"es9_migration":
@@ -583,7 +570,7 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
             new ClusterInspector(client, retry),
             new StateStore(client, retry),
             new IndexClassifier(),
-            PreflightChecks.DEFAULT_REQUIRED_FREE_SHARDS)
+            MigratorSettings.DEFAULT_REQUIRED_FREE_SHARDS)
         .run(terminationLog);
   }
 

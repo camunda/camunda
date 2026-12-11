@@ -7,8 +7,8 @@
  */
 package io.camunda.migration.es9.command;
 
+import io.camunda.migration.es9.MigratorSettings;
 import io.camunda.migration.es9.classify.IndexClassifier;
-import io.camunda.migration.es9.classify.PreflightChecks;
 import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.ElasticsearchClientFactory;
 import io.camunda.migration.es9.es.Retrier;
@@ -27,9 +27,6 @@ import picocli.CommandLine.Option;
 @NullMarked
 public final class PrepareCommand implements Mode {
 
-  /** Shards that must be free below the cluster limit when there is work to do. */
-  static final String REQUIRED_FREE_SHARDS_VARIABLE = "ES9_MIGRATION_REQUIRED_FREE_SHARDS";
-
   @Option(
       names = "--termination-log",
       description = "Where the termination message is written (default: ${DEFAULT-VALUE})")
@@ -38,18 +35,14 @@ public final class PrepareCommand implements Mode {
   @Override
   public ModeResult run() throws Exception {
     final var environment = new StandardEnvironment();
-    final int requiredFreeShards =
-        environment.getProperty(
-            REQUIRED_FREE_SHARDS_VARIABLE,
-            Integer.class,
-            PreflightChecks.DEFAULT_REQUIRED_FREE_SHARDS);
+    final var settings = new MigratorSettings(environment);
     try (final var client = ElasticsearchClientFactory.create(environment)) {
       final var retrier = new Retrier();
       return new PrepareExecutor(
               new ClusterInspector(client, retrier),
               new StateStore(client, retrier),
               new IndexClassifier(),
-              requiredFreeShards)
+              settings.requiredFreeShards())
           .run(terminationLog);
     }
   }

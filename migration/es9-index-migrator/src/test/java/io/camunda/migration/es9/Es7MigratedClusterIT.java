@@ -66,21 +66,28 @@ public abstract class Es7MigratedClusterIT {
     try {
       final var url = "http://" + es7.getHttpHostAddress();
       for (final var fixture : fixtures.indices().entrySet()) {
-        http("PUT", url + "/" + fixture.getKey(), "{\"settings\":{\"number_of_replicas\":0}}");
+        http(
+            "PUT",
+            url + "/" + fixture.getKey(),
+            fixtures
+                .definitions()
+                .getOrDefault(fixture.getKey(), "{\"settings\":{\"number_of_replicas\":0}}"));
         if (!fixture.getValue().isEmpty()) {
           http("PUT", url + "/" + fixture.getKey() + "/_doc/1?refresh=true", fixture.getValue());
         }
       }
-      http(
-          "PUT",
-          url + "/_index_template/streams",
-          "{\"index_patterns\":"
-              + fixtures.streams().stream().map(s -> '"' + s + '"').toList()
-              + ",\"priority\":500,\"data_stream\":{},\"template\":{\"settings\":{\"number_of_replicas\":0}}}");
-      for (final var stream : fixtures.streams()) {
-        http("PUT", url + "/_data_stream/" + stream, null);
-        // epoch millis, which the built-in template of ilm-history-5 requires
-        http("POST", url + "/" + stream + "/_doc?refresh=true", "{\"@timestamp\":1672531200000}");
+      if (!fixtures.streams().isEmpty()) {
+        http(
+            "PUT",
+            url + "/_index_template/streams",
+            "{\"index_patterns\":"
+                + fixtures.streams().stream().map(s -> '"' + s + '"').toList()
+                + ",\"priority\":500,\"data_stream\":{},\"template\":{\"settings\":{\"number_of_replicas\":0}}}");
+        for (final var stream : fixtures.streams()) {
+          http("PUT", url + "/_data_stream/" + stream, null);
+          // epoch millis, which the built-in template of ilm-history-5 requires
+          http("POST", url + "/" + stream + "/_doc?refresh=true", "{\"@timestamp\":1672531200000}");
+        }
       }
       http(
           "PUT",
@@ -104,7 +111,7 @@ public abstract class Es7MigratedClusterIT {
     elasticsearch.start();
     http(
         "PUT",
-        "http://" + elasticsearch.getHttpHostAddress() + "/_snapshot/fixtures",
+        elasticsearchUrl() + "/_snapshot/fixtures",
         "{\"type\":\"fs\",\"settings\":{\"location\":\"" + REPOSITORY_PATH + "\"}}");
     client = ElasticsearchClientFactory.create(environment(elasticsearch));
     return onEs7Result;
@@ -120,12 +127,24 @@ public abstract class Es7MigratedClusterIT {
     }
   }
 
+  /** Settings that see only the given variables, not those of the shell the test runs in. */
+  protected static MigratorSettings settings(final Map<String, Object> variables) {
+    final var environment = new StandardEnvironment();
+    environment
+        .getPropertySources()
+        .remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
+    environment.getPropertySources().addFirst(new MapPropertySource("test", variables));
+    return new MigratorSettings(environment);
+  }
+
+  protected static String elasticsearchUrl() {
+    return "http://" + elasticsearch.getHttpHostAddress();
+  }
+
   protected static void restore(final String... indices) throws Exception {
     http(
         "POST",
-        "http://"
-            + elasticsearch.getHttpHostAddress()
-            + "/_snapshot/fixtures/all/_restore?wait_for_completion=true",
+        elasticsearchUrl() + "/_snapshot/fixtures/all/_restore?wait_for_completion=true",
         "{\"indices\":\"" + String.join(",", indices) + "\"}");
   }
 
@@ -186,5 +205,17 @@ public abstract class Es7MigratedClusterIT {
    * @param snapshotIndices the indices pattern of the snapshot
    */
   public record Fixtures(
-      Map<String, String> indices, List<String> streams, String snapshotIndices) {}
+      Map<String, String> indices,
+      List<String> streams,
+      String snapshotIndices,
+      Map<String, String> definitions) {
+
+    /** Fixtures whose indices are created with default settings and mappings. */
+    public Fixtures(
+        final Map<String, String> indices,
+        final List<String> streams,
+        final String snapshotIndices) {
+      this(indices, streams, snapshotIndices, Map.of());
+    }
+  }
 }

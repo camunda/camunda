@@ -7,11 +7,23 @@
  */
 package io.camunda.migration.es9.es;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import co.elastic.clients.elasticsearch._types.ShardStatistics;
+import co.elastic.clients.elasticsearch.cat.indices.IndicesRecord;
+import co.elastic.clients.elasticsearch.indices.stats.ShardRouting;
+import co.elastic.clients.elasticsearch.indices.stats.ShardRoutingState;
+import co.elastic.clients.elasticsearch.indices.stats.ShardSequenceNumber;
+import co.elastic.clients.elasticsearch.indices.stats.ShardStats;
+import co.elastic.clients.json.JsonData;
+import co.elastic.clients.json.jackson.JacksonJsonpMapper;
 import java.io.IOException;
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 final class ClusterInspectorTest {
@@ -35,5 +47,157 @@ final class ClusterInspectorTest {
     assertThatThrownBy(() -> ClusterInspector.requireNoFailedShards(shards, "index"))
         .isInstanceOf(IOException.class)
         .hasMessage("1 of 3 shards of index failed to answer");
+  }
+
+  @Test
+  void shouldReadTheProgressOfAMarker() {
+    // given
+    final var mapper = new JacksonJsonpMapper();
+    final var marker =
+        JsonData.of(
+            Map.of(
+                "source_name",
+                "source",
+                "baselines",
+                Map.of("0", 5, "1", 7),
+                "copy_complete",
+                true,
+                "swap_started",
+                false),
+            mapper);
+
+    // when
+    final var parsed = ClusterInspector.parseMarker(marker);
+
+    // then
+    assertThat(parsed).isNotNull();
+    assertThat(parsed.sourceName()).isEqualTo("source");
+    assertThat(parsed.baselines()).containsExactlyInAnyOrderEntriesOf(Map.of("0", 5L, "1", 7L));
+    assertThat(parsed.copyComplete()).isTrue();
+    assertThat(parsed.swapStarted()).isFalse();
+  }
+
+  @Test
+  void shouldTreatAMarkerWithoutProgressAsNotStarted() {
+    // given
+    final var marker =
+        JsonData.of(
+            Map.of("source_name", "source", "baselines", Map.of("0", 5)), new JacksonJsonpMapper());
+
+    // when
+    final var parsed = ClusterInspector.parseMarker(marker);
+
+    // then
+    assertThat(parsed).isNotNull();
+    assertThat(parsed.copyComplete()).isFalse();
+    assertThat(parsed.swapStarted()).isFalse();
+  }
+
+  @Test
+  void shouldNotAcceptAMarkerWithoutBaselines() {
+    // given
+    final var marker = JsonData.of(Map.of("source_name", "source"), new JacksonJsonpMapper());
+
+    // when / then
+    assertThat(ClusterInspector.parseMarker(marker)).isNull();
+  }
+
+  @Test
+  void shouldReadTheSizeOfTheIndex() {
+    // given
+    final var record = IndicesRecord.of(r -> r.priStoreSize("1234"));
+
+    // when / then
+    assertThat(ClusterInspector.sizeBytes(record)).isEqualTo(1234);
+  }
+
+  @Test
+  void shouldReportAnUnknownSizeAsMinusOne() {
+    // when / then
+    assertThat(ClusterInspector.sizeBytes(null)).isEqualTo(-1);
+    assertThat(ClusterInspector.sizeBytes(IndicesRecord.of(r -> r))).isEqualTo(-1);
+  }
+
+  @Test
+  void shouldNotSeeAChangeWhenEveryPrimaryIsWhereItWas() {
+    // given: the replica is ahead on purpose, only the primary counts
+    final var shards = Map.of("0", List.of(replica(9), primary(5)), "1", List.of(primary(7)));
+
+    // when / then
+    assertThat(ClusterInspector.differs(shards, Map.of("0", 5L, "1", 7L))).isFalse();
+  }
+
+  @Test
+  void shouldSeeAChangeWhenAPrimaryMoved() {
+    // given
+    final var shards = Map.of("0", List.of(primary(6)), "1", List.of(primary(7)));
+
+    // when / then
+    assertThat(ClusterInspector.differs(shards, Map.of("0", 5L, "1", 7L))).isTrue();
+  }
+
+  @Test
+  void shouldSeeAChangeWhenTheShardsAreNotTheBaselineShards() {
+    // given
+    final var shards = Map.of("0", List.of(primary(5)));
+
+    // when / then
+    assertThat(ClusterInspector.differs(shards, Map.of("0", 5L, "1", 7L))).isTrue();
+    assertThat(ClusterInspector.differs(shards, Map.of("1", 5L))).isTrue();
+  }
+
+  @Test
+  void shouldSeeAChangeWhenAPrimaryHasNoSequenceNumberAnymore() {
+    // given
+    final var primaryRouting = routing(true);
+    final var noSeqNo = mock(ShardStats.class);
+    when(noSeqNo.routing()).thenReturn(primaryRouting);
+
+    // when / then
+    assertThat(ClusterInspector.differs(Map.of("0", List.of(noSeqNo)), Map.of("0", 5L))).isTrue();
+  }
+
+  @Test
+  void shouldReadTheBaselineOfEveryPrimary() {
+    // given
+    final var shards = Map.of("0", List.of(replica(9), primary(5)), "1", List.of(primary(7)));
+
+    // when / then
+    assertThat(ClusterInspector.baselines(shards, "index")).isEqualTo(Map.of("0", 5L, "1", 7L));
+  }
+
+  @Test
+  void shouldRefuseBaselinesWhenAShardHasNoSequenceNumber() {
+    // given
+    final var primaryRouting = routing(true);
+    final var noSeqNo = mock(ShardStats.class);
+    when(noSeqNo.routing()).thenReturn(primaryRouting);
+
+    // when / then
+    assertThatThrownBy(() -> ClusterInspector.baselines(Map.of("0", List.of(noSeqNo)), "index"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("no sequence number");
+  }
+
+  private static ShardStats primary(final long maxSeqNo) {
+    return shard(true, maxSeqNo);
+  }
+
+  private static ShardStats replica(final long maxSeqNo) {
+    return shard(false, maxSeqNo);
+  }
+
+  private static ShardStats shard(final boolean primary, final long maxSeqNo) {
+    final var stats = mock(ShardStats.class);
+    when(stats.routing()).thenReturn(routing(primary));
+    when(stats.seqNo())
+        .thenReturn(
+            ShardSequenceNumber.of(
+                n -> n.maxSeqNo(maxSeqNo).localCheckpoint(0).globalCheckpoint(0)));
+    return stats;
+  }
+
+  private static ShardRouting routing(final boolean primary) {
+    return ShardRouting.of(r -> r.node("node").primary(primary).state(ShardRoutingState.Started));
   }
 }
