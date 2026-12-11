@@ -31,6 +31,7 @@ public final class LookupUserTaskResponseImpl implements LookupUserTaskResponse 
 
   private final JsonMapper jsonMapper;
   private final Long userTaskKey;
+  private final String displayName;
   private final UserTaskState state;
   private final String assignee;
   private final String elementId;
@@ -60,6 +61,7 @@ public final class LookupUserTaskResponseImpl implements LookupUserTaskResponse 
       final JsonMapper jsonMapper, final UserTaskLookupResult response) {
     this.jsonMapper = jsonMapper;
     userTaskKey = ParseUtil.parseLongOrNull(response.getUserTaskKey());
+    displayName = response.getDisplayName();
     state = EnumUtil.convert(response.getState(), UserTaskState.class);
     assignee = response.getAssignee();
     elementId = response.getElementId();
@@ -87,6 +89,11 @@ public final class LookupUserTaskResponseImpl implements LookupUserTaskResponse 
   @Override
   public Long getUserTaskKey() {
     return userTaskKey;
+  }
+
+  @Override
+  public String getDisplayName() {
+    return displayName;
   }
 
   @Override

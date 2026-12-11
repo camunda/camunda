@@ -132,6 +132,22 @@ public interface UserTaskFilterBase extends SearchRequestFilter {
   UserTaskFilterBase name(final Consumer<StringProperty> fn);
 
   /**
+   * Filters user tasks by an exact match on their evaluated display name.
+   *
+   * @param displayName the display name of the user task
+   * @return the updated filter
+   */
+  UserTaskFilterBase displayName(final String displayName);
+
+  /**
+   * Filters user tasks by their evaluated display name using a {@link StringProperty} consumer.
+   *
+   * @param fn the display name filter
+   * @return the updated filter
+   */
+  UserTaskFilterBase displayName(final Consumer<StringProperty> fn);
+
+  /**
    * Filters user tasks by tags associated with the process instance. Matches user tasks where the
    * process instance has ALL of the provided tags (AND logic).
    *

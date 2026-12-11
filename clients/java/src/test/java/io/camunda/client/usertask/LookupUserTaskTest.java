@@ -142,6 +142,7 @@ public final class LookupUserTaskTest extends ClientRestTest {
             .customHeaders(Collections.singletonMap("region", "emea"))
             .priority(80)
             .tags(Collections.singleton("vip"))
+            .displayName("Order A12")
             .businessId("order-42"));
 
     // when
@@ -170,6 +171,7 @@ public final class LookupUserTaskTest extends ClientRestTest {
     assertThat(response.getCustomHeaders()).containsExactly(entry("region", "emea"));
     assertThat(response.getPriority()).isEqualTo(80);
     assertThat(response.getTags()).containsExactly("vip");
+    assertThat(response.getDisplayName()).isEqualTo("Order A12");
     assertThat(response.getBusinessId()).isEqualTo("order-42");
   }
 
@@ -189,6 +191,7 @@ public final class LookupUserTaskTest extends ClientRestTest {
     assertThat(response.getFormKey()).isNull();
     assertThat(response.getExternalFormReference()).isNull();
     assertThat(response.getBusinessId()).isNull();
+    assertThat(response.getDisplayName()).isNull();
   }
 
   @ParameterizedTest

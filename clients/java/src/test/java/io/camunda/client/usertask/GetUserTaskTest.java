@@ -17,14 +17,18 @@ package io.camunda.client.usertask;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.github.tomakehurst.wiremock.client.WireMock;
 import com.github.tomakehurst.wiremock.http.RequestMethod;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
+import io.camunda.client.api.search.response.UserTask;
 import io.camunda.client.protocol.rest.UserTaskResult;
 import io.camunda.client.util.ClientRestTest;
 import io.camunda.client.util.RestGatewayPaths;
 import java.time.OffsetDateTime;
 import org.instancio.Instancio;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 public class GetUserTaskTest extends ClientRestTest {
   @Test
@@ -39,6 +43,8 @@ public class GetUserTaskTest extends ClientRestTest {
             .processDefinitionKey("3")
             .processInstanceKey("4")
             .userTaskKey("5")
+            .name("Review order")
+            .displayName("Order A12")
             .creationDate(OffsetDateTime.now().toString())
             .completionDate(OffsetDateTime.now().toString())
             .dueDate(OffsetDateTime.now().toString())
@@ -46,11 +52,30 @@ public class GetUserTaskTest extends ClientRestTest {
             .rootProcessInstanceKey("6"));
 
     // when
-    client.newUserTaskGetRequest(userTaskKey).send().join();
+    final UserTask response = client.newUserTaskGetRequest(userTaskKey).send().join();
 
     // then
     final LoggedRequest request = gatewayService.getLastRequest();
     assertThat(request.getUrl()).isEqualTo(RestGatewayPaths.getUserTaskUrl(userTaskKey));
     assertThat(request.getMethod()).isEqualTo(RequestMethod.GET);
+    assertThat(response.getName()).isEqualTo("Review order");
+    assertThat(response.getDisplayName()).isEqualTo("Order A12");
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {"{\"name\":\"Review order\",\"displayName\":null}", "{\"name\":\"Review order\"}"})
+  void shouldReturnNullWhenDisplayNameIsNotSet(final String responseBody) {
+    // given
+    final long userTaskKey = 2L;
+    WireMock.stubFor(
+        WireMock.get(RestGatewayPaths.getUserTaskUrl(userTaskKey))
+            .willReturn(WireMock.okJson(responseBody)));
+
+    // when
+    final UserTask response = client.newUserTaskGetRequest(userTaskKey).send().join();
+
+    // then
+    assertThat(response.getDisplayName()).isNull();
   }
 }

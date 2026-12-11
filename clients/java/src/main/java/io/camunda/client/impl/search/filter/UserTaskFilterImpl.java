@@ -132,6 +132,19 @@ public class UserTaskFilterImpl
   }
 
   @Override
+  public UserTaskFilter displayName(final String displayName) {
+    return displayName(b -> b.eq(displayName));
+  }
+
+  @Override
+  public UserTaskFilter displayName(final Consumer<StringProperty> fn) {
+    final StringProperty property = new StringPropertyImpl();
+    fn.accept(property);
+    filter.setDisplayName(provideSearchRequestProperty(property));
+    return this;
+  }
+
+  @Override
   public UserTaskFilter tags(final Set<String> tags) {
     TagUtil.ensureValidTags("tags", tags);
     filter.setTags(tags);
