@@ -9,6 +9,9 @@ package io.camunda.zeebe.backup.filesystem;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mockStatic;
 
 import io.atomix.cluster.BrokerMemberId;
 import io.camunda.zeebe.backup.api.Backup;
@@ -42,6 +45,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
@@ -92,6 +96,49 @@ class ManifestManagerTest {
   }
 
   @Test
+  void shouldNotOverwriteManifestCreatedWithoutPartitionLock() throws IOException {
+    // given - an older broker created the manifest without taking the partition lock, so only the
+    // publication itself can detect it
+    final var manifestPath = tempDir.resolve("0/42/1337/manifest.json");
+    Files.createDirectories(manifestPath.getParent());
+    final byte[] olderBrokerContent = "manifest of an older broker".getBytes();
+    Files.write(manifestPath, olderBrokerContent, StandardOpenOption.CREATE_NEW);
+
+    // when / then
+    assertThatThrownBy(this::createInitialManifest)
+        .isInstanceOf(UnexpectedManifestState.class)
+        .hasMessageContaining("Manifest already exists.");
+    assertThat(manifestPath).hasBinaryContent(olderBrokerContent);
+    try (final var files = Files.list(manifestPath.getParent())) {
+      assertThat(files.map(path -> path.getFileName().toString())).containsExactly("manifest.json");
+    }
+  }
+
+  @Test
+  void shouldFailToCreateManifestWithoutHardLinksInsteadOfWritingItInPlace() throws IOException {
+    // given - a file system that cannot hard-link the written manifest into place
+    final var manifestDirectory = tempDir.resolve("0/42/1337");
+    try (final var files = mockStatic(Files.class, CALLS_REAL_METHODS)) {
+      files
+          .when(() -> Files.createLink(any(), any()))
+          .thenThrow(new UnsupportedOperationException("hard links"));
+
+      // when / then
+      assertThatThrownBy(this::createInitialManifest)
+          .isInstanceOf(UncheckedIOException.class)
+          .hasMessageContaining("Unable to write manifest")
+          .rootCause()
+          .isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    // then - neither a manifest that readers could see partially written nor the temporary file
+    // is left behind
+    try (final var remaining = Files.list(manifestDirectory)) {
+      assertThat(remaining).isEmpty();
+    }
+  }
+
+  @Test
   void shouldFailToCreateManifestIfNotValidJson() throws IOException {
     final var manifestPath = tempDir.resolve("0/42/1337/manifest.json");
     Files.createDirectories(manifestPath.getParent());
@@ -111,6 +158,65 @@ class ManifestManagerTest {
     final var completedManifest = manifestManager.getManifest(backupIdentifier);
     assertThat(Files.exists(manifestPath)).isTrue();
     assertThat(completedManifest.statusCode()).isEqualTo(Manifest.StatusCode.COMPLETED);
+  }
+
+  @Test
+  void shouldPublishManifestUpdatesWithoutLeavingTemporaryFiles() throws IOException {
+    // given
+    final var inProgress = createInitialManifest();
+
+    // when
+    manifestManager.completeInProgressManifest(backup);
+    manifestManager.markAsFailed(backupIdentifier, "failed after completion");
+
+    // then
+    try (final var files = Files.list(manifestManager.manifestPath(inProgress).getParent())) {
+      assertThat(files.map(path -> path.getFileName().toString())).containsExactly("manifest.json");
+    }
+    assertThat(manifestManager.getManifest(backupIdentifier).statusCode())
+        .isEqualTo(StatusCode.FAILED);
+  }
+
+  @Test
+  void shouldNeverLetConcurrentCompletionOverwriteFailure() throws Exception {
+    // given - completion and failure race on the same IN_PROGRESS manifest
+    final var pool = Executors.newFixedThreadPool(2);
+    try {
+      for (int attempt = 0; attempt < 50; attempt++) {
+        final var id = new BackupIdentifierImpl(1337, 0, 1_000L + attempt);
+        final var racingBackup = createBackup(id);
+        manifestManager.createInitialManifest(racingBackup);
+        final var start = new CountDownLatch(1);
+
+        // when
+        final var completion =
+            pool.submit(
+                () -> {
+                  start.await();
+                  try {
+                    manifestManager.completeInProgressManifest(racingBackup);
+                  } catch (final UnexpectedManifestState expectedWhenFailedFirst) {
+                    // the failure won the race
+                  }
+                  return null;
+                });
+        final var failure =
+            pool.submit(
+                () -> {
+                  start.await();
+                  manifestManager.markAsFailed(id, "leader changed");
+                  return null;
+                });
+        start.countDown();
+        completion.get(10, TimeUnit.SECONDS);
+        failure.get(10, TimeUnit.SECONDS);
+
+        // then - whichever ran first, the failure is the final state
+        assertThat(manifestManager.getManifest(id).statusCode()).isEqualTo(StatusCode.FAILED);
+      }
+    } finally {
+      pool.shutdownNow();
+    }
   }
 
   @Test

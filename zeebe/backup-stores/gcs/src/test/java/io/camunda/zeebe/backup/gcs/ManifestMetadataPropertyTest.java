@@ -19,6 +19,7 @@ import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import java.time.Instant;
 import java.util.Map;
 import java.util.OptionalLong;
+import java.util.UUID;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
@@ -107,27 +108,45 @@ final class ManifestMetadataPropertyTest {
   }
 
   Arbitrary<BackupDescriptorImpl> descriptors() {
-    return Combinators.combine(
-            Arbitraries.strings().alpha().ofMinLength(1).ofMaxLength(10).optional(),
-            Arbitraries.longs().between(0L, 1_000_000L).optional(),
-            Arbitraries.longs().between(0L, 1_000_000L),
-            Arbitraries.integers().between(1, 32),
-            Arbitraries.strings().alpha().numeric().ofMinLength(1).ofMaxLength(20),
-            Arbitraries.longs()
-                .between(
-                    Instant.parse("2020-01-01T00:00:00Z").getEpochSecond(),
-                    Instant.parse("2030-01-01T00:00:00Z").getEpochSecond())
-                .map(Instant::ofEpochSecond),
-            Arbitraries.of(CheckpointType.values()))
+    final var base =
+        Combinators.combine(
+                Arbitraries.strings().alpha().ofMinLength(1).ofMaxLength(10).optional(),
+                Arbitraries.longs().between(0L, 1_000_000L).optional(),
+                Arbitraries.longs().between(0L, 1_000_000L),
+                Arbitraries.integers().between(1, 32),
+                Arbitraries.strings().alpha().numeric().ofMinLength(1).ofMaxLength(20),
+                Arbitraries.longs()
+                    .between(
+                        Instant.parse("2020-01-01T00:00:00Z").getEpochSecond(),
+                        Instant.parse("2030-01-01T00:00:00Z").getEpochSecond())
+                    .map(Instant::ofEpochSecond),
+                Arbitraries.of(CheckpointType.values()))
+            .as(
+                (snapshotId, firstLogPos, checkpointPos, partitions, version, timestamp, type) ->
+                    new BackupDescriptorImpl(
+                        snapshotId,
+                        firstLogPos.map(OptionalLong::of).orElse(OptionalLong.empty()),
+                        checkpointPos,
+                        partitions,
+                        version,
+                        timestamp,
+                        type));
+    final var historyIds =
+        Combinators.combine(Arbitraries.longs(), Arbitraries.longs()).as(UUID::new).optional();
+    final var ids = Arbitraries.strings().alpha().numeric().ofMinLength(1).ofMaxLength(16);
+    return Combinators.combine(base, historyIds, ids.optional(), ids.optional())
         .as(
-            (snapshotId, firstLogPos, checkpointPos, partitions, version, timestamp, type) ->
+            (descriptor, historyId, clusterId, tenantId) ->
                 new BackupDescriptorImpl(
-                    snapshotId,
-                    firstLogPos.map(OptionalLong::of).orElse(OptionalLong.empty()),
-                    checkpointPos,
-                    partitions,
-                    version,
-                    timestamp,
-                    type));
+                    descriptor.snapshotId(),
+                    descriptor.firstLogPosition(),
+                    descriptor.checkpointPosition(),
+                    descriptor.numberOfPartitions(),
+                    descriptor.brokerVersion(),
+                    descriptor.checkpointTimestamp(),
+                    descriptor.checkpointType(),
+                    historyId,
+                    clusterId,
+                    tenantId));
   }
 }
