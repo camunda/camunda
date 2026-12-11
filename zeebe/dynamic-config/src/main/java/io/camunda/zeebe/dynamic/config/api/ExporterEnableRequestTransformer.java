@@ -31,7 +31,7 @@ import java.util.Optional;
  * the bootstrap with {@code initializeFrom}: an exporter that does not exist on a partition yet can
  * be enabled there, initialized from an existing exporter of the same type.
  */
-final class ExporterEnableRequestTransformer implements ConfigurationChangeRequest {
+public final class ExporterEnableRequestTransformer implements ConfigurationChangeRequest {
 
   private final String exporterId;
   private final Optional<String> initializeFrom;

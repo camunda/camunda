@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.atomix.cluster.MemberId;
 import io.camunda.zeebe.dynamic.config.api.ClusterConfigurationRequestFailedException.ConcurrentModificationException;
 import io.camunda.zeebe.dynamic.config.api.ClusterConfigurationRequestFailedException.InvalidRequest;
+import io.camunda.zeebe.dynamic.config.api.ExporterEnableRequestTransformer;
 import io.camunda.zeebe.dynamic.config.changes.ClusterChangeExecutor.NoopClusterChangeExecutor;
 import io.camunda.zeebe.dynamic.config.changes.ConfigurationChangeCoordinator.ConfigurationChangeRequest;
 import io.camunda.zeebe.dynamic.config.changes.ConfigurationChangeCoordinatorImpl;
@@ -22,21 +23,8 @@ import io.camunda.zeebe.dynamic.config.changes.NoopPartitionChangeExecutor;
 import io.camunda.zeebe.dynamic.config.changes.PartitionGroupConfigurationChangeAppliersImpl;
 import io.camunda.zeebe.dynamic.config.changes.PartitionScalingChangeExecutor.NoopPartitionScalingChangeExecutor;
 import io.camunda.zeebe.dynamic.config.changes.RestoreChangeExecutor.NoopRestoreChangeExecutor;
-<<<<<<< HEAD:zeebe/dynamic-config/src/test/java/io/camunda/zeebe/dynamic/config/NewModelConfigurationChangeCoordinatorTest.java
 import io.camunda.zeebe.dynamic.config.metrics.TopologyManagerMetrics;
 import io.camunda.zeebe.dynamic.config.serializer.ProtoBufSerializer;
-=======
-import io.camunda.zeebe.dynamic.config.impl.changes.ConfigurationChangeCoordinator.ConfigurationChangeRequest;
-import io.camunda.zeebe.dynamic.config.impl.changes.ConfigurationChangeCoordinatorImpl;
-import io.camunda.zeebe.dynamic.config.impl.changes.GlobalConfigurationChangeAppliersImpl;
-import io.camunda.zeebe.dynamic.config.impl.changes.NoopClusterMembershipChangeExecutor;
-import io.camunda.zeebe.dynamic.config.impl.changes.NoopPartitionChangeExecutor;
-import io.camunda.zeebe.dynamic.config.impl.changes.PartitionGroupConfigurationChangeAppliersImpl;
-import io.camunda.zeebe.dynamic.config.impl.metrics.TopologyManagerMetrics;
-import io.camunda.zeebe.dynamic.config.impl.serializer.ProtoBufSerializer;
-import io.camunda.zeebe.dynamic.config.impl.transformers.ExporterEnableRequestTransformer;
-import io.camunda.zeebe.dynamic.config.impl.transformers.TestChangePlan;
->>>>>>> ff7d0bac (fix: keep the exporter enable actuator responses unchanged):zeebe/dynamic-config/impl/src/test/java/io/camunda/zeebe/dynamic/config/impl/NewModelConfigurationChangeCoordinatorTest.java
 import io.camunda.zeebe.dynamic.config.state.BrokerPartitionState;
 import io.camunda.zeebe.dynamic.config.state.BrokerState;
 import io.camunda.zeebe.dynamic.config.state.BrokerState.State;
