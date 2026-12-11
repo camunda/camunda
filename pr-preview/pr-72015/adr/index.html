@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="generator" content="Docusaurus v3.10.2">
 <title data-rh="true">Architecture Decision Records | Camunda Platform</title><meta data-rh="true" name="viewport" content="width=device-width,initial-scale=1"><meta data-rh="true" name="twitter:card" content="summary_large_image"><meta data-rh="true" property="og:url" content="https://camunda.github.io/camunda/pr-preview/pr-72015/adr/"><meta data-rh="true" property="og:locale" content="en"><meta data-rh="true" name="docusaurus_locale" content="en"><meta data-rh="true" name="docsearch:language" content="en"><meta data-rh="true" name="docusaurus_version" content="current"><meta data-rh="true" name="docusaurus_tag" content="docs-adr-current"><meta data-rh="true" name="docsearch:version" content="current"><meta data-rh="true" name="docsearch:docusaurus_tag" content="docs-adr-current"><meta data-rh="true" property="og:title" content="Architecture Decision Records | Camunda Platform"><meta data-rh="true" name="description" content="This directory contains ADRs for decisions that affect multiple modules across the monorepo."><meta data-rh="true" property="og:description" content="This directory contains ADRs for decisions that affect multiple modules across the monorepo."><link data-rh="true" rel="icon" href="/camunda/pr-preview/pr-72015/img/black-C.png"><link data-rh="true" rel="canonical" href="https://camunda.github.io/camunda/pr-preview/pr-72015/adr/"><link data-rh="true" rel="alternate" href="https://camunda.github.io/camunda/pr-preview/pr-72015/adr/" hreflang="en"><link data-rh="true" rel="alternate" href="https://camunda.github.io/camunda/pr-preview/pr-72015/adr/" hreflang="x-default"><link rel="stylesheet" href="/camunda/pr-preview/pr-72015/assets/css/styles.44533d03.css">
-<script src="/camunda/pr-preview/pr-72015/assets/js/runtime~main.5b6d1135.js" defer="defer"></script>
-<script src="/camunda/pr-preview/pr-72015/assets/js/main.a67d5163.js" defer="defer"></script>
+<script src="/camunda/pr-preview/pr-72015/assets/js/runtime~main.e2d6668b.js" defer="defer"></script>
+<script src="/camunda/pr-preview/pr-72015/assets/js/main.5ec21882.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -76,13 +76,13 @@ becomes a typed POJO so it binds from environment variables
 <li class=""><code>storage/003-storage-ordinal-lifecycle-tracking.md</code> — (Proposed) one document
 per storage ordinal in a per-tenant Prio1 index, created by the engine&#x27;s
 &quot;active ordinal&quot; record, with a timestamp for every transition, written only
-by partition 1&#x27;s exporter with forward-only transitions, as scripted upserts
-from export handlers and conditional writes from the deletion job (a failed
-deletion returns to be retried with backoff); the engine&#x27;s &quot;ordinal retention
-elapsed&quot; record, plus a minimum delay since the ordinal finished, makes it
-eligible, and a background job deletes an ordinal&#x27;s indices only once no
-ordinal-controlled root entity is unfinished, sweeping template-recreated
-indices (camunda/camunda#56060).</li>
+by partition 1&#x27;s exporter, applying transitions in log order so that a closed
+ordinal can be reopened, as scripted upserts from export handlers and
+conditional writes from the deletion job (a failed deletion returns to be
+retried with backoff); the engine&#x27;s &quot;ordinal retention elapsed&quot; record, plus a
+minimum delay since the ordinal finished, makes it eligible, and a background
+job deletes an ordinal&#x27;s indices only once no ordinal-controlled root entity
+is unfinished, sweeping template-recreated indices (camunda/camunda#56060).</li>
 <li class=""><code>security/002-tenant-access-provider-ownership-and-seam.md</code> — CSL <code>core</code> owns
 the concrete tenant-access provider and the <code>TenantOwnedEntity</code> contract; a
 uniform <code>TenantAccessProvider</code> seam across the read (search) and write
