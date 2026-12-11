@@ -71,6 +71,7 @@ import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -286,6 +287,18 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
                       "Requested configuration %s must be empty or have at least one active member"
                           .formatted(updatedMembers))
                   .build()));
+    }
+
+    if (raft.isSystemPartition()) {
+      final var targetError = validateSystemPartitionTarget(configuration, request);
+      if (targetError != null) {
+        return CompletableFuture.completedFuture(
+            logResponse(
+                ReconfigureResponse.builder()
+                    .withStatus(RaftResponse.Status.ERROR)
+                    .withError(Type.CONFIGURATION_ERROR, targetError)
+                    .build()));
+      }
     }
 
     if (equalMembership(
@@ -545,9 +558,13 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
                   .build()));
       return;
     }
-    // The final configuration keeps the fence list and the membership version of the joint one.
+    // The final configuration keeps the membership version of the joint one. In the system
+    // partition, it also fences the members that leave. It is the final configuration and not the
+    // joint one that fences them, as a leaving voter still counts for the old quorum in the joint
+    // phase. Every leader that ends a joint phase does this, also one that did not start it.
     final var joint = raft.getCluster().getConfiguration();
-    configure(updatedMembers, List.of(), joint.fenced(), joint.membershipVersion())
+    final var fenced = raft.isSystemPartition() ? withLeavingMembersFenced(joint) : joint.fenced();
+    configure(updatedMembers, List.of(), fenced, joint.membershipVersion())
         .whenComplete(
             (leftJointConsensusIndex, leftJointConsensusError) -> {
               if (leftJointConsensusError == null) {
@@ -569,6 +586,75 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
                             .build()));
               }
             });
+  }
+
+  /**
+   * The fence list of the configuration that ends the joint phase: the fence list of the joint
+   * configuration, and each member that is in its old members but not in its new members, with its
+   * incarnation. The replaced incarnation of a member is such a member, as the new members have the
+   * member with another incarnation.
+   */
+  private static Collection<FencedMember> withLeavingMembersFenced(final Configuration joint) {
+    final var fenced = new LinkedHashSet<>(joint.fenced());
+    for (final var old : joint.oldMembers()) {
+      final var stays =
+          joint.newMembers().stream()
+              .anyMatch(
+                  member ->
+                      member.memberId().equals(old.memberId())
+                          && member.incarnation() == old.incarnation());
+      if (!stays) {
+        fenced.add(new FencedMember(old.memberId(), old.incarnation()));
+      }
+    }
+    return List.copyOf(fenced);
+  }
+
+  /**
+   * Checks the target of a change of the system partition.
+   *
+   * <ul>
+   *   <li>The change keeps the fence entries and does not lower the membership version. A request
+   *       that was made from an older view of the configuration, for example a request of another
+   *       member, would undo them.
+   *   <li>A fenced member is not a voter.
+   *   <li>A member that has another incarnation than the configuration has for its id is a new
+   *       replica without data. It joins as passive member, and a later change promotes it when it
+   *       has caught up.
+   * </ul>
+   *
+   * @return the error, or null if the target is valid
+   */
+  private static String validateSystemPartitionTarget(
+      final Configuration configuration, final ReconfigureRequest request) {
+    if (request.membershipVersion() < configuration.membershipVersion()) {
+      return "Expected a membership version of at least %d, but got %d"
+          .formatted(configuration.membershipVersion(), request.membershipVersion());
+    }
+    final var fenced = new HashSet<>(request.fenced());
+    for (final var current : configuration.fenced()) {
+      if (!fenced.contains(current)) {
+        return "Expected the fence list to keep %s, but it does not".formatted(current);
+      }
+    }
+    for (final var member : request.members()) {
+      if (member.getType() == RaftMember.Type.ACTIVE
+          && fenced.contains(new FencedMember(member.memberId(), member.incarnation()))) {
+        return "Expected no voter that is fenced, but %s with incarnation %d is"
+            .formatted(member.memberId(), member.incarnation());
+      }
+      final var replaced =
+          configuration.newMembers().stream()
+              .anyMatch(
+                  current ->
+                      current.memberId().equals(member.memberId())
+                          && current.incarnation() != member.incarnation());
+      if (replaced && member.getType() != RaftMember.Type.PASSIVE) {
+        return "Expected the new incarnation %d of %s to join as PASSIVE, but it is %s"
+            .formatted(member.incarnation(), member.memberId(), member.getType());
+      }
+    }
+    return null;
   }
 
   private boolean isDuplicateReconfigureRequest(final ReconfigureRequest request) {

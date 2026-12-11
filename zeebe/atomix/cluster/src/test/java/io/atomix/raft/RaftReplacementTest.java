@@ -1,0 +1,493 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.atomix.raft;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import io.atomix.cluster.MemberId;
+import io.atomix.raft.RaftServer.Role;
+import io.atomix.raft.cluster.FencedMember;
+import io.atomix.raft.cluster.RaftMember;
+import io.atomix.raft.cluster.RaftMember.Type;
+import io.atomix.raft.cluster.impl.DefaultRaftMember;
+import io.atomix.raft.partition.RaftPartitionConfig;
+import io.atomix.raft.protocol.AppendResponse;
+import io.atomix.raft.protocol.RaftResponse.Status;
+import io.atomix.raft.protocol.ReconfigureRequest;
+import io.atomix.raft.protocol.ReconfigureResponse;
+import io.atomix.raft.protocol.TestRaftProtocolFactory;
+import io.atomix.raft.protocol.TestRaftServerProtocol;
+import io.atomix.raft.roles.LeaderRole;
+import io.atomix.raft.snapshot.TestSnapshotStore;
+import io.atomix.raft.storage.RaftStorage;
+import io.atomix.raft.storage.system.Configuration;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.nio.ByteBuffer;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.LinkedList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
+import org.awaitility.Awaitility;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.AutoClose;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The replacement of the incarnation of a member, and the fence entries that the end of a joint
+ * phase adds, in the system partition. The data partitions fence nobody.
+ */
+final class RaftReplacementTest {
+  private static final MemberId ID1 = MemberId.from("1");
+  private static final MemberId ID2 = MemberId.from("2");
+  private static final MemberId ID3 = MemberId.from("3");
+  private static final MemberId ID4 = MemberId.from("4");
+  private static final MemberId ID5 = MemberId.from("5");
+
+  private final TestRaftProtocolFactory protocolFactory = new TestRaftProtocolFactory();
+  private final List<RaftServer> servers = new LinkedList<>();
+  private final Map<MemberId, TestRaftServerProtocol> protocols = new HashMap<>();
+  @AutoClose private final MeterRegistry meterRegistry = new SimpleMeterRegistry();
+  @TempDir private Path tmp;
+
+  @AfterEach
+  void cleanup() {
+    for (final var server : servers) {
+      server.shutdown().join();
+    }
+  }
+
+  @Test
+  void shouldReplaceTheIncarnationOfAVoterAndFenceTheOldOne() {
+    // given three voters
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var voters = votersOtherThan(cluster, leader, 1);
+    final var replaced = idOf(votersOtherThan(cluster, leader, 2).getFirst());
+
+    // when one change replaces a voter with a new passive incarnation
+    final var members =
+        List.of(
+            member(idOf(leader), Type.ACTIVE, 0L),
+            member(idOf(voters.getFirst()), Type.ACTIVE, 0L),
+            member(replaced, Type.PASSIVE, 1L));
+    final var response = reconfigure(leader, members, List.of(), 1L);
+
+    // then the old incarnation is out and fenced, and the new one is a passive member
+    assertThat(response.status()).isEqualTo(Status.OK);
+    final var configuration = configurationOf(leader);
+    assertThat(configuration.requiresJointConsensus()).isFalse();
+    assertThat(configuration.newMembers())
+        .extracting(RaftMember::memberId, RaftMember::getType, RaftMember::incarnation)
+        .containsExactlyInAnyOrder(
+            tuple(idOf(leader), Type.ACTIVE, 0L),
+            tuple(idOf(voters.getFirst()), Type.ACTIVE, 0L),
+            tuple(replaced, Type.PASSIVE, 1L));
+    assertThat(configuration.fenced()).containsExactly(new FencedMember(replaced, 0L));
+  }
+
+  @Test
+  void shouldReplaceTheIncarnationOfAPassiveMember() {
+    // given a passive member
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var other = votersOtherThan(cluster, leader, 1).getFirst();
+    final var passive = idOf(votersOtherThan(cluster, leader, 2).getFirst());
+    final var withPassive =
+        List.of(
+            member(idOf(leader), Type.ACTIVE, 0L),
+            member(idOf(other), Type.ACTIVE, 0L),
+            member(passive, Type.PASSIVE, 0L));
+    assertThat(reconfigure(leader, withPassive, List.of(), 1L).status()).isEqualTo(Status.OK);
+    assertThat(configurationOf(leader).fenced()).isEmpty();
+
+    // when the next change gives it a new incarnation
+    final var replaced =
+        List.of(
+            member(idOf(leader), Type.ACTIVE, 0L),
+            member(idOf(other), Type.ACTIVE, 0L),
+            member(passive, Type.PASSIVE, 1L));
+    final var response = reconfigure(leader, replaced, List.of(), 2L);
+
+    // then the old incarnation is fenced, and not the new one
+    assertThat(response.status()).isEqualTo(Status.OK);
+    assertThat(configurationOf(leader).fenced()).containsExactly(new FencedMember(passive, 0L));
+    assertThat(configurationOf(leader).newMembers())
+        .extracting(RaftMember::memberId, RaftMember::incarnation)
+        .contains(tuple(passive, 1L));
+  }
+
+  @Test
+  void shouldNotCountTheAnswersOfTheNewIncarnationForTheOldVoterInTheJointPhase() {
+    // given three voters, of which one is cut off, so that the old quorum needs the third
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var silent = votersOtherThan(cluster, leader, 1).getFirst();
+    final var replaced = votersOtherThan(cluster, leader, 2).getFirst();
+    protocolFactory.partition(idOf(silent));
+    // and the third answers as a new incarnation, as it does after it lost its data
+    setLocalIncarnation(replaced, 1L);
+
+    // when a change replaces it, and removes the voter that is cut off
+    final var members =
+        List.of(member(idOf(leader), Type.ACTIVE, 0L), member(idOf(replaced), Type.PASSIVE, 1L));
+    final var response = sendReconfigure(leader, members, List.of(), 1L);
+
+    // then the joint configuration does not commit, and it fences nobody yet
+    Awaitility.await("the joint configuration was appended")
+        .atMost(Duration.ofSeconds(10))
+        .until(() -> configurationOf(leader).requiresJointConsensus());
+    Awaitility.await("the leader keeps waiting for the old voters")
+        .during(Duration.ofSeconds(2))
+        .atMost(Duration.ofSeconds(10))
+        .until(() -> !response.isDone());
+    assertThat(configurationOf(leader).fenced()).isEmpty();
+
+    // and the change completes when the old voter that was cut off answers again
+    protocolFactory.heal(idOf(silent));
+    assertThat(response.orTimeout(20, TimeUnit.SECONDS).join().status()).isEqualTo(Status.OK);
+
+    // and the configuration that ends the joint phase fences both of the incarnations that left
+    final var configuration = configurationOf(leader);
+    assertThat(configuration.requiresJointConsensus()).isFalse();
+    assertThat(configuration.fenced())
+        .containsExactlyInAnyOrder(
+            new FencedMember(idOf(silent), 0L), new FencedMember(idOf(replaced), 0L));
+  }
+
+  @Test
+  void shouldFenceAMemberThatLeavesOnlyInTheConfigurationThatEndsTheJointPhase() {
+    // given a cluster of three voters
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var leaving = idOf(votersOtherThan(cluster, leader, 2).getFirst());
+    final var staying = idOf(votersOtherThan(cluster, leader, 1).getFirst());
+
+    // when a change removes a voter
+    final var members =
+        List.of(member(idOf(leader), Type.ACTIVE, 0L), member(staying, Type.ACTIVE, 0L));
+    final var response = reconfigure(leader, members, List.of(), 1L);
+
+    // then it is fenced with its incarnation
+    assertThat(response.status()).isEqualTo(Status.OK);
+    assertThat(configurationOf(leader).fenced()).containsExactly(new FencedMember(leaving, 0L));
+  }
+
+  @Test
+  void shouldFenceTheRemovedMemberWhenANewLeaderEndsTheJointPhase() {
+    // given five voters, and a leader that appends the joint configuration of a removal, which the
+    // others get, but that does not get their answers
+    final var cluster = startCluster(true, ID1, ID2, ID3, ID4, ID5);
+    final var leader = awaitLeader(cluster);
+    final var others = cluster.stream().filter(server -> server != leader).toList();
+    final var leaving = idOf(others.getLast());
+    final var staying = others.subList(0, others.size() - 1);
+    // the answers to the appends of the leader are lost
+    protocols
+        .get(idOf(leader))
+        .interceptResponse(AppendResponse.class, r -> new CompletableFuture<>());
+    final var members = new java.util.ArrayList<RaftMember>();
+    members.add(member(idOf(leader), Type.ACTIVE, 0L));
+    staying.forEach(server -> members.add(member(idOf(server), Type.ACTIVE, 0L)));
+    sendReconfigure(leader, members, List.of(), 1L);
+    Awaitility.await("the others have the joint configuration")
+        .atMost(Duration.ofSeconds(10))
+        .until(
+            () ->
+                staying.stream()
+                    .allMatch(server -> configurationOf(server).requiresJointConsensus()));
+
+    // when the leader stops
+    stop(leader);
+
+    // then the new leader ends the joint phase, and the configuration fences the removed member
+    Awaitility.await("the new leader ended the joint phase and fenced the removed member")
+        .atMost(Duration.ofSeconds(30))
+        .untilAsserted(
+            () ->
+                assertThat(staying)
+                    .allSatisfy(
+                        server -> {
+                          final var configuration = configurationOf(server);
+                          assertThat(configuration.requiresJointConsensus()).isFalse();
+                          assertThat(configuration.fenced())
+                              .containsExactly(new FencedMember(leaving, 0L));
+                        }));
+  }
+
+  @Test
+  void shouldNotFenceARemovedMemberOfADataPartition() {
+    // given a partition that is not the system partition
+    final var cluster = startCluster(false, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var staying = idOf(votersOtherThan(cluster, leader, 1).getFirst());
+
+    // when a change removes a voter
+    final var response =
+        reconfigure(
+            leader,
+            List.of(member(idOf(leader), Type.ACTIVE, 0L), member(staying, Type.ACTIVE, 0L)),
+            List.of(),
+            0L);
+
+    // then nobody is fenced
+    assertThat(response.status()).isEqualTo(Status.OK);
+    assertThat(configurationOf(leader).requiresJointConsensus()).isFalse();
+    assertThat(configurationOf(leader).fenced()).isEmpty();
+  }
+
+  @Test
+  void shouldRejectATargetWithAFencedVoter() {
+    // given a cluster
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var voter = idOf(votersOtherThan(cluster, leader, 1).getFirst());
+    final var members =
+        List.of(member(idOf(leader), Type.ACTIVE, 0L), member(voter, Type.ACTIVE, 0L));
+
+    // when the target fences one of its voters
+    final var response = reconfigure(leader, members, List.of(new FencedMember(voter, 0L)), 1L);
+
+    // then it is rejected and the configuration is as before
+    assertThat(response.status()).isEqualTo(Status.ERROR);
+    assertThat(response.error().type()).isEqualTo(RaftError.Type.CONFIGURATION_ERROR);
+    assertThat(configurationOf(leader).fenced()).isEmpty();
+    assertThat(configurationOf(leader).newMembers()).hasSize(3);
+  }
+
+  @Test
+  void shouldRejectAReplacementThatIsNotPassive() {
+    // given a cluster of three voters
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var voter = idOf(votersOtherThan(cluster, leader, 1).getFirst());
+    final var replaced = idOf(votersOtherThan(cluster, leader, 2).getFirst());
+
+    // when a change replaces an incarnation by a voter
+    final var asVoter =
+        List.of(
+            member(idOf(leader), Type.ACTIVE, 0L),
+            member(voter, Type.ACTIVE, 0L),
+            member(replaced, Type.ACTIVE, 1L));
+    final var response = reconfigure(leader, asVoter, List.of(), 1L);
+
+    // then it is rejected, as the new incarnation has no data
+    assertThat(response.status()).isEqualTo(Status.ERROR);
+    assertThat(response.error().type()).isEqualTo(RaftError.Type.CONFIGURATION_ERROR);
+    assertThat(configurationOf(leader).newMembers())
+        .extracting(RaftMember::incarnation)
+        .containsOnly(0L);
+  }
+
+  @Test
+  void shouldNotLowerTheFenceListOrTheMembershipVersionOfTheSystemPartition() {
+    // given a configuration with a fence entry and a membership version
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var fence = new FencedMember(MemberId.from("9"), 5L);
+    final var members =
+        cluster.stream().map(server -> member(idOf(server), Type.ACTIVE, 0L)).toList();
+    assertThat(reconfigure(leader, members, List.of(fence), 5L).status()).isEqualTo(Status.OK);
+    final var passiveMembers =
+        List.of(
+            member(idOf(leader), Type.ACTIVE, 0L),
+            member(idOf(votersOtherThan(cluster, leader, 1).getFirst()), Type.ACTIVE, 0L),
+            member(idOf(votersOtherThan(cluster, leader, 2).getFirst()), Type.PASSIVE, 0L));
+
+    // when a request made from an older view has a lower version or has no fence entry
+    final var olderVersion = reconfigure(leader, passiveMembers, List.of(fence), 3L);
+    final var olderFences = reconfigure(leader, passiveMembers, List.of(), 5L);
+
+    // then both are rejected and the configuration is as before
+    assertThat(olderVersion.status()).isEqualTo(Status.ERROR);
+    assertThat(olderFences.status()).isEqualTo(Status.ERROR);
+    assertThat(configurationOf(leader).fenced()).containsExactly(fence);
+    assertThat(configurationOf(leader).membershipVersion()).isEqualTo(5L);
+    assertThat(configurationOf(leader).newMembers())
+        .extracting(RaftMember::getType)
+        .containsOnly(Type.ACTIVE);
+
+    // and a change that keeps both is accepted
+    assertThat(reconfigure(leader, passiveMembers, List.of(fence), 5L).status())
+        .isEqualTo(Status.OK);
+  }
+
+  private static org.assertj.core.groups.Tuple tuple(final Object... values) {
+    return org.assertj.core.groups.Tuple.tuple(values);
+  }
+
+  private static RaftMember member(final MemberId id, final Type type, final long incarnation) {
+    return new DefaultRaftMember(id, type, Instant.now(), incarnation);
+  }
+
+  private static MemberId idOf(final RaftServer server) {
+    return server.cluster().getLocalMember().memberId();
+  }
+
+  private static List<RaftServer> votersOtherThan(
+      final List<RaftServer> cluster, final RaftServer leader, final int nth) {
+    // the n-th other server, ordered by id, and the same call for the same n gives the same one
+    final var others =
+        cluster.stream()
+            .filter(server -> server != leader)
+            .sorted(java.util.Comparator.comparing(server -> idOf(server).id()))
+            .toList();
+    return List.of(others.get(nth - 1));
+  }
+
+  private List<RaftServer> startCluster(final boolean systemPartition, final MemberId... ids) {
+    final var created = new LinkedList<RaftServer>();
+    for (final var id : ids) {
+      final var others =
+          java.util.Arrays.stream(ids).filter(other -> !other.equals(id)).toArray(MemberId[]::new);
+      created.add(createServer(id, systemPartition, others));
+    }
+    CompletableFuture.allOf(
+            created.stream().map(server -> server.bootstrap(ids)).toArray(CompletableFuture[]::new))
+        .orTimeout(30, TimeUnit.SECONDS)
+        .join();
+    return created;
+  }
+
+  private RaftServer awaitLeader(final List<RaftServer> candidates) {
+    final var leader = new AtomicReference<RaftServer>();
+    Awaitility.await("a leader is elected")
+        .atMost(Duration.ofSeconds(30))
+        .until(
+            () -> {
+              candidates.stream()
+                  .filter(server -> server.getRole() == Role.LEADER)
+                  .findAny()
+                  .ifPresent(leader::set);
+              return leader.get() != null;
+            });
+    Awaitility.await("the leader is ready")
+        .atMost(Duration.ofSeconds(20))
+        .until(
+            () ->
+                leader.get().getContext().getRaftRole() instanceof LeaderRole
+                    && leader.get().isLeader());
+    appendEntry(leader.get()).orTimeout(10, TimeUnit.SECONDS).join();
+    return leader.get();
+  }
+
+  private ReconfigureResponse reconfigure(
+      final RaftServer leader,
+      final List<RaftMember> members,
+      final List<FencedMember> fenced,
+      final long membershipVersion) {
+    return sendReconfigure(leader, members, fenced, membershipVersion)
+        .orTimeout(30, TimeUnit.SECONDS)
+        .join();
+  }
+
+  private CompletableFuture<ReconfigureResponse> sendReconfigure(
+      final RaftServer leader,
+      final List<RaftMember> members,
+      final List<FencedMember> fenced,
+      final long membershipVersion) {
+    final var configuration = configurationOf(leader);
+    return protocolFactory
+        .newServerProtocol(MemberId.from("test-client-" + System.nanoTime()))
+        .reconfigure(
+            idOf(leader),
+            ReconfigureRequest.builder()
+                .withIndex(configuration.index())
+                .withTerm(
+                    onRaftThread(
+                        leader, () -> leader.getContext().getCluster().getConfigurationTerm()))
+                .withMembers(members)
+                .withFenced(fenced)
+                .withMembershipVersion(membershipVersion)
+                .from(idOf(leader).id())
+                .build());
+  }
+
+  private static Configuration configurationOf(final RaftServer server) {
+    return onRaftThread(server, () -> server.getContext().getCluster().getConfiguration());
+  }
+
+  private static void setLocalIncarnation(final RaftServer server, final long incarnation) {
+    onRaftThread(
+        server,
+        () -> {
+          server.getContext().getCluster().setLocalIncarnation(incarnation);
+          return null;
+        });
+  }
+
+  private void stop(final RaftServer server) {
+    server.shutdown().join();
+    servers.remove(server);
+  }
+
+  private RaftServer createServer(
+      final MemberId id, final boolean systemPartition, final MemberId... others) {
+    final var storage =
+        RaftStorage.builder(meterRegistry)
+            .withDirectory(tmp.resolve(id.id()).toFile())
+            .withSnapshotStore(new TestSnapshotStore(new AtomicReference<>()))
+            .withMaxSegmentSize(1024 * 10)
+            .build();
+    final var partitionConfig =
+        new RaftPartitionConfig()
+            .setElectionTimeout(Duration.ofMillis(500))
+            .setHeartbeatInterval(Duration.ofMillis(100));
+    // a leader that waits for an old voter does not step down while the test looks
+    partitionConfig.setMaxQuorumResponseTimeout(Duration.ofMinutes(10));
+    partitionConfig.setSystemPartition(systemPartition);
+    final var protocol = protocolFactory.newServerProtocol(id);
+    protocols.put(id, protocol);
+    final var server =
+        RaftServer.builder(id)
+            .withMembershipService(StaticClusterMembershipService.of(id, others))
+            .withProtocol(protocol)
+            .withStorage(storage)
+            .withPartitionConfig(partitionConfig)
+            .withMeterRegistry(meterRegistry)
+            .build();
+    servers.add(server);
+    return server;
+  }
+
+  private static CompletableFuture<Long> appendEntry(final RaftServer leader) {
+    final var result = new AppendResult();
+    onRaftThread(
+        leader,
+        () -> {
+          ((LeaderRole) leader.getContext().getRaftRole())
+              .appendEntry(-1, -1, ByteBuffer.wrap(new byte[0]), result);
+          return null;
+        });
+    return result.commit();
+  }
+
+  private static <T> T onRaftThread(final RaftServer server, final Supplier<T> supplier) {
+    final var result = new CompletableFuture<T>();
+    server
+        .getContext()
+        .getThreadContext()
+        .execute(
+            () -> {
+              try {
+                result.complete(supplier.get());
+              } catch (final Exception e) {
+                result.completeExceptionally(e);
+              }
+            });
+    return result.orTimeout(5, TimeUnit.SECONDS).join();
+  }
+}
