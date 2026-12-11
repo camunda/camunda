@@ -18,11 +18,16 @@ import io.camunda.zeebe.engine.util.RecordToWrite;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.model.bpmn.BpmnModelInstance;
 import io.camunda.zeebe.model.bpmn.builder.CallActivityBuilder;
+import io.camunda.zeebe.protocol.record.Record;
+import io.camunda.zeebe.protocol.record.intent.JobIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.TimerIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.test.util.BrokerClassRuleHelper;
+import io.camunda.zeebe.test.util.Strings;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
+import java.time.Duration;
+import java.util.Map;
 import java.util.function.Consumer;
 import org.junit.Before;
 import org.junit.ClassRule;
@@ -118,6 +123,70 @@ public class CallActivityInterruptionTest {
             tuple(EVENT, BpmnElementType.BOUNDARY_EVENT, ProcessInstanceIntent.ELEMENT_ACTIVATED),
             tuple(EVENT, BpmnElementType.SEQUENCE_FLOW, ProcessInstanceIntent.SEQUENCE_FLOW_TAKEN),
             tuple(EVENT, BpmnElementType.PROCESS, ProcessInstanceIntent.ELEMENT_COMPLETED));
+  }
+
+  @Test
+  public void shouldNotPropagateChildVariablesWhenInterruptingBoundaryEventTriggers() {
+    // given
+    final String parentId = Strings.newRandomValidBpmnId();
+    final String childId = Strings.newRandomValidBpmnId();
+    final String setType = jobType + "-set";
+    final String waitType = jobType + "-wait";
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            "parent.bpmn",
+            Bpmn.createExecutableProcess(parentId)
+                .startEvent()
+                .callActivity("call", c -> c.zeebeProcessId(childId))
+                .boundaryEvent("timeout", b -> b.cancelActivity(true).timerWithDuration("PT1H"))
+                .endEvent("timeout-end")
+                .moveToActivity("call")
+                .endEvent("end")
+                .done())
+        .withXmlResource(
+            "child.bpmn",
+            Bpmn.createExecutableProcess(childId)
+                .startEvent()
+                .serviceTask("set", t -> t.zeebeJobType(setType))
+                .serviceTask("wait", t -> t.zeebeJobType(waitType))
+                .endEvent()
+                .done())
+        .deploy();
+    final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(parentId).create();
+    final long childInstanceKey =
+        RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATED)
+            .withParentProcessInstanceKey(processInstanceKey)
+            .withElementType(BpmnElementType.PROCESS)
+            .getFirst()
+            .getKey();
+    ENGINE
+        .job()
+        .ofInstance(childInstanceKey)
+        .withType(setType)
+        .withVariables(Map.of("z", "child-only"))
+        .complete();
+    RecordingExporter.jobRecords(JobIntent.CREATED).withType(waitType).await();
+
+    // when
+    ENGINE.increaseTime(Duration.ofHours(1));
+
+    // then
+    assertThat(
+            RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_COMPLETED)
+                .withProcessInstanceKey(processInstanceKey)
+                .limitToProcessInstanceCompleted()
+                .withElementType(BpmnElementType.END_EVENT))
+        .extracting(r -> r.getValue().getElementId())
+        .containsExactly("timeout-end");
+    assertThat(
+            RecordingExporter.records()
+                .betweenProcessInstance(processInstanceKey)
+                .variableRecords()
+                .filter(r -> "z".equals(r.getValue().getName()))
+                .map(Record::getValue))
+        .extracting(v -> v.getScopeKey())
+        .containsOnly(childInstanceKey);
   }
 
   private static BpmnModelInstance parentProcess(final Consumer<CallActivityBuilder> consumer) {
