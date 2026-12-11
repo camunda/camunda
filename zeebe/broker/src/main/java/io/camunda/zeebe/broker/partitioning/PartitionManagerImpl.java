@@ -23,6 +23,7 @@ import io.camunda.security.auth.BrokerRequestAuthorizationConverter;
 import io.camunda.security.configuration.EngineSecurityConfig;
 import io.camunda.zeebe.backup.common.BackupCompressionBudget;
 import io.camunda.zeebe.backup.common.BackupCompressor;
+import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.broker.PartitionListener;
 import io.camunda.zeebe.broker.PartitionRaftListener;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
@@ -129,6 +130,7 @@ public final class PartitionManagerImpl
       final RocksDbResources rocksDbResources,
       final TenantBackupStore tenantBackupStore,
       final BackupCompressionBudget backupCompressionBudget,
+      final BackupReadRateLimiter backupReadRateLimiter,
       final Duration backupCleanupTimeout,
       final EngineSecurityConfig securityConfig,
       final SearchClientsProxy searchClientsProxy,
@@ -198,6 +200,7 @@ public final class PartitionManagerImpl
             rocksDbResources,
             this.tenantBackupStore,
             backupCompressor,
+            Objects.requireNonNull(backupReadRateLimiter, "backupReadRateLimiter"),
             secretStoreRegistry,
             clusterBehaviorTracker,
             engineFactory,
