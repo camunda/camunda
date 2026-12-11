@@ -132,6 +132,7 @@ public final class JobWorkerImpl implements JobWorker, Closeable {
   // state synchronization
   private final AtomicBoolean acquiringJobs = new AtomicBoolean(true);
   private final AtomicReference<JobPoller> claimableJobPoller;
+  private final JobPoller poller;
   private final AtomicBoolean isPollScheduled = new AtomicBoolean(false);
   // Ends the poll in flight in the metrics. Kept here and not in the metrics, which several workers
   // may share, so that a worker can only ever end its own poll.
@@ -169,6 +170,7 @@ public final class JobWorkerImpl implements JobWorker, Closeable {
     this.metrics = metrics;
 
     claimableJobPoller = new AtomicReference<>(jobPoller);
+    poller = jobPoller;
     this.pollInterval = initialPollInterval;
 
     // Poll again as soon as, and no sooner than, the executor frees a slot. Runs on the thread that
@@ -201,11 +203,16 @@ public final class JobWorkerImpl implements JobWorker, Closeable {
 
   @Override
   public void close() {
-    acquiringJobs.set(false);
+    final boolean wasOpen = acquiringJobs.getAndSet(false);
     jobStreamer.close();
     // A poll without a response never reports back once the worker is closed, and would otherwise
     // be counted as in flight, and growing older, for as long as the application runs.
     reportPollCompleted();
+    if (wasOpen) {
+      // A REST gateway may not notice that a pending poll's connection is gone, and would then
+      // activate jobs for this closed worker until the poll times out.
+      poller.cancelActivations();
+    }
   }
 
   /**
