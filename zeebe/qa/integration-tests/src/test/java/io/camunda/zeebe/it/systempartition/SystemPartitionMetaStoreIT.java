@@ -7,17 +7,15 @@
  */
 package io.camunda.zeebe.it.systempartition;
 
+import static io.camunda.zeebe.it.systempartition.SystemPartitionBrokers.createNamespace;
+import static io.camunda.zeebe.it.systempartition.SystemPartitionBrokers.metaStore;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.atomix.cluster.MemberId;
-import io.camunda.cluster.PartitionId;
-import io.camunda.zeebe.broker.Broker;
 import io.camunda.zeebe.broker.SpringBrokerBridge;
-import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.broker.system.partitions.ZeebePartition;
 import io.camunda.zeebe.broker.systempartition.SystemPartition;
-import io.camunda.zeebe.broker.systempartition.SystemPartitionMetaStore;
 import io.camunda.zeebe.metadata.store.api.Batch;
 import io.camunda.zeebe.metadata.store.api.ClusterMetadataStoreException.StoreClosedException;
 import io.camunda.zeebe.metadata.store.api.Condition;
@@ -29,7 +27,6 @@ import io.camunda.zeebe.metadata.store.api.Subscription.CloseReason;
 import io.camunda.zeebe.metadata.store.api.WatchListener;
 import io.camunda.zeebe.metadata.store.api.Write;
 import io.camunda.zeebe.qa.util.cluster.TestCluster;
-import io.camunda.zeebe.qa.util.cluster.TestStandaloneBroker;
 import io.camunda.zeebe.qa.util.junit.ZeebeIntegration;
 import io.camunda.zeebe.qa.util.junit.ZeebeIntegration.TestZeebe;
 import io.camunda.zeebe.util.health.HealthStatus;
@@ -75,7 +72,7 @@ final class SystemPartitionMetaStoreIT {
     // when the passive member writes
     final var passive = cluster.brokers().get(PASSIVE);
     final var store = metaStore(passive).store();
-    createNamespace(passive);
+    createNamespace(passive, CONFIG);
     store.batch(Batch.of(new Write.Put(KEY, VALUE, Condition.none()))).join(30, TimeUnit.SECONDS);
 
     // then every broker reads it from its own replica
@@ -87,10 +84,18 @@ final class SystemPartitionMetaStoreIT {
                 Awaitility.await("broker %s applied the write".formatted(broker.nodeId()))
                     .atMost(Duration.ofSeconds(60))
                     .untilAsserted(
-                        () ->
-                            assertThat(metaStore(broker).store().get(KEY).join(5, TimeUnit.SECONDS))
-                                .hasValueSatisfying(
-                                    value -> assertThat(value.current()).isEqualTo(VALUE))));
+                        () -> {
+                          // a replica that lags has no namespace yet, and a read then throws
+                          assertThat(
+                                  metaStore(broker)
+                                      .namespaces()
+                                      .exists(CONFIG)
+                                      .join(5, TimeUnit.SECONDS))
+                              .isTrue();
+                          assertThat(metaStore(broker).store().get(KEY).join(5, TimeUnit.SECONDS))
+                              .hasValueSatisfying(
+                                  value -> assertThat(value.current()).isEqualTo(VALUE));
+                        }));
   }
 
   @Test
@@ -99,7 +104,7 @@ final class SystemPartitionMetaStoreIT {
     cluster.awaitHealthyTopology();
     final var broker = cluster.brokers().get(PASSIVE);
     final var store = metaStore(broker).store();
-    createNamespace(broker);
+    createNamespace(broker, CONFIG);
     final var closed = new CopyOnWriteArrayList<CloseReason>();
     store.watch(
         KEY,
@@ -156,34 +161,5 @@ final class SystemPartitionMetaStoreIT {
                                       assertThat(report.getStatus())
                                           .isEqualTo(HealthStatus.HEALTHY));
                         }));
-  }
-
-  /**
-   * A write fails once the request timeout of the broker has passed, waiting for a leader included,
-   * so the broker knows the leader of the system partition before it writes: a healthy topology
-   * does not mean that the system partition has one yet.
-   */
-  private static void createNamespace(final TestStandaloneBroker broker) {
-    Awaitility.await(
-            "broker %s knows the leader of the system partition".formatted(broker.nodeId()))
-        .atMost(Duration.ofSeconds(60))
-        .until(
-            () ->
-                broker
-                        .bean(BrokerClient.class)
-                        .getTopologyManager()
-                        .getTopology(PartitionId.SYSTEM_PARTITION_GROUP)
-                        .getLeaderForPartition(SystemPartition.PARTITION_ID.number())
-                    != null);
-    final var namespaces = metaStore(broker).namespaces();
-    namespaces.createNamespace(CONFIG).join(60, TimeUnit.SECONDS);
-    // the replica of this broker applies the write shortly after it commits
-    Awaitility.await("the replica of the broker has the namespace")
-        .atMost(Duration.ofSeconds(60))
-        .until(() -> namespaces.exists(CONFIG).join(5, TimeUnit.SECONDS));
-  }
-
-  private static SystemPartitionMetaStore metaStore(final TestStandaloneBroker broker) {
-    return broker.bean(Broker.class).getBrokerContext().getMetaStore();
   }
 }
