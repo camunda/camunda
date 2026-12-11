@@ -25,15 +25,24 @@ public final class ForceConfigureQuorum {
   /**
    * @param callback will be called when all members have acknowledged success to this request or
    *     when atleast one failed.
-   * @param members All members excluding the local member
+   * @param members The members that must acknowledge, excluding the local member
    */
   public ForceConfigureQuorum(
       final Consumer<Boolean> callback, final Collection<MemberId> members) {
     this.callback = callback;
     this.members = new HashSet<>(members);
-    // Need to include all members to ensure that the member with up-to-date log is included
+    // every member must answer: the caller chooses them, all members on a data partition and the
+    // voters only on the system partition
     quorum = members.size();
     acceptedFailures = 0;
+  }
+
+  /**
+   * Completes the quorum if it has no member to wait for. It is called after the requests are sent;
+   * a quorum without members would never get an answer to complete on.
+   */
+  public void start() {
+    checkComplete();
   }
 
   public void succeed(final MemberId member) {
