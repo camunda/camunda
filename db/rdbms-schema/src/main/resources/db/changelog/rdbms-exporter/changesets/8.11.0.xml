@@ -281,4 +281,15 @@
     </sql>
   </changeSet>
 
+  <changeSet id="add_display_name_to_user_task" author="camunda">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <columnExists tableName="${prefix}USER_TASK" columnName="DISPLAY_NAME"/>
+      </not>
+    </preConditions>
+    <addColumn tableName="${prefix}USER_TASK">
+      <column name="DISPLAY_NAME" type="NVARCHAR(${userCharColumnSize})"/>
+    </addColumn>
+>  </changeSet>
+
 </databaseChangeLog>

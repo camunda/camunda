@@ -248,7 +248,43 @@ class LiquibaseSchemaManagerVersionCheckH2Test {
     assertThat(readSchemaVersion()).isEqualTo("8.10.0");
   }
 
+  // ---- #72339: display name column added to existing USER_TASK tables ----
+
+  @Test
+  void shouldAddNullableDisplayNameColumnToExistingUserTaskTable() throws Exception {
+    // given: a pre-8.10 schema holding a task written before the DISPLAY_NAME column existed
+    createCompletedPreVersioningSchema();
+    assertThat(columnExists("USER_TASK", "DISPLAY_NAME")).isFalse();
+    try (final var conn = dataSource.getConnection();
+        final var stmt = conn.createStatement()) {
+      stmt.execute("INSERT INTO USER_TASK (USER_TASK_KEY, NAME) VALUES (1, 'old task')");
+    }
+
+    // when: the current changelog is applied on top of it (8.10 is the next minor after 8.9.9)
+    buildSchemaManager("8.10.0").initialize();
+
+    // then: the column exists and the pre-existing task has no display name
+    assertThat(columnExists("USER_TASK", "DISPLAY_NAME")).isTrue();
+    try (final var conn = dataSource.getConnection();
+        final var stmt = conn.createStatement();
+        final var rs =
+            stmt.executeQuery("SELECT NAME, DISPLAY_NAME FROM USER_TASK WHERE USER_TASK_KEY = 1")) {
+      assertThat(rs.next()).isTrue();
+      assertThat(rs.getString("NAME")).isEqualTo("old task");
+      assertThat(rs.getString("DISPLAY_NAME")).isNull();
+    }
+  }
+
   // ---- helpers ----
+
+  private boolean columnExists(final String tableName, final String columnName) throws Exception {
+    try (final var conn = dataSource.getConnection();
+        final var rs =
+            conn.getMetaData()
+                .getColumns(conn.getCatalog(), conn.getSchema(), tableName, columnName)) {
+      return rs.next();
+    }
+  }
 
   private LiquibaseSchemaManager buildSchemaManager(final String appVersion) throws Exception {
     return new LiquibaseSchemaManager(schemaConfig(), appVersion);
