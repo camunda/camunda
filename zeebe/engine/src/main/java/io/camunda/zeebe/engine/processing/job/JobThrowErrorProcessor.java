@@ -70,7 +70,7 @@ public class JobThrowErrorProcessor
       "Cannot throw BPMN error from %s job with key '%d', type '%s' and processInstanceKey '%d'";
 
   public static final Set<JobKind> SUPPORTED_JOB_KINDS =
-      Set.of(JobKind.BPMN_ELEMENT, JobKind.AD_HOC_SUB_PROCESS);
+      Set.of(JobKind.BPMN_ELEMENT, JobKind.AD_HOC_SUB_PROCESS, JobKind.CALL_ACTIVITY_STUB);
 
   private final IncidentRecord incidentEvent = new IncidentRecord();
   private Either<Failure, CatchEventTuple> foundCatchEvent;
@@ -159,7 +159,9 @@ public class JobThrowErrorProcessor
     final var jobKind = job.getJobKind();
     if (!SUPPORTED_JOB_KINDS.contains(jobKind)) {
       /*
-       Throwing bpmn error is only supported for BPMN element and ad-hoc sub-process jobs:
+       Throwing bpmn error is only supported for BPMN element, ad-hoc sub-process and call activity
+       stub jobs. A stub job stands in for the called process, which may throw an error.
+       Other kinds are rejected:
        - Execution Listener jobs should not throw BPMN errors because the element is not in an
          ACTIVATED state.
        - Task Listener jobs simply don't support throwing BPMN errors yet.
