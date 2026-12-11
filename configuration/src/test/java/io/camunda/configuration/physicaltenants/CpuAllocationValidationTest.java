@@ -76,16 +76,6 @@ class CpuAllocationValidationTest {
   }
 
   @Test
-  void shouldRejectANullSamplePeriod() {
-    final var root = rootAllocation(CpuAllocationMode.FIXED, 0.1, 1.0);
-    root.setSamplePeriod(null);
-
-    assertThatExceptionOfType(UnifiedConfigurationException.class)
-        .isThrownBy(() -> CpuAllocationValidation.validate(root, true, Map.of()))
-        .withMessageContaining("camunda.system.cpu-allocation.sample-period");
-  }
-
-  @Test
   void shouldRejectFixedModeWhenTenantActorPoolsAreDisabled() {
     // given mode=fixed with actor pools disabled
     final CpuAllocation root = rootAllocation(CpuAllocationMode.FIXED, 0.1, 1.0);

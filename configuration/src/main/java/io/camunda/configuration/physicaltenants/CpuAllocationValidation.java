@@ -17,7 +17,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.NullMarked;
-import org.jspecify.annotations.Nullable;
 
 /**
  * Broker-only startup validation for {@code camunda.system.cpu-allocation} and per-tenant CPU
@@ -60,8 +59,8 @@ public final class CpuAllocationValidation {
               ACTOR_POOL_ENABLED_PROPERTY));
     }
 
-    final @Nullable Duration samplePeriod = rootAllocation.getSamplePeriod();
-    if (samplePeriod == null || samplePeriod.isZero() || samplePeriod.isNegative()) {
+    final Duration samplePeriod = rootAllocation.getSamplePeriod();
+    if (samplePeriod.isZero() || samplePeriod.isNegative()) {
       throw new UnifiedConfigurationException(
           String.format(
               Locale.ROOT,
