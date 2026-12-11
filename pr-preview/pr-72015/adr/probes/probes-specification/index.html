@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="generator" content="Docusaurus v3.10.2">
 <title data-rh="true">Probes – specification | Camunda Platform</title><meta data-rh="true" name="viewport" content="width=device-width,initial-scale=1"><meta data-rh="true" name="twitter:card" content="summary_large_image"><meta data-rh="true" property="og:url" content="https://camunda.github.io/camunda/pr-preview/pr-72015/adr/probes/probes-specification/"><meta data-rh="true" property="og:locale" content="en"><meta data-rh="true" name="docusaurus_locale" content="en"><meta data-rh="true" name="docsearch:language" content="en"><meta data-rh="true" name="docusaurus_version" content="current"><meta data-rh="true" name="docusaurus_tag" content="docs-adr-current"><meta data-rh="true" name="docsearch:version" content="current"><meta data-rh="true" name="docsearch:docusaurus_tag" content="docs-adr-current"><meta data-rh="true" property="og:title" content="Probes – specification | Camunda Platform"><meta data-rh="true" name="description" content="Specification for Connector Validation Phase 2, Option E, validated on 2026-11-10. This file is the"><meta data-rh="true" property="og:description" content="Specification for Connector Validation Phase 2, Option E, validated on 2026-11-10. This file is the"><link data-rh="true" rel="icon" href="/camunda/pr-preview/pr-72015/img/black-C.png"><link data-rh="true" rel="canonical" href="https://camunda.github.io/camunda/pr-preview/pr-72015/adr/probes/probes-specification/"><link data-rh="true" rel="alternate" href="https://camunda.github.io/camunda/pr-preview/pr-72015/adr/probes/probes-specification/" hreflang="en"><link data-rh="true" rel="alternate" href="https://camunda.github.io/camunda/pr-preview/pr-72015/adr/probes/probes-specification/" hreflang="x-default"><link rel="stylesheet" href="/camunda/pr-preview/pr-72015/assets/css/styles.44533d03.css">
-<script src="/camunda/pr-preview/pr-72015/assets/js/runtime~main.205f5dbe.js" defer="defer"></script>
-<script src="/camunda/pr-preview/pr-72015/assets/js/main.465ea6ed.js" defer="defer"></script>
+<script src="/camunda/pr-preview/pr-72015/assets/js/runtime~main.5b6d1135.js" defer="defer"></script>
+<script src="/camunda/pr-preview/pr-72015/assets/js/main.a67d5163.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -365,10 +365,11 @@ accept only the secret picker.</p>
 <p>At <code>CREATE</code>, the engine checks, in the order of D66 (section 6.5):</p>
 <ol>
 <li class=""><code>PROBE:CREATE</code> on the <code>probeId</code>, and the tenant.</li>
-<li class=""><code>SECRET:READ</code> on each referenced secret, direct or reached through a cluster variable. This is
-the guard for secrets, because the worker gets values without a secret permission (D12). Kept
-as agreed at the kickoff (&quot;READ will be enough&quot;) and confirmed with Security; no reveal permission
-(D67).</li>
+<li class=""><code>SECRET:READ</code> on each referenced secret, direct or reached through a cluster variable. The
+resource ID is the full reference, <code>camunda.secrets.&lt;name&gt;</code>, or <code>*</code>: the only forms the
+Authorization API accepts for <code>SECRET</code>. This is the guard for secrets, because the worker gets
+values without a secret permission (D12). Kept as agreed at the kickoff (&quot;READ will be enough&quot;)
+and confirmed with Security; no reveal permission (D67).</li>
 <li class="">No check per cluster variable, as the expression endpoint (<code>ExpressionEvaluateProcessor</code> checks
 only <code>EXPRESSION:EVALUATE</code>): <code>PROBE:CREATE</code> covers them (D68).</li>
 </ol>

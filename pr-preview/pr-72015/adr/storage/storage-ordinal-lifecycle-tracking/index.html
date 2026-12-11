@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="generator" content="Docusaurus v3.10.2">
 <title data-rh="true">The exporter tracks storage ordinal lifecycles and deletes finished ordinals&#x27; indices | Camunda Platform</title><meta data-rh="true" name="viewport" content="width=device-width,initial-scale=1"><meta data-rh="true" name="twitter:card" content="summary_large_image"><meta data-rh="true" property="og:url" content="https://camunda.github.io/camunda/pr-preview/pr-72015/adr/storage/storage-ordinal-lifecycle-tracking/"><meta data-rh="true" property="og:locale" content="en"><meta data-rh="true" name="docusaurus_locale" content="en"><meta data-rh="true" name="docsearch:language" content="en"><meta data-rh="true" name="docusaurus_version" content="current"><meta data-rh="true" name="docusaurus_tag" content="docs-adr-current"><meta data-rh="true" name="docsearch:version" content="current"><meta data-rh="true" name="docsearch:docusaurus_tag" content="docs-adr-current"><meta data-rh="true" property="og:title" content="The exporter tracks storage ordinal lifecycles and deletes finished ordinals&#x27; indices | Camunda Platform"><meta data-rh="true" name="description" content="DRI: Data Layer team"><meta data-rh="true" property="og:description" content="DRI: Data Layer team"><link data-rh="true" rel="icon" href="/camunda/pr-preview/pr-72015/img/black-C.png"><link data-rh="true" rel="canonical" href="https://camunda.github.io/camunda/pr-preview/pr-72015/adr/storage/storage-ordinal-lifecycle-tracking/"><link data-rh="true" rel="alternate" href="https://camunda.github.io/camunda/pr-preview/pr-72015/adr/storage/storage-ordinal-lifecycle-tracking/" hreflang="en"><link data-rh="true" rel="alternate" href="https://camunda.github.io/camunda/pr-preview/pr-72015/adr/storage/storage-ordinal-lifecycle-tracking/" hreflang="x-default"><link rel="stylesheet" href="/camunda/pr-preview/pr-72015/assets/css/styles.44533d03.css">
-<script src="/camunda/pr-preview/pr-72015/assets/js/runtime~main.205f5dbe.js" defer="defer"></script>
-<script src="/camunda/pr-preview/pr-72015/assets/js/main.465ea6ed.js" defer="defer"></script>
+<script src="/camunda/pr-preview/pr-72015/assets/js/runtime~main.5b6d1135.js" defer="defer"></script>
+<script src="/camunda/pr-preview/pr-72015/assets/js/main.a67d5163.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -21,102 +21,145 @@ Elasticsearch/OpenSearch and when it may delete an ordinal&#x27;s indices.</p>
 storage ordinal lifecycle.</p>
 <p>Relates to: camunda/camunda#56060 (Archiverless Exporter epic).</p>
 <h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="context">Context<a href="#context" class="hash-link" aria-label="Direct link to Context" title="Direct link to Context" translate="no">​</a></h2>
-<p>In archiverless mode the engine assigns every root entity — process instances, standalone
-decision instances, batch operations and the like — a storage ordinal, and the exporter routes
-all records of that entity to ordinal-suffixed indices. Once every entity in an ordinal has
-completed and the retention period has elapsed, the ordinal&#x27;s indices are dropped as a whole,
-replacing the archiver&#x27;s per-document moves. Ordinal indices are created on first write by
-index templates.</p>
-<p>Dropping indices is irreversible, so the exporter needs durable, shared state recording where
-each ordinal is in its lifecycle, with updates that stay correct under exporter replay, leader
-changes, lagging exporters on other partitions, and restore from backup. This applies to
-Elasticsearch and OpenSearch only.</p>
+<p>In archiverless mode the engine assigns every root entity — process instances, standalone decision
+instances, batch operations and the like — a storage ordinal, and the exporter routes all records of
+that entity to ordinal-suffixed indices. Once every entity in an ordinal has finished and the
+retention period has elapsed, the ordinal&#x27;s indices are deleted as a whole, replacing the archiver&#x27;s
+per-document moves. Ordinal indices are created on first write by index templates. Ordinal 0 stands
+in for the current main indices, and the other ordinals up to 1000 are reserved for future use.</p>
+<p>The engine tracks each ordinal through the following states, announcing each change with a
+cluster-wide record (names to be confirmed). It writes these records only to partition 1, and never
+skips a state:</p>
+<ul>
+<li class=""><code>ACTIVE</code> (&quot;active ordinal&quot;): the engine assigns new root entities to the ordinal.</li>
+<li class=""><code>CLOSED</code> (&quot;ordinal closed&quot;): the ordinal no longer accepts new root entities, but those already in
+it carry on.</li>
+<li class=""><code>FINISHED</code> (&quot;ordinal finished&quot;): every root entity in the ordinal has finished. The engine sends
+this only after every relevant partition has confirmed it, and writes no further records for the
+ordinal.</li>
+<li class=""><code>DELETE_PENDING</code> (&quot;ordinal retention elapsed&quot;): the retention period has passed since the ordinal
+finished, so its indices may be deleted. This is also confirmed by every relevant partition first.</li>
+</ul>
+<p>Deleting indices is irreversible, so the exporter needs durable, shared state recording where each
+ordinal is in its lifecycle. Updates to it must stay correct when records are exported again
+(replay), when the exporter&#x27;s leader changes, when exporters on other partitions lag, and after a
+restore from backup. This applies to Elasticsearch and OpenSearch only.</p>
 <h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="decision">Decision<a href="#decision" class="hash-link" aria-label="Direct link to Decision" title="Direct link to Decision" translate="no">​</a></h2>
-<p><strong>D1. Each ordinal&#x27;s lifecycle is one document in a dedicated index per physical tenant, with a
+<p><strong>D1. Each ordinal&#x27;s lifecycle is one document in an ordinal-state index per physical tenant, with a
 timestamp for every transition.</strong>
-The document is keyed by the ordinal and records its current state (<code>ACTIVE</code>, <code>FINISHED</code>,
-<code>DELETE_PENDING</code>, <code>DELETING</code>, <code>DELETED</code>). Every transition also sets a timestamp field named
-after the state it enters, for example <code>finishedAt</code>, <code>deletePendingAt</code>, <code>deletingAt</code> and
-<code>deletedAt</code>, so the document keeps the history of when each transition happened rather than only
-the latest one. A timestamp is written once, together with its transition, and never changed; a
-state that is skipped has none. Transitions driven by an engine record take that record&#x27;s
-timestamp, so replay produces the same values; transitions the exporter makes itself, such as
-claiming an ordinal for deletion, take the exporter&#x27;s clock. The index is a plain index under the
-tenant&#x27;s prefix; it is never ordinal-suffixed and never archived. Physical tenants never share
-indices, so no tenant dimension is needed in the key.</p>
-<p><strong>D2. The engine owns the lifecycle; the exporter only records it.</strong>
-Two cluster-wide engine records drive it (names to be confirmed). &quot;Ordinal finished&quot; moves the
-ordinal to <code>FINISHED</code>; this is mainly informational, but lets readers see which ordinals are closed.
-&quot;Ordinal retention elapsed&quot; follows once the retention period has passed and moves it to
-<code>DELETE_PENDING</code>. We assume the engine sends each record only after every relevant partition has
-confirmed it, so the exporter neither tracks per-partition state, infers completion, nor calculates
-retention itself. That confirmation covers the engine&#x27;s processing, not exporting; exporter lag is
-left to D5.</p>
-<p><strong>D3. Only partition 1&#x27;s exporter writes, using forward-only transitions under optimistic
-concurrency.</strong>
-Every write is a transition from one state to a later one, setting the new state and its timestamp
-together, conditioned on <code>if_seq_no</code> / <code>if_primary_term</code>. On conflict the writer re-reads; a
-transition that is already applied is a no-op, so replay never moves a timestamp. This keeps writes
-correct under replay and during leader-change overlap. The write completes before the triggering
-record&#x27;s position is acknowledged, so a crash cannot lose it.</p>
-<p><strong>D4. The engine times retention; the exporter never calculates a deletion time.</strong>
-The engine uses the existing history retention settings, the same ones the archiver uses. An
-ordinal becomes eligible for deletion only on the &quot;ordinal retention elapsed&quot; record, so deletion
-timing is deterministic under replay and independent of the exporter&#x27;s clock.</p>
+The ordinal-state index has one document per ordinal, with the ordinal as its id. The document
+records the ordinal&#x27;s current state: one of the engine&#x27;s states (see Context), or one of the
+exporter&#x27;s own deletion states, <code>DELETING</code> and <code>DELETED</code> (D5). Every transition also sets a
+timestamp field named after the state it enters, for example <code>finishedAt</code> or <code>deletedAt</code>, so the
+document keeps the history of when each transition happened rather than only the latest one. A
+timestamp is written together with its transition and otherwise never changed; the one exception is
+<code>deletingAt</code> (see D5). Transitions driven by an engine record take that record&#x27;s timestamp, so
+exporting the record again produces the same values; transitions the exporter makes itself, such as
+claiming an ordinal for deletion, use the exporter&#x27;s clock. The ordinal-state index is a plain index
+under the tenant&#x27;s prefix; it is never ordinal-suffixed and never archived. Physical tenants never
+share indices, so the document id needs no tenant part.</p>
+<p>The ordinal-state index is an eventually consistent view of the lifecycle. An ordinal&#x27;s data can be
+exported, and its indices created by index templates, before its &quot;active ordinal&quot; record is, so an
+ordinal&#x27;s indices can briefly exist without a document.</p>
+<p><strong>D2. The engine owns the lifecycle up to <code>DELETE_PENDING</code>; the exporter records it and handles
+deletion.</strong>
+Each of the engine&#x27;s lifecycle records (see Context) moves the ordinal&#x27;s document to the matching
+state; normally the first, &quot;active ordinal&quot;, creates it. The engine may add more records over time.
+Because the engine only sends the finished and retention-elapsed records once every relevant
+partition has confirmed them, the exporter neither tracks per-partition state, works out completion,
+nor calculates retention itself. That confirmation covers the engine&#x27;s processing, not exporting;
+exporter lag is handled by D5.</p>
+<p><strong>D3. Only partition 1&#x27;s exporter writes, using forward-only transitions that are safe to repeat,
+except when a deletion fails.</strong>
+Every write moves an ordinal from one state to a later one, setting the new state and its timestamp
+together. The only backward transition is a failed deletion moving <code>DELETING</code> back to
+<code>DELETE_PENDING</code> (D5). A transition that is already applied changes nothing, so exporting a record
+again never moves a timestamp, and writes stay correct when two exporter instances briefly run at
+once during a leader change. There are two write paths.</p>
+<p>Transitions driven by engine records are written by export handlers, as part of the exporter&#x27;s
+flushes (each flush is one bulk write of a batch of records). Handlers write without reading the
+document first, so each transition is a scripted upsert: the upsert creates the document if it does
+not exist yet, and the script only moves the state forward and only sets timestamps that are not set
+yet, and otherwise does nothing. Elasticsearch and OpenSearch run the script atomically per document
+and re-run it if the document changes at the same time (<code>retry_on_conflict</code>), so no extra error
+handling is needed; a failed flush is retried in full, which the script makes safe. Transitions for
+one ordinal in the same flush are merged into one entity, so the handler keeps every timestamp it
+has seen, not just the latest state. The write completes before the record&#x27;s position is
+acknowledged, so a crash cannot lose it.</p>
+<p>Transitions made by the deletion job (D5) — claiming an ordinal, moving it back after a failed
+attempt, and marking it <code>DELETED</code> — read the document first and are conditioned on <code>if_seq_no</code> /
+<code>if_primary_term</code>; on conflict the job re-reads and decides again.</p>
+<p><strong>D4. The engine times retention; the exporter only adds a minimum delay as a safeguard.</strong>
+The engine uses the existing history retention settings, the same ones the archiver uses. An ordinal
+becomes eligible for deletion only on the &quot;ordinal retention elapsed&quot; record, so retention gives the
+same result when records are exported again and does not depend on the exporter&#x27;s clock. As a
+safeguard, the deletion job also waits until a minimum delay has passed since <code>finishedAt</code> (D5), so
+a retention period set very low still gives lagging exporters time to catch up before indices are
+deleted.</p>
 <p><strong>D5. Deletion is a partition-1 background job guarded by the data itself.</strong>
-The job claims a <code>DELETE_PENDING</code> ordinal by moving it to <code>DELETING</code>, then verifies that the
-ordinal&#x27;s indices contain no unfinished root entity (one not yet completed, cancelled or failed)
-for any ordinal-controlled root type — process instances in list-view, batch operations, and any
-root type added later, each of which must declare this check. Because each partition exports its
-log in order, a root entity stored as finished implies its earlier records on that partition were
-stored in the same flush or before it, so the check also holds back deletion while an exporter
-lags. The exception is a flush that partly failed: bulk items succeed independently and the
-exporter writes entities in first-insertion order, so the finished root can be stored while an
-earlier record from the same flush is not. The exporter retries that flush in full and does not
-acknowledge its position until it succeeds, so the gap lasts only while the flush keeps failing.
-The job then drops the indices (not-found counts as success), records <code>DELETED</code> as a tombstone,
-and on each run drops any index of a <code>DELETED</code> ordinal that templates have recreated. Reserved
-ordinals (≤ 1000) are never deleted, and <code>snapshot_in_progress_exception</code> is retried on the next
-run.</p>
-<p><strong>D6. The ordinal-state index is backed up at Prio1.</strong>
-Snapshotting it before the data it controls means a restored ordinal state is never ahead of
-the restored data, so recovery is repeating idempotent work: re-exported finished records
-re-apply D3, and an interrupted deletion resumes under D5.</p>
+The job claims a <code>DELETE_PENDING</code> ordinal, once the minimum delay since <code>finishedAt</code> has also
+passed, by moving it to <code>DELETING</code>, which sets <code>deletingAt</code> and increments <code>deleteAttempts</code>. It then
+checks that the ordinal&#x27;s indices contain no unfinished root entity (one not yet completed,
+cancelled or failed) for any ordinal-controlled root type — process instances in the list view
+index, batch operations, and any root type added later, <strong>each of which must declare this check</strong>.
+If there is none, the job deletes the ordinal&#x27;s indices (an index that is already gone counts as
+success) and records <code>DELETED</code>, which stays as a tombstone. On each run it also deletes any index of
+a <code>DELETED</code> ordinal that index templates have recreated (the sweep).</p>
+<p>The check also holds back deletion while an exporter lags. Each partition exports its log in order,
+so a root entity stored as finished means its earlier records on that partition were stored in the
+same flush or before it. The exception is a flush that partly failed: bulk items succeed
+independently and the exporter writes entities in first-insertion order, so the finished root can be
+stored while an earlier record from the same flush is not. The exporter retries that flush in full
+and does not acknowledge its position until it succeeds, so the gap lasts only while the flush keeps
+failing.</p>
+<p>Reserved ordinals (≤ 1000, see Context) are never deleted.</p>
+<p>An attempt fails when the check finds an unfinished root entity, when deleting an index fails (for
+example with <code>snapshot_in_progress_exception</code>), or when an ordinal stays in <code>DELETING</code> past a
+timeout measured from <code>deletingAt</code>, because the job stopped part way. The job then moves the ordinal
+back to <code>DELETE_PENDING</code>, leaving <code>deletePendingAt</code> unchanged, and claims it again on a later run,
+backing off further as <code>deleteAttempts</code> grows. Each new claim resets <code>deletingAt</code>, which restarts
+the timeout for that attempt.</p>
+<p><strong>D6. The ordinal-state index is backed up first, at Prio1.</strong>
+Backing it up before the data it controls means a restored ordinal state is never ahead of the
+restored data, so recovery only repeats safe work: lifecycle records exported again are re-applied
+safely (D3), and an interrupted deletion times out and is retried (D5).</p>
 <h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="alternatives-considered">Alternatives considered<a href="#alternatives-considered" class="hash-link" aria-label="Direct link to Alternatives considered" title="Direct link to Alternatives considered" translate="no">​</a></h2>
 <ul>
-<li class=""><strong>Per-partition export acknowledgements.</strong> Each partition&#x27;s exporter confirms it has exported
-an ordinal, via engine drain markers or an export-position watermark, on top of the engine&#x27;s
-processing confirmation in D2. Rejected: it adds engine protocol that must stay consistent
-with dynamic partition scaling, while D5&#x27;s data check gives the same protection except for
-an exporter that lags, or keeps failing a flush, beyond the retention period. A persistence
-barrier before deletion would need the same per-partition tracking.</li>
-<li class=""><strong>The exporter calculates <code>deleteAfter</code> from <code>finishedAt</code>.</strong> Rejected: it splits lifecycle
-decisions between the engine and the exporter, where one owner keeps them, and the
-retention they depend on, in one place.</li>
-<li class=""><strong>Preventing index recreation at write time.</strong> An exporter write guard backed by a
-deleted-ordinal cache, tombstone aliases, or explicit index creation instead of templates.
-Rejected for now as more machinery than the orphan sweep in D5 requires.</li>
+<li class=""><strong>Per-partition export acknowledgements.</strong> Each partition&#x27;s exporter confirms it has exported an
+ordinal, via engine drain markers or an export-position watermark, on top of the engine&#x27;s
+processing confirmation in D2. Rejected: it adds engine protocol that must stay consistent with
+dynamic partition scaling, while D5&#x27;s data check gives the same protection except for an exporter
+that lags, or keeps failing a flush, for longer than the retention period, or the minimum delay if
+longer. Making deletion wait until every partition has stored all of an ordinal&#x27;s records would
+need the same per-partition tracking.</li>
+<li class=""><strong>The exporter calculates <code>deleteAfter</code> from <code>finishedAt</code>.</strong> Rejected: lifecycle decisions, and
+the retention they depend on, belong with one owner, the engine.</li>
+<li class=""><strong>Preventing index recreation at write time.</strong> An exporter write guard backed by a deleted-ordinal
+cache, tombstone aliases, or explicit index creation instead of templates. Rejected for now as
+more machinery than the sweep in D5.</li>
 </ul>
 <h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="consequences">Consequences<a href="#consequences" class="hash-link" aria-label="Direct link to Consequences" title="Direct link to Consequences" translate="no">​</a></h2>
 <ul>
-<li class="">The engine must provide the &quot;ordinal finished&quot; and &quot;ordinal retention elapsed&quot; records, send
-them only after every relevant partition has confirmed, and guarantee that no records for an
-ordinal are written after &quot;ordinal finished&quot;; the exporter&#x27;s correctness depends on this
-contract.</li>
-<li class="">Root types written directly as finished, such as standalone decision instances, give the D5
-check nothing to observe, so for them the engine&#x27;s retention delay alone covers exporter lag.</li>
-<li class="">An exporter that lags, or keeps failing a flush, for longer than the retention period can
-still cause premature deletion or short-lived recreated indices; this is accepted as it is
-already a broker-level incident (the log cannot be compacted).</li>
-<li class="">Late writes to a deleted ordinal briefly recreate partial &quot;ghost&quot; documents until the next
-sweep. A cached write guard can be added later if this shows up in practice.</li>
+<li class="">The engine must provide the lifecycle records described in Context, send the finished and
+retention-elapsed records only after every relevant partition has confirmed, and write no records
+for an ordinal after &quot;ordinal finished&quot;; the exporter&#x27;s correctness depends on this contract.</li>
+<li class="">Root types written directly as finished, such as standalone decision instances, give the D5 check
+nothing to look for, so for them only the retention period, or the minimum delay if longer,
+protects against exporter lag.</li>
+<li class="">An exporter that lags, or keeps failing a flush, for longer than the retention period, or the
+minimum delay if longer, can still cause early deletion or briefly recreated indices; this is
+accepted, as it is already a broker-level incident (the log cannot be compacted).</li>
+<li class="">Late writes to a deleted ordinal briefly recreate its indices with partial documents until the
+next sweep. A cached write guard can be added later if this shows up in practice.</li>
+<li class="">The ordinal-state index lags the data it describes, so it must not be relied on for real-time
+decisions; it suits the deletion job and diagnostics, which can wait for it to catch up.</li>
 <li class="">Every new state needs its own timestamp field, and so a mapping change for the ordinal-state
-index. In return each document shows when every transition happened, which helps diagnose a
-slow or stuck deletion.</li>
-<li class="">Every new ordinal-controlled root type must register its unfinished-entity check with the
-deletion job.</li>
-<li class="">Leaking is the failure mode: a lost or stuck transition delays deletion and never deletes
-early.</li>
+index. In return each document shows when every transition happened, which helps diagnose a slow
+or stuck deletion.</li>
+<li class="">Every new ordinal-controlled root type must register its unfinished-entity check with the deletion
+job.</li>
+<li class="">Failures err on the side of keeping data: a lost or stuck transition delays deletion but never
+deletes early. A growing <code>deleteAttempts</code> shows an ordinal whose deletion keeps failing.</li>
 </ul>
 <h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="source">Source<a href="#source" class="hash-link" aria-label="Direct link to Source" title="Direct link to Source" translate="no">​</a></h2>
 <ul>
