@@ -12,13 +12,17 @@ import static java.util.Objects.requireNonNull;
 
 import io.camunda.zeebe.journal.CorruptedJournalException;
 import io.camunda.zeebe.journal.JournalException;
+import io.camunda.zeebe.journal.JournalException.InvalidIndex;
 import io.camunda.zeebe.journal.JournalException.OutOfDiskSpace;
 import io.camunda.zeebe.journal.JournalMetaStore;
 import io.camunda.zeebe.util.logging.ThrottledLogger;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -555,10 +559,11 @@ final class SegmentsManager implements AutoCloseable {
     Segment previousSegment = null;
     for (int i = 0; i < files.size(); i++) {
       final Path file = files.get(i);
+      Segment segment = null;
 
       try {
         LOG.debug("Found segment file: {}", file.getFileName());
-        final Segment segment =
+        segment =
             segmentLoader.loadExistingSegment(
                 file,
                 previousSegment != null ? previousSegment.lastAsqn() : INITIAL_ASQN,
@@ -576,18 +581,114 @@ final class SegmentsManager implements AutoCloseable {
                   .formatted(lastFlushedIndex, segment.lastIndex()));
         }
 
+        verifySegmentRecords(segment, Math.min(segment.descriptor().lastIndex(), lastFlushedIndex));
+
         segments.add(segment);
         previousSegment = segment;
       } catch (final CorruptedJournalException e) {
-        if (handleSegmentCorruption(files, segments, i, lastFlushedIndex)) {
-          return segments;
+        closeRejectedSegment(segment);
+        final CorruptedJournalException failure;
+        try {
+          if (handleSegmentCorruption(files, segments, i, lastFlushedIndex)) {
+            return segments;
+          }
+          failure = missingFlushedRecords(file, segments, lastFlushedIndex, e);
+        } catch (final RuntimeException recoveryFailure) {
+          recoveryFailure.addSuppressed(e);
+          segments.forEach(Segment::close);
+          throw recoveryFailure;
         }
 
+        segments.forEach(Segment::close);
+        throw failure;
+      } catch (final RuntimeException e) {
+        closeRejectedSegment(segment);
+        segments.forEach(Segment::close);
         throw e;
       }
     }
 
     return segments;
+  }
+
+  /** A segment that is not handed out stays mapped until it is closed. */
+  private static void closeRejectedSegment(final @Nullable Segment segment) {
+    if (segment != null) {
+      segment.close();
+    }
+  }
+
+  /**
+   * Returns what to fail with when a file fails to load although flushed records are expected in
+   * it. When the file is the unwritten one pre-created for the next roll, those records are missing
+   * from the segment before it, which is then what to report; otherwise the load failure itself.
+   */
+  private CorruptedJournalException missingFlushedRecords(
+      final Path failedFile,
+      final List<Segment> loadedSegments,
+      final long lastFlushedIndex,
+      final CorruptedJournalException loadFailure) {
+    if (loadedSegments.isEmpty() || !isUnwritten(failedFile)) {
+      return loadFailure;
+    }
+
+    try {
+      verifySegmentRecords(loadedSegments.getLast(), lastFlushedIndex);
+      return loadFailure;
+    } catch (final CorruptedJournalException missingRecord) {
+      missingRecord.addSuppressed(loadFailure);
+      return missingRecord;
+    }
+  }
+
+  /** A segment pre-created for the next roll has no descriptor yet, so its header is all zeros. */
+  private static boolean isUnwritten(final Path segmentFile) {
+    try (final var channel = FileChannel.open(segmentFile, StandardOpenOption.READ)) {
+      final var header = ByteBuffer.allocate(SegmentDescriptorSerializer.currentEncodingLength());
+      while (header.hasRemaining() && channel.read(header) > 0) {}
+      for (int i = 0; i < header.position(); i++) {
+        if (header.get(i) != 0) {
+          return false;
+        }
+      }
+      return true;
+    } catch (final IOException e) {
+      return false;
+    }
+  }
+
+  /**
+   * Fails if a record of the segment up to the required last index is missing. A zeroed record
+   * looks like the end of the segment's records, so loading the segment cannot notice it.
+   */
+  private void verifySegmentRecords(final Segment segment, final long requiredLastIndex) {
+    if (requiredLastIndex < segment.index()) {
+      return;
+    }
+
+    final var reader = segment.createReader();
+    try {
+      long index = segment.index();
+      while (index <= requiredLastIndex) {
+        if (!reader.hasNext()) {
+          throw new CorruptedJournalException(
+              ("Expected to read the record at index %d, but the segment %s ends before it; the"
+                      + " journal is likely corrupted")
+                  .formatted(index, segment.file().file()));
+        }
+        try {
+          reader.next();
+        } catch (final CorruptedJournalException | InvalidIndex e) {
+          throw new CorruptedJournalException(
+              "Failed to read the record at index %d of the segment %s: %s"
+                  .formatted(index, segment.file().file(), e.getMessage()),
+              e);
+        }
+        index++;
+      }
+    } finally {
+      reader.close();
+    }
   }
 
   private void checkForIndexGaps(final Segment prevSegment, final Segment segment) {
