@@ -34,6 +34,8 @@ import io.atomix.raft.protocol.VoteRequest;
 import io.atomix.raft.roles.LeaderRole;
 import io.atomix.raft.snapshot.TestSnapshotStore;
 import io.atomix.raft.storage.RaftStorage;
+import io.atomix.raft.storage.log.entry.ConfigurationEntry;
+import io.atomix.raft.storage.log.entry.RaftLogEntry;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.ByteBuffer;
@@ -152,7 +154,7 @@ final class RaftFencingTest {
   }
 
   @Test
-  void shouldCommitTheRemovalOfAFencedVoterThatTheOldMembersNeedForAQuorum() {
+  void shouldCommitTheRemovalOfAVoterThatTheOldMembersNeedForAQuorumAndFenceItAtTheEnd() {
     // given a cluster of two voters, the leader and one follower
     final var cluster = startCluster(true);
     final var leader = awaitLeader(cluster);
@@ -160,16 +162,26 @@ final class RaftFencingTest {
     final var kept = followers.get(0);
     reconfigure(leader, List.of(leader, kept), List.of(), 1L);
 
-    // when the follower is removed and fenced in the same change, so that the joint configuration
-    // needs it for the quorum of the old members
-    final var removal =
-        reconfigureAsync(
-            leader, List.of(leader), List.of(new FencedMember(leaderId(kept), 0L)), 2L);
+    // when the follower is removed, so that the joint configuration needs it for the quorum of the
+    // old members; the change keeps the fence of the member that the first change removed
+    final var fenced = onRaftThread(leader, () -> List.copyOf(configurationOf(leader).fenced()));
+    final var removal = reconfigureAsync(leader, List.of(leader), fenced, 2L);
 
-    // then the change commits, as the follower still answers until the joint configuration is left
+    // then the change commits, as the follower still answers in the joint phase, and the
+    // configuration that ends it fences the follower
     assertThat(removal)
         .succeedsWithin(Duration.ofSeconds(20))
         .satisfies(response -> assertThat(response.status()).isEqualTo(Status.OK));
+    Awaitility.await("the configuration that ends the joint phase fences the removed follower")
+        .atMost(Duration.ofSeconds(20))
+        .until(
+            () ->
+                onRaftThread(
+                    leader,
+                    () ->
+                        configurationOf(leader)
+                            .fenced()
+                            .contains(new FencedMember(leaderId(kept), 0L))));
   }
 
   @AfterEach
@@ -305,11 +317,11 @@ final class RaftFencingTest {
     final var called = new AtomicInteger();
     follower.addFencedListener(called::incrementAndGet);
 
-    // when the leader commits a configuration that removes the follower and fences its
-    // incarnation
+    // when the leader commits a configuration that removes the follower, which the change fences
+    // when it ends
     final var remaining = new ArrayList<>(cluster);
     remaining.remove(follower);
-    reconfigure(leader, remaining, List.of(new FencedMember(leaderIdOf(follower), 0L)), 1L);
+    reconfigure(leader, remaining, List.of(), 1L);
 
     // then the follower learns it, from the commit or from the notice, and is inactive
     Awaitility.await("the follower is fenced")
@@ -331,10 +343,10 @@ final class RaftFencingTest {
     follower.addFencedListener(called::incrementAndGet);
     protocolFactory.partition(leaderIdOf(follower));
 
-    // when the others commit a configuration that fences it
+    // when the others commit a configuration that removes it, which fences it when it ends
     final var remaining = new ArrayList<>(cluster);
     remaining.remove(follower);
-    reconfigure(leader, remaining, List.of(new FencedMember(leaderIdOf(follower), 0L)), 1L);
+    reconfigure(leader, remaining, List.of(), 1L);
 
     // then it does not act on what it does not know
     Awaitility.await("the others had time to send notices")
@@ -397,13 +409,14 @@ final class RaftFencingTest {
         .atMost(Duration.ofSeconds(10))
         .until(() -> !recorder.appends.isEmpty());
 
-    // when a forced-like change makes it passive and fences it, and the leader appends more
+    // when a change makes it passive, a second one fences it, and the leader appends more
     final var members =
         List.<RaftMember>of(
             new DefaultRaftMember(id1, Type.ACTIVE, Instant.now(), 0L),
             new DefaultRaftMember(id2, Type.ACTIVE, Instant.now(), 0L),
             new DefaultRaftMember(id3, Type.PASSIVE, Instant.now(), 0L));
-    reconfigureMembers(leader, members, List.of(new FencedMember(id3, 0L)), 1L);
+    reconfigureMembers(leader, members, List.of(), 1L);
+    reconfigureMembers(leader, members, List.of(new FencedMember(id3, 0L)), 2L);
     recorder.clear();
     appendEntry(leader).join();
 
@@ -519,10 +532,41 @@ final class RaftFencingTest {
     final var fence = new FencedMember(leaderId, 0L);
     followersOf(cluster, leader)
         .forEach(follower -> protocolFactory.partition(leaderIdOf(follower)));
-    reconfigureAsync(leader, cluster, List.of(fence), 1L);
-    Awaitility.await("the leader appended the configuration that fences it")
-        .atMost(Duration.ofSeconds(5))
-        .until(() -> onRaftThread(leader, () -> configurationOf(leader).fenced().contains(fence)));
+    // A change cannot fence a voter of the configuration, so the entry is appended to the log of
+    // the leader as a change would: one that makes it a passive member and fences it.
+    onRaftThread(
+        leader,
+        () -> {
+          final var context = leader.getContext();
+          final var current = context.getCluster().getConfiguration().newMembers();
+          final var target =
+              cluster.stream()
+                  .<RaftMember>map(
+                      server ->
+                          new DefaultRaftMember(
+                              leaderIdOf(server),
+                              server == leader ? Type.PASSIVE : Type.ACTIVE,
+                              Instant.now(),
+                              0L))
+                  .toList();
+          context
+              .getLog()
+              .append(
+                  new RaftLogEntry(
+                      context.getTerm(),
+                      new ConfigurationEntry(
+                          Instant.now().toEpochMilli(),
+                          target,
+                          List.copyOf(current),
+                          List.of(fence),
+                          1L)));
+          try {
+            context.getLog().flush();
+          } catch (final Exception e) {
+            throw new IllegalStateException(e);
+          }
+          return null;
+        });
 
     // when it restarts with its data
     leader.shutdown().join();
