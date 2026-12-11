@@ -497,6 +497,7 @@ class BackupServiceImplTest {
     final ControllableInProgressBackup inProgressBackup = new ControllableInProgressBackup();
     final BackupStatus status = mock(BackupStatus.class);
     when(status.statusCode()).thenReturn(BackupStatusCode.COMPLETED);
+    when(status.descriptor()).thenReturn(Optional.of(inProgressBackup.backupDescriptor()));
     when(backupStore.list(
             new BackupIdentifierWildcardImpl(
                 Optional.empty(),

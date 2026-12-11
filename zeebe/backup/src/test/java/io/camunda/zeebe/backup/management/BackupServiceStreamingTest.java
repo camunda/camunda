@@ -51,6 +51,7 @@ import io.camunda.zeebe.logstreams.log.LogAppendEntry;
 import io.camunda.zeebe.logstreams.log.LogStreamWriter;
 import io.camunda.zeebe.protocol.impl.record.value.management.CheckpointRecord;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
+import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.scheduler.testing.ControlledActorSchedulerExtension;
 import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
@@ -98,6 +99,8 @@ final class BackupServiceStreamingTest {
       () -> Optional.of(new HistoryInfo(CLUSTER_ID, TENANT_ID, HISTORY_ID, T0));
   private static final Supplier<CompletableFuture<Void>> NOTHING_TO_CLOSE =
       () -> CompletableFuture.completedFuture(null);
+  private static final BackupIdentifierImpl REUSED_ID =
+      new BackupIdentifierImpl(1, PARTITION_ID, 5L);
 
   @RegisterExtension
   final ControlledActorSchedulerExtension actorScheduler = new ControlledActorSchedulerExtension();
@@ -421,6 +424,162 @@ final class BackupServiceStreamingTest {
     final var confirmRecord = (CheckpointRecord) entryCaptor.getValue().recordValue();
     assertThat(confirmRecord.getFirstLogPosition()).isEqualTo(35L);
     assertThat(confirmRecord.getContiguousWithBackupPosition()).isEqualTo(-1L);
+  }
+
+  @Test
+  void shouldReuseCompletedBackupTakenAtTheSameCheckpoint() {
+    // given - the attempt's descriptor only differs in what preparation fills in
+    final var backupStore =
+        storeWithCompletedBackup(reusableDescriptor(100L, CheckpointType.SCHEDULED_BACKUP));
+    final var logStreamWriter = mock(LogStreamWriter.class);
+    final var attempt =
+        new BackupDescriptorImpl(
+            Optional.empty(),
+            OptionalLong.of(-1L),
+            100L,
+            1,
+            "8.11.0",
+            T0,
+            CheckpointType.SCHEDULED_BACKUP);
+
+    // when
+    final var future = takeBackupReusing(backupStore, logStreamWriter, attempt);
+
+    // then
+    future.join();
+    verify(backupStore).awaitManifestReplication(REUSED_ID);
+    verify(logStreamWriter).tryWrite(any(), any(LogAppendEntry.class));
+  }
+
+  @Test
+  void shouldRejectCompletedBackupTakenAtAnotherCheckpointPosition() {
+    // given - a completed backup with this ID was taken at another checkpoint position, for
+    // example before the partition was restored
+    final var backupStore =
+        storeWithCompletedBackup(reusableDescriptor(100L, CheckpointType.SCHEDULED_BACKUP));
+    final var logStreamWriter = mock(LogStreamWriter.class);
+
+    // when
+    final var future =
+        takeBackupReusing(
+            backupStore,
+            logStreamWriter,
+            reusableDescriptor(200L, CheckpointType.SCHEDULED_BACKUP));
+
+    // then - its manifest is not confirmed for this checkpoint
+    assertRejectedAsCompleted(future, backupStore, logStreamWriter);
+  }
+
+  @Test
+  void shouldRejectCompletedBackupTakenForAnotherCheckpointType() {
+    // given
+    final var backupStore =
+        storeWithCompletedBackup(reusableDescriptor(100L, CheckpointType.MANUAL_BACKUP));
+    final var logStreamWriter = mock(LogStreamWriter.class);
+
+    // when
+    final var future =
+        takeBackupReusing(
+            backupStore,
+            logStreamWriter,
+            reusableDescriptor(100L, CheckpointType.SCHEDULED_BACKUP));
+
+    // then
+    assertRejectedAsCompleted(future, backupStore, logStreamWriter);
+  }
+
+  @Test
+  void shouldRejectCompletedBackupWithoutDescriptor() {
+    // given
+    final var backupStore = mock(BackupStore.class);
+    when(backupStore.list(any()))
+        .thenReturn(
+            CompletableFuture.completedFuture(
+                List.of(
+                    new BackupStatusImpl(
+                        REUSED_ID,
+                        Optional.empty(),
+                        BackupStatusCode.COMPLETED,
+                        Optional.empty(),
+                        Optional.of(T0),
+                        Optional.of(T0)))));
+    final var logStreamWriter = mock(LogStreamWriter.class);
+
+    // when
+    final var future =
+        takeBackupReusing(
+            backupStore,
+            logStreamWriter,
+            reusableDescriptor(100L, CheckpointType.SCHEDULED_BACKUP));
+
+    // then
+    assertRejectedAsCompleted(future, backupStore, logStreamWriter);
+  }
+
+  private static BackupDescriptorImpl reusableDescriptor(
+      final long checkpointPosition, final CheckpointType checkpointType) {
+    return new BackupDescriptorImpl(
+        Optional.of("50-1-40-35-38"),
+        OptionalLong.of(35L),
+        checkpointPosition,
+        1,
+        "8.11.0",
+        T0,
+        checkpointType,
+        Optional.of(HISTORY_ID),
+        Optional.of(CLUSTER_ID),
+        Optional.of(TENANT_ID));
+  }
+
+  private static BackupStore storeWithCompletedBackup(final BackupDescriptorImpl descriptor) {
+    final var backupStore = mock(BackupStore.class);
+    when(backupStore.list(any()))
+        .thenReturn(
+            CompletableFuture.completedFuture(
+                List.of(
+                    new BackupStatusImpl(
+                        REUSED_ID,
+                        Optional.of(descriptor),
+                        BackupStatusCode.COMPLETED,
+                        Optional.empty(),
+                        Optional.of(T0),
+                        Optional.of(T0)))));
+    when(backupStore.awaitManifestReplication(REUSED_ID))
+        .thenReturn(CompletableFuture.completedFuture(null));
+    return backupStore;
+  }
+
+  private static ActorFuture<Void> takeBackupReusing(
+      final BackupStore backupStore,
+      final LogStreamWriter logStreamWriter,
+      final BackupDescriptorImpl attempt) {
+    when(logStreamWriter.tryWrite(any(), any(LogAppendEntry.class))).thenReturn(Either.right(100L));
+    final var service =
+        new BackupServiceImpl(
+            backupStore,
+            logStreamWriter,
+            mock(DbBackupRangeState.class),
+            mock(DbCheckpointMetadataState.class),
+            PARTITION_ID,
+            new SimpleMeterRegistry(),
+            new StreamingBackupSupport(
+                BackupFormatGate.alwaysNewLayout(), HISTORY, () -> null, NOTHING_TO_CLOSE));
+    final var inProgress = mock(InProgressBackup.class);
+    when(inProgress.id()).thenReturn(new BackupIdentifierImpl(0, PARTITION_ID, 5L));
+    when(inProgress.backupDescriptor()).thenReturn(attempt);
+    return service.takeBackup(inProgress, new TestConcurrencyControl());
+  }
+
+  private static void assertRejectedAsCompleted(
+      final ActorFuture<Void> future,
+      final BackupStore backupStore,
+      final LogStreamWriter logStreamWriter) {
+    assertThat(future.isCompletedExceptionally()).isTrue();
+    assertThatThrownBy(future::join).hasCauseInstanceOf(BackupAlreadyExistsException.class);
+    verify(backupStore, never()).awaitManifestReplication(any());
+    verify(backupStore, never()).markFailed(any(), any());
+    verify(backupStore, never()).markFailedIfInProgress(any(), any());
+    verifyNoInteractions(logStreamWriter);
   }
 
   @Test

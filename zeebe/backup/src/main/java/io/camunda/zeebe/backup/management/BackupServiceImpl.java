@@ -211,6 +211,20 @@ final class BackupServiceImpl {
     switch (existingBackupStatus) {
       case COMPLETED -> {
         final BackupStatus existing = requireNonNull(highestStatus, "highestStatus");
+        final var existingDescriptor =
+            existing.descriptor().filter(d -> isSameCheckpoint(d, inProgressBackup));
+        if (existingDescriptor.isEmpty()) {
+          LOG.atWarn()
+              .addKeyValue("backup", inProgressBackup.id())
+              .addKeyValue("existing", existing.id())
+              .setMessage(
+                  "Backup is already completed for another checkpoint position or type, will not"
+                      + " reuse it")
+              .log();
+          backupSaved.completeExceptionally(
+              new BackupAlreadyExistsException(inProgressBackup.id(), BackupStatusCode.COMPLETED));
+          return;
+        }
         LOG.atDebug()
             .addKeyValue("backup", inProgressBackup.id())
             .setMessage("Backup is already completed, will not take a new one")
@@ -218,8 +232,7 @@ final class BackupServiceImpl {
         confirmIfReplicated(
             existing.id(),
             backupSaved,
-            () ->
-                existing.descriptor().ifPresent(d -> recordReusedConfirmation(d, confirmationInfo)),
+            () -> recordReusedConfirmation(existingDescriptor.get(), confirmationInfo),
             concurrencyControl);
       }
       case FAILED, IN_PROGRESS -> {
@@ -256,6 +269,19 @@ final class BackupServiceImpl {
       }
       default -> LOG.warn("Invalid case on BackupStatus {}", existingBackupStatus);
     }
+  }
+
+  /**
+   * Whether a completed backup with this attempt's ID was taken at the same checkpoint. A
+   * checkpoint ID can be reused at another position or with another type, for example after a
+   * restore, and confirming such a backup would blend its manifest into this checkpoint's
+   * confirmation.
+   */
+  private static boolean isSameCheckpoint(
+      final BackupDescriptor existing, final InProgressBackup inProgressBackup) {
+    final var expected = inProgressBackup.backupDescriptor();
+    return existing.checkpointPosition() == expected.checkpointPosition()
+        && existing.checkpointType() == expected.checkpointType();
   }
 
   /**
