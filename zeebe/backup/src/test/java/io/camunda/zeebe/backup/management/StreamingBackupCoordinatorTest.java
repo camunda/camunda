@@ -56,7 +56,6 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -751,8 +750,7 @@ final class StreamingBackupCoordinatorTest {
       handle.cancel();
 
       // then
-      assertThatThrownBy(() -> handle.result().join())
-          .hasCauseInstanceOf(CancellationException.class);
+      assertThat(handle.result()).isCancelled();
       assertThat(handle.workerExited()).isNotDone();
 
       // when
