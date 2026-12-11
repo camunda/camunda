@@ -98,6 +98,21 @@ final class SegmentedJournalResetStepsTest {
     return tests.stream();
   }
 
+  @TestFactory
+  Stream<DynamicTest> shouldRewindReadersWhenAnyStepOfResetFails() throws FlushException {
+    final var config = new Config(PreCreatedSegment.NONE, true);
+    final var steps = stepsOfSuccessfulReset(config);
+    final List<DynamicTest> tests = new ArrayList<>();
+    for (int failAt = 0; failAt < steps.size(); failAt++) {
+      final int step = failAt;
+      tests.add(
+          dynamicTest(
+              config + ", fail " + steps.get(step) + ", readers at every position",
+              () -> failWithReadersAtEveryPosition(config, step)));
+    }
+    return tests.stream();
+  }
+
   private Crashes crashAtEveryStep(final Config config) throws FlushException {
     final var root = newDirectory("crash-" + config.fileName());
     final var crashes = new ArrayList<NamedCrash>();
@@ -183,6 +198,46 @@ final class SegmentedJournalResetStepsTest {
       try (final var restarted = Restarted.open(root, journal.metaStore)) {
         assertThat(JournalEntry.readAll(restarted.journal())).containsExactlyElementsOf(expected);
       }
+    }
+  }
+
+  private void failWithReadersAtEveryPosition(final Config config, final int failAt)
+      throws FlushException {
+    // given - a reader at every position of the log, including right behind its last entry
+    final var root = newDirectory("fail-rewind-" + config.fileName() + "-" + failAt);
+    final var steps = new ResetSteps(failAt);
+    final var readers = new ArrayList<JournalReader>();
+    try (final var journal = ResetJournal.open(root, config, steps)) {
+      final var lastBefore = journal.journal.getLastIndex();
+      final var firstBefore = journal.journal.getFirstIndex();
+      for (long position = firstBefore; position <= lastBefore + 1; position++) {
+        final var reader = journal.journal.openReader();
+        reader.seek(position);
+        readers.add(reader);
+      }
+
+      // when - a step of the reset fails, and a new leader continues what is left of the log
+      assertThatThrownBy(() -> steps.during(journal::reset)).isNotNull();
+      final var lastAfter = journal.journal.getLastIndex();
+      final var appended = JournalEntry.of(journal.journal.append(ENTRY));
+
+      // then - no reader stays on a deleted segment: each continues at its own position, or at the
+      // first index after the log that is left, and reads the entry appended there
+      for (int i = 0; i < readers.size(); i++) {
+        final var reader = readers.get(i);
+        final var expectedIndex = Math.min(firstBefore + i, lastAfter + 1);
+        assertThat(reader.hasNext())
+            .describedAs(
+                "reader at %d after a failed reset that left %d", firstBefore + i, lastAfter)
+            .isTrue();
+        final var next = reader.next();
+        assertThat(next.index()).isEqualTo(expectedIndex);
+        if (expectedIndex == lastAfter + 1) {
+          assertThat(JournalEntry.of(next)).isEqualTo(appended);
+        }
+      }
+    } finally {
+      readers.forEach(JournalReader::close);
     }
   }
 
