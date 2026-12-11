@@ -424,8 +424,8 @@ public final class RestoreValidator
 
   /**
    * The partition count of the first backup partition 1 resolves to; every backup holds partition
-   * 1. A backup later in the range taken with another partition count, after a scale up, is
-   * rejected by {@link #verifyRequiredBackups}.
+   * 1. If a partition's last backup was taken with another partition count, after a scale up,
+   * {@link #verifyRequiredBackups} rejects it.
    */
   private int timeRangePartitionCount(
       final List<BackupMetadata> firstPartitionMetadata,
@@ -452,11 +452,13 @@ public final class RestoreValidator
 
   /**
    * Verifies every backup a resolved restore reads: each partition's backups are completed on that
-   * partition, and every partition's descriptor of a backup records the expected partition count. A
-   * partition restores from an earlier backup's snapshot and continues with the logs of the later
-   * ones, so a backup missing on one partition fails the restore as surely as a missing last one,
-   * but only after it wiped the partitions. Each backup is listed once for all partitions reading
-   * it, in ID order.
+   * partition, and the completed descriptors of each backup agree on its partition count, which the
+   * group must hold. A partition restores from an earlier backup's snapshot and continues with the
+   * logs of the later ones, so a backup missing on one partition fails the restore as surely as a
+   * missing last one, but only after it wiped the partitions. Only each partition's last backup has
+   * to record the expected partition count, as the restored partitions are those of the last
+   * backups: an earlier backup of a partition's chain may have been taken before a scale up, with
+   * fewer partitions. Each backup is listed once for all partitions reading it, in ID order.
    */
   private void verifyRequiredBackups(
       final RestorableBackups restorableBackups,
@@ -465,6 +467,10 @@ public final class RestoreValidator
     final var store =
         requireNonNull(backupStore, "Backup store must be configured to load backups");
     final var partitionsByBackup = new TreeMap<Long, SortedSet<Integer>>();
+    final var lastBackups =
+        restorableBackups.partitions().values().stream()
+            .map(restore -> restore.backupIds().last())
+            .collect(Collectors.toSet());
     restorableBackups
         .partitions()
         .forEach(
@@ -479,8 +485,10 @@ public final class RestoreValidator
     partitionsByBackup.forEach(
         (backupId, partitions) -> {
           final var statuses = awaitResult(store.list(lookupWildcard(backupId)), deadline);
-          verifyPartitionCountsAgree(
-              backupId, backupPartitionCount(backupId, statuses), expectedPartitionCount);
+          final int backupPartitionCount = backupPartitionCount(backupId, statuses);
+          if (lastBackups.contains(backupId)) {
+            verifyPartitionCountsAgree(backupId, backupPartitionCount, expectedPartitionCount);
+          }
           final var completedPartitions =
               statuses.stream()
                   .filter(status -> status.statusCode() == BackupStatusCode.COMPLETED)
