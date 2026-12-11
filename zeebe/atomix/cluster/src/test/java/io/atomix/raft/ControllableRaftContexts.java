@@ -284,6 +284,7 @@ public final class ControllableRaftContexts {
             partitionConfig,
             meterRegistries.computeIfAbsent(memberId, this::meterRegistryForMember));
     raft.setEntryValidator(new NoopEntryValidator());
+    raft.registerHandlers();
     return raft;
   }
 
