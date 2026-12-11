@@ -18,6 +18,7 @@ import io.camunda.zeebe.backup.api.BackupManager;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.common.BackupCompressor;
 import io.camunda.zeebe.backup.processing.CheckpointRecordsProcessor;
+import io.camunda.zeebe.backup.upload.SnapshotUploader;
 import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.broker.PartitionListener;
 import io.camunda.zeebe.broker.backup.upload.LogUploadService;
@@ -101,6 +102,8 @@ public class TestPartitionTransitionContext implements PartitionTransitionContex
   private UploadProgress uploadProgress = UploadProgress.empty();
   private UploadProgressDistributionService uploadProgressDistributionService;
   private LogUploadService logUploadService;
+  private SnapshotUploader snapshotUploader;
+  private PersistedSnapshotStore persistedSnapshotStore;
   private DynamicPartitionConfig partitionConfig;
   private ControllableStreamClock clock;
   private EngineSecurityConfig securityConfig;
@@ -434,6 +437,16 @@ public class TestPartitionTransitionContext implements PartitionTransitionContex
   }
 
   @Override
+  public SnapshotUploader getSnapshotUploader() {
+    return snapshotUploader;
+  }
+
+  @Override
+  public void setSnapshotUploader(final SnapshotUploader snapshotUploader) {
+    this.snapshotUploader = snapshotUploader;
+  }
+
+  @Override
   public MeterRegistry getPartitionStartupMeterRegistry() {
     return startupMeterRegistry;
   }
@@ -617,7 +630,11 @@ public class TestPartitionTransitionContext implements PartitionTransitionContex
 
   @Override
   public PersistedSnapshotStore getPersistedSnapshotStore() {
-    return null;
+    return persistedSnapshotStore;
+  }
+
+  public void setPersistedSnapshotStore(final PersistedSnapshotStore persistedSnapshotStore) {
+    this.persistedSnapshotStore = persistedSnapshotStore;
   }
 
   @Override
