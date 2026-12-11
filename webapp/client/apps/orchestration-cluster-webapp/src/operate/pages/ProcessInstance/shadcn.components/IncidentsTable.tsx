@@ -15,6 +15,7 @@ import {cn} from '#/shared/cn';
 import {SortableTable} from '#/operate/shared/SortableTable/shadcn.components/SortableTable';
 import {TruncatedText} from '#/operate/shared/TruncatedText/shadcn.components/TruncatedText';
 import {formatTimestamp} from '#/operate/shared/utils/formatTimestamp';
+import {STICKY_LAST_COLUMN_CLASS_NAME} from './stickyLastColumn';
 import type {ChildInstanceWithIncident, DecisionInstanceLookup, EnhancedIncident} from '../incidents.types';
 import {useIncidentsFilter} from '../useIncidentsFilter';
 import {useProcessInstanceElementSelection} from '../useProcessInstanceElementSelection';
@@ -257,7 +258,10 @@ const IncidentsTable: React.FC<Props> = ({
 	return (
 		<SortableTable
 			ariaLabel={t('operate.processInstance.incidents.list')}
-			className="[&_tbody_tr:has([data-selected-row])]:bg-[var(--neutral-background-medium)] [&_td:has([data-error-message])]:w-full [&_td:has([data-error-message])]:max-w-0 [&_td:has([data-error-message])]:min-w-64 [&_td:has([data-element-name])]:max-w-48 [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap [&_td:last-child]:shadow-[inset_1px_0_0_var(--border)] [&_td:last-child]:cursor-default [&_td:last-child_button]:cursor-pointer [&_td:last-child]:sticky [&_td:last-child]:right-0 [&_td:last-child]:z-[1] [&_td:last-child]:bg-[var(--neutral-background-subtle)] [&_tr:hover_td:last-child]:bg-[var(--neutral-background-medium)] [&_tr:has([data-selected-row])_td:last-child]:bg-[var(--neutral-background-medium)] [&_th:last-child]:shadow-[inset_1px_0_0_var(--border),inset_0_-1px_0_var(--border)]! [&_th:last-child]:sticky [&_th:last-child]:right-0 [&_th:last-child]:z-10 [&_th:last-child]:bg-[var(--neutral-background-medium)]"
+			className={cn(
+				'[&_tbody_tr:has([data-selected-row])]:bg-[var(--neutral-background-medium)] [&_td:has([data-error-message])]:w-full [&_td:has([data-error-message])]:max-w-0 [&_td:has([data-error-message])]:min-w-64 [&_td:has([data-element-name])]:max-w-48 [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap [&_td:last-child:not(:first-child)]:cursor-default [&_td:last-child:not(:first-child)_button]:cursor-pointer [&_tr:has([data-selected-row])_td:last-child:not(:first-child)]:bg-[var(--neutral-background-medium)]',
+				STICKY_LAST_COLUMN_CLASS_NAME,
+			)}
 			columns={columns}
 			rows={state === 'empty' ? [] : incidents}
 			rowKey={(incident) => incident.incidentKey}

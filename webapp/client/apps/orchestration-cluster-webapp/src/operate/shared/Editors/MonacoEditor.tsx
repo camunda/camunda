@@ -14,6 +14,7 @@ import {observer} from 'mobx-react-lite';
 import {useResolvedTheme} from '@camunda/design-system';
 import {useTranslation} from 'react-i18next';
 import {themeStore} from '#/shared/theme/theme';
+import {FONT_SIZE_PX, LINE_HEIGHT_PX} from './editorMetrics';
 import {applyDsTheme, defineDsTheme, getMonacoThemeName, type EditorTheme} from './dsMonacoTheme';
 
 type EditorHandle = {showMarkers: () => void; hideMarkers: () => void};
@@ -116,8 +117,8 @@ const MonacoEditor = observer(
 				}}
 				options={{
 					minimap: {enabled: false},
-					fontSize: 13,
-					lineHeight: 20,
+					fontSize: FONT_SIZE_PX,
+					lineHeight: LINE_HEIGHT_PX,
 					fontFamily: '"IBM Plex Mono", "Droid Sans Mono", monospace',
 					formatOnPaste: true,
 					formatOnType: true,

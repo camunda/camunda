@@ -14,10 +14,8 @@ import {isValidJSON} from '#/shared/json/isValidJSON';
 import {beautifyTruncatedJSON} from '#/operate/shared/Editors/beautifyTruncatedJSON';
 import {RichTextEditor} from './RichTextEditor';
 import {ReadOnlyEditor} from './ReadOnlyEditor';
-import {BORDER_OVERLAY, INVALID_OVERLAY} from './editorStyles';
-
-const SINGLE_LINE_EDITOR_HEIGHT_PX = 32;
-const MONACO_LINE_HEIGHT_PX = 20;
+import {LINE_HEIGHT_PX} from '../editorMetrics';
+import {BORDER_WIDTH_PX, INVALID_RING, VERTICAL_PADDING_PX} from './editorStyles';
 
 type Props = {
 	value: string;
@@ -65,10 +63,9 @@ const InlineJsonEditor = ({
 		}
 		return isTruncatedValue ? beautifyTruncatedJSON(value) : beautifyJSON(value);
 	}, [value, isReadOnly, isModified, isTruncatedValue]);
-	const height = Math.max(
-		SINGLE_LINE_EDITOR_HEIGHT_PX,
-		Math.min(Math.max(1, displayValue.split('\n').length), maxLines) * MONACO_LINE_HEIGHT_PX,
-	);
+	const height =
+		Math.min(Math.max(1, displayValue.split('\n').length), maxLines) * LINE_HEIGHT_PX + 2 * VERTICAL_PADDING_PX;
+	const innerHeight = height - 2 * BORDER_WIDTH_PX;
 
 	return (
 		<div
@@ -92,7 +89,7 @@ const InlineJsonEditor = ({
 					value={displayValue}
 					placeholder={placeholder ?? editorLabel}
 					label={label ?? t('operate.shared.editors.valueLabel')}
-					height={height}
+					height={innerHeight}
 					isInvalid={!!fieldError}
 					renderButton={renderButton}
 					onCopy={onCopy}
@@ -100,18 +97,18 @@ const InlineJsonEditor = ({
 			) : (
 				<div
 					className={cn(
-						'relative overflow-hidden rounded-lg bg-input-background',
-						BORDER_OVERLAY,
-						'focus-within:after:border-[var(--ring)] focus-within:after:ring-3 focus-within:after:ring-[var(--ring)]/20 dark:focus-within:after:ring-[var(--ring)]/40',
+						'overflow-hidden rounded-lg border border-input bg-input-background transition-colors',
 						'[&_.monaco-editor_textarea:focus]:shadow-none!',
-						!!fieldError && INVALID_OVERLAY,
+						fieldError
+							? INVALID_RING
+							: 'focus-within:border-[var(--ring)]! focus-within:ring-3 focus-within:ring-[var(--ring)]/20 dark:focus-within:ring-[var(--ring)]/40',
 					)}
 				>
 					<RichTextEditor
 						value={displayValue}
 						isInvalid={!!fieldError}
 						autoFocus={autoFocus}
-						height={`${height}px`}
+						height={`${innerHeight}px`}
 						onChange={(nextValue) => {
 							onChange?.(nextValue);
 							onValidate?.(isValidJSON(nextValue));
@@ -121,7 +118,7 @@ const InlineJsonEditor = ({
 							placeholder: placeholder ?? editorLabel,
 							formatOnType: false,
 							lineNumbers: 'off',
-							lineDecorationsWidth: 16,
+							lineDecorationsWidth: 10,
 							renderLineHighlight: 'none',
 							overviewRulerLanes: 0,
 							stickyScroll: {enabled: false},
@@ -130,7 +127,7 @@ const InlineJsonEditor = ({
 							scrollbar: {useShadows: false},
 							tabFocusMode: true,
 							fixedOverflowWidgets: true,
-							padding: {top: 4, bottom: 4},
+							padding: {top: VERTICAL_PADDING_PX - BORDER_WIDTH_PX, bottom: VERTICAL_PADDING_PX - BORDER_WIDTH_PX},
 						}}
 					/>
 				</div>

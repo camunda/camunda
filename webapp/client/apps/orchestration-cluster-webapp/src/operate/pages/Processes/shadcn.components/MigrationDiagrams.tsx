@@ -246,7 +246,6 @@ const MigrationDiagrams: React.FC<Props> = ({
 								heading: t('operate.processes.migration.selectTarget'),
 								description: t('operate.processes.ds.migration.selectTargetDescription'),
 							}}
-							messagePosition="center"
 						>
 							{targetXml.data?.xml && targetElements !== undefined && (
 								<Diagram

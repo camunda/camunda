@@ -172,7 +172,6 @@ const BatchOperations: React.FC<Props> = ({page, pageSize, sort}) => {
 						isFetching={isLoading}
 						emptyState={emptyState}
 						hideHeaderWhenEmpty={!isLoading && !query.isError}
-						borderless
 						data-testid="batch-operations-table"
 					/>
 				</div>
