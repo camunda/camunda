@@ -393,6 +393,23 @@ class SegmentedJournalReaderTest {
     assertThat(chunks).hasSize(chunksForFirstRecord);
   }
 
+  @Test
+  void shouldNotInvokeReadPacerDuringSeekToAsqn() {
+    // given
+    journal.append(10, recordDataWriter);
+    journal.append(20, recordDataWriter);
+    journal.append(30, recordDataWriter);
+    final List<Integer> chunks = new ArrayList<>();
+    reader.setReadPacer(3, chunks::add);
+
+    // when - seekToAsqn scans under the journal read lock and must not invoke a blocking pacer
+    final long index = reader.seekToAsqn(20);
+
+    // then
+    assertThat(index).isEqualTo(2);
+    assertThat(chunks).isEmpty();
+  }
+
   /** Overwrites the payload length in the metadata of the given record in the first segment. */
   private void overwritePayloadLength(final long index, final int length) throws IOException {
     final int entrySize = FrameUtil.getLength() + getSerializedSize(data);

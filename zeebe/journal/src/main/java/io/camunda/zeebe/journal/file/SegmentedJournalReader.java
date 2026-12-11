@@ -186,7 +186,7 @@ class SegmentedJournalReader implements JournalReader {
         // being at the second position if the first entry has a greater ASQN
         JournalRecord record = null;
         while (unsafeHasNext()) {
-          final var currentRecord = next();
+          final var currentRecord = unsafeNext();
           if (currentRecord.index() > indexUpperBound) {
             break;
           }
