@@ -19,10 +19,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.tomakehurst.wiremock.http.RequestMethod;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
+import io.camunda.client.api.search.response.UserTask;
 import io.camunda.client.protocol.rest.UserTaskResult;
 import io.camunda.client.util.ClientRestTest;
 import io.camunda.client.util.RestGatewayPaths;
 import java.time.OffsetDateTime;
+import java.util.Collections;
 import org.instancio.Instancio;
 import org.junit.jupiter.api.Test;
 
@@ -43,7 +45,8 @@ public class GetUserTaskTest extends ClientRestTest {
             .completionDate(OffsetDateTime.now().toString())
             .dueDate(OffsetDateTime.now().toString())
             .followUpDate(OffsetDateTime.now().toString())
-            .rootProcessInstanceKey("6"));
+            .rootProcessInstanceKey("6")
+            .variables(Collections.emptyList()));
 
     // when
     client.newUserTaskGetRequest(userTaskKey).send().join();
@@ -52,5 +55,20 @@ public class GetUserTaskTest extends ClientRestTest {
     final LoggedRequest request = gatewayService.getLastRequest();
     assertThat(request.getUrl()).isEqualTo(RestGatewayPaths.getUserTaskUrl(userTaskKey));
     assertThat(request.getMethod()).isEqualTo(RequestMethod.GET);
+  }
+
+  @Test
+  void shouldReturnNoVariablesForUserTask() {
+    // given
+    final long userTaskKey = 1L;
+    gatewayService.onUserTaskRequest(
+        userTaskKey, new UserTaskResult().userTaskKey("5").variables(Collections.emptyList()));
+
+    // when
+    final UserTask userTask = client.newUserTaskGetRequest(userTaskKey).send().join();
+
+    // then
+    assertThat(userTask.getUserTaskKey()).isEqualTo(5L);
+    assertThat(userTask.getVariables()).isEmpty();
   }
 }

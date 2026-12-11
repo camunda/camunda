@@ -477,6 +477,10 @@ public class RestGatewayPaths {
     return String.format(URL_USER_TASK, userTaskKey);
   }
 
+  public static String getUserTaskSearchUrl() {
+    return REST_API_PATH + "/user-tasks/search";
+  }
+
   public static String getUserTaskLookupUrl(final long userTaskKey) {
     return String.format(URL_USER_TASK_LOOKUP, userTaskKey);
   }

@@ -16,6 +16,7 @@
 package io.camunda.client.impl.fetch;
 
 import io.camunda.client.api.CamundaFuture;
+import io.camunda.client.api.JsonMapper;
 import io.camunda.client.api.fetch.UserTaskGetRequest;
 import io.camunda.client.api.search.response.UserTask;
 import io.camunda.client.impl.http.HttpCamundaFuture;
@@ -31,9 +32,12 @@ public class UserTaskGetRequestImpl implements UserTaskGetRequest {
   private final HttpClient httpClient;
   private final RequestConfig.Builder httpRequestConfig;
   private final long userTaskKey;
+  private final JsonMapper jsonMapper;
 
-  public UserTaskGetRequestImpl(final HttpClient httpClient, final long userTaskKey) {
+  public UserTaskGetRequestImpl(
+      final HttpClient httpClient, final JsonMapper jsonMapper, final long userTaskKey) {
     this.httpClient = httpClient;
+    this.jsonMapper = jsonMapper;
     httpRequestConfig = httpClient.newRequestConfig();
     this.userTaskKey = userTaskKey;
   }
@@ -51,7 +55,7 @@ public class UserTaskGetRequestImpl implements UserTaskGetRequest {
         String.format("/user-tasks/%d", userTaskKey),
         httpRequestConfig.build(),
         UserTaskResult.class,
-        UserTaskImpl::new,
+        item -> new UserTaskImpl(item, jsonMapper),
         result);
     return result;
   }

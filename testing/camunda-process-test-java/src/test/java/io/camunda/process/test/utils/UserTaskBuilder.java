@@ -17,7 +17,9 @@ package io.camunda.process.test.utils;
 
 import io.camunda.client.api.search.enums.UserTaskState;
 import io.camunda.client.api.search.response.UserTask;
+import io.camunda.client.api.search.response.Variable;
 import java.time.OffsetDateTime;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -176,6 +178,11 @@ public class UserTaskBuilder implements UserTask {
   @Override
   public Set<String> getTags() {
     return tags;
+  }
+
+  @Override
+  public List<Variable> getVariables() {
+    return Collections.emptyList();
   }
 
   @Override

@@ -15,15 +15,19 @@
  */
 package io.camunda.client.impl.search.response;
 
+import io.camunda.client.api.JsonMapper;
 import io.camunda.client.api.search.enums.UserTaskState;
 import io.camunda.client.api.search.response.UserTask;
+import io.camunda.client.api.search.response.Variable;
 import io.camunda.client.impl.util.EnumUtil;
 import io.camunda.client.impl.util.ParseUtil;
 import io.camunda.client.protocol.rest.UserTaskResult;
 import java.time.OffsetDateTime;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 public class UserTaskImpl implements UserTask {
 
@@ -53,8 +57,9 @@ public class UserTaskImpl implements UserTask {
   private final Integer priority;
   private final Boolean isSuspended;
   private final Set<String> tags;
+  private final List<Variable> variables;
 
-  public UserTaskImpl(final UserTaskResult item) {
+  public UserTaskImpl(final UserTaskResult item, final JsonMapper jsonMapper) {
     userTaskKey = ParseUtil.parseLongOrNull(item.getUserTaskKey());
     name = item.getName();
     state = EnumUtil.convert(item.getState(), UserTaskState.class);
@@ -81,6 +86,12 @@ public class UserTaskImpl implements UserTask {
     priority = item.getPriority();
     isSuspended = item.getIsSuspended();
     tags = item.getTags();
+    variables =
+        item.getVariables() == null
+            ? Collections.emptyList()
+            : item.getVariables().stream()
+                .<Variable>map(v -> new VariableImpl(v, jsonMapper))
+                .collect(Collectors.toList());
   }
 
   @Override
@@ -211,5 +222,10 @@ public class UserTaskImpl implements UserTask {
   @Override
   public Set<String> getTags() {
     return tags;
+  }
+
+  @Override
+  public List<Variable> getVariables() {
+    return variables;
   }
 }

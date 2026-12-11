@@ -24,14 +24,20 @@ import io.camunda.client.api.search.filter.UserTaskFilterBase;
 import io.camunda.client.api.search.filter.builder.BasicLongProperty;
 import io.camunda.client.api.search.filter.builder.StringProperty;
 import io.camunda.client.api.search.filter.builder.UserTaskStateProperty;
+import io.camunda.client.api.search.response.UserTask;
+import io.camunda.client.api.search.response.Variable;
 import io.camunda.client.protocol.rest.BasicStringFilterProperty;
 import io.camunda.client.protocol.rest.FormResult;
 import io.camunda.client.protocol.rest.IntegerFilterProperty;
+import io.camunda.client.protocol.rest.SearchQueryPageResponse;
 import io.camunda.client.protocol.rest.StringFilterProperty;
 import io.camunda.client.protocol.rest.UserTaskFilter;
+import io.camunda.client.protocol.rest.UserTaskResult;
 import io.camunda.client.protocol.rest.UserTaskSearchQuery;
+import io.camunda.client.protocol.rest.UserTaskSearchQueryResult;
 import io.camunda.client.protocol.rest.UserTaskStateEnum;
 import io.camunda.client.protocol.rest.UserTaskStateFilterProperty;
+import io.camunda.client.protocol.rest.VariableSearchResult;
 import io.camunda.client.protocol.rest.VariableValueFilterProperty;
 import io.camunda.client.util.ClientRestTest;
 import java.lang.reflect.Modifier;
@@ -40,6 +46,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
@@ -839,6 +847,136 @@ public final class SearchUserTaskTest extends ClientRestTest {
     assertThat(filter.get$Or()).hasSize(2);
     assertThat(filter.get$Or().get(0).getIsSuspended()).isTrue();
     assertThat(filter.get$Or().get(1).getIsSuspended()).isNull();
+  }
+
+  @Test
+  void shouldNotSendIncludeVariablesUnlessSet() {
+    // when
+    client.newUserTaskSearchRequest().send().join();
+
+    // then
+    assertThat(gatewayService.getLastRequest().getBodyAsString())
+        .doesNotContain("includeVariables");
+  }
+
+  @Test
+  void shouldSearchUserTaskIncludingVariablesFromList() {
+    // when
+    client.newUserTaskSearchRequest().includeVariables(Arrays.asList("a", "b")).send().join();
+
+    // then
+    final UserTaskSearchQuery request = gatewayService.getLastRequest(UserTaskSearchQuery.class);
+    assertThat(request.getIncludeVariables()).containsExactly("a", "b");
+  }
+
+  @Test
+  void shouldSearchUserTaskIncludingVariablesFromVarargs() {
+    // when
+    client.newUserTaskSearchRequest().includeVariables("a", "b").send().join();
+
+    // then
+    final UserTaskSearchQuery request = gatewayService.getLastRequest(UserTaskSearchQuery.class);
+    assertThat(request.getIncludeVariables()).containsExactly("a", "b");
+  }
+
+  @Test
+  void shouldSendEmptyIncludeVariablesWhenCalledWithoutNames() {
+    // when
+    client.newUserTaskSearchRequest().includeVariables().send().join();
+
+    // then
+    final UserTaskSearchQuery request = gatewayService.getLastRequest(UserTaskSearchQuery.class);
+    assertThat(request.getIncludeVariables()).isNotNull().isEmpty();
+    assertThat(gatewayService.getLastRequest().getBodyAsString())
+        .contains("\"includeVariables\":[]");
+  }
+
+  @Test
+  void shouldReplaceIncludedVariablesWhenCalledAgain() {
+    // when
+    client
+        .newUserTaskSearchRequest()
+        .includeVariables("a", "b")
+        .includeVariables("c")
+        .send()
+        .join();
+
+    // then
+    final UserTaskSearchQuery request = gatewayService.getLastRequest(UserTaskSearchQuery.class);
+    assertThat(request.getIncludeVariables()).containsExactly("c");
+  }
+
+  @Test
+  void shouldMapVariablesOfFoundUserTasks() {
+    // given
+    gatewayService.onSearchUserTasksRequest(
+        searchResult(
+            userTask("1")
+                .variables(
+                    Arrays.asList(
+                        new VariableSearchResult()
+                            .variableKey("10")
+                            .name("order")
+                            .value("{\"id\":7}")
+                            .isTruncated(false)
+                            .scopeKey("20")
+                            .processInstanceKey("30")
+                            .rootProcessInstanceKey("40")
+                            .tenantId("tenant"),
+                        new VariableSearchResult()
+                            .variableKey("11")
+                            .name("notes")
+                            .value("{\"text\":\"abc")
+                            .isTruncated(true)
+                            .scopeKey("21")
+                            .processInstanceKey("31")
+                            .tenantId("tenant")))));
+
+    // when
+    final List<UserTask> tasks =
+        client.newUserTaskSearchRequest().includeVariables("order", "notes").send().join().items();
+
+    // then
+    final List<Variable> variables = tasks.get(0).getVariables();
+    assertThat(variables).hasSize(2);
+    final Variable order = variables.get(0);
+    assertThat(order.getVariableKey()).isEqualTo(10L);
+    assertThat(order.getName()).isEqualTo("order");
+    assertThat(order.getValue()).isEqualTo("{\"id\":7}");
+    assertThat(order.isTruncated()).isFalse();
+    assertThat(order.getScopeKey()).isEqualTo(20L);
+    assertThat(order.getProcessInstanceKey()).isEqualTo(30L);
+    assertThat(order.getRootProcessInstanceKey()).isEqualTo(40L);
+    assertThat(order.getTenantId()).isEqualTo("tenant");
+    assertThat(order.getValueAsType(Map.class)).containsEntry("id", 7);
+    final Variable notes = variables.get(1);
+    assertThat(notes.isTruncated()).isTrue();
+    assertThat(notes.getVariableKey()).isEqualTo(11L);
+  }
+
+  @Test
+  void shouldMapEmptyVariablesToEmptyList() {
+    // given
+    gatewayService.onSearchUserTasksRequest(
+        searchResult(
+            userTask("1").variables(Collections.emptyList()), userTask("2").variables(null)));
+
+    // when
+    final List<UserTask> tasks = client.newUserTaskSearchRequest().send().join().items();
+
+    // then
+    assertThat(tasks).hasSize(2);
+    assertThat(tasks).allSatisfy(t -> assertThat(t.getVariables()).isEmpty());
+  }
+
+  private static UserTaskResult userTask(final String key) {
+    return new UserTaskResult().userTaskKey(key);
+  }
+
+  private static UserTaskSearchQueryResult searchResult(final UserTaskResult... items) {
+    return new UserTaskSearchQueryResult()
+        .items(Arrays.asList(items))
+        .page(new SearchQueryPageResponse().totalItems((long) items.length));
   }
 
   @Test

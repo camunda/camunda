@@ -17,6 +17,7 @@ package io.camunda.client.api.search.response;
 
 import io.camunda.client.api.response.BaseUserTask;
 import java.time.OffsetDateTime;
+import java.util.List;
 
 public interface UserTask extends BaseUserTask {
 
@@ -31,4 +32,17 @@ public interface UserTask extends BaseUserTask {
 
   /** Whether the task is suspended */
   Boolean isSuspended();
+
+  /**
+   * The variables of this user task named in {@link
+   * io.camunda.client.api.search.request.UserTaskSearchRequest#includeVariables(List)}, one per
+   * name the user task has, with the value visible to the user task (the innermost scope wins).
+   *
+   * <p>The values are previews: when {@link Variable#isTruncated()} is true, fetch the full value
+   * with the get variable command, using {@link Variable#getVariableKey()}.
+   *
+   * <p>Empty when no names were requested, or when the user task has none of them. It is always
+   * empty for a user task returned by the get user task command, as in the REST API.
+   */
+  List<Variable> getVariables();
 }
