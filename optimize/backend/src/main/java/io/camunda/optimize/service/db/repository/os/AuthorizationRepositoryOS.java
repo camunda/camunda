@@ -16,6 +16,8 @@ import static io.camunda.optimize.service.db.os.client.dsl.QueryDSL.stringTerms;
 import static io.camunda.optimize.service.db.os.client.dsl.QueryDSL.term;
 import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.OWNER_ID;
 import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.OWNER_TYPE;
+import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.PERMISSION_TYPES;
+import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.RESOURCE_ID;
 import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.RESOURCE_TYPE;
 
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
@@ -24,6 +26,8 @@ import io.camunda.optimize.service.db.repository.AuthorizationRepository;
 import io.camunda.optimize.service.util.configuration.condition.OpenSearchCondition;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
+import io.camunda.security.api.model.authz.PermissionType;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -73,6 +77,28 @@ public class AuthorizationRepositoryOS implements AuthorizationRepository {
   public List<AuthorizationDto> getByOwners(
       final AuthorizationResourceType resourceType,
       final Map<AuthorizationOwnerType, Set<String>> owners) {
+    return searchByOwners(resourceType, owners, matchAll());
+  }
+
+  @Override
+  public List<AuthorizationDto> getByOwnersAndResourceIds(
+      final AuthorizationResourceType resourceType,
+      final Map<AuthorizationOwnerType, Set<String>> owners,
+      final Collection<String> resourceIds,
+      final PermissionType permissionType) {
+    if (resourceIds.isEmpty()) {
+      return List.of();
+    }
+    return searchByOwners(
+        resourceType,
+        owners,
+        and(stringTerms(RESOURCE_ID, resourceIds), term(PERMISSION_TYPES, permissionType.name())));
+  }
+
+  private List<AuthorizationDto> searchByOwners(
+      final AuthorizationResourceType resourceType,
+      final Map<AuthorizationOwnerType, Set<String>> owners,
+      final Query filter) {
     final List<Query> ownerQueries =
         owners.entrySet().stream()
             .filter(owner -> !owner.getValue().isEmpty())
@@ -85,7 +111,22 @@ public class AuthorizationRepositoryOS implements AuthorizationRepository {
     if (ownerQueries.isEmpty()) {
       return List.of();
     }
-    return search(and(term(RESOURCE_TYPE, resourceType.name()), or(ownerQueries)));
+    return search(and(term(RESOURCE_TYPE, resourceType.name()), filter, or(ownerQueries)));
+  }
+
+  @Override
+  public List<AuthorizationDto> getByResourceIds(
+      final AuthorizationResourceType resourceType,
+      final Collection<String> resourceIds,
+      final PermissionType permissionType) {
+    if (resourceIds.isEmpty()) {
+      return List.of();
+    }
+    return search(
+        and(
+            term(RESOURCE_TYPE, resourceType.name()),
+            stringTerms(RESOURCE_ID, resourceIds),
+            term(PERMISSION_TYPES, permissionType.name())));
   }
 
   private List<AuthorizationDto> search(final Query query) {

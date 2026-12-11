@@ -17,6 +17,7 @@ import static io.camunda.optimize.service.db.schema.index.RoleIndex.JOIN_CHILD;
 import static io.camunda.optimize.service.db.schema.index.RoleIndex.JOIN_PARENT;
 import static io.camunda.optimize.service.db.schema.index.RoleIndex.MEMBER_ID;
 import static io.camunda.optimize.service.db.schema.index.RoleIndex.MEMBER_TYPE;
+import static io.camunda.optimize.service.db.schema.index.RoleIndex.ROLE_ID;
 
 import co.elastic.clients.elasticsearch._types.Refresh;
 import co.elastic.clients.elasticsearch._types.Time;
@@ -136,6 +137,15 @@ public class RoleRepositoryES implements RoleRepository {
   @Override
   public List<RoleMemberDto> getMembers(final String roleId) {
     return searchAll(membersOf(roleId), "members of role " + roleId).stream()
+        .map(RoleMemberDto::fromDocument)
+        .toList();
+  }
+
+  @Override
+  public List<RoleMemberDto> getMembersIfExists(final String roleId) {
+    final Query query =
+        Query.of(q -> q.hasParent(h -> h.parentType(JOIN_PARENT).query(term(ROLE_ID, roleId))));
+    return searchAll(query, "members of role " + roleId).stream()
         .map(RoleMemberDto::fromDocument)
         .toList();
   }

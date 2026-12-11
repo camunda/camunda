@@ -243,6 +243,14 @@ class CslAccessStoreInitializerTest {
             AuthorizationResourceType.COMPONENT,
             "optimize-admin",
             Set.of(PermissionType.ACCESS)));
+    authorizations.upsert(
+        new AuthorizationDto(
+            "2",
+            AuthorizationOwnerType.USER,
+            "demo",
+            AuthorizationResourceType.COMPONENT,
+            "optimize",
+            Set.of(PermissionType.ACCESS)));
 
     // when / then
     start();
@@ -374,6 +382,7 @@ class CslAccessStoreInitializerTest {
     // given a stored group without members holding optimize-admin, and no groups claim
     groups.upsert(new GroupDto("admins", "Admins", null));
     authorizations.upsert(adminGrantOnGroup("admins"));
+    authorizations.upsert(accessGrantOnGroup("admins"));
 
     // when / then nobody could administer Optimize
     assertThatThrownBy(this::start).isInstanceOf(OptimizeConfigurationException.class);
@@ -384,6 +393,7 @@ class CslAccessStoreInitializerTest {
     // given group members come from the token, so Optimize cannot see them
     properties.getAuthentication().getOidc().setGroupsClaim("groups");
     authorizations.upsert(adminGrantOnGroup("admins"));
+    authorizations.upsert(accessGrantOnGroup("admins"));
 
     // when / then
     start();
@@ -415,6 +425,7 @@ class CslAccessStoreInitializerTest {
     // given a member left behind by a deleted group, which access resolution never finds
     groups.addMember("admins", new GroupMemberDto(EntityType.USER, "demo"));
     authorizations.upsert(adminGrantOnGroup("admins"));
+    authorizations.upsert(accessGrantOnGroup("admins"));
 
     // when / then
     assertThatThrownBy(this::start).isInstanceOf(OptimizeConfigurationException.class);
@@ -458,6 +469,7 @@ class CslAccessStoreInitializerTest {
     groups.upsert(new GroupDto("admins", "Admins", null));
     groups.addMember("admins", new GroupMemberDto(EntityType.MAPPING_RULE, "finance"));
     authorizations.upsert(adminGrantOnGroup("admins"));
+    authorizations.upsert(accessGrantOnGroup("admins"));
 
     // when / then
     start();
@@ -629,11 +641,19 @@ class CslAccessStoreInitializerTest {
   }
 
   private static AuthorizationDto adminGrantOnGroup(final String groupId) {
+    return grantOnGroup(groupId, "optimize-admin");
+  }
+
+  private static AuthorizationDto accessGrantOnGroup(final String groupId) {
+    return grantOnGroup(groupId, "optimize");
+  }
+
+  private static AuthorizationDto grantOnGroup(final String groupId, final String component) {
     return CslAccessStoreInitializer.initializedAuthorization(
         AuthorizationOwnerType.GROUP,
         groupId,
         AuthorizationResourceType.COMPONENT,
-        "optimize-admin",
+        component,
         Set.of(PermissionType.ACCESS));
   }
 

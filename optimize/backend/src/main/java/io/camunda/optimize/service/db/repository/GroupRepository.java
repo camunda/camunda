@@ -36,6 +36,12 @@ public interface GroupRepository {
 
   List<GroupMemberDto> getMembers(String groupId);
 
+  /**
+   * The members of the group, or none when the group does not exist, so members left without their
+   * group are not returned. One search, where {@link #get} and {@link #getMembers} are two.
+   */
+  List<GroupMemberDto> getMembersIfExists(String groupId);
+
   /** Adds the member to the group; a no-op when it is already a member. */
   void addMember(String groupId, GroupMemberDto member);
 

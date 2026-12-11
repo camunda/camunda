@@ -14,6 +14,7 @@ import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.PermissionType;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -127,12 +128,69 @@ public class AuthorizationRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   @Test
+  void shouldReadOnlyTheOwnersGrantsOnTheGivenResourceIds() {
+    // given
+    final AuthorizationDto optimize = componentAccess(uniqueId(), "optimize");
+    final AuthorizationDto wildcard = componentAccess(uniqueId(), "*");
+    final AuthorizationDto admin = componentAccess(uniqueId(), "optimize-admin");
+    for (final AuthorizationDto authorization : Set.of(optimize, wildcard, admin)) {
+      authorizationRepository.upsert(authorization);
+    }
+
+    // when
+    final var grants =
+        authorizationRepository.getByOwnersAndResourceIds(
+            AuthorizationResourceType.COMPONENT,
+            Map.of(AuthorizationOwnerType.USER, Set.of("demo")),
+            List.of("optimize", "*"),
+            PermissionType.ACCESS);
+
+    // then
+    assertThat(grants).containsExactlyInAnyOrder(optimize, wildcard);
+  }
+
+  @Test
   void shouldReadNoGrantsWithoutOwners() {
     // given
     authorizationRepository.upsert(componentAccess(uniqueId(), "optimize"));
 
     // when / then
     assertThat(authorizationRepository.getByOwners(AuthorizationResourceType.COMPONENT, Map.of()))
+        .isEmpty();
+  }
+
+  @Test
+  void shouldReadOnlyTheGrantsOfTheGivenComponents() {
+    // given
+    final var access = componentAccess(uniqueId(), "optimize");
+    final var admin = componentAccess(uniqueId(), "optimize-admin");
+    final var everything = componentAccess(uniqueId(), "*");
+    final var other = componentAccess(uniqueId(), "operate");
+    final var notAComponent =
+        grant(AuthorizationOwnerType.USER, "demo", AuthorizationResourceType.ROLE);
+    List.of(access, admin, everything, other, notAComponent)
+        .forEach(authorizationRepository::upsert);
+
+    // when
+    final var grants =
+        authorizationRepository.getByResourceIds(
+            AuthorizationResourceType.COMPONENT,
+            List.of("optimize-admin", "*"),
+            PermissionType.ACCESS);
+
+    // then
+    assertThat(grants).containsExactlyInAnyOrder(admin, everything);
+  }
+
+  @Test
+  void shouldReadNoGrantsWithoutResourceIds() {
+    // given
+    authorizationRepository.upsert(componentAccess(uniqueId(), "optimize"));
+
+    // when / then
+    assertThat(
+            authorizationRepository.getByResourceIds(
+                AuthorizationResourceType.COMPONENT, List.of(), PermissionType.ACCESS))
         .isEmpty();
   }
 

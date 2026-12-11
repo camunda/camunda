@@ -59,6 +59,21 @@ public class GroupRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   @Test
+  void shouldReadMembersOnlyOfAnExistingGroup() {
+    // given one group with a member, and a member left without its group
+    final String existing = uniqueId("group");
+    final String missing = uniqueId("group");
+    final GroupMemberDto member = new GroupMemberDto(EntityType.USER, uniqueId("user"));
+    groupRepository.upsert(new GroupDto(existing, "Analysts", null));
+    groupRepository.addMember(existing, member);
+    groupRepository.addMember(missing, new GroupMemberDto(EntityType.USER, uniqueId("user")));
+
+    // when / then
+    assertThat(groupRepository.getMembersIfExists(existing)).containsExactly(member);
+    assertThat(groupRepository.getMembersIfExists(missing)).isEmpty();
+  }
+
+  @Test
   void shouldNotLetANewGroupInheritMembersLeftBehindByADeletedGroup() {
     // given a member left without its group, as an addMember racing a delete leaves it
     final String groupId = uniqueId("group");
