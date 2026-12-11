@@ -1,7 +1,7 @@
 namespace ?= __NAMESPACE__
 
 # renovate: datasource=helm depName=camunda-load-tests registryUrl=https://camunda.github.io/camunda-load-tests-helm/
-version ?= 0.2.0
+version ?= 0.2.1
 
 # Optional: additional Helm configuration for the load test release.
 # Use this to pass extra `--set`/`-f` flags when installing/upgrading the load tests.
