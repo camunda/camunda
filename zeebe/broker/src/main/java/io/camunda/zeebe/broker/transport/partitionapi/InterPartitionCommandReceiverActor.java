@@ -13,6 +13,7 @@ import io.atomix.utils.serializer.serializers.DefaultSerializers;
 import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.backup.api.CheckpointListener;
 import io.camunda.zeebe.backup.processing.state.CheckpointState;
+import io.camunda.zeebe.backup.upload.BackupFormatGate;
 import io.camunda.zeebe.broker.Loggers;
 import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageListener;
 import io.camunda.zeebe.broker.transport.backupapi.CheckpointSnapshotReserver;
@@ -48,10 +49,31 @@ public final class InterPartitionCommandReceiverActor extends Actor
       final SnapshotTrigger snapshotTrigger,
       final CheckpointState checkpointState,
       final List<String> receivingSubjects) {
+    this(
+        partitionId,
+        communicationService,
+        logStreamWriter,
+        snapshotStore,
+        snapshotTrigger,
+        checkpointState,
+        receivingSubjects,
+        BackupFormatGate.alwaysLegacy());
+  }
+
+  public InterPartitionCommandReceiverActor(
+      final PartitionId partitionId,
+      final ClusterCommunicationService communicationService,
+      final LogStreamWriter logStreamWriter,
+      final PersistedSnapshotStore snapshotStore,
+      final SnapshotTrigger snapshotTrigger,
+      final CheckpointState checkpointState,
+      final List<String> receivingSubjects,
+      final BackupFormatGate formatGate) {
     super("InterPartitionCommandReceiverActor", partitionId);
     this.communicationService = communicationService;
     final var snapshotReserver =
-        new CheckpointSnapshotReserver(snapshotStore, snapshotTrigger, checkpointState, actor);
+        new CheckpointSnapshotReserver(
+            snapshotStore, snapshotTrigger, checkpointState, actor, formatGate);
     receiver = new InterPartitionCommandReceiverImpl(logStreamWriter, snapshotReserver, actor);
     this.receivingSubjects = receivingSubjects;
   }
