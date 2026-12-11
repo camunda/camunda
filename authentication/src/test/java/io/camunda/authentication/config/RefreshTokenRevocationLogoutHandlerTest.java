@@ -97,6 +97,7 @@ class RefreshTokenRevocationLogoutHandlerTest {
   private static final String CLIENT_ID = "client-id";
   private static final String CLIENT_SECRET = "client-secret";
   private static final String REVOCATION_ENDPOINT = "https://idp.example.com/oauth2/revoke";
+  private static final String ISSUER = "https://idp.example.com/";
   private static final String REFRESH_TOKEN_VALUE = "the-refresh-token";
 
   private static final String HANDLER_LOGGER = RefreshTokenRevocationLogoutHandler.class.getName();
@@ -260,6 +261,153 @@ class RefreshTokenRevocationLogoutHandlerTest {
     assertThat(jwt.verify(new RSASSAVerifier(jwk.toRSAKey())))
         .as("assertion must verify against the configured key")
         .isTrue();
+  }
+
+  /**
+   * Keycloak accepts only its issuer and its token, introspection, PAR and CIBA endpoints as the
+   * audience of a client assertion, and answers any other value with 400 {@code invalid_client}.
+   * Auth0 documents the issuer as the only accepted value. Okta accepts only the endpoint that is
+   * invoked. The handler therefore sends the revocation endpoint first, which keeps Okta working,
+   * and the issuer once the provider rejects it.
+   */
+  @Test
+  void shouldRetryWithTheIssuerAsAudienceWhenTheProviderRejectsTheFirstAudience() throws Exception {
+    // given a private_key_jwt registration and a provider that, like Keycloak, rejects the
+    // revocation endpoint as the audience of the assertion
+    final var jwk = rsaJwk();
+    final var registration = registration(ClientAuthenticationMethod.PRIVATE_KEY_JWT).build();
+    givenAuthorizedSession(registration);
+    final var firstAssertion = new AtomicReference<String>();
+    final var secondAssertion = new AtomicReference<String>();
+    server
+        .expect(requestTo(REVOCATION_ENDPOINT))
+        .andExpect(formBody(fields -> firstAssertion.set(fields.get("client_assertion"))))
+        .andRespond(
+            withBadRequest()
+                .body("{\"error\":\"invalid_client\"}")
+                .contentType(MediaType.APPLICATION_JSON));
+    server
+        .expect(requestTo(REVOCATION_ENDPOINT))
+        .andExpect(formBody(fields -> secondAssertion.set(fields.get("client_assertion"))))
+        .andRespond(withSuccess());
+
+    // when the user logs out
+    handler(jwkResolver(jwk)).logout(request, response, authentication(registration));
+
+    // then the second request carried an assertion addressed to the issuer
+    server.verify();
+    assertThat(SignedJWT.parse(firstAssertion.get()).getJWTClaimsSet().getAudience())
+        .containsExactly(REVOCATION_ENDPOINT);
+    final var retry = SignedJWT.parse(secondAssertion.get());
+    assertThat(retry.getJWTClaimsSet().getAudience()).containsExactly(ISSUER);
+    assertThat(retry.verify(new RSASSAVerifier(jwk.toRSAKey()))).isTrue();
+  }
+
+  @Test
+  void shouldReportTheRejectionWhenTheRetryIsRejectedToo(final CapturedOutput output)
+      throws Exception {
+    // given a provider that rejects the assertion whatever its audience
+    setLogLevel(HANDLER_LOGGER, LogLevel.DEBUG);
+    final var registration = registration(ClientAuthenticationMethod.PRIVATE_KEY_JWT).build();
+    givenAuthorizedSession(registration);
+    for (int attempt = 0; attempt < 2; attempt++) {
+      server
+          .expect(requestTo(REVOCATION_ENDPOINT))
+          .andRespond(
+              withStatus(HttpStatus.UNAUTHORIZED)
+                  .body("{\"error\":\"invalid_client\"}")
+                  .contentType(MediaType.APPLICATION_JSON));
+    }
+
+    // when the user logs out
+    handler(jwkResolver(rsaJwk())).logout(request, response, authentication(registration));
+
+    // then exactly two requests were made and the final rejection is reported
+    server.verify();
+    assertThat(output.getAll())
+        .contains("did not confirm the refresh-token revocation")
+        .contains("status 401, error=invalid_client");
+  }
+
+  @Test
+  void shouldNotRetryWhenAClientSecretClientIsRejected() {
+    // given a client_secret_basic registration: its request carries no audience to correct
+    final var registration = registration(ClientAuthenticationMethod.CLIENT_SECRET_BASIC).build();
+    givenAuthorizedSession(registration);
+    server
+        .expect(requestTo(REVOCATION_ENDPOINT))
+        .andRespond(
+            withStatus(HttpStatus.UNAUTHORIZED)
+                .body("{\"error\":\"invalid_client\"}")
+                .contentType(MediaType.APPLICATION_JSON));
+
+    // when the user logs out
+    handler(null).logout(request, response, authentication(registration));
+
+    // then only one request was sent
+    server.verify();
+  }
+
+  @Test
+  void shouldNotRetryWhenTheRejectionIsNotAboutTheClient() throws Exception {
+    // given a private_key_jwt registration whose request is rejected for another reason
+    final var registration = registration(ClientAuthenticationMethod.PRIVATE_KEY_JWT).build();
+    givenAuthorizedSession(registration);
+    server
+        .expect(requestTo(REVOCATION_ENDPOINT))
+        .andRespond(
+            withBadRequest()
+                .body("{\"error\":\"unsupported_token_type\"}")
+                .contentType(MediaType.APPLICATION_JSON));
+
+    // when the user logs out
+    handler(jwkResolver(rsaJwk())).logout(request, response, authentication(registration));
+
+    // then only one request was sent
+    server.verify();
+  }
+
+  @Test
+  void shouldNotRetryWhenTheRegistrationHasNoIssuer() throws Exception {
+    // given a private_key_jwt registration with no issuer to retry with
+    final var registration =
+        registration(ClientAuthenticationMethod.PRIVATE_KEY_JWT).issuerUri(null).build();
+    givenAuthorizedSession(registration);
+    server
+        .expect(requestTo(REVOCATION_ENDPOINT))
+        .andRespond(
+            withBadRequest()
+                .body("{\"error\":\"invalid_client\"}")
+                .contentType(MediaType.APPLICATION_JSON));
+
+    // when the user logs out
+    handler(jwkResolver(rsaJwk())).logout(request, response, authentication(registration));
+
+    // then only one request was sent
+    server.verify();
+  }
+
+  @Test
+  void shouldNotRetryWhenTheIssuerIsTheRevocationEndpoint() throws Exception {
+    // given a registration whose issuer equals the endpoint of the first request, so a retry
+    // would repeat it
+    final var registration =
+        registration(ClientAuthenticationMethod.PRIVATE_KEY_JWT)
+            .issuerUri(REVOCATION_ENDPOINT)
+            .build();
+    givenAuthorizedSession(registration);
+    server
+        .expect(requestTo(REVOCATION_ENDPOINT))
+        .andRespond(
+            withBadRequest()
+                .body("{\"error\":\"invalid_client\"}")
+                .contentType(MediaType.APPLICATION_JSON));
+
+    // when the user logs out
+    handler(jwkResolver(rsaJwk())).logout(request, response, authentication(registration));
+
+    // then only one request was sent
+    server.verify();
   }
 
   @Test
@@ -943,6 +1091,7 @@ class RefreshTokenRevocationLogoutHandlerTest {
         .redirectUri("{baseUrl}/sso-callback")
         .authorizationUri("https://idp.example.com/oauth2/authorize")
         .tokenUri("https://idp.example.com/oauth2/token")
+        .issuerUri(ISSUER)
         .jwkSetUri("https://idp.example.com/oauth2/jwks")
         .userNameAttributeName("sub")
         .scope("openid")
