@@ -17,6 +17,7 @@ public class UserTaskProperties {
   private Expression assignee;
   private Expression candidateGroups;
   private Expression candidateUsers;
+  private Expression displayName;
   private Expression dueDate;
   private Expression externalFormReference;
   private Expression followUpDate;
@@ -48,6 +49,14 @@ public class UserTaskProperties {
 
   public void setCandidateUsers(final Expression candidateUsers) {
     this.candidateUsers = candidateUsers;
+  }
+
+  public Expression getDisplayName() {
+    return displayName;
+  }
+
+  public void setDisplayName(final Expression displayName) {
+    this.displayName = displayName;
   }
 
   public Expression getDueDate() {
@@ -118,6 +127,7 @@ public class UserTaskProperties {
     setAssignee(userTaskProperties.getAssignee());
     setCandidateGroups(userTaskProperties.getCandidateGroups());
     setCandidateUsers(userTaskProperties.getCandidateUsers());
+    setDisplayName(userTaskProperties.getDisplayName());
     setDueDate(userTaskProperties.getDueDate());
     setExternalFormReference(userTaskProperties.getExternalFormReference());
     setFollowUpDate(userTaskProperties.getFollowUpDate());
