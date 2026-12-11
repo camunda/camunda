@@ -20,6 +20,8 @@ import io.atomix.raft.storage.serializer.RaftEntrySBESerializer;
 import io.atomix.raft.storage.serializer.RaftEntrySerializer;
 import io.camunda.zeebe.journal.CorruptedJournalException;
 import java.util.NoSuchElementException;
+import java.util.function.IntConsumer;
+import org.jspecify.annotations.Nullable;
 
 /** Raft log reader that reads only committed entries. */
 public class RaftLogCommittedReader implements RaftLogReader {
@@ -171,6 +173,11 @@ public class RaftLogCommittedReader implements RaftLogReader {
   @Override
   public long bytesUntilEnd() {
     return reader.bytesUntilEnd();
+  }
+
+  @Override
+  public void setReadPacer(final int chunkSizeBytes, final @Nullable IntConsumer beforeChunkRead) {
+    reader.setReadPacer(chunkSizeBytes, beforeChunkRead);
   }
 
   @Override
