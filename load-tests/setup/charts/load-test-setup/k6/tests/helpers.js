@@ -20,18 +20,13 @@ const camundaEnv = () => ({
 // Mocks the k6 runtime modules, sets the Camunda environment, imports the module and registers the
 // `beforeEach` hook that resets the mocks. Call it once at the top level of a test file.
 export async function loadK6Module(path, { data } = {}) {
-  const http = {
-    request: mock.fn(),
-    asyncRequest: mock.fn(),
-    post: mock.fn(),
-    file: mock.fn(),
-  };
+  const http = { request: mock.fn(), post: mock.fn(), file: mock.fn() };
   const check = mock.fn();
   const sleep = mock.fn();
-  // The `k6/execution` state of the current VU and scenario; tests set the fields they need.
-  const execution = { scenario: {}, vu: {} };
   mock.module("k6/http", { exports: { default: http } });
   mock.module("k6", { exports: { check, sleep } });
+  // The `k6/execution` state of the current VU and scenario; tests set the fields they need.
+  const execution = { scenario: { iterationInTest: 0 }, vu: { idInTest: 1 } };
   mock.module("k6/execution", { exports: { default: execution } });
   if (data) {
     mock.module(new URL("../scripts/lib.data.js", import.meta.url).href, {
@@ -46,15 +41,11 @@ export async function loadK6Module(path, { data } = {}) {
   beforeEach(() => {
     globalThis.__ENV = camundaEnv();
     http.request.mock.resetCalls();
-    http.asyncRequest.mock.resetCalls();
     http.post.mock.resetCalls();
     http.file.mock.resetCalls();
     check.mock.resetCalls();
     sleep.mock.resetCalls();
     http.request.mock.mockImplementation(() => okResponse);
-    http.asyncRequest.mock.mockImplementation(async () => okResponse);
-    execution.scenario = { iterationInTest: 0, startTime: 0 };
-    execution.vu = { iterationInScenario: 0, idInTest: 1 };
     http.post.mock.mockImplementation(() => tokenResponse());
     http.file.mock.mockImplementation((content, name) => ({ content, name }));
     for (const method of ["log", "debug", "info", "error"]) {

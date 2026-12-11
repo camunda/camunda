@@ -37,26 +37,7 @@ export class Client {
    * @param {boolean} [params.multipart=false] - Send the payload as multipart/form-data.
    * @returns {import("k6/http").RefinedResponse} The k6 response.
    */
-  request(method, endpoint, payload, params) {
-    const [body, mergedParams] = this.#prepare(endpoint, payload, params);
-    return http.request(method, this.baseURL + endpoint, body, mergedParams);
-  }
-
-  /**
-   * Same as `request()`, but does not block the VU: returns a promise of the k6 response, so that a
-   * VU can keep several requests in flight with `await`.
-   */
-  requestAsync(method, endpoint, payload, params) {
-    const [body, mergedParams] = this.#prepare(endpoint, payload, params);
-    return http.asyncRequest(
-      method,
-      this.baseURL + endpoint,
-      body,
-      mergedParams,
-    );
-  }
-
-  #prepare(endpoint, payload, { multipart = false, ...params } = {}) {
+  request(method, endpoint, payload, { multipart = false, ...params } = {}) {
     this.#renewToken();
 
     const contentTypeHeader = multipart
@@ -80,7 +61,8 @@ export class Client {
       // the plain object that k6 encodes.
       body = multipart ? payload : JSON.stringify(payload);
     }
-    return [body, mergedParams];
+
+    return http.request(method, this.baseURL + endpoint, body, mergedParams);
   }
 
   // https://docs.camunda.io/docs/apis-tools/orchestration-cluster-api-rest/specifications/create-deployment/
@@ -139,10 +121,6 @@ export class Client {
   // answer, not the client's own timeout, ends the request.
   createProbe(probe, params) {
     return this.post("/v2/probes", probe, params);
-  }
-
-  createProbeAsync(probe, params) {
-    return this.requestAsync("POST", "/v2/probes", probe, params);
   }
 
   // https://github.com/camunda/camunda/blob/main/zeebe/gateway-protocol/src/main/proto/v2/probes.yaml (activateProbes)

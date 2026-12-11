@@ -542,7 +542,7 @@ k6:
     probes:
       enabled: false
       script: test.probes.js
-      # About 200 VUs: the burst users, the pollers, and the VUs of the steady rates.
+      # Up to about 150 VUs: the 100 idle pollers and the probes in flight during a burst.
       resources:
         requests:
           cpu: 500m
