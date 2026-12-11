@@ -15,6 +15,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -58,7 +59,15 @@ import io.camunda.zeebe.journal.JournalRecord;
 import io.camunda.zeebe.protocol.ZbColumnFamilies;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import io.camunda.zeebe.scheduler.ActorScheduler;
+import io.camunda.zeebe.scheduler.future.ActorFuture;
+import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
+import io.camunda.zeebe.snapshots.PersistedSnapshot;
+import io.camunda.zeebe.snapshots.PersistedSnapshotListener;
+import io.camunda.zeebe.snapshots.PersistedSnapshotStore;
+import io.camunda.zeebe.snapshots.SnapshotMetadata;
+import io.camunda.zeebe.snapshots.SnapshotReservation;
+import io.camunda.zeebe.snapshots.impl.FileBasedSnapshotId;
 import io.micrometer.core.instrument.Meter;
 import io.micrometer.core.instrument.MockClock;
 import io.micrometer.core.instrument.Timer;
@@ -72,6 +81,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.InstantSource;
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.OptionalLong;
@@ -80,6 +90,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.stream.LongStream;
 import org.agrona.DirectBuffer;
@@ -136,9 +147,7 @@ final class LogUploadPartitionTransitionStepTest {
 
   @AfterEach
   void tearDown() throws Exception {
-    if (context.getLogUploadService() != null) {
-      context.getLogUploadService().closeAsync().join(5, TimeUnit.SECONDS);
-    }
+    step.prepareTransition(context, Long.MAX_VALUE, Role.INACTIVE).join(5, TimeUnit.SECONDS);
     compressor.close();
     scheduler.stop().get(10, TimeUnit.SECONDS);
   }
@@ -376,6 +385,152 @@ final class LogUploadPartitionTransitionStepTest {
     assertThat(duration.count()).isOne();
     assertThat(duration.totalTime(TimeUnit.MILLISECONDS)).isEqualTo(5.0);
     layered.metrics().close();
+  }
+
+  @Test
+  void shouldInstallAndRemoveSnapshotUploaderListenerAcrossLeaderLifecycle() {
+    // given
+    final var snapshotStore = registeringSnapshotStore();
+    context.setBackupStore(layeringBackupStore(mock(ObjectStore.class)));
+    context.setPersistedSnapshotStore(snapshotStore);
+    context.getBrokerCfg().getData().getBackup().setLogUploadInterval(Duration.ofSeconds(1));
+
+    // when - transition to LEADER
+    step.transitionTo(context, 1L, Role.LEADER).join();
+    final var installedUploader = context.getSnapshotUploader();
+
+    // then - the uploader listens for new snapshots and was offered the latest one
+    assertThat(installedUploader).isNotNull();
+    verify(snapshotStore).addSnapshotListener(installedUploader);
+    verify(snapshotStore).getLatestSnapshot();
+
+    // when - step down to FOLLOWER
+    step.onNewRaftRole(context, Role.FOLLOWER);
+    step.prepareTransition(context, 2L, Role.FOLLOWER).join();
+
+    // then
+    assertThat(context.getSnapshotUploader()).isNull();
+    verify(snapshotStore).removeSnapshotListener(installedUploader);
+  }
+
+  @Test
+  void shouldMeterSnapshotUploadsInsideStoreLayerAndKeepSharedStoreOpenOnStepDown() {
+    // given
+    final var backupStore = layeringBackupStore(mock(ObjectStore.class));
+    context.setBackupStore(
+        new PartitionScopedBackupStore(backupStore, new PartitionBackupCoordinator()));
+    context.setPersistedSnapshotStore(registeringSnapshotStore());
+    context.getBrokerCfg().getData().getBackup().setLogUploadInterval(Duration.ofSeconds(1));
+    givenUploadsListTheObjectStore();
+
+    // when - transition to LEADER
+    step.transitionTo(context, 1L, Role.LEADER).join();
+
+    // then - the snapshot upload store is only opened by the first snapshot upload
+    assertThat(snapshotUploaderMeters()).isEmpty();
+    verify(backupStore, never()).objectStore(any());
+
+    // when - a snapshot is persisted
+    final var reservation = mock(SnapshotReservation.class);
+    when(reservation.release()).thenReturn(CompletableActorFuture.completed(null));
+    context.getSnapshotUploader().onNewSnapshot(archivableSnapshot("100-1-50-200-0", reservation));
+
+    // then - the snapshot uploader gets its own meters placed inside the store's layer hook, so
+    // snapshot I/O is metered inside the store's concurrency limit, never around it
+    verify(reservation, timeout(5_000)).release();
+    assertThat(snapshotUploaderMeters()).isNotEmpty();
+    verify(backupStore, never()).objectStore();
+
+    // when - step down to FOLLOWER
+    step.onNewRaftRole(context, Role.FOLLOWER);
+    step.prepareTransition(context, 2L, Role.FOLLOWER).join();
+
+    // then - only the uploader's meters are removed; the shared store stays open
+    assertThat(snapshotUploaderMeters()).isEmpty();
+    verify(backupStore, never()).closeAsync();
+  }
+
+  @Test
+  void shouldNotFailLeaderTransitionWhenSnapshotObjectStoreIsUnavailable() {
+    // given - opening the object store fails, e.g. while the backup volume is unavailable
+    final var backupStore = mock(BackupStore.class);
+    when(backupStore.objectStore(any()))
+        .thenThrow(new UncheckedIOException(new IOException("backup volume is read-only")));
+    final var snapshotStore = registeringSnapshotStore();
+    context.setBackupStore(backupStore);
+    context.setPersistedSnapshotStore(snapshotStore);
+    context.getBrokerCfg().getData().getBackup().setLogUploadInterval(Duration.ofSeconds(10));
+
+    // when
+    step.transitionTo(context, 1L, Role.LEADER).join();
+
+    // then - both uploaders are installed without opening the store
+    assertThat(context.getLogUploadService()).isNotNull();
+    assertThat(context.getSnapshotUploader()).isNotNull();
+    verify(snapshotStore).addSnapshotListener(context.getSnapshotUploader());
+    verify(backupStore, never()).objectStore(any());
+  }
+
+  @Test
+  void shouldCloseStartedUploadersBeforeFailingWhenSnapshotListenerRegistrationFails() {
+    assertClosesUploadersBeforeFailing(
+        () ->
+            CompletableActorFuture.completedExceptionally(
+                new IllegalStateException("snapshot store closed")),
+        "snapshot store closed");
+  }
+
+  @Test
+  void shouldCloseStartedUploadersBeforeFailingWhenSnapshotListenerRegistrationThrows() {
+    assertClosesUploadersBeforeFailing(
+        () -> {
+          throw new IllegalStateException("snapshot store rejected listener");
+        },
+        "snapshot store rejected listener");
+  }
+
+  /**
+   * Fails the snapshot listener registration as {@code registration} does, after it handed the
+   * uploader a snapshot whose reservation is still pending, and asserts that the installation rolls
+   * back and only fails once the snapshot uploader closed.
+   */
+  private void assertClosesUploadersBeforeFailing(
+      final Supplier<ActorFuture<Boolean>> registration, final String expectedMessage) {
+    // given
+    final var pendingReservation = new CompletableActorFuture<SnapshotReservation>();
+    final var snapshot = mock(PersistedSnapshot.class);
+    when(snapshot.reserve()).thenReturn(pendingReservation);
+    final var snapshotStore = mock(PersistedSnapshotStore.class);
+    when(snapshotStore.addSnapshotListener(any()))
+        .thenAnswer(
+            call -> {
+              call.<PersistedSnapshotListener>getArgument(0).onNewSnapshot(snapshot);
+              return registration.get();
+            });
+    context.setBackupStore(layeringBackupStore(mock(ObjectStore.class)));
+    context.getBrokerCfg().getData().getBackup().setLogUploadInterval(Duration.ofSeconds(10));
+    context.setPersistedSnapshotStore(snapshotStore);
+
+    // when
+    final var installed = step.transitionTo(context, 1L, Role.LEADER);
+
+    // then - the uploaders are removed from the context, but the installation waits for the
+    // snapshot uploader to release what it reserved
+    verify(snapshotStore, timeout(5_000)).addSnapshotListener(any());
+    await("failed installation rolled back")
+        .untilAsserted(
+            () -> {
+              assertThat(context.getLogUploadService()).isNull();
+              assertThat(context.getSnapshotUploader()).isNull();
+            });
+    assertThat(installed.isDone()).isFalse();
+
+    // when
+    pendingReservation.completeExceptionally(new IllegalStateException("snapshot deleted"));
+
+    // then
+    assertThatThrownBy(installed::join).hasMessageContaining(expectedMessage);
+    verify(snapshotStore, never()).getLatestSnapshot();
   }
 
   @Test
@@ -665,6 +820,44 @@ final class LogUploadPartitionTransitionStepTest {
 
     // then - its retained checkpoint can supersede the gap
     assertThat(initialStart.get()).isEqualTo(new InitialUploadStart(50L, 52L));
+  }
+
+  private static PersistedSnapshotStore registeringSnapshotStore() {
+    final var snapshotStore = mock(PersistedSnapshotStore.class);
+    when(snapshotStore.addSnapshotListener(any()))
+        .thenReturn(CompletableActorFuture.completed(true));
+    when(snapshotStore.getLatestSnapshot()).thenReturn(Optional.empty());
+    return snapshotStore;
+  }
+
+  /** A snapshot without files whose reservation is granted immediately. */
+  private static PersistedSnapshot archivableSnapshot(
+      final String snapshotId, final SnapshotReservation reservation) {
+    final var snapshot = mock(PersistedSnapshot.class);
+    when(snapshot.snapshotId()).thenReturn(FileBasedSnapshotId.ofFileName(snapshotId).getOrThrow());
+    when(snapshot.getId()).thenReturn(snapshotId);
+    when(snapshot.getMetadata()).thenReturn(mock(SnapshotMetadata.class));
+    when(snapshot.files()).thenReturn(Map.of());
+    when(snapshot.reserve()).thenReturn(CompletableActorFuture.completed(reservation));
+    return snapshot;
+  }
+
+  private static BackupStore layeringBackupStore(final ObjectStore rawObjectStore) {
+    final var backupStore = mock(BackupStore.class);
+    when(backupStore.objectStore()).thenReturn(rawObjectStore);
+    when(backupStore.objectStore(any()))
+        .thenAnswer(call -> call.<ObjectStoreLayer>getArgument(0).wrap(rawObjectStore));
+    return backupStore;
+  }
+
+  private List<Meter> snapshotUploaderMeters() {
+    return context
+        .getPartitionTransitionMeterRegistry()
+        .find("zeebe.backup.object.store.inflight")
+        .tags(LogUploadPartitionTransitionStep.SNAPSHOT_METRIC_TAGS)
+        .meters()
+        .stream()
+        .toList();
   }
 
   private List<Meter> logUploaderMeters() {
