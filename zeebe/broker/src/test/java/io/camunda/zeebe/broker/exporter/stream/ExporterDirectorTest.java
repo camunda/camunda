@@ -1268,6 +1268,42 @@ public final class ExporterDirectorTest {
   }
 
   @Test
+  public void shouldReplayToTheRestartedExporterAnExporterThatAcknowledgedNothing() {
+    // given
+    exporters.getFirst().shouldAutoUpdatePosition(false);
+    exporters.get(1).shouldAutoUpdatePosition(true);
+    rule.startExporterDirector(exporterDescriptors);
+    final long eventPosition1 = writeEvent();
+    final long eventPosition2 = writeEvent();
+    waitUntil(() -> exporters.getFirst().getExportedRecords().size() == 2);
+    waitUntil(() -> rule.getExportersState().getPosition(EXPORTER_ID_2) == eventPosition2);
+    final var restarted = new ControlledTestExporter().shouldAutoUpdatePosition(false);
+    final var descriptor =
+        spy(new ExporterDescriptor(EXPORTER_ID_1, ControlledTestExporter.class, Map.of("x", 2)));
+    doAnswer(c -> restarted).when(descriptor).newInstance();
+
+    // when
+    rule.getDirector().restartExporter(EXPORTER_ID_1, descriptor).join();
+    final long eventPosition3 = writeEvent();
+
+    // then
+    Awaitility.await("the restarted exporter gets every record again")
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(
+            () ->
+                assertThat(restarted.getExportedRecords())
+                    .extracting(Record::getPosition)
+                    .containsExactly(eventPosition1, eventPosition2, eventPosition3));
+    Awaitility.await("the other exporter keeps exporting")
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(
+            () ->
+                assertThat(exporters.get(1).getExportedRecords())
+                    .extracting(Record::getPosition)
+                    .containsExactly(eventPosition1, eventPosition2, eventPosition3));
+  }
+
+  @Test
   public void shouldRejectReplayRequestWhenRequestedPositionDoesNotExist() throws Exception {
     // given - write and export 2 events
     rule.startExporterDirector(exporterDescriptors);

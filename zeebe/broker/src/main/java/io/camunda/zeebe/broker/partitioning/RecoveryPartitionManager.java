@@ -815,6 +815,13 @@ public final class RecoveryPartitionManager
   }
 
   @Override
+  public ActorFuture<Void> restartExporter(
+      final String exporterId, final Map<String, Object> args) {
+    return CompletableActorFuture.completedExceptionally(
+        new IllegalStateException("Cannot perform restartExporter on a recovering partition"));
+  }
+
+  @Override
   public ActorFuture<Void> deleteHistory() {
     return CompletableActorFuture.completedExceptionally(
         new IllegalStateException("Cannot perform deleteHistory on a recovering partition"));

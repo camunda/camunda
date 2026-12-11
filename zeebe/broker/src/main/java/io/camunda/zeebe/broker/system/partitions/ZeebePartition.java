@@ -791,6 +791,31 @@ public final class ZeebePartition extends Actor
     return future;
   }
 
+  /**
+   * Restarts the given exporter with its current descriptor in the exporter repository, keeping its
+   * position.
+   *
+   * @return a future completed once the current exporter is closed; the new one is started in a
+   *     later job, and retried if it can't be
+   */
+  public ActorFuture<Void> restartExporter(final String exporterId) {
+    final var future = new CompletableActorFuture<Void>();
+    actor
+        .call(
+            () -> {
+              partitionConfigurationManager.restartExporter(exporterId).onComplete(future);
+              return null;
+            })
+        .onComplete(
+            (ignored, error) -> {
+              // e.g. the partition closed before it could restart the exporter
+              if (error != null) {
+                future.completeExceptionally(error);
+              }
+            });
+    return future;
+  }
+
   public ActorFuture<Void> setExportingState(final ExportingState exportingState) {
     final var future = new CompletableActorFuture<Void>();
     actor.run(

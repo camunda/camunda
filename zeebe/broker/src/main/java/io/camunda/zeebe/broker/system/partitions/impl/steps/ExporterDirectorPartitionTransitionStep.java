@@ -226,6 +226,15 @@ public final class ExporterDirectorPartitionTransitionStep implements PartitionT
             .enableExporter(exporter.getId(), exporterEntry.getValue(), exporter);
       }
     }
+
+    // An exporter's arguments might have been replaced, in which case the descriptor is a new one
+    for (final var exporter : startedExporters.keySet()) {
+      context.getExportedDescriptors().stream()
+          .filter(current -> current.getId().equals(exporter.getId()) && current != exporter)
+          .findFirst()
+          .ifPresent(
+              current -> context.getExporterDirector().restartExporter(current.getId(), current));
+    }
   }
 
   private static Map<ExporterDescriptor, ExporterInitializationInfo> getEnabledExporterDescriptors(

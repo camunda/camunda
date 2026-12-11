@@ -10,6 +10,7 @@ package io.camunda.zeebe.broker.system.partitions;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -18,6 +19,7 @@ import io.camunda.zeebe.broker.exporter.repo.ExporterDescriptor;
 import io.camunda.zeebe.broker.exporter.repo.ExporterRepository;
 import io.camunda.zeebe.broker.exporter.stream.ExporterDirector;
 import io.camunda.zeebe.broker.exporter.stream.ExporterDirector.ExporterInitializationInfo;
+import io.camunda.zeebe.broker.exporter.util.ControlledTestExporter;
 import io.camunda.zeebe.broker.exporter.util.TestExporterFactory;
 import io.camunda.zeebe.dynamic.config.state.DynamicPartitionConfig;
 import io.camunda.zeebe.dynamic.config.state.ExporterState;
@@ -556,6 +558,65 @@ final class PartitionConfigurationManagerTest {
           .failsWithin(Duration.ofMillis(100))
           .withThrowableOfType(ExecutionException.class)
           .withMessageContaining("Expected exporting state to be a valid value");
+    }
+  }
+
+  @Nested
+  final class ExporterRestart {
+    private final String exporterId = "exporterA";
+    private ExporterRepository exporterRepository;
+
+    @BeforeEach
+    void setup() {
+      exporterRepository =
+          new ExporterRepository(
+              List.of(new ExporterDescriptor(exporterId, ControlledTestExporter.class, Map.of())),
+              new ExternalJarRepository());
+      partitionTransitionContext = new TestPartitionTransitionContext();
+      partitionTransitionContext.setExporterRepository(exporterRepository);
+      partitionConfigurationManager =
+          new PartitionConfigurationManager(
+              LOGGER,
+              partitionTransitionContext,
+              partitionTransitionContext.getExportedDescriptors(),
+              testConcurrencyControl);
+    }
+
+    @Test
+    void shouldRestartExporterWithItsReplacedDescriptor() throws Exception {
+      // given
+      final var replaced = exporterRepository.replaceArguments(exporterId, Map.of("key", "new"));
+      final ExporterDirector mockExporterDirector = mock(ExporterDirector.class);
+      when(mockExporterDirector.restartExporter(any(), any()))
+          .thenReturn(testConcurrencyControl.createCompletedFuture());
+      partitionTransitionContext.setExporterDirector(mockExporterDirector);
+
+      // when
+      partitionConfigurationManager.restartExporter(exporterId).join();
+
+      // then
+      verify(mockExporterDirector).restartExporter(eq(exporterId), same(replaced));
+    }
+
+    @Test
+    void shouldSucceedWhenExporterDirectorIsNotAvailable() {
+      // when
+      final var result = partitionConfigurationManager.restartExporter(exporterId);
+
+      // then
+      assertThat(result).succeedsWithin(Duration.ofMillis(100));
+    }
+
+    @Test
+    void shouldFailWhenExporterDescriptorIsNotAvailable() {
+      // when
+      final var result = partitionConfigurationManager.restartExporter("invalid-id");
+
+      // then
+      assertThat(result)
+          .failsWithin(Duration.ofMillis(100))
+          .withThrowableThat()
+          .withMessageContaining("Exporter configuration of 'invalid-id' not found");
     }
   }
 }
