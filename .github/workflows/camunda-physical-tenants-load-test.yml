@@ -231,7 +231,9 @@ jobs:
       target-version: ${{ inputs.target-version }}
       orchestration-tag: ${{ inputs.orchestration-tag }}
       reuse-tag: ${{ inputs.reuse-tag }}
-      ttl: ${{ inputs.ttl }}
+      # A dispatch through the API (gh workflow run) sends every input as a string, and a typed input of the
+      # called workflow rejects a string. Round trip through JSON to get the number or boolean back.
+      ttl: ${{ fromJSON(format('{0}', inputs.ttl)) }}
       # The scenario of the daily stress test, which is validated every day. More scenarios (e.g.
       # realistic) need a measured capacity of their own first.
       scenario: max
@@ -243,11 +245,11 @@ jobs:
       # CUSTOMIZATION: 10 tenants with 3 partitions each need about 9.4Gi per broker for RocksDB.
       # Keep the same memory in reference runs, and let explicit --set flags override topology and memory.
       platform-helm-values: >-
-        --set orchestration.clusterSize=${{ inputs.broker-count }}
+        --set-string orchestration.clusterSize=${{ inputs.broker-count }}
         --set orchestration.resources.requests.memory=${{ inputs.broker-memory }}
         --set orchestration.resources.limits.memory=${{ inputs.broker-memory }}
         ${{ inputs.platform-helm-values }}
-      stable-vms: ${{ inputs.stable-vms }}
+      stable-vms: ${{ fromJSON(format('{0}', inputs.stable-vms)) }}
       # Optimize is not part of the measurement and would add load of its own.
       enable-optimize: false
       enable-chaos: false
