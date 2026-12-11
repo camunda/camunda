@@ -213,12 +213,18 @@ public class JobZeebeRecordProcessorElasticSearch {
       // format date fields properly
       final Map<String, Object> jsonMap =
           objectMapper.readValue(objectMapper.writeValueAsString(updateFields), HashMap.class);
-      return new UpdateRequest()
-          .index(taskTemplate.getFullQualifiedName())
-          .id(entity.getId())
-          .upsert(objectMapper.writeValueAsString(entity), XContentType.JSON)
-          .doc(jsonMap)
-          .retryOnConflict(UPDATE_RETRY_COUNT);
+      final UpdateRequest request =
+          new UpdateRequest()
+              .index(taskTemplate.getFullQualifiedName())
+              .id(entity.getId())
+              .doc(jsonMap)
+              .retryOnConflict(UPDATE_RETRY_COUNT);
+      // other records must not re-create a task removed by the process definition deletion or the
+      // archiver; a migration moves the task to a live definition, so it may restore it
+      if (intent == Intent.CREATED || intent == Intent.MIGRATED) {
+        request.upsert(objectMapper.writeValueAsString(entity), XContentType.JSON);
+      }
+      return request;
 
     } catch (final IOException e) {
       throw new PersistenceException(

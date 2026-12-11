@@ -25,6 +25,7 @@ import io.camunda.tasklist.exceptions.NotFoundException;
 import io.camunda.tasklist.exceptions.PersistenceException;
 import io.camunda.tasklist.exceptions.TasklistRuntimeException;
 import io.camunda.tasklist.schema.indices.IndexDescriptor;
+import io.camunda.tasklist.schema.templates.TaskTemplate;
 import io.camunda.tasklist.schema.templates.TemplateDescriptor;
 import io.camunda.tasklist.tenant.TenantAwareElasticsearchClient;
 import java.io.IOException;
@@ -67,6 +68,7 @@ import org.elasticsearch.index.query.QueryBuilders;
 import org.elasticsearch.index.reindex.BulkByScrollResponse;
 import org.elasticsearch.index.reindex.DeleteByQueryRequest;
 import org.elasticsearch.index.reindex.ReindexRequest;
+import org.elasticsearch.rest.RestStatus;
 import org.elasticsearch.search.SearchHit;
 import org.elasticsearch.search.SearchHits;
 import org.elasticsearch.search.aggregations.Aggregations;
@@ -362,7 +364,10 @@ public abstract class ElasticsearchUtil {
         final BulkResponse bulkItemResponses = esClient.bulk(bulkRequest, RequestOptions.DEFAULT);
         final BulkItemResponse[] items = bulkItemResponses.getItems();
         for (final BulkItemResponse responseItem : items) {
-          if (responseItem.isFailed()) {
+          if (responseItem.isFailed() && isMissingRuntimeTask(responseItem)) {
+            LOGGER.info(
+                "Skipped update of task [{}]: it was already removed", responseItem.getId());
+          } else if (responseItem.isFailed()) {
             LOGGER.error(
                 String.format(
                     "%s failed for type [%s] and id [%s]: %s",
@@ -383,6 +388,12 @@ public abstract class ElasticsearchUtil {
             "Error when processing bulk request against Elasticsearch: " + ex.getMessage(), ex);
       }
     }
+  }
+
+  private static boolean isMissingRuntimeTask(final BulkItemResponse responseItem) {
+    return TaskTemplate.isRuntimeIndex(responseItem.getIndex())
+        && responseItem.getFailure().getStatus() == RestStatus.NOT_FOUND
+        && responseItem.getFailureMessage().contains("document_missing_exception");
   }
 
   public static void executeUpdate(

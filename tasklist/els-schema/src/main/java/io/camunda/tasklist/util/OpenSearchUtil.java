@@ -17,6 +17,7 @@ import io.camunda.tasklist.exceptions.NotFoundException;
 import io.camunda.tasklist.exceptions.PersistenceException;
 import io.camunda.tasklist.exceptions.TasklistRuntimeException;
 import io.camunda.tasklist.schema.indices.IndexDescriptor;
+import io.camunda.tasklist.schema.templates.TaskTemplate;
 import io.camunda.tasklist.schema.templates.TemplateDescriptor;
 import io.camunda.tasklist.tenant.TenantAwareOpenSearchClient;
 import java.io.IOException;
@@ -215,7 +216,9 @@ public abstract class OpenSearchUtil {
         final BulkResponse bulkItemResponses = osClient.bulk(bulkRequest);
         final List<BulkResponseItem> items = bulkItemResponses.items();
         for (final BulkResponseItem responseItem : items) {
-          if (responseItem.error() != null) {
+          if (responseItem.error() != null && isMissingRuntimeTask(responseItem)) {
+            LOGGER.info("Skipped update of task [{}]: it was already removed", responseItem.id());
+          } else if (responseItem.error() != null) {
             LOGGER.error(
                 String.format(
                     "%s failed for type [%s] and id [%s]: %s",
@@ -236,6 +239,12 @@ public abstract class OpenSearchUtil {
             "Error when processing bulk request against OpenSearch: " + ex.getMessage(), ex);
       }
     }
+  }
+
+  private static boolean isMissingRuntimeTask(final BulkResponseItem responseItem) {
+    return TaskTemplate.isRuntimeIndex(responseItem.index())
+        && responseItem.status() == 404
+        && "document_missing_exception".equals(responseItem.error().type());
   }
 
   public static void refreshIndicesFor(final OpenSearchClient osClient, final String indexPattern) {

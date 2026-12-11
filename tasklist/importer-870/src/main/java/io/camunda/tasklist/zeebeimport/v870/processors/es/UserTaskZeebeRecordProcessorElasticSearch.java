@@ -18,6 +18,7 @@ import io.camunda.tasklist.schema.templates.TaskTemplate;
 import io.camunda.tasklist.schema.templates.TaskVariableTemplate;
 import io.camunda.tasklist.zeebeimport.v870.processors.common.UserTaskRecordToTaskEntityMapper;
 import io.camunda.tasklist.zeebeimport.v870.processors.common.UserTaskRecordToVariableEntityMapper;
+import io.camunda.tasklist.zeebeimport.v870.record.Intent;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.value.UserTaskRecordValue;
 import java.io.IOException;
@@ -83,12 +84,18 @@ public class UserTaskZeebeRecordProcessorElasticSearch {
       final Map<String, Object> jsonMap =
           objectMapper.readValue(objectMapper.writeValueAsString(updateFields), HashMap.class);
 
-      return new UpdateRequest()
-          .index(taskTemplate.getFullQualifiedName())
-          .id(entity.getId())
-          .upsert(objectMapper.writeValueAsString(entity), XContentType.JSON)
-          .doc(jsonMap)
-          .retryOnConflict(UPDATE_RETRY_COUNT);
+      final UpdateRequest request =
+          new UpdateRequest()
+              .index(taskTemplate.getFullQualifiedName())
+              .id(entity.getId())
+              .doc(jsonMap)
+              .retryOnConflict(UPDATE_RETRY_COUNT);
+      // other records must not re-create a task removed by the process definition deletion or the
+      // archiver; a migration moves the task to a live definition, so it may restore it
+      if (record.getIntent() == Intent.CREATED || record.getIntent() == Intent.MIGRATED) {
+        request.upsert(objectMapper.writeValueAsString(entity), XContentType.JSON);
+      }
+      return request;
 
     } catch (final IOException e) {
       throw new PersistenceException(
