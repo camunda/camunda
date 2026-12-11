@@ -9,6 +9,7 @@ package io.camunda.zeebe.engine.state;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.zeebe.clusterbehavior.ClusterBehavior;
 import io.camunda.zeebe.engine.EngineConfiguration;
 import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.model.bpmn.Bpmn;
@@ -25,6 +26,7 @@ import io.camunda.zeebe.protocol.record.value.JobRecordValue;
 import io.camunda.zeebe.protocol.record.value.UserTaskRecordValue;
 import io.camunda.zeebe.stream.impl.StreamProcessorMode;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
+import io.camunda.zeebe.util.SemanticVersion;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -382,7 +384,16 @@ public final class ReplayStateTest {
                       .withElementType(BpmnElementType.PROCESS)
                       .skip(1) // await until the second process instance is completed
                       .getFirst();
-                }));
+                }),
+        testCase("committed cluster behavior")
+            .withExecution(
+                engine ->
+                    engine
+                        .clusterBehavior()
+                        .withClusterBehavior(
+                            ClusterBehavior.ofOrdinals(
+                                new SemanticVersion(8, 12, 0, null, null), 0, 1, 2, 3, 200))
+                        .commit()));
   }
 
   @Before
