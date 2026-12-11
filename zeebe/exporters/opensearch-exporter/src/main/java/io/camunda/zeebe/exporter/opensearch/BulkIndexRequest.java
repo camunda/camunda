@@ -22,6 +22,7 @@ import io.camunda.zeebe.protocol.record.value.JobRecordValue;
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceRecordValue;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalRelated;
 import io.camunda.zeebe.protocol.record.value.UserTaskRecordValue;
+import io.camunda.zeebe.protocol.record.value.management.CheckpointRecordValue;
 import io.camunda.zeebe.util.SemanticVersion;
 import io.camunda.zeebe.util.VersionUtil;
 import java.io.IOException;
@@ -56,6 +57,7 @@ final class BulkIndexRequest {
           .addMixIn(ClusterVariableRecordValue.class, ClusterVariableMixin.class)
           .addMixIn(StorageOrdinalRelated.class, StorageOrdinalMixin.class)
           .addMixIn(ProcessInstanceRecordValue.class, ProcessInstanceMixin.class)
+          .addMixIn(CheckpointRecordValue.class, CheckpointMixin.class)
           .enable(Feature.ALLOW_SINGLE_QUOTES);
 
   // The property of the ES record template to store the sequence of the record.
@@ -82,6 +84,8 @@ final class BulkIndexRequest {
   private static final String STORAGE_ORDINAL_PROPERTY = "storageOrdinal";
   private static final String RESUME_FROM_JOB_KEY_PROPERTY = "resumeFromJobKey";
   private static final String RESUME_FROM_USER_TASK_KEY_PROPERTY = "resumeFromUserTaskKey";
+  private static final String CONTIGUOUS_WITH_BACKUP_POSITION_PROPERTY =
+      "contiguousWithBackupPosition";
   private final List<IndexOperation> operations = new ArrayList<>();
   private BulkIndexAction lastIndexedMetadata;
   private int memoryUsageBytes = 0;
@@ -255,4 +259,7 @@ final class BulkIndexRequest {
     RESUME_FROM_USER_TASK_KEY_PROPERTY
   })
   private static final class ProcessInstanceMixin {}
+
+  @JsonIgnoreProperties({CONTIGUOUS_WITH_BACKUP_POSITION_PROPERTY})
+  private static final class CheckpointMixin {}
 }
