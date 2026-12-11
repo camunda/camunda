@@ -119,7 +119,7 @@
     <version.opentelemetry>1.68.0</version.opentelemetry>
     <version.opentelemetry-semconv>1.45.0</version.opentelemetry-semconv>
     <version.opensearch.client>2.17.0</version.opensearch.client>
-    <version.opensearch-java>3.7.0</version.opensearch-java>
+    <version.opensearch-java>3.10.0</version.opensearch-java>
     <!-- renovate: datasource=docker depName=opensearchproject/opensearch -->
     <version.opensearch.container>2.19.8</version.opensearch.container>
     <version.opensearch.testcontainers>4.1.1</version.opensearch.testcontainers>

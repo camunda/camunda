@@ -33,7 +33,7 @@ public final class SearchTermsAggregatorTransformer
         AggregationBuilders.terms()
             .field(value.field())
             .size(value.size())
-            .minDocCount(value.minDocCount());
+            .minDocCount(value.minDocCount() == null ? null : value.minDocCount().longValue());
     Optional.ofNullable(value.sorting())
         .ifPresent(sorting -> termsAggregation.order(toOrder(sorting)));
 
