@@ -194,6 +194,14 @@ public interface RaftServer {
    */
   void removeRoleChangeListener(RaftRoleChangeListener listener);
 
+  /**
+   * Adds a listener that is called, on the Raft thread, when this member is fenced: its own
+   * incarnation is on the fence list of a committed configuration of the system partition, or a
+   * member rejected a request of it as fenced, or the leader sent it the fenced notice. The member
+   * is inactive then.
+   */
+  void addFencedListener(Runnable listener);
+
   /** Adds a failure listener */
   void addFailureListener(FailureListener listener);
 

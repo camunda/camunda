@@ -28,6 +28,7 @@ import io.atomix.raft.LeadershipTransferCoordinatorCheck;
 import io.atomix.raft.LeadershipTransferWriteBarrier;
 import io.atomix.raft.RaftApplicationEntryCommittedPositionListener;
 import io.atomix.raft.RaftCommitListener;
+import io.atomix.raft.RaftError;
 import io.atomix.raft.RaftException.CommitFailedException;
 import io.atomix.raft.RaftRoleChangeListener;
 import io.atomix.raft.RaftServer.Role;
@@ -44,14 +45,18 @@ import io.atomix.raft.metrics.RaftServiceMetrics;
 import io.atomix.raft.metrics.RebalanceMetrics;
 import io.atomix.raft.partition.RaftElectionConfig;
 import io.atomix.raft.partition.RaftPartitionConfig;
+import io.atomix.raft.protocol.AbstractRaftRequest;
 import io.atomix.raft.protocol.AbstractRaftResponse;
+import io.atomix.raft.protocol.AppendRequest;
 import io.atomix.raft.protocol.AppendResponse;
+import io.atomix.raft.protocol.ConfigureRequest;
 import io.atomix.raft.protocol.ConfigureResponse;
 import io.atomix.raft.protocol.ForceConfigureResponse;
 import io.atomix.raft.protocol.InstallResponse;
 import io.atomix.raft.protocol.JoinResponse;
 import io.atomix.raft.protocol.LeadershipTransferInitiateResponse;
 import io.atomix.raft.protocol.LeaveResponse;
+import io.atomix.raft.protocol.PollRequest;
 import io.atomix.raft.protocol.PollResponse;
 import io.atomix.raft.protocol.ProtocolVersionHandler;
 import io.atomix.raft.protocol.RaftRequest;
@@ -62,6 +67,8 @@ import io.atomix.raft.protocol.RaftServerProtocol;
 import io.atomix.raft.protocol.ReconfigureResponse;
 import io.atomix.raft.protocol.TimeoutNowResponse;
 import io.atomix.raft.protocol.TransferResponse;
+import io.atomix.raft.protocol.VersionedAppendRequest;
+import io.atomix.raft.protocol.VoteRequest;
 import io.atomix.raft.protocol.VoteResponse;
 import io.atomix.raft.roles.ActiveRole;
 import io.atomix.raft.roles.CandidateRole;
@@ -84,6 +91,7 @@ import io.camunda.zeebe.journal.SegmentInfo;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import io.camunda.zeebe.snapshots.ReceivableSnapshotStore;
 import io.camunda.zeebe.util.CheckedRunnable;
+import io.camunda.zeebe.util.Either;
 import io.camunda.zeebe.util.exception.UnrecoverableException;
 import io.camunda.zeebe.util.health.FailureListener;
 import io.camunda.zeebe.util.health.HealthMonitorable;
@@ -137,6 +145,8 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
       new CopyOnWriteArraySet<>();
   private final Set<SnapshotReplicationListener> snapshotReplicationListeners =
       new CopyOnWriteArraySet<>();
+  private final Set<Runnable> fencedListeners = new CopyOnWriteArraySet<>();
+  private boolean fenced;
   private final Set<FailureListener> failureListeners = new CopyOnWriteArraySet<>();
   private final RaftRoleMetrics raftRoleMetrics;
   private final RebalanceMetrics rebalanceMetrics;
@@ -358,8 +368,10 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
   private void registerHandlers(final RaftServerProtocol protocol) {
     protocol.registerConfigureHandler(
         request ->
-            handleRequestOnContext(
-                request, () -> role.onConfigure(request), ConfigureResponse::builder));
+            request.committed()
+                ? handleFencedNotice(request)
+                : handleRequestOnContext(
+                    request, () -> role.onConfigure(request), ConfigureResponse::builder));
     protocol.registerInstallHandler(
         request ->
             handleRequestOnContext(
@@ -412,6 +424,109 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
             handleRequestOnContext(request, () -> role.onVote(request), VoteResponse::builder));
   }
 
+  private Either<RaftError, Void> acceptRequest(final RaftRequest request) {
+    final var rejection = rejectionOfFencedSender(request);
+    return rejection != null ? Either.left(rejection) : role.shouldAcceptRequest(request);
+  }
+
+  /**
+   * A member of the system partition rejects a poll, a vote, an append and a configure request of a
+   * sender that is on its fence list, before a role handles it, so that it does not update its term
+   * for it. The sender is only the member with this id and this incarnation: another incarnation of
+   * the same member is not rejected. The error is {@code FENCED} if the entry is committed in the
+   * view of this member, else {@code ILLEGAL_MEMBER_STATE}, which the sender ignores.
+   */
+  private RaftError rejectionOfFencedSender(final RaftRequest request) {
+    if (!isSystemPartition()
+        || !(request instanceof final AbstractRaftRequest sent)
+        || !(request instanceof PollRequest
+            || request instanceof VoteRequest
+            || request instanceof AppendRequest
+            || request instanceof VersionedAppendRequest
+            || request instanceof ConfigureRequest)) {
+      return null;
+    }
+    final var sender = request.from();
+    if (sender == null || !cluster.isFenced(sender, sent.incarnation())) {
+      return null;
+    }
+    final var type =
+        cluster.isConfigurationCommitted()
+            ? RaftError.Type.FENCED
+            : RaftError.Type.ILLEGAL_MEMBER_STATE;
+    return new RaftError(
+        type,
+        "Expected a request of a member that is not fenced, but %s with incarnation %d is on the fence list"
+            .formatted(sender, sent.incarnation()));
+  }
+
+  /**
+   * The fenced notice is the committed configuration of the leader, sent to a member that it
+   * fences. It is never applied as a configuration. A member that is on its fence list with its own
+   * current incarnation becomes inactive and calls the fenced listeners; any other member ignores
+   * it.
+   */
+  private CompletableFuture<ConfigureResponse> handleFencedNotice(final ConfigureRequest request) {
+    final var future = new CompletableFuture<ConfigureResponse>();
+    threadContext.execute(
+        () -> {
+          if (isSystemPartition()
+              && request.fenced().stream()
+                  .anyMatch(
+                      entry ->
+                          entry.memberId().equals(cluster.getLocalMember().memberId())
+                              && entry.incarnation() == getLocalIncarnation())) {
+            onFenced(
+                "the leader %s sent the committed configuration that fences it"
+                    .formatted(request.leader()));
+          }
+          final var response = ConfigureResponse.builder().withStatus(Status.OK).build();
+          future.complete(stamped(response));
+        });
+    return future;
+  }
+
+  /**
+   * Makes this server inactive for good and calls the fenced listeners, once. It is called for the
+   * system partition only, when this server's own incarnation is on the fence list of a committed
+   * configuration, or a member answered a request of this server with {@code FENCED}. Must be
+   * called on the Raft thread.
+   */
+  public void onFenced(final String reason) {
+    checkThread();
+    if (fenced) {
+      return;
+    }
+    fenced = true;
+    LOGGER.warn("This member is fenced, becoming inactive: {}", reason);
+    try {
+      transition(Role.INACTIVE);
+    } catch (final Exception e) {
+      LOGGER.error("Failed to become inactive after it was fenced", e);
+    }
+    for (final var listener : fencedListeners) {
+      try {
+        listener.run();
+      } catch (final Exception e) {
+        LOGGER.error("A fenced listener failed", e);
+      }
+    }
+  }
+
+  /** Adds a listener that is called, on the Raft thread, when this member is fenced. */
+  public void addFencedListener(final Runnable listener) {
+    fencedListeners.add(listener);
+  }
+
+  /** Removes a fenced listener. */
+  public void removeFencedListener(final Runnable listener) {
+    fencedListeners.remove(listener);
+  }
+
+  public boolean isFenced() {
+    return fenced;
+  }
+
   private <T extends Builder<T, R>, R extends RaftResponse>
       CompletableFuture<R> handleRequestOnContext(
           final RaftRequest request,
@@ -421,7 +536,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     final CompletableFuture<R> future = new CompletableFuture<>();
     threadContext.execute(
         () ->
-            role.shouldAcceptRequest(request)
+            acceptRequest(request)
                 .ifRightOrLeft(
                     ignore ->
                         function
@@ -474,11 +589,34 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     if (error != null || response == null) {
       return error;
     }
+    if (isSystemPartition()) {
+      if (response.status() == Status.ERROR
+          && response.error() != null
+          && response.error().type() == RaftError.Type.FENCED) {
+        // the member rejected a request of this server, which carried its own incarnation
+        onFenced(
+            "%s rejected its request as fenced: %s".formatted(from, response.error().message()));
+        return new FencedException(from, response.incarnation());
+      }
+      if (cluster.isFenced(from, response.incarnation())) {
+        // a response of a fenced member counts as no response, and its term is ignored
+        return new FencedException(from, response.incarnation());
+      }
+    }
     final var expected = cluster.getExpectedIncarnation(from);
     if (expected.isPresent() && expected.getAsLong() != response.incarnation()) {
       return new UnexpectedIncarnationException(from, expected.getAsLong(), response.incarnation());
     }
     return null;
+  }
+
+  /** The member is on the fence list, or fenced this server, so its answer is not an answer. */
+  public static final class FencedException extends RuntimeException {
+    FencedException(final MemberId member, final long incarnation) {
+      super(
+          "Expected a response of a member that is not fenced, but %s with incarnation %d is fenced"
+              .formatted(member, incarnation));
+    }
   }
 
   /** The member answered as another life of the member than the one that the configuration has. */
@@ -789,6 +927,12 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     checkNotNull(role);
 
     if (this.role.role() == role) {
+      return;
+    }
+
+    // A fenced member stays inactive: a configuration cannot make it a member again, as it starts
+    // again without data, as a new incarnation.
+    if (fenced && role != Role.INACTIVE) {
       return;
     }
 
