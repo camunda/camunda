@@ -87,9 +87,7 @@ public final class CallActivityProcessor
   @Override
   public Either<Failure, ?> onActivate(
       final ExecutableCallActivity element, final BpmnElementContext context) {
-    return variableMappingBehavior
-        .applyInputMappings(context, element)
-        .flatMap(ok -> validateProcessDepth(context));
+    return variableMappingBehavior.applyInputMappings(context, element);
   }
 
   @Override
@@ -97,7 +95,42 @@ public final class CallActivityProcessor
       final ExecutableCallActivity element, final BpmnElementContext context) {
     return evaluateProcessId(context, element)
         .flatMap(
-            processId ->
+            processId -> {
+              final var calledProcessId = BufferUtil.bufferAsString(processId);
+              if (isStubbed(context, calledProcessId)) {
+                return activateWithStubJob(element, context, calledProcessId);
+              }
+              return activateWithChildInstance(element, context, processId);
+            });
+  }
+
+  private boolean isStubbed(final BpmnElementContext context, final String calledProcessId) {
+    return stateBehavior
+        .getStubbedCallActivityProcessIds(context.getRootProcessInstanceKey())
+        .contains(calledProcessId);
+  }
+
+  private Either<Failure, Void> activateWithStubJob(
+      final ExecutableCallActivity element,
+      final BpmnElementContext context,
+      final String calledProcessId) {
+    return eventSubscriptionBehavior
+        .subscribeToEvents(element, context)
+        .thenDo(
+            ok -> {
+              final var activated =
+                  stateTransitionBehavior.transitionToActivated(context, element.getEventType());
+              jobBehavior.createNewCallActivityStubJob(activated, element, calledProcessId);
+            });
+  }
+
+  private Either<Failure, Void> activateWithChildInstance(
+      final ExecutableCallActivity element,
+      final BpmnElementContext context,
+      final DirectBuffer processId) {
+    return validateProcessDepth(context)
+        .flatMap(
+            ok ->
                 getCalledProcess(
                     processId, element.getBindingType(), element.getVersionTag(), context))
         .flatMap(this::rejectIfCannotCreateNewInstances)
@@ -145,7 +178,8 @@ public final class CallActivityProcessor
                     storageOrdinal,
                     process);
               }
-            });
+            })
+        .map(calledProcess -> null);
   }
 
   @Override
@@ -177,10 +211,7 @@ public final class CallActivityProcessor
   public TransitionOutcome onTerminate(
       final ExecutableCallActivity element, final BpmnElementContext context) {
 
-    if (element.hasExecutionListeners()) {
-      jobBehavior.cancelJob(context);
-    }
-
+    jobBehavior.cancelJob(context);
     eventSubscriptionBehavior.unsubscribeFromEvents(context);
     incidentBehavior.resolveIncidents(context);
     stateTransitionBehavior.terminateChildProcessInstance(this, element, context);
