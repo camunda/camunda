@@ -941,6 +941,72 @@ final class RestoreValidatorUploadedLogTailTest {
   }
 
   @Test
+  void shouldRestoreToAMarkerBetweenBackupsOfPartition1ThatOnlyTheUploadedLogOfPartition2Holds()
+      throws IOException {
+    // given - partition 1 took backup 3 after the marker, partition 2 only uploaded its log past
+    // the marker after backup 1
+    final var markerTime = BACKUP_TIME.plusSeconds(120);
+    final var laterBackupTime = BACKUP_TIME.plusSeconds(300);
+    stubPartition(
+        1,
+        new BackupMetadata(
+            BackupMetadata.VERSION,
+            1,
+            laterBackupTime,
+            List.of(
+                backupEntry(),
+                marker(MARKER_ID, MARKER_POSITION, markerTime, OptionalInt.of(2)),
+                new CheckpointEntry(
+                    LATER_BACKUP_ID,
+                    LATER_BACKUP_POSITION,
+                    laterBackupTime,
+                    CheckpointType.SCHEDULED_BACKUP,
+                    OptionalLong.of(1))),
+            List.of(new RangeEntry(BACKUP_ID, LATER_BACKUP_ID)),
+            Optional.of(CLUSTER_ID),
+            Optional.of(TENANT_ID)),
+        streamingBackup(2));
+    stubBackup(
+        1,
+        LATER_BACKUP_ID,
+        new BackupDescriptorImpl(
+            Optional.empty(),
+            OptionalLong.of(1),
+            LATER_BACKUP_POSITION,
+            2,
+            "8.11.0",
+            laterBackupTime,
+            CheckpointType.SCHEDULED_BACKUP,
+            Optional.of(HISTORY_ID),
+            Optional.of(CLUSTER_ID),
+            Optional.of(TENANT_ID)));
+    stubPartition(
+        2, metadata(2, 2, Optional.of(CLUSTER_ID), BACKUP_TIME, markerTime), streamingBackup(2));
+    uploadLog(2, HISTORY_ID, MARKER_POSITION + 10);
+    final var validator = new RestoreValidator(2, backupStore, null);
+
+    // when - to is the marker's time
+    final var result =
+        validator.validate(timeRangeRequest(BACKUP_TIME.toString(), markerTime.toString()));
+
+    // then - backup 1 is restorable from the backups alone, but the marker is closer to `to`
+    assertThat(result.isRight())
+        .describedAs(
+            "validation succeeds, but failed with %s", result.isLeft() ? result.getLeft() : null)
+        .isTrue();
+    assertThat(result.get().partitions())
+        .containsExactlyInAnyOrderEntriesOf(
+            Map.of(
+                1,
+                new PartitionRestore(
+                    new TreeSet<>(List.of(BACKUP_ID, LATER_BACKUP_ID)),
+                    OptionalLong.of(MARKER_POSITION)),
+                2,
+                new PartitionRestore(
+                    new TreeSet<>(List.of(BACKUP_ID)), OptionalLong.of(MARKER_POSITION))));
+  }
+
+  @Test
   void shouldRestoreTheBackupTakenAtToAndPastTheExportedPositionWithoutReadingTheUploadedLog() {
     // given - the uploaded log cannot be read, and the backup covers the exported position
     final var failingStore = failingObjectStore();

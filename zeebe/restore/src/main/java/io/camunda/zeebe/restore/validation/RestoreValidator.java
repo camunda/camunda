@@ -356,13 +356,16 @@ public final class RestoreValidator
 
   /**
    * The backups restoring every partition to the checkpoint closest to {@code to}, resolved from
-   * the backups alone, or empty if they resolve to none or a marker after the last backup of
-   * partition 1's latest range may be chosen instead. Only the log uploaded past that backup could
-   * restore such a marker. The resolver tries partition 1's checkpoints by their distance to {@code
-   * to}, ties going to the earlier one, and the checkpoint resolved from the backups alone precedes
-   * every such marker, so a marker is only chosen if it is strictly closer to {@code to}. If none
-   * is, that log cannot change the result, so it is not read, and cannot fail a request it would
-   * not change. Without {@code to}, the latest checkpoint is chosen, which such a marker would be.
+   * the backups alone, or empty if they resolve to none or the logs uploaded past the partitions'
+   * last backups may let another checkpoint be chosen instead. Such a log can only make a
+   * checkpoint every partition recorded restorable on a partition whose backups alone cannot
+   * restore it, such as a marker after that partition's last backup, even if the marker lies
+   * between two backups on partition 1. The resolver tries partition 1's checkpoints by their
+   * distance to {@code to}, ties going to the earlier one, so another checkpoint is only chosen if
+   * it outranks the resolved one that way. If no checkpoint at or after {@code from} that every
+   * partition recorded does, the logs cannot change the result, so they are not read, and cannot
+   * fail a request they would not change. Without {@code to}, the latest checkpoint is chosen,
+   * which a marker after the last backups would be.
    */
   private static Optional<RestorableBackups> resolveFromBackupsAlone(
       final List<BackupMetadata> metadataByPartition,
@@ -389,15 +392,16 @@ public final class RestoreValidator
     if (resolved.isEmpty()) {
       return Optional.empty();
     }
-    final var resolvedDistance = distance(to, resolved.get());
-    final var closerMarker =
-        markersAfterLatestRange(firstPartition)
-            .filter(marker -> distance(to, marker).compareTo(resolvedDistance) < 0)
+    final var outranking =
+        firstPartition.checkpoints().stream()
+            .filter(checkpoint -> from == null || !checkpoint.checkpointTimestamp().isBefore(from))
+            .filter(checkpoint -> outranks(checkpoint, resolved.get(), to))
+            .filter(checkpoint -> recordedOnEveryPartition(metadataByPartition, checkpoint))
             .findFirst();
-    if (closerMarker.isPresent()) {
+    if (outranking.isPresent()) {
       LOG.debug(
-          "Marker {} after the last backup may be closer to {} than checkpoint {}, reading the logs uploaded past the last backups",
-          closerMarker.get().checkpointId(),
+          "Checkpoint {} may be closer to {} than checkpoint {}, reading the logs uploaded past the last backups",
+          outranking.get().checkpointId(),
           to,
           resolved.get().checkpointId());
       return Optional.empty();
@@ -405,21 +409,27 @@ public final class RestoreValidator
     return Optional.of(restorableBackups);
   }
 
+  /**
+   * Whether the resolver tries {@code checkpoint} before {@code resolved} for {@code to}: it is
+   * closer to {@code to}, or as close and earlier.
+   */
+  private static boolean outranks(
+      final CheckpointEntry checkpoint, final CheckpointEntry resolved, final Instant to) {
+    final int byDistance = distance(to, checkpoint).compareTo(distance(to, resolved));
+    return byDistance < 0 || byDistance == 0 && checkpoint.checkpointId() < resolved.checkpointId();
+  }
+
   private static Duration distance(final Instant to, final CheckpointEntry checkpoint) {
     return Duration.between(to, checkpoint.checkpointTimestamp()).abs();
   }
 
-  /** The markers after the last backup of the partition's latest range. */
-  private static Stream<CheckpointEntry> markersAfterLatestRange(final BackupMetadata metadata) {
-    if (metadata.ranges().isEmpty()) {
-      return Stream.empty();
-    }
-    final long latestRangeEnd = metadata.ranges().getLast().end();
-    return metadata.checkpoints().stream()
-        .filter(
-            checkpoint ->
-                checkpoint.checkpointId() > latestRangeEnd
-                    && !checkpoint.checkpointType().shouldCreateBackup());
+  private static boolean recordedOnEveryPartition(
+      final List<BackupMetadata> metadataByPartition, final CheckpointEntry checkpoint) {
+    return metadataByPartition.stream()
+        .allMatch(
+            metadata ->
+                metadata.checkpoints().stream()
+                    .anyMatch(recorded -> recorded.checkpointId() == checkpoint.checkpointId()));
   }
 
   /**
