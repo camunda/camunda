@@ -94,8 +94,24 @@ public final class IndexOperations {
                             .mappings(mappings)));
   }
 
+  /**
+   * Makes the acknowledged writes searchable. A refresh that failed on a shard is retried, as a
+   * refresh may be repeated and the shard may be relocating or recovering.
+   */
   public void refresh(final String index) throws IOException {
-    retrier.call("refresh " + index, () -> client.indices().refresh(r -> r.index(index)));
+    retrier.call(
+        "refresh " + index,
+        () -> {
+          final var shards =
+              Objects.requireNonNull(
+                  client.indices().refresh(r -> r.index(index)).shards(),
+                  "Elasticsearch returned no shard statistics for the refresh of " + index);
+          if (shards.failed().intValue() > 0) {
+            throw new IOException(
+                "the refresh of " + index + " failed on " + shards.failed() + " shards");
+          }
+          return shards;
+        });
   }
 
   /** Reindexes the source into the destination and waits for the task to complete. */
@@ -174,10 +190,19 @@ public final class IndexOperations {
 
   public void putSetting(final String index, final String key, final String value)
       throws IOException {
-    final var body = new StringReader("{\"" + key + "\":\"" + value + "\"}");
+    // the reader is consumed by a request, so each attempt needs its own
     retrier.call(
         "set " + key + " of " + index,
-        () -> client.indices().putSettings(p -> p.index(index).settings(s -> s.withJson(body))));
+        () ->
+            client
+                .indices()
+                .putSettings(
+                    p ->
+                        p.index(index)
+                            .settings(
+                                s ->
+                                    s.withJson(
+                                        new StringReader("{\"" + key + "\":\"" + value + "\"}")))));
   }
 
   /** Waits for the index to be green, slice by slice, until the budget is spent. */
