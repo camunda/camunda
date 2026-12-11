@@ -71,6 +71,7 @@ dependencies {
   testImplementation(libs.org.keycloak.keycloak.core)
   testImplementation(libs.org.keycloak.keycloak.admin.client)
   testImplementation(libs.org.apache.commons.commons.lang3)
+  testImplementation(project(":zeebe-backup-segment"))
   testImplementation(project(":zeebe-backup-store-filesystem"))
   testImplementation(project(":zeebe-backup-store-s3"))
   testImplementation(libs.software.amazon.awssdk.s3)

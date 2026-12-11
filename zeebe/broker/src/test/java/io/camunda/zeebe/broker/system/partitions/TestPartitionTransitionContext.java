@@ -20,6 +20,7 @@ import io.camunda.zeebe.backup.common.BackupCompressor;
 import io.camunda.zeebe.backup.processing.CheckpointRecordsProcessor;
 import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.broker.PartitionListener;
+import io.camunda.zeebe.broker.backup.upload.LogUploadService;
 import io.camunda.zeebe.broker.backup.upload.UploadProgressDistributionService;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.broker.exporter.repo.ExporterDescriptor;
@@ -99,6 +100,7 @@ public class TestPartitionTransitionContext implements PartitionTransitionContex
   private PartitionMessagingService messagingService;
   private UploadProgress uploadProgress = UploadProgress.empty();
   private UploadProgressDistributionService uploadProgressDistributionService;
+  private LogUploadService logUploadService;
   private DynamicPartitionConfig partitionConfig;
   private ControllableStreamClock clock;
   private EngineSecurityConfig securityConfig;
@@ -419,6 +421,16 @@ public class TestPartitionTransitionContext implements PartitionTransitionContex
   public void setUploadProgressDistributionService(
       final UploadProgressDistributionService uploadProgressDistributionService) {
     this.uploadProgressDistributionService = uploadProgressDistributionService;
+  }
+
+  @Override
+  public LogUploadService getLogUploadService() {
+    return logUploadService;
+  }
+
+  @Override
+  public void setLogUploadService(final LogUploadService logUploadService) {
+    this.logUploadService = logUploadService;
   }
 
   @Override

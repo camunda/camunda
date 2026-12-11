@@ -14,6 +14,8 @@ import io.camunda.zeebe.backup.api.BackupStatus;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ListOptions;
+import io.camunda.zeebe.backup.api.ObjectStore;
+import io.camunda.zeebe.backup.api.ObjectStoreLayer;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Collection;
@@ -129,6 +131,20 @@ final class DrainingBackupStore implements BackupStore {
   @Override
   public CompletableFuture<Void> verifyConnection() {
     return track(delegate::verifyConnection);
+  }
+
+  /**
+   * Returns the delegate's object store. Its operations are synchronous and not tracked by the
+   * drain; their callers stop using it before the last partition releases this store.
+   */
+  @Override
+  public ObjectStore objectStore() {
+    return delegate.objectStore();
+  }
+
+  @Override
+  public ObjectStore objectStore(final ObjectStoreLayer innerLayer) {
+    return delegate.objectStore(innerLayer);
   }
 
   /**

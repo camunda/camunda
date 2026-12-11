@@ -34,10 +34,13 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Verifies that a broker configured with a document-based secondary storage (Elasticsearch) can
- * start with {@code continuous: true}, {@code required: true}, {@code log-upload-interval}, and
- * {@code retention} enabled but no backup schedule, holds compaction until a backup is taken,
- * accepts caller-chosen backup IDs (rejecting omitted IDs), and lets retention clean up expired
- * backups.
+ * start with {@code continuous: true}, {@code required: true}, and {@code retention} enabled but no
+ * backup schedule, holds compaction until a backup is taken, accepts caller-chosen backup IDs
+ * (rejecting omitted IDs), and lets retention clean up expired backups.
+ *
+ * <p>Log uploads stay disabled: an upload would advance UploadProgress and let compaction pass
+ * index 0 before the first backup. That ES/OS accept {@code log-upload-interval} is covered by
+ * PrimaryStorageBackupPropertiesTest, and log uploads on a broker by ContinuousLogUploadIT.
  */
 @ZeebeIntegration
 final class DocumentStoreContinuousBackupIT {
@@ -117,7 +120,6 @@ final class DocumentStoreContinuousBackupIT {
     backup.getFilesystem().setBasePath(backupDir.toAbsolutePath().toString());
     backup.setContinuous(true);
     backup.setRequired(true);
-    backup.setLogUploadInterval(Duration.ofMinutes(1));
     backup.getRetention().setWindow(Duration.ofSeconds(1));
     backup.getRetention().setCleanupSchedule("PT2S");
   }
