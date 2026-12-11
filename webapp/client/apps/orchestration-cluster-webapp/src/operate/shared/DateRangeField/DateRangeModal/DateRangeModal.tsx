@@ -7,7 +7,7 @@
  */
 
 import {Form} from 'react-final-form';
-import {DatePicker, Layer, Modal, Stack} from '@carbon/react';
+import {DatePicker, FeatureFlags, Layer, Modal, Stack} from '@carbon/react';
 import {createPortal} from 'react-dom';
 import {logger} from '#/operate/shared/utils/logger';
 import {formatDate} from '#/operate/shared/DateRangeField/formatDate';
@@ -68,59 +68,61 @@ const DateRangeModal: React.FC<Props> = ({defaultValues, onApply, onCancel, titl
 				<Layer level={0}>
 					<>
 						{createPortal(
-							<Modal
-								data-testid="date-range-modal"
-								open={isModalOpen}
-								size="xs"
-								modalHeading={title}
-								primaryButtonText="Apply"
-								secondaryButtonText="Cancel"
-								onRequestClose={onCancel}
-								onRequestSubmit={handleSubmit}
-								primaryButtonDisabled={
-									!form.getFieldState('fromDate')?.value ||
-									!form.getFieldState('fromTime')?.value ||
-									!form.getFieldState('toDate')?.value ||
-									!form.getFieldState('toTime')?.value ||
-									form.getState().invalid
-								}
-							>
-								<Stack gap={6}>
-									<div>
-										<DatePicker
-											datePickerType="range"
-											// Carbon's `DatePickerInput` explicitly doesn't support a `value` prop on
-											// itself for range pickers; the parent `DatePicker` is the supported,
-											// documented way to control the selected dates.
-											value={[values.fromDate, values.toDate].filter(isCompleteDate)}
-											onChange={(event) => {
-												const [fromDateTime, toDateTime] = event;
-												if (fromDateTime !== undefined) {
-													form.change('fromDate', formatDate(fromDateTime));
-													if (form.getFieldState('fromTime')?.value === '') {
-														form.change('fromTime', defaultTime.from);
+							<FeatureFlags enableFocusWrapWithoutSentinels>
+								<Modal
+									data-testid="date-range-modal"
+									open={isModalOpen}
+									size="xs"
+									modalHeading={title}
+									primaryButtonText="Apply"
+									secondaryButtonText="Cancel"
+									onRequestClose={onCancel}
+									onRequestSubmit={handleSubmit}
+									primaryButtonDisabled={
+										!form.getFieldState('fromDate')?.value ||
+										!form.getFieldState('fromTime')?.value ||
+										!form.getFieldState('toDate')?.value ||
+										!form.getFieldState('toTime')?.value ||
+										form.getState().invalid
+									}
+								>
+									<Stack gap={6}>
+										<div>
+											<DatePicker
+												datePickerType="range"
+												// Carbon's `DatePickerInput` explicitly doesn't support a `value` prop on
+												// itself for range pickers; the parent `DatePicker` is the supported,
+												// documented way to control the selected dates.
+												value={[values.fromDate, values.toDate].filter(isCompleteDate)}
+												onChange={(event) => {
+													const [fromDateTime, toDateTime] = event;
+													if (fromDateTime !== undefined) {
+														form.change('fromDate', formatDate(fromDateTime));
+														if (form.getFieldState('fromTime')?.value === '') {
+															form.change('fromTime', defaultTime.from);
+														}
 													}
-												}
-												if (toDateTime !== undefined) {
-													form.change('toDate', formatDate(toDateTime));
-													if (form.getFieldState('toTime')?.value === '') {
-														form.change('toTime', defaultTime.to);
+													if (toDateTime !== undefined) {
+														form.change('toDate', formatDate(toDateTime));
+														if (form.getFieldState('toTime')?.value === '') {
+															form.change('toTime', defaultTime.to);
+														}
 													}
-												}
-											}}
-											dateFormat="Y-m-d"
-											short
-										>
-											<DateInput id="date-picker-input-id-start" type="from" labelText="From date" />
-											<DateInput id="date-picker-input-id-finish" type="to" labelText="To date" />
-										</DatePicker>
-									</div>
-									<TimeInputStack orientation="horizontal">
-										<TimeInput type="from" labelText="From time" />
-										<TimeInput type="to" labelText="To time" />
-									</TimeInputStack>
-								</Stack>
-							</Modal>,
+												}}
+												dateFormat="Y-m-d"
+												short
+											>
+												<DateInput id="date-picker-input-id-start" type="from" labelText="From date" />
+												<DateInput id="date-picker-input-id-finish" type="to" labelText="To date" />
+											</DatePicker>
+										</div>
+										<TimeInputStack orientation="horizontal">
+											<TimeInput type="from" labelText="From time" />
+											<TimeInput type="to" labelText="To time" />
+										</TimeInputStack>
+									</Stack>
+								</Modal>
+							</FeatureFlags>,
 							document.body,
 						)}
 					</>
