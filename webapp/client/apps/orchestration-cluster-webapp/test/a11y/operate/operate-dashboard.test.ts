@@ -35,6 +35,7 @@ test('should have no accessibility violations in the no-instances empty state', 
 	network,
 	operateDashboardPage,
 	makeAxeBuilder,
+	enableOperateDesignSystem,
 }) => {
 	network.use(
 		mockCurrentUserEndpoint({
@@ -65,7 +66,10 @@ test('should have no accessibility violations in the no-instances empty state', 
 	// Scoped to the empty state itself: the rest of the preview shell still has
 	// unbuilt placeholder tiles (InstancesByProcess/IncidentsByError land in later PRs)
 	// that a full-page scan would flag for content this PR doesn't touch.
-	const results = await makeAxeBuilder().include('[data-slot="empty-state"]').analyze();
+	const axeBuilder = enableOperateDesignSystem
+		? makeAxeBuilder().include('[data-slot="empty-state"]')
+		: makeAxeBuilder();
+	const results = await axeBuilder.analyze();
 	expect(results.violations).toEqual([]);
 });
 
@@ -142,7 +146,7 @@ test('should have no accessibility violations in the list tiles with real proces
 	// the scanned DOM too, not just the collapsed error-message row.
 	await operateDashboardPage.expandIncidentRowButton.click();
 
-	const results = await makeAxeBuilder().include('[data-slot="data-table"]').analyze();
+	const results = await makeAxeBuilder().include(operateDashboardPage.dataTableSelector).analyze();
 	expect(results.violations).toEqual([]);
 });
 

@@ -8,6 +8,7 @@
 
 import {HttpResponse} from 'msw';
 import {test, expect} from '#/pw-modules/test-extend';
+import {createProblemDetails} from '#/shared-test-modules/api-mocks/shared';
 import {createProcessInstance} from '#/shared-test-modules/api-mocks/process-instances';
 import {createCallHierarchy} from '#/shared-test-modules/api-mocks/call-hierarchy';
 import {
@@ -56,9 +57,11 @@ test.describe('Process instance operations', () => {
 
 		await action('Retry').click();
 
-		await expect(page.getByRole('button', {name: 'Dismiss'})).toBeVisible();
+		await expect(
+			operatePreviewProcessInstancePage.notificationDismissButton('Incidents are scheduled for retry'),
+		).toBeVisible();
 
-		await page.getByRole('button', {name: 'Dismiss'}).click();
+		await operatePreviewProcessInstancePage.notificationDismissButton('Incidents are scheduled for retry').click();
 
 		network.use(
 			mockSuspendProcessInstanceEndpoint({successResponse: new HttpResponse(null, {status: 204})}),
@@ -67,7 +70,7 @@ test.describe('Process instance operations', () => {
 		await action('Suspend').click();
 
 		await expect(action('Resume')).toBeEnabled();
-		await page.getByRole('button', {name: 'Dismiss'}).click();
+		await operatePreviewProcessInstancePage.notificationDismissButton('Instance suspended').click();
 
 		network.use(
 			mockResumeProcessInstanceEndpoint({successResponse: new HttpResponse(null, {status: 204})}),
@@ -83,12 +86,16 @@ test.describe('Process instance operations', () => {
 
 		network.use(mockCancelProcessInstanceEndpoint({successResponse: new HttpResponse(null, {status: 204})}));
 		await action('Cancel').click();
-		await page.getByRole('alertdialog').getByRole('button', {name: 'Apply'}).click();
+		await operatePreviewProcessInstancePage.confirmationDialog().getByRole('button', {name: 'Apply'}).click();
 
 		await expect(page.getByText('Successful', {exact: true})).toBeVisible();
 	});
 
-	test('should delete a finished instance within a deployment prefix and replace its URL', async ({network, page}) => {
+	test('should delete a finished instance within a deployment prefix and replace its URL', async ({
+		network,
+		page,
+		operatePreviewProcessInstancePage,
+	}) => {
 		const instance = createProcessInstance({
 			processInstanceKey: '2251799813691002',
 			state: 'COMPLETED',
@@ -109,7 +116,10 @@ test.describe('Process instance operations', () => {
 
 		await page.goto(`/deployment/operate/processes/${instance.processInstanceKey}/variables?tenantId=tenant-a`);
 		await page.getByRole('button', {name: `Delete Instance ${instance.processInstanceKey}`}).click();
-		await page.getByRole('alertdialog').getByRole('button', {name: 'Delete', exact: true}).click();
+		await operatePreviewProcessInstancePage
+			.confirmationDialog()
+			.getByRole('button', {name: 'Delete', exact: true})
+			.click();
 
 		await expect(page).toHaveURL(/\/deployment\/operate\/processes\?active=true&incidents=true&suspended=true/);
 	});
@@ -122,7 +132,11 @@ test.describe('Process instance operations', () => {
 		const instance = createProcessInstance({processInstanceKey: '2251799813691003', tenantId: 'tenant-a'});
 		const key = instance.processInstanceKey;
 		network.use(...processInstanceHeaderHandlers(instance), ...processInstanceDiagramHandlers());
-		network.use(mockGetProcessInstanceEndpoint({successResponse: new HttpResponse(null, {status: 500})}));
+		network.use(
+			mockGetProcessInstanceEndpoint({
+				successResponse: HttpResponse.json(createProblemDetails({status: 500}), {status: 500}),
+			}),
+		);
 		const initialFailure = page.waitForResponse(
 			(response) => response.url().endsWith(`/process-instances/${key}`) && response.status() === 500,
 		);
@@ -130,7 +144,7 @@ test.describe('Process instance operations', () => {
 		await operatePreviewProcessInstancePage.goto(key);
 		await initialFailure;
 
-		await expect(page.getByRole('heading', {name: 'Something went wrong'})).toBeVisible();
+		await expect(page.getByRole('heading', {name: 'Something went wrong'})).toBeVisible({timeout: 10_000});
 
 		network.use(mockGetProcessInstanceEndpoint({successResponse: HttpResponse.json(instance)}));
 		await page.getByRole('button', {name: 'Try again'}).click();

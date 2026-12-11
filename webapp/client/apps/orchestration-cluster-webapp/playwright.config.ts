@@ -40,7 +40,7 @@ if (USE_CONTAINERIZED_BROWSER) {
 	});
 }
 
-export default defineConfig({
+export default defineConfig<{enableOperateDesignSystem: boolean}>({
 	testDir: './test',
 	tsconfig: './tsconfig.node.json',
 	fullyParallel: true,
@@ -122,12 +122,42 @@ export default defineConfig({
 			},
 		},
 		{
+			name: 'a11y-carbon-light',
+			testMatch: 'a11y/**/*.test.ts',
+			use: {
+				...devices['Desktop Chrome'],
+				colorScheme: 'light',
+				viewport: FULL_HD_VIEWPORT,
+				enableOperateDesignSystem: false,
+			},
+		},
+		{
+			name: 'a11y-carbon-dark',
+			testMatch: 'a11y/**/*.test.ts',
+			use: {
+				...devices['Desktop Chrome'],
+				colorScheme: 'dark',
+				viewport: FULL_HD_VIEWPORT,
+				enableOperateDesignSystem: false,
+			},
+		},
+		{
 			name: 'integration',
 			testMatch: 'integration/**/*.test.ts',
 			use: {
 				...devices['Desktop Chrome'],
 				colorScheme: 'light',
 				viewport: FULL_HD_VIEWPORT,
+			},
+		},
+		{
+			name: 'integration-carbon',
+			testMatch: 'integration/**/*.test.ts',
+			use: {
+				...devices['Desktop Chrome'],
+				colorScheme: 'light',
+				viewport: FULL_HD_VIEWPORT,
+				enableOperateDesignSystem: false,
 			},
 		},
 		{

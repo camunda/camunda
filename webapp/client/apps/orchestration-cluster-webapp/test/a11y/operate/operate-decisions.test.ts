@@ -85,10 +85,10 @@ test('should have no accessibility violations with a selected row and the bulk d
 	makeAxeBuilder,
 }) => {
 	await operateDecisionsPage.goto('?evaluated=true&failed=true');
-	await page.getByRole('checkbox', {name: 'Select row 1'}).click();
-	await expect(page.getByRole('toolbar', {name: 'Bulk actions'})).toContainText('1 instance selected');
+	await operateDecisionsPage.selectRow('Select row 1');
+	await operateDecisionsPage.expectOneInstanceSelected();
 	await page.getByRole('button', {name: 'Delete', exact: true}).click();
-	await expect(page.getByRole('alertdialog')).toBeVisible();
+	await expect(operateDecisionsPage.deleteConfirmationDialog).toBeVisible();
 
 	const results = await makeAxeBuilder().analyze();
 	expect(results.violations).toEqual([]);
@@ -116,7 +116,7 @@ test('should have no accessibility violations with the evaluation date range fie
 	await operateDecisionsPage.goto();
 	await operateDecisionsPage.moreFiltersButton.click();
 	await page.getByRole('menuitem', {name: 'Evaluation date range'}).click();
-	await expect(page.getByRole('group', {name: 'Evaluation date range'})).toBeVisible();
+	await expect(operateDecisionsPage.evaluationDateRangeField).toBeVisible();
 
 	const results = await makeAxeBuilder().analyze();
 	expect(results.violations).toEqual([]);
@@ -178,7 +178,7 @@ test('should have no accessibility violations with a selected decision and the d
 		}),
 	);
 	await operateDecisionsPage.goto('?decisionDefinitionId=invoiceClassification&decisionDefinitionVersion=1');
-	await page.getByRole('button', {name: /Delete DRD/}).click();
+	await operateDecisionsPage.deleteDefinitionButton.click();
 	await expect(page.getByRole('dialog')).toBeVisible();
 
 	const results = await makeAxeBuilder().analyze();
@@ -186,15 +186,14 @@ test('should have no accessibility violations with a selected decision and the d
 });
 
 test('should have no accessibility violations in the bulk action bar with a selected row', async ({
-	page,
 	operateDecisionsPage,
 	makeAxeBuilder,
 }) => {
 	await operateDecisionsPage.goto('?evaluated=true&failed=true');
-	await page.getByRole('checkbox', {name: 'Select row 1'}).click();
-	await expect(page.getByRole('toolbar', {name: 'Bulk actions'})).toContainText('1 instance selected');
+	await operateDecisionsPage.selectRow('Select row 1');
+	await operateDecisionsPage.expectOneInstanceSelected();
 
-	const results = await makeAxeBuilder().include('[data-slot="data-table-batch-actions"]').analyze();
+	const results = await makeAxeBuilder().include(operateDecisionsPage.bulkActionBarSelector).analyze();
 	expect(results.violations).toEqual([]);
 });
 
@@ -206,11 +205,8 @@ test('should have no accessibility violations with the evaluation date picker op
 	await page.goto(
 		`${operateDecisionsPage.decisionsUrl}?evaluated=true&failed=true&evaluationDateFrom=2024-01-01T00:00:00.000Z&evaluationDateTo=2024-01-02T00:00:00.000Z`,
 	);
-	await page
-		.getByRole('group', {name: 'Evaluation date range'})
-		.getByRole('button', {name: /^Evaluation date range/})
-		.click();
-	await expect(page.getByRole('grid').first()).toBeVisible();
+	await operateDecisionsPage.evaluationDateRangeTrigger.click();
+	await expect(operateDecisionsPage.evaluationDatePicker).toBeVisible();
 
 	const results = await makeAxeBuilder().exclude(DATE_TIME_RANGE_PICKER_DAY_BUTTONS).analyze();
 	expect(results.violations).toEqual([]);

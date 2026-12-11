@@ -144,26 +144,26 @@ const test = base.extend<Fixtures>({
 	taskDetailPage: async ({page}, use) => {
 		await use(new TaskDetailPage(page));
 	},
-	operateDashboardPage: async ({page}, use) => {
-		await use(new OperateDashboardPage(page));
+	operateDashboardPage: async ({page, enableOperateDesignSystem}, use) => {
+		await use(new OperateDashboardPage(page, enableOperateDesignSystem));
 	},
-	operatePreviewProcessesPage: async ({page}, use) => {
-		await use(new OperatePreviewProcessesPage(page));
+	operatePreviewProcessesPage: async ({page, enableOperateDesignSystem}, use) => {
+		await use(new OperatePreviewProcessesPage(page, enableOperateDesignSystem));
 	},
-	operatePreviewProcessInstancePage: async ({page}, use) => {
-		await use(new OperatePreviewProcessInstancePage(page));
+	operatePreviewProcessInstancePage: async ({page, enableOperateDesignSystem}, use) => {
+		await use(new OperatePreviewProcessInstancePage(page, enableOperateDesignSystem));
 	},
-	operateBatchOperationsPage: async ({page}, use) => {
-		await use(new OperateBatchOperationsPage(page));
+	operateBatchOperationsPage: async ({page, enableOperateDesignSystem}, use) => {
+		await use(new OperateBatchOperationsPage(page, enableOperateDesignSystem));
 	},
-	operateDecisionsPage: async ({page}, use) => {
-		await use(new OperateDecisionsPage(page));
+	operateDecisionsPage: async ({page, enableOperateDesignSystem}, use) => {
+		await use(new OperateDecisionsPage(page, enableOperateDesignSystem));
 	},
-	operateDecisionInstancePage: async ({page}, use) => {
-		await use(new OperateDecisionInstancePage(page));
+	operateDecisionInstancePage: async ({page, enableOperateDesignSystem}, use) => {
+		await use(new OperateDecisionInstancePage(page, enableOperateDesignSystem));
 	},
-	operateOperationsLogPage: async ({page}, use) => {
-		await use(new OperateOperationsLogPage(page));
+	operateOperationsLogPage: async ({page, enableOperateDesignSystem}, use) => {
+		await use(new OperateOperationsLogPage(page, enableOperateDesignSystem));
 	},
 	adminIndexPage: async ({page}, use) => {
 		await use(new AdminIndexPage(page));

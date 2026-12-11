@@ -173,6 +173,6 @@ test('should explain why document actions are disabled', async ({network, page, 
 	const unsupported = operatePreviewProcessInstancePage.variableRow('notes');
 	await expect(unsupported.getByRole('button', {name: 'Preview'})).toBeDisabled();
 	await expect(unsupported.getByRole('link', {name: 'Download'})).toBeVisible();
-	await unsupported.getByRole('button', {name: 'Preview'}).locator('xpath=..').focus();
+	await operatePreviewProcessInstancePage.revealDisabledPreviewReason(unsupported);
 	await expect(page.getByRole('tooltip', {name: 'Unsupported file type'})).toBeVisible();
 });

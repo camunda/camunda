@@ -13,11 +13,13 @@ import {View} from './BasePage';
 class Header extends View {
 	private brandingName: string | undefined;
 	readonly notifications: Notifications;
+	readonly #isDesignSystem: boolean;
 
-	constructor(page: Page, brandingName?: string) {
+	constructor(page: Page, brandingName?: string, isDesignSystem = true) {
 		super(page);
 		this.brandingName = brandingName;
 		this.notifications = new Notifications(page);
+		this.#isDesignSystem = isDesignSystem;
 	}
 
 	get branding() {
@@ -29,7 +31,17 @@ class Header extends View {
 	}
 
 	get userMenuButton() {
-		return this.page.getByRole('button', {name: 'Settings', exact: true});
+		if (this.#isDesignSystem) {
+			return this.page.getByRole('button', {name: 'Settings', exact: true});
+		}
+		return this.page.getByRole('button', {name: /^User menu/});
+	}
+
+	userMenuAccessibleName(displayName: string) {
+		if (this.#isDesignSystem) {
+			return 'Settings';
+		}
+		return `User menu, ${displayName}`;
 	}
 
 	get menu() {
