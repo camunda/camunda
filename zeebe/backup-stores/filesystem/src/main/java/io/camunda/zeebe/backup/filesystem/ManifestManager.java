@@ -171,6 +171,22 @@ public final class ManifestManager {
         });
   }
 
+  /**
+   * Marks the backup as failed only if its manifest is still {@code IN_PROGRESS}. The check and the
+   * write happen under the partition lock shared with completing and deleting, so a manifest
+   * completed, failed, or deleted in the meantime is left as it is.
+   */
+  void markAsFailedIfInProgress(final BackupIdentifier id, final String failureReason) {
+    withPartitionLock(
+        id,
+        () -> {
+          final Manifest manifest = getManifest(id);
+          if (manifest != null && manifest.statusCode() == StatusCode.IN_PROGRESS) {
+            publish(manifestPath(manifest), manifest.asInProgress().fail(failureReason));
+          }
+        });
+  }
+
   void markAsDeleted(final Manifest manifest) {
     withPartitionLock(
         manifest.id(),

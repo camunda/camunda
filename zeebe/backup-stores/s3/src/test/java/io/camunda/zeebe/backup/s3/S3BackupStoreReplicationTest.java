@@ -760,6 +760,85 @@ final class S3BackupStoreReplicationTest {
     assertThat(store.getStatus(backup.id()).join().statusCode()).isEqualTo(BackupStatusCode.FAILED);
   }
 
+  @Test
+  void shouldNotFailCompletedManifestReportedInProgressWhileReplicating() throws IOException {
+    // given - the completed manifest has not reached the replica site, so it is reported in
+    // progress
+    store = storeWaitingForReplication(WAIT);
+    final var backup = TestBackupProvider.manifestOnlyBackup();
+    store.saveInProgress(backup).join();
+    store.completeInProgress(CompletingInProgressBackup.finalized(backup)).join();
+    manifestReplicationStatus = ReplicationStatus.PENDING;
+    assertThat(store.getStatus(backup.id()).join().statusCode())
+        .isEqualTo(BackupStatusCode.IN_PROGRESS);
+    final var completedManifest = Map.copyOf(manifests);
+
+    // when
+    final var marked = store.markFailedIfInProgress(backup.id(), "leader changed");
+
+    // then - the stored manifest stays completed
+    assertThat(marked).succeedsWithin(WAIT);
+    assertThat(manifests).isEqualTo(completedManifest);
+    manifestReplicationStatus = ReplicationStatus.COMPLETED;
+    assertThat(store.getStatus(backup.id()).join().statusCode())
+        .isEqualTo(BackupStatusCode.COMPLETED);
+  }
+
+  @Test
+  void shouldMarkStoredInProgressManifestFailedIfInProgress() throws IOException {
+    // given
+    store = storeWaitingForReplication(WAIT);
+    final var backup = TestBackupProvider.manifestOnlyBackup();
+    store.saveInProgress(backup).join();
+
+    // when
+    final var marked = store.markFailedIfInProgress(backup.id(), "leader changed");
+
+    // then
+    assertThat(marked).succeedsWithin(WAIT);
+    final var status = store.getStatus(backup.id()).join();
+    assertThat(status.statusCode()).isEqualTo(BackupStatusCode.FAILED);
+    assertThat(status.failureReason()).hasValue("leader changed");
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = BackupStatusCode.class,
+      names = {"FAILED", "DELETED"})
+  void shouldLeaveManifestReplacedAfterItWasReadInProgress(final BackupStatusCode replacement)
+      throws IOException {
+    // given - a new leader read the IN_PROGRESS manifest before a former leader completed it and
+    // it was then failed or deleted
+    store = storeWaitingForReplication(WAIT);
+    final var backup = TestBackupProvider.manifestOnlyBackup();
+    store.saveInProgress(backup).join();
+    final var staleRead = store.readVersionedManifest(backup.id()).join();
+    store.completeInProgress(CompletingInProgressBackup.finalized(backup)).join();
+    manifests.replaceAll((key, manifest) -> replaced(manifest, replacement));
+    final var replacedManifest = Map.copyOf(manifests);
+
+    // when
+    final var marked = store.failIfInProgress(backup.id(), staleRead, "leader changed");
+
+    // then - the conditional write is rejected without failing the caller
+    assertThat(marked).succeedsWithin(WAIT);
+    assertThat(manifests).isEqualTo(replacedManifest);
+  }
+
+  @Test
+  void shouldNotCreateManifestWhenMarkingMissingBackupFailedIfInProgress() {
+    // given
+    store = storeWaitingForReplication(WAIT);
+    final var backup = TestBackupProvider.manifestOnlyBackup();
+
+    // when
+    final var marked = store.markFailedIfInProgress(backup.id(), "leader changed");
+
+    // then
+    assertThat(marked).succeedsWithin(WAIT);
+    assertThat(manifests).isEmpty();
+  }
+
   private S3BackupStore storeWaitingForReplication(final Duration timeout) {
     final var config =
         new S3BackupConfig.Builder()

@@ -99,6 +99,26 @@ public interface BackupStore {
    */
   CompletableFuture<BackupStatusCode> markFailed(BackupIdentifier id, final String failureReason);
 
+  /**
+   * Marks the backup as failed only if its stored manifest is still physically {@code IN_PROGRESS}.
+   * Unlike {@link #markFailed(BackupIdentifier, String)}, this is a no-op if the backup does not
+   * exist, was deleted, already failed, or already completed (including when a completed manifest
+   * is still awaiting cross-region replication).
+   *
+   * <p>Stores whose {@link #getStatus(BackupIdentifier)} may report a completed manifest as {@code
+   * IN_PROGRESS}, or that can fence the write against concurrent manifest updates, must override
+   * this default, which checks the reported status before an unconditional {@link #markFailed}.
+   */
+  default CompletableFuture<Void> markFailedIfInProgress(
+      final BackupIdentifier id, final String failureReason) {
+    return getStatus(id)
+        .thenCompose(
+            status ->
+                status.statusCode() == BackupStatusCode.IN_PROGRESS
+                    ? markFailed(id, failureReason).thenApply(ignored -> (Void) null)
+                    : CompletableFuture.completedFuture(null));
+  }
+
   CompletableFuture<BackupStatusCode> markDeleted(BackupIdentifier id);
 
   /**

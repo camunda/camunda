@@ -259,6 +259,13 @@ public final class FilesystemBackupStore implements BackupStore {
   }
 
   @Override
+  public CompletableFuture<Void> markFailedIfInProgress(
+      final BackupIdentifier id, final String failureReason) {
+    return CompletableFuture.runAsync(
+        () -> manifestManager.markAsFailedIfInProgress(id, failureReason), executor);
+  }
+
+  @Override
   public CompletableFuture<BackupStatusCode> markDeleted(final BackupIdentifier id) {
     return CompletableFuture.supplyAsync(
         () -> {

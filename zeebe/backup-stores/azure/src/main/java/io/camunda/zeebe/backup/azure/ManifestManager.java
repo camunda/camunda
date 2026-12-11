@@ -73,6 +73,7 @@ public final class ManifestManager {
 
   private static final Logger LOG = LoggerFactory.getLogger(ManifestManager.class);
 
+  private static final int NOT_FOUND = 404;
   private static final int LIST_PAGE_SIZE = 1000;
 
   private volatile boolean containerCreated;
@@ -177,7 +178,7 @@ public final class ManifestManager {
 
   /**
    * Uploads {@code manifest} only if its blob still has {@code eTag}, so no other client has
-   * written it since it was read.
+   * written or deleted it since it was read.
    */
   private void uploadIfMatch(final Manifest manifest, final String eTag) {
     final byte[] serializedManifest;
@@ -195,7 +196,7 @@ public final class ManifestManager {
           null,
           Context.NONE);
     } catch (final BlobStorageException e) {
-      if (e.getStatusCode() == PRECONDITION_FAILED) {
+      if (e.getStatusCode() == PRECONDITION_FAILED || e.getStatusCode() == NOT_FOUND) {
         throw new UnexpectedManifestState(e.getMessage());
       }
       throw new RuntimeException(e);
@@ -223,6 +224,39 @@ public final class ManifestManager {
 
     if (manifest != updatedManifest) {
       upload(blobClient, updatedManifest);
+    }
+  }
+
+  /**
+   * Marks the backup as failed only if its manifest is still {@code IN_PROGRESS}, with an upload
+   * conditional on the ETag it was read with, so a manifest completed, failed, or deleted in the
+   * meantime is left as it is.
+   */
+  void markAsFailedIfInProgress(final BackupIdentifier id, final String failureReason) {
+    final VersionedManifest current;
+    try {
+      current = readVersionedManifest(id);
+    } catch (final UnexpectedManifestState e) {
+      return;
+    }
+    failIfInProgress(current, failureReason);
+  }
+
+  /**
+   * Marks the manifest read as {@code current} as failed if it is {@code IN_PROGRESS} and its blob
+   * still has the ETag it was read with; a no-op otherwise.
+   */
+  void failIfInProgress(final VersionedManifest current, final String failureReason) {
+    final Manifest manifest = current.manifest();
+    if (manifest.statusCode() != StatusCode.IN_PROGRESS) {
+      return;
+    }
+    try {
+      uploadIfMatch(manifest.asInProgress().fail(failureReason), current.eTag());
+    } catch (final UnexpectedManifestState e) {
+      LOG.debug(
+          "Manifest of backup {} changed after it was read as IN_PROGRESS, leaving it",
+          manifest.id());
     }
   }
 

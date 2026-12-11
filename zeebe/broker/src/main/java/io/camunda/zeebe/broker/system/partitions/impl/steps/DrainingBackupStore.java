@@ -129,6 +129,12 @@ final class DrainingBackupStore implements BackupStore {
   }
 
   @Override
+  public CompletableFuture<Void> markFailedIfInProgress(
+      final BackupIdentifier id, final String failureReason) {
+    return track(() -> delegate.markFailedIfInProgress(id, failureReason));
+  }
+
+  @Override
   public CompletableFuture<BackupStatusCode> markDeleted(final BackupIdentifier id) {
     return track(() -> delegate.markDeleted(id));
   }

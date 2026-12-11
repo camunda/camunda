@@ -139,6 +139,78 @@ public interface CompletingInProgressBackup {
         .isEqualTo(BackupStatusCode.IN_PROGRESS);
   }
 
+  @ParameterizedTest
+  @MethodSource("provideBackups")
+  default void inProgressBackupIsMarkedFailedIfInProgress(final Backup backup) {
+    // given
+    getStore().saveInProgress(backup).join();
+
+    // when
+    getStore().markFailedIfInProgress(backup.id(), "leader changed").join();
+
+    // then
+    final var status = getStore().getStatus(backup.id()).join();
+    assertThat(status.statusCode()).isEqualTo(BackupStatusCode.FAILED);
+    assertThat(status.failureReason()).hasValue("leader changed");
+  }
+
+  @ParameterizedTest
+  @MethodSource("provideBackups")
+  default void completedBackupIsNotMarkedFailedIfInProgress(final Backup backup) {
+    // given - a former leader completed the backup before a new leader tries to fail it
+    getStore().saveInProgress(backup).join();
+    getStore().completeInProgress(finalized(backup)).join();
+
+    // when
+    getStore().markFailedIfInProgress(backup.id(), "leader changed").join();
+
+    // then
+    assertThat(getStore().getStatus(backup.id()).join().statusCode())
+        .isEqualTo(BackupStatusCode.COMPLETED);
+  }
+
+  @ParameterizedTest
+  @MethodSource("provideBackups")
+  default void failedBackupKeepsItsFailureWhenMarkedFailedIfInProgress(final Backup backup) {
+    // given
+    getStore().saveInProgress(backup).join();
+    getStore().markFailed(backup.id(), "first failure").join();
+
+    // when
+    getStore().markFailedIfInProgress(backup.id(), "second failure").join();
+
+    // then
+    final var status = getStore().getStatus(backup.id()).join();
+    assertThat(status.statusCode()).isEqualTo(BackupStatusCode.FAILED);
+    assertThat(status.failureReason()).hasValue("first failure");
+  }
+
+  @ParameterizedTest
+  @MethodSource("provideBackups")
+  default void deletedBackupIsNotMarkedFailedIfInProgress(final Backup backup) {
+    // given
+    getStore().save(backup).join();
+    getStore().markDeleted(backup.id()).join();
+
+    // when
+    getStore().markFailedIfInProgress(backup.id(), "leader changed").join();
+
+    // then
+    assertThat(getStore().getStatus(backup.id()).join().statusCode())
+        .isEqualTo(BackupStatusCode.DELETED);
+  }
+
+  @ParameterizedTest
+  @MethodSource("provideBackups")
+  default void missingBackupIsNotCreatedWhenMarkedFailedIfInProgress(final Backup backup) {
+    // when
+    getStore().markFailedIfInProgress(backup.id(), "leader changed").join();
+
+    // then
+    assertThat(getStore().getStatus(backup.id()).join().statusCode())
+        .isEqualTo(BackupStatusCode.DOES_NOT_EXIST);
+  }
+
   /** The backup as completed once preparation selected its snapshot and log boundary. */
   static Backup finalized(final Backup backup) {
     final var descriptor = backup.descriptor();

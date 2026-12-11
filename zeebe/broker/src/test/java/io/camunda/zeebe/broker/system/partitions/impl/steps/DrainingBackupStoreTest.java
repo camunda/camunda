@@ -247,6 +247,8 @@ final class DrainingBackupStoreTest {
         new PassThrough<>("restore", store -> store.restore(ID, TARGET_FOLDER), BACKUP),
         new PassThrough<>(
             "markFailed", store -> store.markFailed(ID, "reason"), BackupStatusCode.FAILED),
+        new PassThrough<Void>(
+            "markFailedIfInProgress", store -> store.markFailedIfInProgress(ID, "reason"), null),
         new PassThrough<>("markDeleted", store -> store.markDeleted(ID), BackupStatusCode.DELETED),
         new PassThrough<Void>(
             "storeBackupMetadata", store -> store.storeBackupMetadata(3, METADATA), null),
