@@ -10,19 +10,28 @@ package io.camunda.application.commons.rdbms;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Answers.CALLS_REAL_METHODS;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mockStatic;
-import static org.mockito.Mockito.times;
 
 import com.zaxxer.hikari.HikariDataSource;
+import io.camunda.application.commons.secrets.RefreshableClients;
 import io.camunda.cluster.PhysicalTenantIds;
+import io.camunda.configuration.Camunda;
+import io.camunda.configuration.ConfigurationValues;
 import io.camunda.configuration.data.secondarystorage.Rdbms;
 import io.camunda.configuration.data.secondarystorage.rdbms.RdbmsConnectionPool;
+import io.camunda.secretstore.refresh.RefreshableClient;
 import io.camunda.zeebe.test.util.logging.LogCapturer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.sql.SQLTransientConnectionException;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.apache.logging.log4j.Level;
@@ -30,7 +39,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 
 class RdbmsDataSourcesTest {
@@ -69,7 +77,9 @@ class RdbmsDataSourcesTest {
 
       // then
       final var ds =
-          (HikariDataSource) registry.dataSourceFor(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID);
+          registry
+              .dataSourceFor(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID)
+              .unwrap(HikariDataSource.class);
       assertThat(ds.getJdbcUrl()).isEqualTo(rdbms.getUrl());
       assertThat(ds.getUsername()).isEqualTo("sa");
       assertThat(ds.getDriverClassName()).isEqualTo("org.h2.Driver");
@@ -98,7 +108,9 @@ class RdbmsDataSourcesTest {
             new SimpleMeterRegistry())) {
 
       final var ds =
-          (HikariDataSource) registry.dataSourceFor(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID);
+          registry
+              .dataSourceFor(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID)
+              .unwrap(HikariDataSource.class);
       assertThat(ds.getMaximumPoolSize()).isEqualTo(42);
       assertThat(ds.getMinimumIdle()).isEqualTo(7);
       assertThat(ds.getConnectionTimeout()).isEqualTo(1234);
@@ -123,10 +135,14 @@ class RdbmsDataSourcesTest {
             new SimpleMeterRegistry())) {
 
       final var ds =
-          (HikariDataSource)
-              registry.exporterDataSourceFor(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID);
+          registry
+              .exporterDataSourceFor(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID)
+              .unwrap(HikariDataSource.class);
       assertThat(ds)
-          .isNotSameAs(registry.dataSourceFor(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID));
+          .isNotSameAs(
+              registry
+                  .dataSourceFor(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID)
+                  .unwrap(HikariDataSource.class));
       assertThat(ds.getJdbcUrl()).isEqualTo(rdbms.getUrl());
       assertThat(ds.getPoolName()).isEqualTo("camunda-rdbms-exporter-default");
       assertThat(ds.getMaximumPoolSize()).isEqualTo(3);
@@ -146,10 +162,13 @@ class RdbmsDataSourcesTest {
 
       // then
       final var exporterDs =
-          (HikariDataSource)
-              registry.exporterDataSourceFor(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID);
+          registry
+              .exporterDataSourceFor(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID)
+              .unwrap(HikariDataSource.class);
       final var mainDs =
-          (HikariDataSource) registry.dataSourceFor(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID);
+          registry
+              .dataSourceFor(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID)
+              .unwrap(HikariDataSource.class);
       assertThat(exporterDs.getTransactionIsolation()).isEqualTo("TRANSACTION_READ_COMMITTED");
       assertThat(mainDs.getTransactionIsolation()).isNull();
     }
@@ -199,7 +218,9 @@ class RdbmsDataSourcesTest {
 
       // then: keepalive stays disabled and validation timeout keeps the HikariCP default
       final var ds =
-          (HikariDataSource) registry.dataSourceFor(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID);
+          registry
+              .dataSourceFor(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID)
+              .unwrap(HikariDataSource.class);
       assertThat(ds.getKeepaliveTime()).isZero();
       assertThat(ds.getValidationTimeout()).isEqualTo(5_000);
     }
@@ -336,6 +357,43 @@ class RdbmsDataSourcesTest {
   }
 
   @Test
+  void shouldRegisterEachPoolToTakeTheTenantsNewUsernameAndPassword() throws Exception {
+    // given
+    final var camunda = new Camunda();
+    camunda.getData().getSecondaryStorage().getRdbms().setUsername("username");
+    camunda.getData().getSecondaryStorage().getRdbms().setPassword("password");
+    final Set<String> properties = new HashSet<>();
+    ConfigurationValues.walk(
+        camunda,
+        (property, field, value) -> {
+          if (value.equals("username") || value.equals("password")) {
+            properties.add(property);
+          }
+          return value;
+        });
+    final var clients = new RefreshableClients();
+
+    // when
+    try (final var registry =
+        RdbmsDataSources.of(
+            Map.of("tenant-a", h2Rdbms()),
+            new SimpleMeterRegistry(),
+            clients,
+            physicalTenantId -> Optional.empty())) {
+
+      // then
+      assertThat(clients.forPhysicalTenant("tenant-a").keySet())
+          .containsExactlyInAnyOrder(
+              (RefreshableClient) registry.dataSourceFor("tenant-a"),
+              (RefreshableClient) registry.exporterDataSourceFor("tenant-a"))
+          .allSatisfy(client -> assertThat(client.properties()).isEqualTo(properties))
+          .extracting(RefreshableClient::name)
+          .containsExactlyInAnyOrder("rdbms", "rdbms-exporter");
+    }
+    assertThat(clients.forPhysicalTenant("tenant-a")).isEmpty();
+  }
+
+  @Test
   void shouldCloseAllDataSourcesOnClose() throws Exception {
     final var configs = new LinkedHashMap<String, Rdbms>();
     configs.put("tenant-a", h2Rdbms());
@@ -345,9 +403,9 @@ class RdbmsDataSourcesTest {
     final HikariDataSource dsB;
     final HikariDataSource exporterDsA;
     try (final var registry = RdbmsDataSources.of(configs, new SimpleMeterRegistry())) {
-      dsA = (HikariDataSource) registry.dataSourceFor("tenant-a");
-      dsB = (HikariDataSource) registry.dataSourceFor("tenant-b");
-      exporterDsA = (HikariDataSource) registry.exporterDataSourceFor("tenant-a");
+      dsA = registry.dataSourceFor("tenant-a").unwrap(HikariDataSource.class);
+      dsB = registry.dataSourceFor("tenant-b").unwrap(HikariDataSource.class);
+      exporterDsA = registry.exporterDataSourceFor("tenant-a").unwrap(HikariDataSource.class);
       assertThat(dsA.isClosed()).isFalse();
       assertThat(dsB.isClosed()).isFalse();
       assertThat(exporterDsA.isClosed()).isFalse();
@@ -434,7 +492,9 @@ class RdbmsDataSourcesTest {
 
       // then
       final var ds =
-          (HikariDataSource) registry.dataSourceFor(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID);
+          registry
+              .dataSourceFor(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID)
+              .unwrap(HikariDataSource.class);
       assertThat(ds.getDataSourceProperties().getProperty(testCase.expectedPropertyName()))
           .isEqualTo(testCase.expectedPropertyValue());
     }
@@ -466,7 +526,9 @@ class RdbmsDataSourcesTest {
 
       // then
       final var ds =
-          (HikariDataSource) registry.dataSourceFor(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID);
+          registry
+              .dataSourceFor(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID)
+              .unwrap(HikariDataSource.class);
       assertThat(ds.getDataSourceProperties().getProperty("rewriteBatchedStatements")).isNull();
       assertThat(ds.getDataSourceProperties().getProperty("useBulkStmts")).isNull();
     }
@@ -476,28 +538,42 @@ class RdbmsDataSourcesTest {
   void shouldCloseAlreadyOpenedDataSourcesWhenLaterTenantFails() {
     try (final MockedStatic<RdbmsDataSources> spy =
         mockStatic(RdbmsDataSources.class, CALLS_REAL_METHODS)) {
-      // given: tenant-a initialises normally; tenant-b carries an invalid databaseVendorId so that
-      // RdbmsVendorIdProvider rejects it, triggering the cleanup path.
+      // given
+      final List<HikariDataSource> built = new ArrayList<>();
+      spy.when(
+              () ->
+                  RdbmsDataSources.buildDataSource(any(), any(), any(), any(), any(), any(), any()))
+          .thenAnswer(
+              invocation -> {
+                final var dataSource = (HikariDataSource) invocation.callRealMethod();
+                built.add(dataSource);
+                return dataSource;
+              });
       final var tenantBRdbms = h2Rdbms();
       tenantBRdbms.setDatabaseVendorId("unsupported");
 
       final var configs = new LinkedHashMap<String, Rdbms>();
       configs.put("tenant-a", h2Rdbms());
       configs.put("tenant-b", tenantBRdbms);
+      final var clients = new RefreshableClients();
 
-      // when / then
-      assertThatThrownBy(() -> RdbmsDataSources.of(configs, new SimpleMeterRegistry()))
+      // when
+      assertThatThrownBy(
+              () ->
+                  RdbmsDataSources.of(
+                      configs,
+                      new SimpleMeterRegistry(),
+                      clients,
+                      physicalTenantId -> Optional.empty()))
           .isInstanceOf(IllegalArgumentException.class)
           .hasMessageContaining("unsupported");
 
-      final var captor = ArgumentCaptor.forClass(HikariDataSource.class);
-      // a main and an exporter pool per tenant
-      spy.verify(() -> RdbmsDataSources.closeQuietly(captor.capture()), times(4));
-      for (final var dataSource : captor.getAllValues()) {
-        assertThat(dataSource.isClosed())
-            .as("opened HikariDataSource should be closed on failure")
-            .isTrue();
-      }
+      // then
+      assertThat(built)
+          .hasSize(4)
+          .allSatisfy(dataSource -> assertThat(dataSource.isClosed()).isTrue());
+      assertThat(clients.forPhysicalTenant("tenant-a")).isEmpty();
+      assertThat(clients.forPhysicalTenant("tenant-b")).isEmpty();
     }
   }
 
