@@ -25,10 +25,6 @@
 elasticsearch:
   es9:
     # renovate: datasource=docker depName=docker.elastic.co/elasticsearch/elasticsearch
-    - '9.4.5'
-    # renovate: datasource=docker depName=docker.elastic.co/elasticsearch/elasticsearch
-    - '9.5.6'
-    # renovate: datasource=docker depName=docker.elastic.co/elasticsearch/elasticsearch
     - &saas '9.6.0'
   saas: *saas
 
