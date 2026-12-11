@@ -306,6 +306,41 @@ public final class RaftPartitionFactoryTest {
     assertThat(config.getElectionTimeout()).isEqualTo(settings.electionTimeout());
     assertThat(config.getHeartbeatInterval()).isEqualTo(settings.heartbeatInterval());
     assertThat(config.isPriorityElectionEnabled()).isTrue();
+    assertThat(config.isSystemPartition()).isFalse();
+  }
+
+  @Test
+  void shouldMarkThePartitionAsTheSystemPartitionOnlyWhenTheSettingsSayIt(
+      @TempDir final Path directory) {
+    // given
+    final var brokerCfg = new BrokerCfg();
+    brokerCfg.getExperimental().init(brokerCfg, "");
+    final var metadata =
+        new PartitionMetadata(
+            new PartitionId("test", 1),
+            Set.of(MemberId.from("1")),
+            Map.of(),
+            1,
+            MemberId.from("1"));
+    final var factory = new RaftPartitionFactory(brokerCfg);
+
+    // when
+    final var system =
+        factory.createRaftPartition(
+            metadata,
+            directory.resolve("system"),
+            meterRegistry,
+            new PartitionSettings(
+                DataSize.ofMegabytes(32).toBytes(),
+                Duration.ofSeconds(7),
+                Duration.ofSeconds(3),
+                false,
+                true));
+    final var data = buildRaftPartition(brokerCfg);
+
+    // then
+    assertThat(system.getPartitionConfig().isSystemPartition()).isTrue();
+    assertThat(data.getPartitionConfig().isSystemPartition()).isFalse();
   }
 
   private RaftPartition buildRaftPartition(final BrokerCfg brokerCfg) {
