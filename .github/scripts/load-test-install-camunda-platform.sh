@@ -115,7 +115,7 @@ load_test_config="$load_test_config ${load_test_load}"
 # Build platform configuration
 additional_platform_config="--set orchestration.image.registry=${image_registry} \
   --set orchestration.image.repository=${camunda_repo} \
-  --set orchestration.image.tag=${image_tag}"
+  --set orchestration.image.tag=${orchestration_tag:-${image_tag}}"
 
 additional_load_test_setup_configuration="${load_test_setup_helm_values}"
 

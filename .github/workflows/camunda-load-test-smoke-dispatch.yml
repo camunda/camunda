@@ -13,6 +13,7 @@ on:
       - 'load-tests/setup/**'
       - '.github/workflows/camunda-load-test.yml'
       - '.github/workflows/camunda-load-test-build.yml'
+      - '.github/workflows/camunda-load-test-deploy.yml'
       - '.github/workflows/camunda-load-test-smoke.yml'
       - '.github/workflows/camunda-load-test-smoke-dispatch.yml'
 

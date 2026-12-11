@@ -151,6 +151,7 @@ Most useful inputs:
 
 The full input list lives in the `inputs:` block of `.github/workflows/camunda-load-test.yml`.
 The image builds run in the reusable `.github/workflows/camunda-load-test-build.yml` (job `build`); a run with `reuse-tag` skips it.
+The deploy runs in the reusable `.github/workflows/camunda-load-test-deploy.yml`, which takes the image tags as inputs.
 To run several tests from one build, dispatch `camunda-load-test-build.yml` once (inputs `image-tag`, `ref`) and pass the same tag as `reuse-tag` to each test.
 
 > **Pick the right tag input — `reuse-tag` and `orchestration-tag` hit different registries:**

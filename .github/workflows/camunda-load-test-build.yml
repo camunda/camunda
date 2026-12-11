@@ -17,6 +17,11 @@ on:
         description: Tag of the images to build
         type: string
         required: true
+      image-repository:
+        description: Registry path the images are pushed to
+        type: string
+        default: registry.camunda.cloud/team-zeebe
+        required: false
       ref:
         description: Git ref (branch, tag or commit SHA) to build from
         type: string
@@ -55,7 +60,7 @@ on:
     inputs: *inputs
 
 env:
-  IMAGE_REPOSITORY: registry.camunda.cloud/team-zeebe
+  IMAGE_REPOSITORY: ${{ inputs.image-repository }}
   TEST_OWNER: "@camunda/reliability-testing"
 
 defaults:

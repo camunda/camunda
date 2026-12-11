@@ -1,0 +1,351 @@
+# description: Reusable workflow that scaffolds a load test with newLoadTest.sh and installs it
+#              with `make install` on a GKE cluster. It builds nothing: the images come from
+#              the image-tag input.
+# called-by: camunda-load-test.yml
+# type: CI
+# owner: @camunda/reliability-testing
+#
+# Infos from Infra:
+# - Using the infra benchmark prod cluster requires to use Teleport to authenticate.
+# - Camunda images are pulled from registry.camunda.cloud/team-zeebe.
+#   To use them in a namespace, the namespace must be labeled with "registry=harbor"
+#   You must also set the image pull secret to "harbor-registry" in the helm values.
+
+name: Camunda load test deploy
+
+on:
+  workflow_call:
+    inputs:
+      name:
+        description: Name of the load test (used as the Kubernetes namespace)
+        type: string
+        required: true
+      target-version:
+        type: string
+        default: main
+        required: false
+        description: Setup folder of the load tests to scaffold
+      ref:
+        description: Git ref (branch, tag or commit SHA) to check out
+        type: string
+        default: main
+        required: false
+      scenario:
+        type: string
+        default: ""
+        required: false
+        description: Workload scenario to run
+      secondary-storage-type:
+        description: Secondary database backend for Camunda Platform
+        type: string
+        default: elasticsearch
+        required: false
+      ttl:
+        description: Time to live of the load test in days
+        type: number
+        default: 1
+        required: false
+      load-test-chart-args:
+        description: Arguments passed to the camunda-load-test Helm chart
+        type: string
+        required: false
+      platform-helm-args:
+        description: Extra Helm arguments for the platform chart
+        type: string
+        default: ""
+        required: false
+      load-test-setup-helm-args:
+        description: Extra Helm arguments for the load test setup chart
+        type: string
+        default: ""
+        required: false
+      image-tag:
+        description: Tag of the images to install
+        type: string
+        required: true
+      orchestration-image-tag:
+        type: string
+        default: ""
+        required: false
+        description: Docker Hub orchestration tag, passed to the install script
+      optimize-image-tag:
+        type: string
+        default: ""
+        required: false
+        description: Optimize tag, passed to the install script
+      identity-image-tag:
+        type: string
+        default: ""
+        required: false
+        description: Identity tag, passed to the install script
+      connectors-image-tag:
+        type: string
+        default: ""
+        required: false
+        description: Connectors tag, passed to the install script
+      metrics-exporter-built:
+        description: Whether the metrics exporter image was built with the image tag
+        type: boolean
+        default: false
+        required: false
+      image-repository:
+        description: Registry path of the images to install
+        type: string
+        default: registry.camunda.cloud/team-zeebe
+        required: false
+      enable-optimize:
+        type: boolean
+        default: true
+        required: false
+        description: Whether Optimize is part of the deployment
+      use-stable-vms:
+        type: boolean
+        default: false
+        required: false
+        description: Whether to install on stable VMs
+      enable-chaos:
+        type: boolean
+        default: false
+        required: false
+        description: Whether to run chaos experiments
+      physical-tenant-count:
+        type: number
+        default: 0
+        required: false
+        description: Number of physical tenants
+      physical-tenant-profiles:
+        type: string
+        default: ""
+        required: false
+        description: Per-tenant traffic profiles of the physical tenants
+      dual-region:
+        type: boolean
+        default: false
+        required: false
+        description: Whether to deploy a dual region cluster
+      use-pgbouncer:
+        type: boolean
+        default: false
+        required: false
+        description: Whether to route PostgreSQL traffic through a PgBouncer pooler
+    secrets:
+      VAULT_ADDR:
+        required: true
+      VAULT_JWT_ROLE:
+        required: true
+      VAULT_JWT_PATH:
+        required: true
+      VAULT_JWT_AUDIENCE:
+        required: true
+
+env:
+  TEST_OWNER: "@camunda/reliability-testing"
+  # Namespaces MUST start with c8 due to access policy
+  NAMESPACE: ${{ startsWith(inputs.name, 'c8-') && inputs.name || format('c8-{0}', inputs.name) }}
+
+  CLUSTER: camunda-benchmark-prod  # change this to "camunda-benchmark-dev" when experimenting
+  TELEPORT_JOIN_TOKEN: infra-benchmark-prod-github-action-zeebe  # change this to "infra-benchmark-dev-github-action-zeebe" when experimenting
+
+  CONNECTORS_IMAGE_TAG: ${{ inputs.connectors-image-tag }}
+  DUAL_REGION: ${{ inputs.dual-region }}
+  ENABLE_CHAOS: ${{ inputs.enable-chaos }}
+  ENABLE_OPTIMIZE: ${{ inputs.enable-optimize }}
+  IDENTITY_IMAGE_TAG: ${{ inputs.identity-image-tag }}
+  IMAGE_REPOSITORY: ${{ inputs.image-repository }}
+  LOAD_TEST_CHART_ARGS: ${{ inputs.load-test-chart-args }}
+  LOAD_TEST_SETUP_HELM_ARGS: ${{ inputs.load-test-setup-helm-args }}
+  OPTIMIZE_IMAGE_TAG: ${{ inputs.optimize-image-tag }}
+  ORCHESTRATION_IMAGE_TAG: ${{ inputs.orchestration-image-tag }}
+  PHYSICAL_TENANT_COUNT: ${{ inputs.physical-tenant-count }}
+  PHYSICAL_TENANT_PROFILES: ${{ inputs.physical-tenant-profiles }}
+  USE_PGBOUNCER: ${{ inputs.use-pgbouncer }}
+  PLATFORM_HELM_ARGS: ${{ inputs.platform-helm-args }}
+  SCENARIO: ${{ inputs.scenario }}
+  SECONDARY_STORAGE_TYPE: ${{ inputs.secondary-storage-type }}
+  TARGET_VERSION: ${{ inputs.target-version }}
+  TTL: ${{ inputs.ttl }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  install-load-test:
+    name: Install Camunda and load test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      id-token: write # Teleport cluster auth
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Set up Helm
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          minimum_release_age: 15d
+          install_args: helm
+          cache_save: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/stable/') }}
+
+      # Authenticate with Teleport
+      - name: Set up Teleport
+        uses: teleport-actions/setup@10b5e9f760190f027a1e04e342178d8d6e7eae30 # v2.0.0
+        with:
+            proxy: camunda.teleport.sh:443
+            version: auto
+
+      - name: Authenticate to Cluster using Teleport
+        uses: teleport-actions/auth-k8s@0f46164469ae4fcd4d359d40e06bab17d4be17c9 # v2.0.6
+        with:
+            proxy: camunda.teleport.sh:443
+            token: ${{ env.TELEPORT_JOIN_TOKEN }}
+            kubernetes-cluster: ${{ env.CLUSTER }}
+
+      - name: Print tool versions
+        run: .github/scripts/load-test-print-tool-versions.sh
+
+      # A dual region cluster is two namespaces, each scaffolded and installed like a single one.
+      - name: Resolve load test namespaces
+        id: namespaces
+        run: |
+          if [[ "${DUAL_REGION}" == "true" ]]; then
+            echo "list=${NAMESPACE}-ra ${NAMESPACE}-rb" >> "$GITHUB_OUTPUT"
+          else
+            echo "list=${NAMESPACE}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Scaffold load-test folder
+        env:
+          NAMESPACES: ${{ steps.namespaces.outputs.list }}
+        run: |
+          cd load-tests/setup
+          # The namespace label created-by will not be able resolve the actual user which triggered
+          # the GitHub action by default. We need to correctly configure the git user here to make it work
+          git config user.name "${GITHUB_ACTOR}"
+          # Render the load-test folder. newLoadTest.sh no longer creates the namespace — that
+          # happens on `make install` via `kubectl apply -f resources/namespace.yaml`.
+          scaffold_flags=()
+          if [[ "${USE_PGBOUNCER}" == "true" ]]; then
+            scaffold_flags+=(--use-pgbouncer)
+          fi
+          for namespace in ${NAMESPACES}; do
+            zone_args=()
+            # The two regions must run in different zones, or one zone failure takes out both.
+            # Hashing the namespace names would leave that to chance.
+            if [[ "${DUAL_REGION}" == "true" ]]; then
+              case "${namespace}" in
+                *-ra) zone_args=(--availability-zone europe-west1-b) ;;
+                *-rb) zone_args=(--availability-zone europe-west1-c) ;;
+              esac
+            fi
+            ./newLoadTest.sh --target-version "${TARGET_VERSION}" "${zone_args[@]}" "${scaffold_flags[@]}" "${namespace}" "${SECONDARY_STORAGE_TYPE}" "${TTL}" "${ENABLE_OPTIMIZE}"
+          done
+
+      - name: Install latest Camunda Platform
+        shell: bash --noprofile --norc -exo pipefail {0}
+        env:
+          INSTALL_TARGET: ${{ inputs.use-stable-vms && 'install-stable' || 'install' }}
+          CALCULATED_IMAGE_TAG: ${{ inputs.image-tag }}
+          HAS_ORCHESTRATION_TAG: ${{ inputs.orchestration-image-tag != '' }}
+          METRICS_EXPORTER_BUILT: ${{ inputs.metrics-exporter-built }}
+        run: |-
+          if [[ "${HAS_ORCHESTRATION_TAG}" == "true" ]]; then
+            RESOLVED_IMAGE_REGISTRY=docker.io
+            CAMUNDA_REPO=camunda/camunda
+            OPTIMIZE_REPO=camunda/optimize
+          else
+            # The installer takes the registry host and the image repositories separately:
+            #   registry.camunda.cloud/team-zeebe -> registry.camunda.cloud
+            #                                        team-zeebe/camunda
+            #                                        team-zeebe/optimize
+            RESOLVED_IMAGE_REGISTRY="${IMAGE_REPOSITORY%%/*}"
+            CAMUNDA_REPO="${IMAGE_REPOSITORY#*/}/camunda"
+            OPTIMIZE_REPO="${IMAGE_REPOSITORY#*/}/optimize"
+          fi
+
+          # Only pass the option when set: the installer comes from `inputs.ref`, and a ref from
+          # before the option existed rejects it as an unknown argument.
+          profile_args=()
+          if [[ -n "${PHYSICAL_TENANT_PROFILES}" ]]; then
+            profile_args=(--physical-tenant-profiles "${PHYSICAL_TENANT_PROFILES}")
+          fi
+
+          install_namespace() {
+            local namespace="$1"
+            shift
+            .github/scripts/load-test-install-camunda-platform.sh \
+              "${namespace}" \
+              "${INSTALL_TARGET}" \
+              "${CALCULATED_IMAGE_TAG}" \
+              "${IMAGE_REPOSITORY}" \
+              "${RESOLVED_IMAGE_REGISTRY}" \
+              "${CAMUNDA_REPO}" \
+              "${OPTIMIZE_REPO}" \
+              true \
+              "${ENABLE_OPTIMIZE}" \
+              false \
+              "${METRICS_EXPORTER_BUILT}" \
+              "${ENABLE_CHAOS}" \
+              "${PHYSICAL_TENANT_COUNT}" \
+              --optimize-tag "${OPTIMIZE_IMAGE_TAG}" \
+              --orchestration-tag "${ORCHESTRATION_IMAGE_TAG}" \
+              --identity-tag "${IDENTITY_IMAGE_TAG}" \
+              --connectors-tag "${CONNECTORS_IMAGE_TAG}" \
+              --platform-helm-values "${PLATFORM_HELM_ARGS}" \
+              --load-test-setup-helm-values "${LOAD_TEST_SETUP_HELM_ARGS}" \
+              --scenario "${SCENARIO}" \
+              "${profile_args[@]}" \
+              "$@"
+          }
+
+          if [[ "${DUAL_REGION}" != "true" ]]; then
+            install_namespace "${NAMESPACE}" --load-test-load "${LOAD_TEST_CHART_ARGS}"
+            exit 0
+          fi
+
+          # The helm installs do not wait for the brokers, which only become ready once both regions
+          # run, so the regions can be installed one after the other, in any order: no partition has
+          # a leader until both run. The load generators run in region A only; both regions' brokers
+          # serve the same cluster.
+          # common.mk starts region B without load generators (load tester, k6) and without the
+          # leader balancer. --load-test-load comes last, so it can turn them back on, e.g.
+          # --set k6.tests.default.enabled=true.
+          install_namespace "${NAMESPACE}-rb" \
+            --load-test-load "${LOAD_TEST_CHART_ARGS}" \
+            --dual-region
+          install_namespace "${NAMESPACE}-ra" \
+            --load-test-load "${LOAD_TEST_CHART_ARGS}" \
+            --dual-region
+
+      - name: Annotate namespace with workflow run URL
+        env:
+          NAMESPACES: ${{ steps.namespaces.outputs.list }}
+        run: |
+          # Traceability annotation, applied after `make install` has created the namespace.
+          for namespace in ${NAMESPACES}; do
+            kubectl annotate namespace "${namespace}" \
+              "github.com/workflow-run-url=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+              --overwrite
+          done
+
+      - name: Summarize load test deployment
+        if: success()
+        env:
+          NAMESPACES: ${{ steps.namespaces.outputs.list }}
+        run: |
+          for namespace in ${NAMESPACES}; do
+            .github/scripts/load-test-summary.sh "${namespace}" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Observe build status
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/observe-build-status
+        with:
+          build_status: ${{ job.status }}
+          secret_vault_address: ${{ secrets.VAULT_ADDR }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
