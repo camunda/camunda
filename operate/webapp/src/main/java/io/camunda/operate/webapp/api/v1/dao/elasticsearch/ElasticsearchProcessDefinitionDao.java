@@ -8,9 +8,12 @@
 package io.camunda.operate.webapp.api.v1.dao.elasticsearch;
 
 import static io.camunda.operate.schema.indices.ProcessIndex.BPMN_XML;
+import static org.elasticsearch.index.query.QueryBuilders.boolQuery;
+import static org.elasticsearch.index.query.QueryBuilders.existsQuery;
 import static org.elasticsearch.index.query.QueryBuilders.termQuery;
 
 import io.camunda.operate.conditions.ElasticsearchCondition;
+import io.camunda.operate.entities.ProcessDefinitionState;
 import io.camunda.operate.schema.indices.ProcessIndex;
 import io.camunda.operate.util.ElasticsearchUtil;
 import io.camunda.operate.webapp.api.v1.dao.ProcessDefinitionDao;
@@ -60,8 +63,9 @@ public class ElasticsearchProcessDefinitionDao extends ElasticsearchDao<ProcessD
         return new Results<ProcessDefinition>()
             .setTotal(searchHits.getTotalHits().value)
             .setItems(
-                ElasticsearchUtil.mapSearchHits(
-                    searchHitArray, objectMapper, ProcessDefinition.class))
+                withDefaultState(
+                    ElasticsearchUtil.mapSearchHits(
+                        searchHitArray, objectMapper, ProcessDefinition.class)))
             .setSortValues(sortValues);
       } else {
         return new Results<ProcessDefinition>().setTotal(searchHits.getTotalHits().value);
@@ -127,6 +131,7 @@ public class ElasticsearchProcessDefinitionDao extends ElasticsearchDao<ProcessD
       queryBuilders.add(buildTermQuery(ProcessDefinition.VERSION, filter.getVersion()));
       queryBuilders.add(buildTermQuery(ProcessDefinition.VERSION_TAG, filter.getVersionTag()));
       queryBuilders.add(buildTermQuery(ProcessDefinition.KEY, filter.getKey()));
+      queryBuilders.add(buildStateQuery(filter.getState()));
       searchSourceBuilder.query(
           ElasticsearchUtil.joinWithAnd(queryBuilders.toArray(new QueryBuilder[] {})));
     }
@@ -136,11 +141,31 @@ public class ElasticsearchProcessDefinitionDao extends ElasticsearchDao<ProcessD
       throws IOException {
     final SearchRequest searchRequest =
         new SearchRequest(processIndex.getAlias()).source(searchSource);
-    return tenantAwareClient.search(
-        searchRequest,
-        () -> {
-          return ElasticsearchUtil.scroll(
-              searchRequest, ProcessDefinition.class, objectMapper, elasticsearch);
-        });
+    return withDefaultState(
+        tenantAwareClient.search(
+            searchRequest,
+            () -> {
+              return ElasticsearchUtil.scroll(
+                  searchRequest, ProcessDefinition.class, objectMapper, elasticsearch);
+            }));
+  }
+
+  private QueryBuilder buildStateQuery(final String state) {
+    if (!ProcessDefinitionState.ACTIVE.name().equals(state)) {
+      return buildTermQuery(ProcessDefinition.STATE, state);
+    }
+    // definitions imported before the state field existed have no state and are active
+    return boolQuery()
+        .should(termQuery(ProcessDefinition.STATE, state))
+        .should(boolQuery().mustNot(existsQuery(ProcessDefinition.STATE)));
+  }
+
+  private static List<ProcessDefinition> withDefaultState(
+      final List<ProcessDefinition> processDefinitions) {
+    processDefinitions.stream()
+        .filter(processDefinition -> processDefinition.getState() == null)
+        .forEach(
+            processDefinition -> processDefinition.setState(ProcessDefinitionState.ACTIVE.name()));
+    return processDefinitions;
   }
 }

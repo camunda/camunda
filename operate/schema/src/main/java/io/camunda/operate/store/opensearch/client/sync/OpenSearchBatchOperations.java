@@ -11,6 +11,7 @@ import static io.camunda.operate.util.ExceptionHelper.withOperateRuntimeExceptio
 
 import io.camunda.operate.exceptions.OperateRuntimeException;
 import io.camunda.operate.exceptions.PersistenceException;
+import io.camunda.operate.schema.indices.ProcessIndex;
 import io.camunda.operate.store.BatchRequest;
 import java.io.IOException;
 import java.util.List;
@@ -38,7 +39,7 @@ public class OpenSearchBatchOperations extends OpenSearchSyncOperation {
         final BulkResponse bulkItemResponses = osClient.bulk(bulkRequest);
         final List<BulkResponseItem> items = bulkItemResponses.items();
         for (BulkResponseItem responseItem : items) {
-          if (responseItem.error() != null) {
+          if (responseItem.error() != null && !isMissingProcess(responseItem)) {
             // TODO check how to log the error for OpenSearch;
             logger.error(
                 String.format(
@@ -60,6 +61,13 @@ public class OpenSearchBatchOperations extends OpenSearchSyncOperation {
             "Error when processing bulk request against OpenSearch: " + ex.getMessage(), ex);
       }
     }
+  }
+
+  // Operate's delete operation removes the process before its state change is imported
+  private static boolean isMissingProcess(final BulkResponseItem responseItem) {
+    return ProcessIndex.isProcessIndex(responseItem.index())
+        && responseItem.status() == 404
+        && "document_missing_exception".equals(responseItem.error().type());
   }
 
   public void bulk(BulkRequest.Builder bulkRequestBuilder) {

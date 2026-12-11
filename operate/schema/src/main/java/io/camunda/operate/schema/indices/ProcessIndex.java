@@ -14,17 +14,24 @@ import org.springframework.stereotype.Component;
 public class ProcessIndex extends AbstractIndexDescriptor implements Prio4Backup {
 
   public static final String INDEX_NAME = "process";
+  public static final String INDEX_VERSION = "8.3.0";
   public static final String ID = "id";
   public static final String KEY = "key";
   public static final String BPMN_PROCESS_ID = "bpmnProcessId";
   public static final String NAME = "name";
   public static final String VERSION = "version";
   public static final String VERSION_TAG = "versionTag";
+  public static final String STATE = "state";
   public static final String BPMN_XML = "bpmnXml";
   public static final String RESOURCE_NAME = "resourceName";
   public static final String FLOWNODES = "flowNodes";
   public static final String FLOWNODE_ID = "id";
   public static final String FLOWNODE_NAME = "name";
+
+  // matches {prefix}-process-8.3.0_ only, even when the prefix itself contains "-process-"
+  public static boolean isProcessIndex(final String indexName) {
+    return indexName.endsWith("-" + INDEX_NAME + "-" + INDEX_VERSION + "_");
+  }
 
   @Override
   public String getIndexName() {
@@ -33,6 +40,6 @@ public class ProcessIndex extends AbstractIndexDescriptor implements Prio4Backup
 
   @Override
   public String getVersion() {
-    return "8.3.0";
+    return INDEX_VERSION;
   }
 }

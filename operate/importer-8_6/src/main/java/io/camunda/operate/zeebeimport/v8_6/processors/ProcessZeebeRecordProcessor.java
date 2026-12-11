@@ -68,10 +68,13 @@ public class ProcessZeebeRecordProcessor {
         processEntity.getKey(),
         processEntity.getBpmnProcessId());
     updateFieldsInInstancesFor(processEntity, batchRequest);
-    batchRequest.addWithId(
+    // keep the state an 8.7 record from another partition may already have set
+    batchRequest.upsertWithScript(
         processIndex.getFullQualifiedName(),
         ConversionUtils.toStringOrNull(processEntity.getKey()),
-        processEntity);
+        processEntity,
+        "ctx.op = 'none';",
+        Map.of());
   }
 
   private void updateFieldsInInstancesFor(

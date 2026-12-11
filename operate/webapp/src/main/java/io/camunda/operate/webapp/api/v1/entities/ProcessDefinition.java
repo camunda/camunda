@@ -9,7 +9,9 @@ package io.camunda.operate.webapp.api.v1.entities;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonInclude.Include;
+import io.camunda.operate.entities.ProcessDefinitionState;
 import io.camunda.operate.schema.indices.ProcessIndex;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.Objects;
 
 @JsonInclude(Include.NON_NULL)
@@ -21,7 +23,8 @@ public class ProcessDefinition {
       VERSION = ProcessIndex.VERSION,
       VERSION_TAG = ProcessIndex.VERSION_TAG,
       BPMN_PROCESS_ID = ProcessIndex.BPMN_PROCESS_ID,
-      TENANT_ID = ProcessIndex.TENANT_ID;
+      TENANT_ID = ProcessIndex.TENANT_ID,
+      STATE = ProcessIndex.STATE;
 
   private Long key;
   private String name;
@@ -29,6 +32,9 @@ public class ProcessDefinition {
   private String versionTag;
   private String bpmnProcessId;
   private String tenantId;
+
+  @Schema(implementation = ProcessDefinitionState.class)
+  private String state;
 
   public Long getKey() {
     return key;
@@ -84,9 +90,18 @@ public class ProcessDefinition {
     return this;
   }
 
+  public String getState() {
+    return state;
+  }
+
+  public ProcessDefinition setState(final String state) {
+    this.state = state;
+    return this;
+  }
+
   @Override
   public int hashCode() {
-    return Objects.hash(key, name, version, versionTag, bpmnProcessId, tenantId);
+    return Objects.hash(key, name, version, versionTag, bpmnProcessId, tenantId, state);
   }
 
   @Override
@@ -103,7 +118,8 @@ public class ProcessDefinition {
         && Objects.equals(version, that.version)
         && Objects.equals(versionTag, that.versionTag)
         && Objects.equals(bpmnProcessId, that.bpmnProcessId)
-        && Objects.equals(tenantId, that.tenantId);
+        && Objects.equals(tenantId, that.tenantId)
+        && Objects.equals(state, that.state);
   }
 
   @Override
@@ -124,6 +140,9 @@ public class ProcessDefinition {
         + '\''
         + ", tenantId='"
         + tenantId
+        + '\''
+        + ", state='"
+        + state
         + '\''
         + '}';
   }
