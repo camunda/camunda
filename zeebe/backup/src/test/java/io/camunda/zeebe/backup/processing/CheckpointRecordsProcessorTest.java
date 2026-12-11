@@ -106,6 +106,33 @@ final class CheckpointRecordsProcessorTest {
     backupRangeState = new DbBackupRangeState(zeebedb, zeebedb.createContext());
   }
 
+  private static void givenLatestBackupWithRange(
+      final CheckpointState checkpointState,
+      final DbBackupRangeState ranges,
+      final long backupId,
+      final long backupPosition) {
+    checkpointState.setLatestBackupInfo(
+        backupId, backupPosition, Instant.now().toEpochMilli(), CheckpointType.MANUAL_BACKUP, -1L);
+    ranges.startNewRange(backupId);
+  }
+
+  private static CheckpointRecord confirmBackupCommand(
+      final long checkpointId, final long checkpointPosition, final long firstLogPosition) {
+    return new CheckpointRecord()
+        .setCheckpointId(checkpointId)
+        .setCheckpointPosition(checkpointPosition)
+        .setCheckpointType(CheckpointType.MANUAL_BACKUP)
+        .setFirstLogPosition(firstLogPosition);
+  }
+
+  private Event confirmedBackupEvent() {
+    final var records = ((MockProcessingResult) resultBuilder.build()).records();
+    assertThat(records)
+        .extracting(Event::intent)
+        .containsExactly(CheckpointIntent.CONFIRMED_BACKUP);
+    return records.getFirst();
+  }
+
   private RecordProcessorContextImpl createContext(
       final ProcessingScheduleService executor, final ZeebeDb zeebeDb) {
     final var context = zeebeDb.createContext();
@@ -586,6 +613,111 @@ final class CheckpointRecordsProcessorTest {
     // then — the range is extended to [5, 10]
     assertThat(backupRangeState.getAllRanges())
         .containsExactly(new BackupRange(currentBackupId, newCheckpointId));
+  }
+
+  @Test
+  void shouldProcessAndReplayExplicitContinuityAsRecordVersionTwo() throws Exception {
+    // given - a confirmation whose first log position is a newer standalone snapshot boundary,
+    // but whose log was verified to continue the latest backup at position 50
+    givenLatestBackupWithRange(state, backupRangeState, 5, 50);
+    final var command = confirmBackupCommand(10, 100, 80).setContiguousWithBackupPosition(50);
+
+    // when
+    processor.process(
+        new MockTypedCheckpointRecord(
+            100, 0, CheckpointIntent.CONFIRM_BACKUP, RecordType.COMMAND, command),
+        resultBuilder);
+
+    // then - the leader writes a version 2 event and extends the range
+    final var event = confirmedBackupEvent();
+    assertThat(event.recordVersion())
+        .isEqualTo(CheckpointBackupConfirmedApplier.CONTIGUOUS_RECORD_VERSION);
+    assertThat(backupRangeState.getAllRanges()).containsExactly(new BackupRange(5, 10));
+
+    // then - a follower replaying the written event reaches the same range
+    try (final var follower = Follower.open(database.resolve("follower"))) {
+      givenLatestBackupWithRange(follower.state(), follower.ranges(), 5, 50);
+      follower.replay(event, 101, 100);
+      assertThat(follower.ranges().getAllRanges()).containsExactly(new BackupRange(5, 10));
+    }
+  }
+
+  @Test
+  void shouldProcessAndReplayVerifiedGapAsRecordVersionTwo() throws Exception {
+    // given - a confirmation whose first log position is adjacent to the latest backup, but whose
+    // log was verified to miss entries after it
+    givenLatestBackupWithRange(state, backupRangeState, 5, 50);
+    final var command =
+        confirmBackupCommand(10, 100, 51)
+            .setContiguousWithBackupPosition(CheckpointRecord.NOT_CONTIGUOUS);
+
+    // when
+    processor.process(
+        new MockTypedCheckpointRecord(
+            100, 0, CheckpointIntent.CONFIRM_BACKUP, RecordType.COMMAND, command),
+        resultBuilder);
+
+    // then - the leader writes a version 2 event and starts a new range
+    final var event = confirmedBackupEvent();
+    assertThat(event.recordVersion())
+        .isEqualTo(CheckpointBackupConfirmedApplier.CONTIGUOUS_RECORD_VERSION);
+    assertThat(backupRangeState.getAllRanges())
+        .containsExactly(new BackupRange(5, 5), new BackupRange(10, 10));
+
+    // then - a follower replaying the written event reaches the same ranges
+    try (final var follower = Follower.open(database.resolve("follower"))) {
+      givenLatestBackupWithRange(follower.state(), follower.ranges(), 5, 50);
+      follower.replay(event, 101, 100);
+      assertThat(follower.ranges().getAllRanges())
+          .containsExactly(new BackupRange(5, 5), new BackupRange(10, 10));
+    }
+  }
+
+  @Test
+  void shouldWriteContiguousConfirmationWithoutVerifiedContinuityAsRecordVersionOne() {
+    // given - a confirmation that is contiguous by its first log position only, as every backup
+    // taken without streaming is
+    givenLatestBackupWithRange(state, backupRangeState, 5, 50);
+    final var command = confirmBackupCommand(10, 100, 51);
+
+    // when
+    processor.process(
+        new MockTypedCheckpointRecord(
+            100, 0, CheckpointIntent.CONFIRM_BACKUP, RecordType.COMMAND, command),
+        resultBuilder);
+
+    // then - replicas that ignore the record version replay it the same, so it stays version 1
+    assertThat(confirmedBackupEvent().recordVersion()).isEqualTo(1);
+    assertThat(backupRangeState.getAllRanges()).containsExactly(new BackupRange(5, 10));
+  }
+
+  @Test
+  void shouldProcessAndReplayLegacyConfirmationAsRecordVersionOne() throws Exception {
+    // given - a confirmation without verified continuity whose first log position leaves a gap
+    givenLatestBackupWithRange(state, backupRangeState, 5, 50);
+    final var command = confirmBackupCommand(10, 100, 80);
+
+    // when
+    processor.process(
+        new MockTypedCheckpointRecord(
+            100, 0, CheckpointIntent.CONFIRM_BACKUP, RecordType.COMMAND, command),
+        resultBuilder);
+
+    // then - the leader writes a version 1 event and starts a new range
+    final var event = confirmedBackupEvent();
+    assertThat(event.recordVersion()).isEqualTo(1);
+    assertThat(backupRangeState.getAllRanges())
+        .containsExactly(new BackupRange(5, 5), new BackupRange(10, 10));
+
+    // then - replaying a version 1 event keeps legacy semantics even if it carries a verified
+    // position, so replicas that wrote it before the field existed replay deterministically
+    try (final var follower = Follower.open(database.resolve("follower"))) {
+      givenLatestBackupWithRange(follower.state(), follower.ranges(), 5, 50);
+      ((CheckpointRecord) event.value()).setContiguousWithBackupPosition(50);
+      follower.replay(event, 101, 100);
+      assertThat(follower.ranges().getAllRanges())
+          .containsExactly(new BackupRange(5, 5), new BackupRange(10, 10));
+    }
   }
 
   @Test
@@ -1342,5 +1474,64 @@ final class CheckpointRecordsProcessorTest {
     // state remains empty
     assertThat(state.getLatestCheckpointId()).isEqualTo(CheckpointState.NO_CHECKPOINT);
     assertThat(state.getLatestBackupId()).isEqualTo(CheckpointState.NO_CHECKPOINT);
+  }
+
+  /** A second replica with its own state, replaying the events the leader wrote. */
+  private record Follower(
+      ZeebeDb db,
+      CheckpointRecordsProcessor processor,
+      CheckpointState state,
+      DbBackupRangeState ranges)
+      implements AutoCloseable {
+
+    static Follower open(final Path directory) {
+      final ZeebeDb db =
+          new ZeebeRocksDbFactory<>(
+                  new RocksDbConfiguration(),
+                  new ConsistencyChecksSettings(true, true),
+                  new AccessMetricsConfiguration(Kind.NONE),
+                  SimpleMeterRegistry::new)
+              .createDb(directory.toFile());
+      final var context = db.createContext();
+      final var processorContext =
+          new RecordProcessorContextImpl(
+              1,
+              mock(ProcessingScheduleService.class),
+              db,
+              context,
+              null,
+              new DbKeyGenerator(1, db, context),
+              StreamClock.controllable(InstantSource.system()),
+              new SimpleMeterRegistry());
+      final var processor =
+          new CheckpointRecordsProcessor(
+              mock(BackupManager.class), processorContext.getMeterRegistry(), true);
+      processor.setScalingInProgressSupplier(() -> false);
+      processor.setPartitionCountSupplier(() -> 3);
+      processor.init(processorContext);
+      return new Follower(
+          db,
+          processor,
+          new DbCheckpointState(db, db.createContext()),
+          new DbBackupRangeState(db, db.createContext()));
+    }
+
+    void replay(final Event event, final long position, final long sourcePosition) {
+      processor.replay(
+          new MockTypedCheckpointRecord(
+              position,
+              sourcePosition,
+              event.intent(),
+              event.type(),
+              (CheckpointRecord) event.value(),
+              -1,
+              -1L,
+              event.recordVersion()));
+    }
+
+    @Override
+    public void close() throws Exception {
+      db.close();
+    }
   }
 }
