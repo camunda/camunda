@@ -399,6 +399,96 @@ class BackupReadRateLimiterTest {
   }
 
   @Test
+  void shouldThrottleDirectAcquireCallsSharingSameBudget() throws Exception {
+    // given
+    final var limiter =
+        new BackupReadRateLimiter(MIB, 2, clock::nanos, clock::sleep, clock::schedule);
+
+    // when - acquire two 1 MiB budgets (16 x 64 KiB chunks each)
+    limiter.acquire(MIB);
+    final long afterFirstNanos = clock.nanos();
+    limiter.acquire(MIB);
+
+    // then
+    assertThat(afterFirstNanos).isEqualTo(Duration.ofNanos(937_500_000L).toNanos());
+    assertThat(clock.nanos()).isEqualTo(Duration.ofNanos(1_937_500_000L).toNanos());
+    BackupReadRateLimiter.unlimited().acquire(100L * MIB);
+  }
+
+  @Test
+  void shouldNeitherTakeNorFreeASlotWhenInterruptedWhileWaitingToAcquire() throws Exception {
+    // given - the only slot is held by an open stream, so a direct acquire waits for it
+    final var limiter =
+        new BackupReadRateLimiter(MIB, 1, clock::nanos, clock::sleep, clock::schedule);
+    final var holder = limiter.wrap(new ByteArrayInputStream(new byte[1]));
+    final var failure = new CompletableFuture<Throwable>();
+    final var waiting =
+        new Thread(
+            () -> {
+              try {
+                limiter.acquire(MIB);
+                failure.complete(null);
+              } catch (final Throwable e) {
+                failure.complete(e);
+              }
+            });
+    waiting.start();
+    final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+    while (waiting.getState() != Thread.State.WAITING && System.nanoTime() < deadline) {
+      Thread.onSpinWait();
+    }
+    assertThat(waiting.getState()).isEqualTo(Thread.State.WAITING);
+
+    // when
+    waiting.interrupt();
+
+    // then - the acquire fails without taking the held slot or freeing an extra one
+    assertThat(failure)
+        .succeedsWithin(Duration.ofSeconds(30))
+        .isInstanceOf(InterruptedException.class);
+    final var next = CompletableFuture.supplyAsync(() -> wrapUnchecked(limiter));
+    assertThatThrownBy(() -> next.get(100, TimeUnit.MILLISECONDS))
+        .isInstanceOf(TimeoutException.class);
+    holder.close();
+    assertThat(next).succeedsWithin(Duration.ofSeconds(30));
+  }
+
+  @Test
+  void shouldPreserveMaxReadPauseAcrossMixedDirectAndStreamReads() throws Exception {
+    // given - at MIN_BYTES_PER_SECOND, maxOpenStreams == 1: each 64 KiB chunk costs MAX_READ_PAUSE
+    final var limiter =
+        new BackupReadRateLimiter(
+            BackupReadRateLimiter.MIN_BYTES_PER_SECOND,
+            1,
+            clock::nanos,
+            clock::sleep,
+            clock::schedule);
+
+    // when - direct acquire holds slot for final 64 KiB chunk while stream attempts to open
+    limiter.acquire(4L * MAX_BYTES_PER_READ);
+    final long afterDirectNanos = clock.nanos();
+    final var streamFuture =
+        CompletableFuture.supplyAsync(
+            () -> {
+              try {
+                return limiter.wrap(new ZeroInputStream(MIB));
+              } catch (final InterruptedIOException e) {
+                throw new IllegalStateException(e);
+              }
+            });
+
+    // then - slot releases after MAX_READ_PAUSE and stream wait stays bounded
+    assertThatThrownBy(() -> streamFuture.get(100, TimeUnit.MILLISECONDS))
+        .isInstanceOf(TimeoutException.class);
+    clock.advance(BackupReadRateLimiter.MAX_READ_PAUSE);
+    try (final var stream = streamFuture.get(5, TimeUnit.SECONDS)) {
+      assertThat(stream.read(new byte[MAX_BYTES_PER_READ])).isEqualTo(MAX_BYTES_PER_READ);
+      assertThat(stream.waited()).isLessThanOrEqualTo(BackupReadRateLimiter.MAX_READ_PAUSE);
+    }
+    assertThat(clock.nanos()).isGreaterThanOrEqualTo(afterDirectNanos);
+  }
+
+  @Test
   void shouldRejectNegativeRate() {
     // when - then
     assertThatThrownBy(() -> BackupReadRateLimiter.of(-1))
