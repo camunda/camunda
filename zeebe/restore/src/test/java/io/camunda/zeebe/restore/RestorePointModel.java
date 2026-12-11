@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -32,25 +33,25 @@ import org.jspecify.annotations.Nullable;
  * partition's restore from the rules below:
  *
  * <ul>
- *   <li>A partition restores from the oldest of its backup ranges that holds {@code from} in time
- *       and the exported position in its log. Its log spans from the first log position of the
- *       range's first backup to the position of its last backup, and every checkpoint in that span
- *       can be restored. An exported position of -1 means nothing was exported, so the log has to
- *       hold position 1.
- *   <li>A checkpoint is a restore point if every partition can restore it, has a backup at or
- *       before it, and records it at or after the partition's exported position. Without {@code
- *       to}, the latest restore point is chosen; with it, the one closest to {@code to} as the
- *       first partition recorded it, the earlier one on a tie.
+ *   <li>A partition can restore from each of its backup ranges that holds {@code from} in time and
+ *       the exported position in its log. A range's log spans from the first log position of its
+ *       first backup to the position of its last backup, and every checkpoint in that span can be
+ *       restored, but only the range's own backups: a backup after a verified gap starts a new
+ *       range even if its log starts before the previous backup. An exported position of -1 means
+ *       nothing was exported, so the log has to hold position 1.
+ *   <li>A checkpoint of any such range of the first partition is a restore point if every partition
+ *       has such a range that can restore it, has a backup at or before it, and records it at or
+ *       after the partition's exported position; the partition then restores from the oldest of
+ *       these ranges. Without {@code to}, the latest restore point is chosen; with it, the one
+ *       closest to {@code to} as the first partition recorded it, the earlier one on a tie.
  *   <li>A partition restores the backups of its log up to the first one at or after the restore
  *       point, and they have to be gap free. It starts from the first backup at or after {@code
  *       from}, but no later than the last backup at or before the restore point; without {@code
  *       from}, from the last backup at or before the exported position, else the first. With both,
  *       the starting backup has to be at or before the exported position.
+ *   <li>The restored log ends at the restore point, so it has to lie after the second to last
+ *       backup, or be the only backup itself.
  * </ul>
- *
- * <p>The model rejects only what valid metadata can lead to. It does not check that the backups are
- * gap free or that the restored log can end at the restore point, as they follow from how ranges
- * and restore points are built; the property test checks them on every resolved restore.
  */
 @NullMarked
 final class RestorePointModel {
@@ -62,40 +63,43 @@ final class RestorePointModel {
       final @Nullable Instant from,
       final @Nullable Instant to,
       final @Nullable Map<Integer, Long> exportedPositions) {
-    final var restorable = new HashMap<Integer, List<CheckpointEntry>>();
+    // the checkpoints each range holding from and the exported position restores, by partition
+    final var restorableByRange = new HashMap<Integer, List<List<CheckpointEntry>>>();
     for (final var partition : metadata) {
       final var exported = exportedPosition(exportedPositions, partition.partitionId());
-      final var log =
+      final var ranges =
           partition.ranges().stream()
               .map(range -> RangeLog.of(partition, range))
               .flatMap(Optional::stream)
               .filter(range -> range.holds(from, exported))
-              .findFirst();
-      if (log.isEmpty()) {
+              .map(log -> partition.checkpoints().stream().filter(log::restores).toList())
+              .toList();
+      if (ranges.isEmpty()) {
         return new Rejected(
             Reason.NO_RANGE,
             "no range of partition %d holds from=%s and exported position %s"
                 .formatted(partition.partitionId(), from, exported));
       }
-      restorable.put(
-          partition.partitionId(),
-          partition.checkpoints().stream()
-              .filter(checkpoint -> log.get().covers(checkpoint.checkpointPosition()))
-              .toList());
+      restorableByRange.put(partition.partitionId(), ranges);
     }
 
-    final var first = metadata.getFirst().partitionId();
+    final var candidates = new TreeMap<Long, CheckpointEntry>();
+    restorableByRange
+        .get(metadata.getFirst().partitionId())
+        .forEach(range -> range.forEach(entry -> candidates.put(entry.checkpointId(), entry)));
     final var restorePoints =
-        restorable.get(first).stream()
+        candidates.values().stream()
             .filter(
                 candidate ->
                     metadata.stream()
                         .allMatch(
                             partition ->
-                                canRestoreTo(
-                                    restorable.get(partition.partitionId()),
-                                    candidate.checkpointId(),
-                                    exportedPosition(exportedPositions, partition.partitionId()))))
+                                rangeRestoring(
+                                        restorableByRange.get(partition.partitionId()),
+                                        candidate.checkpointId(),
+                                        exportedPosition(
+                                            exportedPositions, partition.partitionId()))
+                                    .isPresent()))
             .toList();
     if (restorePoints.isEmpty()) {
       return new Rejected(
@@ -115,12 +119,14 @@ final class RestorePointModel {
     final var partitions = new HashMap<Integer, PartitionRestore>();
     for (final var partition : metadata) {
       final var partitionId = partition.partitionId();
+      final var exported = exportedPosition(exportedPositions, partitionId);
       final var restore =
           restorePartition(
-              restorable.get(partitionId),
+              rangeRestoring(restorableByRange.get(partitionId), checkpointId, exported)
+                  .orElseThrow(),
               checkpointId,
               from,
-              exportedPosition(exportedPositions, partitionId));
+              exported);
       switch (restore) {
         case final Rejected rejected -> {
           return new Rejected(
@@ -130,6 +136,16 @@ final class RestorePointModel {
       }
     }
     return new Resolved(new RestorableBackups(checkpointId, partitions));
+  }
+
+  /** The checkpoints of the oldest of {@code ranges} that can restore the checkpoint. */
+  private static Optional<List<CheckpointEntry>> rangeRestoring(
+      final List<List<CheckpointEntry>> ranges,
+      final long checkpointId,
+      final @Nullable Long exportedPosition) {
+    return ranges.stream()
+        .filter(range -> canRestoreTo(range, checkpointId, exportedPosition))
+        .findFirst();
   }
 
   private static boolean canRestoreTo(
@@ -150,14 +166,24 @@ final class RestorePointModel {
     final var restorePoint = find(restorable, checkpointId).orElseThrow();
     final var backups = backups(restorable);
     final var lastBackup =
-        backups.stream()
-            .filter(backup -> backup.checkpointId() >= checkpointId)
-            .findFirst()
-            .orElseThrow();
+        backups.stream().filter(backup -> backup.checkpointId() >= checkpointId).findFirst();
+    if (lastBackup.isEmpty()) {
+      return new Rejected(
+          Reason.NO_BACKUP_AFTER, "no backup at or after checkpoint " + checkpointId);
+    }
     final var needed =
         backups.stream()
-            .filter(backup -> backup.checkpointId() <= lastBackup.checkpointId())
+            .filter(backup -> backup.checkpointId() <= lastBackup.get().checkpointId())
             .toList();
+    for (int i = 1; i < needed.size(); i++) {
+      if (needed.get(i).getFirstLogPositionOrDefault()
+          > needed.get(i - 1).checkpointPosition() + 1) {
+        return new Rejected(
+            Reason.GAP,
+            "gap between backups %d and %d"
+                .formatted(needed.get(i - 1).checkpointId(), needed.get(i).checkpointId()));
+      }
+    }
 
     final var lastAtRestorePoint =
         needed.stream().filter(backup -> backup.checkpointId() <= checkpointId).toList().getLast();
@@ -188,10 +214,22 @@ final class RestorePointModel {
     final var restored =
         needed.stream().filter(backup -> backup.checkpointId() >= start.checkpointId()).toList();
 
+    final var position = restorePoint.checkpointPosition();
+    final var endsAtRestorePoint =
+        restored.size() == 1
+            ? position == restored.getFirst().checkpointPosition()
+            : position > restored.get(restored.size() - 2).checkpointPosition()
+                && position <= restored.getLast().checkpointPosition();
+    if (!endsAtRestorePoint) {
+      return new Rejected(
+          Reason.LOG_CANNOT_END,
+          "the log restored from backups %s cannot end at position %d"
+              .formatted(restored.stream().map(CheckpointEntry::checkpointId).toList(), position));
+    }
+
     final var ids = new TreeSet<Long>();
     restored.forEach(backup -> ids.add(backup.checkpointId()));
-    return new PartitionResolved(
-        new PartitionRestore(ids, OptionalLong.of(restorePoint.checkpointPosition())));
+    return new PartitionResolved(new PartitionRestore(ids, OptionalLong.of(position)));
   }
 
   private static List<CheckpointEntry> backups(final List<CheckpointEntry> checkpoints) {
@@ -225,7 +263,10 @@ final class RestorePointModel {
   enum Reason {
     NO_RANGE,
     NO_RESTORE_POINT,
-    START_PAST_EXPORTED
+    NO_BACKUP_AFTER,
+    GAP,
+    START_PAST_EXPORTED,
+    LOG_CANNOT_END
   }
 
   private sealed interface PartitionResolution permits PartitionResolved, Rejected {}
@@ -253,6 +294,13 @@ final class RestorePointModel {
       }
       final var firstNeeded = exportedPosition < 0 ? 1 : exportedPosition;
       return holdsFrom && covers(firstNeeded);
+    }
+
+    boolean restores(final CheckpointEntry checkpoint) {
+      final var id = checkpoint.checkpointId();
+      return covers(checkpoint.checkpointPosition())
+          && (!checkpoint.checkpointType().shouldCreateBackup()
+              || start.checkpointId() <= id && id <= end.checkpointId());
     }
 
     boolean covers(final long position) {

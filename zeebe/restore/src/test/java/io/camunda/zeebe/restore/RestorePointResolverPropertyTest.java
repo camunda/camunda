@@ -142,22 +142,34 @@ final class RestorePointResolverPropertyTest {
               .isInstanceOfSatisfying(
                   InvalidState.class,
                   failure ->
-                      assertThat(failure.reason())
-                          .isEqualTo(RestoreFailure.Reason.RESTORE_POINT_UNAVAILABLE))
+                      assertThat(failure.reason()).isEqualTo(failureReasonOf(rejected.reason())))
               .hasMessageContaining(messageOf(rejected.reason()));
     }
     return expected;
   }
 
   /**
-   * What the resolver's message says for a reason of the model. All of them are {@link
-   * RestoreFailure.Reason#RESTORE_POINT_UNAVAILABLE}, so the message tells them apart.
+   * The failure reason the resolver names for a reason of the model: gaps or a missing backup after
+   * a restorable checkpoint make the backups inconsistent, all others leave the restore point
+   * unavailable.
    */
+  private static RestoreFailure.Reason failureReasonOf(final Reason reason) {
+    return switch (reason) {
+      case NO_RANGE, NO_RESTORE_POINT, START_PAST_EXPORTED, LOG_CANNOT_END ->
+          RestoreFailure.Reason.RESTORE_POINT_UNAVAILABLE;
+      case NO_BACKUP_AFTER, GAP -> RestoreFailure.Reason.BACKUPS_INCONSISTENT;
+    };
+  }
+
+  /** What the resolver's message says for a reason of the model. */
   private static String messageOf(final Reason reason) {
     return switch (reason) {
       case NO_RANGE -> "No usable range found for partition";
       case NO_RESTORE_POINT -> "Could not find common checkpoint across partitions";
+      case NO_BACKUP_AFTER -> "does not cover the common checkpoint";
+      case GAP -> "Unexpected data gaps";
       case START_PAST_EXPORTED -> "is not covered by the first remaining backup";
+      case LOG_CANNOT_END -> "where a log restored from backups";
     };
   }
 

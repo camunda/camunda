@@ -9,6 +9,7 @@ package io.camunda.zeebe.backup.processing.state;
 
 import io.camunda.zeebe.db.DbValue;
 import io.camunda.zeebe.msgpack.UnpackedObject;
+import io.camunda.zeebe.msgpack.property.BooleanProperty;
 import io.camunda.zeebe.msgpack.property.EnumProperty;
 import io.camunda.zeebe.msgpack.property.LongProperty;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
@@ -27,13 +28,15 @@ public final class CheckpointMetadataValue extends UnpackedObject implements DbV
   private final EnumProperty<CheckpointType> checkpointTypeProperty =
       new EnumProperty<>("checkpointType", CheckpointType.class);
   private final LongProperty firstLogPositionProperty = new LongProperty("firstLogPosition", -1L);
+  private final BooleanProperty contiguousProperty = new BooleanProperty("contiguous", false);
 
   public CheckpointMetadataValue() {
-    super(4);
+    super(5);
     declareProperty(checkpointPositionProperty)
         .declareProperty(checkpointTimestampProperty)
         .declareProperty(checkpointTypeProperty)
-        .declareProperty(firstLogPositionProperty);
+        .declareProperty(firstLogPositionProperty)
+        .declareProperty(contiguousProperty);
   }
 
   public long getCheckpointPosition() {
@@ -69,6 +72,15 @@ public final class CheckpointMetadataValue extends UnpackedObject implements DbV
 
   public CheckpointMetadataValue setFirstLogPosition(final long firstLogPosition) {
     firstLogPositionProperty.setValue(firstLogPosition);
+    return this;
+  }
+
+  public boolean isContiguous() {
+    return contiguousProperty.getValue();
+  }
+
+  public CheckpointMetadataValue setContiguous(final boolean contiguous) {
+    contiguousProperty.setValue(contiguous);
     return this;
   }
 }
