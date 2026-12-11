@@ -239,7 +239,7 @@ const IncidentsTable: React.FC<Props> = ({
 		<>
 			<ScrollContainer ref={scrollableContainerRef}>
 				<DataTable rows={rows} headers={headers} size="sm">
-					{({rows, getTableProps, getRowProps, getExpandHeaderProps}) => (
+					{({rows, getTableProps, getRowProps, getExpandHeaderProps, getExpandedRowProps}) => (
 						<TableContainer>
 							<Table {...getTableProps()} isSortable>
 								<TableHead>
@@ -289,7 +289,7 @@ const IncidentsTable: React.FC<Props> = ({
 															</TableCell>
 														))}
 													</TableExpandRow>
-													<TableExpandedRow colSpan={headers.length + 1}>
+													<TableExpandedRow colSpan={headers.length + 1} {...getExpandedRowProps({row})}>
 														{rowProps.isExpanded ? (
 															<ExpandedContent>
 																<ExpandedField>
