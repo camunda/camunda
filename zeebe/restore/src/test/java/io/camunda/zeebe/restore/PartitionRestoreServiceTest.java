@@ -644,8 +644,12 @@ class PartitionRestoreServiceTest {
     return directory;
   }
 
+  /**
+   * Takes a snapshot of a partition without exporters that processed every record up to {@code
+   * lastWrittenPosition}.
+   */
   private PersistedSnapshot takeSnapshot(final long index, final long lastWrittenPosition) {
-    return takeSnapshot(index, 1, 1, lastWrittenPosition);
+    return takeSnapshot(index, lastWrittenPosition, Long.MAX_VALUE, lastWrittenPosition);
   }
 
   private PersistedSnapshot takeSnapshot(
@@ -920,6 +924,103 @@ class PartitionRestoreServiceTest {
           .isInstanceOf(IllegalStateException.class)
           .hasMessageContaining(
               "Expected consecutive record positions on partition 1, but entry 1 starts at position 3 after position 0");
+    }
+  }
+
+  @Nested
+  final class SnapshotPositions {
+
+    @Test
+    void shouldRejectStreamedLogStartingAfterSnapshotProcessedPosition() throws Exception {
+      // given - the snapshot at index 3 processed position 3, but entry 4 starts at position 6
+      appendRecords(1, 3);
+      appendRecords(6, 10);
+      final var snapshot = takeSnapshot(3, 3);
+      archiveSnapshot(snapshot, Optional.of(HISTORY_ID));
+      uploadLog(1, 3);
+      uploadLog(4, 8);
+      saveStreamingBackup(1, 9, Optional.of(snapshot.getId()));
+
+      // when - then
+      assertThatThrownBy(() -> restoreService.restore(1, BackupValidator.none()))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining(
+              "Expected the journal restored from backup 1 to hold a record at or before position 4, the position after the snapshot's processed position 3, but its first record is at position 6");
+    }
+
+    @Test
+    void shouldKeepPrefixBeforeSnapshotProcessedPosition() throws Exception {
+      // given - the object holding the entry after the snapshot at index 3 starts at position 2
+      appendRecords(1, 10);
+      final var snapshot = takeSnapshot(3, 3);
+      archiveSnapshot(snapshot, Optional.of(HISTORY_ID));
+      uploadLog(1, 1);
+      uploadLog(2, 10);
+      saveStreamingBackup(1, 9, Optional.of(snapshot.getId()), OptionalLong.of(4), HISTORY_ID);
+
+      // when
+      restoreService.restore(1, BackupValidator.none());
+
+      // then
+      assertThat(restoredRecords())
+          .describedAs("the records of the object holding position 4 up to the checkpoint")
+          .containsExactlyElementsOf(sourceRecords(2, 9));
+    }
+
+    @Test
+    void shouldRejectUploadedLogMissingRecordsAfterSnapshotExportedPosition() throws Exception {
+      // given - exporters resume after position 4, but the uploaded log, like the backup's first
+      // log position, starts at position 6
+      appendRecords(1, 20);
+      final var snapshot = takeSnapshot(10, 10, 4, 10);
+      archiveSnapshot(snapshot, Optional.of(HISTORY_ID));
+      uploadLog(6, 20);
+      saveStreamingBackup(1, 15, Optional.of(snapshot.getId()), OptionalLong.of(6), HISTORY_ID);
+
+      // when - then
+      assertThatThrownBy(() -> restoreService.restore(1, BackupValidator.none()))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining(
+              "Failed to find the log of backup %s from position 5, the position after the snapshot's lowest exported position 4"
+                  .formatted(new BackupIdentifierImpl(nodeId, partitionId, 1)))
+          .hasMessageContaining(
+              "to hold every entry from position 5 through index 11, but entry 5 is missing");
+    }
+
+    @Test
+    void shouldKeepLogFromSnapshotExportedPositionBeforeFirstLogPosition() throws Exception {
+      // given - exporters resume after position 4, before the backup's first log position 8
+      appendRecords(1, 20);
+      final var snapshot = takeSnapshot(10, 10, 4, 10);
+      archiveSnapshot(snapshot, Optional.of(HISTORY_ID));
+      uploadLog(1, 4);
+      uploadLog(5, 7);
+      uploadLog(8, 20);
+      saveStreamingBackup(1, 15, Optional.of(snapshot.getId()), OptionalLong.of(8), HISTORY_ID);
+
+      // when
+      restoreService.restore(1, BackupValidator.none());
+
+      // then
+      assertThat(restoredRecords())
+          .describedAs("the records from the object holding position 5 up to the checkpoint")
+          .containsExactlyElementsOf(sourceRecords(5, 15));
+    }
+
+    @Test
+    void shouldStreamFromSnapshotWhoseExportedPositionWasUnknown() throws Exception {
+      // given - exported position 0, as recorded before any exporter position was known
+      appendRecords(1, 10);
+      final var snapshot = takeSnapshot(3, 3, 0, 3);
+      archiveSnapshot(snapshot, Optional.of(HISTORY_ID));
+      uploadLog(4, 10);
+      saveStreamingBackup(1, 9, Optional.of(snapshot.getId()));
+
+      // when
+      restoreService.restore(1, BackupValidator.none());
+
+      // then
+      assertThat(restoredRecords()).containsExactlyElementsOf(sourceRecords(4, 9));
     }
   }
 
