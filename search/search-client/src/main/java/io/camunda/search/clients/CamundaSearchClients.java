@@ -206,6 +206,12 @@ public class CamundaSearchClients implements SearchClientsProxy {
   }
 
   @Override
+  public CaseEntity getCase(final long key) {
+    return doGetWithReader(requireScopedReaders().caseReader(), key)
+        .orElseThrow(() -> entityByKeyNotFoundException("Case", key));
+  }
+
+  @Override
   public SearchQueryResult<CaseEntity> searchCases(final CaseQuery query) {
     return doSearchWithReader(requireScopedReaders().caseReader(), query);
   }

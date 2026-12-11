@@ -139,6 +139,11 @@ public class NoopSearchClientsProxy implements SearchClientsProxy {
   }
 
   @Override
+  public CaseEntity getCase(final long key) {
+    return null;
+  }
+
+  @Override
   public SearchQueryResult<CaseEntity> searchCases(final CaseQuery query) {
     return SearchQueryResult.empty();
   }

@@ -154,6 +154,8 @@ paths:
   # Case endpoints
   /cases/search:
     $ref: 'cases.yaml#/paths/~1cases~1search'
+  /cases/{caseKey}:
+    $ref: 'cases.yaml#/paths/~1cases~1{caseKey}'
 
   # Clock endpoints
   /clock:

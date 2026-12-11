@@ -9,6 +9,7 @@ package io.camunda.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -19,6 +20,7 @@ import io.camunda.search.entities.CaseEntity.CaseState;
 import io.camunda.search.query.CaseQuery;
 import io.camunda.search.query.SearchQueryResult;
 import io.camunda.security.api.model.CamundaAuthentication;
+import io.camunda.security.core.auth.RequiredAuthorization;
 import io.camunda.security.core.auth.SecurityContext;
 import io.camunda.service.authorization.Authorizations;
 import io.camunda.service.security.SecurityContextProvider;
@@ -26,6 +28,7 @@ import io.camunda.zeebe.broker.client.api.BrokerClient;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 public final class CaseServicesTest {
 
@@ -49,6 +52,35 @@ public final class CaseServicesTest {
             client,
             mock(ApiServicesExecutorProvider.class),
             null);
+  }
+
+  @Test
+  public void shouldGetCaseWithReadAuthorizationOnItsProcessDefinition() {
+    // given
+    final var entity =
+        new CaseEntity(42L, 24L, "loan", "tenant", null, null, CaseState.ACTIVE, List.of());
+    final var securityContext = mock(SecurityContext.class);
+    final var scopedClient = mock(CaseSearchClient.class);
+    when(securityContextProvider.provideSecurityContext(
+            eq(authentication), any(RequiredAuthorization.class)))
+        .thenReturn(securityContext);
+    when(client.withSecurityContext(securityContext)).thenReturn(scopedClient);
+    when(scopedClient.getCase(entity.caseKey())).thenReturn(entity);
+
+    // when
+    final var result = services.getByKey(entity.caseKey(), authentication);
+
+    // then
+    assertThat(result).isEqualTo(entity);
+    verify(scopedClient).getCase(entity.caseKey());
+    final ArgumentCaptor<RequiredAuthorization<CaseEntity>> captor = ArgumentCaptor.captor();
+    verify(securityContextProvider).provideSecurityContext(eq(authentication), captor.capture());
+    final var required = captor.getValue();
+    assertThat(required.resourceType())
+        .isEqualTo(Authorizations.CASE_READ_AUTHORIZATION.resourceType());
+    assertThat(required.permissionType())
+        .isEqualTo(Authorizations.CASE_READ_AUTHORIZATION.permissionType());
+    assertThat(required.resourceIdSupplier().apply(entity)).isEqualTo("loan");
   }
 
   @Test
