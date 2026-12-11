@@ -185,6 +185,27 @@ final class ManifestManagerTest {
   }
 
   @Test
+  void shouldLeaveManifestDeletedBeforeItsContentWasReadWhenMarkingFailedIfInProgress() {
+    // given - the manifest was deleted between looking it up and reading its content
+    final var client = Mockito.mock(Storage.class);
+    final var manager =
+        new ManifestManager(
+            client, BucketInfo.of("bucket"), "basePath/", Executors.newSingleThreadExecutor());
+    final var blob = Mockito.mock(Blob.class);
+    Mockito.when(blob.getContent()).thenThrow(new StorageException(404, "Not Found"));
+    Mockito.when(client.get(Mockito.any(BlobId.class))).thenReturn(blob);
+
+    // when / then
+    Assertions.assertThatCode(
+            () ->
+                manager.markAsFailedIfInProgress(
+                    new BackupIdentifierImpl(1, 2, 3), "leader changed"))
+        .doesNotThrowAnyException();
+    Mockito.verify(client, Mockito.never())
+        .create(Mockito.any(BlobInfo.class), Mockito.any(byte[].class), Mockito.any());
+  }
+
+  @Test
   void shouldNotCreateMissingManifestWhenMarkingFailedIfInProgress() {
     // given
     final var client = Mockito.mock(Storage.class);

@@ -216,9 +216,19 @@ public final class ManifestManager {
     if (blob == null) {
       return;
     }
+    final byte[] content;
+    try {
+      content = blob.getContent();
+    } catch (final StorageException e) {
+      if (e.getCode() != NOT_FOUND) {
+        throw e;
+      }
+      LOG.debug("Manifest of backup {} was deleted before it was read", id);
+      return;
+    }
     final Manifest existing;
     try {
-      existing = MAPPER.readValue(blob.getContent(), Manifest.class);
+      existing = MAPPER.readValue(content, Manifest.class);
     } catch (final IOException e) {
       throw new UncheckedIOException(e);
     }
