@@ -23,30 +23,21 @@ import org.springframework.test.context.ActiveProfiles;
 
 /**
  * Starts Optimize with its access store deciding access, against a real Keycloak, before each test.
- * The tests give access through the services of the access store and then call the API with the
- * token or the session of a user.
- *
- * <p>Extends {@code AbstractIT} and not {@code AbstractCCSMIT}, and restarts the application
- * instead of using {@code @TestPropertySource}, for the reasons in {@code CslDefaultEnabledIT}.
  */
 @Tag("ccsm-test")
 @ActiveProfiles(CCSM_PROFILE)
 abstract class AbstractCslAccessIT extends AbstractIT {
 
-  /** The member of the {@code admin} role that startup needs; no test logs in as this user. */
   static final String SEEDED_ADMIN = "root";
 
-  /** An endpoint that needs {@code optimize}. */
   static final String NORMAL_API = "/api/report";
 
-  /** An endpoint that needs {@code optimize-admin} on top. */
   static final String ADMIN_API = "/api/admin/roles";
 
   static final int OK = 200;
   static final int UNAUTHORIZED = 401;
   static final int FORBIDDEN = 403;
 
-  /** The properties of the instance that starts before each test. */
   protected CslTestProperties properties() {
     return CslTestProperties.accessStore().seededAdminRole(SEEDED_ADMIN);
   }
@@ -73,7 +64,6 @@ abstract class AbstractCslAccessIT extends AbstractIT {
     return bearerResponse(user, path).statusCode();
   }
 
-  /** Grants {@code component} to the owner. */
   AuthorizationDto grant(
       final AuthorizationOwnerType ownerType, final String ownerId, final String component) {
     return embeddedOptimizeExtension

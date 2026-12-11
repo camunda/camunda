@@ -30,11 +30,7 @@ import org.junit.jupiter.api.Test;
  * Who reaches a normal endpoint and the access admin API. A user needs {@code optimize} for any
  * endpoint and {@code optimize-admin} on top for the admin API. Four users of the realm hold the
  * four combinations of the two grants, through one kind of owner (the user, a role, a stored group,
- * or a mapping rule), and each is checked with a bearer token and with a browser session, because
- * the two paths are guarded by different filters.
- *
- * <p>The last two tests are the demo of the issue: a grant lets a user in, and a revoke blocks
- * them, including through a group grant.
+ * or a mapping rule), and each is checked with a bearer token and with a browser session.
  */
 public class CslAccessMatrixIT extends AbstractCslAccessIT {
 
@@ -189,13 +185,6 @@ public class CslAccessMatrixIT extends AbstractCslAccessIT {
     return holder.optimize() ? OK : UNAUTHORIZED;
   }
 
-  /**
-   * The admin API needs both grants. Whoever lacks {@code optimize} is refused by the check of
-   * {@code optimize} with a 401. Whoever lacks only {@code optimize-admin} is refused by the admin
-   * filter with a 403. The two paths run those checks in a different order, so a user who holds
-   * nothing gets the 403 with a session and today the 401 with a bearer token, which should also be
-   * a 403.
-   */
   private static int expectedAdminStatus(final Path path, final Holder holder) {
     if (holder.optimize() && holder.admin()) {
       return OK;
