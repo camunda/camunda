@@ -21,6 +21,7 @@ import static io.atomix.raft.RaftException.ConfigurationException;
 
 import io.atomix.cluster.ClusterMembershipService;
 import io.atomix.cluster.MemberId;
+import io.atomix.raft.cluster.FencedMember;
 import io.atomix.raft.cluster.RaftCluster;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.RaftMember.Type;
@@ -387,6 +388,25 @@ public interface RaftServer {
    * @return a future to be completed once the server has been force configured
    */
   CompletableFuture<RaftServer> forceConfigure(Map<MemberId, Type> membersToRetain);
+
+  /**
+   * Force configure the partition to the given members, with their incarnations, and add the given
+   * fence entries to the fence list. The fence list never shrinks. The configuration gets the given
+   * membership version.
+   *
+   * <p>In the system partition, the request completes when the voters (the {@code ACTIVE} members
+   * of the new configuration) have acknowledged it. Passive members get the request as well, but
+   * their answer is not waited for, so that a passive member that is down does not stop a recovery.
+   * The server that makes the call can be a passive member, and a retry with the same target is
+   * accepted.
+   *
+   * @param members the members of the new configuration
+   * @param fenced the fence entries to add
+   * @param membershipVersion the membership version of the new configuration
+   * @return a future to be completed once the server has been force configured
+   */
+  CompletableFuture<RaftServer> forceConfigure(
+      Collection<RaftMember> members, Collection<FencedMember> fenced, long membershipVersion);
 
   /**
    * Update priority of this server used for priority election. If priority election is not enabled,

@@ -20,6 +20,7 @@ import io.atomix.raft.RaftError;
 import io.atomix.raft.RaftError.Type;
 import io.atomix.raft.RaftServer;
 import io.atomix.raft.impl.RaftContext;
+import io.atomix.raft.impl.ReconfigurationHelper;
 import io.atomix.raft.metrics.SnapshotReplicationMetrics;
 import io.atomix.raft.protocol.AppendResponse;
 import io.atomix.raft.protocol.ForceConfigureRequest;
@@ -330,6 +331,8 @@ public class PassiveRole extends InactiveRole {
 
     final var currentConfiguration = raft.getCluster().getConfiguration();
 
+    final boolean systemPartition = raft.isSystemPartition();
+
     // No need to overwrite if already in force configuration. This can happen due to retry.
     if (currentConfiguration == null || !currentConfiguration.force()) {
       final var configurationIndex =
@@ -343,9 +346,13 @@ public class PassiveRole extends InactiveRole {
                   request.newMembers(),
                   List.of(), // Skip joint consensus
                   true,
-                  request.fenced(),
+                  // the fence entries of the forced configuration are added to the own ones
+                  systemPartition
+                      ? ReconfigurationHelper.withFencesOf(currentConfiguration, request.fenced())
+                      : request.fenced(),
                   request.membershipVersion()));
-    } else if (!currentConfiguration.allMembers().equals(request.newMembers())) {
+    } else if (!ReconfigurationHelper.sameTarget(
+        currentConfiguration, request.newMembers(), systemPartition)) {
       // This is not expected. When force configuration is retried, we expect that they are retried
       // with the same state. If this is not the case, it is likely that there are two force
       // configuration requested at the same time.
