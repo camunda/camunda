@@ -65,16 +65,16 @@ class RdbmsDatasourcePropertyForwardingIT {
     @Autowired private DataSource dataSource;
 
     @Test
-    void testForwardingOfSpringDatasourceProperties() {
-      assertThat(((HikariDataSource) dataSource).getJdbcUrl()).isEqualTo(URL);
-      assertThat(((HikariDataSource) dataSource).getUsername()).isEqualTo(USERNAME);
-      assertThat(((HikariDataSource) dataSource).getPassword()).isEqualTo(PASSWORD);
-      assertThat(((HikariDataSource) dataSource).getMaximumPoolSize()).isEqualTo(MAX_POOL_SIZE);
-      assertThat(((HikariDataSource) dataSource).getMinimumIdle()).isEqualTo(MINIMUM_IDLE);
-      assertThat(((HikariDataSource) dataSource).getIdleTimeout()).isEqualTo(IDLE_TIMEOUT);
-      assertThat(((HikariDataSource) dataSource).getMaxLifetime()).isEqualTo(MAX_LIFETIME);
-      assertThat(((HikariDataSource) dataSource).getConnectionTimeout())
-          .isEqualTo(CONNECTION_TIMEOUT);
+    void testForwardingOfSpringDatasourceProperties() throws Exception {
+      final var pool = dataSource.unwrap(HikariDataSource.class);
+      assertThat(pool.getJdbcUrl()).isEqualTo(URL);
+      assertThat(pool.getUsername()).isEqualTo(USERNAME);
+      assertThat(pool.getPassword()).isEqualTo(PASSWORD);
+      assertThat(pool.getMaximumPoolSize()).isEqualTo(MAX_POOL_SIZE);
+      assertThat(pool.getMinimumIdle()).isEqualTo(MINIMUM_IDLE);
+      assertThat(pool.getIdleTimeout()).isEqualTo(IDLE_TIMEOUT);
+      assertThat(pool.getMaxLifetime()).isEqualTo(MAX_LIFETIME);
+      assertThat(pool.getConnectionTimeout()).isEqualTo(CONNECTION_TIMEOUT);
     }
   }
 
@@ -96,17 +96,16 @@ class RdbmsDatasourcePropertyForwardingIT {
     @Autowired private DataSource dataSource;
 
     @Test
-    void testHikariDefaultValues() {
-      assertThat(((HikariDataSource) dataSource).getJdbcUrl()).isEqualTo(URL);
-      assertThat(((HikariDataSource) dataSource).getUsername()).isEqualTo(USERNAME);
-      assertThat(((HikariDataSource) dataSource).getPassword()).isEqualTo(PASSWORD);
-      assertThat(((HikariDataSource) dataSource).getMaximumPoolSize())
-          .isEqualTo(MAX_POOL_SIZE_DEFAULT);
-      assertThat(((HikariDataSource) dataSource).getMinimumIdle()).isEqualTo(MINIMUM_IDLE_DEFAULT);
-      assertThat(((HikariDataSource) dataSource).getIdleTimeout()).isEqualTo(IDLE_TIMEOUT_DEFAULT);
-      assertThat(((HikariDataSource) dataSource).getMaxLifetime()).isEqualTo(MAX_LIFETIME_DEFAULT);
-      assertThat(((HikariDataSource) dataSource).getConnectionTimeout())
-          .isEqualTo(CONNECTION_TIMEOUT_DEFAULT);
+    void testHikariDefaultValues() throws Exception {
+      final var pool = dataSource.unwrap(HikariDataSource.class);
+      assertThat(pool.getJdbcUrl()).isEqualTo(URL);
+      assertThat(pool.getUsername()).isEqualTo(USERNAME);
+      assertThat(pool.getPassword()).isEqualTo(PASSWORD);
+      assertThat(pool.getMaximumPoolSize()).isEqualTo(MAX_POOL_SIZE_DEFAULT);
+      assertThat(pool.getMinimumIdle()).isEqualTo(MINIMUM_IDLE_DEFAULT);
+      assertThat(pool.getIdleTimeout()).isEqualTo(IDLE_TIMEOUT_DEFAULT);
+      assertThat(pool.getMaxLifetime()).isEqualTo(MAX_LIFETIME_DEFAULT);
+      assertThat(pool.getConnectionTimeout()).isEqualTo(CONNECTION_TIMEOUT_DEFAULT);
     }
   }
 }

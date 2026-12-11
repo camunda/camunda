@@ -10,17 +10,20 @@ package io.camunda.application.commons.rdbms;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
+import io.camunda.application.commons.secrets.RefreshableClients;
 import io.camunda.cluster.PhysicalTenantIds;
 import io.camunda.configuration.Camunda;
 import io.camunda.configuration.UnifiedConfigurationHelper;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
 import io.camunda.zeebe.broker.client.api.BrokerTopologyManager;
+import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.LinkedHashMap;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.mock.env.MockEnvironment;
 
@@ -50,6 +53,8 @@ class MyBatisConfigurationUnreachableDatabaseTest {
 
   private static final String TENANT_B = "tenantb";
 
+  private static final StaticListableBeanFactory NO_BEANS = new StaticListableBeanFactory();
+
   private final MyBatisConfiguration configuration = new MyBatisConfiguration();
 
   @BeforeAll
@@ -65,7 +70,11 @@ class MyBatisConfigurationUnreachableDatabaseTest {
 
     // when
     try (final var dataSources =
-        configuration.rdbmsDataSources(resolver, new SimpleMeterRegistry())) {
+        configuration.rdbmsDataSources(
+            resolver,
+            new SimpleMeterRegistry(),
+            NO_BEANS.getBeanProvider(RefreshableClients.class),
+            NO_BEANS.getBeanProvider(PhysicalTenantActorSchedulers.class))) {
       final var sqlSessionFactories = configuration.sqlSessionFactories(dataSources, resolver);
       final var mapperBundles = configuration.rdbmsMapperBundles(sqlSessionFactories, dataSources);
       final var schemaManagerRegistry = configuration.rdbmsSchemaManagerRegistry();
