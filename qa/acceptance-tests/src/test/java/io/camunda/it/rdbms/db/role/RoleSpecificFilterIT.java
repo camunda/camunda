@@ -299,6 +299,32 @@ public class RoleSpecificFilterIT {
     assertThat(searchResult.items()).extracting(RoleEntity::roleId).containsExactly(matchingRoleId);
   }
 
+  @Test
+  public void shouldFilterRolesByRoleIdLikeIgnoreCase() {
+    // given
+    final var suffix = Strings.newRandomValidIdentityId();
+    final var matchingRoleId = "Like-Ignore-Case-" + suffix;
+    createAndSaveRole(rdbmsWriters, RoleFixtures.createRandomized(b -> b.roleId(matchingRoleId)));
+    createAndSaveRole(
+        rdbmsWriters, RoleFixtures.createRandomized(b -> b.roleId("Other-" + suffix)));
+
+    // when
+    final var searchResult =
+        roleReader.search(
+            new RoleQuery(
+                new RoleFilter.Builder()
+                    .roleIdOperations(Operation.likeIgnoreCase("like-ignore-case-*"))
+                    .build(),
+                RoleSort.of(b -> b),
+                SearchQueryPage.of(b -> b.from(0).size(5))));
+
+    // then
+    assertThat(searchResult.items()).extracting(RoleEntity::roleId).contains(matchingRoleId);
+    assertThat(searchResult.items())
+        .extracting(RoleEntity::roleId)
+        .allMatch(id -> id.toLowerCase().startsWith("like-ignore-case-"));
+  }
+
   static List<RoleFilter> shouldFindWithSpecificFilterParameters() {
     return List.of(
         new RoleFilter.Builder().roleId(ROLE_ID).build(),

@@ -50,6 +50,24 @@
     </choose>
   </sql>
   <!--
+    Condition for string columns. Unlike operationCondition it writes the column itself, because
+    LIKE_IGNORE_CASE has to wrap it in LOWER(). Every other operator is delegated, so the
+    database specific variants of operationCondition (e.g. Oracle) still apply.
+    Usage: AND <include refid="...stringOperationCondition"><property name="column" value="NAME"/></include>
+  -->
+  <sql id="stringOperationCondition">
+    <choose>
+      <when test="operation.operator.name().equals('LIKE_IGNORE_CASE')">
+        LOWER(${column}) LIKE LOWER(#{operation.value, typeHandler=io.camunda.db.rdbms.sql.typehandler.WildcardTransformingStringTypeHandler})
+          ESCAPE ${escapeChar}
+      </when>
+      <otherwise>
+        ${column}
+        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+      </otherwise>
+    </choose>
+  </sql>
+  <!--
     Oracle treats empty strings as NULL. When filtering with EQUALS '' or NOT_EQUALS '',
     we must use IS NULL / IS NOT NULL instead, because NULL = '' evaluates to UNKNOWN in SQL.
   -->

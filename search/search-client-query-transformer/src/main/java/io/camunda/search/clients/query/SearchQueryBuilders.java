@@ -530,6 +530,7 @@ public final class SearchQueryBuilders {
                   case IN -> stringTerms(field, op.values());
                   case NOT_IN -> mustNot(stringTerms(field, op.values()));
                   case LIKE -> wildcardQuery(field, op.value());
+                  case LIKE_IGNORE_CASE -> wildcardQuery(field, op.value(), true);
                   default -> throw unexpectedOperation("String", op.operator());
                 });
           });
@@ -560,7 +561,8 @@ public final class SearchQueryBuilders {
                               op.values().stream()
                                   .map(value -> matchPhrase(field, value))
                                   .toList()));
-                  case LIKE ->
+                  // analyzed text fields are already matched case-insensitively
+                  case LIKE, LIKE_IGNORE_CASE ->
                       wildcardQuery(field, Objects.requireNonNull(op.value()).toLowerCase());
                   default -> throw unexpectedOperation("String", op.operator());
                 })
@@ -602,7 +604,7 @@ public final class SearchQueryBuilders {
         case IN ->
             innerClauses.add(
                 or(op.values().stream().map(value -> matchPhrase(field, value)).toList()));
-        case LIKE ->
+        case LIKE, LIKE_IGNORE_CASE ->
             innerClauses.add(
                 wildcardQuery(field, Objects.requireNonNull(op.value()).toLowerCase()));
         default -> throw unexpectedOperation("String", op.operator());
@@ -741,7 +743,13 @@ public final class SearchQueryBuilders {
           }
           // Handled by the numeric-range and string-specific blocks below; listed explicitly
           // (not via a default) so a new Operator constant fails to compile here until handled.
-          case GREATER_THAN, GREATER_THAN_EQUALS, LOWER_THAN, LOWER_THAN_EQUALS, LIKE -> null;
+          case GREATER_THAN,
+              GREATER_THAN_EQUALS,
+              LOWER_THAN,
+              LOWER_THAN_EQUALS,
+              LIKE,
+              LIKE_IGNORE_CASE ->
+              null;
         };
     if (res != null) {
       return res;
@@ -803,6 +811,12 @@ public final class SearchQueryBuilders {
 
   public static SearchQuery wildcardQuery(final String field, final String value) {
     return wildcard(q -> q.field(field).value(value)).toSearchQuery();
+  }
+
+  public static SearchQuery wildcardQuery(
+      final String field, final String value, final boolean caseInsensitive) {
+    return wildcard(q -> q.field(field).value(value).caseInsensitive(caseInsensitive))
+        .toSearchQuery();
   }
 
   public static Builder hasParent() {

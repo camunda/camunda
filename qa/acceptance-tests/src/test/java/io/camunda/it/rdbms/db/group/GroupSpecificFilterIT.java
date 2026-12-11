@@ -188,6 +188,31 @@ public class GroupSpecificFilterIT {
         .containsExactly(matchingGroup.groupId());
   }
 
+  @Test
+  public void shouldFilterGroupsByNameLikeIgnoreCase() {
+    // given
+    final var suffix = java.util.UUID.randomUUID().toString();
+    final var matchingGroup = createRandomized(b -> b.name("Like-Ignore-Case-" + suffix));
+    final var nonMatchingGroup = createRandomized(b -> b.name("Other-" + suffix));
+    createAndSaveGroup(rdbmsWriters, matchingGroup);
+    createAndSaveGroup(rdbmsWriters, nonMatchingGroup);
+
+    // when
+    final var searchResult =
+        groupReader.search(
+            new GroupQuery(
+                new GroupFilter.Builder()
+                    .nameOperations(Operation.likeIgnoreCase("*like-ignore-case-" + suffix))
+                    .build(),
+                GroupSort.of(b -> b),
+                SearchQueryPage.of(b -> b.from(0).size(5))));
+
+    // then
+    assertThat(searchResult.items())
+        .extracting(item -> item.groupId())
+        .containsExactly(matchingGroup.groupId());
+  }
+
   static List<GroupFilter> shouldFindWithSpecificFilterParameters() {
     return List.of(
         new GroupFilter.Builder().name("Group 1337").build(),

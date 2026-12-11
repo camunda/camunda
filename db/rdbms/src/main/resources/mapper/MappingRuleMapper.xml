@@ -103,8 +103,7 @@
   <sql id="searchFilter">
     <if test="filter.mappingRuleIdOperations != null and !filter.mappingRuleIdOperations.isEmpty()">
       <foreach collection="filter.mappingRuleIdOperations" item="operation">
-        AND MAPPING_RULE_ID
-        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+        AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="MAPPING_RULE_ID"/></include>
       </foreach>
     </if>
     <if test="filter.claimName != null">
@@ -128,8 +127,7 @@
     </if>
     <if test="filter.nameOperations != null and !filter.nameOperations.isEmpty()">
       <foreach collection="filter.nameOperations" item="operation">
-        AND NAME
-        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+        AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="NAME"/></include>
       </foreach>
     </if>
     <if test="filter.groupId != null">AND MAPPING_RULE_ID IN (SELECT ENTITY_ID FROM

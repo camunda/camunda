@@ -99,14 +99,12 @@
       <if
         test="filter.processDefinitionIdOperations != null and !filter.processDefinitionIdOperations.isEmpty()">
         <foreach collection="filter.processDefinitionIdOperations" item="operation">
-          AND PROCESS_DEFINITION_ID
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="PROCESS_DEFINITION_ID"/></include>
         </foreach>
       </if>
       <if test="filter.nameOperations != null and !filter.nameOperations.isEmpty()">
         <foreach collection="filter.nameOperations" item="operation">
-          AND NAME
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="NAME"/></include>
         </foreach>
       </if>
       <if test="filter.resourceNames != null and !filter.resourceNames.isEmpty()">
@@ -249,17 +247,17 @@
       </if>
       <if test="filter.stateOperations != null and !filter.stateOperations.isEmpty()">
         <foreach collection="filter.stateOperations" item="operation">
-          AND pi.STATE <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="pi.STATE"/></include>
         </foreach>
       </if>
       <if test="filter.tenantIdOperations != null and !filter.tenantIdOperations.isEmpty()">
         <foreach collection="filter.tenantIdOperations" item="operation">
-          AND pi.TENANT_ID <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="pi.TENANT_ID"/></include>
         </foreach>
       </if>
       <if test="filter.businessIdOperations != null and !filter.businessIdOperations.isEmpty()">
         <foreach collection="filter.businessIdOperations" item="operation">
-          AND pi.BUSINESS_ID <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="pi.BUSINESS_ID"/></include>
         </foreach>
       </if>
       <if test="filter.hasIncident != null">
@@ -300,12 +298,12 @@
       <!-- Flow node instance filters -->
       <if test="filter.flowNodeIdOperations != null and !filter.flowNodeIdOperations.isEmpty()">
         <foreach collection="filter.flowNodeIdOperations" item="operation">
-          AND fni.FLOW_NODE_ID <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="fni.FLOW_NODE_ID"/></include>
         </foreach>
       </if>
       <if test="filter.flowNodeInstanceStateOperations != null and !filter.flowNodeInstanceStateOperations.isEmpty()">
         <foreach collection="filter.flowNodeInstanceStateOperations" item="operation">
-          AND fni.STATE <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="fni.STATE"/></include>
         </foreach>
       </if>
       <if test="filter.hasFlowNodeInstanceIncident != null">
