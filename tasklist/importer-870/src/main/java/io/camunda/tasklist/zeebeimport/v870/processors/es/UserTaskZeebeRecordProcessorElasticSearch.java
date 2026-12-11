@@ -90,9 +90,9 @@ public class UserTaskZeebeRecordProcessorElasticSearch {
               .id(entity.getId())
               .doc(jsonMap)
               .retryOnConflict(UPDATE_RETRY_COUNT);
-      // a later record must not re-create a task removed by the process definition deletion or
-      // the archiver
-      if (record.getIntent() == Intent.CREATED) {
+      // other records must not re-create a task removed by the process definition deletion or the
+      // archiver; a migration moves the task to a live definition, so it may restore it
+      if (record.getIntent() == Intent.CREATED || record.getIntent() == Intent.MIGRATED) {
         request.upsert(objectMapper.writeValueAsString(entity), XContentType.JSON);
       }
       return request;

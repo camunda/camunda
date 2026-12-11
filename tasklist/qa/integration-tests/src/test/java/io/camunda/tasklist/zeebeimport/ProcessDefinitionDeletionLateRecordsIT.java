@@ -10,6 +10,7 @@ package io.camunda.tasklist.zeebeimport;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.camunda.tasklist.entities.TaskEntity;
 import io.camunda.tasklist.exceptions.PersistenceException;
 import io.camunda.tasklist.qa.util.TestUtil;
 import io.camunda.tasklist.schema.templates.TaskTemplate;
@@ -107,6 +108,28 @@ class ProcessDefinitionDeletionLateRecordsIT extends TasklistIntegrationTest {
   }
 
   @Test
+  void shouldRestoreTaskMigratedToLiveDefinitionAfterCleanup() throws Exception {
+    // given migrating the last instance drained the source definition, and its cleanup removed
+    // the task before the migration was imported
+    final long targetDefinitionKey = KEYS.incrementAndGet();
+    importRecords(jobRecord("CREATED"));
+    databaseTestExtension.refreshTasklistIndices();
+    importRecords(processRecord("FULLY_DELETED"));
+    databaseTestExtension.refreshTasklistIndices();
+    assertThat(runtimeTasks()).describedAs("task removed by the cleanup").isEmpty();
+
+    // when
+    importRecords(jobRecord("MIGRATED", targetDefinitionKey));
+    databaseTestExtension.refreshTasklistIndices();
+
+    // then
+    assertThat(runtimeTasks())
+        .singleElement()
+        .extracting(TaskEntity::getProcessDefinitionId)
+        .isEqualTo(String.valueOf(targetDefinitionKey));
+  }
+
+  @Test
   void shouldDeleteTaskImportedRightBeforeProcessDefinitionDeletion() throws Exception {
     // given the task is written, but no refresh has made it searchable yet
     importRecords(jobRecord("CREATED"), jobRecord("COMPLETED"));
@@ -119,7 +142,7 @@ class ProcessDefinitionDeletionLateRecordsIT extends TasklistIntegrationTest {
     assertThat(runtimeTasks()).isEmpty();
   }
 
-  private List<?> runtimeTasks() {
+  private List<TaskEntity> runtimeTasks() {
     return noSqlHelper.getTasksFromIdAndIndex(
         taskTemplate.getFullQualifiedName(), List.of(String.valueOf(taskKey)));
   }
@@ -172,6 +195,10 @@ class ProcessDefinitionDeletionLateRecordsIT extends TasklistIntegrationTest {
   }
 
   private Record<?> jobRecord(final String intent) throws Exception {
+    return jobRecord(intent, processDefinitionKey);
+  }
+
+  private Record<?> jobRecord(final String intent, final long definitionKey) throws Exception {
     return record(
         "JOB",
         intent,
@@ -190,7 +217,7 @@ class ProcessDefinitionDeletionLateRecordsIT extends TasklistIntegrationTest {
           "retries": 1,
           "tenantId": "<default>"
         }"""
-            .formatted(taskKey + 1, processDefinitionKey));
+            .formatted(taskKey + 1, definitionKey));
   }
 
   private Record<?> userTaskRecord(final String intent) throws Exception {

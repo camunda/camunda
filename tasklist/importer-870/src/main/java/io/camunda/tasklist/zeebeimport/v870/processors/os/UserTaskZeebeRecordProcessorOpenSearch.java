@@ -84,9 +84,11 @@ public class UserTaskZeebeRecordProcessorOpenSearch {
                       .id(entity.getId())
                       .document(CommonUtils.getJsonObjectFromEntity(updateFields))
                       .retryOnConflict(OpenSearchUtil.UPDATE_RETRY_COUNT);
-                  // a later record must not re-create a task removed by the process definition
-                  // deletion or the archiver
+                  // other records must not re-create a task removed by the process definition
+                  // deletion or the archiver; a migration moves the task to a live definition, so
+                  // it may restore it
                   return record.getIntent() == Intent.CREATED
+                          || record.getIntent() == Intent.MIGRATED
                       ? u.upsert(CommonUtils.getJsonObjectFromEntity(entity))
                       : u;
                 }))
