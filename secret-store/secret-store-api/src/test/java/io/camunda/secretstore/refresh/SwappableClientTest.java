@@ -10,7 +10,9 @@ package io.camunda.secretstore.refresh;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
+import io.camunda.secretstore.refresh.ClientCheckException.Outcome;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -125,6 +127,42 @@ final class SwappableClientTest {
 
     // then
     assertThat(thrown).isInstanceOf(ClientRefreshException.class).hasRootCauseMessage("rejected");
+  }
+
+  @Test
+  void shouldSayWhenTheServiceRejectedTheNewCredentials() {
+    // when
+    final var thrown = catchRefreshFailure("rejected-credentials");
+
+    // then
+    assertThat(thrown.outcome()).isEqualTo(Outcome.AUTHENTICATION_FAILED);
+  }
+
+  @Test
+  void shouldSayWhenTheServiceCouldntBeReached() {
+    // when
+    final var thrown = catchRefreshFailure("unreachable");
+
+    // then
+    assertThat(thrown.outcome()).isEqualTo(Outcome.UNREACHABLE);
+  }
+
+  @Test
+  void shouldSayWhenTheServiceCouldntBeReachedToBuildTheNewClient() {
+    // when
+    final var thrown = catchRefreshFailure("unreachable-on-build");
+
+    // then
+    assertThat(thrown.outcome()).isEqualTo(Outcome.UNREACHABLE);
+  }
+
+  @Test
+  void shouldSayNeitherWhenTheCheckDoesntTellWhy() {
+    // when
+    final var thrown = catchRefreshFailure("wrong");
+
+    // then
+    assertThat(thrown.outcome()).isEqualTo(Outcome.FAILED);
   }
 
   @Test
@@ -413,6 +451,11 @@ final class SwappableClientTest {
     assertThat(started.await(TIMEOUT.toSeconds(), TimeUnit.SECONDS)).isTrue();
   }
 
+  private ClientRefreshException catchRefreshFailure(final String password) {
+    return catchThrowableOfType(
+        ClientRefreshException.class, () -> client.refresh(Map.of("password", password)));
+  }
+
   /**
    * Waits for the latch like code that doesn't respond to interruption: it carries on waiting, and
    * keeps the thread's interrupt status.
@@ -531,13 +574,16 @@ final class SwappableClientTest {
     }
 
     @Override
-    protected FakeClient build(final Map<String, String> values) {
+    protected FakeClient build(final Map<String, String> values) throws ClientCheckException {
       buildThread = Thread.currentThread();
       buildStarted.countDown();
       awaitIgnoringInterrupts(blockBuild, buildInterrupted);
       final var error = buildError;
       if (error != null) {
         throw error;
+      }
+      if ("unreachable-on-build".equals(values.get("password"))) {
+        throw ClientCheckException.unreachable("unreachable", null);
       }
       final var client = new FakeClient(values.get("password"), blockClose, null);
       built.add(client);
@@ -546,13 +592,17 @@ final class SwappableClientTest {
     }
 
     @Override
-    protected void check(final FakeClient client) {
+    protected void check(final FakeClient client) throws ClientCheckException {
       checkThread = Thread.currentThread();
       checkStarted.countDown();
       awaitIgnoringInterrupts(blockCheck, checkInterrupted);
       awaitIgnoringInterrupts(holdCheck, new CompletableFuture<>());
-      if ("wrong".equals(client.password)) {
-        throw new IllegalStateException("rejected");
+      switch (client.password) {
+        case "wrong" -> throw new IllegalStateException("rejected");
+        case "rejected-credentials" ->
+            throw ClientCheckException.authenticationFailed("rejected", null);
+        case "unreachable" -> throw ClientCheckException.unreachable("unreachable", null);
+        default -> {}
       }
     }
 
