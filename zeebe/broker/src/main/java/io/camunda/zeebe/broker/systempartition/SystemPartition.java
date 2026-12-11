@@ -16,6 +16,7 @@ import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.broker.Loggers;
 import io.camunda.zeebe.broker.partitioning.startup.RaftPartitionFactory;
 import io.camunda.zeebe.broker.partitioning.startup.RaftPartitionFactory.PartitionSettings;
+import io.camunda.zeebe.broker.partitioning.topology.TopologyManagerImpl;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.monitoring.BrokerHealthCheckService;
 import io.camunda.zeebe.broker.system.monitoring.HealthMetrics;
@@ -72,6 +73,7 @@ public final class SystemPartition extends Actor implements HealthMonitorable, F
   private final FileBasedSnapshotStore snapshotStore;
   private final MeterRegistry meterRegistry;
   private final BrokerHealthCheckService brokerHealthCheckService;
+  private final SystemPartitionRolePublisher rolePublisher;
   private final HealthMonitor healthMonitor;
   private final HealthMetrics healthMetrics;
   // only accessed by start and stop, which run on the concurrency control of the caller
@@ -82,13 +84,15 @@ public final class SystemPartition extends Actor implements HealthMonitorable, F
       final Map<MemberId, Type> memberTypes,
       final FileBasedSnapshotStore snapshotStore,
       final MeterRegistry meterRegistry,
-      final BrokerHealthCheckService brokerHealthCheckService) {
+      final BrokerHealthCheckService brokerHealthCheckService,
+      final SystemPartitionRolePublisher rolePublisher) {
     super("SystemPartition", PARTITION_ID);
     this.raftPartition = raftPartition;
     this.memberTypes = memberTypes;
     this.snapshotStore = snapshotStore;
     this.meterRegistry = meterRegistry;
     this.brokerHealthCheckService = brokerHealthCheckService;
+    this.rolePublisher = rolePublisher;
     healthMonitor =
         new CriticalComponentsHealthMonitor(
             componentName(),
@@ -100,11 +104,17 @@ public final class SystemPartition extends Actor implements HealthMonitorable, F
     healthMetrics.setUnhealthy();
   }
 
-  /** Creates the system partition of this broker without starting it. */
+  /**
+   * Creates the system partition of this broker without starting it.
+   *
+   * @param topologyManager the topology of the system partition group, in which the role of this
+   *     broker's replica is published; the caller runs it
+   */
   public static SystemPartition create(
       final BrokerCfg brokerCfg,
       final MeterRegistry brokerMeterRegistry,
-      final BrokerHealthCheckService brokerHealthCheckService) {
+      final BrokerHealthCheckService brokerHealthCheckService,
+      final TopologyManagerImpl topologyManager) {
     final var memberTypes = SystemPartitionMembers.memberTypes(brokerCfg);
     final var metadata = SystemPartitionMembers.metadata(memberTypes);
     final var localMember = brokerCfg.getCluster().getMemberId();
@@ -153,7 +163,12 @@ public final class SystemPartition extends Actor implements HealthMonitorable, F
               meterRegistry);
 
       return new SystemPartition(
-          raftPartition, memberTypes, snapshotStore, meterRegistry, brokerHealthCheckService);
+          raftPartition,
+          memberTypes,
+          snapshotStore,
+          meterRegistry,
+          brokerHealthCheckService,
+          new SystemPartitionRolePublisher(topologyManager));
     } catch (final RuntimeException e) {
       MicrometerUtil.close(meterRegistry);
       throw e;
@@ -308,6 +323,7 @@ public final class SystemPartition extends Actor implements HealthMonitorable, F
   }
 
   private void onNewRaftRole(final Role role, final long term) {
+    rolePublisher.onNewRole(role, term);
     // a passive member never becomes a follower: its replica is installed once it is passive
     if (role == Role.LEADER || role == Role.FOLLOWER || role == Role.PASSIVE) {
       brokerHealthCheckService.onSystemPartitionInstalled(PARTITION_ID);
