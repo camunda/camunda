@@ -10,7 +10,10 @@ package io.camunda.zeebe.broker;
 import io.atomix.cluster.AtomixCluster;
 import io.camunda.application.commons.configuration.BrokerBasedConfiguration;
 import io.camunda.application.commons.configuration.WorkingDirectoryConfiguration.WorkingDirectory;
+import io.camunda.application.commons.exporter.RefreshableExporters;
 import io.camunda.application.commons.pt.SchemaInitializer;
+import io.camunda.application.commons.search.SearchExporterChecks;
+import io.camunda.application.commons.secrets.RefreshableClients;
 import io.camunda.application.commons.secrets.SecretStoreRegistries;
 import io.camunda.configuration.UnifiedConfiguration;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
@@ -28,6 +31,7 @@ import io.camunda.zeebe.broker.exporter.repo.ExporterDescriptor;
 import io.camunda.zeebe.broker.hub.HubFanoutConfiguration;
 import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers;
 import io.camunda.zeebe.broker.system.SystemContext;
+import io.camunda.zeebe.broker.system.configuration.ExporterCfg;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
 import io.camunda.zeebe.gateway.GatewayFactory;
 import io.camunda.zeebe.scheduler.ActorScheduler;
@@ -38,8 +42,10 @@ import io.opentelemetry.api.OpenTelemetry;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 import java.util.function.IntFunction;
 import org.jspecify.annotations.NonNull;
@@ -92,8 +98,10 @@ public class BrokerModuleConfiguration implements CloseableSilently {
   private final ResolvedDataDirectory resolvedDataDirectory;
   private final ObjectProvider<SchemaInitializer> schemaInitializer;
   private final FanoutFactory hubFanoutFactory;
+  private final ObjectProvider<RefreshableClients> refreshableClients;
 
   private Broker broker;
+  private @Nullable RefreshableExporters refreshableExporters;
 
   @Autowired
   public BrokerModuleConfiguration(
@@ -122,6 +130,7 @@ public class BrokerModuleConfiguration implements CloseableSilently {
       final ObjectProvider<SchemaInitializer> schemaInitializer,
       // none without camunda.hub.base-url: the cluster is not connected to Hub
       final ObjectProvider<FanoutFactory> hubFanoutFactory,
+      final ObjectProvider<RefreshableClients> refreshableClients,
       // Spring Boot provides a bean also when the SDK is disabled; none exists only without its
       // autoconfiguration
       final ObjectProvider<OpenTelemetry> openTelemetry) {
@@ -148,6 +157,7 @@ public class BrokerModuleConfiguration implements CloseableSilently {
     this.resolvedDataDirectory = resolvedDataDirectory;
     this.schemaInitializer = schemaInitializer;
     this.hubFanoutFactory = HubFanoutConfiguration.fanoutFactory(hubFanoutFactory);
+    this.refreshableClients = refreshableClients;
   }
 
   @Bean(destroyMethod = "close")
@@ -189,6 +199,15 @@ public class BrokerModuleConfiguration implements CloseableSilently {
     springBrokerBridge.registerShutdownHelper(shutdownHelper::initiateShutdown);
     springBrokerBridge.registerSchemaInitializerLookup(schemaInitializerLookupSupplier());
     broker = new Broker(systemContext, springBrokerBridge, Collections.emptyList());
+    refreshableClients.ifAvailable(
+        clients ->
+            refreshableExporters =
+                RefreshableExporters.register(
+                    physicalTenantResolver.getAll(),
+                    exporters(systemContext),
+                    clients,
+                    SearchExporterChecks::of,
+                    this::restartExporter));
 
     // already initiate starting the broker
     // to ensure that the necessary ports
@@ -205,12 +224,37 @@ public class BrokerModuleConfiguration implements CloseableSilently {
 
   protected void stopBroker() {
     try {
+      if (refreshableExporters != null) {
+        refreshableExporters.close();
+      }
       if (broker != null) {
         broker.close();
       }
     } finally {
       cleanupWorkingDirectory();
     }
+  }
+
+  private static Map<String, Map<String, ExporterCfg>> exporters(
+      final SystemContext systemContext) {
+    final Map<String, Map<String, ExporterCfg>> exporters = new LinkedHashMap<>();
+    systemContext
+        .getPhysicalTenantContexts()
+        .forEach((tenantId, tenant) -> exporters.put(tenantId, tenant.config().getExporters()));
+    return exporters;
+  }
+
+  private CompletableFuture<Void> restartExporter(
+      final String physicalTenantId,
+      final String exporterId,
+      final Map<String, @Nullable Object> args) {
+    return springBrokerBridge
+        .getAdminService(physicalTenantId)
+        .map(adminService -> adminService.restartExporter(exporterId, args))
+        .orElseGet(
+            () ->
+                CompletableFuture.failedFuture(
+                    new IllegalStateException("The broker hasn't started yet")));
   }
 
   private static Map<String, IntFunction<Long>> exportedPositionSuppliers(

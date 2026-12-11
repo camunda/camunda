@@ -76,6 +76,8 @@ Each node runs a refresh task per tenant that reads every reference at the tenan
 3. Send new work to the new client.
 4. Close the old client once its running work has finished, or after a timeout the client sets.
 
+An exporter can't keep serving while a new one is built (both would register the same metrics, and a partition exports through one instance at a time), so it takes new values by restarting instead. Its new arguments are checked first, with a client built the way the exporter builds its own. Then each partition closes the exporter and opens it again with them, and the records the old instance didn't acknowledge are exported again.
+
 If the build or the check fails, the new client is closed and the old one stays in use. A value that failed on a client is retried with exponential backoff from the refresh interval up to an hour, in case the secret was written before the service accepted it. A different value is applied at the next read. A failed read keeps the current value too, including a secret that the store reports as missing or forbidden, and is retried with exponential backoff from 10 seconds up to the refresh interval.
 
 ### D6. By default, literal credentials are reported, not rejected
