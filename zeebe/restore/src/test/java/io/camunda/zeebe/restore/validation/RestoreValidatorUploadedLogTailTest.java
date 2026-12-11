@@ -245,6 +245,54 @@ final class RestoreValidatorUploadedLogTailTest {
   }
 
   @Test
+  void shouldNotRestoreToAMarkerPastRecordPositionsMissingFromTheUploadedLog() throws IOException {
+    // given - the log holds every entry, but the entries after the backup's checkpoint hold the
+    // records from position 111 on, so positions 101 to 110 are missing
+    stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    uploadEntries(1, HISTORY_ID, BackupSegmentLevel.BROKER, records(1, 1, BACKUP_POSITION));
+    uploadEntries(
+        1,
+        HISTORY_ID,
+        BackupSegmentLevel.BROKER,
+        records(BACKUP_POSITION + 1, BACKUP_POSITION + 11, MARKER_POSITION + 10));
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when
+    final var result = validator.validate(timeRangeRequest());
+
+    // then - streaming would only miss the records after the restore wiped the partition
+    assertRestoredTo(result, 1, BACKUP_POSITION);
+  }
+
+  @Test
+  void shouldRestoreToAMarkerPastEntriesWithoutRecordsBetweenConsecutivePositions()
+      throws IOException {
+    // given - configuration entries 101 to 110 hold no records, and the record after the backup's
+    // checkpoint follows them at index 111
+    stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    uploadEntries(1, HISTORY_ID, BackupSegmentLevel.BROKER, records(1, 1, BACKUP_POSITION));
+    uploadEntries(
+        1,
+        HISTORY_ID,
+        BackupSegmentLevel.BROKER,
+        LongStream.rangeClosed(BACKUP_POSITION + 1, BACKUP_POSITION + 10)
+            .mapToObj(RestoreValidatorUploadedLogTailTest::configurationEntry)
+            .toList());
+    uploadEntries(
+        1,
+        HISTORY_ID,
+        BackupSegmentLevel.BROKER,
+        records(BACKUP_POSITION + 11, BACKUP_POSITION + 1, MARKER_POSITION));
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when
+    final var result = validator.validate(timeRangeRequest());
+
+    // then
+    assertRestoredToMarker(result, 1);
+  }
+
+  @Test
   void shouldRestoreToAMarkerBeforeAGapInTheUploadedLog() throws IOException {
     // given - markers at positions 150 and 190, and the log misses positions 161 to 180
     stubPartition(1, metadataWithMarkerPastAGap(), streamingBackup(1));

@@ -102,6 +102,12 @@ final class BackupLogViewTest {
     return segments.stream().map(UploadedSegment::key).toList();
   }
 
+  private static List<BackupSegmentEntry> recordless(final long fromIndex, final long toIndex) {
+    return LongStream.rangeClosed(fromIndex, toIndex)
+        .mapToObj(index -> entry(index, -1, 0, 0, 8))
+        .toList();
+  }
+
   private String putCorrupt(final UUID historyId, final long lastIndex, final String rand) {
     final var key = new BackupSegmentKey(LOG_ID, historyId, lastIndex, rand).key();
     memory.put(key, new byte[256]);
@@ -840,6 +846,40 @@ final class BackupLogViewTest {
       // when / then
       assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 11, 1)).isFalse();
     }
+
+    @Test
+    void shouldNotCoverPastRecordPositionsMissingBetweenWindows() {
+      // given - every entry is uploaded, but the records of entries 101 to 150 start at position
+      // 111, so positions 101 to 110 are missing
+      put(memory, H0, entries(1, 1, 100, 0));
+      put(memory, H0, entries(101, 111, 50, 0));
+
+      // when / then
+      assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 150, 50)).isFalse();
+    }
+
+    @Test
+    void shouldNotCoverPastRecordPositionsMissingWithinAWindow() {
+      // given - the records of entries 11 to 20 start at position 21, so positions 11 to 20 are
+      // missing; the walk lists entries 1 to 20 in one window
+      put(memory, H0, entries(1, 1, 10, 0));
+      put(memory, H0, entries(11, 21, 10, 0));
+      put(memory, H0, entries(21, 31, 60, 0));
+
+      // when / then
+      assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 80, 5)).isFalse();
+    }
+
+    @Test
+    void shouldCoverThroughObjectsWithoutRecordsBetweenConsecutivePositions() {
+      // given - entries 101 to 110 hold no records, and the records continue at position 101
+      put(memory, H0, entries(1, 1, 100, 0));
+      put(memory, H0, recordless(101, 110));
+      put(memory, H0, entries(111, 101, 40, 0));
+
+      // when / then
+      assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 150, 50)).isTrue();
+    }
   }
 
   @Nested
@@ -1209,6 +1249,56 @@ final class BackupLogViewTest {
 
       // when / then
       assertThat(view().contiguousPositionFrom(LOG_ID, H0, 1, 100, 130)).isEmpty();
+    }
+
+    @Test
+    void shouldReachTheLastRecordBeforeMissingRecordPositionsAfterTheAnchor() {
+      // given - the records of entries 101 to 150 start at position 111
+      put(memory, H0, entries(1, 1, 100, 0));
+      put(memory, H0, entries(101, 111, 50, 0));
+
+      // when
+      final var position = view().contiguousPositionFrom(LOG_ID, H0, 1, 50, 150);
+
+      // then
+      assertThat(position).hasValue(100);
+    }
+
+    @Test
+    void shouldPassMissingRecordPositionsBeforeTheAnchor() {
+      // given - the records of entries 11 to 60 start at position 21
+      put(memory, H0, entries(1, 1, 10, 0));
+      put(memory, H0, entries(11, 21, 50, 0));
+
+      // when
+      final var position = view().contiguousPositionFrom(LOG_ID, H0, 1, 30, 60);
+
+      // then
+      assertThat(position).hasValue(70);
+    }
+
+    @Test
+    void shouldNotReachPastAnAnchorWhoseRecordPositionIsMissing() {
+      // given - the records of entries 11 to 60 start at position 41, past the anchor at 30
+      put(memory, H0, entries(1, 1, 10, 0));
+      put(memory, H0, entries(11, 41, 50, 0));
+
+      // when / then
+      assertThat(view().contiguousPositionFrom(LOG_ID, H0, 1, 30, 60)).isEmpty();
+    }
+
+    @Test
+    void shouldReachPastObjectsWithoutRecordsBetweenConsecutivePositions() {
+      // given - entries 101 to 110 hold no records, and the records continue at position 101
+      put(memory, H0, entries(1, 1, 100, 0));
+      put(memory, H0, recordless(101, 110));
+      put(memory, H0, entries(111, 101, 40, 0));
+
+      // when
+      final var position = view().contiguousPositionFrom(LOG_ID, H0, 1, 50, 150);
+
+      // then
+      assertThat(position).hasValue(140);
     }
 
     @Test
