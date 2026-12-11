@@ -1653,6 +1653,87 @@ final class BackupLogViewTest {
           .hasMessageContaining(key)
           .hasMessageContaining("belongs to");
     }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 1_000})
+    void shouldReadLatestPositionFromValidSiblingOfInvalidNewerSegments(final int pageSize)
+        throws IOException {
+      // given - lexically later objects ending at the same index as a valid rollup: one with
+      // corrupt metadata whose intact footer claims later positions, and one with a corrupt footer
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 20, 0);
+      put(memory, H0, log.subList(0, 10), BROKER, "000000000000");
+      put(memory, H0, log, ROLLUP, "000000000000");
+      memory.put(
+          new BackupSegmentKey(LOG_ID, H0, 20, "000000000001").key(),
+          SegmentsCovering.withCorruptMetadata(
+              segment(LOG_ID, H0, entries(11, 21, 10, 0), BROKER, 1024)));
+      memory.put(new BackupSegmentKey(LOG_ID, H0, 20, "000000000002").key(), new byte[100]);
+
+      // when
+      final var latest = view(store, pageSize).latestCoveredPosition(LOG_ID, H0, 0);
+
+      // then
+      assertThat(latest).hasValue(20);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 1_000})
+    void shouldFailOnInvalidNewestSegmentsWithoutValidSegmentReachingTheirIndex(final int pageSize)
+        throws IOException {
+      // given - no valid object ends at index 20: one has corrupt metadata, one a corrupt footer
+      putRoot(memory, H0);
+      put(memory, H0, entries(1, 1, 10, 0), BROKER, "000000000000");
+      memory.put(
+          new BackupSegmentKey(LOG_ID, H0, 20, "000000000001").key(),
+          SegmentsCovering.withCorruptMetadata(
+              segment(LOG_ID, H0, entries(11, 11, 10, 0), BROKER, 1024)));
+      final var corrupt = new BackupSegmentKey(LOG_ID, H0, 20, "000000000002").key();
+      memory.put(corrupt, new byte[100]);
+
+      // when / then
+      assertThatThrownBy(() -> view(store, pageSize).latestCoveredPosition(LOG_ID, H0, 0))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining(corrupt + " has a corrupt footer");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 1_000})
+    void shouldReadLatestPositionBeforeRecordlessSiblingOfInvalidSegment(final int pageSize) {
+      // given - a valid object without records holds every entry the corrupt one may hold
+      putRoot(memory, H0);
+      put(memory, H0, entries(1, 1, 10, 0), BROKER, "000000000000");
+      put(memory, H0, recordless(11, 20), BROKER, "000000000000");
+      memory.put(new BackupSegmentKey(LOG_ID, H0, 20, "000000000001").key(), new byte[100]);
+
+      // when
+      final var latest = view(store, pageSize).latestCoveredPosition(LOG_ID, H0, 0);
+
+      // then
+      assertThat(latest).hasValue(10);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 1_000})
+    void shouldFailOnInvalidSegmentWhenGapPrecedesItsRecordlessSibling(final int pageSize) {
+      // given - index 10, which the corrupt object may hold with records, was never uploaded
+      putRoot(memory, H0);
+      put(memory, H0, entries(1, 1, 9, 0), BROKER, "000000000000");
+      put(memory, H0, recordless(11, 20), BROKER, "000000000000");
+      final var corrupt = new BackupSegmentKey(LOG_ID, H0, 20, "000000000001").key();
+      memory.put(corrupt, new byte[100]);
+
+      // when / then
+      assertThatThrownBy(() -> view(store, pageSize).latestCoveredPosition(LOG_ID, H0, 0))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining(corrupt + " has a corrupt footer");
+    }
+
+    private static List<BackupSegmentEntry> recordless(final long fromIndex, final long toIndex) {
+      return LongStream.rangeClosed(fromIndex, toIndex)
+          .mapToObj(index -> entry(index, -1, 0, 0, 8))
+          .toList();
+    }
   }
 
   @Nested
