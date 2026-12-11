@@ -30,8 +30,11 @@ dependencies {
   implementation(libs.com.fasterxml.jackson.core.jackson.core)
   implementation(libs.com.fasterxml.jackson.core.jackson.databind)
   implementation(libs.com.fasterxml.jackson.datatype.jackson.datatype.jsr310)
+  testImplementation(project(":zeebe-log-records"))
   testImplementation(project(":zeebe-protocol"))
   testImplementation(project(":zeebe-protocol-impl"))
+  testImplementation(libs.net.jqwik.jqwik)
+  testImplementation(libs.net.jqwik.jqwik.api)
 }
 
 description = "Zeebe Backup Segment Codec"
