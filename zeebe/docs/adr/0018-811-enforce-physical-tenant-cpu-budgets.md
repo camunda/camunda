@@ -30,11 +30,12 @@ is why the list is kept as short as possible:
   Raft role changes. Debt is only bounded if the opted-out actors use less than the quota; a flood
   of rejected commands can keep a tenant exhausted for longer. The stream processor then reports
   itself as blocked, and the broker must see that report instead of a stale healthy one.
-- The command API request handler, by rule 3: it rejects new commands while the budget is
-  exhausted.
+- The command API request handler and command API service, by rule 3: the handler rejects new
+  commands while the budget is exhausted, and the service feeds it leadership and disk-space state
+  so rejections report the right error (for example, `PARTITION_LEADER_MISMATCH` immediately after
+  step-down instead of `RESOURCE_EXHAUSTED`). The service handles no per-request work.
 
-The command API service and the query and admin API handlers are paused like any other actor;
-they see at most the delay above.
+The query and admin API handlers are paused like any other actor; they see at most the delay above.
 
 Each `ActorScheduler` owns one `CpuBudgetGate`, shared by its CPU and I/O thread groups:
 
