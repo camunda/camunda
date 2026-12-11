@@ -625,6 +625,31 @@ public final class ActivateJobsTest {
             job -> assertThat(job.getTenantId()).isEqualTo(TenantOwned.DEFAULT_TENANT_IDENTIFIER));
   }
 
+  @Test
+  public void shouldFetchShadowingTaskLocalVariableForJob() {
+    // given
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            PROCESS_ID + ".bpmn",
+            Bpmn.createExecutableProcess(PROCESS_ID)
+                .startEvent()
+                .serviceTask(
+                    "task", t -> t.zeebeJobType(taskType).zeebeInputExpression("\"local\"", "x"))
+                .endEvent()
+                .done())
+        .deploy();
+    ENGINE.processInstance().ofBpmnProcessId(PROCESS_ID).withVariable("x", "root").create();
+
+    // when
+    final var batch = ENGINE.jobs().withType(taskType).withFetchVariables("x").activate();
+
+    // then
+    assertThat(batch.getValue().getJobs()).hasSize(1);
+    assertThat(batch.getValue().getJobs().getFirst().getVariables())
+        .containsExactly(entry("x", "local"));
+  }
+
   private JobBatchRecordValue getActivatedJobBatch() {
     return jobBatchRecords(JobBatchIntent.ACTIVATED).withType(taskType).getFirst().getValue();
   }
