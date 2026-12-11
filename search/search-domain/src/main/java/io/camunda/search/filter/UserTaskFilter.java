@@ -24,6 +24,7 @@ public record UserTaskFilter(
     List<Long> userTaskKeys,
     List<String> elementIds,
     List<Operation<String>> nameOperations,
+    List<Operation<String>> displayNameOperations,
     List<Operation<String>> processDefinitionIdOperations,
     List<Operation<String>> assigneeOperations,
     List<Operation<String>> businessIdOperations,
@@ -53,6 +54,7 @@ public record UserTaskFilter(
     private List<Long> userTaskKeys;
     private List<String> elementIds;
     private List<Operation<String>> nameOperations;
+    private List<Operation<String>> displayNameOperations;
     private List<Operation<String>> processDefinitionIdOperations;
     private List<Operation<String>> assigneeOperations;
     private List<Operation<String>> businessIdOperations;
@@ -107,6 +109,21 @@ public record UserTaskFilter(
     public final Builder nameOperations(
         final Operation<String> operation, final Operation<String>... operations) {
       return nameOperations(collectValues(operation, operations));
+    }
+
+    public Builder displayNameOperations(final List<Operation<String>> operations) {
+      displayNameOperations = addValuesToList(displayNameOperations, operations);
+      return this;
+    }
+
+    public Builder displayNames(final String value, final String... values) {
+      return displayNameOperations(FilterUtil.mapDefaultToOperation(value, values));
+    }
+
+    @SafeVarargs
+    public final Builder displayNameOperations(
+        final Operation<String> operation, final Operation<String>... operations) {
+      return displayNameOperations(collectValues(operation, operations));
     }
 
     public Builder processDefinitionIdOperations(final List<Operation<String>> operations) {
@@ -376,6 +393,7 @@ public record UserTaskFilter(
           Objects.requireNonNullElse(userTaskKeys, Collections.emptyList()),
           Objects.requireNonNullElse(elementIds, Collections.emptyList()),
           Objects.requireNonNullElse(nameOperations, Collections.emptyList()),
+          Objects.requireNonNullElse(displayNameOperations, Collections.emptyList()),
           Objects.requireNonNullElse(processDefinitionIdOperations, Collections.emptyList()),
           Objects.requireNonNullElse(assigneeOperations, Collections.emptyList()),
           Objects.requireNonNullElse(businessIdOperations, Collections.emptyList()),

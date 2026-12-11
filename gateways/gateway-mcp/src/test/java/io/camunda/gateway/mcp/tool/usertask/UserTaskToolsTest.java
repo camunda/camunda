@@ -100,7 +100,8 @@ class UserTaskToolsTest extends OperationalToolsTest {
           Map.of("header1", "value1"),
           50,
           Set.of("tag1", "tag2"),
-          false);
+          false,
+          null);
 
   static final SearchQueryResult<UserTaskEntity> USER_TASK_SEARCH_QUERY_RESULT =
       new Builder<UserTaskEntity>()

@@ -366,7 +366,8 @@ public class UserTaskQueryControllerTest extends RestControllerTest {
                       Collections.emptyMap(), // customHeaders
                       50, // priority
                       Set.of(), // tags
-                      false // suspended
+                      false, // suspended
+                      null // displayName
                       )))
           .startCursor("f")
           .endCursor("v")
@@ -464,7 +465,8 @@ public class UserTaskQueryControllerTest extends RestControllerTest {
                 Map.of(),
                 50,
                 Set.of(),
-                true));
+                true,
+                null));
     // Mock the behavior for an invalid userTaskKey to throw NotFoundException
     when(userTaskServices.getByKey(eq(INVALID_USER_TASK_KEY), any()))
         .thenThrow(

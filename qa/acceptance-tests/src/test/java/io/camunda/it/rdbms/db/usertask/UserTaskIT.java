@@ -16,6 +16,10 @@ import static io.camunda.it.rdbms.db.fixtures.UserTaskFixtures.createAndSaveUser
 import static java.util.Map.entry;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.application.commons.rdbms.RdbmsDataSources;
+import io.camunda.cluster.PhysicalTenantIds;
+import io.camunda.db.rdbms.LiquibaseSchemaManager;
+import io.camunda.db.rdbms.PerTenantSchemaConfig;
 import io.camunda.db.rdbms.RdbmsService;
 import io.camunda.db.rdbms.read.service.UserTaskDbReader;
 import io.camunda.db.rdbms.write.RdbmsWriters;
@@ -43,6 +47,8 @@ import io.camunda.security.core.auth.condition.AuthorizationConditions;
 import io.camunda.security.core.authz.AuthorizationCheck;
 import io.camunda.security.core.authz.ResourceAccessChecks;
 import io.camunda.security.core.authz.TenantCheck;
+import java.sql.ResultSetMetaData;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
@@ -546,6 +552,144 @@ public class UserTaskIT {
     assertThat(searchResult.total()).isEqualTo(1);
     assertThat(searchResult.items()).hasSize(1);
     assertUserTaskEntity(searchResult.items().getFirst(), userTask);
+  }
+
+  @TestTemplate
+  public void shouldFindUserTaskByDisplayNameEq(final CamundaRdbmsTestApplication testApplication) {
+    // given
+    final RdbmsService rdbmsService = testApplication.getRdbmsService();
+    final String displayName = generateRandomString("displayName");
+    final UserTaskDbModel userTask =
+        UserTaskFixtures.createRandomized(b -> b.displayName(displayName));
+    createAndSaveUserTask(rdbmsService, userTask);
+
+    // when
+    final var searchResult =
+        rdbmsService
+            .getUserTaskReader()
+            .search(
+                new UserTaskQuery(
+                    new UserTaskFilter.Builder()
+                        .displayNameOperations(Operation.eq(displayName))
+                        .build(),
+                    UserTaskSort.of(b -> b),
+                    SearchQueryPage.of(b -> b.from(0).size(10))));
+
+    // then
+    assertThat(searchResult.total()).isEqualTo(1);
+    assertThat(searchResult.items()).hasSize(1);
+    assertUserTaskEntity(searchResult.items().getFirst(), userTask);
+  }
+
+  @TestTemplate
+  public void shouldFindUserTaskByDisplayNameLike(
+      final CamundaRdbmsTestApplication testApplication) {
+    // given
+    final RdbmsService rdbmsService = testApplication.getRdbmsService();
+    final String prefix = generateRandomString("display-name");
+    final UserTaskDbModel userTask =
+        UserTaskFixtures.createRandomized(b -> b.displayName(prefix + "-v1"));
+    createAndSaveUserTask(rdbmsService, userTask);
+
+    // when
+    final var searchResult =
+        rdbmsService
+            .getUserTaskReader()
+            .search(
+                new UserTaskQuery(
+                    new UserTaskFilter.Builder()
+                        .displayNameOperations(Operation.like(prefix + "*"))
+                        .build(),
+                    UserTaskSort.of(b -> b),
+                    SearchQueryPage.of(b -> b.from(0).size(10))));
+
+    // then
+    assertThat(searchResult.total()).isEqualTo(1);
+    assertThat(searchResult.items()).hasSize(1);
+    assertUserTaskEntity(searchResult.items().getFirst(), userTask);
+  }
+
+  @TestTemplate
+  public void shouldFindUserTaskByDisplayNameExists(
+      final CamundaRdbmsTestApplication testApplication) {
+    // given
+    final RdbmsService rdbmsService = testApplication.getRdbmsService();
+    final UserTaskDbModel withDisplayName = UserTaskFixtures.createRandomized();
+    final UserTaskDbModel withoutDisplayName =
+        UserTaskFixtures.createRandomized(b -> b.displayName(null));
+    createAndSaveUserTask(rdbmsService, withDisplayName);
+    createAndSaveUserTask(rdbmsService, withoutDisplayName);
+    final Long[] userTaskKeys =
+        new Long[] {withDisplayName.userTaskKey(), withoutDisplayName.userTaskKey()};
+
+    // when
+    final var existing = searchUserTasksByDisplayNameExists(rdbmsService, userTaskKeys, true);
+    final var missing = searchUserTasksByDisplayNameExists(rdbmsService, userTaskKeys, false);
+
+    // then
+    assertThat(existing.items())
+        .extracting(UserTaskEntity::userTaskKey)
+        .containsExactly(withDisplayName.userTaskKey());
+    assertThat(missing.items())
+        .extracting(UserTaskEntity::userTaskKey)
+        .containsExactly(withoutDisplayName.userTaskKey());
+  }
+
+  @TestTemplate
+  public void shouldAddDisplayNameColumnToExistingUserTaskTable(
+      final CamundaRdbmsTestApplication testApplication) throws Exception {
+    // given a task stored while USER_TASK still had no DISPLAY_NAME column: the column is dropped
+    // and its changeset forgotten, which leaves the table as it was before the upgrade
+    final RdbmsService rdbmsService = testApplication.getRdbmsService();
+    final UserTaskDbModel userTask = UserTaskFixtures.createRandomized();
+    createAndSaveUserTask(rdbmsService, userTask);
+    final var dataSource = testApplication.bean(DataSource.class);
+    try (final var connection = dataSource.getConnection();
+        final var statement = connection.createStatement()) {
+      statement.execute("ALTER TABLE USER_TASK DROP COLUMN DISPLAY_NAME");
+      statement.execute("DELETE FROM DATABASECHANGELOG WHERE ID = 'add_display_name_to_user_task'");
+      if (!connection.getAutoCommit()) {
+        connection.commit();
+      }
+    }
+
+    // when the schema is migrated again, as on the start of the upgraded application
+    final var vendorProperties =
+        testApplication
+            .bean(RdbmsDataSources.class)
+            .vendorPropertiesFor(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID);
+    new LiquibaseSchemaManager(
+            new PerTenantSchemaConfig(
+                dataSource, vendorProperties, "", true, Duration.ofMinutes(5)),
+            readSchemaVersion(dataSource))
+        .initialize();
+
+    // then the column is back, nullable and as wide as the other user-text columns, and the task
+    // stored before it existed has no display name
+    try (final var connection = dataSource.getConnection();
+        final var statement =
+            connection.prepareStatement(
+                "SELECT NAME, DISPLAY_NAME FROM USER_TASK WHERE USER_TASK_KEY = ?")) {
+      statement.setLong(1, userTask.userTaskKey());
+      try (final var resultSet = statement.executeQuery()) {
+        final var metaData = resultSet.getMetaData();
+        assertThat(metaData.isNullable(2)).isEqualTo(ResultSetMetaData.columnNullable);
+        assertThat(metaData.getPrecision(2)).isEqualTo(metaData.getPrecision(1));
+        assertThat(resultSet.next()).isTrue();
+        assertThat(resultSet.getString("DISPLAY_NAME")).isNull();
+      }
+    }
+    final var instance = rdbmsService.getUserTaskReader().findOne(userTask.userTaskKey()).get();
+    assertThat(instance.displayName()).isNull();
+  }
+
+  private static String readSchemaVersion(final DataSource dataSource) throws Exception {
+    try (final var connection = dataSource.getConnection();
+        final var statement = connection.createStatement();
+        final var resultSet = statement.executeQuery("SELECT VERSION FROM RDBMS_SCHEMA_VERSION")) {
+      assertThat(resultSet.next()).isTrue();
+      return resultSet.getString(1);
+    }
   }
 
   @TestTemplate
@@ -1956,6 +2100,7 @@ public class UserTaskIT {
                     .elementIds(userTask.elementId())
                     .assignees(userTask.assignee())
                     .businessIds(userTask.businessId())
+                    .displayNames(userTask.displayName())
                     .states(userTask.state().name())
                     .processInstanceKeys(userTask.processInstanceKey())
                     .processDefinitionKeys(userTask.processDefinitionKey())
@@ -2047,6 +2192,20 @@ public class UserTaskIT {
       statement.executeUpdate();
     }
     return suspended;
+  }
+
+  private static SearchQueryResult<UserTaskEntity> searchUserTasksByDisplayNameExists(
+      final RdbmsService rdbmsService, final Long[] userTaskKeys, final boolean exists) {
+    return rdbmsService
+        .getUserTaskReader()
+        .search(
+            new UserTaskQuery(
+                new UserTaskFilter.Builder()
+                    .userTaskKeys(userTaskKeys)
+                    .displayNameOperations(Operation.exists(exists))
+                    .build(),
+                UserTaskSort.of(b -> b),
+                SearchQueryPage.of(b -> b.from(0).size(10))));
   }
 
   private static SearchQueryResult<UserTaskEntity> searchUserTasksByIsSuspended(

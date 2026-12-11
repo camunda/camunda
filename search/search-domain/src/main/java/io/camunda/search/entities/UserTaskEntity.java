@@ -49,7 +49,8 @@ public record UserTaskEntity(
     Map<String, String> customHeaders,
     @Nullable Integer priority,
     Set<String> tags,
-    boolean isSuspended)
+    boolean isSuspended,
+    @Nullable String displayName)
     implements TenantOwnedEntity {
 
   public UserTaskEntity {
@@ -98,7 +99,8 @@ public record UserTaskEntity(
         customHeaders,
         priority,
         tags,
-        isSuspended);
+        isSuspended,
+        displayName);
   }
 
   public UserTaskEntity withProcessName(final String newProcessName) {
@@ -128,7 +130,8 @@ public record UserTaskEntity(
         customHeaders,
         priority,
         tags,
-        isSuspended);
+        isSuspended,
+        displayName);
   }
 
   public UserTaskEntity withProcessDefinitionVersion(
@@ -159,7 +162,8 @@ public record UserTaskEntity(
         customHeaders,
         priority,
         tags,
-        isSuspended);
+        isSuspended,
+        displayName);
   }
 
   public boolean hasName() {
