@@ -22,40 +22,38 @@ This document interpolates the following variables:
 
 Do these steps right after you cut the branch.
 
-### Point workflows at the branch itself
+### Remove the target-version input
 
-In [`camunda-load-test.yml`](../../.github/workflows/camunda-load-test.yml) and
-[`camunda-release-load-test.yaml`](../../.github/workflows/camunda-release-load-test.yaml):
+In [`camunda-load-test.yml`](../../.github/workflows/camunda-load-test.yml):
 
-- Change the `ref` default from `main` to `$VERSION_BRANCH`
-- Remove the `target-version` input  (`main` tests several setup versions through a matrix. A stable branch tests only one version.)
-- In the `newLoadTest.sh --target-version` call, hardcode the value to `$VERSION_FOLDER`
+- Remove the `target-version` input (`main` tests several setup versions through a matrix. A stable
+  branch tests only one version.)
+- Hardcode `target-version` to `$VERSION_FOLDER` in the call described in
+  [Deploy with the deploy workflow of main](#deploy-with-the-deploy-workflow-of-main).
 
-**Example:** [PR #60997](https://github.com/camunda/camunda/pull/60997):
-[`camunda-load-test.yml`](https://github.com/camunda/camunda/blob/caef873789e668e37495d822791fa16fe25c3c42/.github/workflows/camunda-load-test.yml#L29)
-and
-[`camunda-release-load-test.yaml`](https://github.com/camunda/camunda/blob/caef873789e668e37495d822791fa16fe25c3c42/.github/workflows/camunda-release-load-test.yaml#L113)
-ref defaults, and the
-[`newLoadTest.sh --target-version` call](https://github.com/camunda/camunda/blob/caef873789e668e37495d822791fa16fe25c3c42/.github/workflows/camunda-load-test.yml#L575).
+**Example:** [PR #72767](https://github.com/camunda/camunda/pull/72767).
 
 **Result:** the branch's own load-test workflow run triggers using the single hardcoded version,
 not the `main` matrix.
 
-### Fetch the setup files from main at runtime
+### Deploy with the deploy workflow of main
 
 The folder
 [`load-tests/setup/$VERSION_FOLDER`](https://github.com/camunda/camunda/tree/main/load-tests/setup)
 lives only on `main` (see [On `main`](#on-main) below). In
 [`camunda-load-test.yml`](../../.github/workflows/camunda-load-test.yml):
 
-- Add a `sparse-checkout` step to the job that renders the setup.
-- Set `ref: main` on that step.
-- Check out [`load-tests/`](https://github.com/camunda/camunda/tree/main/load-tests),
-  [`.github`](https://github.com/camunda/camunda/tree/main/.github), and
-  [`.tool-versions`](https://github.com/camunda/camunda/blob/main/.tool-versions).
+- Keep the jobs that build the images.
+- Replace the deploy job with a call to
+  [`camunda-load-test-deploy.yml`](https://github.com/camunda/camunda/blob/main/.github/workflows/camunda-load-test-deploy.yml)`@main`
+  with `target-version: $VERSION_FOLDER`. Pass the image tag of the build jobs and the inputs of
+  the branch workflow.
+- Remove the inputs that the called workflow does not have.
+- Delete `.github/scripts/load-test-install-camunda-platform.sh`.
 
-**Example:** [PR #60997](https://github.com/camunda/camunda/pull/60997):
-[`camunda-load-test.yml`](https://github.com/camunda/camunda/blob/caef873789e668e37495d822791fa16fe25c3c42/.github/workflows/camunda-load-test.yml#L538-L545).
+**Example:** [PR #72767](https://github.com/camunda/camunda/pull/72767).
+
+**Result:** the deploy job of the branch is a single `uses:` call.
 
 ### Delete the branch's own setup folder
 
@@ -135,7 +133,7 @@ In [`camunda-weekly-load-tests.yml`](../../.github/workflows/camunda-weekly-load
   notification.
 
 This step needs no later backport. Each stable branch's own copy of `camunda-load-test.yml`
-already fetches its own `$VERSION_FOLDER` setup folder from `main`.
+already deploys its own `$VERSION_FOLDER` setup folder through `camunda-load-test-deploy.yml@main`.
 
 **Example:** [PR #61511](https://github.com/camunda/camunda/pull/61511):
 [the new jobs](https://github.com/camunda/camunda/blob/43292fc30aec697f880b1f23be1491e7f90a1d2e/.github/workflows/camunda-weekly-load-tests.yml#L273-L311)
@@ -195,8 +193,11 @@ next alpha line (for example `8.11.0-alphaN`) in the `main` output of the `versi
 
 ## Reference PRs
 
-- [PR #60997](https://github.com/camunda/camunda/pull/60997): points `stable/8.10`'s own
-  workflows at itself. Adds the sparse checkout of `main`'s setup folder.
+- [PR #60997](https://github.com/camunda/camunda/pull/60997): removes the main-only workflows
+  from `stable/8.10`.
+- [PR #72767](https://github.com/camunda/camunda/pull/72767): makes the deploy job of
+  `stable/8.10` call `camunda-load-test-deploy.yml@main` and removes the install script from the
+  branch.
 - [PR #61295](https://github.com/camunda/camunda/pull/61295): removes the unused
   `load-tests/setup/` folder and its CI jobs from `stable/8.10`.
 - [PR #60980](https://github.com/camunda/camunda/pull/60980): adds the
