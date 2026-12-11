@@ -11,16 +11,19 @@ import static io.camunda.zeebe.gateway.rest.mapper.RestErrorMapper.mapErrorToRes
 
 import io.camunda.gateway.mapping.http.search.SearchQueryRequestMapper;
 import io.camunda.gateway.mapping.http.search.SearchQueryResponseMapper;
+import io.camunda.gateway.protocol.model.CaseResult;
 import io.camunda.gateway.protocol.model.CaseSearchQuery;
 import io.camunda.gateway.protocol.model.CaseSearchQueryResult;
 import io.camunda.search.query.CaseQuery;
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.service.registry.ServiceRegistry;
+import io.camunda.zeebe.gateway.rest.annotation.CamundaGetMapping;
 import io.camunda.zeebe.gateway.rest.annotation.CamundaPostMapping;
 import io.camunda.zeebe.gateway.rest.annotation.PhysicalTenantId;
 import io.camunda.zeebe.gateway.rest.annotation.RequiresSecondaryStorage;
 import io.camunda.zeebe.gateway.rest.mapper.RestErrorMapper;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 
@@ -36,6 +39,22 @@ public class CaseController {
       final CamundaAuthenticationProvider authenticationProvider) {
     this.serviceRegistry = serviceRegistry;
     this.authenticationProvider = authenticationProvider;
+  }
+
+  @RequiresSecondaryStorage
+  @CamundaGetMapping(path = "/{caseKey}")
+  public ResponseEntity<CaseResult> getCase(
+      @PhysicalTenantId final String physicalTenantId,
+      @PathVariable("caseKey") final long caseKey) {
+    try {
+      final var result =
+          serviceRegistry
+              .caseServices(physicalTenantId)
+              .getByKey(caseKey, authenticationProvider.getCamundaAuthentication());
+      return ResponseEntity.ok(SearchQueryResponseMapper.toCaseResult(result));
+    } catch (final Exception e) {
+      return mapErrorToResponse(e);
+    }
   }
 
   @RequiresSecondaryStorage

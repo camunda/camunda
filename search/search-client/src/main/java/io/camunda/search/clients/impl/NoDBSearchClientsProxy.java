@@ -137,6 +137,11 @@ public class NoDBSearchClientsProxy implements SearchClientsProxy {
   }
 
   @Override
+  public CaseEntity getCase(final long key) {
+    throw new NoSecondaryStorageException();
+  }
+
+  @Override
   public SearchQueryResult<CaseEntity> searchCases(final CaseQuery query) {
     throw new NoSecondaryStorageException();
   }

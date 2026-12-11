@@ -35,6 +35,7 @@ import io.camunda.client.protocol.rest.AuthorizationResult;
 import io.camunda.client.protocol.rest.BatchOperationCreatedResult;
 import io.camunda.client.protocol.rest.BatchOperationResponse;
 import io.camunda.client.protocol.rest.BatchOperationSearchQueryResult;
+import io.camunda.client.protocol.rest.CaseResult;
 import io.camunda.client.protocol.rest.CaseSearchQueryResult;
 import io.camunda.client.protocol.rest.ClockResult;
 import io.camunda.client.protocol.rest.ClusterStatusResponse;
@@ -476,6 +477,10 @@ public class RestGatewayService {
 
   public void onAgentInstanceSearchRequest(final AgentInstanceSearchQueryResult response) {
     registerPost(RestGatewayPaths.getAgentInstancesSearchUrl(), response);
+  }
+
+  public void onCaseGetRequest(final long caseKey, final CaseResult response) {
+    registerGet(RestGatewayPaths.getCaseUrl(caseKey), response);
   }
 
   public void onCaseSearchRequest(final CaseSearchQueryResult response) {

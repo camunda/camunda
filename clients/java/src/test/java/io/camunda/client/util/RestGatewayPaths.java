@@ -31,6 +31,7 @@ public class RestGatewayPaths {
       REST_API_PATH + "/agent-instances/%s/history/search";
   private static final String URL_AGENT_INSTANCES_SEARCH =
       REST_API_PATH + "/agent-instances/search";
+  private static final String URL_CASE = REST_API_PATH + "/cases/%s";
   private static final String URL_CASES_SEARCH = REST_API_PATH + "/cases/search";
   private static final String URL_BATCH_OPERATION = REST_API_PATH + "/batch-operations/%s";
   private static final String URL_BATCH_OPERATIONS_SEARCH =
@@ -609,6 +610,10 @@ public class RestGatewayPaths {
 
   public static String getAgentInstancesSearchUrl() {
     return URL_AGENT_INSTANCES_SEARCH;
+  }
+
+  public static String getCaseUrl(final long caseKey) {
+    return String.format(URL_CASE, caseKey);
   }
 
   public static String getCasesSearchUrl() {
