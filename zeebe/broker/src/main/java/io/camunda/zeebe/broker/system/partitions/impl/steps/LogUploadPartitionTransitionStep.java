@@ -9,11 +9,8 @@ package io.camunda.zeebe.broker.system.partitions.impl.steps;
 
 import io.atomix.raft.RaftServer.Role;
 import io.camunda.zeebe.backup.api.BackupStore;
-import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.common.BackupCompressor;
 import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
-import io.camunda.zeebe.backup.common.TracingObjectStore;
-import io.camunda.zeebe.backup.metrics.MeteredObjectStore;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointState;
 import io.camunda.zeebe.backup.upload.LogUploadMetrics;
 import io.camunda.zeebe.backup.upload.LogUploader;
@@ -29,16 +26,13 @@ import io.camunda.zeebe.scheduler.SchedulingHints;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
-import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tags;
-import io.opentelemetry.api.OpenTelemetry;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.InstantSource;
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
@@ -123,7 +117,7 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
     final var objectStore =
         new LazyLayeredObjectStore(
             context.getPartitionId(),
-            () -> LayeredObjectStore.open(backupStore, meterRegistry, openTelemetry));
+            () -> LayeredObjectStore.open(backupStore, meterRegistry, openTelemetry, METRIC_TAGS));
 
     final Path scratchDirectory =
         context.getRaftPartition().dataDirectory().toPath().resolve(SCRATCH_DIR_NAME);
@@ -263,33 +257,6 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
         checkpointState = state;
       }
       return state.getLatestBackupPosition();
-    }
-  }
-
-  /**
-   * The partition's view of the shared object store for log uploads: {@link MeteredObjectStore} and
-   * {@link TracingObjectStore} are placed inside the store's own concurrency limiting via {@link
-   * BackupStore#objectStore(io.camunda.zeebe.backup.api.ObjectStoreLayer)}, so metrics measure
-   * backend latency without permit wait. {@link #metrics()} only owns the partition's meters;
-   * closing it never closes the store shared by the physical tenant.
-   */
-  record LayeredObjectStore(ObjectStore store, MeteredObjectStore metrics) {
-
-    static LayeredObjectStore open(
-        final BackupStore backupStore,
-        final MeterRegistry meterRegistry,
-        final OpenTelemetry openTelemetry) {
-      final var metered = new AtomicReference<MeteredObjectStore>();
-      final ObjectStore store =
-          backupStore.objectStore(
-              raw -> {
-                final var meteredStore = new MeteredObjectStore(raw, meterRegistry, METRIC_TAGS);
-                metered.set(meteredStore);
-                return new TracingObjectStore(meteredStore, openTelemetry);
-              });
-      return new LayeredObjectStore(
-          store,
-          Objects.requireNonNull(metered.get(), "Expected the backup store to apply the layer"));
     }
   }
 }

@@ -341,8 +341,11 @@ final class LogUploadPartitionTransitionStepTest {
                 ConcurrencyLimitingObjectStore.layer(permits)
                     .wrap(call.<ObjectStoreLayer>getArgument(0).wrap(rawObjectStore)));
     final var layered =
-        LogUploadPartitionTransitionStep.LayeredObjectStore.open(
-            backupStore, registry, OpenTelemetry.noop());
+        LayeredObjectStore.open(
+            backupStore,
+            registry,
+            OpenTelemetry.noop(),
+            LogUploadPartitionTransitionStep.METRIC_TAGS);
 
     // when - a PUT waits 10 s for the permit before reaching the backend
     permits.acquire();
