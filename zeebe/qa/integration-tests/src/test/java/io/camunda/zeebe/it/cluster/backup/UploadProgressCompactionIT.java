@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.it.cluster.backup;
 
+import static io.camunda.cluster.PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -15,6 +16,10 @@ import io.atomix.raft.partition.RaftPartition;
 import io.camunda.client.CamundaClient;
 import io.camunda.configuration.data.SecondaryStorage.SecondaryStorageType;
 import io.camunda.configuration.data.primarystorage.PrimaryStorageBackup.BackupStoreType;
+import io.camunda.zeebe.backup.api.BackupStore;
+import io.camunda.zeebe.backup.filesystem.FilesystemBackupConfig;
+import io.camunda.zeebe.backup.filesystem.FilesystemBackupStore;
+import io.camunda.zeebe.backup.upload.DeterministicHistorySupplier;
 import io.camunda.zeebe.backup.upload.FileUploadProgress;
 import io.camunda.zeebe.backup.upload.UploadedPosition;
 import io.camunda.zeebe.broker.Broker;
@@ -27,8 +32,10 @@ import io.camunda.zeebe.qa.util.junit.ZeebeIntegration;
 import io.camunda.zeebe.qa.util.junit.ZeebeIntegration.TestZeebe;
 import io.camunda.zeebe.snapshots.impl.FileBasedSnapshotId;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -36,6 +43,7 @@ import org.junit.jupiter.api.io.TempDir;
 final class UploadProgressCompactionIT {
 
   private static final Duration LOG_UPLOAD_INTERVAL = Duration.ofSeconds(1);
+  private static final String CLUSTER_ID = "upload-progress-it";
 
   @TempDir private static Path backupDir;
 
@@ -49,11 +57,26 @@ final class UploadProgressCompactionIT {
           .withBrokerConfig(this::configureBroker)
           .build();
 
+  @BeforeAll
+  static void blockStreamingLogUploads() throws IOException {
+    // Pre-create FilesystemBackupStore's subdirectories so broker startup succeeds, then place a
+    // regular blocker file at the cluster's object-store prefix so LogUploadService cannot advance
+    // UploadProgress in the background (root-safe alternative to chmod).
+    final var store =
+        FilesystemBackupStore.of(
+            new FilesystemBackupConfig.Builder().withBasePath(backupDir.toString()).build());
+    // objectStore() is lazy; touching it creates the streaming/ and staging directories
+    store.objectStore();
+    store.closeAsync().join();
+    Files.createFile(backupDir.resolve(BackupStore.STREAMING_DIRECTORY_NAME).resolve(CLUSTER_ID));
+  }
+
   private void configureBroker(final TestStandaloneBroker broker) {
     broker
         .withSecondaryStorageType(SecondaryStorageType.none)
         .withUnifiedConfig(
             cfg -> {
+              cfg.getCluster().setClusterId(CLUSTER_ID);
               final var backup = cfg.getData().getPrimaryStorage().getBackup();
               backup.setStore(BackupStoreType.FILESYSTEM);
               backup.getFilesystem().setBasePath(backupDir.toString());
@@ -113,7 +136,11 @@ final class UploadProgressCompactionIT {
       uploadedIndex = reader.seekToAsqn(targetPosition);
     }
     assertThat(uploadedIndex).isGreaterThan(0L);
-    final var uploaded = UploadedPosition.of("history-it-1", uploadedIndex, targetPosition, true);
+    // Progress of the active history, so neither the leader's uploader nor any replica's compaction
+    // bound drops it as another history's.
+    final var activeHistoryId =
+        DeterministicHistorySupplier.historyId(CLUSTER_ID, DEFAULT_PHYSICAL_TENANT_ID).toString();
+    final var uploaded = UploadedPosition.of(activeHistoryId, uploadedIndex, targetPosition, true);
     assertThat(leaderPartition.getUploadProgress().advance(uploaded)).isTrue();
     leaderPartition.getUploadProgressBroadcaster().join().broadcastCurrent();
 
