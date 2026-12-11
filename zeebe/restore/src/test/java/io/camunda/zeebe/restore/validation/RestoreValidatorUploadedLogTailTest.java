@@ -59,7 +59,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
@@ -100,6 +102,8 @@ final class RestoreValidatorUploadedLogTailTest {
 
   private final BackupStore backupStore = mock(BackupStore.class);
   private final InMemoryObjectStore objectStore = new InMemoryObjectStore();
+  // the statuses of each backup on the partitions stubbed so far, as listed for every partition
+  private final Map<Long, List<BackupStatus>> statusesByBackup = new HashMap<>();
 
   @BeforeEach
   void setUp() {
@@ -1017,10 +1021,12 @@ final class RestoreValidatorUploadedLogTailTest {
     final var status = completedStatus(partitionId, backupId, descriptor);
     when(backupStore.list(backupWildcard(partitionId, backupId)))
         .thenReturn(CompletableFuture.completedFuture(List.of(status)));
+    final var everyPartition = statusesByBackup.computeIfAbsent(backupId, id -> new ArrayList<>());
+    everyPartition.add(status);
     when(backupStore.list(
             new BackupIdentifierWildcardImpl(
                 Optional.empty(), Optional.empty(), CheckpointPattern.of(backupId))))
-        .thenReturn(CompletableFuture.completedFuture(List.of(status)));
+        .thenReturn(CompletableFuture.completedFuture(List.copyOf(everyPartition)));
   }
 
   private static BackupStatus completedStatus(

@@ -44,6 +44,7 @@ import java.time.Instant;
 import java.time.InstantSource;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -53,6 +54,9 @@ import java.util.Map.Entry;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.Set;
+import java.util.SortedSet;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -292,7 +296,7 @@ public final class RestoreValidator
       final var restorableBackups =
           RestorePointResolver.resolve(
               metadataByPartition, instantFrom, instantTo, null, uploadedLogTails);
-      verifyLastBackupsHoldThePartitions(restorableBackups, restoredPartitionCount, deadline);
+      verifyRequiredBackups(restorableBackups, restoredPartitionCount, deadline);
       return restorableBackups;
     }
     final var exportedPositions =
@@ -311,7 +315,7 @@ public final class RestoreValidator
                         exportedPositions,
                         uploadedLogTails(
                             metadataByPartition, instantFrom, exportedPositions, deadline)));
-    verifyLastBackupsHoldThePartitions(restorableBackups, exportedPositions.size(), deadline);
+    verifyRequiredBackups(restorableBackups, exportedPositions.size(), deadline);
     return restorableBackups;
   }
 
@@ -344,7 +348,7 @@ public final class RestoreValidator
             .toList();
     final var restorableBackups = resolveFromBackupsTakenAt(metadataByPartition, from, to, null);
     restorableBackups.ifPresent(
-        backups -> verifyLastBackupsHoldThePartitions(backups, restoredPartitionCount, deadline));
+        backups -> verifyRequiredBackups(backups, restoredPartitionCount, deadline));
     return restorableBackups;
   }
 
@@ -385,7 +389,7 @@ public final class RestoreValidator
   /**
    * The partition count of the first backup partition 1 resolves to; every backup holds partition
    * 1. A backup later in the range taken with another partition count, after a scale up, is
-   * rejected by {@link #verifyLastBackupsHoldThePartitions}.
+   * rejected by {@link #verifyRequiredBackups}.
    */
   private int timeRangePartitionCount(
       final List<BackupMetadata> firstPartitionMetadata,
@@ -405,27 +409,57 @@ public final class RestoreValidator
   }
 
   @VisibleForTesting
-  void verifyLastBackupsHoldThePartitions(
+  void verifyRequiredBackups(
       final RestorableBackups restorableBackups, final int expectedPartitionCount) {
-    verifyLastBackupsHoldThePartitions(restorableBackups, expectedPartitionCount, newDeadline());
+    verifyRequiredBackups(restorableBackups, expectedPartitionCount, newDeadline());
   }
 
-  private void verifyLastBackupsHoldThePartitions(
+  /**
+   * Verifies every backup a resolved restore reads: each partition's backups are completed on that
+   * partition, and every partition's descriptor of a backup records the expected partition count. A
+   * partition restores from an earlier backup's snapshot and continues with the logs of the later
+   * ones, so a backup missing on one partition fails the restore as surely as a missing last one,
+   * but only after it wiped the partitions. Each backup is listed once for all partitions reading
+   * it, in ID order.
+   */
+  private void verifyRequiredBackups(
       final RestorableBackups restorableBackups,
       final int expectedPartitionCount,
       final Instant deadline) {
     final var store =
         requireNonNull(backupStore, "Backup store must be configured to load backups");
-    restorableBackups.partitions().values().stream()
-        .map(partition -> partition.backupIds().last())
-        .distinct()
-        .sorted()
+    final var partitionsByBackup = new TreeMap<Long, SortedSet<Integer>>();
+    restorableBackups
+        .partitions()
         .forEach(
-            lastBackup ->
-                verifyPartitionCountsAgree(
-                    lastBackup,
-                    backupPartitionCount(store, lastBackup, deadline),
-                    expectedPartitionCount));
+            (partitionId, restore) ->
+                restore
+                    .backupIds()
+                    .forEach(
+                        backupId ->
+                            partitionsByBackup
+                                .computeIfAbsent(backupId, id -> new TreeSet<>())
+                                .add(partitionId)));
+    partitionsByBackup.forEach(
+        (backupId, partitions) -> {
+          final var statuses = awaitResult(store.list(lookupWildcard(backupId)), deadline);
+          verifyPartitionCountsAgree(
+              backupId, backupPartitionCount(backupId, statuses), expectedPartitionCount);
+          final var completedPartitions =
+              statuses.stream()
+                  .filter(status -> status.statusCode() == BackupStatusCode.COMPLETED)
+                  .map(status -> status.id().partitionId())
+                  .collect(Collectors.toSet());
+          final var missingPartitions =
+              partitions.stream()
+                  .filter(partition -> !completedPartitions.contains(partition))
+                  .toList();
+          if (!missingPartitions.isEmpty()) {
+            throw new BackupNotFound(
+                "No completed backup found for partition(s) %s with backup id %d"
+                    .formatted(missingPartitions, backupId));
+          }
+        });
   }
 
   /**
@@ -443,32 +477,67 @@ public final class RestoreValidator
     }
   }
 
+  private int backupPartitionCount(
+      final BackupStore store, final long backupId, final Instant deadline) {
+    return backupPartitionCount(
+        backupId, awaitResult(store.list(lookupWildcard(backupId)), deadline));
+  }
+
   /**
-   * The partition count recorded in the descriptor of the given backup, on any partition since
-   * every partition's backup records the same count, rejected if the group holds fewer partitions.
+   * The partition count recorded in the descriptors of the given backup, which every partition's
+   * completed backup must agree on, rejected if the group holds fewer partitions. A completed
+   * backup without a descriptor, or partitions disagreeing on the count, cannot tell which
+   * partitions the backup holds, so the backups are inconsistent.
    *
    * <p>Restoring a backup taken before a scale up leaves the group with that backup's partitions,
    * so restoring forward again to a backup with more partitions than that is rejected here: the
    * group has no partitions to restore them into.
+   *
+   * @param statuses the statuses of the backup on every partition
    */
-  private int backupPartitionCount(
-      final BackupStore store, final long backupId, final Instant deadline) {
-    final var backupPartitionCount =
-        awaitResult(store.list(lookupWildcard(backupId)), deadline).stream()
-            .filter(status -> status.statusCode() == BackupStatusCode.COMPLETED)
-            .findAny()
-            .flatMap(BackupStatus::descriptor)
-            .orElseThrow(
-                () ->
-                    new BackupNotFound(
-                        "No completed backup found with backup id %d".formatted(backupId)))
-            .numberOfPartitions();
+  private int backupPartitionCount(final long backupId, final Collection<BackupStatus> statuses) {
+    BackupStatus counted = null;
+    for (final var status : statuses) {
+      if (status.statusCode() != BackupStatusCode.COMPLETED) {
+        continue;
+      }
+      final int numberOfPartitions = numberOfPartitions(backupId, status);
+      if (counted == null) {
+        counted = status;
+      } else if (numberOfPartitions != numberOfPartitions(backupId, counted)) {
+        throw new InvalidState(
+            Reason.BACKUPS_INCONSISTENT,
+            "Cannot restore: backup %d was taken with %d partitions on partition %d, but with %d on partition %d"
+                .formatted(
+                    backupId,
+                    numberOfPartitions(backupId, counted),
+                    counted.id().partitionId(),
+                    numberOfPartitions,
+                    status.id().partitionId()));
+      }
+    }
+    if (counted == null) {
+      throw new BackupNotFound("No completed backup found with backup id %d".formatted(backupId));
+    }
+    final int backupPartitionCount = numberOfPartitions(backupId, counted);
     if (backupPartitionCount > partitionCount) {
       throw new InvalidArgument(
           "Cannot restore backup %d: it has %d partitions, but the partition group only has %d"
               .formatted(backupId, backupPartitionCount, partitionCount));
     }
     return backupPartitionCount;
+  }
+
+  private static int numberOfPartitions(final long backupId, final BackupStatus completed) {
+    return completed
+        .descriptor()
+        .orElseThrow(
+            () ->
+                new InvalidState(
+                    Reason.BACKUPS_INCONSISTENT,
+                    "Cannot restore: completed backup %d of partition %d has no descriptor"
+                        .formatted(backupId, completed.id().partitionId())))
+        .numberOfPartitions();
   }
 
   /**
