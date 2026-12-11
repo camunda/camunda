@@ -1,4 +1,6 @@
+import buildlogic.ArtifactKind
 import buildlogic.filterMavenResources
+import buildlogic.projectArtifact
 
 plugins { id("buildlogic.server-conventions") }
 
@@ -21,6 +23,18 @@ dependencies {
   testImplementation(libs.org.wiremock.wiremock.standalone)
   testImplementation(libs.org.testcontainers.testcontainers)
   testImplementation(libs.org.testcontainers.testcontainers.junit.jupiter)
+
+  // runs a real engine (EngineRule) against this store, so throttling is tested end to end
+  testImplementation(project(":zeebe-workflow-engine"))
+  testImplementation(project(":zeebe-workflow-engine-api"))
+  testImplementation(project(":zeebe-bpmn-model"))
+  testImplementation(project(":zeebe-protocol"))
+  testImplementation(projectArtifact(":zeebe-workflow-engine", ArtifactKind.TESTS))
+  testImplementation(projectArtifact(":zeebe-scheduler", ArtifactKind.TESTS))
+  testImplementation(projectArtifact(":zeebe-logstreams", ArtifactKind.TESTS))
+  testImplementation(libs.junit.junit)
+  testImplementation(libs.org.junit.vintage.junit.vintage.engine)
+  testImplementation(libs.org.mockito.mockito.core)
 }
 
 description = "Camunda Secret Store Azure Key Vault Implementation"

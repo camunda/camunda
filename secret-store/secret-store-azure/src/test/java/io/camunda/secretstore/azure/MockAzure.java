@@ -14,6 +14,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
 import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.matching;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
@@ -23,12 +24,21 @@ import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
+import com.github.tomakehurst.wiremock.core.Options;
+import com.github.tomakehurst.wiremock.extension.Parameters;
+import com.github.tomakehurst.wiremock.extension.ServeEventListener;
 import com.github.tomakehurst.wiremock.http.Request;
 import com.github.tomakehurst.wiremock.matching.MatchResult;
 import com.github.tomakehurst.wiremock.matching.ValueMatcher;
+import com.github.tomakehurst.wiremock.stubbing.Scenario;
+import com.github.tomakehurst.wiremock.stubbing.ServeEvent;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
@@ -45,27 +55,46 @@ final class MockAzure implements AutoCloseable {
   private static final String IMDS_TOKEN_PATH = "/metadata/identity/oauth2/token";
   private static final String RESPONSE_TEMPLATE = "response-template";
 
+  /**
+   * A delayed answer holds a container thread throughout its delay, so WireMock's default pool
+   * would queue requests on a host with many cores and cap the concurrency a vault sees below what
+   * the store sends. Sized above the default concurrency limit ({@code 2 × cores}) plus Jetty's own
+   * threads. Asynchronous responses would free those threads instead, but WireMock then reports a
+   * request complete before its delayed answer is sent, so {@link #peakConcurrentRequestsTo} could
+   * not count it.
+   */
+  private static final int CONTAINER_THREADS =
+      Options.DEFAULT_CONTAINER_THREADS + 4 * Runtime.getRuntime().availableProcessors();
+
   private final WireMockServer server;
   private final TestCertificate certificate;
+  private final ConcurrentRequests concurrentRequests;
 
-  private MockAzure(final WireMockServer server, final TestCertificate certificate) {
+  private MockAzure(
+      final WireMockServer server,
+      final TestCertificate certificate,
+      final ConcurrentRequests concurrentRequests) {
     this.server = server;
     this.certificate = certificate;
+    this.concurrentRequests = concurrentRequests;
   }
 
   static MockAzure start(final Path directory) throws Exception {
     final var certificate = TestCertificate.generate(directory);
+    final var concurrentRequests = new ConcurrentRequests();
     final var server =
         new WireMockServer(
             options()
                 .port(0)
                 .httpsPort(0)
+                .containerThreads(CONTAINER_THREADS)
+                .extensions(concurrentRequests)
                 .keystorePath(certificate.keystore().toString())
                 .keystoreType("PKCS12")
                 .keystorePassword(certificate.password())
                 .keyManagerPassword(certificate.password()));
     server.start();
-    return new MockAzure(server, certificate);
+    return new MockAzure(server, certificate, concurrentRequests);
   }
 
   /** A client that sends every call to Azure to this mock, trusting only its certificate. */
@@ -174,15 +203,7 @@ final class MockAzure implements AutoCloseable {
                     {"value":"%s","id":"https://%s/secrets/%s/1","attributes":{"enabled":true}}
                     """
                         .formatted(value, vaultHost, secretName))));
-    server.stubFor(
-        get(urlPathEqualTo("/secrets"))
-            .withHeader(ORIGINAL_HOST, equalTo(vaultHost))
-            .withHeader("Authorization", equalTo("Bearer " + token))
-            .willReturn(
-                okJson(
-                    """
-                {"value":[],"nextLink":null}
-                """)));
+    vaultListsNoSecrets(vaultHost, token);
   }
 
   /**
@@ -280,6 +301,112 @@ final class MockAzure implements AutoCloseable {
                         """)));
   }
 
+  /**
+   * Like {@link #vaultHolds}, but the first {@code throttledReads} reads of {@code secretName} with
+   * {@code token} are answered with 429 and the header {@code Retry-After: <retryAfter>}, as Key
+   * Vault throttles; only then is the secret returned.
+   */
+  void vaultThrottlesThenHolds(
+      final String vaultHost,
+      final String tenantId,
+      final String token,
+      final String secretName,
+      final String value,
+      final String retryAfter,
+      final int throttledReads) {
+    vaultHolds(vaultHost, tenantId, token, secretName, value);
+    final var scenario = "throttling " + vaultHost + "/" + secretName;
+    for (int read = 0; read < throttledReads; read++) {
+      server.stubFor(
+          get(urlPathMatching("/secrets/" + Pattern.quote(secretName) + "/?"))
+              .atPriority(1)
+              .inScenario(scenario)
+              .whenScenarioStateIs(read == 0 ? Scenario.STARTED : "throttled " + read)
+              .willSetStateTo("throttled " + (read + 1))
+              .withHeader(ORIGINAL_HOST, equalTo(vaultHost))
+              .withHeader("Authorization", equalTo("Bearer " + token))
+              .willReturn(throttled(retryAfter)));
+    }
+  }
+
+  /**
+   * The vault {@code vaultHost} challenges unauthenticated calls for a token of {@code tenantId}
+   * and answers every read of a secret with {@code token} with 429, with the header {@code
+   * Retry-After: <retryAfter>} unless it is {@code null}. Listing is not throttled and lists no
+   * secrets, so the store's startup check does not wait on the throttling.
+   */
+  void vaultKeepsThrottling(
+      final String vaultHost,
+      final String tenantId,
+      final String token,
+      final @Nullable String retryAfter) {
+    vaultChallenges(vaultHost, tenantId);
+    vaultListsNoSecrets(vaultHost, token);
+    server.stubFor(
+        get(urlPathMatching("/secrets/[^/]+/?"))
+            .withHeader(ORIGINAL_HOST, equalTo(vaultHost))
+            .withHeader("Authorization", equalTo("Bearer " + token))
+            .willReturn(throttled(retryAfter)));
+  }
+
+  /**
+   * The vault {@code vaultHost} challenges unauthenticated calls for a token of {@code tenantId},
+   * holds every secret it is asked for with {@code token}, valued {@code value-of-<name>}, and
+   * answers each read only after {@code delay}, so concurrent reads overlap. It lists no secrets.
+   */
+  void vaultHoldsEverySecretAfter(
+      final String vaultHost, final String tenantId, final String token, final Duration delay) {
+    vaultChallenges(vaultHost, tenantId);
+    vaultListsNoSecrets(vaultHost, token);
+    server.stubFor(
+        get(urlPathMatching("/secrets/[^/]+/?"))
+            .withHeader(ORIGINAL_HOST, equalTo(vaultHost))
+            .withHeader("Authorization", equalTo("Bearer " + token))
+            .willReturn(
+                okJson(
+                        """
+                        {"value":"value-of-{{request.pathSegments.[1]}}",
+                         "id":"https://%s/secrets/{{request.pathSegments.[1]}}/1",
+                         "attributes":{"enabled":true}}
+                        """
+                            .formatted(vaultHost))
+                    .withFixedDelay((int) delay.toMillis())
+                    .withTransformers(RESPONSE_TEMPLATE)));
+  }
+
+  private void vaultListsNoSecrets(final String vaultHost, final String token) {
+    server.stubFor(
+        get(urlPathEqualTo("/secrets"))
+            .withHeader(ORIGINAL_HOST, equalTo(vaultHost))
+            .withHeader("Authorization", equalTo("Bearer " + token))
+            .willReturn(
+                okJson(
+                    """
+                {"value":[],"nextLink":null}
+                """)));
+  }
+
+  /** Key Vault's answer to a throttled request, with its {@code Retry-After} if not null. */
+  private static ResponseDefinitionBuilder throttled(final @Nullable String retryAfter) {
+    final var response =
+        aResponse()
+            .withStatus(429)
+            .withHeader("Content-Type", "application/json")
+            .withBody(
+                """
+                {"error":{"code":"Throttled","message":"Request was not processed because too many requests were received. Reason: VaultRequestTypeLimitReached"}}
+                """);
+    return retryAfter == null ? response : response.withHeader("Retry-After", retryAfter);
+  }
+
+  /** Every read of {@code secretName} the vault {@code vaultHost} received with a token. */
+  List<LoggedRequest> signedInReadsOf(final String vaultHost, final String secretName) {
+    return server.findAll(
+        getRequestedFor(urlPathMatching("/secrets/" + Pattern.quote(secretName) + "/?"))
+            .withHeader(ORIGINAL_HOST, equalTo(vaultHost))
+            .withHeader("Authorization", matching("Bearer .+")));
+  }
+
   private void vaultChallenges(final String vaultHost, final String tenantId) {
     server.stubFor(
         get(anyUrl())
@@ -313,13 +440,69 @@ final class MockAzure implements AutoCloseable {
         .toList();
   }
 
+  /**
+   * The most requests {@code host} was serving at once since {@link
+   * #resetPeakConcurrentRequestsTo}, each counted from its arrival until its answer was sent.
+   */
+  int peakConcurrentRequestsTo(final String host) {
+    return concurrentRequests.of(host).peak.get();
+  }
+
+  /** Forgets the peak of {@code host} so far, keeping only the requests still being served. */
+  void resetPeakConcurrentRequestsTo(final String host) {
+    final var inFlight = concurrentRequests.of(host);
+    inFlight.peak.set(inFlight.current.get());
+  }
+
   /** Forgets every stub and recorded request, for the next test. */
   void reset() {
     server.resetAll();
+    concurrentRequests.byHost.clear();
   }
 
   @Override
   public void close() {
     server.stop();
+  }
+
+  /** Counts the requests each host is serving at once, from arrival until the answer is sent. */
+  private static final class ConcurrentRequests implements ServeEventListener {
+
+    private final Map<String, InFlight> byHost = new ConcurrentHashMap<>();
+
+    @Override
+    public String getName() {
+      return "concurrent-requests";
+    }
+
+    @Override
+    public void beforeMatch(final ServeEvent serveEvent, final Parameters parameters) {
+      final var inFlight = of(serveEvent);
+      if (inFlight != null) {
+        inFlight.peak.accumulateAndGet(inFlight.current.incrementAndGet(), Math::max);
+      }
+    }
+
+    @Override
+    public void afterComplete(final ServeEvent serveEvent, final Parameters parameters) {
+      final var inFlight = of(serveEvent);
+      if (inFlight != null) {
+        inFlight.current.decrementAndGet();
+      }
+    }
+
+    private @Nullable InFlight of(final ServeEvent serveEvent) {
+      final String host = serveEvent.getRequest().getHeader(ORIGINAL_HOST);
+      return host == null ? null : of(host);
+    }
+
+    private InFlight of(final String host) {
+      return byHost.computeIfAbsent(host, ignored -> new InFlight());
+    }
+  }
+
+  private static final class InFlight {
+    private final AtomicInteger current = new AtomicInteger();
+    private final AtomicInteger peak = new AtomicInteger();
   }
 }
