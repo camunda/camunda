@@ -15,6 +15,7 @@ import io.camunda.zeebe.backup.api.BackupManager;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.common.BackupCompressor;
 import io.camunda.zeebe.backup.processing.CheckpointRecordsProcessor;
+import io.camunda.zeebe.backup.upload.BackupFormatGate;
 import io.camunda.zeebe.backup.upload.SnapshotUploader;
 import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.broker.PartitionListener;
@@ -187,6 +188,14 @@ public interface PartitionTransitionContext extends PartitionContext {
   @Nullable SnapshotUploader getSnapshotUploader();
 
   void setSnapshotUploader(@Nullable SnapshotUploader snapshotUploader);
+
+  /**
+   * The single per-partition decision whether new backups use the streaming layout, shared by the
+   * checkpoint snapshot reservation and the backup service so both make the same choice.
+   */
+  BackupFormatGate getBackupFormatGate();
+
+  void setBackupFormatGate(BackupFormatGate backupFormatGate);
 
   /**
    * Returns a meter registry which already has some common tags for the partition (so you can omit
