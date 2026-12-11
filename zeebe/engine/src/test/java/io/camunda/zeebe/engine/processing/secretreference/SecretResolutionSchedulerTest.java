@@ -1176,17 +1176,55 @@ final class SecretResolutionSchedulerTest {
   void shouldRetryStoreAfterCooldownElapses() throws Exception {
     // given
     when(secretStore.resolve(any())).thenThrow(new SecretStoreUnavailableException("store down"));
-    when(clock.millis()).thenReturn(0L, 10_000L);
+    final var nowMs = new AtomicLong(0);
+    when(clock.millis()).thenAnswer(inv -> nowMs.get());
 
     stubPending(STORE_ID, "db-password");
     scheduler.resolveSecrets(resultBuilder);
 
     // when — cooldown (1s) has elapsed by the time of the second run (clock now at 10s)
+    nowMs.set(10_000L);
     stubPending(STORE_ID, "db-password");
     scheduler.resolveSecrets(resultBuilder);
 
     // then — second attempt happened because the cooldown expired
     verify(secretStore, times(2)).resolve(any());
+  }
+
+  @Test
+  void shouldMeasureRetryCooldownFromWhenTheStoreCallFailed() throws Exception {
+    // given — a store call that outlasts the backoff, as an SDK honouring Retry-After while
+    // throttled does: the call fails 2s after the cycle started, with a 1s backoff
+    final long callMillis = 2_000L;
+    final long backoffMillis =
+        EngineConfiguration.DEFAULT_SECRET_RESOLUTION_RETRY_INITIAL_DELAY.toMillis();
+    final var nowMs = new AtomicLong(0);
+    when(clock.millis()).thenAnswer(inv -> nowMs.get());
+    when(secretStore.resolve(any()))
+        .thenAnswer(
+            inv -> {
+              nowMs.addAndGet(callMillis);
+              throw new SecretStoreUnavailableException("throttled");
+            });
+    stubPending(STORE_ID, "db-password");
+
+    // when
+    scheduler.resolveSecrets(resultBuilder);
+
+    // then — the next cycle waits the full backoff after the failure, neither zero nor backoff
+    // plus the call's duration
+    final var delayCaptor = ArgumentCaptor.forClass(Duration.class);
+    verify(scheduleService, times(2)).runDelayedAsync(delayCaptor.capture(), any(), any());
+    assertThat(delayCaptor.getAllValues().get(1)).isEqualTo(Duration.ofMillis(backoffMillis));
+
+    // when — a cycle runs after the backoff measured from the cycle start, but before the one
+    // measured from the failure
+    nowMs.set(callMillis + backoffMillis - 1);
+    stubPending(STORE_ID, "db-password");
+    scheduler.resolveSecrets(resultBuilder);
+
+    // then — the store is still cooling down and is not read again
+    verify(secretStore, times(1)).resolve(any());
   }
 
   @Test
