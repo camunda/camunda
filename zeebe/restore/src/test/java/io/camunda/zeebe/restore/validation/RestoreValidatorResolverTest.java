@@ -9,6 +9,7 @@ package io.camunda.zeebe.restore.validation;
 
 import static io.camunda.zeebe.backup.management.BackupMetadataSyncer.MAPPER;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -1106,6 +1107,64 @@ final class RestoreValidatorResolverTest {
           .isInstanceOf(IllegalStateException.class)
           .hasMessage(
               "Cannot restore: backup 6 was taken with 3 partitions, but 2 partitions are expected");
+    }
+
+    @Test
+    void shouldAcceptEarlierBackupsTakenBeforeAScaleUp() {
+      // given - partitions 1 and 2 restore from backup 10, taken with 2 partitions, and continue
+      // to backup 20, taken with 3 after a scale up, from which partition 3 restores alone
+      stubBackupPartitionCount(10L, 2);
+      stubBackupPartitionCount(20L, 3);
+      final var validator = new RestoreValidator(3, backupStore, null);
+
+      // when / then - the restored partitions are those of the last backups
+      assertThatCode(() -> validator.verifyRequiredBackups(scaledUpChain(), 3))
+          .doesNotThrowAnyException();
+    }
+
+    @Test
+    void shouldRejectAnEarlierBackupBeforeAScaleUpMissingOnAPartition() {
+      // given - backup 10 failed on partition 2, which restores from it
+      stubBackupStatuses(10L, List.of(completedBackup(1, 10L, 2), failedBackup(2, 10L)));
+      stubBackupPartitionCount(20L, 3);
+      final var validator = new RestoreValidator(3, backupStore, null);
+
+      // when / then
+      assertThatThrownBy(() -> validator.verifyRequiredBackups(scaledUpChain(), 3))
+          .isInstanceOf(NoSuchElementException.class)
+          .hasMessage("No completed backup found for partition(s) [2] with backup id 10");
+    }
+
+    @Test
+    void shouldRejectAnEarlierBackupBeforeAScaleUpWithDifferentPartitionCounts() {
+      // given - partition 1's descriptor of backup 10 records 2 partitions, partition 2's 3
+      stubBackupStatuses(10L, List.of(completedBackup(1, 10L, 2), completedBackup(2, 10L, 3)));
+      stubBackupPartitionCount(20L, 3);
+      final var validator = new RestoreValidator(3, backupStore, null);
+
+      // when / then
+      assertThatThrownBy(() -> validator.verifyRequiredBackups(scaledUpChain(), 3))
+          .isInstanceOfSatisfying(
+              RestoreFailure.class,
+              failure -> assertThat(failure.reason()).isEqualTo(Reason.BACKUPS_INCONSISTENT))
+          .hasMessage(
+              "Cannot restore: backup 10 was taken with 2 partitions on partition 1, but with 3 on partition 2");
+    }
+
+    /**
+     * Partitions 1 and 2 restore backups 10 and 20, partition 3, which a scale up between them
+     * added, backup 20 alone.
+     */
+    private static RestorableBackups scaledUpChain() {
+      return new RestorableBackups(
+          20L,
+          Map.of(
+              1,
+              PartitionRestore.ofBackups(10L, 20L),
+              2,
+              PartitionRestore.ofBackups(10L, 20L),
+              3,
+              PartitionRestore.ofBackups(20L)));
     }
 
     private static PartitionRestore lastBackupAt(final long checkpointId) {
