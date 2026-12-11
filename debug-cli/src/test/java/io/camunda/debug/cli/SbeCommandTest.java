@@ -42,7 +42,8 @@ public class SbeCommandTest {
         "type": "ACTIVE",
         "updated": 1759391120782,
         "memberId": "0"
-    }]
+    }],
+    "fenced": []
 }
 """;
 

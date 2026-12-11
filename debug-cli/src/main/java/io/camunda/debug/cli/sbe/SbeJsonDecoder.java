@@ -12,12 +12,16 @@ import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.List;
 import org.agrona.DirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.xml.sax.InputSource;
 import uk.co.real_logic.sbe.ir.Ir;
 import uk.co.real_logic.sbe.ir.IrDecoder;
-import uk.co.real_logic.sbe.json.JsonPrinter;
+import uk.co.real_logic.sbe.ir.Token;
+import uk.co.real_logic.sbe.json.JsonTokenListener;
+import uk.co.real_logic.sbe.otf.OtfHeaderDecoder;
+import uk.co.real_logic.sbe.otf.OtfMessageDecoder;
 import uk.co.real_logic.sbe.xml.IrGenerator;
 import uk.co.real_logic.sbe.xml.ParserOptions;
 import uk.co.real_logic.sbe.xml.XmlSchemaParser;
@@ -72,7 +76,19 @@ public final class SbeJsonDecoder {
 
   public static String toJson(final DirectBuffer buffer, final Ir ir, final long offset) {
     final var output = new StringBuilder();
-    new JsonPrinter(ir).print(output, buffer, validateOffset(offset, buffer.capacity()));
+    final var headerOffset = validateOffset(offset, buffer.capacity());
+    final var header = new OtfHeaderDecoder(ir.headerStructure());
+    final var actingVersion = header.getSchemaVersion(buffer, headerOffset);
+    final var tokens = ir.getMessage(header.getTemplateId(buffer, headerOffset));
+    // The decoder of SBE skips a group that is newer than the message, but reads every field of
+    // the schema and runs past the end of a message of an older version: leave those fields out.
+    OtfMessageDecoder.decode(
+        buffer,
+        headerOffset + header.encodedLength(),
+        actingVersion,
+        header.getBlockLength(buffer, headerOffset),
+        tokens,
+        new VersionedJsonTokenListener(output));
     return output.toString();
   }
 
@@ -107,5 +123,53 @@ public final class SbeJsonDecoder {
     }
 
     return Math.toIntExact(offset);
+  }
+
+  /** Prints only the fields that the version of the message has. */
+  private static final class VersionedJsonTokenListener extends JsonTokenListener {
+    private VersionedJsonTokenListener(final StringBuilder output) {
+      super(output);
+    }
+
+    @Override
+    public void onEncoding(
+        final Token fieldToken,
+        final DirectBuffer buffer,
+        final int bufferIndex,
+        final Token typeToken,
+        final int actingVersion) {
+      if (fieldToken.version() <= actingVersion) {
+        super.onEncoding(fieldToken, buffer, bufferIndex, typeToken, actingVersion);
+      }
+    }
+
+    @Override
+    public void onEnum(
+        final Token fieldToken,
+        final DirectBuffer buffer,
+        final int bufferIndex,
+        final List<Token> tokens,
+        final int beginIndex,
+        final int endIndex,
+        final int actingVersion) {
+      if (fieldToken.version() <= actingVersion) {
+        super.onEnum(fieldToken, buffer, bufferIndex, tokens, beginIndex, endIndex, actingVersion);
+      }
+    }
+
+    @Override
+    public void onBitSet(
+        final Token fieldToken,
+        final DirectBuffer buffer,
+        final int bufferIndex,
+        final List<Token> tokens,
+        final int beginIndex,
+        final int endIndex,
+        final int actingVersion) {
+      if (fieldToken.version() <= actingVersion) {
+        super.onBitSet(
+            fieldToken, buffer, bufferIndex, tokens, beginIndex, endIndex, actingVersion);
+      }
+    }
   }
 }
