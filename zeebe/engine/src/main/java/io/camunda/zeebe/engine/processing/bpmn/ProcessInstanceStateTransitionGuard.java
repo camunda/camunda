@@ -12,7 +12,6 @@ import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateBehavior;
 import io.camunda.zeebe.engine.processing.common.Failure;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableFlowElement;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableFlowNode;
-import io.camunda.zeebe.engine.processing.processinstance.ProcessInstanceCreationHelper;
 import io.camunda.zeebe.engine.state.deployment.DeployedProcess;
 import io.camunda.zeebe.engine.state.instance.ElementInstance;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
@@ -60,8 +59,7 @@ public final class ProcessInstanceStateTransitionGuard {
 
     return switch (context.getIntent()) {
       case ACTIVATE_ELEMENT ->
-          canActivateDrainingDefinition(context)
-              .flatMap(ok -> hasActiveFlowScopeInstance(context))
+          hasActiveFlowScopeInstance(context)
               .flatMap(ok -> hasActiveProcessInstance(context))
               .flatMap(ok -> canActivateParallelGateway(context, element))
               .flatMap(ok -> canActivateInclusiveGateway(context, element));
@@ -227,28 +225,6 @@ public final class ProcessInstanceStateTransitionGuard {
     } else {
       return Either.right(context);
     }
-  }
-
-  private Either<String, ?> canActivateDrainingDefinition(final BpmnElementContext context) {
-    // An existing instance in ELEMENT_ACTIVATING is retried after an incident resolution. Draining
-    // only blocks new instances; rejecting the retry would leave the instance stuck.
-    if (context.getBpmnElementType() != BpmnElementType.PROCESS
-        || hasElementInstanceWithState(context, ProcessInstanceIntent.ELEMENT_ACTIVATING)
-            .isRight()) {
-      return Either.right(null);
-    }
-    return stateBehavior
-        .getProcess(context.getProcessDefinitionKey(), context.getTenantId())
-        .filter(DeployedProcess::isDraining)
-        .<Either<String, ?>>map(
-            process ->
-                Either.left(
-                    String.format(
-                        ProcessInstanceCreationHelper.ERROR_MESSAGE_PROCESS_IS_DRAINING,
-                        BufferUtil.bufferAsString(process.getBpmnProcessId()),
-                        process.getVersion(),
-                        process.getKey())))
-        .orElseGet(() -> Either.right(null));
   }
 
   private Either<String, ?> canActivateParallelGateway(
