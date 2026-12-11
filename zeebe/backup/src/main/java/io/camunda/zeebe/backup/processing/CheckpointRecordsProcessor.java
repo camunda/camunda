@@ -216,7 +216,9 @@ public final class CheckpointRecordsProcessor
               (CheckpointRecord) record.getValue(), record.getTimestamp());
       case CONFIRMED_BACKUP ->
           checkpointBackupConfirmedApplier.apply(
-              (CheckpointRecord) record.getValue(), record.getTimestamp());
+              (CheckpointRecord) record.getValue(),
+              record.getTimestamp(),
+              record.getRecordVersion());
       case DELETED_BACKUP ->
           checkpointBackupDeletedApplier.apply((CheckpointRecord) record.getValue());
       case STATE_CLEARED ->

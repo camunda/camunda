@@ -109,9 +109,12 @@ public final class BackupMetadataSyncer implements AutoCloseable {
                         entry.checkpointType(),
                         entry.firstLogPosition() > 0
                             ? OptionalLong.of(entry.firstLogPosition())
-                            : OptionalLong.empty()))
+                            : OptionalLong.empty(),
+                        entry.contiguous() ? Optional.of(true) : Optional.empty()))
             .toList(),
-        ranges.stream().map(range -> new RangeEntry(range.start(), range.end())).toList());
+        ranges.stream().map(range -> new RangeEntry(range.start(), range.end())).toList(),
+        Optional.empty(),
+        Optional.empty());
   }
 
   /**
