@@ -10,6 +10,7 @@ package io.camunda.zeebe.restore;
 import static java.nio.file.StandardOpenOption.CREATE_NEW;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.groups.Tuple.tuple;
 import static org.mockito.Mockito.mock;
 
 import io.atomix.cluster.BrokerMemberId;
@@ -1196,6 +1197,85 @@ class PartitionRestoreServiceTest {
           .hasMessageContaining(
               "Expected a record at position %d on partition 1 to end an entry, but entry 1 holds positions 1 to 3"
                   .formatted(position));
+    }
+  }
+
+  @Nested
+  final class AdjacentBackups {
+
+    @Test
+    void shouldRestoreBackupWhoseLogStartsRightAfterPreviousCheckpoint() throws Exception {
+      // given
+      saveLegacyBackup(1, 4, legacyJournal(1, journal -> appendRecords(journal, 1, 4)));
+      saveLegacyBackup(2, 8, legacyJournal(5, journal -> appendRecords(journal, 5, 8)));
+
+      // when
+      restoreService.restore(restoreUpTo(8, 1L, 2L), BackupValidator.none());
+
+      // then
+      assertThat(restoredRecords())
+          .extracting(RestoredRecord::index, RestoredRecord::asqn)
+          .containsExactly(
+              tuple(1L, 1L),
+              tuple(2L, 2L),
+              tuple(3L, 3L),
+              tuple(4L, 4L),
+              tuple(5L, 5L),
+              tuple(6L, 6L),
+              tuple(7L, 7L),
+              tuple(8L, 8L));
+    }
+
+    @Test
+    void shouldKeepLeadingEntriesWithoutRecordsOfAdjacentBackup() throws Exception {
+      // given
+      saveLegacyBackup(1, 4, legacyJournal(1, journal -> appendRecords(journal, 1, 4)));
+      saveLegacyBackup(
+          2,
+          6,
+          legacyJournal(
+              5,
+              journal -> {
+                appendConfiguration(journal);
+                appendRecords(journal, 5, 6);
+              }));
+
+      // when
+      restoreService.restore(restoreUpTo(6, 1L, 2L), BackupValidator.none());
+
+      // then
+      assertThat(restoredRecords())
+          .extracting(RestoredRecord::index, RestoredRecord::asqn)
+          .endsWith(
+              tuple(4L, 4L), tuple(5L, SegmentedJournal.ASQN_IGNORE), tuple(6L, 5L), tuple(7L, 6L));
+    }
+
+    @Test
+    void shouldRejectAdjacentBackupMissingEntryWithoutRecords() throws Exception {
+      // given - index 5 held a configuration entry, which neither backup contains
+      saveLegacyBackup(1, 4, legacyJournal(1, journal -> appendRecords(journal, 1, 4)));
+      saveLegacyBackup(2, 6, legacyJournal(6, journal -> appendRecords(journal, 5, 6)));
+
+      // when - then
+      assertThatThrownBy(
+              () -> restoreService.restore(restoreUpTo(6, 1L, 2L), BackupValidator.none()))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining(
+              "Expected the log after checkpoint position 4 to continue at index 5, but it continues at index 6");
+    }
+
+    @Test
+    void shouldRejectBackupWhoseLogStartsAfterPositionRightAfterPreviousCheckpoint()
+        throws Exception {
+      // given
+      saveLegacyBackup(1, 4, legacyJournal(1, journal -> appendRecords(journal, 1, 4)));
+      saveLegacyBackup(2, 8, legacyJournal(5, journal -> appendRecords(journal, 6, 8)));
+
+      // when - then
+      assertThatThrownBy(
+              () -> restoreService.restore(restoreUpTo(8, 1L, 2L), BackupValidator.none()))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("Cannot find a record at checkpoint position 4");
     }
   }
 
