@@ -21,6 +21,7 @@ import io.camunda.optimize.service.db.reader.AgentDefinitionReader;
 import io.camunda.optimize.service.db.reader.ProcessDefinitionReader;
 import io.camunda.optimize.service.db.report.ExecutionContext;
 import io.camunda.optimize.service.db.report.interpreter.plan.process.AgentRunExecutionPlanInterpreter;
+import io.camunda.optimize.service.db.report.interpreter.view.process.agent.AgentInventoryRows;
 import io.camunda.optimize.service.db.report.plan.process.ProcessExecutionPlan;
 import io.camunda.optimize.service.db.schema.index.AgentRunIndex;
 import io.camunda.optimize.service.util.configuration.condition.OpenSearchCondition;
@@ -96,7 +97,9 @@ public class AgentRunExecutionPlanInterpreterOS extends AbstractProcessExecution
   public CommandEvaluationResult<Object> interpret(
       final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context) {
     AgentRunExecutionPlanInterpreter.validateFilters(context.getReportData());
-    return super.interpret(context);
+    final CommandEvaluationResult<Object> result = super.interpret(context);
+    AgentInventoryRows.setAgentCountAsInstanceCount(result, context);
+    return result;
   }
 
   @Override
