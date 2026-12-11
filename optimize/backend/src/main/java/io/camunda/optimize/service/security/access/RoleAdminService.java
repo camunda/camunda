@@ -72,12 +72,12 @@ public class RoleAdminService {
   }
 
   /**
-   * Deletes the role, its members and the authorizations it owns. Rejected when it is the last way
-   * to an {@code optimize-admin} holder.
+   * Deletes the role, its members and the authorizations it owns. Rejected for the {@code admin}
+   * role.
    */
   public void deleteRole(final String roleId) {
     getRole(roleId);
-    adminHolders.requireOtherHolderWhenDeleting(EntityType.ROLE, roleId);
+    adminHolders.requireNotAdminRole(roleId);
     authorizationAdminService.deleteAllOf(AuthorizationOwnerType.ROLE, roleId);
     roleRepository.delete(roleId);
   }
@@ -97,8 +97,6 @@ public class RoleAdminService {
   public void removeMember(final String roleId, final RoleMemberDto member) {
     getRole(roleId);
     requireValidMember(member);
-    adminHolders.requireOtherHolderWhenRemovingMember(
-        EntityType.ROLE, roleId, member.memberType(), member.memberId());
     roleRepository.removeMember(roleId, member);
   }
 
