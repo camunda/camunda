@@ -556,6 +556,47 @@ for (const [view, documentsRole, selectedAttribute] of [
 		);
 
 		historyTest(
+			'should keep initial read errors visible until retry on a running instance',
+			async ({expectAfterRetries, network, openHistory, page}) => {
+				const failedRead = {successResponse: new HttpResponse(null, {status: 500})};
+				network.use(
+					mockGetProcessInstanceEndpoint({
+						successResponse: HttpResponse.json(createProcessInstance({state: 'ACTIVE'})),
+					}),
+					mockGetVariableEndpoint(failedRead),
+					mockQueryVariableHistoryEndpoint(failedRead),
+				);
+				await openHistory();
+				const retry = page.getByRole('button', {name: 'Try again'});
+				await expectAfterRetries(retry.nth(1));
+
+				network.use(
+					mockGetVariableEndpoint({...failedRead, delay: 'infinite'}),
+					mockQueryVariableHistoryEndpoint({...failedRead, delay: 'infinite'}),
+				);
+				await page.clock.fastForward(5_000);
+				await page.clock.fastForward(5_000);
+				await expect(page.getByText("Couldn't load the history of this variable")).toBeVisible();
+				await expect(page.getByText("Couldn't load the current variable")).toBeVisible();
+
+				network.use(mockGetVariableEndpoint({successResponse: HttpResponse.json(variable)}), historyPage([created]));
+				await retry.first().click();
+				await expect(retry).toHaveCount(1);
+				await retry.click();
+				await expect(page.getByRole('cell', {name: 'Instance created'})).toBeVisible();
+				await expect(page.getByText(variable.value, {exact: true})).toBeVisible();
+
+				network.use(
+					mockGetVariableEndpoint({successResponse: HttpResponse.json({...variable, value: '"shipped"'})}),
+					historyPage([updated, created]),
+				);
+				await page.clock.fastForward(5_000);
+				await expect(page.getByText('"shipped"', {exact: true})).toBeVisible();
+				await expect(page.getByText('2 of 2 changes')).toBeVisible();
+			},
+		);
+
+		historyTest(
 			'should recover from a failed refresh after showing no recorded changes',
 			async ({expectAfterRetries, network, openHistory, page}) => {
 				network.use(
