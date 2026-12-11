@@ -424,8 +424,10 @@ components:
         local:
           description: |-
             If set to `true`, the variables are merged strictly into the local scope (as specified
-            by the `elementInstanceKey`). Otherwise, the variables are propagated to upper scopes
-            and set at the outermost one.
+            by the `elementInstanceKey`). Otherwise, each variable is set in the nearest scope,
+            starting at the given one and walking up to the process instance, that already holds a
+            variable with that name. A variable that no scope holds is created in the process
+            instance scope.
 
             Let's consider the following example:
             There are two scopes '1' and '2'. Scope '1' is the parent scope of '2'. The effective
