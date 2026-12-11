@@ -66,12 +66,12 @@ import org.springframework.context.annotation.Import;
 @SpringBootConfiguration(proxyBeanMethods = false)
 public class StandaloneSchemaManager implements CommandLineRunner {
 
-  private static final Logger LOG = LoggerFactory.getLogger(StandaloneSchemaManager.class);
-
   /** The Spring sources of this application, shared with the tests that start it. */
   public static final Class<?>[] SOURCES = {
     UnifiedConfigurationModule.class, StandaloneSchemaManager.class
   };
+
+  private static final Logger LOG = LoggerFactory.getLogger(StandaloneSchemaManager.class);
 
   private final PhysicalTenantResolver physicalTenantResolver;
   private final LegacyBrokerBasedProperties brokerProperties;
