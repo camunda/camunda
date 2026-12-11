@@ -24,14 +24,13 @@ public final class SecurityPaths {
   // it wins the same-order tie-break, validate the token against the cluster's providers instead of
   // the tenant's — breaking per-tenant audience isolation. Keep this list cluster-only.
   public static final Set<String> API_PATHS =
-      Set.of("/api/**", "/v1/**", "/v2/**", "/mcp/**", "/.well-known/oauth-protected-resource/**");
+      Set.of("/api/**", "/v2/**", "/mcp/**", "/.well-known/oauth-protected-resource/**");
 
   public static final Set<String> UNPROTECTED_API_PATHS =
       Set.of(
           "/v2/license",
           "/v2/setup/user",
           "/v2/status",
-          "/v1/external/process/**",
           "/.well-known/oauth-protected-resource/**");
 
   // Served by CSL's unprotected-paths chain, which sits ahead of every authenticated chain and
@@ -42,7 +41,10 @@ public final class SecurityPaths {
   // /v2/status, which sends its ordinary API credentials on every request, would be answered 401 by
   // a health endpoint. Here the Authorization header is never inspected. The exact path is listed,
   // so the rest of /cluster/v2/** stays with the cluster-admin chains. /cluster/v2/status/upgrade
-  // is listed for the identical reason (camunda/camunda#61619).
+  // is listed for the identical reason (camunda/camunda#61619). The removed Zeebe REST v1 routes
+  // are
+  // listed so their permanent redirect to /v2 reaches every caller, whatever credential it sends;
+  // the redirect returns no data, and /v2 checks the credential.
   public static final Set<String> UNPROTECTED_PATHS =
       Set.of(
           "/error",
@@ -52,7 +54,9 @@ public final class SecurityPaths {
           "/startup",
           "/favicon.ico",
           "/cluster/v2/status",
-          "/cluster/v2/status/upgrade");
+          "/cluster/v2/status/upgrade",
+          "/v1/topology",
+          "/v1/user-tasks/**");
 
   private SecurityPaths() {}
 }

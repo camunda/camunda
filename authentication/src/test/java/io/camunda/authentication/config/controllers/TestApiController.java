@@ -23,12 +23,21 @@ public class TestApiController {
 
   public static final String DEFAULT_RESPONSE = "I am dummy endpoint";
   public static final String DUMMY_OPERATE_INTERNAL_API_ENDPOINT = "/api/foo";
-  public static final String DUMMY_V1_API_ENDPOINT = "/v1/foo";
   public static final String DUMMY_V2_API_ENDPOINT = "/v2/foo";
   public static final String DUMMY_V2_API_AUTH_ENDPOINT = "/v2/auth";
   public static final String DUMMY_WEBAPP_ENDPOINT = "/operate/decisions";
   public static final String DUMMY_UNPROTECTED_ENDPOINT = "/favicon.ico";
   public static final String DUMMY_UNHANDLED_ENDPOINT = "/non-existent-endpoint";
+
+  /**
+   * Former Zeebe REST v1 routes, removed in 8.11. The real handler ({@code
+   * io.camunda.zeebe.gateway.rest.controller.ZeebeRestV1RedirectController}, off this slice's
+   * classpath) redirects them to /v2, so the dummy here only shows which requests reach it.
+   */
+  public static final String V1_REDIRECT_TOPOLOGY_ENDPOINT = "/v1/topology";
+
+  public static final String V1_REDIRECT_USER_TASK_ENDPOINT = "/v1/user-tasks/1/completion";
+  public static final String UNHANDLED_V1_ENDPOINT = "/v1/process-instances";
 
   /**
    * Cluster-admin dummy endpoint at the real {@code /cluster/v2/topology} path, so the
@@ -104,11 +113,6 @@ public class TestApiController {
     return DEFAULT_RESPONSE;
   }
 
-  @RequestMapping(DUMMY_V1_API_ENDPOINT)
-  public @ResponseBody String dummyV1ApiEndpoint() {
-    return DEFAULT_RESPONSE;
-  }
-
   @RequestMapping(DUMMY_V2_API_ENDPOINT)
   public @ResponseBody String dummyV2ApiEndpoint() {
     return DEFAULT_RESPONSE;
@@ -149,6 +153,11 @@ public class TestApiController {
 
   @GetMapping(DUMMY_CLUSTER_ADMIN_ENDPOINT)
   public @ResponseBody String dummyClusterAdminEndpoint() {
+    return DEFAULT_RESPONSE;
+  }
+
+  @RequestMapping({V1_REDIRECT_TOPOLOGY_ENDPOINT, "/v1/user-tasks/**"})
+  public @ResponseBody String dummyV1RedirectEndpoint() {
     return DEFAULT_RESPONSE;
   }
 
