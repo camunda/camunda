@@ -213,12 +213,6 @@ data:
               - ANSWER
               resourceId: '*'
               resourceType: PROBE
-            - ownerId: orchestration
-              ownerType: CLIENT
-              permissions:
-              - READ
-              resourceId: '*'
-              resourceType: SECRET
         multiTenancy:
           checksEnabled: false
           apiEnabled: true
