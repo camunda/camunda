@@ -20,6 +20,9 @@ class VariableHistoryDbModelTest {
 
   private static final int SIZE_LIMIT = 10;
 
+  /** A character outside the basic plane, stored as a surrogate pair of two chars. */
+  private static final String EMOJI = "😀";
+
   @Test
   void shouldKeepShortValueWithoutPreview() {
     // given
@@ -62,6 +65,33 @@ class VariableHistoryDbModelTest {
     assertThat(result.value()).isEqualTo("äää");
     assertThat(result.fullValue()).isEqualTo(longValue);
     assertThat(result.isPreview()).isTrue();
+  }
+
+  @Test
+  void shouldNotSplitSurrogatePairWhenCutting() {
+    // given: the character limit falls between the two halves of the emoji
+    final var longValue = "a".repeat(SIZE_LIMIT - 1) + EMOJI + "tail";
+
+    // when
+    final var result = history(longValue).truncateValue(SIZE_LIMIT, null);
+
+    // then
+    assertThat(result.value()).isEqualTo("a".repeat(SIZE_LIMIT - 1));
+    assertThat(result.fullValue()).isEqualTo(longValue);
+    assertThat(result.isPreview()).isTrue();
+  }
+
+  @Test
+  void shouldKeepSurrogatePairThatFitsTheLimit() {
+    // given: the emoji ends exactly at the character limit
+    final var longValue = "a".repeat(SIZE_LIMIT - 2) + EMOJI + "tail";
+
+    // when
+    final var result = history(longValue).truncateValue(SIZE_LIMIT, null);
+
+    // then
+    assertThat(result.value()).isEqualTo("a".repeat(SIZE_LIMIT - 2) + EMOJI);
+    assertThat(result.fullValue()).isEqualTo(longValue);
   }
 
   @Test
