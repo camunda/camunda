@@ -486,11 +486,11 @@ final class BackupRestoreRoundTripPropertyTest {
 
   /**
    * The shortened form of a history the property generated (seed -8980317855216734882): log uploads
-   * start at backup 2, after a snapshot whose processed position is right after backup 1, and
-   * backup 2 is deleted. The streaming backup 4 refers to that snapshot, but its uploaded log only
-   * starts at backup 2's checkpoint record, so it must not claim the snapshot's position and be
-   * joined with backup 1: the entries between backup 1 and backup 2 were never uploaded. Only the
-   * legacy backups, which hold that log, restore the marker between them.
+   * start at backup 2, right after a snapshot taken before it, and backup 2 is deleted. The
+   * streaming backup 4 refers to that snapshot, but its uploaded log only starts at backup 2's
+   * checkpoint record, so it must not be joined with backup 1: the entries between backup 1 and
+   * backup 2 were never uploaded. Only the legacy backups, which hold that log, restore the marker
+   * between them.
    */
   @Example
   void shouldNotJoinAStreamingBackupWithALegacyBackupItsUploadedLogDoesNotContinue()
@@ -1593,12 +1593,15 @@ final class BackupRestoreRoundTripPropertyTest {
       if (index <= lastSnapshotIndex || index < journal.getFirstIndex()) {
         return;
       }
-      final var processed =
-          written.headMap(index, true).values().stream()
+      // the last record up to the snapshot, as positions are contiguous: the one right before the
+      // first record after it, or the last record of all
+      final var firstRecordAfter =
+          written.tailMap(index, false).values().stream()
               .mapToLong(JournalEntry::asqn)
               .filter(asqn -> asqn != SegmentedJournal.ASQN_IGNORE)
-              .max()
-              .orElse(0);
+              .findFirst();
+      final long processed =
+          firstRecordAfter.isPresent() ? firstRecordAfter.getAsLong() - 1 : lastPosition;
       final var transientSnapshot =
           snapshotStore.newTransientSnapshot(index, 1, processed, processed, false).get();
       transientSnapshot.take(
