@@ -33,6 +33,8 @@ import io.camunda.zeebe.backup.common.Manifest.StatusCode;
 import io.camunda.zeebe.util.FileUtil;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
@@ -304,7 +306,6 @@ public final class FilesystemBackupStore implements BackupStore {
           try {
             createDirectoriesDurably(metadataDir);
             writeStaged(staged, metadataPath, content);
-            FileUtil.flush(staged);
             Files.move(
                 staged,
                 metadataPath,
@@ -324,21 +325,33 @@ public final class FilesystemBackupStore implements BackupStore {
   }
 
   /**
-   * Writes {@code content} to the new file {@code staged}, which then replaces {@code target}. If
-   * {@code target} exists on a file system with POSIX permissions, {@code staged} is created
-   * readable and writable by its owner only and given {@code target}'s permissions once written, so
-   * the metadata is never more accessible than before, nor less once replaced.
+   * Writes {@code content} to the new file {@code staged}, which then replaces {@code target}, and
+   * flushes it. If {@code target} exists on a file system with POSIX permissions, {@code staged} is
+   * created readable and writable by its owner only and given {@code target}'s permissions once
+   * written, so the metadata is never more accessible than before, nor less once replaced.
+   *
+   * <p>The file is flushed through the channel it was written with, which stays open across the
+   * permission change: reopening it to flush would fail for good if {@code target} denies its owner
+   * reading, such as a write-only {@code 0200}, and flushing after the change also persists it.
    */
   private static void writeStaged(final Path staged, final Path target, final byte[] content)
       throws IOException {
     final var targetPermissions = posixPermissionsIfExists(target);
-    if (targetPermissions == null) {
-      Files.write(staged, content, StandardOpenOption.CREATE_NEW);
-      return;
+    final var options = Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+    try (final var channel =
+        targetPermissions == null
+            ? FileChannel.open(staged, options)
+            : FileChannel.open(
+                staged, options, PosixFilePermissions.asFileAttribute(OWNER_ONLY_PERMISSIONS))) {
+      final var buffer = ByteBuffer.wrap(content);
+      while (buffer.hasRemaining()) {
+        channel.write(buffer);
+      }
+      if (targetPermissions != null) {
+        Files.setPosixFilePermissions(staged, targetPermissions);
+      }
+      channel.force(true);
     }
-    Files.createFile(staged, PosixFilePermissions.asFileAttribute(OWNER_ONLY_PERMISSIONS));
-    Files.write(staged, content, StandardOpenOption.WRITE);
-    Files.setPosixFilePermissions(staged, targetPermissions);
   }
 
   /** The POSIX permissions of {@code file}, or null if it does not exist or has none. */

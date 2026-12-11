@@ -114,6 +114,31 @@ final class FilesystemBackupStoreTest {
   }
 
   @Test
+  void shouldReplaceMetadataItsOwnerMayOnlyWrite() throws Exception {
+    // given
+    final var next = "{\"version\":2}".getBytes(StandardCharsets.UTF_8);
+    assumeThat(supportsPosixPermissions())
+        .describedAs("the test sets POSIX permissions on the metadata file")
+        .isTrue();
+    store.storeBackupMetadata(1, "{\"version\":1}".getBytes(StandardCharsets.UTF_8)).join();
+    final var metadataFile = metadataDirectory().resolve(BackupStorePaths.METADATA_OBJECT_NAME);
+    Files.setPosixFilePermissions(metadataFile, PosixFilePermissions.fromString("-w-------"));
+    assumeThat(Files.isReadable(metadataFile))
+        .describedAs("a write-only file only denies reading when not running as root")
+        .isFalse();
+
+    // when
+    final var write = store.storeBackupMetadata(1, next);
+
+    // then
+    assertThat(write).succeedsWithin(Duration.ofSeconds(10));
+    assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(metadataFile)))
+        .isEqualTo("-w-------");
+    Files.setPosixFilePermissions(metadataFile, PosixFilePermissions.fromString("rw-------"));
+    assertThat(Files.readAllBytes(metadataFile)).containsExactly(next);
+  }
+
+  @Test
   void shouldCreateMissingMetadataDirectories() {
     // given
     final var content = "{\"version\":1}".getBytes(StandardCharsets.UTF_8);
