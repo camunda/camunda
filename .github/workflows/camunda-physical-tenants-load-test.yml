@@ -249,6 +249,11 @@ jobs:
         --set orchestration.resources.requests.memory=${{ inputs.broker-memory }}
         --set orchestration.resources.limits.memory=${{ inputs.broker-memory }}
         ${{ inputs.platform-helm-values }}
+      # The k6 tests have no physical tenant id, so all their requests go to the default tenant and
+      # give it more load than the pt tenants. They are health checks of the single tenant tests.
+      load-test-setup-helm-values: >-
+        --set k6.tests.default.enabled=false
+        --set k6.tests.data-read.enabled=false
       stable-vms: ${{ fromJSON(format('{0}', inputs.stable-vms)) }}
       # Optimize is not part of the measurement and would add load of its own.
       enable-optimize: false
