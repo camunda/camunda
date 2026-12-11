@@ -228,7 +228,7 @@ public final class SecretResolutionScheduler implements StreamProcessorLifecycle
       if (!pendingByStore.isEmpty()) {
         for (final var entry : pendingByStore.entrySet()) {
           try {
-            if (!resolveStore(entry.getKey(), entry.getValue(), resultBuilder, now, progressMade)) {
+            if (!resolveStore(entry.getKey(), entry.getValue(), resultBuilder, progressMade)) {
               // the task result batch is full; stop appending more commands this cycle
               taskResultBatchFull = true;
               break;
@@ -270,7 +270,9 @@ public final class SecretResolutionScheduler implements StreamProcessorLifecycle
         idleBackoffMillis = 0;
         metrics.cycleDelay(SecretResolutionCycleDelayReason.WAKE, delay);
       } else {
-        delay = computeNextDelay(now);
+        // re-read the clock: store calls may have taken longer than a cooldown deadline set from
+        // when they failed, so measuring from the cycle start would add their duration on top
+        delay = computeNextDelay(clock.millis());
       }
       scheduleNext(delay);
     }
@@ -374,7 +376,6 @@ public final class SecretResolutionScheduler implements StreamProcessorLifecycle
       final String storeId,
       final Set<String> refs,
       final TaskResultBuilder resultBuilder,
-      final long now,
       final MutableBoolean progressMade) {
     final StoreRetryState retryState =
         storeRetryStates.getOrDefault(storeId, StoreRetryState.INITIAL);
@@ -475,7 +476,11 @@ public final class SecretResolutionScheduler implements StreamProcessorLifecycle
             retryMaxAttempts,
             backoff,
             e.getMessage());
-        storeRetryStates.put(storeId, new StoreRetryState(nextAttempts, now + backoff.toMillis()));
+        // measured from the failure, not the cycle start: a store call that outlasts the backoff
+        // (e.g. an SDK honouring Retry-After) would otherwise leave no cooldown at all
+        final long failedAt = clock.millis();
+        storeRetryStates.put(
+            storeId, new StoreRetryState(nextAttempts, failedAt + backoff.toMillis()));
       }
       return true;
     }
