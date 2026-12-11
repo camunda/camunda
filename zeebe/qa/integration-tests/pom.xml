@@ -244,6 +244,24 @@
 
     <dependency>
       <groupId>io.camunda</groupId>
+      <artifactId>zeebe-metadata-store-api</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-metadata-store-impl</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-metadata-store-raft</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
       <artifactId>zeebe-atomix-messaging-api</artifactId>
       <scope>test</scope>
     </dependency>
