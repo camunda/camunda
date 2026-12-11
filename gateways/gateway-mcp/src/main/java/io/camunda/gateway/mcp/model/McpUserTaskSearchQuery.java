@@ -13,7 +13,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
  * MCP-specific user task search query that hides the {@code includeVariables} field from the MCP
  * JSON schema while keeping the underlying mapping code intact.
  */
-// TODO: expose includeVariables once camunda/camunda#72353 serves it, and decide the size limits
-// for agents first
+// TODO: expose includeVariables and decide the size limits for agents first
+// (camunda/camunda#73262)
 @JsonIgnoreProperties("includeVariables")
 public interface McpUserTaskSearchQuery {}
