@@ -156,6 +156,25 @@ final class SnapshotArchiveTest {
   }
 
   @Test
+  void shouldFindNewestEligibleCompleteSnapshot() {
+    // given - index 1000 sorts before 999 and 1100 as a string
+    final var older = TestPersistedSnapshot.create(tempDir, 999);
+    final var newer = TestPersistedSnapshot.create(tempDir, 1000);
+    final var newest = TestPersistedSnapshot.create(tempDir, 1100);
+    archive.uploadIfAbsent(LOG_ID, newer, Optional.of(HISTORY_ID));
+    archive.uploadIfAbsent(LOG_ID, older, Optional.of(HISTORY_ID));
+    archive.uploadIfAbsent(LOG_ID, newest, Optional.of(HISTORY_ID));
+
+    // when
+    final var eligible = archive.newestComplete(LOG_ID, manifest -> manifest.index() < 1100);
+    final var none = archive.newestComplete(LOG_ID, manifest -> false);
+
+    // then
+    assertThat(eligible).map(SnapshotManifest::snapshotId).hasValue(newer.getId());
+    assertThat(none).isEmpty();
+  }
+
+  @Test
   void shouldOrderEqualProgressSnapshotsByTermIgnoringUploadTime() {
     // given - the newer term finishes uploading first
     final var newerTerm = TestPersistedSnapshot.create(tempDir, 50, 2, Map.of("a", "a"));
