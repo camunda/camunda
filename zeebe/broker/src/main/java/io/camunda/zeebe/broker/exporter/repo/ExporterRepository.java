@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.agrona.CloseHelper;
@@ -48,8 +49,9 @@ public final class ExporterRepository {
   public ExporterRepository(
       final List<ExporterDescriptor> exporters, final ExternalJarRepository jarRepository) {
     this.exporters =
-        exporters.stream()
-            .collect(Collectors.toMap(ExporterDescriptor::getId, Function.identity()));
+        new ConcurrentHashMap<>(
+            exporters.stream()
+                .collect(Collectors.toMap(ExporterDescriptor::getId, Function.identity())));
     this.jarRepository = jarRepository;
   }
 
@@ -106,6 +108,24 @@ public final class ExporterRepository {
     }
 
     return validateAndAddExporterDescriptor(id, exporterClass, config.getArgs());
+  }
+
+  /**
+   * Replaces the exporter's arguments once a new instance accepts them, and returns the new
+   * descriptor.
+   *
+   * @throws ExporterLoadException if there is no such exporter, or it doesn't accept the arguments
+   */
+  public ExporterDescriptor replaceArguments(final String id, final Map<String, Object> args)
+      throws ExporterLoadException {
+    final var current = exporters.get(id);
+    if (current == null) {
+      throw new ExporterLoadException(id, "no such exporter is loaded");
+    }
+    final var descriptor = current.withArguments(args);
+    validate(descriptor);
+    exporters.put(id, descriptor);
+    return descriptor;
   }
 
   private void validate(final ExporterDescriptor descriptor) throws ExporterLoadException {

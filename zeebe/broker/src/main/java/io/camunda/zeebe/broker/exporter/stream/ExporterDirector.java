@@ -93,6 +93,8 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
 
   private boolean inExportingPhase;
   private boolean replayRequestedWhileExporting;
+  private long pendingReplayPosition = Long.MAX_VALUE;
+  private final Set<ExporterContainer> pendingRestarts = new HashSet<>();
   private ExporterPhase exporterPhase;
   // Opens of exporters enabled at runtime that have not succeeded yet, keyed by exporter id.
   // Accessed only on the actor. Record reading stays blocked while any of them is pending, not
@@ -307,13 +309,47 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
     final var pendingOpen = pendingOpens.remove(exporterId);
     if (pendingOpen != null) {
       pendingOpen.complete(null);
-      // reading may have been blocked only by this exporter's open
+    }
+    if (pendingRestarts.remove(container) || pendingOpen != null) {
       actor.submit(this::readNextEvent);
     }
 
     if (containers.isEmpty()) {
       becomeIdle();
     }
+  }
+
+  /**
+   * Restarts the exporter at its last acknowledged position and replays unacknowledged records.
+   *
+   * @param descriptor replacement descriptor for the same exporter type
+   * @return a future that completes when the old exporter closes, not when the replacement opens
+   */
+  public ActorFuture<Void> restartExporter(
+      final String exporterId, final ExporterDescriptor descriptor) {
+    if (actor.isClosed()) {
+      return CompletableActorFuture.completed(null);
+    }
+
+    return actor.call(
+        () -> {
+          containers.stream()
+              .filter(c -> c.getId().equals(exporterId))
+              .findFirst()
+              .ifPresentOrElse(
+                  container -> {
+                    pendingRestarts.add(container);
+                    container.restart(
+                        descriptor,
+                        () -> {
+                          pendingRestarts.remove(container);
+                          updateEventFilter();
+                          actor.submit(this::readNextEvent);
+                        });
+                  },
+                  () -> LOG.debug("Exporter '{}' is not found, so not restarted.", exporterId));
+          return null;
+        });
   }
 
   /**
@@ -534,6 +570,7 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
     // succeeds and the next role transition re-applies the persisted configuration.
     pendingOpens.values().forEach(future -> future.complete(null));
     pendingOpens.clear();
+    pendingRestarts.clear();
     containers.forEach(ExporterContainer::close);
     exporterDistributionService.close();
   }
@@ -761,9 +798,17 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
       return false;
     }
 
+    // All exporters share one reader. A later request must not skip an earlier pending replay.
+    if (pendingReplayPosition != Long.MAX_VALUE && pendingReplayPosition <= lastExportedPosition) {
+      return true;
+    }
     LOG.info("Replay requested: seeking log reader to position {}", lastExportedPosition);
 
-    final boolean sought = logStreamReader.seek(lastExportedPosition);
+    // nothing exported yet, so there's no record to seek to: read from the start
+    final boolean sought =
+        lastExportedPosition < 0
+            ? logStreamReader.seekToNextEvent(lastExportedPosition)
+            : logStreamReader.seek(lastExportedPosition);
     if (!sought) {
       LOG.warn(
           "Could not seek log reader to replay position {}. Log segments may have been deleted.",
@@ -771,6 +816,7 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
       return false;
     }
 
+    pendingReplayPosition = lastExportedPosition;
     if (inExportingPhase) {
       // the record being exported is abandoned, so the rewound reader redelivers it in order
       replayRequestedWhileExporting = true;
@@ -843,6 +889,7 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
   private void readNextEvent() {
     if (shouldExport()) {
       final LoggedEvent currentEvent = logStreamReader.next();
+      pendingReplayPosition = Long.MAX_VALUE;
       if (eventFilter == null || eventFilter.applies(currentEvent)) {
         inExportingPhase = true;
         exportEvent(currentEvent);
@@ -856,6 +903,7 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
     return isOpened.get()
         && allExportersOpened
         && pendingOpens.isEmpty()
+        && pendingRestarts.isEmpty()
         && !idle
         && logStreamReader.hasNext()
         && !inExportingPhase
@@ -883,9 +931,8 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
     final ActorFuture<Boolean> retryFuture =
         exportingRetryStrategy.runWithRetry(
             () -> {
-              if (!pendingOpens.isEmpty()) {
-                // An exporter enabled at runtime is still opening. Delivering this record now
-                // would reach it before its open() ran, so keep retrying until it is ready.
+              if (!pendingOpens.isEmpty() || !pendingRestarts.isEmpty()) {
+                // A restart can begin between attempts to deliver the same record.
                 return false;
               }
               if (replayRequestedWhileExporting) {

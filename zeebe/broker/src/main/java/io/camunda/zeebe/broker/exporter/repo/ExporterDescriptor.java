@@ -43,6 +43,10 @@ public class ExporterDescriptor {
     this.exporterFactory = exporterFactory;
   }
 
+  public ExporterDescriptor withArguments(final Map<String, Object> args) {
+    return new ExporterDescriptor(getId(), exporterFactory, args);
+  }
+
   public Exporter newInstance() throws ExporterInstantiationException {
     return exporterFactory.newInstance();
   }
