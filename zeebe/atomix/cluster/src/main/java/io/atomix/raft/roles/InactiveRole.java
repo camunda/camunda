@@ -19,6 +19,7 @@ package io.atomix.raft.roles;
 import io.atomix.raft.RaftError;
 import io.atomix.raft.RaftError.Type;
 import io.atomix.raft.RaftServer;
+import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.impl.RaftContext;
 import io.atomix.raft.protocol.AppendResponse;
 import io.atomix.raft.protocol.ConfigureRequest;
@@ -66,6 +67,18 @@ public class InactiveRole extends AbstractRole {
   public CompletableFuture<ConfigureResponse> onConfigure(final ConfigureRequest request) {
     raft.checkThread();
     logRequest(request);
+    final var awaitingConfiguration = raft.getCluster().isAwaitingConfiguration();
+    if (awaitingConfiguration) {
+      final var rejection = rejectionOfConfiguration(request);
+      if (rejection != null) {
+        return CompletableFuture.completedFuture(
+            logResponse(
+                ConfigureResponse.builder()
+                    .withStatus(RaftResponse.Status.ERROR)
+                    .withError(RaftError.Type.CONFIGURATION_ERROR, rejection)
+                    .build()));
+      }
+    }
     updateTermAndLeader(request.term(), request.leader());
 
     // Store the term that identifies the configuration, not the term it was disseminated under, so
@@ -92,12 +105,51 @@ public class InactiveRole extends AbstractRole {
     // If the configuration is already committed, commit it to disk.
     // Check against the actual cluster Configuration rather than the received configuration in
     // case the received configuration was an older configuration that was not applied.
-    if (raft.getCommitIndex() >= raft.getCluster().getConfiguration().index()) {
+    // A server that started without a configuration stores the first one at once, committed or
+    // not: it has no other, and a restart must not forget that the leader has taken it in.
+    if (awaitingConfiguration
+        || raft.getCommitIndex() >= raft.getCluster().getConfiguration().index()) {
       raft.getCluster().commitCurrentConfiguration();
     }
 
     return CompletableFuture.completedFuture(
         logResponse(ConfigureResponse.builder().withStatus(RaftResponse.Status.OK).build()));
+  }
+
+  /**
+   * A server that started without a configuration has no log, and no record of its last vote, so it
+   * must not vote until the leader has promoted it. It takes only a configuration in which it is a
+   * passive member of its own incarnation, and so is not a voter, nor a member of an earlier life.
+   *
+   * @return why the configuration is rejected, or null if it is accepted
+   */
+  private String rejectionOfConfiguration(final ConfigureRequest request) {
+    final var localId = raft.getCluster().getLocalMember().memberId();
+    final var incarnation = raft.getLocalIncarnation();
+
+    final var local =
+        request.newMembers().stream().filter(m -> m.memberId().equals(localId)).findFirst();
+    if (local.isEmpty()) {
+      return "Expected a configuration with member %s, as it started without one, but it has not"
+          .formatted(localId);
+    }
+    if (local.get().getType() != RaftMember.Type.PASSIVE) {
+      return "Expected a configuration with member %s as PASSIVE, as it started without one, but it has it as %s"
+          .formatted(localId, local.get().getType());
+    }
+    if (local.get().incarnation() != incarnation) {
+      return "Expected a configuration with incarnation %d of member %s, but it has incarnation %d"
+          .formatted(incarnation, localId, local.get().incarnation());
+    }
+    if (request.oldMembers() != null) {
+      for (final var old : request.oldMembers()) {
+        if (old.memberId().equals(localId) && old.incarnation() != incarnation) {
+          return "Expected the old members of a configuration to have incarnation %d of member %s, but they have incarnation %d"
+              .formatted(incarnation, localId, old.incarnation());
+        }
+      }
+    }
+    return null;
   }
 
   @Override

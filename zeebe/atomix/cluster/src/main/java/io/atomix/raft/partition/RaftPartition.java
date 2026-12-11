@@ -38,7 +38,9 @@ import java.util.Collections;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -127,8 +129,53 @@ public final class RaftPartition implements Partition, HealthMonitorable {
       final RaftMember.Type type,
       final PartitionManagementService managementService,
       final ReceivableSnapshotStore snapshotStore) {
+    return startNewServer(
+        managementService, snapshotStore, startedServer -> startedServer.join(type));
+  }
+
+  /**
+   * Starts the partition without a configuration, as an inactive member with the given incarnation
+   * that becomes passive when the leader sends it a configuration with it. See {@link
+   * io.atomix.raft.RaftServer#startWithoutConfiguration(long)}.
+   *
+   * <p>Like {@link #join}, this fails while a server of this partition's directory exists that has
+   * not been closed, as a member without data must not run next to one that has it.
+   */
+  public CompletableFuture<RaftPartition> startWithoutConfiguration(
+      final long incarnation,
+      final PartitionManagementService managementService,
+      final ReceivableSnapshotStore snapshotStore) {
+    return startNewServer(
+        managementService,
+        snapshotStore,
+        startedServer -> startedServer.startWithoutConfiguration(incarnation));
+  }
+
+  /**
+   * Replaces the server of the partition with a new one and starts it. If that fails, the previous
+   * server stays the server of the partition: it may still run, and the partition must still be
+   * able to close it.
+   */
+  private CompletableFuture<RaftPartition> startNewServer(
+      final PartitionManagementService managementService,
+      final ReceivableSnapshotStore snapshotStore,
+      final Function<RaftPartitionServer, CompletableFuture<RaftPartitionServer>> start) {
+    final var previous = server;
     initServer(managementService, snapshotStore);
-    return server.join(type).thenApply(v -> this);
+    return start
+        .apply(server)
+        .handle(
+            (started, error) -> {
+              if (error != null) {
+                if (previous != null) {
+                  server = previous;
+                }
+                throw error instanceof final CompletionException e
+                    ? e
+                    : new CompletionException(error);
+              }
+              return this;
+            });
   }
 
   public CompletableFuture<RaftPartition> leave() {

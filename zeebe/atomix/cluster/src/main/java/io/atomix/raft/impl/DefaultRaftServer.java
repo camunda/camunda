@@ -28,10 +28,13 @@ import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.impl.RaftContext.State;
 import io.atomix.raft.storage.RaftStorage;
 import io.camunda.zeebe.util.health.FailureListener;
+import java.nio.file.Path;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -47,11 +50,15 @@ import org.slf4j.LoggerFactory;
 public class DefaultRaftServer implements RaftServer {
   private static final Logger LOGGER = LoggerFactory.getLogger(DefaultRaftServer.class);
 
+  // The storage directories of the servers in this JVM that were started and not shut down.
+  private static final Set<Path> OPEN_DIRECTORIES = ConcurrentHashMap.newKeySet();
+
   protected final RaftContext context;
   private final AtomicReference<CompletableFuture<RaftServer>> openFutureRef =
       new AtomicReference<>();
   private volatile boolean started;
   private volatile boolean stopped = false;
+  private volatile Path ownedDirectory;
 
   public DefaultRaftServer(final RaftContext context) {
     this.context = checkNotNull(context, "context cannot be null");
@@ -94,17 +101,22 @@ public class DefaultRaftServer implements RaftServer {
 
   @Override
   public CompletableFuture<RaftServer> bootstrap(final Collection<MemberId> cluster) {
-    return start(() -> cluster().bootstrap(cluster));
+    return start(() -> cluster().bootstrap(cluster), false, true);
   }
 
   @Override
   public CompletableFuture<RaftServer> bootstrap(final Map<MemberId, Type> members) {
-    return start(() -> cluster().bootstrap(members));
+    return start(() -> cluster().bootstrap(members), false, true);
   }
 
   @Override
   public CompletableFuture<RaftServer> join(final Type type, final Collection<MemberId> cluster) {
-    return start(() -> cluster().join(type, cluster));
+    return start(() -> cluster().join(type, cluster), true, true);
+  }
+
+  @Override
+  public CompletableFuture<RaftServer> startWithoutConfiguration(final long incarnation) {
+    return start(() -> context.getCluster().startWithoutConfiguration(incarnation), true, false);
   }
 
   @Override
@@ -149,6 +161,7 @@ public class DefaultRaftServer implements RaftServer {
           started = false;
           context.transition(Role.INACTIVE);
           context.close();
+          releaseDirectory();
         },
         context.getThreadContext());
   }
@@ -191,25 +204,49 @@ public class DefaultRaftServer implements RaftServer {
         context.getThreadContext());
   }
 
-  /** Starts the server. */
-  private CompletableFuture<RaftServer> start(final Supplier<CompletableFuture<Void>> joiner) {
+  /**
+   * Starts the server.
+   *
+   * @param exclusive if true, the start fails while another server of the same storage directory
+   *     has not been shut down. A server that starts without data must not run next to a server
+   *     that has it, as both would answer for the same member.
+   * @param awaitReady if true, the returned future completes once the server is READY, which a
+   *     server without a configuration is not until it gets one
+   */
+  private CompletableFuture<RaftServer> start(
+      final Supplier<CompletableFuture<Void>> joiner,
+      final boolean exclusive,
+      final boolean awaitReady) {
     if (started) {
       return CompletableFuture.completedFuture(this);
     }
 
     if (openFutureRef.compareAndSet(null, new CompletableFuture<>())) {
       stopped = false;
-      joiner
-          .get()
-          .whenComplete(
-              (result, error) -> {
-                if (error == null) {
-                  LOGGER.info("Server join completed. Waiting for the server to be READY");
-                  context.addStateChangeListener(new StartedStateListener(this));
-                } else {
-                  openFutureRef.get().completeExceptionally(error);
-                }
-              });
+      if (!claimDirectory(exclusive)) {
+        openFutureRef
+            .get()
+            .completeExceptionally(
+                new IllegalStateException(
+                    "Expected to start server %s without sharing the storage directory %s with a server that is not shut down, but there is one"
+                        .formatted(name(), context.getStorage().directory())));
+      } else {
+        joiner
+            .get()
+            .whenComplete(
+                (result, error) -> {
+                  if (error != null) {
+                    releaseDirectory();
+                    openFutureRef.get().completeExceptionally(error);
+                  } else if (awaitReady) {
+                    LOGGER.info("Server join completed. Waiting for the server to be READY");
+                    context.addStateChangeListener(new StartedStateListener(this));
+                  } else {
+                    started = true;
+                    openFutureRef.get().complete(this);
+                  }
+                });
+      }
     }
 
     return openFutureRef
@@ -224,6 +261,23 @@ public class DefaultRaftServer implements RaftServer {
                 LOGGER.warn("Failed to start server", error);
               }
             });
+  }
+
+  private boolean claimDirectory(final boolean exclusive) {
+    final var directory = context.getStorage().directory().toPath().toAbsolutePath().normalize();
+    final var claimed = OPEN_DIRECTORIES.add(directory);
+    if (claimed) {
+      ownedDirectory = directory;
+    }
+    return claimed || !exclusive;
+  }
+
+  private void releaseDirectory() {
+    final var directory = ownedDirectory;
+    if (directory != null) {
+      ownedDirectory = null;
+      OPEN_DIRECTORIES.remove(directory);
+    }
   }
 
   /** Default Raft server builder. */
