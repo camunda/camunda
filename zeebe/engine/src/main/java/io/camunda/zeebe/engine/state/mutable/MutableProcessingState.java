@@ -113,6 +113,9 @@ public interface MutableProcessingState extends ProcessingState {
   MutableClockState getClockState();
 
   @Override
+  MutableClusterBehaviorState getClusterBehaviorState();
+
+  @Override
   MutablePolicyState getPolicyState();
 
   @Override

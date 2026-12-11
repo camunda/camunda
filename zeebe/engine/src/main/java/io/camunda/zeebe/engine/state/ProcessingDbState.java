@@ -26,6 +26,7 @@ import io.camunda.zeebe.engine.state.authorization.DbRoleState;
 import io.camunda.zeebe.engine.state.batchoperation.DbBatchOperationState;
 import io.camunda.zeebe.engine.state.cases.DbCaseState;
 import io.camunda.zeebe.engine.state.clock.DbClockState;
+import io.camunda.zeebe.engine.state.clusterbehavior.DbClusterBehaviorState;
 import io.camunda.zeebe.engine.state.clustervariable.DbClusterVariableState;
 import io.camunda.zeebe.engine.state.compensation.DbCompensationSubscriptionState;
 import io.camunda.zeebe.engine.state.conditional.DbConditionalSubscriptionState;
@@ -70,6 +71,7 @@ import io.camunda.zeebe.engine.state.mutable.MutableBannedInstanceState;
 import io.camunda.zeebe.engine.state.mutable.MutableBatchOperationState;
 import io.camunda.zeebe.engine.state.mutable.MutableCaseState;
 import io.camunda.zeebe.engine.state.mutable.MutableClockState;
+import io.camunda.zeebe.engine.state.mutable.MutableClusterBehaviorState;
 import io.camunda.zeebe.engine.state.mutable.MutableClusterVariableState;
 import io.camunda.zeebe.engine.state.mutable.MutableCompensationSubscriptionState;
 import io.camunda.zeebe.engine.state.mutable.MutableConditionalSubscriptionState;
@@ -165,6 +167,7 @@ public class ProcessingDbState implements MutableProcessingState {
   private final MutableCompensationSubscriptionState compensationSubscriptionState;
   private final MutableUserState userState;
   private final MutableClockState clockState;
+  private final MutableClusterBehaviorState clusterBehaviorState;
   private final MutablePolicyState policyState;
   private final MutableHubEventState hubEventState;
   private final MutableAuthorizationState authorizationState;
@@ -249,6 +252,7 @@ public class ProcessingDbState implements MutableProcessingState {
         new DbCompensationSubscriptionState(zeebeDb, transactionContext);
     userState = new DbUserState(zeebeDb, transactionContext);
     clockState = new DbClockState(zeebeDb, transactionContext);
+    clusterBehaviorState = new DbClusterBehaviorState(zeebeDb, transactionContext);
     policyState = new DbPolicyState(zeebeDb, transactionContext);
     hubEventState = new DbHubEventState(partitionId, zeebeDb, transactionContext);
     authorizationState = new DbAuthorizationState(zeebeDb, transactionContext);
@@ -447,6 +451,11 @@ public class ProcessingDbState implements MutableProcessingState {
   @Override
   public MutableClockState getClockState() {
     return clockState;
+  }
+
+  @Override
+  public MutableClusterBehaviorState getClusterBehaviorState() {
+    return clusterBehaviorState;
   }
 
   @Override
