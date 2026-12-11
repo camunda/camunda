@@ -250,10 +250,11 @@ class AuthorizationAdminServiceTest {
   }
 
   @Test
-  void shouldIgnoreRevokingAnUnknownId() {
-    service.revoke("unknown");
-
-    assertThat(authorizations.getAll()).isEmpty();
+  void shouldRejectRevokingAnUnknownId() {
+    // when / then
+    assertThatThrownBy(() -> service.revoke("unknown"))
+        .isInstanceOf(NotFoundException.class)
+        .hasMessageContaining("unknown");
   }
 
   @Test

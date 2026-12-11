@@ -17,6 +17,7 @@ import io.camunda.optimize.dto.optimize.access.AuthorizationSearchRequest;
 import io.camunda.optimize.dto.optimize.rest.Page;
 import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
 import io.camunda.optimize.rest.exceptions.BadRequestException;
+import io.camunda.optimize.rest.exceptions.NotFoundException;
 import io.camunda.optimize.service.db.repository.AuthorizationRepository;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
@@ -96,17 +97,19 @@ public class AuthorizationAdminService {
   }
 
   /**
-   * Revokes the grant with this id; a no-op when there is none. Rejected when it belongs to the
-   * {@code admin} role.
+   * Revokes the grant with this id. Not found when there is none, and rejected when it belongs to
+   * the {@code admin} role.
    */
   public void revoke(final String authorizationId) {
-    authorizationRepository
-        .get(authorizationId)
-        .ifPresent(
-            grant -> {
-              adminHolders.requireNotGrantOfAdminRole(grant);
-              authorizationRepository.delete(grant.id());
-            });
+    final AuthorizationDto grant =
+        authorizationRepository
+            .get(authorizationId)
+            .orElseThrow(
+                () ->
+                    new NotFoundException(
+                        "Authorization '" + authorizationId + "' does not exist"));
+    adminHolders.requireNotGrantOfAdminRole(grant);
+    authorizationRepository.delete(grant.id());
   }
 
   /** Deletes every authorization the owner holds, for when the owner itself is deleted. */
