@@ -33,30 +33,32 @@ Elasticsearch and OpenSearch only.
 timestamp for every transition.**
 The document is keyed by the ordinal and records its current state (`ACTIVE`, `FINISHED`,
 `DELETE_PENDING`, `DELETING`, `DELETED`). Every transition also sets a timestamp field named after
-the state it enters, for example `finishedAt`, `deletePendingAt`, `deletingAt` and `deletedAt`, so
-the document keeps the history of when each transition happened rather than only the latest one. A
-timestamp is written together with its transition and otherwise never changed; a state that is
-skipped has none. The one exception is `deletingAt`, which each new deletion attempt resets (D5);
-the document also counts those attempts in `deleteAttempts`. Transitions driven by an engine record
-take that record's timestamp, so replay produces the same values; transitions the exporter makes
-itself, such as claiming an ordinal for deletion, take the exporter's clock. The index is a plain
-index under the tenant's prefix; it is never ordinal-suffixed and never archived. Physical tenants
-never share indices, so no tenant dimension is needed in the key.
+the state it enters, for example `activeAt`, `finishedAt`, `deletePendingAt`, `deletingAt` and
+`deletedAt`, so the document keeps the history of when each transition happened rather than only the
+latest one. A timestamp is written together with its transition and otherwise never changed; a state
+that is skipped has none. The one exception is `deletingAt`, which each new deletion attempt resets
+(D5); the document also counts those attempts in `deleteAttempts`. Transitions driven by an engine
+record take that record's timestamp, so replay produces the same values; transitions the exporter
+makes itself, such as claiming an ordinal for deletion, take the exporter's clock. The index is a
+plain index under the tenant's prefix; it is never ordinal-suffixed and never archived. Physical
+tenants never share indices, so no tenant dimension is needed in the key.
 
 **D2. The engine owns the lifecycle; the exporter only records it.**
-Two cluster-wide engine records drive it (names to be confirmed). "Ordinal finished" moves the
-ordinal to `FINISHED`; this is mainly informational, but lets readers see which ordinals are closed.
-"Ordinal retention elapsed" follows once the retention period has passed and moves it to
-`DELETE_PENDING`. We assume the engine sends each record only after every relevant partition has
-confirmed it, so the exporter neither tracks per-partition state, infers completion, nor calculates
-retention itself. That confirmation covers the engine's processing, not exporting; exporter lag is
-left to D5.
+The engine sends a cluster-wide record for each step of an ordinal's lifecycle (names to be
+confirmed), and may add more over time. "New ordinal" creates the ordinal's document in `ACTIVE`.
+"Ordinal finished" moves the ordinal to `FINISHED`; this is mainly informational, but lets readers
+see which ordinals are closed. "Ordinal retention elapsed" follows once the retention period has
+passed and moves it to `DELETE_PENDING`. We assume the engine sends the finished and
+retention-elapsed records only after every relevant partition has confirmed them, so the exporter
+neither tracks per-partition state, infers completion, nor calculates retention itself. That
+confirmation covers the engine's processing, not exporting; exporter lag is left to D5.
 
 **D3. Only partition 1's exporter writes, using forward-only transitions under optimistic
 concurrency, except when a deletion fails.**
-Every write is a transition from one state to a later one, setting the new state and its timestamp
-together, conditioned on `if_seq_no` / `if_primary_term`. The only backward transition is a failed
-deletion moving `DELETING` back to `DELETE_PENDING` (D5). On conflict the writer re-reads; a
+The "new ordinal" record creates the document only if it does not exist yet. Every later write is a
+transition from one state to a later one, setting the new state and its timestamp together,
+conditioned on `if_seq_no` / `if_primary_term`. The only backward transition is a failed deletion
+moving `DELETING` back to `DELETE_PENDING` (D5). On conflict the writer re-reads; a creation or
 transition that is already applied is a no-op, so replay never moves a timestamp. This keeps writes
 correct under replay and during leader-change overlap. The write completes before the triggering
 record's position is acknowledged, so a crash cannot lose it.
@@ -110,10 +112,10 @@ re-apply D3, and an interrupted deletion times out and is retried under D5.
 
 ## Consequences
 
-- The engine must provide the "ordinal finished" and "ordinal retention elapsed" records, send
-  them only after every relevant partition has confirmed, and guarantee that no records for an
-  ordinal are written after "ordinal finished"; the exporter's correctness depends on this
-  contract.
+- The engine must provide the "new ordinal", "ordinal finished" and "ordinal retention elapsed"
+  records, send the last two only after every relevant partition has confirmed, and guarantee that
+  no records for an ordinal are written after "ordinal finished"; the exporter's correctness depends
+  on this contract.
 - Root types written directly as finished, such as standalone decision instances, give the D5
   check nothing to observe, so for them the engine's retention delay alone covers exporter lag.
 - An exporter that lags, or keeps failing a flush, for longer than the retention period can
