@@ -4,7 +4,7 @@
 # called-by: camunda-daily-load-tests.yml, camunda-weekly-load-tests.yml,
 #            camunda-pr-load-test.yaml, camunda-release-load-test.yaml,
 #            zeebe-update-long-running-migrating-benchmark.yaml
-# calls: camunda-load-test-build.yml
+# calls: camunda-load-test-build.yml, camunda-load-test-deploy.yml (from main)
 # also: triggerable manually via workflow_dispatch for ad-hoc load tests
 # monitoring: https://dashboard.benchmark.camunda.cloud/
 # type: CI
@@ -80,11 +80,6 @@ on:
         type: boolean
         required: false
         default: false
-      perform-read-benchmarks:
-        description: 'Run continuous read benchmarks on secondary storage (may affect exporter performance)'
-        type: boolean
-        required: false
-        default: true
       ttl:
         description: '── Lifecycle & advanced ──────────── Days before the namespace is auto-deleted'
         type: number
@@ -150,11 +145,6 @@ on:
         default: ""
         type: string
         required: false
-      perform-read-benchmarks:
-        description: 'Perform continuous read benchmarks on secondary storage. This may influence the exporter performance as it puts more load on the secondary database. The metrics are available in the Data-Layer dashboard.'
-        type: boolean
-        required: false
-        default: true
       stable-vms:
         description: 'Deploy to non-spot VMs'
         type: boolean
@@ -204,7 +194,6 @@ env:
   HELM_CHART: camunda-platform-8.9
   # Namespaces MUST start with c8 due to access policy
   NAMESPACE: ${{ startsWith(inputs.name, 'c8-') && inputs.name || format('c8-{0}', inputs.name) }}
-  IMAGE_REPOSITORY: registry.camunda.cloud/team-zeebe
 
 defaults:
   run:
@@ -239,7 +228,6 @@ jobs:
           | Stable VMs | `${{ inputs.stable-vms }}` |
           | Enable Optimize | `${{ inputs.enable-optimize }}` |
           | Build frontend | `${{ inputs.build-frontend }}` |
-          | Perform read benchmarks | `${{ inputs.perform-read-benchmarks }}` |
           | Optimize tag | ${{ inputs.optimize-tag || '—' }} |
           | Identity tag | ${{ inputs.identity-tag || '—' }} |
           | Connectors tag | ${{ inputs.connectors-tag || '—' }} |
@@ -385,176 +373,26 @@ jobs:
     needs: resolve-image-tags
     # A skipped build job (reuse-tag) would otherwise skip this job through the implicit success().
     if: ${{ !cancelled() && needs.resolve-image-tags.result == 'success' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
     permissions:
-      contents: 'read'
-      id-token: 'write'
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          ref: main
-          sparse-checkout: |
-            load-tests/
-            .github/actions
-            .tool-versions
-
-      - name: Set up Helm
-        uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
-        with:
-          minimum_release_age: 15d
-          install_args: helm
-          cache_save: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/stable/') }}
-
-      # Authenticate with Teleport
-      - name: Set up Teleport
-        uses: teleport-actions/setup@b638ff596557cc3959eb6b5287d5e58e0c8ac6a6 # v1.1.1
-        with:
-            proxy: camunda.teleport.sh:443
-            version: auto
-
-      - name: Authenticate to Cluster using Teleport
-        uses: teleport-actions/auth-k8s@0f46164469ae4fcd4d359d40e06bab17d4be17c9 # v2.0.6
-        with:
-            proxy: camunda.teleport.sh:443
-            token: ${{ env.TELEPORT_JOIN_TOKEN }}
-            kubernetes-cluster: ${{ env.CLUSTER }}
-
-      - name: Print tool versions
-        run: |
-          helm_v=$(helm version --short 2>&1 || true)
-          kubectl_v=$(kubectl version --client -o json 2>/dev/null | jq -r '.clientVersion.gitVersion' || true)
-          tsh_v=$(tsh version --client --format=json 2>/dev/null | jq -r '.version' || tsh version 2>&1 | head -1)
-          git_v=$(git --version)
-          openssl_v=$(openssl version)
-          awk_v=$(awk --version 2>/dev/null | head -1 || awk -W version 2>&1 | head -1)
-          jq_v=$(jq --version)
-
-          {
-            echo "## Tool versions"
-            echo ""
-            echo "| Tool | Version |"
-            echo "|------|---------|"
-            echo "| helm | \`${helm_v}\` |"
-            echo "| kubectl | \`${kubectl_v}\` |"
-            echo "| tsh | \`${tsh_v}\` |"
-            echo "| git | \`${git_v}\` |"
-            echo "| openssl | \`${openssl_v}\` |"
-            echo "| awk | \`${awk_v}\` |"
-            echo "| jq | \`${jq_v}\` |"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          echo "::group::Tool versions"
-          printf '%-10s %s\n' helm "${helm_v}" kubectl "${kubectl_v}" tsh "${tsh_v}" \
-            git "${git_v}" openssl "${openssl_v}" awk "${awk_v}" jq "${jq_v}"
-          echo "::endgroup::"
-
-      - name: Scaffold load-test folder
-        run: |
-          cd load-tests/setup
-          # The namespace label created-by will not be able resolve the actual user which triggered
-          # the GitHub action by default. We need to correctly configure the git user here to make it work
-          git config user.name ${{ github.actor }}
-          # Render the load-test folder. newLoadTest.sh no longer creates the namespace — that
-          # happens on `make install` via `kubectl apply -f resources/namespace.yaml`.
-          ./newLoadTest.sh --target-version stable-89 ${{ env.NAMESPACE }} ${{ inputs.secondary-storage-type }} ${{ inputs.ttl }} ${{ inputs.enable-optimize }}
-      - name: Install latest Camunda Platform
-        run: |
-          cd load-tests/setup/${{ env.NAMESPACE }}
-
-          # Build load test configuration
-          load_test_config="--set global.image.tag=${{ needs.resolve-image-tags.outputs.image-tag }} \
-                            --set global.image.repository=${{ env.IMAGE_REPOSITORY }} \
-                            --set global.image.pullSecrets[0].name=harbor-registry \
-                            --set global.performReadBenchmarks=${{inputs.perform-read-benchmarks}}"
-
-          # Append custom load test inputs
-          load_test_config="$load_test_config ${{ inputs.load-test-load }}"
-
-          # Resolve image registry/repository: Docker Hub when orchestration-tag is set, internal registry otherwise
-          # optimize_repo is only consumed in the custom build path where orchestration-tag is empty
-          image_registry="${{ inputs.orchestration-tag != '' && 'docker.io' || 'registry.camunda.cloud' }}"
-          camunda_repo="${{ inputs.orchestration-tag != '' && 'camunda/camunda' || 'team-zeebe/camunda' }}"
-          optimize_repo="${{ inputs.orchestration-tag != '' && 'camunda/optimize' || 'team-zeebe/optimize' }}"
-          image_tag="${{ needs.resolve-image-tags.outputs.image-tag }}"
-
-          # Build platform configuration
-          additional_platform_config="--set global.image.tag=${image_tag} \
-            --set orchestration.image.registry=${image_registry} \
-            --set orchestration.image.repository=${camunda_repo} \
-            --set orchestration.image.tag=${image_tag}"
-
-          # Append optimize image config: optimize-tag wins if set, otherwise custom builds use internal registry
-          if [[ "${{ inputs.enable-optimize }}" == "true" ]]; then
-            if [[ -n "${{ inputs.optimize-tag }}" ]]; then
-              # Explicit optimize tag provided: use it directly (Docker Hub image)
-              additional_platform_config+=" \
-                --set optimize.image.tag=${{ inputs.optimize-tag }}"
-            elif [[ -z "${{ inputs.orchestration-tag }}" ]]; then
-              # Custom build without explicit optimize tag: use the built image from internal registry
-              additional_platform_config+=" \
-                --set optimize.image.registry=${image_registry} \
-                --set optimize.image.repository=${optimize_repo} \
-                --set optimize.image.tag=${image_tag}"
-            fi
-          fi
-
-          # Append identity image config if a dedicated tag is provided
-          if [[ -n "${{ inputs.identity-tag }}" ]]; then
-            additional_platform_config+=" \
-              --set identity.image.tag=${{ inputs.identity-tag }}"
-          fi
-
-          # Append connectors image config if a dedicated tag is provided
-          if [[ -n "${{ inputs.connectors-tag }}" ]]; then
-            additional_platform_config+=" \
-              --set connectors.image.tag=${{ inputs.connectors-tag }}"
-          fi
-
-          # Append user-provided helm values if present
-          if [[ -n "${{ inputs.platform-helm-values }}" ]]; then
-            additional_platform_config+=" ${{ inputs.platform-helm-values }}"
-          fi
-
-          make ${{ inputs.stable-vms && 'install-stable' || 'install' }} \
-            scenario=${{ inputs.scenario }} \
-            secondary_storage=${{ inputs.secondary-storage-type }} \
-            enable_optimize=${{ inputs.enable-optimize }} \
-            additional_platform_configuration="$additional_platform_config" \
-            additional_load_test_configuration="$load_test_config"
-      - name: Annotate namespace with workflow run URL
-        run: |
-          # Traceability annotation, applied after `make install` has created the namespace.
-          kubectl annotate namespace ${{ env.NAMESPACE }} \
-            "github.com/workflow-run-url=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
-            --overwrite
-      - name: Summarize platform deployment
-        if: success()
-        run: |
-          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
-            ## Camunda platform \`${{ inputs.name }}\` values
-            \`\`\`yaml
-            $(helm get values ${{ env.NAMESPACE }} -n ${{ env.NAMESPACE }})
-            \`\`\`
-          EOF
-      - name: Summarize load test deployment
-        if: success()
-        run: |
-          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
-            # Load test
-            The test has been set up successfully. You can observe it [here](https://dashboard.benchmark.camunda.cloud/d/zeebe-dashboard/zeebe?var-namespace=${{ env.NAMESPACE }})
-            ## Load test \`${{ inputs.name }}\` values
-            \`\`\`yaml
-            $(helm get values ${{ env.NAMESPACE }}-test -n ${{ env.NAMESPACE }})
-            \`\`\`
-          EOF
-      - name: Observe build status
-        if: always()
-        continue-on-error: true
-        uses: ./.github/actions/observe-build-status
-        with:
-          build_status: ${{ job.status }}
-          secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
-          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
-          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+      id-token: write # Teleport cluster auth in called workflow
+    uses: camunda/camunda/.github/workflows/camunda-load-test-deploy.yml@main
+    secrets:
+      VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
+      VAULT_JWT_ROLE: ${{ secrets.VAULT_JWT_ROLE }}
+      VAULT_JWT_PATH: ${{ secrets.VAULT_JWT_PATH }}
+      VAULT_JWT_AUDIENCE: ${{ secrets.VAULT_JWT_AUDIENCE }}
+    with:
+      name: ${{ inputs.name }}
+      target-version: stable-89
+      scenario: ${{ inputs.scenario }}
+      secondary-storage-type: ${{ inputs.secondary-storage-type }}
+      ttl: ${{ inputs.ttl }}
+      load-test-chart-args: ${{ inputs.load-test-load }}
+      platform-helm-args: ${{ inputs.platform-helm-values }}
+      use-stable-vms: ${{ inputs.stable-vms }}
+      enable-optimize: ${{ inputs.enable-optimize }}
+      orchestration-image-tag: ${{ inputs.orchestration-tag }}
+      optimize-image-tag: ${{ inputs.optimize-tag }}
+      identity-image-tag: ${{ inputs.identity-tag }}
+      connectors-image-tag: ${{ inputs.connectors-tag }}
+      image-tag: ${{ needs.resolve-image-tags.outputs.image-tag }}
