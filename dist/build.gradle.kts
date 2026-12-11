@@ -308,16 +308,6 @@ distributions {
   }
 }
 
-val skipFrontendBuild =
-  providers.gradleProperty("skip.fe.build").orElse(providers.gradleProperty("quickly")).asEnabledFlag()
-
-// A backend-only distribution must not pull in the Node setup dependencies of npmBuild.
-if (!skipFrontendBuild.get()) {
-  tasks.matching { it.name in setOf("installDist", "distTar", "distZip") }.configureEach {
-    dependsOn(":identity-webjar:npmBuild", ":webapp-webjar:npmBuild")
-  }
-}
-
 // distTar and distZip are created by the distribution plugin from the main distribution above.
 // Neither is cacheable: their inputs are every module jar, so a source change misses the cache
 // instead of hitting it, and one entry is ~440 MB of already-compressed jars for a task that takes

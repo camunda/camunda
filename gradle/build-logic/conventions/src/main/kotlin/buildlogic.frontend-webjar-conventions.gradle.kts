@@ -44,6 +44,12 @@ val skipFrontendBuild =
     .orElse(providers.gradleProperty("quickly"))
     .asEnabledFlag()
 
+// The plugin's setup tasks are dependencies of the guarded tasks below and would still download
+// Node and npm when those are skipped.
+tasks.named("nodeSetup") { skipWhen(skipFrontendBuild) }
+
+tasks.named("npmSetup") { skipWhen(skipFrontendBuild) }
+
 val npmVersionPackage =
   tasks.register<NpmTask>("npmVersionPackage") {
     skipWhen(skipFrontendBuild)
@@ -101,6 +107,13 @@ val npmBuild =
   }
 
 tasks.named<Jar>("jar") {
-  mustRunAfter(npmBuild)
-  from(frontendPackagedDirectory.orElse(frontendBuildDirectory)) { into(resourceTargetPath) }
+  // builtBy makes every consumer of the jar, such as the distribution, wait for the npm build.
+  from(
+    objects
+      .fileCollection()
+      .from(frontendPackagedDirectory.orElse(frontendBuildDirectory))
+      .builtBy(npmBuild)
+  ) {
+    into(resourceTargetPath)
+  }
 }
