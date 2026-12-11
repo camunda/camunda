@@ -38,7 +38,8 @@ final class SegmentListingTest {
 
     // when
     final Selection selection;
-    try (final var listing = new SegmentListing(reader, LOG_ID, HISTORY, 81, 110, 1_000, true)) {
+    try (final var listing =
+        new SegmentListing(reader, LOG_ID, HISTORY, 81, 110, 1_000, true, true)) {
       selection = listing.select(81, candidate -> CandidateCheck.Accepted.INSTANCE);
     }
 
@@ -62,7 +63,8 @@ final class SegmentListingTest {
 
     // when
     final Selection selection;
-    try (final var listing = new SegmentListing(reader, LOG_ID, HISTORY, 81, 110, 1_000, true)) {
+    try (final var listing =
+        new SegmentListing(reader, LOG_ID, HISTORY, 81, 110, 1_000, true, true)) {
       selection = listing.select(81, candidate -> CandidateCheck.Accepted.INSTANCE);
     }
 
@@ -83,7 +85,8 @@ final class SegmentListingTest {
 
     // when
     final Selection selection;
-    try (final var listing = new SegmentListing(reader, LOG_ID, HISTORY, 81, 110, 1_000, true)) {
+    try (final var listing =
+        new SegmentListing(reader, LOG_ID, HISTORY, 81, 110, 1_000, true, true)) {
       selection =
           listing.select(
               81,
@@ -96,5 +99,26 @@ final class SegmentListingTest {
     // then
     assertThat(selection).isInstanceOf(Selection.Missing.class);
     assertThat(((Selection.Missing) selection).lastRunFrom()).isEqualTo(101);
+  }
+
+  @Test
+  void shouldNotTellWhereLastRunStartsUnlessTracked() {
+    // given - entries 81 and 82 were never uploaded; a rollup ending last covers the rest
+    final var log = entries(81, 81, 30, 0);
+    put(store, HISTORY, log.subList(2, 4), BROKER);
+    put(store, HISTORY, log.subList(5, 8), BROKER);
+    put(store, HISTORY, log.subList(4, 30), ROLLUP);
+    final var reader = new RetryingObjectReader(store, Runnable::run, duration -> {});
+
+    // when
+    final Selection selection;
+    try (final var listing =
+        new SegmentListing(reader, LOG_ID, HISTORY, 81, 110, 1_000, true, false)) {
+      selection = listing.select(81, candidate -> CandidateCheck.Accepted.INSTANCE);
+    }
+
+    // then - the listing kept no ranges of the objects after the gap
+    assertThat(selection).isInstanceOf(Selection.Missing.class);
+    assertThat(((Selection.Missing) selection).lastRunFrom()).isEqualTo(111);
   }
 }

@@ -31,10 +31,11 @@ import org.slf4j.LoggerFactory;
  * object that can hold a given index, which selects the object to read for each next index.
  *
  * <p>Holds at most one listed page plus the footers of up to {@value
- * RetryingObjectReader#MAX_PARALLEL_FOOTER_FETCHES} objects ahead of the current object, and, while
- * examining the objects after a gap, one index range per further gap between them, so memory does
- * not grow with the number of objects in the history. Keys that are not canonical segment keys of
- * this log and history are ignored. Selection does not depend on how keys are split into pages.
+ * RetryingObjectReader#MAX_PARALLEL_FOOTER_FETCHES} objects ahead of the current object, and, if it
+ * tracks where the last run of indices starts, while examining the objects after a gap, one index
+ * range per further gap between them, so memory does not grow with the number of objects in the
+ * history unless that is tracked. Keys that are not canonical segment keys of this log and history
+ * are ignored. Selection does not depend on how keys are split into pages.
  *
  * <p>When the footer of an object is needed, a listing that reads ahead also reads the footers of
  * the following listed objects ending by the index the caller selects up to in parallel, at most
@@ -58,6 +59,7 @@ final class SegmentListing implements AutoCloseable {
   private final int pageSize;
   private final long untilIndex;
   private final boolean readAhead;
+  private final boolean trackLastRun;
   private final ArrayDeque<Listed> listed = new ArrayDeque<>();
   private final Map<String, CompletableFuture<FooterOutcome>> probedFooters = new HashMap<>();
 
@@ -69,6 +71,11 @@ final class SegmentListing implements AutoCloseable {
   private boolean candidateVanished;
   private @Nullable BackupLogException firstInvalid;
 
+  /**
+   * Creates a listing that reads footers ahead if {@code readAhead}, and that tells where the last
+   * run of indices through {@code untilIndex} starts when a selection misses if {@code
+   * trackLastRun}, holding one index range per gap among the objects examined after the miss.
+   */
   SegmentListing(
       final RetryingObjectReader reader,
       final LogId logId,
@@ -76,12 +83,14 @@ final class SegmentListing implements AutoCloseable {
       final long fromIndex,
       final long untilIndex,
       final int pageSize,
-      final boolean readAhead) {
+      final boolean readAhead,
+      final boolean trackLastRun) {
     this.reader = reader;
     this.logId = logId;
     this.historyId = historyId;
     this.untilIndex = untilIndex;
     this.readAhead = readAhead;
+    this.trackLastRun = trackLastRun;
     this.pageSize = pageSize;
     prefix = logId.segmentsPrefix(historyId);
     lastExaminedKey = startAfter(logId, historyId, fromIndex);
@@ -124,9 +133,10 @@ final class SegmentListing implements AutoCloseable {
    * <p>An examined object that is too short for a footer, has a corrupt footer, or has a footer not
    * matching its key, or that {@code check} finds invalid, is logged and ignored, so only a lack of
    * valid objects fails the selection; {@link Selection.Missing} then tells why the first of them
-   * was ignored, and where the last run of indices through the index this listing selects up to
-   * starts that the other examined objects cover, so a caller looking for that run can skip every
-   * earlier gap at once. A footer that cannot be read fails the selection.
+   * was ignored, and, if this listing tracks it, where the last run of indices through the index
+   * this listing selects up to starts that the other examined objects cover, so a caller looking
+   * for that run can skip every earlier gap at once. A footer that cannot be read fails the
+   * selection.
    */
   Selection select(final long index, final Function<Probed, CandidateCheck> check) {
     final var selection = selectListed(index, check);
@@ -158,7 +168,7 @@ final class SegmentListing implements AutoCloseable {
     firstInvalid = null;
     Probed selected = null;
     Probed nextAvailable = null;
-    final var laterRuns = new RunsThrough(untilIndex);
+    final var laterRuns = new RunsThrough(untilIndex, trackLastRun);
     for (Listed next; (next = peek()) != null; ) {
       final long lastIndex = next.key().lastIndex();
       if (lastIndex < index) {
@@ -362,8 +372,9 @@ final class SegmentListing implements AutoCloseable {
      * object starting at the lowest index, if any, and {@code firstInvalid} tells why the first
      * invalid object examined was ignored, if any. {@code lastRunFrom} is the first index of the
      * run through the index the listing selects up to that the footers of the later objects not
-     * found invalid cover without a gap, or that index plus one if they do not cover it; objects
-     * not checked yet may still be found invalid when selecting from there.
+     * found invalid cover without a gap, or that index plus one if they do not cover it or the
+     * listing does not track it; objects not checked yet may still be found invalid when selecting
+     * from there.
      */
     record Missing(
         @Nullable Probed nextAvailable, @Nullable BackupLogException firstInvalid, long lastRunFrom)
@@ -372,20 +383,23 @@ final class SegmentListing implements AutoCloseable {
 
   /**
    * Merges index ranges, added in order of their last index, into runs without a gap, to tell where
-   * the run through {@code untilIndex} starts. Holds one range per gap between the ranges added.
+   * the run through {@code untilIndex} starts. Holds one range per gap between the ranges added if
+   * {@code tracking}, and none otherwise.
    */
   private static final class RunsThrough {
 
     private final long untilIndex;
+    private final boolean tracking;
     private final ArrayDeque<IndexRange> runs = new ArrayDeque<>();
 
-    private RunsThrough(final long untilIndex) {
+    private RunsThrough(final long untilIndex, final boolean tracking) {
       this.untilIndex = untilIndex;
+      this.tracking = tracking;
     }
 
     /** Adds {@code indices}, which ends at or after every range added before. */
     void add(final IndexRange indices) {
-      if (indices.first() > untilIndex) {
+      if (!tracking || indices.first() > untilIndex) {
         return;
       }
       long first = indices.first();

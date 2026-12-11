@@ -392,7 +392,8 @@ public final class BackupLogView {
 
   private SegmentListing coverageListing(
       final LogId logId, final UUID historyId, final long fromIndex, final long toIndex) {
-    return new SegmentListing(reader, logId, historyId, fromIndex, toIndex, listPageSize, true);
+    return new SegmentListing(
+        reader, logId, historyId, fromIndex, toIndex, listPageSize, true, true);
   }
 
   /**
@@ -737,7 +738,7 @@ public final class BackupLogView {
 
     private SegmentListing newListing(final UUID historyId, final long lastIndex) {
       return new SegmentListing(
-          reader, logId, historyId, nextIndex, lastIndex, listPageSize, readsAhead());
+          reader, logId, historyId, nextIndex, lastIndex, listPageSize, readsAhead(), false);
     }
 
     /**
@@ -795,7 +796,7 @@ public final class BackupLogView {
       final long from = Math.max(passFrom, nextIndex - 1);
       try (final var listing =
           new SegmentListing(
-              reader, logId, historyId, from, lastIndex, listPageSize, readsAhead())) {
+              reader, logId, historyId, from, lastIndex, listPageSize, readsAhead(), false)) {
         return switch (listing.select(
             from,
             candidate ->
