@@ -119,6 +119,12 @@ jobs:
             jdbc-url: "jdbc:postgresql://localhost:5432/camunda"
             jdbc-username: "camunda"
             jdbc-password: "camunda"
+          - database-name: "Postgres 19"
+            database-type: "postgres"
+            database-image-version: "19-alpine"
+            jdbc-url: "jdbc:postgresql://localhost:5432/camunda"
+            jdbc-username: "camunda"
+            jdbc-password: "camunda"
           # MySQL
           - database-name: "MySQL 8.4"
             database-type: "mysql"
