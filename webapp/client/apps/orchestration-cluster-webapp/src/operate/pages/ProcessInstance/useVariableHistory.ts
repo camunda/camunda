@@ -46,7 +46,10 @@ function useVariableHistory(variableKey: string) {
 			: variableHistoryElementInstanceKey === selectedElementInstanceKey;
 	const order = search.variableHistorySort ?? 'DESC';
 	const isPolling = isInstanceRunning(processInstance);
-	const variable = useQuery({...variableQuery(variableKey), refetchInterval: isPolling ? POLLING_INTERVAL_MS : false});
+	const variable = useQuery({
+		...variableQuery(variableKey),
+		refetchInterval: ({state}) => (isPolling && state.data !== undefined ? POLLING_INTERVAL_MS : false),
+	});
 	const isVariableForbidden = variable.error instanceof ForbiddenError;
 	const currentVariable = isVariableForbidden ? undefined : variable.data;
 	const scopeKey = currentVariable?.scopeKey ?? null;

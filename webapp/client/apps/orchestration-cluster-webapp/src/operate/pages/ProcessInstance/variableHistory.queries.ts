@@ -71,7 +71,7 @@ function variableHistoryQuery({
 				: lastPage.page.endCursor;
 		},
 		retry: (failureCount, error) => !(error instanceof ForbiddenError) && failureCount < 3,
-		refetchInterval: isPolling ? POLLING_INTERVAL_MS : false,
+		refetchInterval: ({state}) => (isPolling && state.data !== undefined ? POLLING_INTERVAL_MS : false),
 	});
 }
 
