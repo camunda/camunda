@@ -101,7 +101,9 @@ public interface AgentRunExecutionPlanInterpreter extends ProcessExecutionPlanIn
    * selected, the report holds every process the user may see, agentic or not, and each one adds
    * clauses to the run query: OpenSearch rejects a query with more than 1,024 clauses by default
    * ({@code indices.query.bool.max_clause_count}), which a few hundred processes reach. The gate
-   * leaves the runs of the dropped processes out anyway.
+   * leaves the runs of the dropped processes out anyway: an agent id starts with the id of its
+   * process ({@code processId:elementId}), so no defined agent can match their runs. The report
+   * data of the evaluation result lists only the processes kept.
    */
   static void scopeToAgenticProcesses(
       final AgentDefinitionReader agentDefinitionReader,
