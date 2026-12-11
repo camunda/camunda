@@ -57,11 +57,29 @@ public sealed interface RaftEntry {
    * @param type the member's Raft role
    * @param updated timestamp in epoch milliseconds when the member was last updated
    * @param memberId the member identifier
+   * @param incarnation the life of the member that this entry refers to; 0 for entries written
+   *     before schema version 5, and for the members of the initial configuration
    */
-  record Member(MemberType type, long updated, String memberId) {
+  record Member(MemberType type, long updated, String memberId, long incarnation) {
 
     public Member {
       Objects.requireNonNull(type, "type");
+      Objects.requireNonNull(memberId, "memberId");
+    }
+
+    /** A member of incarnation 0. */
+    public Member(final MemberType type, final long updated, final String memberId) {
+      this(type, updated, memberId, 0L);
+    }
+  }
+
+  /**
+   * A member that a {@link Configuration} entry fences: the member with this incarnation is out of
+   * the partition for good.
+   */
+  record Fenced(String memberId, long incarnation) {
+
+    public Fenced {
       Objects.requireNonNull(memberId, "memberId");
     }
   }
@@ -86,12 +104,28 @@ public sealed interface RaftEntry {
   }
 
   /** A Raft cluster configuration entry (holds no application records). */
-  record Configuration(long term, long timestamp, List<Member> newMembers, List<Member> oldMembers)
+  record Configuration(
+      long term,
+      long timestamp,
+      List<Member> newMembers,
+      List<Member> oldMembers,
+      List<Fenced> fenced,
+      long membershipVersion)
       implements RaftEntry {
 
     public Configuration {
       newMembers = List.copyOf(newMembers);
       oldMembers = List.copyOf(oldMembers);
+      fenced = List.copyOf(fenced);
+    }
+
+    /** A configuration without fenced members and with membership version 0. */
+    public Configuration(
+        final long term,
+        final long timestamp,
+        final List<Member> newMembers,
+        final List<Member> oldMembers) {
+      this(term, timestamp, newMembers, oldMembers, List.of(), 0L);
     }
   }
 

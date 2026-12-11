@@ -272,6 +272,81 @@ final class LogFormatTest {
   }
 
   @Test
+  void shouldReadIncarnationsFencedMembersAndMembershipVersionOfConfigurationEntry() {
+    // given
+    final var buffer = new ExpandableArrayBuffer();
+    final var header = new io.atomix.raft.storage.serializer.MessageHeaderEncoder();
+    final var raftEncoder = new RaftLogEntryEncoder();
+    raftEncoder.wrapAndApplyHeader(buffer, 0, header).term(9L).type(EntryType.ConfigurationEntry);
+    final int cfgOffset = header.encodedLength() + raftEncoder.encodedLength();
+    final var cfgEncoder = new ConfigurationEntryEncoder();
+    cfgEncoder.wrapAndApplyHeader(buffer, cfgOffset, header).timestamp(77L).membershipVersion(42L);
+    cfgEncoder
+        .newMembersCount(2)
+        .next()
+        .type(MemberType.ACTIVE)
+        .updated(5L)
+        .incarnation(3L)
+        .putMemberId(new byte[] {'0'}, 0, 1)
+        .next()
+        .type(MemberType.PASSIVE)
+        .updated(6L)
+        .incarnation(Long.MAX_VALUE)
+        .putMemberId(new byte[] {'1'}, 0, 1);
+    cfgEncoder.oldMembersCount(0);
+    cfgEncoder
+        .fencedCount(2)
+        .next()
+        .incarnation(1L)
+        .putMemberId(new byte[] {'2'}, 0, 1)
+        .next()
+        .incarnation(2L)
+        .putMemberId(new byte[] {'3'}, 0, 1);
+    final var bytes =
+        new UnsafeBuffer(
+            buffer, 0, cfgOffset + header.encodedLength() + cfgEncoder.encodedLength());
+
+    // when, then
+    assertThat(RaftEntry.readFrom(bytes))
+        .isEqualTo(
+            new RaftEntry.Configuration(
+                9L,
+                77L,
+                List.of(
+                    new RaftEntry.Member(RaftEntry.MemberType.ACTIVE, 5L, "0", 3L),
+                    new RaftEntry.Member(RaftEntry.MemberType.PASSIVE, 6L, "1", Long.MAX_VALUE)),
+                List.of(),
+                List.of(new RaftEntry.Fenced("2", 1L), new RaftEntry.Fenced("3", 2L)),
+                42L));
+  }
+
+  @Test
+  void shouldRejectVersion5ConfigurationEntryWithBlocksShorterThanVersion5() {
+    // given: blocks of version 4 hold neither the membership version nor an incarnation, and a
+    // decoder of version 5 would read the bytes after them
+    final var shortEntryBlock = new ExpandableArrayBuffer();
+    int off = 0;
+    off += writeHeader(shortEntryBlock, off, 9, 1, 8, 5);
+    shortEntryBlock.putLong(off, 3L, LITTLE_ENDIAN);
+    shortEntryBlock.putByte(off + 8, (byte) EntryType.ConfigurationEntry.value());
+    off += 9;
+    off += writeHeader(shortEntryBlock, off, 8, 4, 8, 5);
+    off += 8;
+    off = writeRawMemberGroup(shortEntryBlock, off, 17, 0);
+    off = writeRawMemberGroup(shortEntryBlock, off, 17, 0);
+    off = writeEmptyFencedGroup(shortEntryBlock, off, 5);
+    final var entryBlock = new UnsafeBuffer(shortEntryBlock, 0, off);
+
+    // when, then
+    assertThatThrownBy(() -> RaftEntry.readFrom(entryBlock))
+        .isInstanceOf(MalformedLogEntryException.class)
+        .hasMessageContaining("configuration entry (version 5) block of at least 16 bytes");
+    assertThatThrownBy(() -> RaftEntry.readFrom(encodeRawConfigEntry(5, 9, 1, 17, 0)))
+        .isInstanceOf(MalformedLogEntryException.class)
+        .hasMessageContaining("newMembers entries of at least 17 bytes");
+  }
+
+  @Test
   void shouldPinConfigurationEntryMemberGroupsToSingleMemberIdVarData() throws Exception {
     // groupSizeEncoding carries only (blockLength, numInGroup), so existing repeating groups
     // cannot safely add nested groups or extra <data> fields without breaking older SBE decoders
@@ -423,13 +498,13 @@ final class LogFormatTest {
         .hasMessageContaining("member type");
 
     final var nullOld =
-        encodeRawConfigEntryWithTypes(4, MemberType.ACTIVE.value(), MemberType.NULL_VAL.value());
+        encodeRawConfigEntryWithTypes(5, MemberType.ACTIVE.value(), MemberType.NULL_VAL.value());
     assertThatThrownBy(() -> RaftEntry.readFrom(nullOld))
         .isInstanceOf(MalformedLogEntryException.class)
         .hasMessageContaining("member type");
 
     // Forward-compatible future member types decode as UNKNOWN, while truncated memberId fails
-    final var futureTypes = encodeRawConfigEntryWithTypes(5, 99, 98);
+    final var futureTypes = encodeRawConfigEntryWithTypes(6, 99, 98);
     assertThat(RaftEntry.readFrom(futureTypes))
         .isEqualTo(
             new RaftEntry.Configuration(
@@ -437,8 +512,9 @@ final class LogFormatTest {
                 7777L,
                 List.of(new RaftEntry.Member(RaftEntry.MemberType.UNKNOWN, 0L, "0")),
                 List.of(new RaftEntry.Member(RaftEntry.MemberType.UNKNOWN, 0L, "0"))));
+    // the fenced group (3 bytes) follows the old members, so cut it and one byte of the memberId
     assertThatThrownBy(
-            () -> RaftEntry.readFrom(new UnsafeBuffer(futureTypes, 0, futureTypes.capacity() - 1)))
+            () -> RaftEntry.readFrom(new UnsafeBuffer(futureTypes, 0, futureTypes.capacity() - 4)))
         .isInstanceOf(MalformedLogEntryException.class)
         .hasMessageContaining("memberId");
 
@@ -446,9 +522,9 @@ final class LogFormatTest {
     final var oversizedMemberId = new byte[futureTypes.capacity()];
     futureTypes.getBytes(0, oversizedMemberId);
     final var oversizedBuf = new UnsafeBuffer(oversizedMemberId);
-    // newMembers memberId length sits right after RaftLogEntry(17) + ConfigEntry(16) + header(3) +
-    // block(9) = byte 45
-    oversizedBuf.putInt(45, Integer.MAX_VALUE, LITTLE_ENDIAN);
+    // newMembers memberId length sits right after RaftLogEntry(17) + ConfigEntry(24) + header(3) +
+    // block(17) = byte 61
+    oversizedBuf.putInt(61, Integer.MAX_VALUE, LITTLE_ENDIAN);
     assertThatThrownBy(() -> RaftEntry.readFrom(oversizedBuf))
         .isInstanceOf(MalformedLogEntryException.class)
         .hasMessageContaining("memberId");
@@ -462,21 +538,35 @@ final class LogFormatTest {
     buf.putLong(off, 3L, LITTLE_ENDIAN);
     buf.putByte(off + 8, (byte) EntryType.ConfigurationEntry.value());
     off += 9;
-    off += writeHeader(buf, off, 8, 4, 8, version);
+    final int entryBlock = version >= 5 ? 16 : 8;
+    off += writeHeader(buf, off, entryBlock, 4, 8, version);
     buf.putLong(off, 7777L, LITTLE_ENDIAN);
-    off += 8;
-    off = writeSingleRawMemberGroup(buf, off, newType);
-    off = writeSingleRawMemberGroup(buf, off, oldType);
+    off += entryBlock;
+    off = writeSingleRawMemberGroup(buf, off, newType, version);
+    off = writeSingleRawMemberGroup(buf, off, oldType, version);
+    off = writeEmptyFencedGroup(buf, off, version);
     return new UnsafeBuffer(buf, 0, off);
   }
 
+  /** Version 5 added the fenced group, after the old members. */
+  private static int writeEmptyFencedGroup(
+      final MutableDirectBuffer buf, final int off, final int version) {
+    if (version < 5) {
+      return off;
+    }
+    buf.putShort(off, (short) 8, LITTLE_ENDIAN);
+    buf.putByte(off + 2, (byte) 0);
+    return off + 3;
+  }
+
   private static int writeSingleRawMemberGroup(
-      final MutableDirectBuffer buf, int off, final int memberType) {
-    buf.putShort(off, (short) 9, LITTLE_ENDIAN);
+      final MutableDirectBuffer buf, int off, final int memberType, final int version) {
+    final int memberBlock = version >= 5 ? 17 : 9;
+    buf.putShort(off, (short) memberBlock, LITTLE_ENDIAN);
     buf.putByte(off + 2, (byte) 1);
     off += 3;
     buf.putByte(off, (byte) memberType);
-    off += 9;
+    off += memberBlock;
     buf.putInt(off, 1, LITTLE_ENDIAN);
     off += 4;
     buf.putByte(off, (byte) '0');
@@ -496,11 +586,13 @@ final class LogFormatTest {
     buf.putLong(off, 3L, LITTLE_ENDIAN);
     buf.putByte(off + 8, (byte) EntryType.ConfigurationEntry.value());
     off += 9;
-    off += writeHeader(buf, off, 8, 4, 8, version);
+    final int entryBlock = version >= 5 ? 16 : 8;
+    off += writeHeader(buf, off, entryBlock, 4, 8, version);
     buf.putLong(off, 7777L, LITTLE_ENDIAN);
-    off += 8;
+    off += entryBlock;
     off = writeRawMemberGroup(buf, off, newBlockLength, newCount);
     off = writeRawMemberGroup(buf, off, oldBlockLength, oldCount);
+    off = writeEmptyFencedGroup(buf, off, version);
     return new UnsafeBuffer(buf, 0, off);
   }
 
@@ -887,7 +979,7 @@ final class LogFormatTest {
     // when, then
     assertThatThrownBy(() -> RaftEntry.readFrom(raftBytes))
         .isInstanceOf(MalformedLogEntryException.class)
-        .hasMessageContaining("application entry (version 4) to end at byte");
+        .hasMessageContaining("application entry (version 5) to end at byte");
   }
 
   @Test
@@ -909,24 +1001,24 @@ final class LogFormatTest {
         .hasMessageContaining("journal record (version 2) to end at byte");
     assertThatThrownBy(() -> RaftEntry.readFrom(applicationEntry))
         .isInstanceOf(MalformedLogEntryException.class)
-        .hasMessageContaining("application entry (version 4) to end at byte");
+        .hasMessageContaining("application entry (version 5) to end at byte");
     assertThatThrownBy(() -> RaftEntry.readFrom(configurationEntry))
         .isInstanceOf(MalformedLogEntryException.class)
-        .hasMessageContaining("configuration entry (version 4) to end at byte");
+        .hasMessageContaining("configuration entry (version 5) to end at byte");
     assertThatThrownBy(() -> RaftEntry.readFrom(configurationEntryV1))
         .isInstanceOf(MalformedLogEntryException.class)
         .hasMessageContaining("configuration entry (version 1) to end at byte");
     assertThatThrownBy(() -> RaftEntry.readFrom(initialEntry))
         .isInstanceOf(MalformedLogEntryException.class)
-        .hasMessageContaining("initial entry (version 4) to end at byte");
+        .hasMessageContaining("initial entry (version 5) to end at byte");
   }
 
   @Test
   void shouldAcceptTrailingBytesForNewerSchemaVersions() {
     // given: configuration and initial entries written by a newer schema version
-    final var configurationEntry = withTrailingByte(encodeRawConfigEntry(5, 9, 1, 9, 0));
+    final var configurationEntry = withTrailingByte(encodeRawConfigEntry(6, 17, 1, 17, 0));
     final var initialEntry = encodeInitialEntry(2L);
-    initialEntry.putShort(6, (short) 5, LITTLE_ENDIAN);
+    initialEntry.putShort(6, (short) 6, LITTLE_ENDIAN);
 
     // when, then
     assertThat(RaftEntry.readFrom(configurationEntry))
@@ -942,17 +1034,17 @@ final class LogFormatTest {
 
   @Test
   void shouldRejectUnknownMemberTypesForKnownSchemaVersions() {
-    // given: member type 99 is not defined by the current configuration entry schema (version 4)
-    final var unknownNew = encodeRawConfigEntryWithTypes(4, 99, MemberType.ACTIVE.value());
-    final var unknownOld = encodeRawConfigEntryWithTypes(4, MemberType.ACTIVE.value(), 98);
+    // given: member type 99 is not defined by the current configuration entry schema (version 5)
+    final var unknownNew = encodeRawConfigEntryWithTypes(5, 99, MemberType.ACTIVE.value());
+    final var unknownOld = encodeRawConfigEntryWithTypes(5, MemberType.ACTIVE.value(), 98);
 
     // when, then
     assertThatThrownBy(() -> RaftEntry.readFrom(unknownNew))
         .isInstanceOf(MalformedLogEntryException.class)
-        .hasMessage("Expected a valid configuration member type for version 4, but got 99");
+        .hasMessage("Expected a valid configuration member type for version 5, but got 99");
     assertThatThrownBy(() -> RaftEntry.readFrom(unknownOld))
         .isInstanceOf(MalformedLogEntryException.class)
-        .hasMessage("Expected a valid configuration member type for version 4, but got 98");
+        .hasMessage("Expected a valid configuration member type for version 5, but got 98");
   }
 
   @Provide
@@ -1081,6 +1173,7 @@ final class LogFormatTest {
       final var bytes = member.getBytes(StandardCharsets.UTF_8);
       oldEnc.next().type(MemberType.ACTIVE).updated(timestamp).putMemberId(bytes, 0, bytes.length);
     }
+    cfgEncoder.fencedCount(0);
     return new UnsafeBuffer(
         buffer, 0, cfgOffset + header.encodedLength() + cfgEncoder.encodedLength());
   }

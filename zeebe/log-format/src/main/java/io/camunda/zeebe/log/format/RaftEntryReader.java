@@ -9,6 +9,7 @@ package io.camunda.zeebe.log.format;
 
 import io.atomix.raft.storage.serializer.ApplicationEntryDecoder;
 import io.atomix.raft.storage.serializer.ConfigurationEntryDecoder;
+import io.atomix.raft.storage.serializer.ConfigurationEntryDecoder.FencedDecoder;
 import io.atomix.raft.storage.serializer.ConfigurationEntryDecoder.NewMembersDecoder;
 import io.atomix.raft.storage.serializer.ConfigurationEntryDecoder.OldMembersDecoder;
 import io.atomix.raft.storage.serializer.EntryType;
@@ -45,6 +46,16 @@ public final class RaftEntryReader {
   // newMembers and oldMembers share the same v0 member layout: type followed by updated
   private static final int MEMBER_V0_BLOCK_LENGTH =
       NewMembersDecoder.updatedEncodingOffset() + NewMembersDecoder.updatedEncodingLength();
+
+  // from version 5, a block that is shorter than this does not hold the incarnation or the
+  // membership version, and a decoder would read the bytes after the block
+  private static final int CONFIGURATION_ENTRY_V5_BLOCK_LENGTH =
+      ConfigurationEntryDecoder.membershipVersionEncodingOffset()
+          + ConfigurationEntryDecoder.membershipVersionEncodingLength();
+  private static final int MEMBER_V5_BLOCK_LENGTH =
+      NewMembersDecoder.incarnationEncodingOffset() + NewMembersDecoder.incarnationEncodingLength();
+  private static final int FENCED_V5_BLOCK_LENGTH =
+      FencedDecoder.incarnationEncodingOffset() + FencedDecoder.incarnationEncodingLength();
 
   private final MessageHeaderDecoder header = new MessageHeaderDecoder();
   private final RaftLogEntryDecoder raftLogEntry = new RaftLogEntryDecoder();
@@ -178,6 +189,12 @@ public final class RaftEntryReader {
             CONFIGURATION_ENTRY_V0_BLOCK_LENGTH,
             "configuration entry");
     final int actingVersion = configEntry.actingVersion();
+    if (actingVersion >= ConfigurationEntryDecoder.membershipVersionSinceVersion()
+        && header.blockLength() < CONFIGURATION_ENTRY_V5_BLOCK_LENGTH) {
+      throw new MalformedLogEntryException(
+          "Expected a configuration entry (version %d) block of at least %d bytes, but got %d bytes"
+              .formatted(actingVersion, CONFIGURATION_ENTRY_V5_BLOCK_LENGTH, header.blockLength()));
+    }
     final long timestamp = configEntry.timestamp();
 
     SbeUtil.requireBounds(
@@ -193,15 +210,17 @@ public final class RaftEntryReader {
           configEntry.limit() - member.actingBlockLength(),
           member.actingBlockLength(),
           "configuration entry's newMembers entry");
-      requireMemberBlock(member.actingBlockLength(), "newMembers");
+      requireMemberBlock(member.actingBlockLength(), "newMembers", actingVersion);
       final var type = decodeMemberType(member.type(), member.typeRaw(), actingVersion);
       final long updated = member.updated();
+      final long incarnation =
+          unsetAsZero(member.incarnation(), NewMembersDecoder.incarnationNullValue());
       SbeUtil.requireVarData(
           buffer,
           configEntry.limit(),
           NewMembersDecoder.memberIdHeaderLength(),
           "configuration entry's newMembers memberId");
-      newMembers.add(new RaftEntry.Member(type, updated, member.memberId()));
+      newMembers.add(new RaftEntry.Member(type, updated, member.memberId(), incarnation));
     }
 
     final List<RaftEntry.Member> oldMembers;
@@ -219,34 +238,88 @@ public final class RaftEntryReader {
             configEntry.limit() - member.actingBlockLength(),
             member.actingBlockLength(),
             "configuration entry's oldMembers entry");
-        requireMemberBlock(member.actingBlockLength(), "oldMembers");
+        requireMemberBlock(member.actingBlockLength(), "oldMembers", actingVersion);
         final var type = decodeMemberType(member.type(), member.typeRaw(), actingVersion);
         final long updated = member.updated();
+        final long incarnation =
+            unsetAsZero(member.incarnation(), OldMembersDecoder.incarnationNullValue());
         SbeUtil.requireVarData(
             buffer,
             configEntry.limit(),
             OldMembersDecoder.memberIdHeaderLength(),
             "configuration entry's oldMembers memberId");
-        list.add(new RaftEntry.Member(type, updated, member.memberId()));
+        list.add(new RaftEntry.Member(type, updated, member.memberId(), incarnation));
       }
       oldMembers = list;
     } else {
       oldMembers = List.of();
     }
+
+    final List<RaftEntry.Fenced> fenced;
+    if (actingVersion >= ConfigurationEntryDecoder.fencedDecoderSinceVersion()) {
+      SbeUtil.requireBounds(
+          buffer,
+          configEntry.limit(),
+          FencedDecoder.sbeHeaderSize(),
+          "configuration entry's fenced header");
+      final var fencedDecoder = configEntry.fenced();
+      final var list = new ArrayList<RaftEntry.Fenced>(fencedDecoder.count());
+      for (final var entry : fencedDecoder) {
+        SbeUtil.requireBounds(
+            buffer,
+            configEntry.limit() - entry.actingBlockLength(),
+            entry.actingBlockLength(),
+            "configuration entry's fenced entry");
+        requireFencedBlock(entry.actingBlockLength());
+        final long incarnation = entry.incarnation();
+        SbeUtil.requireVarData(
+            buffer,
+            configEntry.limit(),
+            FencedDecoder.memberIdHeaderLength(),
+            "configuration entry's fenced memberId");
+        list.add(new RaftEntry.Fenced(entry.memberId(), incarnation));
+      }
+      fenced = list;
+    } else {
+      fenced = List.of();
+    }
+    final long membershipVersion =
+        unsetAsZero(
+            configEntry.membershipVersion(),
+            ConfigurationEntryDecoder.membershipVersionNullValue());
     SbeUtil.requireDecodedEnd(
         buffer,
         configEntry.limit(),
         actingVersion,
         ConfigurationEntryDecoder.SCHEMA_VERSION,
         "configuration entry");
-    return new RaftEntry.Configuration(term, timestamp, newMembers, oldMembers);
+    return new RaftEntry.Configuration(
+        term, timestamp, newMembers, oldMembers, fenced, membershipVersion);
   }
 
-  private static void requireMemberBlock(final int blockLength, final String group) {
-    if (blockLength < MEMBER_V0_BLOCK_LENGTH) {
+  /** A field that a version of the schema before its {@code sinceVersion} did not write is 0. */
+  private static long unsetAsZero(final long value, final long nullValue) {
+    return value == nullValue ? 0L : value;
+  }
+
+  private static void requireFencedBlock(final int blockLength) {
+    if (blockLength < FENCED_V5_BLOCK_LENGTH) {
+      throw new MalformedLogEntryException(
+          "Expected configuration entry's fenced entries of at least %d bytes, but got %d bytes"
+              .formatted(FENCED_V5_BLOCK_LENGTH, blockLength));
+    }
+  }
+
+  private static void requireMemberBlock(
+      final int blockLength, final String group, final int actingVersion) {
+    final int minimum =
+        actingVersion >= ConfigurationEntryDecoder.membershipVersionSinceVersion()
+            ? MEMBER_V5_BLOCK_LENGTH
+            : MEMBER_V0_BLOCK_LENGTH;
+    if (blockLength < minimum) {
       throw new MalformedLogEntryException(
           "Expected configuration entry's %s entries of at least %d bytes, but got %d bytes"
-              .formatted(group, MEMBER_V0_BLOCK_LENGTH, blockLength));
+              .formatted(group, minimum, blockLength));
     }
   }
 
