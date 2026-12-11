@@ -70,10 +70,10 @@ ADR for that domain is written.
   becomes a typed POJO so it binds from environment variables
   (camunda/camunda#56246, camunda/camunda#56245, camunda/camunda#56117).
 - `storage/003-storage-ordinal-lifecycle-tracking.md` — (Proposed) one document
-  per storage ordinal in a per-tenant Prio1 index, created by the engine's "new
-  ordinal" record, with a timestamp for every transition, written only by
-  partition 1's exporter with forward-only optimistic-concurrency transitions (a
-  failed deletion returns to be retried with backoff); the engine's "ordinal
+  per storage ordinal in a per-tenant Prio1 index, created by the engine's
+  "active ordinal" record, with a timestamp for every transition, written only
+  by partition 1's exporter with forward-only optimistic-concurrency transitions
+  (a failed deletion returns to be retried with backoff); the engine's "ordinal
   retention elapsed" record makes an ordinal eligible, and a background job
   deletes an ordinal's indices only once no ordinal-controlled root entity is
   unfinished, sweeping template-recreated indices (camunda/camunda#56060).
