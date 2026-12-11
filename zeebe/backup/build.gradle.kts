@@ -18,6 +18,7 @@ dependencies {
   implementation(project(":zeebe-protocol-impl"))
   api(project(":zeebe-protocol"))
   implementation(project(":zeebe-snapshots"))
+  implementation(project(":zeebe-backup-segment"))
   implementation(project(":zeebe-journal"))
   implementation(project(":zeebe-util"))
   implementation(project(":zeebe-micrometer"))
