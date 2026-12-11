@@ -31,6 +31,8 @@ import io.atomix.raft.RaftRoleChangeListener;
 import io.atomix.raft.RaftServer;
 import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.SnapshotReplicationListener;
+import io.atomix.raft.cluster.MemberReplicationState;
+import io.atomix.raft.cluster.RaftConfigurationView;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.metrics.RaftRequestMetrics;
@@ -61,6 +63,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -275,6 +278,26 @@ public class RaftPartitionServer implements HealthMonitorable {
 
   public void addFencedListener(final Runnable listener) {
     server.addFencedListener(listener);
+  }
+
+  /** See {@link RaftServer#addConfigurationListener(Consumer)}. */
+  public void addConfigurationListener(final Consumer<RaftConfigurationView> listener) {
+    server.addConfigurationListener(listener);
+  }
+
+  /** See {@link RaftServer#removeConfigurationListener(Consumer)}. */
+  public void removeConfigurationListener(final Consumer<RaftConfigurationView> listener) {
+    server.removeConfigurationListener(listener);
+  }
+
+  /** See {@link RaftServer#configuration()}. */
+  public CompletableFuture<RaftConfigurationView> configuration() {
+    return server.configuration();
+  }
+
+  /** See {@link RaftServer#replicationState()}. */
+  public CompletableFuture<List<MemberReplicationState>> replicationState() {
+    return server.replicationState();
   }
 
   @Override

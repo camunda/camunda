@@ -21,7 +21,9 @@ import static com.google.common.base.Preconditions.checkNotNull;
 
 import com.google.common.collect.Comparators;
 import io.atomix.cluster.MemberId;
+import io.atomix.raft.cluster.MemberReplicationState;
 import io.atomix.raft.cluster.RaftCluster;
+import io.atomix.raft.cluster.RaftConfigurationView;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.impl.RaftContext;
@@ -37,12 +39,14 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -68,6 +72,11 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   private boolean localIncarnationFixed;
   // True from the start without a configuration until a configuration has the member.
   private boolean awaitingConfiguration;
+  private final List<Consumer<RaftConfigurationView>> configurationListeners =
+      new CopyOnWriteArrayList<>();
+  // The configuration that the listeners were told of last, to tell them once for each state
+  private long publishedIndex = -1;
+  private boolean publishedCommitted;
 
   public RaftClusterContext(final MemberId localMemberId, final RaftContext raft) {
     final Instant time = Instant.now();
@@ -322,6 +331,75 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
     return CompletableFuture.failedFuture(
         new IllegalArgumentException(
             "Cannot bootstrap with members %s: %s".formatted(members, reason)));
+  }
+
+  /**
+   * Adds a listener that is called, on the Raft thread, with the configuration of this member each
+   * time it changes: when a configuration is appended or received, when it is reverted, and when it
+   * commits. Each (index, committed) state is told once, in this order.
+   */
+  public void addConfigurationListener(final Consumer<RaftConfigurationView> listener) {
+    configurationListeners.add(listener);
+  }
+
+  /** Removes a configuration listener. */
+  public void removeConfigurationListener(final Consumer<RaftConfigurationView> listener) {
+    configurationListeners.remove(listener);
+  }
+
+  /**
+   * Returns the current configuration of this member, or null if it has none yet. Must be called on
+   * the Raft thread.
+   */
+  public RaftConfigurationView configurationView() {
+    final var current = configuration;
+    if (current == null) {
+      return null;
+    }
+    return new RaftConfigurationView(
+        current.index(),
+        current.term(),
+        isConfigurationCommitted(),
+        current.force(),
+        current.newMembers(),
+        current.oldMembers(),
+        current.fenced(),
+        current.membershipVersion());
+  }
+
+  /**
+   * Returns what this member knows of the replication to each remote member of the configuration.
+   * It is meaningful on the leader, which is the only one that replicates. Must be called on the
+   * Raft thread.
+   */
+  public List<MemberReplicationState> replicationState() {
+    return remoteMemberContexts.values().stream()
+        .map(
+            context ->
+                new MemberReplicationState(
+                    context.getMember().memberId(),
+                    context.getMember().incarnation(),
+                    context.getMatchIndex(),
+                    context.getResponseTime()))
+        .sorted(Comparator.comparing(state -> state.memberId().id()))
+        .toList();
+  }
+
+  private void publishConfiguration() {
+    final var view = configurationView();
+    if (view == null
+        || (view.index() == publishedIndex && view.committed() == publishedCommitted)) {
+      return;
+    }
+    publishedIndex = view.index();
+    publishedCommitted = view.committed();
+    for (final var listener : configurationListeners) {
+      try {
+        listener.accept(view);
+      } catch (final Exception e) {
+        LOGGER.error("A configuration listener failed", e);
+      }
+    }
   }
 
   /** Returns the context for a given member. */
@@ -734,6 +812,7 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
     configuration.newMembers().forEach(this::followIncarnation);
     followLocalIncarnation(configuration);
     this.configuration = configuration;
+    publishConfiguration();
   }
 
   private void followIncarnation(final RaftMember member) {
@@ -822,6 +901,7 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
 
     // A committed entry that fences this incarnation ends it, whatever the type in the entry says.
     checkFencedByCommittedConfiguration();
+    publishConfiguration();
   }
 
   private void pruneMembersNotInConfiguration() {

@@ -24,7 +24,9 @@ import io.atomix.raft.RaftRoleChangeListener;
 import io.atomix.raft.RaftServer;
 import io.atomix.raft.RaftThreadContextFactory;
 import io.atomix.raft.cluster.FencedMember;
+import io.atomix.raft.cluster.MemberReplicationState;
 import io.atomix.raft.cluster.RaftCluster;
+import io.atomix.raft.cluster.RaftConfigurationView;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.impl.RaftContext.State;
@@ -32,6 +34,7 @@ import io.atomix.raft.storage.RaftStorage;
 import io.camunda.zeebe.util.health.FailureListener;
 import java.nio.file.Path;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
@@ -94,6 +97,49 @@ public class DefaultRaftServer implements RaftServer {
   @Override
   public void addFencedListener(final Runnable listener) {
     context.addFencedListener(listener);
+  }
+
+  @Override
+  public void addConfigurationListener(final Consumer<RaftConfigurationView> listener) {
+    context.getCluster().addConfigurationListener(listener);
+  }
+
+  @Override
+  public void removeConfigurationListener(final Consumer<RaftConfigurationView> listener) {
+    context.getCluster().removeConfigurationListener(listener);
+  }
+
+  @Override
+  public CompletableFuture<RaftConfigurationView> configuration() {
+    final var future = new CompletableFuture<RaftConfigurationView>();
+    context
+        .getThreadContext()
+        .execute(
+            () -> {
+              try {
+                future.complete(context.getCluster().configurationView());
+              } catch (final Exception e) {
+                future.completeExceptionally(e);
+              }
+            });
+    return future;
+  }
+
+  @Override
+  public CompletableFuture<List<MemberReplicationState>> replicationState() {
+    final var future = new CompletableFuture<List<MemberReplicationState>>();
+    context
+        .getThreadContext()
+        .execute(
+            () -> {
+              try {
+                future.complete(
+                    context.isLeader() ? context.getCluster().replicationState() : List.of());
+              } catch (final Exception e) {
+                future.completeExceptionally(e);
+              }
+            });
+    return future;
   }
 
   @Override
