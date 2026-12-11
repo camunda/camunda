@@ -171,6 +171,33 @@ public class MockDmnDecisionTest {
   }
 
   @Test
+  void shouldDeployNonAsciiDecisionOutputAsUtf8() {
+    // given
+    final String decisionId = "mock-dmn-decision-non-ascii";
+    when(camundaClient.getConfiguration().getJsonMapper().toJson("Müller"))
+        .thenReturn("\"Müller\"");
+
+    // when
+    processTestContext.mockDmnDecision(decisionId, "Müller");
+
+    // then
+    // The XML declares UTF-8, so the parser decodes the deployed bytes as UTF-8. If they were
+    // encoded with another charset, the output would be garbled. This can only happen if the JVM's
+    // default charset isn't UTF-8 (JDK 17 and older, or -Dfile.encoding=COMPAT).
+    verify(camundaClient.newDeployResourceCommand())
+        .addResourceStream(dmnStreamCaptor.capture(), eq(decisionId + ".dmn"));
+
+    final DmnModelInstance deployedModel = Dmn.readModelFromStream(dmnStreamCaptor.getValue());
+
+    assertThat(deployedModel.getModelElementsByType(LiteralExpression.class))
+        .hasSize(1)
+        .first()
+        .satisfies(
+            expression ->
+                assertThat(expression.getText().getTextContent()).isEqualTo("\"Müller\""));
+  }
+
+  @Test
   void shouldRejectMockDmnDecisionWithoutDecisionId() {
     // when/then
     assertThatThrownBy(() -> processTestContext.mockDmnDecision().thenReturn("approved"))
