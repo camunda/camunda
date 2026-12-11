@@ -164,6 +164,8 @@ public final class PhysicalTenantResolver implements PhysicalTenantIds {
       ConfigurationSecretReferenceValidation.validate(
           PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, camunda, defaultTenant);
     }
+    LiteralCredentialValidation.validate(
+        environment, resolvedPhysicalTenants, camunda.getSecrets().isRejectLiteralCredentials());
     SECRET_STORE_VALIDATIONS.forEach(v -> v.validate(resolvedPhysicalTenants));
     referenceResolution.resolve(Collections.unmodifiableMap(resolvedPhysicalTenants), camunda);
 
