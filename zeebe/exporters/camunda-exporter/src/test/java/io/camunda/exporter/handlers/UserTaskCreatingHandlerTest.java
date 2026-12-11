@@ -242,6 +242,7 @@ public class UserTaskCreatingHandlerTest {
             .withElementId(elementId)
             .withRootProcessInstanceKey(rootProcessInstanceKey)
             .withBusinessId("order-4711")
+            .withDisplayName("Review order 4711")
             .build();
 
     final Record<UserTaskRecordValue> taskCreatingRecord =
@@ -305,6 +306,7 @@ public class UserTaskCreatingHandlerTest {
     assertThat(taskEntity.getImplementation()).isEqualTo(TaskImplementation.ZEEBE_USER_TASK);
     assertThat(taskEntity.getRootProcessInstanceKey()).isEqualTo(rootProcessInstanceKey);
     assertThat(taskEntity.getBusinessId()).isEqualTo("order-4711");
+    assertThat(taskEntity.getDisplayName()).isEqualTo("Review order 4711");
   }
 
   @Test
@@ -343,5 +345,24 @@ public class UserTaskCreatingHandlerTest {
 
     // then
     assertThat(taskEntity.getBusinessId()).isNull();
+  }
+
+  @Test
+  public void shouldNotSetDisplayNameWhenEmpty() {
+    // given
+    final UserTaskRecordValue taskRecordValue =
+        ImmutableUserTaskRecordValue.builder().withDisplayName("").build();
+
+    final Record<UserTaskRecordValue> taskRecord =
+        factory.generateRecord(
+            ValueType.USER_TASK,
+            r -> r.withIntent(UserTaskIntent.CREATING).withValue(taskRecordValue));
+
+    // when
+    final TaskEntity taskEntity = underTest.createNewEntity("id");
+    underTest.updateEntity(taskRecord, taskEntity);
+
+    // then
+    assertThat(taskEntity.getDisplayName()).isNull();
   }
 }

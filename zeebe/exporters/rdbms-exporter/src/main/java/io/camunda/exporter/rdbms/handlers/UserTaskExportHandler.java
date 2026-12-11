@@ -159,6 +159,7 @@ public class UserTaskExportHandler implements RdbmsExportHandler<UserTaskRecordV
         .processInstanceKey(value.getProcessInstanceKey())
         .rootProcessInstanceKey(value.getRootProcessInstanceKey())
         .businessId(StringUtils.defaultIfEmpty(value.getBusinessId(), null))
+        .displayName(StringUtils.defaultIfEmpty(value.getDisplayName(), null))
         .elementInstanceKey(value.getElementInstanceKey())
         .tenantId(value.getTenantId())
         .dueDate(DateUtil.toOffsetDateTime(value.getDueDate()))

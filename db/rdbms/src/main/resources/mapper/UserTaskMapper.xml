@@ -18,7 +18,7 @@
                            BUSINESS_ID,
                            ELEMENT_INSTANCE_KEY, TENANT_ID, DUE_DATE, FOLLOW_UP_DATE,
                            EXTERNAL_FORM_REFERENCE, PROCESS_DEFINITION_VERSION, CUSTOM_HEADERS,
-                                    PRIORITY, IS_SUSPENDED, PARTITION_ID)
+                                    PRIORITY, IS_SUSPENDED, DISPLAY_NAME, PARTITION_ID)
     VALUES (#{userTaskKey}, #{elementId}, #{name}, #{processDefinitionId}, #{creationDate, jdbcType=TIMESTAMP},
             #{completionDate, jdbcType=TIMESTAMP},
             #{assignee}, #{state}, #{formKey},
@@ -26,7 +26,7 @@
             #{businessId}, #{elementInstanceKey}, #{tenantId},
             #{dueDate, jdbcType=TIMESTAMP}, #{followUpDate, jdbcType=TIMESTAMP},
             #{externalFormReference}, #{processDefinitionVersion}, #{serializedCustomHeaders},
-            #{priority}, #{isSuspended}, #{partitionId})
+            #{priority}, #{isSuspended}, #{displayName}, #{partitionId})
   </insert>
 
   <insert id="insertCandidateUsers" parameterType="io.camunda.db.rdbms.write.domain.UserTaskDbModel">
@@ -101,6 +101,7 @@
       <arg column="CUSTOM_HEADERS" javaType="java.lang.String" name="serializedCustomHeaders"/>
       <arg column="PRIORITY" javaType="java.lang.Integer" name="priority"/>
       <arg column="IS_SUSPENDED" javaType="java.lang.Boolean" name="isSuspended"/>
+      <arg column="DISPLAY_NAME" javaType="java.lang.String" name="displayName"/>
     </constructor>
     <collection property="candidateGroups" ofType="java.lang.String" javaType="java.util.List">
       <id column="CANDIDATE_GROUP"/>
@@ -147,7 +148,8 @@
     ut.PROCESS_DEFINITION_VERSION,
     ut.CUSTOM_HEADERS,
     ut.PRIORITY,
-    ut.IS_SUSPENDED
+    ut.IS_SUSPENDED,
+    ut.DISPLAY_NAME
     FROM ${prefix}USER_TASK ut
     <include refid="io.camunda.db.rdbms.sql.UserTaskMapper.searchAndAuthFilter"/>
     ) filtered
@@ -262,6 +264,12 @@
       <if test="filter.nameOperations != null and !filter.nameOperations.isEmpty()">
         <foreach collection="filter.nameOperations" item="operation">
           AND ut.NAME
+          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+        </foreach>
+      </if>
+      <if test="filter.displayNameOperations != null and !filter.displayNameOperations.isEmpty()">
+        <foreach collection="filter.displayNameOperations" item="operation">
+          AND ut.DISPLAY_NAME
           <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
         </foreach>
       </if>

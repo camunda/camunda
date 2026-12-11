@@ -50,6 +50,7 @@ public class UserTaskEntityMapperTest {
             .customHeaders(Map.of("key", "value"))
             .priority(8)
             .isSuspended(true)
+            .displayName("Review order 42")
             .build();
 
     // When
@@ -69,6 +70,7 @@ public class UserTaskEntityMapperTest {
             "tags")
         .isEqualTo(dbModel);
 
+    assertThat(entity.displayName()).isEqualTo("Review order 42");
     assertThat(entity.customHeaders()).isEqualTo(Map.of("key", "value"));
     assertThat(entity.creationDate())
         .isCloseTo(dbModel.creationDate(), new TemporalUnitWithinOffset(1, ChronoUnit.MILLIS));
