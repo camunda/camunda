@@ -21,7 +21,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Iterator;
@@ -32,6 +31,7 @@ import java.util.SortedMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentSkipListMap;
+import java.util.concurrent.Executor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -55,6 +55,7 @@ final class SegmentsManager implements AutoCloseable {
   private final SegmentLoader segmentLoader;
   private final String name;
   private final JournalMetaStore metaStore;
+  private final Executor preparationExecutor;
 
   private volatile Segment currentSegment;
 
@@ -65,7 +66,8 @@ final class SegmentsManager implements AutoCloseable {
       final String name,
       final SegmentLoader segmentLoader,
       final JournalMetrics journalMetrics,
-      final JournalMetaStore metaStore) {
+      final JournalMetaStore metaStore,
+      final Executor preparationExecutor) {
     this.name = checkNotNull(name, "name cannot be null");
     this.journalIndex = journalIndex;
     this.maxSegmentSize = maxSegmentSize;
@@ -73,6 +75,7 @@ final class SegmentsManager implements AutoCloseable {
     this.segmentLoader = segmentLoader;
     this.journalMetrics = journalMetrics;
     this.metaStore = metaStore;
+    this.preparationExecutor = preparationExecutor;
   }
 
   @Override
@@ -123,29 +126,37 @@ final class SegmentsManager implements AutoCloseable {
     final Segment lastSegment = getLastSegment();
     final var lastWrittenAsqn = lastSegment != null ? lastSegment.lastAsqn() : INITIAL_ASQN;
     final var nextSegmentIndex = currentSegment.lastIndex() + 1;
-    final SegmentDescriptor descriptor =
-        SegmentDescriptor.builder()
-            .withId(lastSegment != null ? lastSegment.descriptor().id() + 1 : 1)
-            .withIndex(nextSegmentIndex)
-            .withMaxSegmentSize(maxSegmentSize)
-            .build();
-    if (nextSegment != null) {
-      try {
-        currentSegment =
-            nextSegment.join().initializeForUse(nextSegmentIndex, lastWrittenAsqn, journalMetrics);
-      } catch (final CompletionException e) {
-        LOG.error("Failed to acquire next segment, retrying synchronously now.", e);
-        nextSegment = null;
-        currentSegment = createSegment(descriptor, lastWrittenAsqn);
-      }
-    } else {
-      currentSegment = createSegment(descriptor, lastWrittenAsqn);
-    }
+    currentSegment = takeNextSegment(nextSegmentIndex, lastWrittenAsqn);
     prepareNextSegment();
 
-    segments.put(descriptor.index(), currentSegment);
+    segments.put(nextSegmentIndex, currentSegment);
     journalMetrics.incSegmentCount();
     return currentSegment;
+  }
+
+  /**
+   * Takes the pre-created segment and lets it start at the given index. Creates a new segment
+   * instead if none was pre-created, or if pre-creating it failed.
+   */
+  private Segment takeNextSegment(final long index, final long lastWrittenAsqn) {
+    final var preparedSegment = nextSegment;
+    nextSegment = null;
+    if (preparedSegment != null) {
+      try {
+        return preparedSegment.join().initializeForUse(index, lastWrittenAsqn, journalMetrics);
+      } catch (final CompletionException e) {
+        LOG.error("Failed to acquire next segment, retrying synchronously now.", e);
+      }
+    }
+
+    final var lastSegment = getLastSegment();
+    final var descriptor =
+        SegmentDescriptor.builder()
+            .withId(lastSegment != null ? lastSegment.descriptor().id() + 1 : FIRST_SEGMENT_ID)
+            .withIndex(index)
+            .withMaxSegmentSize(maxSegmentSize)
+            .build();
+    return createSegment(descriptor, lastWrittenAsqn);
   }
 
   Segment getNextSegment(final long index) {
@@ -212,19 +223,54 @@ final class SegmentsManager implements AutoCloseable {
   /**
    * Resets and returns the first segment in the journal.
    *
+   * <p>The new first segment exists before any old segment is deleted. If creating it fails, e.g.
+   * because the disk is full, the journal stays as it was. If deleting an old segment fails, the
+   * older segments are kept, as a crash at that point would keep them, and the last of them is the
+   * current segment again.
+   *
+   * <p>The caller must reset the last flushed index first, so that a restart after a crash in the
+   * middle of the reset discards the new segment if it does not continue the old segments left.
+   *
    * @param index the starting index of the journal
    * @return the first segment
    */
   Segment resetSegments(final long index) {
-    // reset the last flushed index before deleting data to avoid data corruption on start up in
-    // case of node crash
-    // setting the last flushed index to a semantic-null value will let us know on start up that
-    // there is "nothing" written, even if we cannot read the descriptor (e.g. if we crash after
-    // creating the segment but before writing its descriptor)
-    metaStore.resetLastFlushedIndex();
+    // the pre-created segment already holds the space the new segment needs; either way, the new
+    // segment's ID is higher than the old ones, so that a restart reads it after them
+    final var firstSegment = takeNextSegment(index, INITIAL_ASQN);
+    try {
+      // once the old segments are gone, the reset must survive a power loss
+      firstSegment.flushDescriptor();
+      deleteAllSegments();
+    } catch (final RuntimeException e) {
+      if (segments.isEmpty()) {
+        // every old segment is gone, only finishing the deletion of the last one failed: the
+        // journal is reset
+        useFirstSegment(firstSegment, index);
+      } else {
+        discardSegment(firstSegment, e);
+        currentSegment = getLastSegment();
+      }
+      throw e;
+    }
 
-    // delete the segments in reverse order, such that if the operation is interrupted (e.g. crash)
-    // in the middle, there are no gaps in the log (or between the log and snapshot)
+    useFirstSegment(firstSegment, index);
+    return firstSegment;
+  }
+
+  private void useFirstSegment(final Segment firstSegment, final long index) {
+    currentSegment = firstSegment;
+    segments.put(index, firstSegment);
+    journalMetrics.incSegmentCount();
+    // the reset took the pre-created segment, so the next roll-over needs a new one
+    prepareNextSegment();
+  }
+
+  /**
+   * Deletes the segments in reverse order, such that if the operation is interrupted (e.g. crash)
+   * in the middle, there are no gaps in the log (or between the log and snapshot).
+   */
+  private void deleteAllSegments() {
     final Iterator<Segment> it = segments.descendingMap().values().iterator();
     while (it.hasNext()) {
       // we explicitly do not want to close the segment, as we may be only soft deleting it here to
@@ -232,21 +278,28 @@ final class SegmentsManager implements AutoCloseable {
       // underlying buffer
       //noinspection resource
       final var segment = it.next();
-      segment.delete();
-      it.remove();
-      journalMetrics.decSegmentCount();
+      try {
+        segment.delete();
+      } finally {
+        // a segment renamed for deletion is gone, even if the deletion failed after the rename
+        if (segment.isMarkedForDeletion()) {
+          it.remove();
+          journalMetrics.decSegmentCount();
+        }
+      }
     }
+  }
 
-    final SegmentDescriptor descriptor =
-        SegmentDescriptor.builder()
-            .withId(1)
-            .withIndex(index)
-            .withMaxSegmentSize(maxSegmentSize)
-            .build();
-    currentSegment = createSegment(descriptor, INITIAL_ASQN);
-    segments.put(index, currentSegment);
-    journalMetrics.incSegmentCount();
-    return currentSegment;
+  /** Deletes the first segment of a reset that failed. */
+  private void discardSegment(final Segment segment, final RuntimeException resetError) {
+    try {
+      segment.delete();
+    } catch (final RuntimeException e) {
+      // left on disk, a restart discards it, as nothing after the segments that are left is
+      // flushed, or reads it as an empty segment right after them
+      resetError.addSuppressed(e);
+      segment.close();
+    }
   }
 
   /**
@@ -286,7 +339,16 @@ final class SegmentsManager implements AutoCloseable {
   void open() {
     final var openDurationTimer = journalMetrics.startJournalOpenDurationTimer();
     // Load existing log segments from disk.
-    for (final Segment segment : loadSegments()) {
+    final var loadedSegments = loadSegments();
+    for (int i = 0; i < loadedSegments.size(); i++) {
+      final var segment = loadedSegments.get(i);
+      final var next = i + 1 < loadedSegments.size() ? loadedSegments.get(i + 1) : null;
+      if (next != null && next.index() == segment.index()) {
+        // an empty segment, followed by the segment that a failed reset to its index left on disk;
+        // a reset only deletes the segments it knows, so a crash after it would bring this one back
+        deleteReplacedSegment(segment);
+        continue;
+      }
       segments.put(segment.descriptor().index(), segment);
       journalMetrics.incSegmentCount();
     }
@@ -316,6 +378,18 @@ final class SegmentsManager implements AutoCloseable {
     deleteDeferredFiles();
   }
 
+  private static void deleteReplacedSegment(final Segment segment) {
+    try {
+      segment.delete();
+    } catch (final JournalException e) {
+      if (!segment.isMarkedForDeletion()) {
+        throw e;
+      }
+      // the next successful directory flush, at the latest the one of a reset, persists the rename
+      LOG.warn("Failed to flush the deletion of the replaced segment {}", segment, e);
+    }
+  }
+
   private void prepareNextSegment() {
     final var descriptor =
         SegmentDescriptor.builder()
@@ -323,7 +397,9 @@ final class SegmentsManager implements AutoCloseable {
             .withIndex(INITIAL_INDEX)
             .withMaxSegmentSize(maxSegmentSize)
             .build();
-    nextSegment = CompletableFuture.supplyAsync(() -> createUninitializedSegment(descriptor));
+    nextSegment =
+        CompletableFuture.supplyAsync(
+            () -> createUninitializedSegment(descriptor), preparationExecutor);
   }
 
   SortedMap<Long, Segment> getTailSegments(final long index) {
@@ -351,7 +427,7 @@ final class SegmentsManager implements AutoCloseable {
    *
    * @return A collection of segments for the log.
    */
-  private Collection<Segment> loadSegments() {
+  private List<Segment> loadSegments() {
     final var lastFlushedIndex = metaStore.loadLastFlushedIndex();
 
     // Ensure log directories are created.

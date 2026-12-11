@@ -23,6 +23,7 @@ import io.camunda.zeebe.journal.JournalMetaStore;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.File;
 import java.time.Duration;
+import java.util.concurrent.ForkJoinPool;
 
 /** Raft log builder. */
 @SuppressWarnings("UnusedReturnValue")
@@ -195,7 +196,8 @@ public class SegmentedJournalBuilder {
             name,
             segmentLoader,
             journalMetrics,
-            journalMetaStore);
+            journalMetaStore,
+            ForkJoinPool.commonPool());
     final var segmentsFlusher = new SegmentsFlusher(journalMetaStore);
 
     return new SegmentedJournal(journalIndex, segmentsManager, journalMetrics, segmentsFlusher);

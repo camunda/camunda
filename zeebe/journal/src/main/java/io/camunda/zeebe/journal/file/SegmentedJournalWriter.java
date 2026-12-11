@@ -16,6 +16,8 @@
  */
 package io.camunda.zeebe.journal.file;
 
+import static java.util.Objects.requireNonNull;
+
 import io.camunda.zeebe.journal.CheckedJournalException.FlushException;
 import io.camunda.zeebe.journal.JournalException.SegmentFull;
 import io.camunda.zeebe.journal.JournalException.SegmentSizeTooSmall;
@@ -94,9 +96,22 @@ final class SegmentedJournalWriter {
   }
 
   void reset(final long index) {
-    flusher.setLastFlushedIndex(index - 1);
-    currentSegment = segments.resetSegments(index);
-    currentWriter = currentSegment.writer();
+    // reset the last flushed index before writing anything, so that a restart after a crash in the
+    // middle of the reset treats every segment as not flushed: it then discards the new first
+    // segment if it does not continue the old segments left, instead of refusing to open the
+    // journal
+    flusher.resetLastFlushedIndex();
+    try {
+      segments.resetSegments(index);
+      // the new segment is empty; the next flush stores what it flushed after this
+      flusher.setLastFlushedIndexInMemory(index - 1);
+    } finally {
+      // after a failure the old segments, or the oldest of them, are left, and the last flushed
+      // index stays reset: the next flush flushes them again and stores the last index left, never
+      // one after it. Until then no index is stored: the reset was to delete these entries anyway
+      currentSegment = requireNonNull(segments.getCurrentSegment(), "journal not open");
+      currentWriter = currentSegment.writer();
+    }
   }
 
   void deleteAfter(final long index) {
