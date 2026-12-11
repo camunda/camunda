@@ -10,6 +10,7 @@ package io.camunda.zeebe.it.cluster.backup;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import feign.FeignException;
 import io.camunda.client.CamundaClient;
 import io.camunda.configuration.Camunda;
 import io.camunda.configuration.data.primarystorage.PrimaryStorageBackup.BackupStoreType;
@@ -116,8 +117,18 @@ final class MarkerRestoreSupport {
     return tags;
   }
 
+  /**
+   * Takes a backup and waits until it is completed and published to the backup metadata. A marker
+   * the brokers take continuously can claim the checkpoint the backup is requested for, which the
+   * actuator rejects as a conflict, so taking the backup is retried until it is accepted.
+   */
   static long takeAndAwaitBackup(final BackupActuator backupActuator) {
-    final long backupId = Objects.requireNonNull(backupActuator.take().getBackupId());
+    final long backupId =
+        await("a backup is accepted")
+            .timeout(Duration.ofSeconds(30))
+            .pollInterval(Duration.ofMillis(200))
+            .ignoreException(FeignException.Conflict.class)
+            .until(() -> backupActuator.take().getBackupId(), Objects::nonNull);
     await("backup %d is completed".formatted(backupId))
         .timeout(Duration.ofSeconds(30))
         .ignoreExceptions()
