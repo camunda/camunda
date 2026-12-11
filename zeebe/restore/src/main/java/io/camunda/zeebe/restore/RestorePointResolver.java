@@ -432,7 +432,8 @@ public class RestorePointResolver {
 
   /**
    * Finds the ranges that fit the given {@code from} and {@code exportedPosition} criteria, in the
-   * order of the partition's ranges. Throws if none does.
+   * order of the partition's ranges, each restored from its first backup whose log covers the
+   * exported position. Throws if none does.
    */
   private static @NonNull List<RestorableRange> findRestorableRanges(
       @Nullable final Instant from,
@@ -462,14 +463,32 @@ public class RestorePointResolver {
                             .formatted(
                                 range, metadata.partitionId(), metadata.checkpoints().size()));
                   }
-                  if (from != null && startInfo.checkpointTimestamp().isAfter(from)) {
+                  final var restoreStart =
+                      effectiveExportedPosition == null
+                          ? startInfo
+                          : firstBackupCoveringExportedPosition(
+                              metadata.checkpoints(),
+                              startInfo,
+                              endInfo,
+                              effectiveExportedPosition);
+                  if (restoreStart == null) {
                     LOG.atInfo()
                         .addKeyValue("partition", metadata.partitionId())
                         .log(
-                            "Skipping range [{}, {}] because it starts at {}, after requested time {}",
+                            "Skipping range [{}, {}] because the first log position of each of its backups is after required exported position {}",
                             range.start(),
                             range.end(),
-                            startInfo.checkpointTimestamp(),
+                            effectiveExportedPosition);
+                    return;
+                  }
+                  if (from != null && restoreStart.checkpointTimestamp().isAfter(from)) {
+                    LOG.atInfo()
+                        .addKeyValue("partition", metadata.partitionId())
+                        .log(
+                            "Skipping range [{}, {}] because it is restored from {}, after requested time {}",
+                            range.start(),
+                            range.end(),
+                            restoreStart.checkpointTimestamp(),
                             from);
                     return;
                   }
@@ -482,18 +501,6 @@ public class RestorePointResolver {
                             range.end(),
                             endInfo.checkpointTimestamp(),
                             from);
-                    return;
-                  }
-                  if (effectiveExportedPosition != null
-                      && startInfo.getFirstLogPositionOrDefault() > effectiveExportedPosition) {
-                    LOG.atInfo()
-                        .addKeyValue("partition", metadata.partitionId())
-                        .log(
-                            "Skipping range [{}, {}] because the first log position {} is after required exported position {}",
-                            range.start(),
-                            range.end(),
-                            startInfo.firstLogPosition(),
-                            effectiveExportedPosition);
                     return;
                   }
                   if (effectiveExportedPosition != null
@@ -511,7 +518,7 @@ public class RestorePointResolver {
                   LOG.atDebug()
                       .addKeyValue("partition", metadata.partitionId())
                       .log("Found restorable range [{}, {}]", range.start(), range.end());
-                  consumer.accept(new RestorableRange(startInfo, endInfo));
+                  consumer.accept(new RestorableRange(restoreStart, endInfo));
                 })
             .toList();
     if (ranges.isEmpty()) {
@@ -522,6 +529,32 @@ public class RestorePointResolver {
                   metadata.partitionId(), from, effectiveExportedPosition, metadata.ranges()));
     }
     return ranges;
+  }
+
+  /**
+   * Returns the first backup of the range from {@code start} to {@code end}, by checkpoint ID,
+   * whose log starts at or before {@code exportedPosition}, or null if none does. A later backup of
+   * a range can start before an earlier one, for example if it reused an older snapshot, so the
+   * range is restored from that backup on, leaving out the earlier backups that cannot resume
+   * exporting.
+   */
+  private static @Nullable CheckpointEntry firstBackupCoveringExportedPosition(
+      @NonNull final List<CheckpointEntry> checkpoints,
+      @NonNull final CheckpointEntry start,
+      @NonNull final CheckpointEntry end,
+      final long exportedPosition) {
+    if (start.getFirstLogPositionOrDefault() <= exportedPosition) {
+      return start;
+    }
+    final int endIndex = indexOfCheckpoint(checkpoints, end.checkpointId());
+    for (int i = indexOfCheckpoint(checkpoints, start.checkpointId()) + 1; i <= endIndex; i++) {
+      final var checkpoint = checkpoints.get(i);
+      if (checkpoint.checkpointType().shouldCreateBackup()
+          && checkpoint.getFirstLogPositionOrDefault() <= exportedPosition) {
+        return checkpoint;
+      }
+    }
+    return null;
   }
 
   /** Binary search for a checkpoint entry in a sorted list of checkpoint entries. */
@@ -555,6 +588,11 @@ public class RestorePointResolver {
     return -1; // key not found
   }
 
+  /**
+   * @param start the backup the range is restored from: its first backup, or the first one whose
+   *     log covers the required exported position
+   * @param end the range's last checkpoint
+   */
   public record RestorableRange(@NonNull CheckpointEntry start, @NonNull CheckpointEntry end) {}
 
   /**

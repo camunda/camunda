@@ -857,6 +857,24 @@ final class RestorePointResolverTest {
   }
 
   @Test
+  void shouldRestoreRangeFromLaterBackupWhoseLogStartsBeforeExportedPosition() {
+    // given - backup 2 reused an older snapshot, so its log starts at position 1, while backup 1's
+    // log starts at position 50, after the exported position 20
+    final var t1 = Instant.parse("2025-01-01T00:00:00Z");
+    final var t2 = Instant.parse("2025-01-02T00:00:00Z");
+    final var cp1 = entry(1, 100, t1, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(50));
+    final var cp2 = entry(2, 200, t2, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(1));
+    final var meta = metadata(1, List.of(cp1, cp2), List.of(new RangeEntry(1, 2)));
+
+    // when
+    final var result = RestorePointResolver.resolve(List.of(meta), null, null, Map.of(1, 20L));
+
+    // then - the range is restored from backup 2 alone
+    assertThat(result.globalCheckpointId()).isEqualTo(2);
+    assertThat(result.partitions().get(1).backupIds()).containsExactly(2L);
+  }
+
+  @Test
   void shouldThrowWhenBackupsHaveDataGap() {
     // given – two backup checkpoints with a gap: cp2.firstLogPosition (300) >
     // cp1.checkpointPosition
