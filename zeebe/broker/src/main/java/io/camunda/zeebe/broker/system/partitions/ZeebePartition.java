@@ -791,6 +791,16 @@ public final class ZeebePartition extends Actor
     return future;
   }
 
+  /**
+   * Restarts the given exporter with its current descriptor in the exporter repository, keeping its
+   * position.
+   */
+  public ActorFuture<Void> restartExporter(final String exporterId) {
+    final var future = new CompletableActorFuture<Void>();
+    actor.run(() -> partitionConfigurationManager.restartExporter(exporterId).onComplete(future));
+    return future;
+  }
+
   public ActorFuture<Void> setExportingState(final ExportingState exportingState) {
     final var future = new CompletableActorFuture<Void>();
     actor.run(

@@ -313,6 +313,37 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
   }
 
   /**
+   * Restarts the given exporter with a new descriptor, such as one with new arguments, keeping its
+   * position. The current exporter is closed, which flushes what it has exported, and a new one is
+   * built from the descriptor, configured and opened. Records it was given but didn't acknowledge
+   * are exported again to the new one. If the new exporter can't be configured or opened, it is
+   * retried, and no records are exported on this partition meanwhile.
+   *
+   * @param exporterId ID of the exporter to restart
+   * @param descriptor the descriptor to build the new exporter from, of the same type as the
+   *     current one
+   * @return a future completed once the current exporter is closed, and the new one is started or
+   *     will be retried
+   */
+  public ActorFuture<Void> restartExporter(
+      final String exporterId, final ExporterDescriptor descriptor) {
+    if (actor.isClosed()) {
+      return CompletableActorFuture.completed(null);
+    }
+
+    return actor.call(
+        () -> {
+          containers.stream()
+              .filter(c -> c.getId().equals(exporterId))
+              .findFirst()
+              .ifPresentOrElse(
+                  container -> container.restart(descriptor, this::updateEventFilter),
+                  () -> LOG.debug("Exporter '{}' is not found, so not restarted.", exporterId));
+          return null;
+        });
+  }
+
+  /**
    * Enables an exporter with the given id and descriptor. The exporter will start exporting records
    * after this operation completes. Opening the exporter is retried until successful or the
    * exporter director closes; the returned future completes only once the exporter opened.

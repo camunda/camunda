@@ -29,6 +29,7 @@ import java.time.Duration;
 import java.time.InstantSource;
 import java.util.Optional;
 import org.agrona.DirectBuffer;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 
 @SuppressWarnings("java:S112") // allow generic exception when calling Exporter#configure
@@ -40,8 +41,13 @@ final class ExporterContainer implements Controller {
   private static final String SKIP_POSITION_UPDATE_ERROR_MESSAGE =
       "Failed to update exporter position when skipping filtered record, can be skipped, but may indicate an issue if it occurs often";
 
-  private final ExporterContext context;
-  private final Exporter exporter;
+  private final PartitionId partitionId;
+  private final String clusterId;
+  private final String licenseKey;
+  private final MeterRegistry meterRegistry;
+  private final InstantSource clock;
+  private ExporterContext context;
+  private Exporter exporter;
   private long position;
 
   private ExporterPhase phase = ExporterPhase.EXPORTING;
@@ -57,6 +63,11 @@ final class ExporterContainer implements Controller {
   private boolean replayAcceptedOnReopen;
   private boolean reopenPending;
   private boolean removed;
+  private boolean open;
+  private boolean closed;
+  private @Nullable ExporterDescriptor restartWith;
+  private boolean openOnRestart;
+  private Runnable onRestarted = () -> {};
 
   ExporterContainer(
       final ExporterDescriptor descriptor,
@@ -69,17 +80,24 @@ final class ExporterContainer implements Controller {
       final ExporterReplayControl replayControl) {
     this.initializationInfo = initializationInfo;
     this.replayControl = replayControl;
-    context =
-        new ExporterContext(
-            Loggers.getExporterLogger(descriptor.getId()),
-            descriptor.getConfiguration(),
-            partitionId,
-            clusterId,
-            licenseKey,
-            meterRegistry,
-            clock);
-
+    this.partitionId = partitionId;
+    this.clusterId = clusterId;
+    this.licenseKey = licenseKey;
+    this.meterRegistry = meterRegistry;
+    this.clock = clock;
+    context = newContext(descriptor);
     exporter = descriptor.newInstance();
+  }
+
+  private ExporterContext newContext(final ExporterDescriptor descriptor) {
+    return new ExporterContext(
+        Loggers.getExporterLogger(descriptor.getId()),
+        descriptor.getConfiguration(),
+        partitionId,
+        clusterId,
+        licenseKey,
+        meterRegistry,
+        clock);
   }
 
   void initContainer(
@@ -128,10 +146,16 @@ final class ExporterContainer implements Controller {
   }
 
   void openExporter() {
+    if (restartWith != null) {
+      // the exporter is replaced, and the restart opens the new one
+      openOnRestart = true;
+      return;
+    }
     LOG.debug("Open exporter with id '{}'", getId());
     replayAcceptedOnReopen = false;
     ThreadContextUtil.runWithClassLoader(
         () -> exporter.open(this), exporter.getClass().getClassLoader());
+    open = true;
   }
 
   public ExporterContext getContext() {
@@ -246,7 +270,7 @@ final class ExporterContainer implements Controller {
    * @return {@code false} if the reopen failed
    */
   private boolean reopenIfPending() {
-    if (!reopenPending || removed) {
+    if (!reopenPending || removed || restartWith != null) {
       return true;
     }
     try {
@@ -305,6 +329,9 @@ final class ExporterContainer implements Controller {
   }
 
   ExportOutcome exportRecord(final RecordMetadata rawMetadata, final TypedRecord<?> typedEvent) {
+    if (restartWith != null && !restartIfPending()) {
+      return ExportOutcome.RETRY;
+    }
     if (reopenPending) {
       if (!reopenIfPending()) {
         return ExportOutcome.RETRY;
@@ -381,6 +408,71 @@ final class ExporterContainer implements Controller {
     lastUnacknowledgedPosition = record.getPosition();
   }
 
+  /**
+   * Replaces the exporter with a new one from the given descriptor, such as one with new arguments,
+   * keeping the position. The current exporter is closed first, which flushes what it has exported,
+   * and the new one is opened if the current one was.
+   *
+   * <p>Records that the current exporter was given but didn't acknowledge are replayed to the new
+   * one. Until the new exporter is configured and opened, no record is delivered to it, and the
+   * restart is retried.
+   *
+   * @param onRestarted runs once the new exporter is configured, and has set its record filter
+   */
+  void restart(final ExporterDescriptor descriptor, final Runnable onRestarted) {
+    LOG.debug("Restart exporter with id '{}'", getId());
+    openOnRestart = open || openOnRestart;
+    close();
+    restartWith = descriptor;
+    this.onRestarted = onRestarted;
+    reopenPending = false;
+    if (openOnRestart && lastUnacknowledgedPosition > position) {
+      requestReplay(position);
+    }
+    if (!restartIfPending()) {
+      new BackOffRetryStrategy(actor, MAX_REOPEN_BACKOFF)
+          .runWithRetry(this::restartIfPending, () -> removed);
+    }
+  }
+
+  /**
+   * Builds, configures and opens the new exporter if a restart was requested and has not succeeded
+   * yet.
+   *
+   * @return {@code false} if the restart failed
+   */
+  private boolean restartIfPending() {
+    final var descriptor = restartWith;
+    if (descriptor == null || removed) {
+      return true;
+    }
+    final var newContext = newContext(descriptor);
+    try {
+      exporter = descriptor.newInstance();
+    } catch (final Exception e) {
+      newContext.close();
+      context.getLogger().error("Failed to restart exporter '{}'", getId(), e);
+      return false;
+    }
+    context = newContext;
+    closed = false;
+    try {
+      configureExporter();
+      restartWith = null;
+      if (openOnRestart) {
+        openExporter();
+        openOnRestart = false;
+      }
+    } catch (final Exception e) {
+      context.getLogger().error("Failed to restart exporter '{}'", getId(), e);
+      restartWith = descriptor;
+      close();
+      return false;
+    }
+    onRestarted.run();
+    return true;
+  }
+
   /** Closes the exporter for good, ignoring any position it acknowledges from now on. */
   void remove() {
     removed = true;
@@ -388,6 +480,11 @@ final class ExporterContainer implements Controller {
   }
 
   public void close() {
+    if (closed) {
+      return;
+    }
+    closed = true;
+    open = false;
     try {
       ThreadContextUtil.runCheckedWithClassLoader(
           exporter::close, exporter.getClass().getClassLoader());

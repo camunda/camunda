@@ -400,5 +400,11 @@ final class PartitionModeHandlerRecoveryRoundTripTest {
     public ActorFuture<Void> stop() {
       return CompletableActorFuture.completed(null);
     }
+
+    @Override
+    public ActorFuture<Void> restartExporter(
+        final String exporterId, final Map<String, Object> args) {
+      return CompletableActorFuture.completed(null);
+    }
   }
 }
