@@ -218,18 +218,37 @@ class RefreshableExportersTest {
   }
 
   @Test
-  void shouldNotRegisterAnExporterWithoutArgumentsThatAcceptAReference() {
+  void shouldRestartAnotherExporterWithItsNewArgumentsWithoutACheck() {
     // given
-    final var camunda =
+    final var token = "data.exporters.custom.args.auth.tokens[1]";
+    register(
         withExporter(
             "custom",
-            exporter("com.acme.CustomExporter", Map.of("authentication", Map.of("password", "x"))));
+            exporter(
+                "com.acme.CustomExporter",
+                Map.of(
+                    "url",
+                    "http://custom",
+                    "auth",
+                    Map.of("tokens", List.of("first", "old"), "retries", 3)))));
+    final var exporter = onlyClient();
 
     // when
-    register(camunda);
+    exporter.refresh(Map.of(token, "new"));
 
     // then
-    assertThat(clients.forPhysicalTenant(TENANT)).isEmpty();
+    assertThat(exporter.properties())
+        .containsExactlyInAnyOrder(
+            "data.exporters.custom.args.url", "data.exporters.custom.args.auth.tokens[0]", token);
+    assertThat(checked).isEmpty();
+    assertThat(restarts)
+        .singleElement()
+        .satisfies(
+            restart ->
+                assertThat(restart.args())
+                    .containsEntry("url", "http://custom")
+                    .containsEntry(
+                        "auth", Map.of("tokens", List.of("first", "new"), "retries", 3)));
   }
 
   @Test

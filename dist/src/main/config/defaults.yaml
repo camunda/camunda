@@ -2087,7 +2087,8 @@ camunda: # Type: io.camunda.configuration.Camunda
     # Whether startup fails when a credential that accepts a reference to a configuration secret holds a
     # literal value instead, or is set in a legacy property. When off, each such credential gets a
     # warning. Of the arguments of exporters under `camunda.data.exporters`, only the passwords of the
-    # Camunda, Elasticsearch and OpenSearch exporters are checked.
+    # Camunda, Elasticsearch and OpenSearch exporters are checked, and of any other exporter, those that
+    # it declares or that its `credential-arguments` lists.
     reject-literal-credentials: false # Type: Boolean, Env: CAMUNDA_SECRETS_REJECTLITERALCREDENTIALS
     stores: # Type: io.camunda.configuration.Secrets$Stores  
       aws: null # Type: Map<String,io.camunda.configuration.Secrets$AwsSecretsManagerStore>, Env: CAMUNDA_SECRETS_STORES_AWS

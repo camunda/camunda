@@ -32,6 +32,8 @@ A configuration value is a reference when it is exactly `secret:<name>`, where t
 
 Configuration properties which can accept a reference are marked explicitly, along with a flag that identifies whether or not they represent a credential (e.g. the endpoint URL for secondary storage would accept a reference, but is not a credential).
 
+The arguments of an exporter that doesn't come with Camunda can't be marked, since we don't know which of them are credentials or endpoints, so any of its text arguments accepts a reference. The exporter can declare its credential arguments with `@CredentialArguments`, or the operator can list them under `credential-arguments`, so that literal values in them are reported (D6).
+
 References are written in configuration (and later through the tenant lifecycle API), so anyone who can write a reference could already have written a literal value to the property. If a reference is malformed, in a property that isn't marked as accepting references, or belongs to a tenant without a configuration secrets store, we will fail on startup with a message identifying the property and tenant (if any).
 
 Properties whose clients will take new values at runtime are the credentials and endpoints of secondary storage, exporters, the backup and document stores and the OIDC client. Some other properties will accept secret references too, but they will only be resolved on startup (e.g. TLS key store passwords, the license key, and the incident notifier's client secret). Changes to any of those are picked up at the next restart (one caveat to note here is that the properties that set the passwords of initial users only have effect when creating the users, so changing them later will not change the password of an already-existing user).
@@ -76,7 +78,7 @@ Each node runs a refresh task per tenant that reads every reference at the tenan
 3. Send new work to the new client.
 4. Close the old client once its running work has finished, or after a timeout the client sets.
 
-An exporter can't keep serving while a new one is built (both would register the same metrics, and a partition exports through one instance at a time), so it takes new values by restarting instead. Its new arguments are checked first, with a client built the way the exporter builds its own. Then each partition closes the exporter and opens it again with them, and the records the old instance didn't acknowledge are exported again.
+An exporter can't keep serving while a new one is built (both would register the same metrics, and a partition exports through one instance at a time), so it takes new values by restarting instead. Its new arguments are checked first, with a client built the way the exporter builds its own. Then each partition closes the exporter and opens it again with them, and the records the old instance didn't acknowledge are exported again. An exporter that doesn't come with Camunda is restarted without a check, since we don't know what it connects to.
 
 If the build or the check fails, the new client is closed and the old one stays in use. A value that failed on a client is retried with exponential backoff from the refresh interval up to an hour, in case the secret was written before the service accepted it. A different value is applied at the next read. A failed read keeps the current value too, including a secret that the store reports as missing or forbidden, and is retried with exponential backoff from 10 seconds up to the refresh interval.
 

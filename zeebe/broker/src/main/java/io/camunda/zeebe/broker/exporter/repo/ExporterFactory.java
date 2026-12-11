@@ -7,7 +7,10 @@
  */
 package io.camunda.zeebe.broker.exporter.repo;
 
+import io.camunda.zeebe.exporter.api.CredentialArguments;
 import io.camunda.zeebe.exporter.api.Exporter;
+import java.util.Optional;
+import java.util.Set;
 
 public interface ExporterFactory {
 
@@ -25,4 +28,12 @@ public interface ExporterFactory {
    * @return true if the other factory produces the same exporter type
    */
   boolean isSameTypeAs(ExporterFactory other);
+
+  /**
+   * @return the arguments of the exporter that hold credentials, as it declares them with {@link
+   *     CredentialArguments}; empty if it doesn't say
+   */
+  default Optional<Set<String>> credentialArguments() {
+    return Optional.empty();
+  }
 }
