@@ -9,9 +9,17 @@ inputs:
   camunda-nexus:
     description: |
       If enabled, Camunda Nexus will be configured and used as a mirror for Maven repositories
+      (mirror and server id `nexus-mirror`), with the shared CI account.
       Camunda Nexus is automatically disabled for fork PRs.
     required: false
     default: "true"
+  artifactory-publish:
+    description: |
+      If enabled, adds a Maven server `camunda-nexus` (the id of the project's deploy repositories)
+      with the monorepo's scoped Artifactory token. Only jobs that deploy or release should set it.
+      Artifactory publishing is automatically disabled for fork PRs.
+    required: false
+    default: "false"
   dockerhub:
     description: |
       If enabled, logs into DockerHub with a CI account.
@@ -144,7 +152,7 @@ runs:
       # Check if current workflow run is related to a fork PR
       if [[ "${{ steps.is-fork.outputs.is-fork }}" == "true" ]]; then
         echo "The current workflow run is related to a fork PR."
-        echo "As a result, Vault secrets cannot be recovered, Camunda Nexus and DockerHub/Harbor login will be disabled."
+        echo "As a result, Vault secrets cannot be recovered, Camunda Nexus, Artifactory publishing and DockerHub/Harbor login will be disabled."
       fi
 
       # Check if DockerHub and DockerHub-readonly are both enabled
@@ -183,6 +191,8 @@ runs:
         secret/data/products/camunda/ci/github-actions REGISTRY_MINIMUS_PSW | minimus-token;
         secret/data/products/camunda/ci/harbor username | harbor-username;
         secret/data/products/camunda/ci/harbor password | harbor-password;
+        ${{ inputs.artifactory-publish == 'true' && 'secret/data/products/camunda/ci/artifactory USER | artifactory-publish-username;' || '' }}
+        ${{ inputs.artifactory-publish == 'true' && 'secret/data/products/camunda/ci/artifactory TOKEN | artifactory-publish-token;' || '' }}
         ${{ inputs.build-tool == 'gradle' && 'secret/data/products/camunda/ci/github-actions GRADLE_ENCRYPTION_KEY | gradle-encryption-key' || '' }}
   - name: Setup Java
     # Retries setup-java through transient network/setup failures (INC-7417). The pin for
@@ -217,7 +227,10 @@ runs:
             )
           )
         }}
-  # Camunda Nexus and extra mirrors/servers must be merged on ids (extra values have precedence).
+  # Camunda Nexus, the Artifactory publish server and extra mirrors/servers must be merged on ids
+  # (extra values have precedence). Maven picks server credentials by id, and `camunda-nexus` is the
+  # id of the deploy repositories. The Nexus mirror therefore uses its own id, `nexus-mirror`, so this
+  # action only adds a `camunda-nexus` server when `artifactory-publish` is set.
   - name: Get Maven mirrors and servers to use
     id: maven
     env:
@@ -229,16 +242,28 @@ runs:
         }}
       CAMUNDA_NEXUS_MAVEN_MIRROR: >-
         [{
-          "id": "camunda-nexus",
+          "id": "nexus-mirror",
           "name": "Camunda Nexus",
           "url": "https://repository.nexus.camunda.cloud/content/groups/internal/",
           "mirrorOf": "camunda-bpm,camunda-identity,zeebe,zeebe-snapshots"
         }]
       CAMUNDA_NEXUS_MAVEN_SERVER: >-
         [{
-          "id": "camunda-nexus",
+          "id": "nexus-mirror",
           "username": "${{ fromJSON(steps.secrets.outputs.secrets || '{}').ci-account-username }}",
           "password": "${{ fromJSON(steps.secrets.outputs.secrets || '{}').ci-account-password }}"
+        }]
+      # Artifactory publishing is disabled for fork PRs
+      ARTIFACTORY_PUBLISH_ENABLED: >-
+        ${{
+          steps.is-fork.outputs.is-fork != 'true' &&
+          inputs.artifactory-publish == 'true'
+        }}
+      ARTIFACTORY_PUBLISH_MAVEN_SERVER: >-
+        [{
+          "id": "camunda-nexus",
+          "username": "${{ fromJSON(steps.secrets.outputs.secrets || '{}').artifactory-publish-username }}",
+          "password": "${{ fromJSON(steps.secrets.outputs.secrets || '{}').artifactory-publish-token }}"
         }]
       # Avoid rate limiting on repo.maven.apache.org by mirroring central via Google's
       # public Maven Central mirror. Applies to all artifacts (deps, plugins, extensions, BOM).
@@ -257,6 +282,9 @@ runs:
         CAMUNDA_NEXUS_MAVEN_MIRROR="[]"
         CAMUNDA_NEXUS_MAVEN_SERVER="[]"
       fi
+      if [ "${ARTIFACTORY_PUBLISH_ENABLED}" != "true" ]; then
+        ARTIFACTORY_PUBLISH_MAVEN_SERVER="[]"
+      fi
 
       # Use jq 'add' operator to merge grouped sublists
       mirrors=$(\
@@ -269,8 +297,9 @@ runs:
       servers=$(\
         jq -n \
         --argjson nexus_server "${CAMUNDA_NEXUS_MAVEN_SERVER}" \
+        --argjson publish_server "${ARTIFACTORY_PUBLISH_MAVEN_SERVER}" \
         --argjson maven_servers "${EXTRA_MAVEN_SERVERS}" \
-        '[ $nexus_server + $maven_servers | group_by(.id)[] | add ]'
+        '[ $nexus_server + $publish_server + $maven_servers | group_by(.id)[] | add ]'
       )
 
       echo mirrors=$mirrors >> $GITHUB_OUTPUT

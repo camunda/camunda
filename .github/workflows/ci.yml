@@ -3629,6 +3629,7 @@ jobs:
       - uses: ./.github/actions/setup-build
         if: steps.deploy-check.outputs.deploy == 'true'
         with:
+          artifactory-publish: true
           maven-cache-key-modifier: snapshots
           vault-address: ${{ secrets.VAULT_ADDR }}
           vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
