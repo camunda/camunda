@@ -1,0 +1,902 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.zeebe.backup.upload;
+
+import static io.camunda.zeebe.backup.upload.JournalHeadMovedException.seekExactly;
+
+import io.camunda.zeebe.backup.api.ObjectStore;
+import io.camunda.zeebe.backup.common.BackupCompressor;
+import io.camunda.zeebe.backup.segment.BackupSegmentFooter;
+import io.camunda.zeebe.backup.segment.BackupSegmentWriter;
+import io.camunda.zeebe.backup.segment.HistoryManifest;
+import io.camunda.zeebe.backup.segment.LogId;
+import io.camunda.zeebe.backup.upload.HistorySupplier.HistoryInfo;
+import io.camunda.zeebe.backup.upload.StoreTailLookup.StoreTail;
+import io.camunda.zeebe.journal.JournalReader;
+import io.camunda.zeebe.log.format.RaftEntry;
+import io.camunda.zeebe.log.format.RaftEntryReader;
+import java.io.IOException;
+import java.io.InterruptedIOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.UUID;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Partition-leader log uploader streaming committed Raft journal entries into {@code .seg} v1
+ * objects in an {@link ObjectStore} and advancing {@link UploadProgress}.
+ *
+ * <p>Key invariants:
+ *
+ * <ul>
+ *   <li>Defers silently until {@link HistorySupplier#current()} resolves a cluster identity.
+ *   <li>Ensures the history manifest exists before uploading the first segment of a history.
+ *   <li>Checks the {@link ObjectStore} tail before declaring an {@link UploadGapException}, so a
+ *       new leader that missed {@link UploadProgress} broadcasts resumes without a false gap.
+ *   <li>Advances {@link UploadProgress} only once {@link ObjectStore#awaitReplication} confirms the
+ *       segment and its history manifest, so compaction never releases the only copy of a log.
+ *   <li>Stages and compresses objects with bounded memory (see {@link BackupSegmentUploader}).
+ * </ul>
+ */
+public final class LogUploader {
+
+  public static final int DEFAULT_MAX_OBJECT_BYTES = 16 * 1024 * 1024;
+  public static final int DEFAULT_MAX_FRAME_BYTES = BackupSegmentWriter.DEFAULT_MAX_FRAME_BYTES;
+  public static final int DEFAULT_SPILL_THRESHOLD_BYTES =
+      StagingBuffer.DEFAULT_SPILL_THRESHOLD_BYTES;
+  public static final String STAGING_FILE_PREFIX = StagingBuffer.TEMP_FILE_PREFIX;
+  public static final String STAGING_FILE_SUFFIX = StagingBuffer.TEMP_FILE_SUFFIX;
+
+  /**
+   * Segment metadata key marking a segment uploaded after a log-compaction gap. Its value is the
+   * first index uploaded after the gap, or a later index bounding it, as 8 big-endian bytes, so
+   * store-tail recovery keeps {@code contiguous = false} and can tell whether a newer confirmed
+   * backup checkpoint supersedes the gap.
+   */
+  static final int METADATA_KEY_NON_CONTIGUOUS = 0x7001;
+
+  private static final int LIST_PAGE_SIZE = 1000;
+
+  /**
+   * How often one {@link #uploadUpTo(long)} call resolves the upload start again after compaction
+   * moved the journal head past the next index to upload.
+   */
+  private static final int MAX_UPLOAD_ATTEMPTS_PER_RUN = 3;
+
+  private static final int MAX_LAG_TIMESTAMP_SCAN_ENTRIES = 64;
+  private static final Logger LOG = LoggerFactory.getLogger(LogUploader.class);
+
+  private final int partitionId;
+  private final ObjectStore objectStore;
+  private final Supplier<JournalReader> readerSupplier;
+  private final UploadProgress uploadProgress;
+  private final Consumer<UploadedPosition> progressListener;
+  private final HistorySupplier historySupplier;
+  private final Supplier<InitialUploadStart> initialStartSupplier;
+  private final LogUploadMetrics metrics;
+  private final Options options;
+  private final StoreTailLookup storeTailLookup;
+  private final BackupSegmentUploader segmentUploader;
+  private final RaftEntryReader raftEntryReader = new RaftEntryReader();
+
+  private final ReentrantLock uploadLock = new ReentrantLock();
+  private @Nullable UUID manifestVerifiedForHistory;
+  private @Nullable UUID manifestReplicatedForHistory;
+  private @Nullable KnownContinuity knownContinuity;
+  private @Nullable StaleStoreTail staleStoreTail;
+
+  public LogUploader(
+      final int partitionId,
+      final ObjectStore objectStore,
+      final Supplier<JournalReader> readerSupplier,
+      final UploadProgress uploadProgress,
+      final Consumer<UploadedPosition> progressListener,
+      final HistorySupplier historySupplier,
+      final Supplier<InitialUploadStart> initialStartSupplier,
+      final BackupCompressor compressor,
+      final Path scratchDirectory,
+      final LogUploadMetrics metrics,
+      final Options options) {
+    this(
+        partitionId,
+        objectStore,
+        readerSupplier,
+        uploadProgress,
+        progressListener,
+        historySupplier,
+        initialStartSupplier,
+        compressor,
+        scratchDirectory,
+        metrics,
+        options,
+        LIST_PAGE_SIZE);
+  }
+
+  LogUploader(
+      final int partitionId,
+      final ObjectStore objectStore,
+      final Supplier<JournalReader> readerSupplier,
+      final UploadProgress uploadProgress,
+      final Consumer<UploadedPosition> progressListener,
+      final HistorySupplier historySupplier,
+      final Supplier<InitialUploadStart> initialStartSupplier,
+      final BackupCompressor compressor,
+      final Path scratchDirectory,
+      final LogUploadMetrics metrics,
+      final Options options,
+      final int listPageSize) {
+    if (partitionId < 0) {
+      throw new IllegalArgumentException("Expected non-negative partitionId, got " + partitionId);
+    }
+    this.partitionId = partitionId;
+    this.objectStore = Objects.requireNonNull(objectStore, "objectStore");
+    this.readerSupplier = Objects.requireNonNull(readerSupplier, "readerSupplier");
+    this.uploadProgress = Objects.requireNonNull(uploadProgress, "uploadProgress");
+    this.progressListener = Objects.requireNonNull(progressListener, "progressListener");
+    this.historySupplier = Objects.requireNonNull(historySupplier, "historySupplier");
+    this.initialStartSupplier =
+        Objects.requireNonNull(initialStartSupplier, "initialStartSupplier");
+    this.metrics = Objects.requireNonNull(metrics, "metrics");
+    this.options = Objects.requireNonNull(options, "options");
+    storeTailLookup = new StoreTailLookup(objectStore, listPageSize);
+    segmentUploader =
+        new BackupSegmentUploader(
+            objectStore,
+            Objects.requireNonNull(compressor, "compressor"),
+            Objects.requireNonNull(scratchDirectory, "scratchDirectory"),
+            options);
+  }
+
+  /**
+   * Uploads committed journal entries up to {@code targetIndex} (inclusive), cutting {@code .seg}
+   * objects at {@link Options#maxObjectBytes()} raw bytes and advancing {@link UploadProgress}
+   * after each uploaded object.
+   *
+   * <p>Serialized per partition, so periodic ticks and on-demand backup catch-up never race. A
+   * caller waiting for another upload to finish stops waiting when interrupted.
+   *
+   * @throws UncheckedIOException wrapping an {@link InterruptedIOException} if the calling thread
+   *     is interrupted, with its interrupt flag kept set
+   */
+  public UploadResult uploadUpTo(final long targetIndex) {
+    if (targetIndex < 0L) {
+      throw new IllegalArgumentException("Expected non-negative targetIndex, got " + targetIndex);
+    }
+    try {
+      uploadLock.lockInterruptibly();
+    } catch (final InterruptedException e) {
+      Thread.currentThread().interrupt();
+      final var interrupted =
+          new InterruptedIOException(
+              "Interrupted while waiting for the running log upload of partition " + partitionId);
+      interrupted.initCause(e);
+      throw new UncheckedIOException(interrupted);
+    }
+    try {
+      for (int attempt = 1; ; attempt++) {
+        try {
+          return attemptUpload(targetIndex);
+        } catch (final JournalHeadMovedException e) {
+          if (attempt >= MAX_UPLOAD_ATTEMPTS_PER_RUN) {
+            throw new IllegalStateException(
+                "Journal head of partition %d kept moving past the upload in %d attempts"
+                    .formatted(partitionId, attempt),
+                e);
+          }
+          LOG.info(
+              "Journal head of partition {} moved while uploading ({}); resolving the upload start again",
+              partitionId,
+              e.getMessage());
+        }
+      }
+    } finally {
+      uploadLock.unlock();
+    }
+  }
+
+  private UploadResult attemptUpload(final long targetIndex) {
+    final var historyOpt = historySupplier.current();
+    if (historyOpt.isEmpty()) {
+      recordDeferredLag();
+      return UploadResult.Deferred.INSTANCE;
+    }
+    final HistoryInfo history = historyOpt.get();
+    final var logId = new LogId(history.clusterId(), history.tenantId(), partitionId);
+    final var historyId = history.historyId();
+    // Read before the progress and any store I/O, so progress uploaded before a concurrent clear is
+    // never recorded after it.
+    final long clearWatermark = uploadProgress.clearedAtPosition();
+    dropProgressOfOtherHistory(historyId, clearWatermark);
+
+    try (final JournalReader reader = readerSupplier.get()) {
+      // Resolve the initial start before reading the journal head: a checkpoint index resolved to
+      // the pre-head sentinel is then always below the head.
+      final InitialUploadStart initialStart = initialStart();
+      final long journalFirstIndex = reader.seekToFirst();
+      final boolean journalHasEntries = reader.hasNext();
+      final var local = progressOf(historyId);
+      // Publish lag before any store I/O, so an initial outage immediately reflects the backlog.
+      recordLag(
+          reader,
+          nextIndexToUpload(local, journalFirstIndex, initialStart),
+          positionOf(local),
+          initialStart.confirmedCheckpointIndex());
+
+      if (!journalHasEntries
+          && journalFirstIndex <= 1L
+          && uploadProgress.current().isEmpty()
+          && initialStart.uploadStartIndex() <= 1L) {
+        return new UploadResult.UpToDate(0L);
+      }
+
+      final StartState start =
+          resolveStartState(logId, historyId, journalFirstIndex, initialStart, clearWatermark);
+      final long nextIndexToUpload = start.resumeAfterIndex() + 1L;
+      recordLag(
+          reader, nextIndexToUpload, start.lastPosition(), initialStart.confirmedCheckpointIndex());
+      seekExactly(reader, nextIndexToUpload);
+      if (!journalHasEntries
+          || nextIndexToUpload > targetIndex
+          || !hasEntryAt(reader, nextIndexToUpload)
+          || reader.getNextIndex() > targetIndex) {
+        return new UploadResult.UpToDate(start.resumeAfterIndex());
+      }
+
+      ensureHistoryManifest(logId, history);
+
+      long lastUploadedIndex = start.resumeAfterIndex();
+      OptionalLong lastPosition = start.lastPosition();
+      final Continuity continuity = start.continuity();
+      boolean resetProgress = start.requiresHistoryReset();
+      int objectsWritten = 0;
+      long totalCompressedBytes = 0L;
+      UploadedPosition latestUploaded = null;
+
+      while (hasEntryAt(reader, lastUploadedIndex + 1L) && reader.getNextIndex() <= targetIndex) {
+        final var segment =
+            segmentUploader.upload(
+                reader,
+                lastUploadedIndex + 1L,
+                targetIndex,
+                logId,
+                historyId,
+                continuity instanceof final Continuity.NonContiguous nonContiguous
+                    ? OptionalLong.of(nonContiguous.sinceIndex())
+                    : OptionalLong.empty());
+        final BackupSegmentFooter footer = segment.footer();
+        awaitReplication(logId, historyId, segment.key());
+
+        lastUploadedIndex = footer.indices().last();
+        if (footer.positions().isPresent()) {
+          lastPosition = OptionalLong.of(footer.positions().get().last());
+        }
+        final var updated =
+            new UploadedPosition(
+                historyId.toString(), lastUploadedIndex, lastPosition, continuity.contiguous());
+        final boolean accepted =
+            resetProgress
+                ? uploadProgress.resetIfClearedAt(updated, clearWatermark)
+                : uploadProgress.advanceIfClearedAt(updated, clearWatermark);
+        resetProgress = false;
+        // Report what UploadProgress persisted rather than the update itself: advancing over
+        // recordless entries keeps the previously uploaded position, and an ignored update keeps
+        // the previous progress entirely.
+        if (accepted) {
+          latestUploaded = persistedProgress(historyId, clearWatermark, updated);
+          lastPosition = latestUploaded.position();
+          progressListener.accept(latestUploaded);
+        } else {
+          ensureNotClearedSince(clearWatermark);
+          latestUploaded =
+              progressOf(historyId)
+                  .orElseThrow(
+                      () ->
+                          new IllegalStateException(
+                              "Upload progress of partition %d ignored %s and belongs to another history"
+                                  .formatted(partitionId, updated)));
+          LOG.warn(
+              "Upload progress of partition {} ignored {}, keeping {}",
+              partitionId,
+              updated,
+              latestUploaded);
+        }
+
+        objectsWritten++;
+        totalCompressedBytes += segment.compressedBytes();
+        metrics.recordUploaded(segment.compressedBytes(), footer.latestRecordTimestamp());
+        seekExactly(reader, lastUploadedIndex + 1L);
+      }
+
+      recordLag(
+          reader, lastUploadedIndex + 1L, lastPosition, initialStart.confirmedCheckpointIndex());
+      if (latestUploaded == null) {
+        return new UploadResult.UpToDate(lastUploadedIndex);
+      }
+      return new UploadResult.Uploaded(latestUploaded, objectsWritten, totalCompressedBytes);
+    } catch (final IOException e) {
+      throw new UncheckedIOException("Failed to upload backup log for partition " + partitionId, e);
+    }
+  }
+
+  private Optional<UploadedPosition> progressOf(final UUID historyId) {
+    return uploadProgress.current().filter(p -> p.historyId().equals(historyId.toString()));
+  }
+
+  /**
+   * Drops progress of another history as soon as {@code historyId} is active. That progress does
+   * not cover this history's log, so it must not cap compaction until this history uploads.
+   */
+  private void dropProgressOfOtherHistory(final UUID historyId, final long clearWatermark) {
+    final String activeHistoryId = historyId.toString();
+    final var otherHistory =
+        uploadProgress.current().filter(p -> !p.historyId().equals(activeHistoryId));
+    if (otherHistory.isPresent()
+        && uploadProgress.clearIfMismatchedHistoryAndClearedAt(activeHistoryId, clearWatermark)) {
+      LOG.info(
+          "Dropped upload progress {} of partition {} on switching to history {}",
+          otherHistory.get(),
+          partitionId,
+          historyId);
+    }
+  }
+
+  /**
+   * Fails this run if a clear raised {@link UploadProgress#clearedAtPosition()} past {@code
+   * clearWatermark}: what it uploaded before belongs to the cleared progress.
+   */
+  private void ensureNotClearedSince(final long clearWatermark) {
+    final long clearedAtPosition = uploadProgress.clearedAtPosition();
+    if (clearedAtPosition != clearWatermark) {
+      throw new IllegalStateException(
+          "Upload progress of partition %d was cleared at position %d while uploading"
+              .formatted(partitionId, clearedAtPosition));
+    }
+  }
+
+  /**
+   * Returns the progress of {@code historyId} that {@link UploadProgress} holds right after it
+   * accepted {@code update}. A clear or history switch right after the update dropped it, so this
+   * run must neither broadcast nor resume from {@code update} and fails instead.
+   */
+  private UploadedPosition persistedProgress(
+      final UUID historyId, final long clearWatermark, final UploadedPosition update) {
+    final var persisted = progressOf(historyId);
+    ensureNotClearedSince(clearWatermark);
+    return persisted.orElseThrow(
+        () ->
+            new IllegalStateException(
+                "Upload progress of partition %d no longer holds %s right after recording it"
+                    .formatted(partitionId, update)));
+  }
+
+  private InitialUploadStart initialStart() {
+    return Objects.requireNonNull(initialStartSupplier.get(), "initialStart");
+  }
+
+  private static long nextIndexToUpload(
+      final Optional<UploadedPosition> local,
+      final long journalFirstIndex,
+      final InitialUploadStart initialStart) {
+    return local
+        .map(progress -> progress.index() + 1L)
+        .orElse(Math.max(journalFirstIndex, initialStart.uploadStartIndex()));
+  }
+
+  private static OptionalLong positionOf(final Optional<UploadedPosition> local) {
+    return local.map(UploadedPosition::position).orElse(OptionalLong.empty());
+  }
+
+  /** While deferred the history is unknown, so any local progress is the best lag estimate. */
+  private void recordDeferredLag() {
+    try (final JournalReader reader = readerSupplier.get()) {
+      final var initialStart = initialStart();
+      final var local = uploadProgress.current();
+      recordLag(
+          reader,
+          nextIndexToUpload(local, reader.seekToFirst(), initialStart),
+          positionOf(local),
+          initialStart.confirmedCheckpointIndex());
+    } catch (final RuntimeException e) {
+      LOG.debug("Failed to refresh deferred upload lag metrics on partition {}", partitionId, e);
+    }
+  }
+
+  /**
+   * Records the journal bytes from {@code nextIndexToUpload} on as lag, and the bytes compaction
+   * must retain for uploads as held: those after the entry covering {@code uploadedPosition} or,
+   * without one, from the confirmed checkpoint (but not before the journal head).
+   */
+  private void recordLag(
+      final JournalReader reader,
+      final long nextIndexToUpload,
+      final OptionalLong uploadedPosition,
+      final long confirmedCheckpointIndex) {
+    reader.seek(nextIndexToUpload);
+    final long lagBytes = reader.bytesUntilEnd();
+    final OptionalLong oldestPendingTimestamp =
+        lagBytes > 0L ? peekOldestPendingRecordTimestamp(reader) : OptionalLong.empty();
+    final long heldFromIndex =
+        uploadedPosition.isPresent()
+            ? firstIndexAfterCoveringEntry(reader, uploadedPosition.getAsLong())
+            : Math.max(reader.seekToFirst(), confirmedCheckpointIndex);
+    long heldBytes = lagBytes;
+    if (heldFromIndex < nextIndexToUpload) {
+      reader.seek(heldFromIndex);
+      heldBytes = Math.max(lagBytes, reader.bytesUntilEnd());
+    }
+    metrics.recordLag(lagBytes, heldBytes, oldestPendingTimestamp);
+  }
+
+  /**
+   * Returns the index after the retained entry covering {@code position}. If compaction already
+   * removed that entry, {@link JournalReader#seekToAsqn(long)} falls back to the journal head,
+   * which then covers nothing and stays held itself.
+   */
+  private static long firstIndexAfterCoveringEntry(
+      final JournalReader reader, final long position) {
+    final long seekIndex = reader.seekToAsqn(position);
+    if (!reader.hasNext()) {
+      return seekIndex;
+    }
+    final long asqn = reader.next().asqn();
+    return asqn >= 0L && asqn <= position ? seekIndex + 1L : seekIndex;
+  }
+
+  /** Returns the timestamp of the first record the reader's next entries hold, if any. */
+  private OptionalLong peekOldestPendingRecordTimestamp(final JournalReader reader) {
+    for (int scanned = 0; scanned < MAX_LAG_TIMESTAMP_SCAN_ENTRIES && reader.hasNext(); scanned++) {
+      final RaftEntry entry = raftEntryReader.read(reader.next().data());
+      if (entry instanceof RaftEntry.Application) {
+        final var rawRecord = entry.records().next();
+        if (rawRecord != null && rawRecord.timestamp() > 0L) {
+          return OptionalLong.of(rawRecord.timestamp());
+        }
+      }
+    }
+    return OptionalLong.empty();
+  }
+
+  private StartState resolveStartState(
+      final LogId logId,
+      final UUID historyId,
+      final long journalFirstIndex,
+      final InitialUploadStart initialStart,
+      final long clearWatermark) {
+    final long confirmedCheckpointIndex =
+        retainedCheckpointIndex(initialStart.confirmedCheckpointIndex(), journalFirstIndex);
+    // Where uploads start when this history has no uploads yet; never before the journal head.
+    final long freshStartIndex = Math.max(journalFirstIndex, initialStart.uploadStartIndex());
+    final var anyLocal = uploadProgress.current();
+    final var local = progressOf(historyId);
+    if (local.isPresent() && local.get().index() >= journalFirstIndex - 1L) {
+      final var matching = local.get();
+      if (matching.contiguous()) {
+        return new StartState(matching.index(), matching.position(), Continuity.CONTIGUOUS, false);
+      }
+      // The next uploaded object persists the continuity, e.g. contiguous once a newer confirmed
+      // backup checkpoint supersedes the gap.
+      final Continuity continuity =
+          rememberContinuity(
+              historyId,
+              knownContinuity(logId, historyId, journalFirstIndex, matching.index())
+                  .supersededBy(confirmedCheckpointIndex));
+      return new StartState(matching.index(), matching.position(), continuity, false);
+    }
+
+    // Local progress is missing, belongs to another history, or lags behind compaction (e.g. after
+    // a Raft snapshot transfer while missing UploadProgress broadcasts). Verify the store first.
+    final boolean switchingHistory = anyLocal.isPresent() && local.isEmpty();
+    final OptionalLong staleStoreIndex;
+    final var cachedStaleTail = staleStoreTail;
+    staleStoreTail = null;
+    if (cachedStaleTail != null && cachedStaleTail.historyId().equals(historyId)) {
+      staleStoreIndex = cachedStaleTail.lastIndex();
+    } else {
+      final Continuity markerlessContinuity =
+          local.isPresent() && !local.get().contiguous()
+              ? new Continuity.NonContiguous(local.get().index())
+              : Continuity.CONTIGUOUS;
+      final var storeTail = storeTailLookup.find(logId, historyId, journalFirstIndex);
+      if (storeTail.isPresent() && storeTail.get().index() >= journalFirstIndex - 1L) {
+        final Continuity continuity =
+            continuityOf(storeTail.get(), markerlessContinuity)
+                .supersededBy(confirmedCheckpointIndex);
+        return recoverStoreTail(
+            logId, historyId, storeTail.get(), continuity, local, switchingHistory, clearWatermark);
+      }
+      staleStoreIndex =
+          storeTail.map(tail -> OptionalLong.of(tail.index())).orElse(OptionalLong.empty());
+    }
+
+    if (local.isEmpty() && staleStoreIndex.isEmpty()) {
+      return freshStart(
+          historyId,
+          journalFirstIndex,
+          initialStart,
+          freshStartIndex,
+          confirmedCheckpointIndex,
+          switchingHistory);
+    }
+    final long expectedNextIndex =
+        staleStoreIndex.isPresent() ? staleStoreIndex.getAsLong() + 1L : local.get().index() + 1L;
+    return startAfterGap(
+        historyId,
+        expectedNextIndex,
+        journalFirstIndex,
+        freshStartIndex,
+        staleStoreIndex,
+        switchingHistory,
+        confirmedCheckpointIndex);
+  }
+
+  private StartState recoverStoreTail(
+      final LogId logId,
+      final UUID historyId,
+      final StoreTail storeTail,
+      final Continuity continuity,
+      final Optional<UploadedPosition> local,
+      final boolean switchingHistory,
+      final long clearWatermark) {
+    awaitReplication(logId, historyId, storeTail.segmentKey());
+    rememberContinuity(historyId, continuity);
+    final var recovered =
+        new UploadedPosition(
+            historyId.toString(), storeTail.index(), storeTail.position(), continuity.contiguous());
+    LOG.info(
+        "Recovered upload progress from object store on partition {} (local index {} -> store index {})",
+        partitionId,
+        local.isPresent() ? local.get().index() : "none",
+        recovered.index());
+    final boolean recorded =
+        switchingHistory
+            ? uploadProgress.resetIfClearedAt(recovered, clearWatermark)
+            : uploadProgress.advanceIfClearedAt(recovered, clearWatermark);
+    if (!recorded) {
+      ensureNotClearedSince(clearWatermark);
+      // Resuming from the store tail would skip what this progress does not cover; let the next
+      // run resolve the start again.
+      throw new IllegalStateException(
+          "Upload progress of partition %d ignored %s recovered from the object store"
+              .formatted(partitionId, recovered));
+    }
+    // Resume from what UploadProgress persisted: recovering a recordless store tail keeps the
+    // previously uploaded record position.
+    final var persisted = persistedProgress(historyId, clearWatermark, recovered);
+    progressListener.accept(persisted);
+    return new StartState(persisted.index(), persisted.position(), continuity, false);
+  }
+
+  /**
+   * Starts a history without uploads in the store or local progress. If compaction removed the log
+   * from the initial upload start or the confirmed checkpoint on, e.g. on a restored partition or
+   * when switching to log uploads after compaction, uploads start at the journal head as a new
+   * non-contiguous range, so the next backup does not claim continuity with the compacted one.
+   */
+  private StartState freshStart(
+      final UUID historyId,
+      final long journalFirstIndex,
+      final InitialUploadStart initialStart,
+      final long freshStartIndex,
+      final long confirmedCheckpointIndex,
+      final boolean switchingHistory) {
+    if (!isPreHead(initialStart.uploadStartIndex(), journalFirstIndex)
+        && !isPreHead(initialStart.confirmedCheckpointIndex(), journalFirstIndex)) {
+      return new StartState(
+          freshStartIndex - 1L, OptionalLong.empty(), Continuity.CONTIGUOUS, switchingHistory);
+    }
+    final Continuity continuity =
+        rememberContinuity(
+            historyId,
+            new Continuity.NonContiguous(journalFirstIndex).supersededBy(confirmedCheckpointIndex));
+    if (!continuity.contiguous()) {
+      LOG.info(
+          "Starting log uploads of partition {} at journal head {} as a new range, since compaction removed the log after the latest confirmed backup ({})",
+          partitionId,
+          journalFirstIndex,
+          initialStart);
+    }
+    return new StartState(freshStartIndex - 1L, OptionalLong.empty(), continuity, switchingHistory);
+  }
+
+  private static boolean isPreHead(final long index, final long journalFirstIndex) {
+    return index > 0L && index < journalFirstIndex;
+  }
+
+  /**
+   * Starts after a gap between what this history uploaded and the journal head. A retained
+   * confirmed checkpoint supersedes the gap, as only the log after the latest confirmed backup must
+   * be gap-free; otherwise the gap fails the upload unless {@link Options#allowGaps()}.
+   */
+  private StartState startAfterGap(
+      final UUID historyId,
+      final long expectedNextIndex,
+      final long journalFirstIndex,
+      final long freshStartIndex,
+      final OptionalLong storeLastIndex,
+      final boolean switchingHistory,
+      final long confirmedCheckpointIndex) {
+    final Continuity continuity =
+        new Continuity.NonContiguous(journalFirstIndex).supersededBy(confirmedCheckpointIndex);
+    if (continuity.contiguous()) {
+      final long startIndex = Math.min(freshStartIndex, confirmedCheckpointIndex);
+      LOG.info(
+          "Resuming log uploads on partition {} from index {} before confirmed backup checkpoint index {} (expected next index {}, journal starts at {})",
+          partitionId,
+          startIndex,
+          confirmedCheckpointIndex,
+          expectedNextIndex,
+          journalFirstIndex);
+      return new StartState(
+          startIndex - 1L, OptionalLong.empty(), Continuity.CONTIGUOUS, switchingHistory);
+    }
+    if (!options.allowGaps()) {
+      // Only this uploader adds segments to the history, so the store tail stays stale while the
+      // gap persists; the next runs must not list the whole history again to report it.
+      staleStoreTail = new StaleStoreTail(historyId, storeLastIndex);
+      throw new UploadGapException(expectedNextIndex, journalFirstIndex, storeLastIndex);
+    }
+    LOG.warn(
+        "Detected log compaction gap on partition {} (expected next index {}, journal starts at {}, store tail {}); starting non-contiguous range",
+        partitionId,
+        expectedNextIndex,
+        journalFirstIndex,
+        storeLastIndex.isPresent() ? storeLastIndex.getAsLong() : "none");
+    return new StartState(
+        journalFirstIndex - 1L,
+        OptionalLong.empty(),
+        rememberContinuity(historyId, continuity),
+        switchingHistory);
+  }
+
+  /**
+   * Returns the latest confirmed backup's checkpoint index if the journal still holds its entry, or
+   * 0. Once compacted, the checkpoint index is a pre-head sentinel that may be past the real
+   * checkpoint, and with it past a gap the checkpoint does not supersede.
+   */
+  private static long retainedCheckpointIndex(
+      final long checkpointIndex, final long journalFirstIndex) {
+    return checkpointIndex > 0L && checkpointIndex >= journalFirstIndex ? checkpointIndex : 0L;
+  }
+
+  /**
+   * Returns the continuity of non-contiguous local progress up to {@code localIndex}: as this
+   * uploader last resolved it or, once per history, from the store tail's marker. Without a marker,
+   * the gap lies at or before {@code localIndex}.
+   */
+  private Continuity knownContinuity(
+      final LogId logId,
+      final UUID historyId,
+      final long journalFirstIndex,
+      final long localIndex) {
+    if (knownContinuity != null && knownContinuity.historyId().equals(historyId)) {
+      return knownContinuity.continuity();
+    }
+    final var sinceLocalIndex = new Continuity.NonContiguous(localIndex);
+    return storeTailLookup
+        .find(logId, historyId, journalFirstIndex)
+        .map(tail -> continuityOf(tail, sinceLocalIndex))
+        .orElse(sinceLocalIndex);
+  }
+
+  /**
+   * Returns the continuity a store tail's non-contiguous marker records or, without a marker, the
+   * {@code markerlessContinuity}: its uploader considered the log contiguous, but if local progress
+   * knows of a gap without knowing which checkpoint superseded it, the gap still bounds it.
+   */
+  private static Continuity continuityOf(
+      final StoreTail tail, final Continuity markerlessContinuity) {
+    return tail.nonContiguousSince().isPresent()
+        ? new Continuity.NonContiguous(tail.nonContiguousSince().getAsLong())
+        : markerlessContinuity;
+  }
+
+  /**
+   * Remembers the resolved continuity for the rest of this leadership, so a gap that a confirmed
+   * checkpoint superseded stays superseded until the next upload persists it, even once compaction
+   * removes the checkpoint entry.
+   */
+  private Continuity rememberContinuity(final UUID historyId, final Continuity continuity) {
+    knownContinuity = new KnownContinuity(historyId, continuity);
+    return continuity;
+  }
+
+  private void ensureHistoryManifest(final LogId logId, final HistoryInfo history) {
+    final UUID historyId = history.historyId();
+    if (historyId.equals(manifestVerifiedForHistory)) {
+      return;
+    }
+    final String manifestKey = logId.historyManifestKey(historyId);
+    if (objectStore.head(manifestKey).isEmpty()) {
+      final byte[] json =
+          HistoryManifest.root(historyId, partitionId, history.createdAt()).toJson();
+      objectStore.put(manifestKey, json);
+    }
+    manifestVerifiedForHistory = historyId;
+  }
+
+  /**
+   * Waits until the store replicated {@code segmentKey} and, unless this uploader already awaited
+   * it, the history manifest. Each segment is awaited before the next one is uploaded, so awaiting
+   * a recovered store tail also covers the segments before it.
+   */
+  private void awaitReplication(final LogId logId, final UUID historyId, final String segmentKey) {
+    if (historyId.equals(manifestReplicatedForHistory)) {
+      objectStore.awaitReplication(List.of(segmentKey));
+      return;
+    }
+    objectStore.awaitReplication(List.of(logId.historyManifestKey(historyId), segmentKey));
+    manifestReplicatedForHistory = historyId;
+  }
+
+  /**
+   * Returns whether the reader, positioned at {@code index}, has an entry to read. A reader whose
+   * segment compaction deleted after seeking has no next entry either, so running out of entries
+   * only means the upload is caught up if the journal head has not moved past {@code index}.
+   */
+  private static boolean hasEntryAt(final JournalReader reader, final long index) {
+    if (reader.hasNext()) {
+      return true;
+    }
+    final long firstIndex = reader.seekToFirst();
+    if (firstIndex > index) {
+      throw new JournalHeadMovedException(index, firstIndex);
+    }
+    return false;
+  }
+
+  /**
+   * Where a partition starts uploading when neither {@link UploadProgress} nor the object store
+   * holds uploads of its history, and which confirmed backup checkpoint the log before it belongs
+   * to. Starting before the checkpoint, e.g. after the latest local snapshot, also uploads the log
+   * a restore needs on top of that snapshot.
+   *
+   * @param uploadStartIndex the first index to upload, or 0 to start at the journal head
+   * @param confirmedCheckpointIndex the index of the latest confirmed backup's checkpoint entry, a
+   *     pre-head index if compaction already removed it, or 0 if there is no confirmed backup. A
+   *     retained checkpoint entry supersedes earlier compaction gaps; a compacted one makes uploads
+   *     start a new non-contiguous range at the journal head.
+   */
+  public record InitialUploadStart(long uploadStartIndex, long confirmedCheckpointIndex) {
+
+    /** No confirmed backup: uploads start at the journal head. */
+    public static final InitialUploadStart FROM_HEAD = new InitialUploadStart(0L, 0L);
+
+    /** Starts uploading at the confirmed checkpoint {@code index} itself. */
+    public static InitialUploadStart of(final long index) {
+      return new InitialUploadStart(index, index);
+    }
+  }
+
+  /** Immutable configuration for {@link LogUploader}. */
+  public record Options(
+      int maxObjectBytes, int maxFrameBytes, int spillThresholdBytes, boolean allowGaps) {
+
+    public static final Options DEFAULT =
+        new Options(
+            DEFAULT_MAX_OBJECT_BYTES,
+            DEFAULT_MAX_FRAME_BYTES,
+            DEFAULT_SPILL_THRESHOLD_BYTES,
+            false);
+
+    public Options {
+      if (maxObjectBytes <= 0) {
+        throw new IllegalArgumentException(
+            "Expected positive maxObjectBytes, got " + maxObjectBytes);
+      }
+      if (maxFrameBytes <= 0 || maxFrameBytes > BackupSegmentWriter.MAX_FRAME_BYTES_LIMIT) {
+        throw new IllegalArgumentException("Invalid maxFrameBytes: " + maxFrameBytes);
+      }
+      if (spillThresholdBytes < 0) {
+        throw new IllegalArgumentException(
+            "Expected non-negative spillThresholdBytes, got " + spillThresholdBytes);
+      }
+    }
+
+    public Options withAllowGaps(final boolean allowGaps) {
+      return new Options(maxObjectBytes, maxFrameBytes, spillThresholdBytes, allowGaps);
+    }
+
+    public Options withMaxObjectBytes(final int maxObjectBytes) {
+      return new Options(maxObjectBytes, maxFrameBytes, spillThresholdBytes, allowGaps);
+    }
+
+    public Options withMaxFrameBytes(final int maxFrameBytes) {
+      return new Options(maxObjectBytes, maxFrameBytes, spillThresholdBytes, allowGaps);
+    }
+
+    public Options withSpillThresholdBytes(final int spillThresholdBytes) {
+      return new Options(maxObjectBytes, maxFrameBytes, spillThresholdBytes, allowGaps);
+    }
+  }
+
+  /** Explicit outcome of one {@link #uploadUpTo(long)} invocation. */
+  public sealed interface UploadResult {
+
+    /** Deferred because {@link HistorySupplier#current()} has no cluster identity yet. */
+    enum Deferred implements UploadResult {
+      INSTANCE
+    }
+
+    /** Already caught up through {@code lastUploadedIndex}; no object-store PUTs issued. */
+    record UpToDate(long lastUploadedIndex) implements UploadResult {}
+
+    /** Uploaded one or more {@code .seg} objects advancing progress to {@code position}. */
+    record Uploaded(UploadedPosition position, int objectsWritten, long compressedBytes)
+        implements UploadResult {}
+  }
+
+  private record StartState(
+      long resumeAfterIndex,
+      OptionalLong lastPosition,
+      Continuity continuity,
+      boolean requiresHistoryReset) {}
+
+  /** The resolved continuity of {@code historyId}'s uploads. */
+  private record KnownContinuity(UUID historyId, Continuity continuity) {}
+
+  /**
+   * The last index of {@code historyId}'s store tail, which ended before the journal head when the
+   * previous run failed on the gap after it, or empty if the store held no segment of it.
+   */
+  private record StaleStoreTail(UUID historyId, OptionalLong lastIndex) {}
+
+  /**
+   * Whether the uploaded log is gap-free since the latest confirmed backup checkpoint ({@link
+   * UploadedPosition#contiguous()}).
+   */
+  private sealed interface Continuity {
+    Continuity CONTIGUOUS = new Contiguous();
+
+    boolean contiguous();
+
+    /**
+     * Returns {@link #CONTIGUOUS} if a confirmed backup checkpoint at {@code
+     * confirmedCheckpointIndex} lies at or after the first index uploaded after the gap, as only
+     * the log after the latest confirmed backup must be gap-free; otherwise this.
+     */
+    Continuity supersededBy(long confirmedCheckpointIndex);
+
+    record Contiguous() implements Continuity {
+      @Override
+      public boolean contiguous() {
+        return true;
+      }
+
+      @Override
+      public Continuity supersededBy(final long confirmedCheckpointIndex) {
+        return this;
+      }
+    }
+
+    /**
+     * @param sinceIndex the first index uploaded after the most recent gap, or a later index if
+     *     only that is known to bound it; a confirmed checkpoint at or after it supersedes the gap
+     */
+    record NonContiguous(long sinceIndex) implements Continuity {
+
+      @Override
+      public boolean contiguous() {
+        return false;
+      }
+
+      @Override
+      public Continuity supersededBy(final long confirmedCheckpointIndex) {
+        return confirmedCheckpointIndex >= sinceIndex ? CONTIGUOUS : this;
+      }
+    }
+  }
+}
