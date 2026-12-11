@@ -15,6 +15,7 @@ import io.camunda.zeebe.db.TransactionContext;
 import io.camunda.zeebe.db.ZeebeDb;
 import io.camunda.zeebe.db.impl.DbLong;
 import io.camunda.zeebe.protocol.ZbColumnFamilies;
+import io.camunda.zeebe.protocol.impl.record.value.management.CheckpointRecord;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,12 +45,26 @@ public final class DbCheckpointMetadataState {
   /** Adds a new checkpoint entry when marker checkpoints are created. */
   public void addMarkerCheckpoint(
       final long checkpointId, final long checkpointPosition, final long timestamp) {
+    addMarkerCheckpoint(
+        checkpointId, checkpointPosition, timestamp, CheckpointRecord.UNKNOWN_NUMBER_OF_PARTITIONS);
+  }
+
+  /**
+   * Adds a new checkpoint entry when a marker checkpoint is created, recording the number of
+   * partitions the group had then, or {@link CheckpointRecord#UNKNOWN_NUMBER_OF_PARTITIONS}.
+   */
+  public void addMarkerCheckpoint(
+      final long checkpointId,
+      final long checkpointPosition,
+      final long timestamp,
+      final int numberOfPartitions) {
     checkpointIdKey.wrapLong(checkpointId);
     metadataValue.reset();
     metadataValue
         .setCheckpointPosition(checkpointPosition)
         .setCheckpointTimestamp(timestamp)
-        .setCheckpointType(CheckpointType.MARKER);
+        .setCheckpointType(CheckpointType.MARKER)
+        .setNumberOfPartitions(numberOfPartitions);
     checkpointsColumnFamily.insert(checkpointIdKey, metadataValue);
   }
 
@@ -125,7 +140,8 @@ public final class DbCheckpointMetadataState {
         value.getCheckpointTimestamp(),
         value.getCheckpointPosition(),
         value.getFirstLogPosition(),
-        value.isContiguous());
+        value.isContiguous(),
+        value.getNumberOfPartitions());
   }
 
   /** Returns true if no checkpoint entries exist (for migration detection). */

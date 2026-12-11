@@ -301,6 +301,75 @@ final class CheckpointRecordsProcessorTest {
   }
 
   @Test
+  void shouldRecordThePartitionCountOfACreatedMarker() {
+    // given
+    dynamicPartitionCount.set(5);
+    final var record =
+        new MockTypedCheckpointRecord(
+            10,
+            0,
+            CheckpointIntent.CREATE,
+            RecordType.COMMAND,
+            new CheckpointRecord().setCheckpointId(1).setCheckpointType(CheckpointType.MARKER));
+
+    // when
+    final var result = (MockProcessingResult) processor.process(record, resultBuilder);
+
+    // then - the event and the stored marker name the partitions the marker was taken with
+    final var created = (CheckpointRecord) result.records().getFirst().value();
+    assertThat(created.getNumberOfPartitions()).isEqualTo(5);
+    assertThat(checkpointMetadataState.findCheckpoint(1))
+        .hasValueSatisfying(marker -> assertThat(marker.numberOfPartitions()).isEqualTo(5));
+  }
+
+  @Test
+  void shouldNotRecordAPartitionCountForAMarkerCreatedWhileScaling() {
+    // given
+    scalingInProgress.set(true);
+    dynamicPartitionCount.set(5);
+    final var record =
+        new MockTypedCheckpointRecord(
+            10,
+            0,
+            CheckpointIntent.CREATE,
+            RecordType.COMMAND,
+            new CheckpointRecord().setCheckpointId(1).setCheckpointType(CheckpointType.MARKER));
+
+    // when
+    final var result = (MockProcessingResult) processor.process(record, resultBuilder);
+
+    // then - the partitions are not settled while scaling, so no restore trusts the marker
+    final var created = (CheckpointRecord) result.records().getFirst().value();
+    assertThat(created.getNumberOfPartitions())
+        .isEqualTo(CheckpointRecord.UNKNOWN_NUMBER_OF_PARTITIONS);
+    assertThat(checkpointMetadataState.findCheckpoint(1))
+        .hasValueSatisfying(
+            marker ->
+                assertThat(marker.numberOfPartitions())
+                    .isEqualTo(CheckpointRecord.UNKNOWN_NUMBER_OF_PARTITIONS));
+  }
+
+  @Test
+  void shouldReplayThePartitionCountOfACreatedMarker() {
+    // given
+    final var value =
+        new CheckpointRecord()
+            .setCheckpointId(1)
+            .setCheckpointPosition(10)
+            .setCheckpointType(CheckpointType.MARKER)
+            .setNumberOfPartitions(4);
+    final var record =
+        new MockTypedCheckpointRecord(11, 10, CheckpointIntent.CREATED, RecordType.EVENT, value);
+
+    // when
+    processor.replay(record);
+
+    // then
+    assertThat(checkpointMetadataState.findCheckpoint(1))
+        .hasValueSatisfying(marker -> assertThat(marker.numberOfPartitions()).isEqualTo(4));
+  }
+
+  @Test
   void shouldReplayIgnoredRecord() {
     // given
     final long checkpointId = 2;

@@ -27,6 +27,7 @@ import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.RecordValue;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.value.ClusterVariableKind;
+import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import io.camunda.zeebe.test.broker.protocol.ProtocolFactory;
 import io.camunda.zeebe.util.VersionUtil;
 import io.camunda.zeebe.util.buffer.BufferUtil;
@@ -935,17 +936,14 @@ final class BulkIndexRequestTest {
     }
 
     @Test
-    void shouldIndexCheckpointRecordWithoutContiguousWithBackupPositionOnPreviousVersion() {
+    void shouldIndexCheckpointRecordWithoutContinuityAndPartitionCountOnPreviousVersion() {
       // given
       final var record =
           recordFactory.generateRecord(
               ValueType.CHECKPOINT,
               r ->
                   r.withBrokerVersion(VersionUtil.getPreviousVersion())
-                      .withValue(
-                          new CheckpointRecord()
-                              .setCheckpointId(1)
-                              .setContiguousWithBackupPosition(100)));
+                      .withValue(checkpointRecord()));
 
       final var actions = List.of(new BulkIndexAction("index", "id", "routing"));
 
@@ -959,26 +957,21 @@ final class BulkIndexRequestTest {
           .extracting(source -> source.get("value"))
           .describedAs(
               "Expect that checkpoint records are NOT serialized with contiguousWithBackupPosition"
-                  + " on previous version")
+                  + " or numberOfPartitions on previous version")
           .allSatisfy(
               value ->
                   assertThat((Map<String, Object>) value)
-                      .containsKey("checkpointId")
-                      .doesNotContainKey("contiguousWithBackupPosition"));
+                      .containsEntry("checkpointId", 5)
+                      .doesNotContainKeys("contiguousWithBackupPosition", "numberOfPartitions"));
     }
 
     @Test
-    void shouldIndexCheckpointRecordWithContiguousWithBackupPositionOnCurrentVersion() {
+    void shouldIndexCheckpointRecordWithContinuityAndPartitionCountOnCurrentVersion() {
       // given
       final var record =
           recordFactory.generateRecord(
               ValueType.CHECKPOINT,
-              r ->
-                  r.withBrokerVersion(VersionUtil.getVersion())
-                      .withValue(
-                          new CheckpointRecord()
-                              .setCheckpointId(1)
-                              .setContiguousWithBackupPosition(100)));
+              r -> r.withBrokerVersion(VersionUtil.getVersion()).withValue(checkpointRecord()));
 
       final var actions = List.of(new BulkIndexAction("index", "id", "routing"));
 
@@ -990,11 +983,23 @@ final class BulkIndexRequestTest {
           .hasSize(1)
           .map(operation -> MAPPER.readValue(operation.source(), MAP_TYPE_REFERENCE))
           .extracting(source -> source.get("value"))
-          .extracting(source -> ((Map<String, Object>) source).get("contiguousWithBackupPosition"))
           .describedAs(
-              "Expect that checkpoint records are serialized with contiguousWithBackupPosition on"
-                  + " current version")
-          .containsExactly(100);
+              "Expect that checkpoint records are serialized with contiguousWithBackupPosition and"
+                  + " numberOfPartitions on current version")
+          .allSatisfy(
+              value ->
+                  assertThat((Map<String, Object>) value)
+                      .containsEntry("contiguousWithBackupPosition", 40)
+                      .containsEntry("numberOfPartitions", 3));
+    }
+
+    private static CheckpointRecord checkpointRecord() {
+      return new CheckpointRecord()
+          .setCheckpointId(5)
+          .setCheckpointPosition(50)
+          .setCheckpointType(CheckpointType.MARKER)
+          .setContiguousWithBackupPosition(40)
+          .setNumberOfPartitions(3);
     }
 
     private Record<?> deserializeSource(final IndexOperation operation) {

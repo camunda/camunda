@@ -21,14 +21,14 @@ import org.agrona.ExpandableArrayBuffer;
  * Builds serialized Raft entries as a journal holds them, which streaming backups verify when they
  * are read: application entries carrying log records, and configuration entries without records.
  */
-final class TestRaftEntries {
+public final class TestRaftEntries {
 
   private static final int VALUE_LENGTH = 8;
 
   private TestRaftEntries() {}
 
   /** An application entry holding {@code records} records from {@code firstPosition} on. */
-  static byte[] applicationEntry(final long firstPosition, final int records) {
+  public static byte[] applicationEntry(final long firstPosition, final int records) {
     final var recordBuffer = new ExpandableArrayBuffer();
     int recordsLength = 0;
     for (int i = 0; i < records; i++) {
@@ -54,7 +54,7 @@ final class TestRaftEntries {
   }
 
   /** A configuration entry, which holds no records. */
-  static byte[] configurationEntry() {
+  public static byte[] configurationEntry() {
     final var buffer = new ExpandableArrayBuffer();
     final var header = new MessageHeaderEncoder();
     final int offset = writeRaftHeader(buffer, header, EntryType.ConfigurationEntry);

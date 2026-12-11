@@ -13,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.groups.Tuple.tuple;
 import static org.mockito.Mockito.mock;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import io.atomix.cluster.BrokerMemberId;
 import io.atomix.cluster.MemberId;
 import io.atomix.primitive.partition.PartitionMetadata;
@@ -24,7 +25,9 @@ import io.camunda.zeebe.backup.api.InMemoryObjectStore;
 import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
 import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
 import io.camunda.zeebe.backup.common.BackupImpl;
+import io.camunda.zeebe.backup.common.BackupMetadata;
 import io.camunda.zeebe.backup.common.NamedFileSetImpl;
+import io.camunda.zeebe.backup.management.BackupMetadataSyncer;
 import io.camunda.zeebe.backup.management.BackupService;
 import io.camunda.zeebe.backup.segment.BackupSegmentEntry;
 import io.camunda.zeebe.backup.segment.BackupSegmentKey;
@@ -33,6 +36,7 @@ import io.camunda.zeebe.backup.segment.BackupSegmentWriter;
 import io.camunda.zeebe.backup.segment.HistoryManifest;
 import io.camunda.zeebe.backup.segment.LogId;
 import io.camunda.zeebe.backup.segment.SnapshotManifest;
+import io.camunda.zeebe.backup.upload.DeterministicHistorySupplier;
 import io.camunda.zeebe.backup.upload.FileUploadProgress;
 import io.camunda.zeebe.backup.upload.SnapshotArchive;
 import io.camunda.zeebe.backup.upload.UploadedPosition;
@@ -464,11 +468,9 @@ class PartitionRestoreServiceTest {
 
   /** Uploads the source journal's entries {@code [fromIndex, toIndex]} as one segment object. */
   private void uploadLog(final long fromIndex, final long toIndex) throws IOException {
-    putRootHistory();
     uploadLog(HISTORY_ID, fromIndex, toIndex);
   }
 
-  /** Uploads the source journal's entries {@code [fromIndex, toIndex]} to {@code historyId}. */
   private void uploadLog(final UUID historyId, final long fromIndex, final long toIndex)
       throws IOException {
     uploadLog(historyId, fromIndex, toIndex, BackupSegmentLevel.BROKER);
@@ -476,7 +478,6 @@ class PartitionRestoreServiceTest {
 
   /** Uploads the source journal's entries {@code [fromIndex, toIndex]} as one rollup object. */
   private void uploadRollup(final long fromIndex, final long toIndex) throws IOException {
-    putRootHistory();
     uploadLog(HISTORY_ID, fromIndex, toIndex, BackupSegmentLevel.ROLLUP);
   }
 
@@ -486,6 +487,7 @@ class PartitionRestoreServiceTest {
       final long toIndex,
       final BackupSegmentLevel level)
       throws IOException {
+    putRootHistory(historyId);
     final var out = new ByteArrayOutputStream();
     try (final var reader = journal.openReader();
         final var writer =
@@ -517,10 +519,26 @@ class PartitionRestoreServiceTest {
             .toJson());
   }
 
-  private void putRootHistory() {
+  private void putRootHistory(final UUID historyId) {
     objectStore.put(
-        LOG_ID.historyManifestKey(HISTORY_ID),
-        HistoryManifest.root(HISTORY_ID, partitionId, ROOT_HISTORY_CREATED_AT).toJson());
+        LOG_ID.historyManifestKey(historyId),
+        HistoryManifest.root(historyId, partitionId, ROOT_HISTORY_CREATED_AT).toJson());
+  }
+
+  /** Stores the partition's backup metadata, naming the cluster its log is uploaded under. */
+  private void storeBackupMetadata(final Optional<String> clusterId)
+      throws JsonProcessingException {
+    final var metadata =
+        new BackupMetadata(
+            BackupMetadata.VERSION,
+            partitionId,
+            Instant.now(),
+            List.of(),
+            List.of(),
+            clusterId,
+            Optional.of(TENANT_ID));
+    backupStore.storeBackupMetadata(
+        partitionId, BackupMetadataSyncer.MAPPER.writeValueAsBytes(metadata));
   }
 
   private SnapshotManifest archiveSnapshot(
@@ -1066,8 +1084,8 @@ class PartitionRestoreServiceTest {
       // given - backup 1 restores history H through index 4, but backup 2's fork F starts at 3
       appendRecords(1, 8);
       uploadLog(1, 4);
-      putFork(FORK_ID, HISTORY_ID, 2, 2);
       uploadLog(FORK_ID, 3, 8);
+      putFork(FORK_ID, HISTORY_ID, 2, 2);
       saveStreamingBackup(1, 4, Optional.empty());
       saveStreamingBackup(2, 8, Optional.empty(), OptionalLong.empty(), FORK_ID);
 
@@ -1086,8 +1104,8 @@ class PartitionRestoreServiceTest {
       // given
       appendRecords(1, 8);
       uploadLog(1, 4);
-      putFork(FORK_ID, HISTORY_ID, 4, 4);
       uploadLog(FORK_ID, 5, 8);
+      putFork(FORK_ID, HISTORY_ID, 4, 4);
       saveStreamingBackup(1, 4, Optional.empty());
       saveStreamingBackup(2, 8, Optional.empty(), OptionalLong.empty(), FORK_ID);
 
@@ -1145,6 +1163,51 @@ class PartitionRestoreServiceTest {
           .isInstanceOf(IllegalStateException.class)
           .hasMessageContaining(
               "Expected the checkpoint record at position 4 to end an entry, but entry 4 holds positions 4 to 5");
+    }
+
+    @Test
+    void shouldRestoreFromTheLastStreamingBackupUpToAMarkerAfterIt() throws Exception {
+      // given
+      appendRecords(1, 10);
+      uploadLog(1, 10);
+      saveStreamingBackup(1, 4, Optional.empty());
+      saveStreamingBackup(2, 6, Optional.empty());
+
+      // when
+      restoreService.restore(restoreUpTo(9, 1L, 2L), BackupValidator.none());
+
+      // then
+      assertThat(restoredRecords()).containsExactlyElementsOf(sourceRecords(1, 9));
+    }
+
+    @Test
+    void shouldRejectCheckpointOfTheLastBackupInsideBatchWhenRestoringPastIt() throws Exception {
+      // given - backup 1's checkpoint record shares its entry with the next record
+      appendRecords(1, 3);
+      appendBatch(4, 2);
+      appendRecords(6, 8);
+      uploadLog(1, 7);
+      saveStreamingBackup(1, 4, Optional.empty());
+
+      // when - then
+      assertThatThrownBy(() -> restoreService.restore(restoreUpTo(7, 1L), BackupValidator.none()))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining(
+              "Expected the checkpoint record at position 4 to end an entry, but entry 4 holds positions 4 to 5");
+    }
+
+    @Test
+    void shouldRejectSkippedCheckpointOfTheLastBackupWhenRestoringPastIt() throws Exception {
+      // given - the log starts after backup 1's checkpoint
+      appendRecords(5, 9);
+      uploadLog(1, 5);
+      saveStreamingBackup(1, 4, Optional.empty());
+
+      // when - then
+      assertThatThrownBy(() -> restoreService.restore(restoreUpTo(8, 1L), BackupValidator.none()))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining(
+              "Expected consecutive record positions on partition 1, but entry 1 starts at position 5 after position 0");
     }
 
     @Test
@@ -1225,9 +1288,9 @@ class PartitionRestoreServiceTest {
       appendRecords(1, 3);
       appendConfiguration();
       appendRecords(4, 8);
-      putRootHistory();
-      putFork(FORK_ID, HISTORY_ID, 2, 2);
+      putRootHistory(HISTORY_ID);
       uploadLog(FORK_ID, 3, 9);
+      putFork(FORK_ID, HISTORY_ID, 2, 2);
       saveStreamingBackup(2, 8, Optional.empty(), OptionalLong.empty(), FORK_ID);
 
       // when - then
@@ -1247,9 +1310,9 @@ class PartitionRestoreServiceTest {
       appendRecords(4, 8);
       final var snapshot = takeSnapshot(4, 3);
       saveLegacyBackup(1, 5, snapshot, legacyJournal(5, journal -> appendRecords(journal, 4, 5)));
-      putRootHistory();
-      putFork(FORK_ID, HISTORY_ID, 2, 2);
+      putRootHistory(HISTORY_ID);
       uploadLog(FORK_ID, 3, 9);
+      putFork(FORK_ID, HISTORY_ID, 2, 2);
       saveStreamingBackup(2, 8, Optional.empty(), OptionalLong.empty(), FORK_ID);
 
       // when - then
@@ -1276,9 +1339,9 @@ class PartitionRestoreServiceTest {
                 appendConfiguration(journal);
                 appendRecords(journal, 4, 4);
               }));
-      putRootHistory();
-      putFork(FORK_ID, HISTORY_ID, 2, 2);
+      putRootHistory(HISTORY_ID);
       uploadLog(FORK_ID, 3, 9);
+      putFork(FORK_ID, HISTORY_ID, 2, 2);
       saveStreamingBackup(2, 8, Optional.empty(), OptionalLong.empty(), FORK_ID);
 
       // when
@@ -1293,8 +1356,8 @@ class PartitionRestoreServiceTest {
       // given - backup 2 was taken on history F after it forked from H at index 6
       appendRecords(1, 12);
       uploadLog(1, 6);
-      putFork(FORK_ID, HISTORY_ID, 6, 6);
       uploadLog(FORK_ID, 7, 12);
+      putFork(FORK_ID, HISTORY_ID, 6, 6);
       saveStreamingBackup(1, 4, Optional.empty());
       saveLegacyBackup(2, 8, legacyJournal(1, journal -> appendRecords(journal, 1, 8)));
       saveStreamingBackup(3, 12, Optional.empty(), OptionalLong.empty(), FORK_ID);
@@ -1320,6 +1383,100 @@ class PartitionRestoreServiceTest {
           .isInstanceOf(IllegalStateException.class)
           .hasMessageContaining(
               "Expected the streamed log to continue at position 5 after the previous backup, but entry 5 starts at position 10");
+    }
+  }
+
+  /** A marker after a legacy backup is restored from the log uploaded after the backup. */
+  @Nested
+  final class MarkerAfterLegacyBackup {
+
+    private static final UUID UPLOADED_HISTORY_ID =
+        DeterministicHistorySupplier.historyId(CLUSTER_ID, TENANT_ID);
+
+    @Test
+    void shouldContinueLegacyBackupWithTheLogUploadedAfterItUpToAMarker() throws Exception {
+      // given - the backup's files hold records past its checkpoint that differ from the log
+      saveLegacyBackup(
+          1,
+          4,
+          legacyJournal(
+              1,
+              legacy -> {
+                appendRecords(legacy, 1, 4);
+                appendDivergingRecords(legacy, 5, 8);
+              }));
+      appendRecords(1, 8);
+      storeBackupMetadata(Optional.of(CLUSTER_ID));
+      uploadLog(UPLOADED_HISTORY_ID, 1, 8);
+
+      // when
+      restoreService.restore(restoreUpTo(7, 1L), BackupValidator.none());
+
+      // then
+      assertThat(restoredRecords()).containsExactlyElementsOf(sourceRecords(1, 7));
+    }
+
+    @Test
+    void shouldRejectMarkerAfterLegacyBackupWithoutTheUploadedLogContinuingIt() throws Exception {
+      // given - the uploaded log misses the entry right after the backup's checkpoint
+      saveLegacyBackup(1, 4, legacyJournal(1, legacy -> appendRecords(legacy, 1, 8)));
+      appendRecords(1, 8);
+      storeBackupMetadata(Optional.of(CLUSTER_ID));
+      uploadLog(UPLOADED_HISTORY_ID, 6, 8);
+
+      // when - then - the backup's own records past its checkpoint do not stand in for it
+      assertThatThrownBy(() -> restoreService.restore(restoreUpTo(7, 1L), BackupValidator.none()))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("Failed to restore the log of backup")
+          .hasMessageContaining("from index 5 up to position 7");
+    }
+
+    @Test
+    void shouldRejectMarkerAfterLegacyBackupWhenTheBackupMetadataNamesNoCluster() throws Exception {
+      // given
+      saveLegacyBackup(1, 4, legacyJournal(1, legacy -> appendRecords(legacy, 1, 8)));
+      appendRecords(1, 8);
+      storeBackupMetadata(Optional.empty());
+      uploadLog(UPLOADED_HISTORY_ID, 1, 8);
+
+      // when - then
+      assertThatThrownBy(() -> restoreService.restore(restoreUpTo(7, 1L), BackupValidator.none()))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining(
+              "Expected the backup metadata of partition 1 to name the cluster and tenant of the log uploaded after backup");
+    }
+
+    @Test
+    void shouldRejectMarkerAfterLegacyBackupWhoseCheckpointRecordIsBatchedWithLaterRecords()
+        throws Exception {
+      // given - the backup's checkpoint record at position 4 shares entry 4 with position 5
+      final Consumer<SegmentedJournal> log =
+          journal -> {
+            appendRecords(journal, 1, 3);
+            appendBatch(journal, 4, 2);
+            appendRecords(journal, 6, 8);
+          };
+      saveLegacyBackup(1, 4, legacyJournal(1, log));
+      log.accept(journal);
+      storeBackupMetadata(Optional.of(CLUSTER_ID));
+      uploadLog(UPLOADED_HISTORY_ID, 1, 7);
+
+      // when - then - continuing after entry 4 would restore position 5 from the backup's files
+      assertThatThrownBy(() -> restoreService.restore(restoreUpTo(7, 1L), BackupValidator.none()))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessage(
+              "Expected the journal restored from legacy backup 1 to end with its checkpoint record at position 4 to continue with the log uploaded after it, but its last entry 4 holds positions 4 to 5");
+    }
+
+    /** Appends records at the given positions whose content belongs to other positions. */
+    private static void appendDivergingRecords(
+        final SegmentedJournal journal, final long fromPosition, final long toPosition) {
+      for (long position = fromPosition; position <= toPosition; position++) {
+        journal.append(
+            position,
+            new DirectBufferWriter(
+                new UnsafeBuffer(TestRaftEntries.applicationEntry(position + 1_000, 1))));
+      }
     }
   }
 
