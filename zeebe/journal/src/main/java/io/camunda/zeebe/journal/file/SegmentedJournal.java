@@ -133,8 +133,14 @@ public final class SegmentedJournal implements Journal {
       journalIndex.clear();
       writer.reset(nextIndex);
     } catch (final RuntimeException e) {
-      // a failed reset can leave a prefix of the log; readers past it must not continue there
-      resetAdvancedReaders(writer.getLastIndex() + 1);
+      // a failed reset can leave a prefix of the log; readers past it must not continue there, and
+      // neither must a reader right behind it, which sits at the start of a deleted segment
+      final long firstRemovedIndex = writer.getLastIndex() + 1;
+      for (final SegmentedJournalReader reader : readers) {
+        if (reader.getNextIndex() >= firstRemovedIndex) {
+          reader.unsafeSeek(firstRemovedIndex);
+        }
+      }
       throw e;
     } finally {
       rwlock.unlockWrite(stamp);
