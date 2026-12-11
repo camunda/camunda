@@ -14,7 +14,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import co.elastic.clients.elasticsearch._types.BulkIndexByScrollFailure;
+import co.elastic.clients.elasticsearch._types.BulkByPaginatedSearchFailure;
 import co.elastic.clients.elasticsearch._types.Conflicts;
 import co.elastic.clients.elasticsearch._types.Script;
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
@@ -88,13 +88,16 @@ class TaskRepositoryESTest {
   @Test
   void shouldThrowWhenAbortedDeleteReportsAVersionConflictFailure() throws IOException {
     // given -- with conflicts=abort, ES surfaces a version conflict via the failures list
-    final BulkIndexByScrollFailure conflictFailure =
-        BulkIndexByScrollFailure.of(
+    final BulkByPaginatedSearchFailure conflictFailure =
+        BulkByPaginatedSearchFailure.of(
             f ->
-                f.id("instance-1")
-                    .index("test-index")
-                    .cause(c -> c.type("version_conflict_engine_exception").reason("conflict"))
-                    .status(409));
+                f.bulk(
+                    b ->
+                        b.id("instance-1")
+                            .index("test-index")
+                            .cause(
+                                c -> c.type("version_conflict_engine_exception").reason("conflict"))
+                            .status(409)));
     when(esClient.submitDeleteTask(any(DeleteByQueryRequest.class)))
         .thenReturn(
             DeleteByQueryResponse.of(b -> b.deleted(0L).timedOut(false).failures(conflictFailure)));
@@ -181,13 +184,16 @@ class TaskRepositoryESTest {
   @Test
   void shouldThrowWhenAbortedUpdateReportsAVersionConflictFailure() throws IOException {
     // given
-    final BulkIndexByScrollFailure conflictFailure =
-        BulkIndexByScrollFailure.of(
+    final BulkByPaginatedSearchFailure conflictFailure =
+        BulkByPaginatedSearchFailure.of(
             f ->
-                f.id("report-1")
-                    .index("test-index")
-                    .cause(c -> c.type("version_conflict_engine_exception").reason("conflict"))
-                    .status(409));
+                f.bulk(
+                    b ->
+                        b.id("report-1")
+                            .index("test-index")
+                            .cause(
+                                c -> c.type("version_conflict_engine_exception").reason("conflict"))
+                            .status(409)));
     when(esClient.submitUpdateTask(any(UpdateByQueryRequest.class)))
         .thenReturn(
             UpdateByQueryResponse.of(b -> b.updated(0L).timedOut(false).failures(conflictFailure)));
