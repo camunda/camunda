@@ -1307,4 +1307,87 @@ public final class InclusiveGatewayTest {
             tuple("task1", ProcessInstanceIntent.ELEMENT_ACTIVATED),
             tuple("task2", ProcessInstanceIntent.ELEMENT_ACTIVATED));
   }
+
+  @Test
+  public void shouldCreateConditionIncidentWhenNoInclusiveFlowMatchesAndNoDefault() {
+    // given
+    final String processId = Strings.newRandomValidBpmnId();
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .inclusiveGateway("inclusive")
+                .sequenceFlowId("s1")
+                .conditionExpression("= x = 1")
+                .endEvent("end1")
+                .moveToLastInclusiveGateway()
+                .sequenceFlowId("s2")
+                .conditionExpression("= x = 2")
+                .endEvent("end2")
+                .done())
+        .deploy();
+
+    // when
+    final long processInstanceKey =
+        ENGINE.processInstance().ofBpmnProcessId(processId).withVariable("x", 0).create();
+
+    // then
+    final var incident =
+        RecordingExporter.incidentRecords(IncidentIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .getFirst();
+    assertThat(incident.getValue().getErrorType()).isEqualTo(ErrorType.CONDITION_ERROR);
+    assertThat(incident.getValue().getElementId()).isEqualTo("inclusive");
+
+    // when
+    ENGINE.variables().ofScope(processInstanceKey).withDocument(Map.of("x", 2)).update();
+    ENGINE.incident().ofInstance(processInstanceKey).withKey(incident.getKey()).resolve();
+
+    // then
+    assertThat(
+            RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_COMPLETED)
+                .withProcessInstanceKey(processInstanceKey)
+                .limitToProcessInstanceCompleted()
+                .withElementType(BpmnElementType.END_EVENT))
+        .extracting(r -> r.getValue().getElementId())
+        .containsExactly("end2");
+  }
+
+  @Test
+  public void shouldResolveInclusiveGatewayIncidentWhenTerminating() {
+    // given
+    final String processId = Strings.newRandomValidBpmnId();
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .inclusiveGateway("inclusive")
+                .sequenceFlowId("s1")
+                .conditionExpression("= nonexisting_variable")
+                .endEvent("end1")
+                .moveToLastInclusiveGateway()
+                .sequenceFlowId("s2")
+                .conditionExpression("= false")
+                .endEvent("end2")
+                .done())
+        .deploy();
+    final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+    RecordingExporter.incidentRecords(IncidentIntent.CREATED)
+        .withProcessInstanceKey(processInstanceKey)
+        .await();
+
+    // when
+    ENGINE.processInstance().withInstanceKey(processInstanceKey).cancel();
+
+    // then
+    assertThat(
+            RecordingExporter.records()
+                .limitToProcessInstance(processInstanceKey)
+                .incidentRecords()
+                .withProcessInstanceKey(processInstanceKey))
+        .extracting(Record::getIntent)
+        .containsExactly(IncidentIntent.CREATED, IncidentIntent.RESOLVED);
+  }
 }
