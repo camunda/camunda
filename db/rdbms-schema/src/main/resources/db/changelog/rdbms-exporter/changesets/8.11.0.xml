@@ -211,7 +211,7 @@
     </preConditions>
     <createIndex tableName="${prefix}CASE_"
       indexName="${prefix}IDX_CASE_ROOT_PROCESS_INSTANCE_KEY">
->      <column name="ROOT_PROCESS_INSTANCE_KEY"/>
+      <column name="ROOT_PROCESS_INSTANCE_KEY"/>
     </createIndex>
   </changeSet>
 
@@ -281,4 +281,4 @@
     </sql>
   </changeSet>
 
-></databaseChangeLog>
+</databaseChangeLog>
