@@ -31,9 +31,11 @@ import io.atomix.utils.concurrent.ThreadContext;
 import java.net.ConnectException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -413,6 +415,7 @@ public final class ReconfigurationHelper {
       final long membershipVersion,
       final CompletableFuture<Void> future) {
     final var currentConfiguration = raftContext.getCluster().getConfiguration();
+    final boolean systemPartition = raftContext.isSystemPartition();
 
     if (currentConfiguration == null || !currentConfiguration.force()) {
       // No need to overwrite if it is already in force configure and this is a retry
@@ -435,11 +438,11 @@ public final class ReconfigurationHelper {
               newMembers,
               Set.of(),
               true,
-              fenced,
+              systemPartition ? withFencesOf(currentConfiguration, fenced) : fenced,
               membershipVersion);
 
       raftContext.getCluster().configure(newConfiguration);
-    } else if (!(currentConfiguration.allMembers().equals(newMembers))) {
+    } else if (!sameTarget(currentConfiguration, newMembers, systemPartition)) {
       // This is not expected. When force configuration is retried, we expect that they are
       // retried with the same state. If this is not the case, it is likely that there are two
       // force configuration requested at the same time.
@@ -468,6 +471,18 @@ public final class ReconfigurationHelper {
       return;
     }
 
+    // The forced change of the system partition needs the voters of the new configuration, as they
+    // are the ones that elect the leader. A passive member that is down must not stop a recovery,
+    // so it gets the request, and its answer is not waited for.
+    final var requiredMembers =
+        raftContext.isSystemPartition()
+            ? configuration.newMembers().stream()
+                .filter(member -> member.getType() == Type.ACTIVE)
+                .map(RaftMember::memberId)
+                .filter(otherMembers::contains)
+                .collect(Collectors.toSet())
+            : otherMembers;
+
     final var quorum =
         new ForceConfigureQuorum(
             success -> {
@@ -479,7 +494,7 @@ public final class ReconfigurationHelper {
                         "Failed to force configure because not all members acknowledged the request."));
               }
             },
-            otherMembers);
+            requiredMembers);
 
     final ForceConfigureRequest request =
         ForceConfigureRequest.builder()
@@ -494,6 +509,41 @@ public final class ReconfigurationHelper {
             .build();
 
     otherMembers.forEach(memberId -> sendForceConfigurationRequest(memberId, request, quorum));
+    quorum.start();
+  }
+
+  /**
+   * The fence entries of the current configuration and of the target. A forced change adds fence
+   * entries and never removes one.
+   */
+  public static Collection<FencedMember> withFencesOf(
+      final Configuration current, final Collection<FencedMember> target) {
+    final var merged = new LinkedHashSet<FencedMember>();
+    if (current != null) {
+      merged.addAll(current.fenced());
+    }
+    merged.addAll(target);
+    return new ArrayList<>(merged);
+  }
+
+  /**
+   * Whether the forced configuration that a member already has is the target of a retry. The system
+   * partition compares the type and the incarnation of the members as well.
+   */
+  public static boolean sameTarget(
+      final Configuration current,
+      final Collection<RaftMember> target,
+      final boolean systemPartition) {
+    if (!systemPartition) {
+      return current.allMembers().equals(new HashSet<>(target));
+    }
+    return describe(current.newMembers()).equals(describe(target));
+  }
+
+  private static Set<List<Object>> describe(final Collection<RaftMember> members) {
+    return members.stream()
+        .map(member -> List.<Object>of(member.memberId(), member.getType(), member.incarnation()))
+        .collect(Collectors.toSet());
   }
 
   private void sendForceConfigurationRequest(
