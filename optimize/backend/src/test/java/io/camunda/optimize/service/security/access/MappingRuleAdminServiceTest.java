@@ -41,8 +41,7 @@ class MappingRuleAdminServiceTest {
   private final AuthorizationAdminService authorizationService =
       new AuthorizationAdminService(authorizations, adminHolders, validation);
   private final MappingRuleAdminService service =
-      new MappingRuleAdminService(
-          mappingRules, roles, groups, authorizationService, adminHolders, validation);
+      new MappingRuleAdminService(mappingRules, roles, groups, authorizationService, validation);
 
   @Test
   void shouldRejectCreatingAMappingRuleTwice() {
@@ -169,20 +168,7 @@ class MappingRuleAdminServiceTest {
   }
 
   @Test
-  void shouldRejectDeletingTheMappingRuleThatIsTheLastOptimizeAdminHolder() {
-    // given
-    service.createMappingRule(new MappingRuleDto("mr", "groups", "ops", "Ops"));
-    authorizationService.grant(AuthorizationOwnerType.MAPPING_RULE, "mr", "optimize-admin");
-    authorizationService.grant(AuthorizationOwnerType.MAPPING_RULE, "mr", "optimize");
-
-    // then
-    assertThatThrownBy(() -> service.deleteMappingRule("mr"))
-        .isInstanceOf(BadRequestException.class);
-    assertThat(mappingRules.get("mr")).isPresent();
-  }
-
-  @Test
-  void shouldDeleteTheMappingRuleWhileAnotherHolderRemains() {
+  void shouldDeleteTheMappingRuleTogetherWithItsAuthorizations() {
     // given
     service.createMappingRule(new MappingRuleDto("mr", "groups", "ops", "Ops"));
     authorizationService.grant(AuthorizationOwnerType.MAPPING_RULE, "mr", "optimize-admin");

@@ -33,7 +33,6 @@ public class MappingRuleAdminService {
   private final RoleRepository roleRepository;
   private final GroupRepository groupRepository;
   private final AuthorizationAdminService authorizationAdminService;
-  private final OptimizeAdminHolders adminHolders;
   private final AccessStoreValidation validation;
 
   public MappingRuleAdminService(
@@ -41,14 +40,12 @@ public class MappingRuleAdminService {
       final RoleRepository roleRepository,
       final GroupRepository groupRepository,
       final AuthorizationAdminService authorizationAdminService,
-      final OptimizeAdminHolders adminHolders,
       final AccessStoreValidation validation) {
     this.mappingRuleRepository = mappingRuleRepository;
     this.validation = validation;
     this.roleRepository = roleRepository;
     this.groupRepository = groupRepository;
     this.authorizationAdminService = authorizationAdminService;
-    this.adminHolders = adminHolders;
   }
 
   public List<MappingRuleDto> getMappingRules() {
@@ -93,13 +90,9 @@ public class MappingRuleAdminService {
     return mappingRule;
   }
 
-  /**
-   * Deletes the mapping rule, the authorizations it owns and its role and group memberships.
-   * Rejected when it is the last way to an {@code optimize-admin} holder.
-   */
+  /** Deletes the mapping rule, the authorizations it owns and its role and group memberships. */
   public void deleteMappingRule(final String mappingRuleId) {
     getMappingRule(mappingRuleId);
-    adminHolders.requireOtherHolderWhenDeleting(EntityType.MAPPING_RULE, mappingRuleId);
     authorizationAdminService.deleteAllOf(AuthorizationOwnerType.MAPPING_RULE, mappingRuleId);
     removeMemberships(mappingRuleId);
     mappingRuleRepository.delete(mappingRuleId);
