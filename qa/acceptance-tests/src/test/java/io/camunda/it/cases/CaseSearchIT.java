@@ -60,7 +60,7 @@ class CaseSearchIT {
 
     final var caseProcess =
         Bpmn.createExecutableProcess(caseProcessId)
-            .zeebeCase("caseTitle")
+            .zeebeCase("=caseTitle")
             .startEvent()
             .subProcess(
                 STAGE_ONE,

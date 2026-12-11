@@ -37,6 +37,42 @@ class ExecutableProcessCaseTest {
   private final BpmnTransformer transformer = new BpmnTransformer(expressionLanguage);
 
   @Test
+  void shouldReadTitleExpression() {
+    // given
+    final BpmnModelInstance model =
+        Bpmn.createExecutableProcess(PROCESS_ID)
+            .zeebeCase(TITLE_VARIABLE)
+            .startEvent()
+            .endEvent()
+            .done();
+
+    // when
+    final ExecutableProcess process = transform(model);
+
+    // then
+    assertThat(process.isCase()).isTrue();
+    assertThat(process.getCaseDefinition().title().getExpression()).isEqualTo(TITLE_VARIABLE);
+    assertThat(process.getCaseDefinition().title().isStatic()).isTrue();
+  }
+
+  @Test
+  void shouldReadFeelTitleExpression() {
+    // given
+    final BpmnModelInstance model =
+        Bpmn.createExecutableProcess(PROCESS_ID)
+            .zeebeCase("=\"Loan for \" + customer")
+            .startEvent()
+            .endEvent()
+            .done();
+
+    // when
+    final ExecutableProcess process = transform(model);
+
+    // then
+    assertThat(process.getCaseDefinition().title().isStatic()).isFalse();
+  }
+
+  @Test
   void shouldReadTopLevelStagesInDocumentOrder() {
     // given
     final ProcessBuilder processBuilder =

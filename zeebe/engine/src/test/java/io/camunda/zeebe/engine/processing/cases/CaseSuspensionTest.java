@@ -204,7 +204,7 @@ public final class CaseSuspensionTest {
         .deployment()
         .withXmlResource(
             Bpmn.createExecutableProcess(processId)
-                .zeebeCase(TITLE_VARIABLE)
+                .zeebeCase("=" + TITLE_VARIABLE)
                 .startEvent()
                 .parallelGateway("fork")
                 .serviceTask("task", t -> t.zeebeJobType(Strings.newRandomValidBpmnId()))
@@ -288,7 +288,7 @@ public final class CaseSuspensionTest {
         .deployment()
         .withXmlResource(
             Bpmn.createExecutableProcess(processId)
-                .zeebeCase(TITLE_VARIABLE)
+                .zeebeCase("=" + TITLE_VARIABLE)
                 .startEvent()
                 .subProcess(
                     "stage-a",

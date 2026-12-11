@@ -127,7 +127,7 @@ class CaseSearchAuthorizationIT {
   private static void deployCaseProcess(final CamundaClient client, final String processId) {
     final var model =
         Bpmn.createExecutableProcess(processId)
-            .zeebeCase("caseTitle")
+            .zeebeCase("=caseTitle")
             .startEvent()
             .subProcess(
                 "stage",

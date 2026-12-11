@@ -117,7 +117,7 @@ public final class CaseCreationTest {
     // given
     final var processId = Strings.newRandomValidBpmnId();
     final ProcessBuilder process =
-        Bpmn.createExecutableProcess(processId).zeebeCase(TITLE_VARIABLE);
+        Bpmn.createExecutableProcess(processId).zeebeCase("=" + TITLE_VARIABLE);
     final var flow =
         process
             .startEvent()
@@ -369,7 +369,7 @@ public final class CaseCreationTest {
     final var processId = Strings.newRandomValidBpmnId();
     deploy(
         Bpmn.createExecutableProcess(processId)
-            .zeebeCase(TITLE_VARIABLE)
+            .zeebeCase("=" + TITLE_VARIABLE)
             .startEvent()
             .endEvent()
             .done());
@@ -433,7 +433,7 @@ public final class CaseCreationTest {
     final var processId = Strings.newRandomValidBpmnId();
     deploy(
         Bpmn.createExecutableProcess(processId)
-            .zeebeCase(TITLE_VARIABLE)
+            .zeebeCase("=" + TITLE_VARIABLE)
             .startEvent()
             .subProcess(
                 "stage",
@@ -501,6 +501,130 @@ public final class CaseCreationTest {
   }
 
   @Test
+  public void shouldUseStaticTitleAsIs() {
+    // given
+    final var processId = deployCaseProcessWithTitle("Loan application");
+
+    // when
+    final var processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+
+    // then
+    assertTitle(processInstanceKey, processId, "Loan application");
+  }
+
+  @Test
+  public void shouldNotTypeStaticTitle() {
+    // given
+    final var numberLike = deployCaseProcessWithTitle("007");
+    final var nullLike = deployCaseProcessWithTitle("null");
+
+    // when
+    final var numberLikeKey = ENGINE.processInstance().ofBpmnProcessId(numberLike).create();
+    final var nullLikeKey = ENGINE.processInstance().ofBpmnProcessId(nullLike).create();
+
+    // then
+    assertTitle(numberLikeKey, numberLike, "007");
+    assertTitle(nullLikeKey, nullLike, "null");
+  }
+
+  @Test
+  public void shouldEvaluateFeelExpressionOverVariables() {
+    // given
+    final var processId = deployCaseProcessWithTitle("=\"Loan for \" + customer");
+
+    // when
+    final var processInstanceKey =
+        ENGINE
+            .processInstance()
+            .ofBpmnProcessId(processId)
+            .withVariable("customer", "ACME")
+            .create();
+
+    // then
+    assertTitle(processInstanceKey, processId, "Loan for ACME");
+  }
+
+  @Test
+  public void shouldUseNumberResultAsTitle() {
+    // given
+    final var processId = deployCaseProcessWithTitle("=orderId");
+
+    // when
+    final var processInstanceKey =
+        ENGINE.processInstance().ofBpmnProcessId(processId).withVariable("orderId", 42).create();
+
+    // then
+    assertTitle(processInstanceKey, processId, "42");
+  }
+
+  @Test
+  public void shouldUseBooleanResultAsTitle() {
+    // given
+    final var processId = deployCaseProcessWithTitle("=approved");
+
+    // when
+    final var processInstanceKey =
+        ENGINE.processInstance().ofBpmnProcessId(processId).withVariable("approved", true).create();
+
+    // then
+    assertTitle(processInstanceKey, processId, "true");
+  }
+
+  @Test
+  public void shouldUseProcessNameWhenStringConcatenationYieldsNull() {
+    // given
+    final var processId = deployCaseProcessWithTitle("=\"Order \" + orderId", PROCESS_NAME);
+
+    // when
+    final var processInstanceKey =
+        ENGINE.processInstance().ofBpmnProcessId(processId).withVariable("orderId", 42).create();
+
+    // then
+    assertTitle(processInstanceKey, processId, PROCESS_NAME);
+  }
+
+  @Test
+  public void shouldUseProcessNameWhenExpressionFails() {
+    // given
+    final var processId = deployCaseProcessWithTitle("=customer.name", PROCESS_NAME);
+
+    // when
+    final var processInstanceKey =
+        ENGINE
+            .processInstance()
+            .ofBpmnProcessId(processId)
+            .withVariable("customer", "not an object")
+            .create();
+
+    // then
+    assertTitle(processInstanceKey, processId, PROCESS_NAME);
+  }
+
+  @Test
+  public void shouldUseProcessNameWhenExpressionYieldsBlankText() {
+    // given
+    final var processId = deployCaseProcessWithTitle("=\"  \"", PROCESS_NAME);
+
+    // when
+    final var processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+
+    // then
+    assertTitle(processInstanceKey, processId, PROCESS_NAME);
+  }
+
+  @Test
+  public void shouldUseProcessNameWhenExpressionYieldsList() {
+    // given
+    final var processId = deployCaseProcessWithTitle("=[1, 2]", PROCESS_NAME);
+
+    // when
+    final var processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+
+    // then
+    assertTitle(processInstanceKey, processId, PROCESS_NAME);
+  }
+
+  @Test
   public void shouldUseProcessIdAsTitleWhenProcessHasNoName() {
     // given
     final var processId = deployCaseProcess();
@@ -524,7 +648,7 @@ public final class CaseCreationTest {
     deploy(
         Bpmn.createExecutableProcess(processId)
             .name(PROCESS_NAME)
-            .zeebeCase(TITLE_VARIABLE)
+            .zeebeCase("=" + TITLE_VARIABLE)
             .startEvent()
             .zeebeOutputExpression("\"mapped title\"", TITLE_VARIABLE)
             .userTask()
@@ -580,13 +704,13 @@ public final class CaseCreationTest {
         .deployment()
         .withXmlResource(
             Bpmn.createExecutableProcess(childId)
-                .zeebeCase(TITLE_VARIABLE)
+                .zeebeCase("=" + TITLE_VARIABLE)
                 .startEvent()
                 .endEvent()
                 .done())
         .withXmlResource(
             Bpmn.createExecutableProcess(parentId)
-                .zeebeCase(TITLE_VARIABLE)
+                .zeebeCase("=" + TITLE_VARIABLE)
                 .startEvent()
                 .callActivity("call", c -> c.zeebeProcessId(childId))
                 .endEvent()
@@ -718,6 +842,26 @@ public final class CaseCreationTest {
     return processId;
   }
 
+  private static void assertTitle(
+      final long processInstanceKey, final String processId, final String title) {
+    assertCaseCreated(
+        processInstanceKey, processId, TenantOwned.DEFAULT_TENANT_IDENTIFIER, title, "", NO_STAGES);
+  }
+
+  private static String deployCaseProcessWithTitle(final String title) {
+    return deployCaseProcessWithTitle(title, null);
+  }
+
+  private static String deployCaseProcessWithTitle(final String title, final String name) {
+    final var processId = Strings.newRandomValidBpmnId();
+    final var process = Bpmn.createExecutableProcess(processId);
+    if (name != null) {
+      process.name(name);
+    }
+    deploy(process.zeebeCase(title).startEvent().userTask().endEvent().done());
+    return processId;
+  }
+
   private static void deploy(final BpmnModelInstance process) {
     ENGINE.deployment().withXmlResource(process).deploy();
   }
@@ -741,7 +885,8 @@ public final class CaseCreationTest {
       final UnaryOperator<ProcessBuilder> processCustomizer,
       final UnaryOperator<StartEventBuilder> startEvent) {
     final ProcessBuilder process =
-        processCustomizer.apply(Bpmn.createExecutableProcess(processId).zeebeCase(TITLE_VARIABLE));
+        processCustomizer.apply(
+            Bpmn.createExecutableProcess(processId).zeebeCase("=" + TITLE_VARIABLE));
     final var flow =
         startEvent
             .apply(process.startEvent())
