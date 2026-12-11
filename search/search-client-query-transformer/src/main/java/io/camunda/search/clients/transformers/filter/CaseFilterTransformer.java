@@ -51,7 +51,7 @@ public class CaseFilterTransformer extends IndexFilterTransformer<CaseFilter> {
     queries.addAll(stringOperations(TITLE, filter.titleOperations()));
     queries.addAll(stringOperations(STATE, filter.stateOperations()));
     queries.addAll(stringOperations(TENANT_ID, filter.tenantIdOperations()));
-    queries.addAll(stageQueries(filter.stageFilters()));
+    queries.addAll(stageQueries(filter.nonEmptyStageFilters()));
     return and(queries);
   }
 
@@ -70,9 +70,7 @@ public class CaseFilterTransformer extends IndexFilterTransformer<CaseFilter> {
       final var inner = new ArrayList<SearchQuery>();
       inner.addAll(stringOperations(ELEMENT_ID, stageFilter.elementIdOperations()));
       inner.addAll(stringOperations(STATE, stageFilter.stateOperations()));
-      if (!inner.isEmpty()) {
-        queries.add(hasChildQuery(STAGE_JOIN_RELATION, and(inner)));
-      }
+      queries.add(hasChildQuery(STAGE_JOIN_RELATION, and(inner)));
     }
     return queries;
   }

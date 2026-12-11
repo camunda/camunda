@@ -48,6 +48,7 @@ class RdbmsDbModelSortITCoverageArchTest {
   static final Set<String> NO_SORT_IT_REQUIRED =
       Set.of(
           // Sub-entities / variant models — no standalone IT, so no SortIT either
+          "CaseStageDbModel", // stage sub-entity of Case; covered by CaseIT
           "UsageMetricTUDbModel", // TU variant; covered by UsageMetricIT
           "UserTaskMigrationDbModel", // migration helper; covered by UserTaskIT
           "BatchOperationItemDbModel", // sub-entity; covered by BatchOperationIT

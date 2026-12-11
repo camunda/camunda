@@ -17,6 +17,7 @@ import io.camunda.db.rdbms.sql.AgentInstanceMapper;
 import io.camunda.db.rdbms.sql.AuditLogMapper;
 import io.camunda.db.rdbms.sql.AuthorizationMapper;
 import io.camunda.db.rdbms.sql.BatchOperationMapper;
+import io.camunda.db.rdbms.sql.CaseMapper;
 import io.camunda.db.rdbms.sql.ClusterVariableMapper;
 import io.camunda.db.rdbms.sql.CorrelatedMessageSubscriptionMapper;
 import io.camunda.db.rdbms.sql.DecisionDefinitionMapper;
@@ -95,6 +96,7 @@ class RdbmsWriterFactoryTest {
         mock(AuditLogMapper.class),
         mock(AuthorizationMapper.class),
         mock(BatchOperationMapper.class),
+        mock(CaseMapper.class),
         mock(ClusterVariableMapper.class),
         mock(CorrelatedMessageSubscriptionMapper.class),
         mock(DecisionDefinitionMapper.class),

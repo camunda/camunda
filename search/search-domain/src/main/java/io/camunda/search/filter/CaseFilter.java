@@ -31,6 +31,11 @@ public record CaseFilter(
     List<CaseStageFilter> stageFilters)
     implements FilterBase {
 
+  /** The stage filters that narrow the search; empty ones are no-ops. */
+  public List<CaseStageFilter> nonEmptyStageFilters() {
+    return stageFilters.stream().filter(s -> !s.isEmpty()).toList();
+  }
+
   public static final class Builder implements ObjectBuilder<CaseFilter> {
     private @Nullable List<Operation<Long>> caseKeyOperations;
     private @Nullable List<Operation<Long>> processInstanceKeyOperations;

@@ -19,6 +19,10 @@ public enum ContextType {
   AUDIT_LOG,
   AUTHORIZATION(QueueOrdering.PRESERVE),
   BATCH_OPERATION,
+  // case, stage and stage-next statements are all keyed by the case key and only touch that case's
+  // rows. Per-key order keeps the case insert before its stage inserts (FK) and applies state
+  // updates in record order.
+  CASE(QueueOrdering.PRESERVE_PER_ID),
   CORRELATED_MESSAGE_SUBSCRIPTION,
   DECISION_DEFINITION,
   DECISION_INSTANCE,

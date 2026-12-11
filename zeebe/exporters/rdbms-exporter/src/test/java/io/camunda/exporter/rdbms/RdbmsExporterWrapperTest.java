@@ -316,6 +316,12 @@ class RdbmsExporterWrapperTest {
     assertThat(registeredHandlers)
         .as("Should register PROCESS handler on partition 1")
         .containsKey(ValueType.PROCESS);
+    assertThat(registeredHandlers)
+        .as("Should register CASE handler on every partition")
+        .containsKey(ValueType.CASE);
+    assertThat(registeredHandlers)
+        .as("Should register CASE_STAGE handler on every partition")
+        .containsKey(ValueType.CASE_STAGE);
     assertThat(registeredHandlers.getOrDefault(ValueType.PROCESS_DEFINITION_SUSPENSION, List.of()))
         .as("Should register the audit PROCESS_DEFINITION_SUSPENSION handler only on partition 1")
         .isNotEmpty()
@@ -393,6 +399,12 @@ class RdbmsExporterWrapperTest {
     assertThat(registeredHandlers)
         .as("Should register PROCESS handler on partition 2 to fill the process cache")
         .containsKey(ValueType.PROCESS);
+    assertThat(registeredHandlers)
+        .as("Should register CASE handler on every partition")
+        .containsKey(ValueType.CASE);
+    assertThat(registeredHandlers)
+        .as("Should register CASE_STAGE handler on every partition")
+        .containsKey(ValueType.CASE_STAGE);
     assertThat(registeredHandlers)
         .as("Should not register PROCESS_DEFINITION_SUSPENSION handler on partition 2")
         .doesNotContainKey(ValueType.PROCESS_DEFINITION_SUSPENSION);

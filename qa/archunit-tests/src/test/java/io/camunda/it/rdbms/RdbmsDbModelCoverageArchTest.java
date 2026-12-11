@@ -43,6 +43,7 @@ class RdbmsDbModelCoverageArchTest {
   // They are covered by a parent entity's IT (see comment per entry).
   static final Set<String> NON_INDEPENDENT_DB_MODELS =
       Set.of(
+          "CaseStageDbModel", // stage sub-entity of Case; covered by CaseIT
           "UsageMetricTUDbModel", // TU variant of UsageMetricDbModel; covered by UsageMetricIT
           "UserTaskMigrationDbModel", // migration helper model; covered by UserTaskIT
           "BatchOperationItemDbModel", // sub-entity of BatchOperation; covered by BatchOperationIT
