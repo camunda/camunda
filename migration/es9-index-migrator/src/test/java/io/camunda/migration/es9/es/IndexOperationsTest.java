@@ -11,12 +11,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.json.JsonData;
 import co.elastic.clients.json.jackson.JacksonJsonpMapper;
 import co.elastic.clients.transport.rest5_client.low_level.ResponseException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
+import io.camunda.zeebe.util.retry.RetryConfiguration;
 import java.io.IOException;
 import java.io.StringReader;
 import java.io.StringWriter;
@@ -24,8 +26,10 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -45,6 +49,8 @@ final class IndexOperationsTest {
        "delayed_unassigned_shards":0,"number_of_pending_tasks":0,"number_of_in_flight_fetch":0,
        "task_max_waiting_in_queue_millis":0,"active_shards_percent_as_number":100.0}\
       """;
+  private static final String REFRESH =
+      "{\"_shards\":{\"total\":2,\"successful\":%d,\"failed\":%d}}";
   private static final String TASK =
       """
       {"completed":%s,%s"task":{"node":"n","id":1,"type":"t","action":"a",
@@ -52,6 +58,15 @@ final class IndexOperationsTest {
       """;
 
   private final FakeElasticsearch elasticsearch = new FakeElasticsearch();
+  private final List<ElasticsearchClient> clients = new ArrayList<>();
+
+  @AfterEach
+  void stopElasticsearch() throws IOException {
+    for (final var client : clients) {
+      client._transport().close();
+    }
+    elasticsearch.stop();
+  }
 
   @Test
   void shouldSendAnEmptyMetaSoThatTheMarkerIsCleared() throws IOException {
@@ -169,12 +184,66 @@ final class IndexOperationsTest {
         .doesNotThrowAnyException();
   }
 
-  @AfterEach
-  void stopElasticsearch() {
-    elasticsearch.stop();
+  @Test
+  void shouldRetryASettingThatWasAnsweredWithATransientError() throws IOException {
+    // given
+    elasticsearch.answer("PUT /idx/_settings", 503, error("unavailable_shards_exception"));
+    elasticsearch.answer("PUT /idx/_settings", 200, "{\"acknowledged\":true}");
+
+    // when
+    operations(Duration.ofHours(1), fastRetries()).putSetting("idx", "index.blocks.write", "true");
+
+    // then
+    assertThat(elasticsearch.requests("PUT /idx/_settings")).isEqualTo(2);
+  }
+
+  @Test
+  void shouldRetryARefreshThatFailedOnAShard() throws IOException {
+    // given
+    elasticsearch.answer("POST /idx/_refresh", 200, REFRESH.formatted(1, 1));
+    elasticsearch.answer("POST /idx/_refresh", 200, REFRESH.formatted(2, 0));
+
+    // when
+    operations(Duration.ofHours(1), fastRetries()).refresh("idx");
+
+    // then
+    assertThat(elasticsearch.requests("POST /idx/_refresh")).isEqualTo(2);
+  }
+
+  @Test
+  void shouldFailWhenARefreshKeepsFailingOnAShard() {
+    // given
+    elasticsearch.answer("POST /idx/_refresh", 200, REFRESH.formatted(1, 1));
+
+    // when / then
+    assertThatThrownBy(() -> operations(Duration.ofHours(1), fastRetries()).refresh("idx"))
+        .isInstanceOf(IOException.class)
+        .hasMessageContaining("the refresh of idx failed on 1 shards");
+    assertThat(elasticsearch.requests("POST /idx/_refresh")).isGreaterThan(1);
+  }
+
+  @Test
+  void shouldAcceptARefreshThatSucceededOnEveryShard() {
+    // given
+    elasticsearch.answer("POST /idx/_refresh", 200, REFRESH.formatted(2, 0));
+
+    // when / then
+    assertThatCode(() -> operations(Duration.ofHours(1)).refresh("idx")).doesNotThrowAnyException();
+  }
+
+  private static Retrier fastRetries() {
+    final var configuration = new RetryConfiguration();
+    configuration.setMaxRetries(3);
+    configuration.setMinRetryDelay(Duration.ofMillis(1));
+    configuration.setMaxRetryDelay(Duration.ofMillis(5));
+    return new Retrier(configuration);
   }
 
   private IndexOperations operations(final Duration greenBudget) {
+    return operations(greenBudget, new Retrier());
+  }
+
+  private IndexOperations operations(final Duration greenBudget, final Retrier retrier) {
     final var environment = new StandardEnvironment();
     environment
         .getPropertySources()
@@ -186,15 +255,16 @@ final class IndexOperationsTest {
                     "elasticsearch",
                     "camunda.data.secondary-storage.elasticsearch.url",
                     elasticsearch.url())));
-    return new IndexOperations(
-        ElasticsearchClientFactory.create(environment), new Retrier(), "1s", greenBudget);
+    final var client = ElasticsearchClientFactory.create(environment);
+    clients.add(client);
+    return new IndexOperations(client, retrier, "1s", greenBudget);
   }
 
   private static String error(final String type) {
     return """
-        {"error":{"root_cause":[{"type":"%1$s","reason":"r"}],"type":"%1$s","reason":"r"},
-         "status":500}\
-        """
+    {"error":{"root_cause":[{"type":"%1$s","reason":"r"}],"type":"%1$s","reason":"r"},
+     "status":500}\
+    """
         .formatted(type);
   }
 
