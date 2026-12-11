@@ -27,7 +27,8 @@ public class OptimizeErrorController implements ErrorController {
     if (status == HttpStatus.FORBIDDEN.value()) {
       return ResponseEntity.status(HttpStatus.FORBIDDEN)
           .contentType(MediaType.TEXT_PLAIN)
-          .body("User has no authorization to access Optimize.");
+          .body(
+              "User has no authorization to access Optimize. Please check your Identity configuration");
     }
 
     // fall back to default Spring Boot whitelabel behavior for anything else

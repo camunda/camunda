@@ -23,6 +23,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.MediaType;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -86,7 +87,9 @@ public final class OptimizeAdminAccessFilter extends OncePerRequestFilter {
     final var result = authorizationCheckPort.check(authentication, ADMIN_ACCESS);
     if (result.isLeft()) {
       LOG.debug("Denying admin request at {}: {}", request.getRequestURI(), result.leftValue());
-      response.sendError(HttpServletResponse.SC_FORBIDDEN);
+      response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+      response.setContentType(MediaType.TEXT_PLAIN_VALUE);
+      response.getWriter().write("User has no authorization to access the Optimize admin API.");
       return;
     }
     filterChain.doFilter(request, response);
