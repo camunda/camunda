@@ -248,11 +248,23 @@ jobs:
         env:
           INSTALL_TARGET: ${{ inputs.use-stable-vms && 'install-stable' || 'install' }}
           CALCULATED_IMAGE_TAG: ${{ inputs.image-tag }}
-          RESOLVED_IMAGE_REGISTRY: ${{ inputs.orchestration-image-tag != '' && 'docker.io' || 'registry.camunda.cloud' }}
-          CAMUNDA_REPO: ${{ inputs.orchestration-image-tag != '' && 'camunda/camunda' || 'team-zeebe/camunda' }}
-          OPTIMIZE_REPO: ${{ inputs.orchestration-image-tag != '' && 'camunda/optimize' || 'team-zeebe/optimize' }}
+          HAS_ORCHESTRATION_TAG: ${{ inputs.orchestration-image-tag != '' }}
           METRICS_EXPORTER_BUILT: ${{ inputs.metrics-exporter-built }}
         run: |-
+          if [[ "${HAS_ORCHESTRATION_TAG}" == "true" ]]; then
+            RESOLVED_IMAGE_REGISTRY=docker.io
+            CAMUNDA_REPO=camunda/camunda
+            OPTIMIZE_REPO=camunda/optimize
+          else
+            # The installer takes the registry host and the image repositories separately:
+            #   registry.camunda.cloud/team-zeebe -> registry.camunda.cloud
+            #                                        team-zeebe/camunda
+            #                                        team-zeebe/optimize
+            RESOLVED_IMAGE_REGISTRY="${IMAGE_REPOSITORY%%/*}"
+            CAMUNDA_REPO="${IMAGE_REPOSITORY#*/}/camunda"
+            OPTIMIZE_REPO="${IMAGE_REPOSITORY#*/}/optimize"
+          fi
+
           # Only pass the option when set: the installer comes from `inputs.ref`, and a ref from
           # before the option existed rejects it as an unknown argument.
           profile_args=()
