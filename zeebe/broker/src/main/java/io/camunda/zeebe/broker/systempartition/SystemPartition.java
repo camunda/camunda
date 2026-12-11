@@ -152,7 +152,8 @@ public final class SystemPartition extends Actor implements HealthMonitorable, F
                       systemPartitionCfg.getLogSegmentSize().toBytes(),
                       systemPartitionCfg.getElectionTimeout(),
                       systemPartitionCfg.getHeartbeatInterval(),
-                      systemPartitionCfg.isPriorityElectionEnabled()));
+                      systemPartitionCfg.isPriorityElectionEnabled(),
+                      true));
       // Raft needs a snapshot store to start. Nothing takes a snapshot of the system partition yet.
       final var snapshotStore =
           new FileBasedSnapshotStore(

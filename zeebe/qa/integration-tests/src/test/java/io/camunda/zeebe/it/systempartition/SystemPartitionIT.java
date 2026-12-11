@@ -14,6 +14,7 @@ import io.atomix.cluster.MemberId;
 import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.partition.RaftPartition;
+import io.atomix.raft.storage.log.entry.ConfigurationEntry;
 import io.camunda.configuration.beans.BrokerBasedProperties;
 import io.camunda.zeebe.broker.Broker;
 import io.camunda.zeebe.broker.SpringBrokerBridge;
@@ -79,6 +80,26 @@ final class SystemPartitionIT {
                         tuple(MemberId.from("1"), RaftMember.Type.ACTIVE),
                         tuple(MemberId.from("2"), RaftMember.Type.ACTIVE),
                         tuple(MemberId.from("3"), RaftMember.Type.PASSIVE)));
+  }
+
+  @Test
+  void shouldHaveTheConfigurationEntryOfTheFirstLeaderOnEveryBroker() {
+    // when
+    awaitSystemPartitionLeader();
+
+    // then a probe of any broker can see that the system partition exists
+    Awaitility.await("every replica has a configuration entry in its log")
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(
+            () ->
+                cluster
+                    .brokers()
+                    .values()
+                    .forEach(
+                        broker ->
+                            assertThat(configurationEntries(broker))
+                                .as("configuration entries on broker %s", broker.nodeId())
+                                .isEqualTo(1)));
   }
 
   @Test
@@ -182,6 +203,18 @@ final class SystemPartitionIT {
                     .extracting(broker -> systemPartition(broker).getRole())
                     .containsExactlyInAnyOrder(
                         Role.LEADER, Role.FOLLOWER, Role.FOLLOWER, Role.PASSIVE));
+  }
+
+  private static long configurationEntries(final TestStandaloneBroker broker) {
+    try (final var reader = systemPartition(broker).getServer().openUncommittedReader()) {
+      long count = 0;
+      while (reader.hasNext()) {
+        if (reader.next().entry() instanceof ConfigurationEntry) {
+          count++;
+        }
+      }
+      return count;
+    }
   }
 
   private Map<MemberId, Map<MemberId, RaftMember.Type>> membersByBroker() {
