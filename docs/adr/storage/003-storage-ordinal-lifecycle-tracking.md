@@ -41,7 +41,10 @@ that is skipped has none. The one exception is `deletingAt`, which each new dele
 record take that record's timestamp, so replay produces the same values; transitions the exporter
 makes itself, such as claiming an ordinal for deletion, take the exporter's clock. The index is a
 plain index under the tenant's prefix; it is never ordinal-suffixed and never archived. Physical
-tenants never share indices, so no tenant dimension is needed in the key.
+tenants never share indices, so no tenant dimension is needed in the key. The index is an eventually
+consistent view of the lifecycle: an ordinal's data can be exported, and its indices created by
+index templates, before its "new ordinal" record is, so an ordinal's indices can briefly exist
+without a document.
 
 **D2. The engine owns the lifecycle; the exporter only records it.**
 The engine sends a cluster-wide record for each step of an ordinal's lifecycle (names to be
@@ -123,6 +126,8 @@ re-apply D3, and an interrupted deletion times out and is retried under D5.
   already a broker-level incident (the log cannot be compacted).
 - Late writes to a deleted ordinal briefly recreate partial "ghost" documents until the next
   sweep. A cached write guard can be added later if this shows up in practice.
+- The ordinal-state index lags the data it describes, so it must not be relied on for real-time
+  decisions; it suits the deletion job and diagnostics, which can wait for it to catch up.
 - Every new state needs its own timestamp field, and so a mapping change for the ordinal-state
   index. In return each document shows when every transition happened, which helps diagnose a
   slow or stuck deletion.
