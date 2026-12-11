@@ -44,6 +44,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
 
 /**
@@ -230,19 +231,43 @@ final class MarkerRestoreSupport {
       final Instant from,
       final Instant to)
       throws IOException {
+    restoreWithRestoreApp(
+        broker, backupDir, partitionCount, restoreApp -> restoreApp.withTimeRange(from, to));
+  }
+
+  /**
+   * Restores the backup with the standalone restore app into the broker's emptied working
+   * directory, without telling it the cluster id, then starts the broker again.
+   */
+  static void restoreBackupWithRestoreApp(
+      final TestStandaloneBroker broker,
+      final Path backupDir,
+      final int partitionCount,
+      final long backupId)
+      throws IOException {
+    restoreWithRestoreApp(
+        broker, backupDir, partitionCount, restoreApp -> restoreApp.withBackupId(backupId));
+  }
+
+  private static void restoreWithRestoreApp(
+      final TestStandaloneBroker broker,
+      final Path backupDir,
+      final int partitionCount,
+      final UnaryOperator<TestRestoreApp> restorePoint)
+      throws IOException {
     broker.stop();
     FileUtil.deleteFolder(broker.getWorkingDirectory());
     FileUtil.ensureDirectoryExists(broker.getWorkingDirectory());
     try (final var restoreApp =
-        new TestRestoreApp()
-            .withProperty("camunda.data.secondary-storage.type", "none")
-            .withUnifiedConfig(
-                cfg -> {
-                  cfg.getCluster().setPartitionCount(partitionCount);
-                  configureBackup(cfg, backupDir);
-                })
-            .withWorkingDirectory(broker.getWorkingDirectory())
-            .withTimeRange(from, to)) {
+        restorePoint.apply(
+            new TestRestoreApp()
+                .withProperty("camunda.data.secondary-storage.type", "none")
+                .withUnifiedConfig(
+                    cfg -> {
+                      cfg.getCluster().setPartitionCount(partitionCount);
+                      configureBackup(cfg, backupDir);
+                    })
+                .withWorkingDirectory(broker.getWorkingDirectory()))) {
       restoreApp.start();
     }
     broker.start().awaitCompleteTopology(broker.unifiedConfig());
