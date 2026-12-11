@@ -210,7 +210,9 @@ public final class InMemorySnapshot implements PersistedSnapshot, ReceivedSnapsh
         new SnapshotReservation() {
           @Override
           public ActorFuture<Void> release() {
-            reservations.remove(this);
+            if (reservations.remove(this) && reservations.isEmpty()) {
+              testSnapshotStore.onLastReservationReleased(InMemorySnapshot.this);
+            }
             return CompletableActorFuture.completed(null);
           }
         };

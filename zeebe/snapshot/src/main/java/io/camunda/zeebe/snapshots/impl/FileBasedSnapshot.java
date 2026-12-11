@@ -41,6 +41,7 @@ public final class FileBasedSnapshot implements PersistedSnapshot {
   private final SnapshotMetadata metadata;
   private final long metadataSizeBytes;
   private final Consumer<FileBasedSnapshot> onSnapshotDeleted;
+  private final Consumer<FileBasedSnapshot> onLastReservationReleased;
 
   private final Set<FileBasedSnapshotReservation> reservations = new HashSet<>();
   private final ConcurrencyControl actor;
@@ -55,6 +56,7 @@ public final class FileBasedSnapshot implements PersistedSnapshot {
       final SnapshotMetadata metadata,
       final long metadataSizeBytes,
       final Consumer<FileBasedSnapshot> onSnapshotDeleted,
+      final Consumer<FileBasedSnapshot> onLastReservationReleased,
       final ConcurrencyControl actor) {
     this.directory = directory;
     this.checksumFile = checksumFile;
@@ -63,6 +65,7 @@ public final class FileBasedSnapshot implements PersistedSnapshot {
     this.metadata = metadata;
     this.metadataSizeBytes = metadataSizeBytes;
     this.onSnapshotDeleted = onSnapshotDeleted;
+    this.onLastReservationReleased = onLastReservationReleased;
     this.actor = actor;
   }
 
@@ -140,21 +143,41 @@ public final class FileBasedSnapshot implements PersistedSnapshot {
 
   @Override
   public ActorFuture<SnapshotReservation> reserve() {
-    final CompletableActorFuture<SnapshotReservation> snapshotLocked =
-        new CompletableActorFuture<>();
-    actor.run(
-        () -> {
-          final var reservation = reserveOnActor();
-          if (reservation != null) {
-            snapshotLocked.complete(reservation);
-          } else {
-            snapshotLocked.completeExceptionally(
-                new SnapshotNotFoundException(
-                    String.format(
-                        "Expected to reserve snapshot %s, but snapshot is deleted.", getId())));
-          }
-        });
-    return snapshotLocked;
+    final CompletableActorFuture<SnapshotReservation> reserved = new CompletableActorFuture<>();
+    try {
+      // The job completes the reservation itself: a deleted snapshot is an expected race, not an
+      // actor failure. call() still fails its own future if the actor closes before running the
+      // job, which is forwarded so a caller waiting for the reservation is never left hanging.
+      actor
+          .call(
+              () -> {
+                completeReservation(reserved);
+                return null;
+              })
+          .onComplete(
+              (ignored, error) -> {
+                if (error != null && !reserved.isDone()) {
+                  reserved.completeExceptionally(error);
+                }
+              },
+              Runnable::run);
+    } catch (final UnsupportedOperationException e) {
+      // Already running on the snapshot store's actor thread
+      completeReservation(reserved);
+    }
+    return reserved;
+  }
+
+  private void completeReservation(
+      final CompletableActorFuture<SnapshotReservation> reservedFuture) {
+    final var reservation = reserveOnActor();
+    if (reservation == null) {
+      reservedFuture.completeExceptionally(
+          new SnapshotNotFoundException(
+              String.format("Expected to reserve snapshot %s, but snapshot is deleted.", getId())));
+    } else {
+      reservedFuture.complete(reservation);
+    }
   }
 
   /**
@@ -173,7 +196,9 @@ public final class FileBasedSnapshot implements PersistedSnapshot {
 
   /** Releases the reservation immediately; must be called on the snapshot store's actor. */
   void removeReservationOnActor(final FileBasedSnapshotReservation reservation) {
-    reservations.remove(reservation);
+    if (reservations.remove(reservation) && reservations.isEmpty()) {
+      onLastReservationReleased.accept(this);
+    }
   }
 
   @Override
@@ -245,10 +270,16 @@ public final class FileBasedSnapshot implements PersistedSnapshot {
   }
 
   ActorFuture<Void> removeReservation(final FileBasedSnapshotReservation reservation) {
-    return actor.call(
-        () -> {
-          removeReservationOnActor(reservation);
-          return null;
-        });
+    try {
+      return actor.call(
+          () -> {
+            removeReservationOnActor(reservation);
+            return null;
+          });
+    } catch (final UnsupportedOperationException e) {
+      // Already running on the snapshot store's actor thread (e.g. inside reserve().onComplete)
+      removeReservationOnActor(reservation);
+      return CompletableActorFuture.completed();
+    }
   }
 }

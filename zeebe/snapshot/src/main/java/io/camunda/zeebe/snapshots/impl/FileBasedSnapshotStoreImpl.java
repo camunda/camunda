@@ -36,7 +36,6 @@ import java.io.UncheckedIOException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.ConcurrentModificationException;
 import java.util.HashSet;
@@ -244,6 +243,7 @@ public final class FileBasedSnapshotStoreImpl {
           metadata,
           metadataBytes.length,
           this::onSnapshotDeleted,
+          this::onLastReservationReleased,
           actor);
     } catch (final Exception e) {
       LOGGER.warn("Could not load snapshot in {}", path, e);
@@ -282,8 +282,9 @@ public final class FileBasedSnapshotStoreImpl {
   }
 
   public ActorFuture<Set<PersistedSnapshot>> getAvailableSnapshots() {
-    // return a new set so that caller cannot modify availableSnapshot
-    return actor.call(() -> Collections.unmodifiableSet(availableSnapshots));
+    // Return an immutable copy captured on this actor so callers on other threads can iterate
+    // safely even while snapshots are added or purged concurrently.
+    return actor.call(() -> Set.copyOf(availableSnapshots));
   }
 
   public ActorFuture<Optional<String>> reserveLatestSnapshot(final long checkpointId) {
@@ -325,12 +326,14 @@ public final class FileBasedSnapshotStoreImpl {
   }
 
   public ActorFuture<Long> getCompactionBound() {
-    return actor.call(
-        () ->
-            availableSnapshots.stream()
-                .map(PersistedSnapshot::getCompactionBound)
-                .min(Long::compareTo)
-                .orElse(0L));
+    return actor.call(this::compactionBound);
+  }
+
+  private long compactionBound() {
+    return availableSnapshots.stream()
+        .map(PersistedSnapshot::getCompactionBound)
+        .min(Long::compareTo)
+        .orElse(0L);
   }
 
   public ActorFuture<Void> abortPendingSnapshots() {
@@ -550,6 +553,7 @@ public final class FileBasedSnapshotStoreImpl {
               metadata,
               metadataSizeBytes,
               this::onSnapshotDeleted,
+              this::onLastReservationReleased,
               actor);
 
       // a copy for bootstrap must never become the latest snapshot: it only contains part of the
@@ -663,6 +667,26 @@ public final class FileBasedSnapshotStoreImpl {
 
   void onSnapshotDeleted(final FileBasedSnapshot snapshot) {
     availableSnapshots.remove(snapshot);
+  }
+
+  /**
+   * Deletes a snapshot that was superseded while reserved: {@link #deleteOlderSnapshots} skipped
+   * it, and without a newer snapshot being persisted an idle partition would otherwise retain it
+   * and its compaction bound indefinitely. Listeners are told when the compaction bound moves, as
+   * no new snapshot notification would make them read it again.
+   */
+  private void onLastReservationReleased(final FileBasedSnapshot snapshot) {
+    final var latest = currentSnapshot.get();
+    if (latest != null
+        && !latest.getId().equals(snapshot.getId())
+        && availableSnapshots.contains(snapshot)) {
+      LOGGER.debug("Deleting superseded snapshot {} after its last reservation", snapshot.getId());
+      final long previousCompactionBound = compactionBound();
+      snapshot.delete();
+      if (compactionBound() != previousCompactionBound) {
+        listeners.forEach(PersistedSnapshotListener::onCompactionBoundChanged);
+      }
+    }
   }
 
   @Override
