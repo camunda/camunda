@@ -1,10 +1,10 @@
 {
   "metadata": {
     "sourceRepo": "https://github.com/camunda/camunda",
-    "commit": "9a1c322bd434507034298e8d02fcd11dee058788",
-    "generatedAt": "2026-12-08T12:08:28.840Z",
+    "commit": "dd7d299e90ef17201dbb4263ea3fee435c523abc",
+    "generatedAt": "2026-12-11T12:09:32.769Z",
     "specPath": "zeebe/gateway-protocol/src/main/proto/v2/rest-api.yaml",
-    "specSha256": "46facbf25c9bcbad071d39d4e39375382938cddee53abe7a57b6ae4e8b0f2fda"
+    "specSha256": "65b3556acb1c1611a695383db6648819a2082bc37e8b469369fc576dcf2b14cd"
   },
   "responses": [
     {
@@ -12012,6 +12012,48 @@
                 {
                   "name": "userTaskKey",
                   "type": "string"
+                },
+                {
+                  "name": "variables",
+                  "type": "array<0>",
+                  "children": {
+                    "required": [
+                      {
+                        "name": "isTruncated",
+                        "type": "boolean"
+                      },
+                      {
+                        "name": "name",
+                        "type": "string"
+                      },
+                      {
+                        "name": "processInstanceKey",
+                        "type": "string"
+                      },
+                      {
+                        "name": "rootProcessInstanceKey",
+                        "type": "string",
+                        "nullable": true
+                      },
+                      {
+                        "name": "scopeKey",
+                        "type": "string"
+                      },
+                      {
+                        "name": "tenantId",
+                        "type": "string"
+                      },
+                      {
+                        "name": "value",
+                        "type": "string"
+                      },
+                      {
+                        "name": "variableKey",
+                        "type": "string"
+                      }
+                    ],
+                    "optional": []
+                  }
                 }
               ],
               "optional": []
@@ -12187,6 +12229,48 @@
           {
             "name": "userTaskKey",
             "type": "string"
+          },
+          {
+            "name": "variables",
+            "type": "array<0>",
+            "children": {
+              "required": [
+                {
+                  "name": "isTruncated",
+                  "type": "boolean"
+                },
+                {
+                  "name": "name",
+                  "type": "string"
+                },
+                {
+                  "name": "processInstanceKey",
+                  "type": "string"
+                },
+                {
+                  "name": "rootProcessInstanceKey",
+                  "type": "string",
+                  "nullable": true
+                },
+                {
+                  "name": "scopeKey",
+                  "type": "string"
+                },
+                {
+                  "name": "tenantId",
+                  "type": "string"
+                },
+                {
+                  "name": "value",
+                  "type": "string"
+                },
+                {
+                  "name": "variableKey",
+                  "type": "string"
+                }
+              ],
+              "optional": []
+            }
           }
         ],
         "optional": []
