@@ -42315,41 +42315,16 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "(clamp_min(time() - (max(camunda_checkpoint_scheduler_last_checkpoint_time_millis{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", type=\"MARKER\"} \u003e 0) / 1000), 0) + max(zeebe_backup_log_upload_lag_seconds{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"})) or clamp_min(time() - (max(camunda_checkpoint_scheduler_last_checkpoint_time_millis{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", type=\"SCHEDULED_BACKUP\"} \u003e 0) / 1000), 0)",
+                        "expr": "max(clamp_min(time() - (max by (physicalTenant, partition) (zeebe_checkpoint_id{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"} \u003e 1e12) / 1000), 0) + max by (physicalTenant, partition) (zeebe_backup_log_upload_lag_seconds{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"})) or clamp_min(time() - (max(camunda_checkpoint_scheduler_last_checkpoint_time_millis{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", type=\"SCHEDULED_BACKUP\"} \u003e 0) / 1000), 0)",
                         "format": "time_series",
                         "instant": false,
                         "interval": "",
-                        "range": true,
-                        "legendFormat": "Effective RPO"
+                        "legendFormat": "Estimated RPO (worst partition)",
+                        "range": true
                       },
                       "version": "v0"
                     },
                     "refId": "A"
-                  }
-                },
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "hidden": false,
-                    "query": {
-                      "datasource": {
-                        "name": "${DS_PROMETHEUS}"
-                      },
-                      "group": "prometheus",
-                      "kind": "DataQuery",
-                      "spec": {
-                        "editorMode": "code",
-                        "exemplar": false,
-                        "expr": "clamp_min(time() - (max(camunda_checkpoint_scheduler_last_checkpoint_time_millis{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", type=\"SCHEDULED_BACKUP\"} \u003e 0) / 1000), 0)",
-                        "format": "time_series",
-                        "instant": false,
-                        "interval": "",
-                        "range": true,
-                        "legendFormat": "Time since last backup"
-                      },
-                      "version": "v0"
-                    },
-                    "refId": "B"
                   }
                 }
               ],
@@ -42357,7 +42332,7 @@
               "transformations": []
             }
           },
-          "description": "Estimated recovery point objective over time. In streaming mode: time since last marker checkpoint plus any un-uploaded log backlog lag. In legacy mode: falls back automatically to time since the last scheduled backup.",
+          "description": "Estimated cluster-wide recovery point objective (worst partition). In streaming mode: max across partitions of (age of latest processed checkpoint + log upload backlog lag). In legacy mode: falls back automatically to time since the last scheduled backup. Note: approximation until a dedicated per-partition durable RPO metric tracks uploaded + metadata-synced checkpoints directly.",
           "id": 821,
           "links": [],
           "title": "Estimated RPO",
@@ -42431,31 +42406,6 @@
                       {
                         "id": "custom.lineWidth",
                         "value": 2
-                      }
-                    ]
-                  },
-                  {
-                    "matcher": {
-                      "id": "byFrameRefID",
-                      "options": "B"
-                    },
-                    "properties": [
-                      {
-                        "id": "color",
-                        "value": {
-                          "fixedColor": "light-blue",
-                          "mode": "fixed"
-                        }
-                      },
-                      {
-                        "id": "custom.lineStyle",
-                        "value": {
-                          "dash": [
-                            8,
-                            6
-                          ],
-                          "fill": "dash"
-                        }
                       }
                     ]
                   }
