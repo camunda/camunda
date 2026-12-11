@@ -8,6 +8,7 @@
 package io.camunda.zeebe.engine.state.cases;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 import io.camunda.zeebe.engine.state.mutable.MutableCaseState;
 import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
@@ -262,6 +263,51 @@ public class DbCaseStateTest {
     assertThat(caseState.getCase(11L)).isNotNull();
     assertThat(caseState.getCaseByProcessInstanceKey(21L)).isNotNull();
     assertThat(caseState.getStage(11L, "review")).isNotNull();
+  }
+
+  @Test
+  void shouldUpdateStageState() {
+    // given
+    caseState.createCase(newCase(10L, 11L));
+    caseState.createStage(
+        newStage(10L, "review").setName("Review").setState(CaseStageState.NOT_STARTED));
+
+    // when
+    caseState.updateStageState(10L, "review", CaseStageState.ACTIVE);
+
+    // then
+    final var stored = caseState.getStage(10L, "review");
+    assertThat(stored).isNotNull();
+    assertThat(stored.getState()).isEqualTo(CaseStageState.ACTIVE);
+    assertThat(stored.getName()).isEqualTo("Review");
+  }
+
+  @Test
+  void shouldUpdateStateOfGivenStageOnly() {
+    // given
+    caseState.createCase(newCase(10L, 11L));
+    caseState.createStage(newStage(10L, "review").setState(CaseStageState.NOT_STARTED));
+    caseState.createStage(newStage(10L, "ship").setState(CaseStageState.NOT_STARTED));
+
+    // when
+    caseState.updateStageState(10L, "review", CaseStageState.COMPLETED);
+
+    // then
+    assertThat(caseState.getStage(10L, "review").getState()).isEqualTo(CaseStageState.COMPLETED);
+    assertThat(caseState.getStage(10L, "ship").getState()).isEqualTo(CaseStageState.NOT_STARTED);
+  }
+
+  @Test
+  void shouldIgnoreStateUpdateOfMissingStage() {
+    // given
+    caseState.createCase(newCase(10L, 11L));
+
+    // when
+    assertThatCode(() -> caseState.updateStageState(10L, "missing", CaseStageState.ACTIVE))
+        .doesNotThrowAnyException();
+
+    // then
+    assertThat(caseState.getStage(10L, "missing")).isNull();
   }
 
   private static CaseStageRecord newStage(final long caseKey, final String elementId) {

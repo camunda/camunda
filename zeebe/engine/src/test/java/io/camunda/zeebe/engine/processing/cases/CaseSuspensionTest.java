@@ -163,7 +163,9 @@ public final class CaseSuspensionTest {
                 .withValueType(ValueType.CASE_STAGE)
                 .asList())
         .extracting(Record::getIntent)
-        .containsOnly(CaseStageIntent.CREATED);
+        // only the stage's own lifecycle; suspend and resume add nothing
+        .containsExactly(
+            CaseStageIntent.CREATED, CaseStageIntent.ACTIVATED, CaseStageIntent.COMPLETED);
   }
 
   @Test
