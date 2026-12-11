@@ -103,20 +103,29 @@ public final class DbCheckpointMetadataState {
     return checkpointsColumnFamily.get(checkpointIdKey);
   }
 
+  /** Point lookup for a single checkpoint entry. */
+  public Optional<Checkpoint> findCheckpoint(final long checkpointId) {
+    return Optional.ofNullable(getCheckpoint(checkpointId))
+        .map(value -> toCheckpoint(checkpointId, value));
+  }
+
   /** Returns all checkpoint entries, ordered by checkpoint ID ascending. */
   public List<Checkpoint> getAllCheckpoints() {
     final var result = new ArrayList<Checkpoint>();
     checkpointsColumnFamily.forEach(
-        (key, value) ->
-            result.add(
-                new Checkpoint(
-                    requireNonNull(value.getCheckpointType(), "checkpoint type"),
-                    key.getValue(),
-                    value.getCheckpointTimestamp(),
-                    value.getCheckpointPosition(),
-                    value.getFirstLogPosition(),
-                    value.isContiguous())));
+        (key, value) -> result.add(toCheckpoint(key.getValue(), value)));
     return result;
+  }
+
+  private static Checkpoint toCheckpoint(
+      final long checkpointId, final CheckpointMetadataValue value) {
+    return new Checkpoint(
+        requireNonNull(value.getCheckpointType(), "checkpoint type"),
+        checkpointId,
+        value.getCheckpointTimestamp(),
+        value.getCheckpointPosition(),
+        value.getFirstLogPosition(),
+        value.isContiguous());
   }
 
   /** Returns true if no checkpoint entries exist (for migration detection). */

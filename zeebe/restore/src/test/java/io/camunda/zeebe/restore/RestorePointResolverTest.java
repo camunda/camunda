@@ -10,6 +10,7 @@ package io.camunda.zeebe.restore;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.camunda.zeebe.backup.api.BackupMetadataSnapshot;
 import io.camunda.zeebe.backup.api.BackupRange;
 import io.camunda.zeebe.backup.api.Checkpoint;
 import io.camunda.zeebe.backup.common.BackupMetadata;
@@ -18,6 +19,7 @@ import io.camunda.zeebe.backup.common.BackupMetadata.RangeEntry;
 import io.camunda.zeebe.backup.management.BackupMetadataSyncer;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import io.camunda.zeebe.restore.RestoreFailure.Reason;
+import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
@@ -1452,10 +1454,12 @@ final class RestorePointResolverTest {
   /** Metadata of partition 1 as a broker syncs it to the backup store and a restore loads it. */
   private static BackupMetadata syncedMetadata(
       final List<Checkpoint> checkpoints, final List<BackupRange> ranges) {
+    final var store = new TestRestorableBackupStore();
     final var syncer =
-        new BackupMetadataSyncer(new TestRestorableBackupStore(), new SimpleMeterRegistry());
-    syncer.store(1, checkpoints, ranges).join();
-    return syncer.load(1).join().orElseThrow();
+        new BackupMetadataSyncer(
+            1, store, new SimpleMeterRegistry(), Optional::empty, new TestConcurrencyControl(true));
+    syncer.store(new BackupMetadataSnapshot(1, checkpoints, ranges)).join();
+    return BackupMetadataSyncer.load(store, 1, Runnable::run).join().orElseThrow();
   }
 
   private static BackupMetadata metadata(

@@ -13,6 +13,7 @@ import static java.util.Objects.requireNonNull;
 import io.camunda.zeebe.backup.api.BackupDescriptor;
 import io.camunda.zeebe.backup.api.BackupIdentifier;
 import io.camunda.zeebe.backup.api.BackupIdentifierWildcard.CheckpointPattern;
+import io.camunda.zeebe.backup.api.BackupMetadataSnapshot;
 import io.camunda.zeebe.backup.api.BackupRange;
 import io.camunda.zeebe.backup.api.BackupRangeStatus;
 import io.camunda.zeebe.backup.api.BackupStatus;
@@ -48,7 +49,9 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -91,7 +94,8 @@ final class BackupServiceImpl {
       final DbBackupRangeState backupRangeState,
       final DbCheckpointMetadataState checkpointMetadataState,
       final int partitionId,
-      final MeterRegistry meterRegistry) {
+      final MeterRegistry meterRegistry,
+      final ConcurrencyControl actor) {
     this(
         backupStore,
         logStreamWriter,
@@ -99,6 +103,7 @@ final class BackupServiceImpl {
         checkpointMetadataState,
         partitionId,
         meterRegistry,
+        actor,
         StreamingBackupSupport.disabled());
   }
 
@@ -109,6 +114,7 @@ final class BackupServiceImpl {
       final DbCheckpointMetadataState checkpointMetadataState,
       final int partitionId,
       final MeterRegistry meterRegistry,
+      final ConcurrencyControl actor,
       final StreamingBackupSupport streamingSupport) {
     this.backupStore = backupStore;
     this.logStreamWriter = logStreamWriter;
@@ -117,7 +123,8 @@ final class BackupServiceImpl {
     this.partitionId = partitionId;
     this.streamingSupport = Objects.requireNonNull(streamingSupport, "streamingSupport");
     metadataSyncer =
-        new BackupMetadataSyncer(backupStore, meterRegistry, streamingSupport.historySupplier());
+        new BackupMetadataSyncer(
+            partitionId, backupStore, meterRegistry, streamingSupport.historySupplier(), actor);
     storeQueries = new BackupStoreQueries(backupStore);
   }
 
@@ -943,32 +950,75 @@ final class BackupServiceImpl {
         });
   }
 
-  ActorFuture<Collection<BackupRangeStatus>> syncMetadata(
-      final SequencedCollection<Checkpoint> checkpoints,
-      final SequencedCollection<BackupRange> ranges,
-      final ConcurrencyControl executor) {
+  /**
+   * Writes {@code snapshot}, committed by the stream processor, in the background, unless a newer
+   * one was recorded, which is then written instead; see {@link
+   * BackupMetadataSyncer#storeInBackground}.
+   */
+  void syncMetadata(final BackupMetadataSnapshot snapshot) {
     LOG.atDebug().setMessage("Syncing backup metadata").log();
+    metadataSyncer.storeInBackground(snapshot);
+  }
+
+  void recordMetadata(final BackupMetadataSnapshot snapshot) {
+    metadataSyncer.record(snapshot);
+  }
+
+  /** Writes the latest snapshot recorded from the stream processor. */
+  ActorFuture<Collection<BackupRangeStatus>> syncMetadata(final ConcurrencyControl executor) {
+    return rangeStatusesOnceWritten(metadataSyncer.storeLatest(), executor);
+  }
+
+  private ActorFuture<Collection<BackupRangeStatus>> rangeStatusesOnceWritten(
+      final CompletableFuture<BackupMetadataSnapshot> written, final ConcurrencyControl executor) {
     final var future = executor.<Collection<BackupRangeStatus>>createFuture();
-    executor.run(
-        () -> {
-          try {
-            metadataSyncer
-                .store(partitionId, checkpoints, ranges)
-                .whenCompleteAsync(
-                    (ignore, error) -> {
-                      if (error != null) {
-                        future.completeExceptionally(error);
-                      } else {
-                        buildRangeStatuses(future, ranges);
-                      }
-                    },
-                    executor);
-          } catch (final Exception e) {
-            LOG.atError().setCause(e).log("Failed to sync backup metadata");
-            future.completeExceptionally(e);
+    written.whenCompleteAsync(
+        (snapshot, error) -> {
+          if (error != null) {
+            future.completeExceptionally(error);
+          } else {
+            future.complete(rangeStatuses(snapshot));
           }
-        });
+        },
+        executor);
     return future;
+  }
+
+  /**
+   * Resolves the boundaries of the snapshot's ranges from the snapshot's own checkpoints, so the
+   * response describes exactly the metadata written, even if the state changed since.
+   */
+  private static List<BackupRangeStatus> rangeStatuses(final BackupMetadataSnapshot snapshot) {
+    final var checkpoints = new HashMap<Long, Checkpoint>();
+    snapshot
+        .checkpoints()
+        .forEach(checkpoint -> checkpoints.put(checkpoint.checkpointId(), checkpoint));
+    final var result = new ArrayList<BackupRangeStatus>(snapshot.ranges().size());
+    for (final var range : snapshot.ranges()) {
+      final var first = checkpoints.get(range.start());
+      final var last = checkpoints.get(range.end());
+      if (first == null || last == null) {
+        LOG.atWarn()
+            .addKeyValue("rangeStart", range.start())
+            .addKeyValue("rangeEnd", range.end())
+            .addKeyValue("firstMetaPresent", first != null)
+            .addKeyValue("lastMetaPresent", last != null)
+            .setMessage("Checkpoint metadata missing for range boundary, skipping range")
+            .log();
+        continue;
+      }
+      result.add(new BackupRangeStatus(toCheckpointInfo(first), toCheckpointInfo(last)));
+    }
+    return result;
+  }
+
+  private static BackupRangeStatus.CheckpointInfo toCheckpointInfo(final Checkpoint checkpoint) {
+    return new BackupRangeStatus.CheckpointInfo(
+        checkpoint.checkpointId(),
+        checkpoint.checkpointPosition(),
+        checkpoint.checkpointTimestamp(),
+        checkpoint.checkpointType(),
+        checkpoint.firstLogPosition());
   }
 
   private void buildRangeStatuses(

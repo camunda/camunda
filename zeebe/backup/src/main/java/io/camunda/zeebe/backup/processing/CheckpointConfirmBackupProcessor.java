@@ -9,8 +9,6 @@ package io.camunda.zeebe.backup.processing;
 
 import io.camunda.zeebe.backup.api.BackupManager;
 import io.camunda.zeebe.backup.processing.state.CheckpointState;
-import io.camunda.zeebe.backup.processing.state.DbBackupRangeState;
-import io.camunda.zeebe.backup.processing.state.DbCheckpointMetadataState;
 import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
 import io.camunda.zeebe.protocol.impl.record.value.management.CheckpointRecord;
 import io.camunda.zeebe.protocol.record.RecordType;
@@ -26,20 +24,17 @@ public class CheckpointConfirmBackupProcessor {
 
   private static final Logger LOG = LoggerFactory.getLogger(CheckpointConfirmBackupProcessor.class);
   private final CheckpointState checkpointState;
-  private final DbCheckpointMetadataState checkpointMetadataState;
-  private final DbBackupRangeState backupRangeState;
+  private final BackupMetadataMirror metadataMirror;
   private final CheckpointBackupConfirmedApplier backupConfirmedApplier;
   private final BackupManager backupManager;
 
-  public CheckpointConfirmBackupProcessor(
+  CheckpointConfirmBackupProcessor(
       final CheckpointState checkpointState,
-      final DbCheckpointMetadataState checkpointMetadataState,
-      final DbBackupRangeState backupRangeState,
+      final BackupMetadataMirror metadataMirror,
       final BackupManager backupManager,
       final CheckpointBackupConfirmedApplier backupConfirmedApplier) {
     this.checkpointState = checkpointState;
-    this.checkpointMetadataState = checkpointMetadataState;
-    this.backupRangeState = backupRangeState;
+    this.metadataMirror = metadataMirror;
     this.backupManager = backupManager;
     this.backupConfirmedApplier = backupConfirmedApplier;
   }
@@ -62,9 +57,8 @@ public class CheckpointConfirmBackupProcessor {
               .intent(CheckpointIntent.CONFIRMED_BACKUP)
               .recordVersion(recordVersion));
 
-      final var checkpoints = checkpointMetadataState.getAllCheckpoints();
-      final var ranges = backupRangeState.getAllRanges();
-      resultBuilder.appendPostCommitTask(() -> backupManager.syncMetadata(checkpoints, ranges));
+      final var metadata = metadataMirror.reload();
+      resultBuilder.appendPostCommitTask(() -> backupManager.syncMetadata(metadata));
     } else {
       LOG.debug(
           "Ignoring backup for checkpoint {} as it is older than the latest backup {}",

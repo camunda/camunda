@@ -8,6 +8,7 @@
 package io.camunda.zeebe.backup.processing;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -17,10 +18,11 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 import io.camunda.zeebe.backup.api.BackupManager;
+import io.camunda.zeebe.backup.api.BackupMetadataSnapshot;
 import io.camunda.zeebe.backup.api.BackupRange;
+import io.camunda.zeebe.backup.api.Checkpoint;
 import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
 import io.camunda.zeebe.backup.processing.MockProcessingResult.Event;
 import io.camunda.zeebe.backup.processing.MockProcessingResult.MockProcessingResultBuilder;
@@ -42,7 +44,6 @@ import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.intent.management.CheckpointIntent;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
-import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.stream.api.PostCommitTask;
 import io.camunda.zeebe.stream.api.ProcessingResultBuilder;
 import io.camunda.zeebe.stream.api.ReadonlyStreamProcessorContext;
@@ -54,6 +55,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.InstantSource;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -65,6 +67,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 
 final class CheckpointRecordsProcessorTest {
 
@@ -1195,9 +1198,6 @@ final class CheckpointRecordsProcessorTest {
   @Test
   void shouldScheduleSyncPostCommitTaskOnConfirmBackup() {
     // given — a processor with a backup manager that supports sync
-    when(backupManager.syncMetadata(any(), any()))
-        .thenReturn(CompletableActorFuture.completed(null));
-
     final var context = createContext(executor, zeebedb);
     final var syncProcessor =
         new CheckpointRecordsProcessor(backupManager, context.getMeterRegistry(), true);
@@ -1227,7 +1227,7 @@ final class CheckpointRecordsProcessorTest {
     result.postCommitTasks().forEach(PostCommitTask::flush);
 
     // then — task succeeds (fire-and-forget) and sync metadata is called
-    verify(backupManager).syncMetadata(any(), any());
+    verify(backupManager).syncMetadata(any(BackupMetadataSnapshot.class));
   }
 
   @Test
@@ -1259,16 +1259,254 @@ final class CheckpointRecordsProcessorTest {
   }
 
   @Test
-  void shouldNotSyncOnRecoveryWhenNoBackupStore() {
-    // given — no backup store (the default processor in setup)
+  void shouldSyncMetadataOnRecoveryEvenWithoutCheckpoints() {
+    // given - a partition without checkpoints, e.g. after its backup state was cleared
     final var readonlyContext = mock(ReadonlyStreamProcessorContext.class);
-    when(readonlyContext.getPartitionId()).thenReturn(1);
 
-    // when — should not throw
+    // when
     processor.onRecovered(readonlyContext);
 
-    // then — no exception, backup manager still called for fail in-progress
+    // then - the new leader writes the empty state a previous leader may have failed to write
     verify(backupManager).failInProgressBackup(anyLong());
+    verify(backupManager).syncMetadata(new BackupMetadataSnapshot(1, List.of(), List.of()));
+  }
+
+  @Test
+  void shouldSyncRecoveredStateOnRecoveryWithoutReadingItOnTheBackupActor() {
+    // given - committed state replayed before recovery
+    checkpointMetadataState.addBackupCheckpoint(
+        1L, 100L, 1000L, CheckpointType.SCHEDULED_BACKUP, 50L);
+    backupRangeState.startNewRange(1L);
+
+    // when
+    processor.onRecovered(mock(ReadonlyStreamProcessorContext.class));
+
+    // then - the snapshot read on the stream processor is handed over, not re-read later
+    verify(backupManager)
+        .syncMetadata(
+            new BackupMetadataSnapshot(
+                1,
+                List.of(new Checkpoint(CheckpointType.SCHEDULED_BACKUP, 1L, 1000L, 100L, 50L)),
+                List.of(new BackupRange(1L, 1L))));
+    verify(backupManager, never()).syncMetadata();
+  }
+
+  @Test
+  void shouldPublishIncreasingRevisionsForSuccessiveCommittedChanges() {
+    // given
+    processor.onRecovered(mock(ReadonlyStreamProcessorContext.class));
+    final var confirm =
+        new MockTypedCheckpointRecord(
+            60,
+            0,
+            CheckpointIntent.CONFIRM_BACKUP,
+            RecordType.COMMAND,
+            new CheckpointRecord()
+                .setCheckpointId(5)
+                .setCheckpointPosition(50)
+                .setCheckpointType(CheckpointType.MANUAL_BACKUP));
+    final var clear =
+        new MockTypedCheckpointRecord(
+            70, 0, CheckpointIntent.CLEAR_STATE, RecordType.COMMAND, new CheckpointRecord());
+
+    // when
+    final var confirmed =
+        (MockProcessingResult) processor.process(confirm, new MockProcessingResultBuilder());
+    final var cleared =
+        (MockProcessingResult) processor.process(clear, new MockProcessingResultBuilder());
+    confirmed.postCommitTasks().forEach(PostCommitTask::flush);
+    cleared.postCommitTasks().forEach(PostCommitTask::flush);
+
+    // then
+    final var published = ArgumentCaptor.forClass(BackupMetadataSnapshot.class);
+    verify(backupManager, times(3)).syncMetadata(published.capture());
+    assertThat(published.getAllValues())
+        .extracting(BackupMetadataSnapshot::revision)
+        .containsExactly(1L, 2L, 3L);
+    assertThat(published.getAllValues().get(1).checkpoints())
+        .extracting(Checkpoint::checkpointId)
+        .containsExactly(5L);
+    assertThat(published.getAllValues().get(2).checkpoints()).isEmpty();
+  }
+
+  @Test
+  void shouldNotSyncMetadataOnRecoveryWhenRuntimeTrackingDisabled() {
+    // given
+    final var context = createContext(executor, zeebedb);
+    final var processorWithoutRuntimeTracking =
+        new CheckpointRecordsProcessor(backupManager, context.getMeterRegistry(), false);
+    processorWithoutRuntimeTracking.setScalingInProgressSupplier(scalingInProgress::get);
+    processorWithoutRuntimeTracking.setPartitionCountSupplier(dynamicPartitionCount::get);
+    processorWithoutRuntimeTracking.init(context);
+
+    // when
+    processorWithoutRuntimeTracking.onRecovered(mock(ReadonlyStreamProcessorContext.class));
+
+    // then - the state is only recorded, so a manual sync can write it
+    verify(backupManager, never()).syncMetadata();
+    verify(backupManager, never()).syncMetadata(any(BackupMetadataSnapshot.class));
+    verify(backupManager).recordMetadata(any(BackupMetadataSnapshot.class));
+  }
+
+  @Test
+  void shouldSyncMetadataAfterCommitOnMarkerCreationWhenEnabled() {
+    // given
+    final var context = createContext(executor, zeebedb);
+    final var syncProcessor =
+        new CheckpointRecordsProcessor(
+            backupManager, context.getMeterRegistry(), true, UploadProgress.empty(), true);
+    syncProcessor.setScalingInProgressSupplier(scalingInProgress::get);
+    syncProcessor.setPartitionCountSupplier(dynamicPartitionCount::get);
+    syncProcessor.init(context);
+    backupRangeState.startNewRange(3L);
+
+    // when
+    final var result =
+        (MockProcessingResult)
+            syncProcessor.process(
+                createCommand(10L, CheckpointType.MARKER), new MockProcessingResultBuilder());
+
+    // then - only after the marker is committed is the metadata written, including the marker
+    verify(backupManager, never()).syncMetadata(any(BackupMetadataSnapshot.class));
+    assertThat(result.postCommitTasks()).hasSize(1);
+    result.postCommitTasks().forEach(PostCommitTask::flush);
+    verify(backupManager)
+        .syncMetadata(
+            argThat(
+                (BackupMetadataSnapshot metadata) ->
+                    metadata.ranges().equals(List.of(new BackupRange(3L, 3L)))
+                        && metadata.checkpoints().stream()
+                            .anyMatch(
+                                checkpoint ->
+                                    checkpoint.checkpointId() == 10L
+                                        && checkpoint.checkpointType() == CheckpointType.MARKER)));
+  }
+
+  @Test
+  void shouldAppendMarkersToTheRecoveredSnapshotWithoutReadingTheState() {
+    // given
+    final var context = createContext(executor, zeebedb);
+    final var syncProcessor =
+        new CheckpointRecordsProcessor(
+            backupManager, context.getMeterRegistry(), true, UploadProgress.empty(), true);
+    syncProcessor.setScalingInProgressSupplier(scalingInProgress::get);
+    syncProcessor.setPartitionCountSupplier(dynamicPartitionCount::get);
+    syncProcessor.init(context);
+    checkpointMetadataState.addBackupCheckpoint(
+        1L, 100L, 1000L, CheckpointType.SCHEDULED_BACKUP, 50L);
+    syncProcessor.onRecovered(mock(ReadonlyStreamProcessorContext.class));
+    // a checkpoint the stream processor did not add is not picked up by appending markers
+    checkpointMetadataState.addBackupCheckpoint(
+        2L, 200L, 2000L, CheckpointType.SCHEDULED_BACKUP, 150L);
+
+    // when
+    final var result =
+        (MockProcessingResult)
+            syncProcessor.process(
+                createCommand(10L, CheckpointType.MARKER), new MockProcessingResultBuilder());
+    result.postCommitTasks().forEach(PostCommitTask::flush);
+
+    // then
+    final var published = ArgumentCaptor.forClass(BackupMetadataSnapshot.class);
+    verify(backupManager, times(2)).syncMetadata(published.capture());
+    assertThat(published.getValue().revision()).isEqualTo(2);
+    assertThat(published.getValue().checkpoints())
+        .extracting(Checkpoint::checkpointId)
+        .containsExactly(1L, 10L);
+  }
+
+  @Test
+  void shouldNotPublishMarkerWhoseTransactionWasRolledBack() throws Exception {
+    // given
+    final var context = createContext(executor, zeebedb);
+    final var syncProcessor =
+        new CheckpointRecordsProcessor(
+            backupManager, context.getMeterRegistry(), true, UploadProgress.empty(), true);
+    syncProcessor.setScalingInProgressSupplier(scalingInProgress::get);
+    syncProcessor.setPartitionCountSupplier(dynamicPartitionCount::get);
+    syncProcessor.init(context);
+    syncProcessor.onRecovered(mock(ReadonlyStreamProcessorContext.class));
+    syncProcessor
+        .process(createCommand(1L, CheckpointType.MARKER), new MockProcessingResultBuilder())
+        .getPostCommitTasks()
+        .forEach(PostCommitTask::flush);
+
+    // marker 2 is processed, but its transaction is rolled back and the command rejected
+    final var rolledBack = createCommand(2L, CheckpointType.MARKER);
+    final var transaction = context.getTransactionContext().getCurrentTransaction();
+    transaction.run(() -> syncProcessor.process(rolledBack, new MockProcessingResultBuilder()));
+    transaction.rollback();
+    assertThatThrownBy(
+            () ->
+                syncProcessor.onProcessingError(
+                    new IllegalStateException("write failed"),
+                    rolledBack,
+                    new MockProcessingResultBuilder()))
+        .isInstanceOf(RuntimeException.class);
+
+    // when
+    syncProcessor
+        .process(createCommand(3L, CheckpointType.MARKER), new MockProcessingResultBuilder())
+        .getPostCommitTasks()
+        .forEach(PostCommitTask::flush);
+
+    // then - the published markers match the state
+    final var published = ArgumentCaptor.forClass(BackupMetadataSnapshot.class);
+    verify(backupManager, times(3)).syncMetadata(published.capture());
+    assertThat(published.getValue().checkpoints())
+        .extracting(Checkpoint::checkpointId)
+        .containsExactly(1L, 3L);
+    assertThat(checkpointMetadataState.getAllCheckpoints())
+        .extracting(Checkpoint::checkpointId)
+        .containsExactly(1L, 3L);
+  }
+
+  @Test
+  void shouldOnlyRecordMetadataOnMarkerCreationByDefault() {
+    // when
+    final var result =
+        (MockProcessingResult)
+            processor.process(createCommand(10L, CheckpointType.MARKER), resultBuilder);
+    result.postCommitTasks().forEach(PostCommitTask::flush);
+
+    // then - the marker reaches the backup manager for the next write, but is not written itself
+    verify(backupManager, never()).syncMetadata(any(BackupMetadataSnapshot.class));
+    verify(backupManager)
+        .recordMetadata(
+            argThat(
+                (BackupMetadataSnapshot metadata) ->
+                    metadata.checkpoints().stream()
+                        .anyMatch(checkpoint -> checkpoint.checkpointId() == 10L)));
+  }
+
+  @Test
+  void shouldNotSyncMetadataOnBackupCheckpointCreation() {
+    // given
+    final var context = createContext(executor, zeebedb);
+    final var syncProcessor =
+        new CheckpointRecordsProcessor(
+            backupManager, context.getMeterRegistry(), true, UploadProgress.empty(), true);
+    syncProcessor.setScalingInProgressSupplier(scalingInProgress::get);
+    syncProcessor.setPartitionCountSupplier(dynamicPartitionCount::get);
+    syncProcessor.init(context);
+
+    // when - the backup's confirmation writes the metadata instead
+    final var result =
+        (MockProcessingResult)
+            syncProcessor.process(
+                createCommand(10L, CheckpointType.MANUAL_BACKUP),
+                new MockProcessingResultBuilder());
+
+    // then
+    assertThat(result.postCommitTasks()).isEmpty();
+  }
+
+  private static MockTypedCheckpointRecord createCommand(
+      final long checkpointId, final CheckpointType checkpointType) {
+    final var value =
+        new CheckpointRecord().setCheckpointId(checkpointId).setCheckpointType(checkpointType);
+    return new MockTypedCheckpointRecord(
+        checkpointId * 10, 0, CheckpointIntent.CREATE, RecordType.COMMAND, value);
   }
 
   @Test
@@ -1311,9 +1549,6 @@ final class CheckpointRecordsProcessorTest {
   @Test
   void shouldScheduleSyncPostCommitTaskOnClearState() {
     // given — a processor with a backup manager
-    when(backupManager.syncMetadata(any(), any()))
-        .thenReturn(CompletableActorFuture.completed(null));
-
     final var value = new CheckpointRecord();
     final var record =
         new MockTypedCheckpointRecord(
@@ -1329,7 +1564,7 @@ final class CheckpointRecordsProcessorTest {
     result.postCommitTasks().forEach(PostCommitTask::flush);
 
     // then — task succeeds and sync metadata is called
-    verify(backupManager).syncMetadata(any(), any());
+    verify(backupManager).syncMetadata(any(BackupMetadataSnapshot.class));
   }
 
   @Test
