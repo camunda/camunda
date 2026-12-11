@@ -27,6 +27,7 @@ import io.camunda.security.configuration.EngineSecurityConfig;
 import io.camunda.zeebe.backup.api.Backup;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.common.BackupCompressionBudget;
+import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.broker.clustering.ClusterServices;
 import io.camunda.zeebe.broker.exporter.repo.ExporterRepository;
@@ -365,6 +366,7 @@ final class PartitionManagerBackupCleanupTest {
         null,
         tenantBackupStore,
         BackupCompressionBudget.withConcurrency(1),
+        BackupReadRateLimiter.unlimited(),
         backupCleanupTimeout,
         mock(EngineSecurityConfig.class),
         null,

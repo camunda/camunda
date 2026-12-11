@@ -16,6 +16,7 @@ import io.camunda.secretstore.SecretStoreRegistry;
 import io.camunda.security.auth.BrokerRequestAuthorizationConverter;
 import io.camunda.security.configuration.EngineSecurityConfig;
 import io.camunda.zeebe.backup.common.BackupCompressor;
+import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.backup.upload.FileUploadProgress;
 import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.broker.PartitionListener;
@@ -50,6 +51,7 @@ import io.camunda.zeebe.broker.system.partitions.impl.steps.ExporterDirectorPart
 import io.camunda.zeebe.broker.system.partitions.impl.steps.InterPartitionCommandServiceStep;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.LogStoragePartitionTransitionStep;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.LogStreamPartitionTransitionStep;
+import io.camunda.zeebe.broker.system.partitions.impl.steps.LogUploadPartitionTransitionStep;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.MetricsStep;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.MigrationTransitionStep;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.QueryServicePartitionTransitionStep;
@@ -122,6 +124,7 @@ public final class ZeebePartitionFactory {
   private final RocksDbResources rocksDbResources;
   private final TenantBackupStore tenantBackupStore;
   private final BackupCompressor backupCompressor;
+  private final BackupReadRateLimiter backupReadRateLimiter;
   private final EngineFactory engineFactory;
   private final FanoutFactory hubFanoutFactory;
   private final OpenTelemetry openTelemetry;
@@ -154,6 +157,7 @@ public final class ZeebePartitionFactory {
       final RocksDbResources rocksDbResources,
       final TenantBackupStore tenantBackupStore,
       final BackupCompressor backupCompressor,
+      final BackupReadRateLimiter backupReadRateLimiter,
       final SecretStoreRegistry secretStoreRegistry,
       final ClusterBehaviorTracker clusterBehaviorTracker,
       final EngineFactory engineFactory,
@@ -180,6 +184,7 @@ public final class ZeebePartitionFactory {
     this.rocksDbResources = rocksDbResources;
     this.tenantBackupStore = tenantBackupStore;
     this.backupCompressor = backupCompressor;
+    this.backupReadRateLimiter = backupReadRateLimiter;
     this.secretStoreRegistry = secretStoreRegistry;
     this.clusterBehaviorTracker = clusterBehaviorTracker;
     this.engineFactory = engineFactory;
@@ -267,6 +272,7 @@ public final class ZeebePartitionFactory {
         new QueryServicePartitionTransitionStep(),
         new BackupStoreTransitionStep(tenantBackupStore),
         new UploadProgressTransitionStep(),
+        new LogUploadPartitionTransitionStep(backupReadRateLimiter),
         new BackupServiceTransitionStep(),
         new InterPartitionCommandServiceStep(),
         new StreamProcessorTransitionStep(),

@@ -275,21 +275,37 @@ public class BackupCfg implements ConfigurationEntry {
       final var backups = new ArrayList<BackupCfg>(physicalTenantBackups.size() + 1);
       backups.add(backupCfg);
       backups.addAll(physicalTenantBackups);
-      final var notLimitedStores = EnumSet.noneOf(BackupStoreType.class);
-      backups.stream()
-          .map(BackupCfg::getStore)
-          .filter(store -> store != BackupStoreType.NONE && store != BackupStoreType.S3)
-          .forEach(notLimitedStores::add);
-      if (!notLimitedStores.isEmpty()) {
-        Loggers.SYSTEM_LOGGER.warn(
-            "Backup maxReadRate is set to {} per second, but only the S3 backup store limits its reads. Backups to {} are not limited.",
-            maxReadRate,
-            notLimitedStores);
-      }
-
       final var s3Backups =
           backups.stream().filter(backup -> backup.getStore() == BackupStoreType.S3).toList();
-      if (s3Backups.isEmpty()) {
+      final boolean hasStreamingLogUploads =
+          backups.stream()
+              .anyMatch(
+                  backup ->
+                      backup.getStore() != BackupStoreType.NONE
+                          && backup.getLogUploadInterval() != null);
+      final var notLimitedStores = EnumSet.noneOf(BackupStoreType.class);
+      backups.stream()
+          .filter(
+              backup ->
+                  backup.getStore() != BackupStoreType.NONE
+                      && backup.getStore() != BackupStoreType.S3)
+          .map(BackupCfg::getStore)
+          .forEach(notLimitedStores::add);
+      if (!notLimitedStores.isEmpty()) {
+        if (hasStreamingLogUploads) {
+          Loggers.SYSTEM_LOGGER.warn(
+              "Backup maxReadRate is set to {} per second. Cold log upload reads are limited, but snapshot reads for {} backup store(s) are not limited (only S3 limits snapshot reads).",
+              maxReadRate,
+              notLimitedStores);
+        } else {
+          Loggers.SYSTEM_LOGGER.warn(
+              "Backup maxReadRate is set to {} per second, but only the S3 backup store limits its reads. Backups to {} are not limited.",
+              maxReadRate,
+              notLimitedStores);
+        }
+      }
+
+      if (s3Backups.isEmpty() && !hasStreamingLogUploads) {
         return BackupReadRateLimiter.unlimited();
       }
       final var limiter = BackupReadRateLimiter.of(maxReadRate.toBytes());
