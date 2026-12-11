@@ -45298,12 +45298,12 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "max(camunda_backup_retention_last_execution_millis{cluster=~\"$cluster\", namespace=~\"$namespace\"})",
+                        "expr": "max(camunda_backup_retention_last_execution_millis{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\"} \u003e 0)",
                         "format": "time_series",
-                        "instant": false,
+                        "instant": true,
                         "interval": "",
-                        "range": true,
-                        "legendFormat": "Last retention"
+                        "legendFormat": "Last run",
+                        "range": false
                       },
                       "version": "v0"
                     },
@@ -45323,12 +45323,12 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "max(camunda_backup_retention_next_execution_millis{cluster=~\"$cluster\", namespace=~\"$namespace\"})",
+                        "expr": "max(camunda_backup_retention_next_execution_millis{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\"} \u003e 0)",
                         "format": "time_series",
-                        "instant": false,
+                        "instant": true,
                         "interval": "",
-                        "range": true,
-                        "legendFormat": "Next retention"
+                        "legendFormat": "Next run",
+                        "range": false
                       },
                       "version": "v0"
                     },
@@ -45348,66 +45348,16 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "max by (physicalTenant, partition) (camunda_backup_retention_backups_deleted_round{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"})",
+                        "expr": "sum(camunda_backup_retention_backups_deleted_round{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"})",
                         "format": "time_series",
-                        "instant": false,
+                        "instant": true,
                         "interval": "",
-                        "range": true,
-                        "legendFormat": "{{physicalTenant}} Backups deleted P{{partition}}"
+                        "legendFormat": "Deleted (last round)",
+                        "range": false
                       },
                       "version": "v0"
                     },
                     "refId": "C"
-                  }
-                },
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "hidden": false,
-                    "query": {
-                      "datasource": {
-                        "name": "${DS_PROMETHEUS}"
-                      },
-                      "group": "prometheus",
-                      "kind": "DataQuery",
-                      "spec": {
-                        "editorMode": "code",
-                        "exemplar": false,
-                        "expr": "max by (physicalTenant, partition) (camunda_backup_retention_ranges_deleted_round{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"})",
-                        "format": "time_series",
-                        "instant": false,
-                        "interval": "",
-                        "range": true,
-                        "legendFormat": "{{physicalTenant}} Ranges deleted P{{partition}}"
-                      },
-                      "version": "v0"
-                    },
-                    "refId": "D"
-                  }
-                },
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "hidden": false,
-                    "query": {
-                      "datasource": {
-                        "name": "${DS_PROMETHEUS}"
-                      },
-                      "group": "prometheus",
-                      "kind": "DataQuery",
-                      "spec": {
-                        "editorMode": "code",
-                        "exemplar": false,
-                        "expr": "max by (physicalTenant, partition) (camunda_backup_retention_earliest_backup_id{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"})",
-                        "format": "time_series",
-                        "instant": false,
-                        "interval": "",
-                        "range": true,
-                        "legendFormat": "{{physicalTenant}} Earliest backup P{{partition}}"
-                      },
-                      "version": "v0"
-                    },
-                    "refId": "E"
                   }
                 }
               ],
@@ -45415,10 +45365,10 @@
               "transformations": []
             }
           },
-          "description": "Last/next backup retention run timestamps and deleted backups/ranges from the latest retention round.",
+          "description": "Last/next backup retention run timestamps and total backups deleted in the most recent retention round.",
           "id": 843,
           "links": [],
-          "title": "Backup Retention Schedule \u0026 Last Execution",
+          "title": "Retention Schedule",
           "vizConfig": {
             "group": "stat",
             "kind": "VizConfig",
@@ -45428,35 +45378,27 @@
                   "color": {
                     "mode": "fixed"
                   },
+                  "noValue": "Not configured",
                   "thresholds": {
                     "mode": "absolute",
                     "steps": []
                   },
-                  "unit": "none",
-                  "noValue": "Retention not configured"
+                  "unit": "dateTimeAsIsoNoDateIfToday"
                 },
                 "overrides": [
                   {
                     "matcher": {
                       "id": "byFrameRefID",
-                      "options": "A"
+                      "options": "C"
                     },
                     "properties": [
                       {
                         "id": "unit",
-                        "value": "dateTimeAsIsoNoDateIfToday"
-                      }
-                    ]
-                  },
-                  {
-                    "matcher": {
-                      "id": "byFrameRefID",
-                      "options": "B"
-                    },
-                    "properties": [
+                        "value": "short"
+                      },
                       {
-                        "id": "unit",
-                        "value": "dateTimeAsIsoNoDateIfToday"
+                        "id": "decimals",
+                        "value": 0
                       }
                     ]
                   }
@@ -45465,8 +45407,8 @@
               "options": {
                 "colorMode": "value",
                 "graphMode": "none",
-                "justifyMode": "center",
-                "orientation": "horizontal",
+                "justifyMode": "auto",
+                "orientation": "vertical",
                 "percentChangeColorMode": "standard",
                 "reduceOptions": {
                   "calcs": [
@@ -45820,6 +45762,121 @@
                     ]
                   }
                 ]
+              },
+              "options": {
+                "legend": {
+                  "calcs": [],
+                  "displayMode": "list",
+                  "placement": "bottom",
+                  "showLegend": true
+                },
+                "tooltip": {
+                  "hideZeros": false,
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              }
+            },
+            "version": "12.1.0"
+          }
+        }
+      },
+      "panel-846": {
+        "kind": "Panel",
+        "spec": {
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "hidden": false,
+                    "query": {
+                      "datasource": {
+                        "name": "${DS_PROMETHEUS}"
+                      },
+                      "group": "prometheus",
+                      "kind": "DataQuery",
+                      "spec": {
+                        "editorMode": "code",
+                        "exemplar": false,
+                        "expr": "max by (physicalTenant, partition) (camunda_backup_retention_backups_deleted_round{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"})",
+                        "format": "time_series",
+                        "instant": false,
+                        "interval": "",
+                        "legendFormat": "P{{partition}}",
+                        "range": true
+                      },
+                      "version": "v0"
+                    },
+                    "refId": "A"
+                  }
+                }
+              ],
+              "queryOptions": {},
+              "transformations": []
+            }
+          },
+          "description": "Number of expired backups deleted per partition in each retention round.",
+          "id": 846,
+          "links": [],
+          "title": "Retention Deletions by Partition",
+          "vizConfig": {
+            "group": "timeseries",
+            "kind": "VizConfig",
+            "spec": {
+              "fieldConfig": {
+                "defaults": {
+                  "color": {
+                    "mode": "palette-classic"
+                  },
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "auto",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "bars",
+                    "fillOpacity": 70,
+                    "gradientMode": "none",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 5,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "never",
+                    "spanNulls": false,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "normal"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "decimals": 0,
+                  "min": 0,
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "unit": "short"
+                },
+                "overrides": []
               },
               "options": {
                 "legend": {
@@ -49979,9 +50036,22 @@
                                     "kind": "ElementReference",
                                     "name": "panel-843"
                                   },
-                                  "height": 5,
-                                  "width": 24,
+                                  "height": 6,
+                                  "width": 8,
                                   "x": 0,
+                                  "y": 21
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-846"
+                                  },
+                                  "height": 6,
+                                  "width": 16,
+                                  "x": 8,
                                   "y": 21
                                 }
                               }
