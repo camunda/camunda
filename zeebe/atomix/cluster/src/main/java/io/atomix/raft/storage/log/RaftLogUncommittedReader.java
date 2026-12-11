@@ -22,6 +22,8 @@ import io.atomix.raft.storage.serializer.RaftEntrySerializer;
 import io.camunda.zeebe.journal.JournalReader;
 import io.camunda.zeebe.journal.JournalRecord;
 import java.util.NoSuchElementException;
+import java.util.function.IntConsumer;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Raft log reader that reads both committed and uncommitted entries. This reader is supposed to be
@@ -75,6 +77,11 @@ public class RaftLogUncommittedReader implements RaftLogReader {
   @Override
   public long bytesUntilEnd() {
     return journalReader.bytesUntilEnd();
+  }
+
+  @Override
+  public void setReadPacer(final int chunkSizeBytes, final @Nullable IntConsumer beforeChunkRead) {
+    journalReader.setReadPacer(chunkSizeBytes, beforeChunkRead);
   }
 
   @Override

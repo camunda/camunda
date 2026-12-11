@@ -39,6 +39,21 @@ final class SegmentReader implements Iterator<JournalRecord> {
     return buffer.position() - descriptorLength;
   }
 
+  /**
+   * Returns the payload length of the next record, reading only its metadata, or 0 if there is no
+   * next record. A length running past the bytes appended to the segment is corrupt, even if it
+   * fits the segment's preallocated size, so it is not returned either.
+   */
+  int peekNextPayloadLength() {
+    if (!hasNext()) {
+      return 0;
+    }
+    return recordReader.peekPayloadLength(
+        buffer,
+        buffer.position() + FrameUtil.getLength(),
+        descriptorLength + segment.appendedBytes());
+  }
+
   @Override
   public boolean hasNext() {
     if (!segment.isOpen()) {
