@@ -32,6 +32,13 @@ async function fetchBatchOperationItems(
 	return data;
 }
 
+function batchOperationItemsQueryOptions(body: QueryBatchOperationItemsRequestBody) {
+	return queryOptions({
+		queryKey: ['batchOperationItems', body] as const,
+		queryFn: ({signal}) => fetchBatchOperationItems(body, signal),
+	});
+}
+
 function batchOperationItemsForInstancesQueryOptions(body: QueryBatchOperationItemsRequestBody) {
 	return queryOptions({
 		queryKey: ['batchOperationItems', 'forInstances', body] as const,
@@ -69,4 +76,4 @@ function batchOperationItemsForInstancesQueryOptions(body: QueryBatchOperationIt
 	});
 }
 
-export {batchOperationItemsForInstancesQueryOptions};
+export {batchOperationItemsQueryOptions, batchOperationItemsForInstancesQueryOptions};

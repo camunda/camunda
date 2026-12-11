@@ -108,7 +108,7 @@ test.describe('Process instance operations', () => {
 		});
 
 		await page.goto(`/deployment/operate/processes/${instance.processInstanceKey}/variables?tenantId=tenant-a`);
-		await page.getByRole('button', {name: `Delete instance ${instance.processInstanceKey}`}).click();
+		await page.getByRole('button', {name: `Delete Instance ${instance.processInstanceKey}`}).click();
 		await page.getByRole('alertdialog').getByRole('button', {name: 'Delete', exact: true}).click();
 
 		await expect(page).toHaveURL(/\/deployment\/operate\/processes\?active=true&incidents=true&suspended=true/);
@@ -135,7 +135,7 @@ test.describe('Process instance operations', () => {
 		network.use(mockGetProcessInstanceEndpoint({successResponse: HttpResponse.json(instance)}));
 		await page.getByRole('button', {name: 'Try again'}).click();
 
-		await expect(page.getByRole('button', {name: `Suspend instance ${key}`})).toBeEnabled();
+		await expect(page.getByRole('button', {name: `Suspend Instance ${key}`})).toBeEnabled();
 	});
 
 	test('should point to the root instance when canceling a called instance', async ({
@@ -152,7 +152,7 @@ test.describe('Process instance operations', () => {
 		);
 
 		await operatePreviewProcessInstancePage.goto(instance.processInstanceKey);
-		await page.getByRole('button', {name: `Cancel instance ${instance.processInstanceKey}`}).click();
+		await page.getByRole('button', {name: `Cancel Instance ${instance.processInstanceKey}`}).click();
 
 		await expect(
 			page.getByRole('dialog', {name: 'Cancel Instance'}).getByRole('link', {name: '2251799813691005'}),
@@ -198,7 +198,7 @@ test.describe('Process instance operations', () => {
 		);
 
 		await operatePreviewProcessInstancePage.goto(key);
-		await page.getByRole('button', {name: `Migrate instance ${key}`}).click();
+		await page.getByRole('button', {name: `Migrate Instance ${key}`}).click();
 		await page.getByRole('dialog').getByRole('button', {name: 'Continue'}).click();
 
 		await expect(page.getByText('Migration step 1 - mapping elements')).toBeVisible();

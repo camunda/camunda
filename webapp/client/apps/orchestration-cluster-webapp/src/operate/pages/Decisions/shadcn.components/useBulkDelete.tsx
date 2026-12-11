@@ -73,7 +73,7 @@ function useBulkDelete({
 		notificationsStore.displayNotification({
 			kind: 'success',
 			title: t('operate.decisions.toolbar.deleteSuccessTitle', {operationType: operationTypeLabel}),
-			subtitle: t('operate.decisions.toolbar.deleteSuccessSubtitle'),
+			subtitle: t('operate.decisions.ds.toolbar.deleteSuccessSubtitle'),
 			isDismissable: true,
 			isActionable: true,
 			actionButtonLabel: t('operate.decisions.toolbar.deleteSuccessActionLabel'),
@@ -98,10 +98,10 @@ function useBulkDelete({
 	];
 
 	const selectionCountLabel = isCountTruncated
-		? t('operate.decisions.toolbar.instancesSelectedTruncated', {count: selectedCount})
+		? t('operate.decisions.ds.toolbar.instancesSelectedTruncated', {count: selectedCount})
 		: selectedCount === 1
-			? t('operate.decisions.toolbar.instanceSelected', {count: selectedCount})
-			: t('operate.decisions.toolbar.instancesSelected', {count: selectedCount});
+			? t('operate.decisions.ds.toolbar.instanceSelected', {count: selectedCount})
+			: t('operate.decisions.ds.toolbar.instancesSelected', {count: selectedCount});
 
 	const dialogProps: BulkDeleteDialogProps = {
 		open: showDeleteModal,

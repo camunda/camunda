@@ -321,7 +321,7 @@ const InstancesTable: React.FC<Props> = ({
 				? [
 						{
 							id: 'instanceOperationState',
-							header: t('operate.processes.instancesTable.operationState'),
+							header: t('operate.processes.ds.instancesTable.operationState'),
 							cell: ({row}) =>
 								areOperationItemsLoading ? (
 									<Skeleton className="h-4 w-24" />
@@ -336,7 +336,7 @@ const InstancesTable: React.FC<Props> = ({
 			{
 				id: 'processInstanceKey',
 				enableSorting: true,
-				header: t('operate.processes.instancesTable.processInstanceKey'),
+				header: t('operate.processes.ds.instancesTable.processInstanceKey'),
 				cell: ({row}) => (
 					<InstanceLink
 						to={`${OPERATE_PROCESSES_BASE}/$processInstanceId` as const}
@@ -358,7 +358,7 @@ const InstancesTable: React.FC<Props> = ({
 				? [
 						{
 							id: 'versionTag',
-							header: t('operate.processes.instancesTable.versionTag'),
+							header: t('operate.processes.ds.instancesTable.versionTag'),
 							cell: ({row}) => row.original.processDefinitionVersionTag ?? '--',
 						} satisfies DataTableColumn<ProcessInstance>,
 					]
@@ -386,19 +386,19 @@ const InstancesTable: React.FC<Props> = ({
 			{
 				id: 'startDate',
 				enableSorting: true,
-				header: t('operate.processes.instancesTable.startDate'),
+				header: t('operate.processes.ds.instancesTable.startDate'),
 				cell: ({row}) => formatTimestamp(row.original.startDate),
 			},
 			{
 				id: 'endDate',
 				enableSorting: listHasFinishedInstances,
-				header: t('operate.processes.instancesTable.endDate'),
+				header: t('operate.processes.ds.instancesTable.endDate'),
 				cell: ({row}) => formatTimestamp(row.original.endDate),
 			},
 			{
 				id: 'parentProcessInstanceKey',
 				enableSorting: true,
-				header: t('operate.processes.instancesTable.parentProcessInstanceKey'),
+				header: t('operate.processes.ds.instancesTable.parentProcessInstanceKey'),
 				cell: ({row}) =>
 					row.original.parentProcessInstanceKey ? (
 						<InstanceLink
@@ -446,7 +446,7 @@ const InstancesTable: React.FC<Props> = ({
 	const clearFiltersButton =
 		onClearFilters === undefined ? undefined : (
 			<Button size="sm" onClick={onClearFilters}>
-				{t('operate.shared.clearFilters')}
+				{t('operate.shared.ds.clearFilters')}
 			</Button>
 		);
 	const emptyState = isError ? (
@@ -474,8 +474,8 @@ const InstancesTable: React.FC<Props> = ({
 			size="sm"
 			headingLevel={3}
 			icon={<FunnelX aria-hidden />}
-			heading={t('operate.processes.instancesTable.emptyNoStateHeading')}
-			description={t('operate.processes.instancesTable.emptyAdditionalInfo')}
+			heading={t('operate.processes.ds.instancesTable.emptyNoStateHeading')}
+			description={t('operate.processes.ds.instancesTable.emptyAdditionalInfo')}
 			action={clearFiltersButton}
 		/>
 	) : onClearFilters === undefined && mode === 'list' ? (
@@ -483,29 +483,29 @@ const InstancesTable: React.FC<Props> = ({
 			size="sm"
 			headingLevel={3}
 			icon={<Workflow aria-hidden />}
-			heading={t('operate.processes.instancesTable.emptyDefaultHeading')}
-			description={t('operate.processes.instancesTable.emptyDefaultDescription')}
+			heading={t('operate.processes.ds.instancesTable.emptyDefaultHeading')}
+			description={t('operate.processes.ds.instancesTable.emptyDefaultDescription')}
 		/>
 	) : (
 		<DSEmptyState
 			size="sm"
 			headingLevel={3}
 			icon={<FunnelX aria-hidden />}
-			heading={t('operate.processes.instancesTable.emptyMessage')}
-			description={t('operate.processes.instancesTable.emptyFilteredDescription')}
+			heading={t('operate.processes.ds.instancesTable.emptyMessage')}
+			description={t('operate.processes.ds.instancesTable.emptyFilteredDescription')}
 			action={clearFiltersButton}
 		/>
 	);
 
 	return (
-		<section className="flex h-full flex-col" aria-label={t('operate.processes.instancesTable.panelLabel')}>
+		<section className="flex h-full flex-col" aria-label={t('operate.processes.ds.instancesTable.panelLabel')}>
 			{areOperationItemsLoading && (
 				<span className="sr-only" role="status" aria-live="polite">
-					{t('operate.processes.instancesTable.operationStateLoading')}
+					{t('operate.processes.ds.instancesTable.operationStateLoading')}
 				</span>
 			)}
 			<PanelHeader
-				title={t('operate.processes.instancesTable.title')}
+				title={t('operate.processes.ds.instancesTable.title')}
 				count={totalCount}
 				hasMoreTotalItems={hasMoreTotalItems}
 			/>
@@ -528,12 +528,12 @@ const InstancesTable: React.FC<Props> = ({
 							}
 						: undefined
 				}
-				expandRowLabel={t('operate.processes.instancesTable.expandFailure')}
-				collapseRowLabel={t('operate.processes.instancesTable.collapseFailure')}
+				expandRowLabel={t('operate.processes.ds.instancesTable.expandFailure')}
+				collapseRowLabel={t('operate.processes.ds.instancesTable.collapseFailure')}
 				isFetching={isRefreshing}
 				emptyState={emptyState}
 				selectionType="checkbox"
-				selectAllLabel={t('operate.processes.toolbar.selectAll')}
+				selectAllLabel={t('operate.processes.ds.toolbar.selectAll')}
 				selectRowLabel={(key) => t('operate.processes.toolbar.selectRow', {key})}
 				checkIsAllSelected={() => selection.isAllSelected}
 				checkIsIndeterminate={() => !selection.isAllSelected && selection.selectedCount > 0}

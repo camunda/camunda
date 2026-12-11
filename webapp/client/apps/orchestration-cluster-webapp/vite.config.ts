@@ -33,7 +33,9 @@ const injectCustomCss: PluginOption = {
 	},
 };
 
+const CARBON_SETUP_FILE = './src/vitest-modules/vitest-carbon.setup.ts';
 const SHADCN_SETUP_FILE = './src/vitest-modules/vitest-shadcn.setup.ts';
+const SHADCN_COMPONENT_TESTS = ['src/**/shadcn.components/**/*.test.ts', 'src/**/shadcn.components/**/*.test.tsx'];
 
 const basePlugins: PluginOption[] = [
 	devtools(),
@@ -138,7 +140,7 @@ const config = defineConfig(({mode}) => ({
 				height: 720,
 			},
 			provider: playwright(),
-			// One instance per pod. CI runs each pod separately with `--project '<pod>*'`.
+			// One instance per pod and design system. CI runs each pod separately with `--project '<pod>*'`.
 			instances: [
 				{
 					browser: 'chromium',
@@ -148,8 +150,15 @@ const config = defineConfig(({mode}) => ({
 				},
 				{
 					browser: 'chromium',
-					name: 'operate:shadcn',
+					name: 'operate:carbon',
 					include: ['src/operate/**/*.test.ts', 'src/operate/**/*.test.tsx'],
+					exclude: SHADCN_COMPONENT_TESTS,
+					setupFiles: [CARBON_SETUP_FILE],
+				},
+				{
+					browser: 'chromium',
+					name: 'operate:shadcn',
+					include: ['src/operate/**/shadcn.components/**/*.test.ts', 'src/operate/**/shadcn.components/**/*.test.tsx'],
 					setupFiles: [SHADCN_SETUP_FILE],
 				},
 				{
@@ -160,14 +169,26 @@ const config = defineConfig(({mode}) => ({
 				},
 				{
 					browser: 'chromium',
-					name: 'shared:shadcn',
+					name: 'shared:carbon',
 					include: [
-						'src/routes/_shadcn/**/*.test.ts',
-						'src/routes/_shadcn/**/*.test.tsx',
+						'src/routes/_carbon/**/*.test.ts',
+						'src/routes/_carbon/**/*.test.tsx',
 						'src/shared/**/*.test.ts',
 						'src/shared/**/*.test.tsx',
 						'src/vitest-modules/**/*.test.ts',
 						'src/vitest-modules/**/*.test.tsx',
+					],
+					exclude: SHADCN_COMPONENT_TESTS,
+					setupFiles: [CARBON_SETUP_FILE],
+				},
+				{
+					browser: 'chromium',
+					name: 'shared:shadcn',
+					include: [
+						'src/routes/_shadcn/**/*.test.ts',
+						'src/routes/_shadcn/**/*.test.tsx',
+						'src/shared/**/shadcn.components/**/*.test.ts',
+						'src/shared/**/shadcn.components/**/*.test.tsx',
 					],
 					setupFiles: [SHADCN_SETUP_FILE],
 				},

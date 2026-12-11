@@ -7,7 +7,13 @@
  */
 
 import ReactDOM from 'react-dom/client';
-import {RouterProvider, createRouter, parseSearchWith, stringifySearchWith} from '@tanstack/react-router';
+import {
+	RouterProvider,
+	composeRewrites,
+	createRouter,
+	parseSearchWith,
+	stringifySearchWith,
+} from '@tanstack/react-router';
 import {routeTree} from './routeTree.gen';
 import {QueryClientProvider} from '@tanstack/react-query';
 import {reactQueryClient} from '#/shared/http/reactQueryClient';
@@ -16,8 +22,9 @@ import {getBootConfig} from '#/shared/config/getBootConfig';
 import {parseSearchValueSafe} from '#/shared/parseSearchValueSafe';
 import {loadOsano} from '#/shared/osano';
 import {preserveProcessSearchStrings} from '#/operate/shared/utils/migrateLegacyProcessSearch';
-import {toggleRuntimeFeature} from '#/shared/feature-flags';
+import {isRuntimeFeatureEnabled, toggleRuntimeFeature} from '#/shared/feature-flags';
 import {runtimeFeatureSchema} from '#/shared/runtime-feature';
+import {operateCarbonRewrite} from '#/shared/operateCarbonRewrite';
 
 initI18next();
 
@@ -41,7 +48,10 @@ const router = createRouter({
 	scrollRestoration: true,
 	parseSearch: parseSearchWith(parseSearchValueSafe),
 	stringifySearch: stringifySearchWith(JSON.stringify, parseSearchValueSafe),
-	rewrite: {input: preserveProcessSearchStrings},
+	rewrite: composeRewrites([
+		{input: preserveProcessSearchStrings},
+		operateCarbonRewrite(isRuntimeFeatureEnabled('operateDesignSystem')),
+	]),
 	context: {
 		queryClient: reactQueryClient,
 	},

@@ -151,17 +151,3 @@ test.describe('info sidebar', () => {
 		await expect(tasklistIndexPage.header.feedbackAndSupportLink).toBeVisible();
 	});
 });
-
-test.describe('skip link', () => {
-	test('should move focus to the main content without leaving the page', async ({tasklistIndexPage, page}) => {
-		await tasklistIndexPage.goto();
-		await expect(page.getByRole('main')).toBeVisible();
-
-		await page.keyboard.press('Tab');
-		await expect(page.getByRole('link', {name: 'Skip to main content'})).toBeFocused();
-		await page.keyboard.press('Enter');
-
-		await expect(page.getByRole('main')).toBeFocused();
-		await expect(page).toHaveURL(/\/tasklist$/);
-	});
-});

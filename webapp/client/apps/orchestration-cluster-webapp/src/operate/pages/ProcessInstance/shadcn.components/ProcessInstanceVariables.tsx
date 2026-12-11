@@ -43,8 +43,8 @@ const ProcessInstanceVariables: React.FC = () => {
 	if (hasNoContent) {
 		return (
 			<CenteredMessage
-				heading={t('operate.processInstance.variables.emptyHeading')}
-				description={t('operate.processInstance.variables.emptyDescription')}
+				heading={t('operate.processInstance.ds.variables.emptyHeading')}
+				description={t('operate.processInstance.ds.variables.emptyDescription')}
 			/>
 		);
 	}
@@ -52,8 +52,8 @@ const ProcessInstanceVariables: React.FC = () => {
 	if (hasMultipleInstances) {
 		return (
 			<CenteredMessage
-				heading={t('operate.processInstance.operationsLog.multiInstanceHeading')}
-				description={t('operate.processInstance.variables.multiInstanceDescription')}
+				heading={t('operate.processInstance.ds.operationsLog.multiInstanceHeading')}
+				description={t('operate.processInstance.ds.variables.multiInstanceDescription')}
 			/>
 		);
 	}
@@ -61,8 +61,8 @@ const ProcessInstanceVariables: React.FC = () => {
 	if (isPlaceholder || (isModificationModeEnabled && scopeKey === null)) {
 		return scopeKey === null ? (
 			<CenteredMessage
-				heading={t('operate.processInstance.variables.emptyHeading')}
-				description={t('operate.processInstance.variables.emptyDescription')}
+				heading={t('operate.processInstance.ds.variables.emptyHeading')}
+				description={t('operate.processInstance.ds.variables.emptyDescription')}
 			/>
 		) : (
 			<div className="relative flex h-full flex-col">

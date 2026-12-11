@@ -586,12 +586,12 @@ test.describe('Header operations', () => {
 		makeAxeBuilder,
 	}) => {
 		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
-		await expect(page.getByRole('button', {name: `Retry instance ${PROCESS_INSTANCE_ID}`})).toBeEnabled();
+		await expect(page.getByRole('button', {name: `Retry Instance ${PROCESS_INSTANCE_ID}`})).toBeEnabled();
 
 		const actionsResults = await makeAxeBuilder().analyze();
 		expect(actionsResults.violations).toEqual([]);
 
-		await page.getByRole('button', {name: `Cancel instance ${PROCESS_INSTANCE_ID}`}).click();
+		await page.getByRole('button', {name: `Cancel Instance ${PROCESS_INSTANCE_ID}`}).click();
 		await expect(page.getByRole('alertdialog').getByRole('button', {name: 'Apply'})).toBeEnabled();
 
 		const confirmationResults = await makeAxeBuilder().analyze();
@@ -632,7 +632,7 @@ test.describe('Header operations', () => {
 		);
 
 		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
-		await page.getByRole('button', {name: `Retry instance ${PROCESS_INSTANCE_ID}`}).click();
+		await page.getByRole('button', {name: `Retry Instance ${PROCESS_INSTANCE_ID}`}).click();
 		await expect(page.getByRole('status').getByText('Failed')).toBeVisible();
 
 		const results = await makeAxeBuilder().analyze();

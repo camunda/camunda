@@ -16,7 +16,7 @@ const COMPONENT_HOME_ROUTES = [
 	{home: '/tasklist', matches: ['/tasklist']},
 	{
 		home: OPERATE_DASHBOARD_BASE,
-		matches: [OPERATE_DASHBOARD_BASE, OPERATE_DECISIONS_BASE, OPERATE_PROCESSES_BASE],
+		matches: [OPERATE_DASHBOARD_BASE, OPERATE_DECISIONS_BASE, OPERATE_PROCESSES_BASE, '/operate-carbon'],
 	},
 ] as const satisfies ReadonlyArray<{home: FileRouteTypes['to']; matches: ReadonlyArray<FileRouteTypes['to']>}>;
 
