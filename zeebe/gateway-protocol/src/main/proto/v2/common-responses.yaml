@@ -1,5 +1,23 @@
 # Common HTTP response definitions
 components:
+  headers:
+    CamundaApiDialect:
+      description: >
+        The product version of the Orchestration Cluster this gateway belongs
+        to (the same string as `gatewayVersion` on `GET /v2/topology`, e.g.
+        `8.9.3`). Present on Orchestration Cluster REST (`/v2/**`) responses,
+        including most error responses, but not on `401 Unauthorized`
+        responses, so that unauthenticated callers cannot learn the server
+        version. The value is the release version (`major.minor.patch`), not
+        the API generation in the path (`v2`). Clients that ship this
+        specification compare its `major.minor` with `x-added-in-version` to
+        decide which operations the cluster supports. A missing header on a
+        non-401 response means the cluster predates this header.
+      schema:
+        type: string
+        example: 8.9.3
+      x-added-in-version: "8.11"
+
   responses:
     Unauthorized:
       description: The request lacks valid authentication credentials.
@@ -14,6 +32,9 @@ components:
 
     Forbidden:
       description: Forbidden. The request is not allowed.
+      headers:
+        Camunda-API-Dialect:
+          $ref: '#/components/headers/CamundaApiDialect'
       content:
         application/problem+json:
           schema:
@@ -21,6 +42,9 @@ components:
 
     InvalidData:
       description: The provided data is not valid.
+      headers:
+        Camunda-API-Dialect:
+          $ref: '#/components/headers/CamundaApiDialect'
       content:
         application/problem+json:
           schema:
@@ -28,6 +52,9 @@ components:
 
     InternalServerError:
       description: An internal error occurred while processing the request.
+      headers:
+        Camunda-API-Dialect:
+          $ref: '#/components/headers/CamundaApiDialect'
       content:
         application/problem+json:
           schema:
@@ -40,6 +67,9 @@ components:
         In this case, the title of the error object contains `RESOURCE_EXHAUSTED`.
         Clients are recommended to eventually retry those requests after a backoff period.
         You can learn more about the backpressure mechanism here: https://docs.camunda.io/docs/components/zeebe/technical-concepts/internal-processing/#handling-backpressure .
+      headers:
+        Camunda-API-Dialect:
+          $ref: '#/components/headers/CamundaApiDialect'
       content:
         application/problem+json:
           schema:
@@ -60,6 +90,9 @@ components:
         - check network connectivity between workers, gateway, and broker
         - retry with backoff after transient failures
         - fail without retries if a problem persists
+      headers:
+        Camunda-API-Dialect:
+          $ref: '#/components/headers/CamundaApiDialect'
       content:
         application/problem+json:
           schema:
@@ -77,6 +110,9 @@ components:
       description: |
         The server cannot process the request because the media type (Content-Type) of the request payload is not supported
         by the server for the requested resource and method.
+      headers:
+        Camunda-API-Dialect:
+          $ref: '#/components/headers/CamundaApiDialect'
       content:
         application/problem+json:
           schema:

@@ -16,6 +16,9 @@ paths:
       responses:
         "200":
           description: Obtains the current topology of the cluster the gateway is part of.
+          headers:
+            Camunda-API-Dialect:
+              $ref: 'common-responses.yaml#/components/headers/CamundaApiDialect'
           content:
             application/json:
               schema:
