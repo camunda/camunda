@@ -35,6 +35,8 @@ import io.atomix.raft.protocol.LeaveResponse;
 import io.atomix.raft.protocol.PollRequest;
 import io.atomix.raft.protocol.PollResponse;
 import io.atomix.raft.protocol.RaftRequest;
+import io.atomix.raft.protocol.ReadConfigurationRequest;
+import io.atomix.raft.protocol.ReadConfigurationResponse;
 import io.atomix.raft.protocol.ReconfigureRequest;
 import io.atomix.raft.protocol.ReconfigureResponse;
 import io.atomix.raft.protocol.TimeoutNowRequest;
@@ -92,6 +94,10 @@ public interface RaftRole extends Managed<RaftRole> {
 
   /** Handles a request to leave the cluster. */
   CompletableFuture<LeaveResponse> onLeave(LeaveRequest request);
+
+  /** Handles a request to read the configuration of the leader. */
+  CompletableFuture<ReadConfigurationResponse> onReadConfiguration(
+      ReadConfigurationRequest request);
 
   /**
    * Handles a transfer request.

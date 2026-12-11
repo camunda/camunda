@@ -39,6 +39,8 @@ import io.atomix.raft.protocol.PollRequest;
 import io.atomix.raft.protocol.PollResponse;
 import io.atomix.raft.protocol.RaftResponse;
 import io.atomix.raft.protocol.RaftResponse.Status;
+import io.atomix.raft.protocol.ReadConfigurationRequest;
+import io.atomix.raft.protocol.ReadConfigurationResponse;
 import io.atomix.raft.protocol.ReconfigureRequest;
 import io.atomix.raft.protocol.ReconfigureResponse;
 import io.atomix.raft.protocol.TimeoutNowRequest;
@@ -204,6 +206,19 @@ public class InactiveRole extends AbstractRole {
     final var result =
         logResponse(
             LeaveResponse.builder().withStatus(Status.ERROR).withError(Type.UNAVAILABLE).build());
+    return CompletableFuture.completedFuture(result);
+  }
+
+  @Override
+  public CompletableFuture<ReadConfigurationResponse> onReadConfiguration(
+      final ReadConfigurationRequest request) {
+    logRequest(request);
+    final var result =
+        logResponse(
+            ReadConfigurationResponse.builder()
+                .withStatus(Status.ERROR)
+                .withError(Type.UNAVAILABLE)
+                .build());
     return CompletableFuture.completedFuture(result);
   }
 

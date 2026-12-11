@@ -70,6 +70,16 @@ public interface RaftServerProtocol {
   CompletableFuture<LeaveResponse> leave(MemberId memberId, LeaveRequest request);
 
   /**
+   * Sends a request to read the configuration of the leader to the given node.
+   *
+   * @param memberId the node to which to send the request
+   * @param request the request to send
+   * @return a future to be completed with the response
+   */
+  CompletableFuture<ReadConfigurationResponse> readConfiguration(
+      MemberId memberId, ReadConfigurationRequest request);
+
+  /**
    * Sends an install request to the given node.
    *
    * @param memberId the node to which to send the request
@@ -227,6 +237,11 @@ public interface RaftServerProtocol {
   void registerLeaveHandler(Function<LeaveRequest, CompletableFuture<LeaveResponse>> handler);
 
   void unregisterLeaveHandler();
+
+  void registerReadConfigurationHandler(
+      Function<ReadConfigurationRequest, CompletableFuture<ReadConfigurationResponse>> handler);
+
+  void unregisterReadConfigurationHandler();
 
   /**
    * Registers a install request callback.

@@ -1,0 +1,426 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.atomix.raft;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
+
+import io.atomix.cluster.MemberId;
+import io.atomix.raft.RaftServer.Role;
+import io.atomix.raft.cluster.FencedMember;
+import io.atomix.raft.cluster.RaftMember;
+import io.atomix.raft.cluster.RaftMember.Type;
+import io.atomix.raft.cluster.impl.DefaultRaftMember;
+import io.atomix.raft.partition.RaftPartitionConfig;
+import io.atomix.raft.protocol.RaftResponse.Status;
+import io.atomix.raft.protocol.ReadConfigurationRequest;
+import io.atomix.raft.protocol.ReadConfigurationResponse;
+import io.atomix.raft.protocol.ReconfigureRequest;
+import io.atomix.raft.protocol.ReconfigureResponse;
+import io.atomix.raft.protocol.TestRaftProtocolFactory;
+import io.atomix.raft.roles.LeaderRole;
+import io.atomix.raft.snapshot.TestSnapshotStore;
+import io.atomix.raft.storage.RaftStorage;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.nio.ByteBuffer;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.LinkedList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
+import org.awaitility.Awaitility;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.AutoClose;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The request that reads the configuration of the leader from any member: the leader answers it, a
+ * follower or a passive member forwards it, a member without a leader says so, and a fenced sender
+ * is rejected as it is for the other requests. A member that left is fenced and cannot read its own
+ * replica, so it asks another one.
+ */
+final class RaftReadLeaderConfigurationTest {
+  private static final MemberId ID1 = MemberId.from("1");
+  private static final MemberId ID2 = MemberId.from("2");
+  private static final MemberId ID3 = MemberId.from("3");
+  private static final MemberId ID9 = MemberId.from("9");
+
+  private final TestRaftProtocolFactory protocolFactory = new TestRaftProtocolFactory();
+  private final List<RaftServer> servers = new LinkedList<>();
+  @AutoClose private final MeterRegistry meterRegistry = new SimpleMeterRegistry();
+  @TempDir private Path tmp;
+
+  @AfterEach
+  void cleanup() {
+    for (final var server : servers) {
+      server.shutdown().join();
+    }
+  }
+
+  @Test
+  void shouldReadTheConfigurationOfTheLeaderFromTheLeaderItself() {
+    // given a cluster with a leader
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+
+    // when a member that is not part of the cluster asks the leader
+    final var response = askerOf(ID9, 0L).readConfiguration(idOf(leader), request(ID9)).join();
+
+    // then it gets the configuration that the leader reads
+    assertThat(response.status()).isEqualTo(Status.OK);
+    assertThat(response.configuration()).isEqualTo(leader.configuration().join());
+    assertThat(response.configuration().members())
+        .extracting(RaftMember::memberId, RaftMember::getType, RaftMember::incarnation)
+        .containsExactlyInAnyOrder(
+            tuple(ID1, Type.ACTIVE, 0L), tuple(ID2, Type.ACTIVE, 0L), tuple(ID3, Type.ACTIVE, 0L));
+  }
+
+  @Test
+  void shouldReadTheConfigurationOfTheLeaderThroughAFollower() {
+    // given a leader that changed its configuration, so that the data is more than the initial one
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var follower = followersOf(cluster, leader).getFirst();
+    final var fence = new FencedMember(ID9, 3L);
+    final var members = List.copyOf(configurationOf(leader).newMembers());
+    assertThat(sendReconfigure(leader, members, List.of(fence), 7L).join().status())
+        .isEqualTo(Status.OK);
+    Awaitility.await("the follower knows the committed change")
+        .atMost(Duration.ofSeconds(10))
+        .until(() -> follower.configuration().join().membershipVersion() == 7L);
+
+    // when a member of the cluster, that leader excluded, asks the follower
+    final var response = askerOf(ID9, 4L).readConfiguration(idOf(follower), request(ID9)).join();
+
+    // then the follower answers with the configuration of the leader
+    assertThat(response.status()).isEqualTo(Status.OK);
+    final var read = response.configuration();
+    assertThat(read.membershipVersion()).isEqualTo(7L);
+    assertThat(read.fenced()).containsExactly(fence);
+    assertThat(read.committed()).isTrue();
+    assertThat(read.joint()).isFalse();
+    assertThat(read.index()).isEqualTo(leader.configuration().join().index());
+    assertThat(read.term()).isEqualTo(leader.configuration().join().term());
+  }
+
+  @Test
+  void shouldReadTheConfigurationOfTheLeaderThroughAPassiveMember() {
+    // given a cluster in which one member is passive
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var voter = votersOtherThan(cluster, leader, 1).getFirst();
+    final var passive = votersOtherThan(cluster, leader, 2).getFirst();
+    final var withPassive =
+        List.of(
+            member(idOf(leader), Type.ACTIVE, 0L),
+            member(idOf(voter), Type.ACTIVE, 0L),
+            member(idOf(passive), Type.PASSIVE, 0L));
+    assertThat(sendReconfigure(leader, withPassive, List.of(), 1L).join().status())
+        .isEqualTo(Status.OK);
+    Awaitility.await("the member is passive")
+        .atMost(Duration.ofSeconds(10))
+        .until(() -> passive.getRole() == Role.PASSIVE);
+
+    // when a member asks through it
+    final var response = askerOf(ID9, 0L).readConfiguration(idOf(passive), request(ID9)).join();
+
+    // then the passive member answers with the configuration of the leader
+    assertThat(response.status()).isEqualTo(Status.OK);
+    assertThat(response.configuration().members())
+        .extracting(RaftMember::memberId, RaftMember::getType)
+        .containsExactlyInAnyOrder(
+            tuple(idOf(leader), Type.ACTIVE),
+            tuple(idOf(voter), Type.ACTIVE),
+            tuple(idOf(passive), Type.PASSIVE));
+    assertThat(response.configuration().membershipVersion()).isEqualTo(1L);
+  }
+
+  @Test
+  void shouldReadAJointConfigurationAsJoint() {
+    // given a leader that cannot commit a change that removes a voter, as it is cut off
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var followers = followersOf(cluster, leader);
+    followers.forEach(follower -> protocolFactory.partition(idOf(follower)));
+    final var staying = idOf(followers.getFirst());
+    sendReconfigure(
+        leader,
+        List.of(member(idOf(leader), Type.ACTIVE, 0L), member(staying, Type.ACTIVE, 0L)),
+        List.of(),
+        2L);
+    Awaitility.await("the joint configuration was appended")
+        .atMost(Duration.ofSeconds(10))
+        .until(() -> leader.configuration().join().joint());
+
+    // when a member asks the leader
+    final var response = askerOf(ID9, 0L).readConfiguration(idOf(leader), request(ID9)).join();
+
+    // then the joint state is there, with the old members, and it is not committed
+    final var read = response.configuration();
+    assertThat(read.joint()).isTrue();
+    assertThat(read.committed()).isFalse();
+    assertThat(read.oldMembers())
+        .extracting(RaftMember::memberId)
+        .containsExactlyInAnyOrder(ID1, ID2, ID3);
+    assertThat(read.members())
+        .extracting(RaftMember::memberId)
+        .containsExactlyInAnyOrder(idOf(leader), staying);
+    assertThat(read.membershipVersion()).isEqualTo(2L);
+  }
+
+  @Test
+  void shouldAnswerNoLeaderWhenTheMemberKnowsNone() {
+    // given a follower that knows no leader, as nobody can reach it and it times out
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var follower = followersOf(cluster, leader).getFirst();
+    protocolFactory.partition(idOf(follower));
+    Awaitility.await("the follower has no leader")
+        .atMost(Duration.ofSeconds(10))
+        .until(() -> onRaftThread(follower, () -> follower.getContext().getLeader() == null));
+
+    // when a member asks it
+    final var response = askerOf(ID9, 0L).readConfiguration(idOf(follower), request(ID9)).join();
+
+    // then it answers that there is no leader, and returns no configuration
+    assertThat(response.status()).isEqualTo(Status.ERROR);
+    assertThat(response.error().type()).isEqualTo(RaftError.Type.NO_LEADER);
+    assertThat(response.configuration()).isNull();
+  }
+
+  @Test
+  void shouldRejectTheRequestOfAFencedSender() {
+    // given a leader whose committed configuration fences member 9 with incarnation 5
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var follower = followersOf(cluster, leader).getFirst();
+    final var members = List.copyOf(configurationOf(leader).newMembers());
+    assertThat(
+            sendReconfigure(leader, members, List.of(new FencedMember(ID9, 5L)), 1L)
+                .join()
+                .status())
+        .isEqualTo(Status.OK);
+    Awaitility.await("the follower knows the fence entry")
+        .atMost(Duration.ofSeconds(10))
+        .until(() -> follower.configuration().join().fenced().size() == 1);
+
+    // when member 9 of the fenced incarnation asks the leader and a follower
+    final var throughLeader = askerOf(ID9, 5L).readConfiguration(idOf(leader), request(ID9)).join();
+    final var throughFollower =
+        askerOf(ID9, 5L).readConfiguration(idOf(follower), request(ID9)).join();
+
+    // then both reject it as fenced and return no configuration
+    assertThat(throughLeader.error().type()).isEqualTo(RaftError.Type.FENCED);
+    assertThat(throughFollower.error().type()).isEqualTo(RaftError.Type.FENCED);
+    assertThat(throughLeader.configuration()).isNull();
+    assertThat(throughFollower.configuration()).isNull();
+
+    // and another incarnation of the same member is answered
+    final var next = askerOf(ID9, 6L).readConfiguration(idOf(follower), request(ID9)).join();
+    assertThat(next.status()).isEqualTo(Status.OK);
+  }
+
+  @Test
+  void shouldNotAnswerInADataPartition() {
+    // given a cluster that is not the system partition
+    final var cluster = startCluster(false, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+
+    // when a member asks the leader
+    final var response = askerOf(ID9, 0L).readConfiguration(idOf(leader), request(ID9)).join();
+
+    // then it answers that it cannot, and returns no configuration
+    assertThat(response.status()).isEqualTo(Status.ERROR);
+    assertThat(response.error().type()).isEqualTo(RaftError.Type.UNAVAILABLE);
+    assertThat(response.configuration()).isNull();
+  }
+
+  @Test
+  void shouldReadTheConfigurationOfTheLeaderThroughAnotherMemberOfTheServer() {
+    // given a cluster with a leader
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var follower = followersOf(cluster, leader).getFirst();
+    final var other = followersOf(cluster, leader).getLast();
+
+    // when a server reads the leader's configuration through another member
+    final var read = follower.readLeaderConfiguration(idOf(other)).join();
+
+    // then it gets what the leader reads
+    assertThat(read).isEqualTo(leader.configuration().join());
+  }
+
+  private static ReadConfigurationRequest request(final MemberId from) {
+    return ReadConfigurationRequest.builder().withFrom(from).build();
+  }
+
+  /** A protocol endpoint of a member that is not in the cluster, as a stand-in for a sender. */
+  private ReadConfigurationAsker askerOf(final MemberId id, final long incarnation) {
+    final var protocol = protocolFactory.newServerProtocol(id);
+    return (to, request) -> {
+      request.stampIncarnation(incarnation);
+      return protocol.readConfiguration(to, request);
+    };
+  }
+
+  private interface ReadConfigurationAsker {
+    CompletableFuture<ReadConfigurationResponse> readConfiguration(
+        MemberId to, ReadConfigurationRequest request);
+  }
+
+  private static io.atomix.raft.storage.system.Configuration configurationOf(
+      final RaftServer server) {
+    return onRaftThread(server, () -> server.getContext().getCluster().getConfiguration());
+  }
+
+  private static List<RaftServer> votersOtherThan(
+      final List<RaftServer> cluster, final RaftServer leader, final int nth) {
+    final var others =
+        cluster.stream()
+            .filter(server -> server != leader)
+            .sorted(java.util.Comparator.comparing(server -> idOf(server).id()))
+            .toList();
+    return List.of(others.get(nth - 1));
+  }
+
+  private List<RaftServer> followersOf(final List<RaftServer> cluster, final RaftServer leader) {
+    return cluster.stream()
+        .filter(server -> server != leader)
+        .sorted(java.util.Comparator.comparing(server -> idOf(server).id()))
+        .toList();
+  }
+
+  private static RaftMember member(final MemberId id, final Type type, final long incarnation) {
+    return new DefaultRaftMember(id, type, Instant.now(), incarnation);
+  }
+
+  private static MemberId idOf(final RaftServer server) {
+    return server.cluster().getLocalMember().memberId();
+  }
+
+  private List<RaftServer> startCluster(final boolean systemPartition, final MemberId... ids) {
+    final var created = new LinkedList<RaftServer>();
+    for (final var id : ids) {
+      final var others =
+          java.util.Arrays.stream(ids).filter(other -> !other.equals(id)).toArray(MemberId[]::new);
+      final var server = createServer(id, systemPartition, others);
+      created.add(server);
+    }
+    CompletableFuture.allOf(
+            created.stream().map(server -> server.bootstrap(ids)).toArray(CompletableFuture[]::new))
+        .orTimeout(30, TimeUnit.SECONDS)
+        .join();
+    return created;
+  }
+
+  private RaftServer awaitLeader(final List<RaftServer> candidates) {
+    final var leader = new AtomicReference<RaftServer>();
+    Awaitility.await("a leader is elected")
+        .atMost(Duration.ofSeconds(30))
+        .until(
+            () -> {
+              candidates.stream()
+                  .filter(server -> server.getRole() == Role.LEADER)
+                  .findAny()
+                  .ifPresent(leader::set);
+              return leader.get() != null;
+            });
+    Awaitility.await("the leader is ready")
+        .atMost(Duration.ofSeconds(20))
+        .until(
+            () ->
+                leader.get().getContext().getRaftRole() instanceof LeaderRole
+                    && leader.get().isLeader());
+    appendEntry(leader.get()).orTimeout(10, TimeUnit.SECONDS).join();
+    return leader.get();
+  }
+
+  private CompletableFuture<ReconfigureResponse> sendReconfigure(
+      final RaftServer leader,
+      final List<RaftMember> members,
+      final List<FencedMember> fenced,
+      final long membershipVersion) {
+    final var configuration =
+        onRaftThread(leader, () -> leader.getContext().getCluster().getConfiguration());
+    return protocolFactory
+        .newServerProtocol(MemberId.from("test-client-" + System.nanoTime()))
+        .reconfigure(
+            idOf(leader),
+            ReconfigureRequest.builder()
+                .withIndex(configuration.index())
+                .withTerm(
+                    onRaftThread(
+                        leader, () -> leader.getContext().getCluster().getConfigurationTerm()))
+                .withMembers(members)
+                .withFenced(fenced)
+                .withMembershipVersion(membershipVersion)
+                .from(idOf(leader).id())
+                .build());
+  }
+
+  private RaftServer createServer(
+      final MemberId id, final boolean systemPartition, final MemberId... others) {
+    final var storage =
+        RaftStorage.builder(meterRegistry)
+            .withDirectory(tmp.resolve(id.id()).toFile())
+            .withSnapshotStore(new TestSnapshotStore(new AtomicReference<>()))
+            .withMaxSegmentSize(1024 * 10)
+            .build();
+    final var partitionConfig =
+        new RaftPartitionConfig()
+            .setElectionTimeout(Duration.ofMillis(500))
+            .setHeartbeatInterval(Duration.ofMillis(100));
+    // a leader that cannot reach the others does not step down while the test looks
+    partitionConfig.setMaxQuorumResponseTimeout(Duration.ofMinutes(10));
+    partitionConfig.setSystemPartition(systemPartition);
+    final var server =
+        RaftServer.builder(id)
+            .withMembershipService(StaticClusterMembershipService.of(id, others))
+            .withProtocol(protocolFactory.newServerProtocol(id))
+            .withStorage(storage)
+            .withPartitionConfig(partitionConfig)
+            .withMeterRegistry(meterRegistry)
+            .build();
+    servers.add(server);
+    return server;
+  }
+
+  private static CompletableFuture<Long> appendEntry(final RaftServer leader) {
+    final var result = new AppendResult();
+    onRaftThread(
+        leader,
+        () -> {
+          ((LeaderRole) leader.getContext().getRaftRole())
+              .appendEntry(-1, -1, ByteBuffer.wrap(new byte[0]), result);
+          return null;
+        });
+    return result.commit();
+  }
+
+  private static <T> T onRaftThread(final RaftServer server, final Supplier<T> supplier) {
+    final var result = new CompletableFuture<T>();
+    server
+        .getContext()
+        .getThreadContext()
+        .execute(
+            () -> {
+              try {
+                result.complete(supplier.get());
+              } catch (final Exception e) {
+                result.completeExceptionally(e);
+              }
+            });
+    return result.orTimeout(5, TimeUnit.SECONDS).join();
+  }
+}

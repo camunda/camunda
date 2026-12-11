@@ -41,6 +41,8 @@ public class TestRaftServerProtocol implements RaftServerProtocol {
       forceConfigureHandler;
   private Function<JoinRequest, CompletableFuture<JoinResponse>> joinHandler;
   private Function<LeaveRequest, CompletableFuture<LeaveResponse>> leaveHandler;
+  private Function<ReadConfigurationRequest, CompletableFuture<ReadConfigurationResponse>>
+      readConfigurationHandler;
   private Function<InstallRequest, CompletableFuture<InstallResponse>> installHandler;
   private Function<TransferRequest, CompletableFuture<TransferResponse>> transferHandler;
   private Function<TimeoutNowRequest, CompletableFuture<TimeoutNowResponse>> timeoutNowHandler;
@@ -132,6 +134,16 @@ public class TestRaftServerProtocol implements RaftServerProtocol {
         .thenCompose(listener -> intercept(listener, request, LeaveRequest.class))
         .thenCompose(listener -> listener.leave(request))
         .thenCompose(response -> transformResponse(response, LeaveResponse.class))
+        .orTimeout(CONFIGURATION_REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+  }
+
+  @Override
+  public CompletableFuture<ReadConfigurationResponse> readConfiguration(
+      final MemberId memberId, final ReadConfigurationRequest request) {
+    return getServer(memberId)
+        .thenCompose(listener -> intercept(listener, request, ReadConfigurationRequest.class))
+        .thenCompose(listener -> listener.readConfiguration(request))
+        .thenCompose(response -> transformResponse(response, ReadConfigurationResponse.class))
         .orTimeout(CONFIGURATION_REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS);
   }
 
@@ -323,8 +335,20 @@ public class TestRaftServerProtocol implements RaftServerProtocol {
   }
 
   @Override
+  public void registerReadConfigurationHandler(
+      final Function<ReadConfigurationRequest, CompletableFuture<ReadConfigurationResponse>>
+          handler) {
+    readConfigurationHandler = handler;
+  }
+
+  @Override
   public void unregisterLeaveHandler() {
     leaveHandler = null;
+  }
+
+  @Override
+  public void unregisterReadConfigurationHandler() {
+    readConfigurationHandler = null;
   }
 
   @Override
@@ -481,6 +505,15 @@ public class TestRaftServerProtocol implements RaftServerProtocol {
   CompletableFuture<LeaveResponse> leave(final LeaveRequest request) {
     if (leaveHandler != null) {
       return leaveHandler.apply(request);
+    } else {
+      return CompletableFuture.failedFuture(new ConnectException());
+    }
+  }
+
+  CompletableFuture<ReadConfigurationResponse> readConfiguration(
+      final ReadConfigurationRequest request) {
+    if (readConfigurationHandler != null) {
+      return readConfigurationHandler.apply(request);
     } else {
       return CompletableFuture.failedFuture(new ConnectException());
     }

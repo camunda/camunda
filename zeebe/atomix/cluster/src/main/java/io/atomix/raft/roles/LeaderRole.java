@@ -45,6 +45,8 @@ import io.atomix.raft.protocol.PollRequest;
 import io.atomix.raft.protocol.PollResponse;
 import io.atomix.raft.protocol.RaftResponse;
 import io.atomix.raft.protocol.RaftResponse.Status;
+import io.atomix.raft.protocol.ReadConfigurationRequest;
+import io.atomix.raft.protocol.ReadConfigurationResponse;
 import io.atomix.raft.protocol.ReconfigureRequest;
 import io.atomix.raft.protocol.ReconfigureResponse;
 import io.atomix.raft.protocol.TransferRequest;
@@ -481,6 +483,25 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
                     .build();
               }
             });
+  }
+
+  @Override
+  public CompletableFuture<ReadConfigurationResponse> onReadConfiguration(
+      final ReadConfigurationRequest request) {
+    raft.checkThread();
+    logRequest(request);
+    final var configuration = raft.getCluster().configurationView();
+    final var response =
+        configuration == null
+            ? ReadConfigurationResponse.builder()
+                .withStatus(Status.ERROR)
+                .withError(Type.UNAVAILABLE, "Expected a configuration, but the leader has none")
+                .build()
+            : ReadConfigurationResponse.builder()
+                .withStatus(Status.OK)
+                .withConfiguration(configuration)
+                .build();
+    return CompletableFuture.completedFuture(logResponse(response));
   }
 
   @Override

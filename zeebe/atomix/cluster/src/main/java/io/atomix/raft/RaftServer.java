@@ -226,6 +226,20 @@ public interface RaftServer {
   CompletableFuture<RaftConfigurationView> configuration();
 
   /**
+   * Reads the configuration of the leader through another member. A member that is not the leader
+   * forwards the request to the leader that it knows. It is for a member that cannot read its own
+   * replica, as a member that left is fenced, and for any other member that wants the view of the
+   * leader. Only the system partition answers; a member of another partition fails the request.
+   *
+   * <p>The future fails with a {@code NoLeader} error if the member knows no leader, and the caller
+   * retries, through the same member or another one. It also fails if the member or the leader is
+   * not reachable, or if the member rejects this one as fenced.
+   *
+   * @param through the member to ask, not this one
+   */
+  CompletableFuture<RaftConfigurationView> readLeaderConfiguration(MemberId through);
+
+  /**
    * Reads what the leader knows of the replication to each member: the match index and the time of
    * the last answer, for each member with its incarnation. Completes with an empty list on a server
    * that is not the leader, which does not replicate.
