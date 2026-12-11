@@ -60,6 +60,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.IntStream;
 import java.util.stream.LongStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Nested;
@@ -67,6 +68,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.Timeout.ThreadMode;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 final class BackupLogViewTest {
@@ -1727,6 +1729,97 @@ final class BackupLogViewTest {
       assertThatThrownBy(() -> view(store, pageSize).latestCoveredPosition(LOG_ID, H0, 0))
           .isInstanceOf(BackupLogException.class)
           .hasMessageContaining(corrupt + " has a corrupt footer");
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0, 11})
+    void shouldReadLatestPositionBeforeHintWhenOnlyItSupersedesInvalidSegment(final long hint) {
+      // given - only the object holding records [1, 10], which ends before hint 11, supersedes the
+      // corrupt object, through a valid object without records
+      putRoot(memory, H0);
+      put(memory, H0, entries(1, 1, 10, 0), BROKER, "000000000000");
+      put(memory, H0, recordless(11, 20), BROKER, "000000000000");
+      memory.put(new BackupSegmentKey(LOG_ID, H0, 20, "000000000001").key(), new byte[100]);
+
+      // when
+      final var latest = view().latestCoveredPosition(LOG_ID, H0, hint);
+
+      // then
+      assertThat(latest).hasValue(10);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1, true", "2, true", "1000, true", "1, false", "2, false", "1000, false"})
+    void shouldReadLatestPositionBeforeRecordlessRunReachingInvalidSegment(
+        final int pageSize, final boolean recordlessSiblingFirst) {
+      // given - valid objects without records hold every entry the corrupt one may hold, whether
+      // their sibling is listed before or after it
+      putRoot(memory, H0);
+      put(memory, H0, entries(1, 1, 10, 0), BROKER, "000000000000");
+      put(memory, H0, recordless(11, 20), BROKER, "000000000000");
+      put(
+          memory,
+          H0,
+          recordless(21, 30),
+          BROKER,
+          recordlessSiblingFirst ? "000000000001" : "000000000003");
+      memory.put(new BackupSegmentKey(LOG_ID, H0, 30, "000000000002").key(), new byte[100]);
+
+      // when
+      final var latest = view(store, pageSize).latestCoveredPosition(LOG_ID, H0, 0);
+
+      // then
+      assertThat(latest).hasValue(10);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1, true", "1000, true", "1, false", "1000, false"})
+    void shouldFailOnInvalidSegmentWhoseRecordlessSiblingHasCorruptMetadata(
+        final int pageSize, final boolean recordlessSiblingFirst) throws IOException {
+      // given - the only object without records holding the corrupt object's entries is invalid
+      putRoot(memory, H0);
+      put(memory, H0, entries(1, 1, 10, 0), BROKER, "000000000000");
+      memory.put(
+          new BackupSegmentKey(
+                  LOG_ID, H0, 20, recordlessSiblingFirst ? "000000000000" : "000000000002")
+              .key(),
+          SegmentsCovering.withCorruptMetadata(
+              segment(LOG_ID, H0, recordless(11, 20), BROKER, 1024)));
+      memory.put(new BackupSegmentKey(LOG_ID, H0, 20, "000000000001").key(), new byte[100]);
+
+      // when / then - either invalid object may be reported
+      assertThatThrownBy(() -> view(store, pageSize).latestCoveredPosition(LOG_ID, H0, 0))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("corrupt");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2})
+    void shouldProbeSiblingsSpanningPagesBeforeListingTheNextPage(final int pageSize) {
+      // given - corrupt siblings of a valid rollup ending at the same index span several pages
+      putRoot(memory, H0);
+      put(memory, H0, entries(1, 1, 20, 0), ROLLUP, "000000000000");
+      final int corruptSiblings = 6;
+      for (int suffix = 1; suffix <= corruptSiblings; suffix++) {
+        memory.put(
+            new BackupSegmentKey(LOG_ID, H0, 20, "%012d".formatted(suffix)).key(), new byte[100]);
+      }
+      final var footerReads = new AtomicInteger();
+      store.onFooterRead(footerReads::incrementAndGet);
+      final List<Integer> footerReadsWhenListing = new CopyOnWriteArrayList<>();
+      store.onList(() -> footerReadsWhenListing.add(footerReads.get()));
+
+      // when
+      final var latest = view(store, pageSize).latestCoveredPosition(LOG_ID, H0, 0);
+
+      // then - each page was probed before the next was listed, so no page was held for later ones
+      assertThat(latest).hasValue(20);
+      final int segments = corruptSiblings + 1;
+      assertThat(footerReadsWhenListing)
+          .containsExactlyElementsOf(
+              IntStream.range(0, store.listCalls())
+                  .mapToObj(page -> Math.min(page * pageSize, segments))
+                  .toList());
     }
 
     private static List<BackupSegmentEntry> recordless(final long fromIndex, final long toIndex) {

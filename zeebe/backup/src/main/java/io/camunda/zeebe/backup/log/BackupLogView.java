@@ -40,6 +40,7 @@ import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import org.agrona.DirectBuffer;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -234,8 +235,9 @@ public final class BackupLogView {
    * prove that the objects before it are free of gaps.
    *
    * <p>Listing starts at the first object that can hold {@code startAfterIndexHint}, an index known
-   * to be uploaded, such as a snapshot index; if no object at or after the hint holds records, the
-   * whole history is listed. Pass {@code 0} to list the whole history.
+   * to be uploaded, such as a snapshot index; if no object at or after the hint holds records, or
+   * only an object ending before it could supersede an invalid one, the whole history is listed.
+   * Pass {@code 0} to list the whole history.
    *
    * <p>A segment that is corrupt, does not belong to {@code logId} or {@code historyId}, or cannot
    * be read is ignored if a valid segment holding records ends at or after its last index, or
@@ -418,10 +420,12 @@ public final class BackupLogView {
   }
 
   /**
-   * Lists the history once, front to back, holding only the latest page with segments and the
-   * outcome of probing the earlier pages, then reads the latest position from the newest valid
-   * segment holding records. Listed again from the start if a segment that may hold the latest
-   * records is deleted before it is read, as a rollup replacing it may then be listed.
+   * Lists the history once, front to back, probing each page as it is listed and holding only the
+   * outcome of the pages before it, then reads the latest position from the newest valid segment
+   * holding records. Returns empty if no listed segment holds records, or if only a segment ending
+   * before {@code startAfter} could supersede an invalid one. Listed again from the start if a
+   * segment that may hold the latest records is deleted before it is read, as a rollup replacing it
+   * may then be listed.
    */
   private OptionalLong latestCoveredPosition(
       final LogId logId, final UUID historyId, final @Nullable String startAfter) {
@@ -434,8 +438,16 @@ public final class BackupLogView {
         case final LatestProbe.WithRecords latest -> {
           return OptionalLong.of(latest.footer().positions().orElseThrow().last());
         }
-        case final LatestProbe.Failed failed -> throw failed.error();
-        case final LatestProbe.Vanished vanished -> vanishedKey = vanished.key();
+        case final LatestProbe.Unsuperseded unsuperseded -> {
+          if (startAfter != null && !unsuperseded.recordsListed()) {
+            // a valid segment holding records that ends before the listing may supersede it
+            return OptionalLong.empty();
+          }
+          switch (unsuperseded.failure()) {
+            case final SegmentProbe.Failed failed -> throw failed.error();
+            case final SegmentProbe.Vanished vanished -> vanishedKey = vanished.key();
+          }
+        }
       }
       if (attempt >= MAX_ATTEMPTS_PER_OBJECT) {
         throw new BackupLogException(
@@ -446,123 +458,55 @@ public final class BackupLogView {
   }
 
   /**
-   * Probes the latest page with segments, falling back to the outcome of the earlier pages. A
-   * failure on an earlier page thus only surfaces if no later page has a valid segment holding
-   * records. Segments ending at the same index are always probed together, even if a page boundary
-   * splits them, so a valid sibling or rollup supersedes an unreadable one.
+   * Probes each listed page as it is listed and folds the outcomes into a {@link LatestScan}, so
+   * memory does not grow with the number of pages, even if many segments end at the same index.
    */
-  private LatestProbe.Resolved latestWithRecords(
+  private LatestProbe latestWithRecords(
       final LogId logId, final UUID historyId, final @Nullable String startAfter) {
     final String prefix = logId.segmentsPrefix(historyId);
-    LatestProbe.Resolved earlier = LatestProbe.NoRecords.INSTANCE;
-    List<Listed> latestPage = List.of();
+    final var scan = new LatestScan();
     String cursor = startAfter;
     while (true) {
       final var page = reader.list(prefix, cursor, listPageSize);
       if (page.isEmpty()) {
         break;
       }
-      final var matching = SegmentListing.matching(page, logId, historyId);
-      if (!matching.isEmpty()) {
-        final int siblingsFrom =
-            trailingSiblingsFrom(latestPage, matching.getFirst().key().lastIndex());
-        earlier =
-            LatestProbe.resolve(
-                latestWithRecords(latestPage.subList(0, siblingsFrom), logId, historyId), earlier);
-        final List<Listed> next =
-            new ArrayList<>(latestPage.subList(siblingsFrom, latestPage.size()));
-        next.addAll(matching);
-        latestPage = next;
-      }
+      scan.addPage(
+          SegmentListing.matching(page, logId, historyId),
+          segment -> probe(segment, logId, historyId));
       if (page.size() < listPageSize) {
         break;
       }
       cursor = page.getLast().key();
     }
-    return LatestProbe.resolve(latestWithRecords(latestPage, logId, historyId), earlier);
+    return scan.outcome();
   }
 
   /**
-   * The position of the first of the segments at the end of {@code page} ending at {@code index}.
+   * Reads the footer of {@code segment}, then opens it with its metadata verified, even if it holds
+   * no records, as it may then supersede an invalid segment.
    */
-  private static int trailingSiblingsFrom(final List<Listed> page, final long index) {
-    int from = page.size();
-    while (from > 0 && page.get(from - 1).key().lastIndex() == index) {
-      from--;
-    }
-    return from;
-  }
-
-  /**
-   * Probes segments from the end of {@code segments}, which are ordered by last index, until a
-   * valid one holds records. A segment that was deleted or cannot be read may hold the latest
-   * records, so its failure is only superseded by a valid segment holding records that ends at or
-   * after its last index, or that reaches the first index of a chain of valid segments without
-   * records leading up to it. Once no remaining segment can reach that far, the failure is
-   * returned; if the segments end first, it is returned as {@link LatestProbe.Unresolved} for the
-   * earlier pages to supersede.
-   */
-  private LatestProbe latestWithRecords(
-      final List<Listed> segments, final LogId logId, final UUID historyId) {
-    LatestProbe.Unresolved unresolved = null;
-    for (final Listed segment : segments.reversed()) {
-      if (unresolved != null && segment.key().lastIndex() < unresolved.reachIndex()) {
-        return unresolved.failure();
-      }
-      switch (probe(segment, logId, historyId, unresolved != null)) {
-        case final SegmentProbe.Valid valid when valid.footer().positions().isPresent() -> {
-          return new LatestProbe.WithRecords(segment, valid.footer());
-        }
-        case final SegmentProbe.Valid valid -> {
-          if (unresolved != null) {
-            unresolved = unresolved.coveredFrom(valid.footer().indices().first());
-            if (unresolved.reachIndex() < 1) {
-              return unresolved;
-            }
-          }
-        }
-        case final LatestProbe.Unread failure -> {
-          if (unresolved == null) {
-            unresolved = new LatestProbe.Unresolved(failure, segment.key().lastIndex());
-          }
-        }
-      }
-    }
-    return unresolved == null ? LatestProbe.NoRecords.INSTANCE : unresolved;
-  }
-
-  /**
-   * Reads the footer of {@code segment}, and opens it with its metadata verified if it holds
-   * records or if {@code verifyRecordless}.
-   */
-  private SegmentProbe probe(
-      final Listed segment,
-      final LogId logId,
-      final UUID historyId,
-      final boolean verifyRecordless) {
+  private SegmentProbe probe(final Listed segment, final LogId logId, final UUID historyId) {
     final String key = segment.object().key();
     try {
       final var footer = reader.footer(segment.object()).footer();
       if (footer.isEmpty()) {
-        return new LatestProbe.Vanished(key);
+        return new SegmentProbe.Vanished(key);
       }
-      final var probed = SegmentListing.requireMatchingFooter(segment, footer.get(), historyId);
-      if (probed.positions().isEmpty() && !verifyRecordless) {
-        return new SegmentProbe.Valid(probed);
-      }
+      SegmentListing.requireMatchingFooter(segment, footer.get(), historyId);
       return switch (reader.openSegment(segment.object(), logId)) {
         case final SegmentOutcome.Opened opened ->
             new SegmentProbe.Valid(
                 SegmentListing.requireMatchingFooter(
                     segment, opened.segment().footer(), historyId));
-        case SegmentOutcome.Vanished ignored -> new LatestProbe.Vanished(key);
-        case final SegmentOutcome.Invalid invalid -> new LatestProbe.Failed(invalid.error());
+        case SegmentOutcome.Vanished ignored -> new SegmentProbe.Vanished(key);
+        case final SegmentOutcome.Invalid invalid -> new SegmentProbe.Failed(invalid.error());
       };
     } catch (final BackupLogException e) {
       if (Thread.currentThread().isInterrupted()) {
         throw e;
       }
-      return new LatestProbe.Failed(e);
+      return new SegmentProbe.Failed(e);
     }
   }
 
@@ -1003,65 +947,120 @@ public final class BackupLogView {
   /** The outcome of probing one listed segment. */
   private sealed interface SegmentProbe {
 
-    /** The footer matches the segment's key, and its metadata was verified if probed with it. */
-    record Valid(BackupSegmentFooter footer) implements SegmentProbe {}
+    /** The footer matches the segment's key, and its metadata was verified. */
+    record Valid(BackupSegmentFooter footer) implements SegmentProbe {
+
+      boolean holdsRecords() {
+        return footer.positions().isPresent();
+      }
+    }
+
+    /** The segment, which may hold the latest records, could not be read. */
+    sealed interface Unread extends SegmentProbe {}
+
+    /** The segment {@code key} was deleted before it was probed. */
+    record Vanished(String key) implements Unread {}
+
+    /** The segment is corrupt, belongs to another log, or could not be read. */
+    record Failed(BackupLogException error) implements Unread {}
   }
 
-  /** The outcome of probing listed segments for the newest valid one holding records. */
+  /** The outcome of listing a history for its newest valid segment holding records. */
   private sealed interface LatestProbe {
 
     /**
-     * Supersedes {@code later}, the outcome of probing later segments, by {@code earlier}, the
-     * outcome of every segment before them, if the later segments hold no records or their failure
-     * is superseded by the earlier ones.
+     * {@code segment} is valid and holds records up to {@code footer}'s last position, and every
+     * later segment holds none or is superseded by it.
      */
-    static Resolved resolve(final LatestProbe later, final Resolved earlier) {
-      return switch (later) {
-        case NoRecords ignored -> earlier;
-        case final Resolved resolved -> resolved;
-        case final Unresolved unresolved when unresolved.reachIndex() < 1 -> NoRecords.INSTANCE;
-        case final Unresolved unresolved ->
-            earlier instanceof final WithRecords found
-                    && found.segment().key().lastIndex() >= unresolved.reachIndex()
-                ? found
-                : unresolved.failure();
-      };
-    }
+    record WithRecords(Listed segment, BackupSegmentFooter footer) implements LatestProbe {}
 
-    /** An outcome that needs no earlier segments to be probed. */
-    sealed interface Resolved extends LatestProbe {}
-
-    /** A segment that may hold the latest records could not be read. */
-    sealed interface Unread extends Resolved, SegmentProbe {}
-
-    /**
-     * {@code segment} is valid and holds records up to {@code footer}'s last position, and no later
-     * probed segment holds any.
-     */
-    record WithRecords(Listed segment, BackupSegmentFooter footer) implements Resolved {}
-
-    /** No probed segment holds records. */
-    enum NoRecords implements Resolved {
+    /** No listed segment holds records, and every one that could not be read is superseded. */
+    enum NoRecords implements LatestProbe {
       INSTANCE
     }
 
-    /** The segment {@code key}, which may hold the latest records, was deleted before probing. */
-    record Vanished(String key) implements Unread {}
+    /**
+     * Probing failed with {@code failure} for a segment that may hold later records than every
+     * valid listed one. If no valid listed segment holds records, as {@code recordsListed} tells, a
+     * valid segment ending before the listing started may still supersede it.
+     */
+    record Unsuperseded(SegmentProbe.Unread failure, boolean recordsListed)
+        implements LatestProbe {}
+  }
 
-    /** A segment that may hold the latest records is corrupt, or could not be read. */
-    record Failed(BackupLogException error) implements Unread {}
+  /**
+   * Folds the probed segments of one listing of a history, in order of their last index, into the
+   * newest valid segment holding records, the run of valid segments without records right after it,
+   * and the latest segment after it that could not be read. Such a segment may hold the latest
+   * records, so its failure is only superseded if valid segments without records hold every entry
+   * after the newest valid segment holding records through its last index, or, if there is none,
+   * every entry from index 1 on. Holds no other segments: a valid segment without records starting
+   * after a gap in the run only matters if a later one fills the gap, which, ending at or after it,
+   * then reaches at least as far. Used once per listing and discarded.
+   */
+  private static final class LatestScan {
+
+    private LatestProbe.@Nullable WithRecords newest;
 
     /**
-     * Probing failed with {@code failure}, and valid segments without records hold every entry
-     * after {@code reachIndex} through the unread segment's last index: an earlier valid segment
-     * holding records that ends at or after {@code reachIndex} supersedes the failure. If {@code
-     * reachIndex} is 0, every entry from index 1 on was shown to hold no records.
+     * The last index through which valid segments without records hold every entry after {@link
+     * #newest}, or from index 1 on if there is none.
      */
-    record Unresolved(Unread failure, long reachIndex) implements LatestProbe {
+    private long coveredThrough;
 
-      Unresolved coveredFrom(final long firstIndex) {
-        return new Unresolved(failure, Math.min(reachIndex, firstIndex - 1));
+    private SegmentProbe.@Nullable Unread latestUnread;
+    private long latestUnreadIndex;
+
+    /**
+     * Probes the segments of {@code page}, which are ordered by last index, from its end back to
+     * its newest valid segment holding records, which supersedes every segment before it, then adds
+     * the probed outcomes in order.
+     */
+    void addPage(final List<Listed> page, final Function<Listed, SegmentProbe> probe) {
+      final var probes = new SegmentProbe[page.size()];
+      int from = page.size();
+      while (from > 0) {
+        from--;
+        probes[from] = probe.apply(page.get(from));
+        if (probes[from] instanceof final SegmentProbe.Valid valid && valid.holdsRecords()) {
+          break;
+        }
       }
+      for (int i = from; i < page.size(); i++) {
+        add(page.get(i), probes[i]);
+      }
+    }
+
+    private void add(final Listed segment, final SegmentProbe probe) {
+      switch (probe) {
+        case final SegmentProbe.Valid valid when valid.holdsRecords() -> {
+          newest = new LatestProbe.WithRecords(segment, valid.footer());
+          coveredThrough = valid.footer().indices().last();
+          latestUnread = null;
+        }
+        case final SegmentProbe.Valid valid -> {
+          final var indices = valid.footer().indices();
+          if (indices.first() <= coveredThrough + 1) {
+            coveredThrough = Math.max(coveredThrough, indices.last());
+          }
+        }
+        case final SegmentProbe.Unread unread -> {
+          final long lastIndex = segment.key().lastIndex();
+          if (lastIndex > coveredThrough) {
+            latestUnread = unread;
+            latestUnreadIndex = lastIndex;
+          }
+        }
+      }
+    }
+
+    LatestProbe outcome() {
+      final var found = newest;
+      final var unread = latestUnread;
+      if (unread != null && coveredThrough < latestUnreadIndex) {
+        return new LatestProbe.Unsuperseded(unread, found != null);
+      }
+      return found != null ? found : LatestProbe.NoRecords.INSTANCE;
     }
   }
 
