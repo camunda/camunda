@@ -11,6 +11,7 @@ import io.camunda.zeebe.el.EvaluationResult;
 import io.camunda.zeebe.el.Expression;
 import io.camunda.zeebe.engine.processing.common.ExpressionProcessor;
 import io.camunda.zeebe.engine.processing.common.ExpressionProcessor.EvaluationException;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableFlowElement;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableProcess;
 import io.camunda.zeebe.engine.processing.expression.InMemoryVariableEvaluationContext;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
@@ -58,6 +59,11 @@ import org.slf4j.LoggerFactory;
  * <p>The case also follows the suspension and resumption of its root process instance: the {@link
  * CaseIntent#SUSPENDED} and {@link CaseIntent#RESUMED} events are written with the process
  * instance's events, and carry the case in the matching state.
+ *
+ * <p>The stages follow the lifecycle of their sub-process element instance: {@link
+ * CaseStageIntent#ACTIVATED}, {@link CaseStageIntent#COMPLETED} and {@link
+ * CaseStageIntent#TERMINATED} are written with the case key as key. The callers write them directly
+ * after the element's lifecycle event.
  */
 @NullMarked
 public final class CaseBehavior {
@@ -198,6 +204,54 @@ public final class CaseBehavior {
    */
   public void resumeCase(final long processInstanceKey) {
     writeStateChange(processInstanceKey, CaseLifecycleState.ACTIVE, CaseIntent.RESUMED);
+  }
+
+  /** Writes {@link CaseStageIntent#ACTIVATED} if the element is a stage; otherwise does nothing. */
+  public void activateStageIfMarked(
+      final ExecutableFlowElement element, final ProcessInstanceRecord stageInstance) {
+    writeStageStateChange(element, stageInstance, CaseStageState.ACTIVE, CaseStageIntent.ACTIVATED);
+  }
+
+  /** Writes {@link CaseStageIntent#COMPLETED} if the element is a stage; otherwise does nothing. */
+  public void completeStageIfMarked(
+      final ExecutableFlowElement element, final ProcessInstanceRecord stageInstance) {
+    writeStageStateChange(
+        element, stageInstance, CaseStageState.COMPLETED, CaseStageIntent.COMPLETED);
+  }
+
+  /**
+   * Writes {@link CaseStageIntent#TERMINATED} if the element is a stage; otherwise does nothing.
+   */
+  public void terminateStageIfMarked(
+      final ExecutableFlowElement element, final ProcessInstanceRecord stageInstance) {
+    writeStageStateChange(
+        element, stageInstance, CaseStageState.TERMINATED, CaseStageIntent.TERMINATED);
+  }
+
+  private void writeStageStateChange(
+      final ExecutableFlowElement element,
+      final ProcessInstanceRecord stageInstance,
+      final CaseStageState state,
+      final CaseStageIntent intent) {
+    // a model check, so other elements cause no state reads
+    if (!element.isStage()) {
+      return;
+    }
+
+    final var storedCase =
+        caseState.getCaseByProcessInstanceKey(stageInstance.getProcessInstanceKey());
+    if (storedCase == null) {
+      return;
+    }
+
+    final var storedStage =
+        caseState.getStage(storedCase.getCaseKey(), stageInstance.getElementId());
+    if (storedStage == null) {
+      return;
+    }
+
+    storedStage.setState(state);
+    stateWriter.appendFollowUpEvent(storedCase.getCaseKey(), intent, storedStage);
   }
 
   private void writeStateChange(

@@ -1502,6 +1502,16 @@ public final class ProcessInstanceModificationModifyProcessor
                     ProcessInstanceIntent.ELEMENT_TERMINATED,
                     elementInstanceRecord);
               });
+      if (elementInstanceRecord.getBpmnElementType() != BpmnElementType.PROCESS) {
+        // the stack can hold elements of called child processes, so use the record's definition
+        caseBehavior.terminateStageIfMarked(
+            processState.getFlowElement(
+                elementInstanceRecord.getProcessDefinitionKey(),
+                elementInstanceRecord.getTenantId(),
+                elementInstanceRecord.getElementIdBuffer(),
+                ExecutableFlowElement.class),
+            elementInstanceRecord);
+      }
       endCaseIfProcess(elementInstanceRecord);
     }
   }

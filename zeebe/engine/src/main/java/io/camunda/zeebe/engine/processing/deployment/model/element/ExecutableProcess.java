@@ -14,7 +14,9 @@ import io.camunda.zeebe.el.Expression;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import org.agrona.DirectBuffer;
 import org.jspecify.annotations.Nullable;
 
@@ -25,6 +27,7 @@ public class ExecutableProcess extends ExecutableFlowElementContainer {
   private Expression defaultJobPriority;
   private boolean agentic;
   private ExecutableCase caseDefinition;
+  private final Set<DirectBuffer> stageIds = new HashSet<>();
 
   public ExecutableProcess(final String id) {
     super(id);
@@ -143,6 +146,18 @@ public class ExecutableProcess extends ExecutableFlowElementContainer {
 
   public void setCaseDefinition(final ExecutableCase caseDefinition) {
     this.caseDefinition = caseDefinition;
+    stageIds.clear();
+    if (caseDefinition != null) {
+      caseDefinition.stages().forEach(stage -> stageIds.add(wrapString(stage.elementId())));
+    }
+  }
+
+  /**
+   * @return {@code true} if this process is a case and the element with the given id is one of its
+   *     stages
+   */
+  public boolean isStage(final DirectBuffer elementId) {
+    return stageIds.contains(elementId);
   }
 
   /**
