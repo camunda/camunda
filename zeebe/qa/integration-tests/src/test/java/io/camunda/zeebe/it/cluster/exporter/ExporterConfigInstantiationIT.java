@@ -18,6 +18,7 @@ import io.camunda.zeebe.test.util.junit.RegressionTest;
 import java.io.IOException;
 import java.nio.file.Path;
 import net.bytebuddy.ByteBuddy;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.io.TempDir;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,6 +30,7 @@ import org.testcontainers.utility.MountableFile;
  * The following needs to be a container test because it's the only way to test configuration via
  * environment variables in an isolated way at the moment.
  */
+@Tag("container")
 @Testcontainers
 final class ExporterConfigInstantiationIT {
   private static final Logger LOGGER = LoggerFactory.getLogger(ExporterConfigInstantiationIT.class);

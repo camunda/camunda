@@ -1,4 +1,5 @@
 import buildlogic.ARTIFACT_KIND
+import buildlogic.junitPlatformOptions
 import buildlogic.skipWhen
 import buildlogic.spotbugsEngineVersion
 import buildlogic.requiredVersion
@@ -15,7 +16,6 @@ import io.camunda.gradle.pom.promotedErrorProneChecks
 import net.ltgt.gradle.errorprone.errorprone
 import org.gradle.api.artifacts.VersionCatalogsExtension
 import org.gradle.api.tasks.PathSensitivity
-import org.gradle.api.tasks.testing.junitplatform.JUnitPlatformOptions
 import org.gradle.jvm.tasks.Jar
 
 plugins {
@@ -280,9 +280,8 @@ tasks.withType<Test>().configureEach {
       if (!includeSlowTests) addAll(listOf("slow", "io.camunda.zeebe.test.util.junit.SlowTest"))
     }
   }
-  val junitOptions = options as JUnitPlatformOptions
-  junitOptions.includeTags(*includedTags.toTypedArray())
-  junitOptions.excludeTags(*excludedTags.toTypedArray())
+  junitPlatformOptions.includeTags(*includedTags.toTypedArray())
+  junitPlatformOptions.excludeTags(*excludedTags.toTypedArray())
 }
 
 tasks.named<Test>("test") {

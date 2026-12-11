@@ -85,10 +85,40 @@ that changed. `-Pquickly` skips them, like Maven's `-Dquickly`.
 
 # Backend-only archive: does not build fresh frontend assets
 ./gradlew -Pskip.fe.build=true :camunda-zeebe:distZip
+
+# Container image from the distribution tar (default tag camunda/camunda:current-test).
+# distTar is uncompressed. Add -Pskip.fe.build=true for a backend-only image, and
+# -Pdocker.base=public when you do not have access to the Minimus base image registry.
+# Uses docker or podman, whichever is on PATH (docker wins); force one with -Pcontainer.cli=podman.
+# Fails with a hint if neither CLI is installed.
+./gradlew buildDockerImage -Pdocker.image=camunda/camunda:my-tag
 ```
 
 Always qualify the task with its project: an unqualified `./gradlew distTar` also runs
 `:camunda-optimize:distTar` and builds Optimize.
+
+Tests that run against the locally built Camunda container image carry `@Tag("container")`. In
+modules that apply `buildlogic.docker-image-test-conventions` (`schema-manager`, `qa/testcontainer`,
+`qa/acceptance-tests`, `zeebe/qa/integration-tests`, `zeebe/qa/update-tests`) and in `dist`:
+
+- `test` and `it` (and therefore `check`) exclude `@Tag("container")`, so regular test runs stay
+  fast and never trigger `distTar` or `buildDockerImage`.
+- `dockerIt` runs only `@Tag("container")` tests against the image built by
+  `:camunda-zeebe:buildDockerImage` (`-Pdocker.image`, default `camunda/camunda:current-test`) and
+  reruns when the image id changes. Pass `-Pdocker.skipBuild=true` to run `dockerIt` against an
+  already-built image without rebuilding the distribution or image (for example in CI).
+
+```bash
+# Container tests for a module (builds the image first)
+./gradlew :camunda-schema-manager:dockerIt -Pskip.fe.build=true -Pdocker.base=public
+
+# Container tests against a prebuilt image
+./gradlew :camunda-schema-manager:dockerIt -Pdocker.skipBuild=true -Pdocker.image=camunda/camunda:current-test
+
+# Zeebe smoke tests: in-JVM subset without Docker/Podman, container subset via dockerIt
+./gradlew :zeebe-qa-integration-tests:it -Psmoke-test
+./gradlew :zeebe-qa-integration-tests:dockerIt -Psmoke-test
+```
 
 Frontend builds are triggered by distribution assembly, not by compilation, tests, or a standalone
 webjar `jar` task. An archive built with `-Pskip.fe.build=true` is **not frontend-complete** and must

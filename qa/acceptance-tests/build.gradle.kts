@@ -1,11 +1,12 @@
+import buildlogic.junitPlatformOptions
 import buildlogic.projectArtifact
 import buildlogic.ArtifactKind
 import java.time.Duration
 import org.gradle.api.tasks.testing.Test
-import org.gradle.api.tasks.testing.junitplatform.JUnitPlatformOptions
 
 plugins {
   id("buildlogic.server-conventions")
+  id("buildlogic.docker-image-test-conventions")
   id("buildlogic.integration-test-module-conventions")
   id("buildlogic.test-jar-conventions")
 }
@@ -153,16 +154,28 @@ testJvmHeap.set("3g")
 
 // Mirrors the Maven failsafe base <excludedGroups> in qa/acceptance-tests/pom.xml: these tag
 // groups are owned by dedicated CI shards (rdbms, multi-db, compatibility, nightly, and
-// async-repl) and must not run in the root acceptance suite. Mutating the existing
-// JUnitPlatformOptions (rather than calling useJUnitPlatform again) preserves the
-// performance/strace exclusions set by server-conventions.
-tasks.named<Test>("it") {
-  timeout.set(
-    providers.systemProperty("failsafe.timeout")
-      .map(String::toLong)
-      .orElse(960L)
-      .map { Duration.ofSeconds(it) }
+// async-repl) and must not run in the root acceptance suite. Mutating the shared options keeps
+// the performance/strace/container exclusions set by server-conventions and
+// docker-image-test-conventions.
+val rootExcludedTags =
+  arrayOf(
+    "rdbms",
+    "rdbms-aurora",
+    "rdbms-aurora-mysql",
+    "multi-db-test",
+    "compatibility-test",
+    "dl-nightly",
+    "async-repl",
   )
+
+val failsafeTimeout =
+  providers.systemProperty("failsafe.timeout")
+    .map(String::toLong)
+    .orElse(960L)
+    .map { Duration.ofSeconds(it) }
+
+tasks.named<Test>("it") {
+  timeout.set(failsafeTimeout)
 
   // Match the Maven QA parent's Failsafe include patterns exactly.
   setIncludes(
@@ -176,15 +189,13 @@ tasks.named<Test>("it") {
       "**/*TestCase.class",
     )
   )
-  (options as JUnitPlatformOptions).excludeTags(
-    "rdbms",
-    "rdbms-aurora",
-    "rdbms-aurora-mysql",
-    "multi-db-test",
-    "compatibility-test",
-    "dl-nightly",
-    "async-repl",
-  )
+  junitPlatformOptions.excludeTags(*rootExcludedTags)
+}
+
+tasks.named<Test>("dockerIt") {
+  timeout.set(failsafeTimeout)
+  // Keep nightly container tests (e.g. SecondaryStorageRollingUpdateIT) out of the root dockerIt.
+  junitPlatformOptions.excludeTags(*rootExcludedTags)
 }
 
 val allItPatterns =
@@ -220,9 +231,8 @@ fun Test.configureAcceptanceProfile(
   classpath = sourceSets["test"].runtimeClasspath
   include(*includePatterns)
   exclude(*exclusions)
-  val junitOptions = options as JUnitPlatformOptions
-  junitOptions.includeTags(*includeTags)
-  junitOptions.excludeTags(*excludeTags)
+  junitPlatformOptions.includeTags(*includeTags)
+  junitPlatformOptions.excludeTags(*excludeTags)
   preferredExtension?.let { systemProperty("camunda.test.preferred.extension", it) }
   systemProperties.forEach { (name, value) -> systemProperty(name, value) }
 }

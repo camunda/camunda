@@ -42,6 +42,7 @@ import org.agrona.CloseHelper;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -55,6 +56,7 @@ import org.testcontainers.containers.ContainerState;
  * <p>The important part is that we should be aware whether rolling update is possible between
  * versions.
  */
+@Tag("container")
 final class RollingUpdateTest {
 
   private static List<Arguments> cachedVersionMatrix;

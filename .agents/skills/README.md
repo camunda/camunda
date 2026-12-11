@@ -43,6 +43,7 @@ When a skill exists for a recurring operation, use it rather than improvising st
 | `ci-push-workflow-health`      | Analyze CI failure patterns for push-triggered workflow jobs on main and stable/\* branches                    |
 | `ci-runner-utilization`        | Detect CI runner underutilization and give downsizing recommendations for cost savings                         |
 | `ci-scheduled-workflow-health` | Generate an HTML health report for all scheduled GitHub Actions workflows                                      |
+| `container-tests`              | When a test may use Docker, and how `@Tag("container")`/`dockerIt` work                                        |
 | `create-issue`                 | Create a GitHub issue with the correct template, component label, and parent link                              |
 | `design-system-migrator`       | Migrate OC webapp routes and components from Carbon to the Camunda design system                               |
 | `engine-expert`                | Implement or fix capabilities in the Zeebe workflow engine (`zeebe/engine/`)                                   |

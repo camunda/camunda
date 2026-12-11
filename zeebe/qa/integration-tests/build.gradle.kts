@@ -1,8 +1,10 @@
-import buildlogic.projectArtifact
 import buildlogic.ArtifactKind
+import buildlogic.projectArtifact
+
 plugins {
   id("buildlogic.server-conventions")
   id("buildlogic.integration-test-module-conventions")
+  id("buildlogic.docker-image-test-conventions")
 }
 
 dependencies {

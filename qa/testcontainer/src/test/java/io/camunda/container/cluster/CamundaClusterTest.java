@@ -16,9 +16,11 @@ import io.camunda.zeebe.test.util.asserts.TopologyAssert;
 import java.time.Duration;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AutoClose;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.Network;
 
+@Tag("container")
 final class CamundaClusterTest {
   @AutoClose private final Network network = Network.newNetwork();
 
