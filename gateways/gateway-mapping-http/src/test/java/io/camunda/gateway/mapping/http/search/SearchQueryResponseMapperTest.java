@@ -27,6 +27,7 @@ import io.camunda.gateway.protocol.model.JobListenerEventTypeEnum;
 import io.camunda.gateway.protocol.model.JobSearchQueryResult;
 import io.camunda.gateway.protocol.model.JobWaitStateDetails;
 import io.camunda.gateway.protocol.model.ProcessInstanceWaitStateStatisticsResult;
+import io.camunda.gateway.protocol.model.VariableSearchResult;
 import io.camunda.search.entities.AgentDefinitionEntity;
 import io.camunda.search.entities.AgentInstanceEntity;
 import io.camunda.search.entities.AgentInstanceHistoryEntity;
@@ -454,6 +455,88 @@ class SearchQueryResponseMapperTest {
     // then
     assertThat(response.getRootProcessInstanceKey()).isEqualTo("999");
     assertThat(response.getBusinessId()).isEqualTo("business-1");
+  }
+
+  @Test
+  void shouldMapVariablesOfUserTaskAsPreviews() {
+    // given
+    final var truncated =
+        new VariableEntity(
+            1L,
+            "orderId",
+            "\"preview",
+            "\"preview and the rest\"",
+            true,
+            111L,
+            456L,
+            null,
+            null,
+            "tenant");
+    final var complete =
+        new VariableEntity(
+            2L, "amount", "42", null, false, 456L, 456L, 999L, "processId", "tenant");
+    final var entity = userTaskEntity().withVariables(List.of(truncated, complete));
+
+    // when
+    final var response = SearchQueryResponseMapper.toUserTask(entity);
+
+    // then
+    assertThat(response.getVariables())
+        .extracting(
+            VariableSearchResult::getVariableKey,
+            VariableSearchResult::getName,
+            VariableSearchResult::getValue,
+            VariableSearchResult::getIsTruncated,
+            VariableSearchResult::getScopeKey,
+            VariableSearchResult::getProcessInstanceKey,
+            VariableSearchResult::getRootProcessInstanceKey,
+            VariableSearchResult::getTenantId)
+        .containsExactly(
+            tuple("1", "orderId", "\"preview", true, "111", "456", null, "tenant"),
+            tuple("2", "amount", "42", false, "456", "456", "999", "tenant"));
+  }
+
+  @Test
+  void shouldMapUserTaskWithoutVariablesToEmptyVariables() {
+    // given
+    final var entity = userTaskEntity();
+
+    // when
+    final var response = SearchQueryResponseMapper.toUserTask(entity);
+
+    // then
+    assertThat(response.getVariables()).isEmpty();
+  }
+
+  private static UserTaskEntity userTaskEntity() {
+    return new UserTaskEntity(
+        123L, // userTaskKey
+        "userTask1", // elementId
+        "User Task", // name
+        "processId", // processDefinitionId
+        "Process Name", // processName
+        OffsetDateTime.now(), // creationDate
+        null, // completionDate
+        null, // assignee
+        UserTaskState.CREATED, // state
+        null, // formKey
+        789L, // processDefinitionKey
+        456L, // processInstanceKey
+        999L, // rootProcessInstanceKey
+        null, // businessId
+        111L, // elementInstanceKey
+        "tenant", // tenantId
+        null, // dueDate
+        null, // followUpDate
+        null, // candidateGroups
+        null, // candidateUsers
+        null, // externalFormReference
+        1, // processDefinitionVersion
+        null, // customHeaders
+        50, // priority
+        null, // tags
+        false, // suspended
+        null); // displayName
   }
 
   @Test
