@@ -97,4 +97,12 @@ public sealed interface RaftEntry {
 
   /** A leader initial no-op entry (holds no application records). */
   record Initial(long term) implements RaftEntry {}
+
+  /**
+   * A Raft entry type introduced by a newer schema version (mirrors {@link MemberType#UNKNOWN}).
+   * Its body is not decoded and it holds no application records.
+   *
+   * @param rawType the entry type value as written in the log
+   */
+  record Unknown(long term, short rawType) implements RaftEntry {}
 }
