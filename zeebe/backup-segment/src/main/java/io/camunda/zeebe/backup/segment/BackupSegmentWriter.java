@@ -270,6 +270,11 @@ public final class BackupSegmentWriter implements AutoCloseable {
       return new Options(level, maxFrameBytes, extraMetadata);
     }
 
+    /**
+     * Returns options writing {@code extraMetadata} into the metadata block next to the entries the
+     * writer always writes. Keys {@value BackupSegmentMetadata#KEY_IDENTITY} ({@link LogId}) and
+     * {@value BackupSegmentMetadata#KEY_FRAME_INDEX} (frame index) are reserved and rejected.
+     */
     public Options withExtraMetadata(final Map<Integer, byte[]> extraMetadata) {
       return new Options(level, maxFrameBytes, extraMetadata);
     }
