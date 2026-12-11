@@ -27,6 +27,45 @@ public interface BackupStore {
   /** Saves the backup to the backup storage. */
   CompletableFuture<Void> save(Backup backup);
 
+  /**
+   * Persists an initial {@link BackupStatusCode#IN_PROGRESS} manifest for a backup whose contents
+   * or external references are prepared asynchronously before completion. Fails with {@link
+   * ManifestAlreadyExistsException} if a manifest already exists for {@code backup.id()}, and with
+   * any other exception if it is unknown whether the manifest was written.
+   *
+   * <p>Fails with {@link UnsupportedOperationException} unless the store implements it, so a store
+   * without fenced manifest writes is never mistaken for one that persisted the manifest.
+   */
+  default CompletableFuture<Void> saveInProgress(final Backup backup) {
+    return CompletableFuture.failedFuture(
+        new UnsupportedOperationException(
+            getClass().getName() + " does not support in-progress backup manifests"));
+  }
+
+  /**
+   * Transitions an existing {@link BackupStatusCode#IN_PROGRESS} manifest to {@link
+   * BackupStatusCode#COMPLETED} using {@code backup}'s finalized descriptor. Fails if the manifest
+   * does not exist or is no longer {@code IN_PROGRESS}, and with {@link IllegalArgumentException}
+   * if {@code backup} carries snapshot or segment files: completing only writes the manifest, so it
+   * must never publish files that were not uploaded.
+   *
+   * <p>Fails with {@link UnsupportedOperationException} unless the store implements it, so a
+   * completion is never downgraded to an unfenced {@link #save(Backup)}.
+   */
+  default CompletableFuture<Void> completeInProgress(final Backup backup) {
+    return CompletableFuture.failedFuture(
+        new UnsupportedOperationException(
+            getClass().getName() + " does not support in-progress backup manifests"));
+  }
+
+  /**
+   * Verifies that a completed backup manifest has been replicated when the store requires
+   * replication confirmation. Stores without replication tracking complete immediately.
+   */
+  default CompletableFuture<Void> awaitManifestReplication(final BackupIdentifier id) {
+    return CompletableFuture.completedFuture(null);
+  }
+
   /** Returns the status of the backup */
   CompletableFuture<BackupStatus> getStatus(BackupIdentifier id);
 
@@ -59,6 +98,26 @@ public interface BackupStore {
    * failed. This method can be used if we want to explicitly mark a partial backup as failed.
    */
   CompletableFuture<BackupStatusCode> markFailed(BackupIdentifier id, final String failureReason);
+
+  /**
+   * Marks the backup as failed only if its stored manifest is still physically {@code IN_PROGRESS}.
+   * Unlike {@link #markFailed(BackupIdentifier, String)}, this is a no-op if the backup does not
+   * exist, was deleted, already failed, or already completed (including when a completed manifest
+   * is still awaiting cross-region replication).
+   *
+   * <p>Stores whose {@link #getStatus(BackupIdentifier)} may report a completed manifest as {@code
+   * IN_PROGRESS}, or that can fence the write against concurrent manifest updates, must override
+   * this default, which checks the reported status before an unconditional {@link #markFailed}.
+   */
+  default CompletableFuture<Void> markFailedIfInProgress(
+      final BackupIdentifier id, final String failureReason) {
+    return getStatus(id)
+        .thenCompose(
+            status ->
+                status.statusCode() == BackupStatusCode.IN_PROGRESS
+                    ? markFailed(id, failureReason).thenApply(ignored -> (Void) null)
+                    : CompletableFuture.completedFuture(null));
+  }
 
   CompletableFuture<BackupStatusCode> markDeleted(BackupIdentifier id);
 

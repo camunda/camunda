@@ -8,6 +8,7 @@
 package io.camunda.zeebe.backup.azure;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.azure.storage.blob.BlobContainerClient;
 import com.azure.storage.blob.BlobServiceClient;
@@ -15,6 +16,7 @@ import com.azure.storage.blob.BlobServiceClientBuilder;
 import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
 import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
 import io.camunda.zeebe.backup.common.BackupImpl;
+import io.camunda.zeebe.backup.common.BackupStoreException.UnexpectedManifestState;
 import io.camunda.zeebe.backup.common.Manifest.StatusCode;
 import io.camunda.zeebe.backup.common.NamedFileSetImpl;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
@@ -67,6 +69,49 @@ final class ManifestManagerTest {
             CheckpointType.MANUAL_BACKUP),
         new NamedFileSetImpl(Map.of()),
         new NamedFileSetImpl(Map.of()));
+  }
+
+  @Test
+  void shouldRejectStaleCompletionAfterManifestWasMarkedFailed() {
+    // given - a former leader read the IN_PROGRESS manifest before a new leader failed it
+    manifestManager.createInitialManifest(backup);
+    final var staleRead = manifestManager.readVersionedManifest(backupIdentifier);
+    manifestManager.markAsFailed(backupIdentifier, "leader changed");
+
+    // when / then - the ETag-conditional upload rejects the stale completion
+    assertThatThrownBy(() -> manifestManager.completeIfUnchanged(staleRead, backup))
+        .isInstanceOf(UnexpectedManifestState.class);
+    assertThat(manifestManager.getManifest(backupIdentifier).statusCode())
+        .isEqualTo(StatusCode.FAILED);
+  }
+
+  @Test
+  void shouldNotOverwriteCompletedManifestReadInProgressBeforeWhenMarkingFailedIfInProgress() {
+    // given - a new leader read the IN_PROGRESS manifest before a former leader completed it
+    manifestManager.createInitialManifest(backup);
+    final var staleRead = manifestManager.readVersionedManifest(backupIdentifier);
+    manifestManager.completeInProgressManifest(backup);
+
+    // when - the ETag-conditional upload is rejected without failing the caller
+    manifestManager.failIfInProgress(staleRead, "leader changed");
+
+    // then
+    assertThat(manifestManager.getManifest(backupIdentifier).statusCode())
+        .isEqualTo(StatusCode.COMPLETED);
+  }
+
+  @Test
+  void shouldNotRecreateManifestDeletedAfterItWasReadInProgressWhenMarkingFailedIfInProgress() {
+    // given
+    final var persisted = manifestManager.createInitialManifest(backup);
+    final var staleRead = manifestManager.readVersionedManifest(backupIdentifier);
+    manifestManager.deleteManifest(persisted.manifest());
+
+    // when
+    manifestManager.failIfInProgress(staleRead, "leader changed");
+
+    // then
+    assertThat(manifestManager.getManifest(backupIdentifier)).isNull();
   }
 
   @Nested

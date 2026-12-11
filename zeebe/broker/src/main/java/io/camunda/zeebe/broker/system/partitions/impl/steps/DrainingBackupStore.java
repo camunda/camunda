@@ -82,6 +82,21 @@ final class DrainingBackupStore implements BackupStore {
   }
 
   @Override
+  public CompletableFuture<Void> saveInProgress(final Backup backup) {
+    return track(() -> delegate.saveInProgress(backup));
+  }
+
+  @Override
+  public CompletableFuture<Void> completeInProgress(final Backup backup) {
+    return track(() -> delegate.completeInProgress(backup));
+  }
+
+  @Override
+  public CompletableFuture<Void> awaitManifestReplication(final BackupIdentifier id) {
+    return track(() -> delegate.awaitManifestReplication(id));
+  }
+
+  @Override
   public CompletableFuture<BackupStatus> getStatus(final BackupIdentifier id) {
     return track(() -> delegate.getStatus(id));
   }
@@ -111,6 +126,12 @@ final class DrainingBackupStore implements BackupStore {
   public CompletableFuture<BackupStatusCode> markFailed(
       final BackupIdentifier id, final String failureReason) {
     return track(() -> delegate.markFailed(id, failureReason));
+  }
+
+  @Override
+  public CompletableFuture<Void> markFailedIfInProgress(
+      final BackupIdentifier id, final String failureReason) {
+    return track(() -> delegate.markFailedIfInProgress(id, failureReason));
   }
 
   @Override

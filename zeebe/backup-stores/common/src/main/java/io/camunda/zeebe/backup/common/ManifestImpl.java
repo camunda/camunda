@@ -12,6 +12,7 @@ import static io.camunda.zeebe.backup.common.Manifest.StatusCode.DELETED;
 import static io.camunda.zeebe.backup.common.Manifest.StatusCode.FAILED;
 import static io.camunda.zeebe.backup.common.Manifest.StatusCode.IN_PROGRESS;
 
+import io.camunda.zeebe.backup.api.Backup;
 import io.camunda.zeebe.backup.common.BackupStoreException.InvalidPersistedManifestState;
 import io.camunda.zeebe.backup.common.BackupStoreException.UnexpectedManifestState;
 import java.time.Instant;
@@ -56,6 +57,18 @@ public record ManifestImpl(
   public CompletedManifest complete() {
     return new ManifestImpl(
         id, descriptor, COMPLETED, snapshot, segments, createdAt, Instant.now());
+  }
+
+  @Override
+  public CompletedManifest complete(final Backup backup) {
+    return new ManifestImpl(
+        id,
+        BackupDescriptorImpl.from(backup.descriptor()),
+        COMPLETED,
+        FileSet.of(backup.snapshot()),
+        FileSet.of(backup.segments()),
+        createdAt,
+        Instant.now());
   }
 
   @Override

@@ -7,6 +7,8 @@
  */
 package io.camunda.zeebe.backup.common;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonInclude.Include;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.JsonDeserializer;
@@ -19,6 +21,7 @@ import java.io.IOException;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.UUID;
 
 public record BackupDescriptorImpl(
     Optional<String> snapshotId,
@@ -27,8 +30,40 @@ public record BackupDescriptorImpl(
     int numberOfPartitions,
     String brokerVersion,
     Instant checkpointTimestamp,
-    @JsonDeserialize(using = CheckpointTypeDeserializer.class) CheckpointType checkpointType)
+    @JsonDeserialize(using = CheckpointTypeDeserializer.class) CheckpointType checkpointType,
+    @JsonInclude(Include.NON_ABSENT) Optional<UUID> historyId,
+    @JsonInclude(Include.NON_ABSENT) Optional<String> clusterId,
+    @JsonInclude(Include.NON_ABSENT) Optional<String> tenantId)
     implements BackupDescriptor {
+
+  public BackupDescriptorImpl {
+    snapshotId = snapshotId == null ? Optional.empty() : snapshotId;
+    firstLogPosition = firstLogPosition == null ? OptionalLong.empty() : firstLogPosition;
+    historyId = historyId == null ? Optional.empty() : historyId;
+    clusterId = clusterId == null ? Optional.empty() : clusterId;
+    tenantId = tenantId == null ? Optional.empty() : tenantId;
+  }
+
+  public BackupDescriptorImpl(
+      final Optional<String> snapshotId,
+      final OptionalLong firstLogPosition,
+      final long checkpointPosition,
+      final int numberOfPartitions,
+      final String brokerVersion,
+      final Instant checkpointTimestamp,
+      final CheckpointType checkpointType) {
+    this(
+        snapshotId,
+        firstLogPosition,
+        checkpointPosition,
+        numberOfPartitions,
+        brokerVersion,
+        checkpointTimestamp,
+        checkpointType,
+        Optional.empty(),
+        Optional.empty(),
+        Optional.empty());
+  }
 
   public BackupDescriptorImpl(
       final String snapshotId,
@@ -71,7 +106,10 @@ public record BackupDescriptorImpl(
         descriptor.numberOfPartitions(),
         descriptor.brokerVersion(),
         descriptor.checkpointTimestamp(),
-        descriptor.checkpointType());
+        descriptor.checkpointType(),
+        descriptor.historyId(),
+        descriptor.clusterId(),
+        descriptor.tenantId());
   }
 
   public static BackupDescriptorImpl from(

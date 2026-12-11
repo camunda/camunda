@@ -256,6 +256,11 @@ final class PartitionScopedBackupStoreTest {
   private static Stream<PassThrough<?>> passThroughOperations() {
     return Stream.of(
         new PassThrough<Void>("save", store -> store.save(BACKUP), null),
+        new PassThrough<Void>("saveInProgress", store -> store.saveInProgress(BACKUP), null),
+        new PassThrough<Void>(
+            "completeInProgress", store -> store.completeInProgress(BACKUP), null),
+        new PassThrough<Void>(
+            "awaitManifestReplication", store -> store.awaitManifestReplication(ID), null),
         new PassThrough<>("getStatus", store -> store.getStatus(ID), mock(BackupStatus.class)),
         new PassThrough<>(
             "list(wildcard)", store -> store.list(WILDCARD), List.of(mock(BackupStatus.class))),
@@ -267,6 +272,8 @@ final class PartitionScopedBackupStoreTest {
         new PassThrough<>("restore", store -> store.restore(ID, TARGET_FOLDER), BACKUP),
         new PassThrough<>(
             "markFailed", store -> store.markFailed(ID, "reason"), BackupStatusCode.FAILED),
+        new PassThrough<Void>(
+            "markFailedIfInProgress", store -> store.markFailedIfInProgress(ID, "reason"), null),
         new PassThrough<>("markDeleted", store -> store.markDeleted(ID), BackupStatusCode.DELETED),
         new PassThrough<Void>(
             "storeBackupMetadata", store -> store.storeBackupMetadata(3, METADATA), null),
