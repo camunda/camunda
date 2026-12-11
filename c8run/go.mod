@@ -2,7 +2,7 @@ module github.com/camunda/camunda/c8run
 
 go 1.23.1
 
-toolchain go1.26.11
+toolchain go1.26.12
 
 require (
 	github.com/gofrs/flock v0.12.1
