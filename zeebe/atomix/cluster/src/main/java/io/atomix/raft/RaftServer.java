@@ -22,7 +22,9 @@ import static io.atomix.raft.RaftException.ConfigurationException;
 import io.atomix.cluster.ClusterMembershipService;
 import io.atomix.cluster.MemberId;
 import io.atomix.raft.cluster.FencedMember;
+import io.atomix.raft.cluster.MemberReplicationState;
 import io.atomix.raft.cluster.RaftCluster;
+import io.atomix.raft.cluster.RaftConfigurationView;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.impl.DefaultRaftServer;
@@ -43,9 +45,11 @@ import java.net.UnknownHostException;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -202,6 +206,31 @@ public interface RaftServer {
    * is inactive then.
    */
   void addFencedListener(Runnable listener);
+
+  /**
+   * Adds a listener that is called, on the Raft thread, with the configuration of this member each
+   * time it changes: when a configuration is appended or received, when it is reverted, and when it
+   * commits. A listener that is added after the start does not get the configuration that the
+   * member already has; read it with {@link #configuration()}.
+   */
+  void addConfigurationListener(Consumer<RaftConfigurationView> listener);
+
+  /** Removes a configuration listener. */
+  void removeConfigurationListener(Consumer<RaftConfigurationView> listener);
+
+  /**
+   * Reads the current configuration of this member: the typed members with their incarnations, the
+   * fence list, the membership version, the index, the term and, during a joint change, the old
+   * members. Completes with null if the member has no configuration yet.
+   */
+  CompletableFuture<RaftConfigurationView> configuration();
+
+  /**
+   * Reads what the leader knows of the replication to each member: the match index and the time of
+   * the last answer, for each member with its incarnation. Completes with an empty list on a server
+   * that is not the leader, which does not replicate.
+   */
+  CompletableFuture<List<MemberReplicationState>> replicationState();
 
   /** Adds a failure listener */
   void addFailureListener(FailureListener listener);
