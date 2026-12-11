@@ -71,6 +71,8 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   private volatile Long localIncarnation;
   // Until the server starts, it takes no part in Raft: see RaftContext#acceptRequest.
   private volatile boolean started;
+  // True from the start without a configuration until a configuration has the member.
+  private volatile boolean startedWithoutConfiguration;
 
   public RaftClusterContext(final MemberId localMemberId, final RaftContext raft) {
     final Instant time = Instant.now();
@@ -140,6 +142,43 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
             });
 
     return bootstrapFuture;
+  }
+
+  /**
+   * Starts this server without a configuration: as an inactive member with the given incarnation,
+   * which neither votes nor polls nor takes entries, until the leader sends a configuration that
+   * has it as a passive member of this incarnation (see {@code InactiveRole#onConfigure}). A server
+   * that has a stored configuration or configuration entry, for example after a restart, starts
+   * from it instead, and follows the incarnation of that configuration.
+   */
+  public CompletableFuture<Void> startWithoutConfiguration(final long incarnation) {
+    final var started = new CompletableFuture<Void>();
+    raft.getThreadContext()
+        .execute(
+            () -> {
+              try {
+                start(incarnation);
+                reloadStoredConfiguration();
+                reloadConfigurationFromLog();
+                if (configuration == null) {
+                  localMember.update(Type.INACTIVE, Instant.now());
+                  startedWithoutConfiguration = true;
+                }
+                raft.transition(localMember.getType());
+                started.complete(null);
+              } catch (final Exception e) {
+                started.completeExceptionally(e);
+              }
+            });
+    return started;
+  }
+
+  /**
+   * Returns true if this server started without a configuration and has none yet. Must be called on
+   * the Raft thread.
+   */
+  public boolean isAwaitingConfiguration() {
+    return startedWithoutConfiguration && configuration == null;
   }
 
   @Override
