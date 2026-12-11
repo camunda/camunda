@@ -21,7 +21,10 @@ import io.camunda.configuration.data.SecondaryStorage.SecondaryStorageType;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
 import io.camunda.search.schema.config.SearchEngineConfiguration;
 import io.camunda.zeebe.util.VisibleForTesting;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -39,8 +42,19 @@ public class PhysicalTenantSearchEngineConfigurations {
 
   @Bean
   public Map<String, SearchEngineConfiguration> searchEngineConfigurationsByTenant(
-      final PhysicalTenantResolver physicalTenantResolver) {
-    return physicalTenantResolver.mapValues(PhysicalTenantSearchEngineConfigurations::convert);
+      final PhysicalTenantResolver physicalTenantResolver,
+      final ObjectProvider<SearchTransports> searchTransports) {
+    final Map<String, SearchEngineConfiguration> configurations = new LinkedHashMap<>();
+    physicalTenantResolver
+        .getAll()
+        .forEach(
+            (tenantId, tenantCamunda) -> {
+              final var configuration = convert(tenantCamunda);
+              searchTransports.ifAvailable(
+                  transports -> transports.attach(tenantId, configuration.connect()));
+              configurations.put(tenantId, configuration);
+            });
+    return Collections.unmodifiableMap(configurations);
   }
 
   @VisibleForTesting
