@@ -38,20 +38,17 @@ public class GroupAdminService {
   private final GroupRepository groupRepository;
   private final RoleRepository roleRepository;
   private final AuthorizationAdminService authorizationAdminService;
-  private final OptimizeAdminHolders adminHolders;
   private final AccessStoreValidation validation;
 
   public GroupAdminService(
       final GroupRepository groupRepository,
       final RoleRepository roleRepository,
       final AuthorizationAdminService authorizationAdminService,
-      final OptimizeAdminHolders adminHolders,
       final AccessStoreValidation validation) {
     this.groupRepository = groupRepository;
     this.validation = validation;
     this.roleRepository = roleRepository;
     this.authorizationAdminService = authorizationAdminService;
-    this.adminHolders = adminHolders;
   }
 
   public List<GroupDto> getGroups() {
@@ -78,13 +75,9 @@ public class GroupAdminService {
     return group;
   }
 
-  /**
-   * Deletes the group, its members, the authorizations it owns and its role memberships. Rejected
-   * when it is the last way to an {@code optimize-admin} holder.
-   */
+  /** Deletes the group, its members, the authorizations it owns and its role memberships. */
   public void deleteGroup(final String groupId) {
     getGroup(groupId);
-    adminHolders.requireOtherHolderWhenDeleting(EntityType.GROUP, groupId);
     authorizationAdminService.deleteAllOf(AuthorizationOwnerType.GROUP, groupId);
     removeRoleMemberships(groupId);
     groupRepository.delete(groupId);
@@ -113,7 +106,6 @@ public class GroupAdminService {
   public void removeMember(final String groupId, final EntityType type, final String memberId) {
     getGroup(groupId);
     requireValidMember(type, memberId);
-    adminHolders.requireOtherHolderWhenRemovingMember(EntityType.GROUP, groupId, type, memberId);
     groupRepository.removeMember(groupId, new GroupMemberDto(type, memberId));
   }
 

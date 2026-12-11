@@ -42,7 +42,7 @@ class GroupAdminServiceTest {
   private final AuthorizationAdminService authorizationService =
       new AuthorizationAdminService(authorizations, adminHolders, validation);
   private final GroupAdminService service =
-      new GroupAdminService(groups, roles, authorizationService, adminHolders, validation);
+      new GroupAdminService(groups, roles, authorizationService, validation);
 
   @Test
   void shouldRejectCreatingAGroupTwice() {
@@ -157,33 +157,6 @@ class GroupAdminServiceTest {
         .isInstanceOf(io.camunda.optimize.rest.exceptions.NotFoundException.class);
     assertThatThrownBy(() -> service.addMember("ghost", EntityType.USER, "alice"))
         .isInstanceOf(io.camunda.optimize.rest.exceptions.NotFoundException.class);
-  }
-
-  @Test
-  void shouldRejectDeletingTheGroupThatIsTheLastOptimizeAdminHolder() {
-    // given
-    service.createGroup(new GroupDto("admins", "Admins", null));
-    service.addMember("admins", EntityType.USER, "alice");
-    authorizationService.grant(AuthorizationOwnerType.GROUP, "admins", "optimize-admin");
-    authorizationService.grant(AuthorizationOwnerType.GROUP, "admins", "optimize");
-
-    // then
-    assertThatThrownBy(() -> service.deleteGroup("admins")).isInstanceOf(BadRequestException.class);
-    assertThat(groups.get("admins")).isPresent();
-  }
-
-  @Test
-  void shouldRejectRemovingTheLastMemberOfTheOnlyOptimizeAdminGroup() {
-    // given
-    service.createGroup(new GroupDto("admins", "Admins", null));
-    service.addMember("admins", EntityType.USER, "alice");
-    authorizationService.grant(AuthorizationOwnerType.GROUP, "admins", "optimize-admin");
-    authorizationService.grant(AuthorizationOwnerType.GROUP, "admins", "optimize");
-
-    // then
-    assertThatThrownBy(() -> service.removeMember("admins", EntityType.USER, "alice"))
-        .isInstanceOf(BadRequestException.class);
-    assertThat(service.getMembers("admins")).hasSize(1);
   }
 
   @Test
