@@ -36,6 +36,10 @@ public record FilterByKeysQuery<T>(
     this(Map.of(keyFieldName, keyValues));
   }
 
+  public static <T> FilterByKeysQuery<T> empty() {
+    return new FilterByKeysQuery<>(Map.of());
+  }
+
   public static <T> FilterByKeysQuery<T> of(final Map<String, List<T>> keysByField) {
     return new FilterByKeysQuery<>(keysByField);
   }

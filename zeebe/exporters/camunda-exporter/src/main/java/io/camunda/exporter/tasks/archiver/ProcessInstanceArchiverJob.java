@@ -141,9 +141,9 @@ public class ProcessInstanceArchiverJob extends ArchiverJob<ProcessInstanceArchi
   }
 
   @Override
-  protected Map<String, List<String>> createIdsByFieldMap(
+  protected FilterByKeysQuery<String> createFilterForBatch(
       final IndexTemplateDescriptor templateDescriptor, final ProcessInstanceArchiveBatch batch) {
-    return batch.createIdsByFieldMap(templateDescriptor);
+    return batch.createFilterForBatch(templateDescriptor);
   }
 
   protected CompletableFuture<Void> archiveProcessDependants(
@@ -185,23 +185,18 @@ public class ProcessInstanceArchiverJob extends ArchiverJob<ProcessInstanceArchi
    */
   private CompletableFuture<Void> archiveDescendantProcessInstances(
       final ProcessInstanceArchiveBatch batch) {
-    // no actually root process instances in this batch, so nothing to do
-    // this should only happen if we have legacy processes that do not have root process instance
-    // keys
-    if (batch.rootProcessInstanceKeys().isEmpty()) {
-      return CompletableFuture.completedFuture(null);
-    }
-
-    final var rootKeys = batch.rootProcessInstanceKeys().stream().map(String::valueOf).toList();
-    final var filter =
-        FilterByKeysQuery.of(ListViewTemplate.ROOT_PROCESS_INSTANCE_KEY, rootKeys)
-            .inclusion(
-                ListViewTemplate.JOIN_RELATION, ListViewTemplate.PROCESS_INSTANCE_JOIN_RELATION)
-            .excludingKeys(ListViewTemplate.PROCESS_INSTANCE_KEY, rootKeys);
-    final var sourceIdxName = getTemplateDescriptor().getFullQualifiedName();
-    return getArchiverRepository()
-        .moveDocumentsById(
-            sourceIdxName, sourceIdxName + batch.finishDate(), filter, getExecutor());
+    final var maybeFilter = batch.createListViewDescendantProcessInstanceFilterForBatch();
+    return maybeFilter
+        .map(
+            filter -> {
+              final var sourceIdxName = getTemplateDescriptor().getFullQualifiedName();
+              return getArchiverRepository()
+                  .moveDocumentsById(
+                      sourceIdxName, sourceIdxName + batch.finishDate(), filter, getExecutor());
+            })
+        // if there are no descendant process instances to archive, just return a completed future
+        // as there's nothing to do
+        .orElseGet(() -> CompletableFuture.completedFuture(null));
   }
 
   protected CompletableFuture<Integer> archive(
@@ -210,9 +205,10 @@ public class ProcessInstanceArchiverJob extends ArchiverJob<ProcessInstanceArchi
       final Map<String, String> inclusionFilters,
       final Map<String, String> exclusionFilters) {
     final var sourceIdxName = templateDescriptor.getFullQualifiedName();
-    final var idsMap = createIdsByFieldMap(templateDescriptor, batch);
     final var filter =
-        FilterByKeysQuery.of(idsMap).inclusions(inclusionFilters).exclusions(exclusionFilters);
+        createFilterForBatch(templateDescriptor, batch)
+            .inclusions(inclusionFilters)
+            .exclusions(exclusionFilters);
     final var finishDate = batch.finishDate();
     return getArchiverRepository()
         .moveDocumentsById(sourceIdxName, sourceIdxName + finishDate, filter, getExecutor())

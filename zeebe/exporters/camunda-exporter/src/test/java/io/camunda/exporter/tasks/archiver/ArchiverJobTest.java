@@ -17,6 +17,7 @@ import static org.mockito.Mockito.when;
 import io.camunda.exporter.metrics.CamundaExporterMetrics;
 import io.camunda.exporter.tasks.archiver.ArchiveBatch.BasicArchiveBatch;
 import io.camunda.exporter.tasks.archiver.TestRepository.DocumentMove;
+import io.camunda.exporter.tasks.util.FilterByKeysQuery;
 import io.camunda.webapps.schema.descriptors.IndexTemplateDescriptor;
 import java.util.List;
 import java.util.Map;
@@ -149,9 +150,9 @@ final class ArchiverJobTest {
     }
 
     @Override
-    protected Map<String, List<String>> createIdsByFieldMap(
+    protected FilterByKeysQuery<String> createFilterForBatch(
         final IndexTemplateDescriptor indexTemplateDescriptor, final BasicArchiveBatch batch) {
-      return Map.of(indexTemplateDescriptor.getIdField(), batch.ids());
+      return FilterByKeysQuery.of(indexTemplateDescriptor.getIdField(), batch.ids());
     }
   }
 }
