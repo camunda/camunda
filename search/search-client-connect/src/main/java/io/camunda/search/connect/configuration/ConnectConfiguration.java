@@ -8,6 +8,7 @@
 package io.camunda.search.connect.configuration;
 
 import io.camunda.search.connect.plugin.PluginConfiguration;
+import io.camunda.search.connect.transport.ReplaceableTransports;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -35,6 +36,7 @@ public class ConnectConfiguration {
   private List<PluginConfiguration> interceptorPlugins = new ArrayList<>();
   private boolean isAwsEnabled = false;
   private ProxyConfiguration proxy;
+  private ReplaceableTransports replaceableTransports;
 
   /** Use {@link ConnectConfiguration#getTypeEnum()} */
   @Deprecated
@@ -176,5 +178,14 @@ public class ConnectConfiguration {
 
   public void setProxy(final ProxyConfiguration proxy) {
     this.proxy = proxy;
+  }
+
+  /** {@code null} unless the clients' transports can be replaced while they run. */
+  public ReplaceableTransports replaceableTransports() {
+    return replaceableTransports;
+  }
+
+  public void replaceableTransports(final ReplaceableTransports replaceableTransports) {
+    this.replaceableTransports = replaceableTransports;
   }
 }

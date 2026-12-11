@@ -17,12 +17,14 @@ import io.camunda.search.clients.cache.ProcessCache;
 import io.camunda.search.clients.reader.PhysicalTenantSearchClientReaders;
 import io.camunda.search.clients.reader.SearchClientReaders;
 import io.camunda.search.clients.transformers.ServiceTransformers;
+import io.camunda.search.connect.configuration.ConnectConfiguration;
 import io.camunda.search.connect.tenant.SearchClients;
 import io.camunda.search.es.clients.ElasticsearchSearchClient;
 import io.camunda.search.os.clients.OpensearchSearchClient;
 import io.camunda.webapps.schema.descriptors.IndexDescriptors;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -34,11 +36,20 @@ import org.springframework.context.annotation.Configuration;
 public class PhysicalTenantSearchClientReadersConfiguration {
 
   @Bean
-  public SearchClients searchClients(final PhysicalTenantResolver physicalTenantResolver) {
-    return SearchClients.from(
-        physicalTenantResolver.mapValues(
-            physicalTenantCfg ->
-                new SearchEngineConnectPropertiesOverride.Converter(physicalTenantCfg).convert()));
+  public SearchClients searchClients(
+      final PhysicalTenantResolver physicalTenantResolver,
+      final ObjectProvider<SearchTransports> searchTransports) {
+    final Map<String, ConnectConfiguration> configurations = new LinkedHashMap<>();
+    physicalTenantResolver
+        .getAll()
+        .forEach(
+            (tenantId, physicalTenantCfg) -> {
+              final var connect =
+                  new SearchEngineConnectPropertiesOverride.Converter(physicalTenantCfg).convert();
+              searchTransports.ifAvailable(transports -> transports.attach(tenantId, connect));
+              configurations.put(tenantId, connect);
+            });
+    return SearchClients.from(configurations);
   }
 
   @Bean
