@@ -43,6 +43,8 @@ import io.atomix.raft.protocol.PersistedRaftRecord;
 import io.atomix.raft.protocol.PollRequest;
 import io.atomix.raft.protocol.PollResponse;
 import io.atomix.raft.protocol.RaftResponse.Status;
+import io.atomix.raft.protocol.ReadConfigurationRequest;
+import io.atomix.raft.protocol.ReadConfigurationResponse;
 import io.atomix.raft.protocol.ReconfigureRequest;
 import io.atomix.raft.protocol.ReconfigureResponse;
 import io.atomix.raft.protocol.ReplicatableJournalRecord;
@@ -114,6 +116,8 @@ public final class RaftNamespaces {
           .register(LeadershipTransferResultResponse.class)
           .register(LeadershipTransferResult.class)
           .register(FencedMember.class)
+          .register(ReadConfigurationRequest.class)
+          .register(ReadConfigurationResponse.class)
           .name("RaftProtocol")
           .build();
 

@@ -67,6 +67,8 @@ import io.atomix.raft.protocol.RaftResponse;
 import io.atomix.raft.protocol.RaftResponse.Builder;
 import io.atomix.raft.protocol.RaftResponse.Status;
 import io.atomix.raft.protocol.RaftServerProtocol;
+import io.atomix.raft.protocol.ReadConfigurationRequest;
+import io.atomix.raft.protocol.ReadConfigurationResponse;
 import io.atomix.raft.protocol.ReconfigureResponse;
 import io.atomix.raft.protocol.TimeoutNowResponse;
 import io.atomix.raft.protocol.TransferResponse;
@@ -404,6 +406,21 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     protocol.registerLeaveHandler(
         request ->
             handleRequestOnContext(request, () -> role.onLeave(request), LeaveResponse::builder));
+    protocol.registerReadConfigurationHandler(
+        request ->
+            handleRequestOnContext(
+                request,
+                () ->
+                    isSystemPartition()
+                        ? role.onReadConfiguration(request)
+                        : CompletableFuture.completedFuture(
+                            ReadConfigurationResponse.builder()
+                                .withStatus(RaftResponse.Status.ERROR)
+                                .withError(
+                                    RaftError.Type.UNAVAILABLE,
+                                    "Expected a system partition, but this is a data partition")
+                                .build()),
+                ReadConfigurationResponse::builder));
     protocol.registerTransferHandler(
         request ->
             handleRequestOnContext(
@@ -467,7 +484,8 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
             || request instanceof InstallRequest
             || request instanceof ConfigureRequest
             || request instanceof JoinRequest
-            || request instanceof ForceConfigureRequest)) {
+            || request instanceof ForceConfigureRequest
+            || request instanceof ReadConfigurationRequest)) {
       return null;
     }
     final var sender = request.from();
@@ -1263,6 +1281,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     protocol.unregisterForceConfigureHandler();
     protocol.unregisterJoinHandler();
     protocol.unregisterLeaveHandler();
+    protocol.unregisterReadConfigurationHandler();
     protocol.unregisterTransferHandler();
     protocol.unregisterTimeoutNowHandler();
     protocol.unregisterLeadershipTransferInitiateHandler();

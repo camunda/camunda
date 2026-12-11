@@ -21,6 +21,8 @@ import static com.google.common.base.Preconditions.checkNotNull;
 
 import io.atomix.cluster.MemberId;
 import io.atomix.raft.LeadershipTransferResult;
+import io.atomix.raft.RaftError;
+import io.atomix.raft.RaftException;
 import io.atomix.raft.RaftRoleChangeListener;
 import io.atomix.raft.RaftServer;
 import io.atomix.raft.RaftThreadContextFactory;
@@ -31,6 +33,8 @@ import io.atomix.raft.cluster.RaftConfigurationView;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.impl.RaftContext.State;
+import io.atomix.raft.protocol.RaftResponse;
+import io.atomix.raft.protocol.ReadConfigurationRequest;
 import io.atomix.raft.roles.LeaderRole;
 import io.atomix.raft.storage.RaftStorage;
 import io.camunda.zeebe.util.health.FailureListener;
@@ -125,6 +129,47 @@ public class DefaultRaftServer implements RaftServer {
             () -> {
               try {
                 future.complete(context.getCluster().configurationView());
+              } catch (final Exception e) {
+                future.completeExceptionally(e);
+              }
+            });
+    return future;
+  }
+
+  @Override
+  public CompletableFuture<RaftConfigurationView> readLeaderConfiguration(final MemberId through) {
+    final var future = new CompletableFuture<RaftConfigurationView>();
+    context
+        .getThreadContext()
+        .execute(
+            () -> {
+              try {
+                final var request =
+                    ReadConfigurationRequest.builder()
+                        .withFrom(context.getCluster().getLocalMember().memberId())
+                        .build();
+                request.stampIncarnation(context.getLocalIncarnation());
+                context
+                    .getProtocol()
+                    .readConfiguration(through, request)
+                    .whenCompleteAsync(
+                        (response, error) -> {
+                          // a member that rejects this one as fenced fences it, as for any other
+                          // request, and an answer of a member that cannot take part is no answer
+                          final var failure = context.responseError(through, response, error);
+                          if (failure != null) {
+                            future.completeExceptionally(failure);
+                          } else if (response.status() == RaftResponse.Status.OK) {
+                            future.complete(response.configuration());
+                          } else if (response.error().type() == RaftError.Type.NO_LEADER) {
+                            future.completeExceptionally(
+                                new RaftException.NoLeader(
+                                    "%s knows no leader: %s", through, response.error().message()));
+                          } else {
+                            future.completeExceptionally(response.error().createException());
+                          }
+                        },
+                        context.getThreadContext());
               } catch (final Exception e) {
                 future.completeExceptionally(e);
               }
