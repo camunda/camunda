@@ -70,6 +70,10 @@ public class ActorTask {
     this.actor = actor;
   }
 
+  ActorThreadGroup getActorThreadGroup() {
+    return actorThreadGroup;
+  }
+
   /** called when the task is initially scheduled. */
   public ActorFuture<Void> onTaskScheduled(final ActorThreadGroup actorThreadGroup) {
     this.actorThreadGroup = actorThreadGroup;

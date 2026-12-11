@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
@@ -30,11 +31,14 @@ import io.camunda.zeebe.dynamic.config.state.CurrentClusterConfiguration;
 import io.camunda.zeebe.scheduler.ConcurrencyControl;
 import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
+import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 final class TenantCpuAccountingStepTest {
+
+  private static final Duration SAMPLE_PERIOD = Duration.ofMillis(250);
 
   private final TenantCpuAccountingStep step = new TenantCpuAccountingStep();
   private final BrokerStartupContext context = mock(BrokerStartupContext.class, RETURNS_DEEP_STUBS);
@@ -47,7 +51,7 @@ final class TenantCpuAccountingStepTest {
   @Test
   void shouldSkipStartupWhenAccountingIsDisabled() {
     // given
-    when(context.getCpuAllocationConfiguration()).thenReturn(CpuAllocationConfiguration.disabled());
+    doReturn(CpuAllocationConfiguration.disabled()).when(context).getCpuAllocationConfiguration();
     final var started = new CompletableActorFuture<BrokerStartupContext>();
 
     // when
@@ -66,7 +70,11 @@ final class TenantCpuAccountingStepTest {
     final var started = new CompletableActorFuture<BrokerStartupContext>();
     final var stopped = new CompletableActorFuture<BrokerStartupContext>();
 
-    try (final var samplers = mockConstruction(ThreadGroupCpuSampler.class)) {
+    try (final var samplers =
+        mockConstruction(
+            ThreadGroupCpuSampler.class,
+            (mock, construction) ->
+                assertThat(construction.arguments().getFirst()).isEqualTo(SAMPLE_PERIOD))) {
       // when
       step.startupInternal(context, concurrencyControl, started);
 
@@ -116,7 +124,9 @@ final class TenantCpuAccountingStepTest {
   }
 
   private void configureAccounting() {
-    when(context.getCpuAllocationConfiguration()).thenReturn(CpuAllocationConfiguration.enabled());
+    doReturn(CpuAllocationConfiguration.enabled(SAMPLE_PERIOD))
+        .when(context)
+        .getCpuAllocationConfiguration();
     when(context.getPhysicalTenantIds()).thenReturn(PhysicalTenantIds.DEFAULT);
     when(context.getPhysicalTenantContext(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID))
         .thenReturn(new PhysicalTenantContext(null, null, null, null, null, null, null, 0.5, null));

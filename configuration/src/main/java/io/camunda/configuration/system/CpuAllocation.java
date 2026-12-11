@@ -7,6 +7,7 @@
  */
 package io.camunda.configuration.system;
 
+import java.time.Duration;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
@@ -14,10 +15,10 @@ import org.jspecify.annotations.Nullable;
 public class CpuAllocation {
 
   /**
-   * Controls whether the broker validates CPU shares on startup. With {@code none} (the default),
-   * the broker ignores shares and its behaviour is unchanged. With {@code fixed}, startup requires
-   * {@code camunda.system.actor-pool.enabled=true} and a valid {@code share} for every physical
-   * tenant. This setting does not yet enforce a CPU limit or change actor pool sizing.
+   * Controls whether the broker enforces physical tenant CPU budgets. With {@code none} (the
+   * default), the broker ignores shares and its behaviour is unchanged. With {@code fixed}, startup
+   * requires {@code camunda.system.actor-pool.enabled=true} and a valid {@code share} for every
+   * physical tenant. This setting does not change actor pool sizing.
    *
    * <p>This setting is cluster-wide (not overridable per physical tenant) and static: each broker
    * reads it on startup, changes require a rolling restart, and all brokers must use matching
@@ -53,6 +54,20 @@ public class CpuAllocation {
    * Ignored when {@code mode} is {@code none}. Experimental.
    */
   private @Nullable Double share;
+
+  /**
+   * How often the broker checks CPU debt. Each sample still budgets the actual elapsed time times
+   * the quota. Root-only and ignored when {@code mode} is {@code none}. Experimental.
+   */
+  private Duration samplePeriod = Duration.ofMillis(100);
+
+  public Duration getSamplePeriod() {
+    return samplePeriod;
+  }
+
+  public void setSamplePeriod(final Duration samplePeriod) {
+    this.samplePeriod = samplePeriod;
+  }
 
   public CpuAllocationMode getMode() {
     return mode;

@@ -32,4 +32,5 @@ process-execution data path). These are module-scoped decisions; see the
 | [0015](0015-811-process-definition-suspension-distribution.md)    | Process definition suspension decided once on partition 1, distributed in the `DEPLOYMENT` queue, response doesn't wait, running instances follow through a batch |
 | [0016](0016-811-physical-tenant-actor-pool-and-cpu-accounting.md) | Dedicated actor pool per physical tenant, created on demand; CPU charged per thread group against a quota budget with debt                                        |
 | [0017](0017-811-hub-connector-in-engine.md)                       | Hub connector in the engine of partition 1: scheduled state machine, non-blocking inbox, own Hub sequence state                                                   |
+| [0018](0018-811-enforce-physical-tenant-cpu-budgets.md)           | Pause actors on CPU debt by setting their tasks aside at dispatch; Raft and partition control actors keep running                                                 |
 

@@ -10,6 +10,7 @@ package io.camunda.zeebe.broker.bootstrap;
 import static java.util.Objects.requireNonNull;
 
 import io.camunda.zeebe.broker.partitioning.PhysicalTenantCpuAccounting;
+import io.camunda.zeebe.broker.system.CpuAllocationConfiguration;
 import io.camunda.zeebe.scheduler.ConcurrencyControl;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import java.util.HashMap;
@@ -28,7 +29,8 @@ final class TenantCpuAccountingStep extends AbstractBrokerStartupStep {
       final BrokerStartupContext context,
       final ConcurrencyControl concurrencyControl,
       final ActorFuture<BrokerStartupContext> startupFuture) {
-    if (!context.getCpuAllocationConfiguration().accountingEnabled()) {
+    if (!(context.getCpuAllocationConfiguration()
+        instanceof CpuAllocationConfiguration.Enabled enabled)) {
       startupFuture.complete(context);
       return;
     }
@@ -44,7 +46,8 @@ final class TenantCpuAccountingStep extends AbstractBrokerStartupStep {
             context.getClusterServices().getMembershipService().getLocalMember().id(),
             shares,
             configurationService.getCurrentClusterConfiguration(),
-            schedulers);
+            schedulers,
+            enabled.samplePeriod());
     try {
       // The listener replays the latest topology, including updates since the snapshot above.
       configurationService.addUpdateListener(accounting);

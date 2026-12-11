@@ -7,20 +7,32 @@
  */
 package io.camunda.zeebe.broker.system;
 
+import java.time.Duration;
+import java.util.Objects;
 import org.jspecify.annotations.NullMarked;
 
 /** Broker-level CPU allocation settings bridged from {@code camunda.system.cpu-allocation.*}. */
 @NullMarked
-public record CpuAllocationConfiguration(boolean accountingEnabled) {
+public sealed interface CpuAllocationConfiguration {
 
-  private static final CpuAllocationConfiguration DISABLED = new CpuAllocationConfiguration(false);
-  private static final CpuAllocationConfiguration ENABLED = new CpuAllocationConfiguration(true);
-
-  public static CpuAllocationConfiguration disabled() {
-    return DISABLED;
+  static CpuAllocationConfiguration disabled() {
+    return Disabled.INSTANCE;
   }
 
-  public static CpuAllocationConfiguration enabled() {
-    return ENABLED;
+  static CpuAllocationConfiguration enabled(final Duration samplePeriod) {
+    return new Enabled(samplePeriod);
+  }
+
+  enum Disabled implements CpuAllocationConfiguration {
+    INSTANCE
+  }
+
+  record Enabled(Duration samplePeriod) implements CpuAllocationConfiguration {
+    public Enabled {
+      Objects.requireNonNull(samplePeriod, "CPU sample period must not be null");
+      if (samplePeriod.isZero() || samplePeriod.isNegative()) {
+        throw new IllegalArgumentException("CPU sample period must be positive");
+      }
+    }
   }
 }

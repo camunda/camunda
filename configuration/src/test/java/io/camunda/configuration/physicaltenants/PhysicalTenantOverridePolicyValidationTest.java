@@ -111,7 +111,7 @@ class PhysicalTenantOverridePolicyValidationTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"mode", "minimum-share"})
+  @ValueSource(strings = {"mode", "minimum-share", "sample-period"})
   void shouldRejectTenantOverridingClusterWideCpuAllocationProperty(final String property) {
     // given a tenant attempting to override a cluster-wide cpu-allocation property
     final MockEnvironment environment =

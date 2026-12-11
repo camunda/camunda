@@ -15,9 +15,11 @@ import java.util.concurrent.ThreadLocalRandom;
 public final class WorkStealingGroup implements TaskScheduler {
   private final int numOfThreads;
   private final ActorTaskQueue[] taskQueues;
+  private final CpuBudgetGate cpuBudgetGate;
 
-  public WorkStealingGroup(final int numOfThreads) {
+  WorkStealingGroup(final int numOfThreads, final CpuBudgetGate cpuBudgetGate) {
     this.numOfThreads = numOfThreads;
+    this.cpuBudgetGate = cpuBudgetGate;
     taskQueues = new ActorTaskQueue[numOfThreads];
     for (int i = 0; i < numOfThreads; i++) {
       taskQueues[i] = new ActorTaskQueue();
@@ -36,20 +38,24 @@ public final class WorkStealingGroup implements TaskScheduler {
   }
 
   /**
-   * Attempts to acquire the next task to execute
+   * Attempts to acquire the next task to execute. Tasks that the {@link CpuBudgetGate} sets aside
+   * are skipped.
    *
    * @return the acquired task or null if no task is available
    */
   @Override
   public ActorTask getNextTask() {
     final ActorThread currentThread = ActorThread.current();
-    ActorTask nextTask = taskQueues[currentThread.getRunnerId()].pop();
-
-    if (nextTask == null) {
-      nextTask = trySteal(currentThread);
-    }
-
+    ActorTask nextTask;
+    do {
+      nextTask = poll(currentThread);
+    } while (nextTask != null && cpuBudgetGate.trySetAside(nextTask));
     return nextTask;
+  }
+
+  private ActorTask poll(final ActorThread currentThread) {
+    final ActorTask ownTask = taskQueues[currentThread.getRunnerId()].pop();
+    return ownTask != null ? ownTask : trySteal(currentThread);
   }
 
   /**

@@ -24,6 +24,7 @@ public abstract class ActorThreadGroup {
   protected final WorkStealingGroup tasks;
   protected final int numOfThreads;
   private final String schedulerName;
+  private final CpuBudgetGate cpuBudgetGate;
 
   public ActorThreadGroup(
       final String groupName,
@@ -34,7 +35,8 @@ public abstract class ActorThreadGroup {
     this.numOfThreads = numOfThreads;
     this.schedulerName = schedulerName;
 
-    tasks = new WorkStealingGroup(numOfThreads);
+    cpuBudgetGate = builder.getCpuBudgetGate();
+    tasks = new WorkStealingGroup(numOfThreads, cpuBudgetGate);
 
     threads = new ActorThread[numOfThreads];
 
@@ -57,6 +59,10 @@ public abstract class ActorThreadGroup {
     }
   }
 
+  CpuBudgetGate getCpuBudgetGate() {
+    return cpuBudgetGate;
+  }
+
   public void submit(final ActorTask actorTask) {
     final ActorThread current = ActorThread.current();
     if (current != null && current.getActorThreadGroup() == this) {
@@ -65,6 +71,13 @@ public abstract class ActorThreadGroup {
       final int threadId = ThreadLocalRandom.current().nextInt(numOfThreads);
       tasks.submit(actorTask, threadId);
       threads[threadId].hintWorkAvailable();
+    }
+  }
+
+  /** Wakes every worker, so that idle workers can steal work that was submitted to others. */
+  void wakeAll() {
+    for (final ActorThread thread : threads) {
+      thread.hintWorkAvailable();
     }
   }
 

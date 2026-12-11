@@ -2180,14 +2180,17 @@ camunda: # Type: io.camunda.configuration.Camunda
       # on startup, changes require a rolling restart, and all brokers must use matching values (brief skew
       # during a rolling restart is tolerated). Ignored when `mode` is `none`. Experimental.
       minimum-share: 0.1 # Type: Double, Env: CAMUNDA_SYSTEM_CPUALLOCATION_MINIMUMSHARE
-      # Controls whether the broker validates CPU shares on startup. With `none` (the default), the broker
-      # ignores shares and its behaviour is unchanged. With `fixed`, startup requires
+      # Controls whether the broker enforces physical tenant CPU budgets. With `none` (the default), the
+      # broker ignores shares and its behaviour is unchanged. With `fixed`, startup requires
       # `camunda.system.actor-pool.enabled=true` and a valid `share` for every physical tenant. This setting
-      # does not yet enforce a CPU limit or change actor pool sizing.
+      # does not change actor pool sizing.
       # This setting is cluster-wide (not overridable per physical tenant) and static: each broker reads it
       # on startup, changes require a rolling restart, and all brokers must use matching values (brief skew
       # during a rolling restart is tolerated). Experimental.
       mode: "none" # Type: io.camunda.configuration.system.CpuAllocation$CpuAllocationMode, Env: CAMUNDA_SYSTEM_CPUALLOCATION_MODE
+      # How often the broker checks CPU debt. Each sample still budgets the actual elapsed time times the
+      # quota. Root-only and ignored when `mode` is `none`. Experimental.
+      sample-period: "100ms" # Type: Duration, Env: CAMUNDA_SYSTEM_CPUALLOCATION_SAMPLEPERIOD
       # The configured CPU share of a physical tenant, expressed in CPU per partition replica (not per
       # tenant and not per broker). Set at the root (`camunda.system.cpu-allocation.share`), this acts as an
       # explicit default inherited by every physical tenant (including `default`) that does not declare its

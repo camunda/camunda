@@ -20,6 +20,7 @@ import io.camunda.zeebe.util.buffer.BufferReader;
 import io.camunda.zeebe.util.buffer.BufferWriter;
 import java.util.function.Supplier;
 import org.agrona.DirectBuffer;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 
 /**
@@ -68,6 +69,17 @@ public abstract class AsyncApiRequestHandler<R extends RequestReader, W extends 
       W responseWriter,
       ErrorResponseWriter errorWriter);
 
+  /**
+   * Optionally rejects a request before decoding it.
+   *
+   * @return the populated {@code errorWriter} to send a rejection immediately, or {@code null} to
+   *     proceed to decoding
+   */
+  protected @Nullable ErrorResponseWriter rejectBeforeDecoding(
+      final int partitionId, final ErrorResponseWriter errorWriter) {
+    return null;
+  }
+
   @Override
   public final void onRequest(
       final ServerOutput serverOutput,
@@ -86,13 +98,20 @@ public abstract class AsyncApiRequestHandler<R extends RequestReader, W extends 
       final DirectBuffer buffer,
       final int offset,
       final int length) {
+    final var errorResponseWriter = errorResponseWriterSupplier.get();
+    errorResponseWriter.reset();
+
+    final var rejection = rejectBeforeDecoding(partitionId, errorResponseWriter);
+    if (rejection != null) {
+      rejection.tryWriteResponse(serverOutput, partitionId, requestId);
+      return;
+    }
+
     final var requestReader = requestReaderSupplier.get();
     final var responseWriter = responseWriterSupplier.get();
-    final var errorResponseWriter = errorResponseWriterSupplier.get();
 
     requestReader.reset();
     responseWriter.reset();
-    errorResponseWriter.reset();
 
     try {
       requestReader.wrap(buffer, offset, length);

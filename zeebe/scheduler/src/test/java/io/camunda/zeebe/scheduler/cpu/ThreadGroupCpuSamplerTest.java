@@ -13,11 +13,13 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.sun.management.ThreadMXBean;
+import io.camunda.zeebe.scheduler.CpuBudgetGate;
 import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler.Registration;
 import java.lang.management.ManagementFactory;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -41,6 +43,7 @@ final class ThreadGroupCpuSamplerTest {
   private static final Duration MAX_REPAY_TIME = Duration.ofSeconds(1);
 
   private final Map<Long, Long> fakeCpuNanos = new ConcurrentHashMap<>();
+  private final Map<ThreadGroup, CpuBudgetGate> gatesByGroup = new IdentityHashMap<>();
   private final CountDownLatch release = new CountDownLatch(1);
   private final List<Thread> threads = new ArrayList<>();
   private long nowNanos;
@@ -55,6 +58,78 @@ final class ThreadGroupCpuSamplerTest {
     for (final var thread : threads) {
       thread.join(10_000);
     }
+  }
+
+  @Test
+  void shouldCloseTheGateOfAGroupWithDebtUntilItIsRepaid() {
+    // given
+    final var group = new ThreadGroup(GROUP_ID);
+    final var thread = startParkedThread(group);
+    final var gate = new CpuBudgetGate();
+    sampler.publishRegistrations(Map.of(GROUP_ID, new Registration(group, 1, 1, gate)));
+    sampler.sampleAndApplyRegistrations();
+
+    // when
+    setCpu(thread, millis(250));
+    sampleAfter(PERIOD);
+    final boolean withDebt = gate.isExhausted();
+    sampleAfter(PERIOD);
+    final boolean whileRepaying = gate.isExhausted();
+    sampleAfter(Duration.ofMillis(50));
+
+    // then - 150 ms of debt, repaid at 1 CPU after 150 ms
+    assertThat(withDebt).isTrue();
+    assertThat(whileRepaying).isTrue();
+    assertThat(gate.isExhausted()).isFalse();
+  }
+
+  @Test
+  void shouldOpenTheGateOfARemovedOrReplacedRegistration() {
+    // given
+    final var group = new ThreadGroup(GROUP_ID);
+    final var thread = startParkedThread(group);
+    final var gate = new CpuBudgetGate();
+    final var replacementGroup = new ThreadGroup(GROUP_ID);
+    final var replacementThread = startParkedThread(replacementGroup);
+    final var replacementGate = new CpuBudgetGate();
+    sampler.publishRegistrations(Map.of(GROUP_ID, new Registration(group, 1, 1, gate)));
+    sampler.sampleAndApplyRegistrations();
+    setCpu(thread, millis(500));
+    sampleAfter(PERIOD);
+    assertThat(gate.isExhausted()).isTrue();
+
+    // when
+    sampler.publishRegistrations(
+        Map.of(GROUP_ID, new Registration(replacementGroup, 1, 2, replacementGate)));
+    sampler.sampleAndApplyRegistrations();
+    final boolean replacedGateExhausted = gate.isExhausted();
+    setCpu(thread, millis(1_000));
+    setCpu(replacementThread, millis(250));
+    sampleAfter(PERIOD);
+
+    // then - only the replacement is charged from now on
+    assertThat(replacedGateExhausted).isFalse();
+    assertThat(gate.isExhausted()).isFalse();
+    assertThat(replacementGate.isExhausted()).isTrue();
+  }
+
+  @Test
+  void shouldOpenAllGatesOnClose() {
+    // given
+    final var group = new ThreadGroup(GROUP_ID);
+    final var thread = startParkedThread(group);
+    final var gate = new CpuBudgetGate();
+    sampler.publishRegistrations(Map.of(GROUP_ID, new Registration(group, 1, 1, gate)));
+    sampler.sampleAndApplyRegistrations();
+    setCpu(thread, millis(500));
+    sampleAfter(PERIOD);
+    assertThat(gate.isExhausted()).isTrue();
+
+    // when
+    sampler.close();
+
+    // then
+    assertThat(gate.isExhausted()).isFalse();
   }
 
   @Test
@@ -153,9 +228,9 @@ final class ThreadGroupCpuSamplerTest {
     sampler.publishRegistrations(
         Map.of(
             GROUP_ID,
-            new Registration(group, 1, 1),
+            new Registration(group, 1, 1, new CpuBudgetGate()),
             "group-b",
-            new Registration(otherGroup, 1, 1)));
+            new Registration(otherGroup, 1, 1, new CpuBudgetGate())));
     sampler.sampleAndApplyRegistrations();
 
     // when
@@ -424,7 +499,11 @@ final class ThreadGroupCpuSamplerTest {
     final var firstThread = startParkedThread(first);
     final var secondThread = startParkedThread(second);
     sampler.publishRegistrations(
-        Map.of(GROUP_ID, new Registration(first, 1, 1), secondId, new Registration(second, 1, 1)));
+        Map.of(
+            GROUP_ID,
+            new Registration(first, 1, 1, new CpuBudgetGate()),
+            secondId,
+            new Registration(second, 1, 1, new CpuBudgetGate())));
     sampler.sampleAndApplyRegistrations();
     setCpu(firstThread, millis(150));
     setCpu(secondThread, millis(200));
@@ -432,7 +511,11 @@ final class ThreadGroupCpuSamplerTest {
 
     // when
     sampler.publishRegistrations(
-        Map.of(GROUP_ID, new Registration(second, 1, 1), secondId, new Registration(first, 1, 1)));
+        Map.of(
+            GROUP_ID,
+            new Registration(second, 1, 1, new CpuBudgetGate()),
+            secondId,
+            new Registration(first, 1, 1, new CpuBudgetGate())));
     sampler.sampleAndApplyRegistrations();
     setCpu(firstThread, millis(160));
     setCpu(secondThread, millis(230));
@@ -523,16 +606,22 @@ final class ThreadGroupCpuSamplerTest {
     }
   }
 
-  private static Map<String, Registration> registration(
+  private Map<String, Registration> registration(
       final ThreadGroup group, final double quota, final long generation) {
-    return Map.of(GROUP_ID, new Registration(group, quota, generation));
+    return Map.of(
+        GROUP_ID,
+        new Registration(
+            group,
+            quota,
+            generation,
+            gatesByGroup.computeIfAbsent(group, ignored -> new CpuBudgetGate())));
   }
 
   @Test
   void shouldRejectPublishingTheSameGroupUnderDifferentIds() {
     // given
     final var group = new ThreadGroup("duplicate-published-group");
-    final var registration = new Registration(group, 1, 1);
+    final var registration = new Registration(group, 1, 1, new CpuBudgetGate());
     final var desired = Map.of("first-id", registration, "second-id", registration);
 
     // when - then
@@ -548,7 +637,7 @@ final class ThreadGroupCpuSamplerTest {
     final var group = new ThreadGroup("invalid-registration-quota");
 
     // when - then
-    assertThatThrownBy(() -> new Registration(group, quota, 1))
+    assertThatThrownBy(() -> new Registration(group, quota, 1, new CpuBudgetGate()))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("the quota must be a positive number of CPUs");
   }

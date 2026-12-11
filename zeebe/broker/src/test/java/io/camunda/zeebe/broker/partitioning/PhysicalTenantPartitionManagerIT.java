@@ -94,8 +94,7 @@ final class PhysicalTenantPartitionManagerIT {
   }
 
   @Test
-  void shouldSampleDedicatedTenantPoolsWithoutStoppingWork(@TempDir final Path tmp)
-      throws Exception {
+  void shouldExhaustTheBudgetOfTheTenantThatBurnsCpu(@TempDir final Path tmp) throws Exception {
     final var cfg = new BrokerCfg();
     assignSocketAddresses(cfg);
     cfg.getCluster().setClusterSize(1);
@@ -143,7 +142,20 @@ final class PhysicalTenantPartitionManagerIT {
               client,
               METER_REGISTRY,
               OpenTelemetry.noop(),
-              Map.of(DEFAULT_PHYSICAL_TENANT_ID, tenantContext, "tenant2", tenantContext),
+              Map.of(
+                  DEFAULT_PHYSICAL_TENANT_ID,
+                  new PhysicalTenantContext(
+                      EngineSecurityConfigurations.unauthenticatedAndUnauthorized(),
+                      null,
+                      FeatureFlags.createDefaultForTests(),
+                      cfg,
+                      new ExporterRepository(),
+                      new SecretStoreRegistry(Map.of()),
+                      TestEngineFactory.create(),
+                      2.0,
+                      FanoutFactories.NOT_CONNECTED),
+                  "tenant2",
+                  tenantContext),
               ignored -> null,
               null,
               ignored -> null,
@@ -152,7 +164,7 @@ final class PhysicalTenantPartitionManagerIT {
               Map.of(),
               NodeIdProvider.staticProvider(cfg.getCluster().getNodeId()),
               () -> tenants,
-              CpuAllocationConfiguration.enabled());
+              CpuAllocationConfiguration.enabled(Duration.ofMillis(100)));
 
       try (final var broker = new Broker(context, new SpringBrokerBridge(), List.of())) {
         broker.start().get(30, TimeUnit.SECONDS);
@@ -190,6 +202,12 @@ final class PhysicalTenantPartitionManagerIT {
                   () ->
                       assertThat(accounting.usage("tenant2"))
                           .hasValueSatisfying(usage -> assertThat(usage.debtNanos()).isPositive()));
+          assertThat(readBudgetExhausted(pools, "tenant2"))
+              .succeedsWithin(Duration.ofSeconds(5))
+              .isEqualTo(true);
+          assertThat(readBudgetExhausted(pools, DEFAULT_PHYSICAL_TENANT_ID))
+              .succeedsWithin(Duration.ofSeconds(5))
+              .isEqualTo(false);
           assertThat(childGroup.get(10, TimeUnit.SECONDS))
               .isSameAs(pools.threadGroupOf("tenant2").orElseThrow());
           assertThat(accounting.usage("not-a-tenant")).isEmpty();
@@ -200,6 +218,27 @@ final class PhysicalTenantPartitionManagerIT {
     } finally {
       cluster.stop().join();
     }
+  }
+
+  private static CompletableFuture<Boolean> readBudgetExhausted(
+      final PhysicalTenantActorSchedulers pools, final String tenant) {
+    final var exhausted = new CompletableFuture<Boolean>();
+    pools
+        .schedulingService(tenant)
+        .submitActor(
+            new Actor() {
+              @Override
+              protected boolean pausesWhenCpuBudgetExhausted() {
+                return false;
+              }
+
+              @Override
+              protected void onActorStarted() {
+                exhausted.complete(actor.isCpuBudgetExhausted());
+                actor.close();
+              }
+            });
+    return exhausted;
   }
 
   private static void burnCpu(final Duration duration) {

@@ -146,6 +146,12 @@ public final class ZeebePartition extends Actor
   }
 
   @Override
+  protected boolean pausesWhenCpuBudgetExhausted() {
+    // reports partition health and Raft role changes, which must stay current while exhausted
+    return false;
+  }
+
+  @Override
   protected void onActorStarting() {
     startupProcess
         .startup(actor, startupContext)
