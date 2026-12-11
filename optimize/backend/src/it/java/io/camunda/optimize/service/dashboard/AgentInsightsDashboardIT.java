@@ -372,6 +372,8 @@ class AgentInsightsDashboardIT extends AbstractBrokerlessZeebeCCSMIT {
     final AgentRunDto run = runningRun(processKey, unit);
     run.setStartDate(OffsetDateTime.now().minusDays(endedDaysAgo).minusHours(1));
     run.setEndDate(OffsetDateTime.now().minusDays(endedDaysAgo));
+    // the enrichment job has enriched the run, so the dashboard shows it
+    run.setEnrichedAt(run.getEndDate().plusSeconds(10));
     run.setStatus("COMPLETED");
     return run;
   }
