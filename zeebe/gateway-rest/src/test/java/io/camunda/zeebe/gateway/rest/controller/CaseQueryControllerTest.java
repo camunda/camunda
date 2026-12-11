@@ -24,6 +24,7 @@ import io.camunda.search.query.SearchQueryResult;
 import io.camunda.search.sort.CaseSort;
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.service.CaseServices;
+import io.camunda.service.exception.ServiceException;
 import io.camunda.service.registry.ServiceRegistry;
 import io.camunda.zeebe.gateway.rest.RestControllerTest;
 import java.util.List;
@@ -74,6 +75,54 @@ class CaseQueryControllerTest extends RestControllerTest {
     when(authenticationProvider.getCamundaAuthentication())
         .thenReturn(AUTHENTICATION_WITH_DEFAULT_TENANT);
     when(caseServices.search(any(CaseQuery.class), any())).thenReturn(resultOf(CASE_ENTITY));
+  }
+
+  @Test
+  void shouldReturnOneCaseWithoutSearchWrapper() {
+    // given
+    when(caseServices.getByKey(CASE_KEY, AUTHENTICATION_WITH_DEFAULT_TENANT))
+        .thenReturn(CASE_ENTITY);
+
+    // when / then
+    webClient
+        .get()
+        .uri("/v2/cases/{caseKey}", CASE_KEY)
+        .exchange()
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.caseKey")
+        .isEqualTo(String.valueOf(CASE_KEY))
+        .jsonPath("$.stages[0].start")
+        .isEqualTo(true)
+        .jsonPath("$.stages[0].nextStageIds[0]")
+        .isEqualTo("stage-b")
+        .jsonPath("$.items")
+        .doesNotExist()
+        .jsonPath("$.page")
+        .doesNotExist();
+  }
+
+  @Test
+  void shouldReturnNotFoundForUnknownCaseKey() {
+    // given
+    when(caseServices.getByKey(CASE_KEY, AUTHENTICATION_WITH_DEFAULT_TENANT))
+        .thenThrow(new ServiceException("Case not found", ServiceException.Status.NOT_FOUND));
+
+    // when / then
+    webClient
+        .get()
+        .uri("/v2/cases/{caseKey}", CASE_KEY)
+        .exchange()
+        .expectStatus()
+        .isNotFound()
+        .expectHeader()
+        .contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
+        .expectBody()
+        .jsonPath("$.detail")
+        .isEqualTo("Case not found")
+        .jsonPath("$.status")
+        .isEqualTo(404);
   }
 
   @Test

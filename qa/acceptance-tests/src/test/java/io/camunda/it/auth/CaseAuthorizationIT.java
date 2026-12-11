@@ -12,8 +12,10 @@ import static io.camunda.client.api.search.enums.ResourceType.PROCESS_DEFINITION
 import static io.camunda.it.util.TestHelper.deployProcessAndWaitForIt;
 import static io.camunda.qa.util.multidb.CamundaMultiDBExtension.TIMEOUT_DATA_AVAILABILITY;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 import io.camunda.client.CamundaClient;
+import io.camunda.client.api.command.ProblemException;
 import io.camunda.client.api.search.response.Case;
 import io.camunda.qa.util.auth.Authenticated;
 import io.camunda.qa.util.auth.Permissions;
@@ -34,7 +36,7 @@ import org.junit.jupiter.api.condition.DisabledIfSystemProperty;
 // RDBMS does not read cases yet. Remove this annotation once
 // https://github.com/camunda/camunda/issues/66836 lands.
 @DisabledIfSystemProperty(named = "test.integration.camunda.database.type", matches = "rdbms.*$")
-class CaseSearchAuthorizationIT {
+class CaseAuthorizationIT {
 
   private static final String RUN_ID = UUID.randomUUID().toString().substring(0, 8);
   private static final String PROCESS_ID_A = "caseAuthA-" + RUN_ID;
@@ -97,6 +99,50 @@ class CaseSearchAuthorizationIT {
 
     // then
     assertThat(processIds).containsExactly(PROCESS_ID_A);
+  }
+
+  @Test
+  void shouldGetOnlyCasesOfPermittedDefinitions(
+      @Authenticated final CamundaClient adminClient,
+      @Authenticated(AUTHORIZED_USERNAME) final CamundaClient client) {
+    // given
+    final var permitted =
+        adminClient
+            .newCaseSearchRequest()
+            .filter(f -> f.processDefinitionId(PROCESS_ID_A))
+            .execute()
+            .singleItem();
+    final var forbidden =
+        adminClient
+            .newCaseSearchRequest()
+            .filter(f -> f.processDefinitionId(PROCESS_ID_B))
+            .execute()
+            .singleItem();
+
+    // when / then
+    assertThat(client.newCaseGetRequest(permitted.getCaseKey()).execute().getProcessDefinitionId())
+        .isEqualTo(PROCESS_ID_A);
+    assertThatExceptionOfType(ProblemException.class)
+        .isThrownBy(() -> client.newCaseGetRequest(forbidden.getCaseKey()).execute())
+        .satisfies(error -> assertThat(error.code()).isEqualTo(403));
+  }
+
+  @Test
+  void shouldDenyGetByKeyWithoutAnyReadPermission(
+      @Authenticated final CamundaClient adminClient,
+      @Authenticated(UNAUTHORIZED_USERNAME) final CamundaClient client) {
+    // given
+    final var existingCase =
+        adminClient
+            .newCaseSearchRequest()
+            .filter(f -> f.processDefinitionId(PROCESS_ID_A))
+            .execute()
+            .singleItem();
+
+    // when / then
+    assertThatExceptionOfType(ProblemException.class)
+        .isThrownBy(() -> client.newCaseGetRequest(existingCase.getCaseKey()).execute())
+        .satisfies(error -> assertThat(error.code()).isEqualTo(403));
   }
 
   @Test

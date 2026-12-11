@@ -135,6 +135,7 @@ import io.camunda.client.api.fetch.AuditLogGetRequest;
 import io.camunda.client.api.fetch.AuthorizationGetRequest;
 import io.camunda.client.api.fetch.AuthorizationsSearchRequest;
 import io.camunda.client.api.fetch.BatchOperationGetRequest;
+import io.camunda.client.api.fetch.CaseGetRequest;
 import io.camunda.client.api.fetch.ClockGetRequest;
 import io.camunda.client.api.fetch.DecisionDefinitionGetRequest;
 import io.camunda.client.api.fetch.DecisionDefinitionGetXmlRequest;
@@ -337,6 +338,7 @@ import io.camunda.client.impl.fetch.AgentInstanceGetRequestImpl;
 import io.camunda.client.impl.fetch.AuditLogGetRequestImpl;
 import io.camunda.client.impl.fetch.AuthorizationGetRequestImpl;
 import io.camunda.client.impl.fetch.BatchOperationGetRequestImpl;
+import io.camunda.client.impl.fetch.CaseGetRequestImpl;
 import io.camunda.client.impl.fetch.ClockGetRequestImpl;
 import io.camunda.client.impl.fetch.DecisionDefinitionGetRequestImpl;
 import io.camunda.client.impl.fetch.DecisionDefinitionGetXmlRequestImpl;
@@ -1930,6 +1932,11 @@ public final class CamundaClientImpl implements CamundaClient {
   @Override
   public CaseSearchRequest newCaseSearchRequest() {
     return new CaseSearchRequestImpl(httpClient, jsonMapper);
+  }
+
+  @Override
+  public CaseGetRequest newCaseGetRequest(final long caseKey) {
+    return new CaseGetRequestImpl(httpClient, caseKey);
   }
 
   @Override

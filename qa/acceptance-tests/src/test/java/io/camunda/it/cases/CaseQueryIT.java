@@ -12,8 +12,10 @@ import static io.camunda.it.util.TestHelper.deployProcessAndWaitForIt;
 import static io.camunda.it.util.TestHelper.startProcessInstance;
 import static io.camunda.qa.util.multidb.CamundaMultiDBExtension.TIMEOUT_DATA_AVAILABILITY;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 import io.camunda.client.CamundaClient;
+import io.camunda.client.api.command.ProblemException;
 import io.camunda.client.api.search.enums.CaseStageState;
 import io.camunda.client.api.search.enums.CaseState;
 import io.camunda.client.api.search.filter.CaseFilter;
@@ -36,7 +38,7 @@ import org.junit.jupiter.api.condition.DisabledIfSystemProperty;
 // RDBMS does not read cases yet. Remove this annotation once
 // https://github.com/camunda/camunda/issues/66836 lands.
 @DisabledIfSystemProperty(named = "test.integration.camunda.database.type", matches = "rdbms.*$")
-class CaseSearchIT {
+class CaseQueryIT {
 
   private static final String STAGE_ONE = "stageOne";
   private static final String STAGE_TWO = "stageTwo";
@@ -153,6 +155,39 @@ class CaseSearchIT {
 
     // then
     assertThat(response.items()).isEmpty();
+  }
+
+  @Test
+  void shouldGetOnlyTheRequestedCaseWithItsStages() {
+    // given
+    final var cases = searchCases(f -> {}).items();
+    assertThat(cases)
+        .extracting(Case::getBusinessId)
+        .containsExactlyInAnyOrder(businessIdAlice, businessIdBob);
+
+    for (final var expected : cases) {
+      // when
+      final var actual = client.newCaseGetRequest(expected.getCaseKey()).execute();
+
+      // then
+      assertThat(actual).usingRecursiveComparison().ignoringCollectionOrder().isEqualTo(expected);
+    }
+  }
+
+  @Test
+  void shouldReturnNotFoundWhenGettingAnOrdinaryProcessInstanceAsACase() {
+    // when / then
+    assertThatExceptionOfType(ProblemException.class)
+        .isThrownBy(() -> client.newCaseGetRequest(ordinaryProcessInstanceKey).execute())
+        .satisfies(error -> assertThat(error.code()).isEqualTo(404));
+  }
+
+  @Test
+  void shouldReturnNotFoundForUnknownCaseKey() {
+    // when / then
+    assertThatExceptionOfType(ProblemException.class)
+        .isThrownBy(() -> client.newCaseGetRequest(Long.MAX_VALUE).execute())
+        .satisfies(error -> assertThat(error.code()).isEqualTo(404));
   }
 
   @Test

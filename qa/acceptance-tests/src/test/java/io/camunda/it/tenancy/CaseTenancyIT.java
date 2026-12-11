@@ -10,8 +10,10 @@ package io.camunda.it.tenancy;
 import static io.camunda.it.util.TestHelper.deployProcessForTenantAndWaitForIt;
 import static io.camunda.qa.util.multidb.CamundaMultiDBExtension.TIMEOUT_DATA_AVAILABILITY;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 import io.camunda.client.CamundaClient;
+import io.camunda.client.api.command.ProblemException;
 import io.camunda.client.api.search.filter.CaseFilter;
 import io.camunda.client.api.search.response.Case;
 import io.camunda.qa.util.auth.Authenticated;
@@ -107,6 +109,32 @@ class CaseTenancyIT {
 
     // then
     assertThat(tenantIds).containsExactly(TENANT_A);
+  }
+
+  @Test
+  void shouldGetCaseByKeyOnlyWithinAssignedTenant(
+      @Authenticated final CamundaClient adminClient,
+      @Authenticated(USER1) final CamundaClient client) {
+    // given
+    final var ownCase =
+        client
+            .newCaseSearchRequest()
+            .filter(f -> f.processDefinitionId(PROCESS_ID).tenantId(TENANT_A))
+            .execute()
+            .singleItem();
+    final var otherTenantCase =
+        adminClient
+            .newCaseSearchRequest()
+            .filter(f -> f.processDefinitionId(PROCESS_ID).tenantId(TENANT_B))
+            .execute()
+            .singleItem();
+
+    // when / then
+    assertThat(client.newCaseGetRequest(ownCase.getCaseKey()).execute().getTenantId())
+        .isEqualTo(TENANT_A);
+    assertThatExceptionOfType(ProblemException.class)
+        .isThrownBy(() -> client.newCaseGetRequest(otherTenantCase.getCaseKey()).execute())
+        .satisfies(error -> assertThat(error.code()).isEqualTo(404));
   }
 
   @Test
