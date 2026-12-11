@@ -42249,7 +42249,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) (rate(container_cpu_usage_seconds_total{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", container=\"camunda\"}[$__rate_interval])) - sum by (pod) (rate(camunda_cpu_budget_used_seconds_total{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}[$__rate_interval]))",
+                        "expr": "sum by (pod) (rate(container_cpu_usage_seconds_total{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", container=~\".*(orchestration|zeebe|camunda).*\"}[$__rate_interval])) - sum by (pod) (rate(camunda_cpu_budget_used_seconds_total{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}[$__rate_interval]))",
                         "interval": "",
                         "legendFormat": "{{pod}}",
                         "range": true
