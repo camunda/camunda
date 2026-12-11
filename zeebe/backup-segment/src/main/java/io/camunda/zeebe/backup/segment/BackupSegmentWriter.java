@@ -278,7 +278,8 @@ public final class BackupSegmentWriter implements AutoCloseable {
   private sealed interface State {
 
     final class Open implements State {
-      final SegmentCoverage coverage = new SegmentCoverage();
+      final SegmentCoverage coverage =
+          new SegmentCoverage(SegmentCoverage.PositionOrder.INCREASING);
       final EntryCodec.Writer entryWriter = new EntryCodec.Writer();
       final List<FrameIndexEntry> frames = new ArrayList<>();
       @Nullable ActiveFrame activeFrame;
