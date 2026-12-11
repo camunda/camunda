@@ -100,12 +100,9 @@ class RoleAdminServiceTest {
   }
 
   @Test
-  void shouldRejectDeletingTheRoleThatIsTheLastOptimizeAdminHolder() {
+  void shouldRejectDeletingTheAdminRole() {
     // given
     service.createRole(new RoleDto("admin", "Admin", null));
-    service.addMember("admin", new RoleMemberDto(EntityType.USER, "alice"));
-    authorizationService.grant(AuthorizationOwnerType.ROLE, "admin", "optimize-admin");
-    authorizationService.grant(AuthorizationOwnerType.ROLE, "admin", "optimize");
 
     // then
     assertThatThrownBy(() -> service.deleteRole("admin")).isInstanceOf(BadRequestException.class);
@@ -113,51 +110,17 @@ class RoleAdminServiceTest {
   }
 
   @Test
-  void shouldDeleteTheAdminRoleWhileAnotherHolderRemains() {
+  void shouldRemoveEveryMemberOfTheAdminRole() {
     // given
     service.createRole(new RoleDto("admin", "Admin", null));
     service.addMember("admin", new RoleMemberDto(EntityType.USER, "alice"));
     authorizationService.grant(AuthorizationOwnerType.ROLE, "admin", "optimize-admin");
-    authorizationService.grant(AuthorizationOwnerType.USER, "bob", "optimize-admin");
-    authorizationService.grant(AuthorizationOwnerType.USER, "bob", "optimize");
 
-    // when
-    service.deleteRole("admin");
-
-    // then
-    assertThat(roles.get("admin")).isEmpty();
-    assertThat(authorizations.getAll()).extracting("ownerId").containsOnly("bob");
-  }
-
-  @Test
-  void shouldRejectRemovingTheLastMemberOfTheOnlyOptimizeAdminRole() {
-    // given
-    service.createRole(new RoleDto("admin", "Admin", null));
-    service.addMember("admin", new RoleMemberDto(EntityType.USER, "alice"));
-    authorizationService.grant(AuthorizationOwnerType.ROLE, "admin", "optimize-admin");
-    authorizationService.grant(AuthorizationOwnerType.ROLE, "admin", "optimize");
-
-    // then
-    assertThatThrownBy(
-            () -> service.removeMember("admin", new RoleMemberDto(EntityType.USER, "alice")))
-        .isInstanceOf(BadRequestException.class);
-    assertThat(service.getMembers("admin")).hasSize(1);
-  }
-
-  @Test
-  void shouldRemoveAMemberOfTheAdminRoleWhileAnotherMemberRemains() {
-    // given
-    service.createRole(new RoleDto("admin", "Admin", null));
-    service.addMember("admin", new RoleMemberDto(EntityType.USER, "alice"));
-    service.addMember("admin", new RoleMemberDto(EntityType.USER, "bob"));
-    authorizationService.grant(AuthorizationOwnerType.ROLE, "admin", "optimize-admin");
-
-    // when
+    // when, as in the Orchestration Cluster
     service.removeMember("admin", new RoleMemberDto(EntityType.USER, "alice"));
 
     // then
-    assertThat(service.getMembers("admin"))
-        .containsExactly(new RoleMemberDto(EntityType.USER, "bob"));
+    assertThat(service.getMembers("admin")).isEmpty();
   }
 
   @Test
