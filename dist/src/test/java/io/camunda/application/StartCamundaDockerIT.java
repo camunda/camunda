@@ -99,6 +99,7 @@ public class StartCamundaDockerIT extends AbstractCamundaDockerIT {
                     }
                   }
                 },
+                "configurationSecrets": {"status": "UP"},
                 "livenessState": {"status": "UP"},
                 "nodeIdProvider":{"status":"UP"},
                 "nodeIdProviderReady":{"status":"UP"},
