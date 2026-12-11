@@ -45,7 +45,6 @@ public final class BpmnStateBehavior {
   private final ProcessState processState;
   private final VariableBehavior variableBehavior;
   private final MultiInstanceState multiInstanceState;
-  private final VariableSourceRecord noSource = VariableSourceRecord.none();
   private final VariableSourceRecord callActivityInputSource =
       new VariableSourceRecord().setType(VariableOperationType.CALL_ACTIVITY_INPUT);
 
@@ -229,37 +228,7 @@ public final class BpmnStateBehavior {
     return variablesState.getVariableLocal(context.getElementInstanceKey(), variableName);
   }
 
-  public void setLocalVariable(
-      final BpmnElementContext context,
-      final DirectBuffer variableName,
-      final DirectBuffer variableValue) {
-    setLocalVariable(context, variableName, variableValue, 0, variableValue.capacity());
-  }
-
-  public void setLocalVariable(
-      final BpmnElementContext context,
-      final DirectBuffer variableName,
-      final DirectBuffer variableValue,
-      final int valueOffset,
-      final int valueLength) {
-    variableBehavior.setLocalVariable(
-        context.getElementInstanceKey(),
-        context.getProcessDefinitionKey(),
-        context.getProcessInstanceKey(),
-        context.getRootProcessInstanceKey(),
-        context.getStorageOrdinal(),
-        context.getBpmnProcessId(),
-        context.getTenantId(),
-        variableName,
-        variableValue,
-        valueOffset,
-        valueLength);
-  }
-
-  /**
-   * Sets the variable as in {@link #setLocalVariable(BpmnElementContext, DirectBuffer,
-   * DirectBuffer)}, but records the given source.
-   */
+  /** Sets the variable in the scope of the element instance, and records the given source. */
   public void setLocalVariable(
       final BpmnElementContext context,
       final DirectBuffer variableName,
@@ -269,8 +238,8 @@ public final class BpmnStateBehavior {
   }
 
   /**
-   * Sets the variable as in {@link #setLocalVariable(BpmnElementContext, DirectBuffer,
-   * DirectBuffer, int, int)}, but records the given source.
+   * Sets the variable in the scope of the element instance to the given range of the value buffer,
+   * and records the given source.
    */
   public void setLocalVariable(
       final BpmnElementContext context,
@@ -292,10 +261,6 @@ public final class BpmnStateBehavior {
         valueOffset,
         valueLength,
         source);
-  }
-
-  public void propagateVariable(final BpmnElementContext context, final DirectBuffer variableName) {
-    propagateVariable(context, variableName, noSource);
   }
 
   /**

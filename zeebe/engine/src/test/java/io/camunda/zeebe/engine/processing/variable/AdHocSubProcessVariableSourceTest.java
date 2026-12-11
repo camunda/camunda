@@ -58,9 +58,6 @@ public final class AdHocSubProcessVariableSourceTest {
   /** A job worker that completes the job of an ad-hoc sub-process, with request metadata. */
   private static final String WORKER = "test-worker";
 
-  /** The source of a missing operation: no type, no causing element. */
-  private static final Tuple NO_SOURCE = tuple(VariableOperationType.UNKNOWN, -1L, "");
-
   @Rule
   public final RecordingExporterTestWatcher recordingExporterTestWatcher =
       new RecordingExporterTestWatcher();
@@ -160,10 +157,12 @@ public final class AdHocSubProcessVariableSourceTest {
         .withElementIdAndVariables("A", Map.of("x", 1))
         .activate(CLIENT);
 
-    // then only the variable of the activation carries its source
+    // then the variable of the activation names the activation, and the output element names
+    // the ad-hoc sub-process as the engine's own write
     assertThat(sourceOf(createdVariable(processInstanceKey, "x")))
         .isEqualTo(activationSource(adHocSubProcessInstanceKey));
-    assertThat(sourceOf(createdVariable(processInstanceKey, "result"))).isEqualTo(NO_SOURCE);
+    assertThat(sourceOf(createdVariable(processInstanceKey, "result")))
+        .isEqualTo(outputElementSource(adHocSubProcessInstanceKey));
   }
 
   @Test
@@ -400,6 +399,13 @@ public final class AdHocSubProcessVariableSourceTest {
   private static Tuple activationSource(final long adHocSubProcessInstanceKey) {
     return tuple(
         VariableOperationType.AD_HOC_SUB_PROCESS_ACTIVATION,
+        adHocSubProcessInstanceKey,
+        AD_HOC_SUB_PROCESS_ID);
+  }
+
+  private static Tuple outputElementSource(final long adHocSubProcessInstanceKey) {
+    return tuple(
+        VariableOperationType.AD_HOC_SUB_PROCESS_OUTPUT_ELEMENT,
         adHocSubProcessInstanceKey,
         AD_HOC_SUB_PROCESS_ID);
   }

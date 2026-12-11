@@ -201,16 +201,25 @@ public enum VariableOperationType {
    * The {@code adHocSubProcessElements} variable of an ad-hoc sub-process, which holds metadata
    * about its available activities, written by the engine. A process instance migration also uses
    * this type when it rewrites the variable for the target process definition.
+   *
+   * <p>The causing element is the ad-hoc sub-process. After a migration, its element id is the one
+   * in the target process definition.
    */
   AD_HOC_SUB_PROCESS_METADATA,
 
   /**
    * The output element variable of an ad-hoc sub-process inner instance, created with a nil value
-   * by the engine.
+   * by the engine. The causing element is the ad-hoc sub-process, not the inner instance.
    */
   AD_HOC_SUB_PROCESS_OUTPUT_ELEMENT,
 
-  /** The output collection of an ad-hoc sub-process, written by the engine. */
+  /**
+   * The output collection of an ad-hoc sub-process, written by the engine when it creates the
+   * collection, when an inner instance completes and appends its output element, and when the
+   * ad-hoc sub-process propagates the final collection to the nearest enclosing scope that has it,
+   * or else to the process instance. The causing element is the ad-hoc sub-process. The item that
+   * an append adds is given by {@link VariableSourceValue#getItemIndex()}.
+   */
   AD_HOC_SUB_PROCESS_OUTPUT_COLLECTION,
 
   /** A write that is not tracked, such as a record written before the source was tracked. */

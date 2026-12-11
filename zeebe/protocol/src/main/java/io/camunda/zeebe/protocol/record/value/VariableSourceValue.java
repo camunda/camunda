@@ -56,7 +56,8 @@ public interface VariableSourceValue extends RecordValue {
   /**
    * @return the zero-based index of the list item that this write fills, or {@code -1} if it fills
    *     no item. The engine sets it when an inner instance completes and fills its item of a
-   *     multi-instance output collection. The variable value still holds the whole list.
+   *     multi-instance output collection, and when an ad-hoc sub-process appends an item to its
+   *     output collection. The variable value still holds the whole list.
    */
   @Value.Default
   default int getItemIndex() {
