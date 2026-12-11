@@ -70,6 +70,7 @@ class RdbmsDbModelSortITCoverageArchTest {
           "CorrelatedMessageSubscriptionDbModel", // composite-key lookup, not a browseable list
           "HistoryDeletionDbModel", // transient internal records
           "SequenceFlowDbModel", // graph element, no ordering needed
+          "VariableHistoryDbModel", // no reader yet, add a SortIT with the search (#158)
           "UsageMetricDbModel"); // statistical aggregation
 
   // SortIT class simple names scanned from test-jars once at class-load time.
