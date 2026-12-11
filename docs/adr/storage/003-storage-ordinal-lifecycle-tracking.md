@@ -60,15 +60,27 @@ partition has confirmed them, so the exporter neither tracks per-partition state
 nor calculates retention itself. That confirmation covers the engine's processing, not exporting;
 exporter lag is left to D5.
 
-**D3. Only partition 1's exporter writes, using forward-only transitions under optimistic
-concurrency, except when a deletion fails.**
-The "active ordinal" record creates the document only if it does not exist yet. Every later write is
-a transition from one state to a later one, setting the new state and its timestamp together,
-conditioned on `if_seq_no` / `if_primary_term`. The only backward transition is a failed deletion
-moving `DELETING` back to `DELETE_PENDING` (D5). On conflict the writer re-reads; a creation or
-transition that is already applied is a no-op, so replay never moves a timestamp. This keeps writes
-correct under replay and during leader-change overlap. The write completes before the triggering
-record's position is acknowledged, so a crash cannot lose it.
+**D3. Only partition 1's exporter writes, using forward-only transitions that are safe to repeat,
+except when a deletion fails.**
+Every write moves an ordinal from one state to a later one, setting the new state and its timestamp
+together. The only backward transition is a failed deletion moving `DELETING` back to
+`DELETE_PENDING` (D5). A transition that is already applied is a no-op, so replay never moves a
+timestamp, and writes stay correct during leader-change overlap. There are two write paths.
+
+Transitions driven by engine records are written by export handlers, as part of the exporter's bulk
+flushes. Handlers do not read the document first, so each transition is a scripted upsert: the
+upsert creates the document if it does not exist yet (normally from the "active ordinal" record),
+and the script only moves the state forward and only sets timestamps that are not set yet, otherwise
+doing nothing. Elasticsearch and OpenSearch run the script atomically per document and re-run it if
+the document changes concurrently (`retry_on_conflict`), so no extra error handling is needed; a
+failed flush is retried in full, which the script makes safe. Transitions for one ordinal in the
+same flush are merged into one entity, so the handler keeps every timestamp it has seen, not just
+the latest state. The write completes before the triggering record's position is acknowledged, so a
+crash cannot lose it.
+
+Transitions made by the deletion job (D5) — claiming an ordinal, moving it back after a failed
+attempt, and marking it `DELETED` — read the document first and are conditioned on `if_seq_no` /
+`if_primary_term`; on conflict the job re-reads and decides again.
 
 **D4. The engine times retention; the exporter only adds a minimum delay as a safeguard.**
 The engine uses the existing history retention settings, the same ones the archiver uses. An ordinal
