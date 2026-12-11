@@ -25,6 +25,7 @@ import io.atomix.raft.RaftException.AppendFailureException;
 import io.atomix.raft.RaftException.NoLeader;
 import io.atomix.raft.RaftServer;
 import io.atomix.raft.RaftServer.Role;
+import io.atomix.raft.cluster.FencedMember;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.impl.RaftMemberContext;
 import io.atomix.raft.impl.RaftContext;
@@ -69,6 +70,7 @@ import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -280,7 +282,13 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
                   .build()));
     }
 
-    if (equalMembership(currentMembers, updatedMembers)) {
+    if (equalMembership(
+        currentMembers,
+        configuration.fenced(),
+        configuration.membershipVersion(),
+        updatedMembers,
+        request.fenced(),
+        request.membershipVersion())) {
       return CompletableFuture.completedFuture(
           logResponse(
               ReconfigureResponse.builder()
@@ -357,7 +365,7 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
     }
 
     ongoingReconfigurationRequestFuture = new CompletableFuture<>();
-    configure(updatedMembers, currentMembers)
+    configure(updatedMembers, currentMembers, request.fenced(), request.membershipVersion())
         .whenComplete(
             (jointConsensusIndex, jointConsensusError) -> {
               if (jointConsensusError == null) {
@@ -428,6 +436,8 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
                 // own configuration, so it must never be rejected as stale.
                 .withTerm(raft.getCluster().getConfigurationTerm())
                 .withMembers(currentConfiguration.newMembers())
+                .withFenced(currentConfiguration.fenced())
+                .withMembershipVersion(currentConfiguration.membershipVersion())
                 // Override local member with the new type.
                 .withMember(request.joiningMember())
                 .from(raft.getCluster().getLocalMember().memberId().id())
@@ -469,6 +479,8 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
                 // See onJoin: the leader's own request must not be rejected as stale.
                 .withTerm(raft.getCluster().getConfigurationTerm())
                 .withMembers(updatedMembers)
+                .withFenced(currentConfiguration.fenced())
+                .withMembershipVersion(currentConfiguration.membershipVersion())
                 .from(raft.getCluster().getLocalMember().memberId().id())
                 .build())
         .handle(
@@ -527,7 +539,9 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
                   .build()));
       return;
     }
-    configure(updatedMembers, List.of())
+    // The final configuration keeps the fence list and the membership version of the joint one.
+    final var joint = raft.getCluster().getConfiguration();
+    configure(updatedMembers, List.of(), joint.fenced(), joint.membershipVersion())
         .whenComplete(
             (leftJointConsensusIndex, leftJointConsensusError) -> {
               if (leftJointConsensusError == null) {
@@ -552,26 +566,47 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
   }
 
   private boolean isDuplicateReconfigureRequest(final ReconfigureRequest request) {
-    final var requestedUpdate = request.members();
-    final var ongoingUpdate = raft.getCluster().getConfiguration().newMembers();
-    return equalMembership(requestedUpdate, ongoingUpdate);
+    final var ongoing = raft.getCluster().getConfiguration();
+    return equalMembership(
+        ongoing.newMembers(),
+        ongoing.fenced(),
+        ongoing.membershipVersion(),
+        request.members(),
+        request.fenced(),
+        request.membershipVersion());
   }
 
-  /** Checks if the membership is equal in terms of member ids and types. */
+  /**
+   * Checks if the membership is equal in terms of member ids, types and incarnations, the fenced
+   * members and the membership version.
+   */
   private boolean equalMembership(
-      final Collection<RaftMember> currentMembers, final Collection<RaftMember> updatedMembers) {
-    // Unpack member id and type because DefaultRaftMember#equals only compares the id
-    record MemberIdAndType(MemberId memberId, RaftMember.Type type) {}
+      final Collection<RaftMember> currentMembers,
+      final Collection<FencedMember> currentFenced,
+      final long currentMembershipVersion,
+      final Collection<RaftMember> updatedMembers,
+      final Collection<FencedMember> updatedFenced,
+      final long updatedMembershipVersion) {
+    // Unpack the members because DefaultRaftMember#equals only compares the id
+    record MemberIdTypeAndIncarnation(MemberId memberId, RaftMember.Type type, long incarnation) {}
 
     final var currentMembersWithTypes =
         currentMembers.stream()
-            .map(member -> new MemberIdAndType(member.memberId(), member.getType()))
+            .map(
+                member ->
+                    new MemberIdTypeAndIncarnation(
+                        member.memberId(), member.getType(), member.incarnation()))
             .collect(Collectors.toSet());
     final var updatedMembersWithTypes =
         updatedMembers.stream()
-            .map(member -> new MemberIdAndType(member.memberId(), member.getType()))
+            .map(
+                member ->
+                    new MemberIdTypeAndIncarnation(
+                        member.memberId(), member.getType(), member.incarnation()))
             .collect(Collectors.toSet());
-    return currentMembersWithTypes.equals(updatedMembersWithTypes);
+    return currentMembersWithTypes.equals(updatedMembersWithTypes)
+        && new HashSet<>(currentFenced).equals(new HashSet<>(updatedFenced))
+        && currentMembershipVersion == updatedMembershipVersion;
   }
 
   private ApplicationEntry findLastZeebeEntry() {
@@ -744,13 +779,17 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
 
   /** Commits the given configuration. */
   private CompletableFuture<Long> configure(
-      final Collection<RaftMember> newMembers, final Collection<RaftMember> oldMembers) {
+      final Collection<RaftMember> newMembers,
+      final Collection<RaftMember> oldMembers,
+      final Collection<FencedMember> fenced,
+      final long membershipVersion) {
     raft.checkThread();
 
     final long term = raft.getTerm();
 
     final var configurationEntry =
-        new ConfigurationEntry(System.currentTimeMillis(), newMembers, oldMembers);
+        new ConfigurationEntry(
+            System.currentTimeMillis(), newMembers, oldMembers, fenced, membershipVersion);
     final IndexedRaftLogEntry entry;
     try {
       entry = appendEntry(new RaftLogEntry(term, configurationEntry));
@@ -768,7 +807,10 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
                 entry.term(),
                 configurationEntry.timestamp(),
                 configurationEntry.newMembers(),
-                configurationEntry.oldMembers()));
+                configurationEntry.oldMembers(),
+                false,
+                configurationEntry.fenced(),
+                configurationEntry.membershipVersion()));
 
     return appender
         .appendEntries(entry.index())

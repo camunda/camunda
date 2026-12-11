@@ -20,8 +20,12 @@ import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkNotNull;
 
 import io.atomix.cluster.MemberId;
+import io.atomix.raft.cluster.FencedMember;
 import io.atomix.raft.cluster.RaftMember;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
@@ -40,12 +44,30 @@ public class ForceConfigureRequest extends AbstractRaftRequest {
   private final Set<RaftMember> members;
   private final String from;
 
+  // Absent (null and 0) from requests built by members that predate them, which read as no fenced
+  // members and membership version 0, as in a version 4 configuration.
+  private final Collection<FencedMember> fenced;
+  private final long membershipVersion;
+
   public ForceConfigureRequest(
       final long term,
       final long index,
       final long timestamp,
       final Set<RaftMember> newMembers,
       final String from) {
+    this(term, index, timestamp, newMembers, from, Collections.emptyList(), 0L);
+  }
+
+  public ForceConfigureRequest(
+      final long term,
+      final long index,
+      final long timestamp,
+      final Set<RaftMember> newMembers,
+      final String from,
+      final Collection<FencedMember> fenced,
+      final long membershipVersion) {
+    this.fenced = fenced;
+    this.membershipVersion = membershipVersion;
     this.term = term;
     this.index = index;
     this.timestamp = timestamp;
@@ -55,7 +77,7 @@ public class ForceConfigureRequest extends AbstractRaftRequest {
 
   @Override
   public int hashCode() {
-    return Objects.hash(term, index, timestamp, members, from);
+    return Objects.hash(term, index, timestamp, members, from, fenced(), membershipVersion);
   }
 
   @Override
@@ -71,7 +93,9 @@ public class ForceConfigureRequest extends AbstractRaftRequest {
         && index == that.index
         && timestamp == that.timestamp
         && Objects.equals(members, that.members)
-        && Objects.equals(from, that.from);
+        && Objects.equals(from, that.from)
+        && membershipVersion == that.membershipVersion
+        && Objects.equals(fenced(), that.fenced());
   }
 
   @Override
@@ -88,6 +112,10 @@ public class ForceConfigureRequest extends AbstractRaftRequest {
         + ", from='"
         + from
         + '\''
+        + ", fenced="
+        + fenced()
+        + ", membershipVersion="
+        + membershipVersion
         + '}';
   }
 
@@ -141,6 +169,24 @@ public class ForceConfigureRequest extends AbstractRaftRequest {
     return MemberId.from(from);
   }
 
+  /**
+   * Returns the members that the forced configuration fences.
+   *
+   * @return The fenced members, empty if the sender did not send any.
+   */
+  public Collection<FencedMember> fenced() {
+    return fenced == null ? List.of() : fenced;
+  }
+
+  /**
+   * Returns the membership version of the forced configuration.
+   *
+   * @return The membership version, 0 if the sender did not send one.
+   */
+  public long membershipVersion() {
+    return membershipVersion;
+  }
+
   /** Heartbeat request builder. */
   public static class Builder extends AbstractRaftRequest.Builder<Builder, ForceConfigureRequest> {
 
@@ -149,6 +195,31 @@ public class ForceConfigureRequest extends AbstractRaftRequest {
     private long timestamp;
     private Set<RaftMember> newMembers;
     private String from;
+    private Collection<FencedMember> fenced = Collections.emptyList();
+    private long membershipVersion;
+
+    /**
+     * Sets the members that the forced configuration fences.
+     *
+     * @param fenced The fenced members.
+     * @return The request builder.
+     */
+    public Builder withFenced(final Collection<FencedMember> fenced) {
+      // Kryo knows ArrayList, not the collections of List.of
+      this.fenced = new ArrayList<>(checkNotNull(fenced, "fenced cannot be null"));
+      return this;
+    }
+
+    /**
+     * Sets the membership version of the forced configuration.
+     *
+     * @param membershipVersion The membership version.
+     * @return The request builder.
+     */
+    public Builder withMembershipVersion(final long membershipVersion) {
+      this.membershipVersion = membershipVersion;
+      return this;
+    }
 
     /**
      * Sets the request term.
@@ -210,7 +281,8 @@ public class ForceConfigureRequest extends AbstractRaftRequest {
     @Override
     public ForceConfigureRequest build() {
       validate();
-      return new ForceConfigureRequest(term, index, timestamp, newMembers, from);
+      return new ForceConfigureRequest(
+          term, index, timestamp, newMembers, from, fenced, membershipVersion);
     }
 
     @Override

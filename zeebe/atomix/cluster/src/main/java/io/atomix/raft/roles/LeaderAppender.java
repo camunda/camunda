@@ -316,6 +316,8 @@ final class LeaderAppender {
         .withTime(configuration.time())
         .withNewMembers(configuration.newMembers())
         .withOldMembers(configuration.oldMembers())
+        .withFenced(configuration.fenced())
+        .withMembershipVersion(configuration.membershipVersion())
         .build();
   }
 

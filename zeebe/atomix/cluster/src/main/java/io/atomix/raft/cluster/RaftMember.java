@@ -38,6 +38,15 @@ public interface RaftMember {
   MemberId memberId();
 
   /**
+   * Returns the incarnation of the member: which life of the member with this id the configuration
+   * refers to. The members of the initial configuration have incarnation 0. Raft only stores and
+   * replicates it.
+   *
+   * @return The incarnation of the member.
+   */
+  long incarnation();
+
+  /**
    * Returns the member hash.
    *
    * @return The member hash.
