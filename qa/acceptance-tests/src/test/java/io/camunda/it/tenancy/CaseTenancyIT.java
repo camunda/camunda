@@ -69,7 +69,7 @@ class CaseTenancyIT {
   static void setUp(@Authenticated final CamundaClient adminClient) {
     final var model =
         Bpmn.createExecutableProcess(PROCESS_ID)
-            .zeebeCase("caseTitle")
+            .zeebeCase("=caseTitle")
             .startEvent()
             .subProcess(
                 "stage",

@@ -69,7 +69,7 @@ public final class CaseEndTest {
   public void shouldCompleteCaseWhenTerminateEndEventEndsProcessInstance() {
     // given
     final var processId = Strings.newRandomValidBpmnId();
-    final var process = Bpmn.createExecutableProcess(processId).zeebeCase(TITLE_VARIABLE);
+    final var process = Bpmn.createExecutableProcess(processId).zeebeCase("=" + TITLE_VARIABLE);
     final var fork = process.startEvent().parallelGateway("fork");
     fork.serviceTask("wait", task -> task.zeebeJobType(processId))
         .endEvent("terminate", end -> end.terminate());
@@ -317,7 +317,7 @@ public final class CaseEndTest {
         .deployment()
         .withXmlResource(
             Bpmn.createExecutableProcess(childId)
-                .zeebeCase(TITLE_VARIABLE)
+                .zeebeCase("=" + TITLE_VARIABLE)
                 .startEvent()
                 .serviceTask("wait", task -> task.zeebeJobType(childId))
                 .endEvent()
@@ -351,7 +351,7 @@ public final class CaseEndTest {
   private static String deploy(final UnaryOperator<ProcessBuilder> customizer) {
     final var processId = Strings.newRandomValidBpmnId();
     final ProcessBuilder process =
-        customizer.apply(Bpmn.createExecutableProcess(processId).zeebeCase(TITLE_VARIABLE));
+        customizer.apply(Bpmn.createExecutableProcess(processId).zeebeCase("=" + TITLE_VARIABLE));
     final BpmnModelInstance model =
         process
             .startEvent()

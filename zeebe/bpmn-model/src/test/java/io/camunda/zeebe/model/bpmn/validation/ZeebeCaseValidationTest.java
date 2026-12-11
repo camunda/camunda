@@ -133,18 +133,6 @@ public class ZeebeCaseValidationTest {
         process, expect(ZeebeCase.class, "Attribute 'title' must be present and not empty"));
   }
 
-  @Test
-  void shouldRejectCaseMarkerWithExpressionTitle() {
-    // given
-    final BpmnModelInstance process =
-        Bpmn.createExecutableProcess("expression-title").zeebeCase("=foo").startEvent().done();
-
-    // when/then
-    ProcessValidationUtil.assertThatProcessHasViolations(
-        process,
-        expect(ZeebeCase.class, "Attribute 'title' must be a variable name, not an expression"));
-  }
-
   private static BpmnModelInstance processWithCaseXml(
       final String processId, final String caseElementXml) {
     final String xml =

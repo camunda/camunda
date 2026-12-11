@@ -7,9 +7,15 @@
  */
 package io.camunda.zeebe.engine.processing.cases;
 
+import io.camunda.zeebe.el.EvaluationResult;
+import io.camunda.zeebe.el.Expression;
+import io.camunda.zeebe.engine.processing.common.ExpressionProcessor;
+import io.camunda.zeebe.engine.processing.common.ExpressionProcessor.EvaluationException;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableProcess;
+import io.camunda.zeebe.engine.processing.expression.InMemoryVariableEvaluationContext;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.state.immutable.CaseState;
+import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
 import io.camunda.zeebe.protocol.impl.record.value.cases.CaseRecord;
 import io.camunda.zeebe.protocol.impl.record.value.cases.CaseStageRecord;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceRecord;
@@ -20,9 +26,13 @@ import io.camunda.zeebe.protocol.record.value.CaseLifecycleState;
 import io.camunda.zeebe.protocol.record.value.CaseStageState;
 import io.camunda.zeebe.stream.api.state.KeyGenerator;
 import io.camunda.zeebe.util.buffer.BufferUtil;
+import java.util.Map;
 import java.util.Objects;
 import org.agrona.DirectBuffer;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Writes the {@link CaseIntent#CREATED} event for a newly created root process instance if its
@@ -35,9 +45,11 @@ import org.jspecify.annotations.NullMarked;
  * carries the case in state {@link CaseLifecycleState#ACTIVE}; each stage event carries one stage
  * in state {@link CaseStageState#NOT_STARTED}, in the order the process declares them.
  *
- * <p>The title is the value of the variable named by the {@code zeebe:case} title, taken from the
- * top-level variables the instance is created with. Only a non-blank string counts; in every other
- * case the title falls back to the process name or process ID. See {@link CaseTitle}.
+ * <p>The {@code zeebe:case} title is static text, used as is, or a FEEL expression (leading {@code
+ * =}) that is evaluated against the top-level variables the instance is created with. If the result
+ * is not usable as a title (anything but a string, boolean or number, or a failed evaluation, which
+ * is logged as a warning without the failure message), the title falls back to the process name or
+ * process ID. See {@link CaseTitle}.
  *
  * <p>When the root process instance completes or terminates, {@link #endCaseIfExists} writes the
  * {@link CaseIntent#COMPLETED} or {@link CaseIntent#TERMINATED} event with the full case in the
@@ -50,17 +62,24 @@ import org.jspecify.annotations.NullMarked;
 @NullMarked
 public final class CaseBehavior {
 
+  private static final Logger LOG = LoggerFactory.getLogger(CaseBehavior.class);
+
   private final StateWriter stateWriter;
   private final KeyGenerator keyGenerator;
   private final CaseState caseState;
+  private final ExpressionProcessor expressionProcessor;
   private final CaseRecord caseRecord = new CaseRecord();
   private final CaseStageRecord caseStageRecord = new CaseStageRecord();
 
   public CaseBehavior(
-      final StateWriter stateWriter, final KeyGenerator keyGenerator, final CaseState caseState) {
+      final StateWriter stateWriter,
+      final KeyGenerator keyGenerator,
+      final CaseState caseState,
+      final ExpressionProcessor expressionProcessor) {
     this.stateWriter = stateWriter;
     this.keyGenerator = keyGenerator;
     this.caseState = caseState;
+    this.expressionProcessor = expressionProcessor;
   }
 
   /**
@@ -82,9 +101,11 @@ public final class CaseBehavior {
     }
     final var caseDefinition = Objects.requireNonNull(process.getCaseDefinition());
 
+    final var titleExpression = caseDefinition.title();
     final var title =
         CaseTitle.of(
-            caseDefinition.titleVariable(), creationVariables, () -> fallbackTitle(process));
+            resolveTitle(process, titleExpression, processInstance, creationVariables),
+            () -> fallbackTitle(process));
 
     final var caseKey = keyGenerator.nextKey();
     caseRecord.reset();
@@ -188,6 +209,70 @@ public final class CaseBehavior {
 
     storedCase.setState(state);
     stateWriter.appendFollowUpEvent(storedCase.getCaseKey(), intent, storedCase);
+  }
+
+  /**
+   * Resolves the title text. A static title is returned as is: evaluating it would type the text
+   * (e.g. "007" becoming 7) and cost a thread handoff. A FEEL title is evaluated against the
+   * creation variables rather than by scope key: on the start event paths the variables are not in
+   * the variable state yet at this point. Never raises an incident; a failed evaluation is logged
+   * as a warning and leads to the fallback title.
+   *
+   * @return the static text, or the text of a string, boolean or number result; {@code null} for
+   *     any other result and for a failed evaluation
+   */
+  private @Nullable String resolveTitle(
+      final ExecutableProcess process,
+      final Expression title,
+      final ProcessInstanceRecord processInstance,
+      final DirectBuffer creationVariables) {
+    if (title.isStatic()) {
+      return title.getExpression();
+    }
+    final Map<String, Object> variables =
+        creationVariables.capacity() == 0
+            ? Map.of()
+            : MsgPackConverter.convertToMap(creationVariables);
+    try {
+      final var result =
+          expressionProcessor
+              .prependContext(new InMemoryVariableEvaluationContext(variables))
+              .evaluateAnyExpression(title, -1, processInstance.getTenantId());
+      if (result.isLeft()) {
+        logFailedTitle(process, title, processInstance);
+        return null;
+      }
+      return asText(result.get());
+    } catch (final EvaluationException e) {
+      logFailedTitle(process, title, processInstance);
+      return null;
+    }
+  }
+
+  private static @Nullable String asText(final EvaluationResult result) {
+    if (result.isFailure()) {
+      return null;
+    }
+    return switch (result.getType()) {
+      case STRING -> result.getString();
+      case BOOLEAN -> String.valueOf(result.getBoolean());
+      case NUMBER -> result.getNumber().toString();
+      default -> null;
+    };
+  }
+
+  private static void logFailedTitle(
+      final ExecutableProcess process,
+      final Expression title,
+      final ProcessInstanceRecord processInstance) {
+    // The failure message is left out on purpose: it can embed variable values, which may be
+    // sensitive.
+    LOG.warn(
+        "Failed to evaluate the title expression '{}' of the case of process '{}' (process instance {}, tenant '{}'); falling back to the process name",
+        title.getExpression(),
+        BufferUtil.bufferAsString(process.getId()),
+        processInstance.getProcessInstanceKey(),
+        processInstance.getTenantId());
   }
 
   /** The process name, or the BPMN process ID if the process has no name. */

@@ -183,7 +183,7 @@ public final class CaseBusinessIdAssignmentTest {
         .deployment()
         .withXmlResource(
             Bpmn.createExecutableProcess(processId)
-                .zeebeCase(TITLE_VARIABLE)
+                .zeebeCase("=" + TITLE_VARIABLE)
                 .startEvent()
                 .subProcess(
                     "stage-a",

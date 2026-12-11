@@ -207,7 +207,10 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
 
     caseBehavior =
         new CaseBehavior(
-            writers.state(), processingState.getKeyGenerator(), processingState.getCaseState());
+            writers.state(),
+            processingState.getKeyGenerator(),
+            processingState.getCaseState(),
+            expressionProcessor);
 
     eventPublicationBehavior =
         new BpmnEventPublicationBehavior(
