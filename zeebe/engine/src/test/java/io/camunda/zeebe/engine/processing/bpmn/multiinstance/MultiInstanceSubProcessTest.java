@@ -23,6 +23,7 @@ import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.TimerIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.JobBatchRecordValue;
+import io.camunda.zeebe.test.util.Strings;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
 import java.time.Duration;
@@ -421,5 +422,60 @@ public final class MultiInstanceSubProcessTest {
             tuple(BpmnElementType.SUB_PROCESS, ProcessInstanceIntent.ELEMENT_TERMINATED),
             tuple(BpmnElementType.MULTI_INSTANCE_BODY, ProcessInstanceIntent.ELEMENT_TERMINATED),
             tuple(BpmnElementType.PROCESS, ProcessInstanceIntent.ELEMENT_TERMINATED));
+  }
+
+  @Test
+  public void shouldCreateFreshSubProcessScopePerSequentialIteration() {
+    // given
+    final String processId = Strings.newRandomValidBpmnId();
+    final String jobType = Strings.newRandomValidBpmnId();
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .subProcess(
+                    "sub",
+                    s ->
+                        s.multiInstance(
+                                m ->
+                                    m.sequential()
+                                        .zeebeInputCollectionExpression("[1,2]")
+                                        .zeebeInputElement("item"))
+                            .embeddedSubProcess()
+                            .startEvent()
+                            .serviceTask("inner", t -> t.zeebeJobType(jobType))
+                            .endEvent())
+                .endEvent()
+                .done())
+        .deploy();
+    final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+    final long firstSubProcessKey =
+        RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withElementType(BpmnElementType.SUB_PROCESS)
+            .getFirst()
+            .getKey();
+    RecordingExporter.jobRecords(JobIntent.CREATED)
+        .withProcessInstanceKey(processInstanceKey)
+        .await();
+    ENGINE
+        .variables()
+        .ofScope(firstSubProcessKey)
+        .withDocument(Map.of("leftover", "iteration-1"))
+        .withLocalSemantic()
+        .update();
+
+    // when
+    ENGINE.job().ofInstance(processInstanceKey).withType(jobType).complete();
+
+    // then
+    final var activated = ENGINE.jobs().withType(jobType).activate().getValue().getJobs();
+    assertThat(activated).hasSize(1);
+    assertThat(activated.getFirst().getVariables())
+        .containsEntry("item", 2)
+        .containsEntry("loopCounter", 2)
+        .doesNotContainKey("leftover");
+    assertThat(activated.getFirst().getElementInstanceKey()).isNotEqualTo(firstSubProcessKey);
   }
 }
