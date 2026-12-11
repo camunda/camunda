@@ -268,6 +268,10 @@ data:
     # Grant the dedicated leader-balancer client (declared via `identity.clients`) cluster-admin
     # access, so it can call the coordinated `/cluster/v2/rebalance` endpoint.
     camunda.security.cluster-admin.oidc.clients[0]: leader-balancer
+    # CUSTOMIZATION: the table row count metric is off by default because every refresh runs one
+    # catalog query per table, physical tenant and node, which loads the database for little
+    # value in normal deployments. Benchmarks analyse it, so the load tests turn it on.
+    camunda.data.secondary-storage.rdbms.metrics.table-row-count-enabled: "true"
     # CUSTOMIZATION: cleanup batch sizes, queue size and TTL are tuned for the load tests.
     # History cleanup adjust batch sizes
     camunda.data.secondary-storage.rdbms.history.history-cleanup-batch-size: 100000

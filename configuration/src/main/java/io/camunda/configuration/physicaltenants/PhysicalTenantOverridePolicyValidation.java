@@ -128,6 +128,8 @@ final class PhysicalTenantOverridePolicyValidation {
               "api.long-polling",
               // camunda.data.* cluster wide
               "data.secondary-storage.rdbms.max-varchar-field-length",
+              // the table row count metric is registered once for all physical tenants
+              "data.secondary-storage.rdbms.metrics.table-row-count-enabled",
               // #56648: a per-tenant override of the partition data directory is not allowed,
               // because this directory refers to the root directory shared by all partitions and
               // physical tenants. The root directory also consists of shared data such as

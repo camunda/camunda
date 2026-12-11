@@ -59,6 +59,9 @@ final class TableRowCountMetricsMultiPhysicalTenantIT {
           .withBasicAuth()
           .withAuthorizationsEnabled()
           .withAuthenticationMethod(AuthenticationMethod.BASIC)
+          // The metric is opt-in.
+          .withProperty(
+              "camunda.data.secondary-storage.rdbms.metrics.table-row-count-enabled", "true")
           // Shrink the row-count cache so the gauge re-reads the DB within the test window; the
           // gauge otherwise caches the pre-deploy count for the (5m default) cache duration.
           .withProperty(

@@ -1398,6 +1398,10 @@ camunda: # Type: io.camunda.configuration.Camunda
           # The duration for which the table row count metrics are cached before being refreshed from the
           # database. This helps avoid performance impact on the database.
           table-row-count-cache-duration: "5m" # Type: Duration, Env: CAMUNDA_DATA_SECONDARYSTORAGE_RDBMS_METRICS_TABLEROWCOUNTCACHEDURATION
+          # Whether the table row count metric (`zeebe.rdbms.table.row.count`) is registered. It is disabled by
+          # default because it queries the database catalog for every table, physical tenant and node on each
+          # cache refresh. This is a single global switch and cannot be overridden per physical tenant.
+          table-row-count-enabled: false # Type: Boolean, Env: CAMUNDA_DATA_SECONDARYSTORAGE_RDBMS_METRICS_TABLEROWCOUNTENABLED
         
         # Password for the database configured as secondary storage.
         password: "" # Type: String, Env: CAMUNDA_DATA_SECONDARYSTORAGE_RDBMS_PASSWORD
