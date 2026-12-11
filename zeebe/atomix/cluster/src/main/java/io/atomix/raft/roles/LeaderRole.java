@@ -124,6 +124,12 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
     // whichever entry introduced it, across any number of elections.
     appendInitialEntries();
     commitInitialEntriesFuture = commitInitialEntries();
+    if (raft.isSystemPartition() && !hasConfigurationEntry()) {
+      // The leadership is announced and other entries are appended only when this future
+      // completes, so the configuration entry comes before both.
+      commitInitialEntriesFuture =
+          commitInitialEntriesFuture.thenCompose(ignored -> commitFirstConfiguration());
+    }
     lastZbEntry = findLastZeebeEntry();
 
     if (jointConsensus() || forcedConfiguration()) {
@@ -677,6 +683,61 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
   private void appendInitialEntries() {
     final long term = raft.getTerm();
     appendEntry(new RaftLogEntry(term, new InitialEntry()));
+  }
+
+  /**
+   * Whether the log has the entry of the current configuration. The index of the configuration is
+   * not enough: a follower takes a configuration from the leader before it gets its entry, so a
+   * leader elected after a leader that stopped in between has the index of an entry that its log
+   * does not have.
+   */
+  private boolean hasConfigurationEntry() {
+    final var configuration = raft.getCluster().getConfiguration();
+    if (configuration.index() == 0) {
+      return false;
+    }
+    if (configuration.index() < raft.getLog().getFirstIndex()) {
+      // compacted, so it was committed
+      return true;
+    }
+    try (final RaftLogReader reader = raft.getLog().openUncommittedReader()) {
+      reader.seek(configuration.index());
+      if (!reader.hasNext()) {
+        return false;
+      }
+      final var entry = reader.next();
+      return entry.index() == configuration.index()
+          && entry.term() == configuration.term()
+          && entry.entry() instanceof ConfigurationEntry;
+    }
+  }
+
+  /**
+   * Appends a configuration entry with the members of the configuration that the partition started
+   * with, and completes once it is committed. A partition that never changed its members has
+   * configuration index 0, which hides from a probe that it exists. A leader of a later term finds
+   * the entry in its log when the entry of an earlier leader survived, and appends it otherwise.
+   */
+  private CompletableFuture<Void> commitFirstConfiguration() {
+    raft.checkThread();
+    final var current = raft.getCluster().getConfiguration();
+    final var future = new CompletableFuture<Void>();
+    configure(current.newMembers(), List.of(), current.fenced(), current.membershipVersion())
+        .whenComplete(
+            (index, error) -> {
+              raft.checkThread();
+              if (!isRunning()) {
+                return;
+              }
+              if (error == null) {
+                future.complete(null);
+              } else {
+                log.info("Failed to commit the first configuration entry, stepping down", error);
+                raft.setLeader(null);
+                raft.transition(RaftServer.Role.FOLLOWER);
+              }
+            });
+    return future;
   }
 
   /** Commits a no-op entry to the log, ensuring any entries from a previous term are committed. */
