@@ -13,8 +13,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.camunda.zeebe.backup.common.BackupMetadata;
 import io.camunda.zeebe.backup.common.BackupMetadata.CheckpointEntry;
 import io.camunda.zeebe.backup.common.BackupMetadata.RangeEntry;
-import io.camunda.zeebe.backup.processing.CheckpointBackupConfirmedApplier;
-import io.camunda.zeebe.backup.processing.CheckpointBackupDeletedApplier;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import io.camunda.zeebe.restore.RestoreFailure.InvalidState;
 import io.camunda.zeebe.restore.RestorePointModel.Reason;
@@ -22,11 +20,14 @@ import io.camunda.zeebe.restore.RestorePointModel.Rejected;
 import io.camunda.zeebe.restore.RestorePointModel.Resolution;
 import io.camunda.zeebe.restore.RestorePointModel.Resolved;
 import io.camunda.zeebe.restore.RestorePointResolver.RestorableBackups;
+import io.camunda.zeebe.restore.RestorePointResolver.UploadedLogTail;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -34,6 +35,7 @@ import java.util.stream.IntStream;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
+import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
@@ -47,7 +49,9 @@ import org.jspecify.annotations.Nullable;
  * simulated cluster writes: checkpoints taken on every partition, backups that fail on some of
  * them, compaction that leaves gaps between backups, and backups deleted later, which shrink and
  * split ranges. The time range and exported positions are drawn from the timestamps and positions
- * of that history, so they hit its boundaries.
+ * of that history, so they hit its boundaries. A partition's log can be uploaded past the last
+ * backup of one of its ranges, usually the latest, up to a position near a later checkpoint, so a
+ * marker after that backup can be restored.
  */
 final class RestorePointResolverPropertyTest {
 
@@ -87,11 +91,16 @@ final class RestorePointResolverPropertyTest {
   private static void verifyResolveMatchesModel(final History history, final Query query) {
     // given
     final var metadata = history.metadata();
+    final var uploadedLogTails = query.uploadedLogTails(history);
 
     // when - then
     final var expected =
         assertResolvesLikeTheModel(
-            metadata, query.from(history), query.to(history), query.exportedPositions(history));
+            metadata,
+            query.from(history),
+            query.to(history),
+            query.exportedPositions(history),
+            uploadedLogTails);
     Statistics.label("outcome").collect(outcomeOf(expected));
     Statistics.label("partitions").collect(metadata.size());
     Statistics.label("ranges on partition 1").collect(metadata.getFirst().ranges().size());
@@ -103,7 +112,7 @@ final class RestorePointResolverPropertyTest {
           new History(history.partitionCount(), history.steps().subList(0, steps)).metadata();
 
       Statistics.label("latest outcome")
-          .collect(outcomeOf(assertResolvesLikeTheModel(metadata, null, null, null)));
+          .collect(outcomeOf(assertResolvesLikeTheModel(metadata, null, null, null, Map.of())));
     }
   }
 
@@ -118,27 +127,33 @@ final class RestorePointResolverPropertyTest {
       final List<BackupMetadata> metadata,
       final @Nullable Instant from,
       final @Nullable Instant to,
-      final @Nullable Map<Integer, Long> exportedPositions) {
-    final var expected = RestorePointModel.resolve(metadata, from, to, exportedPositions);
+      final @Nullable Map<Integer, Long> exportedPositions,
+      final Map<Integer, UploadedLogTail> uploadedLogTails) {
+    final var expected =
+        RestorePointModel.resolve(metadata, from, to, exportedPositions, uploadedLogTails);
     switch (expected) {
       case final Resolved resolved -> {
-        final var actual = RestorePointResolver.resolve(metadata, from, to, exportedPositions);
+        final var actual =
+            RestorePointResolver.resolve(metadata, from, to, exportedPositions, uploadedLogTails);
         assertThat(actual)
             .describedAs(
-                "metadata=%s, from=%s, to=%s, exportedPositions=%s",
-                metadata, from, to, exportedPositions)
+                "metadata=%s, from=%s, to=%s, exportedPositions=%s, uploadedLogTails=%s",
+                metadata, from, to, exportedPositions, uploadedLogTails)
             .isEqualTo(resolved.backups());
-        assertRestorable(metadata, actual, exportedPositions);
+        assertRestorable(metadata, actual, exportedPositions, uploadedLogTails);
       }
       case final Rejected rejected ->
           assertThatThrownBy(
-                  () -> RestorePointResolver.resolve(metadata, from, to, exportedPositions),
-                  "expected a rejection, as the model rejects with '%s', for metadata=%s, from=%s, to=%s, exportedPositions=%s",
+                  () ->
+                      RestorePointResolver.resolve(
+                          metadata, from, to, exportedPositions, uploadedLogTails),
+                  "expected a rejection, as the model rejects with '%s', for metadata=%s, from=%s, to=%s, exportedPositions=%s, uploadedLogTails=%s",
                   rejected.detail(),
                   metadata,
                   from,
                   to,
-                  exportedPositions)
+                  exportedPositions,
+                  uploadedLogTails)
               .isInstanceOfSatisfying(
                   InvalidState.class,
                   failure ->
@@ -174,14 +189,116 @@ final class RestorePointResolverPropertyTest {
   }
 
   /**
+   * Backups are stamped when confirmed and markers when taken, so a marker taken while the last
+   * backup of a range was uploaded is stamped before it. Continuing that range to the marker must
+   * keep the time the backup covered. The generated histories never stamp a marker before the
+   * backup preceding it.
+   */
+  @Example
+  void shouldKeepTheLastBackupsTimeWhenContinuingItsRangeToAMarkerStampedBeforeIt() {
+    // given - backup 2 is confirmed at 10s, after marker 3 was taken at 8s
+    final var backup1 =
+        new CheckpointEntry(1, 100, START, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(1));
+    final var backup2 =
+        new CheckpointEntry(
+            2, 200, START.plusSeconds(10), CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(101));
+    final var marker =
+        new CheckpointEntry(
+            3,
+            250,
+            START.plusSeconds(8),
+            CheckpointType.MARKER,
+            OptionalLong.empty(),
+            Optional.empty(),
+            OptionalInt.of(1));
+    final var metadata =
+        List.of(
+            new BackupMetadata(
+                BackupMetadata.VERSION,
+                1,
+                START,
+                List.of(backup1, backup2, marker),
+                List.of(new RangeEntry(1, 2))));
+    final var from = START.plusSeconds(9);
+    final var to = START.plusSeconds(11);
+    final var uploadedLogTails = Map.of(1, new UploadedLogTail(2, 260, 1));
+
+    // when
+    final var expected = RestorePointModel.resolve(metadata, from, to, null, uploadedLogTails);
+
+    // then
+    assertThat(expected)
+        .isInstanceOfSatisfying(
+            Resolved.class,
+            resolved -> {
+              assertThat(resolved.backups().globalCheckpointId()).isEqualTo(2);
+              assertThat(RestorePointResolver.resolve(metadata, from, to, null, uploadedLogTails))
+                  .isEqualTo(resolved.backups());
+            });
+  }
+
+  /**
+   * A marker after the last backup taken with another partition count than that backup, or with
+   * none, ends the range at the backup: restoring the marker could wipe partitions the backup does
+   * not hold. The generated histories take such markers, but rarely restore past a backup to one.
+   */
+  @Example
+  void shouldNotContinueARangeToAMarkerTakenWithAnotherPartitionCount() {
+    for (final var markerPartitions :
+        List.of(MarkerPartitions.UNKNOWN, MarkerPartitions.SCALED_UP)) {
+      // given - a backup taken with one partition, and a marker after it the uploaded log covers
+      final var backup =
+          new CheckpointEntry(1, 100, START, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(1));
+      final var marker =
+          new CheckpointEntry(
+              2,
+              150,
+              START.plusSeconds(10),
+              CheckpointType.MARKER,
+              OptionalLong.empty(),
+              Optional.empty(),
+              markerPartitions.numberOfPartitions(1));
+      final var metadata =
+          List.of(
+              new BackupMetadata(
+                  BackupMetadata.VERSION,
+                  1,
+                  START,
+                  List.of(backup, marker),
+                  List.of(new RangeEntry(1, 1))));
+      final var uploadedLogTails = Map.of(1, new UploadedLogTail(1, 200, 1));
+
+      // when
+      final var expected =
+          RestorePointModel.resolve(
+              metadata, START, marker.checkpointTimestamp(), null, uploadedLogTails);
+
+      // then
+      assertThat(expected)
+          .describedAs("a marker taken with %s partitions", markerPartitions)
+          .isInstanceOfSatisfying(
+              Resolved.class,
+              resolved -> {
+                assertThat(resolved.backups().globalCheckpointId()).isEqualTo(1);
+                assertThat(
+                        RestorePointResolver.resolve(
+                            metadata, START, marker.checkpointTimestamp(), null, uploadedLogTails))
+                    .isEqualTo(resolved.backups());
+              });
+    }
+  }
+
+  /**
    * Checks what makes a resolved restore usable, independent of which restore point was chosen:
    * every partition restores consecutive, gap free backups it holds, and its restored log ends at
-   * the restore point as that partition recorded it.
+   * the restore point as that partition recorded it: at or before its last backup, or at a marker
+   * after it that the log uploaded past that backup covers.
    */
   private static void assertRestorable(
       final List<BackupMetadata> metadata,
       final RestorableBackups restorable,
-      final @Nullable Map<Integer, Long> exportedPositions) {
+      final @Nullable Map<Integer, Long> exportedPositions,
+      final Map<Integer, UploadedLogTail> uploadedLogTails) {
     assertThat(restorable.partitions().keySet())
         .containsExactlyInAnyOrderElementsOf(
             metadata.stream().map(BackupMetadata::partitionId).toList());
@@ -207,17 +324,41 @@ final class RestorePointResolverPropertyTest {
           .extracting(CheckpointEntry::checkpointId)
           .containsExactlyElementsOf(restore.backupIds());
       for (int i = 1; i < backups.size(); i++) {
-        assertThat(backups.get(i).getFirstLogPositionOrDefault())
-            .describedAs("first log position of backup %d", backups.get(i).checkpointId())
-            .isLessThanOrEqualTo(backups.get(i - 1).checkpointPosition() + 1);
+        assertThat(RestorePointModel.continues(backups.get(i), backups.get(i - 1)))
+            .describedAs(
+                "backup %d continues backup %d",
+                backups.get(i).checkpointId(), backups.get(i - 1).checkpointId())
+            .isTrue();
+        if (backups.get(i).getFirstLogPositionOrDefault()
+            > backups.get(i - 1).checkpointPosition() + 1) {
+          Statistics.label("restored backups")
+              .collect("explicitly contiguous past the previous checkpoint");
+        }
       }
-      assertThat(backups.getLast().checkpointId())
-          .isGreaterThanOrEqualTo(restorePoint.checkpointId());
+      final var lastBackup = backups.getLast();
+      if (restorePoint.checkpointId() > lastBackup.checkpointId()) {
+        Statistics.label("restore point").collect("marker after the last backup");
+        final var tail = uploadedLogTails.get(partition.partitionId());
+        assertThat(restorePoint.checkpointType().shouldCreateBackup()).isFalse();
+        assertThat(tail)
+            .describedAs("log uploaded past backup %d", lastBackup.checkpointId())
+            .isNotNull()
+            .extracting(UploadedLogTail::rangeEndBackupId)
+            .isEqualTo(lastBackup.checkpointId());
+        assertThat(restorePoint.checkpointPosition())
+            .isLessThanOrEqualTo(tail.latestUploadedPosition());
+        assertThat(restorePoint.numberOfPartitions())
+            .describedAs("partitions marker %d was taken with", restorePoint.checkpointId())
+            .hasValue(tail.numberOfPartitions());
+      } else {
+        Statistics.label("restore point").collect("at or before the last backup");
+        if (backups.size() == 1) {
+          assertThat(restorePoint).isEqualTo(lastBackup);
+        }
+      }
       if (backups.size() > 1) {
         assertThat(restorePoint.checkpointPosition())
             .isGreaterThan(backups.get(backups.size() - 2).checkpointPosition());
-      } else {
-        assertThat(restorePoint).isEqualTo(backups.getFirst());
       }
       final var exported =
           exportedPositions == null ? null : exportedPositions.get(partition.partitionId());
@@ -234,7 +375,8 @@ final class RestorePointResolverPropertyTest {
                 Arbitraries.integers().between(1, 40),
                 Arbitraries.integers().between(0, 59),
                 Arbitraries.frequency(Tuple.of(5, true), Tuple.of(1, false)),
-                Arbitraries.oneOf(Arbitraries.just(0), Arbitraries.integers().between(0, 100)))
+                Arbitraries.oneOf(Arbitraries.just(0), Arbitraries.integers().between(0, 100)),
+                Arbitraries.frequency(Tuple.of(2, false), Tuple.of(1, true)))
             .as(PartitionEvent::new);
     final var checkpoint =
         Combinators.combine(
@@ -244,7 +386,11 @@ final class RestorePointResolverPropertyTest {
                     Tuple.of(1, CheckpointType.MANUAL_BACKUP)),
                 Arbitraries.integers().between(1, 3),
                 Arbitraries.integers().between(1, 120),
-                partitionEvent.list().ofSize(MAX_PARTITIONS))
+                partitionEvent.list().ofSize(MAX_PARTITIONS),
+                Arbitraries.frequency(
+                    Tuple.of(4, MarkerPartitions.GROUP),
+                    Tuple.of(1, MarkerPartitions.UNKNOWN),
+                    Tuple.of(1, MarkerPartitions.SCALED_UP)))
             .as(TakeCheckpoint::new);
     final var deletion = Arbitraries.integers().between(0, 20).map(DeleteBackup::new);
     final var step =
@@ -269,12 +415,23 @@ final class RestorePointResolverPropertyTest {
                 Arbitraries.integers().between(0, 50),
                 Arbitraries.integers().between(-1, 1))
             .as(PositionChoice::new);
+    final var tail =
+        Combinators.combine(
+                Arbitraries.frequency(
+                    Tuple.of(2, TailKind.NONE),
+                    Tuple.of(3, TailKind.LATEST_RANGE),
+                    Tuple.of(1, TailKind.ANY_RANGE)),
+                Arbitraries.integers().between(0, 50),
+                Arbitraries.integers().between(0, 50),
+                Arbitraries.integers().between(-1, 1))
+            .as(TailChoice::new);
     // a time of a restore has to lie in a range on every partition, so most queries leave it out
     return Combinators.combine(
             timeChoice(20),
             timeChoice(3),
             Arbitraries.frequency(Tuple.of(1, true), Tuple.of(2, false)),
-            exported.list().ofSize(MAX_PARTITIONS))
+            exported.list().ofSize(MAX_PARTITIONS),
+            tail.list().ofSize(MAX_PARTITIONS))
         .as(Query::new);
   }
 
@@ -297,32 +454,68 @@ final class RestorePointResolverPropertyTest {
 
   /**
    * Takes a checkpoint: a marker, or a backup that each partition records only if it succeeded
-   * there.
+   * there. A marker records the partition count the group had when it was taken.
    */
   record TakeCheckpoint(
-      CheckpointType type, int idIncrement, int minutesLater, List<PartitionEvent> partitions)
+      CheckpointType type,
+      int idIncrement,
+      int minutesLater,
+      List<PartitionEvent> partitions,
+      MarkerPartitions markerPartitions)
       implements Step {
 
     @Override
     public String toString() {
       return "TakeCheckpoint[%s, id +%d, +%d min, %s]"
-          .formatted(type, idIncrement, minutesLater, partitions);
+          .formatted(
+              type.shouldCreateBackup() ? type : type + " " + markerPartitions,
+              idIncrement,
+              minutesLater,
+              partitions);
+    }
+  }
+
+  /**
+   * The partition count a marker records: the group's, none as while scaling or on an older broker,
+   * or more than the group's backups hold, as after a scale-up the restore predates.
+   */
+  enum MarkerPartitions {
+    GROUP,
+    UNKNOWN,
+    SCALED_UP;
+
+    OptionalInt numberOfPartitions(final int partitionCount) {
+      return switch (this) {
+        case GROUP -> OptionalInt.of(partitionCount);
+        case UNKNOWN -> OptionalInt.empty();
+        case SCALED_UP -> OptionalInt.of(partitionCount + 1);
+      };
     }
   }
 
   /**
    * What a partition does up to a checkpoint: write some records, record the checkpoint a little
    * later than the others, and compact part of its log. A partition that misses the checkpoint, or
-   * whose backup fails, records nothing.
+   * whose backup fails, records nothing. A streaming backup is verified to continue the previous
+   * backup through the uploaded log, so its first log position, that of its own snapshot, may lie
+   * past the previous backup's checkpoint.
    */
   record PartitionEvent(
-      int recordsWritten, int secondsLate, boolean recorded, int percentCompacted) {
+      int recordsWritten,
+      int secondsLate,
+      boolean recorded,
+      int percentCompacted,
+      boolean streaming) {
 
     @Override
     public String toString() {
-      return "(%d records, %ds late, %s, %d%% compacted)"
+      return "(%d records, %ds late, %s, %d%% compacted%s)"
           .formatted(
-              recordsWritten, secondsLate, recorded ? "recorded" : "missed", percentCompacted);
+              recordsWritten,
+              secondsLate,
+              recorded ? "recorded" : "missed",
+              percentCompacted,
+              streaming ? ", streaming" : "");
     }
   }
 
@@ -348,7 +541,8 @@ final class RestorePointResolverPropertyTest {
                   checkpointId,
                   checkpoint.type(),
                   time,
-                  checkpoint.partitions().get(partition.partitionId - 1));
+                  checkpoint.partitions().get(partition.partitionId - 1),
+                  checkpoint.markerPartitions().numberOfPartitions(partitionCount));
             }
             if (checkpoint.type().shouldCreateBackup()) {
               backupIds.add(checkpointId);
@@ -380,129 +574,50 @@ final class RestorePointResolverPropertyTest {
   }
 
   /**
-   * One partition's checkpoint and backup range state, mirroring {@link
-   * CheckpointBackupConfirmedApplier} and {@link CheckpointBackupDeletedApplier}: a backup extends
-   * the range of the latest backup if its log starts at most one position after it, and starts a
-   * new range otherwise; a deleted backup shrinks or splits the range containing it and drops the
-   * checkpoints before the first remaining range.
+   * One partition as the cluster drives it: it writes records, compacts its log and records the
+   * checkpoints it takes in its {@link BackupMetadataModel}.
    */
   static final class SimulatedPartition {
     private final int partitionId;
-    private final TreeMap<Long, CheckpointEntry> checkpoints = new TreeMap<>();
-    private final TreeMap<Long, Long> ranges = new TreeMap<>();
+    private final BackupMetadataModel metadata;
     private long position;
     private long firstLogPosition = 1;
 
     SimulatedPartition(final int partitionId) {
       this.partitionId = partitionId;
+      metadata = new BackupMetadataModel(partitionId);
     }
 
     void takeCheckpoint(
         final long checkpointId,
         final CheckpointType type,
         final Instant time,
-        final PartitionEvent event) {
+        final PartitionEvent event,
+        final OptionalInt markerPartitionCount) {
       position += event.recordsWritten();
       final var compactable = Math.max(0, position - 1 - firstLogPosition);
       firstLogPosition += compactable * event.percentCompacted() / 100;
       if (!event.recorded()) {
         return;
       }
-      final var timestamp = time.plusSeconds(event.secondsLate());
-      if (!type.shouldCreateBackup()) {
-        checkpoints.put(
-            checkpointId,
-            new CheckpointEntry(checkpointId, position, timestamp, type, OptionalLong.empty()));
-        return;
-      }
-      final var latest = latestBackup();
-      final var range = latest == null ? null : rangeContaining(latest.checkpointId());
-      if (latest != null && range != null && firstLogPosition <= latest.checkpointPosition() + 1) {
-        ranges.put(range.start(), checkpointId);
-      } else {
-        ranges.put(checkpointId, checkpointId);
-      }
-      checkpoints.put(
-          checkpointId,
+      final var backup = type.shouldCreateBackup();
+      metadata.record(
           new CheckpointEntry(
-              checkpointId, position, timestamp, type, OptionalLong.of(firstLogPosition)));
+              checkpointId,
+              position,
+              time.plusSeconds(event.secondsLate()),
+              type,
+              backup ? OptionalLong.of(firstLogPosition) : OptionalLong.empty(),
+              backup && event.streaming() ? Optional.of(true) : Optional.empty(),
+              backup ? OptionalInt.empty() : markerPartitionCount));
     }
 
     void deleteBackup(final long checkpointId) {
-      checkpoints.remove(checkpointId);
-      final var range = rangeContaining(checkpointId);
-      if (range == null) {
-        return;
-      }
-      final var predecessor = backupBefore(checkpointId);
-      final var successor = backupAfter(checkpointId);
-      final var isStart = range.start() == checkpointId;
-      final var isEnd = range.end() == checkpointId;
-      if (isStart && isEnd) {
-        ranges.remove(range.start());
-      } else if (isStart) {
-        ranges.remove(range.start());
-        if (successor != null) {
-          ranges.put(successor, range.end());
-        }
-      } else if (isEnd) {
-        if (predecessor != null) {
-          ranges.put(range.start(), predecessor);
-        } else {
-          ranges.remove(range.start());
-        }
-      } else if (predecessor != null && successor != null) {
-        ranges.put(range.start(), predecessor);
-        ranges.put(successor, range.end());
-      }
-      if (!ranges.isEmpty()) {
-        final var firstLog = checkpoints.get(ranges.firstKey()).getFirstLogPositionOrDefault();
-        while (!checkpoints.isEmpty()
-            && checkpoints.firstEntry().getValue().getFirstLogPositionOrDefault() < firstLog) {
-          checkpoints.pollFirstEntry();
-        }
-      }
+      metadata.deleteBackup(checkpointId);
     }
 
     BackupMetadata metadata() {
-      return new BackupMetadata(
-          BackupMetadata.VERSION,
-          partitionId,
-          START,
-          List.copyOf(checkpoints.values()),
-          ranges.entrySet().stream()
-              .map(range -> new RangeEntry(range.getKey(), range.getValue()))
-              .toList());
-    }
-
-    private @Nullable CheckpointEntry latestBackup() {
-      return checkpoints.descendingMap().values().stream()
-          .filter(checkpoint -> checkpoint.checkpointType().shouldCreateBackup())
-          .findFirst()
-          .orElse(null);
-    }
-
-    private @Nullable RangeEntry rangeContaining(final long checkpointId) {
-      final var range = ranges.floorEntry(checkpointId);
-      return range != null && range.getValue() >= checkpointId
-          ? new RangeEntry(range.getKey(), range.getValue())
-          : null;
-    }
-
-    private @Nullable Long backupBefore(final long checkpointId) {
-      return checkpoints.headMap(checkpointId, false).descendingMap().values().stream()
-          .filter(checkpoint -> checkpoint.checkpointType().shouldCreateBackup())
-          .map(CheckpointEntry::checkpointId)
-          .findFirst()
-          .orElse(null);
-    }
-
-    private @Nullable Long backupAfter(final long checkpointId) {
-      return checkpoints.tailMap(checkpointId, false).values().stream()
-          .filter(checkpoint -> checkpoint.checkpointType().shouldCreateBackup())
-          .map(CheckpointEntry::checkpointId)
-          .findFirst()
-          .orElse(null);
+      return metadata.metadata();
     }
   }
 
@@ -569,6 +684,40 @@ final class RestorePointResolverPropertyTest {
     }
   }
 
+  enum TailKind {
+    NONE,
+    LATEST_RANGE,
+    ANY_RANGE
+  }
+
+  /**
+   * The log a partition uploaded past the last backup of a range, as the restore validation reads
+   * it for the latest range, up to a position near a checkpoint after that backup. A split range,
+   * one that is not the latest, tells that only the range ending at that backup is extended.
+   */
+  record TailChoice(TailKind kind, int rangeSelector, int positionSelector, int offset) {
+
+    /**
+     * @param partitionCount the partition count of the group, which its backups hold
+     */
+    @Nullable UploadedLogTail resolve(final BackupMetadata partition, final int partitionCount) {
+      final var ranges = partition.ranges();
+      if (kind == TailKind.NONE || ranges.isEmpty()) {
+        return null;
+      }
+      final var rangeEnd =
+          kind == TailKind.LATEST_RANGE
+              ? ranges.getLast().end()
+              : ranges.get(rangeSelector % ranges.size()).end();
+      final var after =
+          partition.checkpoints().stream()
+              .filter(checkpoint -> checkpoint.checkpointId() >= rangeEnd)
+              .toList();
+      final var near = after.get(positionSelector % after.size());
+      return new UploadedLogTail(rangeEnd, near.checkpointPosition() + offset, partitionCount);
+    }
+  }
+
   /**
    * A time range and, if the restore has secondary storage, an exported position per partition.
    * {@code from} is drawn near backups, which ranges start and end at, and {@code to} near any
@@ -578,7 +727,8 @@ final class RestorePointResolverPropertyTest {
       TimeChoice fromChoice,
       TimeChoice toChoice,
       boolean withExportedPositions,
-      List<PositionChoice> exported) {
+      List<PositionChoice> exported,
+      List<TailChoice> tails) {
 
     @Nullable Instant from(final History history) {
       return ordered(history)[0];
@@ -598,6 +748,18 @@ final class RestorePointResolverPropertyTest {
             partition.partitionId(), exported.get(partition.partitionId() - 1).resolve(partition));
       }
       return positions;
+    }
+
+    Map<Integer, UploadedLogTail> uploadedLogTails(final History history) {
+      final var uploadedLogTails = new HashMap<Integer, UploadedLogTail>();
+      for (final var partition : history.metadata()) {
+        final var tail =
+            tails.get(partition.partitionId() - 1).resolve(partition, history.partitionCount());
+        if (tail != null) {
+          uploadedLogTails.put(partition.partitionId(), tail);
+        }
+      }
+      return uploadedLogTails;
     }
 
     private @Nullable Instant[] ordered(final History history) {

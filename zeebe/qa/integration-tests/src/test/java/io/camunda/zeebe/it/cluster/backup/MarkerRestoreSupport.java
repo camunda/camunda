@@ -44,13 +44,14 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
 
 /**
  * Restores a time range up to a marker checkpoint taken after the last backup, which only the log
- * uploaded continuously past that backup holds. Shared by {@link LowRpoMarkerRestoreIT} and {@link
- * MixedLayoutRestoreIT}.
+ * uploaded continuously past that backup holds. Shared by {@link LowRpoMarkerRestoreIT}, {@link
+ * InProcessStreamingMarkerRestoreIT} and {@link MixedLayoutRestoreIT}.
  */
 final class MarkerRestoreSupport {
 
@@ -232,7 +233,10 @@ final class MarkerRestoreSupport {
       final Instant to)
       throws IOException {
     restoreWithRestoreApp(
-        broker, backupDir, partitionCount, restoreApp -> restoreApp.withTimeRange(from, to));
+        broker,
+        partitionCount,
+        cfg -> configureBackup(cfg, backupDir),
+        restoreApp -> restoreApp.withTimeRange(from, to));
   }
 
   /**
@@ -246,13 +250,20 @@ final class MarkerRestoreSupport {
       final long backupId)
       throws IOException {
     restoreWithRestoreApp(
-        broker, backupDir, partitionCount, restoreApp -> restoreApp.withBackupId(backupId));
+        broker,
+        partitionCount,
+        cfg -> configureBackup(cfg, backupDir),
+        restoreApp -> restoreApp.withBackupId(backupId));
   }
 
-  private static void restoreWithRestoreApp(
+  /**
+   * Restores what {@code restorePoint} selects with the standalone restore app into the broker's
+   * emptied working directory, without telling it the cluster id, then starts the broker again.
+   */
+  static void restoreWithRestoreApp(
       final TestStandaloneBroker broker,
-      final Path backupDir,
       final int partitionCount,
+      final Consumer<Camunda> configureBackup,
       final UnaryOperator<TestRestoreApp> restorePoint)
       throws IOException {
     broker.stop();
@@ -265,7 +276,7 @@ final class MarkerRestoreSupport {
                 .withUnifiedConfig(
                     cfg -> {
                       cfg.getCluster().setPartitionCount(partitionCount);
-                      configureBackup(cfg, backupDir);
+                      configureBackup.accept(cfg);
                     })
                 .withWorkingDirectory(broker.getWorkingDirectory()))) {
       restoreApp.start();
