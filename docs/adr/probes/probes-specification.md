@@ -735,10 +735,11 @@ New resource type `PROBE`:
 At `CREATE`, the engine checks, in the order of D66 (section 6.5):
 
 1. `PROBE:CREATE` on the `probeId`, and the tenant.
-2. `SECRET:READ` on each referenced secret, direct or reached through a cluster variable. This is
-   the guard for secrets, because the worker gets values without a secret permission (D12). Kept
-   as agreed at the kickoff ("READ will be enough") and confirmed with Security; no reveal permission
-   (D67).
+2. `SECRET:READ` on each referenced secret, direct or reached through a cluster variable. The
+   resource ID is the full reference, `camunda.secrets.<name>`, or `*`: the only forms the
+   Authorization API accepts for `SECRET`. This is the guard for secrets, because the worker gets
+   values without a secret permission (D12). Kept as agreed at the kickoff ("READ will be enough")
+   and confirmed with Security; no reveal permission (D67).
 3. No check per cluster variable, as the expression endpoint (`ExpressionEvaluateProcessor` checks
    only `EXPRESSION:EVALUATE`): `PROBE:CREATE` covers them (D68).
 

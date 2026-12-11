@@ -140,7 +140,7 @@ public final class ProbeCreateAuthorizationTest {
   public void shouldRejectWithoutSecretReadOnAReferencedSecret() {
     // given
     grant(AuthorizationResourceType.PROBE, PermissionType.CREATE, probeId);
-    grant(AuthorizationResourceType.SECRET, PermissionType.READ, "region");
+    grant(AuthorizationResourceType.SECRET, PermissionType.READ, "camunda.secrets.region");
 
     // when
     final var rejection =
@@ -153,7 +153,7 @@ public final class ProbeCreateAuthorizationTest {
     Assertions.assertThat(rejection).hasRejectionType(RejectionType.FORBIDDEN);
     assertThat(rejection.getRejectionReason())
         .startsWith("Insufficient permissions to perform operation 'READ' on resource 'SECRET'")
-        .contains("awsKey");
+        .contains("camunda.secrets.awsKey");
   }
 
   @Test
@@ -161,6 +161,7 @@ public final class ProbeCreateAuthorizationTest {
     // given
     final var name = createClusterVariable(ClusterVariableKind.SECRET_REFERENCE, "cvSecret");
     grant(AuthorizationResourceType.PROBE, PermissionType.CREATE, probeId);
+    grant(AuthorizationResourceType.SECRET, PermissionType.READ, "camunda.secrets.otherSecret");
 
     // when
     final var rejection =
@@ -179,8 +180,27 @@ public final class ProbeCreateAuthorizationTest {
     // given
     final var name = createClusterVariable(ClusterVariableKind.SECRET_REFERENCE, "cvToken");
     grant(AuthorizationResourceType.PROBE, PermissionType.CREATE, probeId);
-    grant(AuthorizationResourceType.SECRET, PermissionType.READ, "awsKey");
-    grant(AuthorizationResourceType.SECRET, PermissionType.READ, "cvToken");
+    // the Authorization API only accepts a SECRET resource ID of `*` or `camunda.secrets.<name>`
+    grant(AuthorizationResourceType.SECRET, PermissionType.READ, "camunda.secrets.awsKey");
+    grant(AuthorizationResourceType.SECRET, PermissionType.READ, "camunda.secrets.cvToken");
+
+    // when
+    final var created =
+        probe()
+            .withInput(
+                "={key: camunda.secrets.awsKey, auth: camunda.vars.cluster.%s}".formatted(name))
+            .create(username);
+
+    // then
+    assertThat(created.getIntent()).isEqualTo(ProbeIntent.CREATED);
+  }
+
+  @Test
+  public void shouldCreateWithSecretReadOnAllSecrets() {
+    // given
+    final var name = createClusterVariable(ClusterVariableKind.SECRET_REFERENCE, "cvToken");
+    grant(AuthorizationResourceType.PROBE, PermissionType.CREATE, probeId);
+    grant(AuthorizationResourceType.SECRET, PermissionType.READ, "*");
 
     // when
     final var created =
@@ -267,7 +287,10 @@ public final class ProbeCreateAuthorizationTest {
         .withOwnerId(username)
         .withOwnerType(AuthorizationOwnerType.USER)
         .withResourceType(resourceType)
-        .withResourceMatcher(AuthorizationResourceMatcher.ID)
+        .withResourceMatcher(
+            "*".equals(resourceId)
+                ? AuthorizationResourceMatcher.ANY
+                : AuthorizationResourceMatcher.ID)
         .withResourceId(resourceId)
         .create();
   }
