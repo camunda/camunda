@@ -628,19 +628,66 @@ final class BackupRestoreRoundTripPropertyTest {
   }
 
   /**
+   * The streaming metadata keeps backups 1 and 4 in one range across a gap between the legacy ones:
+   * backup 3 is deleted after compaction removed the log between backup 1 and it, so the legacy
+   * backup 4 does not continue backup 1, but the log uploaded from the start does, and backup 4 was
+   * verified to continue backup 1 when it was confirmed. Only the streaming layout restores marker
+   * 2 between them.
+   */
+  @Example
+  void shouldResolveAMarkerInsideAStreamingBackupRangeOnlyInTheStreamingLayout() throws Exception {
+    try (final var partition = new BackedUpPartition()) {
+      // given
+      final var entries = new int[60];
+      Arrays.fill(entries, 3);
+      new History(
+              0,
+              List.of(
+                  append(2),
+                  backup(),
+                  append(1),
+                  marker(),
+                  append(entries),
+                  backup(),
+                  append(1),
+                  snapshot(0),
+                  uploadLog(),
+                  compact(),
+                  new DeleteBackup(1),
+                  backup()))
+          .applyTo(partition);
+      final var backups = partition.backups();
+      assertThat(backups).extracting(CheckpointRecord::checkpointId).containsExactly(1L, 4L);
+      final var marker = partition.checkpoint(2);
+      assertThat(partition.isInsideMetadataRange(Layout.STREAMING, marker)).isTrue();
+      assertThat(partition.isInsideMetadataRange(Layout.LEGACY, marker)).isFalse();
+
+      // when
+      final var legacy = partition.resolveTimeRange(Layout.LEGACY, marker);
+      final var streaming = partition.resolveTimeRange(Layout.STREAMING, marker);
+
+      // then
+      assertThat(legacy).isEmpty();
+      assertThat(streaming).contains(new RestoreChain(backups, marker).partitionRestore());
+      assertEveryRestorePointRestores(partition);
+    }
+  }
+
+  /**
    * Restores every chain of backups the backup metadata of a layout considers restorable, and
    * resolves every checkpoint as a time range from and to its timestamp in both layouts, restoring
    * what it resolves to unless that was restored already. Every backup resolves in both layouts,
-   * and so does every marker between two backups of one range of the legacy metadata there. A
-   * checkpoint the legacy layout resolves is resolved alike in the streaming layout, unless the
-   * streaming metadata does not record those backups in one range, as when the log between them was
-   * never uploaded or a backup was not verified to continue the previous one; then the streaming
-   * layout does not resolve it. A marker after the last backup is only resolved in the streaming
-   * layout, and only if the restore validation finds that the uploaded log holds every entry from
-   * that backup's checkpoint record on; it then restores. Otherwise the validation withholds the
-   * log, even if it physically continues the backup, as it cannot tell entries without records
-   * between them from none; and a restore forced up to the marker fails rather than leave a gap if
-   * the log does not continue the backup.
+   * and every marker between two backups of one range of a layout's metadata resolves in that
+   * layout, even if the other layout records those backups in separate ranges. A checkpoint the
+   * legacy layout resolves is resolved alike in the streaming layout, unless the streaming metadata
+   * does not record those backups in one range, as when the log between them was never uploaded or
+   * a backup was not verified to continue the previous one; then the streaming layout does not
+   * resolve it. A marker after the last backup is only resolved in the streaming layout, and only
+   * if the restore validation finds that the uploaded log holds every entry from that backup's
+   * checkpoint record on; it then restores. Otherwise the validation withholds the log, even if it
+   * physically continues the backup, as it cannot tell entries without records between them from
+   * none; and a restore forced up to the marker fails rather than leave a gap if the log does not
+   * continue the backup.
    */
   private static void assertEveryRestorePointRestores(final BackedUpPartition partition) {
     final var restored = new EnumMap<Layout, Set<PartitionRestore>>(Layout.class);
@@ -661,11 +708,19 @@ final class BackupRestoreRoundTripPropertyTest {
         // a backup restores on its own, so a time range at it always resolves
         assertThat(legacy).describedAs("legacy resolution of %s", checkpoint).isPresent();
         assertThat(streaming).describedAs("streaming resolution of %s", checkpoint).isPresent();
-      } else if (partition.isInsideMetadataRange(Layout.LEGACY, checkpoint)) {
-        // the legacy backups of a range hold its log without a gap, up to its last backup
-        assertThat(legacy)
-            .describedAs("legacy resolution of %s inside a backup range", checkpoint)
-            .isPresent();
+      } else {
+        // the backups of a range hold its log without a gap up to its last backup: legacy ones in
+        // their files, streaming ones in the uploaded log they were verified to continue
+        if (partition.isInsideMetadataRange(Layout.LEGACY, checkpoint)) {
+          assertThat(legacy)
+              .describedAs("legacy resolution of %s inside a backup range", checkpoint)
+              .isPresent();
+        }
+        if (partition.isInsideMetadataRange(Layout.STREAMING, checkpoint)) {
+          assertThat(streaming)
+              .describedAs("streaming resolution of %s inside a backup range", checkpoint)
+              .isPresent();
+        }
       }
       if (partition.isMarkerAfterTheLastBackup(checkpoint)) {
         final var lastBackup = partition.backups().getLast();
