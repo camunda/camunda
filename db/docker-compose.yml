@@ -188,6 +188,7 @@ services:
       - 9605:9605 # required for Performance Analyzer
     networks:
       - zeebe_network
+    restart: always
 
   opensearch-tenant:
     image: opensearchproject/opensearch:${IMAGE_VERSION:-2.19.6}
@@ -214,6 +215,7 @@ services:
       - 9201:9200
     networks:
       - zeebe_network
+    restart: always
     # `up --wait` only waits for a running container when there is no healthcheck, so a tenant
     # node that dies or never starts listening is otherwise noticed only once the tests hang.
     healthcheck:
