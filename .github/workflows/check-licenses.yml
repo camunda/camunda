@@ -131,7 +131,7 @@ jobs:
 
     - name: Get context info
       id: info
-      uses: camunda/infra-global-github-actions/fossa/info@47164bc3d1bce866f4f189f19fac7895ae51956d # fossa-1.0.22
+      uses: camunda/infra-global-github-actions/fossa/info@9547751e1748d096c559639f012fd6c20315e8ab # fossa-1.1.5
 
     - name: Adjust pom.xml files for FOSSA
       if: contains(fromJson('["optimize", "single-app"]'), matrix.project.name)

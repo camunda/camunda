@@ -64,7 +64,7 @@ runs:
           ${{ inputs.fossa-api-key-vault-path }} ${{ inputs.fossa-api-key-vault-key }} | FOSSA_API_KEY;
     - name: Get FOSSA context
       id: fossa-context
-      uses: camunda/infra-global-github-actions/fossa/info@47164bc3d1bce866f4f189f19fac7895ae51956d # fossa-1.0.22
+      uses: camunda/infra-global-github-actions/fossa/info@9547751e1748d096c559639f012fd6c20315e8ab # fossa-1.1.5
     - name: Wait for FOSSA scan completion
       uses: camunda/infra-global-github-actions/fossa/wait-for-scan@47164bc3d1bce866f4f189f19fac7895ae51956d # fossa-1.0.22
       with:
