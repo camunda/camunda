@@ -11,8 +11,10 @@ import io.atomix.primitive.partition.impl.DefaultPartitionManagementService;
 import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.broker.partitioning.topology.TopologyManagerImpl;
 import io.camunda.zeebe.broker.systempartition.SystemPartition;
+import io.camunda.zeebe.broker.systempartition.SystemPartitionMetaStore;
 import io.camunda.zeebe.scheduler.ConcurrencyControl;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
+import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
@@ -94,6 +96,56 @@ final class SystemPartitionStep extends AbstractBrokerStartupStep {
           }
 
           brokerStartupContext.setSystemPartition(systemPartition);
+          startMetaStore(brokerStartupContext, systemPartition, concurrencyControl, startupFuture);
+        });
+  }
+
+  /**
+   * Starts the store on the replica without waiting for it to be ready or to catch up: nothing that
+   * starts after this step, the data partitions included, waits for the system partition, and a
+   * consumer of the store refreshes its view once the replica has the log.
+   */
+  private void startMetaStore(
+      final BrokerStartupContext brokerStartupContext,
+      final SystemPartition systemPartition,
+      final ConcurrencyControl concurrencyControl,
+      final ActorFuture<BrokerStartupContext> startupFuture) {
+    final var brokerTopology = brokerStartupContext.getBrokerClient().getTopologyManager();
+    concurrencyControl.runOnCompletion(
+        SystemPartitionMetaStore.start(
+            systemPartition,
+            brokerStartupContext.getActorSchedulingService(),
+            brokerStartupContext.getClusterServices().getCommunicationService(),
+            () -> {
+              final var leader =
+                  brokerTopology
+                      .getTopology(PartitionId.SYSTEM_PARTITION_GROUP)
+                      .getLeaderForPartition(SystemPartition.PARTITION_ID.number());
+              return leader == null ? null : leader.memberId();
+            },
+            brokerStartupContext
+                .getBrokerConfiguration()
+                .getExperimental()
+                .getRaft()
+                .getRequestTimeout(),
+            concurrencyControl),
+        (metaStore, error) -> {
+          if (error != null) {
+            // a failed start does not run the shutdown of its step
+            concurrencyControl.runOnCompletion(
+                systemPartition.stop(concurrencyControl),
+                (stopped, stopError) -> {
+                  brokerStartupContext.setSystemPartition(null);
+                  final var topology = topologyManager;
+                  topologyManager = null;
+                  if (topology != null) {
+                    topology.closeAsync();
+                  }
+                  startupFuture.completeExceptionally(error);
+                });
+            return;
+          }
+          brokerStartupContext.setMetaStore(metaStore);
           startupFuture.complete(brokerStartupContext);
         });
   }
@@ -109,14 +161,37 @@ final class SystemPartitionStep extends AbstractBrokerStartupStep {
       return;
     }
 
+    // the store first: its subscriptions close before the replica they read from is gone
+    final var metaStore = brokerShutdownContext.getMetaStore();
+    brokerShutdownContext.setMetaStore(null);
+    final var storeStopped =
+        metaStore == null ? CompletableActorFuture.completed() : metaStore.stop(concurrencyControl);
+    concurrencyControl.runOnCompletion(
+        storeStopped,
+        (storeOk, storeError) ->
+            stopSystemPartition(
+                brokerShutdownContext,
+                systemPartition,
+                concurrencyControl,
+                shutdownFuture,
+                storeError));
+  }
+
+  private void stopSystemPartition(
+      final BrokerStartupContext brokerShutdownContext,
+      final SystemPartition systemPartition,
+      final ConcurrencyControl concurrencyControl,
+      final ActorFuture<BrokerStartupContext> shutdownFuture,
+      final @Nullable Throwable storeError) {
     concurrencyControl.runOnCompletion(
         systemPartition.stop(concurrencyControl),
         (ok, error) -> {
           brokerShutdownContext.setSystemPartition(null);
+          final var stopError = storeError != null ? storeError : error;
           final var topology = topologyManager;
           topologyManager = null;
           if (topology == null) {
-            complete(shutdownFuture, brokerShutdownContext, error);
+            complete(shutdownFuture, brokerShutdownContext, stopError);
             return;
           }
           concurrencyControl.runOnCompletion(
@@ -125,7 +200,7 @@ final class SystemPartitionStep extends AbstractBrokerStartupStep {
                   complete(
                       shutdownFuture,
                       brokerShutdownContext,
-                      error != null ? error : topologyError));
+                      stopError != null ? stopError : topologyError));
         });
   }
 

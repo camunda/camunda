@@ -40,6 +40,7 @@ final class SystemPartitionStepTest {
     // then
     assertThat(startup).succeedsWithin(TIME_OUT);
     assertThat(context.getSystemPartition()).isNull();
+    assertThat(context.getMetaStore()).isNull();
     assertThat(dataDirectory).isEmptyDirectory();
   }
 

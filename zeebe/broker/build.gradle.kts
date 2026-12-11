@@ -55,6 +55,7 @@ dependencies {
   implementation(project(":zeebe-backup-store-azure"))
   implementation(project(":zeebe-backup-store-filesystem"))
   implementation(project(":zeebe-journal"))
+  implementation(project(":zeebe-metadata-store-raft"))
   api(project(":zeebe-cluster-config-api"))
   implementation(project(":zeebe-cluster-config-impl"))
   implementation(project(":zeebe-restore"))

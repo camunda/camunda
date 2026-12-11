@@ -41,6 +41,7 @@ import io.camunda.zeebe.broker.system.management.CheckpointSchedulingService;
 import io.camunda.zeebe.broker.system.monitoring.BrokerHealthCheckService;
 import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageMonitor;
 import io.camunda.zeebe.broker.systempartition.SystemPartition;
+import io.camunda.zeebe.broker.systempartition.SystemPartitionMetaStore;
 import io.camunda.zeebe.broker.test.TestEngineFactory;
 import io.camunda.zeebe.broker.transport.adminapi.AdminApiRequestHandler;
 import io.camunda.zeebe.clusterbehavior.tracker.ClusterBehaviorTracker;
@@ -112,6 +113,7 @@ public class MockBrokerStartupContext implements BrokerStartupContext {
       mock(CheckpointSchedulingService.class);
   private NodeIdProvider nodeIdProvider = mock(NodeIdProvider.class);
   private @Nullable SystemPartition systemPartition;
+  private @Nullable SystemPartitionMetaStore metaStore;
   private PhysicalTenantIds physicalTenantIds = PhysicalTenantIds.DEFAULT;
 
   @Override
@@ -520,5 +522,15 @@ public class MockBrokerStartupContext implements BrokerStartupContext {
   @Override
   public void setSystemPartition(final @Nullable SystemPartition systemPartition) {
     this.systemPartition = systemPartition;
+  }
+
+  @Override
+  public @Nullable SystemPartitionMetaStore getMetaStore() {
+    return metaStore;
+  }
+
+  @Override
+  public void setMetaStore(final @Nullable SystemPartitionMetaStore metaStore) {
+    this.metaStore = metaStore;
   }
 }

@@ -13,6 +13,7 @@ import io.camunda.zeebe.broker.partitioning.PartitionManager;
 import io.camunda.zeebe.broker.system.management.BrokerAdminService;
 import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageMonitor;
 import io.camunda.zeebe.broker.systempartition.SystemPartition;
+import io.camunda.zeebe.broker.systempartition.SystemPartitionMetaStore;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
@@ -44,4 +45,7 @@ public interface BrokerContext {
 
   /** Returns the system partition, or {@code null} if it is disabled. */
   @Nullable SystemPartition getSystemPartition();
+
+  /** Returns the cluster metadata store, or {@code null} if the system partition is disabled. */
+  @Nullable SystemPartitionMetaStore getMetaStore();
 }

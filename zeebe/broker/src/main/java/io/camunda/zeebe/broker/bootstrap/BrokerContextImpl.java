@@ -15,6 +15,7 @@ import io.camunda.zeebe.broker.partitioning.PartitionManager;
 import io.camunda.zeebe.broker.system.management.BrokerAdminService;
 import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageMonitor;
 import io.camunda.zeebe.broker.systempartition.SystemPartition;
+import io.camunda.zeebe.broker.systempartition.SystemPartitionMetaStore;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
@@ -27,6 +28,7 @@ final class BrokerContextImpl implements BrokerContext {
   private final BrokerAdminService brokerAdminService;
   private final ManagedMessagingService apiMessagingService;
   private final @Nullable SystemPartition systemPartition;
+  private final @Nullable SystemPartitionMetaStore metaStore;
 
   BrokerContextImpl(
       final DiskSpaceUsageMonitor diskSpaceUsageMonitor,
@@ -35,7 +37,8 @@ final class BrokerContextImpl implements BrokerContext {
       final Map<String, PartitionManager> partitionManagers,
       final BrokerAdminService brokerAdminService,
       final ManagedMessagingService apiMessagingService,
-      final @Nullable SystemPartition systemPartition) {
+      final @Nullable SystemPartition systemPartition,
+      final @Nullable SystemPartitionMetaStore metaStore) {
     this.diskSpaceUsageMonitor = diskSpaceUsageMonitor;
     this.clusterServices = requireNonNull(clusterServices);
     this.partitionManager = requireNonNull(partitionManager);
@@ -43,6 +46,7 @@ final class BrokerContextImpl implements BrokerContext {
     this.brokerAdminService = requireNonNull(brokerAdminService);
     this.apiMessagingService = requireNonNull(apiMessagingService);
     this.systemPartition = systemPartition;
+    this.metaStore = metaStore;
   }
 
   @Override
@@ -78,5 +82,10 @@ final class BrokerContextImpl implements BrokerContext {
   @Override
   public @Nullable SystemPartition getSystemPartition() {
     return systemPartition;
+  }
+
+  @Override
+  public @Nullable SystemPartitionMetaStore getMetaStore() {
+    return metaStore;
   }
 }
