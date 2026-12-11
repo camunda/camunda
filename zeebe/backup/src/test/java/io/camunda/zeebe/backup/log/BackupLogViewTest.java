@@ -45,6 +45,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -2560,6 +2561,100 @@ final class BackupLogViewTest {
 
       // when / then
       assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 11, 1)).isFalse();
+    }
+  }
+
+  @Nested
+  final class ContiguousPositionFrom {
+
+    @Test
+    void shouldReachTheLastRecordBeforeTheFirstGapAfterTheAnchor() {
+      // given - entries 31 to 40 were never uploaded
+      putEveryTenEntriesExcept(60, 30);
+
+      // when
+      final var position = view().contiguousPositionFrom(LOG_ID, H0, 1, 15, 60);
+
+      // then
+      assertThat(position).hasValue(30);
+    }
+
+    @Test
+    void shouldReachTheMaxIndexWithoutAGap() {
+      // given
+      putEveryTenEntriesExcept(60);
+
+      // when
+      final var position = view().contiguousPositionFrom(LOG_ID, H0, 1, 15, 60);
+
+      // then
+      assertThat(position).hasValue(60);
+    }
+
+    @Test
+    void shouldPassAGapBeforeTheAnchor() {
+      // given - entries 11 to 20 and 41 to 50 were never uploaded
+      putEveryTenEntriesExcept(60, 10, 40);
+
+      // when
+      final var position = view().contiguousPositionFrom(LOG_ID, H0, 1, 25, 60);
+
+      // then - the run holding the anchor ends at the second gap
+      assertThat(position).hasValue(40);
+    }
+
+    @Test
+    void shouldNotReachPastAnAnchorRightBeforeAGap() {
+      // given - entries 21 to 30 were never uploaded
+      putEveryTenEntriesExcept(60, 20);
+
+      // when / then
+      assertThat(view().contiguousPositionFrom(LOG_ID, H0, 1, 20, 60)).isEmpty();
+    }
+
+    @Test
+    void shouldNotReachPastAnAnchorTheLogStartsAfter() {
+      // given - the log starts with the record after the anchor at position 100
+      final var log = entries(101, 101, 30, 0);
+      put(memory, H0, log.subList(0, 10), BROKER);
+      put(memory, H0, log.subList(10, 30), BROKER);
+
+      // when / then
+      assertThat(view().contiguousPositionFrom(LOG_ID, H0, 1, 100, 130)).isEmpty();
+    }
+
+    @Test
+    void shouldFailWhenNoValidObjectReplacesInvalidOneAtGap() {
+      // given - only an object of another log holds entries 31 to 40
+      final var log = entries(1, 1, 60, 0);
+      for (int from = 0; from < 60; from += 10) {
+        if (from == 30) {
+          memory.put(
+              new BackupSegmentKey(LOG_ID, H0, 40, "000000000000").key(),
+              segment(new LogId("cluster", "tenant", 2), H0, log.subList(30, 40), BROKER, 1024));
+        } else {
+          put(memory, H0, log.subList(from, from + 10), BROKER);
+        }
+      }
+
+      // when / then
+      assertThatThrownBy(() -> view().contiguousPositionFrom(LOG_ID, H0, 1, 15, 60))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("but entry 31 is missing; ignored an invalid segment");
+    }
+
+    /**
+     * Uploads objects of ten entries each, holding the record at their index, up to {@code
+     * lastIndex}, except the ones starting after the given indices.
+     */
+    private void putEveryTenEntriesExcept(final int lastIndex, final int... missingAfter) {
+      final var log = entries(1, 1, lastIndex, 0);
+      for (int from = 0; from < lastIndex; from += 10) {
+        final int start = from;
+        if (Arrays.stream(missingAfter).noneMatch(missing -> missing == start)) {
+          put(memory, H0, log.subList(from, from + 10), BROKER);
+        }
+      }
     }
   }
 

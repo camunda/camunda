@@ -714,13 +714,15 @@ public final class RestoreValidator
    *
    * <p>The tail must hold every entry without a gap from an object holding the backup's checkpoint
    * record, which a partition uploads from both a streaming backup and a legacy backup it switched
-   * to uploads after, through its latest record. Checking from the checkpoint record rather than
-   * the record after it also proves entries without records in between, such as a configuration
-   * entry right after the checkpoint. An entry missing in between would only fail the restore while
-   * streaming, after it wiped the partitions. An invalid object that no valid one replaces fails
-   * the validation instead of being taken for a gap, as it may hold the entries. So does a tail
-   * whose history manifest is missing or corrupt, as the restore cannot follow its lineage; a
-   * partition that uploaded nothing past the checkpoint needs no manifest.
+   * to uploads after: through its latest record, or, if an entry is missing in between, up to the
+   * last record before the first missing entry after the checkpoint, so a marker before the gap is
+   * still restored. Checking from the checkpoint record rather than the record after it also proves
+   * entries without records in between, such as a configuration entry right after the checkpoint.
+   * An entry missing before the restored marker would only fail the restore while streaming, after
+   * it wiped the partitions. An invalid object that no valid one replaces fails the validation
+   * instead of being taken for a gap, as it may hold the entries. So does a tail whose history
+   * manifest is missing or corrupt, as the restore cannot follow its lineage; a partition that
+   * uploaded nothing past the checkpoint needs no manifest.
    */
   private Optional<UploadedLogTail> uploadedLogTail(
       final BackupStore store, final BackupLogView logView, final BackupMetadata metadata)
@@ -777,21 +779,39 @@ public final class RestoreValidator
       return Optional.empty();
     }
     final long latestUploadedIndex = latestSegment.get().footer().indices().last();
-    if (!logView.hasContiguousCoverageBackTo(
+    final long tailPosition;
+    if (logView.hasContiguousCoverageBackTo(
         logId, historyId, latestUploadedIndex, checkpointPosition)) {
+      tailPosition = latestUploadedPosition;
+    } else {
+      final var contiguousPosition =
+          logView.contiguousPositionFrom(
+              logId,
+              historyId,
+              Math.max(1, snapshotIndex),
+              checkpointPosition,
+              latestUploadedIndex);
+      if (contiguousPosition.isEmpty()) {
+        LOG.warn(
+            "Not restoring partition {} past backup {}: its log uploaded up to position {} misses entries right after the backup's checkpoint at position {}",
+            partitionId,
+            rangeEndBackupId,
+            latestUploadedPosition,
+            checkpointPosition);
+        return Optional.empty();
+      }
+      tailPosition = contiguousPosition.getAsLong();
       LOG.warn(
-          "Not restoring partition {} past backup {}: its log uploaded up to position {} misses entries from the backup's checkpoint at position {} on",
+          "Restoring partition {} past backup {} at most up to position {}: its log uploaded up to position {} misses entries after it",
           partitionId,
           rangeEndBackupId,
-          latestUploadedPosition,
-          checkpointPosition);
-      return Optional.empty();
+          tailPosition,
+          latestUploadedPosition);
     }
     // the restore streams the tail along the history's lineage, so a missing or corrupt history
     // manifest fails the validation rather than the restore after it wiped the partitions
     logView.resolveLineage(logId, historyId, latestUploadedIndex);
-    return Optional.of(
-        new UploadedLogTail(rangeEndBackupId, latestUploadedPosition, backupPartitionCount));
+    return Optional.of(new UploadedLogTail(rangeEndBackupId, tailPosition, backupPartitionCount));
   }
 
   /**

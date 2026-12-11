@@ -590,6 +590,82 @@ public final class BackupLogView {
     return false;
   }
 
+  /**
+   * Returns the last record position of the uploaded objects of {@code historyId} alone that hold
+   * every entry without a gap from one holding a record at or before {@code anchorPosition}, as
+   * {@link #hasContiguousCoverageBackTo} walks back to, onward up to {@code maxIndex}, if that
+   * position is past {@code anchorPosition}. So for a log missing entries after the anchor, it
+   * tells how far the log can be streamed from the anchor until the first missing entry. Objects
+   * are chosen and verified like by {@link #segmentsCovering}.
+   *
+   * <p>Walks forward from {@code startIndex}, an index at or before the one holding the record at
+   * {@code anchorPosition}, such as a snapshot's index, with one listing at a time. A gap before
+   * the record at {@code anchorPosition} is passed by continuing with the first object after it.
+   * Like {@link #segmentsCovering}, a gap is found by examining every object listed after it, so a
+   * walk reads up to every footer through {@code maxIndex}; prefer {@link
+   * #hasContiguousCoverageBackTo} for a log that is likely free of gaps.
+   *
+   * @throws BackupLogException if the store keeps failing, or an invalid object was ignored where
+   *     the walk reaches a gap, as it may have held the missing entries
+   */
+  public OptionalLong contiguousPositionFrom(
+      final LogId logId,
+      final UUID historyId,
+      final long startIndex,
+      final long anchorPosition,
+      final long maxIndex) {
+    Objects.requireNonNull(logId, "logId");
+    Objects.requireNonNull(historyId, "historyId");
+    if (startIndex < 1 || maxIndex < startIndex) {
+      throw new IllegalArgumentException(
+          "Expected 1 <= startIndex <= maxIndex, but got [%d, %d]".formatted(startIndex, maxIndex));
+    }
+    long next = startIndex;
+    // the last record position of the run of objects walked since the last gap, if it holds any
+    long runLastPosition = -1;
+    var listing = coverageListing(logId, historyId, next, maxIndex);
+    try {
+      while (next <= maxIndex) {
+        switch (listing.select(next, candidate -> opensAsProbed(logId, candidate))) {
+          case final Selection.Found found -> {
+            final var footer = found.segment().footer();
+            final var positions = footer.positions();
+            if (positions.isPresent()) {
+              if (runLastPosition < 0 && positions.get().first() > anchorPosition) {
+                // the run's records start after the anchor, and so do those of every later run
+                return OptionalLong.empty();
+              }
+              runLastPosition = positions.get().last();
+            }
+            next = footer.indices().last() + 1;
+          }
+          case final Selection.Missing missing -> {
+            final var ignoredInvalid = missing.firstInvalid();
+            if (ignoredInvalid != null) {
+              throw missingEntry(logId, historyId, anchorPosition, maxIndex, next, ignoredInvalid);
+            }
+            final var nextAvailable = missing.nextAvailable();
+            if (runLastPosition >= anchorPosition || nextAvailable == null) {
+              return positionPast(runLastPosition, anchorPosition);
+            }
+            // the gap precedes the anchor, so the anchor can only be held by a run after it
+            runLastPosition = -1;
+            next = nextAvailable.footer().indices().first();
+            listing.close();
+            listing = coverageListing(logId, historyId, next, maxIndex);
+          }
+        }
+      }
+      return positionPast(runLastPosition, anchorPosition);
+    } finally {
+      listing.close();
+    }
+  }
+
+  private static OptionalLong positionPast(final long position, final long anchorPosition) {
+    return position > anchorPosition ? OptionalLong.of(position) : OptionalLong.empty();
+  }
+
   private static Predicate<BackupSegmentFooter> holdsRecordAtOrBefore(final long position) {
     return footer -> footer.positions().filter(held -> held.first() <= position).isPresent();
   }
