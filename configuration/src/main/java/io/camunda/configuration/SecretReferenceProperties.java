@@ -14,6 +14,7 @@ import io.camunda.security.api.model.config.client.OutboundOidcConfiguration;
 import io.camunda.security.api.model.config.initialization.ConfiguredUser;
 import io.camunda.security.api.model.config.oidc.OidcConfiguration;
 import java.lang.reflect.Field;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -79,42 +80,48 @@ public final class SecretReferenceProperties {
 
   /**
    * Whether the given property is an argument of one of the configured exporters that accepts a
-   * reference, such as {@code data.exporters.camundaexporter.args.connect.password}.
+   * reference: a credential argument of an exporter that comes with Camunda, such as {@code
+   * data.exporters.camundaexporter.args.connect.password}, or any argument of another exporter.
    */
   public static boolean acceptsReference(final Camunda camunda, final String property) {
-    return exporterArgument(camunda, property).isPresent();
+    return exporterArgument(camunda, property)
+        .map(ExporterArgument::acceptsReference)
+        .orElse(false);
   }
 
   /**
    * Whether the given property is an argument of one of the configured exporters that holds a
-   * credential.
+   * credential: as marked here for an exporter that comes with Camunda, or as the operator lists
+   * for another exporter. The arguments another exporter declares itself are only known once it's
+   * loaded.
    */
   public static boolean isCredential(final Camunda camunda, final String property) {
-    return exporterArgument(camunda, property).orElse(false);
+    return exporterArgument(camunda, property).map(ExporterArgument::isCredential).orElse(false);
   }
 
   /**
-   * The arguments of the given exporter class that accept a reference, such as {@code
-   * connect.password}, each mapped to whether it holds a credential.
+   * The credential arguments of the given exporter class that accept a reference, such as {@code
+   * connect.password}, each mapped to whether it holds a credential; empty for an exporter that
+   * doesn't come with Camunda, any of whose arguments accept one.
    */
   public static Map<String, Boolean> exporterArguments(final @Nullable String className) {
     return className == null ? Map.of() : EXPORTER_ARGUMENTS.getOrDefault(className, Map.of());
   }
 
-  /**
-   * Whether the given property is an exporter argument that holds a credential, if it accepts a
-   * reference.
-   */
-  private static Optional<Boolean> exporterArgument(final Camunda camunda, final String property) {
+  private static Optional<ExporterArgument> exporterArgument(
+      final Camunda camunda, final String property) {
     if (!property.startsWith(EXPORTERS)) {
       return Optional.empty();
     }
     for (final var exporter : camunda.getData().getExporters().entrySet()) {
       final var prefix = EXPORTERS + exporter.getKey() + ARGUMENTS;
       if (property.startsWith(prefix)) {
-        final var argument = property.substring(prefix.length());
-        return Optional.ofNullable(
-            exporterArguments(exporter.getValue().getClassName()).get(argument));
+        final var listed = exporter.getValue().getCredentialArguments();
+        return Optional.of(
+            new ExporterArgument(
+                property.substring(prefix.length()),
+                exporterArguments(exporter.getValue().getClassName()),
+                listed == null ? List.of() : listed));
       }
     }
     return Optional.empty();
@@ -122,5 +129,23 @@ public final class SecretReferenceProperties {
 
   private static boolean listed(final Map<Class<?>, Set<String>> fields, final Field field) {
     return fields.getOrDefault(field.getDeclaringClass(), Set.of()).contains(field.getName());
+  }
+
+  /**
+   * An argument of a configured exporter.
+   *
+   * @param path the argument's path in the exporter's arguments, such as {@code connect.password}
+   * @param marked the arguments of the exporter that accept a reference, if it comes with Camunda
+   * @param listed the credential arguments the operator lists for another exporter
+   */
+  private record ExporterArgument(String path, Map<String, Boolean> marked, List<String> listed) {
+
+    private boolean acceptsReference() {
+      return marked.isEmpty() || marked.containsKey(path);
+    }
+
+    private boolean isCredential() {
+      return marked.isEmpty() ? listed.contains(path) : marked.getOrDefault(path, false);
+    }
   }
 }

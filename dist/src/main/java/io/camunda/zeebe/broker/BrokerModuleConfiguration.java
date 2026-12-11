@@ -10,9 +10,11 @@ package io.camunda.zeebe.broker;
 import io.atomix.cluster.AtomixCluster;
 import io.camunda.application.commons.configuration.BrokerBasedConfiguration;
 import io.camunda.application.commons.configuration.WorkingDirectoryConfiguration.WorkingDirectory;
+import io.camunda.application.commons.exporter.DeclaredCredentialArguments;
 import io.camunda.application.commons.exporter.RefreshableExporters;
 import io.camunda.application.commons.pt.SchemaInitializer;
 import io.camunda.application.commons.search.SearchExporterChecks;
+import io.camunda.application.commons.secrets.ConfigurationReferences;
 import io.camunda.application.commons.secrets.RefreshableClients;
 import io.camunda.application.commons.secrets.SecretStoreRegistries;
 import io.camunda.configuration.UnifiedConfiguration;
@@ -45,6 +47,8 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 import java.util.function.IntFunction;
@@ -99,6 +103,7 @@ public class BrokerModuleConfiguration implements CloseableSilently {
   private final ObjectProvider<SchemaInitializer> schemaInitializer;
   private final FanoutFactory hubFanoutFactory;
   private final ObjectProvider<RefreshableClients> refreshableClients;
+  private final ObjectProvider<ConfigurationReferences> configurationReferences;
 
   private Broker broker;
   private @Nullable RefreshableExporters refreshableExporters;
@@ -131,6 +136,7 @@ public class BrokerModuleConfiguration implements CloseableSilently {
       // none without camunda.hub.base-url: the cluster is not connected to Hub
       final ObjectProvider<FanoutFactory> hubFanoutFactory,
       final ObjectProvider<RefreshableClients> refreshableClients,
+      final ObjectProvider<ConfigurationReferences> configurationReferences,
       // Spring Boot provides a bean also when the SDK is disabled; none exists only without its
       // autoconfiguration
       final ObjectProvider<OpenTelemetry> openTelemetry) {
@@ -158,6 +164,7 @@ public class BrokerModuleConfiguration implements CloseableSilently {
     this.schemaInitializer = schemaInitializer;
     this.hubFanoutFactory = HubFanoutConfiguration.fanoutFactory(hubFanoutFactory);
     this.refreshableClients = refreshableClients;
+    this.configurationReferences = configurationReferences;
   }
 
   @Bean(destroyMethod = "close")
@@ -198,6 +205,7 @@ public class BrokerModuleConfiguration implements CloseableSilently {
             .createSystemContext();
     springBrokerBridge.registerShutdownHelper(shutdownHelper::initiateShutdown);
     springBrokerBridge.registerSchemaInitializerLookup(schemaInitializerLookupSupplier());
+    validateDeclaredCredentialArguments(systemContext);
     broker = new Broker(systemContext, springBrokerBridge, Collections.emptyList());
     refreshableClients.ifAvailable(
         clients ->
@@ -233,6 +241,30 @@ public class BrokerModuleConfiguration implements CloseableSilently {
     } finally {
       cleanupWorkingDirectory();
     }
+  }
+
+  private void validateDeclaredCredentialArguments(final SystemContext systemContext) {
+    final var references = configurationReferences.getIfAvailable();
+    final Map<String, Map<String, Optional<Set<String>>>> declared = new LinkedHashMap<>();
+    systemContext
+        .getPhysicalTenantContexts()
+        .forEach(
+            (tenantId, tenant) -> {
+              final Map<String, Optional<Set<String>>> exporters = new LinkedHashMap<>();
+              tenant
+                  .exporterRepository()
+                  .getExporters()
+                  .forEach((id, exporter) -> exporters.put(id, exporter.credentialArguments()));
+              declared.put(tenantId, exporters);
+            });
+    DeclaredCredentialArguments.validate(
+        physicalTenantResolver.getAll(),
+        declared,
+        (tenantId, property) ->
+            references != null
+                && (references.forPhysicalTenant(tenantId).containsKey(property)
+                    || references.readFromRoot(tenantId).containsKey(property)),
+        unifiedConfiguration.getCamunda().getSecrets().isRejectLiteralCredentials());
   }
 
   private static Map<String, Map<String, ExporterCfg>> exporters(

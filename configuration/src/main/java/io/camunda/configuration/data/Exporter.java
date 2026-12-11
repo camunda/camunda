@@ -8,6 +8,7 @@
 package io.camunda.configuration.data;
 
 import io.camunda.zeebe.broker.system.configuration.ExporterCfg;
+import java.util.List;
 import java.util.Map;
 
 public class Exporter {
@@ -24,6 +25,13 @@ public class Exporter {
 
   /** map of arguments to use when instantiating the exporter */
   private Map<String, Object> args;
+
+  /**
+   * The arguments that hold credentials, such as {@code auth.token}, with a dot between the keys of
+   * nested maps, in addition to those the exporter declares. An empty list states that the exporter
+   * has none. Only for exporters that don't come with Camunda.
+   */
+  private List<String> credentialArguments;
 
   public String getJarPath() {
     return jarPath;
@@ -47,6 +55,14 @@ public class Exporter {
 
   public void setArgs(final Map<String, Object> args) {
     this.args = args;
+  }
+
+  public List<String> getCredentialArguments() {
+    return credentialArguments;
+  }
+
+  public void setCredentialArguments(final List<String> credentialArguments) {
+    this.credentialArguments = credentialArguments;
   }
 
   public ExporterCfg toExporterCfg() {

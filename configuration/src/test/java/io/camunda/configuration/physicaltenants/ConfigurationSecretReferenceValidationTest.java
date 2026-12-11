@@ -99,7 +99,7 @@ final class ConfigurationSecretReferenceValidationTest {
   }
 
   @Test
-  void shouldRejectAReferenceInAnExporterArgument() {
+  void shouldAcceptAReferenceInAnyArgumentOfAnotherExporter() {
     // given
     final var properties =
         Map.<String, Object>of(
@@ -107,13 +107,13 @@ final class ConfigurationSecretReferenceValidationTest {
             "/etc/secrets",
             "camunda.data.exporters.custom.class-name",
             "com.acme.Exporter",
-            "camunda.data.exporters.custom.args.password",
-            "secret:custom");
+            "camunda.data.exporters.custom.args.url",
+            "secret:custom-url",
+            "camunda.data.exporters.custom.args.auth.tokens[0]",
+            "secret:custom-token");
 
     // when / then
-    assertThatThrownBy(() -> resolve(properties))
-        .isInstanceOf(UnifiedConfigurationException.class)
-        .hasMessageContaining("data.exporters.custom.args.password doesn't accept");
+    assertThatCode(() -> resolve(properties)).doesNotThrowAnyException();
   }
 
   @Test

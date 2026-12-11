@@ -8,8 +8,11 @@
 package io.camunda.zeebe.broker.exporter.repo;
 
 import io.camunda.zeebe.broker.Loggers;
+import io.camunda.zeebe.exporter.api.CredentialArguments;
 import io.camunda.zeebe.exporter.api.Exporter;
 import io.camunda.zeebe.util.ReflectUtil;
+import java.util.Optional;
+import java.util.Set;
 import org.slf4j.Logger;
 
 class DefaultExporterFactory implements ExporterFactory {
@@ -36,6 +39,12 @@ class DefaultExporterFactory implements ExporterFactory {
     } catch (final Exception e) {
       throw new ExporterInstantiationException(id, e);
     }
+  }
+
+  @Override
+  public Optional<Set<String>> credentialArguments() {
+    return Optional.ofNullable(exporterClass.getAnnotation(CredentialArguments.class))
+        .map(declared -> Set.of(declared.value()));
   }
 
   @Override

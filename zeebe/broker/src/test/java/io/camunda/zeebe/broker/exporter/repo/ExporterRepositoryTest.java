@@ -15,6 +15,7 @@ import io.camunda.zeebe.broker.exporter.util.ControlledTestExporter;
 import io.camunda.zeebe.broker.exporter.util.ExternalExporter;
 import io.camunda.zeebe.broker.exporter.util.TestExporterFactory;
 import io.camunda.zeebe.broker.system.configuration.ExporterCfg;
+import io.camunda.zeebe.exporter.api.CredentialArguments;
 import io.camunda.zeebe.exporter.api.Exporter;
 import io.camunda.zeebe.exporter.api.context.Context;
 import io.camunda.zeebe.protocol.record.Record;
@@ -24,6 +25,7 @@ import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import net.bytebuddy.ByteBuddy;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -269,6 +271,31 @@ final class ExporterRepositoryTest {
     assertThat(replaced.newInstance().getClass()).isSameAs(current.newInstance().getClass());
   }
 
+  @Test
+  void shouldGiveTheCredentialArgumentsTheExporterDeclares() throws ExporterLoadException {
+    // when
+    final var descriptor =
+        repository.validateAndAddExporterDescriptor(
+            "exporter", CredentialDeclaringExporter.class, null);
+
+    // then
+    assertThat(descriptor.credentialArguments()).contains(Set.of("auth.token", "password"));
+  }
+
+  @Test
+  void shouldTellAnExporterThatDeclaresNoCredentialArgumentsFromOneThatDoesntSay()
+      throws ExporterLoadException {
+    // when
+    final var declaresNone =
+        repository.validateAndAddExporterDescriptor("none", NoCredentialsExporter.class, null);
+    final var doesntSay =
+        repository.validateAndAddExporterDescriptor("minimal", MinimalExporter.class, null);
+
+    // then
+    assertThat(declaresNone.credentialArguments()).contains(Set.of());
+    assertThat(doesntSay.credentialArguments()).isEmpty();
+  }
+
   public static class TclValidationExporter implements Exporter {
 
     @Override
@@ -298,6 +325,18 @@ final class ExporterRepositoryTest {
       throw new IllegalStateException("what");
     }
 
+    @Override
+    public void export(final Record<?> record) {}
+  }
+
+  @CredentialArguments({"auth.token", "password"})
+  public static class CredentialDeclaringExporter implements Exporter {
+    @Override
+    public void export(final Record<?> record) {}
+  }
+
+  @CredentialArguments({})
+  public static class NoCredentialsExporter implements Exporter {
     @Override
     public void export(final Record<?> record) {}
   }
