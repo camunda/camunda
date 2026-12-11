@@ -34,6 +34,7 @@ import io.camunda.zeebe.backup.api.ListOptions;
 import io.camunda.zeebe.backup.common.BackupStoreException.UnexpectedManifestState;
 import io.camunda.zeebe.backup.common.Manifest;
 import io.camunda.zeebe.backup.common.Manifest.InProgressManifest;
+import io.camunda.zeebe.backup.common.Manifest.StatusCode;
 import io.camunda.zeebe.backup.common.PagedReads;
 import io.camunda.zeebe.backup.common.SemaphoreLeasedScheduler;
 import io.camunda.zeebe.util.retry.RetryConfiguration;
@@ -202,6 +203,37 @@ public final class ManifestManager {
       } catch (final JsonProcessingException e) {
         throw new RuntimeException(e);
       }
+    }
+  }
+
+  /**
+   * Marks the backup as failed only if its manifest is still {@code IN_PROGRESS}, with a write
+   * conditional on the generation it was read at, so a manifest completed, failed, or deleted in
+   * the meantime is left as it is.
+   */
+  void markAsFailedIfInProgress(final BackupIdentifier id, final String failureReason) {
+    final var blob = client.get(manifestBlobInfo(id).getBlobId());
+    if (blob == null) {
+      return;
+    }
+    final Manifest existing;
+    try {
+      existing = MAPPER.readValue(blob.getContent(), Manifest.class);
+    } catch (final IOException e) {
+      throw new UncheckedIOException(e);
+    }
+    if (existing.statusCode() != StatusCode.IN_PROGRESS) {
+      return;
+    }
+    try {
+      writeIfGenerationMatches(existing.asInProgress().fail(failureReason), blob.getGeneration());
+    } catch (final UnexpectedManifestState e) {
+      LOG.debug("Manifest of backup {} changed after it was read as IN_PROGRESS, leaving it", id);
+    } catch (final StorageException e) {
+      if (e.getCode() != NOT_FOUND) {
+        throw e;
+      }
+      LOG.debug("Manifest of backup {} was deleted after it was read as IN_PROGRESS", id);
     }
   }
 

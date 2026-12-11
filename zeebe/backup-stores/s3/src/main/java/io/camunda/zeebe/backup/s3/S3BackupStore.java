@@ -48,6 +48,7 @@ import io.camunda.zeebe.backup.s3.S3BackupStoreException.ConfigurationException;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.ManifestParseException;
 import io.camunda.zeebe.backup.s3.manifest.CompletedBackupManifest;
 import io.camunda.zeebe.backup.s3.manifest.FileSet;
+import io.camunda.zeebe.backup.s3.manifest.InProgressBackupManifest;
 import io.camunda.zeebe.backup.s3.manifest.Manifest;
 import io.camunda.zeebe.backup.s3.manifest.NoBackupManifest;
 import io.camunda.zeebe.backup.s3.manifest.ValidBackupManifest;
@@ -634,6 +635,50 @@ public final class S3BackupStore implements BackupStore {
       final BackupIdentifier id, final String failureReason) {
     return updateManifestObject(id, manifest -> manifest.asFailed(failureReason))
         .thenApply(Manifest::statusCode);
+  }
+
+  /**
+   * Reads the stored manifest rather than the status reported to readers, which reports a completed
+   * manifest that is still replicating as {@code IN_PROGRESS}, and marks it as failed with a write
+   * conditional on the ETag it was read with, so a manifest completed, failed, or deleted in the
+   * meantime is left as it is.
+   */
+  @Override
+  public CompletableFuture<Void> markFailedIfInProgress(
+      final BackupIdentifier id, final String failureReason) {
+    return readVersionedManifest(id)
+        .thenComposeAsync(current -> failIfInProgress(id, current, failureReason));
+  }
+
+  /**
+   * Marks the manifest read as {@code current} as failed if it is {@code IN_PROGRESS} and still has
+   * the ETag it was read with; a no-op otherwise.
+   */
+  CompletableFuture<Void> failIfInProgress(
+      final BackupIdentifier id, final VersionedManifest current, final String failureReason) {
+    if (!(current.manifest() instanceof final InProgressBackupManifest inProgress)) {
+      return CompletableFuture.completedFuture(null);
+    }
+    final var eTag = current.eTag();
+    if (eTag == null) {
+      return CompletableFuture.failedFuture(
+          new BackupInInvalidStateException(
+              "Cannot mark backup %s as failed: manifest has no ETag to fence concurrent updates"
+                  .formatted(id)));
+    }
+    return putManifestObject(inProgress.asFailed(failureReason), r -> r.ifMatch(eTag))
+        .<Void>thenApply(response -> null)
+        .exceptionallyCompose(
+            error -> {
+              if (isPreconditionFailed(error) || isNotFound(error)) {
+                LOG.atDebug()
+                    .addKeyValue("backup", id)
+                    .setMessage("Manifest changed after it was read as IN_PROGRESS, leaving it")
+                    .log();
+                return CompletableFuture.completedFuture(null);
+              }
+              return CompletableFuture.failedFuture(error);
+            });
   }
 
   @Override

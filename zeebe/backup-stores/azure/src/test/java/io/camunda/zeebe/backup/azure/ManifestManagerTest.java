@@ -85,6 +85,35 @@ final class ManifestManagerTest {
         .isEqualTo(StatusCode.FAILED);
   }
 
+  @Test
+  void shouldNotOverwriteCompletedManifestReadInProgressBeforeWhenMarkingFailedIfInProgress() {
+    // given - a new leader read the IN_PROGRESS manifest before a former leader completed it
+    manifestManager.createInitialManifest(backup);
+    final var staleRead = manifestManager.readVersionedManifest(backupIdentifier);
+    manifestManager.completeInProgressManifest(backup);
+
+    // when - the ETag-conditional upload is rejected without failing the caller
+    manifestManager.failIfInProgress(staleRead, "leader changed");
+
+    // then
+    assertThat(manifestManager.getManifest(backupIdentifier).statusCode())
+        .isEqualTo(StatusCode.COMPLETED);
+  }
+
+  @Test
+  void shouldNotRecreateManifestDeletedAfterItWasReadInProgressWhenMarkingFailedIfInProgress() {
+    // given
+    final var persisted = manifestManager.createInitialManifest(backup);
+    final var staleRead = manifestManager.readVersionedManifest(backupIdentifier);
+    manifestManager.deleteManifest(persisted.manifest());
+
+    // when
+    manifestManager.failIfInProgress(staleRead, "leader changed");
+
+    // then
+    assertThat(manifestManager.getManifest(backupIdentifier)).isNull();
+  }
+
   @Nested
   class ManifestDeleteTransitionTest {
     @Test
