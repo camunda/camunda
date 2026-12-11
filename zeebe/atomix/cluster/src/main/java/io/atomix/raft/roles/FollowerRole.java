@@ -170,10 +170,17 @@ public final class FollowerRole extends ActiveRole {
               .withLastLogIndex(lastEntry != null ? lastEntry.index() : 0)
               .withLastLogTerm(lastTerm)
               .build();
+      request.stampIncarnation(raft.getLocalIncarnation());
       raft.getProtocol()
           .poll(member.memberId(), request)
           .whenCompleteAsync(
-              (response, error) -> handlePollResponse(complete, quorum, member, response, error),
+              (response, error) ->
+                  handlePollResponse(
+                      complete,
+                      quorum,
+                      member,
+                      response,
+                      raft.responseError(member.memberId(), response, error)),
               raft.getThreadContext());
     }
   }
@@ -345,7 +352,7 @@ public final class FollowerRole extends ActiveRole {
           quorum.fail(member.memberId(), VoteErrorStatus.INVALID_TERM);
         } else {
           log.debug("Received accepted poll from {}", member);
-          quorum.succeed(member.memberId());
+          quorum.succeed(member.memberId(), response.incarnation());
         }
       }
     }

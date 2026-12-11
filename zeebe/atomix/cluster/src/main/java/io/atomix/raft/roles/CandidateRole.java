@@ -198,11 +198,13 @@ public final class CandidateRole extends ActiveRole {
       final VoteQuorum quorum,
       final RaftMember member,
       final VoteRequest request) {
+    request.stampIncarnation(raft.getLocalIncarnation());
     raft.getProtocol()
         .vote(member.memberId(), request)
         .whenCompleteAsync(
-            (response, error) -> {
+            (response, sendError) -> {
               raft.checkThread();
+              final var error = raft.responseError(member.memberId(), response, sendError);
               if (isRunning() && !complete.get()) {
                 onVoteResponse(complete, quorum, member, request, response, error);
               }
@@ -233,7 +235,7 @@ public final class CandidateRole extends ActiveRole {
         quorum.fail(member.memberId(), VoteErrorStatus.INVALID_TERM);
       } else {
         log.debug("Received successful vote from {}", member);
-        quorum.succeed(member.memberId());
+        quorum.succeed(member.memberId(), response.incarnation());
       }
     }
   }

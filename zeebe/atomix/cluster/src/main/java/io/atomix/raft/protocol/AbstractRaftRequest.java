@@ -21,6 +21,26 @@ import static com.google.common.base.MoreObjects.toStringHelper;
 /** Base request for all client requests. */
 public abstract class AbstractRaftRequest implements RaftRequest {
 
+  // Not part of equals and hashCode: it is set by the sender when it sends, and it is 0 for every
+  // partition that does not replace incarnations.
+  private long incarnation;
+
+  /**
+   * Returns the incarnation of the sender: the life of the member with the sender's id that sent
+   * this request. It is 0 for a request of a sender that does not set it.
+   */
+  public long incarnation() {
+    return incarnation;
+  }
+
+  /**
+   * Sets the incarnation of the sender. Only the sender calls this, once, before it sends the
+   * request.
+   */
+  public void stampIncarnation(final long incarnation) {
+    this.incarnation = incarnation;
+  }
+
   /**
    * Abstract request builder.
    *

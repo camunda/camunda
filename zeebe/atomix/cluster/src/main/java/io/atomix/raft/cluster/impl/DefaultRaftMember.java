@@ -43,7 +43,7 @@ public final class DefaultRaftMember implements RaftMember, AutoCloseable {
   private final MemberId id;
   private final int hash;
   private final transient Set<Consumer<Type>> typeChangeListeners = new CopyOnWriteArraySet<>();
-  private final long incarnation;
+  private volatile long incarnation;
   private Type type;
   private Instant updated;
   private transient Scheduled configureTimeout;
@@ -70,6 +70,14 @@ public final class DefaultRaftMember implements RaftMember, AutoCloseable {
   @Override
   public long incarnation() {
     return incarnation;
+  }
+
+  /**
+   * Makes this member the one of another life of the same member id. Only the member context of a
+   * leader or candidate follows the incarnation of the configuration this way.
+   */
+  void setIncarnation(final long incarnation) {
+    this.incarnation = incarnation;
   }
 
   @Override

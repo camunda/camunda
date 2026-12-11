@@ -8,6 +8,7 @@
 package io.atomix.raft.utils;
 
 import io.atomix.cluster.MemberId;
+import io.atomix.raft.cluster.RaftMember;
 import java.util.Collection;
 import java.util.function.Consumer;
 
@@ -26,6 +27,29 @@ public class JointConsensusVoteQuorum implements VoteQuorum {
       final Collection<MemberId> newMembers) {
     oldQuorum = new SimpleVoteQuorum(this::finishOldQuorum, oldMembers);
     newQuorum = new SimpleVoteQuorum(this::finishNewQuorum, newMembers);
+    this.callback = callback;
+  }
+
+  /**
+   * @param oldMembers the members of the old configuration, with the incarnations that vote for
+   *     them
+   * @param newMembers the members of the new configuration, with the incarnations that vote for
+   *     them
+   */
+  public static JointConsensusVoteQuorum ofMembers(
+      final Consumer<Boolean> callback,
+      final Collection<RaftMember> oldMembers,
+      final Collection<RaftMember> newMembers) {
+    return new JointConsensusVoteQuorum(callback, oldMembers, newMembers, true);
+  }
+
+  private JointConsensusVoteQuorum(
+      final Consumer<Boolean> callback,
+      final Collection<RaftMember> oldMembers,
+      final Collection<RaftMember> newMembers,
+      final boolean withIncarnations) {
+    oldQuorum = SimpleVoteQuorum.ofMembers(this::finishOldQuorum, oldMembers);
+    newQuorum = SimpleVoteQuorum.ofMembers(this::finishNewQuorum, newMembers);
     this.callback = callback;
   }
 
@@ -65,6 +89,12 @@ public class JointConsensusVoteQuorum implements VoteQuorum {
   public void succeed(final MemberId member) {
     oldQuorum.succeed(member);
     newQuorum.succeed(member);
+  }
+
+  @Override
+  public void succeed(final MemberId member, final long incarnation) {
+    oldQuorum.succeed(member, incarnation);
+    newQuorum.succeed(member, incarnation);
   }
 
   @Override

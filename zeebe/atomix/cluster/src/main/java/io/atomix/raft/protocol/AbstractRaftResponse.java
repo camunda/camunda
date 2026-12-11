@@ -28,6 +28,10 @@ public abstract class AbstractRaftResponse implements RaftResponse {
   protected final Status status;
   protected final RaftError error;
 
+  // Not part of equals and hashCode: it is set by the responding member when it answers, and it is
+  // 0 for every partition that does not replace incarnations.
+  private long incarnation;
+
   protected AbstractRaftResponse(final Status status, final RaftError error) {
     this.status = status;
     this.error = error;
@@ -41,6 +45,22 @@ public abstract class AbstractRaftResponse implements RaftResponse {
   @Override
   public RaftError error() {
     return error;
+  }
+
+  /**
+   * Returns the incarnation of the responding member: the life of the member with this id that
+   * answered. It is 0 for a response of a member that does not set it.
+   */
+  public long incarnation() {
+    return incarnation;
+  }
+
+  /**
+   * Sets the incarnation of the responding member. Only the responder calls this, once, before it
+   * sends the response.
+   */
+  public void stampIncarnation(final long incarnation) {
+    this.incarnation = incarnation;
   }
 
   @Override
