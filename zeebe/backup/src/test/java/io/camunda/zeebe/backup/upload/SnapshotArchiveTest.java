@@ -1,0 +1,311 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.zeebe.backup.upload;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import io.camunda.zeebe.backup.api.ForwardingObjectStore;
+import io.camunda.zeebe.backup.api.InMemoryObjectStore;
+import io.camunda.zeebe.backup.segment.LogId;
+import io.camunda.zeebe.backup.segment.SnapshotManifest;
+import io.camunda.zeebe.backup.segment.SnapshotManifest.FileEntry;
+import io.camunda.zeebe.backup.upload.SnapshotArchive.ArchivedSnapshot;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.time.InstantSource;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+final class SnapshotArchiveTest {
+
+  private static final LogId LOG_ID = new LogId("cluster", "tenant", 2);
+  private static final UUID HISTORY_ID = UUID.fromString("11111111-2222-3333-4444-555555555555");
+  private static final Instant NOW = Instant.parse("2026-04-01T12:00:00Z");
+
+  @TempDir Path tempDir;
+
+  private final InMemoryObjectStore backing = new InMemoryObjectStore();
+  private final RecordingStore store = new RecordingStore(backing);
+  private final SnapshotArchive archive = new SnapshotArchive(store, InstantSource.fixed(NOW));
+
+  @Test
+  void shouldWriteManifestAfterFilesAndAwaitReplicationOfAllObjects() {
+    // given
+    final var snapshot = TestPersistedSnapshot.create(tempDir, 100);
+    final String prefix = LOG_ID.snapshotPrefix(snapshot.getId());
+    final String manifestKey = LOG_ID.snapshotManifestKey(snapshot.getId());
+    final String checksumKey = prefix + snapshot.getId() + ".checksum";
+
+    // when
+    final var result = archive.uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID));
+
+    // then
+    assertThat(store.operations)
+        .containsExactly(
+            "get " + manifestKey,
+            "putFile " + prefix + "000001.sst",
+            "putFile " + checksumKey,
+            "putFile " + prefix + "CURRENT",
+            "put " + manifestKey,
+            "awaitReplication "
+                + List.of(prefix + "000001.sst", checksumKey, prefix + "CURRENT", manifestKey));
+    assertThat(result.alreadyPresent()).isFalse();
+    assertThat(result.objectKeys())
+        .containsExactly(prefix + "000001.sst", checksumKey, prefix + "CURRENT", manifestKey)
+        .isEqualTo(SnapshotArchive.objectKeys(LOG_ID, result.manifest()));
+    assertThat(result.uploadedBytes()).isGreaterThan(backing.get(manifestKey).orElseThrow().length);
+
+    final SnapshotManifest manifest = result.manifest();
+    assertThat(manifest)
+        .extracting(
+            SnapshotManifest::snapshotId,
+            SnapshotManifest::index,
+            SnapshotManifest::term,
+            SnapshotManifest::processedPosition,
+            SnapshotManifest::minExportedPosition,
+            SnapshotManifest::maxExportedPosition,
+            SnapshotManifest::lastFollowupEventPosition,
+            SnapshotManifest::historyId,
+            SnapshotManifest::uploadedAt)
+        .containsExactly(
+            snapshot.getId(), 100L, 1L, 100L, 95L, 96L, 100L, Optional.of(HISTORY_ID), NOW);
+    assertThat(manifest.files())
+        .containsExactly(
+            new FileEntry("000001.sst", 7),
+            new FileEntry(snapshot.getId() + ".checksum", 12),
+            new FileEntry("CURRENT", 8));
+    assertThat(archive.getManifest(LOG_ID, snapshot.getId())).contains(manifest);
+  }
+
+  @Test
+  void shouldReturnExistingManifestWithoutUploadingAgainButAwaitItsReplication() {
+    // given
+    final var snapshot = TestPersistedSnapshot.create(tempDir, 100);
+    final var first = archive.uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID));
+    store.operations.clear();
+
+    // when
+    final var second =
+        new SnapshotArchive(store, InstantSource.fixed(NOW.plusSeconds(60)))
+            .uploadIfAbsent(LOG_ID, snapshot, Optional.empty());
+
+    // then
+    assertThat(second.alreadyPresent()).isTrue();
+    assertThat(second.uploadedBytes()).isZero();
+    assertThat(second.manifest()).isEqualTo(first.manifest());
+    assertThat(store.operations)
+        .containsExactly(
+            "get " + LOG_ID.snapshotManifestKey(snapshot.getId()),
+            "awaitReplication " + first.objectKeys());
+  }
+
+  @Test
+  void shouldNotWriteManifestWhenAFileFailsToUpload() {
+    // given
+    final var snapshot = TestPersistedSnapshot.create(tempDir, 100);
+    store.failPutFile = true;
+
+    // when
+    assertThatThrownBy(() -> archive.uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID)))
+        .isInstanceOf(UncheckedIOException.class);
+
+    // then
+    assertThat(archive.getManifest(LOG_ID, snapshot.getId())).isEmpty();
+    assertThat(archive.listComplete(LOG_ID)).isEmpty();
+    assertThat(store.operations).noneMatch(op -> op.startsWith("put ") || op.startsWith("await"));
+  }
+
+  @Test
+  void shouldListOnlyCompleteSnapshotsNewestFirstByNumericProgress() {
+    // given - index 1000 sorts before 999 as a string, and 1100's files lack a manifest
+    final var older = TestPersistedSnapshot.create(tempDir, 999);
+    final var newer = TestPersistedSnapshot.create(tempDir, 1000);
+    final var incomplete = TestPersistedSnapshot.create(tempDir, 1100);
+    archive.uploadIfAbsent(LOG_ID, newer, Optional.of(HISTORY_ID));
+    archive.uploadIfAbsent(LOG_ID, older, Optional.of(HISTORY_ID));
+    archive.uploadIfAbsent(LOG_ID, incomplete, Optional.of(HISTORY_ID));
+    backing.delete(LOG_ID.snapshotManifestKey(incomplete.getId()));
+    backing.put(LOG_ID.snapshotPrefix("nested") + "deeper/manifest.json", new byte[] {1});
+    final var otherPartition = new LogId("cluster", "tenant", 3);
+    archive.uploadIfAbsent(otherPartition, older, Optional.of(HISTORY_ID));
+
+    // when
+    final List<ArchivedSnapshot> listed = archive.listComplete(LOG_ID);
+
+    // then
+    assertThat(listed)
+        .extracting(archived -> archived.manifest().snapshotId())
+        .containsExactly(newer.getId(), older.getId());
+    assertThat(listed).extracting(ArchivedSnapshot::lastModified).doesNotContainNull();
+  }
+
+  @Test
+  void shouldOrderEqualProgressSnapshotsByTermIgnoringUploadTime() {
+    // given - the newer term finishes uploading first
+    final var newerTerm = TestPersistedSnapshot.create(tempDir, 50, 2, Map.of("a", "a"));
+    final var olderTerm = TestPersistedSnapshot.create(tempDir, 50, 1, Map.of("a", "a"));
+    archive.uploadIfAbsent(LOG_ID, newerTerm, Optional.of(HISTORY_ID));
+    new SnapshotArchive(store, InstantSource.fixed(NOW.plusSeconds(60)))
+        .uploadIfAbsent(LOG_ID, olderTerm, Optional.of(HISTORY_ID));
+
+    // when
+    final var listed = archive.listComplete(LOG_ID);
+
+    // then
+    assertThat(listed)
+        .extracting(archived -> archived.manifest().snapshotId())
+        .containsExactly(newerTerm.getId(), olderTerm.getId());
+  }
+
+  @Test
+  void shouldDownloadAllFilesListedInManifest() throws Exception {
+    // given
+    final var snapshot = TestPersistedSnapshot.create(tempDir.resolve("local"), 100);
+    archive.uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID));
+    final Path target = tempDir.resolve("restored");
+
+    // when
+    final var downloaded = archive.download(LOG_ID, snapshot.getId(), target);
+
+    // then
+    assertThat(downloaded.files()).containsOnlyKeys(snapshot.files().keySet());
+    for (final var file : snapshot.files().entrySet()) {
+      assertThat(target.resolve(file.getKey())).hasSameBinaryContentAs(file.getValue());
+    }
+    assertThat(downloaded.manifest())
+        .isEqualTo(archive.getManifest(LOG_ID, snapshot.getId()).get());
+  }
+
+  @Test
+  void shouldFailDownloadWithoutManifest() {
+    assertThatThrownBy(() -> archive.download(LOG_ID, "1-1-1-1", tempDir))
+        .isInstanceOf(UncheckedIOException.class)
+        .hasCauseInstanceOf(NoSuchFileException.class);
+  }
+
+  @Test
+  void shouldFailDownloadWhenFileIsMissing() {
+    // given
+    final var snapshot = TestPersistedSnapshot.create(tempDir.resolve("local"), 100);
+    archive.uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID));
+    backing.delete(LOG_ID.snapshotPrefix(snapshot.getId()) + "CURRENT");
+
+    // when - then
+    assertThatThrownBy(() -> archive.download(LOG_ID, snapshot.getId(), tempDir.resolve("t")))
+        .isInstanceOf(UncheckedIOException.class)
+        .hasCauseInstanceOf(NoSuchFileException.class)
+        .hasMessageContaining("CURRENT");
+  }
+
+  @Test
+  void shouldFailDownloadWhenFileSizeDiffersFromManifest() {
+    // given
+    final var snapshot = TestPersistedSnapshot.create(tempDir.resolve("local"), 100);
+    archive.uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID));
+    backing.put(
+        LOG_ID.snapshotPrefix(snapshot.getId()) + "CURRENT",
+        "truncated-or-grown".getBytes(StandardCharsets.UTF_8));
+
+    // when - then
+    assertThatThrownBy(() -> archive.download(LOG_ID, snapshot.getId(), tempDir.resolve("t")))
+        .isInstanceOf(UncheckedIOException.class)
+        .hasMessageContaining("size mismatch");
+  }
+
+  @Test
+  void shouldRejectManifestFileNamesEscapingTheTargetDirectory() {
+    // given
+    final var manifest =
+        new SnapshotManifest(
+            "1-1-1-1", 1, 1, 1, 1, 1, 1, Optional.empty(), NOW, List.of(new FileEntry("..", 1)));
+    backing.put(LOG_ID.snapshotManifestKey("1-1-1-1"), manifest.toJson());
+
+    // when - then
+    assertThatThrownBy(() -> archive.download(LOG_ID, "1-1-1-1", tempDir))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void shouldDeleteManifestBeforeFiles() {
+    // given
+    final var snapshot = TestPersistedSnapshot.create(tempDir, 100);
+    archive.uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID));
+    store.operations.clear();
+
+    // when
+    archive.delete(LOG_ID, snapshot.getId());
+
+    // then
+    assertThat(store.operations)
+        .containsExactly(
+            "delete " + LOG_ID.snapshotManifestKey(snapshot.getId()),
+            "deletePrefix " + LOG_ID.snapshotPrefix(snapshot.getId()));
+    assertThat(backing.size()).isZero();
+    archive.delete(LOG_ID, snapshot.getId());
+  }
+
+  /** Records the operations relevant to the archive's ordering guarantees. */
+  private static final class RecordingStore extends ForwardingObjectStore {
+    private final List<String> operations = new CopyOnWriteArrayList<>();
+    private volatile boolean failPutFile;
+
+    private RecordingStore(final InMemoryObjectStore delegate) {
+      super(delegate);
+    }
+
+    @Override
+    public Optional<byte[]> get(final String key) {
+      operations.add("get " + key);
+      return super.get(key);
+    }
+
+    @Override
+    public void put(final String key, final byte[] content) {
+      operations.add("put " + key);
+      super.put(key, content);
+    }
+
+    @Override
+    public void putFile(final String key, final Path file) {
+      operations.add("putFile " + key);
+      if (failPutFile) {
+        throw new UncheckedIOException(new IOException("injected failure"));
+      }
+      super.putFile(key, file);
+    }
+
+    @Override
+    public void delete(final String key) {
+      operations.add("delete " + key);
+      super.delete(key);
+    }
+
+    @Override
+    public void deletePrefix(final String prefix) {
+      operations.add("deletePrefix " + prefix);
+      super.deletePrefix(prefix);
+    }
+
+    @Override
+    public void awaitReplication(final Collection<String> keys) {
+      operations.add("awaitReplication " + keys);
+      super.awaitReplication(keys);
+    }
+  }
+}
