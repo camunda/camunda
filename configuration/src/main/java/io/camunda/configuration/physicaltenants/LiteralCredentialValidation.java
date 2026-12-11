@@ -86,7 +86,7 @@ final class LiteralCredentialValidation {
     final var binder = Binder.get(environment);
     final List<String> literals = new ArrayList<>();
     final List<String> legacy = legacyCredentials(environment);
-    collect(root, Camunda.PREFIX, PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, literals);
+    collect(root, root, Camunda.PREFIX, PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, literals);
     resolved.forEach(
         (physicalTenantId, camunda) -> {
           if (camunda != root) {
@@ -94,7 +94,7 @@ final class LiteralCredentialValidation {
                 PhysicalTenantResolver.PHYSICAL_TENANTS_PREFIX + "." + physicalTenantId;
             final var own =
                 binder.bind(prefix, Bindable.ofInstance(new Camunda())).orElseGet(Camunda::new);
-            collect(own, prefix, physicalTenantId, literals);
+            collect(own, camunda, prefix, physicalTenantId, literals);
           }
         });
     if (literals.isEmpty() && legacy.isEmpty()) {
@@ -126,17 +126,24 @@ final class LiteralCredentialValidation {
                 ConfigurationSecretReference.PREFIX));
   }
 
+  /**
+   * @param own the properties to check
+   * @param resolved the tenant's whole configuration, which names the class of each exporter whose
+   *     arguments are among them
+   */
   private static void collect(
-      final Camunda camunda,
+      final Camunda own,
+      final Camunda resolved,
       final String prefix,
       final String physicalTenantId,
       final List<String> literals) {
     ConfigurationValues.walk(
-        camunda,
+        own,
         (property, field, value) -> {
-          if (field != null
-              && SecretReferenceProperties.acceptsReference(field)
-              && SecretReferenceProperties.isCredential(field)
+          if ((field != null
+                      && SecretReferenceProperties.acceptsReference(field)
+                      && SecretReferenceProperties.isCredential(field)
+                  || SecretReferenceProperties.isCredential(resolved, property))
               && PhysicalTenantResolver.isReadFromTenant(physicalTenantId, property)
               && !value.isBlank()
               && !ConfigurationSecretReference.isReference(value)) {

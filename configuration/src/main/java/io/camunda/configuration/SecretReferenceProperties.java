@@ -15,8 +15,10 @@ import io.camunda.security.api.model.config.initialization.ConfiguredUser;
 import io.camunda.security.api.model.config.oidc.OidcConfiguration;
 import java.lang.reflect.Field;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Identifies which configuration properties accept a secret reference, and which of those hold
@@ -46,6 +48,23 @@ public final class SecretReferenceProperties {
           ConfiguredUser.class, Set.of("username", "password"),
           ProxyConfiguration.class, Set.of("username", "password"));
 
+  /**
+   * Arguments of the exporters that come with Camunda that accept a reference, by exporter class:
+   * the password each connects with, and the username next to it, mapped to whether they hold a
+   * credential.
+   */
+  static final Map<String, Map<String, Boolean>> EXPORTER_ARGUMENTS =
+      Map.of(
+          "io.camunda.exporter.CamundaExporter",
+          Map.of("connect.username", false, "connect.password", true),
+          "io.camunda.zeebe.exporter.ElasticsearchExporter",
+          Map.of("authentication.username", false, "authentication.password", true),
+          "io.camunda.zeebe.exporter.opensearch.OpensearchExporter",
+          Map.of("authentication.username", false, "authentication.password", true));
+
+  private static final String EXPORTERS = "data.exporters.";
+  private static final String ARGUMENTS = ".args.";
+
   private SecretReferenceProperties() {}
 
   public static boolean acceptsReference(final Field field) {
@@ -56,6 +75,49 @@ public final class SecretReferenceProperties {
   public static boolean isCredential(final Field field) {
     final var mark = field.getAnnotation(AcceptsSecretReference.class);
     return mark != null ? mark.credential() : listed(CREDENTIALS_OF_OTHER_MODULES, field);
+  }
+
+  /**
+   * Whether the given property is an argument of one of the configured exporters that accepts a
+   * reference, such as {@code data.exporters.camundaexporter.args.connect.password}.
+   */
+  public static boolean acceptsReference(final Camunda camunda, final String property) {
+    return exporterArgument(camunda, property).isPresent();
+  }
+
+  /**
+   * Whether the given property is an argument of one of the configured exporters that holds a
+   * credential.
+   */
+  public static boolean isCredential(final Camunda camunda, final String property) {
+    return exporterArgument(camunda, property).orElse(false);
+  }
+
+  /**
+   * The arguments of the given exporter class that accept a reference, such as {@code
+   * connect.password}, each mapped to whether it holds a credential.
+   */
+  public static Map<String, Boolean> exporterArguments(final @Nullable String className) {
+    return className == null ? Map.of() : EXPORTER_ARGUMENTS.getOrDefault(className, Map.of());
+  }
+
+  /**
+   * Whether the given property is an exporter argument that holds a credential, if it accepts a
+   * reference.
+   */
+  private static Optional<Boolean> exporterArgument(final Camunda camunda, final String property) {
+    if (!property.startsWith(EXPORTERS)) {
+      return Optional.empty();
+    }
+    for (final var exporter : camunda.getData().getExporters().entrySet()) {
+      final var prefix = EXPORTERS + exporter.getKey() + ARGUMENTS;
+      if (property.startsWith(prefix)) {
+        final var argument = property.substring(prefix.length());
+        return Optional.ofNullable(
+            exporterArguments(exporter.getValue().getClassName()).get(argument));
+      }
+    }
+    return Optional.empty();
   }
 
   private static boolean listed(final Map<Class<?>, Set<String>> fields, final Field field) {
