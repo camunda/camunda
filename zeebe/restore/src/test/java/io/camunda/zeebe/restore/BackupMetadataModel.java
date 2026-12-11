@@ -20,11 +20,11 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * One partition's checkpoint and backup range state, mirroring {@link
- * CheckpointBackupConfirmedApplier} and {@link CheckpointBackupDeletedApplier}: a backup extends the
- * range of the latest backup if it was verified to continue it, or, unless it was verified not to,
- * if its log starts at most one position after it, and starts a new range otherwise; a deleted
- * backup shrinks or splits the range containing it and drops the checkpoints before the first
- * remaining range.
+ * CheckpointBackupConfirmedApplier} and {@link CheckpointBackupDeletedApplier}: a backup extends
+ * the range of the latest backup if it was verified to continue it, or, if its continuity was not
+ * verified, if its log starts at most one position after it, and starts a new range otherwise; a
+ * deleted backup shrinks or splits the range containing it and drops the checkpoints before the
+ * first remaining range.
  */
 final class BackupMetadataModel {
 
@@ -50,16 +50,16 @@ final class BackupMetadataModel {
   /**
    * Records a backup whose confirmation recorded {@code contiguousWithBackupPosition}, as the
    * confirmed backup applier does: verified to continue the latest backup, it extends that range
-   * and is recorded as explicitly contiguous; verified not to continue it, {@link #NOT_CONTIGUOUS},
-   * it starts a new range even if its log starts right after the latest backup; otherwise its first
-   * log position decides.
+   * and is recorded as explicitly contiguous; verified not to continue it, it starts a new range
+   * even if its log starts right after the latest backup; unverified, its first log position
+   * decides.
    */
   void recordConfirmedBackup(
       final CheckpointEntry backup, final long contiguousWithBackupPosition) {
-    final var verifiedContiguous = isVerifiedContinuation(contiguousWithBackupPosition);
-    final var verifiedGap =
-        latestBackup() != null && contiguousWithBackupPosition == NOT_CONTIGUOUS;
-    recordRange(backup, verifiedContiguous, verifiedGap);
+    final var continuity =
+        continuityWithLatestBackup(contiguousWithBackupPosition, backup.checkpointPosition());
+    final var verifiedContiguous = continuity == Continuity.VERIFIED_CONTIGUOUS;
+    recordRange(backup, verifiedContiguous, continuity == Continuity.VERIFIED_NOT_CONTIGUOUS);
     checkpoints.put(
         backup.checkpointId(),
         new CheckpointEntry(
@@ -87,15 +87,36 @@ final class BackupMetadataModel {
   }
 
   /**
-   * Whether a backup confirmed as continuing the backup at {@code contiguousWithBackupPosition}
-   * continues the latest backup, as the confirmed backup applier checks: a backup deleted after the
-   * confirmation was verified leaves a latest backup it was never verified against.
+   * Whether a backup at {@code checkpointPosition} confirmed as continuing the backup at {@code
+   * contiguousWithBackupPosition} continues the latest backup, as the confirmed backup applier
+   * checks.
    */
-  boolean isVerifiedContinuation(final long contiguousWithBackupPosition) {
+  boolean isVerifiedContinuation(
+      final long contiguousWithBackupPosition, final long checkpointPosition) {
+    return continuityWithLatestBackup(contiguousWithBackupPosition, checkpointPosition)
+        == Continuity.VERIFIED_CONTIGUOUS;
+  }
+
+  /**
+   * Continuity with the latest backup, as the confirmed backup applier derives it: a negative
+   * position records none, so the first log position decides. A positive one holds for the backup
+   * it was verified against and any backup confirmed in between, as the log was verified from that
+   * backup up to this checkpoint; if that backup was deleted after the verification, the latest
+   * backup is an older one it was never verified against, which is a verified gap, like {@link
+   * #NOT_CONTIGUOUS}.
+   */
+  private Continuity continuityWithLatestBackup(
+      final long contiguousWithBackupPosition, final long checkpointPosition) {
     final var latest = latestBackup();
-    return latest != null
-        && contiguousWithBackupPosition > 0
-        && contiguousWithBackupPosition == latest.checkpointPosition();
+    if (latest == null || contiguousWithBackupPosition < 0) {
+      return Continuity.UNVERIFIED;
+    }
+    final var latestPosition = latest.checkpointPosition();
+    return contiguousWithBackupPosition != NOT_CONTIGUOUS
+            && contiguousWithBackupPosition <= latestPosition
+            && latestPosition <= checkpointPosition
+        ? Continuity.VERIFIED_CONTIGUOUS
+        : Continuity.VERIFIED_NOT_CONTIGUOUS;
   }
 
   void deleteBackup(final long checkpointId) {
@@ -174,5 +195,11 @@ final class BackupMetadataModel {
         .map(CheckpointEntry::checkpointId)
         .findFirst()
         .orElse(null);
+  }
+
+  private enum Continuity {
+    VERIFIED_CONTIGUOUS,
+    VERIFIED_NOT_CONTIGUOUS,
+    UNVERIFIED
   }
 }
