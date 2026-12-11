@@ -79,15 +79,16 @@ import org.slf4j.LoggerFactory;
  *                 BACKING OFF
  * </pre>
  *
- * <p>Ordering only holds within one instance. Stores overwrite the file unconditionally, so a write
- * a previous leader issued before stepping down may land after this leader's write; the file then
- * shows the previous leader's older state until this partition writes again. Step-down drains the
- * previous leader's in-flight writes (bounded by a timeout) and {@link #close()} stops its retries,
- * which keeps that window short, but does not close it. Within one instance, a stalled write holds
- * back every later one, so it cannot overwrite newer metadata when it finally completes. Only a
- * write the store reported as failed, such as on a client-side timeout, while it still applies it
- * later can land after the retry that replaced it; the file then shows the older state until the
- * next write, the same window as after a leader change.
+ * <p>Ordering only holds within one instance, that is within one leader term on one broker. Every
+ * leader term, on this broker or another one, writes through a new instance, and stores overwrite
+ * the file unconditionally, so a write the previous term issued may land after this term's write;
+ * the file then shows the previous term's older state until this partition writes again. Step-down
+ * does not wait for metadata writes: {@link #close()} stops retries but does not wait for a write
+ * already in flight. Within one instance, a stalled write holds back every later one, so it cannot
+ * overwrite newer metadata when it finally completes. Only a write the store reported as failed,
+ * such as on a client-side timeout, while it still applies it later can land after the retry that
+ * replaced it; the file then shows the older state until the next write, the same window as after a
+ * leader change.
  */
 public final class BackupMetadataSyncer implements AutoCloseable {
 
@@ -234,7 +235,8 @@ public final class BackupMetadataSyncer implements AutoCloseable {
 
   /**
    * Stops retrying and fails every caller still waiting for a write, including callers whose job
-   * has not run on the actor yet. Call on the actor.
+   * has not run on the actor yet. A store write already in flight is not awaited and may still land
+   * afterwards. Call on the actor.
    */
   @Override
   public void close() {
