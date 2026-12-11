@@ -63,6 +63,47 @@ public interface UploadProgress {
    */
   void applyReplicated(UploadedPosition progress, long clearedAtPosition);
 
+  /**
+   * Like {@link #advance}, but only if {@link #clearedAtPosition()} still equals {@code
+   * expectedClearedAtPosition}, so progress uploaded before a concurrent {@link #clearAt} is never
+   * recorded after it. The default implementation is not atomic.
+   *
+   * @return {@code true} if the stored progress changed, {@code false} if ignored or cleared since
+   */
+  default boolean advanceIfClearedAt(
+      final UploadedPosition progress, final long expectedClearedAtPosition) {
+    return clearedAtPosition() == expectedClearedAtPosition && advance(progress);
+  }
+
+  /**
+   * Like {@link #reset}, but only if {@link #clearedAtPosition()} still equals {@code
+   * expectedClearedAtPosition}, so progress uploaded before a concurrent {@link #clearAt} is never
+   * recorded after it. The default implementation is not atomic.
+   *
+   * @return {@code true} if the stored progress was replaced, {@code false} if cleared since
+   */
+  default boolean resetIfClearedAt(
+      final UploadedPosition progress, final long expectedClearedAtPosition) {
+    if (clearedAtPosition() != expectedClearedAtPosition) {
+      return false;
+    }
+    reset(progress);
+    return true;
+  }
+
+  /**
+   * Drops stored progress of another history than {@code activeHistoryId} while keeping {@link
+   * #clearedAtPosition()}, but only if that still equals {@code expectedClearedAtPosition}. Such
+   * progress does not cover the active history, so it must not cap log compaction. The default
+   * implementation cannot drop progress and returns {@code false}.
+   *
+   * @return {@code true} if the stored progress was dropped
+   */
+  default boolean clearIfMismatchedHistoryAndClearedAt(
+      final String activeHistoryId, final long expectedClearedAtPosition) {
+    return false;
+  }
+
   /** Returns a no-op {@link UploadProgress} that is always empty. */
   static UploadProgress empty() {
     return EmptyUploadProgress.INSTANCE;
@@ -94,5 +135,11 @@ public interface UploadProgress {
 
     @Override
     public void applyReplicated(final UploadedPosition progress, final long clearedAtPosition) {}
+
+    @Override
+    public boolean resetIfClearedAt(
+        final UploadedPosition progress, final long expectedClearedAtPosition) {
+      return false;
+    }
   }
 }

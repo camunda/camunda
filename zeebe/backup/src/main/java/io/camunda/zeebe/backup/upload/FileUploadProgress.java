@@ -200,6 +200,46 @@ public final class FileUploadProgress implements UploadProgress {
   }
 
   @Override
+  public boolean advanceIfClearedAt(
+      final UploadedPosition progress, final long expectedClearedAtPosition) {
+    Objects.requireNonNull(progress, "progress");
+    synchronized (lock) {
+      return clearedAtPosition == expectedClearedAtPosition && advanceLocked(progress);
+    }
+  }
+
+  @Override
+  public boolean resetIfClearedAt(
+      final UploadedPosition progress, final long expectedClearedAtPosition) {
+    Objects.requireNonNull(progress, "progress");
+    synchronized (lock) {
+      if (clearedAtPosition != expectedClearedAtPosition) {
+        return false;
+      }
+      persistLocked(progress, clearedAtPosition);
+      cached = progress;
+      return true;
+    }
+  }
+
+  @Override
+  public boolean clearIfMismatchedHistoryAndClearedAt(
+      final String activeHistoryId, final long expectedClearedAtPosition) {
+    Objects.requireNonNull(activeHistoryId, "activeHistoryId");
+    synchronized (lock) {
+      final var current = cached;
+      if (clearedAtPosition != expectedClearedAtPosition
+          || current == null
+          || current.historyId().equals(activeHistoryId)) {
+        return false;
+      }
+      persistLocked(null, clearedAtPosition);
+      cached = null;
+      return true;
+    }
+  }
+
+  @Override
   public void clearAt(final long clearPosition) {
     synchronized (lock) {
       if (clearedAtPosition >= clearPosition) {
