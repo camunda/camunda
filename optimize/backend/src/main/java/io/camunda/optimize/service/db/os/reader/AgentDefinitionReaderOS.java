@@ -22,11 +22,9 @@ import io.camunda.optimize.service.exceptions.OptimizeRuntimeException;
 import io.camunda.optimize.service.util.configuration.ConfigurationService;
 import io.camunda.optimize.service.util.configuration.condition.OpenSearchCondition;
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.opensearch.client.opensearch._types.query_dsl.Query;
 import org.opensearch.client.opensearch.core.SearchRequest;
 import org.opensearch.client.opensearch.core.search.Hit;
 import org.springframework.context.annotation.Conditional;
@@ -51,20 +49,18 @@ public class AgentDefinitionReaderOS implements AgentDefinitionReader {
     if (tenantIdsByProcessDefinitionKey.isEmpty()) {
       return List.of();
     }
-    final List<Query> definitionQueries = new ArrayList<>();
-    tenantIdsByProcessDefinitionKey.forEach(
-        (processDefinitionKey, tenantIds) ->
-            definitionQueries.add(
-                QueryDSL.and(
-                    QueryDSL.term(
-                        AgentDefinitionIndex.PROCESS_DEFINITION_KEY, processDefinitionKey),
-                    DefinitionQueryUtilOS.createTenantIdQuery(
-                        AgentDefinitionIndex.TENANT_ID, new ArrayList<>(tenantIds)))));
     final SearchRequest.Builder searchRequest =
         new SearchRequest.Builder()
             .index(AGENT_DEFINITION_INDEX_NAME)
             .size(LIST_FETCH_LIMIT)
-            .query(QueryDSL.or("1", definitionQueries.toArray(Query[]::new)))
+            .query(
+                QueryDSL.and(
+                    QueryDSL.stringTerms(
+                        AgentDefinitionIndex.PROCESS_DEFINITION_KEY,
+                        tenantIdsByProcessDefinitionKey.keySet()),
+                    DefinitionQueryUtilOS.createTenantIdQuery(
+                        AgentDefinitionIndex.TENANT_ID,
+                        AgentDefinitionReader.allTenantIds(tenantIdsByProcessDefinitionKey))))
             .scroll(
                 RequestDSL.time(
                     String.valueOf(
@@ -77,6 +73,10 @@ public class AgentDefinitionReaderOS implements AgentDefinitionReader {
     } catch (final IOException e) {
       throw new OptimizeRuntimeException("Was not able to retrieve agent definitions!", e);
     }
-    return OpensearchReaderUtil.extractAggregatedResponseValues(response);
+    return OpensearchReaderUtil.extractAggregatedResponseValues(response).stream()
+        .filter(
+            definition ->
+                AgentDefinitionReader.isRequested(definition, tenantIdsByProcessDefinitionKey))
+        .toList();
   }
 }

@@ -28,8 +28,8 @@ import io.camunda.optimize.service.db.report.plan.process.ProcessExecutionPlan;
 import io.camunda.optimize.service.db.schema.index.AgentRunIndex;
 import io.camunda.optimize.service.util.configuration.condition.ElasticSearchCondition;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
 
@@ -64,6 +64,7 @@ public class AgentRunExecutionPlanInterpreterES extends AbstractProcessExecution
   public CommandEvaluationResult<Object> interpret(
       final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context) {
     AgentRunExecutionPlanInterpreter.validateFilters(context.getReportData());
+    AgentRunExecutionPlanInterpreter.scopeToAgenticProcesses(agentDefinitionReader, context);
     final CommandEvaluationResult<Object> result = super.interpret(context);
     AgentInventoryRows.setAgentCountAsInstanceCount(result, context);
     return result;
@@ -83,34 +84,32 @@ public class AgentRunExecutionPlanInterpreterES extends AbstractProcessExecution
 
   private Query definedAgentsQuery(
       final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context) {
-    final Map<String, Set<String>> agentIdsByTenant =
-        AgentRunExecutionPlanInterpreter.definedAgentIdsByTenant(
-            agentDefinitionReader, context.getReportData());
+    final Map<String, List<List<String>>> agentIdsByTenant =
+        AgentRunExecutionPlanInterpreter.definedAgentIdsByTenant(agentDefinitionReader, context);
     if (agentIdsByTenant.isEmpty()) {
       return Query.of(q -> q.matchNone(n -> n));
     }
     final BoolQuery.Builder query = new BoolQuery.Builder().minimumShouldMatch("1");
     agentIdsByTenant.forEach(
-        (tenantId, agentIds) ->
+        (tenantId, agentIdLists) -> {
+          final Query tenantQuery =
+              DefinitionQueryUtilES.createTenantIdQuery(
+                  AgentRunIndex.TENANT_ID, Collections.singletonList(tenantId));
+          for (final List<String> agentIds : agentIdLists) {
+            final List<FieldValue> agentIdValues = agentIds.stream().map(FieldValue::of).toList();
             query.should(
                 s ->
                     s.bool(
                         b ->
-                            b.must(
-                                    DefinitionQueryUtilES.createTenantIdQuery(
-                                        AgentRunIndex.TENANT_ID,
-                                        Collections.singletonList(tenantId)))
+                            b.must(tenantQuery)
                                 .must(
                                     m ->
                                         m.terms(
                                             t ->
                                                 t.field(AgentRunIndex.AGENT_ID)
-                                                    .terms(
-                                                        tt ->
-                                                            tt.value(
-                                                                agentIds.stream()
-                                                                    .map(FieldValue::of)
-                                                                    .toList())))))));
+                                                    .terms(tt -> tt.value(agentIdValues))))));
+          }
+        });
     return Query.of(q -> q.bool(query.build()));
   }
 

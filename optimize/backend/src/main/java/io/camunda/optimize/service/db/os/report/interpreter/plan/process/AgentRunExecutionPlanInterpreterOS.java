@@ -29,7 +29,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.opensearch.client.opensearch._types.query_dsl.BoolQuery;
 import org.opensearch.client.opensearch._types.query_dsl.Query;
 import org.springframework.context.annotation.Conditional;
@@ -76,20 +75,21 @@ public class AgentRunExecutionPlanInterpreterOS extends AbstractProcessExecution
 
   private Query definedAgentsQuery(
       final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context) {
-    final Map<String, Set<String>> agentIdsByTenant =
-        AgentRunExecutionPlanInterpreter.definedAgentIdsByTenant(
-            agentDefinitionReader, context.getReportData());
+    final Map<String, List<List<String>>> agentIdsByTenant =
+        AgentRunExecutionPlanInterpreter.definedAgentIdsByTenant(agentDefinitionReader, context);
     if (agentIdsByTenant.isEmpty()) {
       return Query.of(q -> q.matchNone(n -> n));
     }
     final List<Query> tenantQueries = new ArrayList<>();
     agentIdsByTenant.forEach(
-        (tenantId, agentIds) ->
-            tenantQueries.add(
-                QueryDSL.and(
-                    DefinitionQueryUtilOS.createTenantIdQuery(
-                        AgentRunIndex.TENANT_ID, Collections.singletonList(tenantId)),
-                    QueryDSL.stringTerms(AgentRunIndex.AGENT_ID, agentIds))));
+        (tenantId, agentIdLists) ->
+            agentIdLists.forEach(
+                agentIds ->
+                    tenantQueries.add(
+                        QueryDSL.and(
+                            DefinitionQueryUtilOS.createTenantIdQuery(
+                                AgentRunIndex.TENANT_ID, Collections.singletonList(tenantId)),
+                            QueryDSL.stringTerms(AgentRunIndex.AGENT_ID, agentIds)))));
     return QueryDSL.or("1", tenantQueries.toArray(Query[]::new));
   }
 
@@ -97,6 +97,7 @@ public class AgentRunExecutionPlanInterpreterOS extends AbstractProcessExecution
   public CommandEvaluationResult<Object> interpret(
       final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context) {
     AgentRunExecutionPlanInterpreter.validateFilters(context.getReportData());
+    AgentRunExecutionPlanInterpreter.scopeToAgenticProcesses(agentDefinitionReader, context);
     final CommandEvaluationResult<Object> result = super.interpret(context);
     AgentInventoryRows.setAgentCountAsInstanceCount(result, context);
     return result;

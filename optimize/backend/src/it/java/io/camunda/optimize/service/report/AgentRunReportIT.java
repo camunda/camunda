@@ -161,9 +161,31 @@ class AgentRunReportIT extends AbstractBrokerlessZeebeCCSMIT {
     final CommandEvaluationResult<?> result =
         evaluate(reportId, endedInLast(7, DateUnit.DAYS)).getFirstCommandResult();
 
-    // then
+    // then the run count without the report's filters keeps the date range and the completed
+    // filter, so it does not count every run ever imported either
     assertThat(result.getMeasures()).singleElement().extracting(MeasureDto::getData).isEqualTo(1.0);
     assertThat(result.getInstanceCount()).isEqualTo(1L);
+    assertThat(result.getInstanceCountWithoutFilters()).isEqualTo(1L);
+  }
+
+  @Test
+  void shouldCountRunsWithNoProcessSelectedAlongsideProcessesWithoutAgents() {
+    // given processes without agents next to the agentic one, all in the report when no process
+    // is selected
+    final String processKey = uniqueKey();
+    persistAgenticProcess(processKey, ZEEBE_DEFAULT_TENANT_ID);
+    for (int i = 0; i < 5; i++) {
+      persistProcessDefinition(uniqueKey(), ZEEBE_DEFAULT_TENANT_ID);
+    }
+    persistAgentRuns(completedRun(processKey, 1L), completedRun(processKey, 2L));
+    final String reportId = createAgentRunReport(List.of(FREQUENCY), completedRunsOnly());
+
+    // when
+    final CommandEvaluationResult<?> result =
+        evaluate(reportId, noExtraFilters()).getFirstCommandResult();
+
+    // then
+    assertThat(result.getMeasures()).singleElement().extracting(MeasureDto::getData).isEqualTo(2.0);
   }
 
   @Test

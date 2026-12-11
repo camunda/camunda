@@ -82,7 +82,7 @@ public final class AgentInventoryRows {
   /**
    * Turns the buckets into the rows of the page the report is evaluated for, and keeps the number
    * of agents in the context for {@link #setAgentCountAsInstanceCount}. The agent definitions are
-   * only read when the page has rows.
+   * only needed when the page has rows.
    *
    * @param runsOfOmittedAgents the runs of the agents the aggregation left out, its {@code
    *     sum_other_doc_count}
@@ -100,13 +100,10 @@ public final class AgentInventoryRows {
           runsOfOmittedAgents);
     }
     agentCount(context).set(buckets.size());
-    final ProcessReportDataDto reportData = context.getReportData();
     return toPage(
         buckets,
-        () ->
-            agentDefinitionReader.getAgentDefinitions(
-                AgentRunExecutionPlanInterpreter.tenantIdsByProcessDefinitionKey(reportData)),
-        reportData.getDefinitions(),
+        () -> AgentRunExecutionPlanInterpreter.definedAgents(agentDefinitionReader, context),
+        context.getReportData().getDefinitions(),
         offset(context),
         limit(context));
   }
