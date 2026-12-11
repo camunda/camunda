@@ -35,7 +35,7 @@ public final class ClusterBehaviorRecord extends UnifiedRecordValue
   }
 
   @Override
-  public EncodedClusterBehaviorValue getClusterBehavior() {
+  public ClusterBehaviorValue getClusterBehavior() {
     return clusterBehaviorProp.getValue();
   }
 

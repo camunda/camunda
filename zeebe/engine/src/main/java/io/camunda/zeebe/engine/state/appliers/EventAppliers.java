@@ -195,7 +195,7 @@ public final class EventAppliers implements EventApplier {
     registerPolicyUpdateAppliers(state);
     registerProbeAppliers(state);
     registerProcessDefinitionSuspensionAppliers(state);
-    registerClusterBehaviorAppliers();
+    registerClusterBehaviorAppliers(state);
     return this;
   }
 
@@ -265,10 +265,10 @@ public final class EventAppliers implements EventApplier {
     register(ProcessDefinitionSuspensionIntent.RESUMED, NOOP_EVENT_APPLIER);
   }
 
-  private void registerClusterBehaviorAppliers() {
-    // the engine does not write this event yet; the real applier (#68931) replaces this no-op
-    // before the first release
-    register(ClusterBehaviorIntent.COMMITTED, NOOP_EVENT_APPLIER);
+  private void registerClusterBehaviorAppliers(final MutableProcessingState state) {
+    register(
+        ClusterBehaviorIntent.COMMITTED,
+        new ClusterBehaviorCommittedApplier(state.getClusterBehaviorState()));
   }
 
   private void registerProcessDefinitionRestoreAppliers(final MutableProcessingState state) {
