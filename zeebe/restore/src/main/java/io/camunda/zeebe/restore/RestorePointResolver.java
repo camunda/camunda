@@ -7,8 +7,6 @@
  */
 package io.camunda.zeebe.restore;
 
-import static java.util.Objects.requireNonNull;
-
 import io.camunda.zeebe.backup.common.BackupMetadata;
 import io.camunda.zeebe.backup.common.BackupMetadata.CheckpointEntry;
 import io.camunda.zeebe.dynamic.config.state.PartitionRestore;
@@ -23,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
 import java.util.Queue;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.LinkedBlockingDeque;
 import java.util.function.ToLongFunction;
@@ -60,20 +59,21 @@ public class RestorePointResolver {
         from,
         to,
         exportedPositions);
-    final var restorableCheckpoints =
-        findRestorableCheckpointsForPartition(metadataByPartition, from, exportedPositions);
-    final var commonCheckpoint = findCommonCheckpoint(restorableCheckpoints, exportedPositions, to);
-    final var restorableBackups =
-        findRequiredBackups(restorableCheckpoints, commonCheckpoint, from, exportedPositions);
+    final var restorableRanges =
+        findRestorableRangesForPartitions(metadataByPartition, from, exportedPositions);
+    final var commonCheckpoint = findCommonCheckpoint(restorableRanges, exportedPositions, to);
+    final var restorableBackups = findRequiredBackups(commonCheckpoint, from, exportedPositions);
     LOG.atDebug().log(
         "Resolved restore point with globalCheckpointId={}",
         restorableBackups.globalCheckpointId());
     return restorableBackups;
   }
 
-  /** Finds all backup-type checkpoints that are required to cover the common checkpoint. */
+  /**
+   * Finds all backup-type checkpoints that are required to cover the common checkpoint, only in the
+   * range each partition restores to it from.
+   */
   private static @NonNull RestorableBackups findRequiredBackups(
-      @NonNull final List<RestorableCheckpoints> allRestorableCheckpoints,
       final CommonCheckpoint common,
       final @Nullable Instant from,
       final @Nullable Map<Integer, Long> exportedPositions) {
@@ -81,9 +81,10 @@ public class RestorePointResolver {
     LOG.atDebug().log(
         "Finding restorable backups with commonCheckpoint={}, partitionCount={}",
         commonCheckpoint,
-        allRestorableCheckpoints.size());
+        common.restorePoints().size());
     final var partitions = new HashMap<Integer, PartitionRestore>();
-    for (final var restorableCheckpoints : allRestorableCheckpoints) {
+    for (final var partitionRestorePoint : common.restorePoints()) {
+      final var restorableCheckpoints = partitionRestorePoint.range();
       final var partitionId = restorableCheckpoints.partitionId();
       final var backups = new ArrayList<CheckpointEntry>();
       for (final var checkpoint : restorableCheckpoints.checkpoints()) {
@@ -114,8 +115,7 @@ public class RestorePointResolver {
       LOG.atDebug()
           .addKeyValue("partition", partitionId)
           .log("Found required backups: requiredBackups={}", backups.size());
-      // non-null: findCommonCheckpoint only returns a checkpoint every partition has
-      final var restorePoint = requireNonNull(common.entriesByPartition().get(partitionId));
+      final var restorePoint = partitionRestorePoint.entry();
       verifyLogCanEndAtRestorePoint(partitionId, backups, restorePoint);
       partitions.put(
           partitionId,
@@ -240,12 +240,15 @@ public class RestorePointResolver {
 
   /**
    * Sanity check that the backups are actually contiguous. This should already be the case because
-   * they are all from the same range, but it doesn't hurt to double-check.
+   * they are all from the same range, but it doesn't hurt to double-check. Streaming-layout backups
+   * record explicit range contiguity independently of their standalone {@code firstLogPosition}
+   * snapshot boundary, so explicit contiguity is honored while legacy backups retain strict
+   * boundary checking.
    */
   private static void verifyBackupContiguity(
       @NonNull final CheckpointEntry checkpoint,
       @NonNull final List<CheckpointEntry> previousBackups) {
-    if (previousBackups.isEmpty()) {
+    if (previousBackups.isEmpty() || checkpoint.isExplicitlyContiguous()) {
       return;
     }
 
@@ -265,10 +268,10 @@ public class RestorePointResolver {
   }
 
   /**
-   * Finds a list of checkpoints for each partition that start from the given timestamp or exported
-   * position.
+   * Finds, for each partition, the checkpoints of every range that starts from the given timestamp
+   * or exported position.
    */
-  private static @NonNull List<RestorableCheckpoints> findRestorableCheckpointsForPartition(
+  private static @NonNull List<PartitionRanges> findRestorableRangesForPartitions(
       @NonNull final List<BackupMetadata> metadataByPartition,
       @Nullable final Instant from,
       @Nullable final Map<Integer, Long> exportedPositions) {
@@ -277,43 +280,49 @@ public class RestorePointResolver {
             entry -> {
               final var exportedPosition =
                   exportedPositions != null ? exportedPositions.get(entry.partitionId()) : null;
-              return findRestorableCheckpointsForPartition(from, exportedPosition, entry);
+              return findRestorableRangesForPartition(from, exportedPosition, entry);
             })
         .toList();
   }
 
   /**
-   * For a given partition, finds a list of checkpoints that start from the given timestamp or
-   * exported position.
+   * For a given partition, finds the checkpoints of every range that starts from the given
+   * timestamp or exported position. Ranges may overlap by position, so more than one can fit.
    */
-  private static @NonNull RestorableCheckpoints findRestorableCheckpointsForPartition(
+  private static @NonNull PartitionRanges findRestorableRangesForPartition(
       @Nullable final Instant from,
       @Nullable final Long exportedPosition,
       @NonNull final BackupMetadata metadata) {
-    final var restorableRange = findRestorableRange(from, exportedPosition, metadata);
-    final var restorableCheckpoints = findRestorableCheckpointsInRange(metadata, restorableRange);
-    return new RestorableCheckpoints(metadata.partitionId(), restorableCheckpoints);
+    final var ranges =
+        findRestorableRanges(from, exportedPosition, metadata).stream()
+            .map(
+                range ->
+                    new RestorableCheckpoints(
+                        metadata.partitionId(), findRestorableCheckpointsInRange(metadata, range)))
+            .toList();
+    return new PartitionRanges(metadata.partitionId(), ranges);
   }
 
   /**
    * Finds the common checkpoint closest to the given timestamp for all partitions. If no timestamp
-   * is provided, uses the latest common checkpoint.
+   * is provided, uses the latest common checkpoint. Considers the checkpoints of every fitting
+   * range of each partition, so a checkpoint of a later overlapping range is not missed.
    */
   private static CommonCheckpoint findCommonCheckpoint(
-      @NonNull final List<RestorableCheckpoints> allRestorableCheckpoints,
+      @NonNull final List<PartitionRanges> allRestorableRanges,
       @Nullable final Map<Integer, Long> exportedPositions,
       @Nullable final Instant to) {
     LOG.atDebug().log(
         "Finding common checkpoint closest to {} which covers exported positions {}",
         to,
         exportedPositions);
+    final var firstPartitionCheckpoints = allRestorableRanges.getFirst().checkpointsById();
     final Queue<CheckpointEntry> candidates;
     if (to == null) {
-      candidates =
-          new LinkedBlockingDeque<>(allRestorableCheckpoints.getFirst().checkpoints().reversed());
+      candidates = new LinkedBlockingDeque<>(firstPartitionCheckpoints.descendingMap().values());
     } else {
       candidates =
-          allRestorableCheckpoints.getFirst().checkpoints().stream()
+          firstPartitionCheckpoints.values().stream()
               .sorted(
                   Comparator.comparing(o -> Duration.between(to, o.checkpointTimestamp()).abs()))
               .collect(Collectors.toCollection(LinkedBlockingDeque::new));
@@ -322,35 +331,50 @@ public class RestorePointResolver {
     CheckpointEntry candidate;
     while ((candidate = candidates.poll()) != null) {
       LOG.atTrace().log("Evaluating common checkpoint candidate {}", candidate.checkpointId());
-      final var entriesByPartition = new HashMap<Integer, CheckpointEntry>();
+      final var restorePoints = new ArrayList<PartitionRestorePoint>();
       boolean missing = false;
-      for (final var restorableCheckpoints : allRestorableCheckpoints) {
+      for (final var partitionRanges : allRestorableRanges) {
         final var exportedPosition =
-            exportedPositions != null
-                ? exportedPositions.get(restorableCheckpoints.partitionId())
-                : null;
-        final var entry =
-            findEntryForCandidate(
-                restorableCheckpoints, candidate.checkpointId(), exportedPosition);
-        if (entry == null) {
+            exportedPositions != null ? exportedPositions.get(partitionRanges.partitionId()) : null;
+        final var restorePoint =
+            findRestorePointForCandidate(
+                partitionRanges, candidate.checkpointId(), exportedPosition);
+        if (restorePoint == null) {
           missing = true;
           break;
         }
-        entriesByPartition.put(restorableCheckpoints.partitionId(), entry);
+        restorePoints.add(restorePoint);
       }
       if (!missing) {
         LOG.atDebug().log("Found common checkpoint {}", candidate.checkpointId());
-        return new CommonCheckpoint(candidate.checkpointId(), entriesByPartition);
+        return new CommonCheckpoint(candidate.checkpointId(), restorePoints);
       }
     }
     throw new InvalidState(
         Reason.RESTORE_POINT_UNAVAILABLE,
         "Could not find common checkpoint across partitions. Restorable checkpoint count per partition: %s"
             .formatted(
-                allRestorableCheckpoints.stream()
+                allRestorableRanges.stream()
                     .collect(
                         Collectors.toMap(
-                            RestorableCheckpoints::partitionId, rc -> rc.checkpoints().size()))));
+                            PartitionRanges::partitionId, pr -> pr.checkpointsById().size()))));
+  }
+
+  /**
+   * Returns the first of the partition's ranges that can be restored to the candidate checkpoint,
+   * with the partition's entry for it, or null if none can.
+   */
+  private static @Nullable PartitionRestorePoint findRestorePointForCandidate(
+      final PartitionRanges partitionRanges,
+      final long candidateId,
+      @Nullable final Long exportedPosition) {
+    for (final var range : partitionRanges.ranges()) {
+      final var entry = findEntryForCandidate(range, candidateId, exportedPosition);
+      if (entry != null) {
+        return new PartitionRestorePoint(range, entry);
+      }
+    }
+    return null;
   }
 
   /**
@@ -380,21 +404,38 @@ public class RestorePointResolver {
     return null;
   }
 
-  /** Finds all checkpoints that fit within the given range. */
+  /**
+   * Finds the checkpoints the given range can be restored to: those from its start through its end
+   * by checkpoint ID, sliced from the partition's checkpoints sorted by ID, so a range never
+   * examines or holds the checkpoints of another one. A marker before the range's first backup
+   * cannot be restored from the range, as that backup's snapshot can be ahead of the marker, and a
+   * backup after a verified gap starts a new range even if its first log position precedes the
+   * previous backup's position, so that backup must not be pulled across the gap. Checkpoints whose
+   * position lies outside the range's log are left out as well.
+   */
   private static @NonNull List<CheckpointEntry> findRestorableCheckpointsInRange(
       @NonNull final BackupMetadata metadata, @NonNull final RestorableRange restorableRange) {
-    return metadata.checkpoints().stream()
+    final var start = restorableRange.start();
+    final var end = restorableRange.end();
+    final var checkpoints = metadata.checkpoints();
+    final var inRange =
+        checkpoints.subList(
+            indexOfCheckpoint(checkpoints, start.checkpointId()),
+            indexOfCheckpoint(checkpoints, end.checkpointId()) + 1);
+    return inRange.stream()
         .filter(
-            checkpointEntry -> {
-              final var checkpointPosition = checkpointEntry.checkpointPosition();
-              return (checkpointPosition >= restorableRange.start().getFirstLogPositionOrDefault())
-                  && (checkpointPosition <= restorableRange.end().checkpointPosition());
-            })
-        .collect(Collectors.toCollection(ArrayList::new));
+            checkpoint ->
+                checkpoint.checkpointPosition() >= start.getFirstLogPositionOrDefault()
+                    && checkpoint.checkpointPosition() <= end.checkpointPosition())
+        .toList();
   }
 
-  /** Finds a range that fits the given {@code from} and {@code exportedPosition} criteria. */
-  private static @NonNull RestorableRange findRestorableRange(
+  /**
+   * Finds the ranges that fit the given {@code from} and {@code exportedPosition} criteria, in the
+   * order of the partition's ranges, each restored from its first backup whose log covers the
+   * exported position. Throws if none does.
+   */
+  private static @NonNull List<RestorableRange> findRestorableRanges(
       @Nullable final Instant from,
       @Nullable final Long exportedPosition,
       @NonNull final BackupMetadata metadata) {
@@ -409,103 +450,149 @@ public class RestorePointResolver {
             from,
             effectiveExportedPosition,
             metadata.ranges().size());
-    return metadata.ranges().stream()
-        .<RestorableRange>mapMulti(
-            (range, consumer) -> {
-              final var startInfo = findCheckpointInfo(metadata.checkpoints(), range.start());
-              final var endInfo = findCheckpointInfo(metadata.checkpoints(), range.end());
-              if (startInfo == null || endInfo == null) {
-                throw new InvalidState(
-                    Reason.BACKUPS_INCONSISTENT,
-                    "Could not find checkpoint info for range %s in partition %d. Number of available checkpoints: %d"
-                        .formatted(range, metadata.partitionId(), metadata.checkpoints().size()));
-              }
-              if (from != null && startInfo.checkpointTimestamp().isAfter(from)) {
-                LOG.atInfo()
-                    .addKeyValue("partition", metadata.partitionId())
-                    .log(
-                        "Skipping range [{}, {}] because it starts at {}, after requested time {}",
-                        range.start(),
-                        range.end(),
-                        startInfo.checkpointTimestamp(),
-                        from);
-                return;
-              }
-              if (from != null && endInfo.checkpointTimestamp().isBefore(from)) {
-                LOG.atInfo()
-                    .addKeyValue("partition", metadata.partitionId())
-                    .log(
-                        "Skipping range [{}, {}] because it ends at {}, before requested time {}",
-                        range.start(),
-                        range.end(),
-                        endInfo.checkpointTimestamp(),
-                        from);
-                return;
-              }
-              if (effectiveExportedPosition != null
-                  && startInfo.getFirstLogPositionOrDefault() > effectiveExportedPosition) {
-                LOG.atInfo()
-                    .addKeyValue("partition", metadata.partitionId())
-                    .log(
-                        "Skipping range [{}, {}] because the first log position {} is after required exported position {}",
-                        range.start(),
-                        range.end(),
-                        startInfo.firstLogPosition(),
-                        effectiveExportedPosition);
-                return;
-              }
-              if (effectiveExportedPosition != null
-                  && endInfo.checkpointPosition() < effectiveExportedPosition) {
-                LOG.atInfo()
-                    .addKeyValue("partition", metadata.partitionId())
-                    .log(
-                        "Skipping range [{}, {}] because the last log position {} is before the required exported position {}",
-                        range.start(),
-                        range.end(),
-                        endInfo.checkpointPosition(),
-                        effectiveExportedPosition);
-                return;
-              }
-              LOG.atDebug()
-                  .addKeyValue("partition", metadata.partitionId())
-                  .log("Found restorable range [{}, {}]", range.start(), range.end());
-              consumer.accept(new RestorableRange(startInfo, endInfo));
-            })
-        .findAny()
-        .orElseThrow(
-            () ->
-                new InvalidState(
-                    Reason.RESTORE_POINT_UNAVAILABLE,
-                    "No usable range found for partition %d with from=%s, exportedPosition=%s. Available ranges: %s"
-                        .formatted(
-                            metadata.partitionId(),
-                            from,
-                            effectiveExportedPosition,
-                            metadata.ranges())));
+    final List<RestorableRange> ranges =
+        metadata.ranges().stream()
+            .<RestorableRange>mapMulti(
+                (range, consumer) -> {
+                  final var startInfo = findCheckpointInfo(metadata.checkpoints(), range.start());
+                  final var endInfo = findCheckpointInfo(metadata.checkpoints(), range.end());
+                  if (startInfo == null || endInfo == null) {
+                    throw new InvalidState(
+                        Reason.BACKUPS_INCONSISTENT,
+                        "Could not find checkpoint info for range %s in partition %d. Number of available checkpoints: %d"
+                            .formatted(
+                                range, metadata.partitionId(), metadata.checkpoints().size()));
+                  }
+                  final var restoreStart =
+                      effectiveExportedPosition == null
+                          ? startInfo
+                          : firstBackupCoveringExportedPosition(
+                              metadata.checkpoints(),
+                              startInfo,
+                              endInfo,
+                              effectiveExportedPosition);
+                  if (restoreStart == null) {
+                    LOG.atInfo()
+                        .addKeyValue("partition", metadata.partitionId())
+                        .log(
+                            "Skipping range [{}, {}] because the first log position of each of its backups is after required exported position {}",
+                            range.start(),
+                            range.end(),
+                            effectiveExportedPosition);
+                    return;
+                  }
+                  if (from != null && restoreStart.checkpointTimestamp().isAfter(from)) {
+                    LOG.atInfo()
+                        .addKeyValue("partition", metadata.partitionId())
+                        .log(
+                            "Skipping range [{}, {}] because it is restored from {}, after requested time {}",
+                            range.start(),
+                            range.end(),
+                            restoreStart.checkpointTimestamp(),
+                            from);
+                    return;
+                  }
+                  if (from != null && endInfo.checkpointTimestamp().isBefore(from)) {
+                    LOG.atInfo()
+                        .addKeyValue("partition", metadata.partitionId())
+                        .log(
+                            "Skipping range [{}, {}] because it ends at {}, before requested time {}",
+                            range.start(),
+                            range.end(),
+                            endInfo.checkpointTimestamp(),
+                            from);
+                    return;
+                  }
+                  if (effectiveExportedPosition != null
+                      && endInfo.checkpointPosition() < effectiveExportedPosition) {
+                    LOG.atInfo()
+                        .addKeyValue("partition", metadata.partitionId())
+                        .log(
+                            "Skipping range [{}, {}] because the last log position {} is before the required exported position {}",
+                            range.start(),
+                            range.end(),
+                            endInfo.checkpointPosition(),
+                            effectiveExportedPosition);
+                    return;
+                  }
+                  LOG.atDebug()
+                      .addKeyValue("partition", metadata.partitionId())
+                      .log("Found restorable range [{}, {}]", range.start(), range.end());
+                  consumer.accept(new RestorableRange(restoreStart, endInfo));
+                })
+            .toList();
+    if (ranges.isEmpty()) {
+      throw new InvalidState(
+          Reason.RESTORE_POINT_UNAVAILABLE,
+          "No usable range found for partition %d with from=%s, exportedPosition=%s. Available ranges: %s"
+              .formatted(
+                  metadata.partitionId(), from, effectiveExportedPosition, metadata.ranges()));
+    }
+    return ranges;
+  }
+
+  /**
+   * Returns the first backup of the range from {@code start} to {@code end}, by checkpoint ID,
+   * whose log starts at or before {@code exportedPosition}, or null if none does. A later backup of
+   * a range can start before an earlier one, for example if it reused an older snapshot, so the
+   * range is restored from that backup on, leaving out the earlier backups that cannot resume
+   * exporting.
+   */
+  private static @Nullable CheckpointEntry firstBackupCoveringExportedPosition(
+      @NonNull final List<CheckpointEntry> checkpoints,
+      @NonNull final CheckpointEntry start,
+      @NonNull final CheckpointEntry end,
+      final long exportedPosition) {
+    if (start.getFirstLogPositionOrDefault() <= exportedPosition) {
+      return start;
+    }
+    final int endIndex = indexOfCheckpoint(checkpoints, end.checkpointId());
+    for (int i = indexOfCheckpoint(checkpoints, start.checkpointId()) + 1; i <= endIndex; i++) {
+      final var checkpoint = checkpoints.get(i);
+      if (checkpoint.checkpointType().shouldCreateBackup()
+          && checkpoint.getFirstLogPositionOrDefault() <= exportedPosition) {
+        return checkpoint;
+      }
+    }
+    return null;
   }
 
   /** Binary search for a checkpoint entry in a sorted list of checkpoint entries. */
   private static @Nullable CheckpointEntry findCheckpointInfo(
+      @NonNull final List<CheckpointEntry> list, final long checkpointId) {
+    final int index = indexOfCheckpoint(list, checkpointId);
+    return index >= 0 ? list.get(index) : null;
+  }
+
+  /**
+   * Binary search for the index of a checkpoint in a list sorted by checkpoint ID, or -1 if it is
+   * not found.
+   */
+  private static int indexOfCheckpoint(
       @NonNull final List<CheckpointEntry> list, final long checkpointId) {
     int low = 0;
     int high = list.size() - 1;
 
     while (low <= high) {
       final int mid = (low + high) >>> 1;
-      final var midVal = list.get(mid);
-      final int cmp = Long.compare(midVal.checkpointId(), checkpointId);
+      final int cmp = Long.compare(list.get(mid).checkpointId(), checkpointId);
 
       if (cmp < 0) {
         low = mid + 1;
       } else if (cmp > 0) {
         high = mid - 1;
       } else {
-        return midVal; // checkpoint found
+        return mid; // checkpoint found
       }
     }
-    return null; // key not found
+    return -1; // key not found
   }
 
+  /**
+   * @param start the backup the range is restored from: its first backup, or the first one whose
+   *     log covers the required exported position
+   * @param end the range's last checkpoint
+   */
   public record RestorableRange(@NonNull CheckpointEntry start, @NonNull CheckpointEntry end) {}
 
   /**
@@ -518,20 +605,46 @@ public class RestorePointResolver {
      * from a backup's snapshot, which can be ahead of a marker taken before that backup.
      */
     boolean hasBackupUpTo(final long checkpointId) {
-      final var backups =
-          checkpoints.stream()
-              .filter(checkpoint -> checkpoint.checkpointType().shouldCreateBackup())
-              .toList();
-      return lastBackupAtOrBefore(backups, CheckpointEntry::checkpointId, checkpointId) >= 0;
+      for (final var checkpoint : checkpoints) {
+        if (checkpoint.checkpointType().shouldCreateBackup()) {
+          return checkpoint.checkpointId() <= checkpointId;
+        }
+      }
+      return false;
     }
   }
 
   /**
-   * @param checkpointId the checkpoint every partition is restored to, a backup or a marker
-   * @param entriesByPartition the checkpoint as each partition recorded it, by partition id
+   * @param ranges the checkpoints of each of the partition's ranges that fit the criteria, in the
+   *     order of the partition's ranges
    */
-  private record CommonCheckpoint(
-      long checkpointId, Map<Integer, CheckpointEntry> entriesByPartition) {}
+  private record PartitionRanges(int partitionId, List<RestorableCheckpoints> ranges) {
+
+    /** The checkpoints of all ranges by checkpoint ID; overlapping ranges share checkpoints. */
+    TreeMap<Long, CheckpointEntry> checkpointsById() {
+      final var checkpoints = new TreeMap<Long, CheckpointEntry>();
+      ranges.forEach(
+          range ->
+              range
+                  .checkpoints()
+                  .forEach(checkpoint -> checkpoints.put(checkpoint.checkpointId(), checkpoint)));
+      return checkpoints;
+    }
+  }
+
+  /**
+   * @param range the checkpoints of the range the partition is restored from, never joined with
+   *     another range across a verified gap
+   * @param entry the common checkpoint as the partition recorded it
+   */
+  private record PartitionRestorePoint(RestorableCheckpoints range, CheckpointEntry entry) {}
+
+  /**
+   * @param checkpointId the checkpoint every partition is restored to, a backup or a marker
+   * @param restorePoints the range and entry each partition is restored to it with, in partition
+   *     order
+   */
+  private record CommonCheckpoint(long checkpointId, List<PartitionRestorePoint> restorePoints) {}
 
   /**
    * @param globalCheckpointId the checkpoint every partition is restored to, a backup or a marker
