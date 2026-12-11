@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="Definitions_definitionSuspendDeployProbe" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="definitionSuspendDeployProbe" isExecutable="true">
+    <bpmn:startEvent id="start">
+      <bpmn:outgoing>toEnd</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:sequenceFlow id="toEnd" sourceRef="start" targetRef="end" />
+    <bpmn:endEvent id="end">
+      <bpmn:incoming>toEnd</bpmn:incoming>
+    </bpmn:endEvent>
+  </bpmn:process>
+</bpmn:definitions>

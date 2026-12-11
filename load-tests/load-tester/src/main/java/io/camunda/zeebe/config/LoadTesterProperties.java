@@ -28,6 +28,9 @@ public class LoadTesterProperties {
 
   @NestedConfigurationProperty private OptimizeProperties optimize = new OptimizeProperties();
 
+  @NestedConfigurationProperty
+  private DefinitionSuspenderProperties definitionSuspender = new DefinitionSuspenderProperties();
+
   public boolean isMonitorDataAvailability() {
     return monitorDataAvailability;
   }
@@ -101,5 +104,13 @@ public class LoadTesterProperties {
 
   public void setOptimize(final OptimizeProperties optimize) {
     this.optimize = optimize;
+  }
+
+  public DefinitionSuspenderProperties getDefinitionSuspender() {
+    return definitionSuspender;
+  }
+
+  public void setDefinitionSuspender(final DefinitionSuspenderProperties definitionSuspender) {
+    this.definitionSuspender = definitionSuspender;
   }
 }
