@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.zeebe.backup.processing.state.CheckpointState;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointState;
+import io.camunda.zeebe.backup.upload.DeterministicHistorySupplier;
 import io.camunda.zeebe.backup.upload.FileUploadProgress;
 import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.backup.upload.UploadedPosition;
@@ -22,6 +23,7 @@ import io.camunda.zeebe.protocol.ZbColumnFamilies;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -146,5 +148,68 @@ final class DbPositionSupplierTest {
     assertThat(supplier.getHighestExportedPosition()).isEqualTo(75L);
     assertThat(supplier.getLowestExportedPosition()).isEqualTo(75L);
     assertThat(supplier.getHighestBackupPosition()).isEqualTo(999L);
+  }
+
+  @Test
+  void shouldUseUploadProgressOfActiveHistory(@TempDir final Path progressDir) {
+    // given
+    final var cfg = continuousWithLogUpload();
+    final var activeHistory = new DeterministicHistorySupplier("cluster-a", "default");
+    final var activeHistoryId = activeHistory.current().orElseThrow().historyId().toString();
+    checkpointState.setLatestBackupInfo(1L, 120L, 1000L, CheckpointType.SCHEDULED_BACKUP, 1L);
+    final var uploadProgress = FileUploadProgress.open(progressDir);
+    uploadProgress.advance(UploadedPosition.of(activeHistoryId, 5, 345L, true));
+    final var supplier = new DbPositionSupplier(zeebeDb, cfg, uploadProgress, activeHistory);
+
+    // when / then
+    assertThat(supplier.getHighestBackupPosition()).isEqualTo(345L);
+  }
+
+  @Test
+  void shouldFallBackToLatestBackupPositionForUploadProgressOfAnotherHistory(
+      @TempDir final Path progressDir) {
+    // given - a follower still holds progress of the history before a switch
+    final var cfg = continuousWithLogUpload();
+    final var oldHistoryId =
+        DeterministicHistorySupplier.historyId("cluster-old", "default").toString();
+    checkpointState.setLatestBackupInfo(1L, 120L, 1000L, CheckpointType.SCHEDULED_BACKUP, 1L);
+    final var uploadProgress = FileUploadProgress.open(progressDir);
+    uploadProgress.advance(UploadedPosition.of(oldHistoryId, 50, 999L, true));
+    final var supplier =
+        new DbPositionSupplier(
+            zeebeDb,
+            cfg,
+            uploadProgress,
+            new DeterministicHistorySupplier("cluster-new", "default"));
+
+    // when / then
+    assertThat(supplier.getHighestBackupPosition()).isEqualTo(120L);
+  }
+
+  @Test
+  void shouldFallBackToLatestBackupPositionWhileActiveHistoryIsUnknown(
+      @TempDir final Path progressDir) {
+    // given
+    final var cfg = continuousWithLogUpload();
+    final var historyId = DeterministicHistorySupplier.historyId("cluster-a", "default").toString();
+    checkpointState.setLatestBackupInfo(1L, 120L, 1000L, CheckpointType.SCHEDULED_BACKUP, 1L);
+    final var uploadProgress = FileUploadProgress.open(progressDir);
+    uploadProgress.advance(UploadedPosition.of(historyId, 50, 999L, true));
+    final var supplier =
+        new DbPositionSupplier(
+            zeebeDb,
+            cfg,
+            uploadProgress,
+            new DeterministicHistorySupplier(Optional::empty, "default"));
+
+    // when / then
+    assertThat(supplier.getHighestBackupPosition()).isEqualTo(120L);
+  }
+
+  private static BackupCfg continuousWithLogUpload() {
+    final var cfg = new BackupCfg();
+    cfg.setContinuous(true);
+    cfg.setLogUploadInterval(Duration.ofSeconds(10));
+    return cfg;
   }
 }

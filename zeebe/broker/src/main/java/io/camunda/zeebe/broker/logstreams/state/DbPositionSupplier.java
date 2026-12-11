@@ -8,23 +8,59 @@
 package io.camunda.zeebe.broker.logstreams.state;
 
 import io.camunda.zeebe.backup.processing.state.DbCheckpointState;
+import io.camunda.zeebe.backup.upload.HistorySupplier;
 import io.camunda.zeebe.backup.upload.UploadProgress;
+import io.camunda.zeebe.backup.upload.UploadedPosition;
 import io.camunda.zeebe.broker.exporter.stream.ExportersState;
 import io.camunda.zeebe.broker.system.configuration.backup.BackupCfg;
 import io.camunda.zeebe.db.ZeebeDb;
 import java.util.Objects;
+import java.util.function.Predicate;
 
 public final class DbPositionSupplier implements StatePositionSupplier {
 
   private final boolean continuousBackup;
   private final UploadProgress uploadProgress;
+  private final Predicate<UploadedPosition> isOfActiveHistory;
   private final ExportersState exporterState;
   private final DbCheckpointState checkpointState;
 
+  /** Trusts upload progress of any history, e.g. where no history switch can happen. */
   public DbPositionSupplier(
       final ZeebeDb zeebeDb, final BackupCfg backupCfg, final UploadProgress uploadProgress) {
+    this(zeebeDb, backupCfg, uploadProgress, progress -> true);
+  }
+
+  /**
+   * Only trusts upload progress of the {@code activeHistory}. Progress of another history does not
+   * cover the active history's log, e.g. on a follower that did not yet receive the leader's
+   * progress after a history switch, so compaction falls back to the latest backup position. While
+   * the active history is unknown, no progress is trusted.
+   */
+  public DbPositionSupplier(
+      final ZeebeDb zeebeDb,
+      final BackupCfg backupCfg,
+      final UploadProgress uploadProgress,
+      final HistorySupplier activeHistory) {
+    this(
+        zeebeDb,
+        backupCfg,
+        uploadProgress,
+        progress ->
+            activeHistory
+                .current()
+                .filter(history -> history.historyId().toString().equals(progress.historyId()))
+                .isPresent());
+  }
+
+  private DbPositionSupplier(
+      final ZeebeDb zeebeDb,
+      final BackupCfg backupCfg,
+      final UploadProgress uploadProgress,
+      final Predicate<UploadedPosition> isOfActiveHistory) {
     continuousBackup = backupCfg.isContinuous();
     this.uploadProgress = Objects.requireNonNull(uploadProgress, "uploadProgress");
+    this.isOfActiveHistory = isOfActiveHistory;
     final var context = zeebeDb.createContext();
     exporterState = new ExportersState(zeebeDb, context);
     checkpointState = new DbCheckpointState(zeebeDb, context);
@@ -51,7 +87,7 @@ public final class DbPositionSupplier implements StatePositionSupplier {
       // snapshot past STATE_CLEARED) is stale until the clear reaches it.
       final long lastClearedPosition = checkpointState.getLastClearedPosition();
       if (uploadProgress.clearedAtPosition() >= lastClearedPosition) {
-        final var uploaded = uploadProgress.current();
+        final var uploaded = uploadProgress.current().filter(isOfActiveHistory);
         if (uploaded.isPresent() && uploaded.get().position().isPresent()) {
           return uploaded.get().position().getAsLong();
         }
