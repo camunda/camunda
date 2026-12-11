@@ -14,10 +14,9 @@ import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import org.junit.jupiter.api.Test;
 
 /**
- * A service client (a token from the client credentials grant) reaches the normal endpoints as it
- * did before the access store, with no grant at all. The access admin API still needs {@code
- * optimize-admin}, for a client as for a user. A client has no session, so only the bearer path
- * applies.
+ * A service client reaches the normal endpoints as it did before the access store, with no grant at
+ * all. The access admin API still needs {@code optimize-admin}, for a client as for a user. A
+ * client has no session, so only the bearer path applies.
  */
 public class CslClientAccessIT extends AbstractCslAccessIT {
 
