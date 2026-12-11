@@ -94,7 +94,7 @@ describe('<InstancesTable /> (design system)', () => {
 		const screen = await renderInstancesTable(BASE_SEARCH, 480);
 
 		await expect
-			.element(screen.getByRole('button', {name: 'Cancel instance 2251799813685249'}))
+			.element(screen.getByRole('button', {name: 'Cancel instance 2251799813685249', exact: true}))
 			.toBeInViewport({ratio: 1});
 		await expect.element(screen.getByRole('cell', {name: 'Operations', exact: true})).toBeInViewport({ratio: 1});
 		await expect.element(screen.getByRole('cell', {name: 'End date', exact: true})).not.toBeInViewport();
@@ -163,6 +163,36 @@ describe('<InstancesTable /> (design system)', () => {
 
 		await expect.element(screen.getByRole('cell', {name: 'Operation state'})).toBeVisible();
 		await expect.element(screen.getByRole('cell', {name: 'COMPLETED'})).toBeVisible();
+	});
+
+	it('should show the failure details of a failed instance when its row is expanded', async ({worker}) => {
+		worker.use(
+			mockInstances([createProcessInstance({processInstanceKey: '1'})]),
+			mockQueryBatchOperationItemsEndpoint({
+				successResponse: HttpResponse.json({
+					items: [
+						{
+							batchOperationKey: 'batch-1',
+							itemKey: '1',
+							processInstanceKey: '1',
+							processDefinitionKey: '10',
+							state: 'FAILED',
+							operationType: 'CANCEL_PROCESS_INSTANCE',
+							errorMessage: 'Instance is already completed',
+						},
+					],
+					page: {totalItems: 1},
+				}),
+			}),
+		);
+		const screen = await renderInstancesTable({...BASE_SEARCH, batchOperationKey: 'batch-1'});
+
+		await userEvent.click(screen.getByRole('button', {name: 'Show failure details'}));
+
+		await expect
+			.element(screen.getByRole('row', {name: 'Failure details Instance is already completed'}))
+			.toBeVisible();
+		await expect.element(screen.getByRole('button', {name: 'Hide failure details'})).toBeVisible();
 	});
 
 	it('should show every row with an active operation, even when one row has several items', async ({worker}) => {

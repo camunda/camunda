@@ -18,6 +18,7 @@
 		"headerPrivacyPolicyLabel": "Datenschutzrichtlinie",
 		"headerImprintLabel": "Impressum",
 		"headerVersionLabel": "Version {{version}}",
+		"headerCopyrightLabel": "© Camunda Services GmbH {{year}}. Alle Rechte vorbehalten.",
 		"headerThemeLabel": "Design",
 		"headerThemeSystem": "System",
 		"headerThemeLight": "Hell",
@@ -1238,7 +1239,9 @@
 						"emptyFilteredDescription": "Ändern Sie die Filter oder setzen Sie sie zurück, um mehr Instanzen zu sehen.",
 						"emptyNoStateHeading": "Instanzstatus auswählen",
 						"emptyDefaultHeading": "Noch keine laufenden Instanzen",
-						"emptyDefaultDescription": "Instanzen erscheinen hier, sobald ein Prozess startet. Um abgeschlossene Instanzen zu sehen, wählen Sie sie in den Filtern aus."
+						"emptyDefaultDescription": "Instanzen erscheinen hier, sobald ein Prozess startet. Um abgeschlossene Instanzen zu sehen, wählen Sie sie in den Filtern aus.",
+						"expandFailure": "Fehlerdetails anzeigen",
+						"collapseFailure": "Fehlerdetails ausblenden"
 					},
 					"toolbar": {
 						"selectAll": "Alle Instanzen auswählen",
@@ -1725,7 +1728,8 @@
 						"deleteSuccessSubtitle": "Sie können den Fortschritt auf der Seite Batch-Operationen verfolgen",
 						"deleteSuccessActionLabel": "Zu den Operationsdetails",
 						"instanceSelected": "{{count}} Instanz ausgewählt",
-						"instancesSelected": "{{count}} Instanzen ausgewählt"
+						"instancesSelected": "{{count}} Instanzen ausgewählt",
+						"instancesSelectedTruncated": "{{count}}+ Instanzen ausgewählt"
 					}
 				}
 			},
@@ -2812,7 +2816,8 @@
 						"modifyTitle": "Instanz {{processInstanceKey}} ändern",
 						"deleteTitle": "Instanz {{processInstanceKey}} löschen",
 						"suspendTitle": "Instanz {{processInstanceKey}} anhalten",
-						"resumeTitle": "Instanz {{processInstanceKey}} fortsetzen"
+						"resumeTitle": "Instanz {{processInstanceKey}} fortsetzen",
+						"migrateTitle": "Instanz {{processInstanceKey}} migrieren"
 					},
 					"clearFilters": "Filter zurücksetzen"
 				}

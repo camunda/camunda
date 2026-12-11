@@ -18,6 +18,7 @@
 		"headerPrivacyPolicyLabel": "Politique de confidentialité",
 		"headerImprintLabel": "Mentions légales",
 		"headerVersionLabel": "Version {{version}}",
+		"headerCopyrightLabel": "© Camunda Services GmbH {{year}}. Tous droits réservés.",
 		"headerThemeLabel": "Thème",
 		"headerThemeSystem": "Système",
 		"headerThemeLight": "Clair",
@@ -1241,7 +1242,9 @@
 						"emptyFilteredDescription": "Modifiez ou effacez les filtres pour voir plus d’instances.",
 						"emptyNoStateHeading": "Sélectionnez un état d’instance",
 						"emptyDefaultHeading": "Aucune instance en cours pour le moment",
-						"emptyDefaultDescription": "Les instances apparaissent ici dès qu’un processus démarre. Pour voir les instances terminées, sélectionnez-les dans les filtres."
+						"emptyDefaultDescription": "Les instances apparaissent ici dès qu’un processus démarre. Pour voir les instances terminées, sélectionnez-les dans les filtres.",
+						"expandFailure": "Afficher les détails de l'échec",
+						"collapseFailure": "Masquer les détails de l'échec"
 					},
 					"toolbar": {
 						"selectAll": "Sélectionner toutes les instances",
@@ -1728,7 +1731,8 @@
 						"deleteSuccessSubtitle": "Vous pouvez suivre son avancement dans la page Opérations par lot",
 						"deleteSuccessActionLabel": "Voir les détails de l'opération",
 						"instanceSelected": "{{count}} instance sélectionnée",
-						"instancesSelected": "{{count}} instances sélectionnées"
+						"instancesSelected": "{{count}} instances sélectionnées",
+						"instancesSelectedTruncated": "{{count}}+ instances sélectionnées"
 					}
 				}
 			},
@@ -2815,7 +2819,8 @@
 						"modifyTitle": "Modifier l'instance {{processInstanceKey}}",
 						"deleteTitle": "Supprimer l'instance {{processInstanceKey}}",
 						"suspendTitle": "Suspendre l'instance {{processInstanceKey}}",
-						"resumeTitle": "Reprendre l'instance {{processInstanceKey}}"
+						"resumeTitle": "Reprendre l'instance {{processInstanceKey}}",
+						"migrateTitle": "Migrer l'instance {{processInstanceKey}}"
 					},
 					"clearFilters": "Effacer les filtres"
 				}

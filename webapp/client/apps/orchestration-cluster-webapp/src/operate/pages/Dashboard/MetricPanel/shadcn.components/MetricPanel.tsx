@@ -19,10 +19,7 @@ type Props = {
 	count: RunningInstancesCount;
 };
 
-// Carbon's productiveHeading04/03 (28px/20px) map to DS's heading-lg/heading-md
-// (same sizes), but both Carbon tokens are font-weight 400 — unlike the DS's
-// heading-md, which defaults to font-semibold. font-normal is forced on both link
-// styles below to match Carbon's weight instead of the DS default.
+// Keep `font-normal` on both text styles to preserve regular-weight typography.
 const MetricPanel: React.FC<Props> = ({count}) => {
 	const {t} = useTranslation();
 

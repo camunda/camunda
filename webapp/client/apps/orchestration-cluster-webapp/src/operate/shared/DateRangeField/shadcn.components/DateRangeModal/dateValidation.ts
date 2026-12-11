@@ -10,7 +10,7 @@ import {isValid} from 'date-fns';
 import {parseDate} from '#/operate/shared/utils/parseDate';
 
 // `parseISO` (used by `parseDate`) only accepts the zero-padded `yyyy-MM-dd` shape, but the
-// accepted input pattern (and the preserved Carbon field) allow one-digit month/day values
+// accepted input pattern allows one-digit month/day values
 // such as `2022-2-1`. Normalize to `yyyy-MM-dd` here so both the field validator (`DateInput`)
 // and the calendar range selection (`DateRangeModal`) treat one-digit input consistently.
 const normalizeDateString = (value: string): string | undefined => {

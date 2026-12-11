@@ -18,6 +18,7 @@
 		"headerPrivacyPolicyLabel": "Política de Privacidad",
 		"headerImprintLabel": "Aviso legal",
 		"headerVersionLabel": "Versión {{version}}",
+		"headerCopyrightLabel": "© Camunda Services GmbH {{year}}. Todos los derechos reservados.",
 		"headerThemeLabel": "Tema",
 		"headerThemeSystem": "Sistema",
 		"headerThemeLight": "Claro",
@@ -1238,7 +1239,9 @@
 						"emptyFilteredDescription": "Cambie o borre los filtros para ver más instancias.",
 						"emptyNoStateHeading": "Seleccione un estado de instancia",
 						"emptyDefaultHeading": "Aún no hay instancias en ejecución",
-						"emptyDefaultDescription": "Las instancias aparecen aquí cuando se inicia un proceso. Para ver las instancias finalizadas, selecciónelas en los filtros."
+						"emptyDefaultDescription": "Las instancias aparecen aquí cuando se inicia un proceso. Para ver las instancias finalizadas, selecciónelas en los filtros.",
+						"expandFailure": "Mostrar los detalles del fallo",
+						"collapseFailure": "Ocultar los detalles del fallo"
 					},
 					"toolbar": {
 						"selectAll": "Seleccionar todas las instancias",
@@ -1725,7 +1728,8 @@
 						"deleteSuccessSubtitle": "Puede seguir su progreso en la página Operaciones por lotes",
 						"deleteSuccessActionLabel": "Ir a los detalles de la operación",
 						"instanceSelected": "{{count}} instancia seleccionada",
-						"instancesSelected": "{{count}} instancias seleccionadas"
+						"instancesSelected": "{{count}} instancias seleccionadas",
+						"instancesSelectedTruncated": "{{count}}+ instancias seleccionadas"
 					}
 				}
 			},
@@ -2812,7 +2816,8 @@
 						"modifyTitle": "Modificar instancia {{processInstanceKey}}",
 						"deleteTitle": "Eliminar instancia {{processInstanceKey}}",
 						"suspendTitle": "Suspender instancia {{processInstanceKey}}",
-						"resumeTitle": "Reanudar instancia {{processInstanceKey}}"
+						"resumeTitle": "Reanudar instancia {{processInstanceKey}}",
+						"migrateTitle": "Migrar instancia {{processInstanceKey}}"
 					},
 					"clearFilters": "Borrar filtros"
 				}

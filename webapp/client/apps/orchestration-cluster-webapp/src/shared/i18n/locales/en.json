@@ -18,6 +18,7 @@
 		"headerPrivacyPolicyLabel": "Privacy policy",
 		"headerImprintLabel": "Imprint",
 		"headerVersionLabel": "Version {{version}}",
+		"headerCopyrightLabel": "© Camunda Services GmbH {{year}}. All rights reserved.",
 		"headerThemeLabel": "Theme",
 		"headerThemeSystem": "System",
 		"headerThemeLight": "Light",
@@ -1250,7 +1251,9 @@
 						"emptyFilteredDescription": "Change the filters or clear them to see more instances.",
 						"emptyNoStateHeading": "Select an instance state",
 						"emptyDefaultHeading": "No running instances yet",
-						"emptyDefaultDescription": "Instances appear here once a process starts. To see finished instances, select them in the filters."
+						"emptyDefaultDescription": "Instances appear here once a process starts. To see finished instances, select them in the filters.",
+						"expandFailure": "Show failure details",
+						"collapseFailure": "Hide failure details"
 					},
 					"toolbar": {
 						"selectAll": "Select all instances",
@@ -1732,7 +1735,8 @@
 						"instanceSelected": "{{count}} instance selected",
 						"instancesSelected": "{{count}} instances selected",
 						"deleteSuccessSubtitle": "You can track its progress in the batch operation page",
-						"deleteSuccessActionLabel": "Go to operation details"
+						"deleteSuccessActionLabel": "Go to operation details",
+						"instancesSelectedTruncated": "{{count}}+ instances selected"
 					},
 					"definitionDeletion": {
 						"buttonLabel": "Delete DRD",
@@ -2824,7 +2828,8 @@
 						"modifyTitle": "Modify instance {{processInstanceKey}}",
 						"deleteTitle": "Delete instance {{processInstanceKey}}",
 						"suspendTitle": "Suspend instance {{processInstanceKey}}",
-						"resumeTitle": "Resume instance {{processInstanceKey}}"
+						"resumeTitle": "Resume instance {{processInstanceKey}}",
+						"migrateTitle": "Migrate instance {{processInstanceKey}}"
 					},
 					"clearFilters": "Clear filters"
 				}

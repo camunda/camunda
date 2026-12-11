@@ -115,11 +115,11 @@ const ProcessInstanceOperations: React.FC = () => {
 		resume: t('operate.processInstance.operations.resuming'),
 	};
 	const titles = {
-		retry: t('operate.shared.operations.retryTitle', {processInstanceKey}),
-		cancel: t('operate.shared.operations.cancelTitle', {processInstanceKey}),
-		delete: t('operate.shared.operations.deleteTitle', {processInstanceKey}),
-		suspend: t('operate.shared.operations.suspendTitle', {processInstanceKey}),
-		resume: t('operate.shared.operations.resumeTitle', {processInstanceKey}),
+		retry: t('operate.shared.ds.operations.retryTitle', {processInstanceKey}),
+		cancel: t('operate.shared.ds.operations.cancelTitle', {processInstanceKey}),
+		delete: t('operate.shared.ds.operations.deleteTitle', {processInstanceKey}),
+		suspend: t('operate.shared.ds.operations.suspendTitle', {processInstanceKey}),
+		resume: t('operate.shared.ds.operations.resumeTitle', {processInstanceKey}),
 	};
 
 	const execute = (action: HeaderAction, run: () => void) => {
@@ -155,7 +155,7 @@ const ProcessInstanceOperations: React.FC = () => {
 		}
 	};
 	const modifyLabel = t('operate.processInstance.modification.modify');
-	const modifyTitle = t('operate.shared.operations.modifyTitle', {processInstanceKey});
+	const modifyTitle = t('operate.shared.ds.operations.modifyTitle', {processInstanceKey});
 	const canModify = ENABLE_PROCESS_INSTANCE_MODIFICATION && state === 'ACTIVE';
 
 	const enterMigration = () => void navigate(getPreviewInstanceMigrationLocation(processInstance));
@@ -167,7 +167,7 @@ const ProcessInstanceOperations: React.FC = () => {
 		}
 	};
 	const migrateLabel = t('operate.processes.migration.migrate');
-	const migrateTitle = t('operate.shared.operations.migrateTitle', {processInstanceKey});
+	const migrateTitle = t('operate.shared.ds.operations.migrateTitle', {processInstanceKey});
 	const canMigrate = ENABLE_PROCESS_MIGRATION && state === 'ACTIVE';
 
 	if (isModificationModeEnabled) {
