@@ -72,13 +72,13 @@ ADR for that domain is written.
 - `storage/003-storage-ordinal-lifecycle-tracking.md` — (Proposed) one document
   per storage ordinal in a per-tenant Prio1 index, created by the engine's
   "active ordinal" record, with a timestamp for every transition, written only
-  by partition 1's exporter with forward-only transitions, as scripted upserts
-  from export handlers and conditional writes from the deletion job (a failed
-  deletion returns to be retried with backoff); the engine's "ordinal retention
-  elapsed" record, plus a minimum delay since the ordinal finished, makes it
-  eligible, and a background job deletes an ordinal's indices only once no
-  ordinal-controlled root entity is unfinished, sweeping template-recreated
-  indices (camunda/camunda#56060).
+  by partition 1's exporter, applying transitions in log order so that a closed
+  ordinal can be reopened, as scripted upserts from export handlers and
+  conditional writes from the deletion job (a failed deletion returns to be
+  retried with backoff); the engine's "ordinal retention elapsed" record, plus a
+  minimum delay since the ordinal finished, makes it eligible, and a background
+  job deletes an ordinal's indices only once no ordinal-controlled root entity
+  is unfinished, sweeping template-recreated indices (camunda/camunda#56060).
 - `security/002-tenant-access-provider-ownership-and-seam.md` — CSL `core` owns
   the concrete tenant-access provider and the `TenantOwnedEntity` contract; a
   uniform `TenantAccessProvider` seam across the read (search) and write
