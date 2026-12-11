@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -323,24 +324,197 @@ public class ExporterEnableTest {
   }
 
   @Test
-  public void shouldRetryExporterEnableIfCalledWithRetry() {
-    // given
+  public void shouldRetryOpenAndNotCloseDirectorWhenEnablingAnExporterWhoseTargetIsUnreachable() {
+    // given - an exporter whose target (e.g. secondary storage) is unreachable, so open fails
     rule.startExporterDirector(exporterDescriptors);
-    rule.getDirector().removeExporter(EXPORTER_ID_2).join();
-
     final var descriptor = createExporter(EXPORTER_ID_2, Collections.singletonMap("x", 1));
     final var exporter = exporters.get(EXPORTER_ID_2);
     doThrow(new RuntimeException("open failed")).doCallRealMethod().when(exporter).open(any());
 
-    // when
-    rule.getDirector()
-        .enableExporterWithRetry(EXPORTER_ID_2, new ExporterInitializationInfo(1, null), descriptor)
-        .join();
+    // when - the exporter is enabled at runtime while the target is unreachable
+    final var enabled =
+        rule.getDirector()
+            .enableExporter(EXPORTER_ID_2, new ExporterInitializationInfo(1, null), descriptor);
 
-    // then
+    // then - the open is retried instead of failing the Exporter actor, and the director stays
+    // open, so a restart is not needed to recover once the target is reachable again
     Awaitility.await("exporter open has been retried")
         .atMost(Duration.ofSeconds(10))
         .untilAsserted(() -> verify(exporter, times(2)).open(any()));
+    assertThat(rule.getDirector().getPhase().join()).isNotEqualTo(ExporterPhase.CLOSED);
+
+    // when - the target becomes reachable and a record is written
+    Awaitility.await("enable completes once the exporter opened")
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> assertThat(enabled).isDone());
+    rule.writeEvent(JobIntent.CREATED, new JobRecord());
+
+    // then - the record is exported without a restart
+    Awaitility.await()
+        .untilAsserted(
+            () ->
+                assertThat(exporter.getExportedRecords())
+                    .extracting(Record::getIntent)
+                    .containsExactly(JobIntent.CREATED));
+  }
+
+  @Test
+  public void shouldSettlePendingEnableWhenTheDirectorClosesWhileTheTargetIsUnreachable() {
+    // given - an exporter whose target is unreachable for good, so its open keeps failing
+    rule.startExporterDirector(exporterDescriptors);
+    final var descriptor = createExporter(EXPORTER_ID_2, Collections.singletonMap("x", 1));
+    final var exporter = exporters.get(EXPORTER_ID_2);
+    doThrow(new RuntimeException("open failed")).when(exporter).open(any());
+    final var enabled =
+        rule.getDirector()
+            .enableExporter(EXPORTER_ID_2, new ExporterInitializationInfo(1, null), descriptor);
+    Awaitility.await().untilAsserted(() -> verify(exporter, times(1)).open(any()));
+    assertThat(enabled).isNotDone();
+
+    // when - the director closes, e.g. for a role transition, while the open is backing off
+    rule.getDirector().stopAsync().join();
+
+    // then - the enable future is settled (closing cancels the retry timer, so it cannot settle
+    // it), so the operation does not hang forever
+    Awaitility.await()
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> assertThat(enabled).isDone());
+  }
+
+  @Test
+  public void shouldAwaitThePendingOpenOnRepeatedEnableInsteadOfCompletingEarly() {
+    // given - an exporter whose target is unreachable, so enabling it starts a pending open
+    rule.startExporterDirector(exporterDescriptors);
+    final var descriptor = createExporter(EXPORTER_ID_2, Collections.singletonMap("x", 1));
+    final var exporter = exporters.get(EXPORTER_ID_2);
+    doThrow(new RuntimeException("open failed"))
+        .doThrow(new RuntimeException("open failed"))
+        .doCallRealMethod()
+        .when(exporter)
+        .open(any());
+
+    // when - the same exporter is enabled again while the first enable has not opened it yet
+    final var first =
+        rule.getDirector()
+            .enableExporter(EXPORTER_ID_2, new ExporterInitializationInfo(1, null), descriptor);
+    final var second =
+        rule.getDirector()
+            .enableExporter(EXPORTER_ID_2, new ExporterInitializationInfo(2, null), descriptor);
+
+    // then - the repeated enable awaits the pending open: it does not open a second container,
+    // and both completes only once the exporter actually opened
+    Awaitility.await("exporter open has been retried")
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> verify(exporter, times(3)).open(any()));
+    Awaitility.await("both enables complete once the exporter opened")
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(
+            () -> {
+              assertThat(first).isDone();
+              assertThat(second).isDone();
+            });
+  }
+
+  @Test
+  public void shouldOpenTheReEnabledExporterWhenItWasDisabledWhileItsOpenWasPending() {
+    // given - an exporter whose target is unreachable for good, so its open stays pending
+    rule.startExporterDirector(exporterDescriptors);
+    final var unreachable = createExporter(EXPORTER_ID_2, Collections.singletonMap("x", 1));
+    doThrow(new RuntimeException("open failed")).when(exporters.get(EXPORTER_ID_2)).open(any());
+    final var firstEnable =
+        rule.getDirector()
+            .enableExporter(EXPORTER_ID_2, new ExporterInitializationInfo(1, null), unreachable);
+    Awaitility.await()
+        .untilAsserted(() -> verify(exporters.get(EXPORTER_ID_2), times(1)).open(any()));
+
+    // when - it is disabled and enabled again, now with a reachable target, within the back-off
+    rule.getDirector().removeExporter(EXPORTER_ID_2).join();
+    final var reachable = createExporter(EXPORTER_ID_2, Collections.singletonMap("x", 1));
+    final var reEnabledExporter = exporters.get(EXPORTER_ID_2);
+    rule.getDirector()
+        .enableExporter(EXPORTER_ID_2, new ExporterInitializationInfo(2, null), reachable)
+        .join();
+    rule.writeEvent(JobIntent.CREATED, new JobRecord());
+
+    // then - the re-enable opened a new exporter instead of awaiting the abandoned open, so the
+    // record reaches it; the abandoned enable was settled when its exporter was removed
+    Awaitility.await()
+        .untilAsserted(
+            () ->
+                assertThat(reEnabledExporter.getExportedRecords())
+                    .extracting(Record::getIntent)
+                    .containsExactly(JobIntent.CREATED));
+    assertThat(firstEnable).isDone();
+  }
+
+  @Test
+  public void shouldNotStartReadingWhenARuntimeEnableOpensBeforeTheStartUpOpens() {
+    // given - the configured exporter's target is unreachable for its first start-up opens
+    final var startUpExporter = exporters.get(EXPORTER_ID_1);
+    doThrow(new RuntimeException("open failed"))
+        .doThrow(new RuntimeException("open failed"))
+        .doThrow(new RuntimeException("open failed"))
+        .doCallRealMethod()
+        .when(startUpExporter)
+        .open(any());
+    rule.writeEvent(DeploymentIntent.CREATED, new DeploymentRecord());
+    rule.startExporterDirector(exporterDescriptors);
+
+    // when - another exporter is enabled at runtime and opens while the start-up opens still fail
+    final var descriptor = createExporter(EXPORTER_ID_2, Collections.singletonMap("x", 1));
+    final var runtimeExporter = exporters.get(EXPORTER_ID_2);
+    rule.getDirector()
+        .enableExporter(EXPORTER_ID_2, new ExporterInitializationInfo(1, null), descriptor)
+        .join();
+    rule.writeEvent(JobIntent.CREATED, new JobRecord());
+
+    // then - reading starts only once the start-up exporter opened too: each exporter gets each
+    // record once, in order, instead of a premature read reaching the unopened exporter and
+    // being repeated when start-up positions the reader
+    Awaitility.await()
+        .atMost(Duration.ofSeconds(30))
+        .untilAsserted(
+            () -> assertThat(startUpExporter.getExportedRecords()).hasSizeGreaterThanOrEqualTo(2));
+    assertThat(startUpExporter.getExportedRecords())
+        .extracting(Record::getIntent)
+        .containsExactly(DeploymentIntent.CREATED, JobIntent.CREATED);
+    assertThat(runtimeExporter.getExportedRecords())
+        .extracting(Record::getPosition)
+        .doesNotHaveDuplicates();
+  }
+
+  @Test
+  public void shouldNotDeliverARecordInExportRetryToAnExporterThatIsStillOpening() {
+    // given - an exporter that fails to export a record once, so the record is retried while
+    // another exporter is enabled whose target is unreachable for its first opens
+    rule.startExporterDirector(exporterDescriptors);
+    final var exporter1 = exporters.get(EXPORTER_ID_1);
+    doThrow(new RuntimeException("export failed")).doCallRealMethod().when(exporter1).export(any());
+
+    final var descriptor = createExporter(EXPORTER_ID_2, Collections.singletonMap("x", 1));
+    final var exporter2 = exporters.get(EXPORTER_ID_2);
+    // opens at ~0ms, 150ms, 450ms and 1650ms fail; the open at ~4050ms succeeds. The record
+    // retry runs at ~1s, ~3s and ~7s, so the first two attempts must wait for the open.
+    doThrow(new RuntimeException("open failed"))
+        .doThrow(new RuntimeException("open failed"))
+        .doThrow(new RuntimeException("open failed"))
+        .doThrow(new RuntimeException("open failed"))
+        .doCallRealMethod()
+        .when(exporter2)
+        .open(any());
+
+    // when - a record is written and another exporter is enabled while the record is retried
+    rule.writeEvent(JobIntent.CREATED, new JobRecord());
+    rule.getDirector()
+        .enableExporter(EXPORTER_ID_2, new ExporterInitializationInfo(1, null), descriptor);
+
+    // then - the retried record is delivered to the new exporter only after its open succeeded
+    Awaitility.await("record is exported to the enabled exporter after it opened")
+        .atMost(Duration.ofSeconds(30))
+        .untilAsserted(() -> assertThat(exporter2.getExportedRecords()).hasSize(1));
+    final var inOrder = inOrder(exporter2);
+    inOrder.verify(exporter2).open(any());
+    inOrder.verify(exporter2).export(any());
   }
 
   private static Context.RecordFilter acceptingOnly(final ValueType valueType) {
