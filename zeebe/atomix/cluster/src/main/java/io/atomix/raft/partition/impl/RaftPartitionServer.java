@@ -154,6 +154,18 @@ public class RaftPartitionServer implements HealthMonitorable {
         .thenApply(v -> this);
   }
 
+  /**
+   * Starts the server without a configuration, as an inactive member with the given incarnation.
+   * See {@link RaftServer#startWithoutConfiguration(long)}.
+   */
+  public CompletableFuture<RaftPartitionServer> startWithoutConfiguration(final long incarnation) {
+    LOGGER.info(
+        "Server starting partition {} without a configuration, with incarnation {}",
+        partition.id(),
+        incarnation);
+    return server.startWithoutConfiguration(incarnation).thenApply(v -> this);
+  }
+
   public CompletableFuture<RaftPartitionServer> leave() {
     return server.leave().thenApply(v -> this);
   }

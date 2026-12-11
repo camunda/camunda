@@ -1,0 +1,351 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.atomix.raft;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import io.atomix.cluster.MemberId;
+import io.atomix.raft.RaftServer.Role;
+import io.atomix.raft.cluster.RaftMember;
+import io.atomix.raft.cluster.RaftMember.Type;
+import io.atomix.raft.cluster.impl.DefaultRaftMember;
+import io.atomix.raft.partition.RaftPartitionConfig;
+import io.atomix.raft.protocol.ConfigureRequest;
+import io.atomix.raft.protocol.PollRequest;
+import io.atomix.raft.protocol.RaftResponse.Status;
+import io.atomix.raft.protocol.TestRaftProtocolFactory;
+import io.atomix.raft.protocol.VoteRequest;
+import io.atomix.raft.snapshot.TestSnapshotStore;
+import io.atomix.raft.storage.RaftStorage;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.LinkedList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
+import org.awaitility.Awaitility;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.AutoClose;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * A server that starts without a configuration could be a voter in the configuration of the
+ * cluster, with an empty log and no record of its last vote. So it takes part only after the leader
+ * has made it a passive member of its own incarnation.
+ */
+final class RaftStartWithoutConfigurationTest {
+  private static final long INCARNATION = 7;
+  private final MemberId id1 = MemberId.from("1");
+  private final MemberId id2 = MemberId.from("2");
+  private final MemberId sender = MemberId.from("3");
+
+  private final TestRaftProtocolFactory protocolFactory = new TestRaftProtocolFactory();
+  private final List<RaftServer> servers = new LinkedList<>();
+  @AutoClose private final MeterRegistry meterRegistry = new SimpleMeterRegistry();
+  @TempDir private Path tmp;
+
+  @AfterEach
+  void cleanup() {
+    servers.forEach(server -> server.shutdown().join());
+  }
+
+  @Test
+  void shouldStartInactiveWithoutAConfiguration() {
+    // when
+    final var server = startWithoutConfiguration(INCARNATION);
+
+    // then
+    assertThat(server.getRole()).isEqualTo(Role.INACTIVE);
+    assertThat(onRaftThread(server, () -> server.getContext().getCluster().getConfiguration()))
+        .isNull();
+    assertThat(server.getContext().getLocalIncarnation()).isEqualTo(INCARNATION);
+  }
+
+  @Test
+  void shouldNotVotePollOrStartAnElection() {
+    // given
+    final var server = startWithoutConfiguration(INCARNATION);
+    final var protocol = protocolFactory.newServerProtocol(sender);
+
+    // when
+    final var vote =
+        protocol
+            .vote(
+                id1,
+                VoteRequest.builder()
+                    .withTerm(5)
+                    .withCandidate(sender)
+                    .withLastLogIndex(10)
+                    .withLastLogTerm(5)
+                    .build())
+            .join();
+    final var poll =
+        protocol
+            .poll(
+                id1,
+                PollRequest.builder()
+                    .withTerm(5)
+                    .withCandidate(sender)
+                    .withLastLogIndex(10)
+                    .withLastLogTerm(5)
+                    .build())
+            .join();
+
+    // then neither is granted, and the server stays inactive and in its term
+    assertThat(vote.status()).isEqualTo(Status.ERROR);
+    assertThat(poll.status()).isEqualTo(Status.ERROR);
+    Awaitility.await("the server does not start an election")
+        .during(Duration.ofSeconds(2))
+        .atMost(Duration.ofSeconds(10))
+        .until(() -> server.getRole() == Role.INACTIVE && server.getTerm() == 0);
+  }
+
+  @Test
+  void shouldRejectAConfigurationWithItAsAVoter() {
+    // given
+    final var server = startWithoutConfiguration(INCARNATION);
+
+    // when
+    final var response =
+        configure(
+            configuration(
+                List.of(member(id1, Type.ACTIVE, INCARNATION), member(id2, Type.ACTIVE, 0))));
+
+    // then
+    assertThat(response.status()).isEqualTo(Status.ERROR);
+    assertThat(response.incarnation()).isEqualTo(INCARNATION);
+    assertStillWithoutConfiguration(server);
+  }
+
+  @Test
+  void shouldRejectAConfigurationWithADifferentIncarnation() {
+    // given
+    final var server = startWithoutConfiguration(INCARNATION);
+
+    // when
+    final var response =
+        configure(
+            configuration(
+                List.of(member(id1, Type.PASSIVE, INCARNATION + 1), member(id2, Type.ACTIVE, 0))));
+
+    // then
+    assertThat(response.status()).isEqualTo(Status.ERROR);
+    assertThat(response.incarnation()).isEqualTo(INCARNATION);
+    assertStillWithoutConfiguration(server);
+  }
+
+  @Test
+  void shouldRejectAConfigurationWithoutIt() {
+    // given
+    final var server = startWithoutConfiguration(INCARNATION);
+
+    // when
+    final var response = configure(configuration(List.of(member(id2, Type.ACTIVE, 0))));
+
+    // then
+    assertThat(response.status()).isEqualTo(Status.ERROR);
+    assertStillWithoutConfiguration(server);
+  }
+
+  @Test
+  void shouldRejectAJointConfigurationWhoseOldMembersHaveItWithADifferentIncarnation() {
+    // given
+    final var server = startWithoutConfiguration(INCARNATION);
+
+    // when it is passive of its own incarnation in the new members only
+    final var response =
+        configure(
+            ConfigureRequest.builder()
+                .withTerm(3)
+                .withLeader(id2)
+                .withIndex(4)
+                .withConfigurationTerm(3)
+                .withTime(Instant.now().toEpochMilli())
+                .withNewMembers(
+                    List.of(member(id1, Type.PASSIVE, INCARNATION), member(id2, Type.ACTIVE, 0)))
+                .withOldMembers(
+                    List.of(
+                        member(id1, Type.PASSIVE, INCARNATION - 1), member(id2, Type.ACTIVE, 0)))
+                .build());
+
+    // then
+    assertThat(response.status()).isEqualTo(Status.ERROR);
+    assertStillWithoutConfiguration(server);
+  }
+
+  @Test
+  void shouldAcceptAConfigurationWithItAsPassiveOfItsOwnIncarnationAndKeepItAfterARestart() {
+    // given
+    final var server = startWithoutConfiguration(INCARNATION);
+
+    // when the configuration is not committed: the commit index of the server is behind its index
+    final var response =
+        configure(
+            configuration(
+                List.of(member(id1, Type.PASSIVE, INCARNATION), member(id2, Type.ACTIVE, 0))));
+
+    // then the server is passive, and the configuration is stored
+    assertThat(response.status()).isEqualTo(Status.OK);
+    Awaitility.await("the server is passive")
+        .atMost(Duration.ofSeconds(10))
+        .until(() -> server.getRole() == Role.PASSIVE);
+    assertThat(onRaftThread(server, () -> server.getContext().getMetaStore().loadConfiguration()))
+        .isNotNull()
+        .satisfies(
+            stored ->
+                assertThat(stored.newMembers())
+                    .extracting(RaftMember::memberId, RaftMember::getType, RaftMember::incarnation)
+                    .containsExactlyInAnyOrder(
+                        org.assertj.core.api.Assertions.tuple(id1, Type.PASSIVE, INCARNATION),
+                        org.assertj.core.api.Assertions.tuple(id2, Type.ACTIVE, 0L)));
+
+    // and after a restart, it starts from the stored configuration, as passive of its incarnation
+    stop(server);
+    final var restarted = startWithoutConfiguration(INCARNATION + 1);
+    Awaitility.await("the restarted server is passive")
+        .atMost(Duration.ofSeconds(10))
+        .until(() -> restarted.getRole() == Role.PASSIVE);
+    assertThat(restarted.getContext().getLocalIncarnation()).isEqualTo(INCARNATION);
+  }
+
+  @Test
+  void shouldAcceptAConfigurationOnlyOnceWhenItHasOne() {
+    // given a server that took a configuration
+    final var server = startWithoutConfiguration(INCARNATION);
+    configure(
+        configuration(
+            List.of(member(id1, Type.PASSIVE, INCARNATION), member(id2, Type.ACTIVE, 0))));
+    Awaitility.await().until(() -> server.getRole() == Role.PASSIVE);
+
+    // when a later configuration promotes it, without the check of a server that has none
+    final var response =
+        configure(
+            ConfigureRequest.builder()
+                .withTerm(3)
+                .withLeader(id2)
+                .withIndex(9)
+                .withConfigurationTerm(3)
+                .withTime(Instant.now().toEpochMilli())
+                .withNewMembers(
+                    List.of(member(id1, Type.ACTIVE, INCARNATION), member(id2, Type.ACTIVE, 0)))
+                .build());
+
+    // then the check of the start does not apply any more
+    assertThat(response.status()).isEqualTo(Status.OK);
+  }
+
+  @Test
+  void shouldFailASecondStartOnTheSameDirectoryWhileTheFirstServerIsOpen() {
+    // given
+    final var first = startWithoutConfiguration(INCARNATION);
+
+    // when a second server starts on the same directory, without a configuration or by joining
+    final var withoutConfiguration = createServer(id1);
+    final var joining = createServer(id1);
+
+    // then both fail, and the first keeps running
+    assertThatThrownBy(() -> withoutConfiguration.startWithoutConfiguration(8).join())
+        .hasRootCauseInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(
+            () -> joining.join(Type.PASSIVE, List.of(id2)).orTimeout(5, TimeUnit.SECONDS).join())
+        .hasRootCauseInstanceOf(IllegalStateException.class);
+    assertThat(first.getRole()).isEqualTo(Role.INACTIVE);
+
+    // and a start succeeds once the first server is shut down
+    stop(first);
+    assertThat(createServer(id1).startWithoutConfiguration(9).join()).isNotNull();
+  }
+
+  private void assertStillWithoutConfiguration(final RaftServer server) {
+    assertThat(server.getRole()).isEqualTo(Role.INACTIVE);
+    assertThat(onRaftThread(server, () -> server.getContext().getCluster().getConfiguration()))
+        .isNull();
+    assertThat(onRaftThread(server, () -> server.getContext().getMetaStore().loadConfiguration()))
+        .isNull();
+  }
+
+  private io.atomix.raft.protocol.ConfigureResponse configure(final ConfigureRequest request) {
+    return protocolFactory
+        .newServerProtocol(sender)
+        .configure(id1, request)
+        .orTimeout(10, TimeUnit.SECONDS)
+        .join();
+  }
+
+  private ConfigureRequest configuration(final List<RaftMember> members) {
+    return ConfigureRequest.builder()
+        .withTerm(3)
+        .withLeader(id2)
+        .withIndex(4)
+        .withConfigurationTerm(3)
+        .withTime(Instant.now().toEpochMilli())
+        .withNewMembers(members)
+        .build();
+  }
+
+  private static RaftMember member(final MemberId id, final Type type, final long incarnation) {
+    return new DefaultRaftMember(id, type, Instant.now(), incarnation);
+  }
+
+  private RaftServer startWithoutConfiguration(final long incarnation) {
+    final var server = createServer(id1);
+    server.startWithoutConfiguration(incarnation).orTimeout(10, TimeUnit.SECONDS).join();
+    return server;
+  }
+
+  private RaftServer createServer(final MemberId id) {
+    final var storage =
+        RaftStorage.builder(meterRegistry)
+            .withDirectory(tmp.resolve(id.id()).toFile())
+            .withSnapshotStore(new TestSnapshotStore(new AtomicReference<>()))
+            .withMaxSegmentSize(1024 * 10)
+            .build();
+    final var partitionConfig =
+        new RaftPartitionConfig()
+            .setElectionTimeout(Duration.ofMillis(500))
+            .setHeartbeatInterval(Duration.ofMillis(100));
+    final var server =
+        RaftServer.builder(id)
+            .withMembershipService(StaticClusterMembershipService.of(id, id2, sender))
+            .withProtocol(protocolFactory.newServerProtocol(id))
+            .withStorage(storage)
+            .withPartitionConfig(partitionConfig)
+            .withMeterRegistry(meterRegistry)
+            .build();
+    servers.add(server);
+    return server;
+  }
+
+  private void stop(final RaftServer server) {
+    server.shutdown().join();
+    servers.remove(server);
+  }
+
+  private static <T> T onRaftThread(final RaftServer server, final Supplier<T> supplier) {
+    final var result = new CompletableFuture<T>();
+    server
+        .getContext()
+        .getThreadContext()
+        .execute(
+            () -> {
+              try {
+                result.complete(supplier.get());
+              } catch (final Exception e) {
+                result.completeExceptionally(e);
+              }
+            });
+    return result.orTimeout(5, TimeUnit.SECONDS).join();
+  }
+}
