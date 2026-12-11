@@ -13,6 +13,8 @@ import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
 import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
+import io.camunda.optimize.dto.optimize.query.sorting.SortOrder;
+import io.camunda.optimize.dto.optimize.rest.Page;
 import io.camunda.optimize.service.db.repository.AuthorizationRepository;
 import io.camunda.optimize.service.db.repository.GroupRepository;
 import io.camunda.optimize.service.db.repository.MappingRuleRepository;
@@ -23,6 +25,7 @@ import io.camunda.security.api.model.authz.EntityType;
 import io.camunda.security.api.model.authz.PermissionType;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -211,15 +214,26 @@ final class InMemoryAccessStore {
     }
 
     @Override
-    public List<AuthorizationDto> search(
+    public Page<AuthorizationDto> search(
         final AuthorizationOwnerType ownerType,
         final String ownerId,
-        final Collection<String> resourceIds) {
-      return authorizations.values().stream()
-          .filter(a -> ownerType == null || a.ownerType() == ownerType)
-          .filter(a -> ownerId == null || ownerId.equals(a.ownerId()))
-          .filter(a -> resourceIds.isEmpty() || resourceIds.contains(a.resourceId()))
-          .toList();
+        final Collection<String> resourceIds,
+        final int offset,
+        final int limit) {
+      final List<AuthorizationDto> matches =
+          authorizations.values().stream()
+              .filter(a -> ownerType == null || a.ownerType() == ownerType)
+              .filter(a -> ownerId == null || ownerId.equals(a.ownerId()))
+              .filter(a -> resourceIds.isEmpty() || resourceIds.contains(a.resourceId()))
+              .sorted(Comparator.comparing(AuthorizationDto::id))
+              .toList();
+      return new Page<>(
+          offset,
+          limit,
+          (long) matches.size(),
+          "id",
+          SortOrder.ASC,
+          matches.stream().skip(offset).limit(limit).toList());
     }
 
     @Override

@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.optimize.AbstractBrokerlessZeebeCCSMIT;
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
+import io.camunda.optimize.dto.optimize.rest.Page;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.PermissionType;
@@ -47,8 +48,27 @@ public class AuthorizationRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
 
     // then
     assertThat(authorizationRepository.get(authorization.id())).contains(authorization);
-    assertThat(authorizationRepository.search(null, null, List.of()))
+    assertThat(authorizationRepository.search(null, null, List.of(), 0, 100).getResults())
         .containsExactly(authorization);
+  }
+
+  @Test
+  void shouldReturnOnePageOrderedByIdWithTheTotalOfAllMatches() {
+    // given
+    final String prefix = uniqueId();
+    final AuthorizationDto first = componentAccess(prefix + "-1", "optimize");
+    final AuthorizationDto second = componentAccess(prefix + "-2", "optimize");
+    final AuthorizationDto third = componentAccess(prefix + "-3", "optimize");
+    authorizationRepository.upsert(third);
+    authorizationRepository.upsert(first);
+    authorizationRepository.upsert(second);
+
+    // when
+    final Page<AuthorizationDto> page = authorizationRepository.search(null, null, List.of(), 1, 1);
+
+    // then
+    assertThat(page.getResults()).containsExactly(second);
+    assertThat(page.getTotal()).isEqualTo(3);
   }
 
   @Test
@@ -62,7 +82,8 @@ public class AuthorizationRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     authorizationRepository.upsert(changed);
 
     // then
-    assertThat(authorizationRepository.search(null, null, List.of())).containsExactly(changed);
+    assertThat(authorizationRepository.search(null, null, List.of(), 0, 100).getResults())
+        .containsExactly(changed);
   }
 
   @Test
@@ -95,7 +116,8 @@ public class AuthorizationRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
 
     // then
     assertThat(authorizationRepository.get(deleted.id())).isEmpty();
-    assertThat(authorizationRepository.search(null, null, List.of())).containsExactly(kept);
+    assertThat(authorizationRepository.search(null, null, List.of(), 0, 100).getResults())
+        .containsExactly(kept);
   }
 
   @Test

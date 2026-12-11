@@ -14,6 +14,7 @@ import static io.camunda.optimize.service.db.os.client.dsl.QueryDSL.matchAll;
 import static io.camunda.optimize.service.db.os.client.dsl.QueryDSL.or;
 import static io.camunda.optimize.service.db.os.client.dsl.QueryDSL.stringTerms;
 import static io.camunda.optimize.service.db.os.client.dsl.QueryDSL.term;
+import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.ID;
 import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.OWNER_ID;
 import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.OWNER_TYPE;
 import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.PERMISSION_TYPES;
@@ -21,6 +22,7 @@ import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.RES
 import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.RESOURCE_TYPE;
 
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
+import io.camunda.optimize.dto.optimize.rest.Page;
 import io.camunda.optimize.service.db.os.OptimizeOpenSearchClient;
 import io.camunda.optimize.service.db.os.writer.OpenSearchWriterUtil;
 import io.camunda.optimize.service.db.repository.AuthorizationRepository;
@@ -32,16 +34,20 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.opensearch.client.opensearch._types.OpType;
 import org.opensearch.client.opensearch._types.Refresh;
+import org.opensearch.client.opensearch._types.SortOrder;
 import org.opensearch.client.opensearch._types.query_dsl.Query;
 import org.opensearch.client.opensearch.core.DeleteRequest;
 import org.opensearch.client.opensearch.core.GetRequest;
 import org.opensearch.client.opensearch.core.GetResponse;
 import org.opensearch.client.opensearch.core.IndexRequest;
 import org.opensearch.client.opensearch.core.SearchRequest;
+import org.opensearch.client.opensearch.core.SearchResponse;
+import org.opensearch.client.opensearch.core.search.Hit;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
 
@@ -69,10 +75,12 @@ public class AuthorizationRepositoryOS implements AuthorizationRepository {
   }
 
   @Override
-  public List<AuthorizationDto> search(
+  public Page<AuthorizationDto> search(
       final AuthorizationOwnerType ownerType,
       final String ownerId,
-      final Collection<String> resourceIds) {
+      final Collection<String> resourceIds,
+      final int offset,
+      final int limit) {
     final List<Query> filters = new ArrayList<>();
     if (ownerType != null) {
       filters.add(term(OWNER_TYPE, ownerType.name()));
@@ -83,7 +91,28 @@ public class AuthorizationRepositoryOS implements AuthorizationRepository {
     if (!resourceIds.isEmpty()) {
       filters.add(stringTerms(RESOURCE_ID, resourceIds));
     }
-    return search(and(filters));
+    final SearchResponse<Map> response =
+        osClient.search(
+            request(and(filters))
+                .sort(o -> o.field(f -> f.field(ID).order(SortOrder.Asc)))
+                .from(offset)
+                .size(limit),
+            Map.class,
+            "Could not read authorizations");
+    final List<AuthorizationDto> items =
+        response.hits().hits().stream()
+            .map(Hit::source)
+            .filter(Objects::nonNull)
+            .map(AuthorizationRepositoryOS::toAuthorization)
+            .toList();
+    final var total = response.hits().total();
+    return new Page<>(
+        offset,
+        limit,
+        total == null ? items.size() : total.value(),
+        ID,
+        io.camunda.optimize.dto.optimize.query.sorting.SortOrder.ASC,
+        items);
   }
 
   @Override
@@ -124,7 +153,7 @@ public class AuthorizationRepositoryOS implements AuthorizationRepository {
     if (ownerQueries.isEmpty()) {
       return List.of();
     }
-    return search(and(term(RESOURCE_TYPE, resourceType.name()), filter, or(ownerQueries)));
+    return searchAll(and(term(RESOURCE_TYPE, resourceType.name()), filter, or(ownerQueries)));
   }
 
   @Override
@@ -135,24 +164,25 @@ public class AuthorizationRepositoryOS implements AuthorizationRepository {
     if (resourceIds.isEmpty()) {
       return List.of();
     }
-    return search(
+    return searchAll(
         and(
             term(RESOURCE_TYPE, resourceType.name()),
             stringTerms(RESOURCE_ID, resourceIds),
             term(PERMISSION_TYPES, permissionType.name())));
   }
 
-  private List<AuthorizationDto> search(final Query query) {
-    return osClient
-        .scrollValues(
-            new SearchRequest.Builder()
-                .index(AUTHORIZATION_INDEX_NAME)
-                .query(query)
-                .size(LIST_FETCH_LIMIT),
-            Map.class)
-        .stream()
-        .map(document -> AuthorizationDto.fromDocument((Map<String, Object>) document))
+  private List<AuthorizationDto> searchAll(final Query query) {
+    return osClient.scrollValues(request(query).size(LIST_FETCH_LIMIT), Map.class).stream()
+        .map(AuthorizationRepositoryOS::toAuthorization)
         .toList();
+  }
+
+  private static SearchRequest.Builder request(final Query query) {
+    return new SearchRequest.Builder().index(AUTHORIZATION_INDEX_NAME).query(query);
+  }
+
+  private static AuthorizationDto toAuthorization(final Object document) {
+    return AuthorizationDto.fromDocument((Map<String, Object>) document);
   }
 
   @Override

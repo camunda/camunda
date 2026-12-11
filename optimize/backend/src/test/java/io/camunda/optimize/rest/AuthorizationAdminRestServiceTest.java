@@ -17,6 +17,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
+import io.camunda.optimize.dto.optimize.access.AuthorizationSearchRequest;
+import io.camunda.optimize.dto.optimize.query.sorting.SortOrder;
+import io.camunda.optimize.dto.optimize.rest.Page;
+import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
 import io.camunda.optimize.rest.providers.JsonExceptionMapper;
 import io.camunda.optimize.service.security.access.AuthorizationAdminService;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
@@ -85,8 +89,11 @@ class AuthorizationAdminRestServiceTest {
             AuthorizationResourceType.COMPONENT,
             "optimize",
             Set.of(PermissionType.ACCESS));
-    when(service.search(AuthorizationOwnerType.ROLE, "admin", List.of("optimize")))
-        .thenReturn(List.of(grant));
+    when(service.search(
+            new AuthorizationSearchRequest(
+                AuthorizationOwnerType.ROLE, "admin", List.of("optimize")),
+            new PaginationRequestDto()))
+        .thenReturn(new Page<>(0, 20, 1L, "id", SortOrder.ASC, List.of(grant)));
 
     // when / then
     mvc.perform(
@@ -96,7 +103,22 @@ class AuthorizationAdminRestServiceTest {
                     "{\"ownerType\":\"ROLE\",\"ownerId\":\"admin\","
                         + "\"resourceIds\":[\"optimize\"]}"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.items[0].id").value("7f1c"));
+        .andExpect(jsonPath("$.results[0].id").value("7f1c"))
+        .andExpect(jsonPath("$.total").value(1));
+  }
+
+  @Test
+  void shouldSearchThePageGivenInTheQuery() throws Exception {
+    // given
+    when(service.search(null, new PaginationRequestDto(10, 20)))
+        .thenReturn(new Page<>(20, 10, 25L, "id", SortOrder.ASC, List.of()));
+
+    // when / then
+    mvc.perform(post("/api/admin/authorizations/search").param("offset", "20").param("limit", "10"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.offset").value(20))
+        .andExpect(jsonPath("$.limit").value(10))
+        .andExpect(jsonPath("$.total").value(25));
   }
 
   @Test

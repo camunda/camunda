@@ -12,7 +12,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
+import io.camunda.optimize.dto.optimize.access.AuthorizationSearchRequest;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
+import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
 import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.rest.exceptions.NotFoundException;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
@@ -45,6 +47,24 @@ class AuthorizationAdminServiceTest {
           new AccessStoreValidation(properties, roles, groups, mappingRules));
 
   @Test
+  void shouldReturnTheRequestedPageAndTheTotalOfAllMatches() {
+    // given
+    roles.upsert(new RoleDto("admin", "Admin", null));
+    service.grant(AuthorizationOwnerType.USER, "admin", "optimize");
+    service.grant(AuthorizationOwnerType.USER, "admin", "optimize-admin");
+    service.grant(AuthorizationOwnerType.ROLE, "admin", "optimize");
+
+    // when
+    final var page =
+        service.search(
+            new AuthorizationSearchRequest(null, "admin", null), new PaginationRequestDto(1, 1));
+
+    // then
+    assertThat(page.getResults()).hasSize(1);
+    assertThat(page.getTotal()).isEqualTo(3);
+  }
+
+  @Test
   void shouldSearchAuthorizationsByEveryGivenFilter() {
     // given an owner id shared by a user and a role
     roles.upsert(new RoleDto("admin", "Admin", null));
@@ -53,10 +73,9 @@ class AuthorizationAdminServiceTest {
     service.grant(AuthorizationOwnerType.ROLE, "admin", "optimize");
 
     // when
-    final var userGrants = service.search(AuthorizationOwnerType.USER, "admin", List.of());
-    final var optimizeGrants =
-        service.search(AuthorizationOwnerType.USER, "admin", List.of("optimize"));
-    final var adminOwnedGrants = service.search(null, "admin", List.of());
+    final var userGrants = searchAll(AuthorizationOwnerType.USER, "admin", List.of());
+    final var optimizeGrants = searchAll(AuthorizationOwnerType.USER, "admin", List.of("optimize"));
+    final var adminOwnedGrants = searchAll(null, "admin", List.of());
 
     // then
     assertThat(userGrants).extracting("resourceId").containsOnly("optimize", "optimize-admin");
@@ -133,7 +152,7 @@ class AuthorizationAdminServiceTest {
     service.grant(AuthorizationOwnerType.MAPPING_RULE, "mr", "optimize-admin");
 
     // then
-    assertThat(service.search(null, null, List.of()))
+    assertThat(searchAll(null, null, List.of()))
         .extracting("ownerType", "ownerId", "resourceId")
         .containsExactlyInAnyOrder(
             tuple(AuthorizationOwnerType.ROLE, "ops", "optimize"),
@@ -153,7 +172,7 @@ class AuthorizationAdminServiceTest {
     service.revoke(aliceAdmin.id());
 
     // then
-    assertThat(service.search(null, null, List.of()))
+    assertThat(searchAll(null, null, List.of()))
         .extracting("ownerId", "resourceId")
         .containsExactlyInAnyOrder(
             tuple("alice", "optimize"), tuple("bob", "optimize"), tuple("bob", "optimize-admin"));
@@ -267,7 +286,7 @@ class AuthorizationAdminServiceTest {
   private void revoke(
       final AuthorizationOwnerType ownerType, final String ownerId, final String component) {
     final var grant =
-        service.search(null, null, List.of()).stream()
+        searchAll(null, null, List.of()).stream()
             .filter(
                 a ->
                     a.ownerType() == ownerType
@@ -282,5 +301,16 @@ class AuthorizationAdminServiceTest {
   private void grantRootAdmin() {
     service.grant(AuthorizationOwnerType.USER, "root", "optimize");
     service.grant(AuthorizationOwnerType.USER, "root", "optimize-admin");
+  }
+
+  private List<AuthorizationDto> searchAll(
+      final AuthorizationOwnerType ownerType,
+      final String ownerId,
+      final List<String> resourceIds) {
+    return service
+        .search(
+            new AuthorizationSearchRequest(ownerType, ownerId, resourceIds),
+            new PaginationRequestDto(100, 0))
+        .getResults();
   }
 }

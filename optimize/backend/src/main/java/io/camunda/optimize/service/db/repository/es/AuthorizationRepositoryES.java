@@ -12,6 +12,7 @@ import static io.camunda.optimize.service.db.DatabaseConstants.LIST_FETCH_LIMIT;
 import static io.camunda.optimize.service.db.es.client.dsl.QueryDSL.and;
 import static io.camunda.optimize.service.db.es.client.dsl.QueryDSL.stringTerms;
 import static io.camunda.optimize.service.db.es.client.dsl.QueryDSL.term;
+import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.ID;
 import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.OWNER_ID;
 import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.OWNER_TYPE;
 import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.PERMISSION_TYPES;
@@ -22,12 +23,16 @@ import co.elastic.clients.elasticsearch._types.ElasticsearchException;
 import co.elastic.clients.elasticsearch._types.FieldValue;
 import co.elastic.clients.elasticsearch._types.OpType;
 import co.elastic.clients.elasticsearch._types.Refresh;
+import co.elastic.clients.elasticsearch._types.SortOrder;
 import co.elastic.clients.elasticsearch._types.Time;
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import co.elastic.clients.elasticsearch.core.GetResponse;
+import co.elastic.clients.elasticsearch.core.SearchRequest;
 import co.elastic.clients.elasticsearch.core.SearchResponse;
+import co.elastic.clients.elasticsearch.core.search.Hit;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
+import io.camunda.optimize.dto.optimize.rest.Page;
 import io.camunda.optimize.service.db.es.OptimizeElasticsearchClient;
 import io.camunda.optimize.service.db.es.builders.OptimizeDeleteRequestBuilderES;
 import io.camunda.optimize.service.db.es.builders.OptimizeGetRequestBuilderES;
@@ -46,8 +51,10 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -90,10 +97,12 @@ public class AuthorizationRepositoryES implements AuthorizationRepository {
   }
 
   @Override
-  public List<AuthorizationDto> search(
+  public Page<AuthorizationDto> search(
       final AuthorizationOwnerType ownerType,
       final String ownerId,
-      final Collection<String> resourceIds) {
+      final Collection<String> resourceIds,
+      final int offset,
+      final int limit) {
     final List<Query> filters = new ArrayList<>();
     if (ownerType != null) {
       filters.add(term(OWNER_TYPE, ownerType.name()));
@@ -104,7 +113,27 @@ public class AuthorizationRepositoryES implements AuthorizationRepository {
     if (!resourceIds.isEmpty()) {
       filters.add(stringTerms(RESOURCE_ID, resourceIds));
     }
-    return search(and(filters.toArray(Query[]::new)));
+    final SearchResponse<Map> response =
+        search(
+            and(filters.toArray(Query[]::new)),
+            s ->
+                s.sort(o -> o.field(f -> f.field(ID).order(SortOrder.Asc)))
+                    .from(offset)
+                    .size(limit));
+    final List<AuthorizationDto> items =
+        response.hits().hits().stream()
+            .map(Hit::source)
+            .filter(Objects::nonNull)
+            .map(AuthorizationRepositoryES::toAuthorization)
+            .toList();
+    final var total = response.hits().total();
+    return new Page<>(
+        offset,
+        limit,
+        total == null ? items.size() : total.value(),
+        ID,
+        io.camunda.optimize.dto.optimize.query.sorting.SortOrder.ASC,
+        items);
   }
 
   @Override
@@ -142,7 +171,7 @@ public class AuthorizationRepositoryES implements AuthorizationRepository {
     if (ownerQueries.isEmpty()) {
       return List.of();
     }
-    return search(
+    return searchAll(
         Query.of(
             q ->
                 q.bool(
@@ -162,7 +191,7 @@ public class AuthorizationRepositoryES implements AuthorizationRepository {
     if (resourceIds.isEmpty()) {
       return List.of();
     }
-    return search(
+    return searchAll(
         and(
             term(RESOURCE_TYPE, resourceType.name()),
             stringTerms(RESOURCE_ID, resourceIds),
@@ -179,28 +208,33 @@ public class AuthorizationRepositoryES implements AuthorizationRepository {
                         .filter(f -> f.terms(t -> t.field(OWNER_ID).terms(v -> v.value(ids))))));
   }
 
-  private List<AuthorizationDto> search(final Query query) {
+  private List<AuthorizationDto> searchAll(final Query query) {
     final int scrollTimeout =
         configurationService.getElasticSearchConfiguration().getScrollTimeoutInSeconds();
-    final SearchResponse<Map> response;
-    try {
-      response =
-          esClient.search(
-              OptimizeSearchRequestBuilderES.of(
-                  s ->
-                      s.optimizeIndex(esClient, AUTHORIZATION_INDEX_NAME)
-                          .query(query)
-                          .size(LIST_FETCH_LIMIT)
-                          .scroll(Time.of(t -> t.time(scrollTimeout + "s")))),
-              Map.class);
-    } catch (final IOException e) {
-      throw new OptimizeRuntimeException("Could not read authorizations", e);
-    }
+    final SearchResponse<Map> response =
+        search(
+            query, s -> s.size(LIST_FETCH_LIMIT).scroll(Time.of(t -> t.time(scrollTimeout + "s"))));
     return ElasticsearchReaderUtil.retrieveAllScrollResults(
             response, Map.class, objectMapper, esClient, scrollTimeout)
         .stream()
-        .map(document -> AuthorizationDto.fromDocument((Map<String, Object>) document))
+        .map(AuthorizationRepositoryES::toAuthorization)
         .toList();
+  }
+
+  private SearchResponse<Map> search(
+      final Query query, final UnaryOperator<SearchRequest.Builder> paging) {
+    try {
+      return esClient.search(
+          OptimizeSearchRequestBuilderES.of(
+              s -> paging.apply(s.optimizeIndex(esClient, AUTHORIZATION_INDEX_NAME).query(query))),
+          Map.class);
+    } catch (final IOException e) {
+      throw new OptimizeRuntimeException("Could not read authorizations", e);
+    }
+  }
+
+  private static AuthorizationDto toAuthorization(final Object document) {
+    return AuthorizationDto.fromDocument((Map<String, Object>) document);
   }
 
   @Override

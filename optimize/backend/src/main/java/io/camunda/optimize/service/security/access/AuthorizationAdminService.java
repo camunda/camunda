@@ -7,17 +7,21 @@
  */
 package io.camunda.optimize.service.security.access;
 
+import static io.camunda.optimize.dto.optimize.ReportConstants.PAGINATION_DEFAULT_LIMIT;
+import static io.camunda.optimize.dto.optimize.ReportConstants.PAGINATION_DEFAULT_OFFSET;
 import static io.camunda.optimize.service.security.access.CslAccessStoreInitializer.OPTIMIZE_ADMIN_COMPONENT;
 import static io.camunda.optimize.service.security.access.CslAccessStoreInitializer.OPTIMIZE_COMPONENT;
 
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
+import io.camunda.optimize.dto.optimize.access.AuthorizationSearchRequest;
+import io.camunda.optimize.dto.optimize.rest.Page;
+import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
 import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.service.db.repository.AuthorizationRepository;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.PermissionType;
-import java.util.Collection;
-import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
@@ -55,12 +59,21 @@ public class AuthorizationAdminService {
     this.validation = validation;
   }
 
-  /** The authorizations matching every given filter; see {@link AuthorizationRepository#search}. */
-  public List<AuthorizationDto> search(
-      final AuthorizationOwnerType ownerType,
-      final String ownerId,
-      final Collection<String> resourceIds) {
-    return authorizationRepository.search(ownerType, ownerId, resourceIds);
+  /**
+   * One page of the authorizations matching every filter of the request, which may be null for no
+   * filter; see {@link AuthorizationRepository#search}. The page defaults to the first entries, as
+   * for the reports.
+   */
+  public Page<AuthorizationDto> search(
+      final AuthorizationSearchRequest request, final PaginationRequestDto pagination) {
+    final AuthorizationSearchRequest filters =
+        Optional.ofNullable(request).orElse(new AuthorizationSearchRequest(null, null, null));
+    return authorizationRepository.search(
+        filters.ownerType(),
+        filters.ownerId(),
+        filters.resourceIds(),
+        Optional.ofNullable(pagination.getOffset()).orElse(PAGINATION_DEFAULT_OFFSET),
+        Optional.ofNullable(pagination.getLimit()).orElse(PAGINATION_DEFAULT_LIMIT));
   }
 
   /**
