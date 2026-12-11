@@ -56,11 +56,12 @@ IT classes: same filter on the `it` task.
 ./gradlew :<project>:test --tests <Class>              # unit test
 ./gradlew :<project>:it --tests <Class>                # integration test (excludes @Tag("container"))
 ./gradlew :<project>:dockerIt                          # @Tag("container") tests (builds image first)
-./gradlew buildDistball                                # dist tar incl. frontend build
-./gradlew buildDistballZip                             # dist zip incl. frontend build
+./gradlew buildDistball                                # backend-only dist tar (frontend skipped by default)
+./gradlew buildDistballZip                             # backend-only dist zip
 ./gradlew -Pdist.tar.gzip=true buildDistball           # dist tar.gz instead of an uncompressed tar
-./gradlew -Pskip.fe.build=true buildDistball           # backend-only dist, skips frontend
-./gradlew buildDockerImage                             # image; -Pdocker.image=name:tag
+./gradlew -Pskip.fe.build=false buildDistball          # dist tar incl. frontend build
+./gradlew buildDockerImage                             # backend-only image; -Pdocker.image=name:tag
+./gradlew -Pskip.fe.build=false buildDockerImage       # image incl. frontend build
 ./gradlew -p gradle/build-logic test                   # build-logic tests (not run by CI)
 ```
 
@@ -84,8 +85,9 @@ IT classes: same filter on the `it` task.
 
 ## Gotchas
 
-- Frontend builds run only as part of `dist` assembly, not compile or tests. An archive built
-  with `-Pskip.fe.build=true` is not frontend-complete: do not ship it.
+- Frontend builds are skipped by default; pass `-Pskip.fe.build=false` to build them (wired to
+  each webjar's `jar` task). An archive or image built without `-Pskip.fe.build=false` is not
+  frontend-complete: do not ship it.
 - Parity checks against Maven need the Maven ZIP built from the same revision.
 - The build logs only failed tests, not passed ones. If the `test` task ran (not `UP-TO-DATE` or
   `FROM-CACHE`), `BUILD SUCCESSFUL` with no test output means the tests passed. To confirm a

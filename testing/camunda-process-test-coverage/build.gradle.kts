@@ -1,6 +1,6 @@
+import buildlogic.frontendBuildSkipped
 import buildlogic.skipWhen
 import com.github.gradle.node.npm.task.NpmTask
-import io.camunda.gradle.flags.asEnabledFlag
 
 plugins {
   id("buildlogic.server-conventions")
@@ -16,11 +16,7 @@ java { disableAutoTargetJvm() }
 
 tasks.withType<JavaCompile>().configureEach { options.release.set(8) }
 
-val skipFrontendBuild =
-  providers
-    .gradleProperty("skip.fe.build")
-    .orElse(providers.gradleProperty("quickly"))
-    .asEnabledFlag()
+val skipFrontendBuild = frontendBuildSkipped()
 
 val npmTest =
   tasks.register<NpmTask>("npmTest") {

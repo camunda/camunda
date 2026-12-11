@@ -15,16 +15,16 @@ Run all commands below from the repository root.
 
 ```bash
 # Compile production and test classes in the active Gradle projects
-./gradlew -Pskip.fe.build=true testClasses
+./gradlew testClasses
 
 # Compile test sources for one project
-./gradlew -Pskip.fe.build=true :camunda-search-client:compileTestJava
+./gradlew :camunda-search-client:compileTestJava
 
 # Run unit tests (the Surefire equivalent)
-./gradlew -Pskip.fe.build=true :camunda-search-client:test
+./gradlew :camunda-search-client:test
 
 # Run integration tests (the Failsafe equivalent)
-./gradlew -Pskip.fe.build=true :camunda-search-client:it
+./gradlew :camunda-search-client:it
 ```
 
 Gradle's `test` task excludes the standard integration-test class patterns (`IT*`, `*IT`, and
@@ -32,16 +32,16 @@ Gradle's `test` task excludes the standard integration-test class patterns (`IT*
 on `it`. Target a test with Gradle's native filter on either task:
 
 ```bash
-./gradlew -Pskip.fe.build=true :camunda-search-client:test \
+./gradlew :camunda-search-client:test \
   --tests 'io.camunda.search.client.SomeTest'
-./gradlew -Pskip.fe.build=true :camunda-search-client:it \
+./gradlew :camunda-search-client:it \
   --tests 'io.camunda.search.client.SomeIT'
 ```
 
-`-Pquickly` is a fast development option. It omits Optimize projects from the Gradle project graph,
-disables test execution and Spotless tasks, and also skips frontend builds. The `testClasses` task
-still compiles test code without running tests. Prefer `-Pskip.fe.build=true` when only frontend
-work should be skipped and the active project graph should remain unchanged.
+`-Pquickly` is a fast development option. It omits Optimize projects from the Gradle project graph
+and disables test execution and Spotless tasks. The `testClasses` task still compiles test code
+without running tests. Frontend builds are already skipped by default without changing the active
+project graph.
 
 ## Java checks
 
@@ -51,10 +51,10 @@ sources), SpotBugs, and compiles main and test classes (Error Prone and NullAway
 
 ```bash
 # Whole monorepo
-./gradlew -Pskip.fe.build=true javaChecks
+./gradlew javaChecks
 
 # One module
-./gradlew -Pskip.fe.build=true :zeebe-journal:javaChecks
+./gradlew :zeebe-journal:javaChecks
 ```
 
 The checks reuse the Maven configuration: `build-tools/src/main/resources/check/.checkstyle.xml`
@@ -78,20 +78,21 @@ that changed. `-Pquickly` skips them, like Maven's `-Dquickly`.
 ## Packaging and frontend assets
 
 ```bash
-# Builds frontend assets as dependencies of the distribution assembly
+# Backend-only archives: frontend assets are not built unless asked for
 ./gradlew buildDistball      # alias for :camunda-zeebe:distTar
 ./gradlew buildDistballZip   # alias for :camunda-zeebe:distZip
 ./gradlew -Pdist.tar.gzip=true buildDistball   # tar.gz instead of an uncompressed tar
 
-# Backend-only archive: does not build fresh frontend assets
-./gradlew -Pskip.fe.build=true :camunda-zeebe:distZip
+# Archive with fresh frontend assets
+./gradlew -Pskip.fe.build=false :camunda-zeebe:distZip
 
 # Container image from the distribution tar (default tag camunda/camunda:current-test).
-# distTar is uncompressed. Add -Pskip.fe.build=true for a backend-only image, and
-# -Pdocker.base=public when you do not have access to the Minimus base image registry.
+# distTar is uncompressed. Carries no frontend assets unless -Pskip.fe.build=false is passed.
+# Add -Pdocker.base=public when you do not have access to the Minimus base image registry.
 # Uses docker or podman, whichever is on PATH (docker wins); force one with -Pcontainer.cli=podman.
 # Fails with a hint if neither CLI is installed.
 ./gradlew buildDockerImage -Pdocker.image=camunda/camunda:my-tag
+./gradlew buildDockerImage -Pskip.fe.build=false -Pdocker.image=camunda/camunda:my-tag
 ```
 
 Always qualify the task with its project: an unqualified `./gradlew distTar` also runs
@@ -110,7 +111,7 @@ modules that apply `buildlogic.docker-image-test-conventions` (`schema-manager`,
 
 ```bash
 # Container tests for a module (builds the image first)
-./gradlew :camunda-schema-manager:dockerIt -Pskip.fe.build=true -Pdocker.base=public
+./gradlew :camunda-schema-manager:dockerIt -Pdocker.base=public
 
 # Container tests against a prebuilt image
 ./gradlew :camunda-schema-manager:dockerIt -Pdocker.skipBuild=true -Pdocker.image=camunda/camunda:current-test
@@ -120,16 +121,18 @@ modules that apply `buildlogic.docker-image-test-conventions` (`schema-manager`,
 ./gradlew :zeebe-qa-integration-tests:dockerIt -Psmoke-test
 ```
 
-Frontend builds are triggered by distribution assembly, not by compilation, tests, or a standalone
-webjar `jar` task. An archive built with `-Pskip.fe.build=true` is **not frontend-complete** and must
-not be treated as a user-ready distribution.
+Frontend builds are skipped by default because most local builds and container tests only exercise
+the backend. Pass `-Pskip.fe.build=false` to build them (including when invoking a frontend task
+such as `npmBuild`, `npmTest`, or `yarnBuild` directly); when enabled, each webjar's `jar` task
+builds its frontend assets automatically. An archive or image built without `-Pskip.fe.build=false`
+is **not frontend-complete** and must not be treated as a user-ready distribution.
 
 For backend parity, the dependency manifest and archive can be built with:
 
 ```bash
-./gradlew --console=plain --parallel -Pskip.fe.build=true \
+./gradlew --console=plain --parallel \
   testClasses :camunda-zeebe:distZip
-./gradlew --no-configuration-cache --console=plain -Pskip.fe.build=true \
+./gradlew --no-configuration-cache --console=plain \
   :camunda-zeebe:writeDistDependencyReport
 python3 .github/scripts/gradle/compare-dist.py \
   dist/build/distributions/camunda-zeebe-*.zip \
@@ -152,8 +155,9 @@ apply the documented policy for transitive patch-version differences.
 
 ## Useful properties
 
-- `-Pskip.fe.build=true` disables frontend npm tasks while keeping the active project graph.
-- `-Pquickly` omits Optimize projects, disables tests and Spotless, and skips frontend builds.
+- `-Pskip.fe.build` (default `true`) disables frontend npm/yarn tasks while keeping the active
+  project graph. Pass `-Pskip.fe.build=false` to build them.
+- `-Pquickly` omits Optimize projects and disables tests and Spotless.
 - `-PuseMavenLocal` adds Maven Local to dependency resolution when explicitly needed.
 - `-Ptest.max.forks=N` sets the number of Gradle test JVM forks; default is `1`. Keep the default
   until the shared test-port slot handling supports multiple forks.
