@@ -7,8 +7,10 @@
  */
 package io.camunda.zeebe.broker.systempartition;
 
+import io.atomix.cluster.MemberId;
 import io.atomix.primitive.partition.PartitionManagementService;
 import io.atomix.raft.RaftServer.Role;
+import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.partition.RaftPartition;
 import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.broker.Loggers;
@@ -38,7 +40,10 @@ import io.camunda.zeebe.util.micrometer.PartitionKeyNames;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.Collections;
+import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -63,6 +68,7 @@ public final class SystemPartition extends Actor implements HealthMonitorable, F
   private static final Logger LOG = Loggers.SYSTEM_LOGGER;
 
   private final RaftPartition raftPartition;
+  private final Map<MemberId, Type> memberTypes;
   private final FileBasedSnapshotStore snapshotStore;
   private final MeterRegistry meterRegistry;
   private final BrokerHealthCheckService brokerHealthCheckService;
@@ -73,11 +79,13 @@ public final class SystemPartition extends Actor implements HealthMonitorable, F
 
   private SystemPartition(
       final RaftPartition raftPartition,
+      final Map<MemberId, Type> memberTypes,
       final FileBasedSnapshotStore snapshotStore,
       final MeterRegistry meterRegistry,
       final BrokerHealthCheckService brokerHealthCheckService) {
     super("SystemPartition", PARTITION_ID);
     this.raftPartition = raftPartition;
+    this.memberTypes = memberTypes;
     this.snapshotStore = snapshotStore;
     this.meterRegistry = meterRegistry;
     this.brokerHealthCheckService = brokerHealthCheckService;
@@ -97,8 +105,13 @@ public final class SystemPartition extends Actor implements HealthMonitorable, F
       final BrokerCfg brokerCfg,
       final MeterRegistry brokerMeterRegistry,
       final BrokerHealthCheckService brokerHealthCheckService) {
-    final var metadata = SystemPartitionMembers.metadata(brokerCfg);
+    final var memberTypes = SystemPartitionMembers.memberTypes(brokerCfg);
+    final var metadata = SystemPartitionMembers.metadata(memberTypes);
     final var localMember = brokerCfg.getCluster().getMemberId();
+    LOG.info(
+        "Bootstrapping the system partition with members {} ({} voters)",
+        new TreeMap<>(memberTypes),
+        Collections.frequency(memberTypes.values(), Type.ACTIVE));
     if (!metadata.members().contains(localMember)) {
       throw new IllegalArgumentException(
           ("Expected broker %s to be a member of the system partition, but its members are %s;"
@@ -140,7 +153,7 @@ public final class SystemPartition extends Actor implements HealthMonitorable, F
               meterRegistry);
 
       return new SystemPartition(
-          raftPartition, snapshotStore, meterRegistry, brokerHealthCheckService);
+          raftPartition, memberTypes, snapshotStore, meterRegistry, brokerHealthCheckService);
     } catch (final RuntimeException e) {
       MicrometerUtil.close(meterRegistry);
       throw e;
@@ -174,7 +187,7 @@ public final class SystemPartition extends Actor implements HealthMonitorable, F
 
           final CompletableFuture<RaftPartition> joined;
           try {
-            joined = raftPartition.bootstrap(managementService, snapshotStore);
+            joined = raftPartition.bootstrap(managementService, snapshotStore, memberTypes);
           } catch (final RuntimeException e) {
             failStart(started, e, concurrencyControl);
             return;
@@ -295,7 +308,8 @@ public final class SystemPartition extends Actor implements HealthMonitorable, F
   }
 
   private void onNewRaftRole(final Role role, final long term) {
-    if (role == Role.LEADER || role == Role.FOLLOWER) {
+    // a passive member never becomes a follower: its replica is installed once it is passive
+    if (role == Role.LEADER || role == Role.FOLLOWER || role == Role.PASSIVE) {
       brokerHealthCheckService.onSystemPartitionInstalled(PARTITION_ID);
     }
   }
