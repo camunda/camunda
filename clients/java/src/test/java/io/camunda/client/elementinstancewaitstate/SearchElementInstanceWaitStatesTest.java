@@ -45,6 +45,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.EnumSource.Mode;
 
 public class SearchElementInstanceWaitStatesTest extends ClientRestTest {
 
@@ -249,6 +252,45 @@ public class SearchElementInstanceWaitStatesTest extends ClientRestTest {
     final JobWaitStateDetails details = (JobWaitStateDetails) mapped.getDetails();
     assertThat(details.getJobKind()).isEqualTo(JobKind.EXECUTION_LISTENER);
     assertThat(details.getListenerEventType()).isEqualTo(ListenerEventType.START);
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = JobKindEnum.class,
+      names = {"UNKNOWN_DEFAULT_OPEN_API"},
+      mode = Mode.EXCLUDE)
+  void shouldMapAllJobKindsInJobDetails(final JobKindEnum jobKind) {
+    // given
+    final io.camunda.client.protocol.rest.JobWaitStateDetails jobDetails =
+        new io.camunda.client.protocol.rest.JobWaitStateDetails();
+    jobDetails.setWaitStateType("JOB");
+    jobDetails.setJobKey("777");
+    jobDetails.setJobType("kind-type");
+    jobDetails.setJobKind(jobKind);
+    jobDetails.setRetries(3);
+
+    final io.camunda.client.protocol.rest.ElementInstanceWaitStateResult item =
+        new io.camunda.client.protocol.rest.ElementInstanceWaitStateResult();
+    item.setProcessInstanceKey("200");
+    item.setRootProcessInstanceKey("100");
+    item.setElementInstanceKey("300");
+    item.setElementId("kind-el");
+    item.setTenantId("<default>");
+    item.setBpmnProcessId("kind-process");
+    item.setDetails(jobDetails);
+
+    final ElementInstanceWaitStateQueryResult response = buildEmptyResponse();
+    response.addItemsItem(item);
+    gatewayService.onSearchElementInstanceWaitStatesRequest(response);
+
+    // when
+    final SearchResponse<io.camunda.client.api.search.response.ElementInstanceWaitStateResult>
+        result = client.newElementInstanceWaitStateSearchRequest().send().join();
+
+    // then
+    assertThat(result.items()).hasSize(1);
+    final JobWaitStateDetails details = (JobWaitStateDetails) result.items().get(0).getDetails();
+    assertThat(details.getJobKind().name()).isEqualTo(jobKind.name());
   }
 
   @Test
