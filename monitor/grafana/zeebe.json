@@ -41675,10 +41675,10 @@
                       "kind": "DataQuery",
                       "spec": {
                         "exemplar": false,
-                        "expr": "sum(max by (physicalTenant, partition) (zeebe_backup_log_upload_outage{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"}))",
+                        "expr": "max by (physicalTenant, partition) (zeebe_backup_metadata_sync_behind{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"}) + (2 * max by (physicalTenant, partition) (zeebe_backup_log_upload_outage{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"}) or 0 * max by (physicalTenant, partition) (zeebe_backup_metadata_sync_behind{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"}))",
                         "instant": false,
                         "interval": "",
-                        "legendFormat": "Status"
+                        "legendFormat": "{{physicalTenant}} P{{partition}}"
                       },
                       "version": "v0"
                     },
@@ -41690,12 +41690,12 @@
               "transformations": []
             }
           },
-          "description": "Whether continuous backup log uploads can reach cloud storage. 'Outage' means at least one partition cannot upload or hit a log gap; inspect the Streaming Pipeline tab for affected partitions.",
+          "description": "Per-partition backup cloud health over time: Healthy (green), Metadata Behind (orange, remote metadata.json stale), or Upload Outage (red, store unreachable or upload gap). Works on both streaming and legacy clusters.",
           "id": 817,
           "links": [],
-          "title": "Cloud Upload Status",
+          "title": "Cloud Backup Upload State",
           "vizConfig": {
-            "group": "stat",
+            "group": "state-timeline",
             "kind": "VizConfig",
             "spec": {
               "fieldConfig": {
@@ -41703,64 +41703,71 @@
                   "color": {
                     "mode": "thresholds"
                   },
-                  "thresholds": {
-                    "mode": "absolute",
-                    "steps": [
-                      {
-                        "color": "green"
-                      },
-                      {
-                        "color": "red",
-                        "value": 1
-                      }
-                    ]
+                  "custom": {
+                    "axisPlacement": "auto",
+                    "fillOpacity": 75,
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineWidth": 1,
+                    "spanNulls": false
                   },
-                  "unit": "none",
-                  "noValue": "Legacy mode",
                   "mappings": [
                     {
                       "type": "value",
                       "options": {
                         "0": {
-                          "text": "Connected",
                           "color": "green",
-                          "index": 0
-                        }
-                      }
-                    },
-                    {
-                      "type": "range",
-                      "options": {
-                        "from": 1,
-                        "to": 1000000,
-                        "result": {
-                          "text": "Outage",
+                          "index": 0,
+                          "text": "Healthy"
+                        },
+                        "1": {
+                          "color": "orange",
+                          "index": 1,
+                          "text": "Metadata Behind"
+                        },
+                        "2": {
                           "color": "red",
-                          "index": 1
+                          "index": 2,
+                          "text": "Upload Outage"
+                        },
+                        "3": {
+                          "color": "red",
+                          "index": 3,
+                          "text": "Upload Outage"
                         }
                       }
                     }
-                  ]
+                  ],
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "green"
+                      }
+                    ]
+                  }
                 },
                 "overrides": []
               },
               "options": {
-                "colorMode": "value",
-                "graphMode": "none",
-                "justifyMode": "center",
-                "orientation": "auto",
-                "percentChangeColorMode": "standard",
-                "reduceOptions": {
-                  "calcs": [
-                    "lastNotNull"
-                  ],
-                  "fields": "",
-                  "values": false
+                "alignValue": "left",
+                "legend": {
+                  "displayMode": "list",
+                  "placement": "bottom",
+                  "showLegend": true
                 },
-                "showPercentChange": false,
-                "text": {},
-                "textMode": "value",
-                "wideLayout": true
+                "mergeValues": true,
+                "rowHeight": 0.9,
+                "showValue": "auto",
+                "tooltip": {
+                  "hideZeros": false,
+                  "mode": "single",
+                  "sort": "none"
+                }
               }
             },
             "version": "12.1.0"
@@ -41768,320 +41775,6 @@
         }
       },
       "panel-818": {
-        "kind": "Panel",
-        "spec": {
-          "data": {
-            "kind": "QueryGroup",
-            "spec": {
-              "queries": [
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "hidden": false,
-                    "query": {
-                      "datasource": {
-                        "name": "${DS_PROMETHEUS}"
-                      },
-                      "group": "prometheus",
-                      "kind": "DataQuery",
-                      "spec": {
-                        "exemplar": false,
-                        "expr": "max(zeebe_backup_log_upload_lag_seconds{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"})",
-                        "instant": false,
-                        "interval": "",
-                        "legendFormat": "Max lag"
-                      },
-                      "version": "v0"
-                    },
-                    "refId": "A"
-                  }
-                }
-              ],
-              "queryOptions": {},
-              "transformations": []
-            }
-          },
-          "description": "Age of the oldest committed journal data not yet uploaded to cloud storage across all partitions. Should stay near your configured log-upload-interval; check the Streaming Pipeline tab if rising.",
-          "id": 818,
-          "links": [],
-          "title": "Worst-Case Upload Lag (RPO)",
-          "vizConfig": {
-            "group": "stat",
-            "kind": "VizConfig",
-            "spec": {
-              "fieldConfig": {
-                "defaults": {
-                  "color": {
-                    "mode": "thresholds"
-                  },
-                  "thresholds": {
-                    "mode": "absolute",
-                    "steps": [
-                      {
-                        "color": "green"
-                      },
-                      {
-                        "color": "yellow",
-                        "value": 30
-                      },
-                      {
-                        "color": "red",
-                        "value": 120
-                      }
-                    ]
-                  },
-                  "unit": "s",
-                  "noValue": "Per backup schedule"
-                },
-                "overrides": []
-              },
-              "options": {
-                "colorMode": "value",
-                "graphMode": "area",
-                "justifyMode": "center",
-                "orientation": "auto",
-                "percentChangeColorMode": "standard",
-                "reduceOptions": {
-                  "calcs": [
-                    "lastNotNull"
-                  ],
-                  "fields": "",
-                  "values": false
-                },
-                "showPercentChange": false,
-                "text": {},
-                "textMode": "value",
-                "wideLayout": true
-              }
-            },
-            "version": "12.1.0"
-          }
-        }
-      },
-      "panel-819": {
-        "kind": "Panel",
-        "spec": {
-          "data": {
-            "kind": "QueryGroup",
-            "spec": {
-              "queries": [
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "hidden": false,
-                    "query": {
-                      "datasource": {
-                        "name": "${DS_PROMETHEUS}"
-                      },
-                      "group": "prometheus",
-                      "kind": "DataQuery",
-                      "spec": {
-                        "exemplar": false,
-                        "expr": "sum(max by (physicalTenant, partition) (zeebe_backup_log_upload_held_bytes{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"}))",
-                        "instant": false,
-                        "interval": "",
-                        "legendFormat": "Held"
-                      },
-                      "version": "v0"
-                    },
-                    "refId": "A"
-                  }
-                }
-              ],
-              "queryOptions": {},
-              "transformations": []
-            }
-          },
-          "description": "Total local journal disk space pinned waiting for cloud backup upload. Should stay near 0 in steady state; sustained growth blocks log compaction and risks filling broker PVCs.",
-          "id": 819,
-          "links": [],
-          "title": "Disk Held for Upload",
-          "vizConfig": {
-            "group": "stat",
-            "kind": "VizConfig",
-            "spec": {
-              "fieldConfig": {
-                "defaults": {
-                  "color": {
-                    "mode": "thresholds"
-                  },
-                  "thresholds": {
-                    "mode": "absolute",
-                    "steps": [
-                      {
-                        "color": "green"
-                      },
-                      {
-                        "color": "yellow",
-                        "value": 268435456
-                      },
-                      {
-                        "color": "red",
-                        "value": 1073741824
-                      }
-                    ]
-                  },
-                  "unit": "bytes",
-                  "noValue": "N/A (legacy)"
-                },
-                "overrides": []
-              },
-              "options": {
-                "colorMode": "value",
-                "graphMode": "area",
-                "justifyMode": "center",
-                "orientation": "auto",
-                "percentChangeColorMode": "standard",
-                "reduceOptions": {
-                  "calcs": [
-                    "lastNotNull"
-                  ],
-                  "fields": "",
-                  "values": false
-                },
-                "showPercentChange": false,
-                "text": {},
-                "textMode": "value",
-                "wideLayout": true
-              }
-            },
-            "version": "12.1.0"
-          }
-        }
-      },
-      "panel-820": {
-        "kind": "Panel",
-        "spec": {
-          "data": {
-            "kind": "QueryGroup",
-            "spec": {
-              "queries": [
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "hidden": false,
-                    "query": {
-                      "datasource": {
-                        "name": "${DS_PROMETHEUS}"
-                      },
-                      "group": "prometheus",
-                      "kind": "DataQuery",
-                      "spec": {
-                        "exemplar": false,
-                        "expr": "sum(increase(zeebe_backup_operations_total{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\", operation=\"take\", result=\"failed\"}[$__range])) or (0 * sum(zeebe_backup_operations_total{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\", operation=\"take\", result=\"completed\"}))",
-                        "instant": false,
-                        "interval": "",
-                        "legendFormat": "Failed backups"
-                      },
-                      "version": "v0"
-                    },
-                    "refId": "A"
-                  }
-                },
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "hidden": false,
-                    "query": {
-                      "datasource": {
-                        "name": "${DS_PROMETHEUS}"
-                      },
-                      "group": "prometheus",
-                      "kind": "DataQuery",
-                      "spec": {
-                        "exemplar": false,
-                        "expr": "sum(increase(zeebe_backup_log_upload_errors_total{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"}[$__range])) + sum(increase(zeebe_backup_snapshot_upload_errors_total{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"}[$__range]))",
-                        "instant": false,
-                        "interval": "",
-                        "legendFormat": "Upload errors"
-                      },
-                      "version": "v0"
-                    },
-                    "refId": "B"
-                  }
-                },
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "hidden": false,
-                    "query": {
-                      "datasource": {
-                        "name": "${DS_PROMETHEUS}"
-                      },
-                      "group": "prometheus",
-                      "kind": "DataQuery",
-                      "spec": {
-                        "exemplar": false,
-                        "expr": "sum(increase(zeebe_backup_metadata_sync_total{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\", result=\"failed\"}[$__range])) or (0 * sum(zeebe_backup_metadata_sync_total{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\", result=\"completed\"}))",
-                        "instant": false,
-                        "interval": "",
-                        "legendFormat": "Metadata sync errors"
-                      },
-                      "version": "v0"
-                    },
-                    "refId": "C"
-                  }
-                }
-              ],
-              "queryOptions": {},
-              "transformations": []
-            }
-          },
-          "description": "Failed backup takes, streaming log/snapshot upload errors, and metadata sync failures over the selected time range. Check the Streaming Pipeline tab for exact timestamps and partitions.",
-          "id": 820,
-          "links": [],
-          "title": "Backup \u0026 Upload Errors",
-          "vizConfig": {
-            "group": "stat",
-            "kind": "VizConfig",
-            "spec": {
-              "fieldConfig": {
-                "defaults": {
-                  "color": {
-                    "mode": "thresholds"
-                  },
-                  "thresholds": {
-                    "mode": "absolute",
-                    "steps": [
-                      {
-                        "color": "green"
-                      },
-                      {
-                        "color": "red",
-                        "value": 1
-                      }
-                    ]
-                  },
-                  "unit": "short",
-                  "decimals": 0,
-                  "noValue": "0"
-                },
-                "overrides": []
-              },
-              "options": {
-                "colorMode": "value",
-                "graphMode": "none",
-                "justifyMode": "auto",
-                "orientation": "vertical",
-                "percentChangeColorMode": "standard",
-                "reduceOptions": {
-                  "calcs": [
-                    "lastNotNull"
-                  ],
-                  "fields": "",
-                  "values": false
-                },
-                "showPercentChange": false,
-                "text": {},
-                "textMode": "value_and_name",
-                "wideLayout": true
-              }
-            },
-            "version": "12.1.0"
-          }
-        }
-      },
-      "panel-821": {
         "kind": "Panel",
         "spec": {
           "data": {
@@ -42109,64 +41802,7 @@
                     },
                     "refId": "A"
                   }
-                }
-              ],
-              "queryOptions": {},
-              "transformations": []
-            }
-          },
-          "description": "Timestamp of the most recent scheduled backup checkpoint.",
-          "id": 821,
-          "links": [],
-          "title": "Last Backup Completed",
-          "vizConfig": {
-            "group": "stat",
-            "kind": "VizConfig",
-            "spec": {
-              "fieldConfig": {
-                "defaults": {
-                  "color": {
-                    "mode": "fixed"
-                  },
-                  "thresholds": {
-                    "mode": "absolute",
-                    "steps": []
-                  },
-                  "unit": "dateTimeAsIsoNoDateIfToday",
-                  "noValue": "Not scheduled"
                 },
-                "overrides": []
-              },
-              "options": {
-                "colorMode": "value",
-                "graphMode": "none",
-                "justifyMode": "center",
-                "orientation": "auto",
-                "percentChangeColorMode": "standard",
-                "reduceOptions": {
-                  "calcs": [
-                    "lastNotNull"
-                  ],
-                  "fields": "",
-                  "values": false
-                },
-                "showPercentChange": false,
-                "text": {},
-                "textMode": "value",
-                "wideLayout": true
-              }
-            },
-            "version": "12.1.0"
-          }
-        }
-      },
-      "panel-822": {
-        "kind": "Panel",
-        "spec": {
-          "data": {
-            "kind": "QueryGroup",
-            "spec": {
-              "queries": [
                 {
                   "kind": "PanelQuery",
                   "spec": {
@@ -42186,7 +41822,51 @@
                       },
                       "version": "v0"
                     },
-                    "refId": "A"
+                    "refId": "B"
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "hidden": false,
+                    "query": {
+                      "datasource": {
+                        "name": "${DS_PROMETHEUS}"
+                      },
+                      "group": "prometheus",
+                      "kind": "DataQuery",
+                      "spec": {
+                        "exemplar": false,
+                        "expr": "max(camunda_checkpoint_scheduler_last_checkpoint_time_millis{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", type=\"MARKER\"})",
+                        "instant": false,
+                        "interval": "",
+                        "legendFormat": "Last marker"
+                      },
+                      "version": "v0"
+                    },
+                    "refId": "C"
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "hidden": false,
+                    "query": {
+                      "datasource": {
+                        "name": "${DS_PROMETHEUS}"
+                      },
+                      "group": "prometheus",
+                      "kind": "DataQuery",
+                      "spec": {
+                        "exemplar": false,
+                        "expr": "max(camunda_checkpoint_scheduler_next_checkpoint_time_millis{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", type=\"MARKER\"})",
+                        "instant": false,
+                        "interval": "",
+                        "legendFormat": "Next marker"
+                      },
+                      "version": "v0"
+                    },
+                    "refId": "D"
                   }
                 }
               ],
@@ -42194,10 +41874,10 @@
               "transformations": []
             }
           },
-          "description": "Timestamp when the next scheduled backup is due.",
-          "id": 822,
+          "description": "Most recent and next scheduled backup and marker checkpoint timestamps.",
+          "id": 818,
           "links": [],
-          "title": "Next Scheduled Backup",
+          "title": "Backup Schedule",
           "vizConfig": {
             "group": "stat",
             "kind": "VizConfig",
@@ -42219,8 +41899,8 @@
               "options": {
                 "colorMode": "value",
                 "graphMode": "none",
-                "justifyMode": "center",
-                "orientation": "auto",
+                "justifyMode": "auto",
+                "orientation": "vertical",
                 "percentChangeColorMode": "standard",
                 "reduceOptions": {
                   "calcs": [
@@ -42231,7 +41911,7 @@
                 },
                 "showPercentChange": false,
                 "text": {},
-                "textMode": "value",
+                "textMode": "value_and_name",
                 "wideLayout": true
               }
             },
@@ -42239,186 +41919,7 @@
           }
         }
       },
-      "panel-823": {
-        "kind": "Panel",
-        "spec": {
-          "data": {
-            "kind": "QueryGroup",
-            "spec": {
-              "queries": [
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "hidden": false,
-                    "query": {
-                      "datasource": {
-                        "name": "${DS_PROMETHEUS}"
-                      },
-                      "group": "prometheus",
-                      "kind": "DataQuery",
-                      "spec": {
-                        "exemplar": false,
-                        "expr": "max(zeebe_backup_snapshot_uploaded_age_seconds{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"})",
-                        "instant": false,
-                        "interval": "",
-                        "legendFormat": "Age"
-                      },
-                      "version": "v0"
-                    },
-                    "refId": "A"
-                  }
-                }
-              ],
-              "queryOptions": {},
-              "transformations": []
-            }
-          },
-          "description": "Time since the newest recovery snapshot was archived to cloud storage (worst partition). Climbs continuously if background snapshot uploading stalls or fails.",
-          "id": 823,
-          "links": [],
-          "title": "Oldest Archived Snapshot",
-          "vizConfig": {
-            "group": "stat",
-            "kind": "VizConfig",
-            "spec": {
-              "fieldConfig": {
-                "defaults": {
-                  "color": {
-                    "mode": "thresholds"
-                  },
-                  "thresholds": {
-                    "mode": "absolute",
-                    "steps": [
-                      {
-                        "color": "green"
-                      },
-                      {
-                        "color": "yellow",
-                        "value": 1800
-                      },
-                      {
-                        "color": "red",
-                        "value": 3600
-                      }
-                    ]
-                  },
-                  "unit": "s",
-                  "noValue": "With backup (legacy)"
-                },
-                "overrides": []
-              },
-              "options": {
-                "colorMode": "value",
-                "graphMode": "area",
-                "justifyMode": "center",
-                "orientation": "auto",
-                "percentChangeColorMode": "standard",
-                "reduceOptions": {
-                  "calcs": [
-                    "lastNotNull"
-                  ],
-                  "fields": "",
-                  "values": false
-                },
-                "showPercentChange": false,
-                "text": {},
-                "textMode": "value",
-                "wideLayout": true
-              }
-            },
-            "version": "12.1.0"
-          }
-        }
-      },
-      "panel-824": {
-        "kind": "Panel",
-        "spec": {
-          "data": {
-            "kind": "QueryGroup",
-            "spec": {
-              "queries": [
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "hidden": false,
-                    "query": {
-                      "datasource": {
-                        "name": "${DS_PROMETHEUS}"
-                      },
-                      "group": "prometheus",
-                      "kind": "DataQuery",
-                      "spec": {
-                        "exemplar": false,
-                        "expr": "sum(max by (physicalTenant, partition) (zeebe_backup_operations_in_progress{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\", operation=\"take\"}))",
-                        "instant": false,
-                        "interval": "",
-                        "legendFormat": "In progress"
-                      },
-                      "version": "v0"
-                    },
-                    "refId": "A"
-                  }
-                }
-              ],
-              "queryOptions": {},
-              "transformations": []
-            }
-          },
-          "description": "Number of partition backup take operations currently running across the cluster.",
-          "id": 824,
-          "links": [],
-          "title": "Backups In Progress",
-          "vizConfig": {
-            "group": "stat",
-            "kind": "VizConfig",
-            "spec": {
-              "fieldConfig": {
-                "defaults": {
-                  "color": {
-                    "mode": "thresholds"
-                  },
-                  "thresholds": {
-                    "mode": "absolute",
-                    "steps": [
-                      {
-                        "color": "green"
-                      },
-                      {
-                        "color": "blue",
-                        "value": 1
-                      }
-                    ]
-                  },
-                  "unit": "short",
-                  "decimals": 0,
-                  "noValue": "0"
-                },
-                "overrides": []
-              },
-              "options": {
-                "colorMode": "value",
-                "graphMode": "none",
-                "justifyMode": "center",
-                "orientation": "auto",
-                "percentChangeColorMode": "standard",
-                "reduceOptions": {
-                  "calcs": [
-                    "lastNotNull"
-                  ],
-                  "fields": "",
-                  "values": false
-                },
-                "showPercentChange": false,
-                "text": {},
-                "textMode": "value",
-                "wideLayout": true
-              }
-            },
-            "version": "12.1.0"
-          }
-        }
-      },
-      "panel-825": {
+      "panel-819": {
         "kind": "Panel",
         "spec": {
           "data": {
@@ -42468,38 +41969,16 @@
                     },
                     "refId": "B"
                   }
-                },
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "hidden": false,
-                    "query": {
-                      "datasource": {
-                        "name": "${DS_PROMETHEUS}"
-                      },
-                      "group": "prometheus",
-                      "kind": "DataQuery",
-                      "spec": {
-                        "exemplar": false,
-                        "expr": "sum(max by (physicalTenant, partition) (zeebe_backup_operations_in_progress{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\", operation=\"take\"}))",
-                        "instant": false,
-                        "interval": "",
-                        "legendFormat": "In progress"
-                      },
-                      "version": "v0"
-                    },
-                    "refId": "C"
-                  }
                 }
               ],
               "queryOptions": {},
               "transformations": []
             }
           },
-          "description": "Cluster-wide backup completions, failures, and concurrent in-progress takes. Any red bar means one or more partitions failed to complete a backup.",
-          "id": 825,
+          "description": "Partition backup take completions (green) vs. failures (red) per interval across the cluster.",
+          "id": 819,
           "links": [],
-          "title": "Backup Activity \u0026 Failures",
+          "title": "Backup Completions \u0026 Failures",
           "vizConfig": {
             "group": "timeseries",
             "kind": "VizConfig",
@@ -42517,8 +41996,8 @@
                     "axisPlacement": "auto",
                     "barAlignment": 0,
                     "barWidthFactor": 0.6,
-                    "drawStyle": "line",
-                    "fillOpacity": 10,
+                    "drawStyle": "bars",
+                    "fillOpacity": 75,
                     "gradientMode": "none",
                     "hideFrom": {
                       "legend": false,
@@ -42536,7 +42015,7 @@
                     "spanNulls": false,
                     "stacking": {
                       "group": "A",
-                      "mode": "none"
+                      "mode": "normal"
                     },
                     "thresholdsStyle": {
                       "mode": "off"
@@ -42551,7 +42030,8 @@
                     ]
                   },
                   "unit": "short",
-                  "min": 0
+                  "min": 0,
+                  "decimals": 0
                 },
                 "overrides": [
                   {
@@ -42560,14 +42040,6 @@
                       "options": "A"
                     },
                     "properties": [
-                      {
-                        "id": "custom.drawStyle",
-                        "value": "bars"
-                      },
-                      {
-                        "id": "custom.fillOpacity",
-                        "value": 65
-                      },
                       {
                         "id": "color",
                         "value": {
@@ -42584,38 +42056,11 @@
                     },
                     "properties": [
                       {
-                        "id": "custom.drawStyle",
-                        "value": "bars"
-                      },
-                      {
-                        "id": "custom.fillOpacity",
-                        "value": 85
-                      },
-                      {
                         "id": "color",
                         "value": {
                           "fixedColor": "red",
                           "mode": "fixed"
                         }
-                      }
-                    ]
-                  },
-                  {
-                    "matcher": {
-                      "id": "byFrameRefID",
-                      "options": "C"
-                    },
-                    "properties": [
-                      {
-                        "id": "color",
-                        "value": {
-                          "fixedColor": "blue",
-                          "mode": "fixed"
-                        }
-                      },
-                      {
-                        "id": "custom.lineWidth",
-                        "value": 2
                       }
                     ]
                   }
@@ -42639,7 +42084,7 @@
           }
         }
       },
-      "panel-826": {
+      "panel-820": {
         "kind": "Panel",
         "spec": {
           "data": {
@@ -42705,7 +42150,7 @@
                         "expr": "max(zeebe_backup_log_upload_lag_seconds{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"})",
                         "instant": false,
                         "interval": "",
-                        "legendFormat": "Max upload lag (RPO)"
+                        "legendFormat": "Upload backlog lag (max)"
                       },
                       "version": "v0"
                     },
@@ -42717,10 +42162,10 @@
               "transformations": []
             }
           },
-          "description": "Cluster-wide backup take duration (max \u0026 average) alongside worst-partition continuous upload lag. Check Streaming Pipeline or Cloud Store tabs if duration or lag climbs.",
-          "id": 826,
+          "description": "Worst-partition and average backup take duration alongside continuous upload backlog lag. Note: upload backlog lag measures age of un-uploaded backlog when an upload tick falls behind (0s when each interval catches up cleanly to commitIndex; climbs during cloud outages or stalls).",
+          "id": 820,
           "links": [],
-          "title": "Backup Duration \u0026 Upload Lag (RPO)",
+          "title": "Take Backup Duration \u0026 Upload Backlog Lag",
           "vizConfig": {
             "group": "timeseries",
             "kind": "VizConfig",
@@ -42858,7 +42303,279 @@
           }
         }
       },
-      "panel-827": {
+      "panel-821": {
+        "kind": "Panel",
+        "spec": {
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "hidden": false,
+                    "query": {
+                      "datasource": {
+                        "name": "${DS_PROMETHEUS}"
+                      },
+                      "group": "prometheus",
+                      "kind": "DataQuery",
+                      "spec": {
+                        "exemplar": false,
+                        "expr": "sum(avg by (physicalTenant, partition) (rate(atomix_journal_append_data_rate_total{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"}[$__rate_interval])) * 1024)",
+                        "instant": false,
+                        "interval": "",
+                        "legendFormat": "Raw journal (uncompressed)"
+                      },
+                      "version": "v0"
+                    },
+                    "refId": "A"
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "hidden": false,
+                    "query": {
+                      "datasource": {
+                        "name": "${DS_PROMETHEUS}"
+                      },
+                      "group": "prometheus",
+                      "kind": "DataQuery",
+                      "spec": {
+                        "exemplar": false,
+                        "expr": "sum(rate(zeebe_backup_log_upload_bytes_total{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"}[$__rate_interval]))",
+                        "instant": false,
+                        "interval": "",
+                        "legendFormat": "Log uploads (compressed)"
+                      },
+                      "version": "v0"
+                    },
+                    "refId": "B"
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "hidden": false,
+                    "query": {
+                      "datasource": {
+                        "name": "${DS_PROMETHEUS}"
+                      },
+                      "group": "prometheus",
+                      "kind": "DataQuery",
+                      "spec": {
+                        "exemplar": false,
+                        "expr": "sum(rate(zeebe_backup_snapshot_upload_bytes_total{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"}[$__rate_interval]))",
+                        "instant": false,
+                        "interval": "",
+                        "legendFormat": "Snapshot uploads"
+                      },
+                      "version": "v0"
+                    },
+                    "refId": "C"
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "hidden": false,
+                    "query": {
+                      "datasource": {
+                        "name": "${DS_PROMETHEUS}"
+                      },
+                      "group": "prometheus",
+                      "kind": "DataQuery",
+                      "spec": {
+                        "exemplar": false,
+                        "expr": "sum(avg by (physicalTenant, partition) (rate(atomix_journal_append_data_rate_total{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"}[$__rate_interval])) * 1024) / (sum(rate(zeebe_backup_log_upload_bytes_total{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"}[$__rate_interval])) \u003e 0)",
+                        "instant": false,
+                        "interval": "",
+                        "legendFormat": "Effective compression ratio"
+                      },
+                      "version": "v0"
+                    },
+                    "refId": "D"
+                  }
+                }
+              ],
+              "queryOptions": {},
+              "transformations": []
+            }
+          },
+          "description": "Uncompressed Raft journal write rate vs. compressed cloud log and snapshot upload throughput (left, B/s), with effective log compression ratio (right, uncompressed / compressed). Higher ratio = better compression; dips briefly during post-outage catch-up drains.",
+          "id": 821,
+          "links": [],
+          "title": "Log Compression \u0026 Upload Efficiency",
+          "vizConfig": {
+            "group": "timeseries",
+            "kind": "VizConfig",
+            "spec": {
+              "fieldConfig": {
+                "defaults": {
+                  "color": {
+                    "mode": "palette-classic"
+                  },
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "auto",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 10,
+                    "gradientMode": "none",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 5,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "never",
+                    "spanNulls": false,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "unit": "Bps",
+                  "min": 0
+                },
+                "overrides": [
+                  {
+                    "matcher": {
+                      "id": "byFrameRefID",
+                      "options": "A"
+                    },
+                    "properties": [
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "light-blue",
+                          "mode": "fixed"
+                        }
+                      },
+                      {
+                        "id": "custom.lineStyle",
+                        "value": {
+                          "dash": [
+                            8,
+                            6
+                          ],
+                          "fill": "dash"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byFrameRefID",
+                      "options": "B"
+                    },
+                    "properties": [
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "blue",
+                          "mode": "fixed"
+                        }
+                      },
+                      {
+                        "id": "custom.lineWidth",
+                        "value": 2
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byFrameRefID",
+                      "options": "C"
+                    },
+                    "properties": [
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "purple",
+                          "mode": "fixed"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byFrameRefID",
+                      "options": "D"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.axisPlacement",
+                        "value": "right"
+                      },
+                      {
+                        "id": "unit",
+                        "value": "suffix:×"
+                      },
+                      {
+                        "id": "min",
+                        "value": 0
+                      },
+                      {
+                        "id": "custom.axisLabel",
+                        "value": "Compression ratio"
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "green",
+                          "mode": "fixed"
+                        }
+                      },
+                      {
+                        "id": "custom.lineWidth",
+                        "value": 2
+                      }
+                    ]
+                  }
+                ]
+              },
+              "options": {
+                "legend": {
+                  "calcs": [],
+                  "displayMode": "list",
+                  "placement": "bottom",
+                  "showLegend": true
+                },
+                "tooltip": {
+                  "hideZeros": false,
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              }
+            },
+            "version": "12.1.0"
+          }
+        }
+      },
+      "panel-822": {
         "kind": "Panel",
         "spec": {
           "data": {
@@ -42880,7 +42597,7 @@
                         "expr": "sum(max by (physicalTenant, partition) (zeebe_backup_log_upload_held_bytes{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"}))",
                         "instant": false,
                         "interval": "",
-                        "legendFormat": "Total held (cluster)"
+                        "legendFormat": "Total disk held (cluster)"
                       },
                       "version": "v0"
                     },
@@ -42902,11 +42619,33 @@
                         "expr": "max(zeebe_backup_log_upload_held_bytes{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"})",
                         "instant": false,
                         "interval": "",
-                        "legendFormat": "Worst single partition"
+                        "legendFormat": "Worst single partition held"
                       },
                       "version": "v0"
                     },
                     "refId": "B"
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "hidden": false,
+                    "query": {
+                      "datasource": {
+                        "name": "${DS_PROMETHEUS}"
+                      },
+                      "group": "prometheus",
+                      "kind": "DataQuery",
+                      "spec": {
+                        "exemplar": false,
+                        "expr": "max(zeebe_backup_snapshot_uploaded_age_seconds{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"})",
+                        "instant": false,
+                        "interval": "",
+                        "legendFormat": "Oldest archived snapshot age"
+                      },
+                      "version": "v0"
+                    },
+                    "refId": "C"
                   }
                 }
               ],
@@ -42914,10 +42653,10 @@
               "transformations": []
             }
           },
-          "description": "Local journal disk space pinned ahead of compaction waiting for cloud backup upload (streaming mode). Should stay near 0; sustained growth indicates uploads are falling behind.",
-          "id": 827,
+          "description": "Local journal disk space pinned waiting for cloud upload (left, bytes — should stay near 0; sustained growth risks filling PVCs) alongside oldest archived recovery snapshot age (right, seconds — should sawtooth with snapshotPeriod; a flat ramp indicates a broken SnapshotUploader).",
+          "id": 822,
           "links": [],
-          "title": "Local Disk Held Waiting for Cloud Upload",
+          "title": "Disk Held for Upload \u0026 Archived Snapshot Age",
           "vizConfig": {
             "group": "timeseries",
             "kind": "VizConfig",
@@ -43015,166 +42754,29 @@
                         }
                       }
                     ]
-                  }
-                ]
-              },
-              "options": {
-                "legend": {
-                  "calcs": [],
-                  "displayMode": "list",
-                  "placement": "bottom",
-                  "showLegend": true
-                },
-                "tooltip": {
-                  "hideZeros": false,
-                  "mode": "multi",
-                  "sort": "desc"
-                }
-              }
-            },
-            "version": "12.1.0"
-          }
-        }
-      },
-      "panel-828": {
-        "kind": "Panel",
-        "spec": {
-          "data": {
-            "kind": "QueryGroup",
-            "spec": {
-              "queries": [
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "hidden": false,
-                    "query": {
-                      "datasource": {
-                        "name": "${DS_PROMETHEUS}"
-                      },
-                      "group": "prometheus",
-                      "kind": "DataQuery",
-                      "spec": {
-                        "exemplar": false,
-                        "expr": "sum(rate(zeebe_backup_log_upload_bytes_total{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"}[$__rate_interval]))",
-                        "instant": false,
-                        "interval": "",
-                        "legendFormat": "Log uploads"
-                      },
-                      "version": "v0"
-                    },
-                    "refId": "A"
-                  }
-                },
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "hidden": false,
-                    "query": {
-                      "datasource": {
-                        "name": "${DS_PROMETHEUS}"
-                      },
-                      "group": "prometheus",
-                      "kind": "DataQuery",
-                      "spec": {
-                        "exemplar": false,
-                        "expr": "sum(rate(zeebe_backup_snapshot_upload_bytes_total{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"}[$__rate_interval]))",
-                        "instant": false,
-                        "interval": "",
-                        "legendFormat": "Snapshot uploads"
-                      },
-                      "version": "v0"
-                    },
-                    "refId": "B"
-                  }
-                }
-              ],
-              "queryOptions": {},
-              "transformations": []
-            }
-          },
-          "description": "Cluster-wide compressed log and background snapshot upload throughput to cloud storage (streaming mode).",
-          "id": 828,
-          "links": [],
-          "title": "Cloud Backup Upload Bandwidth",
-          "vizConfig": {
-            "group": "timeseries",
-            "kind": "VizConfig",
-            "spec": {
-              "fieldConfig": {
-                "defaults": {
-                  "color": {
-                    "mode": "palette-classic"
-                  },
-                  "custom": {
-                    "axisBorderShow": false,
-                    "axisCenteredZero": false,
-                    "axisColorMode": "text",
-                    "axisLabel": "",
-                    "axisPlacement": "auto",
-                    "barAlignment": 0,
-                    "barWidthFactor": 0.6,
-                    "drawStyle": "line",
-                    "fillOpacity": 10,
-                    "gradientMode": "none",
-                    "hideFrom": {
-                      "legend": false,
-                      "tooltip": false,
-                      "viz": false
-                    },
-                    "insertNulls": false,
-                    "lineInterpolation": "linear",
-                    "lineWidth": 1,
-                    "pointSize": 5,
-                    "scaleDistribution": {
-                      "type": "linear"
-                    },
-                    "showPoints": "never",
-                    "spanNulls": false,
-                    "stacking": {
-                      "group": "A",
-                      "mode": "none"
-                    },
-                    "thresholdsStyle": {
-                      "mode": "off"
-                    }
-                  },
-                  "thresholds": {
-                    "mode": "absolute",
-                    "steps": [
-                      {
-                        "color": "green"
-                      }
-                    ]
-                  },
-                  "unit": "Bps",
-                  "min": 0
-                },
-                "overrides": [
-                  {
-                    "matcher": {
-                      "id": "byFrameRefID",
-                      "options": "A"
-                    },
-                    "properties": [
-                      {
-                        "id": "color",
-                        "value": {
-                          "fixedColor": "blue",
-                          "mode": "fixed"
-                        }
-                      },
-                      {
-                        "id": "custom.lineWidth",
-                        "value": 2
-                      }
-                    ]
                   },
                   {
                     "matcher": {
                       "id": "byFrameRefID",
-                      "options": "B"
+                      "options": "C"
                     },
                     "properties": [
+                      {
+                        "id": "custom.axisPlacement",
+                        "value": "right"
+                      },
+                      {
+                        "id": "unit",
+                        "value": "s"
+                      },
+                      {
+                        "id": "min",
+                        "value": 0
+                      },
+                      {
+                        "id": "custom.axisLabel",
+                        "value": "Snapshot age"
+                      },
                       {
                         "id": "color",
                         "value": {
@@ -43208,7 +42810,7 @@
           }
         }
       },
-      "panel-829": {
+      "panel-823": {
         "kind": "Panel",
         "spec": {
           "data": {
@@ -43230,7 +42832,7 @@
                         "expr": "max by (physicalTenant, partition) (zeebe_backup_log_upload_lag_seconds{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"})",
                         "instant": false,
                         "interval": "",
-                        "legendFormat": "{{physicalTenant}} P{{partition}} lag"
+                        "legendFormat": "{{physicalTenant}} P{{partition}} backlog lag"
                       },
                       "version": "v0"
                     },
@@ -43264,10 +42866,10 @@
               "transformations": []
             }
           },
-          "description": "Per-partition upload lag in seconds (left axis) and outage state 0/1 (right axis). Immediately identifies single-partition wedges, post-failover stalls, or cloud outages.",
-          "id": 829,
+          "description": "Per-partition un-uploaded backlog age when an upload tick falls behind (left, s) and outage flag 0/1 (right). Identifies single-partition wedges, post-failover stalls, or cloud outages.",
+          "id": 823,
           "links": [],
-          "title": "Log Upload Lag \u0026 Outage by Partition",
+          "title": "Upload Backlog Lag \u0026 Outage by Partition",
           "vizConfig": {
             "group": "timeseries",
             "kind": "VizConfig",
@@ -43391,7 +42993,7 @@
           }
         }
       },
-      "panel-830": {
+      "panel-824": {
         "kind": "Panel",
         "spec": {
           "data": {
@@ -43447,8 +43049,8 @@
               "transformations": []
             }
           },
-          "description": "Local journal bytes pinned against compaction (solid) vs. un-uploaded committed journal bytes (dashed) per partition. Distinguishes active upload backlog from compaction boundary pinning.",
-          "id": 830,
+          "description": "Local journal bytes pinned ahead of the upload compaction boundary (solid) vs. un-uploaded committed journal bytes (dashed) per partition.",
+          "id": 824,
           "links": [],
           "title": "Compaction Hold vs. Pending Upload Backlog",
           "vizConfig": {
@@ -43543,7 +43145,7 @@
           }
         }
       },
-      "panel-831": {
+      "panel-825": {
         "kind": "Panel",
         "spec": {
           "data": {
@@ -43584,6 +43186,28 @@
                       "kind": "DataQuery",
                       "spec": {
                         "exemplar": false,
+                        "expr": "(avg by (physicalTenant, partition) (rate(atomix_journal_append_data_rate_total{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"}[$__rate_interval])) * 1024) / (sum by (physicalTenant, partition) (rate(zeebe_backup_log_upload_bytes_total{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"}[$__rate_interval])) \u003e 0)",
+                        "instant": false,
+                        "interval": "",
+                        "legendFormat": "{{physicalTenant}} P{{partition}} ratio"
+                      },
+                      "version": "v0"
+                    },
+                    "refId": "B"
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "hidden": false,
+                    "query": {
+                      "datasource": {
+                        "name": "${DS_PROMETHEUS}"
+                      },
+                      "group": "prometheus",
+                      "kind": "DataQuery",
+                      "spec": {
+                        "exemplar": false,
                         "expr": "sum by (physicalTenant, partition) (rate(zeebe_backup_log_upload_objects_total{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"}[$__rate_interval]))",
                         "instant": false,
                         "interval": "",
@@ -43591,7 +43215,7 @@
                       },
                       "version": "v0"
                     },
-                    "refId": "B"
+                    "refId": "C"
                   }
                 }
               ],
@@ -43599,10 +43223,10 @@
               "transformations": []
             }
           },
-          "description": "Compressed bytes/s uploaded (left) and .seg object upload rate (right) per partition. Shows catch-up drain bursts and highlights excessive small-segment churn.",
-          "id": 831,
+          "description": "Per-partition compressed upload rate (left, B/s), .seg object rate, and effective compression ratio (right, uncompressed / compressed).",
+          "id": 825,
           "links": [],
-          "title": "Log Upload Throughput \u0026 Segment Churn",
+          "title": "Log Upload Throughput, Segment Churn \u0026 Compression",
           "vizConfig": {
             "group": "timeseries",
             "kind": "VizConfig",
@@ -43669,7 +43293,7 @@
                       },
                       {
                         "id": "unit",
-                        "value": "ops"
+                        "value": "suffix:×"
                       },
                       {
                         "id": "min",
@@ -43677,7 +43301,7 @@
                       },
                       {
                         "id": "custom.axisLabel",
-                        "value": "Segments/s"
+                        "value": "Compression ratio"
                       },
                       {
                         "id": "custom.lineStyle",
@@ -43688,6 +43312,30 @@
                           ],
                           "fill": "dash"
                         }
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byFrameRefID",
+                      "options": "C"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.axisPlacement",
+                        "value": "right"
+                      },
+                      {
+                        "id": "unit",
+                        "value": "ops"
+                      },
+                      {
+                        "id": "min",
+                        "value": 0
+                      },
+                      {
+                        "id": "custom.axisLabel",
+                        "value": "Segments/s"
                       }
                     ]
                   }
@@ -43711,7 +43359,7 @@
           }
         }
       },
-      "panel-832": {
+      "panel-826": {
         "kind": "Panel",
         "spec": {
           "data": {
@@ -43789,8 +43437,8 @@
               "transformations": []
             }
           },
-          "description": "Failed attempts across continuous log upload, background snapshot archiving, and metadata sync per interval and partition.",
-          "id": 832,
+          "description": "Failed attempts per interval across continuous log upload, background snapshot archiving, and metadata sync stages by partition.",
+          "id": 826,
           "links": [],
           "title": "Pipeline Errors by Stage \u0026 Partition",
           "vizConfig": {
@@ -43844,7 +43492,8 @@
                     ]
                   },
                   "unit": "short",
-                  "min": 0
+                  "min": 0,
+                  "decimals": 0
                 },
                 "overrides": []
               },
@@ -43866,7 +43515,7 @@
           }
         }
       },
-      "panel-833": {
+      "panel-827": {
         "kind": "Panel",
         "spec": {
           "data": {
@@ -43900,8 +43549,8 @@
               "transformations": []
             }
           },
-          "description": "Seconds elapsed since the last snapshot was archived per partition. Healthy clusters show a regular sawtooth resetting at snapshotPeriod; a continuous upward ramp indicates a broken or stalled SnapshotUploader.",
-          "id": 833,
+          "description": "Seconds elapsed since the last snapshot was archived per partition. Healthy partitions show a regular sawtooth resetting every snapshotPeriod; a flat ramp indicates a broken or stalled SnapshotUploader.",
+          "id": 827,
           "links": [],
           "title": "Archived Snapshot Age by Partition",
           "vizConfig": {
@@ -43977,7 +43626,7 @@
           }
         }
       },
-      "panel-834": {
+      "panel-828": {
         "kind": "Panel",
         "spec": {
           "data": {
@@ -44056,7 +43705,7 @@
             }
           },
           "description": "Per-partition snapshot archive upload duration (average \u0026 max, left axis) and uploaded bytes/s (right axis).",
-          "id": 834,
+          "id": 828,
           "links": [],
           "title": "Snapshot Upload Duration \u0026 Bandwidth",
           "vizConfig": {
@@ -44175,7 +43824,7 @@
           }
         }
       },
-      "panel-835": {
+      "panel-829": {
         "kind": "Panel",
         "spec": {
           "data": {
@@ -44275,8 +43924,8 @@
               "transformations": []
             }
           },
-          "description": "Latency distribution of remote metadata.json writes (left) and number of partitions whose stored metadata is currently behind local state (right).",
-          "id": 835,
+          "description": "Duration of remote metadata.json writes (left) and number of partitions whose stored metadata is currently behind local state (right).",
+          "id": 829,
           "links": [],
           "title": "Metadata Sync Latency (p50 / p95 / Max) \u0026 Behind",
           "vizConfig": {
@@ -44447,7 +44096,7 @@
           }
         }
       },
-      "panel-836": {
+      "panel-830": {
         "kind": "Panel",
         "spec": {
           "data": {
@@ -44504,7 +44153,7 @@
             }
           },
           "description": "Serialized metadata.json size per partition (left) to watch for unbounded growth, alongside checkpoint record creation vs. ignored rate (right).",
-          "id": 836,
+          "id": 830,
           "links": [],
           "title": "Metadata Size \u0026 Checkpoint Records Rate",
           "vizConfig": {
@@ -44615,7 +44264,7 @@
           }
         }
       },
-      "panel-837": {
+      "panel-831": {
         "kind": "Panel",
         "spec": {
           "data": {
@@ -44672,7 +44321,7 @@
             }
           },
           "description": "Cloud object store request rate by component (log-uploader, snapshot-uploader, backup-service) and operation. Exposes API cost drivers (e.g. get_range scans during takeBackup) and failing operations.",
-          "id": 837,
+          "id": 831,
           "links": [],
           "title": "Object Store Requests/s by Component \u0026 Operation",
           "vizConfig": {
@@ -44768,7 +44417,7 @@
           }
         }
       },
-      "panel-838": {
+      "panel-832": {
         "kind": "Panel",
         "spec": {
           "data": {
@@ -44803,7 +44452,7 @@
             }
           },
           "description": "p95 request duration per object store operation (put, put_file, get_range, list, await_replication). Isolates cloud API tail latency and cross-region replication waits.",
-          "id": 838,
+          "id": 832,
           "links": [],
           "title": "Object Store p95 Latency by Operation",
           "vizConfig": {
@@ -44879,7 +44528,7 @@
           }
         }
       },
-      "panel-839": {
+      "panel-833": {
         "kind": "Panel",
         "spec": {
           "data": {
@@ -44914,7 +44563,7 @@
             }
           },
           "description": "Bytes/s transferred to (upload) and from (download) the cloud object store by component.",
-          "id": 839,
+          "id": 833,
           "links": [],
           "title": "Object Store Bandwidth by Component \u0026 Direction",
           "vizConfig": {
@@ -44990,7 +44639,7 @@
           }
         }
       },
-      "panel-840": {
+      "panel-834": {
         "kind": "Panel",
         "spec": {
           "data": {
@@ -45047,7 +44696,7 @@
             }
           },
           "description": "Concurrent in-flight object store requests per component (streaming reads remain counted until closed). Highlights concurrency-limiter saturation or unclosed streams.",
-          "id": 840,
+          "id": 834,
           "links": [],
           "title": "Object Store In-Flight Requests by Component",
           "vizConfig": {
@@ -45146,7 +44795,7 @@
           }
         }
       },
-      "panel-841": {
+      "panel-835": {
         "kind": "Panel",
         "spec": {
           "data": {
@@ -45218,14 +44867,36 @@
                     },
                     "refId": "C"
                   }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "hidden": false,
+                    "query": {
+                      "datasource": {
+                        "name": "${DS_PROMETHEUS}"
+                      },
+                      "group": "prometheus",
+                      "kind": "DataQuery",
+                      "spec": {
+                        "exemplar": false,
+                        "expr": "sum by (operation) (max by (physicalTenant, partition, operation) (zeebe_backup_operations_in_progress{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"}))",
+                        "instant": false,
+                        "interval": "",
+                        "legendFormat": "in-progress ({{operation}})"
+                      },
+                      "version": "v0"
+                    },
+                    "refId": "D"
+                  }
                 }
               ],
               "queryOptions": {},
               "transformations": []
             }
           },
-          "description": "Per-partition takeBackup duration (avg \u0026 max, left) alongside all backup manager operations (take, status, list, delete) by outcome (right).",
-          "id": 841,
+          "description": "Per-partition takeBackup duration (avg \u0026 max, left) alongside all backup operations (take, status, list, delete) and concurrent in-progress count (right).",
+          "id": 835,
           "links": [],
           "title": "Take Backup Latency by Partition \u0026 All Operations",
           "vizConfig": {
@@ -45331,6 +45002,34 @@
                         "value": 40
                       }
                     ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byFrameRefID",
+                      "options": "D"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.axisPlacement",
+                        "value": "right"
+                      },
+                      {
+                        "id": "unit",
+                        "value": "short"
+                      },
+                      {
+                        "id": "min",
+                        "value": 0
+                      },
+                      {
+                        "id": "custom.axisLabel",
+                        "value": "Ops"
+                      },
+                      {
+                        "id": "custom.lineWidth",
+                        "value": 2
+                      }
+                    ]
                   }
                 ]
               },
@@ -45352,7 +45051,7 @@
           }
         }
       },
-      "panel-842": {
+      "panel-836": {
         "kind": "Panel",
         "spec": {
           "data": {
@@ -45387,7 +45086,7 @@
             }
           },
           "description": "Latest recorded checkpoint log position per partition.",
-          "id": 842,
+          "id": 836,
           "links": [],
           "title": "Checkpoint Positions by Partition",
           "vizConfig": {
@@ -45462,57 +45161,13 @@
           }
         }
       },
-      "panel-843": {
+      "panel-837": {
         "kind": "Panel",
         "spec": {
           "data": {
             "kind": "QueryGroup",
             "spec": {
               "queries": [
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "hidden": false,
-                    "query": {
-                      "datasource": {
-                        "name": "${DS_PROMETHEUS}"
-                      },
-                      "group": "prometheus",
-                      "kind": "DataQuery",
-                      "spec": {
-                        "exemplar": false,
-                        "expr": "max(camunda_checkpoint_scheduler_last_checkpoint_time_millis{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", type=\"MARKER\"})",
-                        "instant": false,
-                        "interval": "",
-                        "legendFormat": "Last marker"
-                      },
-                      "version": "v0"
-                    },
-                    "refId": "A"
-                  }
-                },
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "hidden": false,
-                    "query": {
-                      "datasource": {
-                        "name": "${DS_PROMETHEUS}"
-                      },
-                      "group": "prometheus",
-                      "kind": "DataQuery",
-                      "spec": {
-                        "exemplar": false,
-                        "expr": "max(camunda_checkpoint_scheduler_next_checkpoint_time_millis{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", type=\"MARKER\"})",
-                        "instant": false,
-                        "interval": "",
-                        "legendFormat": "Next marker"
-                      },
-                      "version": "v0"
-                    },
-                    "refId": "B"
-                  }
-                },
                 {
                   "kind": "PanelQuery",
                   "spec": {
@@ -45532,7 +45187,7 @@
                       },
                       "version": "v0"
                     },
-                    "refId": "C"
+                    "refId": "A"
                   }
                 },
                 {
@@ -45554,66 +45209,9 @@
                       },
                       "version": "v0"
                     },
-                    "refId": "D"
+                    "refId": "B"
                   }
-                }
-              ],
-              "queryOptions": {},
-              "transformations": []
-            }
-          },
-          "description": "Last and next scheduled timestamps for low-RPO marker checkpoints and backup retention.",
-          "id": 843,
-          "links": [],
-          "title": "Marker Checkpoint \u0026 Retention Schedule",
-          "vizConfig": {
-            "group": "stat",
-            "kind": "VizConfig",
-            "spec": {
-              "fieldConfig": {
-                "defaults": {
-                  "color": {
-                    "mode": "fixed"
-                  },
-                  "thresholds": {
-                    "mode": "absolute",
-                    "steps": []
-                  },
-                  "unit": "dateTimeAsIsoNoDateIfToday",
-                  "noValue": "Not scheduled"
                 },
-                "overrides": []
-              },
-              "options": {
-                "colorMode": "value",
-                "graphMode": "none",
-                "justifyMode": "center",
-                "orientation": "horizontal",
-                "percentChangeColorMode": "standard",
-                "reduceOptions": {
-                  "calcs": [
-                    "lastNotNull"
-                  ],
-                  "fields": "",
-                  "values": false
-                },
-                "showPercentChange": false,
-                "text": {},
-                "textMode": "value_and_name",
-                "wideLayout": true
-              }
-            },
-            "version": "12.1.0"
-          }
-        }
-      },
-      "panel-844": {
-        "kind": "Panel",
-        "spec": {
-          "data": {
-            "kind": "QueryGroup",
-            "spec": {
-              "queries": [
                 {
                   "kind": "PanelQuery",
                   "spec": {
@@ -45629,11 +45227,11 @@
                         "expr": "max by (physicalTenant, partition) (camunda_backup_retention_backups_deleted_round{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"})",
                         "instant": false,
                         "interval": "",
-                        "legendFormat": "{{physicalTenant}} Backups deleted - P{{partition}}"
+                        "legendFormat": "{{physicalTenant}} Backups deleted P{{partition}}"
                       },
                       "version": "v0"
                     },
-                    "refId": "A"
+                    "refId": "C"
                   }
                 },
                 {
@@ -45651,11 +45249,11 @@
                         "expr": "max by (physicalTenant, partition) (camunda_backup_retention_ranges_deleted_round{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"})",
                         "instant": false,
                         "interval": "",
-                        "legendFormat": "{{physicalTenant}} Ranges deleted - P{{partition}}"
+                        "legendFormat": "{{physicalTenant}} Ranges deleted P{{partition}}"
                       },
                       "version": "v0"
                     },
-                    "refId": "B"
+                    "refId": "D"
                   }
                 },
                 {
@@ -45673,11 +45271,11 @@
                         "expr": "max by (physicalTenant, partition) (camunda_backup_retention_earliest_backup_id{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", partition=~\"$partition\"})",
                         "instant": false,
                         "interval": "",
-                        "legendFormat": "{{physicalTenant}} Earliest backup - P{{partition}}"
+                        "legendFormat": "{{physicalTenant}} Earliest backup P{{partition}}"
                       },
                       "version": "v0"
                     },
-                    "refId": "C"
+                    "refId": "E"
                   }
                 }
               ],
@@ -45685,10 +45283,10 @@
               "transformations": []
             }
           },
-          "description": "Backups/ranges deleted in the latest retention round and earliest retained backup ID per partition.",
-          "id": 844,
+          "description": "Last/next backup retention run timestamps and deleted backups/ranges from the latest retention round.",
+          "id": 837,
           "links": [],
-          "title": "Retention Last Execution",
+          "title": "Backup Retention Schedule \u0026 Last Execution",
           "vizConfig": {
             "group": "stat",
             "kind": "VizConfig",
@@ -45703,19 +45301,44 @@
                     "steps": []
                   },
                   "unit": "none",
-                  "noValue": "Not configured"
+                  "noValue": "Retention not configured"
                 },
-                "overrides": []
+                "overrides": [
+                  {
+                    "matcher": {
+                      "id": "byFrameRefID",
+                      "options": "A"
+                    },
+                    "properties": [
+                      {
+                        "id": "unit",
+                        "value": "dateTimeAsIsoNoDateIfToday"
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byFrameRefID",
+                      "options": "B"
+                    },
+                    "properties": [
+                      {
+                        "id": "unit",
+                        "value": "dateTimeAsIsoNoDateIfToday"
+                      }
+                    ]
+                  }
+                ]
               },
               "options": {
                 "colorMode": "value",
                 "graphMode": "none",
                 "justifyMode": "center",
-                "orientation": "auto",
+                "orientation": "horizontal",
                 "percentChangeColorMode": "standard",
                 "reduceOptions": {
                   "calcs": [
-                    "last"
+                    "lastNotNull"
                   ],
                   "fields": "",
                   "values": false
@@ -49480,8 +49103,8 @@
                                     "kind": "ElementReference",
                                     "name": "panel-817"
                                   },
-                                  "height": 4,
-                                  "width": 6,
+                                  "height": 6,
+                                  "width": 18,
                                   "x": 0,
                                   "y": 0
                                 }
@@ -49493,9 +49116,9 @@
                                     "kind": "ElementReference",
                                     "name": "panel-818"
                                   },
-                                  "height": 4,
+                                  "height": 6,
                                   "width": 6,
-                                  "x": 6,
+                                  "x": 18,
                                   "y": 0
                                 }
                               },
@@ -49506,10 +49129,10 @@
                                     "kind": "ElementReference",
                                     "name": "panel-819"
                                   },
-                                  "height": 4,
-                                  "width": 6,
-                                  "x": 12,
-                                  "y": 0
+                                  "height": 8,
+                                  "width": 12,
+                                  "x": 0,
+                                  "y": 6
                                 }
                               },
                               {
@@ -49519,10 +49142,10 @@
                                     "kind": "ElementReference",
                                     "name": "panel-820"
                                   },
-                                  "height": 4,
-                                  "width": 6,
-                                  "x": 18,
-                                  "y": 0
+                                  "height": 8,
+                                  "width": 12,
+                                  "x": 12,
+                                  "y": 6
                                 }
                               },
                               {
@@ -49532,10 +49155,10 @@
                                     "kind": "ElementReference",
                                     "name": "panel-821"
                                   },
-                                  "height": 4,
-                                  "width": 6,
+                                  "height": 8,
+                                  "width": 12,
                                   "x": 0,
-                                  "y": 4
+                                  "y": 14
                                 }
                               },
                               {
@@ -49545,12 +49168,25 @@
                                     "kind": "ElementReference",
                                     "name": "panel-822"
                                   },
-                                  "height": 4,
-                                  "width": 6,
-                                  "x": 6,
-                                  "y": 4
+                                  "height": 8,
+                                  "width": 12,
+                                  "x": 12,
+                                  "y": 14
                                 }
-                              },
+                              }
+                            ]
+                          }
+                        },
+                        "title": "Overview"
+                      }
+                    },
+                    {
+                      "kind": "TabsLayoutTab",
+                      "spec": {
+                        "layout": {
+                          "kind": "GridLayout",
+                          "spec": {
+                            "items": [
                               {
                                 "kind": "GridLayoutItem",
                                 "spec": {
@@ -49558,10 +49194,10 @@
                                     "kind": "ElementReference",
                                     "name": "panel-823"
                                   },
-                                  "height": 4,
-                                  "width": 6,
-                                  "x": 12,
-                                  "y": 4
+                                  "height": 8,
+                                  "width": 12,
+                                  "x": 0,
+                                  "y": 0
                                 }
                               },
                               {
@@ -49571,10 +49207,10 @@
                                     "kind": "ElementReference",
                                     "name": "panel-824"
                                   },
-                                  "height": 4,
-                                  "width": 6,
-                                  "x": 18,
-                                  "y": 4
+                                  "height": 8,
+                                  "width": 12,
+                                  "x": 12,
+                                  "y": 0
                                 }
                               },
                               {
@@ -49610,7 +49246,7 @@
                                     "kind": "ElementReference",
                                     "name": "panel-827"
                                   },
-                                  "height": 7,
+                                  "height": 8,
                                   "width": 12,
                                   "x": 0,
                                   "y": 16
@@ -49623,109 +49259,18 @@
                                     "kind": "ElementReference",
                                     "name": "panel-828"
                                   },
-                                  "height": 7,
+                                  "height": 8,
                                   "width": 12,
                                   "x": 12,
                                   "y": 16
                                 }
-                              }
-                            ]
-                          }
-                        },
-                        "title": "Overview"
-                      }
-                    },
-                    {
-                      "kind": "TabsLayoutTab",
-                      "spec": {
-                        "layout": {
-                          "kind": "GridLayout",
-                          "spec": {
-                            "items": [
+                              },
                               {
                                 "kind": "GridLayoutItem",
                                 "spec": {
                                   "element": {
                                     "kind": "ElementReference",
                                     "name": "panel-829"
-                                  },
-                                  "height": 8,
-                                  "width": 12,
-                                  "x": 0,
-                                  "y": 0
-                                }
-                              },
-                              {
-                                "kind": "GridLayoutItem",
-                                "spec": {
-                                  "element": {
-                                    "kind": "ElementReference",
-                                    "name": "panel-830"
-                                  },
-                                  "height": 8,
-                                  "width": 12,
-                                  "x": 12,
-                                  "y": 0
-                                }
-                              },
-                              {
-                                "kind": "GridLayoutItem",
-                                "spec": {
-                                  "element": {
-                                    "kind": "ElementReference",
-                                    "name": "panel-831"
-                                  },
-                                  "height": 8,
-                                  "width": 12,
-                                  "x": 0,
-                                  "y": 8
-                                }
-                              },
-                              {
-                                "kind": "GridLayoutItem",
-                                "spec": {
-                                  "element": {
-                                    "kind": "ElementReference",
-                                    "name": "panel-832"
-                                  },
-                                  "height": 8,
-                                  "width": 12,
-                                  "x": 12,
-                                  "y": 8
-                                }
-                              },
-                              {
-                                "kind": "GridLayoutItem",
-                                "spec": {
-                                  "element": {
-                                    "kind": "ElementReference",
-                                    "name": "panel-833"
-                                  },
-                                  "height": 8,
-                                  "width": 12,
-                                  "x": 0,
-                                  "y": 16
-                                }
-                              },
-                              {
-                                "kind": "GridLayoutItem",
-                                "spec": {
-                                  "element": {
-                                    "kind": "ElementReference",
-                                    "name": "panel-834"
-                                  },
-                                  "height": 8,
-                                  "width": 12,
-                                  "x": 12,
-                                  "y": 16
-                                }
-                              },
-                              {
-                                "kind": "GridLayoutItem",
-                                "spec": {
-                                  "element": {
-                                    "kind": "ElementReference",
-                                    "name": "panel-835"
                                   },
                                   "height": 8,
                                   "width": 12,
@@ -49738,7 +49283,7 @@
                                 "spec": {
                                   "element": {
                                     "kind": "ElementReference",
-                                    "name": "panel-836"
+                                    "name": "panel-830"
                                   },
                                   "height": 8,
                                   "width": 12,
@@ -49764,102 +49309,89 @@
                                 "spec": {
                                   "element": {
                                     "kind": "ElementReference",
+                                    "name": "panel-831"
+                                  },
+                                  "height": 8,
+                                  "width": 12,
+                                  "x": 0,
+                                  "y": 0
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-832"
+                                  },
+                                  "height": 8,
+                                  "width": 12,
+                                  "x": 12,
+                                  "y": 0
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-833"
+                                  },
+                                  "height": 8,
+                                  "width": 12,
+                                  "x": 0,
+                                  "y": 8
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-834"
+                                  },
+                                  "height": 8,
+                                  "width": 12,
+                                  "x": 12,
+                                  "y": 8
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-835"
+                                  },
+                                  "height": 8,
+                                  "width": 12,
+                                  "x": 0,
+                                  "y": 16
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-836"
+                                  },
+                                  "height": 8,
+                                  "width": 12,
+                                  "x": 12,
+                                  "y": 16
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "element": {
+                                    "kind": "ElementReference",
                                     "name": "panel-837"
                                   },
-                                  "height": 8,
-                                  "width": 12,
+                                  "height": 5,
+                                  "width": 24,
                                   "x": 0,
-                                  "y": 0
-                                }
-                              },
-                              {
-                                "kind": "GridLayoutItem",
-                                "spec": {
-                                  "element": {
-                                    "kind": "ElementReference",
-                                    "name": "panel-838"
-                                  },
-                                  "height": 8,
-                                  "width": 12,
-                                  "x": 12,
-                                  "y": 0
-                                }
-                              },
-                              {
-                                "kind": "GridLayoutItem",
-                                "spec": {
-                                  "element": {
-                                    "kind": "ElementReference",
-                                    "name": "panel-839"
-                                  },
-                                  "height": 8,
-                                  "width": 12,
-                                  "x": 0,
-                                  "y": 8
-                                }
-                              },
-                              {
-                                "kind": "GridLayoutItem",
-                                "spec": {
-                                  "element": {
-                                    "kind": "ElementReference",
-                                    "name": "panel-840"
-                                  },
-                                  "height": 8,
-                                  "width": 12,
-                                  "x": 12,
-                                  "y": 8
-                                }
-                              },
-                              {
-                                "kind": "GridLayoutItem",
-                                "spec": {
-                                  "element": {
-                                    "kind": "ElementReference",
-                                    "name": "panel-841"
-                                  },
-                                  "height": 8,
-                                  "width": 12,
-                                  "x": 0,
-                                  "y": 16
-                                }
-                              },
-                              {
-                                "kind": "GridLayoutItem",
-                                "spec": {
-                                  "element": {
-                                    "kind": "ElementReference",
-                                    "name": "panel-842"
-                                  },
-                                  "height": 8,
-                                  "width": 12,
-                                  "x": 12,
-                                  "y": 16
-                                }
-                              },
-                              {
-                                "kind": "GridLayoutItem",
-                                "spec": {
-                                  "element": {
-                                    "kind": "ElementReference",
-                                    "name": "panel-843"
-                                  },
-                                  "height": 6,
-                                  "width": 12,
-                                  "x": 0,
-                                  "y": 24
-                                }
-                              },
-                              {
-                                "kind": "GridLayoutItem",
-                                "spec": {
-                                  "element": {
-                                    "kind": "ElementReference",
-                                    "name": "panel-844"
-                                  },
-                                  "height": 6,
-                                  "width": 12,
-                                  "x": 12,
                                   "y": 24
                                 }
                               }
