@@ -245,6 +245,40 @@ final class RestoreValidatorUploadedLogTailTest {
   }
 
   @Test
+  void shouldRestoreToAMarkerBeforeAGapInTheUploadedLog() throws IOException {
+    // given - markers at positions 150 and 190, and the log misses positions 161 to 180
+    stubPartition(1, metadataWithMarkerPastAGap(), streamingBackup(1));
+    uploadLog(1, HISTORY_ID, 1, MARKER_POSITION + 10);
+    uploadLog(1, HISTORY_ID, MARKER_POSITION + 31, MARKER_POSITION + 50);
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when - the time range ends at the marker past the gap
+    final var result =
+        validator.validate(
+            timeRangeRequest(BACKUP_TIME.toString(), MARKER_TIME.plusSeconds(60).toString()));
+
+    // then - the marker before the gap is the closest one the log can be restored to
+    assertRestoredToMarker(result, 1);
+  }
+
+  @Test
+  void shouldRestoreToTheBackupWhenTheUploadedLogMissesEntriesRightAfterIt() throws IOException {
+    // given - markers at positions 150 and 190, and the log misses positions 101 to 119
+    stubPartition(1, metadataWithMarkerPastAGap(), streamingBackup(1));
+    uploadLog(1, HISTORY_ID, 1, BACKUP_POSITION);
+    uploadLog(1, HISTORY_ID, BACKUP_POSITION + 20, MARKER_POSITION + 50);
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when
+    final var result =
+        validator.validate(
+            timeRangeRequest(BACKUP_TIME.toString(), MARKER_TIME.plusSeconds(60).toString()));
+
+    // then
+    assertRestoredTo(result, 1, BACKUP_POSITION);
+  }
+
+  @Test
   void shouldRestoreToAMarkerWhenTheUploadedLogHoldsEveryEntryFromTheBackupsCheckpoint()
       throws IOException {
     // given - the log was uploaded from the backup's checkpoint at index 100 on, and a
@@ -936,6 +970,25 @@ final class RestoreValidatorUploadedLogTailTest {
             marker(MARKER_ID, MARKER_POSITION, markerTime, markerPartitionCount)),
         List.of(new RangeEntry(BACKUP_ID, BACKUP_ID)),
         clusterId,
+        Optional.of(TENANT_ID));
+  }
+
+  /** The backup, a marker at {@link #MARKER_POSITION}, and one 40 positions later. */
+  private static BackupMetadata metadataWithMarkerPastAGap() {
+    return new BackupMetadata(
+        BackupMetadata.VERSION,
+        1,
+        MARKER_TIME.plusSeconds(60),
+        List.of(
+            backupEntry(),
+            marker(MARKER_ID, MARKER_POSITION, MARKER_TIME, OptionalInt.of(1)),
+            marker(
+                MARKER_ID + 1,
+                MARKER_POSITION + 40,
+                MARKER_TIME.plusSeconds(60),
+                OptionalInt.of(1))),
+        List.of(new RangeEntry(BACKUP_ID, BACKUP_ID)),
+        Optional.of(CLUSTER_ID),
         Optional.of(TENANT_ID));
   }
 
