@@ -6,7 +6,12 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {createFileRoute} from '@tanstack/react-router';
+import {createFileRoute, redirect, type RegisteredRouter} from '@tanstack/react-router';
+import {getDesignSystemOperatePath} from '#/operate/shared/utils/getDesignSystemOperatePath';
+import {migrateLegacyProcessSearch} from '#/operate/shared/utils/migrateLegacyProcessSearch';
+import {withCanonicalProcessesSearch} from '#/operate/pages/Processes/processesFilter';
+import {OPERATE_BASE} from '#/shared/operateBase';
+import {ENABLE_DS_MIGRATION} from '#/shared/feature-flags';
 import {ComponentAccessDeniedError, ComponentNotAvailableError, ForbiddenError} from '#/shared/errors';
 import {assertComponentAccessible} from '#/shared/componentAccess';
 import {queries} from '#/shared/http/queries';
@@ -14,8 +19,22 @@ import {ComponentAccessDeniedPage} from '#/shared/pages/ComponentAccessDeniedPag
 import {ForbiddenPage} from '#/shared/pages/ForbiddenPage';
 import {NotFoundPage} from '#/shared/pages/NotFoundPage';
 
+type FileRouteTypes = RegisteredRouter['routeTree']['types']['fileRouteTypes'];
+
 export const Route = createFileRoute('/_carbon/_auth/operate')({
-	beforeLoad: async ({context: {queryClient}}) => {
+	beforeLoad: async ({context: {queryClient}, location}) => {
+		const designSystemPath = ENABLE_DS_MIGRATION ? getDesignSystemOperatePath(location.pathname) : null;
+
+		if (designSystemPath !== null) {
+			const search = migrateLegacyProcessSearch(location) ?? location.search;
+			throw redirect({
+				to: designSystemPath as FileRouteTypes['to'],
+				search: designSystemPath === `${OPERATE_BASE}/processes` ? withCanonicalProcessesSearch(search) : search,
+				hash: location.hash,
+				replace: true,
+			});
+		}
+
 		const {authorizedComponents} = await queryClient.ensureQueryData(queries.getCurrentUser());
 		assertComponentAccessible('operate', authorizedComponents);
 	},
