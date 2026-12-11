@@ -60,7 +60,7 @@ public final class ActorScheduler implements AutoCloseable, ActorSchedulingServi
     checkRunningState();
 
     final ActorTask task = actor.actor.task;
-    task.setActorMetrics(metrics.scoped(actor.getName()));
+    task.setActorMetrics(metrics.scoped(actor.getName(), actor.getPhysicalTenant()));
 
     return switch (schedulingHints) {
       case CPU_BOUND -> actorTaskExecutor.submitCpuBound(task);

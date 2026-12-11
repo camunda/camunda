@@ -105,6 +105,10 @@ public abstract class Actor implements AutoCloseable, AsyncClosable, Concurrency
     return name;
   }
 
+  @Nullable String getPhysicalTenant() {
+    return context.get(ACTOR_PROP_PHYSICAL_TENANT);
+  }
+
   /**
    * @return a map that defines the context where the actor is run, as provided to the constructor.
    */
