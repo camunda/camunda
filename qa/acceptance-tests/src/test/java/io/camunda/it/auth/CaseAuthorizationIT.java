@@ -32,7 +32,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 @MultiDbTest
-class CaseSearchAuthorizationIT {
+class CaseAuthorizationIT {
 
   private static final String RUN_ID = UUID.randomUUID().toString().substring(0, 8);
   private static final String PROCESS_ID_A = "caseAuthA-" + RUN_ID;

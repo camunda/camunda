@@ -34,7 +34,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 @MultiDbTest
-class CaseSearchIT {
+class CaseQueryIT {
 
   private static final String STAGE_ONE = "stageOne";
   private static final String STAGE_TWO = "stageTwo";
