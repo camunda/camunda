@@ -23,6 +23,7 @@ import io.camunda.zeebe.protocol.record.intent.MessageSubscriptionIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.SignalSubscriptionIntent;
 import io.camunda.zeebe.protocol.record.intent.TimerIntent;
+import io.camunda.zeebe.protocol.record.intent.VariableIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.JobBatchRecordValue;
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceRecordValue;
@@ -387,6 +388,70 @@ public class NonInterruptingEventSubprocessTest {
     assertThat(jobVariables).containsOnly(Map.entry("key", correlationKey));
   }
 
+  @Test
+  public void shouldReadAndUpdateContainingScopeLocalVariableFromEventSubprocess() {
+    // given
+    final String waitType = helper.getJobType();
+    final String eventSubprocessType = helper.getJobType() + "-event-subprocess";
+    final BpmnModelInstance model =
+        Bpmn.createExecutableProcess(PROCESS_ID)
+            .startEvent("start_proc")
+            .subProcess(
+                "sub",
+                s ->
+                    s.zeebeInputExpression("\"local\"", "x")
+                        .embeddedSubProcess()
+                        .eventSubProcess(
+                            "event_sub_proc",
+                            e ->
+                                builder
+                                    .apply(e.startEvent("event_sub_start").interrupting(false))
+                                    .serviceTask(
+                                        "event_sub_task", t -> t.zeebeJobType(eventSubprocessType))
+                                    .endEvent("event_sub_end"))
+                        .startEvent()
+                        .serviceTask("sub_task", t -> t.zeebeJobType(waitType))
+                        .endEvent())
+            .endEvent("end_proc")
+            .done();
+    final long processInstanceKey =
+        createInstanceAndTriggerEvent(model, Map.of("x", "root", "key", correlationKey));
+    final long subProcessKey =
+        RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withElementId("sub")
+            .getFirst()
+            .getKey();
+    RecordingExporter.jobRecords(JobIntent.CREATED)
+        .withProcessInstanceKey(processInstanceKey)
+        .withType(eventSubprocessType)
+        .await();
+
+    // when
+    final Record<JobBatchRecordValue> batch =
+        ENGINE.jobs().withType(eventSubprocessType).activate();
+
+    // then the event subprocess reads the local value of the containing sub process
+    assertThat(batch.getValue().getJobs()).hasSize(1);
+    assertThat(batch.getValue().getJobs().getFirst().getVariables()).containsEntry("x", "local");
+
+    // when
+    ENGINE
+        .job()
+        .withKey(batch.getValue().getJobKeys().getFirst())
+        .withVariable("x", "updated")
+        .complete();
+
+    // then the update lands on the sub process local, not on the root variable of the same name
+    final var update =
+        RecordingExporter.variableRecords(VariableIntent.UPDATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withName("x")
+            .getFirst();
+    assertThat(update.getValue().getScopeKey()).isEqualTo(subProcessKey);
+    assertThat(update.getValue().getValue()).isEqualTo("\"updated\"");
+  }
+
   private static void assertEventSubprocessLifecycle(final long processInstanceKey) {
     final List<Record<ProcessInstanceRecordValue>> events =
         RecordingExporter.processInstanceRecords()
@@ -417,6 +482,11 @@ public class NonInterruptingEventSubprocessTest {
   }
 
   private long createInstanceAndTriggerEvent(final BpmnModelInstance model) {
+    return createInstanceAndTriggerEvent(model, Map.of("key", correlationKey));
+  }
+
+  private long createInstanceAndTriggerEvent(
+      final BpmnModelInstance model, final Map<String, Object> variables) {
     currentProcess =
         ENGINE
             .deployment()
@@ -427,11 +497,7 @@ public class NonInterruptingEventSubprocessTest {
             .get(0);
 
     final long processInstanceKey =
-        ENGINE
-            .processInstance()
-            .ofBpmnProcessId(PROCESS_ID)
-            .withVariables(Map.of("key", correlationKey))
-            .create();
+        ENGINE.processInstance().ofBpmnProcessId(PROCESS_ID).withVariables(variables).create();
     assertThat(
             RecordingExporter.jobRecords(JobIntent.CREATED)
                 .withProcessInstanceKey(processInstanceKey)
