@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.engine.util.client;
 
+import io.camunda.zeebe.auth.Authorization;
 import io.camunda.zeebe.engine.util.AuthorizationUtil;
 import io.camunda.zeebe.protocol.impl.encoding.AuthInfo;
 import io.camunda.zeebe.protocol.impl.record.value.processdefinition.ProcessDefinitionSuspensionRecord;
@@ -16,6 +17,7 @@ import io.camunda.zeebe.protocol.record.value.ProcessDefinitionSuspensionRecordV
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import java.util.List;
+import java.util.Map;
 
 public class ProcessDefinitionSuspensionClient {
 
@@ -23,6 +25,7 @@ public class ProcessDefinitionSuspensionClient {
   private final ProcessDefinitionSuspensionRecord record = new ProcessDefinitionSuspensionRecord();
   private boolean rejectionExpected;
   private List<String> authorizedTenantIds = List.of(TenantOwned.DEFAULT_TENANT_IDENTIFIER);
+  private boolean anonymous;
 
   public ProcessDefinitionSuspensionClient(final CommandWriter writer) {
     this.writer = writer;
@@ -59,6 +62,15 @@ public class ProcessDefinitionSuspensionClient {
     return this;
   }
 
+  /**
+   * Sends the commands as the anonymous user, who passes every authorization check, for engines
+   * that run with authorizations enabled.
+   */
+  public ProcessDefinitionSuspensionClient asAnonymousUser() {
+    anonymous = true;
+    return this;
+  }
+
   public ProcessDefinitionSuspensionClient expectRejection() {
     rejectionExpected = true;
     return this;
@@ -80,7 +92,34 @@ public class ProcessDefinitionSuspensionClient {
     return write(ProcessDefinitionSuspensionIntent.RESUME, usernameAuthInfo(username));
   }
 
+  /** Suspends and returns the {@code SUSPENDED} event or the rejection, whichever is written. */
+  public Record<ProcessDefinitionSuspensionRecordValue> trySuspend() {
+    return writeExpectingEventOrRejection(ProcessDefinitionSuspensionIntent.SUSPEND);
+  }
+
+  /** Resumes and returns the {@code RESUMED} event or the rejection, whichever is written. */
+  public Record<ProcessDefinitionSuspensionRecordValue> tryResume() {
+    return writeExpectingEventOrRejection(ProcessDefinitionSuspensionIntent.RESUME);
+  }
+
+  private Record<ProcessDefinitionSuspensionRecordValue> writeExpectingEventOrRejection(
+      final ProcessDefinitionSuspensionIntent intent) {
+    final long position = writer.writeCommand(intent, record, defaultAuthInfo());
+    // the command itself has no source position, so the first match is its event or rejection
+    return RecordingExporter.processDefinitionSuspensionRecords()
+        .withSourceRecordPosition(position)
+        .getFirst();
+  }
+
   private AuthInfo defaultAuthInfo() {
+    if (anonymous) {
+      return AuthInfo.ofClaims(
+          Map.of(
+              Authorization.AUTHORIZED_ANONYMOUS_USER,
+              true,
+              Authorization.AUTHORIZED_TENANTS,
+              authorizedTenantIds));
+    }
     return AuthorizationUtil.getAuthInfo(authorizedTenantIds.toArray(new String[0]));
   }
 
