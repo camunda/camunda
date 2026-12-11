@@ -2,8 +2,10 @@
 package golden
 
 import (
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +16,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v3"
 )
 
 var update = flag.Bool("update-golden", false,
@@ -475,6 +478,69 @@ func TestShouldFailToRenderWithoutTopologyZone(t *testing.T) {
 	}
 }
 
+// TestShouldMountCustomWorkloadIfTheWorkloadFolderHasFiles makes sure that custom models and
+// payloads get to the starter and the workers, and that other load tests do not change.
+func TestShouldMountCustomWorkloadIfTheWorkloadFolderHasFiles(t *testing.T) {
+	workloadConfigMap := filepath.Join("templates", "configmap-workload.yaml")
+	loadTesterDeployments := []string{
+		filepath.Join("charts", "load-tester", "templates", "starter.yaml"),
+		filepath.Join("charts", "load-tester", "templates", "workers.yaml"),
+	}
+
+	type testCase struct {
+		version string
+		name    string
+		files   map[string]string
+	}
+	var cases []testCase
+	for _, version := range versions {
+		cases = append(cases,
+			testCase{version: version, name: version + "-without-workload"},
+			testCase{
+				version: version,
+				name:    version + "-with-workload",
+				files: map[string]string{
+					"my-process.bpmn":    "<definitions/>",
+					"start-payload.json": `{"a": 1}`,
+				},
+			})
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			// given
+			ns := Scaffold(t, tc.version, "c8-golden-workload-"+tc.name, "elasticsearch", "false")
+			defer ns.Cleanup()
+			workloadDir := filepath.Join(ns.Dir, "charts", "load-test-setup", "workload")
+			for name, content := range tc.files {
+				require.NoError(t, os.WriteFile(filepath.Join(workloadDir, name), []byte(content), 0o644))
+			}
+
+			// when
+			root := ns.Render(t, "template-load-test-setup", "")
+
+			// then
+			configMap, readErr := os.ReadFile(filepath.Join(root, workloadConfigMap))
+			if tc.files == nil {
+				require.True(t, os.IsNotExist(readErr), "expected no workload ConfigMap")
+			} else {
+				require.NoError(t, readErr)
+				require.Contains(t, string(configMap), "name: load-test-workload")
+				for name := range tc.files {
+					require.Contains(t, string(configMap), name+": ")
+				}
+				require.NotContains(t, string(configMap), "README.md")
+			}
+			for _, deployment := range loadTesterDeployments {
+				for _, pod := range readPodSpecs(t, filepath.Join(root, deployment)) {
+					require.Equal(t, tc.files != nil, pod.mountsWorkload(), "%s: workload mount", deployment)
+				}
+			}
+		})
+	}
+}
+
 // TestShouldRejectUnsupportedDualRegionConfigurations checks that the Makefile refuses dual region
 // combinations it cannot deploy before anything is provisioned. The workflow validates its own
 // inputs, but a manual `make install dual_region=true ...` only goes through common.mk. The
@@ -640,4 +706,76 @@ func writeTestManifest(t *testing.T, root, rel, content string) {
 	path := filepath.Join(root, filepath.FromSlash(rel))
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o644))
+}
+
+// podSpec holds the parts of a Deployment that mount the custom workload.
+type podSpec struct {
+	Containers []struct {
+		VolumeMounts []volumeMount `yaml:"volumeMounts"`
+	} `yaml:"containers"`
+	Volumes []volume `yaml:"volumes"`
+}
+
+type volumeMount struct {
+	Name      string `yaml:"name"`
+	MountPath string `yaml:"mountPath"`
+	ReadOnly  bool   `yaml:"readOnly"`
+}
+
+type volume struct {
+	Name      string `yaml:"name"`
+	ConfigMap *struct {
+		Name     string `yaml:"name"`
+		Optional bool   `yaml:"optional"`
+	} `yaml:"configMap"`
+}
+
+// mountsWorkload is true if the pod has the optional load-test-workload volume, and if each
+// container mounts it read-only at /workload.
+func (p podSpec) mountsWorkload() bool {
+	hasVolume := slices.ContainsFunc(p.Volumes, func(v volume) bool {
+		return v.Name == "load-test-workload" && v.ConfigMap != nil &&
+			v.ConfigMap.Name == "load-test-workload" && v.ConfigMap.Optional
+	})
+	if !hasVolume || len(p.Containers) == 0 {
+		return false
+	}
+	for _, c := range p.Containers {
+		if !slices.ContainsFunc(c.VolumeMounts, func(m volumeMount) bool {
+			return m.Name == "load-test-workload" && m.MountPath == "/workload" && m.ReadOnly
+		}) {
+			return false
+		}
+	}
+	return true
+}
+
+// readPodSpecs returns the pod spec of each Deployment in a rendered manifest file.
+func readPodSpecs(t *testing.T, path string) []podSpec {
+	t.Helper()
+	file, err := os.Open(path)
+	require.NoError(t, err)
+	defer file.Close()
+	var pods []podSpec
+	decoder := yaml.NewDecoder(file)
+	for {
+		var doc struct {
+			Kind string `yaml:"kind"`
+			Spec struct {
+				Template struct {
+					Spec podSpec `yaml:"spec"`
+				} `yaml:"template"`
+			} `yaml:"spec"`
+		}
+		err := decoder.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		require.NoError(t, err)
+		if doc.Kind == "Deployment" {
+			pods = append(pods, doc.Spec.Template.Spec)
+		}
+	}
+	require.NotEmpty(t, pods, "expected a Deployment in %s", path)
+	return pods
 }
