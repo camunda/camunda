@@ -30,6 +30,8 @@ import io.atomix.raft.cluster.RaftConfigurationView;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.impl.RaftContext.State;
+import io.atomix.raft.protocol.RaftResponse;
+import io.atomix.raft.protocol.ReadConfigurationRequest;
 import io.atomix.raft.storage.RaftStorage;
 import io.camunda.zeebe.util.health.FailureListener;
 import java.nio.file.Path;
@@ -118,6 +120,39 @@ public class DefaultRaftServer implements RaftServer {
             () -> {
               try {
                 future.complete(context.getCluster().configurationView());
+              } catch (final Exception e) {
+                future.completeExceptionally(e);
+              }
+            });
+    return future;
+  }
+
+  @Override
+  public CompletableFuture<RaftConfigurationView> readLeaderConfiguration(final MemberId through) {
+    final var future = new CompletableFuture<RaftConfigurationView>();
+    context
+        .getThreadContext()
+        .execute(
+            () -> {
+              try {
+                final var request =
+                    ReadConfigurationRequest.builder()
+                        .withFrom(context.getCluster().getLocalMember().memberId())
+                        .build();
+                request.stampIncarnation(context.getLocalIncarnation());
+                context
+                    .getProtocol()
+                    .readConfiguration(through, request)
+                    .whenComplete(
+                        (response, error) -> {
+                          if (error != null) {
+                            future.completeExceptionally(error);
+                          } else if (response.status() == RaftResponse.Status.OK) {
+                            future.complete(response.configuration());
+                          } else {
+                            future.completeExceptionally(response.error().createException());
+                          }
+                        });
               } catch (final Exception e) {
                 future.completeExceptionally(e);
               }

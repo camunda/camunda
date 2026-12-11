@@ -295,6 +295,11 @@ public class RaftPartitionServer implements HealthMonitorable {
     return server.configuration();
   }
 
+  /** See {@link RaftServer#readLeaderConfiguration(MemberId)}. */
+  public CompletableFuture<RaftConfigurationView> readLeaderConfiguration(final MemberId through) {
+    return server.readLeaderConfiguration(through);
+  }
+
   /** See {@link RaftServer#replicationState()}. */
   public CompletableFuture<List<MemberReplicationState>> replicationState() {
     return server.replicationState();

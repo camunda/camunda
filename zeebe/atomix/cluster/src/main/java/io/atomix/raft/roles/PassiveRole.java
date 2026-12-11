@@ -38,6 +38,8 @@ import io.atomix.raft.protocol.PollResponse;
 import io.atomix.raft.protocol.RaftRequest;
 import io.atomix.raft.protocol.RaftResponse;
 import io.atomix.raft.protocol.RaftResponse.Status;
+import io.atomix.raft.protocol.ReadConfigurationRequest;
+import io.atomix.raft.protocol.ReadConfigurationResponse;
 import io.atomix.raft.protocol.ReconfigureRequest;
 import io.atomix.raft.protocol.ReconfigureResponse;
 import io.atomix.raft.protocol.ReplicatableJournalRecord;
@@ -396,6 +398,31 @@ public class PassiveRole extends InactiveRole {
           .exceptionally(
               error ->
                   JoinResponse.builder().withStatus(Status.ERROR).withError(Type.NO_LEADER).build())
+          .thenApply(this::logResponse);
+    }
+  }
+
+  @Override
+  public CompletableFuture<ReadConfigurationResponse> onReadConfiguration(
+      final ReadConfigurationRequest request) {
+    raft.checkThread();
+    logRequest(request);
+
+    if (raft.getLeader() == null) {
+      return CompletableFuture.completedFuture(
+          logResponse(
+              ReadConfigurationResponse.builder()
+                  .withStatus(Status.ERROR)
+                  .withError(Type.NO_LEADER)
+                  .build()));
+    } else {
+      return forward(request, raft.getProtocol()::readConfiguration)
+          .exceptionally(
+              error ->
+                  ReadConfigurationResponse.builder()
+                      .withStatus(Status.ERROR)
+                      .withError(Type.NO_LEADER)
+                      .build())
           .thenApply(this::logResponse);
     }
   }

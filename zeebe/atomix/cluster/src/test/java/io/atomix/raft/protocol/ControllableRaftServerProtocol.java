@@ -44,6 +44,8 @@ public class ControllableRaftServerProtocol implements RaftServerProtocol {
       forceConfigureHandler;
   private Function<JoinRequest, CompletableFuture<JoinResponse>> joinHandler;
   private Function<LeaveRequest, CompletableFuture<LeaveResponse>> leaveHandler;
+  private Function<ReadConfigurationRequest, CompletableFuture<ReadConfigurationResponse>>
+      readConfigurationHandler;
 
   private Function<InstallRequest, CompletableFuture<InstallResponse>> installHandler;
   private Function<TransferRequest, CompletableFuture<TransferResponse>> transferHandler;
@@ -257,6 +259,21 @@ public class ControllableRaftServerProtocol implements RaftServerProtocol {
         () ->
             getServer(memberId)
                 .thenCompose(listener -> listener.leave(request))
+                .thenAccept(
+                    response -> send(localMemberId, () -> responseFuture.complete(response), null)),
+        responseFuture);
+    return responseFuture;
+  }
+
+  @Override
+  public CompletableFuture<ReadConfigurationResponse> readConfiguration(
+      final MemberId memberId, final ReadConfigurationRequest request) {
+    final var responseFuture = new CompletableFuture<ReadConfigurationResponse>();
+    send(
+        memberId,
+        () ->
+            getServer(memberId)
+                .thenCompose(listener -> listener.readConfiguration(request))
                 .thenAccept(
                     response -> send(localMemberId, () -> responseFuture.complete(response), null)),
         responseFuture);
@@ -496,8 +513,20 @@ public class ControllableRaftServerProtocol implements RaftServerProtocol {
   }
 
   @Override
+  public void registerReadConfigurationHandler(
+      final Function<ReadConfigurationRequest, CompletableFuture<ReadConfigurationResponse>>
+          handler) {
+    readConfigurationHandler = handler;
+  }
+
+  @Override
   public void unregisterLeaveHandler() {
     leaveHandler = null;
+  }
+
+  @Override
+  public void unregisterReadConfigurationHandler() {
+    readConfigurationHandler = null;
   }
 
   @Override
@@ -650,6 +679,15 @@ public class ControllableRaftServerProtocol implements RaftServerProtocol {
   CompletableFuture<LeaveResponse> leave(final LeaveRequest request) {
     if (leaveHandler != null) {
       return leaveHandler.apply(request);
+    } else {
+      return CompletableFuture.failedFuture(new ConnectException());
+    }
+  }
+
+  CompletableFuture<ReadConfigurationResponse> readConfiguration(
+      final ReadConfigurationRequest request) {
+    if (readConfigurationHandler != null) {
+      return readConfigurationHandler.apply(request);
     } else {
       return CompletableFuture.failedFuture(new ConnectException());
     }
