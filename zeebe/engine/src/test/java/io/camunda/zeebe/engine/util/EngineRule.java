@@ -37,6 +37,7 @@ import io.camunda.zeebe.engine.util.client.AgentInstanceClient;
 import io.camunda.zeebe.engine.util.client.AuthorizationClient;
 import io.camunda.zeebe.engine.util.client.BatchOperationClient;
 import io.camunda.zeebe.engine.util.client.ClockClient;
+import io.camunda.zeebe.engine.util.client.ClusterBehaviorClient;
 import io.camunda.zeebe.engine.util.client.ClusterVariableClient;
 import io.camunda.zeebe.engine.util.client.ConditionalEvaluationClient;
 import io.camunda.zeebe.engine.util.client.DecisionEvaluationClient;
@@ -857,6 +858,10 @@ public final class EngineRule extends ExternalResource {
           "Cannot intercept inter-partition commands before the engine is started");
     }
     interPartitionCommandSenders.forEach(sender -> sender.intercept(interceptor));
+  }
+
+  public ClusterBehaviorClient clusterBehavior() {
+    return new ClusterBehaviorClient(environmentRule);
   }
 
   public ClockClient clock() {
