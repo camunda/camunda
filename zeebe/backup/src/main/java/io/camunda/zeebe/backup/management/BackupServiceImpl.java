@@ -360,19 +360,13 @@ final class BackupServiceImpl {
               final @Nullable Throwable saveError = failureOf(inProgressSaved);
               if (saveError != null) {
                 failToSaveInProgress(
-                    inProgressBackup,
-                    backupSaved,
-                    unwrapCompletionException(saveError),
-                    concurrencyControl);
+                    inProgressBackup, backupSaved, unwrapCompletionException(saveError));
                 return;
               }
               final @Nullable Throwable prepareError = failureOf(handle.result());
               if (prepareError != null) {
                 failBackupIfStillInProgress(
-                    inProgressBackup,
-                    backupSaved,
-                    unwrapCompletionException(prepareError),
-                    concurrencyControl);
+                    inProgressBackup, backupSaved, unwrapCompletionException(prepareError));
                 return;
               }
               completeStreamingBackup(
@@ -411,8 +405,7 @@ final class BackupServiceImpl {
   private void failToSaveInProgress(
       final InProgressBackup inProgressBackup,
       final ActorFuture<Void> backupSaved,
-      final Throwable saveError,
-      final ConcurrencyControl concurrencyControl) {
+      final Throwable saveError) {
     if (saveError instanceof ManifestAlreadyExistsException) {
       LOG.atWarn()
           .addKeyValue("backup", inProgressBackup.id())
@@ -421,7 +414,7 @@ final class BackupServiceImpl {
           .log();
       backupSaved.completeExceptionally(saveError);
     } else {
-      failBackupIfStillInProgress(inProgressBackup, backupSaved, saveError, concurrencyControl);
+      failBackupIfStillInProgress(inProgressBackup, backupSaved, saveError);
     }
   }
 
@@ -497,8 +490,7 @@ final class BackupServiceImpl {
                                 prepared.contiguousWithBackupPosition())),
                     concurrencyControl);
               } else {
-                failBackupIfStillInProgress(
-                    inProgressBackup, backupSaved, completionError, status, statusError);
+                failBackupIfStillInProgress(inProgressBackup, backupSaved, completionError);
               }
             },
             concurrencyControl);
@@ -571,47 +563,20 @@ final class BackupServiceImpl {
    * Marks the backup as failed only if the {@code IN_PROGRESS} manifest this leader wrote still is.
    * The backup may have been deleted, or failed or completed by another leader, while it was
    * prepared or completed; marking it failed then would resurrect a deleted backup as {@code
-   * FAILED}.
+   * FAILED} or overwrite a completed one. The store checks the stored manifest and writes the
+   * failure in one conditional step, so it cannot race with such a change.
    */
   private void failBackupIfStillInProgress(
       final InProgressBackup inProgressBackup,
       final ActorFuture<Void> backupSaved,
-      final Throwable error,
-      final ConcurrencyControl concurrencyControl) {
-    backupStore
-        .getStatus(inProgressBackup.id())
-        .whenCompleteAsync(
-            (status, statusError) -> {
-              if (closed) {
-                backupSaved.completeExceptionally(
-                    new CancellationException("BackupService is closing"));
-              } else {
-                failBackupIfStillInProgress(
-                    inProgressBackup, backupSaved, error, status, statusError);
-              }
-            },
-            concurrencyControl);
-  }
-
-  private void failBackupIfStillInProgress(
-      final InProgressBackup inProgressBackup,
-      final ActorFuture<Void> backupSaved,
-      final Throwable error,
-      final @Nullable BackupStatus status,
-      final @Nullable Throwable statusError) {
-    if (statusError == null
-        && status != null
-        && status.statusCode() != BackupStatusCode.IN_PROGRESS) {
-      LOG.atWarn()
-          .addKeyValue("backup", inProgressBackup.id())
-          .addKeyValue("status", status.statusCode())
-          .setCause(error)
-          .setMessage("Backup failed, but its manifest is no longer in progress")
-          .log();
-      backupSaved.completeExceptionally(error);
-    } else {
-      failBackup(inProgressBackup, backupSaved, error);
-    }
+      final Throwable error) {
+    LOG.atWarn()
+        .addKeyValue("backup", inProgressBackup.id())
+        .setCause(error)
+        .setMessage("Marking backup as failed if its manifest is still in progress")
+        .log();
+    backupSaved.completeExceptionally(error);
+    backupStore.markFailedIfInProgress(inProgressBackup.id(), failureReason(error));
   }
 
   private static @Nullable Throwable failureOf(final CompletableFuture<?> completed) {
@@ -681,8 +646,11 @@ final class BackupServiceImpl {
         .setMessage("Marking backup as failed")
         .log();
     backupSaved.completeExceptionally(error);
-    final var errorMessage = error.getMessage() != null ? error.getMessage() : error.toString();
-    backupStore.markFailed(inProgressBackup.id(), errorMessage);
+    backupStore.markFailed(inProgressBackup.id(), failureReason(error));
+  }
+
+  private static String failureReason(final Throwable error) {
+    return error.getMessage() != null ? error.getMessage() : error.toString();
   }
 
   private void closeInProgressBackup(final InProgressBackup inProgressBackup) {
@@ -796,9 +764,10 @@ final class BackupServiceImpl {
         backupStatus.id());
 
     backupStore
-        .markFailed(backupStatus.id(), "Backup is cancelled due to leader change.")
+        .markFailedIfInProgress(backupStatus.id(), "Backup is cancelled due to leader change.")
         .thenAcceptAsync(
-            ignore -> LOG.trace("Marked backup {} as failed.", backupStatus.id()), executor)
+            ignore -> LOG.trace("Marked backup {} as failed if in progress.", backupStatus.id()),
+            executor)
         .exceptionallyAsync(
             failed -> {
               LOG.warn("Failed to mark backup {} as failed", backupStatus.id(), failed);

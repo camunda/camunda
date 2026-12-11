@@ -382,16 +382,20 @@ class BackupServiceImplTest {
             Optional.empty(),
             Optional.empty());
     stubStoreContent(List.of(inProgressStatus, notExistingStatus, completedStatus));
-    when(backupStore.markFailed(any(), any()))
-        .thenReturn(CompletableFuture.completedFuture(BackupStatusCode.FAILED));
+    when(backupStore.markFailedIfInProgress(any(), any()))
+        .thenReturn(CompletableFuture.completedFuture(null));
     // when
     backupService.failInProgressBackups(1, 10, concurrencyControl);
 
     // then
     final var expectedFailureReason = "Backup is cancelled due to leader change.";
-    verify(backupStore, timeout(1000)).markFailed(inProgressBackup, expectedFailureReason);
-    verify(backupStore, never()).markFailed(notExistingBackup, expectedFailureReason);
-    verify(backupStore, never()).markFailed(completedBackup, expectedFailureReason);
+    verify(backupStore, timeout(1000))
+        .markFailedIfInProgress(inProgressBackup, expectedFailureReason);
+    verify(backupStore, never()).markFailedIfInProgress(notExistingBackup, expectedFailureReason);
+    verify(backupStore, never()).markFailedIfInProgress(completedBackup, expectedFailureReason);
+    // a manifest listed as in progress may be completed and still replicating, so it is only
+    // failed if its stored manifest is in progress
+    verify(backupStore, never()).markFailed(any(), any());
   }
 
   @Test
@@ -428,8 +432,8 @@ class BackupServiceImplTest {
             Optional.empty());
 
     stubStoreContent(List.of(lowerCheckpointStatus, equalCheckpointStatus, higherCheckpointStatus));
-    when(backupStore.markFailed(any(), any()))
-        .thenReturn(CompletableFuture.completedFuture(BackupStatusCode.FAILED));
+    when(backupStore.markFailedIfInProgress(any(), any()))
+        .thenReturn(CompletableFuture.completedFuture(null));
 
     // when
     backupService.failInProgressBackups(1, lastCheckpointId, concurrencyControl);
@@ -437,10 +441,11 @@ class BackupServiceImplTest {
     // then
     final var expectedFailureReason = "Backup is cancelled due to leader change.";
     verify(backupStore, timeout(1000))
-        .markFailed(backupWithLowerCheckpointId, expectedFailureReason);
+        .markFailedIfInProgress(backupWithLowerCheckpointId, expectedFailureReason);
     verify(backupStore, timeout(1000))
-        .markFailed(backupWithEqualCheckpointId, expectedFailureReason);
-    verify(backupStore, never()).markFailed(backupWithHigherCheckpointId, expectedFailureReason);
+        .markFailedIfInProgress(backupWithEqualCheckpointId, expectedFailureReason);
+    verify(backupStore, never())
+        .markFailedIfInProgress(backupWithHigherCheckpointId, expectedFailureReason);
   }
 
   @Test
@@ -451,8 +456,8 @@ class BackupServiceImplTest {
             .mapToObj(checkpointId -> inProgress(new BackupIdentifierImpl(1, 1, checkpointId)))
             .toList();
     stubStoreContent(statuses);
-    when(backupStore.markFailed(any(), any()))
-        .thenReturn(CompletableFuture.completedFuture(BackupStatusCode.FAILED));
+    when(backupStore.markFailedIfInProgress(any(), any()))
+        .thenReturn(CompletableFuture.completedFuture(null));
 
     // when
     backupService.failInProgressBackups(1, 1200, concurrencyControl);
@@ -460,11 +465,11 @@ class BackupServiceImplTest {
     // then — only the newest 1000 backups are checked
     final var expectedFailureReason = "Backup is cancelled due to leader change.";
     verify(backupStore, timeout(1000))
-        .markFailed(new BackupIdentifierImpl(1, 1, 1100), expectedFailureReason);
+        .markFailedIfInProgress(new BackupIdentifierImpl(1, 1, 1100), expectedFailureReason);
     verify(backupStore, timeout(1000))
-        .markFailed(new BackupIdentifierImpl(1, 1, 101), expectedFailureReason);
+        .markFailedIfInProgress(new BackupIdentifierImpl(1, 1, 101), expectedFailureReason);
     verify(backupStore, never())
-        .markFailed(new BackupIdentifierImpl(1, 1, 100), expectedFailureReason);
+        .markFailedIfInProgress(new BackupIdentifierImpl(1, 1, 100), expectedFailureReason);
   }
 
   /** Answers paged listings by selecting the page from the given store content. */

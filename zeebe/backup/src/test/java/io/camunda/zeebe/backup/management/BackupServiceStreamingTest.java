@@ -82,8 +82,6 @@ import org.agrona.ExpandableArrayBuffer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mockito;
@@ -211,11 +209,9 @@ final class BackupServiceStreamingTest {
     final var backupStore = mock(BackupStore.class);
     when(backupStore.list(any())).thenReturn(CompletableFuture.completedFuture(List.of()));
     when(backupStore.saveInProgress(any())).thenReturn(CompletableFuture.completedFuture(null));
-    when(backupStore.markFailed(any(), any())).thenReturn(CompletableFuture.completedFuture(null));
+    when(backupStore.markFailedIfInProgress(any(), any()))
+        .thenReturn(CompletableFuture.completedFuture(null));
     final var backupId = new BackupIdentifierImpl(0, PARTITION_ID, 2L);
-    when(backupStore.getStatus(backupId))
-        .thenReturn(
-            CompletableFuture.completedFuture(status(backupId, BackupStatusCode.IN_PROGRESS)));
 
     final var logStreamWriter = mock(LogStreamWriter.class);
     final var service =
@@ -250,7 +246,8 @@ final class BackupServiceStreamingTest {
     verify(backupStore).saveInProgress(any());
     verify(backupStore, never()).completeInProgress(any());
     verify(backupStore, never()).save(any());
-    verify(backupStore).markFailed(eq(backupId), any());
+    verify(backupStore).markFailedIfInProgress(eq(backupId), any());
+    verify(backupStore, never()).markFailed(any(), any());
     verifyNoInteractions(logStreamWriter);
   }
 
@@ -565,58 +562,22 @@ final class BackupServiceStreamingTest {
     when(backupStore.list(any())).thenReturn(CompletableFuture.completedFuture(List.of()));
     when(backupStore.saveInProgress(any()))
         .thenReturn(CompletableFuture.failedFuture(new IOException("response lost")));
-    when(backupStore.markFailed(any(), any()))
-        .thenReturn(CompletableFuture.completedFuture(BackupStatusCode.FAILED));
+    when(backupStore.markFailedIfInProgress(any(), any()))
+        .thenReturn(CompletableFuture.completedFuture(null));
     final var logStreamWriter = mock(LogStreamWriter.class);
     final var service = streamingService(backupStore, logStreamWriter, coordinator);
     final var backupId = new BackupIdentifierImpl(0, PARTITION_ID, 2L);
-    when(backupStore.getStatus(backupId))
-        .thenReturn(
-            CompletableFuture.completedFuture(status(backupId, BackupStatusCode.IN_PROGRESS)));
 
     // when
     final var future =
         service.takeBackup(inProgressBackup(backupId, 10L, 40L), new TestConcurrencyControl());
 
-    // then - the manifest is marked FAILED instead of staying IN_PROGRESS without an owner
+    // then - the manifest is marked FAILED instead of staying IN_PROGRESS without an owner, but
+    // only if it still is: it may have been deleted, completed, or failed since it was written
     assertThat(future.isCompletedExceptionally()).isTrue();
-    verify(backupStore).markFailed(eq(backupId), any());
-    verify(backupStore, never()).completeInProgress(any());
-    verifyNoInteractions(logStreamWriter);
-  }
-
-  @ParameterizedTest
-  @EnumSource(
-      value = BackupStatusCode.class,
-      names = {"DOES_NOT_EXIST", "DELETED", "COMPLETED", "FAILED"})
-  void shouldNotMarkBackupFailedWhenInitialManifestWriteFailsAfterItsManifestMovedOn(
-      final BackupStatusCode statusCode) throws Exception {
-    // given - the IN_PROGRESS write landed, but its response is lost only after the backup was
-    // deleted, completed, or failed
-    final var objectStore = new InMemoryObjectStore();
-    objectStore.put(LOG_ID.historyManifestKey(HISTORY_ID), "{}".getBytes(StandardCharsets.UTF_8));
-    putDummySegment(objectStore, 1L, 50L);
-    final var coordinator = immediateCoordinator(objectStore, position -> completedCommit(50L));
-    final var backupId = new BackupIdentifierImpl(0, PARTITION_ID, 2L);
-    final var backupStore = mock(BackupStore.class);
-    when(backupStore.list(any())).thenReturn(CompletableFuture.completedFuture(List.of()));
-    when(backupStore.saveInProgress(any()))
-        .thenReturn(CompletableFuture.failedFuture(new IOException("response lost")));
-    when(backupStore.getStatus(backupId))
-        .thenReturn(CompletableFuture.completedFuture(status(backupId, statusCode)));
-    when(backupStore.markFailed(any(), any()))
-        .thenReturn(CompletableFuture.completedFuture(BackupStatusCode.FAILED));
-    final var logStreamWriter = mock(LogStreamWriter.class);
-    final var service = streamingService(backupStore, logStreamWriter, coordinator);
-
-    // when
-    final var future =
-        service.takeBackup(inProgressBackup(backupId, 10L, 40L), new TestConcurrencyControl());
-
-    // then - the backup fails without recreating or overwriting its manifest as FAILED
-    assertThat(future.isCompletedExceptionally()).isTrue();
-    assertThatThrownBy(future::join).hasRootCauseMessage("response lost");
+    verify(backupStore).markFailedIfInProgress(eq(backupId), any());
     verify(backupStore, never()).markFailed(any(), any());
+    verify(backupStore, never()).getStatus(any());
     verify(backupStore, never()).completeInProgress(any());
     verifyNoInteractions(logStreamWriter);
   }
@@ -647,6 +608,7 @@ final class BackupServiceStreamingTest {
     assertThatThrownBy(future::join).hasRootCauseMessage("probe failed");
     verify(backupStore, never()).saveInProgress(any());
     verify(backupStore, never()).markFailed(any(), any());
+    verify(backupStore, never()).markFailedIfInProgress(any(), any());
     verifyNoInteractions(logStreamWriter);
   }
 
@@ -666,9 +628,6 @@ final class BackupServiceStreamingTest {
     when(backupStore.saveInProgress(any())).thenReturn(CompletableFuture.failedFuture(conflict));
     when(backupStore.markFailed(any(), any()))
         .thenReturn(CompletableFuture.completedFuture(BackupStatusCode.FAILED));
-    when(backupStore.getStatus(backupId))
-        .thenReturn(
-            CompletableFuture.completedFuture(status(backupId, BackupStatusCode.IN_PROGRESS)));
     final var logStreamWriter = mock(LogStreamWriter.class);
     final var service = streamingService(backupStore, logStreamWriter, coordinator);
 
@@ -680,6 +639,7 @@ final class BackupServiceStreamingTest {
     assertThat(future.isCompletedExceptionally()).isTrue();
     assertThatThrownBy(future::join).hasRootCauseMessage("exists");
     verify(backupStore, never()).markFailed(any(), any());
+    verify(backupStore, never()).markFailedIfInProgress(any(), any());
     verify(backupStore, never()).completeInProgress(any());
     verifyNoInteractions(logStreamWriter);
   }
@@ -735,8 +695,8 @@ final class BackupServiceStreamingTest {
       final var backupStore = mock(BackupStore.class);
       when(backupStore.list(any())).thenReturn(CompletableFuture.completedFuture(List.of()));
       when(backupStore.saveInProgress(any())).thenReturn(inProgressSave);
-      when(backupStore.markFailed(any(), any()))
-          .thenReturn(CompletableFuture.completedFuture(BackupStatusCode.FAILED));
+      when(backupStore.markFailedIfInProgress(any(), any()))
+          .thenReturn(CompletableFuture.completedFuture(null));
       final var service = streamingService(backupStore, mock(LogStreamWriter.class), coordinator);
       final var backupId = new BackupIdentifierImpl(0, PARTITION_ID, 2L);
       final var cc = new TestConcurrencyControl();
@@ -749,7 +709,7 @@ final class BackupServiceStreamingTest {
 
       // then - the failure is reported promptly, but close waits for the worker to exit
       assertThat(backup.isCompletedExceptionally()).isTrue();
-      verify(backupStore).markFailed(eq(backupId), any());
+      verify(backupStore).markFailedIfInProgress(eq(backupId), any());
       assertThat(closeFuture.isDone()).isFalse();
       assertThat(localSnapshot.activeReservations()).isOne();
 
@@ -786,8 +746,10 @@ final class BackupServiceStreamingTest {
     final var future =
         service.takeBackup(inProgressBackup(backupId, 10L, 40L), new TestConcurrencyControl());
 
-    // then - the rejected completion fails the backup without recreating its manifest as FAILED
+    // then - the rejected completion fails the backup, and only a manifest still in progress is
+    // marked as failed, so the deleted one is not recreated as FAILED
     assertThat(future.isCompletedExceptionally()).isTrue();
+    verify(backupStore).markFailedIfInProgress(eq(backupId), any());
     verify(backupStore, never()).markFailed(any(), any());
     verifyNoInteractions(logStreamWriter);
   }
@@ -813,9 +775,6 @@ final class BackupServiceStreamingTest {
     final var backupStore = mock(BackupStore.class);
     when(backupStore.list(any())).thenReturn(CompletableFuture.completedFuture(List.of()));
     when(backupStore.saveInProgress(any())).thenReturn(CompletableFuture.completedFuture(null));
-    when(backupStore.getStatus(backupId))
-        .thenReturn(
-            CompletableFuture.completedFuture(status(backupId, BackupStatusCode.DOES_NOT_EXIST)));
     final var logStreamWriter = mock(LogStreamWriter.class);
     final var service = streamingService(backupStore, logStreamWriter, coordinator);
 
@@ -823,9 +782,11 @@ final class BackupServiceStreamingTest {
     final var future =
         service.takeBackup(inProgressBackup(backupId, -1L, 10L), new TestConcurrencyControl());
 
-    // then - the failed preparation fails the backup without recreating its manifest as FAILED
+    // then - the failed preparation fails the backup, and only a manifest still in progress is
+    // marked as failed, so the deleted one is not recreated as FAILED
     assertThat(future.isCompletedExceptionally()).isTrue();
     verify(backupStore).saveInProgress(any());
+    verify(backupStore).markFailedIfInProgress(eq(backupId), any());
     verify(backupStore, never()).markFailed(any(), any());
     verifyNoInteractions(logStreamWriter);
   }
@@ -872,6 +833,7 @@ final class BackupServiceStreamingTest {
     // then - the completed backup is confirmed, so it enters the restorable backup ranges
     future.join();
     verify(backupStore, never()).markFailed(any(), any());
+    verify(backupStore, never()).markFailedIfInProgress(any(), any());
     final var entryCaptor = ArgumentCaptor.forClass(LogAppendEntry.class);
     verify(logStreamWriter).tryWrite(any(), entryCaptor.capture());
     final var confirmRecord = (CheckpointRecord) entryCaptor.getValue().recordValue();
@@ -924,6 +886,7 @@ final class BackupServiceStreamingTest {
     assertThat(future.isCompletedExceptionally()).isTrue();
     assertThatThrownBy(future::join).hasRootCauseMessage("not replicated");
     verify(backupStore, never()).markFailed(any(), any());
+    verify(backupStore, never()).markFailedIfInProgress(any(), any());
     verifyNoInteractions(logStreamWriter);
   }
 
@@ -943,17 +906,19 @@ final class BackupServiceStreamingTest {
     when(backupStore.getStatus(backupId))
         .thenReturn(
             CompletableFuture.completedFuture(status(backupId, BackupStatusCode.IN_PROGRESS)));
-    when(backupStore.markFailed(any(), any()))
-        .thenReturn(CompletableFuture.completedFuture(BackupStatusCode.FAILED));
+    when(backupStore.markFailedIfInProgress(any(), any()))
+        .thenReturn(CompletableFuture.completedFuture(null));
     final var service = streamingService(backupStore, mock(LogStreamWriter.class), coordinator);
 
     // when
     final var future =
         service.takeBackup(inProgressBackup(backupId, 10L, 40L), new TestConcurrencyControl());
 
-    // then
+    // then - a manifest reported in progress may be completed and still replicating, so it is
+    // only marked as failed if the stored manifest is still in progress
     assertThat(future.isCompletedExceptionally()).isTrue();
-    verify(backupStore).markFailed(eq(backupId), any());
+    verify(backupStore).markFailedIfInProgress(eq(backupId), any());
+    verify(backupStore, never()).markFailed(any(), any());
   }
 
   @Test
