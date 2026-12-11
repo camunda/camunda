@@ -126,8 +126,10 @@ public class Secrets {
   /**
    * Whether startup fails when a credential that accepts a reference to a configuration secret
    * holds a literal value instead, or is set in a legacy property. When off, each such credential
-   * gets a warning. For exporters under {@code camunda.data.exporters}, only the passwords of the
-   * Camunda, Elasticsearch and OpenSearch exporters are checked.
+   * gets a warning. For exporters under {@code camunda.data.exporters}, the passwords of the
+   * Camunda, Elasticsearch and OpenSearch exporters are checked, and for a custom exporter, the
+   * arguments it marks with {@code @CredentialArguments} or lists under {@code
+   * credential-arguments}.
    */
   private boolean rejectLiteralCredentials;
 

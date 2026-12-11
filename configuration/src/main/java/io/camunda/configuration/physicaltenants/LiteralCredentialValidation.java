@@ -13,10 +13,11 @@ import io.camunda.configuration.ConfigurationSecretReference;
 import io.camunda.configuration.ConfigurationValues;
 import io.camunda.configuration.SecretReferenceProperties;
 import io.camunda.configuration.UnifiedConfigurationException;
-import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.jspecify.annotations.NullMarked;
@@ -84,7 +85,7 @@ final class LiteralCredentialValidation {
       final Map<String, Camunda> resolved,
       final boolean rejectLiteralCredentials) {
     final var binder = Binder.get(environment);
-    final List<String> literals = new ArrayList<>();
+    final Set<String> literals = new LinkedHashSet<>();
     final List<String> legacy = legacyCredentials(environment);
     collect(root, root, Camunda.PREFIX, PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, literals);
     resolved.forEach(
@@ -95,6 +96,29 @@ final class LiteralCredentialValidation {
             final var own =
                 binder.bind(prefix, Bindable.ofInstance(new Camunda())).orElseGet(Camunda::new);
             collect(own, camunda, prefix, physicalTenantId, literals);
+            // A tenant can mark an inherited argument as a credential without overriding its value.
+            own.getData()
+                .getExporters()
+                .forEach(
+                    (id, exporter) -> {
+                      if (exporter.getCredentialArguments() == null || exporter.getArgs() != null) {
+                        return;
+                      }
+                      final var inherited = root.getData().getExporters().get(id);
+                      if (inherited != null) {
+                        ConfigurationValues.walk(
+                            inherited,
+                            (path, field, value) -> {
+                              final var property = "data.exporters." + id + "." + path;
+                              if (SecretReferenceProperties.isCredential(camunda, property)
+                                  && !value.isBlank()
+                                  && !ConfigurationSecretReference.isReference(value)) {
+                                literals.add(Camunda.PREFIX + "." + property);
+                              }
+                              return value;
+                            });
+                      }
+                    });
           }
         });
     if (literals.isEmpty() && legacy.isEmpty()) {
@@ -135,7 +159,7 @@ final class LiteralCredentialValidation {
       final Camunda resolved,
       final String prefix,
       final String physicalTenantId,
-      final List<String> literals) {
+      final Set<String> literals) {
     ConfigurationValues.walk(
         own,
         (property, field, value) -> {

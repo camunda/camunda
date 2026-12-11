@@ -99,6 +99,10 @@ final class PhysicalTenantExporterConfigurations {
           merged.setClassName(rootEntry.getClassName());
           merged.setJarPath(rootEntry.getJarPath());
           merged.setArgs(resolveArgs(mergers, tenantId, exporterId, rootEntry, tenantEntry));
+          merged.setCredentialArguments(
+              tenantEntry.getCredentialArguments() != null
+                  ? tenantEntry.getCredentialArguments()
+                  : rootEntry.getCredentialArguments());
           resolved.put(exporterId, merged);
         });
     physicalTenant.getData().setExporters(resolved);
@@ -152,6 +156,10 @@ final class PhysicalTenantExporterConfigurations {
       final String exporterId,
       final Exporter rootEntry,
       final Exporter tenantEntry) {
+    if (tenantEntry.getArgs() == null) {
+      // the tenant sets other keys of the entry, such as its credential-arguments, and no args
+      return rootEntry.getArgs();
+    }
     final String context =
         String.format("exporter '%s' of physical tenant '%s'", exporterId, tenantId);
     final ExporterConfigMerger merger =

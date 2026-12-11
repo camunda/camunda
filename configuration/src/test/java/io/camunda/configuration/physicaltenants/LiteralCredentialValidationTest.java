@@ -114,6 +114,77 @@ final class LiteralCredentialValidationTest {
   }
 
   @Test
+  void shouldRejectAnInheritedLiteralMarkedAsACredentialOnlyByTheTenant() {
+    // given
+    final var properties =
+        Map.<String, Object>of(
+            "camunda.secrets.reject-literal-credentials",
+            "true",
+            "camunda.data.exporters.custom.class-name",
+            "com.acme.Exporter",
+            "camunda.data.exporters.custom.args.auth.token",
+            "custom-token",
+            TENANT + "data.exporters-assigned[0]",
+            "custom",
+            TENANT + "data.exporters.custom.credential-arguments[0]",
+            "auth.token");
+
+    // when / then
+    assertThatThrownBy(() -> resolve(properties))
+        .isInstanceOf(UnifiedConfigurationException.class)
+        .hasMessageContaining("camunda.data.exporters.custom.args.auth.token")
+        .hasMessageNotContaining("custom-token");
+  }
+
+  @Test
+  void shouldWarnAboutALiteralInAnArgumentTheOperatorListsAsACredential() {
+    // given
+    final var properties =
+        Map.<String, Object>of(
+            "camunda.data.exporters.custom.class-name",
+            "com.acme.Exporter",
+            "camunda.data.exporters.custom.credential-arguments[0]",
+            "auth.token",
+            "camunda.data.exporters.custom.args.auth.token",
+            "custom-token",
+            "camunda.data.exporters.custom.args.url",
+            "http://custom");
+
+    // when
+    try (final var logs = LogCapturer.capturing(LiteralCredentialValidation.class, Level.WARN)) {
+      resolve(properties);
+
+      // then
+      assertThat(logs.messagesAt(Level.WARN))
+          .singleElement()
+          .satisfies(
+              warning ->
+                  assertThat(warning)
+                      .startsWith("camunda.data.exporters.custom.args.auth.token holds")
+                      .doesNotContain("custom-token"));
+    }
+  }
+
+  @Test
+  void shouldNotWarnAboutAnArgumentOfAnotherExporterThatIsntListed() {
+    // given
+    final var properties =
+        Map.<String, Object>of(
+            "camunda.data.exporters.custom.class-name",
+            "com.acme.Exporter",
+            "camunda.data.exporters.custom.args.auth.token",
+            "custom-token");
+
+    // when
+    try (final var logs = LogCapturer.capturing(LiteralCredentialValidation.class, Level.WARN)) {
+      resolve(properties);
+
+      // then
+      assertThat(logs.messagesAt(Level.WARN)).isEmpty();
+    }
+  }
+
+  @Test
   void shouldNotWarnAboutAReference() {
     // given
     final var properties =

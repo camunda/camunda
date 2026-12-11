@@ -10,12 +10,14 @@ package io.camunda.zeebe.broker;
 import io.atomix.cluster.AtomixCluster;
 import io.camunda.application.commons.configuration.BrokerBasedConfiguration;
 import io.camunda.application.commons.configuration.WorkingDirectoryConfiguration.WorkingDirectory;
+import io.camunda.application.commons.exporter.DeclaredCredentialArguments;
 import io.camunda.application.commons.exporter.RefreshableExporters;
 import io.camunda.application.commons.pt.SchemaInitializer;
 import io.camunda.application.commons.search.SearchExporterChecks;
 import io.camunda.application.commons.secrets.RefreshableClients;
 import io.camunda.application.commons.secrets.SecretStoreRegistries;
 import io.camunda.configuration.UnifiedConfiguration;
+import io.camunda.configuration.data.Exporter;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
 import io.camunda.db.rdbms.write.RdbmsMapperBundle;
 import io.camunda.fanout.client.FanoutFactory;
@@ -45,6 +47,8 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 import java.util.function.IntFunction;
@@ -53,11 +57,14 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.DependsOn;
 import org.springframework.context.annotation.Profile;
+import org.springframework.core.env.Environment;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 
@@ -99,6 +106,7 @@ public class BrokerModuleConfiguration implements CloseableSilently {
   private final ObjectProvider<SchemaInitializer> schemaInitializer;
   private final FanoutFactory hubFanoutFactory;
   private final ObjectProvider<RefreshableClients> refreshableClients;
+  private final Environment environment;
 
   private Broker broker;
   private @Nullable RefreshableExporters refreshableExporters;
@@ -131,6 +139,7 @@ public class BrokerModuleConfiguration implements CloseableSilently {
       // none without camunda.hub.base-url: the cluster is not connected to Hub
       final ObjectProvider<FanoutFactory> hubFanoutFactory,
       final ObjectProvider<RefreshableClients> refreshableClients,
+      final Environment environment,
       // Spring Boot provides a bean also when the SDK is disabled; none exists only without its
       // autoconfiguration
       final ObjectProvider<OpenTelemetry> openTelemetry) {
@@ -158,6 +167,7 @@ public class BrokerModuleConfiguration implements CloseableSilently {
     this.schemaInitializer = schemaInitializer;
     this.hubFanoutFactory = HubFanoutConfiguration.fanoutFactory(hubFanoutFactory);
     this.refreshableClients = refreshableClients;
+    this.environment = environment;
   }
 
   @Bean(destroyMethod = "close")
@@ -198,6 +208,7 @@ public class BrokerModuleConfiguration implements CloseableSilently {
             .createSystemContext();
     springBrokerBridge.registerShutdownHelper(shutdownHelper::initiateShutdown);
     springBrokerBridge.registerSchemaInitializerLookup(schemaInitializerLookupSupplier());
+    validateDeclaredCredentialArguments(systemContext);
     broker = new Broker(systemContext, springBrokerBridge, Collections.emptyList());
     refreshableClients.ifAvailable(
         clients ->
@@ -233,6 +244,40 @@ public class BrokerModuleConfiguration implements CloseableSilently {
     } finally {
       cleanupWorkingDirectory();
     }
+  }
+
+  private void validateDeclaredCredentialArguments(final SystemContext systemContext) {
+    final Map<String, Map<String, Optional<Set<String>>>> declared = new LinkedHashMap<>();
+    systemContext
+        .getPhysicalTenantContexts()
+        .forEach(
+            (tenantId, tenant) -> {
+              final Map<String, Optional<Set<String>>> exporters = new LinkedHashMap<>();
+              tenant
+                  .exporterRepository()
+                  .getExporters()
+                  .forEach((id, exporter) -> exporters.put(id, exporter.credentialArguments()));
+              declared.put(tenantId, exporters);
+            });
+    final Map<String, Map<String, Exporter>> ownExporters = new LinkedHashMap<>();
+    declared
+        .keySet()
+        .forEach(
+            tenantId ->
+                ownExporters.put(tenantId, boundExporters("camunda.physical-tenants." + tenantId)));
+    DeclaredCredentialArguments.validate(
+        boundExporters("camunda"),
+        ownExporters,
+        physicalTenantResolver.getAll(),
+        declared,
+        unifiedConfiguration.getCamunda().getSecrets().isRejectLiteralCredentials());
+  }
+
+  // as configured, with secret references unresolved
+  private Map<String, Exporter> boundExporters(final String prefix) {
+    return Binder.get(environment)
+        .bind(prefix + ".data.exporters", Bindable.mapOf(String.class, Exporter.class))
+        .orElseGet(Map::of);
   }
 
   private static Map<String, Map<String, ExporterCfg>> exporters(
