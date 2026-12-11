@@ -253,6 +253,9 @@ Load extra context on demand — only when relevant, only if the files exist.
 
 **When editing these areas**, read the corresponding instruction file:
 
+- GitHub Actions workflows and composite actions (`.github/workflows/`, `.github/actions/`) →
+  `.github/instructions/github-actions.instructions.md`
+
 **When working inside a specific module**:
 
 - `<module>/docs/architecture.md` — module ownership, dependencies, and constraints
