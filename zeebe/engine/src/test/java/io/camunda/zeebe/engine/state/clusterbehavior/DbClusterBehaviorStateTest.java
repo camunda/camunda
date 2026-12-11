@@ -44,7 +44,7 @@ final class DbClusterBehaviorStateTest {
   @Test
   void shouldReadAnAbsentEntryAsNoCapabilityActive() {
     // when
-    final var clusterBehavior = state.getClusterBehavior().toClusterBehavior();
+    final var clusterBehavior = state.getCurrentClusterBehavior().toClusterBehavior();
 
     // then
     assertThat(clusterBehavior).isEqualTo(ClusterBehavior.empty());
@@ -60,7 +60,7 @@ final class DbClusterBehaviorStateTest {
     state.setCurrentClusterBehavior(ClusterBehaviorValue.fromClusterBehavior(committed));
 
     // then
-    final var read = state.getClusterBehavior().toClusterBehavior();
+    final var read = state.getCurrentClusterBehavior().toClusterBehavior();
     assertThat(read).isEqualTo(committed);
     assertThat(read.behaviorVersion()).isEqualTo(V_8_11);
   }
@@ -76,7 +76,7 @@ final class DbClusterBehaviorStateTest {
     state.setCurrentClusterBehavior(ClusterBehaviorValue.fromClusterBehavior(applied));
 
     // then
-    final var read = state.getClusterBehavior().toClusterBehavior();
+    final var read = state.getCurrentClusterBehavior().toClusterBehavior();
     assertThat(read).isEqualTo(applied);
     assertThat(read.behaviorVersion()).isEqualTo(V_8_11);
   }
@@ -90,7 +90,7 @@ final class DbClusterBehaviorStateTest {
     state.setCurrentClusterBehavior(ClusterBehaviorValue.fromClusterBehavior(committed));
 
     // then
-    assertThat(state.getClusterBehavior().toClusterBehavior()).isEqualTo(committed);
+    assertThat(state.getCurrentClusterBehavior().toClusterBehavior()).isEqualTo(committed);
   }
 
   @Test
@@ -104,7 +104,7 @@ final class DbClusterBehaviorStateTest {
     state.setCurrentClusterBehavior(source);
 
     // then the stored bytes are those of the value, including the additional property
-    assertThat(toBytes(state.getClusterBehavior())).isEqualTo(withExtra);
+    assertThat(toBytes(state.getCurrentClusterBehavior())).isEqualTo(withExtra);
   }
 
   @Test
@@ -112,7 +112,7 @@ final class DbClusterBehaviorStateTest {
     // given
     state.setCurrentClusterBehavior(
         ClusterBehaviorValue.fromClusterBehavior(ClusterBehavior.ofOrdinals(V_8_11, 0)));
-    final var read = state.getClusterBehavior();
+    final var read = state.getCurrentClusterBehavior();
 
     // when
     state.setCurrentClusterBehavior(
@@ -138,8 +138,9 @@ final class DbClusterBehaviorStateTest {
       final var recoveredState = new DbClusterBehaviorState(recovered, recovered.createContext());
 
       // then
-      assertThat(toBytes(recoveredState.getClusterBehavior())).isEqualTo(withExtra);
-      assertThat(recoveredState.getClusterBehavior().toClusterBehavior()).isEqualTo(committed);
+      assertThat(toBytes(recoveredState.getCurrentClusterBehavior())).isEqualTo(withExtra);
+      assertThat(recoveredState.getCurrentClusterBehavior().toClusterBehavior())
+          .isEqualTo(committed);
     }
   }
 

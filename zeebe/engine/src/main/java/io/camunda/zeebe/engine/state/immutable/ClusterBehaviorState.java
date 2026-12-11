@@ -26,5 +26,5 @@ public interface ClusterBehaviorState {
    * <p>An absent entry reads as a default value: no capability is active and the behavior version
    * is unknown. Properties that a newer binary stored are part of the returned value.
    */
-  ClusterBehaviorValue getClusterBehavior();
+  ClusterBehaviorValue getCurrentClusterBehavior();
 }

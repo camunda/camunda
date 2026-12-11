@@ -34,7 +34,7 @@ public final class DbClusterBehaviorState implements MutableClusterBehaviorState
   }
 
   @Override
-  public ClusterBehaviorValue getClusterBehavior() {
+  public ClusterBehaviorValue getCurrentClusterBehavior() {
     key.wrapString(KEY);
     final var found = columnFamily.get(key);
     final var copy = new ClusterBehaviorValue();
