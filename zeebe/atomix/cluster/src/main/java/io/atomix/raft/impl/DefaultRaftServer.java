@@ -96,6 +96,11 @@ public class DefaultRaftServer implements RaftServer {
   }
 
   @Override
+  public void addFencedListener(final Runnable listener) {
+    context.addFencedListener(listener);
+  }
+
+  @Override
   public void addFailureListener(final FailureListener listener) {
     context.addFailureListener(listener);
   }
