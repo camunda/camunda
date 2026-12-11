@@ -36,7 +36,7 @@ import org.junit.jupiter.api.condition.DisabledIfSystemProperty;
 // RDBMS does not read cases yet. Remove this annotation once
 // https://github.com/camunda/camunda/issues/66836 lands.
 @DisabledIfSystemProperty(named = "test.integration.camunda.database.type", matches = "rdbms.*$")
-class CaseSearchAuthorizationIT {
+class CaseAuthorizationIT {
 
   private static final String RUN_ID = UUID.randomUUID().toString().substring(0, 8);
   private static final String PROCESS_ID_A = "caseAuthA-" + RUN_ID;

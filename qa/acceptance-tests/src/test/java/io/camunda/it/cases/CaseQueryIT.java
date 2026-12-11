@@ -38,7 +38,7 @@ import org.junit.jupiter.api.condition.DisabledIfSystemProperty;
 // RDBMS does not read cases yet. Remove this annotation once
 // https://github.com/camunda/camunda/issues/66836 lands.
 @DisabledIfSystemProperty(named = "test.integration.camunda.database.type", matches = "rdbms.*$")
-class CaseSearchIT {
+class CaseQueryIT {
 
   private static final String STAGE_ONE = "stageOne";
   private static final String STAGE_TWO = "stageTwo";
