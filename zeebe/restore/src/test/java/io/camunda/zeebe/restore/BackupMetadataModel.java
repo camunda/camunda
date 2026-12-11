@@ -14,19 +14,23 @@ import io.camunda.zeebe.backup.processing.CheckpointBackupConfirmedApplier;
 import io.camunda.zeebe.backup.processing.CheckpointBackupDeletedApplier;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.TreeMap;
 import org.jspecify.annotations.Nullable;
 
 /**
  * One partition's checkpoint and backup range state, mirroring {@link
  * CheckpointBackupConfirmedApplier} and {@link CheckpointBackupDeletedApplier}: a backup extends the
- * range of the latest backup if it was verified to continue it, or its log starts at most one
- * position after it, and starts a new range otherwise; a deleted backup shrinks or splits the range
- * containing it and drops the checkpoints before the first remaining range.
+ * range of the latest backup if it was verified to continue it, or, unless it was verified not to,
+ * if its log starts at most one position after it, and starts a new range otherwise; a deleted
+ * backup shrinks or splits the range containing it and drops the checkpoints before the first
+ * remaining range.
  */
 final class BackupMetadataModel {
 
   private static final Instant LAST_UPDATED = Instant.parse("2025-01-01T00:00:00Z");
+  // CheckpointRecord.NOT_CONTIGUOUS, which this module does not depend on
+  private static final long NOT_CONTIGUOUS = 0L;
 
   private final int partitionId;
   private final TreeMap<Long, CheckpointEntry> checkpoints = new TreeMap<>();
@@ -38,18 +42,48 @@ final class BackupMetadataModel {
 
   void record(final CheckpointEntry checkpoint) {
     if (checkpoint.checkpointType().shouldCreateBackup()) {
-      final var latest = latestBackup();
-      final var range = latest == null ? null : rangeContaining(latest.checkpointId());
-      if (latest != null
-          && range != null
-          && (checkpoint.isExplicitlyContiguous()
-              || checkpoint.getFirstLogPositionOrDefault() <= latest.checkpointPosition() + 1)) {
-        ranges.put(range.start(), checkpoint.checkpointId());
-      } else {
-        ranges.put(checkpoint.checkpointId(), checkpoint.checkpointId());
-      }
+      recordRange(checkpoint, checkpoint.isExplicitlyContiguous(), false);
     }
     checkpoints.put(checkpoint.checkpointId(), checkpoint);
+  }
+
+  /**
+   * Records a backup whose confirmation recorded {@code contiguousWithBackupPosition}, as the
+   * confirmed backup applier does: verified to continue the latest backup, it extends that range
+   * and is recorded as explicitly contiguous; verified not to continue it, {@link #NOT_CONTIGUOUS},
+   * it starts a new range even if its log starts right after the latest backup; otherwise its first
+   * log position decides.
+   */
+  void recordConfirmedBackup(
+      final CheckpointEntry backup, final long contiguousWithBackupPosition) {
+    final var verifiedContiguous = isVerifiedContinuation(contiguousWithBackupPosition);
+    final var verifiedGap =
+        latestBackup() != null && contiguousWithBackupPosition == NOT_CONTIGUOUS;
+    recordRange(backup, verifiedContiguous, verifiedGap);
+    checkpoints.put(
+        backup.checkpointId(),
+        new CheckpointEntry(
+            backup.checkpointId(),
+            backup.checkpointPosition(),
+            backup.checkpointTimestamp(),
+            backup.checkpointType(),
+            backup.firstLogPosition(),
+            verifiedContiguous ? Optional.of(true) : Optional.empty()));
+  }
+
+  private void recordRange(
+      final CheckpointEntry backup, final boolean verifiedContiguous, final boolean verifiedGap) {
+    final var latest = latestBackup();
+    final var range = latest == null ? null : rangeContaining(latest.checkpointId());
+    if (latest != null
+        && range != null
+        && !verifiedGap
+        && (verifiedContiguous
+            || backup.getFirstLogPositionOrDefault() <= latest.checkpointPosition() + 1)) {
+      ranges.put(range.start(), backup.checkpointId());
+    } else {
+      ranges.put(backup.checkpointId(), backup.checkpointId());
+    }
   }
 
   /**
