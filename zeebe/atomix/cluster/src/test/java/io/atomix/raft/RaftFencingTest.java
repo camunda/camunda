@@ -422,7 +422,20 @@ final class RaftFencingTest {
     final var fence = new FencedMember(leaderId, 0L);
     followersOf(cluster, leader)
         .forEach(follower -> protocolFactory.partition(leaderIdOf(follower)));
-    reconfigureAsync(leader, cluster, List.of(fence), 1L);
+    // as a passive member: a voter that is fenced is not a valid target of the system partition
+    sendReconfigure(
+        leader,
+        cluster.stream()
+            .<RaftMember>map(
+                server ->
+                    new DefaultRaftMember(
+                        leaderIdOf(server),
+                        server == leader ? Type.PASSIVE : Type.ACTIVE,
+                        Instant.now(),
+                        0L))
+            .toList(),
+        List.of(fence),
+        1L);
     Awaitility.await("the leader appended the configuration that fences it")
         .atMost(Duration.ofSeconds(5))
         .until(() -> onRaftThread(leader, () -> configurationOf(leader).fenced().contains(fence)));
