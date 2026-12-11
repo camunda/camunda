@@ -24,6 +24,11 @@ import org.junit.jupiter.api.Test;
 
 public class AuthorizationRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
 
+  private AuthorizationDto userAliceOptimize;
+  private AuthorizationDto userAliceAdmin;
+  private AuthorizationDto roleAliceOptimize;
+  private AuthorizationDto groupFinanceOptimize;
+
   private AuthorizationRepository authorizationRepository;
 
   @BeforeEach
@@ -69,6 +74,32 @@ public class AuthorizationRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     // then
     assertThat(page.getResults()).containsExactly(second);
     assertThat(page.getTotal()).isEqualTo(3);
+  }
+
+  @Test
+  void shouldSearchByOwnerIdWhateverTheOwnerType() {
+    // given
+    givenGrantsToSearch();
+
+    // when
+    final List<AuthorizationDto> grants = search(null, "alice", List.of());
+
+    // then
+    assertThat(grants)
+        .containsExactlyInAnyOrder(userAliceOptimize, userAliceAdmin, roleAliceOptimize);
+  }
+
+  @Test
+  void shouldSearchByEveryFilterAtOnce() {
+    // given
+    givenGrantsToSearch();
+
+    // when
+    final List<AuthorizationDto> grants =
+        search(AuthorizationOwnerType.USER, "alice", List.of("optimize"));
+
+    // then
+    assertThat(grants).containsExactly(userAliceOptimize);
   }
 
   @Test
@@ -215,6 +246,33 @@ public class AuthorizationRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
             authorizationRepository.getByResourceIds(
                 AuthorizationResourceType.COMPONENT, List.of(), PermissionType.ACCESS))
         .isEmpty();
+  }
+
+  private void givenGrantsToSearch() {
+    userAliceOptimize = componentGrant(AuthorizationOwnerType.USER, "alice", "optimize");
+    userAliceAdmin = componentGrant(AuthorizationOwnerType.USER, "alice", "optimize-admin");
+    roleAliceOptimize = componentGrant(AuthorizationOwnerType.ROLE, "alice", "optimize");
+    groupFinanceOptimize = componentGrant(AuthorizationOwnerType.GROUP, "finance", "optimize");
+    List.of(userAliceOptimize, userAliceAdmin, roleAliceOptimize, groupFinanceOptimize)
+        .forEach(authorizationRepository::upsert);
+  }
+
+  private List<AuthorizationDto> search(
+      final AuthorizationOwnerType ownerType,
+      final String ownerId,
+      final List<String> resourceIds) {
+    return authorizationRepository.search(ownerType, ownerId, resourceIds, 0, 100).getResults();
+  }
+
+  private static AuthorizationDto componentGrant(
+      final AuthorizationOwnerType ownerType, final String ownerId, final String resourceId) {
+    return new AuthorizationDto(
+        uniqueId(),
+        ownerType,
+        ownerId,
+        AuthorizationResourceType.COMPONENT,
+        resourceId,
+        Set.of(PermissionType.ACCESS));
   }
 
   private static AuthorizationDto grant(
