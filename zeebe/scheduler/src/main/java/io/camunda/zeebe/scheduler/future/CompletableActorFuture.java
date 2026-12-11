@@ -202,7 +202,7 @@ public final class CompletableActorFuture<V extends @Nullable Object> implements
 
       while (!isDone()) {
         final long remaining = deadline - System.nanoTime();
-        if (remaining <= 0) {
+        if (timeout <= 0 || remaining <= 0) {
           throw new TimeoutException("Timeout after: " + timeout + " " + unit);
         }
 
