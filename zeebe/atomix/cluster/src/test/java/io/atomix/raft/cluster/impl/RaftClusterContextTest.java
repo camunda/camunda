@@ -683,6 +683,151 @@ final class RaftClusterContextTest {
     assertThat(context.getQuorumFor(RaftMemberContext::getMatchIndex)).hasValue(5L);
   }
 
+  /**
+   * A joint configuration that replaces the incarnation of member 2: the old members have
+   * incarnation 0, the new members have incarnation 1.
+   */
+  private static Configuration replacementOfMember2() {
+    final var time = Instant.now();
+    final var oldMembers =
+        List.<RaftMember>of(
+            new DefaultRaftMember(new MemberId("1"), Type.ACTIVE, time),
+            new DefaultRaftMember(new MemberId("2"), Type.ACTIVE, time, 0),
+            new DefaultRaftMember(new MemberId("3"), Type.ACTIVE, time));
+    final var newMembers =
+        List.<RaftMember>of(
+            new DefaultRaftMember(new MemberId("1"), Type.ACTIVE, time),
+            new DefaultRaftMember(new MemberId("2"), Type.ACTIVE, time, 1),
+            new DefaultRaftMember(new MemberId("3"), Type.ACTIVE, time));
+    return new Configuration(1, 1, time.toEpochMilli(), newMembers, oldMembers);
+  }
+
+  @Test
+  void shouldFollowTheIncarnationOfTheNewMembersInTheMemberContext() {
+    // given
+    final var raft = raftWithStoredConfiguration(replacementOfMember2());
+
+    // when
+    final var context = new RaftClusterContext(new MemberId("1"), raft);
+    context.bootstrap(List.of()).join();
+
+    // then
+    assertThat(context.getExpectedIncarnation(new MemberId("2"))).hasValue(1);
+    assertThat(context.getExpectedIncarnation(new MemberId("3"))).hasValue(0);
+    assertThat(context.getExpectedIncarnation(new MemberId("4"))).isEmpty();
+  }
+
+  @Test
+  void shouldResetWhatTheContextKnowsWhenItFollowsAnotherIncarnation() {
+    // given a member with incarnation 0 that matches the log up to index 7
+    final var time = Instant.now();
+    final var members =
+        List.<RaftMember>of(
+            new DefaultRaftMember(new MemberId("1"), Type.ACTIVE, time),
+            new DefaultRaftMember(new MemberId("2"), Type.ACTIVE, time),
+            new DefaultRaftMember(new MemberId("3"), Type.ACTIVE, time));
+    final var raft =
+        raftWithStoredConfiguration(new Configuration(1, 1, time.toEpochMilli(), members));
+    final var context = new RaftClusterContext(new MemberId("1"), raft);
+    context.bootstrap(List.of()).join();
+    context.getMemberContext(new MemberId("2")).setMatchIndex(7);
+
+    // when the configuration has the member as another incarnation
+    context.configure(
+        new Configuration(
+            2,
+            1,
+            time.toEpochMilli(),
+            List.of(
+                members.get(0),
+                new DefaultRaftMember(new MemberId("2"), Type.ACTIVE, time, 1),
+                members.get(2))));
+
+    // then it knows nothing of the new life
+    assertThat(context.getExpectedIncarnation(new MemberId("2"))).hasValue(1);
+    assertThat(context.getMemberContext(new MemberId("2")).getMatchIndex()).isZero();
+  }
+
+  @Test
+  void shouldNotCountTheNewIncarnationForTheOldMemberInTheQuorum() {
+    // given a joint configuration in which member 2 is replaced, and the new incarnation of
+    // member 2 matches the log up to index 9, member 3 does not match anything
+    final var raft = raftWithStoredConfiguration(replacementOfMember2());
+    final var context = new RaftClusterContext(new MemberId("1"), raft);
+    context.bootstrap(List.of()).join();
+
+    // when
+    context.getMemberContext(new MemberId("2")).setMatchIndex(9);
+
+    // then the old members have the old incarnation of member 2, so only the new members have a
+    // quorum of index 9, and the joint quorum is the smaller one
+    assertThat(context.getQuorumFor(RaftMemberContext::getMatchIndex)).hasValue(0L);
+  }
+
+  @Test
+  void shouldCountTheMemberForTheQuorumOfTheSetThatHasItsIncarnation() {
+    // given the same, with the other member matching too
+    final var raft = raftWithStoredConfiguration(replacementOfMember2());
+    final var context = new RaftClusterContext(new MemberId("1"), raft);
+    context.bootstrap(List.of()).join();
+
+    // when
+    context.getMemberContext(new MemberId("2")).setMatchIndex(9);
+    context.getMemberContext(new MemberId("3")).setMatchIndex(6);
+
+    // then member 3 is in both sets, and member 2 is only in the new one
+    assertThat(context.getQuorumFor(RaftMemberContext::getMatchIndex)).hasValue(6L);
+  }
+
+  @Test
+  void shouldNotCountTheVoteOfTheNewIncarnationForTheOldMember() {
+    // given
+    final var raft = raftWithStoredConfiguration(replacementOfMember2());
+    final var context = new RaftClusterContext(new MemberId("1"), raft);
+    context.bootstrap(List.of()).join();
+    final Consumer<Boolean> callback = mock();
+    final var quorum = context.getVoteQuorum(callback);
+
+    // when the new incarnation of member 2 votes
+    quorum.succeed(new MemberId("2"), 1);
+
+    // then the new members have a quorum, the old ones do not, so the election is not decided
+    verifyNoInteractions(callback);
+
+    // and the vote of member 3 decides it
+    quorum.succeed(new MemberId("3"), 0);
+    verify(callback).accept(true);
+  }
+
+  @Test
+  void shouldHaveTheIncarnationOfTheConfigurationForTheLocalMember() {
+    // given a configuration in which the local member is the incarnation 4
+    final var time = Instant.now();
+    final var members =
+        List.<RaftMember>of(
+            new DefaultRaftMember(new MemberId("1"), Type.ACTIVE, time, 4),
+            new DefaultRaftMember(new MemberId("2"), Type.ACTIVE, time));
+
+    // when
+    final var raft =
+        raftWithStoredConfiguration(new Configuration(1, 1, time.toEpochMilli(), members));
+    final var context = new RaftClusterContext(new MemberId("1"), raft);
+    context.bootstrap(List.of()).join();
+
+    // then the server is that incarnation, until it is given one of its own
+    assertThat(context.getLocalIncarnation()).isEqualTo(4);
+    context.setLocalIncarnation(5);
+    assertThat(context.getLocalIncarnation()).isEqualTo(5);
+    context.configure(
+        new Configuration(
+            2,
+            1,
+            time.toEpochMilli(),
+            List.of(
+                new DefaultRaftMember(new MemberId("1"), Type.ACTIVE, time, 6), members.get(1))));
+    assertThat(context.getLocalIncarnation()).isEqualTo(5);
+  }
+
   @Test
   void demotedMemberIsNotVoting() {
     // given

@@ -215,10 +215,13 @@ final class LeaderAppender {
     final long timestamp = System.currentTimeMillis();
 
     LOGGER.trace("Sending {} to {}", request, member.getMember().memberId());
+    request.stampIncarnation(raft.getLocalIncarnation());
     raft.getProtocol()
         .append(member.getMember().memberId(), request)
         .whenCompleteAsync(
-            (response, error) -> {
+            (response, sendError) -> {
+              final var error =
+                  raft.responseError(member.getMember().memberId(), response, sendError);
               if (open) {
                 // Complete the append to the member.
                 final long appendLatency = System.currentTimeMillis() - timestamp;
@@ -332,10 +335,13 @@ final class LeaderAppender {
     final long timestamp = System.currentTimeMillis();
 
     LOGGER.trace("Sending {} to {}", request, member.getMember().memberId());
+    request.stampIncarnation(raft.getLocalIncarnation());
     raft.getProtocol()
         .configure(member.getMember().memberId(), request)
         .whenCompleteAsync(
-            (response, error) -> {
+            (response, sendError) -> {
+              final var error =
+                  raft.responseError(member.getMember().memberId(), response, sendError);
               if (open) {
                 // Complete the configure to the member.
                 member.completeConfigure();
@@ -495,10 +501,13 @@ final class LeaderAppender {
     final long timestamp = System.currentTimeMillis();
 
     LOGGER.trace("Sending {} to {}", request, member.getMember().memberId());
+    request.stampIncarnation(raft.getLocalIncarnation());
     raft.getProtocol()
         .install(member.getMember().memberId(), request)
         .whenCompleteAsync(
-            (response, error) -> {
+            (response, sendError) -> {
+              final var error =
+                  raft.responseError(member.getMember().memberId(), response, sendError);
               if (open) {
                 // Complete the install to the member.
                 member.completeInstall();

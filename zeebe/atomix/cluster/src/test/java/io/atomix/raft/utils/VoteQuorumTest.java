@@ -13,7 +13,11 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import io.atomix.cluster.MemberId;
+import io.atomix.raft.cluster.RaftMember.Type;
+import io.atomix.raft.cluster.impl.DefaultRaftMember;
 import io.atomix.raft.utils.VoteQuorum.VoteErrorStatus;
+import java.time.Instant;
+import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Nested;
@@ -37,6 +41,28 @@ final class VoteQuorumTest {
 
       // then
       verifyNoInteractions(callback);
+    }
+
+    @Test
+    void shouldNotCountTheVoteOfAnotherIncarnationOfAMember() {
+      // given a quorum for incarnation 0 of member 2
+      final Consumer<Boolean> callback = mock();
+      final var quorum =
+          SimpleVoteQuorum.ofMembers(
+              callback,
+              List.of(
+                  new DefaultRaftMember(MemberId.from("1"), Type.ACTIVE, Instant.now(), 0),
+                  new DefaultRaftMember(MemberId.from("2"), Type.ACTIVE, Instant.now(), 0),
+                  new DefaultRaftMember(MemberId.from("3"), Type.ACTIVE, Instant.now(), 0)));
+
+      // when the incarnation 1 of member 2 and member 1 vote
+      quorum.succeed(MemberId.from("1"), 0);
+      quorum.succeed(MemberId.from("2"), 1);
+
+      // then the vote of member 2 is not one of the quorum, which still waits for member 3
+      verifyNoInteractions(callback);
+      quorum.succeed(MemberId.from("3"), 0);
+      verify(callback, only()).accept(true);
     }
 
     @Test
