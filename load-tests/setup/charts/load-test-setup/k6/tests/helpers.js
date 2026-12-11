@@ -25,6 +25,9 @@ export async function loadK6Module(path, { data } = {}) {
   const sleep = mock.fn();
   mock.module("k6/http", { exports: { default: http } });
   mock.module("k6", { exports: { check, sleep } });
+  // The `k6/execution` state of the current VU and scenario; tests set the fields they need.
+  const execution = { scenario: { iterationInTest: 0 }, vu: { idInTest: 1 } };
+  mock.module("k6/execution", { exports: { default: execution } });
   if (data) {
     mock.module(new URL("../scripts/lib.data.js", import.meta.url).href, {
       exports: { loadData: data },
@@ -55,6 +58,7 @@ export async function loadK6Module(path, { data } = {}) {
     http,
     sleep,
     check,
+    execution,
     respondWith: (...responses) =>
       http.request.mock.mockImplementation(() => responses.shift()),
     checkResults: () => statusCheckResults(check),

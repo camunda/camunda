@@ -536,6 +536,21 @@ k6:
       enabled: true
       script: test.data-read.js
 
+    # Probes (`POST /v2/probes`) against the 2-second target (camunda/camunda#68875): steady probes,
+    # Desktop Modeler bursts and idle pollers; the header of the script lists the phases. Off by
+    # default: it needs a connector runtime that answers probes.
+    probes:
+      enabled: false
+      script: test.probes.js
+      # Up to about 150 VUs: the 100 idle pollers and the probes in flight during a burst.
+      resources:
+        requests:
+          cpu: 500m
+          memory: 1Gi
+        limits:
+          cpu: 500m
+          memory: 1Gi
+
   prometheus:
     endpoint: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090/api/v1/write
 
