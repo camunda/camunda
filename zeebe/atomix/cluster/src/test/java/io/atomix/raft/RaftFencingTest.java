@@ -1,0 +1,765 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.atomix.raft;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import io.atomix.cluster.MemberId;
+import io.atomix.raft.RaftServer.Role;
+import io.atomix.raft.cluster.FencedMember;
+import io.atomix.raft.cluster.RaftMember;
+import io.atomix.raft.cluster.RaftMember.Type;
+import io.atomix.raft.cluster.impl.DefaultRaftMember;
+import io.atomix.raft.partition.RaftPartitionConfig;
+import io.atomix.raft.protocol.AbstractRaftResponse;
+import io.atomix.raft.protocol.AppendResponse;
+import io.atomix.raft.protocol.ConfigureRequest;
+import io.atomix.raft.protocol.ConfigureResponse;
+import io.atomix.raft.protocol.PollRequest;
+import io.atomix.raft.protocol.PollResponse;
+import io.atomix.raft.protocol.RaftResponse;
+import io.atomix.raft.protocol.RaftResponse.Status;
+import io.atomix.raft.protocol.ReconfigureRequest;
+import io.atomix.raft.protocol.TestRaftProtocolFactory;
+import io.atomix.raft.protocol.TestRaftServerProtocol;
+import io.atomix.raft.protocol.VersionedAppendRequest;
+import io.atomix.raft.protocol.VoteRequest;
+import io.atomix.raft.roles.LeaderRole;
+import io.atomix.raft.snapshot.TestSnapshotStore;
+import io.atomix.raft.storage.RaftStorage;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.nio.ByteBuffer;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
+import org.awaitility.Awaitility;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.AutoClose;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The fence list of the system partition keeps a removed or replaced replica out for good: the
+ * members reject its requests without a term update, the leader sends it no entries but the
+ * committed configuration as a notice, and the replica becomes inactive and calls its fenced
+ * listener. The members of a data partition keep their behavior, whatever the fence list says.
+ */
+final class RaftFencingTest {
+
+  private static final long HEARTBEAT_MS = 100;
+
+  private final MemberId id1 = MemberId.from("1");
+  private final MemberId id2 = MemberId.from("2");
+  private final MemberId id3 = MemberId.from("3");
+  // a member that is not a server of the test, and the sender of the requests that it makes
+  private final MemberId id9 = MemberId.from("9");
+
+  private final TestRaftProtocolFactory protocolFactory = new TestRaftProtocolFactory();
+  private final List<RaftServer> servers = new LinkedList<>();
+  @AutoClose private final MeterRegistry meterRegistry = new SimpleMeterRegistry();
+  @TempDir private Path tmp;
+
+  @AfterEach
+  void cleanup() {
+    for (final var server : servers) {
+      server.shutdown().join();
+    }
+  }
+
+  @Test
+  void shouldRejectPollVoteAppendAndConfigureOfAFencedIncarnationWithoutUpdatingTheTerm() {
+    // given a leader whose committed configuration fences member 9 with incarnation 5
+    final var cluster = startCluster(true);
+    final var leader = awaitLeader(cluster);
+    final var fence = new FencedMember(id9, 5L);
+    reconfigure(leader, cluster, List.of(fence), 1L);
+    final var termBefore = leader.getTerm();
+    final var sender = protocolFactory.newServerProtocol(id9);
+    final var higherTerm = termBefore + 10;
+
+    // when member 9 of the fenced incarnation sends each kind of request with a higher term
+    final var poll = sender.poll(leaderId(leader), stamped(poll(higherTerm), 5L));
+    final var vote = sender.vote(leaderId(leader), stamped(vote(higherTerm), 5L));
+    final var append = sender.append(leaderId(leader), stamped(append(higherTerm), 5L));
+    final var configure = sender.configure(leaderId(leader), stamped(configure(higherTerm), 5L));
+
+    // then each one is rejected as fenced, and the term did not change
+    assertThat(errorTypeOf(poll)).isEqualTo(RaftError.Type.FENCED);
+    assertThat(errorTypeOf(vote)).isEqualTo(RaftError.Type.FENCED);
+    assertThat(errorTypeOf(append)).isEqualTo(RaftError.Type.FENCED);
+    assertThat(errorTypeOf(configure)).isEqualTo(RaftError.Type.FENCED);
+    assertThat(leader.getTerm()).isEqualTo(termBefore);
+  }
+
+  @Test
+  void shouldNotRejectAnotherIncarnationOfAFencedMember() {
+    // given a leader whose committed configuration fences member 9 with incarnation 5
+    final var cluster = startCluster(true);
+    final var leader = awaitLeader(cluster);
+    reconfigure(leader, cluster, List.of(new FencedMember(id9, 5L)), 1L);
+    final var sender = protocolFactory.newServerProtocol(id9);
+
+    // when the new incarnation of member 9 sends requests
+    final var poll = sender.poll(leaderId(leader), stamped(poll(leader.getTerm()), 6L));
+    final var vote = sender.vote(leaderId(leader), stamped(vote(leader.getTerm()), 6L));
+    final var append = sender.append(leaderId(leader), stamped(append(leader.getTerm()), 6L));
+
+    // then they are not rejected as fenced
+    assertThat(errorTypeOf(poll)).isNotEqualTo(RaftError.Type.FENCED);
+    assertThat(errorTypeOf(vote)).isNotEqualTo(RaftError.Type.FENCED);
+    assertThat(errorTypeOf(append)).isNotEqualTo(RaftError.Type.FENCED);
+  }
+
+  @Test
+  void shouldRejectAsIllegalMemberStateWhileTheFenceEntryIsNotCommitted() {
+    // given a leader that cannot commit, as both followers are cut off, and that appended a
+    // configuration with a fence entry
+    final var cluster = startCluster(true);
+    final var leader = awaitLeader(cluster);
+    final var followers = followersOf(cluster, leader);
+    final var fence = new FencedMember(id9, 5L);
+    final var sender = protocolFactory.newServerProtocol(id9);
+    followers.forEach(follower -> protocolFactory.partition(leaderId(follower)));
+    final var reconfigured = reconfigureAsync(leader, cluster, List.of(fence), 1L);
+    Awaitility.await("the leader appended the configuration with the fence entry")
+        .atMost(Duration.ofSeconds(5))
+        .until(() -> onRaftThread(leader, () -> configurationOf(leader).fenced().contains(fence)));
+
+    // when member 9 of the fenced incarnation sends a request
+    final var uncommitted = sender.poll(leaderId(leader), stamped(poll(leader.getTerm()), 5L));
+
+    // then the error is the one that the sender ignores
+    assertThat(errorTypeOf(uncommitted)).isEqualTo(RaftError.Type.ILLEGAL_MEMBER_STATE);
+
+    // and once the configuration commits, the error is FENCED
+    followers.forEach(follower -> protocolFactory.heal(leaderId(follower)));
+    assertThat(reconfigured).succeedsWithin(Duration.ofSeconds(20));
+    final var committed = sender.poll(leaderId(leader), stamped(poll(leader.getTerm()), 5L));
+    assertThat(errorTypeOf(committed)).isEqualTo(RaftError.Type.FENCED);
+  }
+
+  @Test
+  void shouldIgnoreTheResponseOfAFencedMemberAndTakeAFencedRejectionAsItsOwnFence() {
+    // given a leader whose committed configuration fences member 9 with incarnation 5
+    final var cluster = startCluster(true);
+    final var leader = awaitLeader(cluster);
+    reconfigure(leader, cluster, List.of(new FencedMember(id9, 5L)), 1L);
+    final var context = leader.getContext();
+    final var fencedListenerCalls = new AtomicInteger();
+    context.addFencedListener(fencedListenerCalls::incrementAndGet);
+
+    // when the answers of member 9 arrive, one of the fenced incarnation and one of the next
+    final var fromFenced =
+        onRaftThread(leader, () -> context.responseError(id9, pollResponse(5L), null));
+    final var fromNew =
+        onRaftThread(leader, () -> context.responseError(id9, pollResponse(6L), null));
+
+    // then only the answer of the fenced incarnation counts as no answer
+    assertThat(fromFenced).isNotNull();
+    assertThat(fromNew).isNull();
+    assertThat(fencedListenerCalls).hasValue(0);
+
+    // and when another member says that this server is fenced, it becomes inactive
+    final var rejection =
+        onRaftThread(
+            leader,
+            () ->
+                context.responseError(
+                    id9,
+                    stampedResponse(
+                        PollResponse.builder()
+                            .withStatus(Status.ERROR)
+                            .withError(RaftError.Type.FENCED, "fenced")
+                            .build(),
+                        6L),
+                    null));
+    assertThat(rejection).isNotNull();
+    Awaitility.await("the member is inactive and the listener was called")
+        .atMost(Duration.ofSeconds(5))
+        .untilAsserted(
+            () -> {
+              assertThat(leader.getRole()).isEqualTo(Role.INACTIVE);
+              assertThat(fencedListenerCalls).hasValue(1);
+            });
+  }
+
+  @Test
+  void shouldBecomeInactiveAndCallTheListenerWhenTheLeaderSendsTheNotice() {
+    // given a follower with a listener
+    final var cluster = startCluster(true);
+    final var leader = awaitLeader(cluster);
+    final var follower = followersOf(cluster, leader).getFirst();
+    final var called = new AtomicInteger();
+    follower.addFencedListener(called::incrementAndGet);
+
+    // when the leader commits a configuration that removes the follower and fences its
+    // incarnation
+    final var remaining = new ArrayList<>(cluster);
+    remaining.remove(follower);
+    reconfigure(leader, remaining, List.of(new FencedMember(leaderIdOf(follower), 0L)), 1L);
+
+    // then the follower learns it, from the commit or from the notice, and is inactive
+    Awaitility.await("the follower is fenced")
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(
+            () -> {
+              assertThat(follower.getRole()).isEqualTo(Role.INACTIVE);
+              assertThat(called).hasValue(1);
+            });
+  }
+
+  @Test
+  void shouldNotCallTheListenerOfAMemberThatDoesNotKnowTheFenceEntryAndCallItWithTheNotice() {
+    // given a follower that is cut off from the others
+    final var cluster = startCluster(true);
+    final var leader = awaitLeader(cluster);
+    final var follower = followersOf(cluster, leader).getFirst();
+    final var called = new AtomicInteger();
+    follower.addFencedListener(called::incrementAndGet);
+    protocolFactory.partition(leaderIdOf(follower));
+
+    // when the others commit a configuration that fences it
+    final var remaining = new ArrayList<>(cluster);
+    remaining.remove(follower);
+    reconfigure(leader, remaining, List.of(new FencedMember(leaderIdOf(follower), 0L)), 1L);
+
+    // then it does not act on what it does not know
+    Awaitility.await("the others had time to send notices")
+        .during(Duration.ofSeconds(1))
+        .atMost(Duration.ofSeconds(3))
+        .untilAsserted(() -> assertThat(called).hasValue(0));
+    assertThat(follower.getRole()).isNotEqualTo(Role.INACTIVE);
+
+    // and when it can be reached again, the notice tells it
+    protocolFactory.heal(leaderIdOf(follower));
+    Awaitility.await("the follower got the notice")
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(
+            () -> {
+              assertThat(follower.getRole()).isEqualTo(Role.INACTIVE);
+              assertThat(called).hasValue(1);
+            });
+  }
+
+  @Test
+  void shouldSendTheNoticeAtMostOncePerHeartbeatIntervalAndNoEntries() {
+    // given a leader that fences member 9, which records what it gets
+    final var cluster = startCluster(true);
+    final var leader = awaitLeader(cluster);
+    final var recorder = new Recorder(protocolFactory.newServerProtocol(id9));
+    reconfigure(leader, cluster, List.of(new FencedMember(id9, 5L)), 1L);
+
+    // when the leader runs for a while
+    Awaitility.await("member 9 got several notices")
+        .atMost(Duration.ofSeconds(10))
+        .until(() -> recorder.configures.size() >= 4);
+
+    // then every request is the notice, and they are at least a heartbeat interval apart
+    assertThat(recorder.appends).isEmpty();
+    final var notices = List.copyOf(recorder.configures);
+    assertThat(notices).allSatisfy(request -> assertThat(request.committed()).isTrue());
+    assertThat(notices)
+        .allSatisfy(
+            request -> assertThat(request.fenced()).containsExactly(new FencedMember(id9, 5L)));
+    final var times = List.copyOf(recorder.configureTimes);
+    for (int i = 1; i < times.size(); i++) {
+      assertThat(times.get(i) - times.get(i - 1))
+          .as("time between notice %d and %d", i - 1, i)
+          .isGreaterThanOrEqualTo(HEARTBEAT_MS - 20);
+    }
+  }
+
+  @Test
+  void shouldNotReplicateToAFencedMemberThatIsStillInTheConfiguration() {
+    // given a cluster of 1, 2 and a member 3 that records what it gets, which gets entries
+    final var recorder = new Recorder(protocolFactory.newServerProtocol(id3));
+    final var s1 = createServer(id1, true, List.of(id2, id3));
+    final var s2 = createServer(id2, true, List.of(id1, id3));
+    CompletableFuture.allOf(s1.bootstrap(id1, id2, id3), s2.bootstrap(id1, id2, id3))
+        .orTimeout(30, TimeUnit.SECONDS)
+        .join();
+    final var leader = awaitLeader(List.of(s1, s2));
+    appendEntry(leader).join();
+    Awaitility.await("member 3 gets appends while it is not fenced")
+        .atMost(Duration.ofSeconds(10))
+        .until(() -> !recorder.appends.isEmpty());
+
+    // when a forced-like change makes it passive and fences it, and the leader appends more
+    final var members =
+        List.<RaftMember>of(
+            new DefaultRaftMember(id1, Type.ACTIVE, Instant.now(), 0L),
+            new DefaultRaftMember(id2, Type.ACTIVE, Instant.now(), 0L),
+            new DefaultRaftMember(id3, Type.PASSIVE, Instant.now(), 0L));
+    reconfigureMembers(leader, members, List.of(new FencedMember(id3, 0L)), 1L);
+    recorder.clear();
+    appendEntry(leader).join();
+
+    // then member 3 gets no entries any more, only the notice
+    Awaitility.await("member 3 got the notice")
+        .atMost(Duration.ofSeconds(10))
+        .until(() -> !recorder.configures.isEmpty());
+    Awaitility.await("no entries for a while")
+        .during(Duration.ofSeconds(1))
+        .atMost(Duration.ofSeconds(3))
+        .untilAsserted(() -> assertThat(recorder.appends).isEmpty());
+    assertThat(recorder.configures).allSatisfy(request -> assertThat(request.committed()).isTrue());
+  }
+
+  @Test
+  void shouldKeepTheBehaviorOfADataPartitionWhateverItsFenceListSays() {
+    // given a partition that is not the system partition, and a fence list with member 9
+    final var cluster = startCluster(false);
+    final var leader = awaitLeader(cluster);
+    final var recorder = new Recorder(protocolFactory.newServerProtocol(id9));
+    final var follower = followersOf(cluster, leader).getFirst();
+    final var called = new AtomicInteger();
+    follower.addFencedListener(called::incrementAndGet);
+    final var remaining = new ArrayList<>(cluster);
+    remaining.remove(follower);
+    reconfigure(
+        leader,
+        remaining,
+        List.of(new FencedMember(id9, 5L), new FencedMember(leaderIdOf(follower), 0L)),
+        1L);
+    final var sender = protocolFactory.newServerProtocol(MemberId.from("8"));
+
+    // when member 9 sends a request and the leader runs for a while
+    final var poll = sender.poll(leaderId(leader), stamped(poll(leader.getTerm()), 5L));
+    Awaitility.await("no notice and no fenced member")
+        .during(Duration.ofSeconds(1))
+        .atMost(Duration.ofSeconds(3))
+        .untilAsserted(
+            () -> {
+              assertThat(recorder.configures).isEmpty();
+              assertThat(called).hasValue(0);
+            });
+
+    // then nothing is rejected as fenced
+    assertThat(errorTypeOf(poll)).isNotEqualTo(RaftError.Type.FENCED);
+    assertThat(follower.getRole()).isNotEqualTo(Role.INACTIVE);
+  }
+
+  @Test
+  void shouldActOnAConfigurationThatFencesItOnlyWhenItIsCommittedInItsOwnView() {
+    // given a follower and a configuration that fences its incarnation
+    final var cluster = startCluster(true);
+    final var leader = awaitLeader(cluster);
+    final var follower = followersOf(cluster, leader).getFirst();
+    final var called = new AtomicInteger();
+    follower.addFencedListener(called::incrementAndGet);
+    final var commitIndex = onRaftThread(follower, () -> follower.getContext().getCommitIndex());
+    final var fenced = List.of(new FencedMember(leaderIdOf(follower), 0L));
+    final var sender = protocolFactory.newServerProtocol(MemberId.from("test-leader"));
+
+    // when the configuration is beyond its commit index, so it is not committed in its view
+    final var uncommitted =
+        sender.configure(
+            leaderIdOf(follower),
+            stamped(fencingConfiguration(leader, commitIndex + 50, fenced, false), 0L));
+    assertThat(uncommitted).succeedsWithin(Duration.ofSeconds(5));
+
+    // then it does not act on it
+    Awaitility.await("the follower ignores an uncommitted fence entry")
+        .during(Duration.ofSeconds(1))
+        .atMost(Duration.ofSeconds(3))
+        .untilAsserted(() -> assertThat(called).hasValue(0));
+    assertThat(follower.getRole()).isNotEqualTo(Role.INACTIVE);
+  }
+
+  @Test
+  void shouldBecomeInactiveWhenAConfigurationThatFencesItIsCommittedInItsOwnView() {
+    // given a follower and a configuration at its commit index that fences its incarnation
+    final var cluster = startCluster(true);
+    final var leader = awaitLeader(cluster);
+    final var follower = followersOf(cluster, leader).getFirst();
+    final var called = new AtomicInteger();
+    follower.addFencedListener(called::incrementAndGet);
+    final var commitIndex = awaitCommitIndexAboveConfiguration(follower);
+    final var fenced = List.of(new FencedMember(leaderIdOf(follower), 0L));
+    final var sender = protocolFactory.newServerProtocol(MemberId.from("test-leader"));
+
+    // when it takes the configuration
+    assertThat(
+            sender.configure(
+                leaderIdOf(follower),
+                stamped(fencingConfiguration(leader, commitIndex, fenced, false), 0L)))
+        .succeedsWithin(Duration.ofSeconds(5))
+        .satisfies(response -> assertThat(response.status()).isEqualTo(Status.OK));
+
+    // then it is inactive and called the listener once
+    Awaitility.await("the follower is fenced")
+        .atMost(Duration.ofSeconds(5))
+        .untilAsserted(
+            () -> {
+              assertThat(follower.getRole()).isEqualTo(Role.INACTIVE);
+              assertThat(called).hasValue(1);
+            });
+  }
+
+  @Test
+  void shouldNotActOnAFenceEntryThatItsLogHasButIsNotCommittedWhenItRestarts() {
+    // given a leader that cut itself off from both followers, and appended a configuration that
+    // fences its own incarnation, which cannot commit
+    final var cluster = startCluster(true);
+    final var leader = awaitLeader(cluster);
+    final var leaderId = leaderIdOf(leader);
+    final var fence = new FencedMember(leaderId, 0L);
+    followersOf(cluster, leader)
+        .forEach(follower -> protocolFactory.partition(leaderIdOf(follower)));
+    reconfigureAsync(leader, cluster, List.of(fence), 1L);
+    Awaitility.await("the leader appended the configuration that fences it")
+        .atMost(Duration.ofSeconds(5))
+        .until(() -> onRaftThread(leader, () -> configurationOf(leader).fenced().contains(fence)));
+
+    // when it restarts with its data
+    leader.shutdown().join();
+    servers.remove(leader);
+    final var others = cluster.stream().filter(server -> server != leader).toList();
+    final var called = new AtomicInteger();
+    final var restarted =
+        createServer(leaderId, true, others.stream().map(RaftFencingTest::leaderIdOf).toList());
+    restarted.addFencedListener(called::incrementAndGet);
+    // the followers stay cut off, so the server cannot become ready, which is what a bootstrap
+    // waits for: it is enough that the server has read its log and its stored configuration
+    restarted.bootstrap(id1, id2, id3);
+    Awaitility.await("the restarted server loaded the configuration of its log")
+        .atMost(Duration.ofSeconds(10))
+        .until(
+            () ->
+                onRaftThread(
+                    restarted,
+                    () ->
+                        restarted.getContext().getCluster().getConfiguration() != null
+                            && restarted
+                                .getContext()
+                                .getCluster()
+                                .getConfiguration()
+                                .fenced()
+                                .contains(fence)));
+
+    // then it did not take the entry that is not committed for a fence
+    Awaitility.await("the restarted server does not act on the fence entry")
+        .during(Duration.ofSeconds(1))
+        .atMost(Duration.ofSeconds(3))
+        .untilAsserted(
+            () -> {
+              assertThat(called).hasValue(0);
+              assertThat(restarted.getRole()).isNotEqualTo(Role.INACTIVE);
+            });
+  }
+
+  /** The commit index of the member, once it is above its configuration index. */
+  private long awaitCommitIndexAboveConfiguration(final RaftServer member) {
+    return Awaitility.await("the member committed an entry after its configuration")
+        .atMost(Duration.ofSeconds(10))
+        .until(
+            () ->
+                onRaftThread(
+                    member,
+                    () ->
+                        member.getContext().getCommitIndex() > configurationOf(member).index()
+                            ? member.getContext().getCommitIndex()
+                            : -1L),
+            index -> index > 0);
+  }
+
+  private ConfigureRequest fencingConfiguration(
+      final RaftServer leader,
+      final long index,
+      final List<FencedMember> fenced,
+      final boolean committed) {
+    return ConfigureRequest.builder()
+        .withTerm(leader.getTerm())
+        .withConfigurationTerm(leader.getTerm())
+        .withLeader(leaderIdOf(leader))
+        .withIndex(index)
+        .withTime(System.currentTimeMillis())
+        .withNewMembers(
+            List.of(
+                new DefaultRaftMember(id1, Type.ACTIVE, Instant.now(), 0L),
+                new DefaultRaftMember(id2, Type.ACTIVE, Instant.now(), 0L),
+                new DefaultRaftMember(id3, Type.ACTIVE, Instant.now(), 0L)))
+        .withFenced(fenced)
+        .withMembershipVersion(1L)
+        .withCommitted(committed)
+        .build();
+  }
+
+  // ---- helpers ----
+
+  private PollRequest poll(final long term) {
+    return PollRequest.builder()
+        .withTerm(term)
+        .withCandidate(id9)
+        .withLastLogIndex(0)
+        .withLastLogTerm(0)
+        .build();
+  }
+
+  private VoteRequest vote(final long term) {
+    return VoteRequest.builder()
+        .withTerm(term)
+        .withCandidate(id9)
+        .withLastLogIndex(0)
+        .withLastLogTerm(0)
+        .build();
+  }
+
+  private VersionedAppendRequest append(final long term) {
+    return VersionedAppendRequest.builder()
+        .withVersion(2)
+        .withTerm(term)
+        .withLeader(id9)
+        .withPrevLogIndex(0)
+        .withPrevLogTerm(0)
+        .withEntries(Collections.emptyList())
+        .withCommitIndex(0)
+        .build();
+  }
+
+  private ConfigureRequest configure(final long term) {
+    return ConfigureRequest.builder()
+        .withTerm(term)
+        .withLeader(id9)
+        .withIndex(1)
+        .withTime(System.currentTimeMillis())
+        .withNewMembers(List.of(new DefaultRaftMember(id9, Type.ACTIVE, Instant.now(), 5L)))
+        .build();
+  }
+
+  private static <T extends io.atomix.raft.protocol.AbstractRaftRequest> T stamped(
+      final T request, final long incarnation) {
+    request.stampIncarnation(incarnation);
+    return request;
+  }
+
+  private static <T extends AbstractRaftResponse> T stampedResponse(
+      final T response, final long incarnation) {
+    response.stampIncarnation(incarnation);
+    return response;
+  }
+
+  private static PollResponse pollResponse(final long incarnation) {
+    return stampedResponse(
+        PollResponse.builder().withStatus(Status.OK).withTerm(1).withAccepted(false).build(),
+        incarnation);
+  }
+
+  private static RaftError.Type errorTypeOf(
+      final CompletableFuture<? extends RaftResponse> future) {
+    final var response = future.orTimeout(5, TimeUnit.SECONDS).join();
+    return response.status() == Status.ERROR ? response.error().type() : null;
+  }
+
+  private static MemberId leaderId(final RaftServer server) {
+    return leaderIdOf(server);
+  }
+
+  private static MemberId leaderIdOf(final RaftServer server) {
+    return server.cluster().getLocalMember().memberId();
+  }
+
+  private List<RaftServer> followersOf(final List<RaftServer> cluster, final RaftServer leader) {
+    return cluster.stream().filter(server -> server != leader).toList();
+  }
+
+  private List<RaftServer> startCluster(final boolean systemPartition) {
+    final var s1 = createServer(id1, systemPartition, List.of(id2, id3));
+    final var s2 = createServer(id2, systemPartition, List.of(id1, id3));
+    final var s3 = createServer(id3, systemPartition, List.of(id1, id2));
+    CompletableFuture.allOf(
+            s1.bootstrap(id1, id2, id3), s2.bootstrap(id1, id2, id3), s3.bootstrap(id1, id2, id3))
+        .orTimeout(30, TimeUnit.SECONDS)
+        .join();
+    return List.of(s1, s2, s3);
+  }
+
+  private RaftServer awaitLeader(final List<RaftServer> candidates) {
+    final var leader = new AtomicReference<RaftServer>();
+    Awaitility.await("a leader is elected")
+        .atMost(Duration.ofSeconds(30))
+        .until(
+            () -> {
+              candidates.stream()
+                  .filter(server -> server.getRole() == Role.LEADER)
+                  .findAny()
+                  .ifPresent(leader::set);
+              return leader.get() != null;
+            });
+    Awaitility.await("the leader is ready")
+        .atMost(Duration.ofSeconds(20))
+        .until(
+            () ->
+                leader.get().getContext().getRaftRole() instanceof LeaderRole
+                    && leader.get().isLeader());
+    appendEntry(leader.get()).orTimeout(10, TimeUnit.SECONDS).join();
+    return leader.get();
+  }
+
+  /**
+   * Changes the configuration to the members, with these fence entries, and waits for the commit.
+   */
+  private void reconfigure(
+      final RaftServer leader,
+      final List<RaftServer> members,
+      final List<FencedMember> fenced,
+      final long membershipVersion) {
+    assertThat(reconfigureAsync(leader, members, fenced, membershipVersion))
+        .succeedsWithin(Duration.ofSeconds(20))
+        .satisfies(response -> assertThat(response.status()).isEqualTo(Status.OK));
+  }
+
+  private void reconfigureMembers(
+      final RaftServer leader,
+      final List<RaftMember> members,
+      final List<FencedMember> fenced,
+      final long membershipVersion) {
+    assertThat(sendReconfigure(leader, members, fenced, membershipVersion))
+        .succeedsWithin(Duration.ofSeconds(20))
+        .satisfies(response -> assertThat(response.status()).isEqualTo(Status.OK));
+  }
+
+  private CompletableFuture<io.atomix.raft.protocol.ReconfigureResponse> reconfigureAsync(
+      final RaftServer leader,
+      final List<RaftServer> members,
+      final List<FencedMember> fenced,
+      final long membershipVersion) {
+    return sendReconfigure(
+        leader,
+        members.stream()
+            .<RaftMember>map(
+                server -> new DefaultRaftMember(leaderIdOf(server), Type.ACTIVE, Instant.now(), 0L))
+            .toList(),
+        fenced,
+        membershipVersion);
+  }
+
+  private CompletableFuture<io.atomix.raft.protocol.ReconfigureResponse> sendReconfigure(
+      final RaftServer leader,
+      final List<RaftMember> members,
+      final List<FencedMember> fenced,
+      final long membershipVersion) {
+    final var configuration = onRaftThread(leader, () -> configurationOf(leader));
+    return protocolFactory
+        .newServerProtocol(MemberId.from("test-client-" + System.nanoTime()))
+        .reconfigure(
+            leaderId(leader),
+            ReconfigureRequest.builder()
+                .withIndex(configuration.index())
+                .withTerm(
+                    onRaftThread(
+                        leader, () -> leader.getContext().getCluster().getConfigurationTerm()))
+                .withMembers(members)
+                .withFenced(fenced)
+                .withMembershipVersion(membershipVersion)
+                .from(leaderId(leader).id())
+                .build());
+  }
+
+  private static io.atomix.raft.storage.system.Configuration configurationOf(
+      final RaftServer server) {
+    return server.getContext().getCluster().getConfiguration();
+  }
+
+  private RaftServer createServer(
+      final MemberId id, final boolean systemPartition, final List<MemberId> others) {
+    final var storage =
+        RaftStorage.builder(meterRegistry)
+            .withDirectory(tmp.resolve(id.id()).toFile())
+            .withSnapshotStore(new TestSnapshotStore(new AtomicReference<>()))
+            .withMaxSegmentSize(1024 * 10)
+            .build();
+    final var partitionConfig =
+        new RaftPartitionConfig()
+            .setElectionTimeout(Duration.ofMillis(500))
+            .setHeartbeatInterval(Duration.ofMillis(HEARTBEAT_MS));
+    partitionConfig.setSystemPartition(systemPartition);
+    final var server =
+        RaftServer.builder(id)
+            .withMembershipService(
+                StaticClusterMembershipService.of(id, others.toArray(MemberId[]::new)))
+            .withProtocol(protocolFactory.newServerProtocol(id))
+            .withStorage(storage)
+            .withPartitionConfig(partitionConfig)
+            .withMeterRegistry(meterRegistry)
+            .build();
+    servers.add(server);
+    return server;
+  }
+
+  private static CompletableFuture<Long> appendEntry(final RaftServer leader) {
+    final var result = new AppendResult();
+    onRaftThread(
+        leader,
+        () -> {
+          ((LeaderRole) leader.getContext().getRaftRole())
+              .appendEntry(-1, -1, ByteBuffer.wrap(new byte[0]), result);
+          return null;
+        });
+    return result.commit();
+  }
+
+  private static <T> T onRaftThread(final RaftServer server, final Supplier<T> supplier) {
+    final var result = new CompletableFuture<T>();
+    server
+        .getContext()
+        .getThreadContext()
+        .execute(
+            () -> {
+              try {
+                result.complete(supplier.get());
+              } catch (final Exception e) {
+                result.completeExceptionally(e);
+              }
+            });
+    return result.orTimeout(5, TimeUnit.SECONDS).join();
+  }
+
+  /** A member that is not a server: it records the requests that it gets and answers them. */
+  private static final class Recorder {
+    private final List<ConfigureRequest> configures = new CopyOnWriteArrayList<>();
+    private final List<Long> configureTimes = new CopyOnWriteArrayList<>();
+    private final List<VersionedAppendRequest> appends = new CopyOnWriteArrayList<>();
+
+    private Recorder(final TestRaftServerProtocol protocol) {
+      protocol.registerConfigureHandler(
+          request -> {
+            configures.add(request);
+            configureTimes.add(System.currentTimeMillis());
+            return CompletableFuture.completedFuture(
+                ConfigureResponse.builder().withStatus(Status.OK).build());
+          });
+      protocol.registerAppendV2Handler(
+          request -> {
+            appends.add(request);
+            return CompletableFuture.completedFuture(
+                AppendResponse.builder()
+                    .withStatus(Status.ERROR)
+                    .withError(RaftError.Type.ILLEGAL_MEMBER_STATE, "recorder")
+                    .build());
+          });
+    }
+
+    private void clear() {
+      configures.clear();
+      configureTimes.clear();
+      appends.clear();
+    }
+  }
+}

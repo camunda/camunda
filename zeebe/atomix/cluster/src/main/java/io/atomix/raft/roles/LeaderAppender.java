@@ -48,8 +48,11 @@ import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.NavigableMap;
 import java.util.Optional;
 import java.util.TreeMap;
@@ -81,6 +84,7 @@ final class LeaderAppender {
   private final long heartbeatTime;
   private final int minStepDownFailureCount;
   private final long maxQuorumResponseTimeout;
+  private final Map<MemberId, Long> lastFencedNotice = new HashMap<>();
 
   LeaderAppender(final LeaderRole leader) {
     raft = checkNotNull(leader.raft, "context cannot be null");
@@ -299,6 +303,61 @@ final class LeaderAppender {
     if (member.getSnapshotIndex() != snapshotIndex) {
       member.setSnapshotIndex(snapshotIndex);
       LOGGER.trace("Reset snapshot index for {} to {}", member, snapshotIndex);
+    }
+  }
+
+  /**
+   * Sends the committed configuration, marked as committed, to each member that it fences, at most
+   * once per heartbeat interval for each member. The member can still be in the configuration, for
+   * example a voter that a forced change made passive, or it can be one that a change removed. A
+   * member acts on the notice only if the fence entry has its own current incarnation. The notice
+   * carries no entries, and the answer does not matter.
+   */
+  private void sendFencedNotices() {
+    if (!raft.isSystemPartition()) {
+      return;
+    }
+    final var committed = raft.getCluster().getCommittedConfiguration();
+    if (committed == null || committed.fenced().isEmpty()) {
+      return;
+    }
+    final var now = System.currentTimeMillis();
+    final var interval = raft.getHeartbeatInterval().toMillis();
+    final var local = raft.getCluster().getLocalMember().memberId();
+    final var targets = new LinkedHashSet<MemberId>();
+    committed.fenced().forEach(fenced -> targets.add(fenced.memberId()));
+    targets.remove(local);
+    for (final var target : targets) {
+      final var last = lastFencedNotice.get(target);
+      if (last != null && now - last < interval) {
+        continue;
+      }
+      lastFencedNotice.put(target, now);
+      final var leader = raft.getLeader();
+      final var request =
+          ConfigureRequest.builder()
+              .withTerm(raft.getTerm())
+              .withConfigurationTerm(committed.term())
+              .withLeader(leader.memberId())
+              .withIndex(committed.index())
+              .withTime(committed.time())
+              .withNewMembers(committed.newMembers())
+              .withOldMembers(committed.oldMembers())
+              .withFenced(committed.fenced())
+              .withMembershipVersion(committed.membershipVersion())
+              .withCommitted(true)
+              .build();
+      request.stampIncarnation(raft.getLocalIncarnation());
+      LOGGER.trace("Sending the fenced notice {} to {}", request, target);
+      raft.getProtocol()
+          .configure(target, request)
+          .whenCompleteAsync(
+              (response, error) -> {
+                if (error != null) {
+                  LOGGER.trace("The fenced notice to {} failed", target, error);
+                }
+              },
+              raft.getThreadContext());
     }
   }
 
@@ -659,6 +718,8 @@ final class LeaderAppender {
   public CompletableFuture<Long> appendEntries() {
     raft.checkThread();
 
+    sendFencedNotices();
+
     // If there are no other active members in the cluster, simply complete the append operation.
     if (raft.getCluster().getReplicationTargets().isEmpty()) {
       return CompletableFuture.completedFuture(null);
@@ -875,6 +936,13 @@ final class LeaderAppender {
     if (!member.isOpen()) {
       // Prevent recursive, asynchronous appends from being executed if the member is no longer
       // open.
+      return;
+    }
+
+    // A fenced member gets no entries. It gets the fenced notice instead, see sendFencedNotices.
+    if (raft.isSystemPartition()
+        && raft.getCluster()
+            .isFenced(member.getMember().memberId(), member.getMember().incarnation())) {
       return;
     }
 
