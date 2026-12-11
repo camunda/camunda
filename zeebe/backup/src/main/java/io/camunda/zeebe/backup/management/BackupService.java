@@ -7,6 +7,8 @@
  */
 package io.camunda.zeebe.backup.management;
 
+import static io.camunda.zeebe.util.Unit.unit;
+
 import io.atomix.cluster.BrokerMemberId;
 import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.backup.api.BackupDescriptor;
@@ -29,6 +31,7 @@ import io.camunda.zeebe.snapshots.PersistedSnapshotStore;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.file.Path;
 import java.util.Collection;
+import java.util.Objects;
 import java.util.SequencedCollection;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -43,6 +46,7 @@ public final class BackupService extends Actor implements BackupManager {
   private final PersistedSnapshotStore snapshotStore;
   private final Path segmentsDirectory;
   private final BackupManagerMetrics metrics;
+  private final StreamingBackupSupport streamingSupport;
 
   public BackupService(
       final BrokerMemberId brokerMemberId,
@@ -55,11 +59,38 @@ public final class BackupService extends Actor implements BackupManager {
       final LogStreamWriter logStreamWriter,
       final DbBackupRangeState backupRangeState,
       final DbCheckpointMetadataState checkpointMetadataState) {
+    this(
+        brokerMemberId,
+        partitionId,
+        backupStore,
+        snapshotStore,
+        segmentsDirectory,
+        raftMetadataProvider,
+        partitionRegistry,
+        logStreamWriter,
+        backupRangeState,
+        checkpointMetadataState,
+        StreamingBackupSupport.disabled());
+  }
+
+  public BackupService(
+      final BrokerMemberId brokerMemberId,
+      final PartitionId partitionId,
+      final BackupStore backupStore,
+      final PersistedSnapshotStore snapshotStore,
+      final Path segmentsDirectory,
+      final JournalInfoProvider raftMetadataProvider,
+      final MeterRegistry partitionRegistry,
+      final LogStreamWriter logStreamWriter,
+      final DbBackupRangeState backupRangeState,
+      final DbCheckpointMetadataState checkpointMetadataState,
+      final StreamingBackupSupport streamingSupport) {
     super("BackupService", partitionId);
     this.brokerMemberId = brokerMemberId;
     this.partitionId = partitionId;
     this.snapshotStore = snapshotStore;
     this.segmentsDirectory = segmentsDirectory;
+    this.streamingSupport = Objects.requireNonNull(streamingSupport, "streamingSupport");
     metrics = new BackupManagerMetrics(partitionRegistry);
     internalBackupManager =
         new BackupServiceImpl(
@@ -68,17 +99,38 @@ public final class BackupService extends Actor implements BackupManager {
             backupRangeState,
             checkpointMetadataState,
             partitionId.number(),
-            partitionRegistry);
+            partitionRegistry,
+            streamingSupport);
     journalInfoProvider = raftMetadataProvider;
   }
 
   @Override
   protected void onActorClosing() {
-    internalBackupManager.close();
-    // checkpoints written but not yet processed will not find their reservation once a new
-    // backup manager is installed, so nothing needs the snapshots reserved for them anymore
-    snapshotStore.releaseAllReservations();
-    metrics.close();
+    final ActorFuture<Void> drained = internalBackupManager.closeAsync(actor);
+    actor.runOnCompletionBlockingCurrentPhase(
+        drained,
+        (ignored, err) -> {
+          internalBackupManager.closeResources();
+          // checkpoints written but not yet processed will not find their reservation once a new
+          // backup manager is installed, so nothing needs the snapshots reserved for them anymore
+          snapshotStore.releaseAllReservations();
+          metrics.close();
+          // Completed directly by the streaming support's background tasks, since the closing
+          // actor no longer runs externally submitted jobs.
+          final ActorFuture<Void> streamingClosed = new CompletableActorFuture<>();
+          streamingSupport
+              .closeAsync()
+              .whenCompleteAsync(
+                  (none, error) -> {
+                    if (error != null) {
+                      streamingClosed.completeExceptionally(error);
+                    } else {
+                      streamingClosed.complete(unit());
+                    }
+                  },
+                  Runnable::run);
+          actor.runOnCompletionBlockingCurrentPhase(streamingClosed, (none, error) -> {});
+        });
   }
 
   @Override

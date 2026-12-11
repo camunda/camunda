@@ -10,6 +10,7 @@ package io.camunda.zeebe.backup.management;
 import static io.camunda.zeebe.util.Unit.unit;
 import static java.util.Objects.requireNonNull;
 
+import io.camunda.zeebe.backup.api.BackupDescriptor;
 import io.camunda.zeebe.backup.api.BackupIdentifier;
 import io.camunda.zeebe.backup.api.BackupIdentifierWildcard.CheckpointPattern;
 import io.camunda.zeebe.backup.api.BackupRange;
@@ -19,7 +20,13 @@ import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.Checkpoint;
 import io.camunda.zeebe.backup.api.ListOptions;
+import io.camunda.zeebe.backup.api.ManifestAlreadyExistsException;
+import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
 import io.camunda.zeebe.backup.common.BackupIdentifierWildcardImpl;
+import io.camunda.zeebe.backup.common.BackupImpl;
+import io.camunda.zeebe.backup.common.NamedFileSetImpl;
+import io.camunda.zeebe.backup.management.StreamingBackupCoordinator.PrepareHandle;
+import io.camunda.zeebe.backup.management.StreamingBackupCoordinator.PreparedBackup;
 import io.camunda.zeebe.backup.processing.state.CheckpointMetadataValue;
 import io.camunda.zeebe.backup.processing.state.CheckpointState;
 import io.camunda.zeebe.backup.processing.state.DbBackupRangeState;
@@ -42,12 +49,17 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.SequencedCollection;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
@@ -61,14 +73,17 @@ final class BackupServiceImpl {
   private static final int IN_PROGRESS_SCAN_LIMIT = 1000;
 
   private final Set<InProgressBackup> backupsInProgress = new HashSet<>();
+  private final Set<PrepareHandle> inFlightStreamingPrepares = new HashSet<>();
   private final BackupStore backupStore;
   private final LogStreamWriter logStreamWriter;
   private final DbBackupRangeState backupRangeState;
   private final DbCheckpointMetadataState checkpointMetadataState;
   private final BackupMetadataSyncer metadataSyncer;
   private final BackupStoreQueries storeQueries;
+  private final StreamingBackupSupport streamingSupport;
   private final int partitionId;
   private @Nullable ConcurrencyControl concurrencyControl;
+  private boolean closed;
 
   BackupServiceImpl(
       final BackupStore backupStore,
@@ -77,21 +92,64 @@ final class BackupServiceImpl {
       final DbCheckpointMetadataState checkpointMetadataState,
       final int partitionId,
       final MeterRegistry meterRegistry) {
+    this(
+        backupStore,
+        logStreamWriter,
+        backupRangeState,
+        checkpointMetadataState,
+        partitionId,
+        meterRegistry,
+        StreamingBackupSupport.disabled());
+  }
+
+  BackupServiceImpl(
+      final BackupStore backupStore,
+      final LogStreamWriter logStreamWriter,
+      final DbBackupRangeState backupRangeState,
+      final DbCheckpointMetadataState checkpointMetadataState,
+      final int partitionId,
+      final MeterRegistry meterRegistry,
+      final StreamingBackupSupport streamingSupport) {
     this.backupStore = backupStore;
     this.logStreamWriter = logStreamWriter;
     this.backupRangeState = backupRangeState;
     this.checkpointMetadataState = checkpointMetadataState;
     this.partitionId = partitionId;
-    metadataSyncer = new BackupMetadataSyncer(backupStore, meterRegistry);
+    this.streamingSupport = Objects.requireNonNull(streamingSupport, "streamingSupport");
+    metadataSyncer =
+        new BackupMetadataSyncer(backupStore, meterRegistry, streamingSupport.historySupplier());
     storeQueries = new BackupStoreQueries(backupStore);
   }
 
-  void close() {
+  /**
+   * Cancels in-flight backups and returns a future that completes once every streaming preparation
+   * worker has exited. The future is completed directly by the exiting worker rather than through
+   * {@code executor}, because a closing actor no longer runs externally submitted jobs; await it
+   * with a closing-phase subscription and then call {@link #closeResources()}.
+   */
+  ActorFuture<Void> closeAsync(final ConcurrencyControl executor) {
     LOG.atDebug()
         .addKeyValue("inProgress", backupsInProgress.size())
+        .addKeyValue("inFlightStreaming", inFlightStreamingPrepares.size())
         .setMessage("Closing backup service")
         .log();
+    closed = true;
     backupsInProgress.forEach(InProgressBackup::close);
+    final var pending = new ArrayList<>(inFlightStreamingPrepares);
+    inFlightStreamingPrepares.clear();
+    pending.forEach(PrepareHandle::cancel);
+    if (pending.isEmpty()) {
+      return CompletableActorFuture.completed(unit());
+    }
+    final ActorFuture<Void> drained = executor.createFuture();
+    CompletableFuture.allOf(
+            pending.stream().map(PrepareHandle::workerExited).toArray(CompletableFuture[]::new))
+        .whenCompleteAsync((ignored, err) -> drained.complete(unit()), Runnable::run);
+    return drained;
+  }
+
+  /** Releases resources owned by this service; call on the actor after {@link #closeAsync}. */
+  void closeResources() {
     metadataSyncer.close();
   }
 
@@ -115,6 +173,7 @@ final class BackupServiceImpl {
                 CheckpointPattern.of(inProgressBackup.id().checkpointId())));
 
     final ActorFuture<Void> backupSaved = concurrencyControl.createFuture();
+    final AtomicReference<ConfirmationInfo> confirmationInfo = new AtomicReference<>();
 
     checkCurrentBackup.whenCompleteAsync(
         (availableBackups, error) -> {
@@ -122,13 +181,17 @@ final class BackupServiceImpl {
             backupSaved.completeExceptionally(error);
           } else {
             takeBackupIfDoesNotExist(
-                availableBackups, inProgressBackup, concurrencyControl, backupSaved);
+                availableBackups,
+                inProgressBackup,
+                concurrencyControl,
+                backupSaved,
+                confirmationInfo);
           }
         },
         concurrencyControl);
 
     backupSaved.onComplete((ignore, error) -> closeInProgressBackup(inProgressBackup));
-    backupSaved.onSuccess(ignore -> confirmBackup(inProgressBackup));
+    backupSaved.onSuccess(ignore -> confirmBackup(inProgressBackup, confirmationInfo.get()));
 
     return backupSaved;
   }
@@ -137,19 +200,41 @@ final class BackupServiceImpl {
       final Collection<BackupStatus> availableBackups,
       final InProgressBackup inProgressBackup,
       final ConcurrencyControl concurrencyControl,
-      final ActorFuture<Void> backupSaved) {
+      final ActorFuture<Void> backupSaved,
+      final AtomicReference<ConfirmationInfo> confirmationInfo) {
 
-    final BackupStatusCode existingBackupStatus =
+    final BackupStatus highestStatus =
         availableBackups.isEmpty()
-            ? BackupStatusCode.DOES_NOT_EXIST
-            : Collections.max(availableBackups, BackupStatusCode.BY_STATUS).statusCode();
+            ? null
+            : Collections.max(availableBackups, BackupStatusCode.BY_STATUS);
+    final BackupStatusCode existingBackupStatus =
+        highestStatus == null ? BackupStatusCode.DOES_NOT_EXIST : highestStatus.statusCode();
     switch (existingBackupStatus) {
       case COMPLETED -> {
+        final BackupStatus existing = requireNonNull(highestStatus, "highestStatus");
+        final var existingDescriptor =
+            existing.descriptor().filter(d -> isSameCheckpoint(d, inProgressBackup));
+        if (existingDescriptor.isEmpty()) {
+          LOG.atWarn()
+              .addKeyValue("backup", inProgressBackup.id())
+              .addKeyValue("existing", existing.id())
+              .setMessage(
+                  "Backup is already completed for another checkpoint position or type, will not"
+                      + " reuse it")
+              .log();
+          backupSaved.completeExceptionally(
+              new BackupAlreadyExistsException(inProgressBackup.id(), BackupStatusCode.COMPLETED));
+          return;
+        }
         LOG.atDebug()
             .addKeyValue("backup", inProgressBackup.id())
             .setMessage("Backup is already completed, will not take a new one")
             .log();
-        backupSaved.complete(unit());
+        confirmIfReplicated(
+            existing.id(),
+            backupSaved,
+            () -> recordReusedConfirmation(existingDescriptor.get(), confirmationInfo),
+            concurrencyControl);
       }
       case FAILED, IN_PROGRESS -> {
         LOG.atWarn()
@@ -165,22 +250,375 @@ final class BackupServiceImpl {
             .addKeyValue("backup", inProgressBackup.id())
             .setMessage("No existing backup found, taking a new backup")
             .log();
-        inProgressBackup
-            .reserveSnapshot()
-            .andThen(inProgressBackup::findSegmentFiles, concurrencyControl)
-            .andThen(ok -> inProgressBackup.findSnapshotFiles(), concurrencyControl)
-            .onComplete(
-                (result, error) -> {
-                  if (error != null) {
-                    failBackup(inProgressBackup, backupSaved, error);
-                  } else {
-                    saveBackup(inProgressBackup, backupSaved);
-                  }
-                },
-                concurrencyControl);
+        if (usesStreamingLayout(inProgressBackup)) {
+          takeStreamingBackup(inProgressBackup, concurrencyControl, backupSaved, confirmationInfo);
+        } else {
+          inProgressBackup
+              .reserveSnapshot()
+              .andThen(inProgressBackup::findSegmentFiles, concurrencyControl)
+              .andThen(ok -> inProgressBackup.findSnapshotFiles(), concurrencyControl)
+              .onComplete(
+                  (result, error) -> {
+                    if (error != null) {
+                      failBackup(inProgressBackup, backupSaved, error);
+                    } else {
+                      saveBackup(inProgressBackup, backupSaved);
+                    }
+                  },
+                  concurrencyControl);
+        }
       }
       default -> LOG.warn("Invalid case on BackupStatus {}", existingBackupStatus);
     }
+  }
+
+  /**
+   * Whether a completed backup with this attempt's ID was taken at the same checkpoint. A
+   * checkpoint ID can be reused at another position or with another type, for example after a
+   * restore, and confirming such a backup would blend its manifest into this checkpoint's
+   * confirmation.
+   */
+  private static boolean isSameCheckpoint(
+      final BackupDescriptor existing, final InProgressBackup inProgressBackup) {
+    final var expected = inProgressBackup.backupDescriptor();
+    return existing.checkpointPosition() == expected.checkpointPosition()
+        && existing.checkpointType() == expected.checkpointType();
+  }
+
+  /**
+   * A checkpoint that carries a reserved snapshot was written after the checkpoint snapshot
+   * reservation chose the legacy layout, so it stays legacy even if the shared format gate opened
+   * since then; otherwise the reserved snapshot would be pinned for nothing.
+   */
+  private boolean usesStreamingLayout(final InProgressBackup inProgressBackup) {
+    return inProgressBackup.backupDescriptor().snapshotId().isEmpty()
+        && streamingSupport.formatGate().useNewLayout();
+  }
+
+  private void takeStreamingBackup(
+      final InProgressBackup inProgressBackup,
+      final ConcurrencyControl concurrencyControl,
+      final ActorFuture<Void> backupSaved,
+      final AtomicReference<ConfirmationInfo> confirmationInfo) {
+    final StreamingBackupCoordinator coordinator = streamingSupport.coordinator();
+    if (coordinator == null) {
+      // the leader is tearing down its log uploads, so the checkpoint may not be committed yet
+      failBeforeSavingInProgress(
+          inProgressBackup,
+          backupSaved,
+          new IllegalStateException(
+              "Streaming backup coordinator is not available for partition " + partitionId));
+      return;
+    }
+
+    if (closed) {
+      backupSaved.completeExceptionally(new CancellationException("BackupService is closing"));
+      return;
+    }
+
+    // The checkpoint descriptor's firstLogPosition carries the previous backup's checkpoint
+    // position for preparation; this backup's own restore boundary is only known once prepared.
+    final var descriptor = inProgressBackup.backupDescriptor();
+    final var initialBackup =
+        new BackupImpl(
+            inProgressBackup.id(),
+            new BackupDescriptorImpl(
+                descriptor.snapshotId(),
+                OptionalLong.empty(),
+                descriptor.checkpointPosition(),
+                descriptor.numberOfPartitions(),
+                descriptor.brokerVersion(),
+                descriptor.checkpointTimestamp(),
+                descriptor.checkpointType(),
+                descriptor.historyId(),
+                descriptor.clusterId(),
+                descriptor.tenantId()),
+            new NamedFileSetImpl(Map.of()),
+            new NamedFileSetImpl(Map.of()));
+
+    final PrepareHandle handle = coordinator.startPrepare(inProgressBackup.id(), descriptor);
+    inFlightStreamingPrepares.add(handle);
+    // Only worker exit releases the handle: result() settles as soon as preparation is cancelled,
+    // while the worker may still read a reserved snapshot that closeAsync() must wait for.
+    handle
+        .workerExited()
+        .whenCompleteAsync(
+            (ignored, error) -> inFlightStreamingPrepares.remove(handle), concurrencyControl);
+
+    // Persist the IN_PROGRESS manifest only once the checkpoint is committed: a checkpoint lost
+    // in a leader change would otherwise leave a manifest above the new leader's latest checkpoint,
+    // which its failover scan never marks as failed. Status queries see IN_PROGRESS during the
+    // remaining preparation (log flush, fallback snapshot upload, replication wait).
+    final CompletableFuture<Void> inProgressSaved =
+        handle
+            .checkpointCommitted()
+            .thenComposeAsync(
+                committed ->
+                    closed
+                        ? CompletableFuture.failedFuture(
+                            new CancellationException("BackupService is closing"))
+                        : backupStore.saveInProgress(initialBackup),
+                concurrencyControl);
+
+    // A manifest that could not be written (even if the write landed remotely) must not wait for
+    // the whole preparation before being marked failed.
+    inProgressSaved.whenCompleteAsync(
+        (ignored, saveError) -> {
+          if (saveError != null) {
+            handle.cancel();
+          }
+        },
+        concurrencyControl);
+
+    CompletableFuture.allOf(inProgressSaved, handle.result())
+        .whenCompleteAsync(
+            (ignored, ignoredError) -> {
+              if (closed) {
+                backupSaved.completeExceptionally(
+                    new CancellationException("BackupService is closing"));
+                return;
+              }
+              final @Nullable Throwable commitError = failureOf(handle.checkpointCommitted());
+              if (commitError != null) {
+                failBeforeSavingInProgress(
+                    inProgressBackup, backupSaved, unwrapCompletionException(commitError));
+                return;
+              }
+              final @Nullable Throwable saveError = failureOf(inProgressSaved);
+              if (saveError != null) {
+                failToSaveInProgress(
+                    inProgressBackup, backupSaved, unwrapCompletionException(saveError));
+                return;
+              }
+              final @Nullable Throwable prepareError = failureOf(handle.result());
+              if (prepareError != null) {
+                failBackupIfStillInProgress(
+                    inProgressBackup, backupSaved, unwrapCompletionException(prepareError));
+                return;
+              }
+              completeStreamingBackup(
+                  inProgressBackup,
+                  handle.result().join(),
+                  concurrencyControl,
+                  backupSaved,
+                  confirmationInfo);
+            },
+            concurrencyControl);
+  }
+
+  /**
+   * Fails a backup whose checkpoint was not proven committed, so no {@code IN_PROGRESS} manifest
+   * was written. It is not marked failed either: the checkpoint may never have been committed, and
+   * a {@code FAILED} manifest would then block a later attempt at the same backup after a failover.
+   */
+  private static void failBeforeSavingInProgress(
+      final InProgressBackup inProgressBackup,
+      final ActorFuture<Void> backupSaved,
+      final Throwable commitError) {
+    LOG.atWarn()
+        .addKeyValue("backup", inProgressBackup.id())
+        .setCause(commitError)
+        .setMessage("Backup failed before its checkpoint was committed, writing no manifest")
+        .log();
+    backupSaved.completeExceptionally(commitError);
+  }
+
+  /**
+   * A manifest that already existed belongs to another attempt at the same backup, which must not
+   * be marked as failed by this one. Any other failure leaves it unknown whether this attempt's
+   * write landed, so a manifest still in progress is marked failed rather than left without an
+   * owner, while one that was deleted, completed, or failed since is left as it is.
+   */
+  private void failToSaveInProgress(
+      final InProgressBackup inProgressBackup,
+      final ActorFuture<Void> backupSaved,
+      final Throwable saveError) {
+    if (saveError instanceof ManifestAlreadyExistsException) {
+      LOG.atWarn()
+          .addKeyValue("backup", inProgressBackup.id())
+          .setCause(saveError)
+          .setMessage("Backup manifest was created by another attempt, leaving it as it is")
+          .log();
+      backupSaved.completeExceptionally(saveError);
+    } else {
+      failBackupIfStillInProgress(inProgressBackup, backupSaved, saveError);
+    }
+  }
+
+  private void completeStreamingBackup(
+      final InProgressBackup inProgressBackup,
+      final PreparedBackup prepared,
+      final ConcurrencyControl concurrencyControl,
+      final ActorFuture<Void> backupSaved,
+      final AtomicReference<ConfirmationInfo> confirmationInfo) {
+    LOG.atDebug()
+        .addKeyValue("backup", inProgressBackup.id())
+        .setMessage("Completing lightweight streaming backup manifest")
+        .log();
+    backupStore
+        .completeInProgress(prepared.backup())
+        .whenCompleteAsync(
+            (ignore, saveError) -> {
+              if (closed) {
+                backupSaved.completeExceptionally(
+                    new CancellationException("BackupService is closing"));
+                return;
+              }
+              if (saveError != null) {
+                confirmIfCompletedOrFail(
+                    inProgressBackup,
+                    prepared,
+                    backupSaved,
+                    confirmationInfo,
+                    unwrapCompletionException(saveError),
+                    concurrencyControl);
+              } else {
+                confirmationInfo.set(
+                    new ConfirmationInfo(
+                        prepared.firstLogPosition(), prepared.contiguousWithBackupPosition()));
+                backupSaved.complete(unit());
+              }
+            },
+            concurrencyControl);
+  }
+
+  /**
+   * A failed completion may still have published the {@code COMPLETED} manifest, for example if
+   * only its response was lost. If the manifest describes the prepared backup, the backup is
+   * confirmed as if the completion had succeeded, so it enters the restorable backup ranges.
+   */
+  private void confirmIfCompletedOrFail(
+      final InProgressBackup inProgressBackup,
+      final PreparedBackup prepared,
+      final ActorFuture<Void> backupSaved,
+      final AtomicReference<ConfirmationInfo> confirmationInfo,
+      final Throwable completionError,
+      final ConcurrencyControl concurrencyControl) {
+    backupStore
+        .getStatus(inProgressBackup.id())
+        .whenCompleteAsync(
+            (status, statusError) -> {
+              if (closed) {
+                backupSaved.completeExceptionally(
+                    new CancellationException("BackupService is closing"));
+              } else if (statusError == null && isCompletionOf(status, prepared)) {
+                LOG.atInfo()
+                    .addKeyValue("backup", inProgressBackup.id())
+                    .setCause(completionError)
+                    .setMessage("Completing backup failed, but its manifest was completed")
+                    .log();
+                confirmIfReplicated(
+                    inProgressBackup.id(),
+                    backupSaved,
+                    () ->
+                        confirmationInfo.set(
+                            new ConfirmationInfo(
+                                prepared.firstLogPosition(),
+                                prepared.contiguousWithBackupPosition())),
+                    concurrencyControl);
+              } else {
+                failBackupIfStillInProgress(inProgressBackup, backupSaved, completionError);
+              }
+            },
+            concurrencyControl);
+  }
+
+  /**
+   * A reused backup's manifest does not record whether the log continued the previous backup
+   * without a gap. A streaming backup is confirmed as not contiguous, so that a non-application gap
+   * between adjacent record positions never merges ranges. Legacy backups keep reporting no
+   * continuity, so their firstLogPosition boundary check still extends the range.
+   */
+  private static void recordReusedConfirmation(
+      final BackupDescriptor existingDescriptor,
+      final AtomicReference<ConfirmationInfo> confirmationInfo) {
+    final long contiguousWithBackupPosition =
+        existingDescriptor.historyId().isPresent() ? CheckpointRecord.NOT_CONTIGUOUS : -1L;
+    existingDescriptor
+        .firstLogPosition()
+        .ifPresent(
+            firstLogPos ->
+                confirmationInfo.set(
+                    new ConfirmationInfo(firstLogPos, contiguousWithBackupPosition)));
+  }
+
+  /**
+   * Completes {@code backupSaved}, so that the backup is confirmed, only once the store verified
+   * that the {@code COMPLETED} manifest of {@code completedId} is replicated: a manifest found
+   * completed, rather than completed by this attempt, does not prove that.
+   */
+  private void confirmIfReplicated(
+      final BackupIdentifier completedId,
+      final ActorFuture<Void> backupSaved,
+      final Runnable recordConfirmation,
+      final ConcurrencyControl concurrencyControl) {
+    backupStore
+        .awaitManifestReplication(completedId)
+        .whenCompleteAsync(
+            (ignored, replicationError) -> {
+              if (closed) {
+                backupSaved.completeExceptionally(
+                    new CancellationException("BackupService is closing"));
+              } else if (replicationError != null) {
+                LOG.atWarn()
+                    .addKeyValue("backup", completedId)
+                    .setCause(replicationError)
+                    .setMessage("Backup manifest is completed, but not verified as replicated")
+                    .log();
+                backupSaved.completeExceptionally(unwrapCompletionException(replicationError));
+              } else {
+                recordConfirmation.run();
+                backupSaved.complete(unit());
+              }
+            },
+            concurrencyControl);
+  }
+
+  private static boolean isCompletionOf(final BackupStatus status, final PreparedBackup prepared) {
+    if (status.statusCode() != BackupStatusCode.COMPLETED || status.descriptor().isEmpty()) {
+      return false;
+    }
+    final var completed = status.descriptor().get();
+    final var expected = prepared.backup().descriptor();
+    return completed.checkpointPosition() == expected.checkpointPosition()
+        && completed.firstLogPosition().equals(expected.firstLogPosition())
+        && completed.snapshotId().equals(expected.snapshotId())
+        && completed.historyId().equals(expected.historyId());
+  }
+
+  /**
+   * Marks the backup as failed only if the {@code IN_PROGRESS} manifest this leader wrote still is.
+   * The backup may have been deleted, or failed or completed by another leader, while it was
+   * prepared or completed; marking it failed then would resurrect a deleted backup as {@code
+   * FAILED} or overwrite a completed one. The store checks the stored manifest and writes the
+   * failure in one conditional step, so it cannot race with such a change.
+   */
+  private void failBackupIfStillInProgress(
+      final InProgressBackup inProgressBackup,
+      final ActorFuture<Void> backupSaved,
+      final Throwable error) {
+    LOG.atWarn()
+        .addKeyValue("backup", inProgressBackup.id())
+        .setCause(error)
+        .setMessage("Marking backup as failed if its manifest is still in progress")
+        .log();
+    backupSaved.completeExceptionally(error);
+    backupStore.markFailedIfInProgress(inProgressBackup.id(), failureReason(error));
+  }
+
+  private static @Nullable Throwable failureOf(final CompletableFuture<?> completed) {
+    return switch (completed.state()) {
+      case FAILED -> completed.exceptionNow();
+      case CANCELLED -> new CancellationException();
+      case SUCCESS, RUNNING -> null;
+    };
+  }
+
+  private static Throwable unwrapCompletionException(final Throwable error) {
+    if (error instanceof final CompletionException ce && ce.getCause() != null) {
+      return ce.getCause();
+    }
+    return error;
   }
 
   private void saveBackup(
@@ -235,8 +673,11 @@ final class BackupServiceImpl {
         .setMessage("Marking backup as failed")
         .log();
     backupSaved.completeExceptionally(error);
-    final var errorMessage = error.getMessage() != null ? error.getMessage() : error.toString();
-    backupStore.markFailed(inProgressBackup.id(), errorMessage);
+    backupStore.markFailed(inProgressBackup.id(), failureReason(error));
+  }
+
+  private static String failureReason(final Throwable error) {
+    return error.getMessage() != null ? error.getMessage() : error.toString();
   }
 
   private void closeInProgressBackup(final InProgressBackup inProgressBackup) {
@@ -244,13 +685,20 @@ final class BackupServiceImpl {
     inProgressBackup.close();
   }
 
-  private void confirmBackup(final InProgressBackup inProgressBackup) {
+  private void confirmBackup(
+      final InProgressBackup inProgressBackup, final @Nullable ConfirmationInfo confirmationInfo) {
     final var checkpointId = inProgressBackup.id().checkpointId();
     LOG.atDebug()
         .addKeyValue("backup", inProgressBackup.id())
         .log("Confirming backup for checkpoint");
     final var checkpointPosition = inProgressBackup.backupDescriptor().checkpointPosition();
     final var checkpointType = inProgressBackup.backupDescriptor().checkpointType();
+    final long firstLogPosition =
+        confirmationInfo != null
+            ? confirmationInfo.firstLogPosition()
+            : inProgressBackup.getFirstLogPosition().orElse(-1L);
+    final long contiguousWithBackupPosition =
+        confirmationInfo != null ? confirmationInfo.contiguousWithBackupPosition() : -1L;
     final var confirmationWritten =
         logStreamWriter.tryWrite(
             WriteContext.internal(),
@@ -263,7 +711,8 @@ final class BackupServiceImpl {
                     .setCheckpointId(checkpointId)
                     .setCheckpointPosition(checkpointPosition)
                     .setCheckpointType(checkpointType)
-                    .setFirstLogPosition(inProgressBackup.getFirstLogPosition().orElse(-1L))));
+                    .setFirstLogPosition(firstLogPosition)
+                    .setContiguousWithBackupPosition(contiguousWithBackupPosition)));
     switch (confirmationWritten) {
       case Either.Left(final var error) ->
           LOG.atWarn()
@@ -342,9 +791,10 @@ final class BackupServiceImpl {
         backupStatus.id());
 
     backupStore
-        .markFailed(backupStatus.id(), "Backup is cancelled due to leader change.")
+        .markFailedIfInProgress(backupStatus.id(), "Backup is cancelled due to leader change.")
         .thenAcceptAsync(
-            ignore -> LOG.trace("Marked backup {} as failed.", backupStatus.id()), executor)
+            ignore -> LOG.trace("Marked backup {} as failed if in progress.", backupStatus.id()),
+            executor)
         .exceptionallyAsync(
             failed -> {
               LOG.warn("Failed to mark backup {} as failed", backupStatus.id(), failed);
@@ -547,4 +997,6 @@ final class BackupServiceImpl {
     }
     future.complete(result);
   }
+
+  private record ConfirmationInfo(long firstLogPosition, long contiguousWithBackupPosition) {}
 }
