@@ -112,6 +112,7 @@ data.primary-storage.rocks-db.memory-limit
 data.primary-storage.rocks-db.memory-minimum
 data.primary-storage.versioned-directory-retention-count
 data.secondary-storage.rdbms.max-varchar-field-length
+data.secondary-storage.rdbms.metrics.table-row-count-enabled
 hub.base-url
 hub.fanout.backoff
 hub.fanout.poll-wait
