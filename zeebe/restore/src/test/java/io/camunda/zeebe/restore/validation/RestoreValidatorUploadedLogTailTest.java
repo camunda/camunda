@@ -678,6 +678,44 @@ final class RestoreValidatorUploadedLogTailTest {
   }
 
   @Test
+  void shouldRestoreToAMarkerWhoseNewestObjectIsCorruptButReplacedByASibling() throws IOException {
+    // given - the newest broker object, listed last, is corrupt, but a rollup ending at the same
+    // index holds its entries
+    stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    uploadLog(1, HISTORY_ID, 1, BACKUP_POSITION);
+    final var newest = records(BACKUP_POSITION + 1, BACKUP_POSITION + 1, MARKER_POSITION + 10);
+    uploadEntries(1, HISTORY_ID, BackupSegmentLevel.ROLLUP, newest, "000000000000");
+    corruptFooter(uploadEntries(1, HISTORY_ID, BackupSegmentLevel.BROKER, newest, "ffffffffffff"));
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when
+    final var result = validator.validate(timeRangeRequest());
+
+    // then
+    assertRestoredToMarker(result, 1);
+  }
+
+  @Test
+  void shouldReportACorruptNewestObjectThatNoSiblingReplacesAsInconsistent() throws IOException {
+    // given - the newest object is corrupt, and only objects ending before it are valid
+    stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    uploadLog(1, HISTORY_ID, 1, BACKUP_POSITION);
+    corruptFooter(uploadLog(1, HISTORY_ID, BACKUP_POSITION + 1, MARKER_POSITION + 10));
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when
+    final var result = validator.validate(timeRangeRequest());
+
+    // then - the corrupt object may hold the marker, so the valid ones must not pass for the log
+    assertThat(result.isLeft()).isTrue();
+    assertThat(result.getLeft())
+        .isInstanceOfSatisfying(
+            RestoreFailure.class,
+            failure -> assertThat(failure.reason()).isEqualTo(Reason.BACKUPS_INCONSISTENT))
+        .hasStackTraceContaining("has a corrupt footer");
+  }
+
+  @Test
   void shouldShareOneDeadlineAcrossReadingTheUploadedLogsOfAllPartitions() throws Exception {
     // given - partition 1's log takes almost the whole timeout to read, partition 2's never ends
     final var now = new AtomicReference<>(Instant.parse("2026-01-01T12:00:00Z"));
@@ -1176,6 +1214,27 @@ final class RestoreValidatorUploadedLogTailTest {
       final BackupSegmentLevel level,
       final List<BackupSegmentEntry> entries)
       throws IOException {
+    return uploadEntries(
+        partitionId,
+        historyId,
+        level,
+        entries,
+        BackupSegmentKey.random(
+                new LogId(CLUSTER_ID, TENANT_ID, partitionId), historyId, entries.getLast().index())
+            .rand());
+  }
+
+  /**
+   * Uploads the given entries as one segment of the given level, under a key with the given random
+   * suffix, which orders segments ending at the same index, and returns its key.
+   */
+  private String uploadEntries(
+      final int partitionId,
+      final UUID historyId,
+      final BackupSegmentLevel level,
+      final List<BackupSegmentEntry> entries,
+      final String rand)
+      throws IOException {
     final var logId = new LogId(CLUSTER_ID, TENANT_ID, partitionId);
     objectStore.put(
         logId.historyManifestKey(historyId),
@@ -1189,7 +1248,7 @@ final class RestoreValidatorUploadedLogTailTest {
       }
       writer.finish();
     }
-    final var key = BackupSegmentKey.random(logId, historyId, entries.getLast().index()).key();
+    final var key = new BackupSegmentKey(logId, historyId, entries.getLast().index(), rand).key();
     objectStore.put(key, out.toByteArray());
     return key;
   }
