@@ -226,9 +226,8 @@ final class BulkIndexRequest {
   /**
    * Strips the properties that the strict index of the previous version does not declare yet.
    *
-   * <p>TODO(https://github.com/camunda/camunda/issues/72339): the record templates declare {@code
-   * displayName}, but the Camunda exporter, the RDBMS exporter and the search layer do not read it
-   * yet.
+   * <p>{@code displayName} was added to the user task record template in 8.11, so the strict index
+   * of the previous version does not declare it.
    */
   @JsonIgnoreProperties({BUSINESS_ID_PROPERTY, STORAGE_ORDINAL_PROPERTY, DISPLAY_NAME_PROPERTY})
   private static final class UserTaskMixin {}

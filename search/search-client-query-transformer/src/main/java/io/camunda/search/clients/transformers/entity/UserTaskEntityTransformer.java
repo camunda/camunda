@@ -44,7 +44,8 @@ public class UserTaskEntityTransformer implements ServiceTransformer<TaskEntity,
         source.getCustomHeaders(),
         source.getPriority(),
         source.getTags(),
-        Boolean.TRUE.equals(source.getIsSuspended()));
+        Boolean.TRUE.equals(source.getIsSuspended()),
+        source.getDisplayName());
   }
 
   private UserTaskState toUserTaskState(final TaskState source) {
