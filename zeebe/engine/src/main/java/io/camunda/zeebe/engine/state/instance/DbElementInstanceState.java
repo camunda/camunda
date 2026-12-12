@@ -219,11 +219,13 @@ public final class DbElementInstanceState implements MutableElementInstanceState
     parentChildColumnFamily.deleteIfExists(parentChildKey);
     elementInstanceColumnFamily.deleteExisting(elementInstanceKey);
     variableState.removeScope(key);
-    awaitProcessInstanceResultMetadataColumnFamily.deleteIfExists(elementInstanceKey);
     removeNumberOfTakenSequenceFlows(key);
 
     final var recordValue = instance.getValue();
     if (recordValue.getBpmnElementType() == BpmnElementType.PROCESS) {
+      // await-result metadata is only ever stored for process instances; deleting it for every
+      // element instance would write a tombstone for an absent key
+      awaitProcessInstanceResultMetadataColumnFamily.deleteIfExists(elementInstanceKey);
       processDefinitionKey.wrapLong(recordValue.getProcessDefinitionKey());
       processInstanceKeyByProcessDefinitionKeyColumnFamily.deleteExisting(
           processInstanceKeyByProcessDefinitionKey);
