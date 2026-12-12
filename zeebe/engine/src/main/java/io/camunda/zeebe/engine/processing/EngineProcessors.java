@@ -89,6 +89,7 @@ import io.camunda.zeebe.engine.processing.resource.ProcessDefinitionRestoreConti
 import io.camunda.zeebe.engine.processing.resource.ProcessDefinitionRestoreStartProcessor;
 import io.camunda.zeebe.engine.processing.resource.ProcessDefinitionRestoreTrigger;
 import io.camunda.zeebe.engine.processing.resource.ProcessDeleteCompleteProcessor;
+import io.camunda.zeebe.engine.processing.resource.ProcessFullyDeleteProcessor;
 import io.camunda.zeebe.engine.processing.resource.ResourceDeletionDeleteProcessor;
 import io.camunda.zeebe.engine.processing.resource.ResourceFetchProcessor;
 import io.camunda.zeebe.engine.processing.resource.ResourceReexportReexportProcessor;
@@ -297,6 +298,16 @@ public final class EngineProcessors {
 
     final var permissionsBehavior = new PermissionsBehavior(processingState, cslCheck);
 
+    final var commandDistributionBehavior =
+        new CommandDistributionBehavior(
+            processingState.getDistributionState(),
+            writers,
+            typedRecordProcessorContext.getPartitionId(),
+            routingInfo,
+            interPartitionCommandSender,
+            distributionMetrics,
+            clock);
+
     final BpmnBehaviorsImpl bpmnBehaviors =
         createBehaviors(
             processingState,
@@ -319,19 +330,10 @@ public final class EngineProcessors {
             cslCheck,
             tenantCheck,
             secretStoreRegistry,
-            secretResolutionScheduler);
+            secretResolutionScheduler,
+            commandDistributionBehavior);
 
     typedRecordProcessors.withListener(bpmnBehaviors.incidentBehavior());
-
-    final var commandDistributionBehavior =
-        new CommandDistributionBehavior(
-            processingState.getDistributionState(),
-            writers,
-            typedRecordProcessorContext.getPartitionId(),
-            routingInfo,
-            interPartitionCommandSender,
-            distributionMetrics,
-            clock);
 
     final var deploymentDistributionCommandSender =
         new DeploymentDistributionCommandSender(
@@ -761,7 +763,8 @@ public final class EngineProcessors {
       final CslAuthorizationCheck cslCheck,
       final CslTenantCheck tenantCheck,
       final SecretStoreRegistry secretStoreRegistry,
-      final SecretResolutionScheduler secretResolutionScheduler) {
+      final SecretResolutionScheduler secretResolutionScheduler,
+      final CommandDistributionBehavior commandDistributionBehavior) {
     return new BpmnBehaviorsImpl(
         processingState,
         writers,
@@ -783,7 +786,8 @@ public final class EngineProcessors {
         cslCheck,
         tenantCheck,
         secretStoreRegistry,
-        secretResolutionScheduler);
+        secretResolutionScheduler,
+        commandDistributionBehavior);
   }
 
   private static TypedRecordProcessor<ProcessInstanceRecord> addProcessProcessors(
@@ -996,6 +1000,10 @@ public final class EngineProcessors {
             partitionId, writers, processingState, commandDistributionBehavior);
     typedRecordProcessors.onCommand(
         ValueType.PROCESS, ProcessIntent.DELETE_COMPLETE, deleteCompleteProcessor);
+    typedRecordProcessors.onCommand(
+        ValueType.PROCESS,
+        ProcessIntent.FULLY_DELETE,
+        new ProcessFullyDeleteProcessor(writers, processingState.getKeyGenerator()));
   }
 
   private static void addProcessDefinitionSuspensionProcessors(

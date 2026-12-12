@@ -279,7 +279,10 @@ public final class ProcessRecord extends UnifiedRecordValue implements Process {
     return this;
   }
 
-  /** Partitions frozen at DRAINING time to seed drain-aggregation. Only set on DRAINING events. */
+  /**
+   * Partitions frozen at DRAINING time to seed drain-aggregation. Only set on DRAINING events
+   * written before deletions tracked their drains through the deletion's command distribution.
+   */
   @JsonIgnore
   public List<Integer> getDrainPartitions() {
     final List<Integer> result = new ArrayList<>();
