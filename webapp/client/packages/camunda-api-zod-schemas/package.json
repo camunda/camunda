@@ -831,7 +831,7 @@
 		"@kubb/core": "5.29.1",
 		"@kubb/parser-ts": "5.29.1",
 		"@kubb/plugin-ts": "6.0.7",
-		"@kubb/plugin-zod": "5.13.7",
+		"@kubb/plugin-zod": "5.14.0",
 		"@types/node": "26.6.11",
 		"changelogen": "0.6.2",
 		"kubb": "5.29.1",
