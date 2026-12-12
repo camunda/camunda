@@ -40,15 +40,22 @@ are comparable.
    timeout or deadline, a retry, backoff or reconnect, the lifecycle of a connection, stream or
    scheduled task, a queue or buffer, the thread or executor code runs on, permits or counters
    that limit capacity, error handling, metrics or logging on a failure path, or a configuration
-   default.
+   default. List every occurrence, not the first one: when a file holds a trigger of some kind,
+   scan that whole file for the others before you move on. Two instances of one pattern in one
+   file are two triggers, and reporting one is not reporting the other.
 3. **For a changed default, find everything that reads it.** Grep for the property name, its
    environment variable, its getter and the builder method, in the gateway, the broker and the
    client. A default often matters most in a component the change does not touch.
 4. **Walk each trigger through the scenarios that apply to it.** Follow the code: who calls it,
    what it calls, which thread it runs on, what happens on each error path. Read unchanged code as
    needed, with targeted reads and greps, not whole modules. Note the file and line for every step.
+   Follow a chain until it leaves this repository, or until you have opened three files past the
+   one the trigger is in, whichever comes first; a module boundary is not a reason to stop. If the
+   chain is still unresolved there, stop and report a question naming the unresolved step.
 5. **Draft every finding first.** Then, for each one:
    - check the rule's "Does not apply when";
+   - merge it with any other draft about the same lines and the same failure, and report the merged
+     one under a single rule: the one that the others' "Does not apply when" hands it to;
    - drop it if any step has no code behind it;
    - drop it if the change neither introduces the problem nor makes it worse.
 6. **Verify only the findings you are unsure about**, with targeted reads. Do not survey the
@@ -68,11 +75,16 @@ If nothing survives step 5, report no findings. A clean result is a valid result
 
 Every finding has:
 
-- the rule line: `🔧 **Reliability** — [<section number and title>](<link to the heading on main>)`
+- the rule line: `🔧 **Reliability** — [<section number and title>](<permalink to the heading>)`
   for a finding, or `❓ **Reliability** — […](…)` for a question. The emoji is the review emoji
-  code from `CONTRIBUTING.md`. The link goes to the rule's heading on `main`. GitHub anchors are
-  the heading lower-cased, punctuation dropped, spaces as hyphens: `4.1 Bound every remote call in
-  time` becomes `#41-bound-every-remote-call-in-time`;
+  code from `CONTRIBUTING.md`. Pin the link to a commit, as `CONTRIBUTING.md` requires for code
+  links: take the SHA from `git log -1 --format=%H -- docs/reliability-review-guidelines.md` and
+  check it is pushed with `git branch -r --contains <sha>`. A link to `main` 404s until the
+  guideline is merged there, and moves silently when it changes, so reviews from different runs
+  would cite different text. The URL is
+  `https://github.com/camunda/camunda/blob/<sha>/docs/reliability-review-guidelines.md#<anchor>`;
+  the anchor is the heading lower-cased, punctuation dropped, spaces as hyphens, so `4.1 Bound
+  every remote call in time` becomes `#41-bound-every-remote-call-in-time`;
 - **Scenario:** the scenario number and name from section 3;
 - **What happens:** the chain from the trigger to the failure, each step with its location;
 - **Impact:** what a user or operator would see;
@@ -88,7 +100,7 @@ Post each finding on its trigger line. The location of the first step is implici
 others as file and line.
 
 ````markdown
-🔧 **Reliability** — [4.1 Bound every remote call in time](https://github.com/camunda/camunda/blob/main/docs/reliability-review-guidelines.md#41-bound-every-remote-call-in-time)
+🔧 **Reliability** — [4.1 Bound every remote call in time](https://github.com/camunda/camunda/blob/<sha>/docs/reliability-review-guidelines.md#41-bound-every-remote-call-in-time)
 
 **Scenario:** S3 Network partition
 
@@ -108,7 +120,7 @@ of files reviewed, so it is clear what was covered.
 ````markdown
 **`clients/java/src/main/java/io/camunda/client/impl/Example.java:42`**
 
-🔧 **Reliability** — [5.3 Do not retry into overload](https://github.com/camunda/camunda/blob/main/docs/reliability-review-guidelines.md#53-do-not-retry-into-overload)
+🔧 **Reliability** — [5.3 Do not retry into overload](https://github.com/camunda/camunda/blob/<sha>/docs/reliability-review-guidelines.md#53-do-not-retry-into-overload)
 
 **Scenario:** S4 Overload
 

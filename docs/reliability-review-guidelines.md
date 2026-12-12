@@ -85,6 +85,8 @@ response, and overall.
   (a thread, a connection, a lock) is stuck for that long.
 - **Does not apply when:** the call is deliberately long-lived, such as a stream or a long poll,
   and has its own liveness check (keepalive, heartbeat, server-side limit). Section 8 covers those.
+  Also when the call runs on a thread that serves other work: rule 7.1 covers it and wins, because
+  the thread is held whether or not the call is bounded, so a bound alone would not fix it.
 - **Sources:** AWS Builders' Library, *Timeouts, retries, and backoff with jitter*; *Release It!*,
   Timeouts pattern and Integration Points anti-pattern.
 
@@ -253,7 +255,8 @@ single-thread executors) never sleep, wait on I/O or wait to acquire a resource.
 - **Failure scenario:** in S2, one slow task blocks the shared thread, and every other task on it
   stops too, including unrelated ones.
 - **Does not apply when:** the thread is dedicated to that one task, and blocking it affects
-  nothing else.
+  nothing else. When a call is both unbounded in time and on a shared thread, this rule wins over
+  4.1 and the finding is reported here, once.
 - **Sources:** *Release It!*, Blocked Threads anti-pattern.
 
 ### 7.2 Release capacity on every path
