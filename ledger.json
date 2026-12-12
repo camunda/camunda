@@ -1002,5 +1002,18 @@
     "last_run": "https://github.com/camunda/camunda/actions/runs/48941616626",
     "updated_at": "2026-12-12T06:55:04Z",
     "cooldown_until": "2026-12-15T06:55:04Z"
+  },
+  "e8ee7da4": {
+    "version": "main",
+    "file": "tests/api/v2/process-instance/process-instance-suspend-resume-api.spec.ts",
+    "titlePath": [
+      "Process Instance Suspend and Resume API",
+      "A user task scope rejects variable edits while the instance is suspended"
+    ],
+    "last_action": "not_reproduced",
+    "last_reason": "baseline passed all 80 runs; the nightly flake did not reproduce",
+    "last_run": "https://github.com/camunda/camunda/actions/runs/48941654676",
+    "updated_at": "2026-12-12T06:55:14Z",
+    "cooldown_until": "2026-12-15T06:55:14Z"
   }
 }
