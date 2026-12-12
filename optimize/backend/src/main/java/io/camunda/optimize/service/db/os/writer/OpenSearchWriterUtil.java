@@ -21,7 +21,9 @@ import java.util.Map;
 import java.util.Set;
 import org.opensearch.client.json.JsonData;
 import org.opensearch.client.opensearch._types.Script;
+import org.opensearch.client.transport.httpclient5.ResponseException;
 import org.slf4j.Logger;
+import org.springframework.http.HttpStatus;
 
 public final class OpenSearchWriterUtil {
 
@@ -69,5 +71,19 @@ public final class OpenSearchWriterUtil {
 
   public static Script createDefaultScript(final String inlineUpdateScript) {
     return createDefaultScriptWithPrimitiveParams(inlineUpdateScript, Collections.emptyMap());
+  }
+
+  /**
+   * The OpenSearch transport reports the 409 of an existing id as a {@link ResponseException},
+   * which the client wraps, so look for it along the cause chain.
+   */
+  public static boolean isConflict(final Throwable error) {
+    for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+      if (cause instanceof final ResponseException response
+          && response.status() == HttpStatus.CONFLICT.value()) {
+        return true;
+      }
+    }
+    return false;
   }
 }

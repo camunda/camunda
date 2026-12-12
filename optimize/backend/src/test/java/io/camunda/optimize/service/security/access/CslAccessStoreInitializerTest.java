@@ -174,7 +174,7 @@ class CslAccessStoreInitializerTest {
             new InMemoryGroups(),
             new InMemoryMappingRules(),
             otherInstanceAuthorizations,
-            new AccessStoreValidation(properties))
+            new AccessStoreValidation(properties, roles, groups, mappingRules))
         .afterSingletonsInstantiated();
 
     // then their writes land on the same documents rather than duplicating the grants
@@ -197,7 +197,7 @@ class CslAccessStoreInitializerTest {
     assertThat(authorizations.getAll())
         .extracting(AuthorizationDto::id)
         .containsExactlyInAnyOrder(
-            "ROLE:admin:COMPONENT:optimize", "ROLE:admin:COMPONENT:optimize-admin");
+            adminRoleGrantId("optimize"), adminRoleGrantId("optimize-admin"));
   }
 
   @Test
@@ -640,6 +640,16 @@ class CslAccessStoreInitializerTest {
     start();
   }
 
+  private static String adminRoleGrantId(final String component) {
+    return CslAccessStoreInitializer.initializedAuthorization(
+            AuthorizationOwnerType.ROLE,
+            "admin",
+            AuthorizationResourceType.COMPONENT,
+            component,
+            Set.of())
+        .id();
+  }
+
   private static AuthorizationDto adminGrantOnGroup(final String groupId) {
     return grantOnGroup(groupId, "optimize-admin");
   }
@@ -679,7 +689,7 @@ class CslAccessStoreInitializerTest {
             groups,
             mappingRules,
             authorizations,
-            new AccessStoreValidation(properties))
+            new AccessStoreValidation(properties, roles, groups, mappingRules))
         .afterSingletonsInstantiated();
   }
 }
