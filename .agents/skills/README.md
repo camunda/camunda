@@ -64,6 +64,7 @@ When a skill exists for a recurring operation, use it rather than improvising st
 | `oc-api-design-review`         | Review OC REST API spec changes or endpoint design proposals against the REST API endpoint guidelines          |
 | `operate-frontend`             | Operate frontend conventions for the OC webapp `src/operate/` pod                                              |
 | `optimize-patch-release`       | Release an Optimize 8.6 or 8.7 patch: release branch, Zeebe/Identity bump, release workflow, GitHub release, next upgrade plan, merge-back PR |
+| `reliability-review`           | Review client, gateway and configuration changes against the reliability review guidelines (advisory)          |
 | `rt-ext-contribution-review`   | RT: assess a load test feature contributed by another team (verdict, ownership cost, asks for the author)      |
 | `session-state`                | Persist and resume Claude Code session progress across restarts, `--resume`/`--continue`, and compaction        |
 | `tasklist-frontend`            | Build or change Tasklist pod features in the OC webapp at `src/tasklist/`                                      |

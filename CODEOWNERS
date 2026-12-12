@@ -193,6 +193,8 @@
 /.agents/skills/load-test-ops/ @camunda/reliability-testing
 /.agents/skills/physical-tenants-load-test/ @camunda/reliability-testing
 /.agents/skills/rt-ext-contribution-review/ @camunda/reliability-testing
+/.agents/skills/reliability-review/ @camunda/reliability-testing
+/docs/reliability-review-guidelines.md @camunda/reliability-testing
 /.agents/skills/mutation-testing/ @camunda/zeebe-distributed-platform
 
 # CI skills
