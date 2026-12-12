@@ -205,8 +205,10 @@ checks now run in Unified CI and are included in `check-results`. `gradle-compil
 compiles with `--isolated-projects` as a strict, blocking compile check. Isolated projects works
 for building only, not for running tests, so that run never executes test tasks. The separate
 `gradle-ci.yml` workflow remains non-blocking for the experimental isolated-project compatibility check;
-failures on a push to `main` send a Slack notification. Gradle unit-test execution will be added
-separately.
+failures on a push to `main` send a Slack notification. The `gradle-build-logic-tests` job runs the
+convention-plugin and POM-resolver tests under `gradle/build-logic`; those are build tests, not
+application tests, and Unified CI is the only place they run. Gradle unit-test execution will be
+added separately.
 
 ## Deferred work
 
