@@ -1109,6 +1109,16 @@
           <artifactId>zeebe-broker</artifactId>
           <scope>test</scope>
         </dependency>
+        <dependency>
+          <groupId>io.camunda</groupId>
+          <artifactId>zeebe-test-util</artifactId>
+          <scope>test</scope>
+        </dependency>
+        <dependency>
+          <groupId>com.github.dasniko</groupId>
+          <artifactId>testcontainers-keycloak</artifactId>
+          <scope>test</scope>
+        </dependency>
       </dependencies>
 
       <build>
