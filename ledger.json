@@ -976,5 +976,18 @@
     "last_run": "https://github.com/camunda/camunda/actions/runs/48728785550",
     "updated_at": "2026-12-11T06:59:47Z",
     "cooldown_until": "2026-12-14T06:59:47Z"
+  },
+  "9258b5ed": {
+    "version": "main",
+    "file": "tests/api/v2/process-instance/process-instance-modify-process-api.spec.ts",
+    "titlePath": [
+      "Process Instance Modify Process API",
+      "Modify process instance - success"
+    ],
+    "last_action": "not_reproduced",
+    "last_reason": "baseline passed all 80 runs; the nightly flake did not reproduce",
+    "last_run": "https://github.com/camunda/camunda/actions/runs/48941635286",
+    "updated_at": "2026-12-12T06:55:02Z",
+    "cooldown_until": "2026-12-15T06:55:02Z"
   }
 }
