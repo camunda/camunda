@@ -25,6 +25,7 @@ import java.io.File;
 import java.time.Duration;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ForkJoinPool;
 
 /** Raft log builder. */
 @SuppressWarnings("UnusedReturnValue")
@@ -203,7 +204,8 @@ public class SegmentedJournalBuilder {
             segmentLoader,
             journalMetrics,
             journalMetaStore,
-            SEGMENT_DELETION_EXECUTOR);
+            SEGMENT_DELETION_EXECUTOR,
+            ForkJoinPool.commonPool());
 
     return new SegmentedJournal(journalIndex, segmentsManager, journalMetrics, journalMetaStore);
   }
