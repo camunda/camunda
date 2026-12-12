@@ -58,6 +58,10 @@ public final class ErrorMessages {
       "When using isLatestVersion filter, pagination is limited to forward pagination using 'after' and 'limit'. The field '%s' is not supported.";
   public static final String ERROR_MESSAGE_UNSUPPORTED_SORT_FIELD_WITH_IS_LATEST_VERSION =
       "When using isLatestVersion filter, sorting is limited to 'processDefinitionId' and 'tenantId' fields only. The field '%s' is not supported.";
+  public static final String ERROR_MESSAGE_TOO_MANY_INCLUDE_VARIABLES =
+      "includeVariables names %d variables, but at most %d are allowed";
+  public static final String ERROR_MESSAGE_PAGE_LIMIT_TOO_HIGH_WITH_INCLUDE_VARIABLES =
+      "page.limit is %d, but at most %d are allowed when includeVariables is set";
   public static final String ERROR_MESSAGE_INVALID_METADATA_VALUE_TYPE =
       "The metadata value for key '%s' is of type '%s' but must be a string or a number";
   public static final String ERROR_MESSAGE_NULL_METADATA_KEY =
