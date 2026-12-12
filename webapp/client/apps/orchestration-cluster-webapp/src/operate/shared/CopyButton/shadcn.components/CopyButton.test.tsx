@@ -19,14 +19,17 @@ function renderWithTooltipProvider(children: React.ReactElement) {
 
 describe('<CopyButton />', () => {
 	const mockWriteText = vi.fn();
+	const mockExecCommand = vi.fn();
 
 	beforeEach(() => {
 		mockWriteText.mockResolvedValue(undefined);
+		mockExecCommand.mockReturnValue(true);
 		Object.defineProperty(navigator, 'clipboard', {
 			value: {writeText: mockWriteText},
 			configurable: true,
 			writable: true,
 		});
+		document.execCommand = mockExecCommand;
 	});
 
 	afterEach(() => {
@@ -37,6 +40,7 @@ describe('<CopyButton />', () => {
 			configurable: true,
 			writable: true,
 		});
+		vi.restoreAllMocks();
 	});
 
 	it('should render the copy button with default label and icon', async () => {
@@ -133,17 +137,18 @@ describe('<CopyButton />', () => {
 		await expect.element(screen.getByRole('button', {name: 'Copy', exact: true})).toBeVisible();
 	});
 
-	it('should stay in the copy state when the clipboard write is rejected', async () => {
+	it('should show error feedback when the clipboard write is rejected and fallback fails', async () => {
 		mockWriteText.mockRejectedValue(new Error('permission denied'));
+		mockExecCommand.mockReturnValue(false);
 
 		const screen = await renderWithTooltipProvider(<CopyButton value="hello world" />);
 
 		await userEvent.click(screen.getByRole('button', {name: 'Copy', exact: true}));
 
-		await expect.element(screen.getByText('Copy', {exact: true})).toBeVisible();
+		await expect.element(screen.getByText('Copy failed')).toBeVisible();
 	});
 
-	it('should not throw when the clipboard API is unavailable', async () => {
+	it('should use fallback when clipboard API is unavailable', async () => {
 		Object.defineProperty(navigator, 'clipboard', {
 			value: undefined,
 			configurable: true,
@@ -154,7 +159,23 @@ describe('<CopyButton />', () => {
 
 		await userEvent.click(screen.getByRole('button', {name: 'Copy', exact: true}));
 
-		await expect.element(screen.getByText('Copy', {exact: true})).toBeVisible();
+		expect(mockExecCommand).toHaveBeenCalledWith('copy');
+		await expect.element(screen.getByText('Copied')).toBeVisible();
+	});
+
+	it('should show error feedback when fallback copy fails in insecure context', async () => {
+		Object.defineProperty(navigator, 'clipboard', {
+			value: undefined,
+			configurable: true,
+			writable: true,
+		});
+		mockExecCommand.mockReturnValue(false);
+
+		const screen = await renderWithTooltipProvider(<CopyButton value="hello world" />);
+
+		await userEvent.click(screen.getByRole('button', {name: 'Copy', exact: true}));
+
+		await expect.element(screen.getByText('Copy failed')).toBeVisible();
 	});
 
 	it('should use the tooltip label for the icon-only variant', async () => {
