@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.security.api.model.CamundaAuthentication;
 import io.camunda.security.api.model.Either;
+import io.camunda.security.api.model.exception.MissingCamundaAuthenticationException;
 import io.camunda.security.core.port.in.AuthorizationCheckPort;
 import io.camunda.security.spring.spi.WebAppAccessDeniedHandlerPort;
 import java.util.Optional;
@@ -39,7 +40,12 @@ class OptimizeComponentAccessFilterTest {
     final MockFilterChain downstream = new MockFilterChain();
 
     // when
-    filter(() -> null, deny()).doFilter(request("/"), new MockHttpServletResponse(), downstream);
+    filter(
+            () -> {
+              throw new MissingCamundaAuthenticationException("no authentication");
+            },
+            deny())
+        .doFilter(request("/"), new MockHttpServletResponse(), downstream);
 
     // then
     assertThat(downstream.getRequest()).isNotNull();

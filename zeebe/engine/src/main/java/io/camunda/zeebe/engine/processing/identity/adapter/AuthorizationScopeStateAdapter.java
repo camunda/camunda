@@ -170,7 +170,11 @@ public final class AuthorizationScopeStateAdapter implements AuthorizationScopeR
   /** Returns {@code true} if the CSL scope matches any of the given resource IDs. */
   private boolean matchesCslScopeByResourceId(
       final AuthorizationScope scope, final List<String> resourceIds) {
-    return switch (scope.getMatcher()) {
+    final var matcher = scope.getMatcher();
+    if (matcher == null) {
+      return false;
+    }
+    return switch (matcher) {
       case ANY -> true;
       case ID -> resourceIds.contains(scope.getResourceId());
       case PROPERTY, UNSPECIFIED -> false;

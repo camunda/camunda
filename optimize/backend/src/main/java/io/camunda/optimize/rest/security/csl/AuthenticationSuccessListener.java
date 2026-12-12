@@ -13,7 +13,6 @@ import static io.camunda.optimize.service.db.repository.UserIdMigrationRepositor
 import io.camunda.optimize.service.security.UserIdMigrationService;
 import io.camunda.optimize.service.util.configuration.condition.CCSaaSCondition;
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
-import io.camunda.security.api.model.CamundaAuthentication;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -158,8 +157,9 @@ public final class AuthenticationSuccessListener {
    * instead would silently diverge whenever {@code username-claim} is not {@code sub}.
    */
   private String resolveCurrentUserId() {
-    final CamundaAuthentication authentication =
-        camundaAuthenticationProvider.getCamundaAuthentication();
-    return authentication == null ? null : authentication.authenticatedUsername();
+    if (!camundaAuthenticationProvider.hasAuthentication()) {
+      return null;
+    }
+    return camundaAuthenticationProvider.getCamundaAuthentication().authenticatedUsername();
   }
 }

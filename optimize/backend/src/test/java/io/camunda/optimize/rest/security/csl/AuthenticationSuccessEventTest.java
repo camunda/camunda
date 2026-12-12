@@ -9,6 +9,7 @@ package io.camunda.optimize.rest.security.csl;
 
 import static io.camunda.optimize.rest.security.csl.AuthenticationSuccessListener.ORIGINAL_USER_ID_CLAIM;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -73,6 +74,9 @@ class AuthenticationSuccessEventTest {
   void setUp() {
     final CamundaAuthentication camundaAuthentication = mock(CamundaAuthentication.class);
     when(camundaAuthentication.authenticatedUsername()).thenReturn(CURRENT_USER_ID);
+    // a mock skips default methods; the real hasAuthentication() asks getCamundaAuthentication(),
+    // as the provider contract says
+    doCallRealMethod().when(camundaAuthenticationProvider).hasAuthentication();
     when(camundaAuthenticationProvider.getCamundaAuthentication())
         .thenReturn(camundaAuthentication);
 

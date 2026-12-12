@@ -333,14 +333,12 @@ public class CCSMTokenService {
     if (provider == null) {
       return Optional.empty();
     }
-    if (!CslAuthentication.isCslAuthenticatedRequest()) {
+    if (!CslAuthentication.isCslAuthenticatedRequest() || !provider.hasAuthentication()) {
       return Optional.empty();
     }
-    return Optional.ofNullable(provider.getCamundaAuthentication())
-        .flatMap(
-            authentication ->
-                nonBlank(authentication.authenticatedUsername())
-                    .or(() -> nonBlank(authentication.authenticatedClientId())));
+    final var authentication = provider.getCamundaAuthentication();
+    return nonBlank(authentication.authenticatedUsername())
+        .or(() -> nonBlank(authentication.authenticatedClientId()));
   }
 
   private static Optional<String> nonBlank(final String value) {

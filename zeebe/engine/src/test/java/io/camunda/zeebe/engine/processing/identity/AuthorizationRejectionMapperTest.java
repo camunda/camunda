@@ -43,6 +43,21 @@ class AuthorizationRejectionMapperTest {
   }
 
   @Test
+  void shouldMapPermissionRejectionWithoutResourceIdToForbiddenWithoutResourceIds() {
+    // given a permission rejection for a check that had no resource ID to check
+    final var rejection =
+        new AuthorizationRejection.Permission(
+            AuthorizationResourceType.PROCESS_DEFINITION, PermissionType.READ, null);
+    // when
+    final Rejection result = AuthorizationRejectionMapper.toRejection(rejection);
+    // then
+    assertThat(result.type()).isEqualTo(RejectionType.FORBIDDEN);
+    assertThat(result.reason())
+        .isEqualTo(
+            "Insufficient permissions to perform operation 'READ' on resource 'PROCESS_DEFINITION'");
+  }
+
+  @Test
   void shouldMapPermissionRejectionToBareForbiddenWithoutResourceIds() {
     // given a permission rejection carrying a concrete resource id
     final var rejection =

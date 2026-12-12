@@ -8,6 +8,7 @@
 package io.camunda.optimize.rest;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -24,7 +25,9 @@ import io.camunda.optimize.service.report.ReportService;
 import io.camunda.optimize.service.variable.ProcessVariableLabelService;
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.security.api.model.CamundaAuthentication;
+import io.camunda.security.api.model.exception.MissingCamundaAuthenticationException;
 import io.github.netmikey.logunit.api.LogCapturer;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.slf4j.event.Level;
@@ -61,6 +64,13 @@ public class PublicApiRestServiceRequesterTest {
           deletionRequestService,
           providerHandle);
 
+  @BeforeEach
+  void useRealHasAuthentication() {
+    // a mock skips default methods; the real hasAuthentication() treats the exception from
+    // getCamundaAuthentication() as "no authentication", as the provider contract says
+    doCallRealMethod().when(authenticationProvider).hasAuthentication();
+  }
+
   @Test
   public void shouldPassApiClientIdAsRequesterWhenTokenCarriesOne() {
     // given
@@ -94,7 +104,8 @@ public class PublicApiRestServiceRequesterTest {
   public void shouldRecordUnknownRequesterAndWarnWhenThereIsNoAuthentication() {
     // given
     when(providerHandle.getIfAvailable()).thenReturn(authenticationProvider);
-    when(authenticationProvider.getCamundaAuthentication()).thenReturn(null);
+    when(authenticationProvider.getCamundaAuthentication())
+        .thenThrow(new MissingCamundaAuthenticationException("no authentication"));
 
     // when
     underTest.deleteProcessDefinitionData(PROCESS_DEFINITION_ID);

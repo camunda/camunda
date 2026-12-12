@@ -17,7 +17,9 @@ import io.camunda.security.api.model.authz.EntityType;
 import io.camunda.security.api.model.authz.PermissionType;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 class AuthzModelMapperTest {
@@ -82,21 +84,45 @@ class AuthzModelMapperTest {
   }
 
   @Test
-  void shouldMapEveryCslAuthorizationResourceTypeToProtocol() {
+  void shouldMapEveryKnownCslAuthorizationResourceTypeToProtocol() {
     for (final AuthorizationResourceType value : AuthorizationResourceType.values()) {
-      assertThat(AuthzModelMapper.fromProtocol(AuthzModelMapper.toProtocol(value)))
-          .as("round trip of %s", value)
-          .isEqualTo(value);
+      AuthzModelMapper.toProtocolIfKnown(value)
+          .ifPresent(
+              protocol ->
+                  assertThat(AuthzModelMapper.fromProtocol(protocol))
+                      .as("round trip of %s", value)
+                      .isEqualTo(value));
     }
   }
 
   @Test
-  void shouldMapEveryCslPermissionTypeToProtocol() {
+  void shouldMapEveryKnownCslPermissionTypeToProtocol() {
     for (final PermissionType value : PermissionType.values()) {
-      assertThat(AuthzModelMapper.fromProtocol(AuthzModelMapper.toProtocol(value)))
-          .as("round trip of %s", value)
-          .isEqualTo(value);
+      AuthzModelMapper.toProtocolIfKnown(value)
+          .ifPresent(
+              protocol ->
+                  assertThat(AuthzModelMapper.fromProtocol(protocol))
+                      .as("round trip of %s", value)
+                      .isEqualTo(value));
     }
+  }
+
+  @Test
+  void shouldNotMapCslTypesTheOrchestrationClusterDoesNotKnow() {
+    // given - the shared catalogue also holds types of other products, which have no protocol
+    // counterpart
+    final List<String> protocolNames =
+        Arrays.stream(io.camunda.zeebe.protocol.record.value.AuthorizationResourceType.values())
+            .map(Enum::name)
+            .collect(Collectors.toList());
+    final List<AuthorizationResourceType> unknown =
+        Arrays.stream(AuthorizationResourceType.values())
+            .filter(value -> !protocolNames.contains(value.name()))
+            .collect(Collectors.toList());
+
+    // when - then
+    assertThat(unknown)
+        .allSatisfy(value -> assertThat(AuthzModelMapper.toProtocolIfKnown(value)).isEmpty());
   }
 
   @Test
@@ -116,6 +142,17 @@ class AuthzModelMapperTest {
       assertThat(AuthzModelMapper.toProtocol(AuthzModelMapper.fromProtocol(value)))
           .as("round trip of %s", value)
           .isEqualTo(value);
+    }
+  }
+
+  @Test
+  void shouldSupportSamePermissionTypesAsCslForEveryProtocolResourceType() {
+    for (final io.camunda.zeebe.protocol.record.value.AuthorizationResourceType value :
+        io.camunda.zeebe.protocol.record.value.AuthorizationResourceType.values()) {
+      assertThat(AuthzModelMapper.fromProtocolPermissionTypes(value.getSupportedPermissionTypes()))
+          .as("supported permission types of %s", value)
+          .containsExactlyInAnyOrderElementsOf(
+              AuthzModelMapper.fromProtocol(value).getSupportedPermissionTypes());
     }
   }
 }
