@@ -19,6 +19,9 @@ public interface MappingRuleRepository {
 
   Optional<MappingRuleDto> get(String mappingRuleId);
 
+  /** The mapping rule matching the claim. */
+  Optional<MappingRuleDto> getByClaim(String claimName, String claimValue);
+
   /** Returns every mapping rule, as CSL matches the token claims against all of them. */
   List<MappingRuleDto> getAll();
 

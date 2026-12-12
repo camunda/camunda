@@ -20,6 +20,7 @@ import io.camunda.security.spring.CamundaSecurityLibraryProperties;
 import io.camunda.security.validation.AuthorizationValidator;
 import io.camunda.security.validation.GroupValidator;
 import io.camunda.security.validation.IdentifierValidator;
+import io.camunda.security.validation.MappingRuleValidator;
 import io.camunda.security.validation.RoleValidator;
 import java.util.Collection;
 import java.util.List;
@@ -40,6 +41,7 @@ public class AccessStoreValidation {
   private final RoleValidator roleValidator;
   private final GroupValidator groupValidator;
   private final AuthorizationValidator authorizationValidator;
+  private final MappingRuleValidator mappingRuleValidator;
   private final CamundaSecurityLibraryProperties securityProperties;
   private final RoleRepository roleRepository;
   private final GroupRepository groupRepository;
@@ -61,6 +63,7 @@ public class AccessStoreValidation {
     roleValidator = new RoleValidator(identifierValidator);
     groupValidator = new GroupValidator(identifierValidator);
     authorizationValidator = new AuthorizationValidator(identifierValidator);
+    mappingRuleValidator = new MappingRuleValidator(identifierValidator);
   }
 
   public List<String> validateRole(final String roleId, final String name) {
@@ -69,6 +72,14 @@ public class AccessStoreValidation {
 
   public List<String> validateGroup(final String groupId, final String name) {
     return groupValidator.validate(groupId, name);
+  }
+
+  public List<String> validateMappingRule(
+      final String mappingRuleId,
+      final String claimName,
+      final String claimValue,
+      final String name) {
+    return mappingRuleValidator.validateCreateRequest(mappingRuleId, claimName, claimValue, name);
   }
 
   public List<String> validateMembers(

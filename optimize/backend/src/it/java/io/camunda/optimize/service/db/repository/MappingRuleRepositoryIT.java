@@ -75,6 +75,19 @@ public class MappingRuleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     assertThat(mappingRuleRepository.getAll()).containsExactly(kept);
   }
 
+  @Test
+  void shouldFindTheMappingRuleMatchingBothClaimNameAndValue() {
+    // given
+    final String claimValue = uniqueId();
+    final MappingRuleDto matching = new MappingRuleDto(uniqueId(), "groups", claimValue, "A");
+    mappingRuleRepository.upsert(matching);
+    mappingRuleRepository.upsert(new MappingRuleDto(uniqueId(), "roles", claimValue, "B"));
+
+    // when / then
+    assertThat(mappingRuleRepository.getByClaim("groups", claimValue)).contains(matching);
+    assertThat(mappingRuleRepository.getByClaim("groups", uniqueId())).isEmpty();
+  }
+
   private static String uniqueId() {
     return "mapping-rule-" + UUID.randomUUID();
   }
