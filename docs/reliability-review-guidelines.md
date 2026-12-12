@@ -31,11 +31,15 @@ hypothesis worth a test, not a measured result.
 The rules apply to changes in:
 
 - the Java client: `clients/java/`
-- the gateway: `zeebe/gateway/`, `zeebe/gateway-grpc/`, `zeebe/gateway-rest/`
+- the gateway: `zeebe/gateway/`, `zeebe/gateway-grpc/`, `zeebe/gateway-rest/`, and the HTTP
+  mapping they share, `gateways/gateway-mapping-http/` — the REST error path ends there, in
+  `GatewayErrorMapper`, so a review that stopped at the module boundary could not see how a
+  failure is mapped or logged
 - configuration and its defaults: `configuration/`, `dist/src/main/config/defaults.yaml`, and
   client defaults set by the Spring Boot starters in `clients/`
 
-Out of scope for now: broker internals, the engine, exporters, the webapps and the Go client.
+Out of scope for now: broker internals, the engine, exporters, the webapps, the Go client and
+the MCP gateway `gateways/gateway-mcp/`.
 
 ## 2. How to apply these rules
 

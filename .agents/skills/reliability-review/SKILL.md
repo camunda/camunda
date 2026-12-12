@@ -1,6 +1,6 @@
 ---
 name: reliability-review
-description: Review changes to the Java client (clients/java), the gateway (zeebe/gateway, zeebe/gateway-grpc, zeebe/gateway-rest) or configuration defaults against the reliability review guidelines, by walking the change through fixed failure scenarios such as rolling restarts, slow dependencies and overload. Use to review a PR, a branch or commit range, or a set of files for timeouts, retries, reconnects, overload handling, blocked threads, capacity leaks, connection lifecycle and changed defaults.
+description: Review changes to the Java client (clients/java), the gateway (zeebe/gateway, zeebe/gateway-grpc, zeebe/gateway-rest, gateways/gateway-mapping-http) or configuration defaults against the reliability review guidelines, by walking the change through fixed failure scenarios such as rolling restarts, slow dependencies and overload. Use to review a PR, a branch or commit range, or a set of files for timeouts, retries, reconnects, overload handling, blocked threads, capacity leaks, connection lifecycle and changed defaults.
 ---
 
 # Reliability review
