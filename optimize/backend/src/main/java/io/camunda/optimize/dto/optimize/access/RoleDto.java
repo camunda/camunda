@@ -18,7 +18,6 @@ import java.util.Map;
 
 public record RoleDto(String roleId, String name, String description) {
 
-  /** Same id scheme as the Orchestration Cluster, which members use as their join parent. */
   public static String documentId(final String roleId) {
     return JOIN_PARENT + "-" + roleId;
   }
