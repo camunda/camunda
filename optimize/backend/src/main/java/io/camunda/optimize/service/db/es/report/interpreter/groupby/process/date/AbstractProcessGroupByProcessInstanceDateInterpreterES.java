@@ -19,7 +19,7 @@ import io.camunda.optimize.dto.optimize.query.report.single.configuration.Distri
 import io.camunda.optimize.dto.optimize.query.report.single.group.AggregateByDateUnit;
 import io.camunda.optimize.dto.optimize.query.report.single.process.ProcessReportDataDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.group.value.DateGroupByValueDto;
-import io.camunda.optimize.service.db.es.filter.ProcessQueryFilterEnhancerES;
+import io.camunda.optimize.service.db.es.filter.InstanceDateQueryFilterEnhancerES;
 import io.camunda.optimize.service.db.es.report.context.DateAggregationContextES;
 import io.camunda.optimize.service.db.es.report.interpreter.groupby.process.AbstractProcessGroupByInterpreterES;
 import io.camunda.optimize.service.db.es.report.service.DateAggregationServiceES;
@@ -48,7 +48,7 @@ public abstract class AbstractProcessGroupByProcessInstanceDateInterpreterES
 
   protected abstract MinMaxStatsServiceES getMinMaxStatsService();
 
-  protected abstract ProcessQueryFilterEnhancerES getQueryFilterEnhancer();
+  protected abstract InstanceDateQueryFilterEnhancerES getQueryFilterEnhancer();
 
   @Override
   public Optional<MinMaxStatDto> getMinMaxStats(
@@ -171,6 +171,14 @@ public abstract class AbstractProcessGroupByProcessInstanceDateInterpreterES
     return ((DateGroupByValueDto) processReportData.getGroupBy().getValue()).getUnit();
   }
 
+  /**
+   * Whether the split needs a sibling aggregation over the whole date range, so every date bucket
+   * can list all split keys, including the ones without data in that bucket.
+   */
+  protected boolean needsAllDistributedByKeys(final DistributedByType distributedByType) {
+    return DistributedByType.VARIABLE.equals(distributedByType);
+  }
+
   private DistributedByType getDistributedByType(final ProcessReportDataDto processReportDataDto) {
     return processReportDataDto.getDistributedBy().getType();
   }
@@ -179,9 +187,8 @@ public abstract class AbstractProcessGroupByProcessInstanceDateInterpreterES
       final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context,
       final BoolQuery baseQuery,
       final Map<String, Aggregation.Builder.ContainerBuilder> aggregationBuilders) {
-    // add sibling distributedBy aggregation to enrich context with all distributed by keys,
-    // required for variable distribution
-    if (DistributedByType.VARIABLE.equals(getDistributedByType(context.getReportData()))) {
+    // add sibling distributedBy aggregation to enrich context with all distributed by keys
+    if (needsAllDistributedByKeys(getDistributedByType(context.getReportData()))) {
       getDistributedByInterpreter()
           .createAggregations(context, baseQuery)
           .forEach(
