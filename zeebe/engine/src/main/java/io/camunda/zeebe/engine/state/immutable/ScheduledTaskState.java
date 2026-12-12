@@ -38,4 +38,8 @@ public interface ScheduledTaskState {
   BatchOperationState getBatchOperationState();
 
   DbRoutingState getRoutingState();
+
+  HubEventState getHubEventState();
+
+  PolicyUpdateState getPolicyUpdateState();
 }

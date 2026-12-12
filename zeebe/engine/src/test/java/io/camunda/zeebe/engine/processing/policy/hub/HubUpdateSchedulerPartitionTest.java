@@ -34,10 +34,11 @@ public final class HubUpdateSchedulerPartitionTest {
     Awaitility.await()
         .untilAsserted(
             () -> {
-              engine.increaseTime(HubUpdateScheduler.POLL_INTERVAL);
+              engine.increaseTime(HubPolicyUpdateSender.POLL_INTERVAL);
               assertThat(hub.report(1)).isPresent();
             });
-    IntStream.range(0, 5).forEach(cycle -> engine.increaseTime(HubUpdateScheduler.POLL_INTERVAL));
+    IntStream.range(0, 5)
+        .forEach(cycle -> engine.increaseTime(HubPolicyUpdateSender.POLL_INTERVAL));
 
     // then no other partition answered it, as each would report it once more
     assertThat(hub.reports()).hasSize(1);

@@ -17,6 +17,7 @@ import io.camunda.zeebe.engine.processing.policy.hub.HubUpdateScheduler;
 import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessors;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
 import io.camunda.zeebe.engine.state.immutable.ProcessingState;
+import io.camunda.zeebe.engine.state.immutable.ScheduledTaskState;
 import io.camunda.zeebe.stream.api.state.KeyGenerator;
 import org.junit.jupiter.api.Test;
 import org.mockito.Answers;
@@ -63,6 +64,7 @@ final class HubUpdateSchedulerRegistrationTest {
         mock(KeyGenerator.class),
         mock(Writers.class, Answers.RETURNS_MOCKS),
         mock(CommandDistributionBehavior.class),
+        () -> mock(ScheduledTaskState.class),
         FanoutFactories.NOT_CONNECTED,
         config);
     return processors;

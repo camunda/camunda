@@ -8,6 +8,7 @@
 package io.camunda.zeebe.engine.processing.policy.hub;
 
 import io.camunda.fanout.client.FanoutConfig;
+import io.camunda.fanout.client.FanoutInbox;
 import io.camunda.fanout.client.inmemory.InMemoryFanoutFactory;
 import io.camunda.fanout.client.inmemory.InMemoryFeed;
 import io.camunda.fanout.protocol.FanoutProtocol;
@@ -41,6 +42,11 @@ final class InMemoryHub {
     return engine
         .withHubFanoutFactory(hub.factory)
         .withEngineConfig(config -> config.setHubManaged(true).setHubTarget(TARGET));
+  }
+
+  /** A new inbox on the feed of this Hub, not started yet; the caller closes it. */
+  FanoutInbox inbox() {
+    return factory.inbox(TARGET);
   }
 
   /** Adds a policy change set with the sequence to the end of the feed. */

@@ -547,6 +547,7 @@ public final class EngineProcessors {
         keyGenerator,
         writers,
         commandDistributionBehavior,
+        scheduledTaskStateFactory,
         hubFanoutFactory,
         config);
 
