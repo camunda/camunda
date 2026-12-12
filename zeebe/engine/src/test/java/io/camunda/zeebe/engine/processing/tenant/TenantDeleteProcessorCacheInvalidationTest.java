@@ -96,7 +96,7 @@ class TenantDeleteProcessorCacheInvalidationTest {
             mock(CommandDistributionBehavior.class),
             authorizationScopeStateAdapter,
             membershipStateAdapter,
-            new PolicyUpdateBehavior(mock(PolicyUpdateState.class), stateWriter));
+            new PolicyUpdateBehavior(mock(PolicyUpdateState.class), stateWriter, false));
   }
 
   @Test

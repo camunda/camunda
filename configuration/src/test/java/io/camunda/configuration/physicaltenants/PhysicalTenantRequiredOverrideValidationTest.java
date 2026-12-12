@@ -221,4 +221,48 @@ class PhysicalTenantRequiredOverrideValidationTest {
     assertThatCode(() -> PhysicalTenantRequiredOverrideValidation.validate(environment))
         .doesNotThrowAnyException();
   }
+
+  @Test
+  void shouldNotRequireInitializationForAHubManagedTenant() {
+    // given a tenant that Hub manages, without an initialization block
+    final MockEnvironment environment =
+        environmentWith(Map.of("camunda.physical-tenants.tenanta.hub.managed", true));
+
+    // when / then identity setup creates nothing for it, so no block is required
+    assertThatCode(() -> PhysicalTenantRequiredOverrideValidation.validate(environment))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
+  void shouldNotRequireInitializationWhenHubManagesEveryTenantFromTheRoot() {
+    // given Hub manages every tenant from the root, and a tenant without an initialization block
+    final MockEnvironment environment =
+        environmentWith(
+            Map.of(
+                "camunda.hub.managed",
+                true,
+                "camunda.physical-tenants.tenanta.cluster.partition-count",
+                3));
+
+    // when / then the tenant inherits the root flag and is exempt
+    assertThatCode(() -> PhysicalTenantRequiredOverrideValidation.validate(environment))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
+  void shouldRequireInitializationForATenantThatOptsOutOfHub() {
+    // given Hub manages every tenant from the root, but one tenant opts out
+    final MockEnvironment environment =
+        environmentWith(
+            Map.of(
+                "camunda.hub.managed", true,
+                "camunda.physical-tenants.tenanta.hub.managed", false,
+                "camunda.physical-tenants.tenantb.cluster.partition-count", 3));
+
+    // when / then the opted-out tenant seeds its own identity again and needs its own block
+    assertThatExceptionOfType(UnifiedConfigurationException.class)
+        .isThrownBy(() -> PhysicalTenantRequiredOverrideValidation.validate(environment))
+        .withMessageContaining("tenanta")
+        .withMessageNotContaining("tenantb");
+  }
 }

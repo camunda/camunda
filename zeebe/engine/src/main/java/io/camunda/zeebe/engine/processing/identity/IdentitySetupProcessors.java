@@ -44,6 +44,7 @@ public final class IdentitySetupProcessors {
             new IdentitySetupInitializer(
                 securityConfig,
                 config.isEnableIdentitySetup(),
+                config.isHubManaged(),
                 new AuthorizationConfigurer(new AuthorizationValidator(identifierValidator)),
                 new TenantConfigurer(new TenantValidator(identifierValidator)),
                 new GroupConfigurer(new GroupValidator(identifierValidator)),
