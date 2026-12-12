@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!--
+  ~ Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+  ~ one or more contributor license agreements. See the NOTICE file distributed
+  ~ with this work for additional information regarding copyright ownership.
+  ~ Licensed under the Camunda License 1.0. You may not use this file
+  ~ except in compliance with the Camunda License 1.0.
+  -->
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.camunda.db.rdbms.sql.VariableHistoryMapper">
+
+  <insert id="insert" parameterType="io.camunda.db.rdbms.write.queue.BatchInsertDto">
+    INSERT INTO ${prefix}VARIABLE_HISTORY (
+      VARIABLE_HISTORY_ITEM_KEY, VAR_KEY, VAR_NAME, VAR_VALUE, VAR_FULL_VALUE, IS_PREVIEW,
+      SCOPE_KEY, PROCESS_INSTANCE_KEY, ROOT_PROCESS_INSTANCE_KEY, STORAGE_ORDINAL,
+      PROCESS_DEFINITION_KEY, PROCESS_DEFINITION_ID, TENANT_ID, TIMESTAMP, OPERATION_TYPE,
+      VARIABLE_OPERATION_TYPE, ELEMENT_INSTANCE_KEY, ELEMENT_ID, ACTOR_TYPE, ACTOR_ID,
+      AGENT_ELEMENT_ID, ITEM_INDEX)
+    VALUES
+    <foreach collection="dbModels" item="history" separator=",">
+      (#{history.variableHistoryItemKey}, #{history.variableKey}, #{history.name},
+       #{history.value}, #{history.fullValue}, #{history.isPreview}, #{history.scopeKey},
+       #{history.processInstanceKey}, #{history.rootProcessInstanceKey},
+       #{history.storageOrdinal}, #{history.processDefinitionKey},
+       #{history.processDefinitionId}, #{history.tenantId},
+       #{history.timestamp, jdbcType=TIMESTAMP}, #{history.operationType},
+       #{history.variableOperationType}, #{history.elementInstanceKey}, #{history.elementId},
+       #{history.actorType}, #{history.actorId}, #{history.agentElementId},
+       #{history.itemIndex})
+    </foreach>
+  </insert>
+
+  <insert id="insert" parameterType="io.camunda.db.rdbms.write.queue.BatchInsertDto" databaseId="oracle">
+    INSERT ALL
+    <foreach collection="dbModels" item="history">
+      INTO ${prefix}VARIABLE_HISTORY (
+        VARIABLE_HISTORY_ITEM_KEY, VAR_KEY, VAR_NAME, VAR_VALUE, VAR_FULL_VALUE, IS_PREVIEW,
+        SCOPE_KEY, PROCESS_INSTANCE_KEY, ROOT_PROCESS_INSTANCE_KEY, STORAGE_ORDINAL,
+        PROCESS_DEFINITION_KEY, PROCESS_DEFINITION_ID, TENANT_ID, TIMESTAMP, OPERATION_TYPE,
+        VARIABLE_OPERATION_TYPE, ELEMENT_INSTANCE_KEY, ELEMENT_ID, ACTOR_TYPE, ACTOR_ID,
+        AGENT_ELEMENT_ID, ITEM_INDEX)
+      VALUES (
+        #{history.variableHistoryItemKey}, #{history.variableKey}, #{history.name},
+        #{history.value}, #{history.fullValue}, #{history.isPreview}, #{history.scopeKey},
+        #{history.processInstanceKey}, #{history.rootProcessInstanceKey},
+        #{history.storageOrdinal}, #{history.processDefinitionKey},
+        #{history.processDefinitionId}, #{history.tenantId},
+        #{history.timestamp, jdbcType=TIMESTAMP}, #{history.operationType},
+        #{history.variableOperationType}, #{history.elementInstanceKey}, #{history.elementId},
+        #{history.actorType}, #{history.actorId}, #{history.agentElementId},
+        #{history.itemIndex})
+    </foreach>
+    SELECT * FROM dual
+  </insert>
+
+  <delete id="deleteRootProcessInstanceRelatedData">
+    <bind name="tableName" value="'VARIABLE_HISTORY'"/>
+    <bind name="primaryKeyColumn" value="'VARIABLE_HISTORY_ITEM_KEY'"/>
+    <include refid="io.camunda.db.rdbms.sql.Commons.rootProcessInstanceHistoryDeletion"/>
+  </delete>
+
+  <delete id="deleteProcessInstanceRelatedData">
+    <bind name="tableName" value="'VARIABLE_HISTORY'"/>
+    <bind name="primaryKeyColumn" value="'VARIABLE_HISTORY_ITEM_KEY'"/>
+    <include refid="io.camunda.db.rdbms.sql.Commons.processInstanceHistoryDeletion"/>
+  </delete>
+
+</mapper>
