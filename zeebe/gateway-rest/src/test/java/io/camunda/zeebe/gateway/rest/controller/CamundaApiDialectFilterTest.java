@@ -10,15 +10,20 @@ package io.camunda.zeebe.gateway.rest.controller;
 import static io.camunda.zeebe.gateway.rest.controller.CamundaApiDialectFilter.CAMUNDA_API_DIALECT_HEADER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.security.spring.handler.JsonProblemDetailAuthFailureHandler;
 import io.camunda.zeebe.gateway.rest.config.ApiFiltersConfiguration;
 import io.camunda.zeebe.util.VersionUtil;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.FilterChain;
+import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpServletResponseWrapper;
@@ -336,5 +341,103 @@ class CamundaApiDialectFilterTest {
     assertThat(ApiFiltersConfiguration.CAMUNDA_API_DIALECT_FILTER_ORDER)
         .isLessThan(ApiFiltersConfiguration.PHYSICAL_TENANT_FILTER_ORDER)
         .isLessThan(-100);
+  }
+
+  @Test
+  void shouldRegisterForErrorDispatches() {
+    // error pages (500 from an escaped exception, sendError 4xx) render on an ERROR dispatch
+    final var registration = new ApiFiltersConfiguration().camundaApiDialectFilter();
+
+    assertThat(registration.determineDispatcherTypes())
+        .contains(DispatcherType.REQUEST, DispatcherType.ASYNC, DispatcherType.ERROR);
+  }
+
+  @Test
+  void shouldSetCamundaApiDialectWhenDownstreamThrows() throws Exception {
+    // given
+    final var request = new MockHttpServletRequest("GET", "/v2/topology");
+    final var response = new MockHttpServletResponse();
+    doThrow(new IllegalStateException("boom")).when(chain).doFilter(any(), any());
+
+    // when
+    assertThatThrownBy(() -> filter.doFilter(request, response, chain))
+        .isInstanceOf(IllegalStateException.class);
+
+    // then
+    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(VersionUtil.getVersion());
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {400, 404, 500})
+  void shouldSetCamundaApiDialectOnErrorDispatchForV2Request(final int status) throws Exception {
+    // given — the container forwards to the error page after an escaped exception or sendError
+    final var request = errorDispatch("/error", "/v2/process-instances/1", status);
+    final var response = new MockHttpServletResponse();
+    response.setStatus(status);
+    doAnswer(
+            inv -> {
+              inv.<HttpServletResponse>getArgument(1).getWriter().write("{}");
+              return null;
+            })
+        .when(chain)
+        .doFilter(any(), any());
+
+    // when
+    filter.doFilter(request, response, chain);
+
+    // then
+    assertThat(response.getStatus()).isEqualTo(status);
+    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(VersionUtil.getVersion());
+  }
+
+  @Test
+  void shouldSetCamundaApiDialectOnErrorDispatchForTenantPrefixedV2Request() throws Exception {
+    // given
+    final var request = errorDispatch("/error", "/physical-tenants/default/v2/users", 500);
+    final var response = new MockHttpServletResponse();
+    response.setStatus(500);
+
+    // when
+    filter.doFilter(request, response, chain);
+
+    // then
+    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(VersionUtil.getVersion());
+  }
+
+  @Test
+  void shouldNotSetCamundaApiDialectOnErrorDispatchFor401() throws Exception {
+    // given — sendError(401) on the original dispatch, rendered by the error page
+    final var request = errorDispatch("/error", "/v2/topology", 401);
+    final var response = new MockHttpServletResponse();
+    response.setStatus(401);
+
+    // when
+    filter.doFilter(request, response, chain);
+
+    // then
+    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isNull();
+  }
+
+  @Test
+  void shouldNotSetCamundaApiDialectOnErrorDispatchForNonRestRequest() throws Exception {
+    // given
+    final var request = errorDispatch("/error", "/actuator/health", 500);
+    final var response = new MockHttpServletResponse();
+    response.setStatus(500);
+
+    // when
+    filter.doFilter(request, response, chain);
+
+    // then
+    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isNull();
+  }
+
+  private static MockHttpServletRequest errorDispatch(
+      final String errorPage, final String originalUri, final int status) {
+    final var request = new MockHttpServletRequest("GET", errorPage);
+    request.setDispatcherType(DispatcherType.ERROR);
+    request.setAttribute(RequestDispatcher.ERROR_REQUEST_URI, originalUri);
+    request.setAttribute(RequestDispatcher.ERROR_STATUS_CODE, status);
+    return request;
   }
 }

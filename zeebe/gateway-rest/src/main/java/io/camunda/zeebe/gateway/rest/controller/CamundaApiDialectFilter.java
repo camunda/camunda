@@ -10,7 +10,9 @@ package io.camunda.zeebe.gateway.rest.controller;
 import static io.camunda.spring.utils.PhysicalTenantContext.PHYSICAL_TENANTS_PATH_SEGMENT;
 
 import io.camunda.zeebe.util.VersionUtil;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.FilterChain;
+import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.http.HttpFilter;
@@ -19,6 +21,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpServletResponseWrapper;
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.nio.charset.StandardCharsets;
+import org.springframework.web.util.UriUtils;
 import org.springframework.web.util.UrlPathHelper;
 
 /**
@@ -45,6 +49,12 @@ import org.springframework.web.util.UrlPathHelper;
  * is matched too. Malformed percent-encoding falls back to the raw URI rather than failing the
  * request.
  *
+ * <p>Error responses rendered on an {@code ERROR} dispatch (an exception that escaped the chain, or
+ * {@code sendError}) are covered too: the filter is registered for the {@code ERROR} dispatcher
+ * type and matches such a dispatch against the original request URI ({@link
+ * RequestDispatcher#ERROR_REQUEST_URI}), not the error page path. When an exception escapes the
+ * chain on the original dispatch, the header is written before it propagates.
+ *
  * <p>Tenant-prefixed REST paths ({@code /physical-tenants/{id}/v2/...}) are treated as {@code /v2}
  * after the tenant prefix. Non-REST paths (actuator, swagger, management) are left unchanged.
  */
@@ -64,7 +74,13 @@ public final class CamundaApiDialectFilter extends HttpFilter {
       return;
     }
     final var dialectResponse = new DialectResponse(response, VersionUtil.getVersion());
-    chain.doFilter(request, dialectResponse);
+    try {
+      chain.doFilter(request, dialectResponse);
+    } catch (final IOException | ServletException | RuntimeException | Error e) {
+      // the container turns this into a 500 (or the error page's status) on an error dispatch
+      dialectResponse.writeHeader();
+      throw e;
+    }
     if (!request.isAsyncStarted()) {
       // async responses are written later; the wrapper's commit hooks cover them
       dialectResponse.writeHeader();
@@ -101,10 +117,24 @@ public final class CamundaApiDialectFilter extends HttpFilter {
    * request.
    */
   private static String contextRelativePath(final HttpServletRequest request) {
+    if (request.getDispatcherType() == DispatcherType.ERROR
+        && request.getAttribute(RequestDispatcher.ERROR_REQUEST_URI) instanceof final String uri) {
+      // the request path is the error page (e.g. /error); match against the failed request
+      return errorRequestPath(uri, request.getContextPath());
+    }
     try {
       return UrlPathHelper.defaultInstance.getPathWithinApplication(request);
     } catch (final Exception e) {
       return rawContextRelativePath(request);
+    }
+  }
+
+  private static String errorRequestPath(final String uri, final String contextPath) {
+    final String path = stripContextPath(uri, contextPath);
+    try {
+      return UriUtils.decode(path, StandardCharsets.UTF_8);
+    } catch (final Exception e) {
+      return path;
     }
   }
 
@@ -113,7 +143,10 @@ public final class CamundaApiDialectFilter extends HttpFilter {
     if (uri == null) {
       return null;
     }
-    final String contextPath = request.getContextPath();
+    return stripContextPath(uri, request.getContextPath());
+  }
+
+  private static String stripContextPath(final String uri, final String contextPath) {
     if (contextPath != null && !contextPath.isEmpty() && uri.startsWith(contextPath)) {
       return uri.substring(contextPath.length());
     }
@@ -134,6 +167,8 @@ public final class CamundaApiDialectFilter extends HttpFilter {
     private DialectResponse(final HttpServletResponse response, final String version) {
       super(response);
       this.version = version;
+      // on an error dispatch the status is already set (e.g. sendError(401) on the original one)
+      unauthorized = response.getStatus() == HttpServletResponse.SC_UNAUTHORIZED;
     }
 
     private void writeHeader() {

@@ -23,6 +23,7 @@ import io.camunda.zeebe.gateway.rest.controller.PhysicalTenantFilter;
 import io.camunda.zeebe.gateway.rest.controller.PhysicalTenantStatusScopeFilter;
 import io.camunda.zeebe.gateway.rest.controller.PhysicalTenantSwaggerFilter;
 import io.camunda.zeebe.util.VisibleForTesting;
+import jakarta.servlet.DispatcherType;
 import java.util.Arrays;
 import java.util.List;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -85,6 +86,9 @@ public class ApiFiltersConfiguration {
         new FilterRegistrationBean<>(new CamundaApiDialectFilter());
     registration.addUrlPatterns("/*");
     registration.setOrder(CAMUNDA_API_DIALECT_FILTER_ORDER);
+    // ERROR: responses rendered by the error page (500 from an escaped exception, sendError 4xx)
+    registration.setDispatcherTypes(
+        DispatcherType.REQUEST, DispatcherType.ASYNC, DispatcherType.ERROR);
     return registration;
   }
 
