@@ -291,18 +291,66 @@ class CamundaApiDialectFilterTest {
   }
 
   @Test
-  void shouldNotWriteCamundaApiDialectAfterChainWhileAsyncIsPending() throws Exception {
-    // given
-    final var request = new MockHttpServletRequest("GET", "/v2/topology");
+  void shouldSetCamundaApiDialectOnNoArgStartAsyncResponseWrittenThroughTheOriginalResponse()
+      throws Exception {
+    // given — no-arg startAsync() keeps the container's response, bypassing the wrapper's hooks
+    final var request = new MockHttpServletRequest("POST", "/v2/jobs/activation");
     request.setAsyncSupported(true);
     final var response = new MockHttpServletResponse();
     final FilterChain async = (req, res) -> req.startAsync();
 
     // when
     filter.doFilter(request, response, async);
+    // a container's no-arg startAsync() exposes the original, unwrapped response
+    final HttpServletResponse asyncResponse = response;
+    asyncResponse.setStatus(200);
+    asyncResponse.getWriter().write("{\"jobs\":[]}");
 
-    // then — the final status is not known yet; the header is written on async completion
-    assertThat(response.containsHeader(CAMUNDA_API_DIALECT_HEADER)).isFalse();
+    // then
+    assertThat(response.getStatus()).isEqualTo(200);
+    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(VersionUtil.getVersion());
+  }
+
+  @Test
+  void shouldSetCamundaApiDialectOnLongPollingJobActivationAsyncDispatch() throws Exception {
+    // given — DeferredResult/CompletableFuture: the request goes async, the result is written on
+    // an ASYNC re-dispatch once jobs become available
+    final var request = new MockHttpServletRequest("POST", "/v2/jobs/activation");
+    request.setAsyncSupported(true);
+    final var response = new MockHttpServletResponse();
+    filter.doFilter(request, response, (req, res) -> req.startAsync(req, res));
+
+    // when
+    request.setDispatcherType(DispatcherType.ASYNC);
+    filter.doFilter(
+        request,
+        response,
+        (req, res) -> {
+          ((HttpServletResponse) res).setStatus(200);
+          res.getWriter().write("{\"jobs\":[{\"jobKey\":\"1\"}]}");
+        });
+
+    // then
+    assertThat(response.getStatus()).isEqualTo(200);
+    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(VersionUtil.getVersion());
+  }
+
+  @Test
+  void shouldSetCamundaApiDialectOnAsyncErrorResponse() throws Exception {
+    // given — an async handler fails; the error is written on the async response
+    final var request = new MockHttpServletRequest("POST", "/v2/jobs/activation");
+    request.setAsyncSupported(true);
+    final var response = new MockHttpServletResponse();
+    filter.doFilter(request, response, (req, res) -> req.startAsync());
+
+    // when
+    // a container's no-arg startAsync() exposes the original, unwrapped response
+    final HttpServletResponse asyncResponse = response;
+    asyncResponse.sendError(503);
+
+    // then
+    assertThat(response.getStatus()).isEqualTo(503);
+    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(VersionUtil.getVersion());
   }
 
   @Test

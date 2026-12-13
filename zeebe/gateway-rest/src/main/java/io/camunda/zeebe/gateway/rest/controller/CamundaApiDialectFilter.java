@@ -37,8 +37,9 @@ import org.springframework.web.util.UrlPathHelper;
  * <p>The header is deliberately not sent on 401: an unauthenticated caller must not be able to
  * fingerprint the server version (OWASP ASVS 5.0 section 13.4.6). A 401 is only known once a later
  * filter or handler sets the status, and a servlet response cannot remove a header once it is set,
- * so the header is written lazily: the response wrapper writes it just before the response is
- * committed, unless the status is 401.
+ * so the header is written eagerly when the request enters the filter (covering async responses
+ * written through the unwrapped response) and the response wrapper removes it again when the status
+ * turns 401 before commit.
  *
  * <p>This filter is registered before the other pre-security filters so a later filter that writes
  * the body and returns (for example {@link PhysicalTenantStatusScopeFilter}'s uniform 404) still
@@ -74,6 +75,9 @@ public final class CamundaApiDialectFilter extends HttpFilter {
       return;
     }
     final var dialectResponse = new DialectResponse(response, VersionUtil.getVersion());
+    // eagerly, on the underlying response: an async handler (no-arg startAsync(), DeferredResult,
+    // CompletableFuture) may later write through the unwrapped response and never hit our hooks
+    dialectResponse.writeHeader();
     try {
       chain.doFilter(request, dialectResponse);
     } catch (final IOException | ServletException | RuntimeException | Error e) {
@@ -82,7 +86,7 @@ public final class CamundaApiDialectFilter extends HttpFilter {
       throw e;
     }
     if (!request.isAsyncStarted()) {
-      // async responses are written later; the wrapper's commit hooks cover them
+      // restores the header if a downstream reset() dropped it without hitting our hook
       dialectResponse.writeHeader();
     }
   }
@@ -169,6 +173,16 @@ public final class CamundaApiDialectFilter extends HttpFilter {
       this.version = version;
       // on an error dispatch the status is already set (e.g. sendError(401) on the original one)
       unauthorized = response.getStatus() == HttpServletResponse.SC_UNAUTHORIZED;
+      if (unauthorized) {
+        removeHeader();
+      }
+    }
+
+    private void removeHeader() {
+      // a null value removes the header (Servlet 6.0 setHeader contract)
+      if (!isCommitted()) {
+        super.setHeader(CAMUNDA_API_DIALECT_HEADER, null);
+      }
     }
 
     private void writeHeader() {
@@ -180,11 +194,8 @@ public final class CamundaApiDialectFilter extends HttpFilter {
     private void onStatus(final int status) {
       unauthorized = status == HttpServletResponse.SC_UNAUTHORIZED;
       if (unauthorized) {
-        // a header written by an earlier commit hook (e.g. getWriter() before setStatus(401));
-        // a null value removes the header (Servlet 6.0 setHeader contract)
-        if (!isCommitted()) {
-          super.setHeader(CAMUNDA_API_DIALECT_HEADER, null);
-        }
+        // the header was written eagerly on entry
+        removeHeader();
       } else {
         writeHeader();
       }
@@ -236,6 +247,8 @@ public final class CamundaApiDialectFilter extends HttpFilter {
     public void reset() {
       super.reset();
       unauthorized = false;
+      // reset() clears headers; a following setStatus(401) removes it again
+      writeHeader();
     }
   }
 }
