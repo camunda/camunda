@@ -7,10 +7,11 @@
  */
 
 import {test} from 'fixtures';
-import {expect} from '@playwright/test';
+import {expect, type APIRequestContext, type Page} from '@playwright/test';
 import {deploy} from 'utils/zeebeClient';
 import {captureScreenshot, captureFailureVideo} from '@setup';
 import {navigateToAppHome} from '@pages/UtilitiesPage';
+import type {OperateOperationsDetailsPage} from '@pages/OperateOperationsDetailsPage';
 import {
   createCancellationBatch,
   expectBatchState,
@@ -18,6 +19,49 @@ import {
   suspendBatchOperation,
 } from '@requestHelpers';
 import {waitForAssertion} from 'utils/waitForAssertion';
+
+// A 2000-item cancellation batch can reach a terminal state before the UI cancel
+// is accepted on a fast cell, and a finished batch can no longer be cancelled, so
+// acquire a fresh active batch and retry when a batch loses that race.
+async function cancelActiveBatchViaOptionsMenu(
+  page: Page,
+  request: APIRequestContext,
+  operateOperationsDetailsPage: OperateOperationsDetailsPage,
+  maxBatchAttempts = 3,
+): Promise<void> {
+  for (let attempt = 1; attempt <= maxBatchAttempts; attempt++) {
+    const batchKey = await createCancellationBatch(
+      request,
+      2000,
+      'batch_suspension_long_process',
+    );
+    await operateOperationsDetailsPage.goto(batchKey);
+    await waitForAssertion({
+      assertion: async () => {
+        await expect(operateOperationsDetailsPage.suspendButton).toBeVisible({
+          timeout: 20000,
+        });
+      },
+      onFailure: async () => {
+        await page.reload();
+      },
+    });
+    try {
+      await operateOperationsDetailsPage.cancelUntilCommandAccepted(
+        request,
+        batchKey,
+      );
+      return;
+    } catch (error) {
+      const batchFinishedFirst =
+        error instanceof Error &&
+        /before the cancel command was accepted/.test(error.message);
+      if (!batchFinishedFirst || attempt === maxBatchAttempts) {
+        throw error;
+      }
+    }
+  }
+}
 
 test.beforeAll(async () => {
   await deploy([
@@ -251,27 +295,12 @@ test.describe('Batch Operations', () => {
     operateOperationsDetailsPage,
   }) => {
     test.slow();
-    const batchKey = await createCancellationBatch(
-      request,
-      2000,
-      'batch_suspension_long_process',
-    );
-    await operateOperationsDetailsPage.goto(batchKey);
 
     await test.step('Re-issue Options > Cancel until the engine accepts it', async () => {
-      await waitForAssertion({
-        assertion: async () => {
-          await expect(operateOperationsDetailsPage.suspendButton).toBeVisible({
-            timeout: 20000,
-          });
-        },
-        onFailure: async () => {
-          await page.reload();
-        },
-      });
-      await operateOperationsDetailsPage.cancelUntilCommandAccepted(
+      await cancelActiveBatchViaOptionsMenu(
+        page,
         request,
-        batchKey,
+        operateOperationsDetailsPage,
       );
     });
 
