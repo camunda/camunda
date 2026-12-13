@@ -29,19 +29,24 @@ import org.springframework.web.util.UrlPathHelper;
 
 /**
  * Writes the {@code Camunda-API-Dialect} response header on Orchestration Cluster REST ({@code
- * /v2/**}) responses, except {@code 401 Unauthorized}.
+ * /v2/**}) responses, successful or error, except {@code 401 Unauthorized}; redirects (3xx) do not
+ * reliably carry it.
  *
  * <p>The value is {@link VersionUtil#getVersion()}, the same string already returned as {@code
  * gatewayVersion} on {@code GET /v2/topology}. Clients that ship the OpenAPI spec use it with
  * {@code x-added-in-version} to decide which operations this cluster supports, without a dedicated
  * topology call.
  *
- * <p>The header is deliberately not sent on 401: an unauthenticated caller must not be able to
- * fingerprint the server version (OWASP ASVS 5.0 section 13.4.6). A 401 is only known once a later
- * filter or handler sets the status, and a servlet response cannot remove a header once it is set,
- * so the header is written eagerly when the request enters the filter and the response wrapper
- * removes it again when the status turns 401 before commit. The request is wrapped so that a
- * no-argument {@code startAsync()} keeps that response wrapper in the async context.
+ * <p>The header is not sent on 401, so a request rejected for missing or invalid credentials does
+ * not reveal the server version (OWASP ASVS 5.0 section 13.4.6). This is not an authentication
+ * boundary: unauthenticated requests that are not rejected with 401 (endpoints that allow anonymous
+ * access, or authentication disabled) receive the header like any other response. Redirects (3xx)
+ * do not reliably carry it; clients that follow the redirect read it from the final response. A 401
+ * is only known once a later filter or handler sets the status, and a servlet response cannot
+ * remove a header once it is set, so the header is written eagerly when the request enters the
+ * filter and the response wrapper removes it again when the status turns 401 before commit. The
+ * request is wrapped so that a no-argument {@code startAsync()} keeps that response wrapper in the
+ * async context.
  *
  * <p>This filter is registered before the other pre-security filters so a later filter that writes
  * the body and returns (for example {@link PhysicalTenantStatusScopeFilter}'s uniform 404) still
