@@ -158,10 +158,10 @@ public final class CamundaApiDialectFilter extends HttpFilter {
   }
 
   /**
-   * Writes the header just before the response is committed, unless the status is 401. Also covers
-   * {@link HttpServletResponse#reset()}, which the authentication-failure handler uses to rebuild a
-   * 401/403 and which would otherwise drop a header written earlier. A late switch to 401 (after a
-   * commit hook already wrote the header but before commit) removes the header again.
+   * Keeps the header, written eagerly when the request enters the filter, consistent with the
+   * status: removes it when the status becomes 401 (via setStatus or sendError, or already on an
+   * error dispatch) and re-adds it after {@link HttpServletResponse#reset()} or a later non-401
+   * status. The authentication-failure handler uses reset() to rebuild a 401/403 response.
    */
   private static final class DialectResponse extends HttpServletResponseWrapper {
 
