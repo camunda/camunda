@@ -45,7 +45,7 @@ There exist various variations of load tests in the wild to answer different que
 The table below gives a quick overview; each variant is described in more detail afterward, along
 with whether it is implemented as a scenario in [`load-tests/`](../../load-tests):
 
-|                Test type                |                           Question answered                            |                                                         Status                                                            |
+|                Test type                |                           Question answered                            |                                                          Status                                                           |
 |-----------------------------------------|------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------|
 | [Average load test](#average-load-test) | How does the system behave under normal/average workload?              | Implemented (`typical`, `realistic`); weekly endurance rotation runs the `realistic` variants                             |
 | [Stress test](#stress-test)             | How does the system perform under stress, up to the maximum load?      | Implemented (`stress`), run as a bounded ~45-minute test (15 min warmup, 30 min measured window) via the daily load tests |
