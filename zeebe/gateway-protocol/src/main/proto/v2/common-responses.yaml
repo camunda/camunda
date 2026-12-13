@@ -4,20 +4,20 @@ components:
     CamundaApiDialect:
       description: >
         The product version of the Orchestration Cluster this gateway belongs
-        to (the same string as `gatewayVersion` on `GET /v2/topology`, e.g.
-        `8.9.3`). Present on every Orchestration Cluster REST (`/v2/**`)
-        response, successful or error (4xx/5xx), with two exceptions: it is
-        not sent on `401 Unauthorized` responses, and redirect (3xx)
-        responses do not reliably carry it (clients that follow the redirect
-        read it from the final response). The header is not an authentication
-        boundary: responses to unauthenticated callers carry it whenever they
-        are not 401, for example on endpoints that allow anonymous access or
-        when authentication is disabled. The value is the release version
-        (`major.minor.patch`), not the API generation in the path (`v2`).
-        Clients that ship this specification compare its `major.minor` with
-        `x-added-in-version` to decide which operations the cluster supports.
-        A missing header on a non-401, non-3xx response means the
-        cluster predates this header.
+        to. Authenticated callers get the full release version
+        (`major.minor.patch`, the same string as `gatewayVersion` on
+        `GET /v2/topology`, e.g. `8.9.3`); unauthenticated callers (including
+        anonymous access to endpoints that allow it) only get `major.minor`
+        (e.g. `8.9`). Present on every
+        Orchestration Cluster REST (`/v2/**`) response, successful or error
+        (4xx/5xx), with two exceptions: it is not sent on
+        `401 Unauthorized` responses, and redirect (3xx) responses do not
+        reliably carry it (clients that follow the redirect read it from the
+        final response). The value is the release version, not the API
+        generation in the path (`v2`). Clients that ship this specification
+        compare its `major.minor` with `x-added-in-version` to decide which
+        operations the cluster supports. A missing header on a non-401,
+        non-3xx response means the cluster predates this header.
       schema:
         type: string
         example: 8.9.3

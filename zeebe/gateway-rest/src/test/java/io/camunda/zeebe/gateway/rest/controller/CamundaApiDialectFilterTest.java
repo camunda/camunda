@@ -27,7 +27,9 @@ import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpServletResponseWrapper;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -36,15 +38,103 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 /** Unit tests for {@link CamundaApiDialectFilter}. */
 @ExtendWith(MockitoExtension.class)
 class CamundaApiDialectFilterTest {
 
+  private static final String PUBLIC_VERSION =
+      CamundaApiDialectFilter.majorMinor(VersionUtil.getVersion());
+
   @Mock private FilterChain chain;
 
   private final CamundaApiDialectFilter filter = new CamundaApiDialectFilter();
+
+  @AfterEach
+  void clearSecurityContext() {
+    SecurityContextHolder.clearContext();
+  }
+
+  @Test
+  void shouldDiscloseOnlyMajorMinorToUnauthenticatedCaller() throws Exception {
+    // given
+    final var request = new MockHttpServletRequest("GET", "/v2/status");
+    final var response = new MockHttpServletResponse();
+
+    // when
+    filter.doFilter(request, response, chain);
+
+    // then
+    assertThat(PUBLIC_VERSION).matches("\\d+\\.\\d+");
+    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(PUBLIC_VERSION);
+  }
+
+  @Test
+  void shouldDiscloseOnlyMajorMinorToAnonymousCaller() throws Exception {
+    // given
+    final var request = new MockHttpServletRequest("GET", "/v2/license");
+    final var response = new MockHttpServletResponse();
+    doAnswer(
+            invocation -> {
+              SecurityContextHolder.getContext()
+                  .setAuthentication(
+                      new AnonymousAuthenticationToken(
+                          "key", "anonymousUser", List.of(new SimpleGrantedAuthority("ANON"))));
+              ((HttpServletResponse) invocation.getArgument(1)).getWriter().write("{}");
+              SecurityContextHolder.clearContext();
+              return null;
+            })
+        .when(chain)
+        .doFilter(any(), any());
+
+    // when
+    filter.doFilter(request, response, chain);
+
+    // then
+    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(PUBLIC_VERSION);
+  }
+
+  @Test
+  void shouldDiscloseFullVersionToAuthenticatedCaller() throws Exception {
+    // given
+    final var request = new MockHttpServletRequest("GET", "/v2/topology");
+    final var response = new MockHttpServletResponse();
+    doAnswer(
+            invocation -> {
+              // the security chain authenticates, the handler writes, then the context is cleared
+              SecurityContextHolder.getContext()
+                  .setAuthentication(
+                      UsernamePasswordAuthenticationToken.authenticated("demo", null, List.of()));
+              ((HttpServletResponse) invocation.getArgument(1)).getWriter().write("{}");
+              SecurityContextHolder.clearContext();
+              return null;
+            })
+        .when(chain)
+        .doFilter(any(), any());
+
+    // when
+    filter.doFilter(request, response, chain);
+
+    // then
+    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(VersionUtil.getVersion());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"8.9.3", "8.9.0-SNAPSHOT", "8.9", "8.9.3-alpha1+build.5"})
+  void shouldReduceVersionToMajorMinor(final String version) {
+    assertThat(CamundaApiDialectFilter.majorMinor(version)).isEqualTo("8.9");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "dev", "8", "8.x.1", "v8.9.3"})
+  void shouldNotDiscloseUnparseableVersion(final String version) {
+    assertThat(CamundaApiDialectFilter.majorMinor(version)).isNull();
+  }
 
   @ParameterizedTest
   @ValueSource(
@@ -67,7 +157,7 @@ class CamundaApiDialectFilterTest {
     filter.doFilter(request, response, chain);
 
     // then
-    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(VersionUtil.getVersion());
+    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(PUBLIC_VERSION);
     verify(chain).doFilter(any(HttpServletRequest.class), any(HttpServletResponseWrapper.class));
   }
 
@@ -82,7 +172,7 @@ class CamundaApiDialectFilterTest {
     filter.doFilter(request, response, chain);
 
     // then
-    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(VersionUtil.getVersion());
+    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(PUBLIC_VERSION);
     verify(chain).doFilter(any(HttpServletRequest.class), any(HttpServletResponseWrapper.class));
   }
 
@@ -127,7 +217,7 @@ class CamundaApiDialectFilterTest {
     filter.doFilter(request, response, chain);
 
     // then
-    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(VersionUtil.getVersion());
+    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(PUBLIC_VERSION);
     verify(chain).doFilter(any(HttpServletRequest.class), any(HttpServletResponse.class));
   }
 
@@ -173,7 +263,7 @@ class CamundaApiDialectFilterTest {
 
     // then
     assertThat(response.getStatus()).isEqualTo(HttpServletResponse.SC_FORBIDDEN);
-    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(VersionUtil.getVersion());
+    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(PUBLIC_VERSION);
   }
 
   @Test
@@ -226,7 +316,7 @@ class CamundaApiDialectFilterTest {
     filter.doFilter(request, response, failing);
 
     // then
-    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(VersionUtil.getVersion());
+    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(PUBLIC_VERSION);
   }
 
   @Test
@@ -309,7 +399,7 @@ class CamundaApiDialectFilterTest {
 
     // then
     assertThat(response.getStatus()).isEqualTo(200);
-    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(VersionUtil.getVersion());
+    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(PUBLIC_VERSION);
   }
 
   @Test
@@ -353,7 +443,7 @@ class CamundaApiDialectFilterTest {
 
     // then
     assertThat(response.getStatus()).isEqualTo(200);
-    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(VersionUtil.getVersion());
+    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(PUBLIC_VERSION);
   }
 
   @Test
@@ -371,7 +461,7 @@ class CamundaApiDialectFilterTest {
 
     // then
     assertThat(response.getStatus()).isEqualTo(503);
-    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(VersionUtil.getVersion());
+    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(PUBLIC_VERSION);
   }
 
   @Test
@@ -399,7 +489,7 @@ class CamundaApiDialectFilterTest {
 
     // then
     assertThat(response.getStatus()).isEqualTo(HttpServletResponse.SC_NOT_FOUND);
-    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(VersionUtil.getVersion());
+    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(PUBLIC_VERSION);
   }
 
   @Test
@@ -433,7 +523,7 @@ class CamundaApiDialectFilterTest {
         .isInstanceOf(IllegalStateException.class);
 
     // then
-    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(VersionUtil.getVersion());
+    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(PUBLIC_VERSION);
   }
 
   @ParameterizedTest
@@ -456,7 +546,7 @@ class CamundaApiDialectFilterTest {
 
     // then
     assertThat(response.getStatus()).isEqualTo(status);
-    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(VersionUtil.getVersion());
+    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(PUBLIC_VERSION);
   }
 
   @Test
@@ -470,7 +560,7 @@ class CamundaApiDialectFilterTest {
     filter.doFilter(request, response, chain);
 
     // then
-    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(VersionUtil.getVersion());
+    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(PUBLIC_VERSION);
   }
 
   @Test

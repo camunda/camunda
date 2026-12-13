@@ -24,6 +24,9 @@ import jakarta.servlet.http.HttpServletResponseWrapper;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
+import java.util.regex.Pattern;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.util.UriUtils;
 import org.springframework.web.util.UrlPathHelper;
 
@@ -32,17 +35,22 @@ import org.springframework.web.util.UrlPathHelper;
  * /v2/**}) responses, successful or error, except {@code 401 Unauthorized}; redirects (3xx) do not
  * reliably carry it.
  *
- * <p>The value is {@link VersionUtil#getVersion()}, the same string already returned as {@code
- * gatewayVersion} on {@code GET /v2/topology}. Clients that ship the OpenAPI spec use it with
- * {@code x-added-in-version} to decide which operations this cluster supports, without a dedicated
- * topology call.
+ * <p>For authenticated callers the value is {@link VersionUtil#getVersion()}, the same string
+ * already returned as {@code gatewayVersion} on {@code GET /v2/topology}. Unauthenticated callers
+ * (no authentication, or an anonymous one, when the header is written) only get {@code
+ * major.minor}, which is all clients need: they compare it with {@code x-added-in-version} to
+ * decide which operations this cluster supports, without a dedicated topology call. The header
+ * starts as {@code major.minor} (authentication has not run yet when this filter is entered) and is
+ * upgraded to the full version when the response is written while an authenticated caller is in the
+ * security context. If the version cannot be reduced to {@code major.minor}, unauthenticated
+ * responses carry no header.
  *
  * <p>The header is not sent on 401, so a request rejected for missing or invalid credentials does
  * not reveal the server version (OWASP ASVS 5.0 section 13.4.6). This is not an authentication
  * boundary: unauthenticated requests that are not rejected with 401 (endpoints that allow anonymous
- * access, or authentication disabled) receive the header like any other response. Redirects (3xx)
- * do not reliably carry it; clients that follow the redirect read it from the final response. A 401
- * is only known once a later filter or handler sets the status, and a servlet response cannot
+ * access, or authentication disabled) receive the header, reduced to {@code major.minor}. Redirects
+ * (3xx) do not reliably carry it; clients that follow the redirect read it from the final response.
+ * A 401 is only known once a later filter or handler sets the status, and a servlet response cannot
  * remove a header once it is set, so the header is written eagerly when the request enters the
  * filter and the response wrapper removes it again when the status turns 401 before commit. The
  * request is wrapped so that a no-argument {@code startAsync()} keeps that response wrapper in the
@@ -70,6 +78,7 @@ public final class CamundaApiDialectFilter extends HttpFilter {
 
   public static final String CAMUNDA_API_DIALECT_HEADER = "Camunda-API-Dialect";
 
+  private static final Pattern MAJOR_MINOR = Pattern.compile("^(\\d+\\.\\d+)(?:[.\\-+].*)?$");
   private static final String V2_PREFIX = "/v2";
   private static final String V2_PREFIX_WITH_SLASH = "/v2/";
 
@@ -81,7 +90,9 @@ public final class CamundaApiDialectFilter extends HttpFilter {
       chain.doFilter(request, response);
       return;
     }
-    final var dialectResponse = new DialectResponse(response, VersionUtil.getVersion());
+    final var dialectResponse =
+        new DialectResponse(
+            response, VersionUtil.getVersion(), majorMinor(VersionUtil.getVersion()));
     dialectResponse.writeHeader();
     try {
       chain.doFilter(new DialectRequest(request, dialectResponse), dialectResponse);
@@ -94,6 +105,22 @@ public final class CamundaApiDialectFilter extends HttpFilter {
       // restores the header if a downstream reset() dropped it without hitting our hook
       dialectResponse.writeHeader();
     }
+  }
+
+  /** Returns {@code major.minor} of the version, or null if it has no such prefix. */
+  static String majorMinor(final String version) {
+    if (version == null) {
+      return null;
+    }
+    final var matcher = MAJOR_MINOR.matcher(version);
+    return matcher.matches() ? matcher.group(1) : null;
+  }
+
+  private static boolean isAuthenticatedCaller() {
+    final var authentication = SecurityContextHolder.getContext().getAuthentication();
+    return authentication != null
+        && authentication.isAuthenticated()
+        && !(authentication instanceof AnonymousAuthenticationToken);
   }
 
   private static boolean isOrchestrationClusterRestPath(final HttpServletRequest request) {
@@ -190,12 +217,17 @@ public final class CamundaApiDialectFilter extends HttpFilter {
    */
   private static final class DialectResponse extends HttpServletResponseWrapper {
 
-    private final String version;
+    private final String fullVersion;
+    private final String publicVersion;
     private boolean unauthorized;
+    // sticky: the security context is cleared before the filter's final writeHeader() runs
+    private boolean authenticated;
 
-    private DialectResponse(final HttpServletResponse response, final String version) {
+    private DialectResponse(
+        final HttpServletResponse response, final String fullVersion, final String publicVersion) {
       super(response);
-      this.version = version;
+      this.fullVersion = fullVersion;
+      this.publicVersion = publicVersion;
       // on an error dispatch the status is already set (e.g. sendError(401) on the original one)
       unauthorized = response.getStatus() == HttpServletResponse.SC_UNAUTHORIZED;
       if (unauthorized) {
@@ -211,9 +243,12 @@ public final class CamundaApiDialectFilter extends HttpFilter {
     }
 
     private void writeHeader() {
-      if (!unauthorized && !isCommitted()) {
-        super.setHeader(CAMUNDA_API_DIALECT_HEADER, version);
+      if (unauthorized || isCommitted()) {
+        return;
       }
+      authenticated = authenticated || isAuthenticatedCaller();
+      // a null value removes the header (Servlet 6.0 setHeader contract)
+      super.setHeader(CAMUNDA_API_DIALECT_HEADER, authenticated ? fullVersion : publicVersion);
     }
 
     private void onStatus(final int status) {
