@@ -65,7 +65,10 @@ public final class CamundaApiDialectFilter extends HttpFilter {
     }
     final var dialectResponse = new DialectResponse(response, VersionUtil.getVersion());
     chain.doFilter(request, dialectResponse);
-    dialectResponse.writeHeader();
+    if (!request.isAsyncStarted()) {
+      // async responses are written later; the wrapper's commit hooks cover them
+      dialectResponse.writeHeader();
+    }
   }
 
   private static boolean isOrchestrationClusterRestPath(final HttpServletRequest request) {
@@ -120,7 +123,8 @@ public final class CamundaApiDialectFilter extends HttpFilter {
   /**
    * Writes the header just before the response is committed, unless the status is 401. Also covers
    * {@link HttpServletResponse#reset()}, which the authentication-failure handler uses to rebuild a
-   * 401/403 and which would otherwise drop a header written earlier.
+   * 401/403 and which would otherwise drop a header written earlier. A late switch to 401 (after a
+   * commit hook already wrote the header but before commit) removes the header again.
    */
   private static final class DialectResponse extends HttpServletResponseWrapper {
 
@@ -140,7 +144,15 @@ public final class CamundaApiDialectFilter extends HttpFilter {
 
     private void onStatus(final int status) {
       unauthorized = status == HttpServletResponse.SC_UNAUTHORIZED;
-      writeHeader();
+      if (unauthorized) {
+        // a header written by an earlier commit hook (e.g. getWriter() before setStatus(401));
+        // a null value removes the header (Servlet 6.0 setHeader contract)
+        if (!isCommitted()) {
+          super.setHeader(CAMUNDA_API_DIALECT_HEADER, null);
+        }
+      } else {
+        writeHeader();
+      }
     }
 
     @Override

@@ -245,6 +245,62 @@ class CamundaApiDialectFilterTest {
   }
 
   @Test
+  void shouldNotSetCamundaApiDialectWhenStatusTurns401AfterWriterWasObtained() throws Exception {
+    // given
+    final var request = new MockHttpServletRequest("GET", "/v2/topology");
+    final var response = new MockHttpServletResponse();
+    final FilterChain late401 =
+        (req, res) -> {
+          final var http = (HttpServletResponse) res;
+          http.setStatus(HttpServletResponse.SC_OK);
+          http.getWriter();
+          http.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+        };
+
+    // when
+    filter.doFilter(request, response, late401);
+
+    // then
+    assertThat(response.getStatus()).isEqualTo(HttpServletResponse.SC_UNAUTHORIZED);
+    assertThat(response.containsHeader(CAMUNDA_API_DIALECT_HEADER)).isFalse();
+  }
+
+  @Test
+  void shouldNotSetCamundaApiDialectWhenSendError401AfterStatus200() throws Exception {
+    // given
+    final var request = new MockHttpServletRequest("GET", "/v2/topology");
+    final var response = new MockHttpServletResponse();
+    final FilterChain late401 =
+        (req, res) -> {
+          final var http = (HttpServletResponse) res;
+          http.setStatus(HttpServletResponse.SC_OK);
+          http.sendError(HttpServletResponse.SC_UNAUTHORIZED);
+        };
+
+    // when
+    filter.doFilter(request, response, late401);
+
+    // then
+    assertThat(response.getStatus()).isEqualTo(HttpServletResponse.SC_UNAUTHORIZED);
+    assertThat(response.containsHeader(CAMUNDA_API_DIALECT_HEADER)).isFalse();
+  }
+
+  @Test
+  void shouldNotWriteCamundaApiDialectAfterChainWhileAsyncIsPending() throws Exception {
+    // given
+    final var request = new MockHttpServletRequest("GET", "/v2/topology");
+    request.setAsyncSupported(true);
+    final var response = new MockHttpServletResponse();
+    final FilterChain async = (req, res) -> req.startAsync();
+
+    // when
+    filter.doFilter(request, response, async);
+
+    // then — the final status is not known yet; the header is written on async completion
+    assertThat(response.containsHeader(CAMUNDA_API_DIALECT_HEADER)).isFalse();
+  }
+
+  @Test
   void shouldPassAResponseWrapperToTheRestOfTheChain() throws Exception {
     // given
     final var request = new MockHttpServletRequest("GET", "/v2/topology");
