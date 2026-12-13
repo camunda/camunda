@@ -1015,5 +1015,19 @@
     "last_run": "https://github.com/camunda/camunda/actions/runs/48941654676",
     "updated_at": "2026-12-12T06:55:14Z",
     "cooldown_until": "2026-12-15T06:55:14Z"
+  },
+  "026cc793": {
+    "version": "main",
+    "file": "tests/operate/batchOperations.spec.ts",
+    "titlePath": [
+      "Batch Operations",
+      "Cancel an active batch operation via the Options menu"
+    ],
+    "last_action": "open_pr",
+    "last_reason": "iter1 100% vs baseline 75% (+25pp)",
+    "last_run": "https://github.com/camunda/camunda/actions/runs/49076590037",
+    "updated_at": "2026-12-13T07:40:04Z",
+    "cooldown_until": "2026-12-27T07:40:04Z",
+    "pr": "https://github.com/camunda/camunda/pull/73358"
   }
 }
