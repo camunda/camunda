@@ -10,6 +10,7 @@ package io.camunda.gateway.mapping.http;
 import static io.camunda.service.exception.ServiceException.Status.ALREADY_EXISTS;
 import static io.camunda.service.exception.ServiceException.Status.INTERNAL;
 import static io.camunda.service.exception.ServiceException.Status.INVALID_ARGUMENT;
+import static io.camunda.service.exception.ServiceException.Status.RESOURCE_EXHAUSTED;
 import static io.camunda.service.exception.ServiceException.Status.UNAVAILABLE;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -306,6 +307,32 @@ public class GatewayErrorMapperTest {
     assertThat(pd.getStatus()).isEqualTo(HttpStatus.FORBIDDEN.value());
     assertThat(pd.getDetail()).isEqualTo("Access denied");
     assertThat(pd.getTitle()).isEqualTo("FORBIDDEN");
+  }
+
+  @Test
+  void shouldNotReportCanceledRequestAsUnexpectedError() {
+    // given
+    // This class exports both providers for the long-polling handlers to complete a request with;
+    // HttpJobHandlerConfiguration wires them together at :98-100. A canceled long poll is an
+    // expected condition, not a defect in the gateway.
+    final Throwable resourceExhausted =
+        GatewayErrorMapper.RESOURCE_EXHAUSTED_EXCEPTION_PROVIDER.apply("No jobs available");
+    final Throwable canceled =
+        GatewayErrorMapper.REQUEST_CANCELED_EXCEPTION_PROVIDER.apply("Request canceled");
+
+    // when
+    final ProblemDetail exhaustedProblem = GatewayErrorMapper.mapErrorToProblem(resourceExhausted);
+    final ProblemDetail canceledProblem = GatewayErrorMapper.mapErrorToProblem(canceled);
+
+    // then
+    assertThat(exhaustedProblem.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE.value());
+    assertThat(exhaustedProblem.getTitle()).isEqualTo(RESOURCE_EXHAUSTED.name());
+
+    // The title names the branch mapErrorToProblem took. RuntimeException's class name means the
+    // final else branch, which is the one that logs at ERROR with a stack trace, so asserting the
+    // title pins the log level too and this test needs no log appender.
+    assertThat(canceledProblem.getStatus()).isNotEqualTo(HttpStatus.INTERNAL_SERVER_ERROR.value());
+    assertThat(canceledProblem.getTitle()).isNotEqualTo(RuntimeException.class.getName());
   }
 
   // Sample custom ServiceException for testing

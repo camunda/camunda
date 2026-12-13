@@ -27,7 +27,7 @@ public class GatewayErrorMapper {
   public static final Function<String, Exception> RESOURCE_EXHAUSTED_EXCEPTION_PROVIDER =
       msg -> new ServiceException(msg, ServiceException.Status.RESOURCE_EXHAUSTED);
   public static final Function<String, Throwable> REQUEST_CANCELED_EXCEPTION_PROVIDER =
-      RuntimeException::new;
+      msg -> new ServiceException(msg, ServiceException.Status.CANCELLED);
 
   private static final Logger LOG = LoggerFactory.getLogger(GatewayErrorMapper.class);
 
@@ -114,7 +114,7 @@ public class GatewayErrorMapper {
   public static HttpStatus mapStatus(final Status status) {
     return switch (status) {
       case ABORTED -> HttpStatus.BAD_GATEWAY;
-      case UNAVAILABLE, RESOURCE_EXHAUSTED -> HttpStatus.SERVICE_UNAVAILABLE;
+      case UNAVAILABLE, RESOURCE_EXHAUSTED, CANCELLED -> HttpStatus.SERVICE_UNAVAILABLE;
       case UNKNOWN, INTERNAL -> HttpStatus.INTERNAL_SERVER_ERROR;
       case FORBIDDEN -> HttpStatus.FORBIDDEN;
       case NOT_FOUND -> HttpStatus.NOT_FOUND;
