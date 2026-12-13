@@ -59,6 +59,15 @@
 
 rdbms_storages ?= postgresql mysql mariadb mssql oracle
 optimize_self_sufficient_storages ?= elasticsearch opensearch
+# Temporary, remove together with the scenario=max alias below, see
+# https://github.com/camunda/camunda/issues/65719. A namespace folder scaffolded before the rename has
+# its own copy of the version Makefile, which still sets the scenario_max_* names and includes this file.
+ifneq ($(origin scenario_max_override_key),undefined)
+scenario_stress_override_key ?= $(scenario_max_override_key)
+endif
+ifneq ($(origin scenario_max_archive_wait_flag),undefined)
+scenario_stress_archive_wait_flag ?= $(scenario_max_archive_wait_flag)
+endif
 scenario_stress_override_key ?= orchestration.extraConfiguration[1].content=
 install_storage_target ?= install-storage
 physical_tenants_supported ?= true
