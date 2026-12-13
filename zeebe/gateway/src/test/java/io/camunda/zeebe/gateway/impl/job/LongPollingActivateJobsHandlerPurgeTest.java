@@ -129,13 +129,6 @@ final class LongPollingActivateJobsHandlerPurgeTest {
     assertThat(errorRef.get().getMessage()).containsIgnoringCase("purge");
   }
 
-  /** Stands in for the real cancellation provider, so a test can tell its output apart. */
-  private static final class ProviderMarkerException extends RuntimeException {
-    private ProviderMarkerException(final String message) {
-      super(message);
-    }
-  }
-
   // -- helpers --
 
   private void submitHandlerActor(final LongPollingActivateJobsHandler<Object> handlerToSubmit) {
@@ -181,5 +174,12 @@ final class LongPollingActivateJobsHandlerPurgeTest {
         };
 
     return new InflightActivateJobsRequest<>(1L, brokerRequest, observer, LONG_POLLING_TIMEOUT);
+  }
+
+  /** Stands in for the real cancellation provider, so a test can tell its output apart. */
+  private static final class ProviderMarkerException extends RuntimeException {
+    private ProviderMarkerException(final String message) {
+      super(message);
+    }
   }
 }
