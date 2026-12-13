@@ -15,7 +15,7 @@ Tenants are the default tenant and pt1..ptN; the tenant count of the workflow in
 Pinned tenants are never rescaled. When `total-rate` is set, the quiet tenants are scaled by one
 common factor so that all rates sum to it; it is an error when that cannot be reached.
 
-The cluster capacity is the throughput at which the cluster saturates. The daily `max` stress test
+The cluster capacity is the throughput at which the cluster saturates. The daily stress test
 (300 PI/s, `load-tests/docs/scripts/optimal.json`) is not that: it is a rate the cluster sustains with
 CPU at about half of its limit. Until a calibration run measures the capacity, an estimate exists for
 Elasticsearch, OpenSearch and PostgreSQL (ESTIMATED_GRPC_CAPACITY); for any other secondary storage it
