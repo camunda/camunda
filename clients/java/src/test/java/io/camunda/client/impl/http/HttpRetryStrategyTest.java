@@ -32,6 +32,7 @@ import org.apache.hc.core5.http.HttpRequest;
 import org.apache.hc.core5.http.HttpStreamResetException;
 import org.apache.hc.core5.http.Method;
 import org.apache.hc.core5.http.message.BasicHttpRequest;
+import org.apache.hc.core5.http.message.BasicHttpResponse;
 import org.junit.jupiter.api.Test;
 
 class HttpRetryStrategyTest {
@@ -90,5 +91,28 @@ class HttpRetryStrategyTest {
 
     // then
     assertThat(retry).isTrue();
+  }
+
+  /**
+   * The gateway picks the HTTP status for a failure, and a retriable one never reaches the caller:
+   * httpclient5 sends the request again instead. A long poll re-sent this way looks to the caller
+   * like the first one still running, so a status that ends a long poll must not be retriable here.
+   */
+  @Test
+  void shouldSendRequestAgainOnlyForRetriableStatusCodes() {
+    // given the statuses the gateway answers a job activation request with
+
+    // when
+    final boolean retriesServiceUnavailable =
+        retryStrategy.retryRequest(new BasicHttpResponse(503), 1, null);
+    final boolean retriesInternalServerError =
+        retryStrategy.retryRequest(new BasicHttpResponse(500), 1, null);
+    final boolean retriesBadGateway =
+        retryStrategy.retryRequest(new BasicHttpResponse(502), 1, null);
+
+    // then
+    assertThat(retriesServiceUnavailable).isTrue();
+    assertThat(retriesInternalServerError).isFalse();
+    assertThat(retriesBadGateway).isFalse();
   }
 }

@@ -329,10 +329,11 @@ public class GatewayErrorMapperTest {
     assertThat(exhaustedProblem.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE.value());
     assertThat(exhaustedProblem.getTitle()).isEqualTo(RESOURCE_EXHAUSTED.name());
 
-    // The title names the branch mapErrorToProblem took, so asserting it pins the log level too:
-    // RuntimeException's class name would mean the final else branch, the one that logs at ERROR
-    // with a stack trace. That is why this test needs no log appender.
-    assertThat(canceledProblem.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE.value());
+    // The status is the same 500 an unclassified throwable would get, so the title is what
+    // separates them: it names the branch mapErrorToProblem took. RuntimeException's class name
+    // would mean the final else branch, the one that logs at ERROR with a stack trace. Asserting
+    // the title therefore pins the log level, and this test needs no log appender.
+    assertThat(canceledProblem.getStatus()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR.value());
     assertThat(canceledProblem.getTitle()).isEqualTo(CANCELLED.name());
   }
 
