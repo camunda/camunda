@@ -79,7 +79,7 @@ final class LongPollingActivateJobsHandlerPurgeTest {
                       }
                     })
             .setResourceExhaustedExceptionProvider(RuntimeException::new)
-            .setRequestCanceledExceptionProvider(RuntimeException::new)
+            .setRequestCanceledExceptionProvider(ProviderMarkerException::new)
             .setMetricsFactory(LongPollingMetricsFactory.noop())
             .build();
 
@@ -122,9 +122,18 @@ final class LongPollingActivateJobsHandlerPurgeTest {
     handler.onClusterIncarnationChanged();
     actorScheduler.workUntilDone();
 
-    // The response observer should have received an error mentioning "purge"
-    assertThat(errorRef.get()).isNotNull();
+    // The type proves the purge went through the configured cancellation provider instead of
+    // building its own exception. With a bare RuntimeException the REST mapper has no branch for
+    // it, so it answers 500 and logs at ERROR with a stack trace.
+    assertThat(errorRef.get()).isNotNull().isInstanceOf(ProviderMarkerException.class);
     assertThat(errorRef.get().getMessage()).containsIgnoringCase("purge");
+  }
+
+  /** Stands in for the real cancellation provider, so a test can tell its output apart. */
+  private static final class ProviderMarkerException extends RuntimeException {
+    private ProviderMarkerException(final String message) {
+      super(message);
+    }
   }
 
   // -- helpers --

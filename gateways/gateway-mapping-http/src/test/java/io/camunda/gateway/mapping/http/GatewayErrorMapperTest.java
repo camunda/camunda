@@ -8,6 +8,7 @@
 package io.camunda.gateway.mapping.http;
 
 import static io.camunda.service.exception.ServiceException.Status.ALREADY_EXISTS;
+import static io.camunda.service.exception.ServiceException.Status.CANCELLED;
 import static io.camunda.service.exception.ServiceException.Status.INTERNAL;
 import static io.camunda.service.exception.ServiceException.Status.INVALID_ARGUMENT;
 import static io.camunda.service.exception.ServiceException.Status.RESOURCE_EXHAUSTED;
@@ -328,11 +329,11 @@ public class GatewayErrorMapperTest {
     assertThat(exhaustedProblem.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE.value());
     assertThat(exhaustedProblem.getTitle()).isEqualTo(RESOURCE_EXHAUSTED.name());
 
-    // The title names the branch mapErrorToProblem took. RuntimeException's class name means the
-    // final else branch, which is the one that logs at ERROR with a stack trace, so asserting the
-    // title pins the log level too and this test needs no log appender.
-    assertThat(canceledProblem.getStatus()).isNotEqualTo(HttpStatus.INTERNAL_SERVER_ERROR.value());
-    assertThat(canceledProblem.getTitle()).isNotEqualTo(RuntimeException.class.getName());
+    // The title names the branch mapErrorToProblem took, so asserting it pins the log level too:
+    // RuntimeException's class name would mean the final else branch, the one that logs at ERROR
+    // with a stack trace. That is why this test needs no log appender.
+    assertThat(canceledProblem.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE.value());
+    assertThat(canceledProblem.getTitle()).isEqualTo(CANCELLED.name());
   }
 
   // Sample custom ServiceException for testing
