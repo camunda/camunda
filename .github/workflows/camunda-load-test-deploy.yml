@@ -252,17 +252,28 @@ jobs:
           METRICS_EXPORTER_BUILT: ${{ inputs.metrics-exporter-built }}
         run: |-
           if [[ "${HAS_ORCHESTRATION_TAG}" == "true" ]]; then
-            RESOLVED_IMAGE_REGISTRY=docker.io
-            CAMUNDA_REPO=camunda/camunda
-            OPTIMIZE_REPO=camunda/optimize
+            ORCHESTRATION_REGISTRY=docker.io
+            ORCHESTRATION_REPOSITORY=camunda/camunda
+            OPTIMIZE_REGISTRY=""
+            OPTIMIZE_REPOSITORY=""
+            OPTIMIZE_TAG="${OPTIMIZE_IMAGE_TAG}"
           else
             # The installer takes the registry host and the image repositories separately:
             #   registry.camunda.cloud/team-zeebe -> registry.camunda.cloud
             #                                        team-zeebe/camunda
             #                                        team-zeebe/optimize
-            RESOLVED_IMAGE_REGISTRY="${IMAGE_REPOSITORY%%/*}"
-            CAMUNDA_REPO="${IMAGE_REPOSITORY#*/}/camunda"
-            OPTIMIZE_REPO="${IMAGE_REPOSITORY#*/}/optimize"
+            ORCHESTRATION_REGISTRY="${IMAGE_REPOSITORY%%/*}"
+            ORCHESTRATION_REPOSITORY="${IMAGE_REPOSITORY#*/}/camunda"
+            if [[ -n "${OPTIMIZE_IMAGE_TAG}" ]]; then
+              # An explicit Optimize tag is used alone.
+              OPTIMIZE_REGISTRY=""
+              OPTIMIZE_REPOSITORY=""
+              OPTIMIZE_TAG="${OPTIMIZE_IMAGE_TAG}"
+            else
+              OPTIMIZE_REGISTRY="${IMAGE_REPOSITORY%%/*}"
+              OPTIMIZE_REPOSITORY="${IMAGE_REPOSITORY#*/}/optimize"
+              OPTIMIZE_TAG="${CALCULATED_IMAGE_TAG}"
+            fi
           fi
 
           # Only pass the option when set: the installer comes from `inputs.ref`, and a ref from
@@ -280,17 +291,18 @@ jobs:
               "${INSTALL_TARGET}" \
               "${CALCULATED_IMAGE_TAG}" \
               "${IMAGE_REPOSITORY}" \
-              "${RESOLVED_IMAGE_REGISTRY}" \
-              "${CAMUNDA_REPO}" \
-              "${OPTIMIZE_REPO}" \
               true \
               "${ENABLE_OPTIMIZE}" \
               false \
               "${METRICS_EXPORTER_BUILT}" \
               "${ENABLE_CHAOS}" \
               "${PHYSICAL_TENANT_COUNT}" \
-              --optimize-tag "${OPTIMIZE_IMAGE_TAG}" \
-              --orchestration-tag "${ORCHESTRATION_IMAGE_TAG}" \
+              --orchestration-registry "${ORCHESTRATION_REGISTRY}" \
+              --orchestration-repository "${ORCHESTRATION_REPOSITORY}" \
+              --orchestration-tag "${ORCHESTRATION_IMAGE_TAG:-${CALCULATED_IMAGE_TAG}}" \
+              --optimize-registry "${OPTIMIZE_REGISTRY}" \
+              --optimize-repository "${OPTIMIZE_REPOSITORY}" \
+              --optimize-tag "${OPTIMIZE_TAG}" \
               --identity-tag "${IDENTITY_IMAGE_TAG}" \
               --connectors-tag "${CONNECTORS_IMAGE_TAG}" \
               --platform-helm-values "${PLATFORM_HELM_ARGS}" \
