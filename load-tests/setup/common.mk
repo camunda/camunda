@@ -17,8 +17,8 @@
 #   Elasticsearch/OpenSearch cluster, so Optimize does not need the
 #   camunda-platform-values-optimize-elasticsearch.yaml fallback file.
 #
-# - scenario_max_override_key
-#   Helm --set-file key, including the trailing '=', used by the `max` scenario
+# - scenario_stress_override_key
+#   Helm --set-file key, including the trailing '=', used by the `stress` scenario
 #   to override platform configuration. This differs by chart version.
 #
 # - install_storage_target
@@ -45,10 +45,10 @@
 #   Set to `false` for versions without the `/v2/process-definitions/search` endpoint (8.7),
 #   which disables the k6 `data-read` test.
 #
-# - scenario_max_archive_wait_flag, scenario_max_archive_wait
-#   Helm flag the `max` scenario uses to archive after 1 minute instead of the Camunda default
+# - scenario_stress_archive_wait_flag, scenario_stress_archive_wait
+#   Helm flag the `stress` scenario uses to archive after 1 minute instead of the Camunda default
 #   of 1 hour. A stress test lasts 45 minutes, so with the default it would never archive.
-#   The dual region exporters take the wait period (scenario_max_archive_wait) directly, because
+#   The dual region exporters take the wait period (scenario_stress_archive_wait) directly, because
 #   they replace the exporter that the flag configures.
 #   Set it empty for versions that do not take the helm flag (8.8 sets it in its override
 #   file, 8.7 has no Camunda Exporter).
@@ -59,14 +59,14 @@
 
 rdbms_storages ?= postgresql mysql mariadb mssql oracle
 optimize_self_sufficient_storages ?= elasticsearch opensearch
-scenario_max_override_key ?= orchestration.extraConfiguration[1].content=
+scenario_stress_override_key ?= orchestration.extraConfiguration[1].content=
 install_storage_target ?= install-storage
 physical_tenants_supported ?= true
 prefer_rest ?= true
 cluster_rebalance_supported ?= true
 k6_data_read_supported ?= true
-scenario_max_archive_wait ?= 1m
-scenario_max_archive_wait_flag ?= --set orchestration.history.waitPeriodBeforeArchiving=$(scenario_max_archive_wait)
+scenario_stress_archive_wait ?= 1m
+scenario_stress_archive_wait_flag ?= --set orchestration.history.waitPeriodBeforeArchiving=$(scenario_stress_archive_wait)
 
 template_output_dir ?= .
 # Enable the chaos-killer CronJob (randomly deletes one matching pod per run).
@@ -109,9 +109,16 @@ additional_load_test_configuration ?=
 helm_chart_platform = charts/camunda-platform
 
 # Scenario: controls the workload profile for the load test.
-# Options: latency, realistic, typical, max, archiver
-# Use named targets (make max) or pass directly: make install scenario=max
+# Options: latency, realistic, typical, stress, archiver
+# Use named targets (make stress) or pass directly: make install scenario=stress
 scenario ?=
+
+# Temporary: the workflows of the stable branches still pass scenario=max, because they run the setup
+# of main. Remove this alias once they pass stress, see https://github.com/camunda/camunda/issues/65719.
+# `override` is needed because CI sets scenario on the make command line.
+ifeq ($(scenario),max)
+override scenario := stress
+endif
 
 ifeq ($(scenario),latency)
 _scenario_load_test_flags = --set load-tester.starter.rate=1 --set load-tester.workers.worker.replicas=1
@@ -122,9 +129,9 @@ _scenario_platform_flags =
 else ifeq ($(scenario),typical)
 _scenario_load_test_flags = --set load-tester.starter.rate=50 --set load-tester.workers.worker.replicas=6 --set load-tester.starter.bpmnXmlPath=bpmn/typical_process.bpmn
 _scenario_platform_flags =
-else ifeq ($(scenario),max)
-ifeq ($(scenario_max_override_key),)
-$(error scenario=max requires scenario_max_override_key to be declared by the version Makefile)
+else ifeq ($(scenario),stress)
+ifeq ($(scenario_stress_override_key),)
+$(error scenario=stress requires scenario_stress_override_key to be declared by the version Makefile)
 endif
 # Without secondary storage the exporters do no indexing work, so the cluster sustains a higher rate.
 # Keep the rates in sync with load-tests/docs/scripts/optimal.json, which the PR benchmark comment shows.
@@ -135,7 +142,7 @@ _scenario_load_test_flags = --set load-tester.starter.rate=300
 endif
 # CUSTOMIZATION: archive after 1 minute so the 45 minute stress test exercises the archiver, the
 # default of 1 hour would never archive within the test.
-_scenario_platform_flags = --set-file '$(scenario_max_override_key)./camunda-platform-override-values.yaml' $(scenario_max_archive_wait_flag)
+_scenario_platform_flags = --set-file '$(scenario_stress_override_key)./camunda-platform-override-values.yaml' $(scenario_stress_archive_wait_flag)
 else ifeq ($(scenario),archiver)
 _scenario_load_test_flags = --set load-tester.starter.rate=1 --set load-tester.starter.rateDuration=10m --set load-tester.starter.processId=multiInstanceElements --set load-tester.starter.bpmnXmlPath=bpmn/multiInstanceElements.bpmn --set load-tester.starter.payloadPath=bpmn/multiInstanceElementsPayload.json --set load-tester.workers.worker.replicas=0
 _scenario_platform_flags =
@@ -144,14 +151,14 @@ _scenario_load_test_flags =
 _scenario_platform_flags =
 endif
 
-# A dual region cluster fills the application-override.yml slot that scenario=max would set, through
-# the same key; the generate-dual-region-values target merges the scenario=max overrides into its
+# A dual region cluster fills the application-override.yml slot that scenario=stress would set, through
+# the same key; the generate-dual-region-values target merges the scenario=stress overrides into its
 # file. The zone topology itself goes through chart values (camunda-platform-values-dual-region.yaml, below).
 ifeq ($(dual_region),true)
-ifeq ($(scenario_max_override_key),)
-$(error dual_region=true requires scenario_max_override_key to be declared by the version Makefile)
+ifeq ($(scenario_stress_override_key),)
+$(error dual_region=true requires scenario_stress_override_key to be declared by the version Makefile)
 endif
-_scenario_platform_flags = --set-file '$(scenario_max_override_key)./camunda-platform-values-dual-region-override.yaml'
+_scenario_platform_flags = --set-file '$(scenario_stress_override_key)./camunda-platform-values-dual-region-override.yaml'
 endif
 
 # Construct platform values files based on configuration
@@ -174,9 +181,9 @@ _load_test_setup_flags += --set global.preferRest.enabled=$(prefer_rest)
 endif
 
 # The leader-balancer CronJob is off by default, so the long running tests run without periodic
-# leader rebalancing. The max scenario (regression and performance tests) turns it on, because
+# leader rebalancing. The stress scenario (regression and performance tests) turns it on, because
 # unbalanced leaders skew throughput numbers.
-ifeq ($(scenario),max)
+ifeq ($(scenario),stress)
 _load_test_setup_flags += --set leaderBalancer.enabled=true
 endif
 
@@ -472,15 +479,15 @@ install-load-test-physical-tenants:
 endif
 
 # Assembles camunda-platform-values-dual-region-override.yaml, the application-override.yml of a dual region
-# cluster, from the camunda-platform-values-dual-region-*.tmpl.yaml fragments: the scenario=max overrides (if any), the
+# cluster, from the camunda-platform-values-dual-region-*.tmpl.yaml fragments: the scenario=stress overrides (if any), the
 # contact points of all brokers, and with elasticsearch the exporters, plus the one Optimize reads
 # when it is enabled. Namespaces and the history/retention blocks of the defaults file are
 # substituted into them, then the fragments are merged into one document.
-_dual_region_fragments = $(if $(filter max,$(scenario)),camunda-platform-override-values.yaml) \
+_dual_region_fragments = $(if $(filter stress,$(scenario)),camunda-platform-override-values.yaml) \
 	camunda-platform-values-dual-region-contact-points.tmpl.yaml \
 	$(if $(filter elasticsearch,$(secondary_storage)),camunda-platform-values-dual-region-exporters.tmpl.yaml \
 	$(if $(filter true,$(enable_optimize)),camunda-platform-values-dual-region-optimize-exporter.tmpl.yaml))
-_dual_region_archive_wait = $(if $(filter max,$(scenario)),$(scenario_max_archive_wait))
+_dual_region_archive_wait = $(if $(filter stress,$(scenario)),$(scenario_stress_archive_wait))
 
 .PHONY: generate-dual-region-values
 generate-dual-region-values:
@@ -588,15 +595,15 @@ install-stable-chaos:
 
 # Workload scenario shortcuts — each runs 'make install' with the corresponding scenario profile.
 # For stable VMs, use: make install-stable scenario=<name>
-.PHONY: latency realistic typical max archiver
+.PHONY: latency realistic typical stress archiver
 latency:
 	$(MAKE) install scenario=latency
 realistic:
 	$(MAKE) install scenario=realistic
 typical:
 	$(MAKE) install scenario=typical
-max:
-	$(MAKE) install scenario=max
+stress:
+	$(MAKE) install scenario=stress
 archiver:
 	$(MAKE) install scenario=archiver
 
