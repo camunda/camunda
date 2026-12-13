@@ -94,4 +94,64 @@ class AuthorizationRejectionMapperTest {
         .contains("UPDATE")
         .contains("assignee, candidateUsers");
   }
+
+  @Test
+  void shouldMapPermissionRejectionWithoutResourceIdToForbidden() {
+    // given CSL denied on the conditional role path without naming a resource
+    final var rejection =
+        new AuthorizationRejection.Permission(
+            AuthorizationResourceType.PROCESS_DEFINITION,
+            PermissionType.READ_PROCESS_DEFINITION,
+            null);
+    // when
+    final Rejection result = AuthorizationRejectionMapper.toRejection(rejection);
+    // then
+    assertThat(result.type()).isEqualTo(RejectionType.FORBIDDEN);
+    assertThat(result.reason())
+        .isEqualTo(
+            "Insufficient permissions to perform operation 'READ_PROCESS_DEFINITION' on resource"
+                + " 'PROCESS_DEFINITION'");
+  }
+
+  @Test
+  void shouldMapPermissionRejectionWithoutResourceIdToBareForbidden() {
+    // given
+    final var rejection =
+        new AuthorizationRejection.Permission(
+            AuthorizationResourceType.PROCESS_DEFINITION,
+            PermissionType.READ_PROCESS_DEFINITION,
+            null);
+    // when
+    final Rejection result = AuthorizationRejectionMapper.toBareRejection(rejection);
+    // then
+    assertThat(result.type()).isEqualTo(RejectionType.FORBIDDEN);
+    assertThat(result.reason())
+        .isEqualTo(
+            "Insufficient permissions to perform operation 'READ_PROCESS_DEFINITION' on resource"
+                + " 'PROCESS_DEFINITION'");
+  }
+
+  @Test
+  void shouldMapTenantRejectionWithoutTenantIdToForbidden() {
+    // given CSL denied a tenant check without naming a tenant
+    final var rejection = new AuthorizationRejection.Tenant(null);
+    // when
+    final Rejection result = AuthorizationRejectionMapper.toRejection(rejection);
+    // then
+    assertThat(result.type()).isEqualTo(RejectionType.FORBIDDEN);
+    assertThat(result.reason())
+        .isEqualTo("Expected to access a tenant, but the principal is not authorized.");
+  }
+
+  @Test
+  void shouldMapTenantRejectionWithoutTenantIdToBareForbidden() {
+    // given
+    final var rejection = new AuthorizationRejection.Tenant(null);
+    // when
+    final Rejection result = AuthorizationRejectionMapper.toBareRejection(rejection);
+    // then
+    assertThat(result.type()).isEqualTo(RejectionType.FORBIDDEN);
+    assertThat(result.reason())
+        .isEqualTo("Expected to access a tenant, but the principal is not authorized.");
+  }
 }
