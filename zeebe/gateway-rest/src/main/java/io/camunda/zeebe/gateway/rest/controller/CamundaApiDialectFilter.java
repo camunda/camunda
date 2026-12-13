@@ -10,6 +10,7 @@ package io.camunda.zeebe.gateway.rest.controller;
 import static io.camunda.spring.utils.PhysicalTenantContext.PHYSICAL_TENANTS_PATH_SEGMENT;
 
 import io.camunda.zeebe.util.VersionUtil;
+import jakarta.servlet.AsyncContext;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.RequestDispatcher;
@@ -17,6 +18,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.http.HttpFilter;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpServletResponseWrapper;
 import java.io.IOException;
@@ -37,9 +39,9 @@ import org.springframework.web.util.UrlPathHelper;
  * <p>The header is deliberately not sent on 401: an unauthenticated caller must not be able to
  * fingerprint the server version (OWASP ASVS 5.0 section 13.4.6). A 401 is only known once a later
  * filter or handler sets the status, and a servlet response cannot remove a header once it is set,
- * so the header is written eagerly when the request enters the filter (covering async responses
- * written through the unwrapped response) and the response wrapper removes it again when the status
- * turns 401 before commit.
+ * so the header is written eagerly when the request enters the filter and the response wrapper
+ * removes it again when the status turns 401 before commit. The request is wrapped so that a
+ * no-argument {@code startAsync()} keeps that response wrapper in the async context.
  *
  * <p>This filter is registered before the other pre-security filters so a later filter that writes
  * the body and returns (for example {@link PhysicalTenantStatusScopeFilter}'s uniform 404) still
@@ -75,11 +77,9 @@ public final class CamundaApiDialectFilter extends HttpFilter {
       return;
     }
     final var dialectResponse = new DialectResponse(response, VersionUtil.getVersion());
-    // eagerly, on the underlying response: an async handler (no-arg startAsync(), DeferredResult,
-    // CompletableFuture) may later write through the unwrapped response and never hit our hooks
     dialectResponse.writeHeader();
     try {
-      chain.doFilter(request, dialectResponse);
+      chain.doFilter(new DialectRequest(request, dialectResponse), dialectResponse);
     } catch (final IOException | ServletException | RuntimeException | Error e) {
       // the container turns this into a 500 (or the error page's status) on an error dispatch
       dialectResponse.writeHeader();
@@ -155,6 +155,26 @@ public final class CamundaApiDialectFilter extends HttpFilter {
       return uri.substring(contextPath.length());
     }
     return uri;
+  }
+
+  /**
+   * Makes a no-argument {@link HttpServletRequest#startAsync()} keep the {@link DialectResponse} in
+   * the async context; otherwise the container exposes the unwrapped response and an async 401
+   * would bypass the header removal.
+   */
+  private static final class DialectRequest extends HttpServletRequestWrapper {
+
+    private final DialectResponse response;
+
+    private DialectRequest(final HttpServletRequest request, final DialectResponse response) {
+      super(request);
+      this.response = response;
+    }
+
+    @Override
+    public AsyncContext startAsync() {
+      return startAsync(this, response);
+    }
   }
 
   /**

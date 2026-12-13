@@ -12,7 +12,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
@@ -21,12 +20,14 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.security.spring.handler.JsonProblemDetailAuthFailureHandler;
 import io.camunda.zeebe.gateway.rest.config.ApiFiltersConfiguration;
 import io.camunda.zeebe.util.VersionUtil;
+import jakarta.servlet.AsyncContext;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpServletResponseWrapper;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -67,7 +68,7 @@ class CamundaApiDialectFilterTest {
 
     // then
     assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(VersionUtil.getVersion());
-    verify(chain).doFilter(eq(request), any(HttpServletResponseWrapper.class));
+    verify(chain).doFilter(any(HttpServletRequest.class), any(HttpServletResponseWrapper.class));
   }
 
   @Test
@@ -82,7 +83,7 @@ class CamundaApiDialectFilterTest {
 
     // then
     assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(VersionUtil.getVersion());
-    verify(chain).doFilter(eq(request), any(HttpServletResponseWrapper.class));
+    verify(chain).doFilter(any(HttpServletRequest.class), any(HttpServletResponseWrapper.class));
   }
 
   @ParameterizedTest
@@ -127,7 +128,7 @@ class CamundaApiDialectFilterTest {
 
     // then
     assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(VersionUtil.getVersion());
-    verify(chain).doFilter(eq(request), any(HttpServletResponse.class));
+    verify(chain).doFilter(any(HttpServletRequest.class), any(HttpServletResponse.class));
   }
 
   @Test
@@ -139,7 +140,7 @@ class CamundaApiDialectFilterTest {
     filter.doFilter(request, response, chain);
 
     assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isNull();
-    verify(chain).doFilter(eq(request), any(HttpServletResponse.class));
+    verify(chain).doFilter(any(HttpServletRequest.class), any(HttpServletResponse.class));
   }
 
   @Test
@@ -297,18 +298,38 @@ class CamundaApiDialectFilterTest {
     final var request = new MockHttpServletRequest("POST", "/v2/jobs/activation");
     request.setAsyncSupported(true);
     final var response = new MockHttpServletResponse();
-    final FilterChain async = (req, res) -> req.startAsync();
+    final var asyncContext = new AtomicReference<AsyncContext>();
+    final FilterChain async = (req, res) -> asyncContext.set(req.startAsync());
 
     // when
     filter.doFilter(request, response, async);
-    // a container's no-arg startAsync() exposes the original, unwrapped response
-    final HttpServletResponse asyncResponse = response;
+    final var asyncResponse = (HttpServletResponse) asyncContext.get().getResponse();
     asyncResponse.setStatus(200);
     asyncResponse.getWriter().write("{\"jobs\":[]}");
 
     // then
     assertThat(response.getStatus()).isEqualTo(200);
     assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(VersionUtil.getVersion());
+  }
+
+  @Test
+  void shouldNotSetCamundaApiDialectWhenNoArgStartAsyncResponseWrites401() throws Exception {
+    // given
+    final var request = new MockHttpServletRequest("POST", "/v2/jobs/activation");
+    request.setAsyncSupported(true);
+    final var response = new MockHttpServletResponse();
+    final var asyncContext = new AtomicReference<AsyncContext>();
+    filter.doFilter(request, response, (req, res) -> asyncContext.set(req.startAsync()));
+
+    // when — the async response turns 401 and completes without a re-dispatch
+    final var asyncResponse = (HttpServletResponse) asyncContext.get().getResponse();
+    asyncResponse.setStatus(401);
+    asyncResponse.getWriter().write("{}");
+    asyncContext.get().complete();
+
+    // then
+    assertThat(response.getStatus()).isEqualTo(401);
+    assertThat(response.containsHeader(CAMUNDA_API_DIALECT_HEADER)).isFalse();
   }
 
   @Test
@@ -341,11 +362,11 @@ class CamundaApiDialectFilterTest {
     final var request = new MockHttpServletRequest("POST", "/v2/jobs/activation");
     request.setAsyncSupported(true);
     final var response = new MockHttpServletResponse();
-    filter.doFilter(request, response, (req, res) -> req.startAsync());
+    final var asyncContext = new AtomicReference<AsyncContext>();
+    filter.doFilter(request, response, (req, res) -> asyncContext.set(req.startAsync()));
 
     // when
-    // a container's no-arg startAsync() exposes the original, unwrapped response
-    final HttpServletResponse asyncResponse = response;
+    final var asyncResponse = (HttpServletResponse) asyncContext.get().getResponse();
     asyncResponse.sendError(503);
 
     // then
@@ -363,7 +384,7 @@ class CamundaApiDialectFilterTest {
     filter.doFilter(request, response, chain);
 
     // then — the wrapper is what withholds Camunda-API-Dialect on 401
-    verify(chain).doFilter(eq(request), any(HttpServletResponseWrapper.class));
+    verify(chain).doFilter(any(HttpServletRequest.class), any(HttpServletResponseWrapper.class));
   }
 
   @Test
