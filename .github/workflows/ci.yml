@@ -3083,7 +3083,7 @@ jobs:
     env:
       CHECK_DIR: .github/scripts/oas-breaking-change-check
       # renovate: datasource=github-releases depName=oasdiff/oasdiff
-      OASDIFF_VERSION: '1.42.0'
+      OASDIFF_VERSION: '1.43.0'
     steps:
       - uses: camunda/infra-global-github-actions/start-build-monitor@d54c4bb50dbcbf50e5ba177db504b8b97ce20a8d # main
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
