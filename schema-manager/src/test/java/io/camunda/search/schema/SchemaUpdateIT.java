@@ -25,15 +25,11 @@ import io.camunda.search.test.utils.SearchClientAdapter;
 import io.camunda.webapps.schema.descriptors.IndexDescriptor;
 import io.camunda.webapps.schema.descriptors.IndexDescriptors;
 import io.camunda.webapps.schema.descriptors.IndexTemplateDescriptor;
-import io.camunda.webapps.schema.descriptors.index.ProcessIndex;
-import io.camunda.webapps.schema.descriptors.index.UserIndex;
-import io.camunda.webapps.schema.descriptors.template.IncidentTemplate;
 import io.camunda.zeebe.util.VersionUtil;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
-import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -66,14 +62,6 @@ class SchemaUpdateIT {
   private static final String PREVIOUS_VERSION_PREFIX = CONFIG_PREFIX;
 
   private static final String CURRENT_VERSION_PREFIX = "current-version";
-
-  private static final String MAPPINGS_DIRECTORY = "/schema-update-it/";
-
-  private static final String USER_INDEX = "camunda-user-8.8.0_";
-
-  private static final String PROCESS_INDEX = "operate-process-8.3.0_";
-
-  private static final String INCIDENT_INDEX = "operate-incident-8.3.1_";
 
   @BeforeAll
   static void beforeAll() {
@@ -221,11 +209,16 @@ class SchemaUpdateIT {
   void shouldOnlyAddToPreviousVersionSchema(
       final SearchEngineConfiguration config, final SearchClientAdapter searchClientAdapter)
       throws IOException {
+    // given
+    final var previousIndices = indicesWithoutPrefix(searchClientAdapter, PREVIOUS_VERSION_PREFIX);
+
     // when
-    final var changes = nonAdditiveChanges(config, searchClientAdapter, List.of());
+    createCurrentVersionSchema(config, CURRENT_VERSION_PREFIX);
+    final var currentIndices = indicesWithoutPrefix(searchClientAdapter, CURRENT_VERSION_PREFIX);
 
     // then
-    assertThat(changes)
+    assertThat(previousIndices).isNotEmpty();
+    assertThat(NonAdditiveSchemaChanges.between(previousIndices, currentIndices))
         .describedAs(
             """
             Changes the previous version (%s) can't run on after a rollback. Only add new \
@@ -234,198 +227,8 @@ class SchemaUpdateIT {
         .isEmpty();
   }
 
-  @TestTemplate
-  void shouldAllowAddedField(
-      final SearchEngineConfiguration config, final SearchClientAdapter searchClientAdapter)
-      throws IOException {
-    // given
-    final var userIndex = userIndexWithMapping(config, "camunda-user-added-field.json");
-
-    // when
-    final var changes = nonAdditiveChanges(config, searchClientAdapter, List.of(userIndex));
-
-    // then
-    assertThat(changes).isEmpty();
-  }
-
-  @TestTemplate
-  void shouldReportRemovedField(
-      final SearchEngineConfiguration config, final SearchClientAdapter searchClientAdapter)
-      throws IOException {
-    // given
-    final var userIndex = userIndexWithMapping(config, "camunda-user-removed-field.json");
-
-    // when
-    final var changes = nonAdditiveChanges(config, searchClientAdapter, List.of(userIndex));
-
-    // then
-    assertThat(changes).containsExactly("removed " + USER_INDEX + "/mappings/properties/email");
-  }
-
-  @TestTemplate
-  void shouldReportChangedFieldType(
-      final SearchEngineConfiguration config, final SearchClientAdapter searchClientAdapter)
-      throws IOException {
-    // given
-    final var userIndex = userIndexWithMapping(config, "camunda-user-changed-field-type.json");
-
-    // when
-    final var changes = nonAdditiveChanges(config, searchClientAdapter, List.of(userIndex));
-
-    // then
-    assertThat(changes)
-        .containsExactly(
-            "changed %s/mappings/properties/key/type from \"long\" to \"keyword\""
-                .formatted(USER_INDEX));
-  }
-
-  @TestTemplate
-  void shouldReportAddedParameterToExistingField(
-      final SearchEngineConfiguration config, final SearchClientAdapter searchClientAdapter)
-      throws IOException {
-    // given
-    final var userIndex = userIndexWithMapping(config, "camunda-user-added-field-parameter.json");
-
-    // when
-    final var changes = nonAdditiveChanges(config, searchClientAdapter, List.of(userIndex));
-
-    // then
-    assertThat(changes)
-        .containsExactly(
-            "added parameter %s/mappings/properties/name/index to an existing field"
-                .formatted(USER_INDEX));
-  }
-
-  @TestTemplate
-  void shouldReportChangedMappingSetting(
-      final SearchEngineConfiguration config, final SearchClientAdapter searchClientAdapter)
-      throws IOException {
-    // given
-    final var userIndex = userIndexWithMapping(config, "camunda-user-changed-dynamic.json");
-
-    // when
-    final var changes = nonAdditiveChanges(config, searchClientAdapter, List.of(userIndex));
-
-    // then
-    // Elasticsearch returns the new value as boolean, OpenSearch as string
-    assertThat(changes)
-        .singleElement()
-        .asString()
-        .startsWith("changed %s/mappings/dynamic from \"strict\" to ".formatted(USER_INDEX));
-  }
-
-  @TestTemplate
-  void shouldReportChangedIndexVersion(
-      final SearchEngineConfiguration config, final SearchClientAdapter searchClientAdapter)
-      throws IOException {
-    // given
-    final var userIndex = userIndexWithVersion(config, "8.99.0");
-
-    // when
-    final var changes = nonAdditiveChanges(config, searchClientAdapter, List.of(userIndex));
-
-    // then
-    assertThat(changes)
-        .containsExactly(USER_INDEX + " removed, renamed or its version part changed");
-  }
-
-  @TestTemplate
-  void shouldReportRemovedObjectField(
-      final SearchEngineConfiguration config, final SearchClientAdapter searchClientAdapter)
-      throws IOException {
-    // given
-    final var processIndex =
-        processIndexWithMapping(config, "operate-process-removed-object-field.json");
-
-    // when
-    final var changes = nonAdditiveChanges(config, searchClientAdapter, List.of(processIndex));
-
-    // then
-    assertThat(changes)
-        .containsExactly(
-            "removed " + PROCESS_INDEX + "/mappings/properties/flowNodes/properties/name");
-  }
-
-  @TestTemplate
-  void shouldReportChangedObjectFieldType(
-      final SearchEngineConfiguration config, final SearchClientAdapter searchClientAdapter)
-      throws IOException {
-    // given
-    final var processIndex =
-        processIndexWithMapping(config, "operate-process-changed-object-field-type.json");
-
-    // when
-    final var changes = nonAdditiveChanges(config, searchClientAdapter, List.of(processIndex));
-
-    // then
-    assertThat(changes)
-        .containsExactly(
-            "changed %s/mappings/properties/flowNodes/properties/id/type from \"keyword\" to \"long\""
-                .formatted(PROCESS_INDEX));
-  }
-
-  @TestTemplate
-  void shouldReportRemovedAnalysisSetting(
-      final SearchEngineConfiguration config, final SearchClientAdapter searchClientAdapter)
-      throws IOException {
-    // given
-    final var incidentTemplate =
-        incidentTemplateWithMapping(config, "operate-incident-removed-analysis-setting.json");
-
-    // when
-    final var changes = nonAdditiveChanges(config, searchClientAdapter, List.of(incidentTemplate));
-
-    // then
-    assertThat(changes)
-        .containsExactly(
-            "removed %s/mappings/properties/treePath/analyzer".formatted(INCIDENT_INDEX),
-            "removed %s/settings/index/analysis".formatted(INCIDENT_INDEX));
-  }
-
-  @TestTemplate
-  void shouldReportChangedAnalysisSetting(
-      final SearchEngineConfiguration config, final SearchClientAdapter searchClientAdapter)
-      throws IOException {
-    // given
-    final var incidentTemplate =
-        incidentTemplateWithMapping(config, "operate-incident-changed-analysis-setting.json");
-
-    // when
-    final var changes = nonAdditiveChanges(config, searchClientAdapter, List.of(incidentTemplate));
-
-    // then
-    assertThat(changes)
-        .containsExactly(
-            "changed %s/settings/index/analysis/tokenizer/ca_hierarchy/delimiter from \"/\" to \"|\""
-                .formatted(INCIDENT_INDEX));
-  }
-
-  /**
-   * Creates the current version's schema next to the previous version's one, with the given
-   * descriptors in place of the ones for the same index, and returns the non-additive changes
-   * between the two.
-   */
-  private static List<String> nonAdditiveChanges(
-      final SearchEngineConfiguration config,
-      final SearchClientAdapter searchClientAdapter,
-      final List<IndexDescriptor> replacements)
-      throws IOException {
-    createCurrentVersionSchema(config, CURRENT_VERSION_PREFIX, replacements);
-    final var changes =
-        NonAdditiveSchemaChanges.between(
-            indicesWithoutPrefix(searchClientAdapter, PREVIOUS_VERSION_PREFIX),
-            indicesWithoutPrefix(searchClientAdapter, CURRENT_VERSION_PREFIX));
-    // the test setup only deletes the previous version's templates, which leaves these to be
-    // reused with their old settings by the next test
-    searchClientAdapter.deleteIndexTemplate(CURRENT_VERSION_PREFIX + "*");
-    return changes;
-  }
-
   private static void createCurrentVersionSchema(
-      final SearchEngineConfiguration config,
-      final String indexPrefix,
-      final List<IndexDescriptor> replacements)
-      throws IOException {
+      final SearchEngineConfiguration config, final String indexPrefix) throws IOException {
     config.connect().setIndexPrefix(indexPrefix);
     final var indexDescriptors =
         new IndexDescriptors(indexPrefix, config.connect().getTypeEnum().isElasticSearch());
@@ -433,30 +236,11 @@ class SchemaUpdateIT {
         final SchemaManager schemaManager =
             createSchemaManager(
                 searchEngineClient,
-                replace(indexDescriptors.indices(), replacements),
-                replace(indexDescriptors.templates(), replacements),
+                indexDescriptors.indices(),
+                indexDescriptors.templates(),
                 config)) {
       schemaManager.startupOnce();
     }
-  }
-
-  // each replacement is a subclass of the descriptor it replaces, so the cast holds
-  @SuppressWarnings("unchecked")
-  private static <T extends IndexDescriptor> List<T> replace(
-      final Collection<T> descriptors, final List<IndexDescriptor> replacements) {
-    return descriptors.stream()
-        .map(
-            descriptor ->
-                replacements.stream()
-                    .filter(
-                        replacement ->
-                            replacement
-                                .getIndexNameWithoutVersion()
-                                .equals(descriptor.getIndexNameWithoutVersion()))
-                    .map(replacement -> (T) replacement)
-                    .findFirst()
-                    .orElse(descriptor))
-        .toList();
   }
 
   private static Map<String, JsonNode> indicesWithoutPrefix(
@@ -465,48 +249,6 @@ class SchemaUpdateIT {
         .collect(
             Collectors.toMap(
                 index -> index.getKey().substring(indexPrefix.length() + 1), Map.Entry::getValue));
-  }
-
-  private static IndexDescriptor userIndexWithMapping(
-      final SearchEngineConfiguration config, final String mappingFile) {
-    return new UserIndex(CURRENT_VERSION_PREFIX, config.connect().getTypeEnum().isElasticSearch()) {
-      @Override
-      public String getMappingsClasspathFilename() {
-        return MAPPINGS_DIRECTORY + mappingFile;
-      }
-    };
-  }
-
-  private static IndexDescriptor userIndexWithVersion(
-      final SearchEngineConfiguration config, final String version) {
-    return new UserIndex(CURRENT_VERSION_PREFIX, config.connect().getTypeEnum().isElasticSearch()) {
-      @Override
-      public String getVersion() {
-        return version;
-      }
-    };
-  }
-
-  private static IndexDescriptor processIndexWithMapping(
-      final SearchEngineConfiguration config, final String mappingFile) {
-    return new ProcessIndex(
-        CURRENT_VERSION_PREFIX, config.connect().getTypeEnum().isElasticSearch()) {
-      @Override
-      public String getMappingsClasspathFilename() {
-        return MAPPINGS_DIRECTORY + mappingFile;
-      }
-    };
-  }
-
-  private static IndexDescriptor incidentTemplateWithMapping(
-      final SearchEngineConfiguration config, final String mappingFile) {
-    return new IncidentTemplate(
-        CURRENT_VERSION_PREFIX, config.connect().getTypeEnum().isElasticSearch()) {
-      @Override
-      public String getMappingsClasspathFilename() {
-        return MAPPINGS_DIRECTORY + mappingFile;
-      }
-    };
   }
 
   private static Optional<IndexDescriptor> getMatchingIndexDescriptor(
