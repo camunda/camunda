@@ -306,7 +306,7 @@ abstract class IncidentUpdateRepositoryIT {
 
       final var newIncidentStates =
           repository
-              .getPendingIncidentsBatch(1L, IncidentIntent.values().length)
+              .getPendingIncidentsBatch(IncidentQueueState.of(1L), IncidentIntent.values().length)
               .toCompletableFuture()
               .join()
               .newIncidentStates();
@@ -325,7 +325,7 @@ abstract class IncidentUpdateRepositoryIT {
       setupIncidentUpdates(1, 2);
 
       // when
-      final var batch = repository.getPendingIncidentsBatch(1L, 10);
+      final var batch = repository.getPendingIncidentsBatch(IncidentQueueState.of(1L), 10);
 
       // then
       assertThat(batch)
@@ -351,7 +351,7 @@ abstract class IncidentUpdateRepositoryIT {
                           : IncidentIntent.CREATED.name()));
 
       // when
-      final var batch = repository.getPendingIncidentsBatch(1L, 10);
+      final var batch = repository.getPendingIncidentsBatch(IncidentQueueState.of(1L), 10);
 
       // then
       assertThat(batch)
@@ -377,7 +377,7 @@ abstract class IncidentUpdateRepositoryIT {
                       : IncidentIntent.CREATED.name()));
 
       // when
-      final var batch = repository.getPendingIncidentsBatch(-1L, 10);
+      final var batch = repository.getPendingIncidentsBatch(IncidentQueueState.none(), 10);
 
       // then
       assertThat(batch)
@@ -396,7 +396,7 @@ abstract class IncidentUpdateRepositoryIT {
       setupIncidentUpdates(1, 2, e -> e.setPartitionId(Math.toIntExact(e.getKey())));
 
       // when
-      final var batch = repository.getPendingIncidentsBatch(-1L, 10);
+      final var batch = repository.getPendingIncidentsBatch(IncidentQueueState.none(), 10);
 
       // then
       assertThat(batch)
@@ -413,7 +413,7 @@ abstract class IncidentUpdateRepositoryIT {
       final var repository = createRepository();
 
       // when
-      final var batch = repository.getPendingIncidentsBatch(-1L, 10);
+      final var batch = repository.getPendingIncidentsBatch(IncidentQueueState.none(), 10);
 
       // then
       assertThat(batch)
@@ -468,7 +468,7 @@ abstract class IncidentUpdateRepositoryIT {
 
         // then
         Awaitility.await()
-            .until(() -> metadata.getLastIncidentUpdatePosition() == incidentUpdatePosition);
+            .until(() -> metadata.getIncidentQueueState().fromPosition() == incidentUpdatePosition);
       }
     }
   }
@@ -487,11 +487,11 @@ abstract class IncidentUpdateRepositoryIT {
       setupIncidentUpdates(1, 3);
 
       // when
-      final var countStart = repository.getCountOfPendingIncidentUpdates(-1L);
-      final var countPos1 = repository.getCountOfPendingIncidentUpdates(1L);
-      final var countPos2 = repository.getCountOfPendingIncidentUpdates(2L);
-      final var countPos3 = repository.getCountOfPendingIncidentUpdates(3L);
-      final var countPos4 = repository.getCountOfPendingIncidentUpdates(4L);
+      final var countStart = repository.getCountOfPendingIncidentUpdates(IncidentQueueState.none());
+      final var countPos1 = repository.getCountOfPendingIncidentUpdates(IncidentQueueState.of(1L));
+      final var countPos2 = repository.getCountOfPendingIncidentUpdates(IncidentQueueState.of(2L));
+      final var countPos3 = repository.getCountOfPendingIncidentUpdates(IncidentQueueState.of(3L));
+      final var countPos4 = repository.getCountOfPendingIncidentUpdates(IncidentQueueState.of(4L));
 
       // then
       assertThat(countStart).succeedsWithin(REQUEST_TIMEOUT).isEqualTo(3);
@@ -594,7 +594,8 @@ abstract class IncidentUpdateRepositoryIT {
         // when - a single run reads the batch; the repository force-refreshes the queue write index
         // first, so the lagging lower entry is visible and processed alongside the higher one
         task.execute().toCompletableFuture().join();
-        Awaitility.await().until(() -> metadata.getLastIncidentUpdatePosition() == HIGHER_POSITION);
+        Awaitility.await()
+            .until(() -> metadata.getIncidentQueueState().fromPosition() == HIGHER_POSITION);
 
         // then - both incidents transition out of PENDING; the lower one is not skipped
         final var incidents =
@@ -607,7 +608,7 @@ abstract class IncidentUpdateRepositoryIT {
             .hasSize(2)
             .allSatisfy(
                 incident -> assertThat(incident.getState()).isEqualTo(IncidentState.ACTIVE));
-        assertThat(metadata.getLastIncidentUpdatePosition()).isEqualTo(HIGHER_POSITION);
+        assertThat(metadata.getIncidentQueueState().fromPosition()).isEqualTo(HIGHER_POSITION);
       }
     }
 
@@ -707,7 +708,11 @@ abstract class IncidentUpdateRepositoryIT {
       // and - the consumer's unrouted read still sees the routed entries of its partition and
       // advances the watermark to the highest position without skipping any
       final var repository = createRepository();
-      final var batch = repository.getPendingIncidentsBatch(-1L, 10).toCompletableFuture().join();
+      final var batch =
+          repository
+              .getPendingIncidentsBatch(IncidentQueueState.none(), 10)
+              .toCompletableFuture()
+              .join();
       assertThat(batch.highestPosition()).isEqualTo(5L);
       assertThat(batch.newIncidentStates())
           .containsOnlyKeys(1L, 2L, 3L, 4L, 5L)

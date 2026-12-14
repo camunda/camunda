@@ -9,7 +9,9 @@ package io.camunda.exporter;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.exporter.tasks.incident.IncidentQueueState;
 import io.camunda.search.test.utils.TestObjectMapper;
+import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 
 final class ExporterMetadataTest {
@@ -18,27 +20,47 @@ final class ExporterMetadataTest {
     // given
     final var source = new ExporterMetadata(TestObjectMapper.objectMapper());
     final var destination = new ExporterMetadata(TestObjectMapper.objectMapper());
-    source.setLastIncidentUpdatePosition(3);
-    destination.setLastIncidentUpdatePosition(-1);
+    source.setIncidentQueueState(IncidentQueueState.of(3));
+    destination.setIncidentQueueState(IncidentQueueState.none());
 
     // when
     final var bytes = source.serialize();
     destination.deserialize(bytes);
 
     // then
-    assertThat(destination.getLastIncidentUpdatePosition()).isEqualTo(3);
+    assertThat(destination.getIncidentQueueState()).isEqualTo(IncidentQueueState.of(3));
   }
 
   @Test
   void shouldNotUpdateIncidentPositionWithALowerValue() {
     // given
     final var metadata = new ExporterMetadata(TestObjectMapper.objectMapper());
-    metadata.setLastIncidentUpdatePosition(3);
+    metadata.setIncidentQueueState(IncidentQueueState.of(3));
 
     // when
-    metadata.setLastIncidentUpdatePosition(2);
+    metadata.setIncidentQueueState(IncidentQueueState.of(2));
 
     // then
-    assertThat(metadata.getLastIncidentUpdatePosition()).isEqualTo(3);
+    assertThat(metadata.getIncidentQueueState()).isEqualTo(IncidentQueueState.of(3));
+  }
+
+  @Test
+  void shouldDeserializeIncidentQueueStateFromPreviousFormat() {
+    // given
+    final var serialized =
+        """
+        {
+          "lastIncidentUpdatePosition": 3,
+          "firstUserTaskKeys": {"ZEEBE_USER_TASK": -1, "JOB_WORKER": -1},
+          "firstProcessMessageSubscriptionKey": -1
+        }
+        """;
+
+    // when
+    final var destination = new ExporterMetadata(TestObjectMapper.objectMapper());
+    destination.deserialize(serialized.getBytes(StandardCharsets.UTF_8));
+
+    // then
+    assertThat(destination.getIncidentQueueState()).isEqualTo(IncidentQueueState.of(3));
   }
 }

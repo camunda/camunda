@@ -8,7 +8,7 @@
 package io.camunda.exporter.tasks.incident;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -43,7 +43,7 @@ class PendingIncidentUpdateCountTaskTest {
   @Test
   void shouldUpdateMetricsWithPendingIncidentCount() {
     // given
-    when(repository.getCountOfPendingIncidentUpdates(anyLong()))
+    when(repository.getCountOfPendingIncidentUpdates(any()))
         .thenReturn(CompletableFuture.completedFuture(1234));
 
     // when
@@ -58,7 +58,7 @@ class PendingIncidentUpdateCountTaskTest {
   @Test
   void shouldNotUpdateMetricsWhenTaskFails() {
     // given
-    when(repository.getCountOfPendingIncidentUpdates(anyLong()))
+    when(repository.getCountOfPendingIncidentUpdates(any()))
         .thenReturn(CompletableFuture.failedFuture(new RuntimeException("test exception")));
 
     // when

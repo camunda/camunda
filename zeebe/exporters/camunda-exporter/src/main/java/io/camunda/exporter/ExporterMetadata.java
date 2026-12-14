@@ -15,6 +15,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.ObjectWriter;
+import io.camunda.exporter.tasks.incident.IncidentQueueState;
 import io.camunda.webapps.schema.entities.usertask.TaskEntity.TaskImplementation;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -56,10 +57,18 @@ public final class ExporterMetadata {
     return lastIncidentUpdatePosition;
   }
 
-  public void setLastIncidentUpdatePosition(final long newLastIncidentUpdatePosition) {
+  public void setLastIncidentUpdatePosition(final long lastIncidentUpdatePosition) {
     INCIDENT_POSITION_SETTER.updateAndGet(
-        this,
-        prev -> updateLastIncidentUpdatePositionMonotonic(newLastIncidentUpdatePosition, prev));
+        this, prev -> updateLastIncidentUpdatePositionMonotonic(lastIncidentUpdatePosition, prev));
+  }
+
+  @JsonIgnore
+  public IncidentQueueState getIncidentQueueState() {
+    return IncidentQueueState.of(lastIncidentUpdatePosition);
+  }
+
+  public void setIncidentQueueState(final IncidentQueueState queueState) {
+    setLastIncidentUpdatePosition(queueState.fromPosition());
   }
 
   @JsonIgnore

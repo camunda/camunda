@@ -97,8 +97,9 @@ public final class ElasticsearchIncidentUpdateRepository extends ElasticsearchRe
   }
 
   @Override
-  public CompletionStage<Integer> getCountOfPendingIncidentUpdates(final long fromPosition) {
-    final var query = createPendingIncidentsBatchQuery(fromPosition);
+  public CompletionStage<Integer> getCountOfPendingIncidentUpdates(
+      final IncidentQueueState queueState) {
+    final var query = createPendingIncidentsBatchQuery(queueState);
 
     final CountRequest countRequest =
         new CountRequest.Builder()
@@ -113,8 +114,8 @@ public final class ElasticsearchIncidentUpdateRepository extends ElasticsearchRe
 
   @Override
   public CompletionStage<PendingIncidentUpdateBatch> getPendingIncidentsBatch(
-      final long fromPosition, final int size) {
-    final var query = createPendingIncidentsBatchQuery(fromPosition);
+      final IncidentQueueState queueState, final int size) {
+    final var query = createPendingIncidentsBatchQuery(queueState);
     final var request = createPendingIncidentsBatchRequest(size, query);
 
     // Force a refresh of the post-importer-queue write index before reading the batch so that all
@@ -423,14 +424,14 @@ public final class ElasticsearchIncidentUpdateRepository extends ElasticsearchRe
         .build();
   }
 
-  private Query createPendingIncidentsBatchQuery(final long fromPosition) {
+  private Query createPendingIncidentsBatchQuery(final IncidentQueueState queueState) {
     final var positionQ =
         QueryBuilders.range(
             r ->
                 r.longNumber(
                     n ->
                         n.field(PostImporterQueueTemplate.POSITION)
-                            .gt(fromPosition)
+                            .gt(queueState.fromPosition())
                             .lte(exportedPosition.getAsLong())));
     final var typeQ =
         QueryBuilders.term(

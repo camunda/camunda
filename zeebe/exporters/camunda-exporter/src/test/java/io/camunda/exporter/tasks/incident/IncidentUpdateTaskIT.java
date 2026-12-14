@@ -72,7 +72,7 @@ class IncidentUpdateTaskIT extends BackgroundTaskIT<IncidentUpdateTask> {
       final ExporterConfiguration config, final SearchClientAdapter ignored) throws Exception {
     super.shouldExecuteWithoutErrorsWhenNothingToDo(config, ignored);
 
-    assertThat(exporterMetadata.getLastIncidentUpdatePosition()).isEqualTo(-1L);
+    assertThat(exporterMetadata.getIncidentQueueState()).isEqualTo(IncidentQueueState.none());
     verify(incidentNotifier).close();
     verifyNoMoreInteractions(incidentNotifier);
   }
@@ -122,7 +122,7 @@ class IncidentUpdateTaskIT extends BackgroundTaskIT<IncidentUpdateTask> {
                   "Failed to fetch incidents associated with post-export updates")
               .withMessageContaining("Missing incident IDs: [[9999]]");
 
-          assertThat(exporterMetadata.getLastIncidentUpdatePosition()).isEqualTo(-1L);
+          assertThat(exporterMetadata.getIncidentQueueState()).isEqualTo(IncidentQueueState.none());
           verifyNoInteractions(incidentNotifier);
         });
   }
@@ -159,7 +159,7 @@ class IncidentUpdateTaskIT extends BackgroundTaskIT<IncidentUpdateTask> {
           // then
           assertThat(updated).succeedsWithin(EXECUTE_TIMEOUT).isEqualTo(1);
 
-          assertThat(exporterMetadata.getLastIncidentUpdatePosition()).isEqualTo(-1L);
+          assertThat(exporterMetadata.getIncidentQueueState()).isEqualTo(IncidentQueueState.none());
           verifyNoInteractions(incidentNotifier);
         });
   }
@@ -211,7 +211,7 @@ class IncidentUpdateTaskIT extends BackgroundTaskIT<IncidentUpdateTask> {
                   "cannot be updated because there is no document for it in the list view index yet")
               .withMessageContaining(" this will be retried later");
 
-          assertThat(exporterMetadata.getLastIncidentUpdatePosition()).isEqualTo(-1L);
+          assertThat(exporterMetadata.getIncidentQueueState()).isEqualTo(IncidentQueueState.none());
           verifyNoInteractions(incidentNotifier);
         });
   }
@@ -298,7 +298,7 @@ class IncidentUpdateTaskIT extends BackgroundTaskIT<IncidentUpdateTask> {
                       "%s/FNI_%d", processInstance.getTreePath(), flowNodeInstance.getKey()));
           assertThat(updatedIncident.getState()).isEqualTo(IncidentState.ACTIVE);
 
-          assertThat(exporterMetadata.getLastIncidentUpdatePosition()).isEqualTo(1L);
+          assertThat(exporterMetadata.getIncidentQueueState()).isEqualTo(IncidentQueueState.of(1L));
           verifyIncidentNotificationsSent(incidentEntity);
 
           verify(exporterMetrics).recordIncidentUpdatesProcessed(1);
@@ -386,7 +386,7 @@ class IncidentUpdateTaskIT extends BackgroundTaskIT<IncidentUpdateTask> {
           assertThat(updatedIncident.getTreePath()).isEqualTo(sparseTreePath);
           assertThat(updatedIncident.getState()).isEqualTo(IncidentState.ACTIVE);
 
-          assertThat(exporterMetadata.getLastIncidentUpdatePosition()).isEqualTo(1L);
+          assertThat(exporterMetadata.getIncidentQueueState()).isEqualTo(IncidentQueueState.of(1L));
           verifyIncidentNotificationsSent(incidentEntity);
 
           verify(exporterMetrics).recordIncidentUpdatesProcessed(1);
@@ -450,7 +450,7 @@ class IncidentUpdateTaskIT extends BackgroundTaskIT<IncidentUpdateTask> {
                   String.format(
                       "%s/FNI_%d", processInstance.getTreePath(), processInstance.getKey()));
 
-          assertThat(exporterMetadata.getLastIncidentUpdatePosition()).isEqualTo(1L);
+          assertThat(exporterMetadata.getIncidentQueueState()).isEqualTo(IncidentQueueState.of(1L));
           verifyIncidentNotificationsSent(updatedIncident);
 
           verify(exporterMetrics).recordIncidentUpdatesProcessed(1);
@@ -496,7 +496,7 @@ class IncidentUpdateTaskIT extends BackgroundTaskIT<IncidentUpdateTask> {
 
           // then
           assertThat(updatedBeforeExport).succeedsWithin(EXECUTE_TIMEOUT).isEqualTo(0);
-          assertThat(exporterMetadata.getLastIncidentUpdatePosition()).isEqualTo(-1L);
+          assertThat(exporterMetadata.getIncidentQueueState()).isEqualTo(IncidentQueueState.none());
           client.refresh(testPrefix);
           assertThat(getFromIndex(incidentTemplate, client, incidentEntity).getState())
               .isEqualTo(IncidentState.PENDING);
@@ -507,7 +507,7 @@ class IncidentUpdateTaskIT extends BackgroundTaskIT<IncidentUpdateTask> {
 
           // then
           assertThat(updatedAfterExport).succeedsWithin(EXECUTE_TIMEOUT).isEqualTo(2);
-          assertThat(exporterMetadata.getLastIncidentUpdatePosition()).isEqualTo(5L);
+          assertThat(exporterMetadata.getIncidentQueueState()).isEqualTo(IncidentQueueState.of(5L));
           client.refresh(testPrefix);
           assertThat(getFromIndex(incidentTemplate, client, incidentEntity).getState())
               .isEqualTo(IncidentState.ACTIVE);
@@ -600,7 +600,7 @@ class IncidentUpdateTaskIT extends BackgroundTaskIT<IncidentUpdateTask> {
           final var updatedIncident = getFromIndex(incidentTemplate, client, incidentEntity);
           assertThat(updatedIncident.getState()).isEqualTo(IncidentState.RESOLVED);
 
-          assertThat(exporterMetadata.getLastIncidentUpdatePosition()).isEqualTo(1L);
+          assertThat(exporterMetadata.getIncidentQueueState()).isEqualTo(IncidentQueueState.of(1L));
           verifyNoInteractions(incidentNotifier);
 
           verify(exporterMetrics).recordIncidentUpdatesProcessed(1);
@@ -715,7 +715,7 @@ class IncidentUpdateTaskIT extends BackgroundTaskIT<IncidentUpdateTask> {
           assertThat(updatedActiveIncident.getState()).isEqualTo(IncidentState.ACTIVE);
           assertThat(updatedActiveIncident.getTreePath()).isNotNull();
 
-          assertThat(exporterMetadata.getLastIncidentUpdatePosition()).isEqualTo(1L);
+          assertThat(exporterMetadata.getIncidentQueueState()).isEqualTo(IncidentQueueState.of(1L));
           verifyNoInteractions(incidentNotifier);
 
           verify(exporterMetrics).recordIncidentUpdatesProcessed(1);
@@ -779,7 +779,7 @@ class IncidentUpdateTaskIT extends BackgroundTaskIT<IncidentUpdateTask> {
               .isEqualTo(
                   processInstance.getTreePath()); // tree path is not changed by RESOLVED update
 
-          assertThat(exporterMetadata.getLastIncidentUpdatePosition()).isEqualTo(1L);
+          assertThat(exporterMetadata.getIncidentQueueState()).isEqualTo(IncidentQueueState.of(1L));
           verify(exporterMetrics).recordIncidentUpdatesProcessed(1);
           verify(exporterMetrics).recordIncidentUpdatesDocumentsUpdated(1);
           verify(exporterMetrics, never()).recordIncidentUpdatesDuplicateIncidents(anyInt());
@@ -842,7 +842,7 @@ class IncidentUpdateTaskIT extends BackgroundTaskIT<IncidentUpdateTask> {
 
           // then - the task advances the position unconditionally past the whole batch
           assertThat(updated).succeedsWithin(EXECUTE_TIMEOUT);
-          assertThat(exporterMetadata.getLastIncidentUpdatePosition()).isEqualTo(2L);
+          assertThat(exporterMetadata.getIncidentQueueState()).isEqualTo(IncidentQueueState.of(2L));
 
           client.refresh(testPrefix);
 
@@ -995,7 +995,7 @@ class IncidentUpdateTaskIT extends BackgroundTaskIT<IncidentUpdateTask> {
                   String.format(
                       "%s/FNI_%d", processInstance.getTreePath(), flowNodeInstance.getKey()));
 
-          assertThat(exporterMetadata.getLastIncidentUpdatePosition()).isEqualTo(3L);
+          assertThat(exporterMetadata.getIncidentQueueState()).isEqualTo(IncidentQueueState.of(3L));
 
           // despite duplicates we should only send one notification per incident key
           verifyIncidentNotificationsSent(updatedIncident1, updatedIncident2, updatedIncident3);
@@ -1105,7 +1105,7 @@ class IncidentUpdateTaskIT extends BackgroundTaskIT<IncidentUpdateTask> {
                   String.format(
                       "%s/FNI_%d", processInstance.getTreePath(), flowNodeInstance.getKey()));
 
-          assertThat(exporterMetadata.getLastIncidentUpdatePosition()).isEqualTo(1L);
+          assertThat(exporterMetadata.getIncidentQueueState()).isEqualTo(IncidentQueueState.of(1L));
           verifyIncidentNotificationsSent(incidentEntity);
 
           verify(exporterMetrics).recordIncidentUpdatesProcessed(1);
@@ -1236,7 +1236,7 @@ class IncidentUpdateTaskIT extends BackgroundTaskIT<IncidentUpdateTask> {
                       "%s/FNI_%d", processInstance.getTreePath(), flowNodeInstance.getKey()));
           assertThat(updatedIncident.getState()).isEqualTo(IncidentState.ACTIVE);
 
-          assertThat(exporterMetadata.getLastIncidentUpdatePosition()).isEqualTo(1L);
+          assertThat(exporterMetadata.getIncidentQueueState()).isEqualTo(IncidentQueueState.of(1L));
           verifyIncidentNotificationsSent(incidentEntity);
         });
   }

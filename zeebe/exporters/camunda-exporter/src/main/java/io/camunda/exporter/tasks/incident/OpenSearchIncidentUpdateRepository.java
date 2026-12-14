@@ -99,8 +99,9 @@ public final class OpenSearchIncidentUpdateRepository extends OpensearchReposito
   }
 
   @Override
-  public CompletionStage<Integer> getCountOfPendingIncidentUpdates(final long fromPosition) {
-    final var query = createPendingIncidentsBatchQuery(fromPosition);
+  public CompletionStage<Integer> getCountOfPendingIncidentUpdates(
+      final IncidentQueueState queueState) {
+    final var query = createPendingIncidentsBatchQuery(queueState);
 
     final CountRequest request =
         new CountRequest.Builder()
@@ -119,7 +120,7 @@ public final class OpenSearchIncidentUpdateRepository extends OpensearchReposito
 
   @Override
   public CompletionStage<PendingIncidentUpdateBatch> getPendingIncidentsBatch(
-      final long fromPosition, final int size) {
+      final IncidentQueueState queueState, final int size) {
     // Force a refresh of the post-importer-queue write index before reading the batch so that all
     // of its shards expose their acknowledged writes. New entries are written with routing by
     // partition id, so a single partition's entries co-locate on one shard and cannot exhibit
@@ -133,7 +134,7 @@ public final class OpenSearchIncidentUpdateRepository extends OpensearchReposito
     // revisit it. See https://github.com/camunda/camunda/issues/56117. Expected to become removable
     // once routed writes are the norm.
     return refreshPostImporterQueueIndex()
-        .thenComposeAsync(ignored -> searchPendingIncidents(fromPosition, size), executor)
+        .thenComposeAsync(ignored -> searchPendingIncidents(queueState, size), executor)
         .thenApplyAsync(this::createPendingIncidentBatch, executor);
   }
 
@@ -351,8 +352,8 @@ public final class OpenSearchIncidentUpdateRepository extends OpensearchReposito
   }
 
   private CompletableFuture<SearchResponse<PendingIncidentUpdate>> searchPendingIncidents(
-      final long fromPosition, final int size) {
-    final var query = createPendingIncidentsBatchQuery(fromPosition);
+      final IncidentQueueState queueState, final int size) {
+    final var query = createPendingIncidentsBatchQuery(queueState);
     final var request = createPendingIncidentsBatchRequest(size, query);
     try {
       return client.search(request, PendingIncidentUpdate.class);
@@ -474,11 +475,11 @@ public final class OpenSearchIncidentUpdateRepository extends OpensearchReposito
         .build();
   }
 
-  private Query createPendingIncidentsBatchQuery(final long fromPosition) {
+  private Query createPendingIncidentsBatchQuery(final IncidentQueueState queueState) {
     final var positionQ =
         QueryBuilders.range()
             .field(PostImporterQueueTemplate.POSITION)
-            .gt(JsonData.of(fromPosition))
+            .gt(JsonData.of(queueState.fromPosition()))
             .lte(JsonData.of(exportedPosition.getAsLong()))
             .build()
             .toQuery();

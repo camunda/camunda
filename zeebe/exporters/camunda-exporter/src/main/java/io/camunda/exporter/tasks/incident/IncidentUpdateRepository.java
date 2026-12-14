@@ -25,18 +25,18 @@ import java.util.stream.Stream;
  */
 public interface IncidentUpdateRepository extends AutoCloseable {
 
-  CompletionStage<Integer> getCountOfPendingIncidentUpdates(final long fromPosition);
+  CompletionStage<Integer> getCountOfPendingIncidentUpdates(final IncidentQueueState queueState);
 
   /**
    * Returns the next batch of sorted pending incident updates.
    *
-   * @param fromPosition the position of the update to start from; any updates with a lower position
+   * @param queueState the position of the update to start from; any updates with a lower position
    *     will be ignored
    * @param size the maximum number of pending updates to return in the batch
    * @return a collection of pending updates, sorted by position ascending
    */
   CompletionStage<PendingIncidentUpdateBatch> getPendingIncidentsBatch(
-      final long fromPosition, final int size);
+      final IncidentQueueState queueState, final int size);
 
   /**
    * Returns a map of {@link IncidentDocument} indexed by their IDs. It will only return documents
@@ -196,13 +196,14 @@ public interface IncidentUpdateRepository extends AutoCloseable {
   class NoopIncidentUpdateRepository implements IncidentUpdateRepository {
 
     @Override
-    public CompletionStage<Integer> getCountOfPendingIncidentUpdates(final long fromPosition) {
+    public CompletionStage<Integer> getCountOfPendingIncidentUpdates(
+        final IncidentQueueState queueState) {
       return CompletableFuture.completedFuture(0);
     }
 
     @Override
     public CompletionStage<PendingIncidentUpdateBatch> getPendingIncidentsBatch(
-        final long fromPosition, final int size) {
+        final IncidentQueueState queueState, final int size) {
       return CompletableFuture.completedFuture(
           new PendingIncidentUpdateBatch(-1, Collections.emptyMap()));
     }
