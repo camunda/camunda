@@ -13,6 +13,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import io.camunda.db.rdbms.write.service.BatchOperationWriter;
@@ -21,6 +22,7 @@ import io.camunda.search.entities.BatchOperationEntity.BatchOperationState;
 import io.camunda.search.entities.BatchOperationType;
 import io.camunda.zeebe.exporter.common.cache.ExporterEntityCache;
 import io.camunda.zeebe.exporter.common.cache.batchoperation.CachedBatchOperationEntity;
+import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.BatchOperationIntent;
@@ -31,6 +33,7 @@ import io.camunda.zeebe.protocol.record.value.scaling.ImmutableBatchOperationErr
 import io.camunda.zeebe.test.broker.protocol.ProtocolFactory;
 import java.util.List;
 import java.util.Optional;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
@@ -81,12 +84,61 @@ class BatchOperationLifecycleManagementExportHandlerTest {
             eq(batchOperationKey), eq(BatchOperationType.CANCEL_PROCESS_INSTANCE), any());
   }
 
+  @Test
+  void shouldScheduleHistoryCleanupWhenCanceledOnDeploymentPartition() {
+    // given
+    final var record = createCanceledRecord(Protocol.DEPLOYMENT_PARTITION);
+    final var batchOperationKey = String.valueOf(record.getValue().getBatchOperationKey());
+    when(batchOperationCache.get(batchOperationKey))
+        .thenReturn(
+            Optional.of(
+                new CachedBatchOperationEntity(
+                    batchOperationKey, BatchOperationType.CANCEL_PROCESS_INSTANCE)));
+
+    // when
+    handler.export(record);
+
+    // then
+    verify(historyCleanupService, times(1))
+        .scheduleBatchOperationForHistoryCleanup(
+            eq(batchOperationKey), eq(BatchOperationType.CANCEL_PROCESS_INSTANCE), any());
+  }
+
+  @Test
+  void shouldNotScheduleHistoryCleanupWhenCanceledOnOtherPartition() {
+    // given
+    // Partition 2 exports the same cancel as partition 1, and both would update the same audit log
+    // entries. Only partition 1 may do that, or the two flushes deadlock on AUDIT_LOG (#72027).
+    final var record = createCanceledRecord(2);
+    final var batchOperationKey = String.valueOf(record.getValue().getBatchOperationKey());
+    when(batchOperationCache.get(batchOperationKey))
+        .thenReturn(
+            Optional.of(
+                new CachedBatchOperationEntity(
+                    batchOperationKey, BatchOperationType.CANCEL_PROCESS_INSTANCE)));
+
+    // when
+    handler.export(record);
+
+    // then
+    verify(batchOperationWriter, times(1)).cancel(eq(batchOperationKey), any());
+    verifyNoInteractions(historyCleanupService);
+  }
+
+  private Record<BatchOperationLifecycleManagementRecordValue> createCanceledRecord(
+      final int partitionId) {
+    return factory.generateRecord(
+        ValueType.BATCH_OPERATION_LIFECYCLE_MANAGEMENT,
+        b -> b.withIntent(BatchOperationIntent.CANCELED).withPartitionId(partitionId));
+  }
+
   private Record<BatchOperationLifecycleManagementRecordValue> createRecordWithError(
       final BatchOperationIntent intent) {
     return factory.generateRecord(
         ValueType.BATCH_OPERATION_LIFECYCLE_MANAGEMENT,
         b ->
             b.withIntent(intent)
+                .withPartitionId(Protocol.DEPLOYMENT_PARTITION)
                 .withValue(
                     ImmutableBatchOperationLifecycleManagementRecordValue.builder()
                         .from(

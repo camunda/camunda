@@ -17,6 +17,7 @@ import io.camunda.exporter.rdbms.RdbmsExportHandler;
 import io.camunda.search.entities.BatchOperationEntity.BatchOperationState;
 import io.camunda.zeebe.exporter.common.cache.ExporterEntityCache;
 import io.camunda.zeebe.exporter.common.cache.batchoperation.CachedBatchOperationEntity;
+import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.Intent;
@@ -67,7 +68,8 @@ public class BatchOperationLifecycleManagementExportHandler
       case CANCELED -> {
         final var cachedEntity = batchOperationCache.get(batchOperationKey);
         batchOperationWriter.cancel(batchOperationKey, endDate);
-        scheduleBatchOperationForHistoryCleanup(cachedEntity, batchOperationKey, endDate);
+        scheduleBatchOperationForHistoryCleanup(
+            record.getPartitionId(), cachedEntity, batchOperationKey, endDate);
       }
       case SUSPENDED -> batchOperationWriter.suspend(batchOperationKey);
       case RESUMED -> batchOperationWriter.resume(batchOperationKey);
@@ -82,7 +84,8 @@ public class BatchOperationLifecycleManagementExportHandler
               mapErrors(batchOperationKey, value.getErrors()),
               BatchOperationState.PARTIALLY_COMPLETED);
         }
-        scheduleBatchOperationForHistoryCleanup(cachedEntity, batchOperationKey, endDate);
+        scheduleBatchOperationForHistoryCleanup(
+            record.getPartitionId(), cachedEntity, batchOperationKey, endDate);
       }
       case FAILED -> {
         final var cachedEntity = batchOperationCache.get(batchOperationKey);
@@ -92,7 +95,8 @@ public class BatchOperationLifecycleManagementExportHandler
             mapErrors(batchOperationKey, value.getErrors()),
             BatchOperationState.FAILED);
 
-        scheduleBatchOperationForHistoryCleanup(cachedEntity, batchOperationKey, endDate);
+        scheduleBatchOperationForHistoryCleanup(
+            record.getPartitionId(), cachedEntity, batchOperationKey, endDate);
       }
       default -> // should never happen
           LOGGER.warn(
@@ -106,11 +110,20 @@ public class BatchOperationLifecycleManagementExportHandler
    * and fail. Callers look it up before queueing any write: the exporter retries a failed record,
    * so writes queued before the failure would be queued twice, and batch operation errors have no
    * unique key that would reject the duplicates.
+   *
+   * <p>Only the deployment partition schedules the cleanup. Every partition exports the lifecycle
+   * records of a batch operation, but only partition 1 writes its audit log entries. If each
+   * partition updated them, two partitions exporting the same cancels in opposite order would lock
+   * the entries in opposite order and deadlock (see #72027).
    */
   private void scheduleBatchOperationForHistoryCleanup(
+      final int partitionId,
       final Optional<CachedBatchOperationEntity> cachedEntity,
       final String batchOperationKey,
       final OffsetDateTime endDate) {
+    if (partitionId != Protocol.DEPLOYMENT_PARTITION) {
+      return;
+    }
     cachedEntity.ifPresent(
         entity ->
             historyCleanupService.scheduleBatchOperationForHistoryCleanup(
