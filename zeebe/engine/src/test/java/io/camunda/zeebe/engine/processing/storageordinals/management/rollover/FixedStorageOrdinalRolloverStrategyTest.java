@@ -11,7 +11,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.List;
@@ -19,6 +18,9 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 
 final class FixedStorageOrdinalRolloverStrategyTest {
+
+  private static final long ROLLOVER_DELAY =
+      FixedStorageOrdinalRolloverStrategy.DEFAULT_ROLLOVER_DELAY.toMillis();
 
   private final AtomicLong now = new AtomicLong();
   private final InstantSource clock = () -> Instant.ofEpochMilli(now.get());
@@ -98,48 +100,48 @@ final class FixedStorageOrdinalRolloverStrategyTest {
   }
 
   @Test
-  void shouldReturnRemainingRolloverDelay() {
-    // given
-    now.set(4000L);
-
+  void shouldBeDueAFixedTimeAfterCreation() {
     // when
-    final var delay = strategy.getNextRolloverDelay(record(11, 1000L, "fixed", "global"));
+    final var due = strategy.getNextRolloverDue(record(11, 1000L, "fixed", "global"));
 
     // then
-    assertThat(delay).isEqualTo(Duration.ofSeconds(7));
+    assertThat(due).isEqualTo(1000L + ROLLOVER_DELAY);
   }
 
   @Test
-  void shouldReturnZeroRolloverDelayWhenOrdinalIsDue() {
+  void shouldNotRollOverBeforeDueTime() {
     // given
-    now.set(100_000L);
+    final var ordinal = record(11, 1000L, "fixed", "global");
+    now.set(1000L + ROLLOVER_DELAY - 1);
 
     // when
-    final var delay = strategy.getNextRolloverDelay(record(11, 1000L, "fixed", "global"));
-
-    // then
-    assertThat(delay).isEqualTo(Duration.ZERO);
-  }
-
-  @Test
-  void shouldNotRollOverBeforeDelayPassed() {
-    // given
-    now.set(FixedStorageOrdinalRolloverStrategy.DEFAULT_ROLLOVER_DELAY.toMillis() - 1);
-
-    // when
-    final var shouldRollover = strategy.shouldRollover(record(11, 0L, "fixed", "global"));
+    final var shouldRollover = strategy.shouldRollover(ordinal);
 
     // then
     assertThat(shouldRollover).isFalse();
   }
 
   @Test
-  void shouldRollOverWhenDelayPassed() {
+  void shouldRollOverAtDueTime() {
     // given
-    now.set(FixedStorageOrdinalRolloverStrategy.DEFAULT_ROLLOVER_DELAY.toMillis());
+    final var ordinal = record(11, 1000L, "fixed", "global");
+    now.set(1000L + ROLLOVER_DELAY);
 
     // when
-    final var shouldRollover = strategy.shouldRollover(record(11, 0L, "fixed", "global"));
+    final var shouldRollover = strategy.shouldRollover(ordinal);
+
+    // then
+    assertThat(shouldRollover).isTrue();
+  }
+
+  @Test
+  void shouldRollOverAfterDueTime() {
+    // given
+    final var ordinal = record(11, 1000L, "fixed", "global");
+    now.set(1000L + ROLLOVER_DELAY + 1);
+
+    // when
+    final var shouldRollover = strategy.shouldRollover(ordinal);
 
     // then
     assertThat(shouldRollover).isTrue();

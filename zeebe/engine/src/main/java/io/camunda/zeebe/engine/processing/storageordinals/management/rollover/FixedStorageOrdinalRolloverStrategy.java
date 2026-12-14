@@ -77,7 +77,7 @@ public final class FixedStorageOrdinalRolloverStrategy implements StorageOrdinal
 
   @Override
   public boolean shouldRollover(final StorageOrdinalRecord ordinal) {
-    return getNextRolloverDelay(ordinal).toMillis() <= 0;
+    return getNextRolloverDue(ordinal) <= clock.millis();
   }
 
   @Override
@@ -91,10 +91,7 @@ public final class FixedStorageOrdinalRolloverStrategy implements StorageOrdinal
   }
 
   @Override
-  public Duration getNextRolloverDelay(final StorageOrdinalRecord ordinal) {
-    final long createdAt = ordinal.getCreatedAt();
-    final long now = clock.millis();
-    final long nextRollover = createdAt + rolloverDelay.toMillis();
-    return Duration.ofMillis(Math.max(0L, nextRollover - now));
+  public long getNextRolloverDue(final StorageOrdinalRecord ordinal) {
+    return ordinal.getCreatedAt() + rolloverDelay.toMillis();
   }
 }
