@@ -75,7 +75,7 @@ public class TenantRepositoryOS implements TenantRepository {
   @Override
   public void upsert(final TenantDto tenant) {
     if (get(tenant.tenantId()).isEmpty()) {
-      osClient.deleteByQuery(membersOf(tenant.tenantId()), true, TENANT_INDEX_NAME);
+      osClient.deleteByQuery(membersOf(tenant.tenantId()), true, true, TENANT_INDEX_NAME);
     }
     index(tenant, OpType.Index);
   }
@@ -85,7 +85,7 @@ public class TenantRepositoryOS implements TenantRepository {
     if (get(tenant.tenantId()).isPresent()) {
       return false;
     }
-    osClient.deleteByQuery(membersOf(tenant.tenantId()), true, TENANT_INDEX_NAME);
+    osClient.deleteByQuery(membersOf(tenant.tenantId()), true, true, TENANT_INDEX_NAME);
     try {
       index(tenant, OpType.Create);
       return true;
@@ -109,7 +109,7 @@ public class TenantRepositoryOS implements TenantRepository {
 
   @Override
   public void delete(final String tenantId) {
-    osClient.deleteByQuery(membersOf(tenantId), true, TENANT_INDEX_NAME);
+    osClient.deleteByQuery(membersOf(tenantId), true, true, TENANT_INDEX_NAME);
     osClient.delete(
         new DeleteRequest.Builder()
             .index(TENANT_INDEX_NAME)
