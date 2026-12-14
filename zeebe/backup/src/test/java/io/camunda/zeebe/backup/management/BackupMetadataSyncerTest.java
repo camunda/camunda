@@ -9,6 +9,7 @@ package io.camunda.zeebe.backup.management;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
@@ -43,6 +44,7 @@ import io.camunda.zeebe.scheduler.ConcurrencyControl;
 import io.camunda.zeebe.scheduler.ScheduledTimer;
 import io.camunda.zeebe.scheduler.testing.ControlledActorSchedulerExtension;
 import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
+import io.camunda.zeebe.test.util.logging.LogCapturer;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
@@ -59,6 +61,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.LongStream;
+import org.apache.logging.log4j.Level;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -561,13 +564,22 @@ final class BackupMetadataSyncerTest {
   @Nested
   final class DurabilityTest {
 
+    private static final int WARNED_PARTITION = 4711;
+
     private final List<Write> writes = new ArrayList<>();
     private final List<Long> retryDelays = new ArrayList<>();
     private final List<Runnable> retryCallbacks = new ArrayList<>();
+    private final List<Runnable> stallChecks = new ArrayList<>();
+    private final AtomicReference<Instant> now = new AtomicReference<>(Instant.EPOCH);
     private final TestConcurrencyControl concurrencyControl =
         new TestConcurrencyControl(true) {
           @Override
           public ScheduledTimer schedule(final long delayMs, final Runnable runnable) {
+            if (delayMs == BackupMetadataSyncer.STALLED_WRITE_THRESHOLD.toMillis()) {
+              // stall checks only fire when a test fires them, not on runAll()
+              stallChecks.add(runnable);
+              return () -> stallChecks.remove(runnable);
+            }
             retryDelays.add(delayMs);
             retryCallbacks.add(runnable);
             return super.schedule(delayMs, runnable);
@@ -576,12 +588,13 @@ final class BackupMetadataSyncerTest {
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private final BackupStore store = mock(BackupStore.class);
     private BackupMetadataSyncer syncer;
+    private BackupMetadataSyncer warnedSyncer;
     private byte @Nullable [] storedContent;
 
     @BeforeEach
     void setUp() {
       lenient()
-          .when(store.storeBackupMetadata(eq(1), any()))
+          .when(store.storeBackupMetadata(anyInt(), any()))
           .thenAnswer(
               invocation -> {
                 final var write = new Write(invocation.getArgument(1), new CompletableFuture<>());
@@ -589,6 +602,101 @@ final class BackupMetadataSyncerTest {
                 return write.result();
               });
       syncer = newSyncer(store, registry, concurrencyControl);
+      // its own partition, so warnings of syncers in tests running concurrently are told apart
+      warnedSyncer =
+          new BackupMetadataSyncer(
+              WARNED_PARTITION,
+              store,
+              registry,
+              Optional::empty,
+              concurrencyControl,
+              now::get,
+              BackupMetadataSyncer.STALLED_WRITE_THRESHOLD,
+              BackupMetadataSyncer.OUTAGE_WARN_INTERVAL);
+    }
+
+    @Test
+    void shouldReportAStalledWriteAsBehindAndWarnOnceUntilItCompletes() throws IOException {
+      try (final var logs = LogCapturer.capturing(BackupMetadataSyncer.class, Level.WARN)) {
+        // given - a write the store neither completes nor fails
+        store(warnedSyncer, state(1), List.of());
+        now.set(Instant.EPOCH.plus(BackupMetadataSyncer.STALLED_WRITE_THRESHOLD));
+
+        // when - its stall check fires
+        stallChecks.removeFirst().run();
+
+        // then - nothing failed, but the stored metadata is behind
+        assertThat(behind(WARNED_PARTITION)).isOne();
+        assertThat(warnings(logs)).singleElement(STRING).contains("has not completed after PT1M");
+
+        // when - the write finally completes
+        succeed(writes.getFirst());
+
+        // then
+        assertThat(behind(WARNED_PARTITION)).isZero();
+        assertThat(warnings(logs)).hasSize(1);
+        assertThat(checkpointIds(storedContent)).containsExactly(1L);
+      }
+    }
+
+    @Test
+    void shouldIgnoreTheStallCheckOfAWriteThatCompleted() {
+      try (final var logs = LogCapturer.capturing(BackupMetadataSyncer.class, Level.WARN)) {
+        // given - a write completes right when its stall check fires
+        store(warnedSyncer, state(1), List.of());
+        final var firedCheck = stallChecks.getFirst();
+        succeed(writes.getFirst());
+
+        // when
+        firedCheck.run();
+
+        // then - the completed write cancelled its check, and the fired one does nothing
+        assertThat(stallChecks).isEmpty();
+        assertThat(behind(WARNED_PARTITION)).isZero();
+        assertThat(warnings(logs)).isEmpty();
+      }
+    }
+
+    @Test
+    void shouldWarnAgainWhileAnOutageLastsAndStartOverAfterRecovering() {
+      try (final var logs = LogCapturer.capturing(BackupMetadataSyncer.class, Level.WARN)) {
+        // given - an outage starts
+        store(warnedSyncer, state(1), List.of());
+        fail(writes.getFirst());
+
+        // when - retries keep failing within the warning interval
+        now.set(Instant.EPOCH.plus(BackupMetadataSyncer.OUTAGE_WARN_INTERVAL.minusMillis(1)));
+        concurrencyControl.runAll();
+        fail(writes.get(1));
+
+        // then - only the start of the outage was logged as a warning
+        assertThat(warnings(logs)).hasSize(1);
+
+        // when - a retry fails once the interval elapsed
+        now.set(Instant.EPOCH.plus(BackupMetadataSyncer.OUTAGE_WARN_INTERVAL));
+        concurrencyControl.runAll();
+        fail(writes.get(2));
+
+        // then
+        assertThat(warnings(logs))
+            .hasSize(2)
+            .last(STRING)
+            .contains("Still failing", "after PT10M (3 consecutive failures)");
+
+        // when - the store recovers, and a later outage lasts shorter than the interval
+        concurrencyControl.runAll();
+        succeed(writes.get(3));
+        final var laterOutage = Instant.EPOCH.plus(Duration.ofHours(1));
+        now.set(laterOutage);
+        store(warnedSyncer, state(1, 2), List.of());
+        fail(writes.get(4));
+        now.set(laterOutage.plus(BackupMetadataSyncer.OUTAGE_WARN_INTERVAL.minusMillis(1)));
+        concurrencyControl.runAll();
+        fail(writes.get(5));
+
+        // then - the later outage warns on its start, timed from it rather than the first outage
+        assertThat(warnings(logs)).hasSize(3).last(STRING).startsWith("Failed to write");
+      }
     }
 
     @Test
@@ -1124,11 +1232,22 @@ final class BackupMetadataSyncerTest {
     }
 
     private double behind() {
+      return behind(1);
+    }
+
+    private double behind(final int partitionId) {
       return registry
           .get(BackupMetadataSyncerMetricsDoc.METADATA_SYNC_BEHIND.getName())
-          .tag("partition", "1")
+          .tag("partition", String.valueOf(partitionId))
           .gauge()
           .value();
+    }
+
+    /** The warnings logged for {@link #WARNED_PARTITION}, in order. */
+    private static List<String> warnings(final LogCapturer logs) {
+      return logs.messagesAt(Level.WARN).stream()
+          .filter(message -> message.contains("partition " + WARNED_PARTITION))
+          .toList();
     }
 
     private static List<Checkpoint> state(final long... checkpointIds) {

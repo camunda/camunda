@@ -44,6 +44,8 @@ dependencies {
   testImplementation(libs.net.jqwik.jqwik)
   testImplementation(libs.io.opentelemetry.opentelemetry.sdk.testing)
   testImplementation("io.opentelemetry:opentelemetry-sdk-trace")
+  testImplementation(project(":zeebe-test-util"))
+  testImplementation(libs.org.apache.logging.log4j.log4j.api)
 }
 
 description = "Zeebe Backup"

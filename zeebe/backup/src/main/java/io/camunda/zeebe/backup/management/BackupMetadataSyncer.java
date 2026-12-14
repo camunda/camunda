@@ -30,6 +30,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -89,6 +90,14 @@ import org.slf4j.LoggerFactory;
  * such as on a client-side timeout, while it still applies it later can land after the retry that
  * replaced it; the file then shows the older state until the next write, the same window as after a
  * leader change.
+ *
+ * <p>A write the store neither completes nor fails, such as on a hung NFS mount, holds back every
+ * later one. Once it has been in flight for {@link #STALLED_WRITE_THRESHOLD}, the syncer reports
+ * the metadata as behind and logs a warning, until the write completes. While writes keep failing,
+ * it logs a warning when the outage starts and again every {@link #OUTAGE_WARN_INTERVAL}.
+ *
+ * <p>Fencing a previous leader's write that lands after this term's, with conditional writes on the
+ * store, is tracked in #73305.
  */
 public final class BackupMetadataSyncer implements AutoCloseable {
 
@@ -100,6 +109,8 @@ public final class BackupMetadataSyncer implements AutoCloseable {
 
   static final Duration INITIAL_RETRY_DELAY = Duration.ofMillis(500);
   static final Duration MAX_RETRY_DELAY = Duration.ofSeconds(30);
+  static final Duration STALLED_WRITE_THRESHOLD = Duration.ofMinutes(1);
+  static final Duration OUTAGE_WARN_INTERVAL = Duration.ofMinutes(10);
 
   private static final Logger LOG = LoggerFactory.getLogger(BackupMetadataSyncer.class);
 
@@ -108,6 +119,9 @@ public final class BackupMetadataSyncer implements AutoCloseable {
   private final BackupMetadataSyncerMetrics metrics;
   private final HistorySupplier historySupplier;
   private final ConcurrencyControl concurrencyControl;
+  private final InstantSource clock;
+  private final Duration stalledWriteThreshold;
+  private final Duration outageWarnInterval;
   private final OutageBackoff backoff = new OutageBackoff(INITIAL_RETRY_DELAY, MAX_RETRY_DELAY);
   private final Object submissionLock = new Object();
 
@@ -123,6 +137,10 @@ public final class BackupMetadataSyncer implements AutoCloseable {
   private @Nullable Payload pending;
   private @Nullable Payload writing;
   private @Nullable ScheduledTimer retryTimer;
+  private @Nullable ScheduledTimer stallTimer;
+  private Instant writeStartedAt = Instant.EPOCH;
+  private Instant outageStartedAt = Instant.EPOCH;
+  private Instant outageWarnedAt = Instant.EPOCH;
 
   /**
    * Identifies the current {@link #retryTimer}: cancelling a timer that already fired does not drop
@@ -131,6 +149,9 @@ public final class BackupMetadataSyncer implements AutoCloseable {
   private long retryTimerGeneration;
 
   private boolean behind;
+
+  /** Whether the write in flight has not completed within {@link #stalledWriteThreshold}. */
+  private boolean stalled;
 
   /**
    * Set on the actor by {@link #close()}, and guarded by {@link #submissionLock} with {@link
@@ -144,11 +165,35 @@ public final class BackupMetadataSyncer implements AutoCloseable {
       final MeterRegistry meterRegistry,
       final HistorySupplier historySupplier,
       final ConcurrencyControl concurrencyControl) {
+    this(
+        partitionId,
+        backupStore,
+        meterRegistry,
+        historySupplier,
+        concurrencyControl,
+        InstantSource.system(),
+        STALLED_WRITE_THRESHOLD,
+        OUTAGE_WARN_INTERVAL);
+  }
+
+  BackupMetadataSyncer(
+      final int partitionId,
+      final BackupStore backupStore,
+      final MeterRegistry meterRegistry,
+      final HistorySupplier historySupplier,
+      final ConcurrencyControl concurrencyControl,
+      final InstantSource clock,
+      final Duration stalledWriteThreshold,
+      final Duration outageWarnInterval) {
     this.partitionId = partitionId;
     this.backupStore = Objects.requireNonNull(backupStore, "backupStore");
     metrics = new BackupMetadataSyncerMetrics(meterRegistry);
     this.historySupplier = Objects.requireNonNull(historySupplier, "historySupplier");
     this.concurrencyControl = Objects.requireNonNull(concurrencyControl, "concurrencyControl");
+    this.clock = Objects.requireNonNull(clock, "clock");
+    this.stalledWriteThreshold =
+        Objects.requireNonNull(stalledWriteThreshold, "stalledWriteThreshold");
+    this.outageWarnInterval = Objects.requireNonNull(outageWarnInterval, "outageWarnInterval");
   }
 
   /**
@@ -247,6 +292,7 @@ public final class BackupMetadataSyncer implements AutoCloseable {
       submittedWaiters.clear();
     }
     cancelRetryTimer();
+    cancelStallTimer();
     final var error = closedException();
     submitted.forEach(waiter -> waiter.completeExceptionally(error));
     failWaiters(writing, error);
@@ -351,6 +397,18 @@ public final class BackupMetadataSyncer implements AutoCloseable {
     }
   }
 
+  private void cancelStallTimer() {
+    stalled = false;
+    if (stallTimer != null) {
+      stallTimer.cancel();
+      stallTimer = null;
+    }
+  }
+
+  private void reportBehind() {
+    metrics.setBehind(partitionId, behind || stalled);
+  }
+
   private void writeNext() {
     final var queued = Objects.requireNonNull(pending);
     // a snapshot recorded after the pending one was queued, such as during a backoff, is newer
@@ -365,6 +423,8 @@ public final class BackupMetadataSyncer implements AutoCloseable {
       return;
     }
     writing = payload;
+    writeStartedAt = clock.instant();
+    stallTimer = concurrencyControl.schedule(stalledWriteThreshold, () -> onWriteStalled(payload));
     final CloseableSilently timer = metrics.startSyncTimer(partitionId);
     CompletableFuture<Void> written;
     try {
@@ -385,12 +445,27 @@ public final class BackupMetadataSyncer implements AutoCloseable {
         createMetadata(partitionId, snapshot.checkpoints(), snapshot.ranges(), historySupplier));
   }
 
+  /** Runs once per write; a write that completed meanwhile is no longer {@link #writing}. */
+  private void onWriteStalled(final Payload payload) {
+    if (closed || stalled || writing != payload) {
+      return;
+    }
+    stallTimer = null;
+    stalled = true;
+    reportBehind();
+    LOG.warn(
+        "Writing backup metadata of partition {} has not completed after {}; later writes wait for it",
+        partitionId,
+        Duration.between(writeStartedAt, clock.instant()));
+  }
+
   private void onWriteCompleted(
       final Payload payload, final int contentLength, final @Nullable Throwable error) {
     if (closed || writing != payload) {
       return;
     }
     writing = null;
+    cancelStallTimer();
     if (error == null) {
       onWriteSucceeded(payload, contentLength);
     } else {
@@ -413,19 +488,31 @@ public final class BackupMetadataSyncer implements AutoCloseable {
       writeNext();
     } else {
       behind = false;
-      metrics.setBehind(partitionId, false);
     }
+    reportBehind();
   }
 
   private void onWriteFailed(final Payload payload, final Throwable error) {
     metrics.recordFailedSync(partitionId);
     behind = true;
-    metrics.setBehind(partitionId, true);
+    reportBehind();
     final var outcome = backoff.onFailure();
+    final var now = clock.instant();
     if (outcome.outageStarted()) {
+      outageStartedAt = now;
+      outageWarnedAt = now;
       LOG.warn(
           "Failed to write backup metadata of partition {}, retrying in {}",
           partitionId,
+          outcome.retryDelay(),
+          error);
+    } else if (Duration.between(outageWarnedAt, now).compareTo(outageWarnInterval) >= 0) {
+      outageWarnedAt = now;
+      LOG.warn(
+          "Still failing to write backup metadata of partition {} after {} ({} consecutive failures), retrying in {}",
+          partitionId,
+          Duration.between(outageStartedAt, now),
+          outcome.consecutiveFailures(),
           outcome.retryDelay(),
           error);
     } else {
