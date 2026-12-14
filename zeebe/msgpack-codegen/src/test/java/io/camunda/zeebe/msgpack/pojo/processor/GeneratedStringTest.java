@@ -98,10 +98,11 @@ final class GeneratedStringTest {
     assertThat(value.getLength()).isEqualTo(encoded.length);
   }
 
-  @Test
-  void shouldSizeUnpairedSurrogatesLikeStringProperty() throws Exception {
+  @ParameterizedTest
+  @ValueSource(
+      strings = {"a\uD800b\uDC00", "\u007F", "\u0080", "\u0081", "\u07FF", "\u0800", "\u0801"})
+  void shouldSizeJavaStringsLikeStringProperty(final String text) throws Exception {
     // given
-    final var text = "a\uD800b\uDC00";
     final var legacy = new LegacyText();
     legacy.id.setValue(text);
     final var value = compiled.newInstance("sample.Text");

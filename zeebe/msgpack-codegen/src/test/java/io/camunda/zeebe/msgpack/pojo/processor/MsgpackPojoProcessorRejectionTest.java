@@ -47,6 +47,10 @@ final class MsgpackPojoProcessorRejectionTest {
             List.of(source("Bad", "@MsgpackPojo public interface Bad {}")),
             "only be applied to classes"),
         classes(
+            "generated codec name already in use",
+            List.of(pojo("Sample", "long key;"), source("SampleCodec", "class SampleCodec {}")),
+            "Could not write SampleCodec"),
+        classes(
             "no stored fields",
             List.of(
                 source(

@@ -153,9 +153,23 @@ final class DecodingTest {
   }
 
   @Test
+  void shouldMatchTheFullEnumNameRatherThanItsPrefix() {
+    // given a shorter name that is a prefix of the first declared constant
+    final var names = new UnsafeBuffer[] {Decoding.encodedKey("ONES"), Decoding.encodedKey("ONE")};
+    final var buffer = new UnsafeBuffer(new byte[] {(byte) 0xa3, 'O', 'N', 'E'});
+    final var reader = new MsgPackReader().wrap(buffer, 0, buffer.capacity());
+
+    // when
+    final var value = Decoding.readEnum(reader, SampleEnum.class, names, SampleEnum.values());
+
+    // then
+    assertThat(value).isEqualTo(SampleEnum.ONE);
+  }
+
+  @Test
   void shouldRejectATruncatedOrOverflowingEnumName() {
     // given
-    final var names = new UnsafeBuffer[] {Decoding.encodedKey("ONE")};
+    final var names = new UnsafeBuffer[] {Decoding.encodedKey("ONES"), Decoding.encodedKey("ONE")};
     final var values = SampleEnum.values();
     final var reader = new MsgPackReader();
 
@@ -176,6 +190,7 @@ final class DecodingTest {
   }
 
   private enum SampleEnum {
+    ONES,
     ONE
   }
 
