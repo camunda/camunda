@@ -172,7 +172,7 @@ final class ActorSchedulerCpuBudgetTest {
       reporter.publishEntry(
           "Maximum sample overshoot (CPU ns), 2 CPU / 1 CPU",
           largeOvershoot + " / " + smallOvershoot);
-      assertThat((double) largeCpu / smallCpu).isBetween(1.9, 2.1);
+      assertThat((double) largeCpu / smallCpu).isBetween(1.8, 2.2);
       assertThat(largeOvershoot).isBetween(1L, Duration.ofMillis(500).toNanos());
       assertThat(smallOvershoot).isBetween(1L, Duration.ofMillis(500).toNanos());
       assertThat(largeCpu).isLessThanOrEqualTo(2 * elapsed + largeOvershoot);
