@@ -781,6 +781,8 @@ public final class SearchQueryBuilders {
     if (type.equals(ValueTypeEnum.STRING)) {
       return switch (operation.operator()) {
         case LIKE -> wildcardQuery(field, (String) operation.value());
+        // Variable values are keyword fields, so the wildcard has to ignore case itself.
+        case LIKE_IGNORE_CASE -> wildcardQuery(field, (String) operation.value(), true);
         default -> throw unexpectedOperation("Variable (string)", operation.operator());
       };
     }

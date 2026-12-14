@@ -155,7 +155,9 @@
             ESCAPE ${escapeChar}
         </foreach>
       </when>
-      <when test="operation.operator.name().equals('LIKE')">
+      <!-- errorMessage is matched with LOWER() on both sides, so $like is already
+           case-insensitive here and $likeIgnoreCase resolves to the same condition. -->
+      <when test="operation.operator.name().equals('LIKE') or operation.operator.name().equals('LIKE_IGNORE_CASE')">
         LOWER(${column}) LIKE LOWER(#{operation.value, typeHandler=io.camunda.db.rdbms.sql.typehandler.WildcardTransformingStringTypeHandler})
           ESCAPE ${escapeChar}
       </when>
@@ -221,7 +223,9 @@
           </choose>
         </foreach>
       </when>
-      <when test="operation.operator.name().equals('LIKE')">
+      <!-- errorMessage is matched with LOWER() on both sides, so $like is already
+           case-insensitive here and $likeIgnoreCase resolves to the same condition. -->
+      <when test="operation.operator.name().equals('LIKE') or operation.operator.name().equals('LIKE_IGNORE_CASE')">
         <choose>
           <when test="operation.value != null and operation.value.toString().equals('')">
             ${column} IS NULL
@@ -475,6 +479,12 @@
         (VAR_VALUE LIKE #{operation.value, typeHandler=io.camunda.db.rdbms.sql.typehandler.WildcardTransformingStringTypeHandler}
           ESCAPE ${escapeChar}
         OR VAR_FULL_VALUE LIKE #{operation.value, typeHandler=io.camunda.db.rdbms.sql.typehandler.WildcardTransformingStringTypeHandler}
+          ESCAPE ${escapeChar})
+      </when>
+      <when test="operation.operator.name().equals('LIKE_IGNORE_CASE')">
+        (LOWER(VAR_VALUE) LIKE LOWER(#{operation.value, typeHandler=io.camunda.db.rdbms.sql.typehandler.WildcardTransformingStringTypeHandler})
+          ESCAPE ${escapeChar}
+        OR LOWER(VAR_FULL_VALUE) LIKE LOWER(#{operation.value, typeHandler=io.camunda.db.rdbms.sql.typehandler.WildcardTransformingStringTypeHandler})
           ESCAPE ${escapeChar})
       </when>
       <when test="operation.operator.name().equals('EXISTS')">
