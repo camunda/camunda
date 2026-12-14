@@ -49,6 +49,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -110,7 +111,45 @@ final class InProcessStreamingMarkerRestoreIT {
 
   @Test
   void shouldRestoreToAMarkerAfterTheLastBackupInRecoveryMode() {
-    // given - instances before the backup, between it and the marker, and after the marker
+    // when - the broker is restored up to a marker after the last backup
+    final var restore = restoreToAMarkerAfterTheLastBackup();
+
+    // then - new instances on every partition are processed after the restored ones
+    assertOnlyInstancesRestored(broker, restore.restored(), restore.discarded());
+  }
+
+  @Test
+  @Disabled(
+      "Requires history forks (#71721) to continue uploading into the same backup store after an in-place restore")
+  void shouldRestoreToAMarkerTakenAfterAnInPlaceRestore() {
+    // given - a restore up to a marker after the last backup discarded the instances after it
+    final var firstRestore = restoreToAMarkerAfterTheLastBackup();
+    final var backupActuator = BackupActuator.of(broker);
+    final List<String> createdAfterRestore;
+    final CheckpointEntry marker;
+    final List<String> createdAfterMarker;
+    try (final var client = broker.newClientBuilder().build()) {
+      createdAfterRestore = createInstances(client, PARTITION_COUNT);
+      marker = awaitUploadedMarkerAfter(store, PARTITION_COUNT, latestCheckpointId(backupActuator));
+      createdAfterMarker = createInstances(client, PARTITION_COUNT);
+    }
+
+    // when - the broker is restored again, up to the marker it took after the first restore
+    restoreInRecoveryMode(firstRestore.from(), marker.checkpointTimestamp());
+
+    // then - the discarded instances stay gone, and those created after the first restore survive
+    final List<String> restored = new ArrayList<>(firstRestore.restored());
+    restored.addAll(createdAfterRestore);
+    final List<String> discarded = new ArrayList<>(firstRestore.discarded());
+    discarded.addAll(createdAfterMarker);
+    assertOnlyInstancesRestored(broker, restored, discarded);
+  }
+
+  /**
+   * Creates instances before a backup, between it and a marker after it, and after the marker, then
+   * restores the broker in recovery mode up to the marker.
+   */
+  private MarkerRestore restoreToAMarkerAfterTheLastBackup() {
     final var backupActuator = BackupActuator.of(broker);
     final var exporterPositions = exporterPositionMapper();
     final List<String> createdUntilMarker = new ArrayList<>();
@@ -134,7 +173,12 @@ final class InProcessStreamingMarkerRestoreIT {
         .describedAs("no backup is taken after the first one")
         .hasSize(1);
 
-    // when
+    restoreInRecoveryMode(from, marker.checkpointTimestamp());
+    return new MarkerRestore(from, createdUntilMarker, createdAfterMarker);
+  }
+
+  /** Restores the time range {@code [from, to]} in recovery mode and waits for the partitions. */
+  private void restoreInRecoveryMode(final Instant from, final Instant to) {
     final var clusterActuator = ClusterActuator.of(broker);
     try (final var client = broker.newClientBuilder().build()) {
       awaitChangeCompletes(
@@ -142,9 +186,7 @@ final class InProcessStreamingMarkerRestoreIT {
       awaitChangeCompletes(
           clusterActuator,
           InProcessRestoreTestUtil.triggerRestore(
-              client,
-              Map.<String, Object>of(
-                  "from", from.toString(), "to", marker.checkpointTimestamp().toString())));
+              client, Map.<String, Object>of("from", from.toString(), "to", to.toString())));
     }
     await("the broker's partitions are active again")
         .timeout(Duration.ofSeconds(60))
@@ -154,9 +196,6 @@ final class InProcessStreamingMarkerRestoreIT {
                     .flatExtracting(BrokerState::getPartitions)
                     .extracting(PartitionState::getState)
                     .allMatch(state -> state == PartitionStateCode.ACTIVE));
-
-    // then - new instances on every partition are processed after the restored ones
-    assertOnlyInstancesRestored(broker, createdUntilMarker, createdAfterMarker);
   }
 
   private ExporterPositionMapper exporterPositionMapper() {
@@ -230,4 +269,10 @@ final class InProcessStreamingMarkerRestoreIT {
                     .hasCompletedChanges(changeId)
                     .doesNotHavePendingChanges());
   }
+
+  /**
+   * A restore up to a marker after the last backup: the time range it restored from, and the
+   * instances created up to the marker it keeps and after the marker it discards.
+   */
+  private record MarkerRestore(Instant from, List<String> restored, List<String> discarded) {}
 }
