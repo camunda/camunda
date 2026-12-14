@@ -13,6 +13,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
+import io.camunda.optimize.dto.optimize.access.TenantDto;
+import io.camunda.optimize.dto.optimize.access.TenantMemberDto;
 import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
 import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.rest.exceptions.NotFoundException;
@@ -28,6 +30,8 @@ class RoleAdminServiceTest {
   private final InMemoryAccessStore.InMemoryAuthorizations authorizations =
       new InMemoryAccessStore.InMemoryAuthorizations();
   private final InMemoryAccessStore.InMemoryRoles roles = new InMemoryAccessStore.InMemoryRoles();
+  private final InMemoryAccessStore.InMemoryTenants tenants =
+      new InMemoryAccessStore.InMemoryTenants();
   private final InMemoryAccessStore.InMemoryGroups groups =
       new InMemoryAccessStore.InMemoryGroups();
   private final InMemoryAccessStore.InMemoryMappingRules mappingRules =
@@ -42,7 +46,7 @@ class RoleAdminServiceTest {
   private final AuthorizationAdminService authorizationService =
       new AuthorizationAdminService(authorizations, adminHolders, validation);
   private final RoleAdminService service =
-      new RoleAdminService(roles, authorizationService, adminHolders, validation);
+      new RoleAdminService(roles, tenants, authorizationService, adminHolders, validation);
 
   @Test
   void shouldRejectAMemberIdThatTheIdPatternDoesNotAllow() {
@@ -70,6 +74,36 @@ class RoleAdminServiceTest {
     assertThat(roles.get("ops")).isEmpty();
     assertThat(roles.getMembers("ops")).isEmpty();
     assertThat(authorizations.getAll()).extracting("ownerId").containsOnly("bob", "root");
+  }
+
+  @Test
+  void shouldCutADeletedRoleFromItsTenants() {
+    // given
+    grantRootAdmin();
+    service.createRole(new RoleDto("ops", "Ops", null));
+    tenants.upsert(new TenantDto("finance", "Finance", null));
+    tenants.addMember("finance", new TenantMemberDto(EntityType.ROLE, "ops"));
+    tenants.addMember("finance", new TenantMemberDto(EntityType.USER, "ops"));
+
+    // when
+    service.deleteRole("ops");
+
+    // then
+    assertThat(tenants.getMembers("finance"))
+        .containsExactly(new TenantMemberDto(EntityType.USER, "ops"));
+  }
+
+  @Test
+  void shouldNotInheritTheTenantsLeftBehindByADeletedRoleWithTheSameId() {
+    // given
+    tenants.upsert(new TenantDto("finance", "Finance", null));
+    tenants.addMember("finance", new TenantMemberDto(EntityType.ROLE, "ops"));
+
+    // when
+    service.createRole(new RoleDto("ops", "Ops", null));
+
+    // then
+    assertThat(tenants.getMembers("finance")).isEmpty();
   }
 
   @Test

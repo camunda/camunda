@@ -9,6 +9,7 @@ package io.camunda.optimize.service.db.repository;
 
 import io.camunda.optimize.dto.optimize.access.TenantDto;
 import io.camunda.optimize.dto.optimize.access.TenantMemberDto;
+import io.camunda.optimize.dto.optimize.rest.Page;
 import io.camunda.security.api.model.authz.EntityType;
 import java.util.Collection;
 import java.util.List;
@@ -23,6 +24,9 @@ public interface TenantRepository {
 
   /** Returns the tenants with the given ids, in one request; an id with no tenant is skipped. */
   List<TenantDto> getByIds(Collection<String> tenantIds);
+
+  /** One page of the tenants, ordered by tenant id. */
+  Page<TenantDto> search(int offset, int limit);
 
   /**
    * Inserts the tenant, or replaces it when one with the same id exists; members are kept. A new
@@ -42,6 +46,9 @@ public interface TenantRepository {
   void delete(String tenantId);
 
   List<TenantMemberDto> getMembers(String tenantId);
+
+  /** One page of the members of the tenant, ordered by member id and then member type. */
+  Page<TenantMemberDto> searchMembers(String tenantId, int offset, int limit);
 
   /**
    * The members of the tenant, or none when the tenant does not exist, so members left without

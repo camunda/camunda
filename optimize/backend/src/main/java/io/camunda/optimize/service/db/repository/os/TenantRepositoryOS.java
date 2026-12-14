@@ -21,7 +21,9 @@ import static io.camunda.optimize.service.db.schema.index.TenantIndex.TENANT_ID;
 
 import io.camunda.optimize.dto.optimize.access.TenantDto;
 import io.camunda.optimize.dto.optimize.access.TenantMemberDto;
+import io.camunda.optimize.dto.optimize.rest.Page;
 import io.camunda.optimize.service.db.os.OptimizeOpenSearchClient;
+import io.camunda.optimize.service.db.os.reader.OpensearchReaderUtil;
 import io.camunda.optimize.service.db.os.writer.OpenSearchWriterUtil;
 import io.camunda.optimize.service.db.repository.TenantRepository;
 import io.camunda.optimize.service.util.configuration.condition.OpenSearchCondition;
@@ -116,6 +118,33 @@ public class TenantRepositoryOS implements TenantRepository {
             .id(TenantDto.documentId(tenantId))
             .refresh(Refresh.True),
         "Could not delete tenant " + tenantId);
+  }
+
+  @Override
+  public Page<TenantDto> search(final int offset, final int limit) {
+    return OpensearchReaderUtil.searchPage(
+        osClient,
+        TENANT_INDEX_NAME,
+        term(JOIN, JOIN_PARENT),
+        List.of(TENANT_ID),
+        offset,
+        limit,
+        TenantDto::fromDocument,
+        "Could not read tenants");
+  }
+
+  @Override
+  public Page<TenantMemberDto> searchMembers(
+      final String tenantId, final int offset, final int limit) {
+    return OpensearchReaderUtil.searchPage(
+        osClient,
+        TENANT_INDEX_NAME,
+        membersOf(tenantId),
+        List.of(MEMBER_ID, MEMBER_TYPE),
+        offset,
+        limit,
+        TenantMemberDto::fromDocument,
+        "Could not read members of tenant " + tenantId);
   }
 
   @Override

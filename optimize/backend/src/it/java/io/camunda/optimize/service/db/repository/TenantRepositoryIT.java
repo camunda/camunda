@@ -261,6 +261,45 @@ public class TenantRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
         .containsExactly(new TenantMemberDto(EntityType.USER, user));
   }
 
+  @Test
+  void shouldReturnOnePageOfTenantsOrderedByTenantId() {
+    // given
+    final String prefix = uniqueId("tenant");
+    tenantRepository.upsert(new TenantDto(prefix + "-c", "C", null));
+    tenantRepository.upsert(new TenantDto(prefix + "-a", "A", null));
+    tenantRepository.upsert(new TenantDto(prefix + "-b", "B", null));
+
+    // when
+    final var all = tenantRepository.search(0, 1000);
+    final var first = tenantRepository.search(0, 1);
+
+    // then
+    assertThat(all.getResults())
+        .extracting(TenantDto::tenantId)
+        .filteredOn(id -> id.startsWith(prefix))
+        .containsExactly(prefix + "-a", prefix + "-b", prefix + "-c");
+    assertThat(all.getTotal()).isGreaterThanOrEqualTo(3);
+    assertThat(first.getResults()).hasSize(1);
+    assertThat(first.getTotal()).isEqualTo(all.getTotal());
+  }
+
+  @Test
+  void shouldReturnOnePageOfMembersOrderedByMemberId() {
+    // given
+    final String tenantId = uniqueId("tenant");
+    tenantRepository.upsert(new TenantDto(tenantId, "Finance", null));
+    tenantRepository.addMember(tenantId, new TenantMemberDto(EntityType.USER, "carol"));
+    tenantRepository.addMember(tenantId, new TenantMemberDto(EntityType.USER, "alice"));
+    tenantRepository.addMember(tenantId, new TenantMemberDto(EntityType.USER, "bob"));
+
+    // when
+    final var page = tenantRepository.searchMembers(tenantId, 1, 1);
+
+    // then
+    assertThat(page.getResults()).extracting(TenantMemberDto::memberId).containsExactly("bob");
+    assertThat(page.getTotal()).isEqualTo(3);
+  }
+
   private static String uniqueId(final String prefix) {
     return prefix + "-" + UUID.randomUUID();
   }
