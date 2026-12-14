@@ -15,6 +15,8 @@ import io.camunda.zeebe.db.impl.DbString;
 import io.camunda.zeebe.engine.state.mutable.MutableStorageOrdinalManagementState;
 import io.camunda.zeebe.protocol.ZbColumnFamilies;
 import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 
@@ -24,8 +26,8 @@ import java.util.OptionalInt;
  */
 public class DbStorageOrdinalManagementState implements MutableStorageOrdinalManagementState {
 
-  // key to identify the currently active storage ordinal
-  private static final String ACTIVE_STORAGE_ORDINAL_STATE_KEY_FORMAT = "ASO_%s";
+  // prefix of the key that holds the active storage ordinal of a scope
+  private static final String ACTIVE_STORAGE_ORDINAL_STATE_KEY_PREFIX = "ASO_";
 
   private final DbInt storageOrdinalKey = new DbInt();
 
@@ -71,8 +73,22 @@ public class DbStorageOrdinalManagementState implements MutableStorageOrdinalMan
   @Override
   public Optional<PersistedStorageOrdinal> getStorageOrdinal(final int storageOrdinal) {
     storageOrdinalKey.wrapInt(storageOrdinal);
-    final PersistedStorageOrdinal persisted = storageOrdinalColumnFamily.get(storageOrdinalKey);
-    return persisted == null ? Optional.empty() : Optional.of(persisted.copy());
+    return Optional.ofNullable(storageOrdinalColumnFamily.get(storageOrdinalKey))
+        .map(PersistedStorageOrdinal::copy);
+  }
+
+  @Override
+  public List<PersistedStorageOrdinal> getActiveStorageOrdinals() {
+    final List<PersistedStorageOrdinal> persistedStorageOrdinals = new ArrayList<>();
+    activeStorageOrdinalStateColumnFamily.forEach(
+        activeStorageOrdinal -> {
+          final PersistedStorageOrdinal storageOrdinal =
+              storageOrdinalColumnFamily.get(activeStorageOrdinal);
+          if (storageOrdinal != null) {
+            persistedStorageOrdinals.add(storageOrdinal.copy());
+          }
+        });
+    return persistedStorageOrdinals;
   }
 
   @Override
@@ -83,7 +99,6 @@ public class DbStorageOrdinalManagementState implements MutableStorageOrdinalMan
   }
 
   private void wrapActiveStorageOrdinalStateKey(final String scopeId) {
-    activeStorageOrdinalStateKey.wrapString(
-        ACTIVE_STORAGE_ORDINAL_STATE_KEY_FORMAT.formatted(scopeId));
+    activeStorageOrdinalStateKey.wrapString(ACTIVE_STORAGE_ORDINAL_STATE_KEY_PREFIX + scopeId);
   }
 }
