@@ -69,6 +69,7 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Supplier;
 import org.apache.commons.lang3.StringUtils;
 import org.jspecify.annotations.Nullable;
@@ -650,12 +651,14 @@ public final class SearchQueryRequestMapper {
           ERROR_MESSAGE_TOO_MANY_INCLUDE_VARIABLES.formatted(
               includeVariables.size(), MAX_INCLUDE_VARIABLES));
     }
-    final Integer limit = page == null ? null : getPageLimit(page);
-    if (limit != null && limit > MAX_PAGE_LIMIT_WITH_INCLUDE_VARIABLES) {
-      violations.add(
-          ERROR_MESSAGE_PAGE_LIMIT_TOO_HIGH_WITH_INCLUDE_VARIABLES.formatted(
-              limit, MAX_PAGE_LIMIT_WITH_INCLUDE_VARIABLES));
-    }
+    Optional.ofNullable(page)
+        .flatMap(SearchQueryRequestMapper::getPageLimit)
+        .filter(limit -> limit > MAX_PAGE_LIMIT_WITH_INCLUDE_VARIABLES)
+        .ifPresent(
+            limit ->
+                violations.add(
+                    ERROR_MESSAGE_PAGE_LIMIT_TOO_HIGH_WITH_INCLUDE_VARIABLES.formatted(
+                        limit, MAX_PAGE_LIMIT_WITH_INCLUDE_VARIABLES)));
     return violations;
   }
 
@@ -1121,13 +1124,13 @@ public final class SearchQueryRequestMapper {
 
   private static void validatePageAttributes(
       final SearchQueryPageRequest requestedPage, final List<String> violations) {
-    final Integer limit = getPageLimit(requestedPage);
-
-    if (limit != null && limit < 0) {
-      violations.add(
-          ERROR_MESSAGE_INVALID_ATTRIBUTE_VALUE.formatted(
-              "page.limit", limit, "a non-negative number"));
-    }
+    getPageLimit(requestedPage)
+        .filter(limit -> limit < 0)
+        .ifPresent(
+            limit ->
+                violations.add(
+                    ERROR_MESSAGE_INVALID_ATTRIBUTE_VALUE.formatted(
+                        "page.limit", limit, "a non-negative number")));
 
     if (requestedPage instanceof final OffsetPagination req) {
       final Integer from = req.getFrom();
@@ -1139,14 +1142,15 @@ public final class SearchQueryRequestMapper {
     }
   }
 
-  private static @Nullable Integer getPageLimit(final SearchQueryPageRequest requestedPage) {
-    return switch (requestedPage) {
-      case final CursorBackwardPagination req -> req.getLimit();
-      case final CursorForwardPagination req -> req.getLimit();
-      case final OffsetPagination req -> req.getLimit();
-      case final LimitPagination req -> req.getLimit();
-      default -> null;
-    };
+  private static Optional<Integer> getPageLimit(final SearchQueryPageRequest requestedPage) {
+    return Optional.ofNullable(
+        switch (requestedPage) {
+          case final CursorBackwardPagination req -> req.getLimit();
+          case final CursorForwardPagination req -> req.getLimit();
+          case final OffsetPagination req -> req.getLimit();
+          case final LimitPagination req -> req.getLimit();
+          default -> null;
+        });
   }
 
   private static SearchQueryPage innerToSearchQueryPage(
