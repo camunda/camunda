@@ -64,6 +64,14 @@ class UserTaskSearchIT {
   // the two plain "process" tasks evaluate their display name from the businessId
   private static final String DISPLAY_NAME_1 = "Order " + BUSINESS_ID_1;
   private static final String DISPLAY_NAME_2 = "Order " + BUSINESS_ID_2;
+  // the engine cuts a display name above 256 characters to 253 plus "..."
+  private static final String LONG_DISPLAY_NAME = "x".repeat(300);
+  private static final String EXPECTED_TRUNCATED_DISPLAY_NAME = "x".repeat(253) + "...";
+  // started in the reverse of their name order, so creation order can't pass for a sort
+  private static final String SORT_DISPLAY_NAME_A = "Sort A";
+  private static final String SORT_DISPLAY_NAME_B = "Sort B";
+  private static List<Long> failedDisplayNameProcessInstanceKeys;
+  private static long longDisplayNameProcessInstanceKey;
 
   private static CamundaClient camundaClient;
 
@@ -116,6 +124,10 @@ class UserTaskSearchIT {
             .getProcessInstanceKey();
 
     startProcessInstance(camundaClient, "processWithOverlappingVars");
+
+    // started after the other instances, so the task completed in waitForTasksBeingExported (the
+    // first by key) stays the same
+    startDisplayNameInstances();
 
     waitForTasksBeingExported();
 
@@ -425,7 +437,7 @@ class UserTaskSearchIT {
   @Test
   public void shouldRetrieveAllTasks() {
     final var result = camundaClient.newUserTaskSearchRequest().send().join();
-    assertThat(result.items()).hasSize(10);
+    assertThat(result.items()).hasSize(17);
   }
 
   @Test
@@ -491,7 +503,7 @@ class UserTaskSearchIT {
             .filter(f -> f.state(UserTaskState.CREATED))
             .send()
             .join();
-    assertThat(resultCreated.items()).hasSize(9);
+    assertThat(resultCreated.items()).hasSize(16);
     resultCreated
         .items()
         .forEach(item -> assertThat(item.getState()).isEqualTo(UserTaskState.CREATED));
@@ -763,7 +775,7 @@ class UserTaskSearchIT {
             .send()
             .join();
 
-    assertThat(resultAfter.items()).hasSize(9);
+    assertThat(resultAfter.items()).hasSize(16);
     // apply searchBefore
     final var resultBefore =
         camundaClient
@@ -780,7 +792,7 @@ class UserTaskSearchIT {
     final var result =
         camundaClient.newUserTaskSearchRequest().sort(s -> s.creationDate().asc()).send().join();
 
-    assertThat(result.items()).hasSize(10);
+    assertThat(result.items()).hasSize(17);
 
     // Assert that the creation date of item 0 is before item 1, and item 1 is before item 2
     final UserTask firstItem = result.items().get(0);
@@ -794,7 +806,7 @@ class UserTaskSearchIT {
     final var result =
         camundaClient.newUserTaskSearchRequest().sort(s -> s.creationDate().desc()).send().join();
 
-    assertThat(result.items()).hasSize(10);
+    assertThat(result.items()).hasSize(17);
 
     assertThat(result.items().get(0).getCreationDate())
         .isAfterOrEqualTo(result.items().get(1).getCreationDate());
@@ -818,7 +830,7 @@ class UserTaskSearchIT {
   public void shouldRetrieveTaskByTenantId() {
     final var resultDefaultTenant =
         camundaClient.newUserTaskSearchRequest().filter(f -> f.tenantId("<default>")).send().join();
-    assertThat(resultDefaultTenant.items()).hasSize(10);
+    assertThat(resultDefaultTenant.items()).hasSize(17);
     resultDefaultTenant
         .items()
         .forEach(item -> assertThat(item.getTenantId()).isEqualTo("<default>"));
@@ -1168,7 +1180,12 @@ class UserTaskSearchIT {
     // then
     assertThat(result.items())
         .extracting(UserTask::getDisplayName)
-        .containsExactlyInAnyOrder(DISPLAY_NAME_1, DISPLAY_NAME_2);
+        .containsExactlyInAnyOrder(
+            DISPLAY_NAME_1,
+            DISPLAY_NAME_2,
+            EXPECTED_TRUNCATED_DISPLAY_NAME,
+            SORT_DISPLAY_NAME_A,
+            SORT_DISPLAY_NAME_B);
   }
 
   @Test
@@ -1181,25 +1198,25 @@ class UserTaskSearchIT {
             .send()
             .join();
 
-    // then - every task except the two "process" tasks has no display name definition
-    assertThat(result.items()).hasSize(8);
+    // then - the tasks without a display name definition and those whose display name failed
+    assertThat(result.items()).hasSize(12);
     assertThat(result.items()).extracting(UserTask::getDisplayName).containsOnlyNulls();
   }
 
   @Test
   void shouldSortUserTasksByDisplayName() {
-    // when - only the "process" tasks, since stores place nulls differently
+    // when - only the sort pair, since stores place nulls differently
     final var resultAsc =
         camundaClient
             .newUserTaskSearchRequest()
-            .filter(f -> f.displayName(b -> b.like("Order *")))
+            .filter(f -> f.displayName(b -> b.like("Sort *")))
             .sort(s -> s.displayName().asc())
             .send()
             .join();
     final var resultDesc =
         camundaClient
             .newUserTaskSearchRequest()
-            .filter(f -> f.displayName(b -> b.like("Order *")))
+            .filter(f -> f.displayName(b -> b.like("Sort *")))
             .sort(s -> s.displayName().desc())
             .send()
             .join();
@@ -1207,10 +1224,48 @@ class UserTaskSearchIT {
     // then
     assertThat(resultAsc.items())
         .extracting(UserTask::getDisplayName)
-        .containsExactly(DISPLAY_NAME_1, DISPLAY_NAME_2);
+        .containsExactly(SORT_DISPLAY_NAME_A, SORT_DISPLAY_NAME_B);
     assertThat(resultDesc.items())
         .extracting(UserTask::getDisplayName)
-        .containsExactly(DISPLAY_NAME_2, DISPLAY_NAME_1);
+        .containsExactly(SORT_DISPLAY_NAME_B, SORT_DISPLAY_NAME_A);
+  }
+
+  @Test
+  void shouldCreateUserTaskWithoutDisplayNameWhenEvaluationFails() {
+    // when
+    final var userTasks =
+        camundaClient
+            .newUserTaskSearchRequest()
+            .filter(f -> f.processInstanceKey(b -> b.in(failedDisplayNameProcessInstanceKeys)))
+            .send()
+            .join();
+    final var incidents =
+        camundaClient
+            .newIncidentSearchRequest()
+            .filter(f -> f.processInstanceKey(b -> b.in(failedDisplayNameProcessInstanceKeys)))
+            .send()
+            .join();
+
+    // then
+    assertThat(userTasks.items()).hasSize(failedDisplayNameProcessInstanceKeys.size());
+    assertThat(userTasks.items()).extracting(UserTask::getDisplayName).containsOnlyNulls();
+    assertThat(incidents.items()).isEmpty();
+  }
+
+  @Test
+  void shouldTruncateLongDisplayName() {
+    // when
+    final var result =
+        camundaClient
+            .newUserTaskSearchRequest()
+            .filter(f -> f.processInstanceKey(longDisplayNameProcessInstanceKey))
+            .send()
+            .join();
+
+    // then
+    assertThat(result.items()).hasSize(1);
+    assertThat(result.items().getFirst().getDisplayName())
+        .isEqualTo(EXPECTED_TRUNCATED_DISPLAY_NAME);
   }
 
   @Test
@@ -1500,7 +1555,7 @@ class UserTaskSearchIT {
             .join();
 
     // then
-    assertThat(result.items()).hasSize(10);
+    assertThat(result.items()).hasSize(17);
   }
 
   @Test
@@ -2153,6 +2208,52 @@ class UserTaskSearchIT {
     deployProcessAndWaitForIt(camundaClient, Bpmn.readModelFromStream(process), resourceName);
   }
 
+  private static void startDisplayNameInstances() {
+    deployProcessAndWaitForIt(
+        camundaClient,
+        Bpmn.createExecutableProcess("displayNameProcess")
+            .startEvent()
+            .userTask("displayNameTask")
+            // capitalised, so case-sensitive and case-insensitive collations sort it the same way
+            .name("Display name task")
+            .zeebeUserTask()
+            .zeebeDisplayNameExpression("label")
+            .endEvent()
+            .done(),
+        "display_name_process.bpmn");
+    deployProcessAndWaitForIt(
+        camundaClient,
+        Bpmn.createExecutableProcess("failingDisplayNameProcess")
+            .startEvent()
+            .userTask("failingDisplayNameTask")
+            .name("Failing display name task")
+            .zeebeUserTask()
+            .zeebeDisplayNameExpression("unknownFunction()")
+            .endEvent()
+            .done(),
+        "failing_display_name_process.bpmn");
+
+    failedDisplayNameProcessInstanceKeys =
+        List.of(
+            // missing variable
+            startProcessInstance(camundaClient, "displayNameProcess").getProcessInstanceKey(),
+            // not a string
+            startProcessInstance(camundaClient, "displayNameProcess", Map.of("label", 12))
+                .getProcessInstanceKey(),
+            startProcessInstance(
+                    camundaClient, "displayNameProcess", Map.of("label", List.of(1, 2)))
+                .getProcessInstanceKey(),
+            // FEEL error at evaluation time
+            startProcessInstance(camundaClient, "failingDisplayNameProcess")
+                .getProcessInstanceKey());
+    longDisplayNameProcessInstanceKey =
+        startProcessInstance(
+                camundaClient, "displayNameProcess", Map.of("label", LONG_DISPLAY_NAME))
+            .getProcessInstanceKey();
+    startProcessInstance(camundaClient, "displayNameProcess", Map.of("label", SORT_DISPLAY_NAME_B));
+    startProcessInstance(camundaClient, "displayNameProcess", Map.of("label", SORT_DISPLAY_NAME_A));
+  }
+
   private static void waitForTasksBeingExported() {
     Awaitility.await("should receive data from ES")
         .atMost(TIMEOUT_DATA_AVAILABILITY)
@@ -2160,7 +2261,7 @@ class UserTaskSearchIT {
         .untilAsserted(
             () -> {
               final var result = camundaClient.newUserTaskSearchRequest().send().join();
-              assertThat(result.items()).hasSize(10);
+              assertThat(result.items()).hasSize(17);
               userTaskKeyTaskAssigned = result.items().getFirst().getUserTaskKey();
             });
 
