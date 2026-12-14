@@ -139,7 +139,7 @@ record StorageIdentity(
     if (normalized.endsWith("/")) {
       normalized = normalized.substring(0, normalized.length() - 1);
     }
-    return normalized.toLowerCase();
+    return normalized.toLowerCase(Locale.ROOT);
   }
 
   private static String normalizeNamespace(final @Nullable String namespace) {

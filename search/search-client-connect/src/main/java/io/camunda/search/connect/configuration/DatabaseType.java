@@ -7,6 +7,8 @@
  */
 package io.camunda.search.connect.configuration;
 
+import java.util.Locale;
+
 public enum DatabaseType {
   ELASTICSEARCH(DatabaseConfig.ELASTICSEARCH),
   OPENSEARCH(DatabaseConfig.OPENSEARCH),
@@ -20,7 +22,7 @@ public enum DatabaseType {
   }
 
   public static DatabaseType from(final String type) {
-    return DatabaseType.valueOf(type.toUpperCase());
+    return DatabaseType.valueOf(type.toUpperCase(Locale.ROOT));
   }
 
   public boolean isElasticSearch() {

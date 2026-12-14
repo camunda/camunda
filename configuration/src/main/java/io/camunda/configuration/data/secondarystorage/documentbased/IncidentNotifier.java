@@ -10,6 +10,7 @@ package io.camunda.configuration.data.secondarystorage.documentbased;
 import io.camunda.configuration.AcceptsSecretReference;
 import io.camunda.configuration.UnifiedConfigurationHelper;
 import io.camunda.configuration.UnifiedConfigurationHelper.BackwardsCompatibilityMode;
+import java.util.Locale;
 import java.util.Set;
 
 public class IncidentNotifier {
@@ -42,7 +43,7 @@ public class IncidentNotifier {
   }
 
   public IncidentNotifier(final String databaseName) {
-    this.databaseName = databaseName.toLowerCase();
+    this.databaseName = databaseName.toLowerCase(Locale.ROOT);
   }
 
   public String getWebhook() {

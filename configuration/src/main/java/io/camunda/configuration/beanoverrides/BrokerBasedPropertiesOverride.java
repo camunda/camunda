@@ -86,6 +86,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import org.slf4j.Logger;
@@ -434,7 +435,7 @@ public class BrokerBasedPropertiesOverride {
     limitCfg.setAlgorithm(
         request.getAlgorithm() == null
             ? "AIMD"
-            : request.getAlgorithm().replace("-", "_").toUpperCase());
+            : request.getAlgorithm().replace("-", "_").toUpperCase(Locale.ROOT));
 
     // AIMD algorithm properties
     limitCfg.getAimd().setRequestTimeout(request.getAimdRequestTimeout());

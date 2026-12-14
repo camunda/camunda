@@ -19,6 +19,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -200,7 +201,7 @@ public final class ConfigurationValues {
     }
 
     private static String kebab(final String name) {
-      return name.replaceAll("([a-z0-9])([A-Z])", "$1-$2").toLowerCase();
+      return name.replaceAll("([a-z0-9])([A-Z])", "$1-$2").toLowerCase(Locale.ROOT);
     }
   }
 }

@@ -15,6 +15,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -835,7 +836,7 @@ public class UnifiedConfigurationHelper {
 
   private static String toDottedKebabCase(final String camelCaseProperty) {
     return Arrays.stream(camelCaseProperty.split("\\."))
-        .map(s -> s.replaceAll("([a-z])([A-Z])", "$1-$2").toLowerCase())
+        .map(s -> s.replaceAll("([a-z])([A-Z])", "$1-$2").toLowerCase(Locale.ROOT))
         .collect(Collectors.joining("."));
   }
 

@@ -9,6 +9,7 @@ package io.camunda.configuration;
 
 import io.camunda.configuration.UnifiedConfigurationHelper.BackwardsCompatibilityMode;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.boot.context.properties.NestedConfigurationProperty;
@@ -84,7 +85,7 @@ public class Document {
 
   /** Normalizes a store id to canonical form: trimmed and lowercased. */
   public static String normalizeStoreId(final String id) {
-    return id.trim().toLowerCase();
+    return id.trim().toLowerCase(Locale.ROOT);
   }
 
   public void setDefaultStoreId(final String defaultStoreId) {

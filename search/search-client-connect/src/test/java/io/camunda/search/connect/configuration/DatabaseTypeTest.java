@@ -9,10 +9,15 @@ package io.camunda.search.connect.configuration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Arrays;
+import java.util.Locale;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
+@Isolated("Changes the JVM default locale")
 public class DatabaseTypeTest {
   @Test
   public void stringValuesShouldMatchEnum() {
@@ -26,6 +31,33 @@ public class DatabaseTypeTest {
   @ParameterizedTest
   public void shouldBeCreatedCaseInsensitive(final DatabaseType databaseType) {
     assertThat(DatabaseType.from(databaseType.name().toLowerCase())).isEqualTo(databaseType);
+  }
+
+  // In Turkish and Azerbaijani, "i" upper-cases to a dotted "İ", so "elasticsearch" would not
+  // match.
+  @ValueSource(strings = {"tr", "az"})
+  @ParameterizedTest
+  public void shouldBeCreatedIndependentlyOfDefaultLocale(final String languageTag) {
+    // given
+    final var previousLocale = Locale.getDefault();
+    final var previousDisplayLocale = Locale.getDefault(Locale.Category.DISPLAY);
+    final var previousFormatLocale = Locale.getDefault(Locale.Category.FORMAT);
+    Locale.setDefault(Locale.forLanguageTag(languageTag));
+
+    try {
+      // when
+      final var types =
+          Arrays.stream(DatabaseType.values())
+              .map(type -> DatabaseType.from(type.toString()))
+              .toList();
+
+      // then
+      assertThat(types).containsExactly(DatabaseType.values());
+    } finally {
+      Locale.setDefault(previousLocale);
+      Locale.setDefault(Locale.Category.DISPLAY, previousDisplayLocale);
+      Locale.setDefault(Locale.Category.FORMAT, previousFormatLocale);
+    }
   }
 
   @EnumSource(DatabaseType.class)
