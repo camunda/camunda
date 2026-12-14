@@ -11,19 +11,18 @@ import io.camunda.zeebe.engine.state.variable.VariableInstance;
 import io.camunda.zeebe.msgpack.pojo.MsgpackBufferValue;
 import io.camunda.zeebe.msgpack.pojo.MsgpackCodec;
 import io.camunda.zeebe.msgpack.pojo.MsgpackOps;
+import io.camunda.zeebe.msgpack.pojo.RequiredBuffer;
 import io.camunda.zeebe.msgpack.pojo.RequiredLong;
 import io.camunda.zeebe.msgpack.pojo.UnknownProperties;
 import io.camunda.zeebe.msgpack.pojo.annotation.*;
 import org.agrona.DirectBuffer;
-import org.agrona.concurrent.UnsafeBuffer;
-import org.jspecify.annotations.Nullable;
 
 /** Like {@link VariableInstance}, both the key and the binary value are required. */
 @MsgpackPojo
 public final class PojoVariable extends MsgpackBufferValue<PojoVariable> {
   final RequiredLong key = new RequiredLong();
 
-  @Binary @Nullable DirectBuffer value;
+  @Binary final RequiredBuffer value = new RequiredBuffer();
 
   final UnknownProperties unknownProperties = new UnknownProperties();
 
@@ -33,7 +32,7 @@ public final class PojoVariable extends MsgpackBufferValue<PojoVariable> {
   }
 
   public PojoVariable setValue(final DirectBuffer value) {
-    this.value = new UnsafeBuffer(value);
+    this.value.set(value);
     return this;
   }
 
