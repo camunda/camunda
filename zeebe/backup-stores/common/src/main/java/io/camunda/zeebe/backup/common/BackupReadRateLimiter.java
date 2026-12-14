@@ -193,34 +193,23 @@ public final class BackupReadRateLimiter {
    * within the configured rate. Used by local readers that do not stream via {@link InputStream},
    * such as cold journal catch-up reads.
    *
-   * <p>Acquires an open-stream slot and splits charges into chunks of at most {@link
-   * RateLimitedInputStream#MAX_BYTES_PER_READ}, releasing the slot via {@link
-   * #streamClosed(Reservation)} so concurrent streaming uploads preserve the {@link
-   * #MAX_READ_PAUSE} bound.
+   * <p>Splits the charge into chunks of at most {@link RateLimitedInputStream#MAX_BYTES_PER_READ}
+   * but does not take an open-stream slot: such reads are short, so they must not queue behind
+   * long-lived upload streams. They still push back the next read of every stream, which can
+   * therefore wait longer than {@link #MAX_READ_PAUSE} while direct reads are active.
    */
   public void acquire(final long bytes) throws InterruptedException {
     if (isUnlimited() || bytes <= 0L) {
       return;
     }
-    if (openStreams != null) {
-      // Outside the try: an acquire interrupted while waiting holds no slot, so it must not reach
-      // the finally block, which frees one.
-      openStreams.acquire();
-    }
-    Reservation lastReservation = null;
-    try {
-      long remaining = bytes;
-      while (remaining > 0L) {
-        final long chunk = Math.min(remaining, RateLimitedInputStream.MAX_BYTES_PER_READ);
-        final var reservation = reserve(chunk);
-        lastReservation = reservation;
-        if (reservation.waitNanos() > 0L) {
-          sleep(reservation.waitNanos());
-        }
-        remaining -= chunk;
+    long remaining = bytes;
+    while (remaining > 0L) {
+      final long chunk = Math.min(remaining, RateLimitedInputStream.MAX_BYTES_PER_READ);
+      final long waitNanos = reserve(chunk).waitNanos();
+      if (waitNanos > 0L) {
+        sleep(waitNanos);
       }
-    } finally {
-      streamClosed(lastReservation);
+      remaining -= chunk;
     }
   }
 
