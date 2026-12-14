@@ -56,4 +56,35 @@ public final class StorageOrdinalRolloverDisabledTest {
             tuple(StorageOrdinalManagementIntent.ROLLOVER_ORDINAL, 99),
             tuple(StorageOrdinalManagementIntent.ORDINAL_ROLLED_OVER, 99));
   }
+
+  @Test
+  public void shouldManageExistingStorageOrdinalAfterRestartWhenArchiverlessIsDisabled() {
+    // given a storage ordinal in the state, although archiverless is disabled
+    final var existing =
+        new StorageOrdinalRecord()
+            .setStorageOrdinal(99)
+            .setStatus(StorageOrdinalStatus.ACTIVE)
+            .setIssuedByStrategy("fixed")
+            .setIssuedByStrategyScope("global");
+    engine.writeRecords(
+        RecordToWrite.command()
+            .storageOrdinal(StorageOrdinalManagementIntent.ROLLOVER_ORDINAL, existing));
+    RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ORDINAL_ROLLED_OVER)
+        .withStorageOrdinal(99)
+        .getFirst();
+
+    // when
+    engine.stop();
+    engine.start();
+
+    // then the scheduler runs again and rolls over the existing storage ordinal, which is due
+    assertThat(
+            RecordingExporter.storageOrdinalRecords(
+                    StorageOrdinalManagementIntent.ORDINAL_ROLLED_OVER)
+                .withStorageOrdinal(11)
+                .getFirst()
+                .getValue()
+                .getIssuedByStrategy())
+        .isEqualTo("fixed");
+  }
 }

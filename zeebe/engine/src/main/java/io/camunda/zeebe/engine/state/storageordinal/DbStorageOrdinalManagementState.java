@@ -98,6 +98,11 @@ public class DbStorageOrdinalManagementState implements MutableStorageOrdinalMan
   }
 
   @Override
+  public boolean hasManagementStorageOrdinal() {
+    return !ordinalColumnFamily.isEmpty();
+  }
+
+  @Override
   public Optional<PersistedStorageOrdinal> getStorageOrdinal(final int storageOrdinal) {
     ordinalKey.wrapInt(storageOrdinal);
     return Optional.ofNullable(ordinalColumnFamily.get(ordinalKey))

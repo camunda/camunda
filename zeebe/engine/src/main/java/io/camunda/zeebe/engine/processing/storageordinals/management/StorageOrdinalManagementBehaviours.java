@@ -67,6 +67,11 @@ public final class StorageOrdinalManagementBehaviours {
         .setTransitionedAt(now);
   }
 
+  /** Returns {@code true} if the state holds a storage ordinal in any status. */
+  public boolean hasManagementStorageOrdinal() {
+    return managementState.hasManagementStorageOrdinal();
+  }
+
   /** Returns the active storage ordinals from the state, one for each scope. */
   public List<PersistedStorageOrdinal> getActiveOrdinals() {
     return managementState.getActiveStorageOrdinals();
