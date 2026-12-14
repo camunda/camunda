@@ -141,20 +141,6 @@ public final class TestHelper {
    */
   public static JsonNode sendRawSearchRequest(
       final CamundaClient camundaClient, final String path, final Object requestBody) {
-    return sendRawSearchRequest(camundaClient, path, requestBody, 200);
-  }
-
-  /**
-   * Like {@link #sendRawSearchRequest(CamundaClient, String, Object)}, but expects the given HTTP
-   * status, e.g. a 400 to check that the REST API rejects a request.
-   *
-   * @return the parsed JSON response body (the problem detail for an error status)
-   */
-  public static JsonNode sendRawSearchRequest(
-      final CamundaClient camundaClient,
-      final String path,
-      final Object requestBody,
-      final int expectedStatus) {
     try {
       final var body = RAW_REQUEST_OBJECT_MAPPER.writeValueAsString(requestBody);
       final var base = camundaClient.getConfiguration().getRestAddress().toString();
@@ -168,9 +154,8 @@ public final class TestHelper {
       final var response = RAW_REQUEST_HTTP_CLIENT.send(request, BodyHandlers.ofString());
       assertThat(response.statusCode())
           .describedAs(
-              "Expected raw request to %s to answer %d, but got body: %s",
-              path, expectedStatus, response.body())
-          .isEqualTo(expectedStatus);
+              "Expected raw request to %s to succeed, but got body: %s", path, response.body())
+          .isEqualTo(200);
       return RAW_REQUEST_OBJECT_MAPPER.readTree(response.body());
     } catch (final URISyntaxException | IOException e) {
       throw new RuntimeException(e);
