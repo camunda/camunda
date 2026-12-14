@@ -16,15 +16,26 @@ import {
   assertInvalidArgument,
   encode,
 } from '../../../../utils/http';
-import {defaultAssertionOptions} from '../../../../utils/constants';
+import {
+  defaultAssertionOptions,
+  uniquePrefixedId,
+} from '../../../../utils/constants';
 import {validateResponse} from 'json-body-assertions';
 import {cleanupUsers} from 'utils/usersCleanup';
 import {grantUserResourceAuthorization} from 'utils/requestHelpers/authorization-requestHelpers';
 import {createUser} from 'utils/requestHelpers/user-requestHelpers';
 import {
   assignUserTask,
+  deployUserTaskProcess,
+  deployUserTaskProcessVersions,
+  drainWithInstanceOnPartitionOne,
   lookupUserTaskAndExpectFound,
+  resumeProcessDefinitions,
+  searchAuditLogItems,
   startTwoUserTaskInstance,
+  suspendAndListOutcomes,
+  suspendDefinitionAndWait,
+  suspendProcessDefinitions,
 } from '@requestHelpers';
 import {cancelProcessInstance} from '../../../../utils/zeebeClient';
 
@@ -570,5 +581,128 @@ test.describe.parallel('Search Audit Logs API Tests', () => {
         userWithResourcesAuthorizationToSendRequest.username,
       ]);
     });
+  });
+});
+
+test.describe('Search Audit Logs - Process Definition Suspension', () => {
+  let instancesToCancel: string[] = [];
+
+  test.beforeEach(() => {
+    instancesToCancel = [];
+  });
+
+  test.afterEach(async () => {
+    for (const processInstanceKey of instancesToCancel) {
+      await cancelProcessInstance(processInstanceKey);
+    }
+  });
+
+  test('A suspend or resume rejected because the version is draining is recorded with result FAIL', async ({
+    request,
+  }) => {
+    const processDefinitionId = uniquePrefixedId('audit-pd-suspend-draining');
+    const {processDefinitionKey} =
+      await deployUserTaskProcess(processDefinitionId);
+    await drainWithInstanceOnPartitionOne(
+      request,
+      processDefinitionId,
+      processDefinitionKey,
+      (key) => instancesToCancel.push(key),
+    );
+
+    const suspend = await suspendProcessDefinitions(request, {
+      processDefinitionKey,
+    });
+    const resume = await resumeProcessDefinitions(request, {
+      processDefinitionId,
+      processDefinitionVersion: 1,
+    });
+
+    for (const res of [suspend, resume]) {
+      await assertStatusCode(res, 409);
+      expect((await res.json()).detail).toContain('it is being deleted');
+    }
+    await expect(async () => {
+      const entries = await searchAuditLogItems(request, {
+        processDefinitionKey,
+        result: 'FAIL',
+      });
+      expect(
+        entries
+          .map((entry) => [
+            entry.operationType,
+            entry.entityType,
+            entry.entityKey,
+            entry.actorId,
+          ])
+          .sort(),
+      ).toEqual([
+        ['RESUME', 'RESOURCE', processDefinitionKey, 'demo'],
+        ['SUSPEND', 'RESOURCE', processDefinitionKey, 'demo'],
+      ]);
+    }).toPass(defaultAssertionOptions);
+  });
+
+  test('A suspend by id over a suspended and an active version records only the version it changes', async ({
+    request,
+  }) => {
+    const processDefinitionId = uniquePrefixedId('audit-pd-suspend-mixed');
+    const [v1, v2] = await deployUserTaskProcessVersions(
+      processDefinitionId,
+      2,
+    );
+    await suspendDefinitionAndWait(request, v1!.processDefinitionKey);
+
+    const outcomes = await suspendAndListOutcomes(request, {
+      processDefinitionId,
+    });
+
+    expect(outcomes).toEqual([
+      [1, 'ALREADY_SUSPENDED'],
+      [2, 'SUSPENDED'],
+    ]);
+    await expect(async () => {
+      const entries = await searchAuditLogItems(request, {
+        processDefinitionId,
+        operationType: 'SUSPEND',
+      });
+      expect(entries.map((entry) => entry.entityKey).sort()).toEqual(
+        [v1!.processDefinitionKey, v2!.processDefinitionKey].sort(),
+      );
+    }).toPass(defaultAssertionOptions);
+  });
+
+  test('A suspend by id over a draining and an active version records only the active version', async ({
+    request,
+  }) => {
+    const processDefinitionId = uniquePrefixedId(
+      'audit-pd-suspend-skip-draining',
+    );
+    const v1 = await deployUserTaskProcess(processDefinitionId);
+    const v2 = await deployUserTaskProcess(processDefinitionId, '-v2');
+    await drainWithInstanceOnPartitionOne(
+      request,
+      processDefinitionId,
+      v1.processDefinitionKey,
+      (key) => instancesToCancel.push(key),
+    );
+
+    const outcomes = await suspendAndListOutcomes(request, {
+      processDefinitionId,
+    });
+
+    expect(outcomes).toEqual([
+      [1, 'DRAINING'],
+      [2, 'SUSPENDED'],
+    ]);
+    await expect(async () => {
+      const entries = await searchAuditLogItems(request, {
+        processDefinitionId,
+        operationType: 'SUSPEND',
+      });
+      expect(entries.map((entry) => [entry.entityKey, entry.result])).toEqual([
+        [v2.processDefinitionKey, 'SUCCESS'],
+      ]);
+    }).toPass(defaultAssertionOptions);
   });
 });

@@ -368,6 +368,10 @@ export type ProcessDefinitionSelector =
       tenantId?: string;
     };
 
+export type SuspensionRequest = ProcessDefinitionSelector & {
+  includeProcessInstances?: boolean;
+};
+
 export type SuspensionOutcome =
   | 'SUSPENDED'
   | 'ALREADY_SUSPENDED'
@@ -377,7 +381,7 @@ export type SuspensionOutcome =
 
 export function suspendProcessDefinitions(
   request: APIRequestContext,
-  selector: ProcessDefinitionSelector,
+  selector: SuspensionRequest,
   token?: string,
 ): Promise<APIResponse> {
   return request.post(buildUrl(SUSPENSION_ENDPOINT), {
@@ -388,7 +392,7 @@ export function suspendProcessDefinitions(
 
 export function resumeProcessDefinitions(
   request: APIRequestContext,
-  selector: ProcessDefinitionSelector,
+  selector: SuspensionRequest,
   token?: string,
 ): Promise<APIResponse> {
   return request.post(buildUrl(RESUMPTION_ENDPOINT), {
@@ -397,21 +401,17 @@ export function resumeProcessDefinitions(
   });
 }
 
-/**
- * Asserts a 200 suspension or resumption response and returns its outcomes as
- * `[version, outcome]` pairs sorted by version, so callers can compare them
- * whatever order the versions were resolved in.
- */
-export async function suspensionOutcomes(
+async function outcomesAndBatchKey(
   response: APIResponse,
   path: typeof SUSPENSION_ENDPOINT | typeof RESUMPTION_ENDPOINT,
-): Promise<Array<[number, SuspensionOutcome]>> {
+): Promise<{
+  outcomes: Array<[number, SuspensionOutcome]>;
+  batchOperationKey: string | null;
+}> {
   await assertStatusCode(response, 200);
   await validateResponse({path, method: 'POST', status: '200'}, response);
   const body = await response.json();
-  // Stays null until includeProcessInstances gets its cascade (#65707).
-  expect(body.batchOperationKey).toBeNull();
-  return (
+  const outcomes = (
     body.processDefinitions as Array<{
       processDefinitionVersion: number;
       outcome: SuspensionOutcome;
@@ -422,6 +422,25 @@ export async function suspensionOutcomes(
       p.outcome,
     ])
     .sort(([a], [b]) => a - b);
+  return {outcomes, batchOperationKey: body.batchOperationKey};
+}
+
+/**
+ * Asserts a 200 suspension or resumption response of a request without
+ * `includeProcessInstances`, which creates no batch, and returns its outcomes
+ * as `[version, outcome]` pairs sorted by version, so callers can compare them
+ * whatever order the versions were resolved in.
+ */
+export async function suspensionOutcomes(
+  response: APIResponse,
+  path: typeof SUSPENSION_ENDPOINT | typeof RESUMPTION_ENDPOINT,
+): Promise<Array<[number, SuspensionOutcome]>> {
+  const {outcomes, batchOperationKey} = await outcomesAndBatchKey(
+    response,
+    path,
+  );
+  expect(batchOperationKey).toBeNull();
+  return outcomes;
 }
 
 export async function suspendAndListOutcomes(
@@ -442,6 +461,53 @@ export async function resumeAndListOutcomes(
     await resumeProcessDefinitions(request, selector),
     RESUMPTION_ENDPOINT,
   );
+}
+
+/**
+ * Suspends with `includeProcessInstances` and returns the outcomes, as
+ * `suspensionOutcomes` sorts them, with the key of the batch that suspends the
+ * running instances. The flag creates that batch even when no version changes
+ * state, so the key is asserted present.
+ */
+export async function suspendIncludingInstances(
+  request: APIRequestContext,
+  selector: ProcessDefinitionSelector,
+  token?: string,
+) {
+  const result = await outcomesAndBatchKey(
+    await suspendProcessDefinitions(
+      request,
+      {...selector, includeProcessInstances: true},
+      token,
+    ),
+    SUSPENSION_ENDPOINT,
+  );
+  expect(result.batchOperationKey).toEqual(expect.any(String));
+  return result as {
+    outcomes: Array<[number, SuspensionOutcome]>;
+    batchOperationKey: string;
+  };
+}
+
+/** The resume counterpart of `suspendIncludingInstances`. */
+export async function resumeIncludingInstances(
+  request: APIRequestContext,
+  selector: ProcessDefinitionSelector,
+  token?: string,
+) {
+  const result = await outcomesAndBatchKey(
+    await resumeProcessDefinitions(
+      request,
+      {...selector, includeProcessInstances: true},
+      token,
+    ),
+    RESUMPTION_ENDPOINT,
+  );
+  expect(result.batchOperationKey).toEqual(expect.any(String));
+  return result as {
+    outcomes: Array<[number, SuspensionOutcome]>;
+    batchOperationKey: string;
+  };
 }
 
 /**
@@ -762,4 +828,37 @@ export async function createInstanceAwayFrom(
     await cancelProcessInstance(instance.processInstanceKey);
   }
   return undefined;
+}
+
+/**
+ * Starts instances of version 1 until one lands on partition 1, waits until
+ * search returns them, then deletes the version and waits until it is
+ * `DRAINING`. Suspend and resume resolve a version on partition 1, so only an
+ * instance there keeps a draining version visible to them (camunda#73259).
+ * Returns the instance keys, each also handed to `onCreated` for teardown.
+ */
+export async function drainWithInstanceOnPartitionOne(
+  request: APIRequestContext,
+  processDefinitionId: string,
+  processDefinitionKey: string,
+  onCreated: (processInstanceKey: string) => void,
+): Promise<string[]> {
+  const instances = await createInstancesUntilOn(
+    processDefinitionId,
+    1,
+    10 * (await partitionsCount(request)),
+  );
+  const keys = instances.map((instance) => instance.processInstanceKey);
+  keys.forEach(onCreated);
+  expect(keys.map(partitionOf), 'no instance landed on partition 1').toContain(
+    1,
+  );
+  await expectProcessInstanceCount(
+    request,
+    {processDefinitionKey},
+    keys.length,
+    extendedAssertionOptions,
+  );
+  await drainProcessDefinition(request, processDefinitionKey);
+  return keys;
 }

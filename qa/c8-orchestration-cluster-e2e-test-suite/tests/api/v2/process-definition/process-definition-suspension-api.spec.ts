@@ -31,6 +31,7 @@ import {
   expectProcessInstanceCount,
   expectNoIncidents,
   expectProcessState,
+  expectBatchItemsCompleted,
   failJob,
   findUserTask,
   partitionOf,
@@ -38,6 +39,7 @@ import {
   resumeAndListOutcomes,
   resumeDefinitionAndWait,
   resumeDefinitionOnEveryPartition,
+  resumeIncludingInstances,
   resumeProcessDefinitions,
   resumeProcessInstanceAfterSuspension,
   runBatchAndExpectItemsCompleted,
@@ -46,7 +48,9 @@ import {
   suspendAndListOutcomes,
   suspendDefinitionAndWait,
   suspendDefinitionOnEveryPartition,
+  suspendIncludingInstances,
   suspendProcessDefinitions,
+  suspensionOutcomes,
   waitUntilActiveOnEveryPartition,
   waitUntilSuspendedOnEveryPartition,
 } from '@requestHelpers';
@@ -757,6 +761,155 @@ test.describe('Process Definition Suspension API', () => {
       );
 
       await suspendAndExpectSuspended(request, instance.processInstanceKey);
+    });
+  });
+
+  test.describe('Including process instances', () => {
+    test('Suspend by id over several versions creates one batch that suspends the instances of every version', async ({
+      request,
+    }) => {
+      const processDefinitionId = uniquePrefixedId('pd-suspend-cascade-all');
+      const versions = await deployUserTaskProcessVersions(
+        processDefinitionId,
+        3,
+      );
+      const instances: string[] = [];
+      for (const version of versions) {
+        instances.push(
+          ...(await createInstancesUntilSearchable(
+            request,
+            version!.processDefinitionKey,
+            2,
+            (key) => instancesToCancel.push(key),
+          )),
+        );
+      }
+
+      const {outcomes, batchOperationKey} = await suspendIncludingInstances(
+        request,
+        {processDefinitionId},
+      );
+
+      expect(outcomes).toEqual([
+        [1, 'SUSPENDED'],
+        [2, 'SUSPENDED'],
+        [3, 'SUSPENDED'],
+      ]);
+      await expectBatchItemsCompleted(request, batchOperationKey, instances);
+      await expectProcessInstanceCount(
+        request,
+        {processDefinitionId, state: 'SUSPENDED'},
+        instances.length,
+        extendedAssertionOptions,
+      );
+    });
+
+    test('Without includeProcessInstances, absent or false, no batch is created and the instances stay active', async ({
+      request,
+    }) => {
+      const processDefinitionId = uniquePrefixedId('pd-suspend-cascade-off');
+      const [v1] = await deployUserTaskProcessVersions(processDefinitionId, 1);
+      const instances = await createInstancesUntilSearchable(
+        request,
+        v1!.processDefinitionKey,
+        2,
+        (key) => instancesToCancel.push(key),
+      );
+
+      const absent = await suspendAndListOutcomes(request, {
+        processDefinitionId,
+      });
+      const disabled = await suspensionOutcomes(
+        await suspendProcessDefinitions(request, {
+          processDefinitionId,
+          includeProcessInstances: false,
+        }),
+        '/process-definitions/suspension',
+      );
+      const resumed = await resumeAndListOutcomes(request, {
+        processDefinitionId,
+      });
+
+      expect(absent).toEqual([[1, 'SUSPENDED']]);
+      expect(disabled).toEqual([[1, 'ALREADY_SUSPENDED']]);
+      expect(resumed).toEqual([[1, 'RESUMED']]);
+      await expectProcessInstanceCount(
+        request,
+        {processDefinitionId, state: 'ACTIVE'},
+        instances.length,
+      );
+    });
+
+    test('Suspend with includeProcessInstances on an already suspended version still suspends its running instances', async ({
+      request,
+    }) => {
+      const processDefinitionId = uniquePrefixedId('pd-suspend-cascade-again');
+      const [v1] = await deployUserTaskProcessVersions(processDefinitionId, 1);
+      const processDefinitionKey = v1!.processDefinitionKey;
+      const instances = await createInstancesUntilSearchable(
+        request,
+        processDefinitionKey,
+        3,
+        (key) => instancesToCancel.push(key),
+      );
+      await suspendDefinitionAndWait(request, processDefinitionKey);
+
+      const {outcomes, batchOperationKey} = await suspendIncludingInstances(
+        request,
+        {processDefinitionId},
+      );
+
+      expect(outcomes).toEqual([[1, 'ALREADY_SUSPENDED']]);
+      await expectBatchItemsCompleted(request, batchOperationKey, instances);
+      await expectProcessInstanceCount(
+        request,
+        {processDefinitionKey, state: 'SUSPENDED'},
+        instances.length,
+        extendedAssertionOptions,
+      );
+    });
+
+    test('Resume with includeProcessInstances on an already active version still resumes its suspended instances', async ({
+      request,
+    }) => {
+      const processDefinitionId = uniquePrefixedId('pd-resume-cascade-again');
+      const [v1] = await deployUserTaskProcessVersions(processDefinitionId, 1);
+      const processDefinitionKey = v1!.processDefinitionKey;
+      const instances = await createInstancesUntilSearchable(
+        request,
+        processDefinitionKey,
+        3,
+        (key) => instancesToCancel.push(key),
+      );
+      const suspension = await suspendIncludingInstances(request, {
+        processDefinitionKey,
+      });
+      await expectBatchItemsCompleted(
+        request,
+        suspension.batchOperationKey,
+        instances,
+      );
+      await resumeDefinitionAndWait(request, processDefinitionKey);
+      await expectProcessInstanceCount(
+        request,
+        {processDefinitionKey, state: 'SUSPENDED'},
+        instances.length,
+        extendedAssertionOptions,
+      );
+
+      const {outcomes, batchOperationKey} = await resumeIncludingInstances(
+        request,
+        {processDefinitionId},
+      );
+
+      expect(outcomes).toEqual([[1, 'ALREADY_RESUMED']]);
+      await expectBatchItemsCompleted(request, batchOperationKey, instances);
+      await expectProcessInstanceCount(
+        request,
+        {processDefinitionKey, state: 'ACTIVE'},
+        instances.length,
+        extendedAssertionOptions,
+      );
     });
   });
 

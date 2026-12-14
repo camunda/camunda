@@ -6,6 +6,10 @@
  * except in compliance with the Camunda License 1.0.
  */
 
+import type {APIRequestContext} from '@playwright/test';
+import {assertStatusCode, buildUrl, jsonHeaders} from 'utils/http';
+import {DEFAULT_PAGE_LIMIT} from 'utils/constants';
+
 export interface AuditLog {
   auditLogKey: string;
   entityKey: string;
@@ -94,4 +98,16 @@ export interface AuditLog {
     | 'CLIENT'
     | null;
   entityDescription: string | null;
+}
+
+export async function searchAuditLogItems(
+  request: APIRequestContext,
+  filter: Record<string, unknown>,
+): Promise<AuditLog[]> {
+  const res = await request.post(buildUrl('/audit-logs/search'), {
+    headers: jsonHeaders(),
+    data: {filter, page: {limit: DEFAULT_PAGE_LIMIT}},
+  });
+  await assertStatusCode(res, 200);
+  return (await res.json()).items;
 }
