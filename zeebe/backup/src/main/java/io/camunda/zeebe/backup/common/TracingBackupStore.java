@@ -183,7 +183,7 @@ public final class TracingBackupStore implements BackupStore {
     try (final var ignored = span.makeCurrent()) {
       final var result = operation.get();
       // Observe the original future without changing cancellation or exception semantics.
-      result.whenCompleteAsync((value, error) -> finish(span, error), Runnable::run);
+      result.whenComplete((value, error) -> finish(span, error));
       return result;
     } catch (final RuntimeException | Error error) {
       finish(span, error);
