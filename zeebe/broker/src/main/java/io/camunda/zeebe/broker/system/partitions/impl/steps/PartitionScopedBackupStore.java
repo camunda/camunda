@@ -145,6 +145,11 @@ final class PartitionScopedBackupStore implements BackupStore {
     return CompletableFuture.completedFuture(null);
   }
 
+  @Override
+  public int maxConcurrentObjectStoreRequests() {
+    return delegate.maxConcurrentObjectStoreRequests();
+  }
+
   /**
    * Returns the shared store's object store. Operations on it are synchronous and are not tracked;
    * callers stop using it before this handle is closed.

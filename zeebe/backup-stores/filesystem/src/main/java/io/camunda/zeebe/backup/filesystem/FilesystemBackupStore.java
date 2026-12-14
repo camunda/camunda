@@ -127,6 +127,11 @@ public final class FilesystemBackupStore implements BackupStore {
   }
 
   @Override
+  public int maxConcurrentObjectStoreRequests() {
+    return config.maxConcurrentTransfers();
+  }
+
+  @Override
   public ObjectStore objectStore() {
     return stores().limited();
   }

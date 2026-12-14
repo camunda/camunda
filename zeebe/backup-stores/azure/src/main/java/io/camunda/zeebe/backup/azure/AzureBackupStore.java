@@ -149,6 +149,11 @@ public final class AzureBackupStore implements BackupStore {
         ConcurrencyLimitingObjectStore.layer(transferConcurrencyLimit).wrap(rawObjectStore);
   }
 
+  @Override
+  public int maxConcurrentObjectStoreRequests() {
+    return MAX_CONCURRENT_FILE_OPERATIONS;
+  }
+
   /**
    * Returns the {@link ObjectStore} of the streaming backup log.
    *

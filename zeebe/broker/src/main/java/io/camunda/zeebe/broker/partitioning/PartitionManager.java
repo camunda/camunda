@@ -104,7 +104,10 @@ public interface PartitionManager {
         brokerStartupContext.getOpenTelemetry(),
         brokerStartupContext.getBrokerClient(),
         brokerStartupContext.getRocksDbResources(),
-        new TenantBackupStore(brokerStartupContext.getBackupReadRateLimiter()),
+        new TenantBackupStore(
+            brokerStartupContext.getBackupReadRateLimiter(),
+            brokerStartupContext.getMeterRegistry(),
+            physicalTenantId),
         brokerStartupContext.getBackupCompressionBudget(),
         brokerStartupContext.getBackupReadRateLimiter(),
         PartitionManagerImpl.DEFAULT_BACKUP_CLEANUP_TIMEOUT,

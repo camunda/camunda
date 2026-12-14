@@ -148,6 +148,13 @@ public interface BackupStore {
   CompletableFuture<Void> verifyConnection();
 
   /**
+   * Maximum simultaneous transfers shared with file backups, or zero for stores without a limit.
+   */
+  default int maxConcurrentObjectStoreRequests() {
+    return 0;
+  }
+
+  /**
    * Returns a raw-byte {@link ObjectStore} view scoped to the dedicated {@value
    * #STREAMING_DIRECTORY_NAME}{@code /} subtree under this backup store's configured base path,
    * isolated from {@code contents/}, {@code manifests/}, and {@code metadata/}.
