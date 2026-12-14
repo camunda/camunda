@@ -249,12 +249,14 @@ final class StreamProcessorUnknownRecordTest {
   }
 
   @Test
-  void shouldReportUnhealthyAndStepDownWhenLeaderProcessesCommandFromNewerVersion() {
+  void shouldReportUnhealthyAndNotifyHookWhenLeaderProcessesCommandFromNewerVersion() {
     // given
-    final var stepDown = mock(Runnable.class);
+    final var onNewerRecord = mock(Runnable.class);
     final var streamProcessor =
         streamPlatform.buildStreamProcessor(
-            streamPlatform.getLogStream(), true, cfg -> cfg.stepDownHook(stepDown));
+            streamPlatform.getLogStream(),
+            true,
+            cfg -> cfg.onRecordFromNewerVersion(onNewerRecord));
     final var reports = captureReports(streamProcessor);
 
     // when
@@ -263,32 +265,34 @@ final class StreamProcessorUnknownRecordTest {
     // then
     Awaitility.await("processing fails").until(() -> !reports.isEmpty());
     assertThat(reports).allMatch(HealthReport::isUnhealthy);
-    verify(stepDown, timeout(5_000).times(1)).run();
+    verify(onNewerRecord, timeout(5_000).times(1)).run();
   }
 
   @Test
-  void shouldStepDownWhenLeaderReplaysEventFromNewerVersion() {
+  void shouldNotifyHookWhenLeaderReplaysEventFromNewerVersion() {
     // given
-    final var stepDown = mock(Runnable.class);
+    final var onNewerRecord = mock(Runnable.class);
     streamPlatform.writeBatch(
         RecordToWrite.command().processInstance(ACTIVATE_ELEMENT, Records.processInstance(1)),
         RecordToWrite.event().fromNewerBrokerVersion().causedBy(0));
 
     // when
     streamPlatform.buildStreamProcessor(
-        streamPlatform.getLogStream(), false, cfg -> cfg.stepDownHook(stepDown));
+        streamPlatform.getLogStream(), false, cfg -> cfg.onRecordFromNewerVersion(onNewerRecord));
 
     // then
-    verify(stepDown, timeout(5_000).times(1)).run();
+    verify(onNewerRecord, timeout(5_000).times(1)).run();
   }
 
   @Test
-  void shouldReportDeadWithoutSteppingDownWhenLeaderMeetsUnknownRecordNotFromNewerVersion() {
+  void shouldReportDeadWithoutNotifyingHookWhenLeaderMeetsUnknownRecordNotFromNewerVersion() {
     // given
-    final var stepDown = mock(Runnable.class);
+    final var onNewerRecord = mock(Runnable.class);
     final var streamProcessor =
         streamPlatform.buildStreamProcessor(
-            streamPlatform.getLogStream(), true, cfg -> cfg.stepDownHook(stepDown));
+            streamPlatform.getLogStream(),
+            true,
+            cfg -> cfg.onRecordFromNewerVersion(onNewerRecord));
     final var reports = captureReports(streamProcessor);
 
     // when
@@ -297,18 +301,20 @@ final class StreamProcessorUnknownRecordTest {
     // then
     Awaitility.await("processing fails").until(() -> !reports.isEmpty());
     assertThat(reports).allMatch(HealthReport::isDead);
-    verify(stepDown, never()).run();
+    verify(onNewerRecord, never()).run();
   }
 
   @Test
-  void shouldReportUnhealthyWithoutSteppingDownWhenFollowerReplaysEventFromNewerVersion() {
+  void shouldReportUnhealthyAndNotifyHookWhenFollowerReplaysEventFromNewerVersion() {
     // given
-    final var stepDown = mock(Runnable.class);
+    final var onNewerRecord = mock(Runnable.class);
     final var streamProcessor =
         streamPlatform.buildStreamProcessor(
             streamPlatform.getLogStream(),
             false,
-            cfg -> cfg.streamProcessorMode(StreamProcessorMode.REPLAY).stepDownHook(stepDown));
+            cfg ->
+                cfg.streamProcessorMode(StreamProcessorMode.REPLAY)
+                    .onRecordFromNewerVersion(onNewerRecord));
     final var reports = captureReports(streamProcessor);
 
     // when
@@ -319,7 +325,7 @@ final class StreamProcessorUnknownRecordTest {
     // then
     Awaitility.await("replay fails").until(() -> !reports.isEmpty());
     assertThat(reports).allMatch(HealthReport::isUnhealthy);
-    verify(stepDown, never()).run();
+    verify(onNewerRecord, timeout(5_000).times(1)).run();
   }
 
   private void assertOnlyRollingUpgradeWarning() {

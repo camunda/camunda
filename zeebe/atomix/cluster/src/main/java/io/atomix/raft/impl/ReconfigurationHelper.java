@@ -518,6 +518,12 @@ public final class ReconfigurationHelper {
       return;
     }
 
+    if (raftContext.isCampaigningDisallowed()) {
+      future.completeExceptionally(
+          new ProtocolException("This node may not campaign for leadership"));
+      return;
+    }
+
     // Register a leader election listener to wait for the election of this node.
     final Consumer<RaftMember> electionListener =
         new Consumer<>() {
@@ -556,6 +562,11 @@ public final class ReconfigurationHelper {
                   future.completeExceptionally(
                       new IllegalStateException(
                           "Expected to anoint an ACTIVE member, but the local member was demoted"));
+                } else if (raftContext.isCampaigningDisallowed()) {
+                  // disallowed while the transfer was in flight: it must not campaign anymore
+                  raftContext.removeLeaderElectionListener(electionListener);
+                  future.completeExceptionally(
+                      new ProtocolException("This node may not campaign for leadership"));
                 } else {
                   raftContext.transition(Role.CANDIDATE);
                 }

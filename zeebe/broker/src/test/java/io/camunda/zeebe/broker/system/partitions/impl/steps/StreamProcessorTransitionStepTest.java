@@ -10,6 +10,7 @@ package io.camunda.zeebe.broker.system.partitions.impl.steps;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -165,7 +166,7 @@ class StreamProcessorTransitionStepTest {
   }
 
   @Test
-  void shouldStepDownWhenStillLeaderInTheStreamProcessorsTerm() {
+  void shouldDisallowCampaigningThenStepDownWhenStillLeaderInTheStreamProcessorsTerm() {
     // given
     final var raftPartition = mock(RaftPartition.class);
     when(raftPartition.getRole()).thenReturn(Role.LEADER);
@@ -173,14 +174,16 @@ class StreamProcessorTransitionStepTest {
     transitionContext.setRaftPartition(raftPartition);
 
     // when
-    StreamProcessorTransitionStep.stepDownIfLeaderInTerm(transitionContext, 5L);
+    StreamProcessorTransitionStep.onRecordFromNewerVersion(transitionContext, 5L);
 
     // then
-    verify(raftPartition).stepDown();
+    final var inOrder = inOrder(raftPartition);
+    inOrder.verify(raftPartition).disallowCampaigning();
+    inOrder.verify(raftPartition).stepDown();
   }
 
   @Test
-  void shouldNotStepDownWhenTermHasMovedOn() {
+  void shouldOnlyDisallowCampaigningWhenTermHasMovedOn() {
     // given
     final var raftPartition = mock(RaftPartition.class);
     when(raftPartition.getRole()).thenReturn(Role.LEADER);
@@ -188,9 +191,10 @@ class StreamProcessorTransitionStepTest {
     transitionContext.setRaftPartition(raftPartition);
 
     // when
-    StreamProcessorTransitionStep.stepDownIfLeaderInTerm(transitionContext, 5L);
+    StreamProcessorTransitionStep.onRecordFromNewerVersion(transitionContext, 5L);
 
     // then
+    verify(raftPartition).disallowCampaigning();
     verify(raftPartition, never()).stepDown();
   }
 
@@ -199,7 +203,7 @@ class StreamProcessorTransitionStepTest {
       value = Role.class,
       names = {"LEADER"},
       mode = EnumSource.Mode.EXCLUDE)
-  void shouldNotStepDownWhenNoLongerLeader(final Role role) {
+  void shouldOnlyDisallowCampaigningWhenNoLongerLeader(final Role role) {
     // given
     final var raftPartition = mock(RaftPartition.class);
     when(raftPartition.getRole()).thenReturn(role);
@@ -207,9 +211,10 @@ class StreamProcessorTransitionStepTest {
     transitionContext.setRaftPartition(raftPartition);
 
     // when
-    StreamProcessorTransitionStep.stepDownIfLeaderInTerm(transitionContext, 5L);
+    StreamProcessorTransitionStep.onRecordFromNewerVersion(transitionContext, 5L);
 
     // then
+    verify(raftPartition).disallowCampaigning();
     verify(raftPartition, never()).stepDown();
   }
 
