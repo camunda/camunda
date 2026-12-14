@@ -35,6 +35,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -47,6 +48,11 @@ final class MigrateExecutorTest {
   private final Fence fence = mock(Fence.class);
   private final MigrateExecutor executor =
       new MigrateExecutor(inspector, deleter, classifier, copier, fence);
+
+  @BeforeEach
+  void noHold() throws IOException {
+    when(fence.state()).thenReturn(new StateDoc("token", "job", StateDoc.RUNNING, null, Map.of()));
+  }
 
   @Test
   void shouldCopySmallestIndicesOfTheGroupFirst() {
@@ -110,6 +116,24 @@ final class MigrateExecutorTest {
     // then
     assertThat(result)
         .isEqualTo(new ModeResult.Superseded(ReasonCode.SUPERSEDED.with("the state is missing")));
+  }
+
+  @Test
+  void shouldTouchNothingWhileAHoldIsSet() throws IOException {
+    // given
+    when(fence.state())
+        .thenReturn(new StateDoc("token", "job", StateDoc.RUNNING, "swap_conflict: x", Map.of()));
+    classified(classification("obsolete", 5, Action.DELETE, Group.OC));
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result)
+        .isEqualTo(
+            new ModeResult.NeedsHumanUnclean(ReasonCode.HOLD_UNRESOLVED.with("swap_conflict: x")));
+    verifyNoInteractions(copier, deleter, inspector);
+    verify(fence, never()).write(any());
   }
 
   @Test
