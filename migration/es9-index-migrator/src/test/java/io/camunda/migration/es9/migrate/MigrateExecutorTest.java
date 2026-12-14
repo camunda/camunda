@@ -15,6 +15,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import io.camunda.migration.es9.classify.IndexClassifier;
@@ -23,12 +24,15 @@ import io.camunda.migration.es9.classify.IndexClassifier.Classification;
 import io.camunda.migration.es9.command.ModeResult;
 import io.camunda.migration.es9.command.ReasonCode;
 import io.camunda.migration.es9.es.ClusterInspector;
+import io.camunda.migration.es9.es.ClusterInspector.MarkerScan;
+import io.camunda.migration.es9.es.ClusterInspector.TmpMarked;
 import io.camunda.migration.es9.es.Fence;
 import io.camunda.migration.es9.es.IndexDeleter;
 import io.camunda.migration.es9.es.StateDoc;
 import io.camunda.migration.es9.es.SupersededException;
 import io.camunda.migration.es9.model.Group;
 import io.camunda.migration.es9.model.IndexInfo;
+import io.camunda.migration.es9.model.TmpCopy;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
@@ -170,6 +174,63 @@ final class MigrateExecutorTest {
   }
 
   @Test
+  void shouldResumeInterruptedCopiesBeforeCopyingAnythingElse() throws IOException {
+    // given: "gone" lost its source mid-swap, "small" still has one next to its temporary copy
+    classified(
+        classification("big", 1000, Action.COPY, Group.OC),
+        classification("small", 1, Action.COPY, Group.OC));
+    markers(
+        new MarkerScan(
+            Set.of(),
+            List.of(tmpCopy("gone", true), tmpCopy("small", true), tmpCopy("optimize-x", false))));
+    inGroup(Group.OC, "gone", "small");
+    inGroup(Group.OPTIMIZE, "optimize-x");
+    when(copier.copy(anyString())).thenReturn(true);
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isEqualTo(new ModeResult.Done());
+    final var order = inOrder(copier);
+    order.verify(copier).copy("gone");
+    order.verify(copier).copy("small");
+    order.verify(copier).copy("big");
+    verify(copier, never()).copy("optimize-x");
+    verifyNoMoreInteractions(copier);
+  }
+
+  @Test
+  void shouldResumeAnIndexWhoseCloneFinishedButStillCarriesTheMarker() throws IOException {
+    // given: no temporary copy is left, only the marker on the rewritten index
+    classified();
+    markers(new MarkerScan(Set.of("finished"), List.of()));
+    inGroup(Group.OC, "finished");
+    when(copier.copy("finished")).thenReturn(true);
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isEqualTo(new ModeResult.Done());
+    verify(copier).copy("finished");
+  }
+
+  @Test
+  void shouldLeaveATemporaryCopyWithoutAReadableMarkerToTheCleanup() throws IOException {
+    // given
+    classified();
+    markers(new MarkerScan(Set.of(), List.of(new TmpMarked("es9-migration-tmp-foreign", null))));
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isEqualTo(new ModeResult.Done());
+    verifyNoInteractions(copier);
+  }
+
+  @Test
   void shouldStopAtTheFirstIndexThatCannotBeVerified() throws IOException {
     // given
     classified(
@@ -285,6 +346,23 @@ final class MigrateExecutorTest {
       when(classifier.classify(classification.index())).thenReturn(classification);
     }
     when(inspector.streamsWithPre8Backing(any())).thenReturn(Set.of());
+    markers(new MarkerScan(Set.of(), List.of()));
+  }
+
+  private void markers(final MarkerScan scan) throws IOException {
+    when(inspector.markers()).thenReturn(scan);
+  }
+
+  private void inGroup(final Group group, final String... indices) {
+    for (final var index : indices) {
+      when(classifier.groupOf(index)).thenReturn(group);
+    }
+  }
+
+  private static TmpMarked tmpCopy(final String source, final boolean swapStarted) {
+    return new TmpMarked(
+        "es9-migration-tmp-" + source,
+        new TmpCopy.Marker(source, Map.of("0", 1L), true, swapStarted));
   }
 
   private static Classification classification(
