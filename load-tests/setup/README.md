@@ -152,7 +152,7 @@ storage, create a new namespace via `./newLoadTest.sh <new-name> <newStorage>`.
 The load-test-setup chart owns all the resources deployed for a single load tests:
 * the namespace (labels, AZ pinning, TTL annotation)
 * the `camunda-credentials` secret
-* the leader-balancer cronjob (optional, disabled by default, enabled for the `max` scenario)
+* the leader-balancer cronjob (optional, disabled by default, enabled for the `stress` scenario)
 * the chaos-killer cronjob (optional, disabled by default)
 * the Elasticsearch ECK custom resource (optional, disabled by default but auto-enabled when using the `elasticsearch` secondary storage, or by Optimize, when the secondary storage is not directly usable by Optimize)
 * the Prometheus exporter for Elasticsearch (optional, disabled by default but auto-enabled whenever the ECK Elasticsearch resource above or OpenSearch is enabled — see [the chart's README](charts/load-test-setup/README.md#dependencies))
@@ -312,7 +312,7 @@ To bump the deadline of an existing namespace without re-scaffolding, edit `dead
 make install-load-test-setup
 ```
 
-The load-test-setup chart can deploy a leader balancing cronjob that runs every 10 minutes to rebalance cluster leaders. It is off by default, so the long running tests run without it, and the `max` scenario (regression and performance tests) turns it on.
+The load-test-setup chart can deploy a leader balancing cronjob that runs every 10 minutes to rebalance cluster leaders. It is off by default, so the long running tests run without it, and the `stress` scenario (regression and performance tests) turns it on.
 
 #### Optional chaos-killer
 
@@ -412,7 +412,7 @@ is configured through the usual load test flags.
 
 ```sh
 # pt1 saturates, pt2 is heavy, pt3 is quiet
-make install physical_tenant_count=3 physical_tenant_profiles="150:6 50:2 5:1" scenario=max
+make install physical_tenant_count=3 physical_tenant_profiles="150:6 50:2 5:1" scenario=stress
 ```
 
 The [`Camunda physical tenants load test`](../../.github/workflows/camunda-physical-tenants-load-test.yml)
@@ -481,7 +481,7 @@ Each namespace is scaffolded and installed like a normal load test (3 brokers, i
 the settings that join them come from static fragments in the version's `values/` folder
 (`camunda-platform-values-dual-region.yaml` and `camunda-platform-values-dual-region-*.tmpl.yaml`), copied into the
 namespace folder like its other values files, as they are written for the chart of that version. The `.tmpl.yaml` files hold `${...}` placeholders that `make` fills in with `envsubst`, the other file is used as is. Any scenario works
-(`realistic`, `typical`, `max`, …): the load generators run in region A and drive the whole cluster.
+(`realistic`, `typical`, `stress`, …): the load generators run in region A and drive the whole cluster.
 
 ```sh
 # the namespaces are scaffolded one by one, the same way as for a single namespace
@@ -494,7 +494,7 @@ make -C c8-demo-ra install dual_region=true
 make -C c8-demo-rb install dual_region=true
 ```
 
-Region A runs the load generators and, where the scenario enables it (`max`), the leader balancer
+Region A runs the load generators and, where the scenario enables it (`stress`), the leader balancer
 for the whole cluster. Region B starts without the load tester, the k6 tests and the leader balancer.
 To turn them on, pass e.g. `additional_load_test_configuration="--set k6.tests.default.enabled=true"`.
 
@@ -522,8 +522,8 @@ With `dual_region=true` the Makefile layers two things on top, following the doc
   exporter per region (`camundaregiona`, `camundaregionb`) in place of the autoconfigured one. Each
   exporter id writes to the same Elasticsearch on every broker, so both regions get every record
   and a leadership change between regions never resumes an exporter against the other
-  Elasticsearch. `scenario=max` sets its consistency checks through the same `application-override.yml`
-  slot, so with `scenario=max` this file also carries those overrides; other scenarios don't touch it.
+  Elasticsearch. `scenario=stress` sets its consistency checks through the same `application-override.yml`
+  slot, so with `scenario=stress` this file also carries those overrides; other scenarios don't touch it.
 
 Optimize is optional. With `enable_optimize=true` in both namespaces it runs in region A only, as the
 [dual-region docs](https://docs.camunda.io/docs/self-managed/concepts/multi-region/dual-region/#deploy-the-management-platform-in-a-single-region)
@@ -551,33 +551,33 @@ To run a specific workload profile, use one of the named targets:
 make latency   # 1 instance/s, 1 worker — low-throughput, useful for latency measurements
 make typical   # 50 instances/s, 6 workers, typical_process BPMN
 make realistic # Realistic multi-instance benchmark (values from camunda-load-tests-helm)
-make max       # 300 instances/s (650 with secondary_storage=none), stress regression test at the SLO load, also disables consistency check overhead
+make stress    # 300 instances/s (650 with secondary_storage=none), stress regression test at the SLO load, also disables consistency check overhead
 make archiver  # Multi-instance archiver scenario (no workers)
 ```
 
 You can also pass `scenario=` directly to combine with additional overrides:
 
 ```sh
-make install scenario=max additional_platform_configuration="--set orchestration.resources.limits.memory=4Gi"
+make install scenario=stress additional_platform_configuration="--set orchestration.resources.limits.memory=4Gi"
 ```
 
 For stable (non-spot) VMs, use `install-stable` with the `scenario=` variable:
 
 ```sh
-make install-stable scenario=max
+make install-stable scenario=stress
 ```
 
 To inspect the resolved flags without running any Helm commands:
 
 ```sh
-make print-scenario scenario=max
+make print-scenario scenario=stress
 ```
 
 To render Helm templates for inspection:
 
 ```sh
-make template scenario=max          # renders platform manifests
-make template-load-test scenario=max  # renders load test manifests
+make template scenario=stress          # renders platform manifests
+make template-load-test scenario=stress  # renders load test manifests
 ```
 
 ### Accessing Services

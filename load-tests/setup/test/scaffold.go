@@ -86,7 +86,7 @@ func ScaffoldSaas(t *testing.T, namespace string) *ScaffoldedNamespace {
 // Render runs `make <target>` in the namespace directory and returns the path to
 // the directory helm wrote the rendered manifests into via --output-dir (one file
 // per chart template, mirroring the chart structure). When workload is non-empty
-// it is passed as `scenario=<workload>` (e.g. max, realistic), selecting the
+// it is passed as `scenario=<workload>` (e.g. stress, realistic), selecting the
 // Makefile's workload profile flags — exactly as `make install scenario=<workload>`.
 // extraVars are additional make variable assignments (e.g. "physical_tenants=true").
 //

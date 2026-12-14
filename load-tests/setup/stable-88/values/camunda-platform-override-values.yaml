@@ -1,6 +1,6 @@
-# Overrides for the max stress scenario: consistency checks off and a short archiver wait.
+# Overrides for the stress scenario: consistency checks off and a short archiver wait.
 # This file is injected as application-override.yml (loaded after and overrides application.yml)
-# when scenario=max, to remove overhead and to exercise the archiver during maximum-load tests.
+# when scenario=stress, to remove overhead and to exercise the archiver during stress tests.
 zeebe.broker.experimental.consistencyChecks.enablePreconditions: "false"
 zeebe.broker.experimental.consistencyChecks.enableForeignKeyChecks: "false"
 

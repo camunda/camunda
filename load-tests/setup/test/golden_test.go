@@ -51,7 +51,7 @@ var update = flag.Bool("update-golden", false,
 //
 // PlatformScenario, when set, passes scenario=<x> to the platform template target, so the
 // platform chart renders with that workload's overrides. Combine it with PlatformOnly and a
-// PathFilter, as in "max-platform-config".
+// PathFilter, as in "stress-platform-config".
 //
 // PathFilter, when set, restricts golden comparison (and, under
 // -update-golden, what gets committed) to rendered manifest paths that equal one of
@@ -68,7 +68,7 @@ type scenario struct {
 	Storage             string // elasticsearch | opensearch | postgresql | none
 	Optimize            bool
 	Stable              bool
-	Workload            string // "" = default profile; e.g. "max", "realistic"
+	Workload            string // "" = default profile; e.g. "stress", "realistic"
 	SetupTarget         string // named make target for template-load-test-setup variants
 	PhysicalTenantCount int
 	DualRegion          bool   // one half of a dual region cluster, named by the -ra/-rb suffix
@@ -90,10 +90,10 @@ type versionedScenario struct {
 // postgresql is used as the representative rdbms backend (all rdbms types share
 // the same rdbms.yaml base; only the storage-specific file differs).
 //
-// The workload scenarios (max, realistic) are the profiles we run most often.
-// They change the load-tester flags (and, for max, the leader balancer), so they use
+// The workload scenarios (stress, realistic) are the profiles we run most often.
+// They change the load-tester flags (and, for stress, the leader balancer), so they use
 // elasticsearch as a fixed backend and render the combined load-test-setup chart.
-// The platform side of max is covered by max-platform-config. "realistic" pulls a
+// The platform side of stress is covered by stress-platform-config. "realistic" pulls a
 // values file from the camunda-load-tests-helm repo at render time — the same
 // live-latest policy as the load-tester chart itself, so its golden is
 // regenerated when that file changes.
@@ -118,15 +118,15 @@ var defaultScenarios = []scenario{
 	{Name: "elasticsearch-stable", Storage: "elasticsearch", Optimize: true, Stable: true},
 	{Name: "opensearch-stable", Storage: "opensearch", Optimize: true, Stable: true},
 	{Name: "rdbms-stable", Storage: "postgresql", Optimize: false, Stable: true},
-	{Name: "max", Storage: "elasticsearch", Optimize: true, Stable: false, Workload: "max"},
-	// The max rate depends on the storage (650 PI/s for none, 300 otherwise), see common.mk.
-	{Name: "max-none", Storage: "none", Optimize: false, Stable: false, Workload: "max"},
-	// The max workload scenarios above render only the load-test-setup chart. This one renders
-	// the platform chart with scenario=max and keeps only the broker ConfigMap, so the max
+	{Name: "stress", Storage: "elasticsearch", Optimize: true, Stable: false, Workload: "stress"},
+	// The stress rate depends on the storage (650 PI/s for none, 300 otherwise), see common.mk.
+	{Name: "stress-none", Storage: "none", Optimize: false, Stable: false, Workload: "stress"},
+	// The stress workload scenarios above render only the load-test-setup chart. This one renders
+	// the platform chart with scenario=stress and keeps only the broker ConfigMap, so the stress
 	// overrides that land in the broker configuration (consistency checks off, 1m archiver
 	// wait) are snapshot-tested. 8.8 and 8.7 keep their broker ConfigMap in another file.
-	{Name: "max-platform-config", Storage: "elasticsearch", Optimize: true, Stable: false,
-		PlatformOnly: true, PlatformScenario: "max",
+	{Name: "stress-platform-config", Storage: "elasticsearch", Optimize: true, Stable: false,
+		PlatformOnly: true, PlatformScenario: "stress",
 		PathFilter: []string{
 			"templates/orchestration/configmap.yaml",
 			"templates/orchestration/configmap-unified.yaml",
@@ -162,12 +162,12 @@ var defaultScenarios = []scenario{
 	// region-b renders the exporter without deploying Optimize.
 	{Name: "optimize-dual-region-ra", Storage: "elasticsearch", Optimize: true, DualRegion: true, Workload: "realistic"},
 	{Name: "optimize-dual-region-rb", Storage: "elasticsearch", Optimize: true, DualRegion: true, Workload: "realistic"},
-	// scenario=max adds its broker overrides to the dual region override file and shortens the
+	// scenario=stress adds its broker overrides to the dual region override file and shortens the
 	// archiver wait of the exporters, the one branch of the merge the scenarios above do not take.
-	// The max workload itself is covered by the max scenarios, so only the broker ConfigMap, where
+	// The stress workload itself is covered by the stress scenarios, so only the broker ConfigMap, where
 	// the merged override lands, is snapshot-tested.
-	{Name: "max-dual-region-config-ra", Storage: "elasticsearch", Optimize: true, DualRegion: true,
-		PlatformOnly: true, PlatformScenario: "max",
+	{Name: "stress-dual-region-config-ra", Storage: "elasticsearch", Optimize: true, DualRegion: true,
+		PlatformOnly: true, PlatformScenario: "stress",
 		PathFilter: []string{
 			"templates/orchestration/configmap.yaml",
 			"templates/orchestration/configmap-unified.yaml",
