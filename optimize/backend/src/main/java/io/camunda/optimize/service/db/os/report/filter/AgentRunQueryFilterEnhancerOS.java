@@ -28,10 +28,6 @@ import org.springframework.stereotype.Component;
 @Conditional(OpenSearchCondition.class)
 public class AgentRunQueryFilterEnhancerOS implements InstanceDateQueryFilterEnhancerOS {
 
-  private static final QueryFilterOS<DateFilterDataDto<?>> START_DATE_FILTER =
-      (filters, filterContext) ->
-          DateFilterQueryUtilOS.filterQueries(
-              filters, AgentRunIndex.START_DATE, filterContext.getTimezone());
   private static final QueryFilterOS<DateFilterDataDto<?>> END_DATE_FILTER =
       (filters, filterContext) ->
           DateFilterQueryUtilOS.filterQueries(
@@ -57,7 +53,8 @@ public class AgentRunQueryFilterEnhancerOS implements InstanceDateQueryFilterEnh
 
   @Override
   public QueryFilterOS<DateFilterDataDto<?>> getInstanceStartDateQueryFilter() {
-    return START_DATE_FILTER;
+    throw new UnsupportedOperationException(
+        "Agent run reports reject start date filters, so date bucketing never needs one.");
   }
 
   @Override

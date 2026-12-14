@@ -8,6 +8,7 @@
 package io.camunda.optimize.service.db.os.report.filter;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.optimize.dto.optimize.query.report.single.filter.data.date.DateFilterDataDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.filter.InstanceEndDateFilterDto;
@@ -78,7 +79,7 @@ class AgentRunQueryFilterEnhancerOSTest {
   }
 
   @Test
-  void shouldGiveDateBucketingTheAgentRunDateFilters() {
+  void shouldGiveDateBucketingTheAgentRunEndDateFilters() {
     // given
     final List<ProcessFilterDto<?>> filters =
         ProcessFilterBuilder.filter()
@@ -94,17 +95,19 @@ class AgentRunQueryFilterEnhancerOSTest {
         underTest.extractInstanceFilters(filters, InstanceEndDateFilterDto.class);
     final List<Query> endDateQueries =
         underTest.getInstanceEndDateQueryFilter().filterQueries(endDateFilters, FILTER_CONTEXT);
-    final List<Query> startDateQueries =
-        underTest.getInstanceStartDateQueryFilter().filterQueries(endDateFilters, FILTER_CONTEXT);
 
     // then
     assertThat(endDateFilters).hasSize(1);
     assertThat(endDateQueries)
         .singleElement()
         .satisfies(q -> assertThat(toJson(q)).contains("\"" + AgentRunIndex.END_DATE + "\""));
-    assertThat(startDateQueries)
-        .singleElement()
-        .satisfies(q -> assertThat(toJson(q)).contains("\"" + AgentRunIndex.START_DATE + "\""));
+  }
+
+  @Test
+  void shouldRefuseStartDateFilterForDateBucketing() {
+    // when / then
+    assertThatThrownBy(underTest::getInstanceStartDateQueryFilter)
+        .isInstanceOf(UnsupportedOperationException.class);
   }
 
   private static String toJson(final Query query) {

@@ -8,6 +8,7 @@
 package io.camunda.optimize.service.db.es.filter;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import co.elastic.clients.elasticsearch._types.query_dsl.BoolQuery;
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
@@ -75,7 +76,7 @@ class AgentRunQueryFilterEnhancerESTest {
   }
 
   @Test
-  void shouldGiveDateBucketingTheAgentRunDateFilters() {
+  void shouldGiveDateBucketingTheAgentRunEndDateFilters() {
     // given
     final List<ProcessFilterDto<?>> filters =
         ProcessFilterBuilder.filter()
@@ -86,7 +87,6 @@ class AgentRunQueryFilterEnhancerESTest {
             .add()
             .buildList();
     final BoolQuery.Builder endDateQuery = new BoolQuery.Builder();
-    final BoolQuery.Builder startDateQuery = new BoolQuery.Builder();
 
     // when
     final List<DateFilterDataDto<?>> endDateFilters =
@@ -94,18 +94,19 @@ class AgentRunQueryFilterEnhancerESTest {
     underTest
         .getInstanceEndDateQueryFilter()
         .addFilters(endDateQuery, endDateFilters, FILTER_CONTEXT);
-    underTest
-        .getInstanceStartDateQueryFilter()
-        .addFilters(startDateQuery, endDateFilters, FILTER_CONTEXT);
 
     // then
     assertThat(endDateFilters).hasSize(1);
     assertThat(endDateQuery.build().filter())
         .singleElement()
         .satisfies(q -> assertThat(q.range().date().field()).isEqualTo(AgentRunIndex.END_DATE));
-    assertThat(startDateQuery.build().filter())
-        .singleElement()
-        .satisfies(q -> assertThat(q.range().date().field()).isEqualTo(AgentRunIndex.START_DATE));
+  }
+
+  @Test
+  void shouldRefuseStartDateFilterForDateBucketing() {
+    // when / then
+    assertThatThrownBy(underTest::getInstanceStartDateQueryFilter)
+        .isInstanceOf(UnsupportedOperationException.class);
   }
 
   private List<Query> filterQueries(final List<ProcessFilterDto<?>> filters) {
