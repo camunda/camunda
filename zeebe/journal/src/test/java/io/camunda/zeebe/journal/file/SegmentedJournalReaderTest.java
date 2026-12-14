@@ -10,7 +10,6 @@ package io.camunda.zeebe.journal.file;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import io.camunda.zeebe.journal.CorruptedJournalException;
 import io.camunda.zeebe.journal.JournalReader;
 import io.camunda.zeebe.journal.JournalRecord;
 import io.camunda.zeebe.journal.record.RecordData;
@@ -21,20 +20,15 @@ import io.camunda.zeebe.util.buffer.BufferWriter;
 import io.camunda.zeebe.util.buffer.DirectBufferWriter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicLong;
 import org.agrona.CloseHelper;
 import org.agrona.DirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
@@ -290,48 +284,53 @@ class SegmentedJournalReaderTest {
   }
 
   @Test
-  void shouldPaceNextRecordPayloadInChunksBeforeReadingIt() {
+  void shouldBatchSmallRecordsUntilChunkSizeIsReached() {
     // given
-    journal.append(1, recordDataWriter);
+    for (int i = 1; i <= 3; i++) {
+      journal.append(i, recordDataWriter);
+    }
+    final int recordSize = reader.next().size();
+    reader.seekToFirst();
+    final int chunkSize = 2 * recordSize;
     final List<Integer> chunks = new ArrayList<>();
-    reader.setReadPacer(3, chunks::add);
+    reader.setReadPacer(chunkSize, chunks::add);
 
-    // when
-    final var record = reader.next();
+    // when - two records add up to exactly one chunk, which is charged before the third is read
+    reader.next();
+    reader.next();
 
     // then
-    assertThat(record.index()).isOne();
-    assertThat(chunks).isNotEmpty().allSatisfy(chunk -> assertThat(chunk).isBetween(1, 3));
-    assertThat(chunks.stream().mapToInt(Integer::intValue).sum())
-        .isEqualTo(getSerializedSize(data) - new SBESerializer().getMetadataLength());
+    assertThat(chunks).isEmpty();
+
+    // when
+    reader.next();
+
+    // then
+    assertThat(chunks).containsExactly(chunkSize);
   }
 
   @Test
-  void shouldFailOnOutOfSegmentPayloadLengthWithoutChargingReadPacer() throws IOException {
-    // given - record 1's metadata claims a 1 GiB payload, far past the end of its segment
+  void shouldChargeLargeRecordInChunksOnNextRead() {
+    // given
     journal.append(1, recordDataWriter);
-    overwritePayloadLength(1, 1 << 30);
-    final var chargedBytes = new AtomicLong();
-    reader.setReadPacer(64 * 1024, chargedBytes::addAndGet);
+    journal.append(2, recordDataWriter);
+    final int recordSize = reader.next().size();
+    reader.seekToFirst();
+    final int chunkSize = recordSize / 4;
+    final List<Integer> chunks = new ArrayList<>();
+    reader.setReadPacer(chunkSize, chunks::add);
 
-    // when / then - the corruption is reported before any of the claimed bytes are charged
-    assertThatThrownBy(reader::next).isInstanceOf(CorruptedJournalException.class);
-    assertThat(chargedBytes).hasValue(0L);
-  }
+    // when
+    reader.next();
 
-  @Test
-  void shouldFailOnPayloadLengthPastAppendedBytesWithoutChargingReadPacer() throws IOException {
-    // given - record 1's metadata claims a payload that fits the preallocated segment, but runs
-    // past the bytes appended to it
-    final int entrySize = FrameUtil.getLength() + getSerializedSize(data);
-    journal.append(1, recordDataWriter);
-    overwritePayloadLength(1, 2 * entrySize);
-    final var chargedBytes = new AtomicLong();
-    reader.setReadPacer(1, chargedBytes::addAndGet);
+    // then - nothing is charged until the next read
+    assertThat(chunks).isEmpty();
 
-    // when / then - the corruption is reported before any of the claimed bytes are charged
-    assertThatThrownBy(reader::next).isInstanceOf(CorruptedJournalException.class);
-    assertThat(chargedBytes).hasValue(0L);
+    // when
+    reader.next();
+
+    // then
+    assertThat(chunks).hasSize(recordSize / chunkSize).containsOnly(chunkSize);
   }
 
   @Test
@@ -345,7 +344,7 @@ class SegmentedJournalReaderTest {
     final var pacerEntered = new CountDownLatch(1);
     final var releasePacer = new CountDownLatch(1);
     reader.setReadPacer(
-        1024,
+        1,
         bytes -> {
           pacerEntered.countDown();
           try {
@@ -354,6 +353,7 @@ class SegmentedJournalReaderTest {
             Thread.currentThread().interrupt();
           }
         });
+    reader.next();
     final var read = CompletableFuture.supplyAsync(() -> reader.next().index());
 
     try {
@@ -367,7 +367,25 @@ class SegmentedJournalReaderTest {
     } finally {
       releasePacer.countDown();
     }
-    assertThat(read).succeedsWithin(Duration.ofSeconds(5)).isEqualTo(readIndex);
+    assertThat(read).succeedsWithin(Duration.ofSeconds(5)).isEqualTo(readIndex + 1);
+  }
+
+  @Test
+  void shouldNotReadWhenReadPacerThrows() {
+    // given
+    journal.append(1, recordDataWriter);
+    journal.append(2, recordDataWriter);
+    reader.setReadPacer(
+        1,
+        bytes -> {
+          throw new IllegalStateException("interrupted");
+        });
+    reader.next();
+
+    // when - then
+    assertThatThrownBy(reader::next).isInstanceOf(IllegalStateException.class);
+    reader.setReadPacer(0, null);
+    assertThat(reader.next().index()).isEqualTo(2);
   }
 
   @Test
@@ -375,22 +393,24 @@ class SegmentedJournalReaderTest {
     // given
     journal.append(1, recordDataWriter);
     journal.append(2, recordDataWriter);
+    journal.append(3, recordDataWriter);
     final List<Integer> chunks = new ArrayList<>();
-    reader.setReadPacer(3, chunks::add);
+    reader.setReadPacer(1, chunks::add);
     reader.next();
-    final int chunksForFirstRecord = chunks.size();
+    reader.next();
+    final int chargedBeforeDisabling = chunks.size();
 
-    // when - disabled by a non-positive chunk size, then by a null pacer
+    // when - disabled by a non-positive chunk size, then re-enabled
     reader.setReadPacer(0, chunks::add);
-    reader.seek(1);
+    reader.seekToFirst();
     reader.next();
-    reader.setReadPacer(3, null);
-    reader.seek(2);
+    reader.next();
+    reader.setReadPacer(1, chunks::add);
     reader.next();
 
-    // then
-    assertThat(chunksForFirstRecord).isPositive();
-    assertThat(chunks).hasSize(chunksForFirstRecord);
+    // then - no bytes read while disabled are charged after re-enabling
+    assertThat(chargedBeforeDisabling).isPositive();
+    assertThat(chunks).hasSize(chargedBeforeDisabling);
   }
 
   @Test
@@ -400,7 +420,7 @@ class SegmentedJournalReaderTest {
     journal.append(20, recordDataWriter);
     journal.append(30, recordDataWriter);
     final List<Integer> chunks = new ArrayList<>();
-    reader.setReadPacer(3, chunks::add);
+    reader.setReadPacer(1, chunks::add);
 
     // when - seekToAsqn scans under the journal read lock and must not invoke a blocking pacer
     final long index = reader.seekToAsqn(20);
@@ -408,22 +428,6 @@ class SegmentedJournalReaderTest {
     // then
     assertThat(index).isEqualTo(2);
     assertThat(chunks).isEmpty();
-  }
-
-  /** Overwrites the payload length in the metadata of the given record in the first segment. */
-  private void overwritePayloadLength(final long index, final int length) throws IOException {
-    final int entrySize = FrameUtil.getLength() + getSerializedSize(data);
-    final var segment = journal.getFirstSegment();
-    final long position =
-        segment.descriptor().encodingLength()
-            + (index - 1) * entrySize
-            + FrameUtil.getLength()
-            + MessageHeaderEncoder.ENCODED_LENGTH
-            + RecordMetadataEncoder.lengthEncodingOffset();
-    try (final var channel = FileChannel.open(segment.file().file(), StandardOpenOption.WRITE)) {
-      final var encoded = ByteBuffer.allocate(Integer.BYTES).order(ByteOrder.LITTLE_ENDIAN);
-      channel.write(encoded.putInt(0, length), position);
-    }
   }
 
   private int getSerializedSize(final DirectBuffer data) {

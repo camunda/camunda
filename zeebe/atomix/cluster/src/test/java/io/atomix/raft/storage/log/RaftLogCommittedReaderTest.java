@@ -173,12 +173,13 @@ class RaftLogCommittedReaderTest {
   @Test
   void shouldForwardReadPacerToJournalReader() {
     // given
-    appendEntries(2);
-    raftlog.setCommitIndex(2);
+    appendEntries(3);
+    raftlog.setCommitIndex(3);
     final List<Integer> chunks = new ArrayList<>();
     committedReader.setReadPacer(1, chunks::add);
 
-    // when
+    // when - the bytes of the first entry are charged before the second is read
+    committedReader.next();
     committedReader.next();
 
     // then

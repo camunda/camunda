@@ -35,6 +35,7 @@ class SegmentedJournalReader implements JournalReader {
   private final boolean readsConcurrently;
   private int readPacerChunkBytes;
   private @Nullable IntConsumer readPacer;
+  private long unpacedBytes;
 
   /**
    * The index a truncation deleted after, set by the truncating thread and applied by this reader's
@@ -78,35 +79,30 @@ class SegmentedJournalReader implements JournalReader {
   public JournalRecord next() {
     final var pacer = readPacer;
     if (pacer != null) {
-      paceNextRecord(pacer);
+      payUnpacedBytes(pacer);
     }
     final var stamp = journal.acquireReadlock();
     try {
-      return unsafeNext();
+      final var record = unsafeNext();
+      if (pacer != null) {
+        unpacedBytes += record.size();
+      }
+      return record;
     } finally {
       journal.releaseReadlock(stamp);
     }
   }
 
   /**
-   * Charges the next record's payload to the read pacer before reading it. The pacer may block, so
-   * it runs without the journal's read lock: a writer waiting for the lock, such as compaction on
-   * the Raft thread, would otherwise wait for the pacer too. The record may change before it is
-   * read, e.g. by a truncation, in which case the charge is only an estimate.
+   * Charges the bytes of previously read records to the read pacer in chunks. The pacer may block,
+   * so it runs without the journal's read lock: a writer waiting for the lock, such as compaction
+   * on the Raft thread, would otherwise wait for the pacer too. If the pacer throws, the chunk
+   * stays unpaced and the exception aborts {@link #next()} before it reads.
    */
-  private void paceNextRecord(final IntConsumer pacer) {
-    final int payloadLength;
-    final var stamp = journal.acquireReadlock();
-    try {
-      payloadLength = unsafeHasNext() ? currentReader.peekNextPayloadLength() : 0;
-    } finally {
-      journal.releaseReadlock(stamp);
-    }
-    int paced = 0;
-    while (paced < payloadLength) {
-      final int chunk = Math.min(readPacerChunkBytes, payloadLength - paced);
-      pacer.accept(chunk);
-      paced += chunk;
+  private void payUnpacedBytes(final IntConsumer pacer) {
+    while (unpacedBytes >= readPacerChunkBytes) {
+      pacer.accept(readPacerChunkBytes);
+      unpacedBytes -= readPacerChunkBytes;
     }
   }
 
@@ -114,6 +110,9 @@ class SegmentedJournalReader implements JournalReader {
   public void setReadPacer(final int chunkSizeBytes, final @Nullable IntConsumer beforeChunkRead) {
     readPacerChunkBytes = chunkSizeBytes;
     readPacer = chunkSizeBytes > 0 ? beforeChunkRead : null;
+    if (readPacer == null) {
+      unpacedBytes = 0;
+    }
   }
 
   private JournalRecord unsafeNext() throws NoSuchElementException {

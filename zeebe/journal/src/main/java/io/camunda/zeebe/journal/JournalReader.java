@@ -121,10 +121,18 @@ public interface JournalReader extends Iterator<JournalRecord>, AutoCloseable {
   long bytesUntilEnd();
 
   /**
-   * Installs an optional pacer invoked before each record read by {@link #next()}, with the
-   * record's payload length split into chunks of at most {@code chunkSizeBytes}. The pacer may
-   * block: it never runs while the reader holds a journal lock (so {@link #seekToAsqn(long)} does
-   * not invoke it). Pass {@code null} or a non-positive {@code chunkSizeBytes} to disable pacing.
+   * Installs an optional pacer that limits how fast this reader reads. The bytes of the records
+   * returned by {@link #next()} are accumulated and charged to the pacer in chunks of {@code
+   * chunkSizeBytes} before a later {@link #next()} reads, so up to one chunk and one record may be
+   * read before the reader waits. The pacer never runs while the reader holds a journal lock, and
+   * {@link #seekToAsqn(long)} does not invoke it. Pass {@code null} or a non-positive {@code
+   * chunkSizeBytes} to disable pacing.
+   *
+   * <p>The pacer may block, so a reader with a pacer must only be used from threads that are
+   * allowed to block, never from actor threads. Since an {@link IntConsumer} cannot throw {@link
+   * InterruptedException}, a pacer wrapping a blocking limiter should restore the interrupt flag
+   * with {@code Thread.currentThread().interrupt()} and throw an unchecked exception, so that
+   * {@link #next()} aborts instead of reading on.
    */
   default void setReadPacer(
       final int chunkSizeBytes, final @Nullable IntConsumer beforeChunkRead) {}
