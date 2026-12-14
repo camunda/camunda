@@ -173,6 +173,21 @@ public class TestSnapshotStore implements ReceivableSnapshotStore {
     listeners.forEach(l -> l.onNewSnapshot(persistedSnapshot));
   }
 
+  /**
+   * Like the file based store, purges a superseded snapshot once its last reservation is released
+   * and tells listeners when that moves the compaction bound.
+   */
+  void onLastReservationReleased(final InMemorySnapshot snapshot) {
+    if (snapshot == currentPersistedSnapshot.get()) {
+      return;
+    }
+    final long previousCompactionBound = getCompactionBound().join();
+    if (persistedSnapshots.remove(snapshot.snapshotId(), snapshot)
+        && getCompactionBound().join() != previousCompactionBound) {
+      listeners.forEach(PersistedSnapshotListener::onCompactionBoundChanged);
+    }
+  }
+
   /** The given interceptor wil be executed before the snapshot is committed. */
   public void interceptOnNewSnapshot(final Runnable interceptor) {
     interceptorOnNewSnapshot = interceptor;

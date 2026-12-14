@@ -20,4 +20,11 @@ public interface PersistedSnapshotListener {
    * @param newPersistedSnapshot the new persisted snapshots
    */
   void onNewSnapshot(PersistedSnapshot newPersistedSnapshot);
+
+  /**
+   * Is called when {@link PersistedSnapshotStore#getCompactionBound()} changed without a new
+   * snapshot being persisted, e.g. because a superseded snapshot was deleted once its last
+   * reservation was released. Listeners that cache the compaction bound should read it again.
+   */
+  default void onCompactionBoundChanged() {}
 }

@@ -171,6 +171,7 @@ public class FileBasedReceivedSnapshotTest {
             persistedSnapshot.getMetadata(),
             0,
             s -> {},
+            s -> {},
             null);
 
     // when
