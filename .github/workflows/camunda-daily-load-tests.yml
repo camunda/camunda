@@ -11,7 +11,7 @@
 #              Each variant's full lifecycle (setup, soak, collect-metrics, profile,
 #              cleanup) is delegated to the reusable stress-load-test.yml workflow via a
 #              matrix: adding a variant is a matrix entry plus its variant-order pair, not a 6-job copy-paste.
-#              The no-secondary-storage variants only run this daily `max` leg; they deliberately
+#              The no-secondary-storage variants only run this daily stress leg; they deliberately
 #              don't get their own multi-week weekly endurance rotation, since that long-horizon
 #              engine coverage is not storage-specific and is already provided by the ES/OS/RDBMS
 #              weekly runs.

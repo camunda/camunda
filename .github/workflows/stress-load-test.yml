@@ -9,7 +9,7 @@
 #              Uploads its own metrics as a `stress-test-result-<name>` artifact containing
 #              {namespace, soakEndEpoch, results} for the caller to aggregate (matrix job outputs
 #              are not reliable to fan out per-leg via `needs.<job>.outputs`).
-# calls: camunda-load-test.yml (scenario: max), camunda-load-test.yml@stable/<X.Y> (setup of a
+# calls: camunda-load-test.yml (scenario: stress), camunda-load-test.yml@stable/<X.Y> (setup of a
 #        stable branch), profile-load-test.yml, camunda-load-test-metrics.yaml,
 #        camunda-delete-load-test.yml
 # note: every stable setup job's `uses:` ref is resolved when this workflow starts, also for the
@@ -118,7 +118,7 @@ jobs:
     secrets: inherit
     with:
       name: ${{ inputs.name }}
-      scenario: max
+      scenario: stress
       build-frontend: ${{ inputs.build-frontend }}
       secondary-storage-type: ${{ inputs.secondary-storage-type }}
       load-test-load: ${{ inputs.load-test-load }}
@@ -136,7 +136,7 @@ jobs:
     secrets: inherit
     with:
       name: ${{ inputs.name }}
-      scenario: max
+      scenario: stress
       build-frontend: ${{ inputs.build-frontend }}
       enable-optimize: ${{ inputs.secondary-storage-type != 'none' }}
       secondary-storage-type: ${{ inputs.secondary-storage-type }}
@@ -152,7 +152,7 @@ jobs:
     secrets: inherit
     with:
       name: ${{ inputs.name }}
-      scenario: max
+      scenario: stress
       build-frontend: ${{ inputs.build-frontend }}
       enable-optimize: ${{ inputs.secondary-storage-type != 'none' }}
       secondary-storage-type: ${{ inputs.secondary-storage-type }}
@@ -168,7 +168,7 @@ jobs:
     secrets: inherit
     with:
       name: ${{ inputs.name }}
-      scenario: max
+      scenario: stress
       build-frontend: ${{ inputs.build-frontend }}
       enable-optimize: ${{ inputs.secondary-storage-type != 'none' }}
       secondary-storage-type: ${{ inputs.secondary-storage-type }}
