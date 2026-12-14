@@ -563,11 +563,7 @@ final class SegmentsManager implements AutoCloseable {
 
       try {
         LOG.debug("Found segment file: {}", file.getFileName());
-        segment =
-            segmentLoader.loadExistingSegment(
-                file,
-                previousSegment != null ? previousSegment.lastAsqn() : INITIAL_ASQN,
-                journalIndex);
+        segment = loadExistingSegment(file, previousSegment);
 
         if (i > 0) {
           // throws CorruptedJournalException if there is gap
@@ -609,6 +605,21 @@ final class SegmentsManager implements AutoCloseable {
     }
 
     return segments;
+  }
+
+  /**
+   * A record whose frame is valid but carries the wrong index is left over from before a
+   * truncation. Loading a segment reports it as such, which is corruption like any other record
+   * that cannot be read.
+   */
+  private Segment loadExistingSegment(final Path file, final @Nullable Segment previousSegment) {
+    try {
+      return segmentLoader.loadExistingSegment(
+          file, previousSegment != null ? previousSegment.lastAsqn() : INITIAL_ASQN, journalIndex);
+    } catch (final InvalidIndex e) {
+      throw new CorruptedJournalException(
+          "Failed to load the segment %s: %s".formatted(file, e.getMessage()), e);
+    }
   }
 
   /**

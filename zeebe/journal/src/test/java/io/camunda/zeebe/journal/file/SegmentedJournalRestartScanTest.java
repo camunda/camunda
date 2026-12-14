@@ -204,6 +204,32 @@ final class SegmentedJournalRestartScanTest {
         .hasMessageContaining("version of segment");
   }
 
+  @Test
+  void shouldNameTheRecordWhenTheLastRecordOfARolledSegmentHasTheWrongIndex() throws IOException {
+    // given - record 4 is a valid copy of record 3, at the position the descriptor names
+    appendEntries(6);
+    JournalCorruption.copyRecord(segmentFile(2), 3, 3, 4);
+
+    // when / then
+    assertThatThrownBy(this::openJournal)
+        .isInstanceOf(CorruptedJournalException.class)
+        .hasMessageContaining(segmentFile(2).toString());
+  }
+
+  @Test
+  void shouldDropTheUnflushedSegmentsWhenARecordWithTheWrongIndexWasNotFlushed()
+      throws IOException {
+    // given
+    appendEntries(6);
+    JournalCorruption.copyRecord(segmentFile(2), 3, 3, 4);
+    journalFactory.metaStore().storeLastFlushedIndex(2);
+
+    // when / then
+    try (final var journal = openJournal()) {
+      assertThat(journal.getLastIndex()).isEqualTo(2);
+    }
+  }
+
   private void appendEntries(final int count) {
     final var journal = journalFactory.journal(journalFactory.segmentsManager(directory));
     for (long asqn = 1; asqn <= count; asqn++) {
