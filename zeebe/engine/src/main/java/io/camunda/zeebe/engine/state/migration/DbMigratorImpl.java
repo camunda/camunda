@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.engine.state.migration;
 
+import io.camunda.zeebe.clusterbehavior.ClusterBehavior;
 import io.camunda.zeebe.engine.state.migration.to_8_2.DecisionMigration;
 import io.camunda.zeebe.engine.state.migration.to_8_2.DecisionRequirementsMigration;
 import io.camunda.zeebe.engine.state.migration.to_8_3.MultiTenancyDecisionStateMigration;
@@ -25,6 +26,7 @@ import io.camunda.zeebe.engine.state.migration.to_8_7.IdempotentCommandDistribut
 import io.camunda.zeebe.engine.state.migration.to_8_8.PermissionStateCorrectionMigration;
 import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
 import io.camunda.zeebe.stream.api.ClusterContext;
+import io.camunda.zeebe.util.SemanticVersion;
 import io.camunda.zeebe.util.VersionUtil;
 import io.camunda.zeebe.util.VisibleForTesting;
 import io.camunda.zeebe.util.migration.VersionCompatibilityCheck;
@@ -71,6 +73,10 @@ public class DbMigratorImpl implements DbMigrator {
           new PermissionStateCorrectionMigration());
   private static final Logger LOGGER =
       LoggerFactory.getLogger(DbMigratorImpl.class.getPackageName());
+  private static final String ROLLBACK_BEFORE_BEHAVIOR_VERSION_COMMIT_MESSAGE =
+      "State was migrated by {}, the next minor of {}, and that minor's behavior version is not"
+          + " committed (committed: {}). Opening it without running migrations and keeping its"
+          + " version marker, to allow the rollback.";
   // Be mindful of https://github.com/camunda/camunda/issues/7248. In particular, that issue
   // should be solved first, before adding any migration that can take a long time
   private final MutableMigrationTaskContext migrationTaskContext;
@@ -111,6 +117,14 @@ public class DbMigratorImpl implements DbMigrator {
     final var checkResult = VersionCompatibilityCheck.check(migratedByVersion, currentVersion);
     var initializationOnly = false;
     switch (checkResult) {
+      case final Incompatible.MinorDowngrade downgrade
+      when isRollbackBeforeBehaviorVersionCommit(downgrade):
+        LOGGER.info(
+            ROLLBACK_BEFORE_BEHAVIOR_VERSION_COMMIT_MESSAGE,
+            downgrade.from(),
+            downgrade.to(),
+            describeCommittedBehaviorVersion());
+        return MigrationsPerformed.none();
       case final Indeterminate.PreviousVersionUnknown unknown:
         LOGGER.trace(
             "Snapshot is from an unknown version, not checking compatibility with current version: {}",
@@ -151,6 +165,36 @@ public class DbMigratorImpl implements DbMigrator {
       }
     }
     return executedMigrations;
+  }
+
+  /**
+   * State that the next minor migrated is opened as long as that minor's behavior version is not
+   * committed, so that a rollback to this minor works. Not committed means the committed behavior
+   * version is not newer than this binary; nothing committed reads as {@link
+   * ClusterBehavior#UNKNOWN_VERSION}. It is decided before {@link #versionCheckRestrictionEnabled}
+   * applies, because the state is not incompatible: with the check turned off, migrations would run
+   * on the newer state and overwrite its marker.
+   */
+  private boolean isRollbackBeforeBehaviorVersionCommit(
+      final Incompatible.MinorDowngrade downgrade) {
+    return downgrade.from().minor() == downgrade.to().minor() + 1
+        && committedBehaviorVersion().compareTo(downgrade.to()) <= 0;
+  }
+
+  private String describeCommittedBehaviorVersion() {
+    final var committedBehaviorVersion = committedBehaviorVersion();
+    return committedBehaviorVersion.equals(ClusterBehavior.UNKNOWN_VERSION)
+        ? "none"
+        : committedBehaviorVersion.toString();
+  }
+
+  private SemanticVersion committedBehaviorVersion() {
+    return migrationTaskContext
+        .processingState()
+        .getClusterBehaviorState()
+        .getCurrentClusterBehavior()
+        .toClusterBehavior()
+        .behaviorVersion();
   }
 
   private void verifyCompatibility(final CheckResult checkResult) {
