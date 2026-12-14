@@ -18,6 +18,7 @@ package io.camunda.zeebe.model.bpmn.validation.zeebe;
 import static java.util.Collections.emptyList;
 
 import io.camunda.zeebe.model.bpmn.instance.BoundaryEvent;
+import io.camunda.zeebe.model.bpmn.instance.EventDefinition;
 import io.camunda.zeebe.model.bpmn.instance.ExtensionElements;
 import io.camunda.zeebe.model.bpmn.instance.FlowNode;
 import io.camunda.zeebe.model.bpmn.instance.IntermediateCatchEvent;
@@ -37,6 +38,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.camunda.bpm.model.xml.instance.ModelElementInstance;
@@ -94,6 +96,8 @@ public class ZeebeCasePathValidator implements ModelElementValidator<ZeebeCase> 
   private static boolean hasPathThroughNonAlternativeStages(
       final Process process, final Collection<StartEvent> startEvents) {
     final Map<FlowNode, List<FlowNode>> targets = getSequenceFlowTargets(process);
+    final Map<FlowNode, List<FlowNode>> continuations = getContinuations(process, targets);
+    final Map<FlowNode, List<FlowNode>> detours = getBoundaryEventDetours(process, targets);
     final Set<FlowNode> visited = new HashSet<>(startEvents);
     final Deque<FlowNode> pending = new ArrayDeque<>(startEvents);
 
@@ -103,7 +107,7 @@ public class ZeebeCasePathValidator implements ModelElementValidator<ZeebeCase> 
         continue;
       }
 
-      final List<FlowNode> continuation = getContinuation(process, targets, node);
+      final List<FlowNode> continuation = continuations.getOrDefault(node, emptyList());
       if (continuation.isEmpty()) {
         return true;
       }
@@ -112,7 +116,7 @@ public class ZeebeCasePathValidator implements ModelElementValidator<ZeebeCase> 
           pending.push(nextNode);
         }
       }
-      for (final FlowNode detour : getBoundaryEventTargets(process, targets, node)) {
+      for (final FlowNode detour : detours.getOrDefault(node, emptyList())) {
         if (visited.add(detour)) {
           pending.push(detour);
         }
@@ -139,44 +143,53 @@ public class ZeebeCasePathValidator implements ModelElementValidator<ZeebeCase> 
   }
 
   /**
-   * The nodes a token continues at when the node completes: the targets of its outgoing sequence
-   * flows, or the matching link catch events of a link throw event. Empty if the node ends the
-   * path.
+   * The nodes a token continues at when a node completes: the targets of its outgoing sequence
+   * flows, plus the matching link catch events of a link throw event. A node without an entry ends
+   * the path.
    */
-  private static List<FlowNode> getContinuation(
-      final Process process, final Map<FlowNode, List<FlowNode>> targets, final FlowNode node) {
-    final List<FlowNode> next = new ArrayList<>(targets.getOrDefault(node, emptyList()));
-
-    if (node instanceof IntermediateThrowEvent) {
-      ((IntermediateThrowEvent) node)
-          .getEventDefinitions().stream()
-              .filter(LinkEventDefinition.class::isInstance)
-              .map(definition -> ((LinkEventDefinition) definition).getName())
-              .forEach(name -> next.addAll(getLinkCatchEvents(process, name)));
+  private static Map<FlowNode, List<FlowNode>> getContinuations(
+      final Process process, final Map<FlowNode, List<FlowNode>> targets) {
+    final Map<String, List<FlowNode>> linkCatchEvents = new HashMap<>();
+    for (final IntermediateCatchEvent catchEvent :
+        process.getChildElementsByType(IntermediateCatchEvent.class)) {
+      for (final String name : getLinkNames(catchEvent.getEventDefinitions())) {
+        linkCatchEvents.computeIfAbsent(name, key -> new ArrayList<>()).add(catchEvent);
+      }
     }
-    return next;
+
+    final Map<FlowNode, List<FlowNode>> continuations = new HashMap<>();
+    targets.forEach((node, next) -> continuations.put(node, new ArrayList<>(next)));
+    for (final IntermediateThrowEvent throwEvent :
+        process.getChildElementsByType(IntermediateThrowEvent.class)) {
+      for (final String name : getLinkNames(throwEvent.getEventDefinitions())) {
+        final List<FlowNode> catchEvents = linkCatchEvents.getOrDefault(name, emptyList());
+        if (!catchEvents.isEmpty()) {
+          continuations.computeIfAbsent(throwEvent, key -> new ArrayList<>()).addAll(catchEvents);
+        }
+      }
+    }
+    return continuations;
   }
 
-  /** The targets of the sequence flows of the boundary events attached to the node. */
-  private static List<FlowNode> getBoundaryEventTargets(
-      final Process process, final Map<FlowNode, List<FlowNode>> targets, final FlowNode node) {
-    return process.getChildElementsByType(BoundaryEvent.class).stream()
-        .filter(boundaryEvent -> node.equals(boundaryEvent.getAttachedTo()))
-        .flatMap(boundaryEvent -> targets.getOrDefault(boundaryEvent, emptyList()).stream())
-        .collect(Collectors.toList());
+  /** The targets of the sequence flows of the boundary events, by the node they are attached to. */
+  private static Map<FlowNode, List<FlowNode>> getBoundaryEventDetours(
+      final Process process, final Map<FlowNode, List<FlowNode>> targets) {
+    final Map<FlowNode, List<FlowNode>> detours = new HashMap<>();
+    for (final BoundaryEvent boundaryEvent : process.getChildElementsByType(BoundaryEvent.class)) {
+      final FlowNode attachedTo = boundaryEvent.getAttachedTo();
+      final List<FlowNode> next = targets.getOrDefault(boundaryEvent, emptyList());
+      if (attachedTo != null && !next.isEmpty()) {
+        detours.computeIfAbsent(attachedTo, key -> new ArrayList<>()).addAll(next);
+      }
+    }
+    return detours;
   }
 
-  private static List<IntermediateCatchEvent> getLinkCatchEvents(
-      final Process process, final String linkName) {
-    return process.getChildElementsByType(IntermediateCatchEvent.class).stream()
-        .filter(
-            catchEvent ->
-                catchEvent.getEventDefinitions().stream()
-                    .anyMatch(
-                        definition ->
-                            definition instanceof LinkEventDefinition
-                                && linkName != null
-                                && linkName.equals(((LinkEventDefinition) definition).getName())))
+  private static List<String> getLinkNames(final Collection<EventDefinition> eventDefinitions) {
+    return eventDefinitions.stream()
+        .filter(LinkEventDefinition.class::isInstance)
+        .map(definition -> ((LinkEventDefinition) definition).getName())
+        .filter(Objects::nonNull)
         .collect(Collectors.toList());
   }
 
