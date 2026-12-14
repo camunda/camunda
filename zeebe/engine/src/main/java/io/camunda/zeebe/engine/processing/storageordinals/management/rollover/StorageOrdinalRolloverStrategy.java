@@ -8,7 +8,6 @@
 package io.camunda.zeebe.engine.processing.storageordinals.management.rollover;
 
 import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
-import java.time.Duration;
 
 /**
  * Decides which storage ordinal to issue next and when to check for the next rollover. Each
@@ -64,10 +63,10 @@ public interface StorageOrdinalRolloverStrategy {
   int getNextStorageOrdinal(StorageOrdinalRecord current);
 
   /**
-   * Returns the time that remains until the given storage ordinal is due for a rollover. The result
-   * is never negative.
+   * Returns the time at which the given storage ordinal is due for a rollover, in epoch
+   * milliseconds. The scheduler does not need to check the storage ordinal before this time.
    *
    * @param ordinal the storage ordinal to check
    */
-  Duration getNextRolloverDelay(StorageOrdinalRecord ordinal);
+  long getNextRolloverDue(StorageOrdinalRecord ordinal);
 }

@@ -33,7 +33,7 @@ import org.slf4j.Logger;
  * it rolls over each active storage ordinal that its strategy reports as due. Then it issues a
  * first storage ordinal for each strategy that has no active one. Last, it appends a {@code
  * CLOSE_ORDINAL} command for each active storage ordinal that no strategy manages. It reschedules
- * itself after each run, at the shortest remaining delay.
+ * itself after each run, at the earliest time at which a storage ordinal is due.
  */
 public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessorLifecycleAware {
   private static final Duration DEFAULT_ORDINAL_ROLLOVER_DURATION =
@@ -61,42 +61,40 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
   @Override
   public void onRecovered(final ReadonlyStreamProcessorContext context) {
     processingContext = context;
-    schedule(Duration.ZERO, this::shouldEnableOrdinalRollover);
+    schedule(0L, this::shouldEnableOrdinalRollover);
   }
 
   @Override
   public void onResumed() {
-    schedule(Duration.ZERO, this::shouldEnableOrdinalRollover);
+    schedule(0L, this::shouldEnableOrdinalRollover);
   }
 
-  private void schedule(final Duration delay, final Task scheduledTask) {
-    processingContext
-        .getScheduleService()
-        .runAtAsync(clock.millis() + delay.toMillis(), scheduledTask);
+  private void schedule(final long next, final Task scheduledTask) {
+    processingContext.getScheduleService().runAtAsync(next, scheduledTask);
   }
 
   private TaskResult shouldEnableOrdinalRollover(final TaskResultBuilder taskResultBuilder) {
     if (!config.isArchiverlessEnabled()
         || processingContext.getPartitionId() != Protocol.DEPLOYMENT_PARTITION) {
-      schedule(DEFAULT_CHECK_ENABLED_ROLLOVER_DURATION, this::shouldEnableOrdinalRollover);
+      schedule(getDefaultNextCheckEnabledRolloverDueAt(), this::shouldEnableOrdinalRollover);
     } else {
-      schedule(DEFAULT_ORDINAL_ROLLOVER_DURATION, this::rollover);
+      schedule(getDefaultNextRolloverDueAt(), this::rollover);
     }
     return taskResultBuilder.build();
   }
 
   private TaskResult rollover(final TaskResultBuilder taskResultBuilder) {
-    Duration nextDelay = DEFAULT_ORDINAL_ROLLOVER_DURATION;
+    long nextRolloverDue = getDefaultNextRolloverDueAt();
     try {
-      nextDelay = executeRollover(taskResultBuilder);
+      nextRolloverDue = executeRollover(taskResultBuilder);
       return taskResultBuilder.build();
     } finally {
-      schedule(nextDelay, this::rollover);
+      schedule(nextRolloverDue, this::rollover);
     }
   }
 
-  private Duration executeRollover(final TaskResultBuilder taskResultBuilder) {
-    Duration rolloverDuration = DEFAULT_ORDINAL_ROLLOVER_DURATION;
+  private long executeRollover(final TaskResultBuilder taskResultBuilder) {
+    long nextRolloverDue = getDefaultNextRolloverDueAt();
     final Map<String, Integer> activeOrdinalForStrategy = new HashMap<>();
     final List<StorageOrdinalRecord> pendingCloseOrdinals = new ArrayList<>();
 
@@ -116,16 +114,14 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
               appendRolloverOrdinalCommand(
                   taskResultBuilder, rolloverStrategy, activeOrdinalRecord);
 
-          rolloverDuration =
-              calculateNextMinimumRolloverDelay(
-                  rolloverDuration, rolloverStrategy.getNextRolloverDelay(rolledStorageOrdinal));
+          nextRolloverDue =
+              getEarliestRolloverDueAt(nextRolloverDue, rolloverStrategy, rolledStorageOrdinal);
 
           activeOrdinalForStrategy.put(
               rolloverStrategy.getShortCode(), rolledStorageOrdinal.getStorageOrdinal());
         } else {
-          rolloverDuration =
-              calculateNextMinimumRolloverDelay(
-                  rolloverDuration, rolloverStrategy.getNextRolloverDelay(activeOrdinalRecord));
+          nextRolloverDue =
+              getEarliestRolloverDueAt(nextRolloverDue, rolloverStrategy, activeOrdinalRecord);
 
           activeOrdinalForStrategy.put(
               rolloverStrategy.getShortCode(), activeOrdinalRecord.getStorageOrdinal());
@@ -144,9 +140,8 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
         final StorageOrdinalRecord rolledStorageOrdinal =
             appendRolloverOrdinalCommand(taskResultBuilder, rolloverStrategy);
 
-        rolloverDuration =
-            calculateNextMinimumRolloverDelay(
-                rolloverDuration, rolloverStrategy.getNextRolloverDelay(rolledStorageOrdinal));
+        nextRolloverDue =
+            getEarliestRolloverDueAt(nextRolloverDue, rolloverStrategy, rolledStorageOrdinal);
 
         activeOrdinalForStrategy.put(
             rolloverStrategy.getShortCode(), rolledStorageOrdinal.getStorageOrdinal());
@@ -163,7 +158,7 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
           managementBehaviours.closeOrdinal(pendingCloseOrdinal));
     }
 
-    return rolloverDuration;
+    return nextRolloverDue;
   }
 
   private StorageOrdinalRecord appendRolloverOrdinalCommand(
@@ -192,11 +187,19 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
     return nextOrdinalRecord;
   }
 
-  private static Duration calculateNextMinimumRolloverDelay(
-      final Duration current, final Duration next) {
-    if (current == null) {
-      return next;
-    }
-    return current.compareTo(next) < 0 ? current : next;
+  private long getDefaultNextRolloverDueAt() {
+    return clock.millis() + DEFAULT_ORDINAL_ROLLOVER_DURATION.toMillis();
+  }
+
+  private long getDefaultNextCheckEnabledRolloverDueAt() {
+    return clock.millis() + DEFAULT_CHECK_ENABLED_ROLLOVER_DURATION.toMillis();
+  }
+
+  private static long getEarliestRolloverDueAt(
+      final long currentEarliest,
+      final StorageOrdinalRolloverStrategy strategy,
+      final StorageOrdinalRecord storageOrdinal) {
+    final long nextRolloverDue = strategy.getNextRolloverDue(storageOrdinal);
+    return Math.min(currentEarliest, nextRolloverDue);
   }
 }
