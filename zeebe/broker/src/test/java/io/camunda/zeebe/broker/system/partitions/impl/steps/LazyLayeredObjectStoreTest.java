@@ -15,6 +15,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.ObjectStoreLayer;
@@ -36,7 +37,8 @@ final class LazyLayeredObjectStoreTest {
                   backupStore,
                   registry,
                   OpenTelemetry.noop(),
-                  LogUploadPartitionTransitionStep.METRIC_TAGS));
+                  new PartitionId("tenant", 1),
+                  "log-uploader"));
 
   @Test
   void shouldOpenStoreOnceOnFirstUse() {
