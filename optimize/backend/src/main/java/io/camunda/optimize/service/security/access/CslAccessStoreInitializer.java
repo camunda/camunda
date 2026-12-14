@@ -13,10 +13,13 @@ import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
 import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
+import io.camunda.optimize.dto.optimize.access.TenantDto;
+import io.camunda.optimize.dto.optimize.access.TenantMemberDto;
 import io.camunda.optimize.service.db.repository.AuthorizationRepository;
 import io.camunda.optimize.service.db.repository.GroupRepository;
 import io.camunda.optimize.service.db.repository.MappingRuleRepository;
 import io.camunda.optimize.service.db.repository.RoleRepository;
+import io.camunda.optimize.service.db.repository.TenantRepository;
 import io.camunda.optimize.service.exceptions.OptimizeConfigurationException;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
@@ -25,6 +28,7 @@ import io.camunda.security.api.model.authz.PermissionType;
 import io.camunda.security.api.model.config.initialization.ConfiguredAuthorization;
 import io.camunda.security.api.model.config.initialization.ConfiguredGroup;
 import io.camunda.security.api.model.config.initialization.ConfiguredRole;
+import io.camunda.security.api.model.config.initialization.ConfiguredTenant;
 import io.camunda.security.api.model.config.initialization.InitializationConfiguration;
 import io.camunda.security.spring.CamundaSecurityLibraryProperties;
 import java.nio.charset.StandardCharsets;
@@ -65,6 +69,7 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
   private final CamundaSecurityLibraryProperties securityProperties;
   private final RoleRepository roleRepository;
   private final GroupRepository groupRepository;
+  private final TenantRepository tenantRepository;
   private final MappingRuleRepository mappingRuleRepository;
   private final AuthorizationRepository authorizationRepository;
   private final AccessStoreValidation validation;
@@ -73,12 +78,14 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
       final CamundaSecurityLibraryProperties securityProperties,
       final RoleRepository roleRepository,
       final GroupRepository groupRepository,
+      final TenantRepository tenantRepository,
       final MappingRuleRepository mappingRuleRepository,
       final AuthorizationRepository authorizationRepository,
       final AccessStoreValidation validation) {
     this.securityProperties = securityProperties;
     this.roleRepository = roleRepository;
     this.groupRepository = groupRepository;
+    this.tenantRepository = tenantRepository;
     this.mappingRuleRepository = mappingRuleRepository;
     this.authorizationRepository = authorizationRepository;
     this.validation = validation;
@@ -110,6 +117,14 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
       violations.addAll(validation.validateMembers(group.clients(), EntityType.CLIENT));
       violations.addAll(validation.validateMembers(group.mappingRules(), EntityType.MAPPING_RULE));
       violations.addAll(validation.validateMembers(group.roles(), EntityType.ROLE));
+    }
+    for (final ConfiguredTenant tenant : initialization.getTenants()) {
+      violations.addAll(validation.validateTenant(tenant.tenantId(), tenant.name()));
+      violations.addAll(validation.validateMembers(tenant.users(), EntityType.USER));
+      violations.addAll(validation.validateMembers(tenant.clients(), EntityType.CLIENT));
+      violations.addAll(validation.validateMembers(tenant.groups(), EntityType.GROUP));
+      violations.addAll(validation.validateMembers(tenant.roles(), EntityType.ROLE));
+      violations.addAll(validation.validateMembers(tenant.mappingRules(), EntityType.MAPPING_RULE));
     }
     // only the member kinds: like the Orchestration Cluster, default role member ids stay unchecked
     initialization
@@ -165,6 +180,7 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
             });
     // after the roles, so a group can join the configured roles it lists
     initialization.getGroups().forEach(this::initializeGroup);
+    initialization.getTenants().forEach(this::initializeTenant);
 
     initialization.getAuthorizations().stream()
         // Optimize decides only component access; other grants belong to other apps
@@ -245,6 +261,28 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
         .map(memberId -> new GroupMemberDto(memberType, memberId))
         .filter(member -> !existing.contains(member))
         .forEach(member -> groupRepository.addMember(groupId, member));
+  }
+
+  private void initializeTenant(final ConfiguredTenant tenant) {
+    tenantRepository.insertIfAbsent(
+        new TenantDto(tenant.tenantId(), tenant.name(), tenant.description()));
+    addTenantMembers(tenant.tenantId(), EntityType.USER, tenant.users());
+    addTenantMembers(tenant.tenantId(), EntityType.CLIENT, tenant.clients());
+    addTenantMembers(tenant.tenantId(), EntityType.GROUP, tenant.groups());
+    addTenantMembers(tenant.tenantId(), EntityType.ROLE, tenant.roles());
+    addTenantMembers(tenant.tenantId(), EntityType.MAPPING_RULE, tenant.mappingRules());
+  }
+
+  private void addTenantMembers(
+      final String tenantId, final EntityType memberType, final Collection<String> memberIds) {
+    if (memberIds == null) {
+      return;
+    }
+    final List<TenantMemberDto> existing = tenantRepository.getMembers(tenantId);
+    memberIds.stream()
+        .map(memberId -> new TenantMemberDto(memberType, memberId))
+        .filter(member -> !existing.contains(member))
+        .forEach(member -> tenantRepository.addMember(tenantId, member));
   }
 
   private void verifyAdminExists() {

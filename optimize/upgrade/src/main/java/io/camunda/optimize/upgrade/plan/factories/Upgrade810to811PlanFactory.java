@@ -7,16 +7,19 @@
  */
 package io.camunda.optimize.upgrade.plan.factories;
 
+import io.camunda.optimize.service.db.DatabaseConstants;
 import io.camunda.optimize.service.db.es.schema.index.AgentDefinitionIndexES;
 import io.camunda.optimize.service.db.es.schema.index.AgentRunIndexES;
 import io.camunda.optimize.service.db.es.schema.index.AuthorizationIndexES;
 import io.camunda.optimize.service.db.es.schema.index.GroupIndexES;
 import io.camunda.optimize.service.db.es.schema.index.MappingRuleIndexES;
 import io.camunda.optimize.service.db.es.schema.index.RoleIndexES;
+import io.camunda.optimize.service.db.es.schema.index.TenantIndexES;
 import io.camunda.optimize.upgrade.plan.UpgradeExecutionDependencies;
 import io.camunda.optimize.upgrade.plan.UpgradePlan;
 import io.camunda.optimize.upgrade.plan.UpgradePlanBuilder;
 import io.camunda.optimize.upgrade.steps.schema.CreateIndexStep;
+import io.camunda.optimize.upgrade.steps.schema.DeleteIndexIfExistsStep;
 
 public class Upgrade810to811PlanFactory implements UpgradePlanFactory {
 
@@ -31,6 +34,8 @@ public class Upgrade810to811PlanFactory implements UpgradePlanFactory {
         .addUpgradeStep(new CreateIndexStep(new GroupIndexES()))
         .addUpgradeStep(new CreateIndexStep(new MappingRuleIndexES()))
         .addUpgradeStep(new CreateIndexStep(new AuthorizationIndexES()))
+        .addUpgradeStep(new DeleteIndexIfExistsStep(DatabaseConstants.TENANT_INDEX_NAME, 3))
+        .addUpgradeStep(new CreateIndexStep(new TenantIndexES()))
         .build();
   }
 }
