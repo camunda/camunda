@@ -37,6 +37,7 @@ import org.jspecify.annotations.Nullable;
 /** Validates a {@link MsgpackPojo} class and describes its stored properties as a {@link Model}. */
 final class ModelBuilder {
 
+  private static final String JAVA_STRING = "java.lang.String";
   private static final String DIRECT_BUFFER = "org.agrona.DirectBuffer";
   private static final String UNSAFE_BUFFER = "org.agrona.concurrent.UnsafeBuffer";
   private static final String BUFFER_VALUE = "io.camunda.zeebe.msgpack.pojo.MsgpackBufferValue";
@@ -364,6 +365,9 @@ final class ModelBuilder {
         if (name.equals(DIRECT_BUFFER) || name.equals(UNSAFE_BUFFER)) {
           return Type.STRING;
         }
+        if (name.equals(JAVA_STRING)) {
+          return Type.JAVA_STRING;
+        }
         if (name.equals(REQUIRED_LONG)) {
           return Type.REQUIRED_LONG;
         }
@@ -430,8 +434,8 @@ final class ModelBuilder {
 
   /**
    * The element of an agrona {@code IntArrayList} or {@code LongArrayList}, or of a {@code List<E>}
-   * with {@code E} a {@code DirectBuffer}, a {@code Long}, an {@code Integer}, a {@link
-   * MsgpackPojo}, a {@code BaseValue} or such a list again; null for any other type.
+   * with {@code E} a {@code String}, a {@code DirectBuffer}, a {@code Long}, an {@code Integer}, a
+   * {@link MsgpackPojo}, a {@code BaseValue} or such a list again; null for any other type.
    */
   private @Nullable ListElement elementOf(final TypeMirror list, final String field) {
     if (isType(list, INT_ARRAY_LIST)) {
@@ -453,6 +457,9 @@ final class ModelBuilder {
     // compares the erased element, so type annotations like @Nullable do not matter
     if (isType(argument, DIRECT_BUFFER)) {
       return new ListElement(ListElement.Kind.STRING, DIRECT_BUFFER, false, false, null);
+    }
+    if (isType(argument, JAVA_STRING)) {
+      return new ListElement(ListElement.Kind.JAVA_STRING, JAVA_STRING, false, false, null);
     }
     if (isType(argument, "java.lang.Long")) {
       return new ListElement(ListElement.Kind.LONG, "java.lang.Long", false, false, null);

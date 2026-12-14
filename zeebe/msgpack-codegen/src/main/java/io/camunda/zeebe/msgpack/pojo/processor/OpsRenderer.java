@@ -155,7 +155,7 @@ final class OpsRenderer {
             e.get());
       }
       case NESTED -> "    target.$field.reset();\n";
-      case STRING, BINARY, RAW, DOCUMENT, ENUM ->
+      case STRING, BINARY, RAW, DOCUMENT, JAVA_STRING, ENUM ->
           p.inPlace()
               ? "    target.$field.wrap(DEFAULTS.$field);\n"
               : "    target.$field = requireDefault(DEFAULTS.$field, \"$field\");\n";
@@ -169,7 +169,7 @@ final class OpsRenderer {
     for (final var p : m.properties()) {
       final var statements =
           switch (p.type()) {
-            case LONG, INT, BOOLEAN, BOXED_BOOLEAN, BOXED_LONG, BOXED_INT, ENUM ->
+            case LONG, INT, BOOLEAN, BOXED_BOOLEAN, BOXED_LONG, BOXED_INT, JAVA_STRING, ENUM ->
                 "    target.$field = source.$field;\n";
             case REQUIRED_LONG, REQUIRED_INT ->
                 """
@@ -222,7 +222,7 @@ final class OpsRenderer {
       final var differs =
           switch (p.type()) {
             case LONG, INT, BOOLEAN, ENUM -> "a.$field != b.$field";
-            case BOXED_BOOLEAN, BOXED_LONG, BOXED_INT ->
+            case BOXED_BOOLEAN, BOXED_LONG, BOXED_INT, JAVA_STRING ->
                 "!java.util.Objects.equals(a.$field, b.$field)";
             case REQUIRED_LONG, REQUIRED_INT -> "a.$field.get() != b.$field.get()";
             case STRING, BINARY, RAW, DOCUMENT -> "!Decoding.equalContent(a.$field, b.$field)";
@@ -304,6 +304,7 @@ final class OpsRenderer {
                     "    sb.append(v.$field);\n";
                 case REQUIRED_LONG, REQUIRED_INT -> "    sb.append(v.$field.get());\n";
                 case STRING -> "    Decoding.appendString(sb, v.$field);\n";
+                case JAVA_STRING -> "    Decoding.appendJavaString(sb, v.$field);\n";
                 case BINARY, DOCUMENT -> "    Decoding.appendBinary(sb, v.$field);\n";
                 case RAW -> "    Decoding.appendRaw(sb, v.$field);\n";
                 case ENUM -> "    Decoding.appendEnum(sb, v.$field);\n";
@@ -377,7 +378,7 @@ final class OpsRenderer {
             case BOOLEAN -> "Boolean.hashCode(v.$field)";
             case REQUIRED_LONG -> "(v.$field.isSet() ? Long.hashCode(v.$field.get()) : -1)";
             case REQUIRED_INT -> "(v.$field.isSet() ? v.$field.get() : -1)";
-            case BOXED_BOOLEAN, BOXED_LONG, BOXED_INT, ENUM ->
+            case BOXED_BOOLEAN, BOXED_LONG, BOXED_INT, JAVA_STRING, ENUM ->
                 "java.util.Objects.hashCode(v.$field)";
             case STRING, BINARY, RAW, DOCUMENT -> "Decoding.contentHash(v.$field)";
             // the hash code of a BaseValue is not consistent with its equals (it includes whether
@@ -411,7 +412,7 @@ final class OpsRenderer {
   }
 
   /**
-   * Copies each element of the list {@code source} into the empty list {@code target}: a string as
+   * Copies each element of the list {@code source} into the empty list {@code target}: a buffer as
    * a copy of its bytes, an item as a new item, and a list as a new {@code ArrayList} that the same
    * method fills one level deeper.
    */
@@ -422,7 +423,7 @@ final class OpsRenderer {
     final var element =
         switch (e.kind()) {
           case STRING -> fill("$target.add(Decoding.copy($x));\n", "$target", target, "$x", x);
-          case LONG, INT ->
+          case JAVA_STRING, LONG, INT ->
               fill("$target.$add($x);\n", "$target", target, "$add", e.add(), "$x", x);
           case ITEM ->
               fill(
@@ -476,7 +477,7 @@ final class OpsRenderer {
     final var differs =
         switch (e.kind()) {
           case STRING -> "!Decoding.equalContent($x, $y)";
-          case LONG, INT -> e.unboxed() ? "$x != $y" : "!$x.equals($y)";
+          case JAVA_STRING, LONG, INT -> e.unboxed() ? "$x != $y" : "!$x.equals($y)";
           // equals() of a list would call equals() of the items, which a POJO need not implement
           case ITEM -> e.pojo() ? "!$typeOps.equals($x, $y)" : "!$x.equals($y)";
           case LIST -> null;
@@ -521,6 +522,7 @@ final class OpsRenderer {
     final var element =
         switch (e.kind()) {
           case STRING -> fill("h = 31 * h + Decoding.contentHash($x);\n", "$x", x);
+          case JAVA_STRING -> fill("h = 31 * h + $x.hashCode();\n", "$x", x);
           case LONG -> fill("h = 31 * h + Long.hashCode($x);\n", "$x", x);
           case INT -> fill("h = 31 * h + Integer.hashCode($x);\n", "$x", x);
           // nothing for a BaseValue, as its hash code is not used, see hashCodeMethod
@@ -540,6 +542,7 @@ final class OpsRenderer {
     final var element =
         switch (e.kind()) {
           case STRING -> fill("Decoding.appendString(sb, $x);\n", "$x", x);
+          case JAVA_STRING -> fill("Decoding.appendJavaString(sb, $x);\n", "$x", x);
           case LONG, INT -> fill("sb.append($x);\n", "$x", x);
           case ITEM ->
               fill(

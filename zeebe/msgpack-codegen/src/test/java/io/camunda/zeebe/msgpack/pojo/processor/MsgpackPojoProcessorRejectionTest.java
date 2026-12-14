@@ -135,7 +135,9 @@ final class MsgpackPojoProcessorRejectionTest {
             "UnsafeBuffer key = new UnsafeBuffer(0, 0);", "key", "must be final", "DirectBuffer"),
         fields("Map<String, String> key;", "Unsupported type", "key"),
         fields("final StringBuilder key = new StringBuilder();", "Unsupported type", "key"),
-        fields("final List<List<String>> key = new ArrayList<>();", "Unsupported type", "key"),
+        fields("final List<List<Double>> key = new ArrayList<>();", "Unsupported type", "key"),
+        fields("final String name = \"\";", "name", "must not be final"),
+        fields("List<String> names = new ArrayList<>();", "names", "must be final"),
         fields("final List key = new ArrayList();", "Unsupported type", "key"),
         fields("final List<long[]> key = new ArrayList<>();", "Unsupported type", "key"),
         fields(
@@ -176,6 +178,9 @@ final class MsgpackPojoProcessorRejectionTest {
         fields("IntArrayList key = new IntArrayList();", "key", "must be final"),
         fields("LongArrayList key = new LongArrayList();", "key", "must be final"),
         // buffer format annotations
+        fields("@Raw String text;", "text", "require a DirectBuffer"),
+        fields("@Binary String text;", "text", "require a DirectBuffer"),
+        fields("@Document String text;", "text", "require a DirectBuffer"),
         fields("@Raw long doc;", "doc", "require a DirectBuffer"),
         fields("@Binary long doc;", "doc", "require a DirectBuffer"),
         fields("@Document long doc;", "doc", "require a DirectBuffer"),
@@ -185,7 +190,7 @@ final class MsgpackPojoProcessorRejectionTest {
         fields("@Document final DirectBuffer doc = Decoding.EMPTY;", "doc", "must not be final"),
         // lists of nested objects
         fields("List<Inner> key = new ArrayList<>();", "key", "must be final"),
-        fields("final List<String> items = new ArrayList<>();", "Unsupported type", "items"),
+        fields("final List<Double> items = new ArrayList<>();", "Unsupported type", "items"),
         fields(
             "final List<io.camunda.zeebe.msgpack.UnpackedObject> items = new ArrayList<>();",
             "items",

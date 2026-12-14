@@ -43,9 +43,9 @@ record Property(
     return presence != Presence.DEFAULT;
   }
 
-  /** A non-nullable enum that is null cannot be written, whatever the reason. */
+  /** A non-nullable enum or String that was assigned null cannot be written. */
   boolean checkedOnWrite() {
-    return canBeUnset() || type == Type.ENUM;
+    return canBeUnset() || type == Type.ENUM || type == Type.JAVA_STRING;
   }
 
   /** Java condition that is true if the property is unset in the object {@code v}. */

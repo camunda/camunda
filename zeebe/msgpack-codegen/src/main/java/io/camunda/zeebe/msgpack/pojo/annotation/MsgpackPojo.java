@@ -27,31 +27,31 @@ import java.lang.annotation.Target;
  * {@code reset()} is called before a value is read, so properties missing in the input keep their
  * default. Compilation fails otherwise. The generated {@code <Name>Ops.reset(target)} restores all
  * defaults, so {@code reset()} is normally just that call. The generated code reads and writes the
- * fields directly, so they must not be private; scalar, string, enum and raw fields must not be
- * final, except for an {@code UnsafeBuffer}, which must be final as it is wrapped in place instead
- * of being replaced by a new view on every read. Nested objects and lists must be final. Every
- * non-static field is stored unless annotated with {@link Ignore}. Properties are written in field
- * declaration order and keyed by field name or by {@link Key} (keys must be unique), both of which
- * are part of the stored format.
+ * fields directly, so they must not be private. Holders, nested objects, lists and {@code
+ * UnsafeBuffer} fields must be final because they are updated in place. Other fields must not be
+ * final. Every non-static field is stored unless annotated with {@link Ignore}. Properties are
+ * written in field declaration order and keyed by field name or by {@link Key} (keys must be
+ * unique), both of which are part of the stored format.
  *
- * <p>Supported field types: {@code long}, {@code int}, {@code boolean}, {@code DirectBuffer}
- * (msgpack string, a binary with {@link Binary}, an already encoded msgpack value with {@link Raw},
- * or a document with {@link Document}), enums (stored by {@code toString()}), {@code
- * List<DirectBuffer>} (array of strings), {@code List<Long>}, {@code List<Integer>}, {@code
- * org.agrona.collections.IntArrayList} and {@code LongArrayList} (arrays of integers, the agrona
- * ones without boxing), lists of these {@code List}s to any depth (arrays of arrays), other {@link
- * MsgpackPojo} types and {@code io.camunda.zeebe.msgpack.value.BaseValue}s (e.g. an {@code
- * UnpackedObject}, embedded as a nested map that references the source buffer), and {@code final
- * List}s of those (also nested), stored as an array of maps. A list of them starts empty and its
- * items need a public constructor without parameters.
+ * <p>Supported field types: {@code long}, {@code int}, {@code boolean}, {@code String} (decoded
+ * from UTF-8 on read), {@code DirectBuffer} (msgpack string, a binary with {@link Binary}, an
+ * already encoded msgpack value with {@link Raw}, or a document with {@link Document}), enums
+ * (stored by {@code toString()}), {@code List<String>} and {@code List<DirectBuffer>} (arrays of
+ * strings), {@code List<Long>}, {@code List<Integer>}, {@code org.agrona.collections.IntArrayList}
+ * and {@code LongArrayList} (arrays of integers, the agrona ones without boxing), lists of these
+ * {@code List}s to any depth (arrays of arrays), other {@link MsgpackPojo} types and {@code
+ * io.camunda.zeebe.msgpack.value.BaseValue}s (e.g. an {@code UnpackedObject}, embedded as a nested
+ * map that references the source buffer), and {@code final List}s of those (also nested), stored as
+ * an array of maps. A list of them starts empty and its items need a public constructor without
+ * parameters.
  *
  * <p>A property without default, like a legacy property declared without one, is a {@link
- * RequiredLong} or {@link RequiredInt}, or a {@code @Nullable} {@code DirectBuffer}, enum, {@code
- * Boolean}, {@code Long} or {@code Integer}. Writing it while unset, and reading a message without
- * its key, fails.
+ * RequiredLong} or {@link RequiredInt}, or a {@code @Nullable} {@code DirectBuffer}, {@code
+ * String}, enum, {@code Boolean}, {@code Long} or {@code Integer}. Writing it while unset, and
+ * reading a message without its key, fails.
  *
- * <p>String, binary and raw fields need an initializer, which is the default of every instance: the
- * default buffer is shared, so it must never be modified.
+ * <p>Buffer fields with a default need an initializer. The default buffer is shared, so it must
+ * never be modified.
  *
  * <p>Keys that the class does not declare are unknown properties. By default, the class keeps them
  * in its single final {@link UnknownProperties} field, and the codec writes them back after the

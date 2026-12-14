@@ -7,8 +7,8 @@ Generates msgpack codecs for plain data classes, so that state values do not hav
 @MsgpackPojo
 public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
   long key = -1L;                         // the default is the field initializer
-  DirectBuffer name = Decoding.EMPTY;     // msgpack string
-  final List<DirectBuffer> ids = new ArrayList<>();
+  String name = "";
+  final List<String> ids = new ArrayList<>();
   final Bar bar = new Bar();              // another @MsgpackPojo, or a BaseValue
   final UnknownProperties unknownProperties = new UnknownProperties();
 
@@ -41,15 +41,22 @@ public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
 - The codec stores every non-static field under its field name, in declaration order. `@Ignore`
   excludes a field. `@Key("key")` sets a different key. The key names and their order are the
   stored format.
-- Supported field types: `long`, `int`, `boolean`,
-  `RequiredLong`/`RequiredInt` and `@Nullable Long`/`Integer`/`Boolean` (no default, see below), `DirectBuffer`/`UnsafeBuffer` (string, binary,
+- Supported field types: `long`, `int`, `boolean`, `String`,
+  `RequiredLong`/`RequiredInt` and `@Nullable Long`/`Integer`/`Boolean` (no default, see below),
+  `DirectBuffer`/`UnsafeBuffer` (string, binary,
   raw msgpack, or a document), enums (stored by `toString()`, read by `name()`, so `toString()` must
-  not be overridden, and no constant may have a body), `List<DirectBuffer>`, `List<Long>`, `List<Integer>` (read with the range
+  not be overridden, and no constant may have a body), `List<String>`, `List<DirectBuffer>`,
+  `List<Long>`, `List<Integer>` (read with the range
   check of an `int`), lists of these lists to any depth (`List<List<Long>>`, ..., which start empty, as
   the generated class checks on reset: the inner lists would be shared by every reset), agrona's
   `IntArrayList`/`LongArrayList` (unboxed, prefer them over `List<Long>`), other
   `@MsgpackPojo`s and `BaseValue`s, and lists of those (`List<Item>`, replacing an `ArrayProperty` of
   objects, also nested: `List<List<Item>>`).
+- Use `String` when callers need text. The codec decodes UTF-8 once per read, so getters return
+  the same string even after the input buffer is reused. Writing encodes it again. Use a buffer
+  when callers work with bytes or usually forward the value without inspecting it. Both use the
+  same msgpack string format as `StringProperty`. Java strings reject malformed UTF-8 on read;
+  keep a buffer if the original bytes must be preserved even when they are not valid UTF-8.
 - `@Raw` embeds an already encoded msgpack value and replaces `PackedProperty`.
 - `@Document` replaces `DocumentProperty`. The codec stores the document as a msgpack binary that
   holds a map. It reads a nil or empty value as the empty map, and it rejects any other value that
@@ -63,26 +70,19 @@ public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
   clears and reuses the list but creates a new item for each element.
 - The class must be top-level, its superclasses must not declare stored fields, and keys must be
   unique; compilation fails otherwise.
-- Fields are read and written directly, so they must not be `private`. Scalars, strings and enums
-  must not be `final`, nested objects and lists must be. An `UnsafeBuffer` is the exception: it
-  must be `final`, as it is wrapped in place on read, so reading does not allocate (a
-  `DirectBuffer` field gets a new view per read, and so does every element of a list). A non-final
-  one would be the shared default after a reset, so wrapping it would change the default.
-  Compilation fails if a field breaks these rules.
+- Fields are read and written directly, so they must not be `private`. Holders, nested objects,
+  lists and `UnsafeBuffer` fields must be `final`: the codec updates them in place. Other fields
+  must not be `final`: the codec replaces them on read.
 - A key missing in the input keeps the default.
-- A property without a default, like a legacy property declared without one, has an unset state
-  and no initializer. A `long` or `int` is a `final RequiredLong`/`RequiredInt` field: a small
-  mutable holder with `set(v)`, `get()`, `isSet()` and `reset()`, which does not allocate on read
-  and has no sentinel value that a real value could clash with. A string, binary, raw, document,
-  enum or `Boolean` is a `@Nullable` field (jspecify) that starts as `null`; `null` is unset. A
-  `@Nullable Long` or `Integer` is supported as well, an alternative to the holders that is written
-  like a `long`/`int` but allocates when it is read (the holders do not). A `boolean`, `long` or
-  `int` with a default stays a primitive: the boxed types are only for one without a default.
+- A property without a default starts unset. Use a `final` holder (`RequiredLong` or `RequiredInt`)
+  or a `@Nullable` field (`Long`, `Integer`, `Boolean`, `String`, enum or `DirectBuffer`)
+  with no initializer. Holders track presence separately from the value. For nullable fields,
+  `null` means unset. With a default, use a primitive instead of a boxed type.
 - The processor rejects `@Nullable` on a primitive, on a holder, on an `UnsafeBuffer` or on a nested
   value, a holder that is not `final`, and a `Boolean`, `Long` or `Integer` that is not
   `@Nullable`.
-- A class that has properties without a default is `@NullMarked`, and the fields of those properties
-  are `@Nullable`. Their getters are non-null and return `Decoding.required(field, "key")`, so
+- In a `@NullMarked` class, getters for `@Nullable` fields are non-null and return
+  `Decoding.required(field, "key")`, so
   NullAway forces the check and an unset value fails with the `MsgpackPropertyException` of the
   `getValue()` of a legacy property ("Expected a value or default value to be specified, but has
   nothing").
@@ -96,19 +96,18 @@ public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
   `copyFrom` copies the unset state too. `equals` fails with the `MsgpackPropertyException` of the
   legacy `getValue()` if a property of either value is unset (not if both are the same instance),
   like `UnpackedObject#equals`; `hashCode` does not fail.
-- A string, binary and raw field that is not `@Nullable` needs an initializer. `reset` assigns (or
+- A buffer field with a default needs an initializer. `reset` assigns (or
   wraps) the default of a shared prototype instance, so a default buffer must never be modified in
-  place. An enum that is not `@Nullable` needs one too; if it is `null` anyway, `write` and
-  `getLength` fail like for an unset property.
+  place. Non-nullable `String` and enum fields also need an initializer. If assigned `null`,
+  `write` and `getLength` fail like for an unset property.
 - Generated code calls `ChildCodec.INSTANCE` for a nested POJO and calls `read`, `write` and
   `getEncodedLength` directly on a nested `BaseValue`. This also applies to list items.
   `MsgpackBufferValue` declares abstract `codec()` and `ops()`, which every
   POJO overrides to return `FooCodec.INSTANCE` and `FooOps.INSTANCE`. They must not be called from
   the constructor: `FooOps` creates its defaults with `new Foo()` in its static initializer.
 - `copyFrom(source)` of `MsgpackBufferValue` (`NameOps.copy(source, target)`) is a deep copy of the
-  stored properties: the target loses its previous ones, shares nothing with the source, and does
-  not depend on the buffer the source was read from. It allocates a copy of every string, binary,
-  raw value and document, and one object per item of a list of nested objects. A nested value that
+  stored properties. The target shares no mutable state with the source. It copies buffer bytes
+  and list items, but can share immutable Java strings. A nested value that
   is not a POJO and has no copy of its own is copied by writing it to a new array and reading it
   back. `@Ignore`d fields are not copied: a class with such state overrides `copyFrom` and
   calls `super`.
@@ -136,7 +135,7 @@ public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
   Thus it does not write them back. The class must not have an `UnknownProperties` field.
   Compilation fails otherwise. Use this setting only for a value that never has keys of a newer
   version.
-- Strings, binaries and raw values are read as views on the source buffer, like `StringProperty`,
+- Buffer fields are read as views on the source buffer, like `StringProperty`,
   `BinaryProperty` and `PackedProperty`: nothing is copied, so they are only valid while the source
   buffer is not reused. Nested `BaseValue`s are read by reference to it as well.
   When a setter receives a reusable buffer wrapper, take a view of its current slice (for example,

@@ -21,7 +21,10 @@ enum Type {
   REQUIRED_LONG(true, false),
   /** A {@link io.camunda.zeebe.msgpack.pojo.RequiredInt}, unset until a value is set. */
   REQUIRED_INT(true, false),
+  /** UTF-8 bytes held as a buffer, decoded only if the caller needs text. */
   STRING(false, true),
+  /** The same wire format, decoded into a String on read. */
+  JAVA_STRING(false, true),
   RAW(false, true),
   BINARY(false, true),
   DOCUMENT(false, true),

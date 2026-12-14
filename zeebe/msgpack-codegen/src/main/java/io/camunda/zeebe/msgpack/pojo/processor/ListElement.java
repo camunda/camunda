@@ -45,6 +45,7 @@ record ListElement(
 
   enum Kind {
     STRING,
+    JAVA_STRING,
     LONG,
     /** Read with the range check of an {@code int} property. */
     INT,

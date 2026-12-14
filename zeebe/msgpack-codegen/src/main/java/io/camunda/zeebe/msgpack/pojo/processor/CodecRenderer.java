@@ -142,6 +142,7 @@ final class CodecRenderer {
                 "    n += w.writeInteger($value);\n";
             case BOOLEAN, BOXED_BOOLEAN -> "    n += w.writeBoolean($value);\n";
             case STRING -> "    n += w.writeString($value);\n";
+            case JAVA_STRING -> "    n += Decoding.writeJavaString(w, $value);\n";
             case BINARY -> "    n += w.writeBinary($value);\n";
             case RAW -> "    n += w.writeRaw(Decoding.raw($value, $key));\n";
             case DOCUMENT -> "    n += w.writeBinary(Decoding.document($value));\n";
@@ -190,6 +191,7 @@ final class CodecRenderer {
             case BOOLEAN, BOXED_BOOLEAN ->
                 "    n += MsgPackWriter.getEncodedBooleanValueLength();\n";
             case STRING -> "    n += MsgPackWriter.getEncodedStringLength($value.capacity());\n";
+            case JAVA_STRING -> "    n += Decoding.javaStringLength($value);\n";
             case BINARY ->
                 "    n += MsgPackWriter.getEncodedBinaryValueLength($value.capacity());\n";
             case RAW -> "    n += Decoding.raw($value, $key).capacity();\n";
@@ -235,6 +237,7 @@ final class CodecRenderer {
             case REQUIRED_LONG -> "target.$field.set(r.readInteger());";
             case REQUIRED_INT -> "target.$field.set(Decoding.readInt(r));";
             case STRING -> readBuffer(p, "readString");
+            case JAVA_STRING -> "target.$field = Decoding.readJavaString(r);";
             case RAW -> readBuffer(p, "readRaw");
             case BINARY -> readBuffer(p, "readBinary");
             case DOCUMENT -> readBuffer(p, "readDocument");
@@ -313,8 +316,8 @@ final class CodecRenderer {
           }
 
           /**
-           * The key of the first property without a value, or null. A non-nullable enum is only
-           * checked when writing, as it has a default unless it is assigned null.
+           * The key of the first property without a value, or null. Non-nullable enums and strings
+           * are checked only on write: they have a default unless assigned null.
            */
           private static String firstUnset(final $pojo v, final boolean write) {
         $checks\
@@ -337,6 +340,7 @@ final class CodecRenderer {
     final var element =
         switch (e.kind()) {
           case STRING -> fill("n += w.writeString($x);\n", "$x", x);
+          case JAVA_STRING -> fill("n += Decoding.writeJavaString(w, $x);\n", "$x", x);
           case LONG, INT -> fill("n += w.writeInteger($x);\n", "$x", x);
           case ITEM ->
               fill(
@@ -358,6 +362,7 @@ final class CodecRenderer {
         switch (e.kind()) {
           case STRING ->
               fill("n += MsgPackWriter.getEncodedStringLength($x.capacity());\n", "$x", x);
+          case JAVA_STRING -> fill("n += Decoding.javaStringLength($x);\n", "$x", x);
           case LONG, INT -> fill("n += MsgPackWriter.getEncodedLongValueLength($x);\n", "$x", x);
           case ITEM ->
               fill(
@@ -384,6 +389,7 @@ final class CodecRenderer {
     final var element =
         switch (e.kind()) {
           case STRING -> fill("$list.add(Decoding.readString(r));\n", "$list", list);
+          case JAVA_STRING -> fill("$list.add(Decoding.readJavaString(r));\n", "$list", list);
           case LONG -> fill("$list.$add(r.readInteger());\n", "$list", list, "$add", e.add());
           case INT -> fill("$list.$add(Decoding.readInt(r));\n", "$list", list, "$add", e.add());
           case ITEM ->

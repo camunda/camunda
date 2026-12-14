@@ -28,8 +28,8 @@ public interface MsgpackOps<T extends Recyclable> {
 
   /**
    * Copies the stored properties of {@code source} into {@code target}, which loses its previous
-   * ones. The copy is deep: it shares no state with the source, and it does not look at the buffer
-   * the source was read from. Fields that are not stored ({@link Ignore}) are left alone.
+   * ones. The copy is deep: it shares no mutable state with the source, and it does not look at the
+   * buffer the source was read from. Fields that are not stored ({@link Ignore}) are left alone.
    */
   void copy(T source, T target);
 

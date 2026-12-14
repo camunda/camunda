@@ -73,9 +73,9 @@ public abstract class MsgpackBufferValue<T extends MsgpackBufferValue<T>>
   }
 
   /**
-   * Replaces the stored properties by a deep copy of the ones of {@code source}: nothing is shared
-   * with it, so it may be modified or its buffer reused afterwards. Allocates a copy of every
-   * string, binary, raw value and document. State that is not stored ({@link Ignore}) is not
+   * Replaces the stored properties by a deep copy of the ones of {@code source}: no mutable state
+   * is shared, so the source may be modified or its buffer reused afterwards. Buffer bytes are
+   * copied; immutable Java strings are shared. State that is not stored ({@link Ignore}) is not
    * copied: override this method to copy it as well, and call {@code super}.
    */
   public void copyFrom(final T source) {

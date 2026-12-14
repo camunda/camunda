@@ -268,8 +268,8 @@ public final class SampleCodec implements MsgpackCodec<Sample> {
   }
 
   /**
-   * The key of the first property without a value, or null. A non-nullable enum is only
-   * checked when writing, as it has a default unless it is assigned null.
+   * The key of the first property without a value, or null. Non-nullable enums and strings
+   * are checked only on write: they have a default unless assigned null.
    */
   private static String firstUnset(final Sample v, final boolean write) {
     if (write && v.kind == null) {

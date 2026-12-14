@@ -127,6 +127,54 @@ public final class Decoding {
     return slice(reader, reader.readStringLength(), target);
   }
 
+  /** Decodes the text once, independently of the lifetime of the input buffer. */
+  public static String readJavaString(final MsgPackReader reader) {
+    final int length = reader.readStringLength();
+    final int offset = reader.getOffset();
+    skipBytes(reader, length);
+    final var buffer = reader.getBuffer();
+    final var bytes = buffer.byteArray();
+    final String text =
+        bytes == null
+            ? buffer.getStringWithoutLengthUtf8(offset, length)
+            : new String(bytes, buffer.wrapAdjustment() + offset, length, StandardCharsets.UTF_8);
+    // The JDK replaces malformed UTF-8 with U+FFFD. Only check for a lossy round trip when
+    // that character occurs, since it can also be part of the original text.
+    if (text.indexOf('\uFFFD') >= 0) {
+      final var encoded = BufferUtil.wrapString(text);
+      if (encoded.capacity() != length || !equalBytes(encoded, buffer, offset, length)) {
+        throw new MsgpackReaderException("Invalid UTF-8 in string");
+      }
+    }
+    return text;
+  }
+
+  public static int writeJavaString(final MsgPackWriter writer, final String value) {
+    // Agrona's putStringWithoutLengthUtf8 also calls String.getBytes(UTF_8) and copies the
+    // resulting array, so switching to it would not eliminate the temporary bytes.
+    return writer.writeString(BufferUtil.wrapString(value));
+  }
+
+  /** Includes the msgpack header without allocating a second encoded array just to size it. */
+  public static int javaStringLength(final String value) {
+    int bytes = 0;
+    for (int i = 0; i < value.length(); ) {
+      final int codePoint = value.codePointAt(i);
+      i += Character.charCount(codePoint);
+      if (codePoint < 0x80) {
+        bytes++;
+      } else if (codePoint < 0x800) {
+        bytes += 2;
+      } else if (Character.isSupplementaryCodePoint(codePoint)) {
+        bytes += 4;
+      } else {
+        // String.getBytes(UTF_8) encodes an unpaired surrogate as a single '?'.
+        bytes += Character.isSurrogate((char) codePoint) ? 1 : 3;
+      }
+    }
+    return MsgPackWriter.getEncodedStringLength(bytes);
+  }
+
   /** Reads a binary as a new view on the source buffer, see {@link #readString}. */
   public static UnsafeBuffer readBinary(final MsgPackReader reader) {
     return readBinary(reader, new UnsafeBuffer(0, 0));
@@ -245,10 +293,15 @@ public final class Decoding {
 
   /** Appends a string as JSON like {@code StringValue}: quoted, and not escaped. */
   public static void appendString(final StringBuilder builder, final @Nullable DirectBuffer value) {
+    appendJavaString(
+        builder, value == null ? null : value.getStringWithoutLengthUtf8(0, value.capacity()));
+  }
+
+  public static void appendJavaString(final StringBuilder builder, final @Nullable String value) {
     if (value == null) {
       builder.append("null");
     } else {
-      builder.append('"').append(value.getStringWithoutLengthUtf8(0, value.capacity())).append('"');
+      builder.append('"').append(value).append('"');
     }
   }
 
