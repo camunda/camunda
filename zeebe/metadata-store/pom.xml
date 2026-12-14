@@ -23,6 +23,7 @@
     <module>api</module>
     <module>impl</module>
     <module>metadata-stores/in-memory</module>
+    <module>metadata-stores/raft</module>
     <module>metadata-stores/testkit</module>
   </modules>
 </project>

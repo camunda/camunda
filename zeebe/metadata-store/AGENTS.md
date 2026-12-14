@@ -7,8 +7,8 @@ A namespaced key-value store for cluster metadata, backed by the system partitio
 
 Each module owns one package and its subpackages, and no two modules share one: `api` owns
 `io.camunda.zeebe.metadata.store.api`, `impl` owns `io.camunda.zeebe.metadata.store.impl`,
-`in-memory` owns `io.camunda.zeebe.metadata.store.memory` and `testkit` owns
-`io.camunda.zeebe.metadata.store.testkit`. PIT mutates the `api` and `impl` packages only.
+`in-memory` owns `io.camunda.zeebe.metadata.store.memory`, `raft` owns
+`io.camunda.zeebe.metadata.store.log` and `testkit` owns `io.camunda.zeebe.metadata.store.testkit`. PIT mutates the `api` and `impl` packages only.
 
 - `api/` (`zeebe-metadata-store-api`) — the contract consumers compile against: the
   `ClusterMetadataStore` and `NamespaceApi` interfaces, value types (`Namespace`,
@@ -33,6 +33,11 @@ The stores themselves live in `metadata-stores/`, one module each, as the backup
   under one lock, with no actor, no scheduler and none of the parts of `impl/`. It is the
   reference that a property test of the Raft store compares against. Its tests run the contract
   suite; it is not mutation tested.
+- `metadata-stores/raft/` (`zeebe-metadata-store-raft`) — the store on the system partition.
+  `MetaStoreStateMachine` is the actor that every broker with the partition runs: it applies the
+  committed entries of the Raft log, in order, to the `StoreState` from `impl/`, publishes it and
+  hands the changes to the watches. `CommittedLog` is the part of the Raft server it needs, so a
+  test can stand in a log.
 - `metadata-stores/testkit/` (`zeebe-metadata-store-testkit`) — `ClusterMetadataStoreContractTest`,
   the suite every store passes, published as a test-jar; a store's test extends it and supplies a
   running store.
