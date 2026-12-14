@@ -515,6 +515,56 @@ public class ProcessDefinitionSearchIT {
   }
 
   @Test
+  void shouldRetrieveProcessDefinitionsByNameIgnoringCase() {
+    // given
+    final var exactNameResult =
+        camundaClient
+            .newProcessDefinitionSearchRequest()
+            .filter(f -> f.name("Service tasks v1"))
+            .send()
+            .join();
+
+    // when
+    final var result =
+        camundaClient
+            .newProcessDefinitionSearchRequest()
+            .filter(f -> f.name(n -> n.likeIgnoreCase("*SERVICE TASKS V1*")))
+            .send()
+            .join();
+
+    // then
+    assertThat(exactNameResult.items()).isNotEmpty();
+    assertThat(result.items())
+        .extracting(ProcessDefinition::getProcessDefinitionKey)
+        .containsExactlyInAnyOrderElementsOf(
+            exactNameResult.items().stream()
+                .map(ProcessDefinition::getProcessDefinitionKey)
+                .toList());
+  }
+
+  @Test
+  void shouldSearchLatestVersionsByIdOrNameIgnoringCase() {
+    // when
+    final var result =
+        camundaClient
+            .newProcessDefinitionSearchRequest()
+            .filter(
+                f ->
+                    f.isLatestVersion(true)
+                        .orFilters(
+                            List.of(
+                                or -> or.processDefinitionId(p -> p.likeIgnoreCase("*PROCESSA*")),
+                                or -> or.name(n -> n.likeIgnoreCase("*WITH FORM*")))))
+            .send()
+            .join();
+
+    // then
+    assertThat(result.items())
+        .extracting(ProcessDefinition::getProcessDefinitionId, ProcessDefinition::getVersion)
+        .containsExactlyInAnyOrder(tuple("processA_ID", 3), tuple("processStartForm", 1));
+  }
+
+  @Test
   void shouldRetrieveProcessDefinitionsByName() {
     // given
     final var name = "Service tasks v1";

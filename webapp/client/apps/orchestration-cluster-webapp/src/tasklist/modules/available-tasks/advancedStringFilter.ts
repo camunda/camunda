@@ -14,7 +14,8 @@ const FILTER_SEPARATOR = '___';
 
 // `AdvancedStringFilter` type derived because it is not exposed by @camunda/camunda-api-zod-schemas.
 type AdvancedStringFilter = Extract<NonNullable<QueryUserTasksRequestBody['filter']>['businessId'], object>;
-type AdvancedStringFilterOperator = keyof AdvancedStringFilter;
+// $likeIgnoreCase exists in the API but the UI does not offer it yet.
+type AdvancedStringFilterOperator = Exclude<keyof AdvancedStringFilter, '$likeIgnoreCase'>;
 
 const advancedStringFilterSchema = z.object({
 	$eq: z.string().optional(),
