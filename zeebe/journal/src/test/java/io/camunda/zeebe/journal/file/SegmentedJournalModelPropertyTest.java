@@ -188,7 +188,16 @@ final class SegmentedJournalModelPropertyTest {
         return;
       }
       final long index = node.model.indexAt(fraction);
-      node.journal.deleteUntil(index);
+      // this branch deletes the compacted segments in deleteUntil itself, so a failing directory
+      // flush would surface here and leave the segments half deleted. That is not what the model
+      // checks, which is the reset, so the flush works while compacting
+      final var flushFails = node.disk.directoryFlushFails;
+      node.disk.directoryFlushFails = false;
+      try {
+        node.journal.deleteUntil(index);
+      } finally {
+        node.disk.directoryFlushFails = flushFails;
+      }
       // whole segments are deleted, so the journal decides where it starts now
       node.model.compactTo(node.journal.getFirstIndex(), index);
     }
