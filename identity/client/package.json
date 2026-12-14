@@ -37,7 +37,7 @@
     "@monaco-editor/react": "4.7.0",
     "@tanstack/react-query": "5.108.7",
     "date-fns": "4.4.0",
-    "i18next": "27.2.11",
+    "i18next": "27.2.12",
     "mobx": "7.1.8",
     "mobx-react-lite": "5.1.4",
     "react": "19.3.1",
