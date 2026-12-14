@@ -223,7 +223,7 @@ public final class ExporterDirectorPartitionTransitionStep implements PartitionT
       if (!startedExporters.containsKey(exporter)) {
         context
             .getExporterDirector()
-            .enableExporterWithRetry(exporter.getId(), exporterEntry.getValue(), exporter);
+            .enableExporter(exporter.getId(), exporterEntry.getValue(), exporter);
       }
     }
   }

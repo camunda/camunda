@@ -327,7 +327,7 @@ class ExporterDirectorPartitionTransitionStepTest {
 
     // then
     verify(mockedExporterDirector, timeout(1000))
-        .enableExporterWithRetry(eq(reEnabledExporterId), any(), any());
+        .enableExporter(eq(reEnabledExporterId), any(), any());
   }
 
   @ParameterizedTest
