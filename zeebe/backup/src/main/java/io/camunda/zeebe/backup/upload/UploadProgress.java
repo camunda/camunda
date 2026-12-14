@@ -63,6 +63,35 @@ public interface UploadProgress {
    */
   void applyReplicated(UploadedPosition progress, long clearedAtPosition);
 
+  /**
+   * Like {@link #advance}, but only if {@link #clearedAtPosition()} still equals {@code
+   * expectedClearedAtPosition}, so progress uploaded before a concurrent {@link #clearAt} is never
+   * recorded after it. Implementations must check and update atomically.
+   *
+   * @return {@code true} if the stored progress changed, {@code false} if ignored or cleared since
+   */
+  boolean advanceIfClearedAt(UploadedPosition progress, long expectedClearedAtPosition);
+
+  /**
+   * Like {@link #reset}, but only if {@link #clearedAtPosition()} still equals {@code
+   * expectedClearedAtPosition}, so progress uploaded before a concurrent {@link #clearAt} is never
+   * recorded after it. Implementations must check and update atomically.
+   *
+   * @return {@code true} if the stored progress was replaced, {@code false} if cleared since
+   */
+  boolean resetIfClearedAt(UploadedPosition progress, long expectedClearedAtPosition);
+
+  /**
+   * Drops stored progress of another history than {@code activeHistoryId} while keeping {@link
+   * #clearedAtPosition()}, but only if that still equals {@code expectedClearedAtPosition}. Such
+   * progress does not cover the active history, so it must not cap log compaction. Implementations
+   * must check and update atomically.
+   *
+   * @return {@code true} if the stored progress was dropped
+   */
+  boolean clearIfMismatchedHistoryAndClearedAt(
+      String activeHistoryId, long expectedClearedAtPosition);
+
   /** Returns a no-op {@link UploadProgress} that is always empty. */
   static UploadProgress empty() {
     return EmptyUploadProgress.INSTANCE;
@@ -94,5 +123,23 @@ public interface UploadProgress {
 
     @Override
     public void applyReplicated(final UploadedPosition progress, final long clearedAtPosition) {}
+
+    @Override
+    public boolean advanceIfClearedAt(
+        final UploadedPosition progress, final long expectedClearedAtPosition) {
+      return false;
+    }
+
+    @Override
+    public boolean resetIfClearedAt(
+        final UploadedPosition progress, final long expectedClearedAtPosition) {
+      return false;
+    }
+
+    @Override
+    public boolean clearIfMismatchedHistoryAndClearedAt(
+        final String activeHistoryId, final long expectedClearedAtPosition) {
+      return false;
+    }
   }
 }

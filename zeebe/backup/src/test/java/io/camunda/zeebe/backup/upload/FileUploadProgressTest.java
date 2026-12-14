@@ -168,11 +168,92 @@ final class FileUploadProgressTest {
     empty.reset(UploadedPosition.of(HISTORY_A, 2, 2, true));
     empty.clearAt(5L);
     empty.applyReplicated(UploadedPosition.of(HISTORY_A, 3, 3, true), 7L);
+    final boolean advancedIfCleared =
+        empty.advanceIfClearedAt(
+            UploadedPosition.of(HISTORY_A, 4, 4, true), UploadProgress.NO_CLEAR_POSITION);
+    final boolean resetIfCleared =
+        empty.resetIfClearedAt(
+            UploadedPosition.of(HISTORY_A, 5, 5, true), UploadProgress.NO_CLEAR_POSITION);
+    final boolean clearedOtherHistory =
+        empty.clearIfMismatchedHistoryAndClearedAt(HISTORY_B, UploadProgress.NO_CLEAR_POSITION);
 
     // then
     assertThat(advanced).isFalse();
+    assertThat(advancedIfCleared).isFalse();
+    assertThat(resetIfCleared).isFalse();
+    assertThat(clearedOtherHistory).isFalse();
     assertThat(empty.current()).isEmpty();
     assertThat(empty.clearedAtPosition()).isEqualTo(UploadProgress.NO_CLEAR_POSITION);
+  }
+
+  @Test
+  void shouldAdvanceAndResetOnlyWhileClearedAtPositionIsUnchanged(@TempDir final Path dir) {
+    // given
+    final var progress = FileUploadProgress.open(dir);
+    progress.clearAt(500L);
+    final var first = UploadedPosition.of(HISTORY_A, 1, 10, true);
+    final var forked = UploadedPosition.of(HISTORY_B, 2, 20, false);
+
+    // when / then - an outdated expected clear is rejected, the current one accepted
+    assertThat(progress.advanceIfClearedAt(first, 400L)).isFalse();
+    assertThat(progress.current()).isEmpty();
+    assertThat(progress.advanceIfClearedAt(first, 500L)).isTrue();
+    assertThat(progress.current()).contains(first);
+    assertThat(progress.resetIfClearedAt(forked, UploadProgress.NO_CLEAR_POSITION)).isFalse();
+    assertThat(progress.current()).contains(first);
+    assertThat(progress.resetIfClearedAt(forked, 500L)).isTrue();
+    assertThat(progress.current()).contains(forked);
+
+    // then
+    final var reopened = FileUploadProgress.open(dir);
+    assertThat(reopened.current()).contains(forked);
+    assertThat(reopened.clearedAtPosition()).isEqualTo(500L);
+  }
+
+  @Test
+  void shouldNotRecordProgressUploadedBeforeConcurrentClear(@TempDir final Path dir) {
+    // given - the uploader read the clear position before uploading, then a clear ran
+    final var progress = FileUploadProgress.open(dir);
+    final long clearBeforeUpload = progress.clearedAtPosition();
+    progress.advance(UploadedPosition.of(HISTORY_A, 1, 10, true));
+    progress.clearAt(600L);
+
+    // when
+    final boolean advanced =
+        progress.advanceIfClearedAt(UploadedPosition.of(HISTORY_A, 2, 20, true), clearBeforeUpload);
+    final boolean reset =
+        progress.resetIfClearedAt(UploadedPosition.of(HISTORY_A, 3, 30, true), clearBeforeUpload);
+
+    // then
+    assertThat(advanced).isFalse();
+    assertThat(reset).isFalse();
+    assertThat(progress.current()).isEmpty();
+    final var reopened = FileUploadProgress.open(dir);
+    assertThat(reopened.current()).isEmpty();
+    assertThat(reopened.clearedAtPosition()).isEqualTo(600L);
+  }
+
+  @Test
+  void shouldDropOnlyProgressOfAnotherHistoryAtUnchangedClearedAtPosition(@TempDir final Path dir) {
+    // given
+    final var progress = FileUploadProgress.open(dir);
+    progress.clearAt(500L);
+    final var historyA = UploadedPosition.of(HISTORY_A, 7, 70, true);
+    progress.advance(historyA);
+
+    // when / then - progress of the active history or after another clear is kept
+    assertThat(progress.clearIfMismatchedHistoryAndClearedAt(HISTORY_A, 500L)).isFalse();
+    assertThat(progress.clearIfMismatchedHistoryAndClearedAt(HISTORY_B, 400L)).isFalse();
+    assertThat(progress.current()).contains(historyA);
+
+    // when / then - progress of another history is dropped, keeping the clear position
+    assertThat(progress.clearIfMismatchedHistoryAndClearedAt(HISTORY_B, 500L)).isTrue();
+    assertThat(progress.current()).isEmpty();
+    assertThat(progress.clearedAtPosition()).isEqualTo(500L);
+    assertThat(progress.clearIfMismatchedHistoryAndClearedAt(HISTORY_B, 500L)).isFalse();
+    final var reopened = FileUploadProgress.open(dir);
+    assertThat(reopened.current()).isEmpty();
+    assertThat(reopened.clearedAtPosition()).isEqualTo(500L);
   }
 
   @Test
