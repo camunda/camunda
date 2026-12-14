@@ -759,6 +759,92 @@ final class LogUploaderTest {
   }
 
   @Test
+  void shouldRefuseStoreTailPastCommittedJournalAfterInPlaceRestore() {
+    // given - 1..10 uploaded; the partition is restored in place to index 5 of the same history,
+    // which drops its local progress
+    final var store = new InMemoryObjectStore();
+    uploader(store, FakeJournal.withApplications(1, 10)).build().uploadUpTo(10L);
+    final var storedSegments = segmentKeys(store);
+    final var restored = FakeJournal.withApplications(1, 5);
+    final var progress = newProgress();
+    final var broadcasts = new ArrayList<UploadedPosition>();
+    final var uploader =
+        uploader(store, restored).progress(progress).listener(broadcasts::add).build();
+
+    // when / then - the stored 6..10 are not adopted as the restored log's progress
+    assertThatThrownBy(() -> uploader.uploadUpTo(5L))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("store tail at index 10")
+        .hasMessageContaining("committed journal ends at index 5")
+        .hasMessageContaining("in-place restore");
+    assertThat(progress.current()).isEmpty();
+    assertThat(broadcasts).isEmpty();
+    assertThat(segmentKeys(store)).isEqualTo(storedSegments);
+  }
+
+  @ParameterizedTest(name = "restored log continues at position {0} in steps of {1}")
+  @CsvSource({
+    // the restored log holds a record up to the store tail's position only after its index
+    "51, 8",
+    // the restored log holds another latest record position at the store tail's index
+    "55, 10",
+    // the restored log holds a record past the store tail's position at its index
+    "55, 12"
+  })
+  void shouldRefuseStoreTailWhoseRecordsDifferFromCommittedJournal(
+      final long firstPosition, final long positionStep) {
+    // given - 1..10 uploaded at positions 10..100; the partition is restored in place to index 5
+    // and its new log reaches index 10 with other records
+    final var store = new InMemoryObjectStore();
+    uploader(store, FakeJournal.withApplications(1, 10)).build().uploadUpTo(10L);
+    final var storedSegments = segmentKeys(store);
+    final var restored = FakeJournal.withApplications(1, 5);
+    for (long i = 6; i <= 11; i++) {
+      restored.appendApplication(i, firstPosition + (i - 6) * positionStep, i * 1_000L);
+    }
+    final var progress = newProgress();
+    final var uploader = uploader(store, restored).progress(progress).build();
+
+    // when / then
+    assertThatThrownBy(() -> uploader.uploadUpTo(11L))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("store tail at index 10 (position 100)")
+        .hasMessageContaining("holds other records");
+    assertThat(progress.current()).isEmpty();
+    assertThat(segmentKeys(store)).isEqualTo(storedSegments);
+  }
+
+  @ParameterizedTest(name = "journal from {0}")
+  @CsvSource({
+    // the journal holds the entry with the stored position
+    "1",
+    // compaction removed the entry with the stored position, but not the recordless tail
+    "6",
+    // compaction removed every entry up to the store tail
+    "8"
+  })
+  void shouldAdoptRecordlessStoreTailAfterMatchingRecords(final long journalFirstIndex)
+      throws IOException {
+    // given - 1..5 and recordless 6..7 uploaded; a new leader without progress resumes
+    final var store = new InMemoryObjectStore();
+    final var journal = FakeJournal.withApplications(1, 5);
+    journal.appendInitial(6);
+    journal.appendInitial(7);
+    uploader(store, journal).build().uploadUpTo(7L);
+    journal.appendApplications(8, 8);
+    journal.compactBefore(journalFirstIndex);
+    final var progress = newProgress();
+
+    // when
+    final var result = upload(uploader(store, journal).progress(progress).build(), 8L);
+
+    // then
+    assertThat(result.position())
+        .isEqualTo(UploadedPosition.of(HISTORY_ID.toString(), 8L, 80L, true));
+    assertThat(uploadedIndices(store)).containsExactly(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L);
+  }
+
+  @Test
   void shouldIgnoreCorruptOrMismatchedTailSegmentDuringStoreRecovery() throws IOException {
     // given - valid 1..3, a segment with a mismatched footer at 5 and a truncated one at 6
     final var store = new InMemoryObjectStore();

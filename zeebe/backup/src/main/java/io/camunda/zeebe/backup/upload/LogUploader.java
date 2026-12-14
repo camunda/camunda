@@ -47,6 +47,8 @@ import org.slf4j.LoggerFactory;
  *   <li>Ensures the history manifest exists before uploading the first segment of a history.
  *   <li>Checks the {@link ObjectStore} tail before declaring an {@link UploadGapException}, so a
  *       new leader that missed {@link UploadProgress} broadcasts resumes without a false gap.
+ *   <li>Refuses a store tail the committed journal does not hold, e.g. after an in-place restore
+ *       into a store holding a longer log of the same history.
  *   <li>Advances {@link UploadProgress} only once {@link ObjectStore#awaitReplication} confirms the
  *       segment and its history manifest, so compaction never releases the only copy of a log.
  *   <li>Stages and compresses objects with bounded memory (see {@link BackupSegmentUploader}).
@@ -244,7 +246,8 @@ public final class LogUploader {
       }
 
       final StartState start =
-          resolveStartState(logId, historyId, journalFirstIndex, initialStart, clearWatermark);
+          resolveStartState(
+              reader, logId, historyId, journalFirstIndex, initialStart, clearWatermark);
       final long nextIndexToUpload = start.resumeAfterIndex() + 1L;
       recordLag(
           reader, nextIndexToUpload, start.lastPosition(), initialStart.confirmedCheckpointIndex());
@@ -471,6 +474,7 @@ public final class LogUploader {
   }
 
   private StartState resolveStartState(
+      final JournalReader reader,
       final LogId logId,
       final UUID historyId,
       final long journalFirstIndex,
@@ -512,6 +516,7 @@ public final class LogUploader {
               : Continuity.CONTIGUOUS;
       final var storeTail = storeTailLookup.find(logId, historyId, journalFirstIndex);
       if (storeTail.isPresent() && storeTail.get().index() >= journalFirstIndex - 1L) {
+        ensureJournalHoldsStoreTail(reader, historyId, storeTail.get(), journalFirstIndex);
         final Continuity continuity =
             continuityOf(storeTail.get(), markerlessContinuity)
                 .supersededBy(confirmedCheckpointIndex);
@@ -541,6 +546,81 @@ public final class LogUploader {
         staleStoreIndex,
         switchingHistory,
         confirmedCheckpointIndex);
+  }
+
+  /**
+   * Refuses to adopt a store tail the committed journal does not hold: one past the journal's end,
+   * or one whose latest record position differs from the journal's up to the tail index. Both
+   * typically mean an in-place restore into a store that already holds a longer log of this
+   * history; adopting its tail would skip the restored log's own entries and mix the stored ones
+   * into the next backups.
+   */
+  private void ensureJournalHoldsStoreTail(
+      final JournalReader reader,
+      final UUID historyId,
+      final StoreTail storeTail,
+      final long journalFirstIndex) {
+    final long tailIndex = storeTail.index();
+    if (tailIndex < journalFirstIndex) {
+      // Compacted right up to the tail, so the journal holds nothing to compare.
+      return;
+    }
+    seekExactly(reader, tailIndex);
+    if (!hasEntryAt(reader, tailIndex)) {
+      throw divergentStoreTail(
+          historyId, storeTail, "the committed journal ends at index " + reader.seekToLast());
+    }
+    if (storeTail.position().isPresent()
+        && !journalHasLatestPositionAt(reader, tailIndex, storeTail.position().getAsLong())) {
+      throw divergentStoreTail(
+          historyId, storeTail, "the committed journal holds other records up to that index");
+    }
+  }
+
+  /**
+   * Returns whether {@code position} is the latest record position the journal holds up to {@code
+   * index}, or compaction removed every entry holding records up to it. The store tail may be a
+   * recordless entry after the one holding {@code position}, so this scans from that entry on.
+   */
+  private boolean journalHasLatestPositionAt(
+      final JournalReader reader, final long index, final long position) {
+    long nextIndex = reader.seekToAsqn(position);
+    if (nextIndex > index) {
+      final long firstIndex = reader.seekToFirst();
+      if (firstIndex > index) {
+        throw new JournalHeadMovedException(index, firstIndex);
+      }
+      // The journal holds its latest record up to position only after index.
+      return false;
+    }
+    long latestPosition = -1L;
+    while (nextIndex <= index && hasEntryAt(reader, nextIndex)) {
+      final var records = raftEntryReader.read(reader.next().data()).records();
+      for (var record = records.next(); record != null; record = records.next()) {
+        if (record.position() > position) {
+          return false;
+        }
+        latestPosition = record.position();
+      }
+      nextIndex++;
+    }
+    return latestPosition < 0L || latestPosition == position;
+  }
+
+  private IllegalStateException divergentStoreTail(
+      final UUID historyId, final StoreTail storeTail, final String journalState) {
+    final String message =
+        ("Refusing to resume log uploads of partition %d, history %s from the object store tail at"
+                + " index %d (position %s), since %s. This typically indicates an in-place restore"
+                + " into a store that already holds a longer log of this history")
+            .formatted(
+                partitionId,
+                historyId,
+                storeTail.index(),
+                storeTail.position().isPresent() ? storeTail.position().getAsLong() : "none",
+                journalState);
+    LOG.error(message);
+    return new IllegalStateException(message);
   }
 
   private StartState recoverStoreTail(
@@ -603,7 +683,7 @@ public final class LogUploader {
             historyId,
             new Continuity.NonContiguous(journalFirstIndex).supersededBy(confirmedCheckpointIndex));
     if (!continuity.contiguous()) {
-      LOG.info(
+      LOG.warn(
           "Starting log uploads of partition {} at journal head {} as a new range, since compaction removed the log after the latest confirmed backup ({})",
           partitionId,
           journalFirstIndex,
