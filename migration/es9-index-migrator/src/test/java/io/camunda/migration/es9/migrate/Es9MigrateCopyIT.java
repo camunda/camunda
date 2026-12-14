@@ -13,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.ExpandWildcard;
 import co.elastic.clients.elasticsearch.cluster.HealthRequest;
+import co.elastic.clients.elasticsearch.indices.CreateIndexRequest;
 import co.elastic.clients.elasticsearch.indices.IndexState;
 import co.elastic.clients.elasticsearch.indices.PutMappingRequest;
 import co.elastic.clients.json.JsonpMapper;
@@ -268,7 +269,7 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
             client._transport(),
             "es/indices.put_mapping",
             request -> {
-              if (markerWrites.incrementAndGet() == 3) {
+              if (markerWrites.incrementAndGet() == 2) {
                 TestFences.acquired(client, "other-job");
               }
             });
@@ -382,9 +383,21 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
     final var creationDate = String.valueOf(state(DATED).settings().index().creationDate());
     final var tmp = PreflightChecks.TMP_PREFIX + DATED;
     final var writes = new ArrayList<MarkerWrite>();
+    final var creations = new ArrayList<JsonNode>();
     final var spyingTransport =
         new HookedTransport(
-            client._transport(),
+            new HookedTransport(
+                client._transport(),
+                "es/indices.create",
+                request ->
+                    creations.add(
+                        JSON.readTree(
+                            ((CreateIndexRequest) request)
+                                .mappings()
+                                .meta()
+                                .get(TmpCopy.Marker.KEY)
+                                .toJson()
+                                .toString()))),
             "es/indices.put_mapping",
             request -> {
               final var put = (PutMappingRequest) request;
@@ -398,14 +411,16 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
     // when
     final var copied = copier(new ElasticsearchClient(spyingTransport)).copy(DATED);
 
-    // then: the temp copy is marked three times, and the marker is gone from the source at the end
+    // then: the temp copy is created with its marker and marked twice more, and the marker is
+    // gone from the source at the end
     assertThat(copied).isTrue();
-    assertThat(writes).hasSize(4);
-    assertThat(writes.stream().map(MarkerWrite::index)).containsExactly(tmp, tmp, tmp, DATED);
-    final var created = writes.get(0).marker();
-    final var copyComplete = writes.get(1).marker();
-    final var swapStarted = writes.get(2).marker();
-    assertThat(writes.get(3).marker()).isNull();
+    assertThat(creations).hasSize(1);
+    assertThat(writes).hasSize(3);
+    assertThat(writes.stream().map(MarkerWrite::index)).containsExactly(tmp, tmp, DATED);
+    final var created = creations.get(0);
+    final var copyComplete = writes.get(0).marker();
+    final var swapStarted = writes.get(1).marker();
+    assertThat(writes.get(2).marker()).isNull();
 
     assertThat(created.get(TmpCopy.Marker.SOURCE_NAME).asText()).isEqualTo(DATED);
     assertThat(created.get(TmpCopy.Marker.BASELINES).size()).isEqualTo(2);
