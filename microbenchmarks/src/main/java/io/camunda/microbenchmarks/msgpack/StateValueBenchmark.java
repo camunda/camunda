@@ -9,8 +9,14 @@ package io.camunda.microbenchmarks.msgpack;
 
 import io.camunda.zeebe.engine.state.variable.VariableInstance;
 import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
+import io.camunda.zeebe.protocol.impl.record.value.batchoperation.BatchOperationChunkRecord;
+import io.camunda.zeebe.protocol.impl.record.value.batchoperation.BatchOperationItem;
+import io.camunda.zeebe.protocol.record.value.BatchOperationChunkRecordValue.BatchOperationItemValue;
 import io.camunda.zeebe.util.buffer.BufferReader;
+import io.camunda.zeebe.util.buffer.BufferUtil;
 import io.camunda.zeebe.util.buffer.BufferWriter;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
@@ -42,8 +48,9 @@ import org.openjdk.jmh.runner.options.OptionsBuilder;
  * reads it back, the generated {@code copyFrom} copies field by field).
  *
  * <p>{@code variable} compares against {@link VariableInstance}, {@code full} mixes field types,
- * and {@code big} is shaped like an element instance with 20 properties, 4 of them required. Run
- * with the {@code gc} profiler to see allocations per operation.
+ * and {@code big} is shaped like an element instance with 20 properties, 4 of them required. {@code
+ * chunk4} and {@code chunk64} read the same {@link BatchOperationChunkRecord} bytes with 4 and 64
+ * nested items. Run with the {@code gc} profiler to see allocations per operation.
  */
 @BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.NANOSECONDS)
@@ -66,14 +73,15 @@ public class StateValueBenchmark {
   @Benchmark
   public int write(final BenchmarkState state) {
     final int i = state.nextIndex();
-    return state.writers[i].write(state.buffers[i], 0);
+    return state.writers.get(i).write(state.buffers[i], 0);
   }
 
   @Benchmark
   public BufferReader readIntoFreshInstance(final BenchmarkState state) {
     final int i = state.nextIndex();
     final var result = state.factory.get();
-    result.wrap(state.buffers[i], 0, state.lengths[i]);
+    final var buffer = state.buffers[i];
+    result.wrap(buffer, 0, buffer.capacity());
     return result;
   }
 
@@ -81,7 +89,8 @@ public class StateValueBenchmark {
   public BufferReader readIntoReusedInstance(final BenchmarkState state) {
     final int i = state.nextIndex();
     final var result = state.reused;
-    result.wrap(state.buffers[i], 0, state.lengths[i]);
+    final var buffer = state.buffers[i];
+    result.wrap(buffer, 0, buffer.capacity());
     return result;
   }
 
@@ -94,18 +103,14 @@ public class StateValueBenchmark {
   @State(Scope.Thread)
   public static class BenchmarkState {
 
-    private static final int BUFFER_CAPACITY = 1024;
-    private static final int BATCH_SIZE = 10_000;
-
-    @Param({"variable", "full", "big"})
+    @Param({"variable", "full", "big", "chunk4", "chunk64"})
     public String value;
 
     @Param({"unpacked", "generated"})
     public String impl;
 
-    BufferWriter[] writers;
+    List<? extends BufferWriter> writers;
     UnsafeBuffer[] buffers;
-    int[] lengths;
     Supplier<BufferReader> factory;
     BufferReader reused;
     IntConsumer copyAt;
@@ -113,9 +118,7 @@ public class StateValueBenchmark {
 
     @Setup
     public void setup() {
-      writers = new BufferWriter[BATCH_SIZE];
-      buffers = new UnsafeBuffer[BATCH_SIZE];
-      lengths = new int[BATCH_SIZE];
+      buffers = new UnsafeBuffer[value.startsWith("chunk") ? 1_000 : 10_000];
 
       switch (value + "/" + impl) {
         case "variable/unpacked" ->
@@ -140,8 +143,41 @@ public class StateValueBenchmark {
         case "big/unpacked" ->
             init(UnpackedBig::new, i -> new UnpackedBig().fill(i), UnpackedBig::copyFrom);
         case "big/generated" -> init(PojoBig::new, i -> new PojoBig().fill(i), PojoBig::copyFrom);
+        case "chunk4/unpacked", "chunk4/generated" -> initChunks(4);
+        case "chunk64/unpacked", "chunk64/generated" -> initChunks(64);
         default -> throw new IllegalArgumentException(value + "/" + impl);
       }
+    }
+
+    private void initChunks(final int itemCount) {
+      if (impl.equals("unpacked")) {
+        init(
+            BatchOperationChunkRecord::new,
+            i -> chunk(i, itemCount),
+            BatchOperationChunkRecord::copyFrom);
+      } else {
+        init(
+            PojoBatchOperationChunk::new,
+            i -> {
+              final var generated = new PojoBatchOperationChunk();
+              generated.wrap(BufferUtil.createCopy(chunk(i, itemCount)));
+              return generated;
+            },
+            PojoBatchOperationChunk::copyFrom);
+      }
+    }
+
+    private static BatchOperationChunkRecord chunk(final int seed, final int itemCount) {
+      final long key = 2_251_799_813_685_249L + (long) seed * (itemCount + 1);
+      final var items = new ArrayList<BatchOperationItemValue>(itemCount);
+      for (int i = 0; i < itemCount; i++) {
+        final long processKey = key + i + 1;
+        items.add(new BatchOperationItem(processKey, processKey, processKey, i % 3));
+      }
+      return new BatchOperationChunkRecord()
+          .setBatchOperationKey(key)
+          .setStorageOrdinal(seed % 3)
+          .setItems(items);
     }
 
     private <T extends BufferReader & BufferWriter> void init(
@@ -149,25 +185,22 @@ public class StateValueBenchmark {
       factory = newInstance::get;
       final T instance = newInstance.get();
       reused = instance;
-      final Object[] sources = new Object[BATCH_SIZE];
-      copyAt = i -> copy.accept(instance, castToT(sources[i]));
-      for (int i = 0; i < BATCH_SIZE; i++) {
+      final var sources = new ArrayList<T>(buffers.length);
+      writers = sources;
+      copyAt = i -> copy.accept(instance, sources.get(i));
+      for (int i = 0; i < buffers.length; i++) {
         final T writer = filled.apply(i);
-        sources[i] = writer;
-        writers[i] = writer;
-        buffers[i] = new UnsafeBuffer(new byte[BUFFER_CAPACITY]);
-        lengths[i] = writer.write(buffers[i], 0);
+        sources.add(writer);
+        buffers[i] = new UnsafeBuffer(new byte[writer.getLength()]);
+        if (writer.write(buffers[i], 0) != buffers[i].capacity()) {
+          throw new IllegalStateException("Incorrect encoded length for " + value + "/" + impl);
+        }
       }
-    }
-
-    @SuppressWarnings("unchecked")
-    private static <T> T castToT(final Object o) {
-      return (T) o;
     }
 
     int nextIndex() {
       final int current = index;
-      index = (current + 1) % BATCH_SIZE;
+      index = (current + 1) % buffers.length;
       return current;
     }
 

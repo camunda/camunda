@@ -59,9 +59,8 @@ public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
 - A `List<Item>` of `@MsgpackPojo`s or `BaseValue`s, or a list of such lists, is a `final` field
   that starts empty (the generated class checks it on reset: the items are owned by one list, so a
   default with items would be shared). It is stored as a msgpack array of maps, like an `ArrayProperty`.
-  `Item` needs a public constructor without parameters. Unlike an `ArrayProperty`, which recycles
-  its items, reading allocates one item per element, because an `Item` is created for every element
-  read; a field that is read on a hot path with many items should be weighed against that.
+  `Item` needs a public constructor without parameters. Like `ArrayProperty`, the generated reader
+  clears and reuses the list but creates a new item for each element.
 - The class must be top-level, its superclasses must not declare stored fields, and keys must be
   unique; compilation fails otherwise.
 - Fields are read and written directly, so they must not be `private`. Scalars, strings and enums
@@ -165,4 +164,6 @@ public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
 - A `@MsgpackPojo` is not a `BaseValue`, so an `UnpackedObject` cannot hold it in an
   `ObjectProperty` or `ArrayProperty`. The class that holds it must be a `@MsgpackPojo` too.
 
-Benchmark: `microbenchmarks/.../msgpack/StateValueBenchmark`, comparing `UnpackedObject`s with generated codecs.
+`microbenchmarks/.../msgpack/StateValueBenchmark` compares generated codecs with the engine's
+`VariableInstance` and the protocol's `BatchOperationChunkRecord` (4 or 64 items), plus two
+synthetic records. Use the JMH `gc` profiler to compare allocation per operation.
