@@ -114,10 +114,17 @@ def poll_for_team_reviewer(pr_number, team_slug):
         return None  # No reviewer in dry-run
 
     org = REPO.split('/')[0]
-    team_url = f"https://api.github.com/orgs/{org}/teams/{team_slug}/members"
-    team_resp = requests.get(team_url, headers=headers)
-    team_resp.raise_for_status()
-    team_members = set([member['login'] for member in team_resp.json()])
+    team_members = set()
+    page = 1
+    while True:
+        team_url = f"https://api.github.com/orgs/{org}/teams/{team_slug}/members?per_page=100&page={page}"
+        team_resp = requests.get(team_url, headers=headers)
+        team_resp.raise_for_status()
+        data = team_resp.json()
+        if not data:
+            break
+        team_members.update(member['login'] for member in data)
+        page += 1
 
     elapsed = 0
     while elapsed < MAX_POLL_SECONDS:
