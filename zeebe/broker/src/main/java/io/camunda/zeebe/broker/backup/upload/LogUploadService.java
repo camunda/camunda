@@ -405,7 +405,7 @@ public final class LogUploadService extends Actor {
       if (!gapLogged) {
         gapLogged = true;
         LOG.error(
-            "Unrecoverable backup log gap detected on partition {}; retrying in {} to recheck",
+            "Unrecoverable backup log gap detected on partition {}; log compaction is held and disk usage will grow until the gap is resolved. Retrying in {} to recheck",
             partitionId,
             outcome.retryDelay(),
             cause);
