@@ -30,6 +30,10 @@ public final class OutageBackoff {
   private int consecutiveFailures;
   private Duration currentBackoff;
 
+  public OutageBackoff(final Duration baseInterval, final Duration maxBackoff) {
+    this(baseInterval, maxBackoff, new Random());
+  }
+
   public OutageBackoff(
       final Duration baseInterval, final Duration maxBackoff, final Random random) {
     this.baseInterval = requirePositive(baseInterval, "baseInterval");
