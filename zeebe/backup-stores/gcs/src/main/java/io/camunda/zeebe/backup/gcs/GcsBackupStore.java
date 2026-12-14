@@ -118,6 +118,11 @@ public final class GcsBackupStore implements BackupStore {
     return new GcsBackupStore(config);
   }
 
+  @Override
+  public int maxConcurrentObjectStoreRequests() {
+    return config.maxConcurrentTransfers();
+  }
+
   /**
    * Returns the {@link ObjectStore} of the streaming backup log.
    *

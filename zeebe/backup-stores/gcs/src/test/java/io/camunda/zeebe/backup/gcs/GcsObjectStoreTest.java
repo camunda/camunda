@@ -554,6 +554,7 @@ final class GcsObjectStoreTest {
     final var config =
         new GcsBackupConfig.Builder()
             .withBucketName("bucket")
+            .withMaxConcurrentTransfers(7)
             .withBasePath("tenant-a")
             .withoutAuthentication()
             .build();
@@ -573,6 +574,7 @@ final class GcsObjectStoreTest {
       // then: inner layer wraps raw GcsObjectStore directly, inside ConcurrencyLimitingObjectStore
       assertThat(wrappedDelegate.get()).isInstanceOf(GcsObjectStore.class);
       assertThat(layered).isInstanceOf(ConcurrencyLimitingObjectStore.class);
+      assertThat(backupStore.maxConcurrentObjectStoreRequests()).isEqualTo(7);
       verify(client)
           .create(
               BlobInfo.newBuilder(BlobId.of("bucket", "tenant-a/streaming/c/t/1/h/0001.seg"))
