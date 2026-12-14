@@ -1046,11 +1046,17 @@ final class LogFormatTest {
     final var reader = new RaftEntryReader();
 
     // when
-    final var entry = reader.read(raftBytes);
+    final var entry = (RaftEntry.Unknown) reader.read(raftBytes);
+    final var empty = reader.read(initialEntry);
     final var records = reader.readRecords(raftBytes);
 
     // then
-    assertThat(entry).isEqualTo(new RaftEntry.Unknown(7L, (short) 9));
+    assertThat(entry)
+        .isEqualTo(new RaftEntry.Unknown(7L, (short) 9, new UnsafeBuffer(new byte[] {0})));
+    raftBytes.byteArray()[RAFT_LOG_ENTRY_LENGTH] = 42;
+    assertThat(entry.data().getByte(0)).isEqualTo((byte) 42);
+    assertThat(empty)
+        .isEqualTo(new RaftEntry.Unknown(7L, (short) 9, new UnsafeBuffer(new byte[0])));
     assertThat(readPositions(records)).isEmpty();
     assertThat(readPositions(entry.records())).isEmpty();
   }
