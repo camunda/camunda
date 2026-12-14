@@ -23,6 +23,12 @@ import org.jspecify.annotations.NullMarked;
 @NullMarked
 public final class DbPolicyUpdateState implements MutablePolicyUpdateState {
 
+  /**
+   * The key of the update discarded last. Open updates are keyed by their update ID, a UUID that
+   * the policy change set handler generates, so none of them uses this key.
+   */
+  private static final String LAST_DISCARDED = "LAST_DISCARDED";
+
   private final DbString updateId = new DbString();
   private final DbInt chunkIndex = new DbInt();
   private final DbCompositeKey<DbString, DbInt> updateIdAndChunkIndex =
@@ -55,6 +61,9 @@ public final class DbPolicyUpdateState implements MutablePolicyUpdateState {
     final var found = new boolean[1];
     updateColumnFamily.whileTrue(
         (key, update) -> {
+          if (update.isDiscarded()) {
+            return true;
+          }
           BufferUtil.copy(update, openUpdate);
           found[0] = true;
           return false;
@@ -69,6 +78,13 @@ public final class DbPolicyUpdateState implements MutablePolicyUpdateState {
     return Optional.ofNullable(
             chunkColumnFamily.get(updateIdAndChunkIndex, PersistedPolicyUpdateChunk::new))
         .map(PersistedPolicyUpdateChunk::getChunk);
+  }
+
+  @Override
+  public Optional<String> getLastDiscardedUpdateId() {
+    updateId.wrapString(LAST_DISCARDED);
+    return Optional.ofNullable(updateColumnFamily.get(updateId))
+        .map(discarded -> discarded.getUpdate().getUpdateId());
   }
 
   @Override
@@ -94,8 +110,18 @@ public final class DbPolicyUpdateState implements MutablePolicyUpdateState {
         });
     updateColumnFamily.whileTrue(
         (key, update) -> {
-          updateColumnFamily.deleteExisting(key);
+          if (!update.isDiscarded()) {
+            updateColumnFamily.deleteExisting(key);
+          }
           return true;
         });
+  }
+
+  @Override
+  public void discard(final PolicyUpdateRecord update) {
+    removeAll();
+    updateId.wrapString(LAST_DISCARDED);
+    updateColumnFamily.upsert(
+        updateId, new PersistedPolicyUpdate().setUpdate(update).setDiscarded(true));
   }
 }

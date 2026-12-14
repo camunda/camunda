@@ -27,4 +27,10 @@ public interface PolicyUpdateState {
 
   /** The buffered chunk of the update, if it is there. */
   Optional<PolicyUpdateRecord> getChunk(String updateId, int chunkIndex);
+
+  /**
+   * The ID of the update that was discarded last, as it failed or was canceled, if there was one.
+   * An update that is committed or rejected does not replace it.
+   */
+  Optional<String> getLastDiscardedUpdateId();
 }
