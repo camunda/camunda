@@ -10,14 +10,25 @@ package io.camunda.zeebe.restore;
 import static java.nio.file.StandardOpenOption.CREATE_NEW;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.Mockito.mock;
 
 import io.atomix.cluster.MemberId;
 import io.atomix.primitive.partition.PartitionId;
 import io.atomix.primitive.partition.PartitionMetadata;
+import io.atomix.raft.cluster.RaftMember;
+import io.atomix.raft.cluster.RaftMember.Type;
+import io.atomix.raft.cluster.impl.DefaultRaftMember;
 import io.atomix.raft.partition.RaftPartition;
+import io.atomix.raft.storage.RaftStorage;
+import io.atomix.raft.storage.log.entry.ConfigurationEntry;
+import io.atomix.raft.storage.log.entry.SerializedApplicationEntry;
+import io.atomix.raft.storage.serializer.RaftEntrySBESerializer;
+import io.atomix.raft.storage.system.Configuration;
 import io.camunda.zeebe.backup.api.Backup;
 import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
+import io.camunda.zeebe.backup.common.BackupImpl;
+import io.camunda.zeebe.backup.common.NamedFileSetImpl;
 import io.camunda.zeebe.backup.management.BackupService;
 import io.camunda.zeebe.journal.CheckedJournalException.FlushException;
 import io.camunda.zeebe.journal.JournalMetaStore;
@@ -41,13 +52,18 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.agrona.concurrent.UnsafeBuffer;
+import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.AutoClose;
@@ -56,6 +72,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 @Timeout(value = 60)
 class PartitionRestoreServiceTest {
@@ -64,14 +83,19 @@ class PartitionRestoreServiceTest {
   private static final String SNAPSHOT_FILE_NAME = "file1";
   @TempDir Path dataDirectory;
   @TempDir Path dataDirectoryToRestore;
+  @TempDir Path otherCopyDirectory;
+  @TempDir Path otherDataDirectoryToRestore;
   @AutoClose MeterRegistry meterRegistry = new SimpleMeterRegistry();
   private TestRestorableBackupStore backupStore;
   private SegmentedJournal journal;
   private PartitionRestoreService restoreService;
+  private RaftPartition raftPartition;
   private FileBasedSnapshotStore snapshotStore;
   private BackupService backupService;
   private final int nodeId = 1;
   private final int partitionId = 1;
+  private final long entryTerm = 3;
+  private final RaftEntrySBESerializer serializer = new RaftEntrySBESerializer();
 
   @BeforeAll
   static void beforeAll() {
@@ -95,12 +119,21 @@ class PartitionRestoreServiceTest {
 
     final var partitionMetadata =
         new PartitionMetadata(
-            PartitionId.from("raft", partitionId), Set.of(), Map.of(), 1, new MemberId("1"));
-    final var raftPartition =
+            PartitionId.from("raft", partitionId),
+            Set.of(MemberId.from("0"), MemberId.from("1"), MemberId.from("2")),
+            Map.of(),
+            1,
+            new MemberId("1"));
+    raftPartition =
         new RaftPartition(partitionMetadata, null, dataDirectoryToRestore.toFile(), meterRegistry);
     restoreService =
         new PartitionRestoreService(
-            backupStore, raftPartition, nodeId, snapshotPath -> Map.of(), meterRegistry);
+            backupStore,
+            raftPartition,
+            nodeId,
+            snapshotPath -> Map.of(),
+            meterRegistry,
+            RaftMembersSource.TARGET_TOPOLOGY);
 
     journal =
         SegmentedJournal.builder(meterRegistry)
@@ -154,7 +187,11 @@ class PartitionRestoreServiceTest {
     // then
     assertThat(dataDirectoryToRestore).isNotEmptyDirectory();
 
-    final Set<String> restoredSegmentFiles = getRegularFiles(dataDirectoryToRestore);
+    // the restore also stores the Raft configuration next to the segments
+    final Set<String> restoredSegmentFiles =
+        getRegularFiles(dataDirectoryToRestore).stream()
+            .filter(name -> name.endsWith(".log"))
+            .collect(Collectors.toSet());
     assertThat(restoredSegmentFiles)
         .describedAs("All segment files has been restored")
         .containsExactlyInAnyOrderElementsOf(backup.segments().names());
@@ -234,6 +271,217 @@ class PartitionRestoreServiceTest {
         .hasMessageContaining("Expected backup to have 2 partitions, but has 1");
   }
 
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("backedUpMemberships")
+  void shouldStoreRestoredMembers(
+      final String backedUpMembership, final List<String> newMembers, final List<String> oldMembers)
+      throws Exception {
+    // given
+    appendRecord(1, "data");
+    if (newMembers != null) {
+      appendConfiguration(newMembers, oldMembers);
+    }
+    appendRecord(2, "data");
+    appendRecord(3, "checkpoint");
+    takeSnapshot(1, 1);
+    takeBackup(1, 3);
+
+    // when
+    restoreService.restore(1, BackupValidator.none());
+
+    // then
+    assertThat(storedConfiguration()).isNotNull().satisfies(this::hasRestoredMembers);
+  }
+
+  private static Stream<Arguments> backedUpMemberships() {
+    return Stream.of(
+        Arguments.of("a member is excluded", List.of("0", "1"), List.of()),
+        Arguments.of("the backed up cluster is larger", List.of("14", "15", "16"), List.of()),
+        Arguments.of(
+            "the log ends in joint consensus", List.of("0", "1", "3"), List.of("0", "1", "2")),
+        Arguments.of("the log has no configuration entry", null, null));
+  }
+
+  @Test
+  void shouldStoreRestoredMembersWhenRestoringFromSeveralBackups() throws Exception {
+    // given
+    appendRecord(1, "data");
+    appendConfiguration(List.of("0", "1"), List.of());
+    appendRecord(2, "checkpoint");
+    takeSnapshot(1, 1);
+    takeBackup(1, 2);
+    appendRecord(3, "data");
+    appendRecord(4, "checkpoint");
+    takeBackup(2, 4);
+
+    // when
+    restoreService.restore(new long[] {1, 2}, BackupValidator.none());
+
+    // then
+    assertThat(storedConfiguration()).isNotNull().satisfies(this::hasRestoredMembers);
+  }
+
+  @Test
+  void shouldStoreTheSameConfigurationFromCopiesWithDifferentLogPrefixes() throws Exception {
+    // given
+    appendRecord(1, "data");
+    appendConfiguration(List.of("0", "1"), List.of());
+    appendRecord(2, "data");
+    appendRecord(3, "checkpoint");
+    takeSnapshot(1, 1);
+    final var copyWithEntry = takeBackup(1, 3);
+    final var copyWithoutEntry =
+        copyWithShorterLog(copyWithEntry, new BackupIdentifierImpl(nodeId + 1, partitionId, 1));
+    final var otherBackupStore = new TestRestorableBackupStore();
+    otherBackupStore.save(copyWithoutEntry);
+    final var otherPartition =
+        new RaftPartition(
+            raftPartition.partitionMetadata(),
+            null,
+            otherDataDirectoryToRestore.toFile(),
+            meterRegistry);
+    final var otherRestoreService =
+        new PartitionRestoreService(
+            otherBackupStore,
+            otherPartition,
+            nodeId + 1,
+            snapshotPath -> Map.of(),
+            meterRegistry,
+            RaftMembersSource.TARGET_TOPOLOGY);
+
+    // when
+    restoreService.restore(1, BackupValidator.none());
+    otherRestoreService.restore(1, BackupValidator.none());
+
+    // then
+    final var fromCopyWithEntry = storedConfiguration(dataDirectoryToRestore);
+    final var fromCopyWithoutEntry = storedConfiguration(otherDataDirectoryToRestore);
+    assertThat(fromCopyWithEntry).isNotNull().satisfies(this::hasRestoredMembers);
+    assertThat(fromCopyWithoutEntry)
+        .isNotNull()
+        .extracting(Configuration::index, Configuration::term, Configuration::time)
+        .containsExactly(
+            fromCopyWithEntry.index(), fromCopyWithEntry.term(), fromCopyWithEntry.time());
+    assertThat(members(fromCopyWithoutEntry))
+        .containsExactlyInAnyOrderElementsOf(members(fromCopyWithEntry));
+  }
+
+  @Test
+  void shouldNotStoreConfigurationWhenStoringRestoredMembersIsDisabled() throws Exception {
+    // given
+    appendRecord(1, "data");
+    appendConfiguration(List.of("0", "1"), List.of());
+    appendRecord(2, "data");
+    appendRecord(3, "checkpoint");
+    takeSnapshot(1, 1);
+    takeBackup(1, 3);
+    final var service =
+        new PartitionRestoreService(
+            backupStore,
+            raftPartition,
+            nodeId,
+            snapshotPath -> Map.of(),
+            meterRegistry,
+            RaftMembersSource.BACKED_UP_LOG);
+
+    // when
+    service.restore(1, BackupValidator.none());
+
+    // then
+    assertThat(dataDirectoryToRestore.resolve(raftPartition.name() + ".conf")).doesNotExist();
+    assertThat(dataDirectoryToRestore.resolve(raftPartition.name() + ".meta")).doesNotExist();
+  }
+
+  private void hasRestoredMembers(final Configuration configuration) {
+    assertThat(configuration.index()).isEqualTo(lastRestoredIndex());
+    assertThat(configuration.term()).isEqualTo(entryTerm);
+    assertThat(configuration.force()).isFalse();
+    assertThat(configuration.oldMembers()).isEmpty();
+    assertThat(configuration.newMembers())
+        .extracting(member -> member.memberId().id(), RaftMember::getType)
+        .containsExactlyInAnyOrder(
+            tuple("0", Type.ACTIVE), tuple("1", Type.ACTIVE), tuple("2", Type.ACTIVE));
+  }
+
+  private static List<Tuple> members(final Configuration configuration) {
+    return configuration.newMembers().stream()
+        .map(member -> tuple(member.memberId().id(), member.getType(), member.getLastUpdated()))
+        .toList();
+  }
+
+  /**
+   * Builds a copy of the same checkpoint from another broker. Its log starts after the
+   * configuration entry, but ends at the same checkpoint record with the same index and term.
+   */
+  private Backup copyWithShorterLog(final Backup backup, final BackupIdentifierImpl copyId)
+      throws IOException, FlushException {
+    try (final var shorterJournal =
+            SegmentedJournal.builder(meterRegistry)
+                .withDirectory(otherCopyDirectory.toFile())
+                .withName(raftPartition.name())
+                .withMetaStore(mock(JournalMetaStore.class))
+                .build();
+        final var reader = journal.openReader()) {
+      reader.seekToLast();
+      final var checkpoint = reader.next();
+      shorterJournal.reset(checkpoint.index());
+      shorterJournal.append(checkpoint.asqn(), new DirectBufferWriter().wrap(checkpoint.data()));
+      shorterJournal.flush();
+    }
+    final Map<String, Path> segments;
+    try (final var files = Files.list(otherCopyDirectory)) {
+      segments =
+          files
+              .filter(file -> file.getFileName().toString().endsWith(".log"))
+              .collect(Collectors.toMap(file -> file.getFileName().toString(), file -> file));
+    }
+    return new BackupImpl(
+        copyId, backup.descriptor(), backup.snapshot(), new NamedFileSetImpl(segments));
+  }
+
+  private Configuration storedConfiguration() {
+    return storedConfiguration(dataDirectoryToRestore);
+  }
+
+  private Configuration storedConfiguration(final Path directory) {
+    final var storage =
+        RaftStorage.builder(meterRegistry)
+            .withPrefix(raftPartition.name())
+            .withPartitionId(partitionId)
+            .withDirectory(directory.toFile())
+            .build();
+    try (final var metaStore = storage.openMetaStore()) {
+      return metaStore.loadConfiguration();
+    }
+  }
+
+  private void appendConfiguration(
+      final Collection<String> newMembers, final Collection<String> oldMembers) {
+    final var entry =
+        new ConfigurationEntry(
+            Instant.now().toEpochMilli(), raftMembers(newMembers), raftMembers(oldMembers));
+    journal.append(entry.toSerializable(entryTerm - 1, serializer));
+  }
+
+  private static List<RaftMember> raftMembers(final Collection<String> ids) {
+    return ids.stream()
+        .<RaftMember>map(id -> new DefaultRaftMember(MemberId.from(id), Type.ACTIVE, Instant.now()))
+        .toList();
+  }
+
+  private long lastRestoredIndex() {
+    try (final var restoredJournal =
+            SegmentedJournal.builder(meterRegistry)
+                .withDirectory(dataDirectoryToRestore.toFile())
+                .withName(raftPartition.name())
+                .withMetaStore(mock(JournalMetaStore.class))
+                .build();
+        final var reader = restoredJournal.openReader()) {
+      reader.seekToLast();
+      return reader.next().index();
+    }
+  }
+
   private Set<String> getRegularFiles(final Path directory) throws IOException {
     final Set<String> restoredSegmentFiles;
     try (final var stream = Files.list(directory)) {
@@ -255,7 +503,8 @@ class PartitionRestoreServiceTest {
   }
 
   private void appendRecord(final long asqn, final String data) {
-    journal.append(asqn, new DirectBufferWriter().wrap(new UnsafeBuffer(data.getBytes())));
+    final var entry = new SerializedApplicationEntry(asqn, asqn, new UnsafeBuffer(data.getBytes()));
+    journal.append(asqn, entry.toSerializable(entryTerm, serializer));
   }
 
   private PersistedSnapshot takeSnapshot(final long index, final long lastWrittenPosition) {

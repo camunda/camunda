@@ -201,7 +201,10 @@ public class RestoreManager {
             partition.partition(),
             configuration.getCluster().getNodeId(),
             new ChecksumProviderRocksDBImpl(),
-            partition.registry());
+            partition.registry(),
+            // The restore recreates the topology file from the static configuration, and the
+            // partitions come from the same configuration. Thus Raft can use the restored members.
+            RaftMembersSource.TARGET_TOPOLOGY);
     try {
       restoreService.restore(backups);
       LOG.info(
