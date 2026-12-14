@@ -70,7 +70,10 @@ class RdbmsDbModelSortITCoverageArchTest {
           "CorrelatedMessageSubscriptionDbModel", // composite-key lookup, not a browseable list
           "HistoryDeletionDbModel", // transient internal records
           "SequenceFlowDbModel", // graph element, no ordering needed
-          "VariableHistoryDbModel", // no reader yet, add a SortIT with the search (#158)
+          // No reader yet.
+          // TODO https://github.com/camunda/pdp-3517-variable-trace/issues/158:
+          // add a VariableHistorySortIT with the search and remove this entry.
+          "VariableHistoryDbModel",
           "UsageMetricDbModel"); // statistical aggregation
 
   // SortIT class simple names scanned from test-jars once at class-load time.
