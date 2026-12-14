@@ -35,18 +35,20 @@ public final class IndexDeleter {
   }
 
   public void deleteIndex(final String name) throws IOException {
-    fence.check();
     retrier.call(
         "delete " + name,
-        () -> client.indices().delete(d -> d.index(name).ignoreUnavailable(true)));
+        () -> {
+          fence.check();
+          return client.indices().delete(d -> d.index(name).ignoreUnavailable(true));
+        });
     LOG.info("deleted index {}", name);
   }
 
   public void deleteDataStream(final String name) throws IOException {
-    fence.check();
     retrier.call(
         "delete the data stream " + name,
         () -> {
+          fence.check();
           try {
             return client.indices().deleteDataStream(d -> d.name(name)).acknowledged();
           } catch (final ElasticsearchException e) {
