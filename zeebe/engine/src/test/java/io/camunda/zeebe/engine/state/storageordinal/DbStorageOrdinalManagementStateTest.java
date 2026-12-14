@@ -9,6 +9,7 @@ package io.camunda.zeebe.engine.state.storageordinal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.tuple;
 
 import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
 import io.camunda.zeebe.engine.state.mutable.MutableStorageOrdinalManagementState;
@@ -138,6 +139,86 @@ final class DbStorageOrdinalManagementStateTest {
 
     // then
     assertThat(first.getStorageOrdinal()).isEqualTo(11);
+  }
+
+  @Test
+  void shouldReturnNoActiveStorageOrdinalsWhenNoneIsSet() {
+    // when
+    final var result = state.getActiveStorageOrdinals();
+
+    // then
+    assertThat(result).isEmpty();
+  }
+
+  @Test
+  void shouldReturnActiveStorageOrdinalOfEachScope() {
+    // given
+    final var globalRecord = record(11, 1_000L, GLOBAL_SCOPE);
+    final var partitionRecord = record(22, 2_000L, "4");
+    state.createStorageOrdinal(globalRecord);
+    state.setActiveStorageOrdinal(globalRecord);
+    state.createStorageOrdinal(partitionRecord);
+    state.setActiveStorageOrdinal(partitionRecord);
+
+    // when
+    final var result = state.getActiveStorageOrdinals();
+
+    // then
+    assertThat(result)
+        .extracting(
+            PersistedStorageOrdinal::getStorageOrdinal,
+            PersistedStorageOrdinal::getIssuedByStrategyScope)
+        .containsExactlyInAnyOrder(tuple(11, GLOBAL_SCOPE), tuple(22, "4"));
+  }
+
+  @Test
+  void shouldReturnOnlyTheLatestActiveStorageOrdinalOfAScope() {
+    // given
+    final var first = record(11, 1_000L, GLOBAL_SCOPE);
+    final var second = record(22, 2_000L, GLOBAL_SCOPE);
+    state.createStorageOrdinal(first);
+    state.createStorageOrdinal(second);
+    state.setActiveStorageOrdinal(first);
+    state.setActiveStorageOrdinal(second);
+
+    // when
+    final var result = state.getActiveStorageOrdinals();
+
+    // then
+    assertThat(result).extracting(PersistedStorageOrdinal::getStorageOrdinal).containsExactly(22);
+  }
+
+  @Test
+  void shouldReturnCopiesOfActiveStorageOrdinals() {
+    // given
+    final var globalRecord = record(11, 1_000L, GLOBAL_SCOPE);
+    final var partitionRecord = record(22, 2_000L, "4");
+    state.createStorageOrdinal(globalRecord);
+    state.setActiveStorageOrdinal(globalRecord);
+    state.createStorageOrdinal(partitionRecord);
+    state.setActiveStorageOrdinal(partitionRecord);
+
+    // when
+    final var result = state.getActiveStorageOrdinals();
+
+    // then
+    assertThat(result).hasSize(2);
+    assertThat(result.get(0)).isNotSameAs(result.get(1));
+    assertThat(result)
+        .extracting(PersistedStorageOrdinal::getStorageOrdinal)
+        .containsExactlyInAnyOrder(11, 22);
+  }
+
+  @Test
+  void shouldSkipActivePointerWithoutStoredStorageOrdinal() {
+    // given
+    state.setActiveStorageOrdinal(record(11, 1_000L, GLOBAL_SCOPE));
+
+    // when
+    final var result = state.getActiveStorageOrdinals();
+
+    // then
+    assertThat(result).isEmpty();
   }
 
   private static StorageOrdinalRecord record(

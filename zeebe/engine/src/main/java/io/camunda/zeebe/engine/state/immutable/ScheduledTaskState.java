@@ -38,4 +38,6 @@ public interface ScheduledTaskState {
   BatchOperationState getBatchOperationState();
 
   DbRoutingState getRoutingState();
+
+  StorageOrdinalManagementState getStorageOrdinalManagementState();
 }
