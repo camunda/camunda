@@ -36,8 +36,9 @@ import {initialModificationState} from '#/operate/pages/ProcessInstance/modifica
 
 const PROCESS_INSTANCE_ID = '2251799813685280';
 const VARIABLE_KEY = '9001';
-type VariablesPath = '/operate/processes/$processInstanceId/variables';
-type VariablesEntryBase = '/operate/processes';
+type VariablesPath =
+	'/operate/processes/$processInstanceId/variables' | '/operate-carbon/processes/$processInstanceId/variables';
+type VariablesEntryBase = '/operate/processes' | '/operate-carbon/processes';
 
 const ascendingSortSchema = z.object({sort: z.tuple([z.object({order: z.literal('ASC')})])});
 const oldestUnfilteredSchema = z.object({

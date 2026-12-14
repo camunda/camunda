@@ -31,6 +31,7 @@ import {useInstanceDiagramOverlays} from './useInstanceDiagramOverlays';
 import {InstanceDiagramOverlays} from './InstanceDiagramOverlays';
 import {DiagramPanel, ModificationInfoBanner, ModificationInfoBannerText, Panel} from './instanceDiagram.styled';
 import {InstanceHistoryContext} from './useInstanceHistory';
+import {useVariableHistoryDiagramPreview} from './useVariableHistoryContext';
 import {useProcessInstanceModification} from './useProcessInstanceModification';
 import {useInstanceDiagramModification} from './useInstanceDiagramModification';
 import {ModificationDropdown} from './ModificationDropdown';
@@ -49,6 +50,7 @@ function InstanceDiagram({
 	const {state: modificationState, dispatch: dispatchModification} = modification;
 	const isModificationModeEnabled = modificationModeOverride ?? modification.isModificationModeEnabled;
 	const history = useContext(InstanceHistoryContext);
+	const historyPreviewElementId = useVariableHistoryDiagramPreview(isModificationModeEnabled);
 	const isExecutionCountVisible = executionCountOverride ?? history?.executionCount ?? false;
 	const {t} = useTranslation();
 	const navigate = useNavigate();
@@ -376,6 +378,7 @@ function InstanceDiagram({
 									(selection.elementId === undefined ? 0 : (runningInstancesByElement[selection.elementId] ?? 0)) > 1)
 							}
 							customElementClasses={customElementClasses}
+							historyPreviewElementId={historyPreviewElementId}
 							onElementDoubleClick={(elementId) => void handleDrillDown(elementId)}
 						>
 							<InstanceDiagramOverlays />
