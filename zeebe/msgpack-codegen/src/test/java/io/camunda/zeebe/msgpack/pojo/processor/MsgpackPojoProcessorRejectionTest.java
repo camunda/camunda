@@ -185,6 +185,47 @@ final class MsgpackPojoProcessorRejectionTest {
             "items",
             "public constructor without parameters"),
         classes(
+            "non-static inner BaseValue as list item",
+            List.of(
+                source(
+                    "Outer",
+                    """
+                    public final class Outer {
+                      public final class InnerLegacy extends io.camunda.zeebe.msgpack.UnpackedObject {
+                        public InnerLegacy() { super(0); }
+                      }
+                    }
+                    """),
+                pojo("Sample", "final List<Outer.InnerLegacy> items = new ArrayList<>();")),
+            "items",
+            "top-level or static"),
+        classes(
+            "generic BaseValue as nested field",
+            List.of(
+                source(
+                    "GenericLegacy",
+                    """
+                    public final class GenericLegacy<T> extends io.camunda.zeebe.msgpack.UnpackedObject {
+                      public GenericLegacy() { super(0); }
+                    }
+                    """),
+                pojo("Sample", "final GenericLegacy<String> nested = new GenericLegacy<>();")),
+            "Generic type",
+            "nested"),
+        classes(
+            "generic BaseValue as list item",
+            List.of(
+                source(
+                    "GenericLegacy",
+                    """
+                    public final class GenericLegacy<T> extends io.camunda.zeebe.msgpack.UnpackedObject {
+                      public GenericLegacy() { super(0); }
+                    }
+                    """),
+                pojo("Sample", "final List<GenericLegacy<String>> items = new ArrayList<>();")),
+            "Generic type",
+            "items"),
+        classes(
             "list of its own class",
             List.of(pojo("Sample", "final List<Sample> children = new ArrayList<>();")),
             "must not contain themselves",
@@ -214,6 +255,26 @@ final class MsgpackPojoProcessorRejectionTest {
   void shouldAcceptAnIgnoredFieldOfASuperclass() {
     // when
     final var result = compile(superclassField("@Ignore long inherited;").toArray(Source[]::new));
+
+    // then
+    assertThat(result.errors()).isEmpty();
+  }
+
+  @Test
+  void shouldAcceptAStaticNestedBaseValueAsListItem() {
+    // when
+    final var result =
+        compile(
+            source(
+                "Outer",
+                """
+                public final class Outer {
+                  public static final class StaticLegacy extends io.camunda.zeebe.msgpack.UnpackedObject {
+                    public StaticLegacy() { super(0); }
+                  }
+                }
+                """),
+            pojo("Sample", "final List<Outer.StaticLegacy> items = new ArrayList<>();"));
 
     // then
     assertThat(result.errors()).isEmpty();

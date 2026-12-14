@@ -398,6 +398,7 @@ final class ModelBuilder {
           return Type.NESTED;
         }
         if (isBaseValue(element)) {
+          requireNotGeneric(element, field);
           return Type.NESTED;
         }
         break;
@@ -478,6 +479,7 @@ final class ModelBuilder {
     final var item = (TypeElement) ((DeclaredType) argument).asElement();
     final var pojo = item.getAnnotation(MsgpackPojo.class) != null;
     if (pojo || isBaseValue(item)) {
+      requireNotGeneric(item, field);
       requirePublicConstructor(item, field);
       return new ListElement(
           ListElement.Kind.ITEM, item.getQualifiedName().toString(), false, pojo, null);
@@ -485,10 +487,23 @@ final class ModelBuilder {
     return null;
   }
 
+  /**
+   * Generated code names nested types by their qualified name without type arguments, so a generic
+   * {@code BaseValue} would be emitted as a raw type.
+   */
+  private static void requireNotGeneric(final TypeElement type, final String field) {
+    if (!type.getTypeParameters().isEmpty()) {
+      throw new IllegalArgumentException(
+          "Generic type %s of field %s is not supported".formatted(type.getQualifiedName(), field));
+    }
+  }
+
   /** Items are created while reading, so the generated codec must be able to call {@code new}. */
   private static void requirePublicConstructor(final TypeElement item, final String field) {
     final boolean found =
-        !item.getModifiers().contains(Modifier.ABSTRACT)
+        (item.getNestingKind() == NestingKind.TOP_LEVEL
+                || item.getModifiers().contains(Modifier.STATIC))
+            && !item.getModifiers().contains(Modifier.ABSTRACT)
             && item.getEnclosedElements().stream()
                 .anyMatch(
                     e ->
@@ -497,7 +512,7 @@ final class ModelBuilder {
                             && ((ExecutableElement) e).getParameters().isEmpty());
     if (!found) {
       throw new IllegalArgumentException(
-          "Items of the list %s are created while reading, so %s must not be abstract and needs a public constructor without parameters"
+          "Items of the list %s are created while reading, so %s must be top-level or static, must not be abstract, and needs a public constructor without parameters"
               .formatted(field, item.getQualifiedName()));
     }
   }
