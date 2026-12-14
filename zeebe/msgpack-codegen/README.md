@@ -141,7 +141,7 @@ public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
   `BinaryProperty` and `PackedProperty`: nothing is copied, so they are only valid while the source
   buffer is not reused. Nested `BaseValue`s are read by reference to it as well.
 - `MsgpackBufferValue` is a temporary bridge for classes that still have to be a `DbValue`. It uses
-  the per-thread reader and writer of `MsgpackScratch`.
+  a per-thread reader and writer.
 
 ## Writing a new class
 

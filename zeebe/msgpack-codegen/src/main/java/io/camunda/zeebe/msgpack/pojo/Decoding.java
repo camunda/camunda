@@ -223,22 +223,9 @@ public final class Decoding {
   public static void copyValue(final BaseValue source, final BaseValue target) {
     final int length = source.getEncodedLength();
     final var buffer = new UnsafeBuffer(new byte[length]);
-    final var scratch = MsgpackScratch.tryAcquire();
-    if (scratch != null) {
-      try (scratch) {
-        source.write(scratch.writer(buffer, 0));
-        target.reset();
-        target.read(scratch.reader(buffer, 0, length));
-      }
-    } else {
-      // an outer scope of this thread holds the scratch, whose reader and writer must not be
-      // rebound: use owned ones, which this allocation-heavy path can afford
-      final var writer = new MsgPackWriter();
-      final var reader = new MsgPackReader();
-      source.write(writer.wrap(buffer, 0));
-      target.reset();
-      target.read(reader.wrap(buffer, 0, length));
-    }
+    source.write(new MsgPackWriter().wrap(buffer, 0));
+    target.reset();
+    target.read(new MsgPackReader().wrap(buffer, 0, length));
   }
 
   /** Appends a string as JSON like {@code StringValue}: quoted, and not escaped. */

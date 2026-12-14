@@ -18,8 +18,7 @@ import org.agrona.MutableDirectBuffer;
 
 /**
  * Lets a {@link MsgpackPojo} that still has to read and write itself, e.g. as a {@code DbValue},
- * delegate to its generated codec. The reader and writer are the per-thread instances of {@link
- * MsgpackScratch}.
+ * delegate to its generated codec. The reader and writer are per-thread instances.
  *
  * <p>The concrete class returns its generated codec and ops from {@link #codec()} and {@link
  * #ops()}, which only return static instances: they must not be called from the constructor. {@link

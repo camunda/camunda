@@ -11,6 +11,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import io.camunda.zeebe.msgpack.pojo.real.RawCommandHolder;
+import io.camunda.zeebe.msgpack.spec.MsgPackReader;
+import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.agrona.MutableDirectBuffer;
@@ -30,35 +32,52 @@ final class MsgpackScratchTest {
   @MethodSource("codecCalls")
   void shouldNotReferenceTheCallerBufferAfterACodecCall(
       final String description, final boolean fails, final Consumer<MutableDirectBuffer> call) {
-    // given the reader and writer of this thread, and a buffer of the caller
+    // given the pooled reader and writer of this thread (released before the call so the codec
+    // actually uses them), and a buffer of the caller
+    final MsgPackWriter writer;
+    final MsgPackReader reader;
     try (final var scratch = MsgpackScratch.acquire()) {
-      final var writer = scratch.writer(new UnsafeBuffer(new byte[8]), 0);
-      final var reader = scratch.reader(new UnsafeBuffer(new byte[8]), 0, 8);
-      final var bytes = new byte[64];
-
-      // when
-      final var failure = catchThrowable(() -> call.accept(new UnsafeBuffer(bytes)));
-
-      // then
-      assertThat(failure != null).as("%s fails", description).isEqualTo(fails);
-      assertThat(reader.getBuffer().byteArray()).isNotSameAs(bytes);
-      final var before = bytes.clone();
-      catchThrowable(() -> writer.writeInteger(1));
-      assertThat(bytes).as("bytes after a write through the scratch writer").isEqualTo(before);
+      writer = scratch.writer(new UnsafeBuffer(new byte[8]), 0);
+      reader = scratch.reader(new UnsafeBuffer(new byte[8]), 0, 8);
     }
+    final var bytes = new byte[64];
+
+    // when
+    final var failure = catchThrowable(() -> call.accept(new UnsafeBuffer(bytes)));
+
+    // then
+    assertThat(failure != null).as("%s fails", description).isEqualTo(fails);
+    assertThat(reader.getBuffer().byteArray()).isNotSameAs(bytes);
+    final var before = bytes.clone();
+    catchThrowable(() -> writer.writeInteger(1));
+    assertThat(bytes).as("bytes after a write through the scratch writer").isEqualTo(before);
   }
 
   @Test
-  void shouldNotGiveTheHeldScratchToATryAcquire() {
-    // given an outer scope holds the scratch of this thread
+  void shouldReturnAFreshScratchOnNestedAcquireWithoutRebindingTheOuterOne() {
+    // given an outer scope holds the thread's scratch bound to its own buffer
+    final var outerBuffer = new UnsafeBuffer(new byte[64]);
+    final var innerBuffer = new UnsafeBuffer(new byte[64]);
+    final MsgpackScratch pooled;
     try (final var outer = MsgpackScratch.acquire()) {
-      // then a caller that needs its own reader and writer gets none
-      assertThat(MsgpackScratch.tryAcquire()).isNull();
+      pooled = outer;
+      final var writer = outer.writer(outerBuffer, 0);
+
+      // when a nested call acquires a scratch (directly and via MsgpackBufferValue)
+      try (final var inner = MsgpackScratch.acquire()) {
+        assertThat(inner).isNotSameAs(outer);
+      }
+      final int written = new RawCommandHolder().write(innerBuffer, 0);
+      new RawCommandHolder().wrap(innerBuffer, 0, written);
+
+      // then the outer writer still writes into its own buffer
+      assertThat(writer.writeInteger(1)).isEqualTo(1);
+      assertThat(outerBuffer.getByte(0)).isEqualTo((byte) 1);
     }
 
-    // and after the outer scope closed, the scratch is free again
-    try (final var scratch = MsgpackScratch.tryAcquire()) {
-      assertThat(scratch).isNotNull();
+    // and after the outer scope closed, the pooled scratch is reused again
+    try (final var next = MsgpackScratch.acquire()) {
+      assertThat(next).isSameAs(pooled);
     }
   }
 
