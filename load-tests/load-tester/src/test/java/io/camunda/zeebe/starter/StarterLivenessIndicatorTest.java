@@ -9,6 +9,8 @@ package io.camunda.zeebe.starter;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.client.api.ProblemDetail;
+import io.camunda.client.api.command.ProblemException;
 import io.camunda.zeebe.config.StarterProperties;
 import io.grpc.StatusRuntimeException;
 import java.time.Duration;
@@ -114,6 +116,32 @@ class StarterLivenessIndicatorTest {
     for (int i = 0; i < 240; i++) {
       advance(1);
       indicator.recordResult(new StatusRuntimeException(io.grpc.Status.RESOURCE_EXHAUSTED));
+    }
+
+    // then
+    assertThat(indicator.health().getStatus()).isEqualTo(Status.UP);
+  }
+
+  @Test
+  void shouldTreatSuspendedDefinitionRejectionsAsAlive() {
+    // given
+    final var indicator = indicator();
+    indicator.recordStarted();
+    final var rejection =
+        new CompletionException(
+            new ProblemException(
+                409,
+                "Failed with code 409: 'Conflict",
+                new ProblemDetail()
+                    .setStatus(409)
+                    .setDetail(
+                        "Expected to create instance of process with ID 'bankDisputeHandling' and"
+                            + " version 1 (key 2251799813685249), but it is suspended")));
+
+    // when
+    for (int i = 0; i < 240; i++) {
+      advance(1);
+      indicator.recordResult(rejection);
     }
 
     // then

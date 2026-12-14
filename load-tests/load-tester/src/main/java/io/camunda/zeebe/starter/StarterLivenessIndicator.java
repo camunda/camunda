@@ -63,7 +63,9 @@ public class StarterLivenessIndicator implements HealthIndicator {
 
   /** Records the answer of a request; {@code error} is {@code null} if it succeeded. */
   void recordResult(final @Nullable Throwable error) {
-    if (error == null || ErrorType.isBackpressure(error)) {
+    if (error == null
+        || ErrorType.isBackpressure(error)
+        || ErrorType.isSuspendedDefinition(error)) {
       lastSuccess.set(clock.instant());
     }
   }

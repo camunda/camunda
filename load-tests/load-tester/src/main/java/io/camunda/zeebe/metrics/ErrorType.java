@@ -17,6 +17,9 @@ import java.util.concurrent.ExecutionException;
 /** Classifies request failures into a small set of values that are safe to use as metric tags. */
 public final class ErrorType {
 
+  /** The end of the engine's rejection for creating an instance of a suspended definition. */
+  private static final String SUSPENDED_DEFINITION_REJECTION = "but it is suspended";
+
   private ErrorType() {}
 
   /** Returns whether the cluster rejected the request because it is under backpressure. */
@@ -25,6 +28,23 @@ public final class ErrorType {
       case "grpc_resource_exhausted", "http_429" -> true;
       default -> false;
     };
+  }
+
+  /**
+   * Returns whether the cluster rejected creating an instance because its process definition is
+   * suspended. The engine rejects these on purpose, so the starter is working as intended.
+   */
+  public static boolean isSuspendedDefinition(final Throwable error) {
+    for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+      final var message = cause.getMessage();
+      if (message != null && message.contains(SUSPENDED_DEFINITION_REJECTION)) {
+        return true;
+      }
+      if (cause.getCause() == cause) {
+        break;
+      }
+    }
+    return false;
   }
 
   /**
