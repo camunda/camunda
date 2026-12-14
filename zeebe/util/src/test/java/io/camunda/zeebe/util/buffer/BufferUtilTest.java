@@ -16,7 +16,7 @@ import org.agrona.ExpandableArrayBuffer;
 import org.agrona.ExpandableDirectByteBuffer;
 import org.agrona.MutableDirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
 public final class BufferUtilTest {
   protected static final byte[] BYTES1 = getBytes("foo");
@@ -109,6 +109,20 @@ public final class BufferUtilTest {
     // then
     assertThat(buffer.byteArray()).isEqualTo(BYTES1);
     assertThat(bytes).isNotSameAs(BYTES1);
+  }
+
+  @Test
+  void shouldKeepEmptyStringBuffersIndependentWhenRewrapped() {
+    // given
+    final var first = BufferUtil.wrapString("");
+    final var second = BufferUtil.wrapString("");
+
+    // when
+    first.wrap(BYTES1);
+
+    // then
+    assertThat(second.capacity()).isZero();
+    assertThat(BufferUtil.bufferAsString(second)).isSameAs("");
   }
 
   public DirectBuffer asBuffer(final byte[] bytes) {
