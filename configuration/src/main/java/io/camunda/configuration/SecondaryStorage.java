@@ -48,6 +48,8 @@ public class SecondaryStorage {
   /** Stores the RDBMS configuration, when type is set to 'rdbms'. */
   @NestedConfigurationProperty private Rdbms rdbms = new Rdbms();
 
+  private SecondaryStorageType resolvedType;
+
   public boolean getAutoconfigureCamundaExporter() {
     return autoconfigureCamundaExporter;
   }
@@ -65,16 +67,23 @@ public class SecondaryStorage {
   }
 
   public SecondaryStorageType getType() {
-    return UnifiedConfigurationHelper.validateLegacyConfigurationUnsafe(
-        PREFIX + ".type",
-        type,
-        SecondaryStorageType.class,
-        SUPPORTED_ONLY_IF_VALUES_MATCH,
-        LEGACY_TYPE_PROPERTIES);
+    SecondaryStorageType resolved = resolvedType;
+    if (resolved == null) {
+      resolved =
+          UnifiedConfigurationHelper.validateLegacyConfigurationUnsafe(
+              PREFIX + ".type",
+              type,
+              SecondaryStorageType.class,
+              SUPPORTED_ONLY_IF_VALUES_MATCH,
+              LEGACY_TYPE_PROPERTIES);
+      resolvedType = resolved;
+    }
+    return resolved;
   }
 
   public void setType(final SecondaryStorageType type) {
     this.type = type;
+    this.resolvedType = null;
   }
 
   public Elasticsearch getElasticsearch() {
