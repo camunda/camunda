@@ -33,6 +33,10 @@ public interface BackupStore {
    * ManifestAlreadyExistsException} if a manifest already exists for {@code backup.id()}, and with
    * any other exception if it is unknown whether the manifest was written.
    *
+   * <p>If the manifest is written but the response is lost, retrying fails with {@link
+   * ManifestAlreadyExistsException}, so callers must re-read the manifest with {@link
+   * #getStatus(BackupIdentifier)} to tell a lost response apart from a real conflict.
+   *
    * <p>Fails with {@link UnsupportedOperationException} unless the store implements it, so a store
    * without fenced manifest writes is never mistaken for one that persisted the manifest.
    */

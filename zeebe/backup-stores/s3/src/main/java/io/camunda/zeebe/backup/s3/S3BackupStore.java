@@ -100,9 +100,7 @@ import software.amazon.awssdk.services.s3.model.HeadBucketResponse;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
-import software.amazon.awssdk.services.s3.model.PutObjectRequest;
-import software.amazon.awssdk.services.s3.model.PutObjectResponse;
-import software.amazon.awssdk.services.s3.model.S3Exception;
+import software.amazon.awssdk.services.s3.model.ReplicationStatus;
 import software.amazon.awssdk.services.s3.model.S3Object;
 
 /**
@@ -134,8 +132,6 @@ public final class S3BackupStore implements BackupStore {
   static final String SEGMENTS_PREFIX = SEGMENTS_FILESET_NAME + "/";
   private static final Logger LOG = LoggerFactory.getLogger(S3BackupStore.class);
   private static final int SCAN_PARALLELISM = 16;
-  private static final int HTTP_NOT_FOUND = 404;
-  private static final int HTTP_PRECONDITION_FAILED = 412;
   private static final int LIST_PAGE_SIZE = 1000;
   private static final int MAX_DELETE_BATCH_SIZE = 1000;
   private final Pattern backupIdentifierPattern;
@@ -342,7 +338,8 @@ public final class S3BackupStore implements BackupStore {
    */
   @Override
   public CompletableFuture<Void> save(final Backup backup) {
-    return createInProgressManifest(backup)
+    return updateManifestObject(
+            backup.id(), Manifest::expectNoBackup, manifest -> manifest.asInProgress(backup))
         .thenComposeAsync(
             status ->
                 saveContents(backup)
@@ -358,7 +355,8 @@ public final class S3BackupStore implements BackupStore {
 
   @Override
   public CompletableFuture<Void> saveInProgress(final Backup backup) {
-    return createInProgressManifest(backup)
+    return updateManifestObject(
+            backup.id(), Manifest::expectNoBackup, manifest -> manifest.asInProgress(backup))
         .<Void>thenApply(ignored -> null)
         .exceptionallyCompose(
             error -> {
@@ -372,34 +370,9 @@ public final class S3BackupStore implements BackupStore {
   }
 
   /**
-   * Creates the {@code IN_PROGRESS} manifest with a write conditional on no manifest existing yet,
-   * so concurrent or delayed creates, by {@link #save} or {@link #saveInProgress}, can neither both
-   * succeed nor overwrite a manifest written after the read, for example one a new leader marked as
-   * failed.
-   */
-  private CompletableFuture<ValidBackupManifest> createInProgressManifest(final Backup backup) {
-    return readManifestObject(backup.id())
-        .thenApply(manifest -> Manifest.expectNoBackup(manifest).asInProgress(backup))
-        .thenComposeAsync(
-            inProgress ->
-                writeManifestObject(inProgress, request -> request.ifNoneMatch("*"))
-                    .exceptionallyCompose(
-                        error ->
-                            CompletableFuture.failedFuture(
-                                isPreconditionFailed(error)
-                                    ? new BackupInInvalidStateException(
-                                        "Manifest of backup %s was created concurrently; refusing to overwrite it"
-                                            .formatted(backup.id()))
-                                    : error)));
-  }
-
-  /**
-   * Completes the {@code IN_PROGRESS} manifest with a write conditional on the ETag it was read
-   * with, so a former leader cannot overwrite a manifest that a new leader marked as failed in the
-   * meantime. If the completed manifest then fails to replicate, it is marked as failed with a
-   * write conditional on the ETag of the completed manifest, so a manifest that was deleted or
-   * replaced while replication was awaited is left as it is. If it replicates, the completion only
-   * succeeds if the completed manifest is still in place, see {@link #expectStillInPlace}.
+   * Completes the {@code IN_PROGRESS} manifest. If the completed manifest then fails to replicate,
+   * it is marked as failed unless it was deleted in the meantime. If it replicates, the completion
+   * only succeeds if the manifest is still completed, see {@link #expectStillCompleted}.
    */
   @Override
   public CompletableFuture<Void> completeInProgress(final Backup backup) {
@@ -408,17 +381,23 @@ public final class S3BackupStore implements BackupStore {
 
   private CompletableFuture<Void> completeInProgressManifest(final Backup backup) {
     final var deadline = replicationAwaiter.deadline();
-    return readVersionedManifest(backup.id())
-        .thenComposeAsync(current -> completeIfUnchanged(current, backup))
+    return updateManifestObject(
+            backup.id(),
+            Manifest::expectInProgress,
+            inProgress ->
+                inProgress.asCompleted(
+                    io.camunda.zeebe.backup.common.BackupDescriptorImpl.from(backup.descriptor()),
+                    FileSet.withoutMetadata(backup.snapshot().names()),
+                    FileSet.withoutMetadata(backup.segments().names())))
         .thenComposeAsync(
             completed ->
                 replicationAwaiter
-                    .awaitReplication(List.of(manifestKey(completed.manifest())), deadline)
+                    .awaitReplication(List.of(manifestKey(completed)), deadline)
                     .exceptionallyComposeAsync(
                         throwable ->
-                            failIfUnchanged(completed, throwable)
+                            failUnlessDeleted(completed.id(), throwable)
                                 .thenCompose(ignore -> CompletableFuture.failedStage(throwable)))
-                    .thenComposeAsync(ignored -> expectStillInPlace(completed)))
+                    .thenComposeAsync(ignored -> expectStillCompleted(completed.id())))
         .thenApply(ignored -> null);
   }
 
@@ -426,7 +405,7 @@ public final class S3BackupStore implements BackupStore {
    * When {@link S3BackupConfig#waitForReplication()} is enabled, awaits the replication of the
    * backup's manifest, which must be {@code COMPLETED}, and fails like a completion would if it
    * does not replicate in time or is replaced while its replication is awaited, see {@link
-   * #expectStillInPlace}. Unlike a completion, never marks the backup as failed.
+   * #expectStillCompleted}. Unlike a completion, never marks the backup as failed.
    */
   @Override
   public CompletableFuture<Void> awaitManifestReplication(final BackupIdentifier id) {
@@ -434,84 +413,68 @@ public final class S3BackupStore implements BackupStore {
       return CompletableFuture.completedFuture(null);
     }
     final var deadline = replicationAwaiter.deadline();
-    return readVersionedManifest(id)
-        .thenApply(current -> expectCompleted(id, current))
+    return readManifestObject(id)
+        .thenApply(manifest -> expectCompletedToAwaitReplication(id, manifest))
         .thenComposeAsync(
             completed ->
                 replicationAwaiter
-                    .awaitReplication(List.of(manifestKey(completed.manifest())), deadline)
-                    .thenComposeAsync(ignored -> expectStillInPlace(completed)));
+                    .awaitReplication(List.of(manifestKey(completed)), deadline)
+                    .thenComposeAsync(ignored -> expectStillCompleted(id)));
   }
 
-  private static WrittenManifest<CompletedBackupManifest> expectCompleted(
-      final BackupIdentifier id, final VersionedManifest current) {
-    if (!(current.manifest() instanceof final CompletedBackupManifest completed)) {
+  private static CompletedBackupManifest expectCompletedToAwaitReplication(
+      final BackupIdentifier id, final Manifest manifest) {
+    if (!(manifest instanceof final CompletedBackupManifest completed)) {
       throw new BackupInInvalidStateException(
           "Expected manifest of backup %s to be COMPLETED to await its replication, but it is %s"
-              .formatted(id, current.manifest().statusCode()));
+              .formatted(id, manifest.statusCode()));
     }
-    return new WrittenManifest<>(completed, current.eTag());
+    return completed;
   }
 
   /**
-   * Fails unless {@code completed} is still the manifest of its backup, as identified by its ETag.
-   * The bucket reports the replication status of whichever manifest is current, so a manifest that
-   * replaced the completed one while its replication was awaited, for example one marked as failed
-   * or deleted, may have been the one that replicated.
+   * Fails unless the manifest of the backup is still {@code COMPLETED}. The bucket reports the
+   * replication status of whichever manifest is current, so a manifest that replaced the completed
+   * one while its replication was awaited, for example one marked as failed or deleted, may have
+   * been the one that replicated.
    */
-  private CompletableFuture<Void> expectStillInPlace(
-      final WrittenManifest<CompletedBackupManifest> completed) {
+  private CompletableFuture<Void> expectStillCompleted(final BackupIdentifier id) {
     if (!config.waitForReplication()) {
       return CompletableFuture.completedFuture(null);
     }
-    final var id = completed.manifest().id();
-    return readVersionedManifest(id)
+    return readManifestObject(id)
         .thenAccept(
             current -> {
-              final var eTag = completed.eTag();
-              if (current.manifest().statusCode() != BackupStatusCode.COMPLETED
-                  || (eTag != null && !eTag.equals(current.eTag()))) {
+              if (current.statusCode() != BackupStatusCode.COMPLETED) {
                 throw new BackupInInvalidStateException(
                     "Manifest of backup %s changed to %s while awaiting its replication"
-                        .formatted(id, current.manifest().statusCode()));
+                        .formatted(id, current.statusCode()));
               }
             });
   }
 
   /**
-   * Marks {@code completed} as failed only while it is still the manifest that was written, as
-   * identified by its ETag. Never fails: the caller reports {@code failure}, and a manifest that
-   * was deleted or replaced in the meantime must not be turned into a failed one.
+   * Marks the manifest as failed if it is still {@code COMPLETED} or {@code IN_PROGRESS}. Never
+   * fails: the caller reports {@code failure}, and a manifest that was deleted in the meantime must
+   * not be turned into a failed one.
    */
-  private CompletableFuture<Void> failIfUnchanged(
-      final WrittenManifest<CompletedBackupManifest> completed, final Throwable failure) {
-    final var id = completed.manifest().id();
-    final var eTag = completed.eTag();
-    if (eTag == null) {
-      LOG.atWarn()
-          .addKeyValue("backup", id)
-          .setMessage("Cannot mark backup as failed: completed manifest has no ETag to fence it")
-          .log();
-      return CompletableFuture.completedFuture(null);
-    }
-    return putManifestObject(completed.manifest().asFailed(failure), r -> r.ifMatch(eTag))
-        .handle(
-            (ignored, error) -> {
-              if (error == null) {
-                return null;
-              }
-              if (isPreconditionFailed(error) || isNotFound(error)) {
-                LOG.atDebug()
-                    .addKeyValue("backup", id)
-                    .setMessage("Manifest changed while awaiting replication, leaving it as it is")
-                    .log();
-              } else {
-                LOG.atWarn()
-                    .addKeyValue("backup", id)
-                    .setCause(error)
-                    .setMessage("Failed to mark backup as failed after its replication failed")
-                    .log();
-              }
+  private CompletableFuture<Void> failUnlessDeleted(
+      final BackupIdentifier id, final Throwable failure) {
+    return readManifestObject(id)
+        .thenComposeAsync(
+            manifest ->
+                switch (manifest.statusCode()) {
+                  case COMPLETED, IN_PROGRESS ->
+                      writeManifestObject(manifest.asFailed(failure)).thenApply(ignored -> null);
+                  default -> CompletableFuture.<Void>completedFuture(null);
+                })
+        .exceptionally(
+            error -> {
+              LOG.atWarn()
+                  .addKeyValue("backup", id)
+                  .setCause(error)
+                  .setMessage("Failed to mark backup as failed after its replication failed")
+                  .log();
               return null;
             });
   }
@@ -639,46 +602,19 @@ public final class S3BackupStore implements BackupStore {
 
   /**
    * Reads the stored manifest rather than the status reported to readers, which reports a completed
-   * manifest that is still replicating as {@code IN_PROGRESS}, and marks it as failed with a write
-   * conditional on the ETag it was read with, so a manifest completed, failed, or deleted in the
-   * meantime is left as it is.
+   * manifest that is still replicating as {@code IN_PROGRESS}, and marks it as failed only if it is
+   * stored as {@code IN_PROGRESS}, so a completed, failed, or deleted manifest is left as it is.
    */
   @Override
   public CompletableFuture<Void> markFailedIfInProgress(
       final BackupIdentifier id, final String failureReason) {
-    return readVersionedManifest(id)
-        .thenComposeAsync(current -> failIfInProgress(id, current, failureReason));
-  }
-
-  /**
-   * Marks the manifest read as {@code current} as failed if it is {@code IN_PROGRESS} and still has
-   * the ETag it was read with; a no-op otherwise.
-   */
-  CompletableFuture<Void> failIfInProgress(
-      final BackupIdentifier id, final VersionedManifest current, final String failureReason) {
-    if (!(current.manifest() instanceof final InProgressBackupManifest inProgress)) {
-      return CompletableFuture.completedFuture(null);
-    }
-    final var eTag = current.eTag();
-    if (eTag == null) {
-      return CompletableFuture.failedFuture(
-          new BackupInInvalidStateException(
-              "Cannot mark backup %s as failed: manifest has no ETag to fence concurrent updates"
-                  .formatted(id)));
-    }
-    return putManifestObject(inProgress.asFailed(failureReason), r -> r.ifMatch(eTag))
-        .<Void>thenApply(response -> null)
-        .exceptionallyCompose(
-            error -> {
-              if (isPreconditionFailed(error) || isNotFound(error)) {
-                LOG.atDebug()
-                    .addKeyValue("backup", id)
-                    .setMessage("Manifest changed after it was read as IN_PROGRESS, leaving it")
-                    .log();
-                return CompletableFuture.completedFuture(null);
-              }
-              return CompletableFuture.failedFuture(error);
-            });
+    return readManifestObject(id)
+        .thenComposeAsync(
+            manifest ->
+                manifest instanceof final InProgressBackupManifest inProgress
+                    ? writeManifestObject(inProgress.asFailed(failureReason))
+                        .<Void>thenApply(ignored -> null)
+                    : CompletableFuture.<Void>completedFuture(null));
   }
 
   @Override
@@ -1081,67 +1017,7 @@ public final class S3BackupStore implements BackupStore {
   }
 
   CompletableFuture<Manifest> readManifestObject(final BackupIdentifier id) {
-    return readManifest(id, (manifest, response) -> manifest);
-  }
-
-  /** Reads the manifest together with the ETag that conditional updates must match. */
-  CompletableFuture<VersionedManifest> readVersionedManifest(final BackupIdentifier id) {
-    return readManifest(
-        id,
-        (manifest, response) ->
-            new VersionedManifest(manifest, response.map(GetObjectResponse::eTag).orElse(null)));
-  }
-
-  /**
-   * Writes {@code backup}'s finalized descriptor into the manifest read as {@code current}, failing
-   * with {@link BackupInInvalidStateException} if it is no longer {@code IN_PROGRESS} or was
-   * modified since it was read.
-   */
-  CompletableFuture<WrittenManifest<CompletedBackupManifest>> completeIfUnchanged(
-      final VersionedManifest current, final Backup backup) {
-    final var inProgress = Manifest.expectInProgress(current.manifest());
-    final var eTag = current.eTag();
-    if (eTag == null) {
-      return CompletableFuture.failedFuture(
-          new BackupInInvalidStateException(
-              "Cannot complete backup %s: manifest has no ETag to fence concurrent updates"
-                  .formatted(backup.id())));
-    }
-    final var completed =
-        inProgress.asCompleted(
-            io.camunda.zeebe.backup.common.BackupDescriptorImpl.from(backup.descriptor()),
-            FileSet.withoutMetadata(backup.snapshot().names()),
-            FileSet.withoutMetadata(backup.segments().names()));
-    return putManifestObject(completed, request -> request.ifMatch(eTag))
-        .thenApply(response -> new WrittenManifest<>(completed, response.eTag()))
-        .exceptionallyCompose(
-            error -> {
-              if (isPreconditionFailed(error) || isNotFound(error)) {
-                return CompletableFuture.failedFuture(
-                    new BackupInInvalidStateException(
-                        "Manifest of backup %s changed or was deleted after it was read as IN_PROGRESS; refusing stale completion"
-                            .formatted(backup.id())));
-              }
-              return CompletableFuture.failedFuture(error);
-            });
-  }
-
-  private static boolean isPreconditionFailed(final Throwable error) {
-    return hasStatusCode(error, HTTP_PRECONDITION_FAILED);
-  }
-
-  private static boolean isNotFound(final Throwable error) {
-    return hasStatusCode(error, HTTP_NOT_FOUND);
-  }
-
-  private static boolean hasStatusCode(final Throwable error, final int statusCode) {
-    for (Throwable cause = error; cause != null; cause = cause.getCause()) {
-      if (cause instanceof final S3Exception s3Exception
-          && s3Exception.statusCode() == statusCode) {
-        return true;
-      }
-    }
-    return false;
+    return readManifest(id, (manifest, replicationStatus) -> manifest);
   }
 
   /**
@@ -1151,14 +1027,13 @@ public final class S3BackupStore implements BackupStore {
   CompletableFuture<BackupStatus> readStatus(final BackupIdentifier id) {
     return readManifest(
         id,
-        (manifest, response) ->
-            replicationAwaiter.reportedStatus(
-                manifest.toStatus(), response.map(GetObjectResponse::replicationStatus)));
+        (manifest, replicationStatus) ->
+            replicationAwaiter.reportedStatus(manifest.toStatus(), replicationStatus));
   }
 
   private <T> CompletableFuture<T> readManifest(
       final BackupIdentifier id,
-      final BiFunction<Manifest, Optional<GetObjectResponse>, T> mapper) {
+      final BiFunction<Manifest, Optional<ReplicationStatus>, T> mapper) {
     return findManifestForBackup(id)
         .thenApply(
             response -> {
@@ -1168,7 +1043,9 @@ public final class S3BackupStore implements BackupStore {
                     (Manifest)
                         MAPPER.readValue(response.asInputStream(), ValidBackupManifest.class);
                 final var getResponse = response.response();
-                return mapper.apply(manifest, Optional.ofNullable(getResponse));
+                return mapper.apply(
+                    manifest,
+                    Optional.ofNullable(getResponse).map(GetObjectResponse::replicationStatus));
               } catch (final IOException e) {
                 LOG.atError()
                     .addKeyValue("backup", id)
@@ -1219,17 +1096,6 @@ public final class S3BackupStore implements BackupStore {
   }
 
   CompletableFuture<ValidBackupManifest> writeManifestObject(final ValidBackupManifest manifest) {
-    return writeManifestObject(manifest, request -> {});
-  }
-
-  /** Writes {@code manifest} with the given conditional-write {@code precondition}. */
-  private CompletableFuture<ValidBackupManifest> writeManifestObject(
-      final ValidBackupManifest manifest, final Consumer<PutObjectRequest.Builder> precondition) {
-    return putManifestObject(manifest, precondition).thenApply(response -> manifest);
-  }
-
-  private CompletableFuture<PutObjectResponse> putManifestObject(
-      final ValidBackupManifest manifest, final Consumer<PutObjectRequest.Builder> precondition) {
     LOG.atTrace()
         .addKeyValue("backup", manifest.id())
         .addKeyValue("status", manifest.statusCode())
@@ -1242,12 +1108,10 @@ public final class S3BackupStore implements BackupStore {
       return CompletableFuture.failedFuture(e);
     }
 
-    return client.putObject(
-        request -> {
-          request.bucket(config.bucketName()).key(manifestKey(manifest));
-          precondition.accept(request);
-        },
-        body);
+    return client
+        .putObject(
+            request -> request.bucket(config.bucketName()).key(manifestKey(manifest)).build(), body)
+        .thenApply(resp -> manifest);
   }
 
   private String manifestKey(final ValidBackupManifest manifest) {
@@ -1366,10 +1230,4 @@ public final class S3BackupStore implements BackupStore {
       this.name = name;
     }
   }
-
-  /** A manifest and the ETag of the object it was read from, if it exists. */
-  record VersionedManifest(Manifest manifest, @Nullable String eTag) {}
-
-  /** A manifest as written, with the ETag the bucket returned for the write. */
-  record WrittenManifest<T extends ValidBackupManifest>(T manifest, @Nullable String eTag) {}
 }
