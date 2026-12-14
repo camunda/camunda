@@ -9,39 +9,53 @@ package io.camunda.exporter.tasks.deletion;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import co.elastic.clients.elasticsearch.ElasticsearchAsyncClient;
 import co.elastic.clients.elasticsearch._types.ErrorCause;
 import co.elastic.clients.elasticsearch.core.BulkRequest;
 import co.elastic.clients.elasticsearch.core.BulkResponse;
+import co.elastic.clients.elasticsearch.core.SearchRequest;
 import co.elastic.clients.elasticsearch.core.bulk.BulkResponseItem;
 import co.elastic.clients.elasticsearch.core.bulk.OperationType;
+import io.camunda.exporter.config.ExporterConfiguration.HistoryConfiguration.ProcessInstanceRetentionMode;
 import io.camunda.exporter.metrics.CamundaExporterMetrics;
 import io.camunda.exporter.tasks.util.AsyncDocumentPipeline.DocumentBatch;
 import io.camunda.exporter.tasks.util.SearchAfter;
 import io.camunda.search.schema.config.DeleterConfiguration;
+import io.camunda.search.schema.config.RetentionConfiguration;
+import io.camunda.webapps.schema.descriptors.template.ListViewTemplate;
+import io.camunda.webapps.schema.entities.listview.ProcessInstanceForListViewEntity;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.IntStream;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 final class ElasticsearchDeletionRepositoryTest {
   private static final Logger LOGGER =
       LoggerFactory.getLogger(ElasticsearchDeletionRepositoryTest.class);
+  private static final int PARTITION_ID = 1;
   private static final Duration TIMEOUT = Duration.ofSeconds(5);
 
   private final ElasticsearchAsyncClient client = mock(ElasticsearchAsyncClient.class);
   private final ElasticsearchDeletionRepository repository =
       new ElasticsearchDeletionRepository(
           new DeleterConfiguration(),
+          new RetentionConfiguration(),
+          ProcessInstanceRetentionMode.PI_HIERARCHY,
+          PARTITION_ID,
+          new ListViewTemplate("", true),
           client,
           Runnable::run,
           new CamundaExporterMetrics(new SimpleMeterRegistry()),
@@ -81,6 +95,21 @@ final class ElasticsearchDeletionRepositoryTest {
         .isInstanceOf(IllegalStateException.class)
         .withMessageContaining("type: error-" + status)
         .withMessageContaining("reason: reason-" + status);
+  }
+
+  @Test
+  void shouldDisallowPartialResultsWhenSearchingProcessInstances() {
+    // given
+    when(client.search(any(SearchRequest.class), eq(ProcessInstanceForListViewEntity.class)))
+        .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("stop")));
+
+    // when
+    repository.getProcessInstancesNextBatch();
+
+    // then - a failed shard must fail the search rather than look like "nothing left to delete"
+    final var captor = ArgumentCaptor.forClass(SearchRequest.class);
+    verify(client).search(captor.capture(), eq(ProcessInstanceForListViewEntity.class));
+    assertThat(captor.getValue().allowPartialSearchResults()).isFalse();
   }
 
   private void mockBulkResponse(final int... statuses) {

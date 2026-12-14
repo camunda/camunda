@@ -9,13 +9,19 @@ package io.camunda.exporter.tasks.deletion;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.camunda.exporter.config.ExporterConfiguration.HistoryConfiguration.ProcessInstanceRetentionMode;
 import io.camunda.exporter.metrics.CamundaExporterMetrics;
 import io.camunda.exporter.tasks.util.AsyncDocumentPipeline.DocumentBatch;
 import io.camunda.exporter.tasks.util.SearchAfter;
 import io.camunda.search.schema.config.DeleterConfiguration;
+import io.camunda.search.schema.config.RetentionConfiguration;
+import io.camunda.webapps.schema.descriptors.template.ListViewTemplate;
+import io.camunda.webapps.schema.entities.listview.ProcessInstanceForListViewEntity;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.time.Duration;
@@ -23,12 +29,15 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.IntStream;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.opensearch.client.opensearch.OpenSearchAsyncClient;
 import org.opensearch.client.opensearch._types.ErrorCause;
 import org.opensearch.client.opensearch.core.BulkRequest;
 import org.opensearch.client.opensearch.core.BulkResponse;
+import org.opensearch.client.opensearch.core.SearchRequest;
 import org.opensearch.client.opensearch.core.bulk.BulkResponseItem;
 import org.opensearch.client.opensearch.core.bulk.OperationType;
 import org.slf4j.Logger;
@@ -37,12 +46,17 @@ import org.slf4j.LoggerFactory;
 final class OpensearchDeletionRepositoryTest {
   private static final Logger LOGGER =
       LoggerFactory.getLogger(OpensearchDeletionRepositoryTest.class);
+  private static final int PARTITION_ID = 1;
   private static final Duration TIMEOUT = Duration.ofSeconds(5);
 
   private final OpenSearchAsyncClient client = mock(OpenSearchAsyncClient.class);
   private final OpensearchDeletionRepository repository =
       new OpensearchDeletionRepository(
           new DeleterConfiguration(),
+          new RetentionConfiguration(),
+          ProcessInstanceRetentionMode.PI_HIERARCHY,
+          PARTITION_ID,
+          new ListViewTemplate("", false),
           client,
           Runnable::run,
           new CamundaExporterMetrics(new SimpleMeterRegistry()),
@@ -82,6 +96,21 @@ final class OpensearchDeletionRepositoryTest {
         .isInstanceOf(IllegalStateException.class)
         .withMessageContaining("type: error-" + status)
         .withMessageContaining("reason: reason-" + status);
+  }
+
+  @Test
+  void shouldDisallowPartialResultsWhenSearchingProcessInstances() throws IOException {
+    // given
+    when(client.search(any(SearchRequest.class), eq(ProcessInstanceForListViewEntity.class)))
+        .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("stop")));
+
+    // when
+    repository.getProcessInstancesNextBatch();
+
+    // then - a failed shard must fail the search rather than look like "nothing left to delete"
+    final var captor = ArgumentCaptor.forClass(SearchRequest.class);
+    verify(client).search(captor.capture(), eq(ProcessInstanceForListViewEntity.class));
+    assertThat(captor.getValue().allowPartialSearchResults()).isFalse();
   }
 
   private void mockBulkResponse(final int... statuses) throws IOException {
