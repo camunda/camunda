@@ -28,104 +28,103 @@ import java.util.OptionalInt;
 public class DbStorageOrdinalManagementState implements MutableStorageOrdinalManagementState {
 
   // prefix of the key that holds the active storage ordinal of a scope
-  private static final String ACTIVE_STORAGE_ORDINAL_STATE_KEY_PREFIX = "ASO_";
+  private static final String ACTIVE_ORDINAL_KEY_PREFIX = "ASO_";
 
-  private final DbInt storageOrdinalKey = new DbInt();
+  private final ColumnFamily<DbInt, PersistedStorageOrdinal> ordinalColumnFamily;
+  private final DbInt ordinalKey = new DbInt();
+  private final PersistedStorageOrdinal persistedOrdinal = new PersistedStorageOrdinal();
 
-  private final PersistedStorageOrdinal persistedStorageOrdinal = new PersistedStorageOrdinal();
-  private final ColumnFamily<DbInt, PersistedStorageOrdinal> storageOrdinalColumnFamily;
-
-  private final ColumnFamily<DbString, DbInt> activeStorageOrdinalStateColumnFamily;
-  private final DbString activeStorageOrdinalStateKey = new DbString();
-  private final DbInt activeStorageOrdinalValue = new DbInt();
+  private final ColumnFamily<DbString, DbInt> activeOrdinalColumnFamily;
+  private final DbString activeOrdinalKey = new DbString();
+  private final DbInt activeOrdinalValue = new DbInt();
 
   public DbStorageOrdinalManagementState(
       final ZeebeDb<ZbColumnFamilies> zeebeDb, final TransactionContext transactionContext) {
-    storageOrdinalColumnFamily =
+    ordinalColumnFamily =
         zeebeDb.createColumnFamily(
-            ZbColumnFamilies.STORAGE_ORDINAL_MANAGEMENT_STATE,
+            ZbColumnFamilies.STORAGE_ORDINAL_MANAGEMENT_ORDINALS,
             transactionContext,
-            storageOrdinalKey,
-            persistedStorageOrdinal);
+            ordinalKey,
+            persistedOrdinal);
 
-    activeStorageOrdinalStateColumnFamily =
+    activeOrdinalColumnFamily =
         zeebeDb.createColumnFamily(
-            ZbColumnFamilies.STORAGE_ORDINAL_ACTIVE_STATE,
+            ZbColumnFamilies.STORAGE_ORDINAL_MANAGEMENT_ACTIVE_ORDINALS,
             transactionContext,
-            activeStorageOrdinalStateKey,
-            activeStorageOrdinalValue);
+            activeOrdinalKey,
+            activeOrdinalValue);
   }
 
   @Override
   public void createStorageOrdinal(final StorageOrdinalRecord storageOrdinalRecord) {
     // TODO: @yohanfernando >> check if there is one already, and update rather than overwrite
-    storageOrdinalKey.wrapInt(storageOrdinalRecord.getStorageOrdinal());
-    persistedStorageOrdinal.wrap(storageOrdinalRecord);
-    storageOrdinalColumnFamily.upsert(storageOrdinalKey, persistedStorageOrdinal);
+    ordinalKey.wrapInt(storageOrdinalRecord.getStorageOrdinal());
+    persistedOrdinal.wrap(storageOrdinalRecord);
+    ordinalColumnFamily.upsert(ordinalKey, persistedOrdinal);
   }
 
   @Override
   public void setActiveStorageOrdinal(final StorageOrdinalRecord storageOrdinalRecord) {
-    wrapActiveStorageOrdinalStateKey(storageOrdinalRecord.getIssuedByStrategyScope());
-    activeStorageOrdinalValue.wrapInt(storageOrdinalRecord.getStorageOrdinal());
-    activeStorageOrdinalStateColumnFamily.upsert(
-        activeStorageOrdinalStateKey, activeStorageOrdinalValue);
+    wrapActiveOrdinalKey(storageOrdinalRecord.getIssuedByStrategyScope());
+    activeOrdinalValue.wrapInt(storageOrdinalRecord.getStorageOrdinal());
+    activeOrdinalColumnFamily.upsert(activeOrdinalKey, activeOrdinalValue);
   }
 
   @Override
   public void closeStorageOrdinal(final StorageOrdinalRecord storageOrdinalRecord) {
-    storageOrdinalKey.wrapInt(storageOrdinalRecord.getStorageOrdinal());
+    ordinalKey.wrapInt(storageOrdinalRecord.getStorageOrdinal());
     // the status is CLOSED whatever the record says
-    persistedStorageOrdinal.wrap(storageOrdinalRecord).setStatus(StorageOrdinalStatus.CLOSED);
-    storageOrdinalColumnFamily.upsert(storageOrdinalKey, persistedStorageOrdinal);
+    persistedOrdinal.wrap(storageOrdinalRecord).setStatus(StorageOrdinalStatus.CLOSED);
+    ordinalColumnFamily.upsert(ordinalKey, persistedOrdinal);
   }
 
   @Override
   public void removeActiveStorageOrdinal(final StorageOrdinalRecord storageOrdinalRecord) {
-    // collect the active ordinals keys that that point to this storage ordinal first,
+    // collect the keys of the active ordinals that point to this storage ordinal first,
     // a delete op during the scan would change the entries that the scan reads
     final int storageOrdinal = storageOrdinalRecord.getStorageOrdinal();
     final List<String> pendingDeleteKeys = new ArrayList<>();
-    activeStorageOrdinalStateColumnFamily.forEach((pointerKey, activeStorageOrdinal) -> {
-      if (activeStorageOrdinal.getValue() == storageOrdinal) {
-        pendingDeleteKeys.add(pointerKey.toString());
-      }
-    });
+    activeOrdinalColumnFamily.forEach(
+        (pointerKey, activeOrdinal) -> {
+          if (activeOrdinal.getValue() == storageOrdinal) {
+            pendingDeleteKeys.add(pointerKey.toString());
+          }
+        });
 
     for (final String pointerKey : pendingDeleteKeys) {
-      activeStorageOrdinalStateKey.wrapString(pointerKey);
-      activeStorageOrdinalStateColumnFamily.deleteExisting(activeStorageOrdinalStateKey);
+      activeOrdinalKey.wrapString(pointerKey);
+      activeOrdinalColumnFamily.deleteExisting(activeOrdinalKey);
     }
   }
 
   @Override
   public Optional<PersistedStorageOrdinal> getStorageOrdinal(final int storageOrdinal) {
-    storageOrdinalKey.wrapInt(storageOrdinal);
-    return Optional.ofNullable(storageOrdinalColumnFamily.get(storageOrdinalKey))
+    ordinalKey.wrapInt(storageOrdinal);
+    return Optional.ofNullable(ordinalColumnFamily.get(ordinalKey))
         .map(PersistedStorageOrdinal::copy);
   }
 
   @Override
   public List<PersistedStorageOrdinal> getActiveStorageOrdinals() {
     final List<PersistedStorageOrdinal> persistedStorageOrdinals = new ArrayList<>();
-    activeStorageOrdinalStateColumnFamily.forEach(activeStorageOrdinal -> {
-      final PersistedStorageOrdinal storageOrdinal =
-          storageOrdinalColumnFamily.get(activeStorageOrdinal);
-      if (storageOrdinal != null) {
-        persistedStorageOrdinals.add(storageOrdinal.copy());
-      }
-    });
+    activeOrdinalColumnFamily.forEach(
+        activeOrdinal -> {
+          final PersistedStorageOrdinal storageOrdinal = ordinalColumnFamily.get(activeOrdinal);
+          if (storageOrdinal != null) {
+            persistedStorageOrdinals.add(storageOrdinal.copy());
+          }
+        });
     return persistedStorageOrdinals;
   }
 
   @Override
   public OptionalInt getActiveStorageOrdinal(final String scopeId) {
-    wrapActiveStorageOrdinalStateKey(scopeId);
-    final DbInt value = activeStorageOrdinalStateColumnFamily.get(activeStorageOrdinalStateKey);
+    wrapActiveOrdinalKey(scopeId);
+    final DbInt value = activeOrdinalColumnFamily.get(activeOrdinalKey);
     return value == null ? OptionalInt.empty() : OptionalInt.of(value.getValue());
   }
 
-  private void wrapActiveStorageOrdinalStateKey(final String scopeId) {
-    activeStorageOrdinalStateKey.wrapString(ACTIVE_STORAGE_ORDINAL_STATE_KEY_PREFIX + scopeId);
+  private void wrapActiveOrdinalKey(final String scopeId) {
+    activeOrdinalKey.wrapString(ACTIVE_ORDINAL_KEY_PREFIX + scopeId);
   }
 }
