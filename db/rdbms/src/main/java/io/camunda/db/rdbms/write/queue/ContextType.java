@@ -57,6 +57,7 @@ public enum ContextType {
   // only has to hold per key; this lets statements of different user tasks be batched
   USER_TASK(QueueOrdering.PRESERVE_PER_ID),
   VARIABLE,
+  VARIABLE_HISTORY,
   WAIT_STATE,
   // delete+insert is used for CLUSTER_VARIABLE_METADATA child rows, so order must be preserved
   // to ensure DELETE runs before INSERT

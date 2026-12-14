@@ -12,6 +12,7 @@ import static org.mockito.Mockito.mock;
 
 import io.camunda.db.rdbms.write.domain.AuditLogDbModel;
 import io.camunda.db.rdbms.write.domain.VariableDbModel;
+import io.camunda.db.rdbms.write.domain.VariableHistoryDbModel;
 import io.camunda.search.entities.AuditLogEntity.AuditLogActorType;
 import io.camunda.search.entities.AuditLogEntity.AuditLogEntityType;
 import io.camunda.search.entities.AuditLogEntity.AuditLogOperationCategory;
@@ -19,6 +20,9 @@ import io.camunda.search.entities.AuditLogEntity.AuditLogOperationResult;
 import io.camunda.search.entities.AuditLogEntity.AuditLogOperationType;
 import io.camunda.search.entities.AuditLogEntity.AuditLogTenantScope;
 import io.camunda.search.entities.ValueTypeEnum;
+import io.camunda.search.entities.VariableHistoryItemEntity.VariableHistoryItemActorType;
+import io.camunda.search.entities.VariableHistoryItemEntity.VariableHistoryItemOperationType;
+import io.camunda.search.entities.VariableHistoryItemEntity.VariableHistoryItemVariableOperationType;
 import java.time.OffsetDateTime;
 import java.util.List;
 import org.assertj.core.api.InstanceOfAssertFactories;
@@ -270,6 +274,57 @@ class BatchInsertMergerTest {
         .satisfies(p -> assertThat(p.dbModels()).hasSize(2));
   }
 
+  @Test
+  void shouldMergeTwoChangesOfTheSameVariableIntoOneBatch() {
+    // given: two history rows of one variable, each with its own history item key
+    final var first = newVariableHistory(1L, 42L);
+    final var second = newVariableHistory(2L, 42L);
+    final var merger = new InsertVariableHistoryMerger(second, 50);
+    final var queueItem =
+        new QueueItem(
+            ContextType.VARIABLE_HISTORY,
+            WriteStatementType.INSERT,
+            1L,
+            "statement",
+            new BatchInsertDto<>(List.of(first)));
+
+    // when
+    final var canBeMerged = merger.canBeMerged(queueItem);
+    final var mergedItem = merger.merge(queueItem);
+
+    // then
+    assertThat(canBeMerged).isTrue();
+    assertThat(mergedItem.parameter())
+        .asInstanceOf(InstanceOfAssertFactories.type(BatchInsertDto.class))
+        .satisfies(p -> assertThat(p.dbModels()).containsExactly(first, second));
+  }
+
+  @Test
+  void shouldDropVariableHistoryEntryThatIsAlreadyInTheBatch() {
+    // given: the same history item key twice, as when a record is exported again. The values
+    // differ, so only the key can tell that the second entry is a duplicate.
+    final var original = newVariableHistory(1L, 42L, "original");
+    final var duplicate = newVariableHistory(1L, 42L, "duplicate");
+    final var merger = new InsertVariableHistoryMerger(duplicate, 50);
+    final var queueItem =
+        new QueueItem(
+            ContextType.VARIABLE_HISTORY,
+            WriteStatementType.INSERT,
+            1L,
+            "statement",
+            new BatchInsertDto<>(List.of(original)));
+
+    // when
+    final var canBeMerged = merger.canBeMerged(queueItem);
+    final var mergedItem = merger.merge(queueItem);
+
+    // then
+    assertThat(canBeMerged).isTrue();
+    assertThat(mergedItem.parameter())
+        .asInstanceOf(InstanceOfAssertFactories.type(BatchInsertDto.class))
+        .satisfies(p -> assertThat(p.dbModels()).containsExactly(original));
+  }
+
   private static VariableDbModel newVariable(final long key) {
     return new VariableDbModel(
         key,
@@ -288,5 +343,29 @@ class BatchInsertMergerTest {
         1,
         -1L,
         null);
+  }
+
+  private static VariableHistoryDbModel newVariableHistory(
+      final long variableHistoryItemKey, final long variableKey) {
+    return newVariableHistory(variableHistoryItemKey, variableKey, "value");
+  }
+
+  private static VariableHistoryDbModel newVariableHistory(
+      final long variableHistoryItemKey, final long variableKey, final String value) {
+    return new VariableHistoryDbModel.Builder()
+        .variableHistoryItemKey(variableHistoryItemKey)
+        .variableKey(variableKey)
+        .name("var" + variableKey)
+        .value(value)
+        .scopeKey(3L)
+        .processInstanceKey(4L)
+        .processDefinitionKey(5L)
+        .processDefinitionId("process1")
+        .tenantId("tenant1")
+        .timestamp(OffsetDateTime.parse("2026-12-14T10:00:00Z"))
+        .operationType(VariableHistoryItemOperationType.CREATE)
+        .variableOperationType(VariableHistoryItemVariableOperationType.API)
+        .actorType(VariableHistoryItemActorType.USER)
+        .build();
   }
 }
