@@ -132,7 +132,7 @@ Most useful inputs:
 |--------------------------|---------------------------------------------------------------|
 | `name` (required)        | Namespace suffix; full namespace becomes `c8-<name>`          |
 | `ref`                    | Git ref to build the image from (defaults to `main`)          |
-| `scenario`               | `latency` / `realistic` / `typical` / `max` / `archiver`      |
+| `scenario`               | `latency` / `realistic` / `typical` / `stress` / `archiver`   |
 | `secondary-storage-type` | `elasticsearch` (default) / `opensearch` / `postgresql` / ... |
 | `reuse-tag`              | Skip the build and reuse a previously built tag               |
 | `orchestration-tag`      | Use a released Docker Hub image instead of building           |
@@ -189,7 +189,7 @@ For example:
 Override individual keys by passing extra `--set` flags to the `make` calls (see Update / redeploy below). Full reference in
 `load-tests/setup/README.md`.
 
-Depending on the use case (clarify with the user) different scenarios can be started, e.g realistic, max. 
+Depending on the use case (clarify with the user) different scenarios can be started, e.g realistic, stress. 
 
 ```bash
 make realistic # Installs the camunda platform and load tester with the realistic scenario configuration, which is defined in the values file.
@@ -287,7 +287,7 @@ cd load-tests/setup
 
 # Upgrade platform Helm chart — pin the image tag explicitly
 cd <namespace>
-make max additional_platform_configuration="\
+make stress additional_platform_configuration="\
   --set-string orchestration.image.tag=<image-tag> \
   --set orchestration.resources.limits.memory=4Gi" \
   additional_load_test_configuration="--set starter.rate=200"
