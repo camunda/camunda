@@ -16,6 +16,7 @@ import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ListOptions;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.ObjectStoreLayer;
+import io.camunda.zeebe.util.concurrency.FuturesUtil;
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.SpanBuilder;
@@ -177,13 +178,12 @@ public final class TracingBackupStore implements BackupStore {
   private static <T> CompletableFuture<T> trace(
       final SpanBuilder builder, final Supplier<CompletableFuture<T>> operation) {
     final var span = builder.startSpan();
-    if (!span.isRecording()) {
-      return operation.get();
-    }
     try (final var ignored = span.makeCurrent()) {
       final var result = operation.get();
-      // Observe the original future without changing cancellation or exception semantics.
-      result.whenComplete((value, error) -> finish(span, error));
+      if (span.isRecording()) {
+        // Observe the original future without changing cancellation or exception semantics.
+        result.whenComplete((value, error) -> finish(span, error));
+      }
       return result;
     } catch (final RuntimeException | Error error) {
       finish(span, error);
@@ -193,7 +193,7 @@ public final class TracingBackupStore implements BackupStore {
 
   private static void finish(final Span span, final @Nullable Throwable error) {
     if (error != null) {
-      span.recordException(error);
+      span.recordException(FuturesUtil.unwrapCompletionException(error));
       span.setStatus(StatusCode.ERROR);
     }
     span.end();
