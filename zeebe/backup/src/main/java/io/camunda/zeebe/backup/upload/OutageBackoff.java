@@ -15,8 +15,9 @@ import java.util.Random;
  * Pure exponential-backoff and outage-transition tracker for continuous log uploads.
  *
  * <p>Guarantees that a prolonged store outage logs once on entry and once on recovery rather than
- * spamming on every retry, and spreads initial startup ticks across {@code [0, baseInterval)} so
- * partitions across physical tenants do not wake up in lockstep.
+ * spamming on every retry. Initial startup ticks are spread across {@code [0, baseInterval)} and
+ * each retry delay is jittered by {@code ±20%} (never above {@code maxBackoff}), so partitions
+ * across physical tenants neither wake up nor retry after a shared outage in lockstep.
  */
 public final class OutageBackoff {
 
@@ -24,13 +25,16 @@ public final class OutageBackoff {
 
   private final Duration baseInterval;
   private final Duration maxBackoff;
+  private final Random random;
 
   private int consecutiveFailures;
   private Duration currentBackoff;
 
-  public OutageBackoff(final Duration baseInterval, final Duration maxBackoff) {
+  public OutageBackoff(
+      final Duration baseInterval, final Duration maxBackoff, final Random random) {
     this.baseInterval = requirePositive(baseInterval, "baseInterval");
     this.maxBackoff = requirePositive(maxBackoff, "maxBackoff");
+    this.random = Objects.requireNonNull(random, "random");
     currentBackoff = capDelay(baseInterval, maxBackoff);
   }
 
@@ -60,9 +64,10 @@ public final class OutageBackoff {
   public FailureOutcome onFailure() {
     final boolean outageStarted = consecutiveFailures == 0;
     consecutiveFailures++;
-    final Duration delay = capDelay(currentBackoff, maxBackoff);
-    currentBackoff = doubleCapped(delay, maxBackoff);
-    return new FailureOutcome(outageStarted, consecutiveFailures, delay);
+    final Duration nominalDelay = capDelay(currentBackoff, maxBackoff);
+    currentBackoff = doubleCapped(nominalDelay, maxBackoff);
+    return new FailureOutcome(
+        outageStarted, consecutiveFailures, jitter(nominalDelay, maxBackoff, random));
   }
 
   public boolean inOutage() {
@@ -75,6 +80,18 @@ public final class OutageBackoff {
 
   private static Duration capDelay(final Duration delay, final Duration max) {
     return delay.compareTo(max) > 0 ? max : delay;
+  }
+
+  /**
+   * Picks a uniform delay in {@code [0.8 * delay, min(1.2 * delay, max)]} with per-mille steps. All
+   * {@link Duration} arithmetic stays within {@code max}, so it cannot overflow.
+   */
+  private static Duration jitter(final Duration delay, final Duration max, final Random random) {
+    final Duration fifth = delay.dividedBy(5L);
+    final Duration lower = delay.minus(fifth);
+    final Duration upper = delay.compareTo(max.minus(fifth)) > 0 ? max : delay.plus(fifth);
+    final long permille = random.nextLong(1001L);
+    return lower.plus(upper.minus(lower).dividedBy(1000L).multipliedBy(permille));
   }
 
   /**
