@@ -24,6 +24,7 @@ import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.RES
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
 import io.camunda.optimize.dto.optimize.rest.Page;
 import io.camunda.optimize.service.db.os.OptimizeOpenSearchClient;
+import io.camunda.optimize.service.db.os.reader.OpensearchReaderUtil;
 import io.camunda.optimize.service.db.os.writer.OpenSearchWriterUtil;
 import io.camunda.optimize.service.db.repository.AuthorizationRepository;
 import io.camunda.optimize.service.util.configuration.condition.OpenSearchCondition;
@@ -34,20 +35,16 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.opensearch.client.opensearch._types.OpType;
 import org.opensearch.client.opensearch._types.Refresh;
-import org.opensearch.client.opensearch._types.SortOrder;
 import org.opensearch.client.opensearch._types.query_dsl.Query;
 import org.opensearch.client.opensearch.core.DeleteRequest;
 import org.opensearch.client.opensearch.core.GetRequest;
 import org.opensearch.client.opensearch.core.GetResponse;
 import org.opensearch.client.opensearch.core.IndexRequest;
 import org.opensearch.client.opensearch.core.SearchRequest;
-import org.opensearch.client.opensearch.core.SearchResponse;
-import org.opensearch.client.opensearch.core.search.Hit;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
 
@@ -91,28 +88,15 @@ public class AuthorizationRepositoryOS implements AuthorizationRepository {
     if (!resourceIds.isEmpty()) {
       filters.add(stringTerms(RESOURCE_ID, resourceIds));
     }
-    final SearchResponse<Map> response =
-        osClient.search(
-            request(and(filters))
-                .sort(o -> o.field(f -> f.field(ID).order(SortOrder.Asc)))
-                .from(offset)
-                .size(limit),
-            Map.class,
-            "Could not read authorizations");
-    final List<AuthorizationDto> items =
-        response.hits().hits().stream()
-            .map(Hit::source)
-            .filter(Objects::nonNull)
-            .map(AuthorizationRepositoryOS::toAuthorization)
-            .toList();
-    final var total = response.hits().total();
-    return new Page<>(
+    return OpensearchReaderUtil.searchPage(
+        osClient,
+        AUTHORIZATION_INDEX_NAME,
+        and(filters),
+        List.of(ID),
         offset,
         limit,
-        total == null ? items.size() : total.value(),
-        ID,
-        io.camunda.optimize.dto.optimize.query.sorting.SortOrder.ASC,
-        items);
+        AuthorizationDto::fromDocument,
+        "Could not read authorizations");
   }
 
   @Override
