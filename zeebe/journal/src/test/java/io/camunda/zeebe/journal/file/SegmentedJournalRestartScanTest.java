@@ -29,8 +29,8 @@ final class SegmentedJournalRestartScanTest {
 
   private static final int ENTRIES_PER_SEGMENT = 2;
 
-  private final TestJournalFactory journalFactory =
-      new TestJournalFactory("test", ENTRIES_PER_SEGMENT);
+  private int entriesPerSegment = ENTRIES_PER_SEGMENT;
+  private TestJournalFactory journalFactory = new TestJournalFactory("test", entriesPerSegment);
 
   private @TempDir Path directory;
 
@@ -205,6 +205,51 @@ final class SegmentedJournalRestartScanTest {
   }
 
   @Test
+  void shouldEndTheJournalBeforeAnUnflushedHoleInTheMiddleOfARolledSegment() throws IOException {
+    // given - the hole is neither the first nor the last record of the rolled segment, so loading
+    // the segment, which only reads its last record, cannot notice it
+    useSegmentsOf(3);
+    appendEntries(9);
+    JournalCorruption.zeroRecord(segmentFile(2), 4, 5);
+    journalFactory.metaStore().storeLastFlushedIndex(4);
+
+    // when / then - the records after the hole were never flushed, so they were lost in a crash
+    try (final var journal = openJournal()) {
+      assertThat(journal.getLastIndex()).isEqualTo(4);
+      assertReadsUntil(journal, 4);
+    }
+  }
+
+  @Test
+  void shouldEndTheJournalBeforeAnUnflushedHoleAtTheStartOfARolledSegment() throws IOException {
+    // given
+    appendEntries(6);
+    JournalCorruption.zeroRecord(segmentFile(2), 3, 3);
+    journalFactory.metaStore().storeLastFlushedIndex(2);
+
+    // when / then
+    try (final var journal = openJournal()) {
+      assertThat(journal.getLastIndex()).isEqualTo(2);
+      assertReadsUntil(journal, 2);
+    }
+  }
+
+  @Test
+  void shouldEndTheJournalBeforeAHoleInARolledSegmentWhenNothingWasFlushed() throws IOException {
+    // given - as with flushing disabled, after a crash
+    useSegmentsOf(3);
+    appendEntries(9);
+    JournalCorruption.zeroRecord(segmentFile(2), 4, 5);
+    journalFactory.metaStore().resetLastFlushedIndex();
+
+    // when / then
+    try (final var journal = openJournal()) {
+      assertThat(journal.getLastIndex()).isEqualTo(4);
+      assertReadsUntil(journal, 4);
+    }
+  }
+
+  @Test
   void shouldReportTheLoadFailureWhenTheWholeDescriptorOfAWrittenSegmentIsZeroed()
       throws IOException {
     // given - the header reads like the one of the segment pre-created for the next roll, but the
@@ -248,6 +293,21 @@ final class SegmentedJournalRestartScanTest {
     }
   }
 
+  private void useSegmentsOf(final int entries) {
+    entriesPerSegment = entries;
+    journalFactory = new TestJournalFactory("test", entries);
+  }
+
+  private static void assertReadsUntil(final SegmentedJournal journal, final long lastIndex) {
+    try (final var reader = journal.openReader()) {
+      for (long index = 1; index <= lastIndex; index++) {
+        assertThat(reader.hasNext()).describedAs("record %d can be read", index).isTrue();
+        assertThat(reader.next().index()).isEqualTo(index);
+      }
+      assertThat(reader.hasNext()).isFalse();
+    }
+  }
+
   private void appendEntries(final int count) {
     final var journal = journalFactory.journal(journalFactory.segmentsManager(directory));
     for (long asqn = 1; asqn <= count; asqn++) {
@@ -259,7 +319,7 @@ final class SegmentedJournalRestartScanTest {
   }
 
   private SegmentedJournal openJournal() {
-    final var restartFactory = new TestJournalFactory("test", ENTRIES_PER_SEGMENT);
+    final var restartFactory = new TestJournalFactory("test", entriesPerSegment);
     JournalCrash.copyLastFlushedIndex(journalFactory.metaStore(), restartFactory.metaStore());
     return restartFactory.journal(restartFactory.segmentsManager(directory));
   }

@@ -577,7 +577,7 @@ final class SegmentsManager implements AutoCloseable {
                   .formatted(lastFlushedIndex, segment.lastIndex()));
         }
 
-        verifySegmentRecords(segment, Math.min(segment.descriptor().lastIndex(), lastFlushedIndex));
+        verifyRolledSegment(segment, lastFlushedIndex);
 
         segments.add(segment);
         previousSegment = segment;
@@ -673,8 +673,43 @@ final class SegmentsManager implements AutoCloseable {
    * looks like the end of the segment's records, so loading the segment cannot notice it.
    */
   private void verifySegmentRecords(final Segment segment, final long requiredLastIndex) {
-    if (requiredLastIndex < segment.index()) {
+    final var missingRecord = findMissingRecord(segment, requiredLastIndex);
+    if (missingRecord != null) {
+      throw missingRecord.failure();
+    }
+  }
+
+  /**
+   * Reads the records of a rolled segment up to the last index its descriptor names, as loading it
+   * only reads that last record. A record that cannot be read was either flushed, which makes it
+   * corruption, or lost in a crash before it was flushed. The segment then ends before it, and the
+   * segments after it are deleted as they no longer follow it.
+   */
+  private void verifyRolledSegment(final Segment segment, final long lastFlushedIndex) {
+    final var missingRecord = findMissingRecord(segment, segment.descriptor().lastIndex());
+    if (missingRecord == null) {
       return;
+    }
+
+    // a segment that is lost from its first record on is deleted with the ones after it
+    if (missingRecord.index() <= lastFlushedIndex || missingRecord.index() == segment.index()) {
+      throw missingRecord.failure();
+    }
+
+    LOG.debug(
+        "Found an unreadable record at index {} after the last flushed index {}; truncating the segment {} before it",
+        missingRecord.index(),
+        lastFlushedIndex,
+        segment.file().file(),
+        missingRecord.failure());
+    segment.resetLastEntryInDescriptor();
+    segment.writer().truncate(missingRecord.index() - 1);
+  }
+
+  private @Nullable MissingRecord findMissingRecord(
+      final Segment segment, final long requiredLastIndex) {
+    if (requiredLastIndex < segment.index()) {
+      return null;
     }
 
     final var reader = segment.createReader();
@@ -682,25 +717,32 @@ final class SegmentsManager implements AutoCloseable {
       long index = segment.index();
       while (index <= requiredLastIndex) {
         if (!reader.hasNext()) {
-          throw new CorruptedJournalException(
-              ("Expected to read the record at index %d, but the segment %s ends before it; the"
-                      + " journal is likely corrupted")
-                  .formatted(index, segment.file().file()));
+          return new MissingRecord(
+              index,
+              new CorruptedJournalException(
+                  ("Expected to read the record at index %d, but the segment %s ends before it;"
+                          + " the journal is likely corrupted")
+                      .formatted(index, segment.file().file())));
         }
         try {
           reader.next();
         } catch (final CorruptedJournalException | InvalidIndex e) {
-          throw new CorruptedJournalException(
-              "Failed to read the record at index %d of the segment %s: %s"
-                  .formatted(index, segment.file().file(), e.getMessage()),
-              e);
+          return new MissingRecord(
+              index,
+              new CorruptedJournalException(
+                  "Failed to read the record at index %d of the segment %s: %s"
+                      .formatted(index, segment.file().file(), e.getMessage()),
+                  e));
         }
         index++;
       }
+      return null;
     } finally {
       reader.close();
     }
   }
+
+  private record MissingRecord(long index, CorruptedJournalException failure) {}
 
   private void checkForIndexGaps(final Segment prevSegment, final Segment segment) {
     if (prevSegment.lastIndex() != segment.index() - 1) {
