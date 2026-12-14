@@ -124,6 +124,8 @@ public final class RefreshTokenRevocationLogoutHandler implements LogoutHandler 
    * every couple of seconds could hold this request, and the servlet thread serving the logout,
    * open indefinitely. {@link JdkClientHttpRequestFactory} applies this through {@code
    * HttpRequest.Builder#timeout} and wraps the response stream, so it bounds header and body alike.
+   * It applies per request, and a retry (see {@link #retryAudience}) is a second request, so a
+   * logout can wait for two.
    */
   private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(3);
 
@@ -268,42 +270,85 @@ public final class RefreshTokenRevocationLogoutHandler implements LogoutHandler 
             authorizedClient.getAccessToken(),
             authorizedClient.getRefreshToken());
 
-    // Inside the try: signing a client assertion can fail on a missing or unreadable keystore,
+    // Inside each try: signing a client assertion can fail on a missing or unreadable keystore,
     // and that failure has to keep the registration id rather than falling through to the net in
     // logout(), which has none.
-    ResponseEntity<String> response;
+    final ResponseEntity<String> first;
     try {
-      response = postRevocation(grantRequest, revocationEndpoint, revocationEndpoint);
-      final var issuer = clientRegistration.getProviderDetails().getIssuerUri();
-      if (isAssertionAudienceRejected(clientRegistration, response, revocationEndpoint, issuer)) {
-        LOG.debug(
-            "The revocation endpoint of OIDC registration '{}' rejected the client assertion."
-                + " Retrying with the issuer as its audience.",
-            safeId);
-        response = postRevocation(grantRequest, revocationEndpoint, issuer);
-      }
+      first = postRevocation(grantRequest, revocationEndpoint, revocationEndpoint);
     } catch (final RuntimeException e) {
-      // Type only, same reasoning as the net in logout(), but with the identifiers that make the
-      // line actionable in a multi-provider deployment.
-      LOG.warn(
-          "Failed to revoke the refresh token for OIDC registration '{}' at {} [{}]. The local"
-              + " session is still terminated, but the refresh token may remain valid until it"
-              + " expires.",
-          safeId,
-          endpointForLog(revocationEndpoint),
-          describe(e));
+      warnRevocationFailed(safeId, revocationEndpoint, "", e);
       return;
     }
 
+    final var retryAudience = retryAudience(clientRegistration, first, revocationEndpoint, safeId);
+    if (retryAudience == null) {
+      reportOutcome(safeId, "", first);
+      return;
+    }
+    LOG.debug(
+        "The revocation endpoint of OIDC registration '{}' answered invalid_client. Retrying with"
+            + " {} as the client assertion audience.",
+        safeId,
+        endpointForLog(retryAudience));
+    // Both attempts go into a warning, so that an audience problem behind a failed retry does not
+    // look like a network problem.
+    final var attempts =
+        "aud="
+            + endpointForLog(revocationEndpoint)
+            + ": status "
+            + first.getStatusCode().value()
+            + errorCodeSuffix(first.getBody())
+            + "; aud="
+            + endpointForLog(retryAudience)
+            + ": ";
+    final ResponseEntity<String> retry;
+    try {
+      retry = postRevocation(grantRequest, revocationEndpoint, retryAudience);
+    } catch (final RuntimeException e) {
+      warnRevocationFailed(safeId, revocationEndpoint, attempts, e);
+      return;
+    }
+    reportOutcome(safeId, attempts, retry);
+  }
+
+  /**
+   * @param attempts the earlier attempts and the audience of the failed one, when a retry was sent,
+   *     otherwise empty
+   */
+  private static void warnRevocationFailed(
+      final String safeId,
+      final String revocationEndpoint,
+      final String attempts,
+      final RuntimeException failure) {
+    // Type only, same reasoning as the net in logout(), but with the identifiers that make the
+    // line actionable in a multi-provider deployment.
+    LOG.warn(
+        "Failed to revoke the refresh token for OIDC registration '{}' at {} [{}{}]. The local"
+            + " session is still terminated, but the refresh token may remain valid until it"
+            + " expires.",
+        safeId,
+        endpointForLog(revocationEndpoint),
+        attempts,
+        describe(failure));
+  }
+
+  /**
+   * @param attempts the earlier attempts and the audience of the reported one, when a retry was
+   *     sent, otherwise empty
+   */
+  private static void reportOutcome(
+      final String safeId, final String attempts, final ResponseEntity<String> response) {
     // RFC 7009 §2.2 answers a successful revocation with 200, so anything outside 2xx failed.
     // Testing isError() instead would treat a 3xx as success: this client does not follow a
     // redirect on POST, so nothing would have been revoked.
     if (!response.getStatusCode().is2xxSuccessful()) {
       LOG.warn(
           "The identity provider did not confirm the refresh-token revocation for OIDC"
-              + " registration '{}' (status {}{}). The local session is still terminated, but the"
-              + " refresh token may remain valid until it expires.",
+              + " registration '{}' ({}status {}{}). The local session is still terminated, but"
+              + " the refresh token may remain valid until it expires.",
           safeId,
+          attempts,
           response.getStatusCode().value(),
           errorCodeSuffix(response.getBody()));
       return;
@@ -351,30 +396,92 @@ public final class RefreshTokenRevocationLogoutHandler implements LogoutHandler 
   }
 
   /**
-   * Whether the provider refused the client assertion of the first request because of its audience,
-   * so that sending it again with the issuer as audience can succeed.
+   * The audience to send the revocation request again with, or {@code null} when the first answer
+   * does not call for a retry or a retry cannot be sent safely.
    *
-   * <p>Providers disagree on the audience of an assertion that authenticates a revocation request:
-   * Okta accepts only the endpoint that is invoked, Keycloak accepts only its issuer and its token,
-   * introspection, PAR and CIBA endpoints, and Auth0 documents the issuer as the only accepted
-   * value. No single value satisfies Okta and the other two, and Keycloak rejects an {@code aud}
-   * claim with several values. The issuer is the one value both Keycloak and Auth0 accept. A
-   * provider reports a wrong audience as {@code invalid_client}, which is the only signal
-   * available, so any {@code invalid_client} answer to a {@code private_key_jwt} client triggers
-   * the second request. A revocation that really failed for another client problem fails again and
-   * is logged as before.
+   * <p>Providers disagree on the audience of a {@code private_key_jwt} assertion that authenticates
+   * a revocation request. <a
+   * href="https://support.okta.com/help/s/article/the-audience-claim-for-client-assertion-must-be-the-endpoint-invoked-for-the-request">Okta
+   * accepts only the endpoint that is invoked</a>, so the first request uses the revocation
+   * endpoint. Keycloak accepts only its issuer and its token, introspection, PAR and CIBA
+   * endpoints, and rejects an {@code aud} claim with several values. Auth0 documents the issuer as
+   * the only accepted value. The retry therefore uses the issuer, or the token endpoint when the
+   * registration has no issuer, which is the case when it is configured without {@code issuer-uri}.
+   * Keycloak accepts both.
+   *
+   * <p>A provider reports a wrong audience as {@code invalid_client}, the only signal available, so
+   * any {@code invalid_client} triggers the retry. A request that failed for another client
+   * problem, such as a wrong key, fails a second time.
+   *
+   * <p>The retry is sent only when the revocation endpoint has the scheme, host and port of the
+   * token endpoint. The token endpoint accepts an assertion addressed to the issuer, so such an
+   * assertion must not go to a revocation endpoint that a configuration error points at another
+   * host. The token endpoint is the reference rather than the issuer because it already receives
+   * this client's assertions, and because a deployment that reaches the provider through an
+   * internal address shares that address between the token and revocation endpoints but not with
+   * the issuer.
    */
-  private static boolean isAssertionAudienceRejected(
+  private static String retryAudience(
       final ClientRegistration clientRegistration,
       final ResponseEntity<String> response,
       final String revocationEndpoint,
-      final String issuer) {
-    return ClientAuthenticationMethod.PRIVATE_KEY_JWT.equals(
+      final String safeId) {
+    if (!ClientAuthenticationMethod.PRIVATE_KEY_JWT.equals(
             clientRegistration.getClientAuthenticationMethod())
-        && response.getStatusCode().is4xxClientError()
-        && "invalid_client".equals(errorCode(response.getBody()))
-        && StringUtils.hasText(issuer)
-        && !issuer.equals(revocationEndpoint);
+        || !response.getStatusCode().is4xxClientError()
+        || !"invalid_client".equals(errorCode(response.getBody()))) {
+      return null;
+    }
+    final var providerDetails = clientRegistration.getProviderDetails();
+    final var tokenEndpoint = providerDetails.getTokenUri();
+    final var audience =
+        StringUtils.hasText(providerDetails.getIssuerUri())
+            ? providerDetails.getIssuerUri()
+            : tokenEndpoint;
+    if (!StringUtils.hasText(audience) || audience.equals(revocationEndpoint)) {
+      LOG.debug(
+          "The revocation endpoint of OIDC registration '{}' answered invalid_client. Not retrying:"
+              + " there is no other audience to retry with.",
+          safeId);
+      return null;
+    }
+    if (!sameOrigin(revocationEndpoint, tokenEndpoint)) {
+      LOG.debug(
+          "The revocation endpoint of OIDC registration '{}' answered invalid_client. Not retrying:"
+              + " the revocation endpoint is not on the scheme, host and port of the token"
+              + " endpoint.",
+          safeId);
+      return null;
+    }
+    return audience;
+  }
+
+  /** Whether both URLs have the same scheme, host and port, a missing port being the default. */
+  private static boolean sameOrigin(final String first, final String second) {
+    if (first == null || second == null) {
+      return false;
+    }
+    try {
+      final var a = new URI(first);
+      final var b = new URI(second);
+      return a.getScheme() != null
+          && a.getHost() != null
+          && a.getScheme().equalsIgnoreCase(b.getScheme())
+          && a.getHost().equalsIgnoreCase(b.getHost())
+          && effectivePort(a) == effectivePort(b);
+    } catch (final URISyntaxException notAUri) {
+      return false;
+    }
+  }
+
+  private static int effectivePort(final URI uri) {
+    if (uri.getPort() != -1) {
+      return uri.getPort();
+    }
+    if ("https".equalsIgnoreCase(uri.getScheme())) {
+      return 443;
+    }
+    return "http".equalsIgnoreCase(uri.getScheme()) ? 80 : -1;
   }
 
   /**
@@ -447,13 +554,11 @@ public final class RefreshTokenRevocationLogoutHandler implements LogoutHandler 
 
   /**
    * Built fresh for each revocation request rather than cached, because the audience differs
-   * between the first request and its retry (see {@link #isAssertionAudienceRejected}): {@link
-   * NimbusJwtClientAuthenticationParametersConverter} defaults the {@code aud} claim to {@code
-   * clientRegistration.getProviderDetails().getTokenUri()}, which Keycloak accepts but <a
-   * href="https://support.okta.com/help/s/article/the-audience-claim-for-client-assertion-must-be-the-endpoint-invoked-for-the-request">Okta
-   * rejects for any request sent to another endpoint</a>. The customizer runs after the converter
-   * sets that default, so overwriting {@code context.getClaims()} here is what makes the override
-   * take effect rather than build alongside it.
+   * between the first request and its retry, see {@link #retryAudience}. {@link
+   * NimbusJwtClientAuthenticationParametersConverter} defaults the {@code aud} claim to the token
+   * endpoint, and the customizer runs after the converter sets that default, so overwriting {@code
+   * context.getClaims()} here is what makes the override take effect rather than build alongside
+   * it.
    *
    * <p>Also forces RS256, to match how {@code OidcTokenEndpointCustomizer} signs the token
    * endpoint's assertion, so a provider that pins the algorithm on its client accepts both requests
