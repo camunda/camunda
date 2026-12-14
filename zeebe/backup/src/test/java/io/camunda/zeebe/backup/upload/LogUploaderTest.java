@@ -117,7 +117,7 @@ final class LogUploaderTest {
     // then
     assertThat(uploaded.objectsWritten()).isEqualTo(1);
     assertThat(uploaded.position())
-        .isEqualTo(UploadedPosition.of(HISTORY_ID.toString(), 1L, 10L, true));
+        .isEqualTo(UploadedPosition.of(HISTORY_ID.toString(), 1L, 1L, true));
     assertThat(metrics.lagBytes()).isZero();
     assertThat(metrics.lagSeconds()).isZero();
   }
@@ -145,7 +145,7 @@ final class LogUploaderTest {
     assertThat(store.puts).hasValue(3);
     assertThat(broadcasts).containsExactly(first.position(), second.position());
     assertThat(second.position().index()).isEqualTo(3L);
-    assertThat(second.position().position()).hasValue(30L);
+    assertThat(second.position().position()).hasValue(3L);
     final var manifest =
         HistoryManifest.fromJson(store.get(LOG_ID.historyManifestKey(HISTORY_ID)).orElseThrow());
     assertThat(manifest.historyId()).isEqualTo(HISTORY_ID);
@@ -162,8 +162,8 @@ final class LogUploaderTest {
     final var journal = new FakeJournal();
     journal.appendApplication(1, 10, 1_000L, 400);
     journal.appendInitial(2);
-    journal.appendApplication(3, 20, 2_000L, 400);
-    journal.appendApplication(4, 30, 3_000L, 400);
+    journal.appendApplication(3, 11, 2_000L, 400);
+    journal.appendApplication(4, 12, 3_000L, 400);
     final int cap = journal.entrySize(1) + 1;
     final var uploader =
         uploader(store, journal)
@@ -221,7 +221,7 @@ final class LogUploaderTest {
     for (long i = 2; i <= 10; i++) {
       journal.appendInitial(i);
     }
-    journal.appendApplication(11, 110, 11_000L, 40);
+    journal.appendApplication(11, 11, 11_000L, 40);
     final var workerPrefix = "checked-" + UUID.randomUUID() + "-";
     final var compressor = singleWorkerCompressor(workerPrefix);
     final var readInsideCompression = new AtomicBoolean(false);
@@ -252,7 +252,7 @@ final class LogUploaderTest {
     final var compressor = singleWorkerCompressor(workerPrefix);
     final var journal = new FakeJournal();
     for (long i = 1; i <= 6; i++) {
-      journal.appendApplication(i, i * 10, i * 1_000L, 400);
+      journal.appendApplication(i, i, i * 1_000L, 400);
     }
     final var storeIoInsideCompression = new AtomicBoolean(false);
     final var readInsideCompression = new AtomicBoolean(false);
@@ -295,7 +295,7 @@ final class LogUploaderTest {
 
     // then
     assertThat(result.position().index()).isEqualTo(5L);
-    assertThat(result.position().position()).hasValue(50L);
+    assertThat(result.position().position()).hasValue(5L);
     assertThat(uploadedIndices(store)).containsExactly(3L, 4L, 5L);
   }
 
@@ -360,7 +360,7 @@ final class LogUploaderTest {
         };
     final var journal = new FakeJournal();
     for (long i = 1; i <= 6; i++) {
-      journal.appendApplication(i, i * 10, i * 1_000L, 400);
+      journal.appendApplication(i, i, i * 1_000L, 400);
     }
     final var metrics =
         new LogUploadMetrics(new SimpleMeterRegistry(), () -> Instant.ofEpochMilli(10_000L));
@@ -562,10 +562,10 @@ final class LogUploaderTest {
     // when
     final var result = upload(uploader, 8L);
 
-    // then - the recordless object keeps the previously uploaded position 30
+    // then - the recordless object keeps the previously uploaded position 3
     final var persisted = progress.current().orElseThrow();
     assertThat(persisted.index()).isEqualTo(8L);
-    assertThat(persisted.position()).hasValue(30L);
+    assertThat(persisted.position()).hasValue(3L);
     assertThat(result.position()).isEqualTo(persisted);
     assertThat(broadcasts).containsExactly(persisted);
   }
@@ -583,7 +583,7 @@ final class LogUploaderTest {
     journal.appendApplications(7, 7);
     journal.compactBefore(7L);
     final var leader2Progress = newProgress();
-    leader2Progress.advance(UploadedPosition.of(HISTORY_ID.toString(), 2L, 20L, true));
+    leader2Progress.advance(UploadedPosition.of(HISTORY_ID.toString(), 2L, 2L, true));
     final var broadcasts = new ArrayList<UploadedPosition>();
     final var leader2 =
         uploader(store, journal).progress(leader2Progress).listener(broadcasts::add).build();
@@ -591,13 +591,13 @@ final class LogUploaderTest {
     // when
     final var result = upload(leader2, Long.MAX_VALUE);
 
-    // then - recovered the tail at 6 with position 50 looked back for, then uploaded 7 contiguously
+    // then - recovered the tail at 6 with position 5 looked back for, then uploaded 7 contiguously
     assertThat(result.position())
-        .isEqualTo(UploadedPosition.of(HISTORY_ID.toString(), 7L, 70L, true));
+        .isEqualTo(UploadedPosition.of(HISTORY_ID.toString(), 7L, 7L, true));
     assertThat(leader2Progress.current()).contains(result.position());
     assertThat(broadcasts)
         .containsExactly(
-            UploadedPosition.of(HISTORY_ID.toString(), 6L, 50L, true), result.position());
+            UploadedPosition.of(HISTORY_ID.toString(), 6L, 5L, true), result.position());
     assertThat(uploadedIndices(store)).containsExactly(1L, 2L, 3L, 4L, 5L, 6L, 7L);
   }
 
@@ -620,7 +620,7 @@ final class LogUploaderTest {
 
     // then
     assertThat(result).isEqualTo(new UploadResult.UpToDate(10L));
-    assertThat(progress.current().orElseThrow().position()).hasValue(100L);
+    assertThat(progress.current().orElseThrow().position()).hasValue(10L);
     assertThat(store.listStartAfters).isNotEmpty().doesNotContainNull();
     assertThat(store.listedIndices).isNotEmpty().allSatisfy(i -> assertThat(i).isGreaterThan(6L));
     assertThat(store.listedIndices).contains(7L);
@@ -785,33 +785,38 @@ final class LogUploaderTest {
     assertThat(segmentKeys(store)).isEqualTo(storedSegments);
   }
 
-  @ParameterizedTest(name = "restored log continues at position {0} in steps of {1}")
+  @ParameterizedTest(name = "restored log continues with applications at indices {0}..{1}")
   @CsvSource({
-    // the restored log holds a record up to the store tail's position only after its index
-    "51, 8",
-    // the restored log holds another latest record position at the store tail's index
-    "55, 10",
-    // the restored log holds a record past the store tail's position at its index
-    "55, 12"
+    // the restored log reaches position 9 only at index 11
+    "8, 11",
+    // the restored log ends at position 8 at index 10
+    "8, 10",
+    // the restored log reaches position 10 at index 10
+    "6, 11"
   })
   void shouldRefuseStoreTailWhoseRecordsDifferFromCommittedJournal(
-      final long firstPosition, final long positionStep) {
-    // given - 1..10 uploaded at positions 10..100; the partition is restored in place to index 5
+      final long firstApplicationIndex, final long lastIndex) {
+    // given - 1..9 and recordless 10 uploaded; the partition is restored in place to index 5
     // and its new log reaches index 10 with other records
     final var store = new InMemoryObjectStore();
-    uploader(store, FakeJournal.withApplications(1, 10)).build().uploadUpTo(10L);
+    final var original = FakeJournal.withApplications(1, 9);
+    original.appendInitial(10);
+    uploader(store, original).build().uploadUpTo(10L);
     final var storedSegments = segmentKeys(store);
     final var restored = FakeJournal.withApplications(1, 5);
-    for (long i = 6; i <= 11; i++) {
-      restored.appendApplication(i, firstPosition + (i - 6) * positionStep, i * 1_000L);
+    for (long i = 6; i < firstApplicationIndex; i++) {
+      restored.appendInitial(i);
+    }
+    for (long i = firstApplicationIndex; i <= lastIndex; i++) {
+      restored.appendApplication(i, 6 + (i - firstApplicationIndex), i * 1_000L);
     }
     final var progress = newProgress();
     final var uploader = uploader(store, restored).progress(progress).build();
 
     // when / then
-    assertThatThrownBy(() -> uploader.uploadUpTo(11L))
+    assertThatThrownBy(() -> uploader.uploadUpTo(lastIndex))
         .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("store tail at index 10 (position 100)")
+        .hasMessageContaining("store tail at index 10 (position 9)")
         .hasMessageContaining("holds other records");
     assertThat(progress.current()).isEmpty();
     assertThat(segmentKeys(store)).isEqualTo(storedSegments);
@@ -834,7 +839,7 @@ final class LogUploaderTest {
     journal.appendInitial(6);
     journal.appendInitial(7);
     uploader(store, journal).build().uploadUpTo(7L);
-    journal.appendApplications(8, 8);
+    journal.appendApplication(8, 6, 8_000L);
     journal.compactBefore(journalFirstIndex);
     final var progress = newProgress();
 
@@ -843,7 +848,7 @@ final class LogUploaderTest {
 
     // then
     assertThat(result.position())
-        .isEqualTo(UploadedPosition.of(HISTORY_ID.toString(), 8L, 80L, true));
+        .isEqualTo(UploadedPosition.of(HISTORY_ID.toString(), 8L, 6L, true));
     assertThat(uploadedIndices(store)).containsExactly(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L);
   }
 
@@ -1775,7 +1780,7 @@ final class LogUploaderTest {
               .options(Options.DEFAULT.withMaxObjectBytes(600).withMaxFrameBytes(300))
               .build();
       long nextIndex = 1L;
-      long nextPosition = 10L;
+      long nextPosition = 1L;
       long clearPosition = 0L;
       final List<Long> appendedIndices = new ArrayList<>();
 
@@ -1785,7 +1790,7 @@ final class LogUploaderTest {
           case Step.Append(final boolean application) -> {
             if (application) {
               journal.appendApplication(nextIndex, nextPosition, nextIndex * 100L, 120);
-              nextPosition += 10L;
+              nextPosition += 1L;
             } else {
               journal.appendInitial(nextIndex);
             }

@@ -35,7 +35,7 @@ final class FakeJournal {
   private final TreeMap<Long, BackupSegmentEntry> entries = new TreeMap<>();
   private long firstIndex = 1L;
 
-  /** Returns a journal of application entries {@code first..last} at position {@code 10 * i}. */
+  /** Returns a journal of application entries {@code first..last} at position {@code i}. */
   static FakeJournal withApplications(final long first, final long last) {
     return withApplications(first, last, 16);
   }
@@ -43,14 +43,14 @@ final class FakeJournal {
   static FakeJournal withApplications(final long first, final long last, final int padding) {
     final var journal = new FakeJournal();
     for (long i = first; i <= last; i++) {
-      journal.appendApplication(i, i * 10, i * 1_000L, padding);
+      journal.appendApplication(i, i, i * 1_000L, padding);
     }
     return journal;
   }
 
   void appendApplications(final long first, final long last) {
     for (long i = first; i <= last; i++) {
-      appendApplication(i, i * 10, i * 1_000L);
+      appendApplication(i, i, i * 1_000L);
     }
   }
 

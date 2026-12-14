@@ -28,8 +28,7 @@ import java.util.Objects;
 public final class BackupSegmentVerifier {
 
   private final BackupSegmentFooter footer;
-  private final SegmentCoverage coverage =
-      new SegmentCoverage(SegmentCoverage.PositionOrder.CONSECUTIVE);
+  private final SegmentCoverage coverage = new SegmentCoverage();
   private final RaftEntryReader raftEntryReader = new RaftEntryReader();
 
   public BackupSegmentVerifier(final BackupSegmentFooter footer) {

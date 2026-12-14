@@ -124,11 +124,11 @@ final class BackupSegmentWriterTest {
 
   @ParameterizedTest
   @ValueSource(ints = {BackupSegmentWriter.DEFAULT_MAX_FRAME_BYTES, 1})
-  void shouldRejectOutOfOrderRecordPositions(final int maxFrameBytes) throws IOException {
+  void shouldRejectRecordPositionGap(final int maxFrameBytes) throws IOException {
     // given
     final var e1 = TestJournals.entryWithTimestamp(1, 10, 1_000L);
-    final var e2 = TestJournals.entryWithTimestamp(2, 30, 2_000L);
-    final var e3 = TestJournals.entryWithTimestamp(3, 20, 3_000L);
+    final var e2 = TestJournals.entryWithTimestamp(2, 11, 2_000L);
+    final var e3 = TestJournals.entryWithTimestamp(3, 13, 3_000L);
 
     try (var writer =
         BackupSegmentWriter.open(
@@ -142,7 +142,26 @@ final class BackupSegmentWriterTest {
       // when / then
       assertThatThrownBy(() -> writer.append(e3))
           .isInstanceOf(IllegalArgumentException.class)
-          .hasMessageContaining("strictly increasing record positions");
+          .hasMessageContaining("consecutive record positions");
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(longs = {5, 10, 12})
+  void shouldRejectRecordPositionOtherThanPreviousPlusOne(final long position) throws IOException {
+    // given
+    final var first = TestJournals.entryWithTimestamp(1, 10, 1_000L);
+    final var second = TestJournals.entryWithTimestamp(2, position, 2_000L);
+
+    try (var writer = writer(new ByteArrayOutputStream())) {
+      writer.append(first);
+
+      // when / then
+      assertThatThrownBy(() -> writer.append(second))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessageContaining(
+              "Expected consecutive record positions at index 2, but got %d after 10"
+                  .formatted(position));
     }
   }
 
@@ -595,7 +614,7 @@ final class BackupSegmentWriterTest {
     final int oversizedBytes = EntryCodec.DIRECT_READ_THRESHOLD + 64 * 1024;
     final var rawEntries = new ByteArrayOutputStream();
     EntryCodec.write(rawEntries, TestJournals.largeApplicationEntry(1, 10, oversizedBytes));
-    EntryCodec.write(rawEntries, TestJournals.largeApplicationEntry(2, 20, oversizedBytes));
+    EntryCodec.write(rawEntries, TestJournals.largeApplicationEntry(2, 11, oversizedBytes));
     final var in = new ByteArrayInputStream(rawEntries.toByteArray());
     final var reader = new EntryCodec.Reader();
     final BackupSegmentFooter footer;
@@ -617,7 +636,7 @@ final class BackupSegmentWriterTest {
       footer = writer.finish();
     }
     assertThat(footer.indices()).isEqualTo(new IndexRange(1, 2));
-    assertThat(footer.positions()).contains(new PositionRange(10, 20));
+    assertThat(footer.positions()).contains(new PositionRange(10, 11));
   }
 
   @Test

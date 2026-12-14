@@ -75,9 +75,9 @@ public final class BackupSegmentWriter implements AutoCloseable {
   }
 
   /**
-   * Appends the next consecutive journal entry, validating index contiguity and strictly increasing
-   * record positions via {@code zeebe-log-format}, and cutting a new zstd frame once {@code
-   * maxFrameBytes} uncompressed bytes have been written to the current frame.
+   * Appends the next consecutive journal entry, validating index contiguity and consecutive record
+   * positions via {@code zeebe-log-format}, and cutting a new zstd frame once {@code maxFrameBytes}
+   * uncompressed bytes have been written to the current frame.
    *
    * <p>The entry's bytes are written without copying them, so {@code entry} may be a view reused by
    * a cursor.
@@ -283,8 +283,7 @@ public final class BackupSegmentWriter implements AutoCloseable {
   private sealed interface State {
 
     final class Open implements State {
-      final SegmentCoverage coverage =
-          new SegmentCoverage(SegmentCoverage.PositionOrder.INCREASING);
+      final SegmentCoverage coverage = new SegmentCoverage();
       final EntryCodec.Writer entryWriter = new EntryCodec.Writer();
       final List<FrameIndexEntry> frames = new ArrayList<>();
       @Nullable ActiveFrame activeFrame;
