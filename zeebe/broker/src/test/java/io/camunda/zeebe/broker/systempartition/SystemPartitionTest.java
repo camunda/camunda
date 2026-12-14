@@ -10,6 +10,7 @@ package io.camunda.zeebe.broker.systempartition;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.Mockito.mock;
 
+import io.camunda.zeebe.broker.partitioning.topology.TopologyManagerImpl;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.monitoring.BrokerHealthCheckService;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -31,7 +32,10 @@ final class SystemPartitionTest {
     assertThatCode(
             () ->
                 SystemPartition.create(
-                    brokerCfg, new SimpleMeterRegistry(), mock(BrokerHealthCheckService.class)))
+                    brokerCfg,
+                    new SimpleMeterRegistry(),
+                    mock(BrokerHealthCheckService.class),
+                    mock(TopologyManagerImpl.class)))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("member of the system partition");
   }
