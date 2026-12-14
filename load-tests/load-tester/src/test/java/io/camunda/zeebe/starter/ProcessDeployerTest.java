@@ -9,19 +9,20 @@ package io.camunda.zeebe.starter;
 
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
-import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.camunda.client.CamundaClient;
+import io.camunda.client.api.command.DeployResourceCommandStep1;
 import io.camunda.client.api.command.DeployResourceCommandStep1.DeployResourceCommandStep2;
 import io.camunda.zeebe.config.LoadTesterProperties;
 import io.camunda.zeebe.metrics.ConnectionMonitor;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
@@ -29,22 +30,33 @@ import org.junit.jupiter.api.io.TempDir;
 @Timeout(30)
 final class ProcessDeployerTest {
 
-  private final CamundaClient client = mock(CamundaClient.class, RETURNS_DEEP_STUBS);
+  private static final String BUILT_IN_MODEL = "bpmn/one_task.bpmn";
+
+  private final CamundaClient client = mock(CamundaClient.class);
+  private final DeployResourceCommandStep1 firstStep = mock(DeployResourceCommandStep1.class);
+  private final DeployResourceCommandStep2 nextStep =
+      mock(DeployResourceCommandStep2.class, RETURNS_DEEP_STUBS);
   private final LoadTesterProperties properties = new LoadTesterProperties();
+
+  @BeforeEach
+  void setUp() {
+    when(client.newDeployResourceCommand()).thenReturn(firstStep);
+    when(firstStep.addResourceFromClasspath(anyString())).thenReturn(nextStep);
+    when(firstStep.addResourceFile(anyString())).thenReturn(nextStep);
+    when(nextStep.send().join().getProcesses()).thenReturn(List.of());
+  }
 
   @Test
   void shouldDeployModelFromClasspath() {
     // given
-    properties.getStarter().setBpmnXmlPath("bpmn/one_task.bpmn");
-    returnNoProcesses(
-        client.newDeployResourceCommand().addResourceFromClasspath("bpmn/one_task.bpmn"));
+    properties.getStarter().setBpmnXmlPath(BUILT_IN_MODEL);
 
     // when
     deploy();
 
     // then
-    verify(client.newDeployResourceCommand()).addResourceFromClasspath("bpmn/one_task.bpmn");
-    verify(client.newDeployResourceCommand(), never()).addResourceFile(anyString());
+    verify(firstStep).addResourceFromClasspath(BUILT_IN_MODEL);
+    verify(firstStep, never()).addResourceFile(anyString());
   }
 
   @Test
@@ -52,38 +64,29 @@ final class ProcessDeployerTest {
     // given
     final var model = Files.writeString(folder.resolve("my-process.bpmn"), "<bpmn/>").toString();
     properties.getStarter().setBpmnXmlPath(model);
-    returnNoProcesses(client.newDeployResourceCommand().addResourceFile(model));
 
     // when
     deploy();
 
     // then
-    verify(client.newDeployResourceCommand()).addResourceFile(model);
-    verify(client.newDeployResourceCommand(), never()).addResourceFromClasspath(anyString());
+    verify(firstStep).addResourceFile(model);
+    verify(firstStep, never()).addResourceFromClasspath(anyString());
   }
 
   @Test
   void shouldDeployExtraModelsFromClasspathAndFile(@TempDir final Path folder) throws Exception {
     // given
     final var extraModel = Files.writeString(folder.resolve("extra.bpmn"), "<bpmn/>").toString();
-    properties.getStarter().setBpmnXmlPath("bpmn/one_task.bpmn");
-    properties.getStarter().setExtraBpmnModels(List.of("bpmn/one_task.bpmn", extraModel));
-    final var mainStep =
-        client.newDeployResourceCommand().addResourceFromClasspath("bpmn/one_task.bpmn");
-    returnNoProcesses(mainStep);
+    properties.getStarter().setBpmnXmlPath(BUILT_IN_MODEL);
+    properties.getStarter().setExtraBpmnModels(List.of(BUILT_IN_MODEL, extraModel));
 
     // when
     deploy();
 
     // then
-    verify(mainStep).addResourceFromClasspath("bpmn/one_task.bpmn");
-    verify(mainStep).addResourceFile(extraModel);
-  }
-
-  /** Clears the invocations of the stubbing, so that the test verifies only its own calls. */
-  private void returnNoProcesses(final DeployResourceCommandStep2 command) {
-    when(command.send().join().getProcesses()).thenReturn(List.of());
-    clearInvocations(client.newDeployResourceCommand(), command);
+    verify(firstStep).addResourceFromClasspath(BUILT_IN_MODEL);
+    verify(nextStep).addResourceFromClasspath(BUILT_IN_MODEL);
+    verify(nextStep).addResourceFile(extraModel);
   }
 
   private void deploy() {
