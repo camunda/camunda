@@ -21,6 +21,7 @@ import io.camunda.zeebe.stream.api.scheduling.TaskResult;
 import io.camunda.zeebe.stream.api.scheduling.TaskResultBuilder;
 import java.time.Duration;
 import java.time.InstantSource;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,8 +31,9 @@ import org.slf4j.Logger;
 /**
  * On partition 1, when archiverless is enabled, appends {@code ROLLOVER_ORDINAL} commands. First,
  * it rolls over each active storage ordinal that its strategy reports as due. Then it issues a
- * first storage ordinal for each strategy that has no active one. It reschedules itself after each
- * run, at the shortest remaining delay.
+ * first storage ordinal for each strategy that has no active one. Last, it appends a {@code
+ * CLOSE_ORDINAL} command for each active storage ordinal that no strategy manages. It reschedules
+ * itself after each run, at the shortest remaining delay.
  */
 public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessorLifecycleAware {
   private static final Duration DEFAULT_ORDINAL_ROLLOVER_DURATION =
@@ -96,6 +98,7 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
   private Duration executeRollover(final TaskResultBuilder taskResultBuilder) {
     Duration rolloverDuration = DEFAULT_ORDINAL_ROLLOVER_DURATION;
     final Map<String, Integer> activeOrdinalForStrategy = new HashMap<>();
+    final List<StorageOrdinalRecord> pendingCloseOrdinals = new ArrayList<>();
 
     // step 1: roll over the active ordinals that are due
     final List<PersistedStorageOrdinal> activeOrdinals = managementBehaviours.getActiveOrdinals();
@@ -128,7 +131,8 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
               rolloverStrategy.getShortCode(), activeOrdinalRecord.getStorageOrdinal());
         }
       } else {
-        // no rollover strategy found for this active ordinal
+        // no rollover strategy manages this ordinal, so it is closed after the rollover steps
+        pendingCloseOrdinals.add(activeOrdinalRecord);
       }
     }
 
@@ -147,6 +151,16 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
         activeOrdinalForStrategy.put(
             rolloverStrategy.getShortCode(), rolledStorageOrdinal.getStorageOrdinal());
       }
+    }
+
+    // step 3: close the active ordinals that no strategy manages
+    for (final StorageOrdinalRecord pendingCloseOrdinal : pendingCloseOrdinals) {
+      LOGGER.info(
+          "No rollover strategy found for active ordinal: {}, trigger closing ordinal.",
+          pendingCloseOrdinal);
+      taskResultBuilder.appendCommandRecord(
+          StorageOrdinalManagementIntent.CLOSE_ORDINAL,
+          managementBehaviours.closeOrdinal(pendingCloseOrdinal));
     }
 
     return rolloverDuration;
