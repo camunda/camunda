@@ -16,12 +16,17 @@ import io.camunda.zeebe.backup.api.Backup;
 import io.camunda.zeebe.backup.api.BackupIdentifierWildcard;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ListOptions;
+import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.SpanKind;
 import io.opentelemetry.api.trace.StatusCode;
+import io.opentelemetry.sdk.testing.exporter.InMemorySpanExporter;
 import io.opentelemetry.sdk.testing.junit5.OpenTelemetryExtension;
+import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import io.opentelemetry.sdk.trace.data.SpanData;
+import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor;
+import io.opentelemetry.sdk.trace.samplers.Sampler;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -83,12 +88,42 @@ final class TracingBackupStoreTest {
   }
 
   @Test
+  void shouldPropagateUnsampledRootContextToDelegate() {
+    // given
+    try (final var provider =
+        SdkTracerProvider.builder()
+            .addSpanProcessor(SimpleSpanProcessor.create(InMemorySpanExporter.create()))
+            .setSampler(Sampler.alwaysOff())
+            .build()) {
+      final var telemetry = mock(OpenTelemetry.class);
+      when(telemetry.getTracer(TracingObjectStore.INSTRUMENTATION_SCOPE_NAME))
+          .thenReturn(provider.get("test"));
+      final var unsampled = new TracingBackupStore(delegate, telemetry, "tenant");
+      when(delegate.loadBackupMetadata(2))
+          .thenAnswer(
+              ignored -> {
+                final var context = Span.current().getSpanContext();
+                assertThat(context.isValid()).isTrue();
+                assertThat(context.isSampled()).isFalse();
+                return CompletableFuture.completedFuture(Optional.empty());
+              });
+
+      // when
+      unsampled.loadBackupMetadata(2).join();
+
+      // then
+      assertThat(Span.current().getSpanContext().isValid()).isFalse();
+    }
+  }
+
+  @Test
   void shouldTraceSynchronousAndAsynchronousMetadataFailures() {
     // given
     final var data = new byte[] {1, 2, 3};
     final var failure = new IllegalStateException("503 Unavailable");
     when(delegate.storeBackupMetadata(2, data)).thenThrow(failure);
-    when(delegate.loadBackupMetadata(2)).thenReturn(CompletableFuture.failedFuture(failure));
+    when(delegate.loadBackupMetadata(2))
+        .thenReturn(CompletableFuture.failedFuture(failure).thenApply(ignored -> Optional.empty()));
 
     // when
     assertThatThrownBy(() -> store.storeBackupMetadata(2, data)).isSameAs(failure);
@@ -105,6 +140,12 @@ final class TracingBackupStoreTest {
         .allSatisfy(
             span -> {
               assertThat(span.getStatus().getStatusCode()).isEqualTo(StatusCode.ERROR);
+              assertThat(
+                      span.getEvents()
+                          .getFirst()
+                          .getAttributes()
+                          .get(AttributeKey.stringKey("exception.type")))
+                  .isEqualTo(IllegalStateException.class.getName());
               assertThat(span.getAttributes().size()).isEqualTo(2);
               assertThat(span.getAttributes().get(AttributeKey.longKey("camunda.partition.id")))
                   .isEqualTo(2L);
