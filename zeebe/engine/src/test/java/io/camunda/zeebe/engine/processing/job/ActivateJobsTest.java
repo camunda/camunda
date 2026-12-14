@@ -628,18 +628,19 @@ public final class ActivateJobsTest {
   @Test
   public void shouldFetchShadowingTaskLocalVariableForJob() {
     // given
+    final String processId = Strings.newRandomValidBpmnId();
     ENGINE
         .deployment()
         .withXmlResource(
-            PROCESS_ID + ".bpmn",
-            Bpmn.createExecutableProcess(PROCESS_ID)
+            processId + ".bpmn",
+            Bpmn.createExecutableProcess(processId)
                 .startEvent()
                 .serviceTask(
                     "task", t -> t.zeebeJobType(taskType).zeebeInputExpression("\"local\"", "x"))
                 .endEvent()
                 .done())
         .deploy();
-    ENGINE.processInstance().ofBpmnProcessId(PROCESS_ID).withVariable("x", "root").create();
+    ENGINE.processInstance().ofBpmnProcessId(processId).withVariable("x", "root").create();
 
     // when
     final var batch = ENGINE.jobs().withType(taskType).withFetchVariables("x").activate();

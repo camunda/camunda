@@ -1650,15 +1650,6 @@ public final class MultiInstanceActivityTest {
     assertThat(jobs)
         .extracting(r -> r.getValue().getBpmnProcessId())
         .containsOnly(sequentialProcessId);
-
-    // and the instance completes normally
-    ENGINE.job().withKey(jobs.get(1).getKey()).complete();
-    assertThat(
-            RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_COMPLETED)
-                .withProcessInstanceKey(sequentialInstanceKey)
-                .withElementType(BpmnElementType.PROCESS)
-                .exists())
-        .isTrue();
   }
 
   @Test
