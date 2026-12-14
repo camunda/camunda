@@ -27,6 +27,7 @@ import io.camunda.client.api.search.response.Variable;
 import io.camunda.qa.util.compatibility.CompatibilityTest;
 import io.camunda.qa.util.multidb.MultiDbTest;
 import io.camunda.zeebe.model.bpmn.Bpmn;
+import io.camunda.zeebe.model.bpmn.builder.UserTaskBuilder;
 import java.io.InputStream;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -37,6 +38,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -59,13 +61,23 @@ class UserTaskSearchIT {
   private static final String BUSINESS_ID_1 = "order-001";
   private static final String BUSINESS_ID_2 = "order-002";
   private static final String CHILD_PARENT_BUSINESS_ID = "biz-parent-001";
+  // the two plain "process" tasks evaluate their display name from the businessId
+  private static final String DISPLAY_NAME_1 = "Order " + BUSINESS_ID_1;
+  private static final String DISPLAY_NAME_2 = "Order " + BUSINESS_ID_2;
 
   private static CamundaClient camundaClient;
 
   @BeforeAll
   static void beforeAll() {
 
-    defaultProcessTaskDate = deployProcess("process", "simple.bpmn", "test", "", "");
+    defaultProcessTaskDate =
+        deployProcess(
+            "process",
+            "simple.bpmn",
+            "test",
+            "",
+            "",
+            t -> t.zeebeDisplayNameExpression("\"Order \" + camunda.processInstance.businessId"));
     deployProcess("process-2", "simple-2.bpmn", "test-2", "group", "user");
     deployProcess("process-3", "simple-3.bpmn", "test-3", "", "", "30");
     deployProcessFromResourcePath("/process/bpm_variable_test.bpmn", "bpm_variable_test.bpmn");
@@ -1078,6 +1090,130 @@ class UserTaskSearchIT {
   }
 
   @Test
+  void shouldReturnEvaluatedDisplayName() {
+    // when
+    final var result =
+        camundaClient
+            .newUserTaskSearchRequest()
+            .filter(f -> f.businessId(BUSINESS_ID_1))
+            .send()
+            .join();
+
+    // then
+    assertThat(result.items()).hasSize(1);
+    assertThat(result.items().getFirst().getDisplayName()).isEqualTo(DISPLAY_NAME_1);
+  }
+
+  @Test
+  void shouldGetUserTaskWithDisplayName() {
+    // given
+    final long userTaskKey =
+        camundaClient
+            .newUserTaskSearchRequest()
+            .filter(f -> f.businessId(BUSINESS_ID_1))
+            .send()
+            .join()
+            .items()
+            .getFirst()
+            .getUserTaskKey();
+
+    // when
+    final var userTask = camundaClient.newUserTaskGetRequest(userTaskKey).send().join();
+
+    // then
+    assertThat(userTask.getDisplayName()).isEqualTo(DISPLAY_NAME_1);
+  }
+
+  @Test
+  void shouldRetrieveUserTaskByDisplayName() {
+    // when
+    final var result =
+        camundaClient
+            .newUserTaskSearchRequest()
+            .filter(f -> f.displayName(DISPLAY_NAME_1))
+            .send()
+            .join();
+
+    // then
+    assertThat(result.items()).hasSize(1);
+    assertThat(result.items().getFirst().getBusinessId()).isEqualTo(BUSINESS_ID_1);
+  }
+
+  @Test
+  void shouldRetrieveUserTasksByDisplayNameLike() {
+    // when
+    final var result =
+        camundaClient
+            .newUserTaskSearchRequest()
+            .filter(f -> f.displayName(b -> b.like("Order *")))
+            .send()
+            .join();
+
+    // then
+    assertThat(result.items())
+        .extracting(UserTask::getDisplayName)
+        .containsExactlyInAnyOrder(DISPLAY_NAME_1, DISPLAY_NAME_2);
+  }
+
+  @Test
+  void shouldRetrieveUserTasksWithDisplayName() {
+    // when
+    final var result =
+        camundaClient
+            .newUserTaskSearchRequest()
+            .filter(f -> f.displayName(b -> b.exists(true)))
+            .send()
+            .join();
+
+    // then
+    assertThat(result.items())
+        .extracting(UserTask::getDisplayName)
+        .containsExactlyInAnyOrder(DISPLAY_NAME_1, DISPLAY_NAME_2);
+  }
+
+  @Test
+  void shouldRetrieveUserTasksWithoutDisplayName() {
+    // when
+    final var result =
+        camundaClient
+            .newUserTaskSearchRequest()
+            .filter(f -> f.displayName(b -> b.exists(false)))
+            .send()
+            .join();
+
+    // then - every task except the two "process" tasks has no display name definition
+    assertThat(result.items()).hasSize(8);
+    assertThat(result.items()).extracting(UserTask::getDisplayName).containsOnlyNulls();
+  }
+
+  @Test
+  void shouldSortUserTasksByDisplayName() {
+    // when - only the "process" tasks, since stores place nulls differently
+    final var resultAsc =
+        camundaClient
+            .newUserTaskSearchRequest()
+            .filter(f -> f.displayName(b -> b.like("Order *")))
+            .sort(s -> s.displayName().asc())
+            .send()
+            .join();
+    final var resultDesc =
+        camundaClient
+            .newUserTaskSearchRequest()
+            .filter(f -> f.displayName(b -> b.like("Order *")))
+            .sort(s -> s.displayName().desc())
+            .send()
+            .join();
+
+    // then
+    assertThat(resultAsc.items())
+        .extracting(UserTask::getDisplayName)
+        .containsExactly(DISPLAY_NAME_1, DISPLAY_NAME_2);
+    assertThat(resultDesc.items())
+        .extracting(UserTask::getDisplayName)
+        .containsExactly(DISPLAY_NAME_2, DISPLAY_NAME_1);
+  }
+
+  @Test
   void shouldReturn404ForNotFoundUserTaskKey() {
     // when
     final long userTaskKey = new Random().nextLong();
@@ -1934,6 +2070,17 @@ class UserTaskSearchIT {
       final String userTaskName,
       final String candidateGroup,
       final String candidateUser) {
+    return deployProcess(
+        processId, resourceName, userTaskName, candidateGroup, candidateUser, t -> t);
+  }
+
+  private static OffsetDateTime deployProcess(
+      final String processId,
+      final String resourceName,
+      final String userTaskName,
+      final String candidateGroup,
+      final String candidateUser,
+      final UnaryOperator<UserTaskBuilder> userTaskCustomizer) {
     final DateTimeFormatter dateFormat =
         DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'");
     final ZoneId utcZoneId = ZoneId.of("UTC");
@@ -1945,14 +2092,16 @@ class UserTaskSearchIT {
     camundaClient
         .newDeployResourceCommand()
         .addProcessModel(
-            Bpmn.createExecutableProcess(processId)
-                .startEvent()
-                .userTask(userTaskName)
-                .zeebeUserTask()
-                .zeebeDueDate(taskDate)
-                .zeebeFollowUpDate(taskDate)
-                .zeebeCandidateGroups(candidateGroup)
-                .zeebeCandidateUsers(candidateUser)
+            userTaskCustomizer
+                .apply(
+                    Bpmn.createExecutableProcess(processId)
+                        .startEvent()
+                        .userTask(userTaskName)
+                        .zeebeUserTask()
+                        .zeebeDueDate(taskDate)
+                        .zeebeFollowUpDate(taskDate)
+                        .zeebeCandidateGroups(candidateGroup)
+                        .zeebeCandidateUsers(candidateUser))
                 .endEvent()
                 .done(),
             resourceName)
