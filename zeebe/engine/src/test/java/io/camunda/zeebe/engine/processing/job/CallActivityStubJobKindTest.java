@@ -33,6 +33,9 @@ import org.junit.Test;
 /**
  * No engine code creates a {@link JobKind#CALL_ACTIVITY_STUB} job yet, so the tests write a
  * stub-kind {@link JobIntent#CREATED} event directly and check how the engine treats the job.
+ *
+ * <p>TODO #71974: replace with a BPMN-driven test that also asserts {@code elementType =
+ * CALL_ACTIVITY}.
  */
 public final class CallActivityStubJobKindTest {
 
