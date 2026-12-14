@@ -64,7 +64,7 @@ We have GitHub teams of engineers grouped by expertise:
 - [Frontend engineers](https://github.com/orgs/camunda/teams/virtual-monorepo-renovate-frontend)
 - [Load test engineers](https://github.com/orgs/camunda/teams/reliability-testing)
 
-If you spot errors in the grouping, reach out to the Engineering Operations team!
+If you spot errors in the grouping, reach out to the [Engineering Operations team](https://github.com/orgs/camunda/teams/engineering-operations)!
 
 ### Overview
 
