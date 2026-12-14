@@ -1317,20 +1317,21 @@ final class CheckpointRecordsProcessorTest {
   }
 
   @Test
-  void shouldSyncMetadataOnRecoveryEvenWithoutCheckpoints() {
+  void shouldOnlyRecordMetadataOnRecoveryEvenWithoutCheckpoints() {
     // given - a partition without checkpoints, e.g. after its backup state was cleared
     final var readonlyContext = mock(ReadonlyStreamProcessorContext.class);
 
     // when
     processor.onRecovered(readonlyContext);
 
-    // then - the new leader writes the empty state a previous leader may have failed to write
+    // then - recorded for the next write, but not written over metadata a restore may rely on
     verify(backupManager).failInProgressBackup(anyLong());
-    verify(backupManager).syncMetadata(new BackupMetadataSnapshot(1, List.of(), List.of()));
+    verify(backupManager).recordMetadata(new BackupMetadataSnapshot(1, List.of(), List.of()));
+    verify(backupManager, never()).syncMetadata(any(BackupMetadataSnapshot.class));
   }
 
   @Test
-  void shouldSyncRecoveredStateOnRecoveryWithoutReadingItOnTheBackupActor() {
+  void shouldRecordRecoveredStateOnRecoveryWithoutReadingItOnTheBackupActor() {
     // given - committed state replayed before recovery
     checkpointMetadataState.addBackupCheckpoint(
         1L, 100L, 1000L, CheckpointType.SCHEDULED_BACKUP, 50L);
@@ -1341,11 +1342,12 @@ final class CheckpointRecordsProcessorTest {
 
     // then - the snapshot read on the stream processor is handed over, not re-read later
     verify(backupManager)
-        .syncMetadata(
+        .recordMetadata(
             new BackupMetadataSnapshot(
                 1,
                 List.of(new Checkpoint(CheckpointType.SCHEDULED_BACKUP, 1L, 1000L, 100L, 50L)),
                 List.of(new BackupRange(1L, 1L))));
+    verify(backupManager, never()).syncMetadata(any(BackupMetadataSnapshot.class));
     verify(backupManager, never()).syncMetadata();
   }
 
@@ -1376,15 +1378,18 @@ final class CheckpointRecordsProcessorTest {
     cleared.postCommitTasks().forEach(PostCommitTask::flush);
 
     // then
+    final var recovered = ArgumentCaptor.forClass(BackupMetadataSnapshot.class);
+    verify(backupManager).recordMetadata(recovered.capture());
+    assertThat(recovered.getValue().revision()).isEqualTo(1L);
     final var published = ArgumentCaptor.forClass(BackupMetadataSnapshot.class);
-    verify(backupManager, times(3)).syncMetadata(published.capture());
+    verify(backupManager, times(2)).syncMetadata(published.capture());
     assertThat(published.getAllValues())
         .extracting(BackupMetadataSnapshot::revision)
-        .containsExactly(1L, 2L, 3L);
-    assertThat(published.getAllValues().get(1).checkpoints())
+        .containsExactly(2L, 3L);
+    assertThat(published.getAllValues().get(0).checkpoints())
         .extracting(Checkpoint::checkpointId)
         .containsExactly(5L);
-    assertThat(published.getAllValues().get(2).checkpoints()).isEmpty();
+    assertThat(published.getAllValues().get(1).checkpoints()).isEmpty();
   }
 
   @Test
@@ -1466,7 +1471,7 @@ final class CheckpointRecordsProcessorTest {
 
     // then
     final var published = ArgumentCaptor.forClass(BackupMetadataSnapshot.class);
-    verify(backupManager, times(2)).syncMetadata(published.capture());
+    verify(backupManager).syncMetadata(published.capture());
     assertThat(published.getValue().revision()).isEqualTo(2);
     assertThat(published.getValue().checkpoints())
         .extracting(Checkpoint::checkpointId)
@@ -1510,7 +1515,7 @@ final class CheckpointRecordsProcessorTest {
 
     // then - the published markers match the state
     final var published = ArgumentCaptor.forClass(BackupMetadataSnapshot.class);
-    verify(backupManager, times(3)).syncMetadata(published.capture());
+    verify(backupManager, times(2)).syncMetadata(published.capture());
     assertThat(published.getValue().checkpoints())
         .extracting(Checkpoint::checkpointId)
         .containsExactly(1L, 3L);

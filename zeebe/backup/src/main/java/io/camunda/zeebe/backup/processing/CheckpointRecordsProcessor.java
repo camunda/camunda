@@ -335,12 +335,9 @@ public final class CheckpointRecordsProcessor
     backupManager.failInProgressBackup(state.getLatestCheckpointId());
     // The recovered state is committed, so it is the first snapshot a manual sync can write.
     final var metadata = requireNonNull(metadataMirror).reload();
-    if (trackBackupMetadata) {
-      // A previous leader may have failed to write the latest state, including an empty one after
-      // clearing it, so the new leader writes it once.
-      backupManager.syncMetadata(metadata);
-    } else {
-      backupManager.recordMetadata(metadata);
-    }
+    // Only recorded, not written: after an in-place restore into the same store, writing at once
+    // would replace metadata.json before the operator verified or finished the recovery (until
+    // #71721 history forks and #73305 fencing). The next backup, marker, or manual sync writes it.
+    backupManager.recordMetadata(metadata);
   }
 }

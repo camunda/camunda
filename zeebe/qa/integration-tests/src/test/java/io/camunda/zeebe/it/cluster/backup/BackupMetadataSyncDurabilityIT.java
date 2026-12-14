@@ -42,7 +42,8 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * Verifies with real brokers that each partition's backup metadata file follows its state: marker
  * checkpoints are published when logs are uploaded continuously, failed writes are retried until
- * they succeed, and a new leader writes the state its predecessor failed to write.
+ * they succeed, and a new leader leaves the file alone on startup until a backup, marker, or manual
+ * sync writes its recovered state, including what its predecessor failed to write.
  */
 @ZeebeIntegration
 final class BackupMetadataSyncDurabilityIT {
@@ -102,7 +103,7 @@ final class BackupMetadataSyncDurabilityIT {
     final var actuator = BackupActuator.of(broker);
     final long firstMarker = awaitMarkerAfter(actuator, -1L);
 
-    // when - the scheduler takes another marker, long after the leader's startup write
+    // when - the scheduler takes another marker
     final long nextMarker = awaitMarkerAfter(actuator, firstMarker);
 
     // then - without any backup, only creating the marker can have written it
@@ -121,12 +122,17 @@ final class BackupMetadataSyncDurabilityIT {
 
   @Test
   void shouldCatchUpTheBackupMetadataAfterAnOutageAndALeaderChange() throws IOException {
-    // given - the leader wrote the partition's state on startup
+    // given - the leader only records its state on startup, so the operator syncs it once
     cluster.start().awaitCompleteTopology();
     final var actuator = BackupActuator.of(cluster.availableGateway());
-    await("the leader writes the backup metadata on startup")
+    await("a manual sync writes the backup metadata")
         .atMost(Duration.ofSeconds(30))
-        .until(() -> fsStore.loadBackupMetadata(PARTITION_ID).join().isPresent());
+        .ignoreExceptions()
+        .until(
+            () -> {
+              actuator.syncMetadata();
+              return fsStore.loadBackupMetadata(PARTITION_ID).join().isPresent();
+            });
 
     // when - writing the metadata fails while a backup is confirmed
     final long firstBackup;
@@ -159,18 +165,26 @@ final class BackupMetadataSyncDurabilityIT {
           .untilAsserted(() -> assertThat(behind(oldLeader)).isOne());
       oldLeader.stop();
     }
-
-    // then - the new leader writes the state its predecessor failed to write
-    await("the new leader writes the latest state")
+    await("a new leader is elected")
         .atMost(Duration.ofSeconds(60))
         .ignoreExceptions()
-        .untilAsserted(
-            () -> {
-              final var newLeader = cluster.leaderForPartition(1);
-              assertThat(newLeader.nodeId()).isNotEqualTo(oldLeader.nodeId());
-              assertThat(storedCheckpointIds()).contains(firstBackup, secondBackup);
-              assertThat(behind(newLeader)).isZero();
-            });
+        .until(() -> cluster.leaderForPartition(1).nodeId() != oldLeader.nodeId());
+
+    // then - the new leader does not overwrite the stored metadata on startup
+    await("the new leader leaves the stored metadata alone")
+        .during(Duration.ofSeconds(5))
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> assertThat(storedCheckpointIds()).doesNotContain(secondBackup));
+
+    // when - the operator syncs the metadata through a gateway that is still running
+    await("a manual sync on the new leader succeeds")
+        .atMost(Duration.ofSeconds(30))
+        .ignoreExceptions()
+        .untilAsserted(() -> BackupActuator.of(cluster.availableGateway()).syncMetadata());
+
+    // then - the new leader writes its full recovered state, which its predecessor failed to write
+    assertThat(storedCheckpointIds()).contains(firstBackup, secondBackup);
+    assertThat(behind(cluster.leaderForPartition(1))).isZero();
   }
 
   private long awaitMarkerAfter(final BackupActuator actuator, final long previousMarker) {
