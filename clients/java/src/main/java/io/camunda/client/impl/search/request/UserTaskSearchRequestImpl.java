@@ -33,6 +33,8 @@ import io.camunda.client.impl.search.response.SearchResponseMapper;
 import io.camunda.client.protocol.rest.UserTaskSearchQuery;
 import io.camunda.client.protocol.rest.UserTaskSearchQueryResult;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import org.apache.hc.client5.http.config.RequestConfig;
@@ -48,6 +50,8 @@ public class UserTaskSearchRequestImpl
 
   public UserTaskSearchRequestImpl(final HttpClient httpClient, final JsonMapper jsonMapper) {
     request = new UserTaskSearchQuery();
+    // the generated default is an empty list, which would be sent and counts as set by the API
+    request.setIncludeVariables(null);
     this.jsonMapper = jsonMapper;
     this.httpClient = httpClient;
     httpRequestConfig = httpClient.newRequestConfig();
@@ -67,7 +71,7 @@ public class UserTaskSearchRequestImpl
         jsonMapper.toJson(request),
         httpRequestConfig.build(),
         UserTaskSearchQueryResult.class,
-        SearchResponseMapper::toUserTaskSearchResponse,
+        response -> SearchResponseMapper.toUserTaskSearchResponse(response, jsonMapper),
         result);
     return result;
   }
@@ -105,6 +109,17 @@ public class UserTaskSearchRequestImpl
   @Override
   public UserTaskSearchRequest page(final Consumer<AnyPage> fn) {
     return page(anyPage(fn));
+  }
+
+  @Override
+  public UserTaskSearchRequest includeVariables(final List<String> includeVariables) {
+    request.setIncludeVariables(includeVariables);
+    return this;
+  }
+
+  @Override
+  public UserTaskSearchRequest includeVariables(final String... includeVariables) {
+    return includeVariables(Arrays.asList(includeVariables));
   }
 
   @Override

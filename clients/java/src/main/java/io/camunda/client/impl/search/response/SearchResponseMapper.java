@@ -160,10 +160,10 @@ public final class SearchResponseMapper {
   }
 
   public static SearchResponse<UserTask> toUserTaskSearchResponse(
-      final UserTaskSearchQueryResult response) {
+      final UserTaskSearchQueryResult response, final JsonMapper jsonMapper) {
     final SearchResponsePage page = toSearchResponsePage(response.getPage());
     final List<UserTask> instances =
-        toSearchResponseInstances(response.getItems(), UserTaskImpl::new);
+        toSearchResponseInstances(response.getItems(), t -> new UserTaskImpl(t, jsonMapper));
     return new SearchResponseImpl<>(instances, page);
   }
 

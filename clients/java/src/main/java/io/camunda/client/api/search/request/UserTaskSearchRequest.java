@@ -19,7 +19,28 @@ import io.camunda.client.api.search.filter.UserTaskFilter;
 import io.camunda.client.api.search.page.AnyPage;
 import io.camunda.client.api.search.response.UserTask;
 import io.camunda.client.api.search.sort.UserTaskSort;
+import java.util.List;
 
 public interface UserTaskSearchRequest
     extends TypedSearchRequest<UserTaskFilter, UserTaskSort, AnyPage, UserTaskSearchRequest>,
-        FinalSearchRequestStep<UserTask> {}
+        FinalSearchRequestStep<UserTask> {
+
+  /**
+   * Sets the names of the variables to return with each user task, read with {@link
+   * UserTask#getVariables()}.
+   *
+   * <p>The names never filter the user tasks. Unlike {@code fetchVariables} on the lookup user task
+   * command, an empty list returns no variables. The request is rejected with a 400 if it names
+   * more than 10 variables or if the page limit is greater than 100.
+   *
+   * @param includeVariables the names of the variables to return
+   * @return the builder for this search request
+   */
+  UserTaskSearchRequest includeVariables(List<String> includeVariables);
+
+  /**
+   * Sets the names of the variables to return with each user task. See {@link
+   * #includeVariables(List)} for the semantics and limits.
+   */
+  UserTaskSearchRequest includeVariables(String... includeVariables);
+}
