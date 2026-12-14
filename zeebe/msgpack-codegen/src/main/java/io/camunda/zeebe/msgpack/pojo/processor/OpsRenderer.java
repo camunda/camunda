@@ -134,16 +134,26 @@ final class OpsRenderer {
     return switch (p.type()) {
       // checked on every reset: an exception in the static initializer would fail with
       // NoClassDefFoundError on every later call
-      case LIST ->
-          p.listElement().items() || p.listElement().kind() == ListElement.Kind.LIST
-              ? """
-                    requireEmpty(DEFAULTS.$field, "$field");
-                    target.$field.clear();
-                """
-              : """
-                    target.$field.clear();
-                    target.$field.addAll(DEFAULTS.$field);
-                """;
+      case LIST -> {
+        final var e = p.listElement();
+        if (e.items() || e.kind() == ListElement.Kind.LIST) {
+          yield """
+                requireEmpty(DEFAULTS.$field, "$field");
+                target.$field.clear();
+            """;
+        }
+        yield fill(
+            """
+                target.$field.clear();
+                for (int i0 = 0; i0 < DEFAULTS.$field.size(); i0++) {
+                  target.$field.$add(DEFAULTS.$field.$get(i0));
+                }
+            """,
+            "$add",
+            e.add(),
+            "$get",
+            e.get());
+      }
       case NESTED -> "    target.$field.reset();\n";
       case STRING, BINARY, RAW, DOCUMENT, ENUM ->
           p.inPlace()

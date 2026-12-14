@@ -31,13 +31,21 @@ public final class SampleOps {
     target.fixed.wrap(DEFAULTS.fixed);
     target.kind = requireDefault(DEFAULTS.kind, "kind");
     target.ids.clear();
-    target.ids.addAll(DEFAULTS.ids);
+    for (int i0 = 0; i0 < DEFAULTS.ids.size(); i0++) {
+      target.ids.add(DEFAULTS.ids.get(i0));
+    }
     target.versions.clear();
-    target.versions.addAll(DEFAULTS.versions);
+    for (int i0 = 0; i0 < DEFAULTS.versions.size(); i0++) {
+      target.versions.add(DEFAULTS.versions.get(i0));
+    }
     target.counts.clear();
-    target.counts.addAll(DEFAULTS.counts);
+    for (int i0 = 0; i0 < DEFAULTS.counts.size(); i0++) {
+      target.counts.addInt(DEFAULTS.counts.getInt(i0));
+    }
     target.keys.clear();
-    target.keys.addAll(DEFAULTS.keys);
+    for (int i0 = 0; i0 < DEFAULTS.keys.size(); i0++) {
+      target.keys.addLong(DEFAULTS.keys.getLong(i0));
+    }
     target.inner.reset();
     target.legacy.reset();
     requireEmpty(DEFAULTS.items, "items");

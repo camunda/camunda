@@ -59,6 +59,34 @@ final class OpsRendererTest {
   }
 
   @Test
+  void shouldResetUnboxedListsWithoutBoxingOrAddAll() {
+    // given
+    final var counts =
+        property(
+            Type.LIST,
+            "counts",
+            "org.agrona.collections.IntArrayList",
+            Presence.DEFAULT,
+            new ListElement(Kind.INT, "int", true, false, null));
+    final var keys =
+        property(
+            Type.LIST,
+            "keys",
+            "org.agrona.collections.LongArrayList",
+            Presence.DEFAULT,
+            new ListElement(Kind.LONG, "long", true, false, null));
+
+    // when
+    final var ops = OpsRenderer.ops(new Model("sample", "Sample", List.of(counts, keys), null));
+
+    // then
+    assertThat(resetMethod(ops))
+        .doesNotContain("addAll")
+        .contains("target.counts.addInt(DEFAULTS.counts.getInt(i0));")
+        .contains("target.keys.addLong(DEFAULTS.keys.getLong(i0));");
+  }
+
+  @Test
   void shouldCompareAndHashTheSizeOfEveryLevelOfAListOfLists() {
     // given
     final var paths =
