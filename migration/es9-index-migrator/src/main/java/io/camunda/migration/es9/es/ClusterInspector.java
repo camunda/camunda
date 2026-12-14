@@ -301,7 +301,11 @@ public final class ClusterInspector {
       return new TmpCopy.Source(false, false, false, false, false);
     }
     final var pre8 = createdVersion(name, indexSettings(name, state)) < FIRST_ES8_INDEX_VERSION;
-    final var carriesMarker = markedIndices.contains(name);
+    // a clone whose shards have not started has no mapping yet, so no marker, but it names its
+    // source: it is still ours
+    final var carriesMarker =
+        markedIndices.contains(name)
+            || isResizedFrom(indexSettings(name, state), TmpCopy.tmpName(marker.sourceName()));
     if (isClosedOrUnreadable(name)) {
       LOG.warn(
           "source index {} of a temporary copy is closed or unreadable, assuming it changed", name);
@@ -313,6 +317,16 @@ public final class ClusterInspector {
         exactDocCount(name) > 0,
         carriesMarker,
         pre8 && changedSince(name, marker.baselines()));
+  }
+
+  /** Whether the index is a clone or shrink of the named index, as its settings say. */
+  static boolean isResizedFrom(final IndexSettings index, final String source) {
+    final var resize = index.otherSettings().get("resize");
+    if (resize == null) {
+      return false;
+    }
+    final var name = resize.toJson().asJsonObject().getJsonObject("source");
+    return name != null && source.equals(name.getString("name", null));
   }
 
   /** Whether an index, alias or data stream of that name exists. */

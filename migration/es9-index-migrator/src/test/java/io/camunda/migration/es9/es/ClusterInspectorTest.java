@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 
 import co.elastic.clients.elasticsearch._types.ShardStatistics;
 import co.elastic.clients.elasticsearch.cat.indices.IndicesRecord;
+import co.elastic.clients.elasticsearch.indices.IndexSettings;
 import co.elastic.clients.elasticsearch.indices.stats.ShardRouting;
 import co.elastic.clients.elasticsearch.indices.stats.ShardRoutingState;
 import co.elastic.clients.elasticsearch.indices.stats.ShardSequenceNumber;
@@ -22,9 +23,13 @@ import co.elastic.clients.elasticsearch.indices.stats.ShardStats;
 import co.elastic.clients.json.JsonData;
 import co.elastic.clients.json.jackson.JacksonJsonpMapper;
 import java.io.IOException;
+import java.io.StringReader;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 final class ClusterInspectorTest {
 
@@ -47,6 +52,28 @@ final class ClusterInspectorTest {
     assertThatThrownBy(() -> ClusterInspector.requireNoFailedShards(shards, "index"))
         .isInstanceOf(IOException.class)
         .hasMessage("1 of 3 shards of index failed to answer");
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "es9-migration-tmp-a, es9-migration-tmp-a, true",
+    "es9-migration-tmp-a, es9-migration-tmp-b, false",
+    ", es9-migration-tmp-a, false"
+  })
+  void shouldRecognizeAHalfClonedIndexByTheCopyItIsResizedFrom(
+      final @Nullable String resizedFrom, final String copy, final boolean expected) {
+    // given: the settings of an index whose shards have not started yet
+    final var resize =
+        resizedFrom == null ? "" : ",\"resize\":{\"source\":{\"name\":\"" + resizedFrom + "\"}}";
+    final var json = "{\"number_of_shards\":\"1\"" + resize + "}";
+    final var mapper = new JacksonJsonpMapper();
+    final IndexSettings settings;
+    try (final var parser = mapper.jsonProvider().createParser(new StringReader(json))) {
+      settings = IndexSettings._DESERIALIZER.deserialize(parser, mapper);
+    }
+
+    // when / then
+    assertThat(ClusterInspector.isResizedFrom(settings, copy)).isEqualTo(expected);
   }
 
   @Test
