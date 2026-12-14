@@ -112,7 +112,10 @@ class BackupPrioritiesTest {
     final var iterator = indices.iterator();
     // PRIO 1
     assertThat(iterator.next().allIndices())
-        .containsExactlyInAnyOrder("operate-metadata-8.8.0_", "camunda-history-deletion-8.9.0_");
+        .containsExactlyInAnyOrder(
+            "operate-metadata-8.8.0_",
+            "camunda-history-deletion-8.9.0_",
+            "camunda-storage-ordinal-8.11.0_");
     // PRIO 2 main indices
     assertThat(iterator.next().allIndices())
         .containsExactlyInAnyOrder("operate-list-view-8.3.0_", "tasklist-task-8.8.0_");
