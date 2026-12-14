@@ -16,11 +16,14 @@ import io.camunda.zeebe.backup.common.FileSet.NamedFile;
 import io.camunda.zeebe.backup.common.NamedFileSetImpl;
 import io.camunda.zeebe.util.FileUtil;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
+import java.nio.file.CopyOption;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.concurrent.Semaphore;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -30,8 +33,10 @@ final class FileSetManager {
   private static final Logger LOGGER = LoggerFactory.getLogger(FileSetManager.class);
 
   private final Path contentsPath;
+  private final Semaphore transferPermits;
 
-  FileSetManager(final Path contentsPath) {
+  FileSetManager(final Path contentsPath, final Semaphore transferPermits) {
+    this.transferPermits = transferPermits;
     this.contentsPath = contentsPath;
   }
 
@@ -53,8 +58,7 @@ final class FileSetManager {
 
       final var targetFilePath = fileSetPath.resolve(sourceFileName);
       try {
-        Files.copy(sourceFilePath, targetFilePath);
-        FileUtil.flush(targetFilePath);
+        copyAndFlush(sourceFilePath, targetFilePath);
       } catch (final IOException e) {
         throw new UncheckedIOException("Unable to copy file " + sourceFilePath, e);
       }
@@ -109,8 +113,7 @@ final class FileSetManager {
       final var backupFilePath = fileSetPath.resolve(fileName);
 
       try {
-        Files.copy(backupFilePath, filePath, StandardCopyOption.REPLACE_EXISTING);
-        FileUtil.flush(filePath);
+        copyAndFlush(backupFilePath, filePath, StandardCopyOption.REPLACE_EXISTING);
       } catch (final IOException e) {
         throw new UncheckedIOException("Unable to restore file " + fileName, e);
       }
@@ -128,6 +131,25 @@ final class FileSetManager {
     }
 
     return new NamedFileSetImpl(pathByName);
+  }
+
+  private void copyAndFlush(final Path source, final Path target, final CopyOption... options)
+      throws IOException {
+    try {
+      transferPermits.acquire();
+    } catch (final InterruptedException e) {
+      Thread.currentThread().interrupt();
+      final var interrupted =
+          new InterruptedIOException("Interrupted waiting for a file transfer permit");
+      interrupted.initCause(e);
+      throw interrupted;
+    }
+    try {
+      Files.copy(source, target, options);
+      FileUtil.flush(target);
+    } finally {
+      transferPermits.release();
+    }
   }
 
   private Path fileSetPath(final BackupIdentifier id, final String fileSetName) {

@@ -91,6 +91,7 @@ public class DataBackupFilesystemTest {
   @TestPropertySource(
       properties = {
         "camunda.data.primary-storage.backup.filesystem.base-path=basePathPrimaryStorage",
+        "camunda.data.primary-storage.backup.filesystem.max-concurrent-transfers=3",
       })
   class WithOnlyPrimaryStorageConfigSet {
     final BrokerBasedProperties brokerCfg;
@@ -103,6 +104,8 @@ public class DataBackupFilesystemTest {
     void shouldSetBasePath() {
       assertThat(brokerCfg.getData().getBackup().getFilesystem().getBasePath())
           .isEqualTo("basePathPrimaryStorage");
+      assertThat(brokerCfg.getData().getBackup().getFilesystem().getMaxConcurrentTransfers())
+          .isEqualTo(3);
     }
   }
 

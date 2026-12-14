@@ -15,6 +15,17 @@ public class FilesystemBackupStoreConfig implements ConfigurationEntry {
 
   private String basePath;
 
+  /** Maximum simultaneous file transfers shared by all partitions of this tenant on a broker. */
+  private int maxConcurrentTransfers = FilesystemBackupConfig.DEFAULT_MAX_CONCURRENT_TRANSFERS;
+
+  public int getMaxConcurrentTransfers() {
+    return maxConcurrentTransfers;
+  }
+
+  public void setMaxConcurrentTransfers(final int maxConcurrentTransfers) {
+    this.maxConcurrentTransfers = maxConcurrentTransfers;
+  }
+
   public String getBasePath() {
     return basePath;
   }
@@ -24,12 +35,15 @@ public class FilesystemBackupStoreConfig implements ConfigurationEntry {
   }
 
   public static FilesystemBackupConfig toStoreConfig(final FilesystemBackupStoreConfig config) {
-    return new FilesystemBackupConfig.Builder().withBasePath(config.getBasePath()).build();
+    return new FilesystemBackupConfig.Builder()
+        .withBasePath(config.getBasePath())
+        .withMaxConcurrentTransfers(config.getMaxConcurrentTransfers())
+        .build();
   }
 
   @Override
   public int hashCode() {
-    return Objects.hashCode(basePath);
+    return Objects.hash(basePath, maxConcurrentTransfers);
   }
 
   @Override
@@ -41,11 +55,18 @@ public class FilesystemBackupStoreConfig implements ConfigurationEntry {
       return false;
     }
     final FilesystemBackupStoreConfig that = (FilesystemBackupStoreConfig) o;
-    return Objects.equals(basePath, that.basePath);
+    return maxConcurrentTransfers == that.maxConcurrentTransfers
+        && Objects.equals(basePath, that.basePath);
   }
 
   @Override
   public String toString() {
-    return "FilesystemBackupStoreConfig{" + "basePath='" + basePath + '\'' + '}';
+    return "FilesystemBackupStoreConfig{"
+        + "basePath='"
+        + basePath
+        + '\''
+        + ", maxConcurrentTransfers="
+        + maxConcurrentTransfers
+        + '}';
   }
 }
