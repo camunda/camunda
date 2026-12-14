@@ -742,8 +742,6 @@ final class SegmentsManager implements AutoCloseable {
     }
   }
 
-  private record MissingRecord(long index, CorruptedJournalException failure) {}
-
   private void checkForIndexGaps(final Segment prevSegment, final Segment segment) {
     if (prevSegment.lastIndex() != segment.index() - 1) {
       throw new CorruptedJournalException(
@@ -845,4 +843,6 @@ final class SegmentsManager implements AutoCloseable {
           e);
     }
   }
+
+  private record MissingRecord(long index, CorruptedJournalException failure) {}
 }
