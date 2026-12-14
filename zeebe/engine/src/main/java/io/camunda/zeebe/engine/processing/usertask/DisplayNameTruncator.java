@@ -18,9 +18,9 @@ import java.util.Locale;
  */
 public final class DisplayNameTruncator {
 
-  public static final int MAX_LENGTH = 256;
-
+  private static final int MAX_LENGTH = 256;
   private static final String ELLIPSIS = "...";
+  private static final int MAX_LENGTH_BEFORE_ELLIPSIS = MAX_LENGTH - ELLIPSIS.length();
 
   private DisplayNameTruncator() {}
 
@@ -29,13 +29,15 @@ public final class DisplayNameTruncator {
       return displayName;
     }
 
-    final int limit = MAX_LENGTH - ELLIPSIS.length();
     // Boundaries up to the limit only depend on the text before them and one following code point,
     // so a bounded window gives the same result and keeps the cost independent of the input size.
     final var window = displayName.substring(0, MAX_LENGTH);
     final var boundaries = BreakIterator.getCharacterInstance(Locale.ROOT);
     boundaries.setText(window);
-    final int cut = boundaries.isBoundary(limit) ? limit : boundaries.preceding(limit);
+    final int cut =
+        boundaries.isBoundary(MAX_LENGTH_BEFORE_ELLIPSIS)
+            ? MAX_LENGTH_BEFORE_ELLIPSIS
+            : boundaries.preceding(MAX_LENGTH_BEFORE_ELLIPSIS);
     return window.substring(0, cut) + ELLIPSIS;
   }
 }
