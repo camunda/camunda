@@ -459,7 +459,9 @@ final class BackupRestoreRoundTripPropertyTest {
                 raftPartition,
                 NODE_ID,
                 path -> SnapshotFilesInfo.none(),
-                meterRegistry)
+                meterRegistry,
+                // the property covers the restored journal, not the Raft members
+                RaftMembersSource.BACKED_UP_LOG)
             .restore(chain.partitionRestore(), BackupValidator.none());
       } catch (final RuntimeException e) {
         throw new AssertionError("Expected the %s to succeed, but it failed".formatted(chain), e);
