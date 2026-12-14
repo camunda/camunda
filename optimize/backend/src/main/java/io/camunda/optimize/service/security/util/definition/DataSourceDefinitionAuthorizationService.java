@@ -13,7 +13,7 @@ import io.camunda.optimize.dto.optimize.IdentityType;
 import io.camunda.optimize.dto.optimize.SimpleDefinitionDto;
 import io.camunda.optimize.dto.optimize.TenantDto;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 
 public interface DataSourceDefinitionAuthorizationService {
 
@@ -34,10 +34,7 @@ public interface DataSourceDefinitionAuthorizationService {
       final List<String> tenantIds);
 
   List<TenantDto> resolveAuthorizedTenantsForProcess(
-      final String userId,
-      final SimpleDefinitionDto definitionDto,
-      final List<String> tenantIds,
-      final Set<String> engines);
+      final Map<String, TenantDto> authorizedTenantsById, final List<String> tenantIds);
 
   boolean isAuthorizedToAccessDefinition(
       final String userId, final String tenantId, final SimpleDefinitionDto definition);
