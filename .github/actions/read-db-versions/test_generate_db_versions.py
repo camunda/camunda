@@ -82,7 +82,7 @@ os3:
   - &saas '9.6.0'  # LTS
   - '3.10.1'
 """
-        self.assertEqual(gen.lts_versions(text), {"3.6.0", "3.9.0", "9.6.0"})
+        self.assertEqual(gen.lts_versions(text), {"os3": {"3.6.0", "3.9.0", "9.6.0"}})
 
     def test_ignores_entries_without_the_flag_and_other_comments(self):
         text = """
@@ -91,7 +91,20 @@ os3:
   - '3.6.0'  # a plain comment
   - '3.9.0'
 """
-        self.assertEqual(gen.lts_versions(text), set())
+        self.assertEqual(gen.lts_versions(text), {})
+
+    def test_flags_are_scoped_to_the_list_they_appear_in(self):
+        text = """
+opensearch:
+  os2:
+    - '2.19.8'  # LTS
+  os3:
+    - '3.6.0'  # LTS
+    - '3.9.0'
+"""
+        self.assertEqual(
+            gen.lts_versions(text), {"os2": {"2.19.8"}, "os3": {"3.6.0"}}
+        )
 
 
 class TestLtsGuardAndRealFile(unittest.TestCase):
@@ -102,8 +115,47 @@ class TestLtsGuardAndRealFile(unittest.TestCase):
     def test_real_db_versions_file_flags_the_opensearch_lts_lines(self):
         root = Path(__file__).resolve().parents[3]
         flagged = gen.lts_versions((root / ".ci" / "db-versions.yml").read_text())
-        self.assertTrue(any(v.startswith("2.19.") for v in flagged), flagged)
-        self.assertTrue(any(v.startswith("3.6.") for v in flagged), flagged)
+        self.assertTrue(any(v.startswith("2.19.") for v in flagged.get("os2", ())), flagged)
+        self.assertTrue(any(v.startswith("3.6.") for v in flagged.get("os3", ())), flagged)
+
+
+class TestMainScopesLtsPerKey(unittest.TestCase):
+    def _run(self, os3_entries, extra=""):
+        yml = FIXTURE_DB_VERSIONS_YML.replace(
+            '    - "3.5.0"\n    - "3.6.0"  # LTS - kept until upstream end of life\n'
+            '    - "3.7.0"\n    - "3.8.0"\n',
+            os3_entries,
+        ).replace('\nmysql:\n  - "8.4"\n', extra or '\nmysql:\n  - "8.4"\n')
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / ".ci").mkdir()
+            (Path(d) / ".ci" / "db-versions.yml").write_text(yml)
+            cwd = os.getcwd()
+            os.chdir(d)
+            try:
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    gen.main()
+            finally:
+                os.chdir(cwd)
+        line = next(l for l in buf.getvalue().splitlines() if l.startswith("es-os-matrix="))
+        matrix = json.loads(line.split("=", 1)[1])["include"]
+        return [e["database-image-version"] for e in matrix]
+
+    def test_lts_flag_under_one_key_does_not_leak_into_another_list(self):
+        versions = self._run('    - "3.5.0"\n    - "3.9.0"  # LTS\n    - "3.10.0"\n')
+        self.assertEqual(versions, ["9.4.0", "9.5.2", "2.19.6", "3.5.0", "3.9.0", "3.10.0"])
+
+    def test_flag_that_matches_no_entry_of_its_list_fails_loudly(self):
+        with self.assertRaises(ValueError):
+            gen.check_lts_flags({"os3": {"9.5.2"}}, {"os3": ["3.6.0"]})
+
+    def test_main_rejects_a_flag_on_a_list_it_does_not_consume(self):
+        with self.assertRaises(ValueError):
+            self._run('    - "3.5.0"\n    - "3.9.0"\n', extra='\nmysql:\n  - "8.4"  # LTS\n')
+
+    def test_flag_under_an_unconsumed_key_fails_loudly(self):
+        with self.assertRaises(ValueError):
+            gen.check_lts_flags({"os4": {"4.0.0"}}, {"os3": ["3.6.0"]})
 
 
 class TestVersionSlug(unittest.TestCase):

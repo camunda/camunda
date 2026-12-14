@@ -26,19 +26,40 @@ def version_slug(v):
 _LTS_ENTRY = re.compile(r"""^\s*-\s*(?:&\w+\s+)?["']?([^"'\s#]+)["']?\s*#\s*LTS\b""")
 
 
-def lts_versions(text):
-    """Return the set of versions flagged with a trailing `# LTS` comment.
+# A key that opens a block, e.g.  os3:
+_KEY = re.compile(r"^\s*([\w-]+):\s*(?:#.*)?$")
 
+
+def lts_versions(text):
+    """Return the versions flagged with a trailing `# LTS` comment, per list key.
+
+    The result maps the key of the list an entry belongs to (e.g. `os3`) to its
+    flagged versions, so a flag under one database never applies to another.
     YAML parsers drop comments, so the flag is read from the raw file text.
     """
-    found = set()
+    found = {}
+    key = None
     for line in text.splitlines():
-        if (m := _LTS_ENTRY.match(line)):
-            found.add(m.group(1))
+        if (k := _KEY.match(line)):
+            key = k.group(1)
+        elif (m := _LTS_ENTRY.match(line)):
+            found.setdefault(key, set()).add(m.group(1))
         elif re.match(r"^\s*-\s.*#\s*lts\b", line, re.IGNORECASE):
             # A flag that silently stops matching would downgrade CI coverage.
             raise ValueError(f"Unrecognised LTS flag, expected `- 'x.y.z'  # LTS`: {line.strip()}")
     return found
+
+
+def check_lts_flags(lts, lists):
+    """Fail if a flag sits under an unknown key or names a version not in that list.
+
+    Such a flag would otherwise be ignored and silently drop the version from CI.
+    """
+    for key, flagged in lts.items():
+        if key not in lists or not flagged <= set(lists[key]):
+            raise ValueError(
+                f"`# LTS` flag under {key!r} matches no entry of es9, os2 or os3: {sorted(flagged)}"
+            )
 
 
 def min_max(versions, always=frozenset()):
@@ -60,6 +81,7 @@ def main():
     es9_versions = versions["elasticsearch"]["es9"]
     os2_versions = versions["opensearch"]["os2"]
     os3_versions = versions["opensearch"]["os3"]
+    check_lts_flags(lts, {"es9": es9_versions, "os2": os2_versions, "os3": os3_versions})
 
     # Single-version outputs: last entry = newest supported minor version.
     set_output("elasticsearch-9", es9_versions[-1])
@@ -76,7 +98,7 @@ def main():
     # database-type encodes both the DB family and the version for test filtering.
     es_os_matrix = {"include": []}
 
-    for v in min_max(es9_versions, lts):
+    for v in min_max(es9_versions, lts.get("es9", ())):
         es_os_matrix["include"].append({
             "database-name":          f"Elasticsearch {v}",
             "database-type":          f"elasticsearch9_{version_slug(v)}",
@@ -85,7 +107,7 @@ def main():
             "it-database-type":       "es",
         })
 
-    for v in min_max(os2_versions, lts):
+    for v in min_max(os2_versions, lts.get("os2", ())):
         es_os_matrix["include"].append({
             "database-name":          f"OpenSearch {v}",
             "database-type":          f"opensearch2_{version_slug(v)}",
@@ -94,7 +116,7 @@ def main():
             "it-database-type":       "os",
         })
 
-    for v in min_max(os3_versions, lts):
+    for v in min_max(os3_versions, lts.get("os3", ())):
         es_os_matrix["include"].append({
             "database-name":          f"OpenSearch {v}",
             "database-type":          f"opensearch3_{version_slug(v)}",
