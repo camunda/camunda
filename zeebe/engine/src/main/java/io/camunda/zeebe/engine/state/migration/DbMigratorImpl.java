@@ -35,9 +35,12 @@ import io.camunda.zeebe.util.migration.VersionCompatibilityCheck.CheckResult.Ind
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+@NullMarked
 public class DbMigratorImpl implements DbMigrator {
 
   // add new migration tasks here, migrations are executed in the order they appear in the list
@@ -81,7 +84,7 @@ public class DbMigratorImpl implements DbMigrator {
       final boolean versionCheckRestrictionEnabled,
       final ClusterContext clusterContext,
       final MutableProcessingState processingState,
-      final String version) {
+      final @Nullable String version) {
     this(
         versionCheckRestrictionEnabled,
         new MigrationTaskContextImpl(clusterContext, processingState),
@@ -94,7 +97,7 @@ public class DbMigratorImpl implements DbMigrator {
       final boolean versionCheckRestrictionEnabled,
       final MutableMigrationTaskContext migrationTaskContext,
       final List<MigrationTask> migrationTasks,
-      final String currentVersion) {
+      final @Nullable String currentVersion) {
     this.versionCheckRestrictionEnabled = versionCheckRestrictionEnabled;
     this.migrationTaskContext = migrationTaskContext;
     this.migrationTasks = migrationTasks;
