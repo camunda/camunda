@@ -13,6 +13,7 @@ import io.camunda.migration.es9.classify.IndexClassifier.Classification;
 import io.camunda.migration.es9.command.ModeResult;
 import io.camunda.migration.es9.command.ReasonCode;
 import io.camunda.migration.es9.es.ClusterInspector;
+import io.camunda.migration.es9.es.ClusterInspector.TmpMarked;
 import io.camunda.migration.es9.es.Fence;
 import io.camunda.migration.es9.es.IndexDeleter;
 import io.camunda.migration.es9.es.StateDoc;
@@ -23,7 +24,9 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
+import java.util.SortedSet;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.NullMarked;
@@ -80,7 +83,7 @@ public final class MigrateExecutor {
       return new ModeResult.NeedsHumanUnclean(
           ReasonCode.UNKNOWN_INDEX.with("data stream " + streams));
     }
-    for (final var index : copyOrder(group, classified)) {
+    for (final var index : toCopy(group, classified)) {
       if (!copier.copy(index)) {
         return new ModeResult.NeedsHumanUnclean(
             ReasonCode.COPY_NOT_VERIFIED.with(
@@ -89,6 +92,37 @@ public final class MigrateExecutor {
     }
     fence.write(doc -> doc.withOutcome(StateDoc.DONE));
     return new ModeResult.Done();
+  }
+
+  /**
+   * The interrupted indices of the group first, then the ones not started. An interrupted index may
+   * have lost its source, which makes its temporary copy the only copy of the data, so it comes
+   * before anything that takes time.
+   */
+  private List<String> toCopy(final Group group, final List<Classification> classified)
+      throws IOException {
+    final var interrupted = interrupted(group);
+    final var ordered = new ArrayList<>(interrupted);
+    copyOrder(group, classified).stream()
+        .filter(i -> !interrupted.contains(i))
+        .forEach(ordered::add);
+    return ordered;
+  }
+
+  /**
+   * The indices of the group that an earlier run left half done, found from Elasticsearch alone:
+   * the source of a temporary copy, and an index that still carries the marker of a finished clone.
+   * A temporary copy without a readable marker is not ours to continue, so it is left out.
+   */
+  private SortedSet<String> interrupted(final Group group) throws IOException {
+    final var markers = inspector.markers();
+    final var names = new TreeSet<>(markers.markedIndices());
+    markers.copies().stream()
+        .map(TmpMarked::marker)
+        .filter(Objects::nonNull)
+        .forEach(marker -> names.add(marker.sourceName()));
+    names.removeIf(name -> classifier.groupOf(name) != group);
+    return names;
   }
 
   /** The indices to copy in the group, smallest on disk first, so the cheap ones are done early. */
