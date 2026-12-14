@@ -30,6 +30,13 @@ import org.jspecify.annotations.Nullable;
  * completion hooks run) without starting them. It neither interrupts nor waits for running tasks;
  * their owners cancel and await them. Owners cancelling a queued task {@link #remove(Runnable)} it,
  * so cancelled tasks never pile up behind blocked workers.
+ *
+ * <p>Use this executor for blocking {@code ObjectStore} network I/O and backup orchestration: a
+ * virtual thread unmounts from its carrier while it waits on I/O. Do not use it for CPU-intensive
+ * native {@code zstd-jni} compression, which would pin carriers; use {@code BackupCompressor}
+ * ({@code #72446}) instead. It runs on platform threads in the physical tenant's {@link
+ * ThreadGroup}, gated by the broker-wide {@code BackupCompressionBudget}, so CPU is attributed per
+ * tenant.
  */
 public final class BoundedVirtualThreadExecutor implements Executor, AutoCloseable {
 

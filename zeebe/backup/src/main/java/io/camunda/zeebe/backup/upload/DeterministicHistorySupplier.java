@@ -18,9 +18,16 @@ import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Deterministic {@link HistorySupplier} deriving one history ID per {@code (clusterId, tenantId)}
- * as RFC 4122 UUIDv5 with fixed {@code createdAt = 2000-01-01T00:00:00Z} so every replica and
- * restart agrees without coordination.
+ * Single-history {@link HistorySupplier} used until history forks land (Alpha 5, {@code #71721}),
+ * which keeps Alpha 3 free of system-partition dependencies. It derives one history ID per {@code
+ * (clusterId, tenantId)} as RFC 4122 UUIDv5.
+ *
+ * <p>{@code createdAt} is fixed at {@code 2000-01-01T00:00:00Z} because no broker can pick a real
+ * creation time without coordinating with the others. A constant lets every broker, replica, and
+ * restart independently derive a byte-identical {@code HistoryManifest} JSON.
+ *
+ * <p>Restore, purge, and {@code CLEAR_STATE} history forks ({@code #71721}) replace this
+ * implementation behind {@link HistorySupplier}.
  *
  * <p>Returns {@link Optional#empty()} until {@code clusterIdSupplier} yields a non-blank cluster
  * identifier, never hashing an empty string.
