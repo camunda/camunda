@@ -18,7 +18,6 @@ import io.camunda.optimize.service.exceptions.conflict.OptimizeConflictException
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.EntityType;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
@@ -52,7 +51,8 @@ public class RoleAdminService {
   }
 
   public Page<RoleDto> getRoles(final PaginationRequestDto pagination) {
-    return roleRepository.search(offsetOf(pagination), limitOf(pagination));
+    return roleRepository.search(
+        AccessStoreValidation.offsetOf(pagination), AccessStoreValidation.limitOf(pagination));
   }
 
   public RoleDto getRole(final String roleId) {
@@ -88,7 +88,10 @@ public class RoleAdminService {
   public Page<RoleMemberDto> getMembers(
       final String roleId, final PaginationRequestDto pagination) {
     getRole(roleId);
-    return roleRepository.searchMembers(roleId, offsetOf(pagination), limitOf(pagination));
+    return roleRepository.searchMembers(
+        roleId,
+        AccessStoreValidation.offsetOf(pagination),
+        AccessStoreValidation.limitOf(pagination));
   }
 
   public void addMember(final String roleId, final EntityType memberType, final String memberId) {
@@ -108,16 +111,6 @@ public class RoleAdminService {
     if (!roleRepository.removeMember(roleId, new RoleMemberDto(memberType, memberId))) {
       throw new NotFoundException("'" + memberId + "' is not a member of role '" + roleId + "'");
     }
-  }
-
-  private static int offsetOf(final PaginationRequestDto pagination) {
-    return Optional.ofNullable(pagination.getOffset())
-        .orElse(AccessStoreValidation.DEFAULT_PAGE_OFFSET);
-  }
-
-  private static int limitOf(final PaginationRequestDto pagination) {
-    return Optional.ofNullable(pagination.getLimit())
-        .orElse(AccessStoreValidation.DEFAULT_PAGE_LIMIT);
   }
 
   private void requireValidMember(final EntityType memberType, final String memberId) {

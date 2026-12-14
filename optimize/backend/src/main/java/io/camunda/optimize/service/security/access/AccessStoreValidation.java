@@ -7,6 +7,7 @@
  */
 package io.camunda.optimize.service.security.access;
 
+import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
 import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.rest.exceptions.NotFoundException;
 import io.camunda.optimize.service.db.repository.GroupRepository;
@@ -23,6 +24,7 @@ import io.camunda.security.validation.IdentifierValidator;
 import io.camunda.security.validation.RoleValidator;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
@@ -130,6 +132,16 @@ public class AccessStoreValidation {
   private boolean groupExists(final String groupId) {
     return securityProperties.getAuthentication().getOidc().isGroupsClaimConfigured()
         || groupRepository.get(groupId).isPresent();
+  }
+
+  /** The requested offset, or {@link #DEFAULT_PAGE_OFFSET} when the caller sent none. */
+  public static int offsetOf(final PaginationRequestDto pagination) {
+    return Optional.ofNullable(pagination.getOffset()).orElse(DEFAULT_PAGE_OFFSET);
+  }
+
+  /** The requested limit, or {@link #DEFAULT_PAGE_LIMIT} when the caller sent none. */
+  public static int limitOf(final PaginationRequestDto pagination) {
+    return Optional.ofNullable(pagination.getLimit()).orElse(DEFAULT_PAGE_LIMIT);
   }
 
   /** Rejects a request with these violations as a bad request; a no-op when there are none. */
