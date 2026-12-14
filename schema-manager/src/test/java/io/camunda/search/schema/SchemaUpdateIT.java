@@ -17,6 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.google.common.collect.Maps;
+import com.google.common.collect.Streams;
 import io.camunda.search.schema.config.SearchEngineConfiguration;
 import io.camunda.search.schema.utils.SchemaManagerITInvocationProvider;
 import io.camunda.search.test.utils.SearchClientAdapter;
@@ -28,12 +29,13 @@ import java.io.IOException;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -60,6 +62,8 @@ class SchemaUpdateIT {
   private static final String CURRENT_VERSION_PREFIX = "current-version";
 
   // the keys under which a mapping nests fields: object fields and multi-fields
+  private static final String ANALYSIS_SETTINGS = "/settings/index/analysis";
+
   private static final Set<String> FIELD_CONTAINERS = Set.of("properties", "fields");
 
   @BeforeAll
@@ -213,6 +217,22 @@ class SchemaUpdateIT {
     final var previousIndices = searchClientAdapter.getAllIndicesAsNode(previousPrefix);
 
     // when
+    createCurrentVersionSchema(config);
+    final var currentIndices = searchClientAdapter.getAllIndicesAsNode(CURRENT_VERSION_PREFIX);
+
+    // then
+    assertThat(previousIndices).isNotEmpty();
+    assertThat(nonAdditiveChanges(previousPrefix, previousIndices, currentIndices))
+        .describedAs(
+            """
+            Changes the previous version (%s) can't run on after a rollback. Only add new \
+            indices, fields and settings; to change a field, add a new one instead.""",
+            previousMinorSnapshotVersion)
+        .isEmpty();
+  }
+
+  private static void createCurrentVersionSchema(final SearchEngineConfiguration config)
+      throws IOException {
     config.connect().setIndexPrefix(CURRENT_VERSION_PREFIX);
     final var indexDescriptors =
         new IndexDescriptors(
@@ -226,85 +246,103 @@ class SchemaUpdateIT {
                 config)) {
       schemaManager.startupOnce();
     }
-    final var currentIndices = searchClientAdapter.getAllIndicesAsNode(CURRENT_VERSION_PREFIX);
-
-    // then
-    final var changes = new ArrayList<String>();
-    previousIndices.forEach(
-        (indexName, previousIndex) -> {
-          final var currentIndex =
-              currentIndices.get(
-                  CURRENT_VERSION_PREFIX + indexName.substring(previousPrefix.length()));
-          if (currentIndex == null) {
-            changes.add(indexName + " removed, renamed or its version part changed");
-            return;
-          }
-          collectNonAdditiveChanges(
-              indexName + "/mappings",
-              previousIndex.get("mappings"),
-              currentIndex.get("mappings"),
-              false,
-              false,
-              changes);
-          collectNonAdditiveChanges(
-              indexName + "/settings/index/analysis",
-              previousIndex.at("/settings/index/analysis"),
-              currentIndex.at("/settings/index/analysis"),
-              false,
-              false,
-              changes);
-        });
-    assertThat(previousIndices).isNotEmpty();
-    assertThat(changes)
-        .describedAs(
-            """
-            Changes the previous version (%s) can't run on after a rollback. Only add new \
-            indices, fields and settings; to change a field, add a new one instead.""",
-            previousMinorSnapshotVersion)
-        .isEmpty();
   }
 
-  private static void collectNonAdditiveChanges(
-      final String path,
-      final JsonNode previous,
-      final JsonNode current,
-      final boolean isFieldContainer,
-      final boolean isField,
-      final List<String> changes) {
-    if (previous.isMissingNode()) {
-      return;
+  private static List<String> nonAdditiveChanges(
+      final String previousPrefix,
+      final Map<String, JsonNode> previousIndices,
+      final Map<String, JsonNode> currentIndices) {
+    return previousIndices.entrySet().stream()
+        .flatMap(
+            previousIndex -> {
+              final var indexName = previousIndex.getKey();
+              final var currentIndexName =
+                  CURRENT_VERSION_PREFIX + indexName.substring(previousPrefix.length());
+              return indexChanges(
+                  indexName, previousIndex.getValue(), currentIndices.get(currentIndexName));
+            })
+        .toList();
+  }
+
+  private static Stream<String> indexChanges(
+      final String indexName, final JsonNode previous, final JsonNode current) {
+    if (current == null) {
+      return Stream.of(indexName + " removed, renamed or its version part changed");
     }
-    if (current == null || current.isMissingNode()) {
-      changes.add("removed " + path);
-      return;
-    }
-    if (!previous.isObject() || !current.isObject()) {
-      if (!previous.equals(current)) {
-        changes.add("changed %s from %s to %s".formatted(path, previous, current));
-      }
-      return;
-    }
-    if (isField) {
-      current
-          .fieldNames()
-          .forEachRemaining(
-              name -> {
-                if (!previous.has(name) && !FIELD_CONTAINERS.contains(name)) {
-                  changes.add("added parameter %s/%s to an existing field".formatted(path, name));
-                }
-              });
-    }
-    previous
-        .fieldNames()
-        .forEachRemaining(
+    return Stream.concat(
+        mappingChanges(
+            indexName + "/mappings", previous.path("mappings"), current.path("mappings")),
+        valueChanges(
+            indexName + ANALYSIS_SETTINGS,
+            previous.at(ANALYSIS_SETTINGS),
+            current.at(ANALYSIS_SETTINGS)));
+  }
+
+  /** A mapping holds its fields under "properties", next to settings such as "dynamic". */
+  private static Stream<String> mappingChanges(
+      final String path, final JsonNode previous, final JsonNode current) {
+    return fieldNames(previous)
+        .flatMap(
             name ->
-                collectNonAdditiveChanges(
-                    path + "/" + name,
-                    previous.get(name),
-                    current.get(name),
-                    !isFieldContainer && FIELD_CONTAINERS.contains(name),
-                    isFieldContainer,
-                    changes));
+                name.equals("properties")
+                    ? fieldsChanges(path + "/" + name, previous.path(name), current.path(name))
+                    : valueChanges(path + "/" + name, previous.path(name), current.path(name)));
+  }
+
+  private static Stream<String> fieldsChanges(
+      final String path, final JsonNode previousFields, final JsonNode currentFields) {
+    return fieldNames(previousFields)
+        .flatMap(
+            name ->
+                fieldChanges(
+                    path + "/" + name, previousFields.path(name), currentFields.path(name)));
+  }
+
+  /** A field may not gain parameters, but its object fields and multi-fields may gain fields. */
+  private static Stream<String> fieldChanges(
+      final String path, final JsonNode previous, final JsonNode current) {
+    if (current.isMissingNode()) {
+      return Stream.of("removed " + path);
+    }
+    return Stream.concat(
+        addedParameters(path, previous, current),
+        fieldNames(previous)
+            .flatMap(
+                name ->
+                    FIELD_CONTAINERS.contains(name)
+                        ? fieldsChanges(path + "/" + name, previous.path(name), current.path(name))
+                        : valueChanges(
+                            path + "/" + name, previous.path(name), current.path(name))));
+  }
+
+  private static Stream<String> addedParameters(
+      final String path, final JsonNode previous, final JsonNode current) {
+    return fieldNames(current)
+        .filter(name -> !previous.has(name) && !FIELD_CONTAINERS.contains(name))
+        .map(name -> "added parameter %s/%s to an existing field".formatted(path, name));
+  }
+
+  /** Every value the previous version set must still be there, unchanged. */
+  private static Stream<String> valueChanges(
+      final String path, final JsonNode previous, final JsonNode current) {
+    if (previous.isMissingNode()) {
+      return Stream.empty();
+    }
+    if (current.isMissingNode()) {
+      return Stream.of("removed " + path);
+    }
+    if (previous.isObject() && current.isObject()) {
+      return fieldNames(previous)
+          .flatMap(
+              name -> valueChanges(path + "/" + name, previous.path(name), current.path(name)));
+    }
+    return previous.equals(current)
+        ? Stream.empty()
+        : Stream.of("changed %s from %s to %s".formatted(path, previous, current));
+  }
+
+  private static Stream<String> fieldNames(final JsonNode node) {
+    return Streams.stream(node.fieldNames());
   }
 
   private static Optional<IndexDescriptor> getMatchingIndexDescriptor(
