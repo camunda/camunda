@@ -6,13 +6,22 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {useMutation, useQueryClient} from '@tanstack/react-query';
+import {
+  type InfiniteData,
+  useMutation,
+  useQueryClient,
+} from '@tanstack/react-query';
 import {updateElementInstanceVariables} from 'modules/api/v2/elementInstances/updateElementInstanceVariables';
-import type {ElementInstance} from '@camunda/camunda-api-zod-schemas/8.8';
+import type {
+  ElementInstance,
+  QueryVariablesResponseBody,
+  Variable,
+} from '@camunda/camunda-api-zod-schemas/8.8';
 import {searchVariables} from 'modules/api/v2/variables/searchVariables';
 import {getVariable} from 'modules/api/v2/variables/getVariable';
 import {queryKeys} from 'modules/queries/queryKeys';
 import isEqual from 'lodash/isEqual';
+import {notificationsStore} from 'modules/stores/notifications';
 
 const isSameJson = (a: string, b: string) => {
   try {
@@ -28,12 +37,43 @@ function useElementInstanceVariables(
 ) {
   const queryClient = useQueryClient();
 
-  return useMutation({
-    mutationFn: async (variable: {
+  return useMutation<
+    boolean,
+    Error,
+    {
       name: string;
       value: string;
       variableKey?: string;
-    }) => {
+      isNewVariable: boolean;
+    }
+  >({
+    onSuccess: (confirmed, {isNewVariable}) => {
+      notificationsStore.displayNotification({
+        kind: confirmed ? 'success' : 'warning',
+        title: confirmed
+          ? isNewVariable
+            ? 'Variable added'
+            : 'Variable updated'
+          : 'Variable saved. Refresh to check its current value.',
+        isDismissable: true,
+      });
+    },
+    onError: (error) => {
+      notificationsStore.displayNotification({
+        kind: 'error',
+        title: 'Variable could not be saved',
+        subtitle: error.message,
+        isDismissable: true,
+      });
+    },
+    onSettled: async (_, error, {variableKey}) => {
+      if (variableKey === undefined || error !== null) {
+        await queryClient.invalidateQueries({
+          queryKey: queryKeys.variables.search(),
+        });
+      }
+    },
+    mutationFn: async (variable) => {
       const {error} = await updateElementInstanceVariables(elementInstanceKey, {
         variables: {[variable.name]: JSON.parse(variable.value)},
         local: true,
@@ -69,6 +109,35 @@ function useElementInstanceVariables(
           queryKeys.variable.get(variable.variableKey),
           savedVariable,
         );
+        await queryClient.invalidateQueries({
+          queryKey: queryKeys.variables.search(),
+        });
+        const lists = {
+          queryKey: queryKeys.variables.searchWithFilter({
+            processInstanceKey: savedVariable.processInstanceKey,
+            scopeKey: savedVariable.scopeKey,
+          }),
+          type: 'active',
+        } as const;
+        const differsFromSaved = (row: Variable) =>
+          row.variableKey === savedVariable.variableKey &&
+          !(row.isTruncated
+            ? savedVariable.value.startsWith(row.value)
+            : row.value === savedVariable.value);
+        const stillStale = () =>
+          queryClient
+            .getQueriesData<InfiniteData<QueryVariablesResponseBody>>(lists)
+            .some(([, data]) =>
+              data?.pages.some(({items}) => items.some(differsFromSaved)),
+            );
+        for (const delay of [1000, 2000, 4000, 8000, 16000, 30000]) {
+          if (!stillStale()) {
+            return true;
+          }
+          await new Promise((resolve) => setTimeout(resolve, delay));
+          await queryClient.refetchQueries(lists, {cancelRefetch: false});
+        }
+        return !stillStale();
       } else {
         await queryClient.fetchQuery({
           queryKey: queryKeys.variables.searchWithFilter({
@@ -100,7 +169,7 @@ function useElementInstanceVariables(
         });
       }
 
-      return;
+      return true;
     },
   });
 }
