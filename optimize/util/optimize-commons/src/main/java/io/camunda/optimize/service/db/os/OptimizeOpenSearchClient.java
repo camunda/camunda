@@ -310,6 +310,14 @@ public class OptimizeOpenSearchClient extends DatabaseClient {
     return richOpenSearchClient.doc().deleteByQuery(query, refresh, index);
   }
 
+  public long deleteByQuery(
+      final Query query,
+      final boolean refresh,
+      final boolean failOnVersionConflicts,
+      final String... index) {
+    return richOpenSearchClient.doc().deleteByQuery(query, refresh, failOnVersionConflicts, index);
+  }
+
   public long updateByQuery(final String index, final Query query, final Script script) {
     return richOpenSearchClient.doc().updateByQuery(index, query, script);
   }

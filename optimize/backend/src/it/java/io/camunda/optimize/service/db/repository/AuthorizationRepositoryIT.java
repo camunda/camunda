@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.optimize.AbstractBrokerlessZeebeCCSMIT;
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
+import io.camunda.optimize.dto.optimize.rest.Page;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.PermissionType;
@@ -22,6 +23,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 public class AuthorizationRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
+
+  private AuthorizationDto userAliceOptimize;
+  private AuthorizationDto userAliceAdmin;
+  private AuthorizationDto roleAliceOptimize;
+  private AuthorizationDto groupFinanceOptimize;
 
   private AuthorizationRepository authorizationRepository;
 
@@ -47,7 +53,53 @@ public class AuthorizationRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
 
     // then
     assertThat(authorizationRepository.get(authorization.id())).contains(authorization);
-    assertThat(authorizationRepository.getAll()).containsExactly(authorization);
+    assertThat(authorizationRepository.search(null, null, List.of(), 0, 100).getResults())
+        .containsExactly(authorization);
+  }
+
+  @Test
+  void shouldReturnOnePageOrderedByIdWithTheTotalOfAllMatches() {
+    // given
+    final String prefix = uniqueId();
+    final AuthorizationDto first = componentAccess(prefix + "-1", "optimize");
+    final AuthorizationDto second = componentAccess(prefix + "-2", "optimize");
+    final AuthorizationDto third = componentAccess(prefix + "-3", "optimize");
+    authorizationRepository.upsert(third);
+    authorizationRepository.upsert(first);
+    authorizationRepository.upsert(second);
+
+    // when
+    final Page<AuthorizationDto> page = authorizationRepository.search(null, null, List.of(), 1, 1);
+
+    // then
+    assertThat(page.getResults()).containsExactly(second);
+    assertThat(page.getTotal()).isEqualTo(3);
+  }
+
+  @Test
+  void shouldSearchByOwnerIdWhateverTheOwnerType() {
+    // given
+    givenGrantsToSearch();
+
+    // when
+    final List<AuthorizationDto> grants = search(null, "alice", List.of());
+
+    // then
+    assertThat(grants)
+        .containsExactlyInAnyOrder(userAliceOptimize, userAliceAdmin, roleAliceOptimize);
+  }
+
+  @Test
+  void shouldSearchByEveryFilterAtOnce() {
+    // given
+    givenGrantsToSearch();
+
+    // when
+    final List<AuthorizationDto> grants =
+        search(AuthorizationOwnerType.USER, "alice", List.of("optimize"));
+
+    // then
+    assertThat(grants).containsExactly(userAliceOptimize);
   }
 
   @Test
@@ -61,7 +113,8 @@ public class AuthorizationRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     authorizationRepository.upsert(changed);
 
     // then
-    assertThat(authorizationRepository.getAll()).containsExactly(changed);
+    assertThat(authorizationRepository.search(null, null, List.of(), 0, 100).getResults())
+        .containsExactly(changed);
   }
 
   @Test
@@ -94,7 +147,8 @@ public class AuthorizationRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
 
     // then
     assertThat(authorizationRepository.get(deleted.id())).isEmpty();
-    assertThat(authorizationRepository.getAll()).containsExactly(kept);
+    assertThat(authorizationRepository.search(null, null, List.of(), 0, 100).getResults())
+        .containsExactly(kept);
   }
 
   @Test
@@ -192,6 +246,33 @@ public class AuthorizationRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
             authorizationRepository.getByResourceIds(
                 AuthorizationResourceType.COMPONENT, List.of(), PermissionType.ACCESS))
         .isEmpty();
+  }
+
+  private void givenGrantsToSearch() {
+    userAliceOptimize = componentGrant(AuthorizationOwnerType.USER, "alice", "optimize");
+    userAliceAdmin = componentGrant(AuthorizationOwnerType.USER, "alice", "optimize-admin");
+    roleAliceOptimize = componentGrant(AuthorizationOwnerType.ROLE, "alice", "optimize");
+    groupFinanceOptimize = componentGrant(AuthorizationOwnerType.GROUP, "finance", "optimize");
+    List.of(userAliceOptimize, userAliceAdmin, roleAliceOptimize, groupFinanceOptimize)
+        .forEach(authorizationRepository::upsert);
+  }
+
+  private List<AuthorizationDto> search(
+      final AuthorizationOwnerType ownerType,
+      final String ownerId,
+      final List<String> resourceIds) {
+    return authorizationRepository.search(ownerType, ownerId, resourceIds, 0, 100).getResults();
+  }
+
+  private static AuthorizationDto componentGrant(
+      final AuthorizationOwnerType ownerType, final String ownerId, final String resourceId) {
+    return new AuthorizationDto(
+        uniqueId(),
+        ownerType,
+        ownerId,
+        AuthorizationResourceType.COMPONENT,
+        resourceId,
+        Set.of(PermissionType.ACCESS));
   }
 
   private static AuthorizationDto grant(

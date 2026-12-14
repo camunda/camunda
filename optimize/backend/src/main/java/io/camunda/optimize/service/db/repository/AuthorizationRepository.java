@@ -8,6 +8,7 @@
 package io.camunda.optimize.service.db.repository;
 
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
+import io.camunda.optimize.dto.optimize.rest.Page;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.PermissionType;
@@ -25,7 +26,18 @@ public interface AuthorizationRepository {
 
   Optional<AuthorizationDto> get(String id);
 
-  List<AuthorizationDto> getAll();
+  /**
+   * The authorizations matching every given filter, as the Orchestration Cluster's authorization
+   * search does: a null owner type or owner id and empty resource ids do not filter, so no filter
+   * at all matches every authorization. The result is one page, ordered by id, of {@code limit}
+   * authorizations from the {@code offset}-th match, with the number of matches in total.
+   */
+  Page<AuthorizationDto> search(
+      AuthorizationOwnerType ownerType,
+      String ownerId,
+      Collection<String> resourceIds,
+      int offset,
+      int limit);
 
   /**
    * The authorizations on {@code resourceType} held by any of the given owners, so an access check
@@ -65,4 +77,7 @@ public interface AuthorizationRepository {
 
   /** Deletes the authorization; a no-op when it does not exist. */
   void delete(String id);
+
+  /** Deletes every authorization held by the owner. */
+  void deleteByOwner(AuthorizationOwnerType ownerType, String ownerId);
 }

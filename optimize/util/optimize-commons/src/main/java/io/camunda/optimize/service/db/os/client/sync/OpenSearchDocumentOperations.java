@@ -374,17 +374,38 @@ public class OpenSearchDocumentOperations extends OpenSearchRetryOperation {
   }
 
   public long deleteByQuery(final Query query, final boolean refresh, final String... indexes) {
+    return deleteByQuery(query, refresh, false, indexes);
+  }
+
+  /**
+   * @param failOnVersionConflicts if {@code true}, the request aborts on the first version conflict
+   *     (a concurrent write on a matched document) and any reported failure throws an {@link
+   *     OptimizeByQueryFailureException}, so a partial delete is never reported as a success.
+   */
+  public long deleteByQuery(
+      final Query query,
+      final boolean refresh,
+      final boolean failOnVersionConflicts,
+      final String... indexes) {
     final List<String> listIndexes = List.of(indexes);
     final Refresh refreshPolicy = refresh ? Refresh.True : Refresh.False;
-    final DeleteByQueryRequest request =
+    final DeleteByQueryRequest.Builder requestBuilder =
         applyIndexPrefix(deleteByQueryRequestBuilder(listIndexes))
             .query(query)
-            .refresh(refreshPolicy)
-            .build();
+            .refresh(refreshPolicy);
+    if (failOnVersionConflicts) {
+      requestBuilder.conflicts(Conflicts.Abort);
+    }
+    final DeleteByQueryRequest request = requestBuilder.build();
     final DeleteByQueryResponse response;
     Long status;
     try {
       response = openSearchClient.deleteByQuery(request);
+      if (failOnVersionConflicts && !response.failures().isEmpty()) {
+        final String message = "delete by query contained failures: " + response.failures();
+        LOG.error(message);
+        throw new OptimizeByQueryFailureException(message);
+      }
       status = response.deleted();
     } catch (final IOException e) {
       status = null;
