@@ -248,7 +248,7 @@ class LiquibaseSchemaManagerVersionCheckH2Test {
     assertThat(readSchemaVersion()).isEqualTo("8.10.0");
   }
 
-  // ---- #72339: display name column added to existing USER_TASK tables ----
+  // ---- display name column added to existing USER_TASK tables (8.11.0 changeset) ----
 
   @Test
   void shouldAddNullableDisplayNameColumnToExistingUserTaskTable() throws Exception {
@@ -260,7 +260,8 @@ class LiquibaseSchemaManagerVersionCheckH2Test {
       stmt.execute("INSERT INTO USER_TASK (USER_TASK_KEY, NAME) VALUES (1, 'old task')");
     }
 
-    // when: the current changelog is applied on top of it (8.10 is the next minor after 8.9.9)
+    // when: the current changelog is applied on top of it (the 8.11.0 changeset is the next after
+    // 8.9.9)
     buildSchemaManager("8.10.0").initialize();
 
     // then: the column exists and the pre-existing task has no display name
