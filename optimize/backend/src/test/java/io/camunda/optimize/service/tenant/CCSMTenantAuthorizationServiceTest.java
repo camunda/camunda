@@ -19,6 +19,7 @@ import static org.mockito.Mockito.when;
 import io.camunda.optimize.dto.optimize.IdentityType;
 import io.camunda.optimize.dto.optimize.TenantDto;
 import io.camunda.optimize.service.security.CCSMTokenService;
+import io.camunda.optimize.service.security.access.StoreTenantResolver;
 import io.camunda.optimize.service.security.util.tenant.CamundaCCSMTenantAuthorizationService;
 import io.camunda.optimize.service.util.configuration.CacheConfiguration;
 import io.camunda.optimize.service.util.configuration.ConfigurationService;
@@ -33,6 +34,7 @@ import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.beans.factory.ObjectProvider;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -43,6 +45,7 @@ public class CCSMTenantAuthorizationServiceTest {
 
   @Mock private CCSMTokenService ccsmTokenService;
   @Mock private ConfigurationService configurationService;
+  @Mock private ObjectProvider<StoreTenantResolver> storeTenantResolver;
 
   private CamundaCCSMTenantAuthorizationService underTest;
 
@@ -57,7 +60,30 @@ public class CCSMTenantAuthorizationServiceTest {
     when(configurationService.getCaches()).thenReturn(cacheConfig);
     when(ccsmTokenService.getCurrentUserIdFromAuthToken()).thenReturn(Optional.of(TEST_USER_ID));
     when(ccsmTokenService.getCurrentUserAuthToken()).thenReturn(Optional.of(TEST_TOKEN));
-    underTest = new CamundaCCSMTenantAuthorizationService(ccsmTokenService, configurationService);
+    underTest =
+        new CamundaCCSMTenantAuthorizationService(
+            ccsmTokenService, configurationService, storeTenantResolver);
+  }
+
+  @Test
+  public void shouldTakeTheTenantsFromTheStoreAndNotFromTheTokenWhenTheStoreDecidesAccess() {
+    // given
+    final var storeTenants = Mockito.mock(StoreTenantResolver.class);
+    final var tenant = new TenantDto("tenantA", "Tenant A", "zeebe");
+    when(storeTenants.currentUserTenants()).thenReturn(List.of(tenant));
+    when(storeTenantResolver.getIfAvailable()).thenReturn(storeTenants);
+    underTest =
+        new CamundaCCSMTenantAuthorizationService(
+            ccsmTokenService, configurationService, storeTenantResolver);
+
+    // when
+    final List<TenantDto> tenants = underTest.getCurrentUserAuthorizedTenants();
+
+    // then
+    assertThat(tenants).containsExactly(tenant);
+    Mockito.verify(ccsmTokenService, never()).getAuthorizedTenantsFromToken(any());
+    assertTenantAuthorization("tenantA");
+    assertNoTenantAuthorization("tenantB");
   }
 
   @Test
