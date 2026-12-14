@@ -167,18 +167,15 @@ additional_load_test_setup_configuration ?=
 # which CI sets on the make command line and would suppress `+=` here.
 _load_test_setup_flags =
 
-# Mount the custom workload only if the workload folder has files. The ConfigMap exists only then,
-# and other load tests do not change. See charts/load-test-setup/workload/README.md.
-# The volume is optional, because the upgrade reuses these values after you remove the last file.
-_custom_workload = $(wildcard $(addprefix $(helm_chart_load_test_setup)/workload/*.,bpmn dmn form json))
-ifneq ($(_custom_workload),)
+# Always mount the custom workload, so that you can add files to a running load test.
+# The volume is optional: without the ConfigMap, the folder is empty and the pods start normally.
+# See charts/load-test-setup/workload/README.md.
 _load_test_setup_flags += --set global.extraVolumes[0].name=load-test-workload \
     --set global.extraVolumes[0].configMap.name=load-test-workload \
     --set global.extraVolumes[0].configMap.optional=true \
     --set global.extraVolumeMounts[0].name=load-test-workload \
     --set global.extraVolumeMounts[0].mountPath=/workload \
     --set global.extraVolumeMounts[0].readOnly=true
-endif
 
 # load-tester-values-defaults.yaml defaults preferRest to true. Only emit an explicit
 # override when a version opts out of the REST default (e.g. 8.7, which keeps gRPC).

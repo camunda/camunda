@@ -478,9 +478,9 @@ func TestShouldFailToRenderWithoutTopologyZone(t *testing.T) {
 	}
 }
 
-// TestShouldMountCustomWorkloadIfTheWorkloadFolderHasFiles makes sure that custom models and
-// payloads get to the starter and the workers, and that other load tests do not change.
-func TestShouldMountCustomWorkloadIfTheWorkloadFolderHasFiles(t *testing.T) {
+// TestShouldAlwaysMountCustomWorkload makes sure that custom models and payloads get to the
+// starter and the workers. The ConfigMap exists only if the workload folder has files.
+func TestShouldAlwaysMountCustomWorkload(t *testing.T) {
 	workloadConfigMap := filepath.Join("templates", "configmap-workload.yaml")
 	loadTesterDeployments := []string{
 		filepath.Join("charts", "load-tester", "templates", "starter.yaml"),
@@ -534,7 +534,7 @@ func TestShouldMountCustomWorkloadIfTheWorkloadFolderHasFiles(t *testing.T) {
 			}
 			for _, deployment := range loadTesterDeployments {
 				for _, pod := range readPodSpecs(t, filepath.Join(root, deployment)) {
-					require.Equal(t, tc.files != nil, pod.mountsWorkload(), "%s: workload mount", deployment)
+					require.True(t, pod.mountsWorkload(), "%s: workload mount", deployment)
 				}
 			}
 		})

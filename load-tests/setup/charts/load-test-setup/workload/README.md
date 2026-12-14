@@ -33,5 +33,5 @@ worker deployment, for example:
 kubectl -n <namespace> rollout restart deployment starter worker
 ```
 
-The workload uses index 0 of `global.extraVolumes` and `global.extraVolumeMounts`. Use index 1 or
-higher for other volumes.
+Every load test mounts `/workload`, also without files. The mount uses index 0 of
+`global.extraVolumes` and `global.extraVolumeMounts`. Use index 1 or higher for other volumes.
