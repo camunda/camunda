@@ -79,16 +79,19 @@ public final class CamundaUserTaskDisplayNameTest {
 
   @Test
   public void shouldEvaluateDisplayNameExpression() {
+    // when
     final long pik =
         createInstance(
             b -> b.zeebeDisplayNameExpression("\"Order \" + orderNumber"),
             Map.of("orderNumber", "A12"));
 
+    // then
     assertThat(displayNameOf(pik)).isEqualTo("Order A12");
   }
 
   @Test
   public void shouldStoreLiteralDisplayNameAsIs() {
+    // when and then
     assertThat(displayNameOf(createInstance(b -> b.zeebeDisplayName("Review order"), Map.of())))
         .isEqualTo("Review order");
     assertThat(displayNameOf(createInstance(b -> b.zeebeDisplayName("123"), Map.of())))
@@ -97,6 +100,7 @@ public final class CamundaUserTaskDisplayNameTest {
 
   @Test
   public void shouldEvaluateBusinessIdInDisplayName() {
+    // given
     ENGINE
         .deployment()
         .withXmlResource(
@@ -106,24 +110,29 @@ public final class CamundaUserTaskDisplayNameTest {
                         "\"Order \" + camunda.processInstance.businessId")))
         .deploy();
 
+    // when
     final long pik =
         ENGINE.processInstance().ofBpmnProcessId(PROCESS_ID).withBusinessId("A12BH98").create();
 
+    // then
     assertThat(displayNameOf(pik)).isEqualTo("Order A12BH98");
   }
 
   @Test
   public void shouldSeeInputMappingVariable() {
+    // when
     final long pik =
         createInstance(
             b -> b.zeebeInputExpression("\"mapped\"", "local").zeebeDisplayNameExpression("local"),
             Map.of());
 
+    // then
     assertThat(displayNameOf(pik)).isEqualTo("mapped");
   }
 
   @Test
   public void shouldSeeStartExecutionListenerVariable() {
+    // when
     final long pik =
         createInstance(
             b -> b.zeebeStartExecutionListener("el").zeebeDisplayNameExpression("fromListener"),
@@ -131,11 +140,13 @@ public final class CamundaUserTaskDisplayNameTest {
 
     ENGINE.job().ofInstance(pik).withType("el").withVariable("fromListener", "L1").complete();
 
+    // then
     assertThat(displayNameOf(pik)).isEqualTo("L1");
   }
 
   @Test
   public void shouldSeeMultiInstanceInputElement() {
+    // when
     final long pik =
         createInstance(
             b ->
@@ -146,6 +157,7 @@ public final class CamundaUserTaskDisplayNameTest {
                                 .zeebeInputElement("item")),
             Map.of());
 
+    // then
     final List<String> names =
         RecordingExporter.userTaskRecords(UserTaskIntent.CREATED)
             .withProcessInstanceKey(pik)
@@ -158,6 +170,7 @@ public final class CamundaUserTaskDisplayNameTest {
 
   @Test
   public void shouldSetDisplayNameBeforeCreatingListener() {
+    // when
     final long pik =
         createInstance(
             b ->
@@ -165,6 +178,7 @@ public final class CamundaUserTaskDisplayNameTest {
                     .zeebeTaskListener(l -> l.creating().type("tl")),
             Map.of("orderNumber", "A12"));
 
+    // then
     final var creating =
         RecordingExporter.userTaskRecords(UserTaskIntent.CREATING)
             .withProcessInstanceKey(pik)
@@ -184,36 +198,42 @@ public final class CamundaUserTaskDisplayNameTest {
 
   @Test
   public void shouldCreateTaskWithoutDisplayNameWhenVariableIsMissing() {
+    // when and then
     assertCreatedWithoutDisplayNameAndIncident(
         createInstance(b -> b.zeebeDisplayNameExpression("missingVar"), Map.of()));
   }
 
   @Test
   public void shouldCreateTaskWithoutDisplayNameWhenResultIsNumber() {
+    // when and then
     assertCreatedWithoutDisplayNameAndIncident(
         createInstance(b -> b.zeebeDisplayNameExpression("42"), Map.of()));
   }
 
   @Test
   public void shouldCreateTaskWithoutDisplayNameWhenResultIsList() {
+    // when and then
     assertCreatedWithoutDisplayNameAndIncident(
         createInstance(b -> b.zeebeDisplayNameExpression("[1,2]"), Map.of()));
   }
 
   @Test
   public void shouldCreateTaskWithoutDisplayNameWhenFunctionFails() {
+    // when and then
     assertCreatedWithoutDisplayNameAndIncident(
         createInstance(b -> b.zeebeDisplayNameExpression("unknownFunction()"), Map.of()));
   }
 
   @Test
   public void shouldCreateTaskWithoutDisplayNameWhenResultIsEmpty() {
+    // when and then
     assertCreatedWithoutDisplayNameAndIncident(
         createInstance(b -> b.zeebeDisplayNameExpression("\"\""), Map.of()));
   }
 
   @Test
   public void shouldDeployAndCreateTaskWhenDisplayNameHasSyntaxError() {
+    // given
     final var deployment =
         ENGINE
             .deployment()
@@ -221,8 +241,10 @@ public final class CamundaUserTaskDisplayNameTest {
             .deploy();
     assertThat(deployment.getIntent()).isEqualTo(DeploymentIntent.CREATED);
 
+    // when
     final long pik = ENGINE.processInstance().ofBpmnProcessId(PROCESS_ID).create();
 
+    // then
     assertCreatedWithoutDisplayNameAndIncident(pik);
   }
 
@@ -230,10 +252,12 @@ public final class CamundaUserTaskDisplayNameTest {
   public void shouldLogFailedEvaluationAtWarn() {
     try (final var logs =
         LogCapturer.capturing("io.camunda.zeebe.engine.processing.bpmn.behavior", Level.WARN)) {
+      // when
       final long pik = createInstance(b -> b.zeebeDisplayNameExpression("missingVar"), Map.of());
 
       displayNameOf(pik);
 
+      // then
       assertThat(logs.messagesAt(Level.WARN))
           .anySatisfy(
               message ->
@@ -246,11 +270,13 @@ public final class CamundaUserTaskDisplayNameTest {
   @Test
   public void shouldTruncateLongDisplayName() {
     final var prefix = "Review order A12BH98 – ";
+    // when
     final long pik =
         createInstance(
             b -> b.zeebeDisplayNameExpression("\"" + prefix + "\" + long"),
             Map.of("long", "x".repeat(300)));
 
+    // then
     assertThat(displayNameOf(pik))
         .hasSize(256)
         .isEqualTo(prefix + "x".repeat(256 - 3 - prefix.length()) + "...");
@@ -258,52 +284,65 @@ public final class CamundaUserTaskDisplayNameTest {
 
   @Test
   public void shouldNotSplitEmojiWhenTruncating() {
+    // when
     final long pik =
         createInstance(
             b -> b.zeebeDisplayNameExpression("emojis"), Map.of("emojis", FAMILY.repeat(300)));
 
+    // then
     assertThat(displayNameOf(pik)).isEqualTo(FAMILY.repeat(23) + "...");
   }
 
   @Test
   public void shouldKeepEmojiClusterWithinLimit() {
+    // when
     final long pik =
         createInstance(
             b -> b.zeebeDisplayNameExpression("text"), Map.of("text", "Approve " + FAMILY));
 
+    // then
     assertThat(displayNameOf(pik)).isEqualTo("Approve " + FAMILY);
   }
 
   @Test
   public void shouldReturnOnlyEllipsisWhenEmojiClusterExceedsLimit() {
-    // a chain of 200 person emojis joined by zero width joiners is a single grapheme cluster
+    // given: a chain of 200 person emojis joined by zero width joiners is a single grapheme cluster
     final String longCluster = "👩‍".repeat(199) + "👩";
+
+    // when
     final long pik =
         createInstance(b -> b.zeebeDisplayNameExpression("text"), Map.of("text", longCluster));
 
+    // then
     assertThat(displayNameOf(pik)).isEqualTo("...");
   }
 
   @Test
   public void shouldTruncateLargeVariable() {
+    // when
     final long pik =
         createInstance(
             b -> b.zeebeDisplayNameExpression("big"), Map.of("big", "x".repeat(512 * 1024)));
 
+    // then
     assertThat(displayNameOf(pik)).isEqualTo("x".repeat(253) + "...");
   }
 
   @Test
   public void shouldTruncateLongLiteral() {
+    // when
     final long pik = createInstance(b -> b.zeebeDisplayName("a".repeat(300)), Map.of());
 
+    // then
     assertThat(displayNameOf(pik)).isEqualTo("a".repeat(253) + "...");
   }
 
   @Test
   public void shouldLeaveDisplayNameEmptyWhenNotDefined() {
+    // when
     final long pik = createInstance(b -> {}, Map.of());
 
+    // then
     assertThat(displayNameOf(pik)).isEmpty();
   }
 }
