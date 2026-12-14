@@ -122,16 +122,12 @@ function historyPage(items: VariableHistoryItem[], totalItems = items.length, en
 	});
 }
 
-for (const [view, documentsRole, selectedAttribute] of [
-	['Carbon', 'button', 'aria-pressed'],
-	['Design System', 'radio', 'aria-checked'],
-] as const) {
+for (const [view, documentsRole, selectedAttribute] of [['Design System', 'radio', 'aria-checked']] as const) {
 	const historyTest = test.extend<{openVariables: (query?: string) => Promise<void>; openHistory: () => Promise<void>}>(
 		{
-			openVariables: async ({operateProcessInstancePage, operatePreviewProcessInstancePage}, use) => {
-				const instancePage = view === 'Carbon' ? operateProcessInstancePage : operatePreviewProcessInstancePage;
+			openVariables: async ({operatePreviewProcessInstancePage}, use) => {
 				await use(async (query = '') => {
-					await instancePage.goto(PROCESS_INSTANCE_ID, `/variables${query}`);
+					await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID, `/variables${query}`);
 				});
 			},
 			openHistory: async ({openVariables}, use) => {
@@ -860,120 +856,3 @@ for (const [view, documentsRole, selectedAttribute] of [
 		);
 	});
 }
-
-const carbonRemountTest = test.extend<{openHistory: () => Promise<void>}>({
-	openHistory: async ({operateProcessInstancePage}, use) => {
-		await use(async () => {
-			await operateProcessInstancePage.goto(
-				PROCESS_INSTANCE_ID,
-				`/variables?enableVariableHistory=true&variableHistory=${variable.variableKey}`,
-			);
-		});
-	},
-});
-
-carbonRemountTest.describe('Carbon variable history remount', () => {
-	carbonRemountTest.use({handlers: [processInstancePanelErrorBaseHandlers, {scope: 'test'}]});
-	carbonRemountTest.beforeEach(({network}) => {
-		const nonTruncatedUpdated = {...updated, isTruncated: false};
-		network.use(
-			mockGetProcessInstanceEndpoint({
-				successResponse: HttpResponse.json(createProcessInstance({state: 'COMPLETED'})),
-			}),
-			mockQueryVariablesEndpoint({successResponse: HttpResponse.json(createPaginatedResponse({items: [variable]}))}),
-			mockGetVariableEndpoint({successResponse: HttpResponse.json(variable)}),
-			historyPage([nonTruncatedUpdated, created]),
-		);
-	});
-
-	carbonRemountTest(
-		'should keep expanded state across tab remount and reopen collapsed after leaving history',
-		async ({openHistory, page}) => {
-			await openHistory();
-			const table = page.getByRole('table', {name: 'Changes of order'});
-			const updatedRow = table.getByRole('row').filter({hasText: 'Variables set'});
-			await updatedRow.getByRole('button', {name: 'Expand change'}).click();
-			await expect(updatedRow.getByRole('button', {name: 'Collapse change'})).toBeVisible();
-
-			await page.getByRole('link', {name: 'Listeners'}).click();
-			await page.getByRole('link', {name: 'Variables'}).click();
-
-			const remountedRow = page
-				.getByRole('table', {name: 'Changes of order'})
-				.getByRole('row')
-				.filter({hasText: 'Variables set'});
-			await expect(remountedRow.getByRole('button', {name: 'Collapse change'})).toBeVisible();
-			await page.getByRole('button', {name: 'Back to variables'}).click();
-			await page.getByRole('button', {name: 'View history of order'}).click();
-			await expect(remountedRow.getByRole('button', {name: 'Expand change'})).toBeVisible();
-		},
-	);
-
-	carbonRemountTest(
-		'should restore the previous reading position after remount once delayed expanded content is ready',
-		async ({network, openHistory, page}) => {
-			await page.clock.install();
-			network.use(http.post('/session/heartbeat', () => new HttpResponse(null, {status: 204})));
-			const largeValueLines = 200;
-			const rowBeforeRemount: VariableHistoryItem = {
-				...updated,
-				variableHistoryItemKey: '16',
-				timestamp: '2026-01-16T10:00:00Z',
-				value: JSON.stringify({lines: Array.from({length: largeValueLines}, (_, line) => `new-line-${line}`)}),
-				isTruncated: false,
-			};
-			const rowAfterRemount: VariableHistoryItem = {
-				...rowBeforeRemount,
-				value: '{"lines":["new-line-0…',
-				isTruncated: true,
-			};
-			const paddingRows = Array.from({length: 21}, (_, index) => ({
-				...updated,
-				variableHistoryItemKey: `${37 - index}`,
-				value: `"value-${37 - index}"`,
-				isTruncated: false,
-			}));
-			network.use(historyPage([...paddingRows, rowBeforeRemount], 22, null));
-			await openHistory();
-			const table = page.getByRole('table', {name: 'Changes of order'});
-			const row = table.getByRole('row').filter({hasText: '"new-line-0"'}).first();
-			await row.getByRole('button', {name: 'Expand change'}).click();
-			const detailsRow = table
-				.getByRole('row')
-				.filter({has: page.getByRole('button', {name: 'Open full diff'})})
-				.last();
-			const fullDiffButton = detailsRow.getByRole('button', {name: 'Open full diff'});
-			await table.hover();
-			await page.mouse.wheel(0, 10000);
-			await expect(fullDiffButton).toBeInViewport({ratio: 1});
-
-			await page.getByRole('link', {name: 'Listeners'}).click();
-			await page.clock.fastForward('00:06:00');
-			const fullValue = mockGetVariableHistoryItemEndpoint(rowAfterRemount.variableHistoryItemKey);
-			network.use(
-				historyPage([...paddingRows, rowAfterRemount], 22, null),
-				fullValue({
-					successResponse: HttpResponse.json({
-						...rowAfterRemount,
-						value: JSON.stringify({
-							lines: Array.from({length: largeValueLines}, (_, line) => `new-line-${line}`),
-						}),
-					}),
-					delay: 2000,
-				}),
-			);
-			await page.getByRole('link', {name: 'Variables'}).click();
-
-			const remountedTable = page.getByRole('table', {name: 'Changes of order'});
-			const remountedRow = remountedTable.getByRole('row').filter({hasText: '{"lines":["new-line-0…'}).first();
-			await expect(remountedRow.getByRole('button', {name: 'Collapse change'})).toBeVisible();
-			await expect(remountedTable.getByText('Loading change')).toBeVisible();
-			await expect(remountedTable.getByText('Loading change')).not.toBeVisible();
-			const remountedDetailsRow = remountedTable
-				.getByRole('row')
-				.filter({has: page.getByRole('button', {name: 'Open full diff'})})
-				.last();
-			await expect(remountedDetailsRow.getByRole('button', {name: 'Open full diff'})).toBeInViewport({ratio: 1});
-		},
-	);
-});

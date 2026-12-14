@@ -8,6 +8,7 @@
 
 import {useEffect, useRef} from 'react';
 import {useNavigate} from '@tanstack/react-router';
+import {ENABLE_VARIABLE_HISTORY} from '#/shared/feature-flags';
 import {hasProcessLevelWaitState} from '#/operate/shared/utils/waitStates';
 import {
 	isProcessInstanceWaitStateStatisticsEnabled,
@@ -28,7 +29,7 @@ const REDIRECT_PATHS = {
 
 function useVisibleProcessInstanceTabs(activeTab: ProcessInstanceTab, isDesktop: boolean) {
 	const navigate = useNavigate();
-	const {processInstanceId, processInstance} = useProcessInstancePage();
+	const {processInstanceId, processInstance, search} = useProcessInstancePage();
 	const {hasSelection, resolvedElementInstance, selectedElementId} = useProcessInstanceElementSelection();
 	const {isModificationModeEnabled} = useProcessInstanceModification();
 	const {data: diagram, isPending: isDiagramPending} = useDiagramXml(processInstance.processDefinitionKey);
@@ -68,11 +69,23 @@ function useVisibleProcessInstanceTabs(activeTab: ProcessInstanceTab, isDesktop:
 		}
 	}, [redirectTarget, navigate, processInstanceId]);
 
-	const previousSelection = useRef({processInstanceId, hasSelection, elementId: selectedElementId});
+	const isVariableHistoryOpen =
+		ENABLE_VARIABLE_HISTORY && search.variableHistory !== undefined && activeTab === 'variables';
+	const previousSelection = useRef({
+		processInstanceId,
+		hasSelection,
+		elementId: selectedElementId,
+		isVariableHistoryOpen,
+	});
 	useEffect(() => {
 		const previous = previousSelection.current;
 		if (previous.processInstanceId !== processInstanceId) {
-			previousSelection.current = {processInstanceId, hasSelection, elementId: selectedElementId};
+			previousSelection.current = {
+				processInstanceId,
+				hasSelection,
+				elementId: selectedElementId,
+				isVariableHistoryOpen,
+			};
 			return;
 		}
 		const isFirstSelection = hasSelection && !previous.hasSelection;
@@ -83,9 +96,11 @@ function useVisibleProcessInstanceTabs(activeTab: ProcessInstanceTab, isDesktop:
 		}
 		const isSwitchingToCallActivity =
 			hasSwitchedElement && diagram?.businessObjects[selectedElementId]?.$type === 'bpmn:CallActivity';
-		previousSelection.current = {processInstanceId, hasSelection, elementId: selectedElementId};
+		previousSelection.current = {processInstanceId, hasSelection, elementId: selectedElementId, isVariableHistoryOpen};
 		const shouldOpenTab = isFirstSelection || isSwitchingToCallActivity;
-		if (shouldOpenTab && !isModificationModeEnabled) {
+		const isHistorySuppressingSelectionNavigation =
+			activeTab === 'variables' && (isVariableHistoryOpen || previous.isVariableHistoryOpen);
+		if (shouldOpenTab && !isModificationModeEnabled && !isHistorySuppressingSelectionNavigation) {
 			void navigate({
 				to: REDIRECT_PATHS[hasIncidentsTab ? 'incidents' : 'details'],
 				params: {processInstanceId},
@@ -101,6 +116,8 @@ function useVisibleProcessInstanceTabs(activeTab: ProcessInstanceTab, isDesktop:
 		diagram,
 		isDiagramPending,
 		isModificationModeEnabled,
+		isVariableHistoryOpen,
+		activeTab,
 		navigate,
 		processInstanceId,
 	]);
