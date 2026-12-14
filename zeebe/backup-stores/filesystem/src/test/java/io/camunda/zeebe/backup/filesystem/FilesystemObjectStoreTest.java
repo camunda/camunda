@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assumptions.assumeThat;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.atMost;
 import static org.mockito.Mockito.mockStatic;
 
 import io.camunda.zeebe.backup.api.BackupStore;
@@ -286,6 +287,64 @@ final class FilesystemObjectStoreTest implements ObjectStoreContractTest {
     // then
     assertThat(objectStoreRoot().resolve("prune")).doesNotExist();
     assertThat(stagingDir()).isDirectory();
+  }
+
+  @Test
+  void shouldSkipAttributeReadsForEntriesEntirelyBeforeCursor() throws IOException {
+    // given: reading attributes would fail, but even keys under a/ sort before a0
+    store().put("b", new byte[0]);
+    final var loop = objectStoreRoot().resolve("a");
+    Files.createSymbolicLink(loop, loop);
+
+    // when
+    final var page = store().list("", "a0", 1);
+
+    // then
+    assertThat(page).extracting(StoredObject::key).containsExactly("b");
+  }
+
+  @Test
+  void shouldAvoidRescanningForEveryWindowOfEmptyDirectoriesOnFirstPage() throws IOException {
+    // given
+    final var store = store();
+    final var history = Files.createDirectory(objectStoreRoot().resolve("history"));
+    for (int i = 0; i < 512; i++) {
+      Files.createDirectory(history.resolve("empty-" + i));
+    }
+    Files.createFile(history.resolve("z.seg"));
+
+    try (final var files = mockStatic(Files.class, CALLS_REAL_METHODS)) {
+      // when
+      final var page = store.list("history/", null, 1);
+
+      // then
+      assertThat(page).extracting(StoredObject::key).containsExactly("history/z.seg");
+      files.verify(() -> Files.newDirectoryStream(history), atMost(4));
+    }
+  }
+
+  @Test
+  void shouldPageThroughThousandsOfSegmentsAcrossCandidateWindows() throws IOException {
+    // given: empty directories force a refill while history/a is deferred behind history/a.seg
+    final var history = Files.createDirectories(objectStoreRoot().resolve("history"));
+    Files.createFile(Files.createDirectory(history.resolve("a")).resolve("keep"));
+    Files.createFile(history.resolve("a.seg"));
+    for (int i = 0; i < 100; i++) {
+      Files.createDirectory(history.resolve("a-" + i));
+    }
+    final var expected = new ArrayList<>(List.of("history/a.seg", "history/a/keep"));
+    for (int i = 0; i < 3000; i++) {
+      final var name = "l0-" + i + ".seg";
+      Files.createFile(history.resolve(name));
+      expected.add("history/" + name);
+    }
+    expected.sort(FilesystemObjectStoreTest::compareUtf8Bytes);
+
+    // when
+    final var listed = listAllPages("history/", null, 73);
+
+    // then
+    assertThat(listed).containsExactlyElementsOf(expected);
   }
 
   @Test

@@ -39,6 +39,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
@@ -182,9 +183,11 @@ final class FilesystemObjectStore implements ObjectStore {
   }
 
   /**
-   * Lists objects with a depth-first walk in key order. POSIX directory reads are unordered, so
-   * each visited directory's names are read and sorted on every call; paging through a directory
-   * with many entries therefore re-reads that directory once per page.
+   * Directory reads are unordered. In a flat directory of files each page scans the directory but
+   * sorts only a page-sized window. Empty directories or concurrent removals can grow the window to
+   * O(N) names over O(log N) scans. Listing all N files with page size P still reads O(N ×
+   * ceil(N/P)) entries; maintenance callers should use large pages or a single listing when the
+   * result fits in memory.
    */
   @Override
   public List<StoredObject> list(
@@ -200,8 +203,9 @@ final class FilesystemObjectStore implements ObjectStore {
       return result;
     }
     try {
-      new Listing(prefix, startAfter, limit, result)
-          .visit(root.resolve(directoryPrefix), directoryPrefix);
+      final var namePrefix = prefix.substring(directoryPrefix.length());
+      new Listing(startAfter, limit, result)
+          .visit(root.resolve(directoryPrefix), directoryPrefix, namePrefix);
     } catch (final IOException e) {
       throw unchecked(e);
     }
@@ -493,24 +497,20 @@ final class FilesystemObjectStore implements ObjectStore {
    */
   private final class Listing {
 
-    private final String prefix;
     private final @Nullable String startAfter;
     private final int limit;
     private final List<StoredObject> result;
 
     private Listing(
-        final String prefix,
-        final @Nullable String startAfter,
-        final int limit,
-        final List<StoredObject> result) {
-      this.prefix = prefix;
+        final @Nullable String startAfter, final int limit, final List<StoredObject> result) {
       this.startAfter = startAfter;
       this.limit = limit;
       this.result = result;
     }
 
-    /** Visits {@code directory}, whose objects' keys all start with {@code keyPrefix}. */
-    private void visit(final Path directory, final String keyPrefix) throws IOException {
+    /** Only the starting directory needs a name filter; matching subtrees qualify in full. */
+    private void visit(final Path directory, final String keyPrefix, final String namePrefix)
+        throws IOException {
       final String cursor;
       if (startAfter == null || ObjectStore.compareKeysUtf8(keyPrefix, startAfter) > 0) {
         cursor = null;
@@ -519,30 +519,39 @@ final class FilesystemObjectStore implements ObjectStore {
       } else {
         return; // every key below keyPrefix sorts before startAfter
       }
-      final var localPrefix =
-          prefix.startsWith(keyPrefix) ? prefix.substring(keyPrefix.length()) : "";
 
       final var deferredDirectories = new ArrayDeque<String>();
-      for (final var name : candidateNames(directory, localPrefix, cursor)) {
-        while (!deferredDirectories.isEmpty()
-            && !continuesBeforeSeparator(name, deferredDirectories.peek())) {
-          visitDirectory(directory, keyPrefix, deferredDirectories.pop());
-        }
-        if (result.size() == limit) {
-          return;
-        }
-        final var attributes = attributesOf(directory.resolve(name));
-        if (attributes == null) {
-          continue; // deleted concurrently
-        }
-        if (attributes.isDirectory()) {
-          deferredDirectories.push(name);
-        } else if (attributes.isRegularFile()) {
-          final var key = keyPrefix + name;
-          if (key.startsWith(prefix) && isAfterCursor(key)) {
-            result.add(storedObject(key, attributes));
+      // Include the cursor itself (it could be a directory).
+      long windowSize = Math.max(64, (long) limit + 1);
+      String afterName = null;
+      while (result.size() < limit) {
+        final var names = candidateNames(directory, namePrefix, cursor, afterName, windowSize);
+        for (final var name : names) {
+          while (!deferredDirectories.isEmpty()
+              && !continuesBeforeSeparator(name, deferredDirectories.peek())) {
+            visitDirectory(directory, keyPrefix, deferredDirectories.pop());
+          }
+          if (result.size() == limit) {
+            return;
+          }
+          final var attributes = attributesOf(directory.resolve(name));
+          if (attributes == null) {
+            continue; // deleted concurrently
+          }
+          if (attributes.isDirectory()) {
+            deferredDirectories.push(name);
+          } else if (attributes.isRegularFile()
+              && (cursor == null || ObjectStore.compareKeysUtf8(name, cursor) > 0)) {
+            result.add(storedObject(keyPrefix + name, attributes));
           }
         }
+        if (names.size() < windowSize) {
+          break;
+        }
+        afterName = names.getLast();
+        // Each refill scans the entire directory. Double the window to avoid quadratic reads
+        // when many consecutive names are empty directories.
+        windowSize *= 2;
       }
       while (!deferredDirectories.isEmpty()) {
         visitDirectory(directory, keyPrefix, deferredDirectories.pop());
@@ -551,29 +560,40 @@ final class FilesystemObjectStore implements ObjectStore {
 
     private void visitDirectory(final Path parent, final String keyPrefix, final String name)
         throws IOException {
-      final var directoryKey = keyPrefix + name + "/";
-      if (result.size() < limit && mayContainMatches(directoryKey)) {
-        visit(parent.resolve(name), directoryKey);
+      if (result.size() < limit) {
+        visit(parent.resolve(name), keyPrefix + name + "/", "");
       }
     }
 
     /**
-     * Returns the names in {@code directory} in UTF-8 order, without the ones whose object or
-     * subtree cannot match {@code localPrefix} or sort after {@code cursor}, both relative to the
-     * directory. A missing directory has no names.
+     * Directory streams have no portable ordering or restart cursor. Scan the directory but keep
+     * only the smallest window of matching names after {@code afterName} in a max-heap. Only these
+     * names need sorting. Refill if skipped entries leave the object page short.
      */
     private List<String> candidateNames(
-        final Path directory, final String localPrefix, final @Nullable String cursor)
+        final Path directory,
+        final String namePrefix,
+        final @Nullable String cursor,
+        final @Nullable String afterName,
+        final long windowSize)
         throws IOException {
-      final var names = new ArrayList<String>();
+      final var smallest = new PriorityQueue<String>((a, b) -> ObjectStore.compareKeysUtf8(b, a));
       try (final var entries = Files.newDirectoryStream(directory)) {
         for (final var entry : entries) {
           final var name = entry.getFileName().toString();
           if (directory.equals(root) && name.equals(STAGING_DIRECTORY)) {
             continue;
           }
-          if (mayMatchPrefix(name, localPrefix) && (cursor == null || mayFollow(name, cursor))) {
-            names.add(name);
+          if ((afterName != null && ObjectStore.compareKeysUtf8(name, afterName) <= 0)
+              || !name.startsWith(namePrefix)
+              || (cursor != null && !mayFollow(name, cursor))) {
+            continue;
+          }
+          if (smallest.size() < windowSize) {
+            smallest.add(name);
+          } else if (ObjectStore.compareKeysUtf8(name, smallest.element()) < 0) {
+            smallest.remove();
+            smallest.add(name);
           }
         }
       } catch (final NoSuchFileException | NotDirectoryException e) {
@@ -585,27 +605,9 @@ final class FilesystemObjectStore implements ObjectStore {
         }
         throw cause;
       }
+      final var names = new ArrayList<>(smallest);
       names.sort(ObjectStore::compareKeysUtf8);
       return names;
-    }
-
-    /** Whether some key starting with {@code directoryKey} may match the prefix and cursor. */
-    private boolean mayContainMatches(final String directoryKey) {
-      final boolean overlapsPrefix =
-          directoryKey.startsWith(prefix) || prefix.startsWith(directoryKey);
-      return overlapsPrefix
-          && (startAfter == null
-              || startAfter.startsWith(directoryKey)
-              || ObjectStore.compareKeysUtf8(directoryKey, startAfter) > 0);
-    }
-
-    private boolean isAfterCursor(final String key) {
-      return startAfter == null || ObjectStore.compareKeysUtf8(key, startAfter) > 0;
-    }
-
-    /** Whether the file {@code name} or a key below the directory {@code name} has the prefix. */
-    private static boolean mayMatchPrefix(final String name, final String localPrefix) {
-      return name.startsWith(localPrefix) || localPrefix.startsWith(name + "/");
     }
 
     /**
@@ -615,9 +617,9 @@ final class FilesystemObjectStore implements ObjectStore {
      * without being a prefix of it.
      */
     private static boolean mayFollow(final String name, final String cursor) {
-      final var directoryKey = name + "/";
-      return cursor.startsWith(directoryKey)
-          || ObjectStore.compareKeysUtf8(directoryKey, cursor) > 0;
+      // Compare the implicit trailing slash without allocating another string per entry.
+      return ObjectStore.compareKeysUtf8(name, cursor) >= 0
+          || (cursor.startsWith(name) && cursor.charAt(name.length()) <= '/');
     }
 
     /**
