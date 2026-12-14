@@ -11,6 +11,7 @@ import static io.camunda.zeebe.util.buffer.BufferUtil.bufferAsString;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.camunda.zeebe.msgpack.property.BinaryProperty;
+import io.camunda.zeebe.msgpack.property.EnumProperty;
 import io.camunda.zeebe.msgpack.property.IntegerProperty;
 import io.camunda.zeebe.msgpack.property.LongProperty;
 import io.camunda.zeebe.msgpack.property.ObjectProperty;
@@ -18,6 +19,7 @@ import io.camunda.zeebe.msgpack.property.StringProperty;
 import io.camunda.zeebe.msgpack.value.StringValue;
 import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
 import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
+import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.protocol.record.value.VariableRecordValue;
 import io.camunda.zeebe.util.buffer.BufferUtil;
@@ -38,6 +40,8 @@ public final class VariableRecord extends UnifiedRecordValue implements Variable
       new StringValue("rootProcessInstanceKey");
   private static final StringValue SOURCE_KEY = new StringValue("source");
   private static final StringValue STORAGE_ORDINAL_KEY = new StringValue("storageOrdinal");
+  private static final StringValue SCOPE_BPMN_ELEMENT_TYPE_KEY =
+      new StringValue("scopeBpmnElementType");
 
   private final StringProperty nameProp = new StringProperty(NAME_KEY);
   private final BinaryProperty valueProp = new BinaryProperty(VALUE_KEY);
@@ -51,6 +55,9 @@ public final class VariableRecord extends UnifiedRecordValue implements Variable
   private final LongProperty rootProcessInstanceKeyProp =
       new LongProperty(ROOT_PROCESS_INSTANCE_KEY_KEY, -1L);
   private final IntegerProperty storageOrdinalProp = new IntegerProperty(STORAGE_ORDINAL_KEY, 0);
+  private final EnumProperty<BpmnElementType> scopeBpmnElementTypeProp =
+      new EnumProperty<>(
+          SCOPE_BPMN_ELEMENT_TYPE_KEY, BpmnElementType.class, BpmnElementType.UNSPECIFIED);
   private final ObjectProperty<VariableSourceRecord> sourceProp =
       new ObjectProperty<>(SOURCE_KEY, new VariableSourceRecord());
 
@@ -61,7 +68,7 @@ public final class VariableRecord extends UnifiedRecordValue implements Variable
   private String cachedJsonValue;
 
   public VariableRecord() {
-    super(10);
+    super(11);
     declareProperty(nameProp)
         .declareProperty(valueProp)
         .declareProperty(scopeKeyProp)
@@ -71,7 +78,8 @@ public final class VariableRecord extends UnifiedRecordValue implements Variable
         .declareProperty(tenantIdProp)
         .declareProperty(rootProcessInstanceKeyProp)
         .declareProperty(storageOrdinalProp)
-        .declareProperty(sourceProp);
+        .declareProperty(sourceProp)
+        .declareProperty(scopeBpmnElementTypeProp);
   }
 
   @Override
@@ -107,6 +115,16 @@ public final class VariableRecord extends UnifiedRecordValue implements Variable
 
   public VariableRecord setScopeKey(final long scopeKey) {
     scopeKeyProp.setValue(scopeKey);
+    return this;
+  }
+
+  @Override
+  public BpmnElementType getScopeBpmnElementType() {
+    return scopeBpmnElementTypeProp.getValue();
+  }
+
+  public VariableRecord setScopeBpmnElementType(final BpmnElementType scopeBpmnElementType) {
+    scopeBpmnElementTypeProp.setValue(scopeBpmnElementType);
     return this;
   }
 

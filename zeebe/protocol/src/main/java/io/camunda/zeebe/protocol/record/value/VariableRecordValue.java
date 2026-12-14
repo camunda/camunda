@@ -46,6 +46,16 @@ public interface VariableRecordValue
   long getScopeKey();
 
   /**
+   * @return the BPMN element type of the scope the variable belongs to, looked up from the element
+   *     instance with the key {@link #getScopeKey()}. {@link BpmnElementType#UNSPECIFIED} if the
+   *     engine did not know the scope, for example for records written before this value existed.
+   */
+  @Value.Default
+  default BpmnElementType getScopeBpmnElementType() {
+    return BpmnElementType.UNSPECIFIED;
+  }
+
+  /**
    * @return the key of the process instance the variable belongs to
    */
   @Override

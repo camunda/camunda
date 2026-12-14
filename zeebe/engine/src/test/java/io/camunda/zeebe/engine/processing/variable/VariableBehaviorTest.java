@@ -23,8 +23,11 @@ import io.camunda.zeebe.engine.state.mutable.MutableVariableState;
 import io.camunda.zeebe.engine.util.ProcessingStateExtension;
 import io.camunda.zeebe.engine.util.RecordingTypedEventWriter;
 import io.camunda.zeebe.engine.util.RecordingTypedEventWriter.RecordedEvent;
+import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceRecord;
 import io.camunda.zeebe.protocol.impl.record.value.variable.VariableSourceRecord;
+import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.VariableIntent;
+import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.protocol.record.value.VariableRecordValue;
@@ -78,7 +81,11 @@ final class VariableBehaviorTest {
     state = processingState.getVariableState();
     behavior =
         new VariableBehavior(
-            state, stateWriter, conditionalBehavior, processingState.getKeyGenerator());
+            state,
+            processingState.getElementInstanceState(),
+            stateWriter,
+            conditionalBehavior,
+            processingState.getKeyGenerator());
   }
 
   @Test
@@ -1143,5 +1150,92 @@ final class VariableBehaviorTest {
 
   private DirectBuffer packString(final String value) {
     return MsgPackUtil.encodeMsgPack(b -> b.packString(value));
+  }
+
+  @Test
+  void shouldStampUserTaskScopeTypeOnLocalVariable() {
+    // given
+    final long processInstanceKey = 1;
+    final long userTaskKey = 2;
+    final DirectBuffer variableValue = packString("bar");
+    final var elementInstanceState = processingState.getElementInstanceState();
+    elementInstanceState.newInstance(
+        processInstanceKey,
+        new ProcessInstanceRecord()
+            .setElementId("process")
+            .setBpmnProcessId("process")
+            .setProcessInstanceKey(processInstanceKey)
+            .setFlowScopeKey(-1L)
+            .setProcessDefinitionKey(1L)
+            .setBpmnElementType(BpmnElementType.PROCESS),
+        ProcessInstanceIntent.ELEMENT_ACTIVATED);
+    elementInstanceState.newInstance(
+        elementInstanceState.getInstance(processInstanceKey),
+        userTaskKey,
+        new ProcessInstanceRecord()
+            .setElementId("userTask")
+            .setBpmnProcessId("process")
+            .setProcessInstanceKey(processInstanceKey)
+            .setFlowScopeKey(processInstanceKey)
+            .setProcessDefinitionKey(1L)
+            .setBpmnElementType(BpmnElementType.USER_TASK),
+        ProcessInstanceIntent.ELEMENT_ACTIVATED);
+
+    // when
+    behavior.setLocalVariable(
+        userTaskKey,
+        1,
+        processInstanceKey,
+        processInstanceKey,
+        0,
+        BufferUtil.wrapString("process"),
+        TenantOwned.DEFAULT_TENANT_IDENTIFIER,
+        BufferUtil.wrapString("foo"),
+        variableValue,
+        0,
+        variableValue.capacity());
+
+    // then
+    assertThat(getFollowUpEvents())
+        .singleElement()
+        .satisfies(
+            event -> {
+              assertThat(event.intent).isEqualTo(VariableIntent.CREATED);
+              assertThat(event.value.getScopeKey()).isEqualTo(userTaskKey);
+              assertThat(event.value.getScopeBpmnElementType())
+                  .isEqualTo(BpmnElementType.USER_TASK);
+            });
+  }
+
+  @Test
+  void shouldLeaveScopeTypeUnspecifiedWhenScopeIsUnknown() {
+    // given
+    final long processInstanceKey = 1;
+    final long unknownScopeKey = 2;
+    final DirectBuffer variableValue = packString("bar");
+    state.createScope(processInstanceKey, VariableState.NO_PARENT);
+    state.createScope(unknownScopeKey, processInstanceKey);
+
+    // when
+    behavior.setLocalVariable(
+        unknownScopeKey,
+        1,
+        processInstanceKey,
+        processInstanceKey,
+        0,
+        BufferUtil.wrapString("process"),
+        TenantOwned.DEFAULT_TENANT_IDENTIFIER,
+        BufferUtil.wrapString("foo"),
+        variableValue,
+        0,
+        variableValue.capacity());
+
+    // then
+    assertThat(getFollowUpEvents())
+        .singleElement()
+        .satisfies(
+            event ->
+                assertThat(event.value.getScopeBpmnElementType())
+                    .isEqualTo(BpmnElementType.UNSPECIFIED));
   }
 }

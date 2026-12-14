@@ -12,7 +12,9 @@ import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnConditionalBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnConditionalBehavior.VariableEvent;
 import io.camunda.zeebe.engine.processing.common.Failure;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
+import io.camunda.zeebe.engine.state.immutable.ElementInstanceState;
 import io.camunda.zeebe.engine.state.immutable.VariableState;
+import io.camunda.zeebe.engine.state.instance.ElementInstance;
 import io.camunda.zeebe.engine.state.variable.DocumentEntry;
 import io.camunda.zeebe.engine.state.variable.IndexedDocument;
 import io.camunda.zeebe.engine.state.variable.VariableInstance;
@@ -21,6 +23,7 @@ import io.camunda.zeebe.protocol.impl.record.value.variable.VariableRecord;
 import io.camunda.zeebe.protocol.impl.record.value.variable.VariableSourceRecord;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.intent.VariableIntent;
+import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.stream.api.state.KeyGenerator;
 import io.camunda.zeebe.util.Either;
 import java.util.ArrayList;
@@ -41,6 +44,7 @@ import org.jspecify.annotations.NullMarked;
 public final class VariableBehavior {
 
   private final VariableState variableState;
+  private final ElementInstanceState elementInstanceState;
   private final StateWriter stateWriter;
   private final BpmnConditionalBehavior conditionalBehavior;
   private final KeyGenerator keyGenerator;
@@ -51,10 +55,12 @@ public final class VariableBehavior {
 
   public VariableBehavior(
       final VariableState variableState,
+      final ElementInstanceState elementInstanceState,
       final StateWriter stateWriter,
       final BpmnConditionalBehavior conditionalBehavior,
       final KeyGenerator keyGenerator) {
     this.variableState = variableState;
+    this.elementInstanceState = elementInstanceState;
     this.stateWriter = stateWriter;
     this.conditionalBehavior = conditionalBehavior;
     this.keyGenerator = keyGenerator;
@@ -63,11 +69,13 @@ public final class VariableBehavior {
 
   public VariableBehavior(
       final VariableState variableState,
+      final ElementInstanceState elementInstanceState,
       final StateWriter stateWriter,
       final BpmnConditionalBehavior conditionalBehavior,
       final KeyGenerator keyGenerator,
       final VariableSourceRecord variableSourceRecord) {
     this.variableState = variableState;
+    this.elementInstanceState = elementInstanceState;
     this.stateWriter = stateWriter;
     this.conditionalBehavior = conditionalBehavior;
     this.keyGenerator = keyGenerator;
@@ -76,7 +84,12 @@ public final class VariableBehavior {
 
   public VariableBehavior withVariableSource(final VariableSourceRecord source) {
     return new VariableBehavior(
-        variableState, stateWriter, conditionalBehavior, keyGenerator, source);
+        variableState,
+        elementInstanceState,
+        stateWriter,
+        conditionalBehavior,
+        keyGenerator,
+        source);
   }
 
   /**
@@ -144,6 +157,7 @@ public final class VariableBehavior {
     }
     variableRecord
         .setScopeKey(scopeKey)
+        .setScopeBpmnElementType(scopeBpmnElementType(scopeKey))
         .setProcessDefinitionKey(processDefinitionKey)
         .setProcessInstanceKey(processInstanceKey)
         .setRootProcessInstanceKey(rootProcessInstanceKey)
@@ -335,7 +349,9 @@ public final class VariableBehavior {
     while ((parentScope = variableState.getParentScopeKey(currentScope)) > 0) {
       final Iterator<DocumentEntry> entryIterator = indexedDocument.iterator();
 
-      variableRecord.setScopeKey(currentScope);
+      variableRecord
+          .setScopeKey(currentScope)
+          .setScopeBpmnElementType(scopeBpmnElementType(currentScope));
       while (entryIterator.hasNext()) {
         final DocumentEntry entry = entryIterator.next();
         final VariableInstance variableInstance =
@@ -370,7 +386,9 @@ public final class VariableBehavior {
       currentScope = parentScope;
     }
 
-    variableRecord.setScopeKey(currentScope);
+    variableRecord
+        .setScopeKey(currentScope)
+        .setScopeBpmnElementType(scopeBpmnElementType(currentScope));
     // For the remaining entries in the document, we create new variables in the parent scope
     for (final DocumentEntry entry : indexedDocument) {
       applyEntryToRecord(entry);
@@ -449,6 +467,7 @@ public final class VariableBehavior {
 
     variableRecord
         .setScopeKey(scopeKey)
+        .setScopeBpmnElementType(scopeBpmnElementType(scopeKey))
         .setProcessDefinitionKey(processDefinitionKey)
         .setProcessInstanceKey(processInstanceKey)
         .setRootProcessInstanceKey(rootProcessInstanceKey)
@@ -483,6 +502,11 @@ public final class VariableBehavior {
     }
 
     return event;
+  }
+
+  private BpmnElementType scopeBpmnElementType(final long scopeKey) {
+    final ElementInstance scope = elementInstanceState.getInstance(scopeKey);
+    return scope == null ? BpmnElementType.UNSPECIFIED : scope.getValue().getBpmnElementType();
   }
 
   private void applyEntryToRecord(final DocumentEntry entry) {
