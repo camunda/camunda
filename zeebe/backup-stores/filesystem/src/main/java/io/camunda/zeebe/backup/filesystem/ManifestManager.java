@@ -31,7 +31,6 @@ import io.camunda.zeebe.util.VisibleForTesting;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.channels.FileChannel;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
@@ -58,11 +57,6 @@ import org.slf4j.LoggerFactory;
 public final class ManifestManager {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(ManifestManager.class);
-
-  /** Lives beside the partition directories so deleting a partition's backups can empty them. */
-  private static final String LOCKS_DIRECTORY_NAME = ".locks";
-
-  private static final Map<Path, ReentrantLock> JVM_PARTITION_LOCKS = new ConcurrentHashMap<>();
   private static final ObjectMapper MAPPER =
       new ObjectMapper()
           .registerModule(new Jdk8Module())
@@ -71,6 +65,7 @@ public final class ManifestManager {
           .setSerializationInclusion(Include.NON_ABSENT);
 
   private final Path manifestsPath;
+  private final Map<Integer, ReentrantLock> partitionLocks = new ConcurrentHashMap<>();
 
   ManifestManager(final Path manifestsPath) {
     this.manifestsPath = manifestsPath;
@@ -82,37 +77,22 @@ public final class ManifestManager {
     return manifest;
   }
 
-  /**
-   * Must hold the partition lock: publishes {@code manifest} only if no manifest exists yet.
-   * Brokers that predate the partition lock create manifests without taking it, so checking for an
-   * existing manifest and publishing this one must be a single filesystem operation: the fully
-   * written temporary file is hard-linked to the manifest path, which fails if a manifest exists.
-   * Where hard links are not supported, creating the manifest fails rather than exposing a
-   * partially written manifest to readers.
-   */
+  /** Must hold the partition lock: writes {@code manifest} only if no manifest exists yet. */
   private void writeNewManifest(final Manifest manifest) {
     final var path = manifestPath(manifest);
     final Path directory = requireNonNull(path.getParent());
-    final Path temporary = temporaryManifestPath(directory);
     try {
       FileUtil.ensureDirectoryExists(directory);
-      final byte[] content = MAPPER.writeValueAsBytes(manifest);
-      Files.write(temporary, content, StandardOpenOption.CREATE_NEW, StandardOpenOption.SYNC);
-      try {
-        Files.createLink(path, temporary);
-      } catch (final UnsupportedOperationException e) {
-        throw new IOException(
-            "Cannot create manifest %s: the file system does not support hard links"
-                .formatted(path),
-            e);
-      }
+      Files.write(
+          path,
+          MAPPER.writeValueAsBytes(manifest),
+          StandardOpenOption.CREATE_NEW,
+          StandardOpenOption.SYNC);
       FileUtil.flushDirectory(directory);
     } catch (final FileAlreadyExistsException e) {
       throw new UnexpectedManifestState("Manifest already exists.");
     } catch (final IOException e) {
       throw new UncheckedIOException("Unable to write manifest to " + path, e);
-    } finally {
-      deleteTemporaryManifest(temporary);
     }
   }
 
@@ -266,27 +246,19 @@ public final class ManifestManager {
   }
 
   /**
-   * Serializes manifest updates of a partition across threads of this JVM and, through a file lock,
-   * across brokers sharing the backup directory.
+   * Serializes manifest updates of a partition across threads of this store. Avoids file locks and
+   * lock files, which network and FUSE file systems may not support.
    */
   private void withPartitionLock(final BackupIdentifier id, final ManifestUpdate update) {
-    final Path locksDirectory = manifestsPath.resolve(LOCKS_DIRECTORY_NAME);
-    final Path lockFile = locksDirectory.resolve(id.partitionId() + ".lock");
-    final var jvmLock =
-        JVM_PARTITION_LOCKS.computeIfAbsent(
-            lockFile.toAbsolutePath().normalize(), ignored -> new ReentrantLock());
-    jvmLock.lock();
+    final var lock =
+        partitionLocks.computeIfAbsent(id.partitionId(), ignored -> new ReentrantLock());
+    lock.lock();
     try {
-      FileUtil.ensureDirectoryExists(locksDirectory);
-      try (final var channel =
-              FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-          final var ignored = channel.lock()) {
-        update.apply();
-      }
+      update.apply();
     } catch (final IOException e) {
       throw new UncheckedIOException("Unable to update manifest of backup " + id, e);
     } finally {
-      jvmLock.unlock();
+      lock.unlock();
     }
   }
 
