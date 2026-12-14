@@ -159,6 +159,9 @@ class HistoryCleanupServiceTest {
     final var caseWriter = mock(CaseWriter.class);
     when(caseWriter.deleteRootProcessInstanceRelatedData(any(), anyInt())).thenReturn(0);
     when(rdbmsWriters.getCaseWriter()).thenReturn(caseWriter);
+    final var variableHistoryWriter = mock(VariableHistoryWriter.class);
+    when(variableHistoryWriter.deleteRootProcessInstanceRelatedData(any(), anyInt())).thenReturn(0);
+    when(rdbmsWriters.getVariableHistoryWriter()).thenReturn(variableHistoryWriter);
 
     historyCleanupService = new HistoryCleanupService(config, rdbmsWriters, processInstanceReader);
   }

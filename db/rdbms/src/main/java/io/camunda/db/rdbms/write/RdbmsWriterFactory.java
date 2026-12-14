@@ -65,6 +65,7 @@ public class RdbmsWriterFactory {
         mapperBundle.agentHistoryMapper(),
         mapperBundle.agentInstanceMapper(),
         mapperBundle.waitStateMapper(),
-        mapperBundle.caseMapper());
+        mapperBundle.caseMapper(),
+        mapperBundle.variableHistoryMapper());
   }
 }

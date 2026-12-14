@@ -46,6 +46,7 @@ import io.camunda.db.rdbms.sql.UsageMetricMapper;
 import io.camunda.db.rdbms.sql.UsageMetricTUMapper;
 import io.camunda.db.rdbms.sql.UserMapper;
 import io.camunda.db.rdbms.sql.UserTaskMapper;
+import io.camunda.db.rdbms.sql.VariableHistoryMapper;
 import io.camunda.db.rdbms.sql.VariableMapper;
 import io.camunda.db.rdbms.sql.WaitStateMapper;
 import org.apache.ibatis.session.SqlSession;
@@ -93,6 +94,7 @@ public record RdbmsMapperBundle(
     UsageMetricTUMapper usageMetricTUMapper,
     UserMapper userMapper,
     UserTaskMapper userTaskMapper,
+    VariableHistoryMapper variableHistoryMapper,
     VariableMapper variableMapper,
     WaitStateMapper waitStateMapper) {
 
@@ -140,6 +142,7 @@ public record RdbmsMapperBundle(
         getMapper(sqlSession, UsageMetricTUMapper.class),
         getMapper(sqlSession, UserMapper.class),
         getMapper(sqlSession, UserTaskMapper.class),
+        getMapper(sqlSession, VariableHistoryMapper.class),
         getMapper(sqlSession, VariableMapper.class),
         getMapper(sqlSession, WaitStateMapper.class));
   }

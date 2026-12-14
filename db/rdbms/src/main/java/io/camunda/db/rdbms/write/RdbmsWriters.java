@@ -31,6 +31,7 @@ import io.camunda.db.rdbms.sql.SequenceFlowMapper;
 import io.camunda.db.rdbms.sql.UsageMetricMapper;
 import io.camunda.db.rdbms.sql.UsageMetricTUMapper;
 import io.camunda.db.rdbms.sql.UserTaskMapper;
+import io.camunda.db.rdbms.sql.VariableHistoryMapper;
 import io.camunda.db.rdbms.sql.VariableMapper;
 import io.camunda.db.rdbms.sql.WaitStateMapper;
 import io.camunda.db.rdbms.write.queue.ExecutionQueue;
@@ -70,6 +71,7 @@ import io.camunda.db.rdbms.write.service.UsageMetricTUWriter;
 import io.camunda.db.rdbms.write.service.UsageMetricWriter;
 import io.camunda.db.rdbms.write.service.UserTaskWriter;
 import io.camunda.db.rdbms.write.service.UserWriter;
+import io.camunda.db.rdbms.write.service.VariableHistoryWriter;
 import io.camunda.db.rdbms.write.service.VariableWriter;
 import io.camunda.db.rdbms.write.service.WaitStateWriter;
 import java.util.HashMap;
@@ -124,7 +126,8 @@ public class RdbmsWriters implements AutoCloseable {
       final AgentHistoryMapper agentHistoryMapper,
       final AgentInstanceMapper agentInstanceMapper,
       final WaitStateMapper waitStateMapper,
-      final CaseMapper caseMapper) {
+      final CaseMapper caseMapper,
+      final VariableHistoryMapper variableHistoryMapper) {
     this.executionQueue = executionQueue;
     this.exporterPositionService = exporterPositionService;
     this.vendorDatabaseProperties = vendorDatabaseProperties;
@@ -209,6 +212,10 @@ public class RdbmsWriters implements AutoCloseable {
         new AgentInstanceWriter(executionQueue, agentInstanceMapper, vendorDatabaseProperties));
     writers.put(WaitStateWriter.class, new WaitStateWriter(executionQueue, waitStateMapper));
     writers.put(CaseWriter.class, new CaseWriter(executionQueue, caseMapper));
+    writers.put(
+        VariableHistoryWriter.class,
+        new VariableHistoryWriter(
+            executionQueue, variableHistoryMapper, vendorDatabaseProperties, config));
   }
 
   public CaseWriter getCaseWriter() {
@@ -265,6 +272,10 @@ public class RdbmsWriters implements AutoCloseable {
 
   public VariableWriter getVariableWriter() {
     return getWriter(VariableWriter.class);
+  }
+
+  public VariableHistoryWriter getVariableHistoryWriter() {
+    return getWriter(VariableHistoryWriter.class);
   }
 
   public ClusterVariableWriter getClusterVariableWriter() {
