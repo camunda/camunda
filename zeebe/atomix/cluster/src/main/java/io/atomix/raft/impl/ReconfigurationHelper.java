@@ -507,6 +507,12 @@ public final class ReconfigurationHelper {
   }
 
   private void anointInternal(final CompletableFuture<Void> future) {
+    if (raftContext.isCampaigningDisallowed()) {
+      future.completeExceptionally(
+          new ProtocolException("This node may not campaign for leadership"));
+      return;
+    }
+
     // Register a leader election listener to wait for the election of this node.
     final Consumer<RaftMember> electionListener =
         new Consumer<>() {
@@ -538,6 +544,11 @@ public final class ReconfigurationHelper {
                   future.completeExceptionally(error);
                 } else if (response.status() == Status.ERROR) {
                   future.completeExceptionally(response.error().createException());
+                } else if (raftContext.isCampaigningDisallowed()) {
+                  // disallowed while the transfer was in flight: it must not campaign anymore
+                  raftContext.removeLeaderElectionListener(electionListener);
+                  future.completeExceptionally(
+                      new ProtocolException("This node may not campaign for leadership"));
                 } else {
                   raftContext.transition(Role.CANDIDATE);
                 }
