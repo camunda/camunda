@@ -7,6 +7,8 @@
  */
 package io.camunda.optimize.service.db.es.reader;
 
+import co.elastic.clients.elasticsearch._types.SortOrder;
+import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import co.elastic.clients.elasticsearch.core.ClearScrollRequest;
 import co.elastic.clients.elasticsearch.core.ClearScrollResponse;
 import co.elastic.clients.elasticsearch.core.MgetResponse;
@@ -20,12 +22,16 @@ import co.elastic.clients.elasticsearch.core.search.ResponseBody;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.optimize.dto.optimize.query.PageResultDto;
+import io.camunda.optimize.dto.optimize.rest.Page;
 import io.camunda.optimize.service.db.es.OptimizeElasticsearchClient;
+import io.camunda.optimize.service.db.es.builders.OptimizeSearchRequestBuilderES;
 import io.camunda.optimize.service.exceptions.OptimizeRuntimeException;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import org.slf4j.Logger;
 
@@ -35,6 +41,49 @@ public final class ElasticsearchReaderUtil {
       org.slf4j.LoggerFactory.getLogger(ElasticsearchReaderUtil.class);
 
   private ElasticsearchReaderUtil() {}
+
+  @SuppressWarnings("unchecked")
+  public static <T> Page<T> searchPage(
+      final OptimizeElasticsearchClient esClient,
+      final String indexName,
+      final Query query,
+      final List<String> sortFields,
+      final int offset,
+      final int limit,
+      final Function<Map<String, Object>, T> toDto,
+      final String errorMessage) {
+    final SearchResponse<Map> response;
+    try {
+      response =
+          esClient.search(
+              OptimizeSearchRequestBuilderES.of(
+                  s -> {
+                    final var request =
+                        s.optimizeIndex(esClient, indexName).query(query).from(offset).size(limit);
+                    sortFields.forEach(
+                        field ->
+                            request.sort(o -> o.field(f -> f.field(field).order(SortOrder.Asc))));
+                    return request;
+                  }),
+              Map.class);
+    } catch (final IOException e) {
+      throw new OptimizeRuntimeException(errorMessage, e);
+    }
+    final List<T> items =
+        response.hits().hits().stream()
+            .map(Hit::source)
+            .filter(Objects::nonNull)
+            .map(source -> toDto.apply((Map<String, Object>) source))
+            .toList();
+    final var total = response.hits().total();
+    return new Page<>(
+        offset,
+        limit,
+        total == null ? items.size() : total.value(),
+        sortFields.getFirst(),
+        io.camunda.optimize.dto.optimize.query.sorting.SortOrder.ASC,
+        items);
+  }
 
   public static <T> List<T> retrieveAllScrollResults(
       final SearchResponse<T> initialScrollResponse,

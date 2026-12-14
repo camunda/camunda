@@ -21,7 +21,9 @@ import static io.camunda.optimize.service.db.schema.index.RoleIndex.ROLE_ID;
 
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
+import io.camunda.optimize.dto.optimize.rest.Page;
 import io.camunda.optimize.service.db.os.OptimizeOpenSearchClient;
+import io.camunda.optimize.service.db.os.reader.OpensearchReaderUtil;
 import io.camunda.optimize.service.db.os.writer.OpenSearchWriterUtil;
 import io.camunda.optimize.service.db.repository.RoleRepository;
 import io.camunda.optimize.service.util.configuration.condition.OpenSearchCondition;
@@ -118,6 +120,32 @@ public class RoleRepositoryOS implements RoleRepository {
             .id(RoleDto.documentId(roleId))
             .refresh(Refresh.True),
         "Could not delete role " + roleId);
+  }
+
+  @Override
+  public Page<RoleDto> search(final int offset, final int limit) {
+    return OpensearchReaderUtil.searchPage(
+        osClient,
+        ROLE_INDEX_NAME,
+        term(JOIN, JOIN_PARENT),
+        List.of(ROLE_ID),
+        offset,
+        limit,
+        RoleDto::fromDocument,
+        "Could not read roles");
+  }
+
+  @Override
+  public Page<RoleMemberDto> searchMembers(final String roleId, final int offset, final int limit) {
+    return OpensearchReaderUtil.searchPage(
+        osClient,
+        ROLE_INDEX_NAME,
+        membersOf(roleId),
+        List.of(MEMBER_ID, MEMBER_TYPE),
+        offset,
+        limit,
+        RoleMemberDto::fromDocument,
+        "Could not read members of role " + roleId);
   }
 
   @Override

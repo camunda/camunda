@@ -13,12 +13,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
+import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
 import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.rest.exceptions.NotFoundException;
 import io.camunda.optimize.service.exceptions.conflict.OptimizeConflictException;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.EntityType;
 import io.camunda.security.spring.CamundaSecurityLibraryProperties;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class RoleAdminServiceTest {
@@ -120,7 +122,7 @@ class RoleAdminServiceTest {
     service.removeMember("admin", EntityType.USER, "alice");
 
     // then
-    assertThat(service.getMembers("admin")).isEmpty();
+    assertThat(membersOf("admin")).isEmpty();
   }
 
   @Test
@@ -133,14 +135,59 @@ class RoleAdminServiceTest {
     service.addMember("ops", EntityType.USER, "alice");
 
     // then
-    assertThat(service.getMembers("ops"))
-        .containsExactly(new RoleMemberDto(EntityType.USER, "alice"));
+    assertThat(membersOf("ops")).containsExactly(new RoleMemberDto(EntityType.USER, "alice"));
 
     // when
     service.removeMember("ops", EntityType.USER, "alice");
 
     // then
-    assertThat(service.getMembers("ops")).isEmpty();
+    assertThat(membersOf("ops")).isEmpty();
+  }
+
+  @Test
+  void shouldReturnTheRequestedPageOfRolesWithTheTotalOfAllRoles() {
+    // given
+    service.createRole(new RoleDto("c", "C", null));
+    service.createRole(new RoleDto("a", "A", null));
+    service.createRole(new RoleDto("b", "B", null));
+
+    // when
+    final var page = service.getRoles(new PaginationRequestDto(1, 1));
+
+    // then
+    assertThat(page.getResults()).extracting(RoleDto::roleId).containsExactly("b");
+    assertThat(page.getTotal()).isEqualTo(3);
+  }
+
+  @Test
+  void shouldReturnTheRequestedPageOfMembers() {
+    // given
+    service.createRole(new RoleDto("ops", "Ops", null));
+    service.addMember("ops", EntityType.USER, "carol");
+    service.addMember("ops", EntityType.USER, "alice");
+    service.addMember("ops", EntityType.USER, "bob");
+
+    // when
+    final var page = service.getMembers("ops", new PaginationRequestDto(2, 1));
+
+    // then
+    assertThat(page.getResults())
+        .extracting(RoleMemberDto::memberId)
+        .containsExactly("bob", "carol");
+    assertThat(page.getTotal()).isEqualTo(3);
+  }
+
+  @Test
+  void shouldListTheFirstPageOfTheDefaultSizeWhenNoPageIsRequested() {
+    // given
+    service.createRole(new RoleDto("ops", "Ops", null));
+
+    // when
+    final var page = service.getRoles(new PaginationRequestDto());
+
+    // then
+    assertThat(page.getOffset()).isEqualTo(AccessStoreValidation.DEFAULT_PAGE_OFFSET);
+    assertThat(page.getLimit()).isEqualTo(AccessStoreValidation.DEFAULT_PAGE_LIMIT);
   }
 
   @Test
@@ -183,8 +230,9 @@ class RoleAdminServiceTest {
     // then
     assertThat(created).isEqualTo(new RoleDto("ops", "Ops", "Operations"));
     assertThat(service.getRole("ops")).isEqualTo(created);
-    assertThat(service.getRoles()).containsExactly(created);
-    assertThat(service.getMembers("ops")).isEmpty();
+    assertThat(service.getRoles(new PaginationRequestDto(100, 0)).getResults())
+        .containsExactly(created);
+    assertThat(membersOf("ops")).isEmpty();
   }
 
   @Test
@@ -251,5 +299,9 @@ class RoleAdminServiceTest {
   private void grantRootAdmin() {
     authorizationService.grant(AuthorizationOwnerType.USER, "root", "optimize");
     authorizationService.grant(AuthorizationOwnerType.USER, "root", "optimize-admin");
+  }
+
+  private List<RoleMemberDto> membersOf(final String roleId) {
+    return service.getMembers(roleId, new PaginationRequestDto(100, 0)).getResults();
   }
 }

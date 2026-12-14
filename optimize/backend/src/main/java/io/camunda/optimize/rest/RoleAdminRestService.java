@@ -11,10 +11,12 @@ import static io.camunda.optimize.tomcat.OptimizeResourceConstants.REST_API_PATH
 
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
+import io.camunda.optimize.dto.optimize.rest.Page;
+import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
 import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
 import io.camunda.optimize.service.security.access.RoleAdminService;
 import io.camunda.security.api.model.authz.EntityType;
-import java.util.List;
+import jakarta.validation.Valid;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -41,8 +43,8 @@ public class RoleAdminRestService {
   }
 
   @GetMapping
-  public List<RoleDto> getRoles() {
-    return service.getRoles();
+  public Page<RoleDto> getRoles(@Valid final PaginationRequestDto pagination) {
+    return service.getRoles(pagination);
   }
 
   @GetMapping("/{roleId}")
@@ -63,8 +65,9 @@ public class RoleAdminRestService {
   }
 
   @GetMapping("/{roleId}/members")
-  public List<RoleMemberDto> getMembers(@PathVariable final String roleId) {
-    return service.getMembers(roleId);
+  public Page<RoleMemberDto> getMembers(
+      @PathVariable final String roleId, @Valid final PaginationRequestDto pagination) {
+    return service.getMembers(roleId, pagination);
   }
 
   @PutMapping("/{roleId}/{memberType}/{memberId}")

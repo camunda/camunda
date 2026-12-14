@@ -30,6 +30,7 @@ import co.elastic.clients.elasticsearch.core.SearchResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
+import io.camunda.optimize.dto.optimize.rest.Page;
 import io.camunda.optimize.service.db.es.OptimizeElasticsearchClient;
 import io.camunda.optimize.service.db.es.builders.OptimizeDeleteRequestBuilderES;
 import io.camunda.optimize.service.db.es.builders.OptimizeGetRequestBuilderES;
@@ -160,6 +161,32 @@ public class RoleRepositoryES implements RoleRepository {
     } catch (final IOException e) {
       throw new OptimizeRuntimeException("Could not delete role " + roleId, e);
     }
+  }
+
+  @Override
+  public Page<RoleDto> search(final int offset, final int limit) {
+    return ElasticsearchReaderUtil.searchPage(
+        esClient,
+        ROLE_INDEX_NAME,
+        term(JOIN, JOIN_PARENT),
+        List.of(ROLE_ID),
+        offset,
+        limit,
+        RoleDto::fromDocument,
+        "Could not read roles");
+  }
+
+  @Override
+  public Page<RoleMemberDto> searchMembers(final String roleId, final int offset, final int limit) {
+    return ElasticsearchReaderUtil.searchPage(
+        esClient,
+        ROLE_INDEX_NAME,
+        membersOf(roleId),
+        List.of(MEMBER_ID, MEMBER_TYPE),
+        offset,
+        limit,
+        RoleMemberDto::fromDocument,
+        "Could not read members of role " + roleId);
   }
 
   @Override

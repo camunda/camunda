@@ -9,6 +9,8 @@ package io.camunda.optimize.service.security.access;
 
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
+import io.camunda.optimize.dto.optimize.rest.Page;
+import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
 import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.rest.exceptions.NotFoundException;
 import io.camunda.optimize.service.db.repository.RoleRepository;
@@ -16,6 +18,7 @@ import io.camunda.optimize.service.exceptions.conflict.OptimizeConflictException
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.EntityType;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
@@ -48,8 +51,8 @@ public class RoleAdminService {
     this.adminHolders = adminHolders;
   }
 
-  public List<RoleDto> getRoles() {
-    return roleRepository.getAll();
+  public Page<RoleDto> getRoles(final PaginationRequestDto pagination) {
+    return roleRepository.search(offsetOf(pagination), limitOf(pagination));
   }
 
   public RoleDto getRole(final String roleId) {
@@ -82,9 +85,10 @@ public class RoleAdminService {
     roleRepository.delete(roleId);
   }
 
-  public List<RoleMemberDto> getMembers(final String roleId) {
+  public Page<RoleMemberDto> getMembers(
+      final String roleId, final PaginationRequestDto pagination) {
     getRole(roleId);
-    return roleRepository.getMembers(roleId);
+    return roleRepository.searchMembers(roleId, offsetOf(pagination), limitOf(pagination));
   }
 
   public void addMember(final String roleId, final EntityType memberType, final String memberId) {
@@ -104,6 +108,16 @@ public class RoleAdminService {
     if (!roleRepository.removeMember(roleId, new RoleMemberDto(memberType, memberId))) {
       throw new NotFoundException("'" + memberId + "' is not a member of role '" + roleId + "'");
     }
+  }
+
+  private static int offsetOf(final PaginationRequestDto pagination) {
+    return Optional.ofNullable(pagination.getOffset())
+        .orElse(AccessStoreValidation.DEFAULT_PAGE_OFFSET);
+  }
+
+  private static int limitOf(final PaginationRequestDto pagination) {
+    return Optional.ofNullable(pagination.getLimit())
+        .orElse(AccessStoreValidation.DEFAULT_PAGE_LIMIT);
   }
 
   private void requireValidMember(final EntityType memberType, final String memberId) {

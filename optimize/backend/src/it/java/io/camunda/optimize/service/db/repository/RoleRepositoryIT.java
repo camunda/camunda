@@ -147,6 +147,45 @@ public class RoleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   @Test
+  void shouldReturnOnePageOfRolesOrderedByRoleId() {
+    // given
+    final String prefix = uniqueId("role");
+    roleRepository.upsert(new RoleDto(prefix + "-c", "C", null));
+    roleRepository.upsert(new RoleDto(prefix + "-a", "A", null));
+    roleRepository.upsert(new RoleDto(prefix + "-b", "B", null));
+
+    // when
+    final var all = roleRepository.search(0, 1000);
+    final var first = roleRepository.search(0, 1);
+
+    // then
+    assertThat(all.getResults())
+        .extracting(RoleDto::roleId)
+        .filteredOn(id -> id.startsWith(prefix))
+        .containsExactly(prefix + "-a", prefix + "-b", prefix + "-c");
+    assertThat(all.getTotal()).isGreaterThanOrEqualTo(3);
+    assertThat(first.getResults()).hasSize(1);
+    assertThat(first.getTotal()).isEqualTo(all.getTotal());
+  }
+
+  @Test
+  void shouldReturnOnePageOfMembersOrderedByMemberId() {
+    // given
+    final String roleId = uniqueId("role");
+    roleRepository.upsert(new RoleDto(roleId, "Analysts", null));
+    roleRepository.addMember(roleId, new RoleMemberDto(EntityType.USER, "carol"));
+    roleRepository.addMember(roleId, new RoleMemberDto(EntityType.USER, "alice"));
+    roleRepository.addMember(roleId, new RoleMemberDto(EntityType.USER, "bob"));
+
+    // when
+    final var page = roleRepository.searchMembers(roleId, 1, 1);
+
+    // then
+    assertThat(page.getResults()).extracting(RoleMemberDto::memberId).containsExactly("bob");
+    assertThat(page.getTotal()).isEqualTo(3);
+  }
+
+  @Test
   void shouldKeepMembershipsApartWhoseIdsConcatenateAlike() {
     // given role "<p>" with user "x-user-y" and role "<p>-user-x" with user "y"
     final String roleId = uniqueId("role");
