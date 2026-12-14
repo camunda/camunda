@@ -82,6 +82,8 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
   private TaskResult rollover(final TaskResultBuilder taskResultBuilder) {
     // the state is read here and not in schedule(), because only the task runs on the thread that
     // can read the scheduled task state
+    // TODO: this should check in management state (ordinal meta state) to see if the gate is
+    //  enabled, and if not, check if it should be enabled
     if (!config.isArchiverlessEnabled() && !managementBehaviours.hasManagementStorageOrdinal()) {
       // if archiverless is not enabled and there is no remaining management storage ordinal means
       // all existing ordinal lifecycle has ended, no need to schedule the rollover processor
@@ -102,6 +104,7 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
     final Map<String, Integer> activeOrdinalForStrategy = new HashMap<>();
     final List<StorageOrdinalRecord> pendingCloseOrdinals = new ArrayList<>();
 
+    // TODO: @yohanfernando >> first check the active ordinals via ordinal state (step 1 below)
     // step 1: roll over the active ordinals that are due
     final List<PersistedStorageOrdinal> activeOrdinals = managementBehaviours.getActiveOrdinals();
     for (final PersistedStorageOrdinal activeOrdinal : activeOrdinals) {
@@ -113,6 +116,9 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
       if (maybeRolloverStrategy.isPresent()) {
         final StorageOrdinalRolloverStrategy rolloverStrategy = maybeRolloverStrategy.get();
 
+        // TODO: @yohanfernando >> a run that starts before the previous rollover command is
+        //  processed reads the same active ordinal and issues the same replacement again. Carry
+        //  the replaced ordinal in the command and reject a stale command in the processor
         if (rolloverStrategy.shouldRollover(activeOrdinalRecord)) {
           final StorageOrdinalRecord rolledStorageOrdinal =
               appendRolloverOrdinalCommand(
@@ -135,6 +141,12 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
         pendingCloseOrdinals.add(activeOrdinalRecord);
       }
     }
+
+    // TODO: @yohanfernando >> then get all active rollover strategies, and check if there is
+    //  an active ordinal for them, if not issue new (step 2 below).
+    //  THESE ARE NET NEW ORDINALS, and should be done in two stages:
+    //  a) get all definition scoped ordinals AND issue new ordinals
+    //  b) get active general ordinal rollover strategy (should only be one) AND issue new ordinals
 
     // step 2: issue a first ordinal for each strategy that has no active ordinal
     final List<StorageOrdinalRolloverStrategy> rolloverStrategies =
@@ -177,6 +189,8 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
 
     final int nextOrdinal = strategy.getNextStorageOrdinal(current);
 
+    // TODO: @yohanfernando >> check if this ordinal already exist & reuse (could be issued
+    //  previously i.e fixed pool)
     final StorageOrdinalRecord nextOrdinalRecord =
         managementBehaviours.createStorageOrdinal(strategy, nextOrdinal);
 
