@@ -1416,7 +1416,7 @@ public final class CamundaClientImpl implements CamundaClient {
 
   @Override
   public UserTaskGetRequest newUserTaskGetRequest(final long userTaskKey) {
-    return new UserTaskGetRequestImpl(httpClient, userTaskKey);
+    return new UserTaskGetRequestImpl(httpClient, jsonMapper, userTaskKey);
   }
 
   @Override

@@ -25,6 +25,7 @@ import io.camunda.client.protocol.rest.UserTaskResult;
 import io.camunda.client.util.ClientRestTest;
 import io.camunda.client.util.RestGatewayPaths;
 import java.time.OffsetDateTime;
+import java.util.Collections;
 import org.instancio.Instancio;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -49,7 +50,8 @@ public class GetUserTaskTest extends ClientRestTest {
             .completionDate(OffsetDateTime.now().toString())
             .dueDate(OffsetDateTime.now().toString())
             .followUpDate(OffsetDateTime.now().toString())
-            .rootProcessInstanceKey("6"));
+            .rootProcessInstanceKey("6")
+            .variables(Collections.emptyList()));
 
     // when
     final UserTask response = client.newUserTaskGetRequest(userTaskKey).send().join();
@@ -77,5 +79,20 @@ public class GetUserTaskTest extends ClientRestTest {
 
     // then
     assertThat(response.getDisplayName()).isNull();
+  }
+
+  @Test
+  void shouldReturnNoVariablesForUserTask() {
+    // given
+    final long userTaskKey = 1L;
+    gatewayService.onUserTaskRequest(
+        userTaskKey, new UserTaskResult().userTaskKey("5").variables(Collections.emptyList()));
+
+    // when
+    final UserTask userTask = client.newUserTaskGetRequest(userTaskKey).send().join();
+
+    // then
+    assertThat(userTask.getUserTaskKey()).isEqualTo(5L);
+    assertThat(userTask.getVariables()).isEmpty();
   }
 }
