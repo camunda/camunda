@@ -203,7 +203,7 @@ public final class LogUploadService extends Actor {
     final var drainGate = new CompletableActorFuture<@Nullable Void>();
     drained
         .completeOnTimeout(null, drainTimeout.toMillis(), TimeUnit.MILLISECONDS)
-        .thenRun(
+        .thenRunAsync(
             () -> {
               if (!running.workerExited().isDone()) {
                 LOG.warn(
@@ -212,7 +212,8 @@ public final class LogUploadService extends Actor {
                     drainTimeout);
               }
               drainGate.complete(null);
-            });
+            },
+            Runnable::run);
     actor.runOnCompletionBlockingCurrentPhase(drainGate, (ignored, err) -> {});
   }
 
