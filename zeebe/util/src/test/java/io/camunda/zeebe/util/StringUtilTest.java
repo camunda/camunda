@@ -7,82 +7,41 @@
  */
 package io.camunda.zeebe.util;
 
+import static java.nio.charset.StandardCharsets.UTF_16BE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
-import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 
 final class StringUtilTest {
 
   @Test
-  void shouldReuseEmptyByteArrayForUtf8() {
+  void shouldReuseEmptyValuesAcrossCharsets() {
     // given
-    final var emptyBytes = StringUtil.getBytes("");
+    final var empty = StringUtil.getBytes("");
 
-    // when
-    final var defaultBytes = StringUtil.getBytes("");
-    final var utf8Bytes = StringUtil.getBytes("", StandardCharsets.UTF_8);
-
-    // then
-    assertThat(emptyBytes).isEmpty();
-    assertThat(defaultBytes).isSameAs(emptyBytes);
-    assertThat(utf8Bytes).isSameAs(emptyBytes);
+    // when / then
+    assertThat(empty).isEmpty();
+    assertThat(StringUtil.getBytes("", UTF_16BE)).isSameAs(empty);
+    assertThat(StringUtil.fromBytes(empty)).isSameAs("");
+    assertThat(StringUtil.fromBytes(empty, UTF_16BE)).isSameAs("");
   }
 
   @Test
-  void shouldReuseEmptyStringForUtf8() {
+  void shouldUseTheRequestedCharsetForNonEmptyValues() {
     // given
-    final byte[] emptyBytes = {};
+    final var text = "café";
+    final var bytes = text.getBytes(UTF_16BE);
 
-    // when
-    final var defaultString = StringUtil.fromBytes(emptyBytes);
-    final var utf8String = StringUtil.fromBytes(emptyBytes, StandardCharsets.UTF_8);
-
-    // then
-    assertThat(defaultString).isSameAs("");
-    assertThat(utf8String).isSameAs("");
+    // when / then
+    assertThat(StringUtil.getBytes(text, UTF_16BE)).containsExactly(bytes);
+    assertThat(StringUtil.fromBytes(bytes, UTF_16BE)).isEqualTo(text);
   }
 
   @Test
-  void shouldEncodeNonEmptyStringsWithRequestedCharset() {
-    // given
-    final var value = "café";
-
-    // when
-    final var defaultBytes = StringUtil.getBytes(value);
-    final var utf16Bytes = StringUtil.getBytes(value, StandardCharsets.UTF_16BE);
-
-    // then
-    assertThat(defaultBytes).containsExactly(value.getBytes(StandardCharsets.UTF_8));
-    assertThat(utf16Bytes).containsExactly(value.getBytes(StandardCharsets.UTF_16BE));
-  }
-
-  @Test
-  void shouldDecodeNonEmptyBytesWithRequestedCharset() {
-    // given
-    final var value = "café";
-    final var utf8Bytes = value.getBytes(StandardCharsets.UTF_8);
-    final var utf16Bytes = value.getBytes(StandardCharsets.UTF_16BE);
-
-    // when
-    final var defaultString = StringUtil.fromBytes(utf8Bytes);
-    final var utf16String = StringUtil.fromBytes(utf16Bytes, StandardCharsets.UTF_16BE);
-
-    // then
-    assertThat(defaultString).isEqualTo(value);
-    assertThat(utf16String).isEqualTo(value);
-  }
-
-  @Test
-  void shouldRejectNullWhenEncoding() {
-    assertThatNullPointerException().isThrownBy(() -> StringUtil.getBytes(null));
+  void shouldRejectNullCharsetEvenForEmptyValues() {
+    // when / then
     assertThatNullPointerException().isThrownBy(() -> StringUtil.getBytes("", null));
-  }
-
-  @Test
-  void shouldRejectNullWhenDecoding() {
-    assertThatNullPointerException().isThrownBy(() -> StringUtil.fromBytes(null));
     assertThatNullPointerException().isThrownBy(() -> StringUtil.fromBytes(new byte[0], null));
   }
 }

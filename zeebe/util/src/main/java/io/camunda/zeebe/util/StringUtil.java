@@ -37,10 +37,8 @@ public final class StringUtil {
   }
 
   public static byte[] getBytes(final String value, final Charset charset) {
-    if (charset == DEFAULT_CHARSET && value.isEmpty()) {
-      return EMPTY_BYTES;
-    }
-    return value.getBytes(charset);
+    Objects.requireNonNull(charset);
+    return value.isEmpty() ? EMPTY_BYTES : value.getBytes(charset);
   }
 
   public static String fromBytes(final byte[] bytes) {
@@ -48,10 +46,8 @@ public final class StringUtil {
   }
 
   public static String fromBytes(final byte[] bytes, final Charset charset) {
-    if (charset == DEFAULT_CHARSET && bytes.length == 0) {
-      return "";
-    }
-    return new String(bytes, charset);
+    Objects.requireNonNull(charset);
+    return bytes.length == 0 ? "" : new String(bytes, charset);
   }
 
   public static String limitString(final String message, final int maxLength) {
