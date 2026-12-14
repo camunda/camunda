@@ -1,0 +1,66 @@
+{
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "creationTime": {
+        "format": "date_time || epoch_millis",
+        "type": "date"
+      },
+      "flowNodeId": {
+        "type": "keyword"
+      },
+      "partitionId": {
+        "type": "integer"
+      },
+      "errorType": {
+        "type": "keyword"
+      },
+      "flowNodeInstanceKey": {
+        "type": "long"
+      },
+      "errorMessage": {
+        "type": "text"
+      },
+      "errorMessageHash": {
+        "type": "integer"
+      },
+      "processDefinitionKey": {
+        "type": "long"
+      },
+      "jobKey": {
+        "type": "long"
+      },
+      "processInstanceKey": {
+        "type": "long"
+      },
+      "bpmnProcessId": {
+        "type": "keyword"
+      },
+      "id": {
+        "type": "keyword"
+      },
+      "state": {
+        "type": "keyword"
+      },
+      "key": {
+        "type": "long"
+      },
+      "treePath": {
+        "type": "text",
+        "fielddata": true
+      },
+      "tenantId": {
+        "type": "keyword"
+      },
+      "position": {
+        "type": "long"
+      },
+      "rootProcessInstanceKey": {
+        "type": "long"
+      },
+      "storageOrdinal": {
+        "type": "integer"
+      }
+    }
+  }
+}
