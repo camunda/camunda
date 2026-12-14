@@ -31,9 +31,12 @@ import org.agrona.concurrent.UnsafeBuffer;
  * cached and decremented as entries are read, refreshing on seeks and every {@value
  * #DISTANCE_REFRESH_BYTES} bytes read rather than measuring journal segments on every entry.
  *
- * <p>Only {@link #next()} is charged. Seeks read and verify the records they pass from the nearest
- * journal index entry without charging them, so every ASQN they index or position on is
- * checksummed; the distance probe measures the journal without reading records.
+ * <p>Only {@link #next()} is charged, after the entry was read: cold bytes accumulate and are
+ * charged once they reach {@value #COLD_CHARGE_CHUNK_BYTES} bytes. The uncharged remainder, always
+ * below one chunk, is dropped when reads enter the hot tail, on seeks, and on {@link #close()}, so
+ * neither seeking nor closing ever waits on the limiter. Seeks read and verify the records they
+ * pass from the nearest journal index entry without charging them, so every ASQN they index or
+ * position on is checksummed; the distance probe measures the journal without reading records.
  */
 public final class RaftJournalReaderAdapter implements JournalReader {
 
@@ -49,8 +52,6 @@ public final class RaftJournalReaderAdapter implements JournalReader {
   private long pendingColdBytes;
   private long cachedBytesUntilEnd = -1L;
   private long bytesReadSinceRefresh;
-  private boolean pacerInstalled;
-  private int pacedBytesInCurrentEntry;
 
   public RaftJournalReaderAdapter(
       final RaftLogReader reader, final BackupReadRateLimiter readRateLimiter) {
@@ -72,8 +73,7 @@ public final class RaftJournalReaderAdapter implements JournalReader {
 
   @Override
   public long seek(final long index) {
-    clearPacer();
-    flushColdCharge();
+    pendingColdBytes = 0L;
     invalidateDistanceCache();
     nextIndex = reader.seek(index);
     return nextIndex;
@@ -81,8 +81,7 @@ public final class RaftJournalReaderAdapter implements JournalReader {
 
   @Override
   public long seekToFirst() {
-    clearPacer();
-    flushColdCharge();
+    pendingColdBytes = 0L;
     invalidateDistanceCache();
     nextIndex = reader.reset();
     return nextIndex;
@@ -90,8 +89,7 @@ public final class RaftJournalReaderAdapter implements JournalReader {
 
   @Override
   public long seekToLast() {
-    clearPacer();
-    flushColdCharge();
+    pendingColdBytes = 0L;
     invalidateDistanceCache();
     nextIndex = reader.seekToLast();
     return nextIndex;
@@ -99,8 +97,7 @@ public final class RaftJournalReaderAdapter implements JournalReader {
 
   @Override
   public long seekToAsqn(final long asqn) {
-    clearPacer();
-    flushColdCharge();
+    pendingColdBytes = 0L;
     invalidateDistanceCache();
     nextIndex = reader.seekToAsqn(asqn);
     return nextIndex;
@@ -132,7 +129,6 @@ public final class RaftJournalReaderAdapter implements JournalReader {
   @Override
   public JournalRecord next() {
     final boolean cold = preparePacingForNextRead();
-    pacedBytesInCurrentEntry = 0;
     final IndexedRaftLogEntry entry = reader.next();
     nextIndex = entry.index() + 1L;
     final var replicatable = entry.getReplicatableJournalRecord();
@@ -152,12 +148,9 @@ public final class RaftJournalReaderAdapter implements JournalReader {
 
   @Override
   public void close() {
-    try {
-      clearPacer();
-      flushColdCharge();
-    } finally {
-      reader.close();
-    }
+    // Dropped rather than charged so closing never blocks or throws on an interrupted thread.
+    pendingColdBytes = 0L;
+    reader.close();
   }
 
   private boolean preparePacingForNextRead() {
@@ -169,34 +162,14 @@ public final class RaftJournalReaderAdapter implements JournalReader {
       bytesReadSinceRefresh = 0L;
     }
     final boolean cold = cachedBytesUntilEnd > hotTailBytes;
-    if (cold) {
-      if (!pacerInstalled) {
-        reader.setReadPacer(COLD_CHARGE_CHUNK_BYTES, this::paceColdChunk);
-        pacerInstalled = true;
-      }
-    } else {
-      clearPacer();
-      if (pendingColdBytes > 0L) {
-        // Transitioned from cold historical segments into the hot tail; settle remaining cold debt.
-        flushColdCharge();
-      }
+    if (!cold) {
+      pendingColdBytes = 0L;
     }
     return cold;
   }
 
   private long remainingBytes() {
     return reader.hasNext() ? Math.max(0L, reader.bytesUntilEnd()) : 0L;
-  }
-
-  private void paceColdChunk(final int chunkBytes) {
-    if (chunkBytes <= 0) {
-      return;
-    }
-    pacedBytesInCurrentEntry += chunkBytes;
-    pendingColdBytes += chunkBytes;
-    if (pendingColdBytes >= COLD_CHARGE_CHUNK_BYTES) {
-      flushColdCharge();
-    }
   }
 
   private void accountEntryRead(final int entryBytes, final boolean cold) {
@@ -206,20 +179,10 @@ public final class RaftJournalReaderAdapter implements JournalReader {
     cachedBytesUntilEnd = Math.max(0L, cachedBytesUntilEnd - entryBytes);
     bytesReadSinceRefresh += entryBytes;
     if (cold) {
-      final int unpacedBytes = Math.max(0, entryBytes - pacedBytesInCurrentEntry);
-      if (unpacedBytes > 0) {
-        pendingColdBytes += unpacedBytes;
-        if (pendingColdBytes >= COLD_CHARGE_CHUNK_BYTES) {
-          flushColdCharge();
-        }
+      pendingColdBytes += entryBytes;
+      if (pendingColdBytes >= COLD_CHARGE_CHUNK_BYTES) {
+        flushColdCharge();
       }
-    }
-  }
-
-  private void clearPacer() {
-    if (pacerInstalled) {
-      reader.setReadPacer(0, null);
-      pacerInstalled = false;
     }
   }
 
@@ -229,9 +192,6 @@ public final class RaftJournalReaderAdapter implements JournalReader {
   }
 
   private void flushColdCharge() {
-    if (pendingColdBytes <= 0L) {
-      return;
-    }
     final long toCharge = pendingColdBytes;
     pendingColdBytes = 0L;
     try {
