@@ -281,11 +281,22 @@ outputs:
         steps.filter-scripts.outputs.load-test-k6-change == 'true'
       }}
   gradle-changes:
-    description: Output whether Gradle/Maven build definitions or CI-relevant GitHub Actions inputs changed, based on files changed only (not on the GitHub event)
+    description: Output whether Gradle/Maven build definitions or CI-relevant GitHub Actions inputs changed
     value: >-
       ${{
+        github.event_name == 'push' ||
+        github.event_name == 'schedule' ||
         steps.filter-common.outputs.gradle-change == 'true' ||
         steps.filter-common.outputs.maven-change == 'true' ||
+        steps.ci-github-actions.outputs.ci-relevant == 'true'
+      }}
+  gradle-build-logic-tests:
+    description: Output whether the Gradle build-logic tests should be run.
+    value: >-
+      ${{
+        github.event_name == 'push' ||
+        github.event_name == 'schedule' ||
+        steps.filter-common.outputs.gradle-build-logic-change == 'true' ||
         steps.ci-github-actions.outputs.ci-relevant == 'true'
       }}
 
@@ -355,6 +366,18 @@ runs:
           - 'gradlew.bat'
           - '.github/scripts/gradle/**'
           - '.github/workflows/gradle-ci.yml'
+
+        # The build-logic tests (gradle/build-logic) cover the convention plugins and the POM
+        # resolver only, so a module's build script cannot break them. They do read tool and
+        # dependency versions out of parent/pom.xml, and they run on the wrapper's Gradle
+        # version, so both count as inputs. Narrower than `gradle-change` on purpose: that one
+        # also fires for every module build script, which the fixtures never apply. The job also
+        # runs on any CI-definition change (see its output below), since it depends on
+        # setup-build and the shared CI actions, and that is the only way its own PR exercises it.
+        gradle-build-logic-change:
+          - 'gradle/build-logic/**'
+          - 'gradle/wrapper/**'
+          - 'parent/pom.xml'
 
         validate-pom-metadata-extra-change:
           - 'mvnw'
