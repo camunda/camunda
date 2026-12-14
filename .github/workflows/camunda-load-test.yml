@@ -490,7 +490,7 @@ jobs:
           vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
           vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           maven-mirrors: |
-            [{"id": "camunda-nexus", "name": "Camunda Nexus", "url": "https://repository.nexus.camunda.cloud/content/groups/internal/", "mirrorOf": "*"}]
+            [{"id": "nexus-mirror", "name": "Camunda Nexus", "url": "https://repository.nexus.camunda.cloud/content/groups/internal/", "mirrorOf": "*"}]
       - uses: ./.github/actions/build-frontend
         name: Build Optimize Frontend
         if: ${{ inputs.build-frontend }}
