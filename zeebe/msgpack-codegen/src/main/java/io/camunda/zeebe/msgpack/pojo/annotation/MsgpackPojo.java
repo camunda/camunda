@@ -35,15 +35,15 @@ import java.lang.annotation.Target;
  * are part of the stored format.
  *
  * <p>Supported field types: {@code long}, {@code int}, {@code boolean}, {@code DirectBuffer}
- * (msgpack string, an already encoded msgpack value with {@link Raw}, or a document with {@link
- * Document}), enums (stored by {@code toString()}), {@code List<DirectBuffer>} (array of strings),
- * {@code List<Long>}, {@code List<Integer>}, {@code org.agrona.collections.IntArrayList} and {@code
- * LongArrayList} (arrays of integers, the agrona ones without boxing), lists of these {@code List}s
- * to any depth (arrays of arrays), other {@link MsgpackPojo} types and {@code
- * io.camunda.zeebe.msgpack.value.BaseValue}s (e.g. an {@code UnpackedObject}, embedded as a nested
- * map that references the source buffer), and {@code final List}s of those (also nested), stored as
- * an array of maps. A list of them starts empty and its items need a public constructor without
- * parameters.
+ * (msgpack string, a binary with {@link Binary}, an already encoded msgpack value with {@link Raw},
+ * or a document with {@link Document}), enums (stored by {@code toString()}), {@code
+ * List<DirectBuffer>} (array of strings), {@code List<Long>}, {@code List<Integer>}, {@code
+ * org.agrona.collections.IntArrayList} and {@code LongArrayList} (arrays of integers, the agrona
+ * ones without boxing), lists of these {@code List}s to any depth (arrays of arrays), other {@link
+ * MsgpackPojo} types and {@code io.camunda.zeebe.msgpack.value.BaseValue}s (e.g. an {@code
+ * UnpackedObject}, embedded as a nested map that references the source buffer), and {@code final
+ * List}s of those (also nested), stored as an array of maps. A list of them starts empty and its
+ * items need a public constructor without parameters.
  *
  * <p>A property without default, like a legacy property declared without one, is a {@link
  * RequiredLong} or {@link RequiredInt}, or a {@code @Nullable} {@code DirectBuffer}, enum, {@code
