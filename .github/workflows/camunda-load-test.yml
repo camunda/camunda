@@ -36,9 +36,9 @@ on:
           - latency
           - realistic
           - typical
-          - max
+          - stress
           - archiver
-        default: max
+        default: stress
       secondary-storage-type:
         description: 'Secondary database backend for Camunda Platform'
         type: choice
@@ -127,7 +127,7 @@ on:
         default: ""
         required: false
       scenario:
-        description: 'Workload scenario to run. Options: latency, realistic, typical, max, archiver.'
+        description: 'Workload scenario to run. Options: latency, realistic, typical, stress, archiver.'
         type: string
         required: false
         default: ""
