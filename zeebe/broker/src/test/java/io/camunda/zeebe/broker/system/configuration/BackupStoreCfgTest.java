@@ -27,6 +27,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.util.unit.DataSize;
 
 final class BackupStoreCfgTest {
@@ -241,6 +243,27 @@ final class BackupStoreCfgTest {
       // then
       assertThat(limiter.isUnlimited()).as("limiter for store %s", store).isTrue();
     }
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = BackupStoreType.class,
+      names = {"GCS", "AZURE", "FILESYSTEM"})
+  void shouldLimitReadRateForNonS3StoresWhenLogUploadIntervalIsConfigured(
+      final BackupStoreType store) {
+    // given
+    final var backup = TestConfigReader.readConfig("empty", Map.of()).getData().getBackup();
+    backup.setStore(store);
+    backup.setMaxReadRate(DataSize.ofMegabytes(50));
+    backup.setLogUploadInterval(Duration.ofSeconds(10));
+
+    // when
+    final var limiter = BackupStoreFactory.createReadRateLimiter(backup, List.of());
+
+    // then
+    assertThat(limiter.isUnlimited())
+        .as("limiter for streaming log uploads on store %s", store)
+        .isFalse();
   }
 
   @Test
