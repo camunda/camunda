@@ -44,7 +44,7 @@ import org.slf4j.LoggerFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
 import org.testcontainers.containers.output.Slf4jLogConsumer;
-import org.testcontainers.containers.wait.strategy.HttpWaitStrategy;
+import org.testcontainers.containers.startupcheck.OneShotStartupCheckStrategy;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 @Testcontainers
@@ -85,13 +85,11 @@ class SchemaUpdateIT {
     try (final var previousVersionContainer =
         new GenericContainer<>("camunda/camunda:%s".formatted(previousMinorSnapshotVersion))
             .withNetwork(Network.SHARED)
-            .withExposedPorts(9600)
-            .waitingFor(
-                new HttpWaitStrategy()
-                    .forPort(9600)
-                    .forPath("/actuator/health")
-                    .withReadTimeout(Duration.ofSeconds(120)))
-            .withEnv("SPRING_PROFILES_ACTIVE", "broker,standalone")
+            .withCreateContainerCmdModifier(
+                cmd -> cmd.withEntrypoint("/usr/local/camunda/bin/schema"))
+            .withStartupCheckStrategy(
+                new OneShotStartupCheckStrategy().withTimeout(Duration.ofMinutes(2)))
+            .withLogConsumer(new Slf4jLogConsumer(LOG))
             .withEnv("CAMUNDA_DATA_SECONDARYSTORAGE_TYPE", databaseType.toString())
             .withEnv("CAMUNDA_DATA_SECONDARYSTORAGE_%s_URL".formatted(databaseType.name()), url)
             .withEnv(
@@ -102,7 +100,6 @@ class SchemaUpdateIT {
                 "CAMUNDA_DATA_SECONDARYSTORAGE_%s_INDEXPREFIX".formatted(databaseType.name()),
                 indexPrefix)) {
       previousVersionContainer.start();
-      previousVersionContainer.followOutput(new Slf4jLogConsumer(LOG));
     }
   }
 
