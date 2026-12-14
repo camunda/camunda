@@ -460,7 +460,8 @@ final class LogUploaderTest {
     final var ignoringProgress =
         new ForwardingUploadProgress(fileProgress) {
           @Override
-          public boolean advance(final UploadedPosition progress) {
+          public boolean advanceIfClearedAt(
+              final UploadedPosition progress, final long expectedClearedAtPosition) {
             return false;
           }
         };
@@ -703,8 +704,10 @@ final class LogUploaderTest {
     final var ignoringOnce =
         new ForwardingUploadProgress(fileProgress) {
           @Override
-          public boolean advance(final UploadedPosition progress) {
-            return !ignoreNextAdvance.getAndSet(false) && super.advance(progress);
+          public boolean advanceIfClearedAt(
+              final UploadedPosition progress, final long expectedClearedAtPosition) {
+            return !ignoreNextAdvance.getAndSet(false)
+                && super.advanceIfClearedAt(progress, expectedClearedAtPosition);
           }
         };
     final var broadcasts = new ArrayList<UploadedPosition>();
@@ -1955,8 +1958,9 @@ final class LogUploaderTest {
     final var interfered = new AtomicBoolean();
     return new ForwardingUploadProgress(delegate) {
       @Override
-      public boolean advance(final UploadedPosition progress) {
-        final boolean accepted = super.advance(progress);
+      public boolean advanceIfClearedAt(
+          final UploadedPosition progress, final long expectedClearedAtPosition) {
+        final boolean accepted = super.advanceIfClearedAt(progress, expectedClearedAtPosition);
         if (accepted && !interfered.getAndSet(true)) {
           interference.run();
         }
@@ -2252,6 +2256,25 @@ final class LogUploaderTest {
     @Override
     public void applyReplicated(final UploadedPosition progress, final long clearedAtPosition) {
       delegate.applyReplicated(progress, clearedAtPosition);
+    }
+
+    @Override
+    public boolean advanceIfClearedAt(
+        final UploadedPosition progress, final long expectedClearedAtPosition) {
+      return delegate.advanceIfClearedAt(progress, expectedClearedAtPosition);
+    }
+
+    @Override
+    public boolean resetIfClearedAt(
+        final UploadedPosition progress, final long expectedClearedAtPosition) {
+      return delegate.resetIfClearedAt(progress, expectedClearedAtPosition);
+    }
+
+    @Override
+    public boolean clearIfMismatchedHistoryAndClearedAt(
+        final String activeHistoryId, final long expectedClearedAtPosition) {
+      return delegate.clearIfMismatchedHistoryAndClearedAt(
+          activeHistoryId, expectedClearedAtPosition);
     }
   }
 
