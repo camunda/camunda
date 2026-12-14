@@ -18,13 +18,9 @@ import java.util.ArrayList;
 import java.util.List;
 import org.agrona.DirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
+import org.jspecify.annotations.Nullable;
 
-/**
- * Plain data with every field type the generator supports and a generated codec. It stores the same
- * bytes as {@link UnpackedFull}. Unlike its properties, {@code blob} and {@code raw} have a
- * default: without one they would be {@code @Nullable DirectBuffer} fields, which get a new view
- * per read.
- */
+/** A mix of field types with the same stored format and required fields as {@link UnpackedFull}. */
 @MsgpackPojo
 public final class PojoFull extends MsgpackBufferValue<PojoFull> {
   /** The msgpack encoding of the string "abc". */
@@ -36,9 +32,9 @@ public final class PojoFull extends MsgpackBufferValue<PojoFull> {
   SampleKind kind = SampleKind.FIRST;
   final UnsafeBuffer text = new UnsafeBuffer(Decoding.EMPTY);
 
-  @Binary final UnsafeBuffer blob = new UnsafeBuffer(Decoding.EMPTY);
+  @Binary @Nullable DirectBuffer blob;
 
-  @Raw final UnsafeBuffer raw = new UnsafeBuffer(Decoding.EMPTY);
+  @Raw @Nullable DirectBuffer raw;
 
   final List<DirectBuffer> ids = new ArrayList<>();
   final PojoNested nested = new PojoNested();
@@ -52,8 +48,8 @@ public final class PojoFull extends MsgpackBufferValue<PojoFull> {
     flag = seed % 2 == 0;
     kind = SampleKind.values()[seed % SampleKind.values().length];
     text.wrap(BufferUtil.wrapString("text-" + seed));
-    blob.wrap(BufferUtil.wrapString("{\"orderId\":" + seed + "}"));
-    raw.wrap(RAW);
+    blob = BufferUtil.wrapString("{\"orderId\":" + seed + "}");
+    raw = RAW;
     for (int i = 0; i < 3; i++) {
       ids.add(BufferUtil.wrapString("id-" + seed + "-" + i));
     }

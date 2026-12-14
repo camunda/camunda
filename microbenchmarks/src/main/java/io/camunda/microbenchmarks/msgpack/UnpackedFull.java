@@ -21,10 +21,7 @@ import io.camunda.zeebe.msgpack.value.StringValue;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import org.agrona.DirectBuffer;
 
-/**
- * Hand-written {@link UnpackedObject} with every field type the generator supports, and the stored
- * shape of {@link PojoFull}.
- */
+/** Hand-written {@link UnpackedObject} with the stored shape of {@link PojoFull}. */
 public final class UnpackedFull extends UnpackedObject {
 
   private final LongProperty keyProp = new LongProperty("key", -1L);

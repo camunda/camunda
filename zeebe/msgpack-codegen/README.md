@@ -140,6 +140,9 @@ public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
 - Strings, binaries and raw values are read as views on the source buffer, like `StringProperty`,
   `BinaryProperty` and `PackedProperty`: nothing is copied, so they are only valid while the source
   buffer is not reused. Nested `BaseValue`s are read by reference to it as well.
+  When a setter receives a reusable buffer wrapper, take a view of its current slice (for example,
+  `new UnsafeBuffer(buffer, offset, length)`) rather than retaining the wrapper. This protects
+  against the caller rewrapping it, not against changes to the underlying bytes.
 - `MsgpackBufferValue` is a temporary bridge for classes that still have to be a `DbValue`. It uses
   a per-thread reader and writer.
 

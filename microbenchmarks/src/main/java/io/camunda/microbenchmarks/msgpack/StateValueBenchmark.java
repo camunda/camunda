@@ -7,9 +7,11 @@
  */
 package io.camunda.microbenchmarks.msgpack;
 
+import io.camunda.zeebe.engine.state.variable.VariableInstance;
+import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
 import io.camunda.zeebe.util.buffer.BufferReader;
-import io.camunda.zeebe.util.buffer.BufferUtil;
 import io.camunda.zeebe.util.buffer.BufferWriter;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
 import java.util.function.IntConsumer;
@@ -37,11 +39,11 @@ import org.openjdk.jmh.runner.options.OptionsBuilder;
  * generated codec ({@code impl=generated}) that store the same bytes, for the access patterns of
  * state values: writing a value, reading into a fresh instance, reading into a reused instance and
  * deep copying into a reused instance ({@code BufferReader.copyFrom} serializes to a new array and
- * reads it back, the generated {@code copyFrom} copies field by field). {@code variable} is a hot
- * state value with a binary payload, {@code full} has every field type the generator supports. Run
- * with the {@code gc} profiler to see the allocation rate. {@code big} is shaped like an element
- * instance, with 20 properties of which 4 have no default and are checked to be set on write and
- * read.
+ * reads it back, the generated {@code copyFrom} copies field by field).
+ *
+ * <p>{@code variable} compares against {@link VariableInstance}, {@code full} mixes field types,
+ * and {@code big} is shaped like an element instance with 20 properties, 4 of them required. Run
+ * with the {@code gc} profiler to see allocations per operation.
  */
 @BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.NANOSECONDS)
@@ -49,7 +51,7 @@ import org.openjdk.jmh.runner.options.OptionsBuilder;
 @Measurement(iterations = 5, time = 10, timeUnit = TimeUnit.SECONDS)
 @Fork(
     value = 2,
-    jvmArgsAppend = {"-Xms1G", "-Xmx1G"})
+    jvmArgsAppend = {"-Xms1G", "-Xmx1G", "--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED"})
 public class StateValueBenchmark {
 
   public static void main(final String[] args) throws RunnerException {
@@ -118,13 +120,18 @@ public class StateValueBenchmark {
       switch (value + "/" + impl) {
         case "variable/unpacked" ->
             init(
-                UnpackedVariable::new,
-                i -> new UnpackedVariable().setKey(100L + i).setValue(json(i)),
-                UnpackedVariable::copyFrom);
+                VariableInstance::new,
+                i -> {
+                  final var payload = variableValue(i);
+                  return new VariableInstance()
+                      .setKey(100L + i)
+                      .setValue(payload, 0, payload.capacity());
+                },
+                VariableInstance::copyFrom);
         case "variable/generated" ->
             init(
                 PojoVariable::new,
-                i -> new PojoVariable().setKey(100L + i).setValue(json(i)),
+                i -> new PojoVariable().setKey(100L + i).setValue(variableValue(i)),
                 PojoVariable::copyFrom);
         case "full/unpacked" ->
             init(UnpackedFull::new, i -> new UnpackedFull().fill(i), UnpackedFull::copyFrom);
@@ -164,8 +171,8 @@ public class StateValueBenchmark {
       return current;
     }
 
-    private static org.agrona.DirectBuffer json(final int seed) {
-      return BufferUtil.wrapString("{\"orderId\":" + seed + "}");
+    private static UnsafeBuffer variableValue(final int seed) {
+      return new UnsafeBuffer(MsgPackConverter.convertToMsgPack(Map.of("orderId", seed)));
     }
   }
 }

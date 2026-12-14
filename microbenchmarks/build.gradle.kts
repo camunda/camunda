@@ -5,6 +5,7 @@ plugins {
 
 dependencies {
   implementation(libs.org.agrona.agrona)
+  implementation(libs.org.jspecify.jspecify)
   implementation(project(":zeebe-util"))
   implementation(project(":zeebe-msgpack-value"))
   implementation(project(":zeebe-msgpack-core"))
