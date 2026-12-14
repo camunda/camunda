@@ -94,4 +94,9 @@ public final class StorageOrdinalManagementBehaviours {
         .filter(strategy -> strategy.shouldApply(ordinalRecord))
         .min(Comparator.comparingInt(StorageOrdinalRolloverStrategy::getPriority));
   }
+
+  public List<PersistedStorageOrdinal> getOrdinalRecords(final List<Integer> ordinals) {
+    // TODO: @yohanfernando >> TBD
+    return List.of();
+  }
 }
