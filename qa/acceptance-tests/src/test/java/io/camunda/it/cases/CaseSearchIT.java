@@ -93,7 +93,7 @@ class CaseSearchIT {
     ordinaryProcessInstanceKey =
         startProcessInstance(client, ordinaryProcessId).getProcessInstanceKey();
 
-    Awaitility.await("both cases and their stages should be searchable")
+    Awaitility.await("both cases and their stages should be searchable, with stage one active")
         .atMost(TIMEOUT_DATA_AVAILABILITY)
         .ignoreExceptions()
         .untilAsserted(
@@ -106,7 +106,11 @@ class CaseSearchIT {
                       .join()
                       .items();
               assertThat(items).hasSize(2);
-              items.forEach(item -> assertThat(item.getStages()).hasSize(2));
+              items.forEach(
+                  item -> {
+                    assertThat(item.getStages()).hasSize(2);
+                    assertThat(stage(item, STAGE_ONE).getState()).isEqualTo(CaseStageState.ACTIVE);
+                  });
             });
   }
 
@@ -131,7 +135,7 @@ class CaseSearchIT {
       assertThat(stageTwo.getName()).isEqualTo("Stage two");
       assertThat(stageOne.isAlternative()).isFalse();
       assertThat(stageTwo.isAlternative()).isFalse();
-      assertThat(stageOne.getState()).isEqualTo(CaseStageState.NOT_STARTED);
+      assertThat(stageOne.getState()).isEqualTo(CaseStageState.ACTIVE);
       assertThat(stageTwo.getState()).isEqualTo(CaseStageState.NOT_STARTED);
     }
     assertThat(titles(response)).containsExactlyInAnyOrder("Loan for Alice", "Loan for Bob");

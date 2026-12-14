@@ -266,7 +266,8 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
             writers,
             catchEventBehavior,
             processingState.getElementInstanceState(),
-            stateBehavior);
+            stateBehavior,
+            caseBehavior);
 
     signalBehavior =
         new BpmnSignalBehavior(

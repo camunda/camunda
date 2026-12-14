@@ -23,6 +23,7 @@ import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnJobBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateTransitionBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnVariableMappingBehavior;
+import io.camunda.zeebe.engine.processing.cases.CaseBehavior;
 import io.camunda.zeebe.engine.processing.common.ExpressionLabel;
 import io.camunda.zeebe.engine.processing.common.ExpressionProcessor;
 import io.camunda.zeebe.engine.processing.common.Failure;
@@ -61,6 +62,7 @@ public class AdHocSubProcessProcessor
   private final ExpressionProcessor expressionProcessor;
   private final BpmnCompensationSubscriptionBehaviour compensationSubscriptionBehaviour;
   private final BpmnAdHocSubProcessBehavior adHocSubProcessBehavior;
+  private final CaseBehavior caseBehavior;
 
   private final EnumMap<ZeebeAdHocImplementationType, AdHocSubProcessBehavior>
       adHocSubProcessBehaviors =
@@ -82,6 +84,7 @@ public class AdHocSubProcessProcessor
     compensationSubscriptionBehaviour = bpmnBehaviors.compensationSubscriptionBehaviour();
     this.stateTransitionBehavior = stateTransitionBehavior;
     adHocSubProcessBehavior = bpmnBehaviors.adHocSubProcessBehavior();
+    caseBehavior = bpmnBehaviors.caseBehavior();
     adHocSubProcessOutputCollectionBehavior =
         new AdHocSubProcessOutputCollectionBehavior(stateBehavior);
   }
@@ -149,6 +152,7 @@ public class AdHocSubProcessProcessor
         .transitionToCompleted(element, context)
         .thenDo(
             completed -> {
+              caseBehavior.completeStageIfMarked(element, completed.getRecordValue());
               compensationSubscriptionBehaviour.completeCompensationHandler(completed);
               stateTransitionBehavior
                   .executeRuntimeInstructions(element, completed)
@@ -201,6 +205,7 @@ public class AdHocSubProcessProcessor
             eventTrigger -> {
               final var terminated =
                   stateTransitionBehavior.transitionToTerminated(context, element.getEventType());
+              caseBehavior.terminateStageIfMarked(element, terminated.getRecordValue());
 
               eventSubscriptionBehavior.activateTriggeredEvent(
                   terminated.getElementInstanceKey(),
@@ -211,6 +216,7 @@ public class AdHocSubProcessProcessor
             () -> {
               final var terminated =
                   stateTransitionBehavior.transitionToTerminated(context, element.getEventType());
+              caseBehavior.terminateStageIfMarked(element, terminated.getRecordValue());
 
               stateTransitionBehavior.onElementTerminated(element, terminated);
             });
@@ -363,6 +369,7 @@ public class AdHocSubProcessProcessor
               elementsToActivate -> {
                 final var activated =
                     stateTransitionBehavior.transitionToActivated(context, element.getEventType());
+                caseBehavior.activateStageIfMarked(element, activated.getRecordValue());
 
                 activateElements(element, activated, elementsToActivate);
               });
@@ -424,7 +431,9 @@ public class AdHocSubProcessProcessor
           .thenDo(
               jobProperties -> {
                 jobBehavior.createNewAdHocSubProcessJob(context, element, jobProperties);
-                stateTransitionBehavior.transitionToActivated(context, element.getEventType());
+                final var activated =
+                    stateTransitionBehavior.transitionToActivated(context, element.getEventType());
+                caseBehavior.activateStageIfMarked(element, activated.getRecordValue());
               });
     }
 

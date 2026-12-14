@@ -18,6 +18,7 @@ import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnJobBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateTransitionBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnVariableMappingBehavior;
+import io.camunda.zeebe.engine.processing.cases.CaseBehavior;
 import io.camunda.zeebe.engine.processing.common.Failure;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableFlowElementContainer;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableStartEvent;
@@ -36,6 +37,7 @@ public final class SubProcessProcessor
   private final BpmnIncidentBehavior incidentBehavior;
   private final BpmnCompensationSubscriptionBehaviour compensationSubscriptionBehaviour;
   private final BpmnJobBehavior jobBehavior;
+  private final CaseBehavior caseBehavior;
 
   public SubProcessProcessor(
       final BpmnBehaviors bpmnBehaviors,
@@ -47,6 +49,7 @@ public final class SubProcessProcessor
     incidentBehavior = bpmnBehaviors.incidentBehavior();
     compensationSubscriptionBehaviour = bpmnBehaviors.compensationSubscriptionBehaviour();
     jobBehavior = bpmnBehaviors.jobBehavior();
+    caseBehavior = bpmnBehaviors.caseBehavior();
   }
 
   @Override
@@ -66,6 +69,7 @@ public final class SubProcessProcessor
       final ExecutableFlowElementContainer element, final BpmnElementContext context) {
     final var activated =
         stateTransitionBehavior.transitionToActivated(context, element.getEventType());
+    caseBehavior.activateStageIfMarked(element, activated.getRecordValue());
     final ExecutableStartEvent startEvent = element.getNoneStartEvent();
     if (startEvent == null) {
       throw new BpmnProcessingException(activated, NO_NONE_START_EVENT_ERROR_MSG);
@@ -90,6 +94,7 @@ public final class SubProcessProcessor
         .transitionToCompleted(element, context)
         .thenDo(
             completed -> {
+              caseBehavior.completeStageIfMarked(element, completed.getRecordValue());
               compensationSubscriptionBehaviour.completeCompensationHandler(completed);
               stateTransitionBehavior
                   .executeRuntimeInstructions(element, completed)
@@ -168,6 +173,7 @@ public final class SubProcessProcessor
                 final var terminated =
                     stateTransitionBehavior.transitionToTerminated(
                         subProcessContext, element.getEventType());
+                caseBehavior.terminateStageIfMarked(element, terminated.getRecordValue());
                 eventSubscriptionBehavior.activateTriggeredEvent(
                     subProcessContext.getElementInstanceKey(),
                     subProcessContext.getFlowScopeKey(),
@@ -180,6 +186,7 @@ public final class SubProcessProcessor
                   final var terminated =
                       stateTransitionBehavior.transitionToTerminated(
                           subProcessContext, element.getEventType());
+                  caseBehavior.terminateStageIfMarked(element, terminated.getRecordValue());
                   stateTransitionBehavior.onElementTerminated(element, terminated);
 
                 } else if (interruptedByTerminateEndEvent) {

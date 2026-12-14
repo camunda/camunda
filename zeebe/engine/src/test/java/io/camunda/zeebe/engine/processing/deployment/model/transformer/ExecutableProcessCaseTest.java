@@ -137,6 +137,51 @@ class ExecutableProcessCaseTest {
         .containsExactly(tuple("unnamed", ""));
   }
 
+  @Test
+  void shouldMarkStagesOfCase() {
+    // given
+    final ProcessBuilder processBuilder =
+        Bpmn.createExecutableProcess(PROCESS_ID).zeebeCase(TITLE_VARIABLE);
+    final var flow =
+        processBuilder
+            .startEvent()
+            .subProcess(
+                "embedded",
+                stage ->
+                    stage
+                        .zeebeStage()
+                        .embeddedSubProcess()
+                        .startEvent()
+                        .subProcess(
+                            "nested", nested -> nested.embeddedSubProcess().startEvent().endEvent())
+                        .endEvent())
+            .subProcess(
+                "plain", subProcess -> subProcess.embeddedSubProcess().startEvent().endEvent());
+    processBuilder.eventSubProcess(
+        "alternative",
+        stage -> stage.zeebeStage(true).startEvent().signal("stage-signal").endEvent());
+    final BpmnModelInstance model =
+        flow.adHocSubProcess(
+                "adHoc",
+                stage -> {
+                  stage.zeebeStage();
+                  stage.task("inner");
+                })
+            .endEvent()
+            .done();
+
+    // when
+    final ExecutableProcess process = transform(model);
+
+    // then
+    assertThat(process.getElementById("embedded").isStage()).isTrue();
+    assertThat(process.getElementById("alternative").isStage()).isTrue();
+    assertThat(process.getElementById("adHoc").isStage()).isTrue();
+    assertThat(process.getElementById("plain").isStage()).isFalse();
+    assertThat(process.getElementById("nested").isStage()).isFalse();
+    assertThat(process.isStage()).isFalse();
+  }
+
   private ExecutableProcess transform(final BpmnModelInstance model) {
     return transformer.transformDefinitions(model).getFirst();
   }

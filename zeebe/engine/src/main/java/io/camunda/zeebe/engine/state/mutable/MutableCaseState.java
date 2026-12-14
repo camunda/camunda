@@ -10,6 +10,7 @@ package io.camunda.zeebe.engine.state.mutable;
 import io.camunda.zeebe.engine.state.immutable.CaseState;
 import io.camunda.zeebe.protocol.impl.record.value.cases.CaseRecord;
 import io.camunda.zeebe.protocol.impl.record.value.cases.CaseStageRecord;
+import io.camunda.zeebe.protocol.record.value.CaseStageState;
 import org.jspecify.annotations.NullMarked;
 
 @NullMarked
@@ -23,6 +24,9 @@ public interface MutableCaseState extends CaseState {
 
   /** Stores a new stage of a case, under the case key and element id of the stage. */
   void createStage(CaseStageRecord caseStageRecord);
+
+  /** Changes the state of a stored stage. Does nothing if the stage does not exist. */
+  void updateStageState(long caseKey, String elementId, CaseStageState state);
 
   /**
    * Removes the case, its entry by root process instance and all of its stages. The case must
