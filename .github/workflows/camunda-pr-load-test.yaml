@@ -1,12 +1,12 @@
 # description: Creates a load test when a PR gets a benchmark label (benchmark-<storage>-rest). Deploys with
-#              scenario 'max', then runs two independent post-deploy paths:
+#              scenario 'stress', then runs two independent post-deploy paths:
 #                - profile path: wait 30 min, run async-profiler, post flamegraph comment
 #                - metrics path: wait 30 min, scrape PR + daily metrics over a 30 min window,
 #                                post the comparison comment, then tear the namespace down
 #              On unlabel or PR close, fires an explicit cleanup. New commits on the PR
 #              cancel the in-flight run (via dispatch-level concurrency) and redeploy fresh.
 # called by: pr-load-test-dispatch.yml
-# calls: camunda-load-test.yml (scenario: max), profile-load-test.yml,
+# calls: camunda-load-test.yml (scenario: stress), profile-load-test.yml,
 #        camunda-load-test-metrics.yaml, camunda-delete-load-test.yml
 # type: CI
 # owner: @camunda/reliability-testing
@@ -107,7 +107,7 @@ jobs:
     with:
       name: ${{ needs.sanitize-branch-name.outputs.sanitized-name }}
       ref: ${{ inputs.ref }}
-      scenario: 'max'
+      scenario: 'stress'
       secondary-storage-type: ${{ needs.sanitize-branch-name.outputs.storage-type }}
       reuse-tag: ${{ inputs.reuse-tag }}
 
