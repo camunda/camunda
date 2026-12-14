@@ -53,6 +53,7 @@ import io.camunda.zeebe.journal.CheckedJournalException.FlushException;
 import io.camunda.zeebe.journal.JournalMetaStore;
 import io.camunda.zeebe.journal.file.SegmentedJournal;
 import io.camunda.zeebe.logstreams.log.LogStreamWriter.WriteFailure;
+import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import io.camunda.zeebe.restore.PartitionRestoreService.BackupValidator;
 import io.camunda.zeebe.restore.PartitionRestoreService.BackupValidator.BackupNotValidException;
@@ -663,6 +664,13 @@ class PartitionRestoreServiceTest {
 
   private void appendRecords(final long fromPosition, final long toPosition) {
     appendRecords(journal, fromPosition, toPosition);
+  }
+
+  private void appendRecord(final long position, final ValueType valueType) {
+    journal.append(
+        position,
+        new DirectBufferWriter(
+            new UnsafeBuffer(TestRaftEntries.applicationEntry(position, 1, valueType))));
   }
 
   private static void appendRecords(
@@ -1417,6 +1425,24 @@ class PartitionRestoreServiceTest {
     }
 
     @Test
+    void shouldRejectMarkerAfterTheLastStreamingBackupWhoseRecordIsNoCheckpoint() throws Exception {
+      // given - the record at the marker's position is not a checkpoint record
+      appendRecords(1, 8);
+      appendRecord(9, ValueType.PROCESS_INSTANCE);
+      appendRecords(10, 10);
+      uploadLog(1, 10);
+      saveStreamingBackup(1, 4, Optional.empty());
+      saveStreamingBackup(2, 6, Optional.empty());
+
+      // when - then
+      assertThatThrownBy(
+              () -> restoreService.restore(restoreUpTo(9, 1L, 2L), BackupValidator.none()))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessage(
+              "Expected the restored record at position 9 to be the checkpoint record of the marker restored to, but it is a PROCESS_INSTANCE record");
+    }
+
+    @Test
     void shouldRejectCheckpointOfTheLastBackupInsideBatchWhenRestoringPastIt() throws Exception {
       // given - backup 1's checkpoint record shares its entry with the next record
       appendRecords(1, 3);
@@ -1650,6 +1676,23 @@ class PartitionRestoreServiceTest {
 
       // then
       assertThat(restoredRecords()).containsExactlyElementsOf(sourceRecords(1, 7));
+    }
+
+    @Test
+    void shouldRejectMarkerAfterLegacyBackupWhoseRecordIsNoCheckpoint() throws Exception {
+      // given - the record at the marker's position is not a checkpoint record
+      saveLegacyBackup(1, 4, legacyJournal(1, legacy -> appendRecords(legacy, 1, 4)));
+      appendRecords(1, 6);
+      appendRecord(7, ValueType.PROCESS_INSTANCE);
+      appendRecords(8, 8);
+      storeBackupMetadata(Optional.of(CLUSTER_ID));
+      uploadLog(UPLOADED_HISTORY_ID, 1, 8);
+
+      // when - then
+      assertThatThrownBy(() -> restoreService.restore(restoreUpTo(7, 1L), BackupValidator.none()))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessage(
+              "Expected the restored record at position 7 to be the checkpoint record of the marker restored to, but it is a PROCESS_INSTANCE record");
     }
 
     @Test

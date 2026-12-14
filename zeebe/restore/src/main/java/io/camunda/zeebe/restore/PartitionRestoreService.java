@@ -38,6 +38,9 @@ import io.camunda.zeebe.journal.JournalRecord;
 import io.camunda.zeebe.journal.file.SegmentedJournal;
 import io.camunda.zeebe.log.format.RaftEntryReader;
 import io.camunda.zeebe.log.format.RawLogRecord;
+import io.camunda.zeebe.protocol.record.MessageHeaderDecoder;
+import io.camunda.zeebe.protocol.record.RecordMetadataDecoder;
+import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import io.camunda.zeebe.snapshots.SnapshotFileInfoProvider;
 import io.camunda.zeebe.snapshots.impl.FileBasedSnapshotId;
@@ -208,6 +211,9 @@ public class PartitionRestoreService {
         FileUtil.deleteFolder(restoreTarget);
       }
       final boolean endsStreamed = run != null;
+      // restoring past the last backup's checkpoint ends at a marker taken after it
+      final boolean endsAtMarker =
+          untilPosition > requireNonNull(previousBackup).descriptor().checkpointPosition();
       if (run != null) {
         appendStreamedLog(run, restoredJournal);
       }
@@ -219,7 +225,8 @@ public class PartitionRestoreService {
               snapshotIndex,
               firstPositionBound,
               untilPosition,
-              endsStreamed);
+              endsStreamed,
+              endsAtMarker);
       // The record data is valid only while the journal is open
       if (raftMembersSource == RaftMembersSource.TARGET_TOPOLOGY) {
         storeRestoredConfiguration(lastRestoredRecord);
@@ -389,7 +396,8 @@ public class PartitionRestoreService {
    * index 1 if no snapshot was installed, has its first record at or before {@code
    * firstPositionBound} if the first backup is a streaming backup, and ends with an entry whose
    * last record is at the restore position. A journal ending with a legacy backup's log only has
-   * its last entry's first record position checked, the way that log was copied.
+   * its last entry's first record position checked, the way that log was copied. A journal restored
+   * up to a marker after the last backup must end with that marker's checkpoint record.
    */
   private static JournalRecord verifyRestoredJournal(
       final Journal restoredJournal,
@@ -397,7 +405,8 @@ public class PartitionRestoreService {
       final long snapshotIndex,
       final Optional<FirstPositionBound> firstPositionBound,
       final long expectedLastPosition,
-      final boolean endsStreamed) {
+      final boolean endsStreamed,
+      final boolean endsAtMarker) {
     if (restoredJournal.isEmpty()) {
       throw new IllegalStateException(
           "Expected the journal restored from backup %d to end at position %d, but it is empty"
@@ -437,8 +446,47 @@ public class PartitionRestoreService {
                     lastEntry.asqn(),
                     lastPosition));
       }
+      if (endsAtMarker) {
+        requireCheckpointRecord(entryReader, lastEntry.data(), expectedLastPosition);
+      }
       return lastEntry;
     }
+  }
+
+  /**
+   * Requires the record at {@code markerPosition}, with which the restored journal ends, to be a
+   * checkpoint record: a marker's position is that of the checkpoint record that created it, so any
+   * other record means the restore ended somewhere else than at the marker.
+   */
+  private static void requireCheckpointRecord(
+      final RaftEntryReader entryReader, final DirectBuffer entryData, final long markerPosition) {
+    ValueType valueType = ValueType.NULL_VAL;
+    final var records = entryReader.readRecords(entryData);
+    for (RawLogRecord record; (record = records.next()) != null; ) {
+      if (record.position() == markerPosition) {
+        valueType = valueType(record);
+      }
+    }
+    if (valueType != ValueType.CHECKPOINT) {
+      throw new IllegalStateException(
+          "Expected the restored record at position %d to be the checkpoint record of the marker restored to, but it is a %s record"
+              .formatted(markerPosition, valueType));
+    }
+  }
+
+  private static ValueType valueType(final RawLogRecord record) {
+    if (record.metadataLength() < MessageHeaderDecoder.ENCODED_LENGTH) {
+      return ValueType.NULL_VAL;
+    }
+    final var header =
+        new MessageHeaderDecoder().wrap(record.metadataBuffer(), record.metadataOffset());
+    return new RecordMetadataDecoder()
+        .wrap(
+            record.metadataBuffer(),
+            record.metadataOffset() + header.encodedLength(),
+            header.blockLength(),
+            header.version())
+        .valueType();
   }
 
   /**
