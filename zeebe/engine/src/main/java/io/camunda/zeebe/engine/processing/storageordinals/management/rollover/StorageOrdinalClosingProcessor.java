@@ -36,7 +36,20 @@ public final class StorageOrdinalClosingProcessor
   public void processRecord(final TypedRecord<StorageOrdinalRecord> command) {
     final long key = keyGenerator.nextKey();
 
+    // TODO: @yohanfernando >> validate the command against the state before the event is written.
+    //  A stale or repeated close can overwrite an ordinal that was issued again in the meantime,
+    //  and a close of an unknown ordinal stores a new CLOSED entry. Reject those commands
     stateWriter.appendFollowUpEvent(
         key, StorageOrdinalManagementIntent.ORDINAL_CLOSED, command.getValue());
+
+    // TODO: @yohanfernando >> enable redistribution of storage ordinals after rollover
+    //    commandDistributionBehavior
+    //        .withKey(key)
+    //        .inQueue(DistributionQueue.STORAGE_ORDINAL)
+    //        .distribute(
+    //            ValueType.STORAGE_ORDINAL,
+    //            StorageOrdinalIntent.CLOSE_ORDINAL,
+    //            command.getValue(),
+    //            command.getAuthInfo());
   }
 }

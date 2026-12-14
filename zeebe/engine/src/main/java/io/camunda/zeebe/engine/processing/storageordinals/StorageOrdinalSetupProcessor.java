@@ -41,11 +41,19 @@ public final class StorageOrdinalSetupProcessor {
         StorageOrdinalRolloverStrategyFactory.getEnabledStrategies(config, clock);
 
     // the scheduler runs outside the stream processor thread, so it reads the scheduled task state
+    // TODO: @yohanfernando >> add two management states, one for schedular and one for processing
     final StorageOrdinalManagementBehaviours managementBehaviours =
         new StorageOrdinalManagementBehaviours(
             scheduledTaskStateFactory.get().getStorageOrdinalManagementState(),
             rolloverStrategies,
             clock);
+
+    // TODO: @yohanfernando >> Add a way to gate any archiverless processors or scheduling running
+    // TODO: @yohanfernando >> Add a initialiser that would see if archiverless can be switched
+    //  on, and update the management state accordingly
+
+    // TODO: @yohanfernando >> Add an ordinal management processor to flip through other
+    //  statuses and manage transitions accordingly
 
     typedRecordProcessors
         .withListener(
