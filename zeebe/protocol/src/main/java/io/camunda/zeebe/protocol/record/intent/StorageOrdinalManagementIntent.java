@@ -13,7 +13,13 @@ public enum StorageOrdinalManagementIntent implements Intent {
   ROLLOVER_ORDINAL((short) 0, false),
 
   /** Event that says the engine issued a storage ordinal and that it is now the active one. */
-  ORDINAL_ROLLED_OVER((short) 1, true);
+  ORDINAL_ROLLED_OVER((short) 1, true),
+
+  /** Command that asks the engine to close the current active storage ordinal. */
+  CLOSE_ORDINAL((short) 2, false),
+
+  /** Event that says the engine closed the current active storage ordinal. */
+  ORDINAL_CLOSED((short) 3, true);
 
   private final short value;
   private final boolean isEvent;
@@ -33,6 +39,10 @@ public enum StorageOrdinalManagementIntent implements Intent {
         return ROLLOVER_ORDINAL;
       case 1:
         return ORDINAL_ROLLED_OVER;
+      case 2:
+        return CLOSE_ORDINAL;
+      case 3:
+        return ORDINAL_CLOSED;
       default:
         return Intent.UNKNOWN;
     }

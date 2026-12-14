@@ -15,6 +15,7 @@ import io.camunda.zeebe.db.impl.DbString;
 import io.camunda.zeebe.engine.state.mutable.MutableStorageOrdinalManagementState;
 import io.camunda.zeebe.protocol.ZbColumnFamilies;
 import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
+import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -71,6 +72,32 @@ public class DbStorageOrdinalManagementState implements MutableStorageOrdinalMan
   }
 
   @Override
+  public void closeStorageOrdinal(final StorageOrdinalRecord storageOrdinalRecord) {
+    storageOrdinalKey.wrapInt(storageOrdinalRecord.getStorageOrdinal());
+    // the status is CLOSED whatever the record says
+    persistedStorageOrdinal.wrap(storageOrdinalRecord).setStatus(StorageOrdinalStatus.CLOSED);
+    storageOrdinalColumnFamily.upsert(storageOrdinalKey, persistedStorageOrdinal);
+  }
+
+  @Override
+  public void removeActiveStorageOrdinal(final StorageOrdinalRecord storageOrdinalRecord) {
+    // collect the active ordinals keys that that point to this storage ordinal first,
+    // a delete op during the scan would change the entries that the scan reads
+    final int storageOrdinal = storageOrdinalRecord.getStorageOrdinal();
+    final List<String> pendingDeleteKeys = new ArrayList<>();
+    activeStorageOrdinalStateColumnFamily.forEach((pointerKey, activeStorageOrdinal) -> {
+      if (activeStorageOrdinal.getValue() == storageOrdinal) {
+        pendingDeleteKeys.add(pointerKey.toString());
+      }
+    });
+
+    for (final String pointerKey : pendingDeleteKeys) {
+      activeStorageOrdinalStateKey.wrapString(pointerKey);
+      activeStorageOrdinalStateColumnFamily.deleteExisting(activeStorageOrdinalStateKey);
+    }
+  }
+
+  @Override
   public Optional<PersistedStorageOrdinal> getStorageOrdinal(final int storageOrdinal) {
     storageOrdinalKey.wrapInt(storageOrdinal);
     return Optional.ofNullable(storageOrdinalColumnFamily.get(storageOrdinalKey))
@@ -80,14 +107,13 @@ public class DbStorageOrdinalManagementState implements MutableStorageOrdinalMan
   @Override
   public List<PersistedStorageOrdinal> getActiveStorageOrdinals() {
     final List<PersistedStorageOrdinal> persistedStorageOrdinals = new ArrayList<>();
-    activeStorageOrdinalStateColumnFamily.forEach(
-        activeStorageOrdinal -> {
-          final PersistedStorageOrdinal storageOrdinal =
-              storageOrdinalColumnFamily.get(activeStorageOrdinal);
-          if (storageOrdinal != null) {
-            persistedStorageOrdinals.add(storageOrdinal.copy());
-          }
-        });
+    activeStorageOrdinalStateColumnFamily.forEach(activeStorageOrdinal -> {
+      final PersistedStorageOrdinal storageOrdinal =
+          storageOrdinalColumnFamily.get(activeStorageOrdinal);
+      if (storageOrdinal != null) {
+        persistedStorageOrdinals.add(storageOrdinal.copy());
+      }
+    });
     return persistedStorageOrdinals;
   }
 

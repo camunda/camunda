@@ -1276,6 +1276,9 @@ public final class EventAppliers implements EventApplier {
     register(
         StorageOrdinalManagementIntent.ORDINAL_ROLLED_OVER,
         new StorageOrdinalManagementRolledOverV1Applier(state.getStorageOrdinalManagementState()));
+    register(
+        StorageOrdinalManagementIntent.ORDINAL_CLOSED,
+        new StorageOrdinalManagementClosedV1Applier(state.getStorageOrdinalManagementState()));
   }
 
   private <I extends Intent> void register(final I intent, final TypedEventApplier<I, ?> applier) {

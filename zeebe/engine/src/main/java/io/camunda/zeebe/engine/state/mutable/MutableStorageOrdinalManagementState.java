@@ -27,4 +27,20 @@ public interface MutableStorageOrdinalManagementState extends StorageOrdinalMana
    * @param storageOrdinalRecord the record whose {@code getIssuedByStrategyScope()} names the scope
    */
   void setActiveStorageOrdinal(StorageOrdinalRecord storageOrdinalRecord);
+
+  /**
+   * Stores the storage ordinal of the record with the status {@code CLOSED}. The stored entry is
+   * replaced.
+   *
+   * @param storageOrdinalRecord the record that holds the storage ordinal to close
+   */
+  void closeStorageOrdinal(StorageOrdinalRecord storageOrdinalRecord);
+
+  /**
+   * Removes the active pointer of each scope that points to the storage ordinal of the record. A
+   * scope whose pointer is at another storage ordinal keeps it.
+   *
+   * @param storageOrdinalRecord the record that holds the storage ordinal to deactivate
+   */
+  void removeActiveStorageOrdinal(StorageOrdinalRecord storageOrdinalRecord);
 }

@@ -221,6 +221,141 @@ final class DbStorageOrdinalManagementStateTest {
     assertThat(result).isEmpty();
   }
 
+  @Test
+  void shouldCloseStorageOrdinal() {
+    // given
+    state.createStorageOrdinal(record(11, 1_000L, GLOBAL_SCOPE));
+
+    // when
+    state.closeStorageOrdinal(closedRecord(11, 1_000L, 3_000L, StorageOrdinalStatus.CLOSED));
+
+    // then
+    assertThat(state.getStorageOrdinal(11))
+        .hasValueSatisfying(
+            persisted -> {
+              assertThat(persisted.getStatus()).isEqualTo(StorageOrdinalStatus.CLOSED);
+              assertThat(persisted.getCreatedAt()).isEqualTo(1_000L);
+              assertThat(persisted.getIssuedByStrategy()).isEqualTo("fixed");
+              assertThat(persisted.getIssuedByStrategyScope()).isEqualTo(GLOBAL_SCOPE);
+              assertThat(persisted.getStatusTransitionedAt()).isEqualTo(3_000L);
+            });
+  }
+
+  @Test
+  void shouldForceClosedStatusWhenRecordHasAnotherStatus() {
+    // given
+    state.createStorageOrdinal(record(11, 1_000L, GLOBAL_SCOPE));
+
+    // when
+    state.closeStorageOrdinal(closedRecord(11, 1_000L, 3_000L, StorageOrdinalStatus.ACTIVE));
+
+    // then
+    assertThat(state.getStorageOrdinal(11))
+        .hasValueSatisfying(
+            persisted -> assertThat(persisted.getStatus()).isEqualTo(StorageOrdinalStatus.CLOSED));
+  }
+
+  @Test
+  void shouldRemoveActivePointerOfClosedStorageOrdinal() {
+    // given
+    final var record = record(11, 1_000L, GLOBAL_SCOPE);
+    state.createStorageOrdinal(record);
+    state.setActiveStorageOrdinal(record);
+
+    // when
+    state.removeActiveStorageOrdinal(record);
+
+    // then
+    assertThat(state.getActiveStorageOrdinal(GLOBAL_SCOPE)).isEmpty();
+    assertThat(state.getActiveStorageOrdinals()).isEmpty();
+  }
+
+  @Test
+  void shouldKeepActivePointerThatPointsToAnotherStorageOrdinal() {
+    // given
+    final var first = record(11, 1_000L, GLOBAL_SCOPE);
+    final var second = record(22, 2_000L, GLOBAL_SCOPE);
+    state.createStorageOrdinal(first);
+    state.createStorageOrdinal(second);
+    state.setActiveStorageOrdinal(first);
+    state.setActiveStorageOrdinal(second);
+
+    // when
+    state.removeActiveStorageOrdinal(first);
+
+    // then
+    assertThat(state.getActiveStorageOrdinal(GLOBAL_SCOPE)).hasValue(22);
+  }
+
+  @Test
+  void shouldKeepActivePointerOfOtherScopes() {
+    // given
+    final var globalRecord = record(11, 1_000L, GLOBAL_SCOPE);
+    final var partitionRecord = record(22, 2_000L, "4");
+    state.createStorageOrdinal(globalRecord);
+    state.setActiveStorageOrdinal(globalRecord);
+    state.createStorageOrdinal(partitionRecord);
+    state.setActiveStorageOrdinal(partitionRecord);
+
+    // when
+    state.removeActiveStorageOrdinal(globalRecord);
+
+    // then
+    assertThat(state.getActiveStorageOrdinal("4")).hasValue(22);
+    assertThat(state.getActiveStorageOrdinal(GLOBAL_SCOPE)).isEmpty();
+  }
+
+  @Test
+  void shouldRemoveActivePointerOfEachScopeThatPointsToTheStorageOrdinal() {
+    // given two scopes that point to the same storage ordinal, and one that points to another
+    state.createStorageOrdinal(record(11, 1_000L, GLOBAL_SCOPE));
+    state.setActiveStorageOrdinal(record(11, 1_000L, GLOBAL_SCOPE));
+    state.setActiveStorageOrdinal(record(11, 1_000L, "4"));
+    final var other = record(22, 2_000L, "5");
+    state.createStorageOrdinal(other);
+    state.setActiveStorageOrdinal(other);
+
+    // when
+    state.removeActiveStorageOrdinal(record(11, 1_000L, GLOBAL_SCOPE));
+
+    // then
+    assertThat(state.getActiveStorageOrdinal(GLOBAL_SCOPE)).isEmpty();
+    assertThat(state.getActiveStorageOrdinal("4")).isEmpty();
+    assertThat(state.getActiveStorageOrdinal("5")).hasValue(22);
+  }
+
+  @Test
+  void shouldDoNothingWhenRemovedStorageOrdinalIsNotActive() {
+    // given
+    final var active = record(22, 2_000L, GLOBAL_SCOPE);
+    state.createStorageOrdinal(active);
+    state.setActiveStorageOrdinal(active);
+
+    // when
+    assertThatCode(() -> state.removeActiveStorageOrdinal(record(11, 1_000L, GLOBAL_SCOPE)))
+        .doesNotThrowAnyException();
+
+    // then
+    assertThat(state.getActiveStorageOrdinal(GLOBAL_SCOPE)).hasValue(22);
+    assertThat(state.getActiveStorageOrdinals())
+        .extracting(PersistedStorageOrdinal::getStorageOrdinal)
+        .containsExactly(22);
+  }
+
+  private static StorageOrdinalRecord closedRecord(
+      final int storageOrdinal,
+      final long createdAt,
+      final long transitionedAt,
+      final StorageOrdinalStatus status) {
+    return new StorageOrdinalRecord()
+        .setStorageOrdinal(storageOrdinal)
+        .setCreatedAt(createdAt)
+        .setStatus(status)
+        .setTransitionedAt(transitionedAt)
+        .setIssuedByStrategy("fixed")
+        .setIssuedByStrategyScope(GLOBAL_SCOPE);
+  }
+
   private static StorageOrdinalRecord record(
       final int storageOrdinal, final long createdAt, final String scope) {
     return new StorageOrdinalRecord()
