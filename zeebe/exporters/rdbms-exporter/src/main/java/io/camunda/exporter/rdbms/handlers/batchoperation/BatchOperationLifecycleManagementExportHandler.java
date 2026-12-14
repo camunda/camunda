@@ -64,12 +64,14 @@ public class BatchOperationLifecycleManagementExportHandler
     final var value = record.getValue();
     final var batchOperationKey = String.valueOf(value.getBatchOperationKey());
     final var endDate = DateUtil.toOffsetDateTime(record.getTimestamp());
+    final boolean leadPartition =
+        Protocol.decodePartitionId(value.getBatchOperationKey()) == record.getPartitionId();
     switch (record.getIntent()) {
       case CANCELED -> {
         final var cachedEntity = batchOperationCache.get(batchOperationKey);
         batchOperationWriter.cancel(batchOperationKey, endDate);
         scheduleBatchOperationForHistoryCleanup(
-            record.getPartitionId(), cachedEntity, batchOperationKey, endDate);
+            leadPartition, cachedEntity, batchOperationKey, endDate);
       }
       case SUSPENDED -> batchOperationWriter.suspend(batchOperationKey);
       case RESUMED -> batchOperationWriter.resume(batchOperationKey);
@@ -85,7 +87,7 @@ public class BatchOperationLifecycleManagementExportHandler
               BatchOperationState.PARTIALLY_COMPLETED);
         }
         scheduleBatchOperationForHistoryCleanup(
-            record.getPartitionId(), cachedEntity, batchOperationKey, endDate);
+            leadPartition, cachedEntity, batchOperationKey, endDate);
       }
       case FAILED -> {
         final var cachedEntity = batchOperationCache.get(batchOperationKey);
@@ -96,7 +98,7 @@ public class BatchOperationLifecycleManagementExportHandler
             BatchOperationState.FAILED);
 
         scheduleBatchOperationForHistoryCleanup(
-            record.getPartitionId(), cachedEntity, batchOperationKey, endDate);
+            leadPartition, cachedEntity, batchOperationKey, endDate);
       }
       default -> // should never happen
           LOGGER.warn(
@@ -111,17 +113,18 @@ public class BatchOperationLifecycleManagementExportHandler
    * so writes queued before the failure would be queued twice, and batch operation errors have no
    * unique key that would reject the duplicates.
    *
-   * <p>Only the deployment partition schedules the cleanup. Every partition exports the lifecycle
-   * records of a batch operation, but only partition 1 writes its audit log entries. If each
-   * partition updated them, two partitions exporting the same cancels in opposite order would lock
-   * the entries in opposite order and deadlock (see #72027).
+   * <p>Only the lead partition of the batch operation schedules the cleanup. Every partition
+   * exports a CANCELED record for a cancel, but only the lead partition keeps the batch operation's
+   * state until it finishes, so it is the only one that always sees the cancel. If every partition
+   * updated the audit log entries, two partitions exporting the same cancels in opposite order
+   * would lock the entries in opposite order and deadlock (see #72027).
    */
   private void scheduleBatchOperationForHistoryCleanup(
-      final int partitionId,
+      final boolean leadPartition,
       final Optional<CachedBatchOperationEntity> cachedEntity,
       final String batchOperationKey,
       final OffsetDateTime endDate) {
-    if (partitionId != Protocol.DEPLOYMENT_PARTITION) {
+    if (!leadPartition) {
       return;
     }
     cachedEntity.ifPresent(

@@ -85,9 +85,9 @@ class BatchOperationLifecycleManagementExportHandlerTest {
   }
 
   @Test
-  void shouldScheduleHistoryCleanupWhenCanceledOnDeploymentPartition() {
+  void shouldScheduleHistoryCleanupWhenCanceledOnLeadPartition() {
     // given
-    final var record = createCanceledRecord(Protocol.DEPLOYMENT_PARTITION);
+    final var record = createRecord(BatchOperationIntent.CANCELED, 2, 2);
     final var batchOperationKey = String.valueOf(record.getValue().getBatchOperationKey());
     when(batchOperationCache.get(batchOperationKey))
         .thenReturn(
@@ -105,11 +105,11 @@ class BatchOperationLifecycleManagementExportHandlerTest {
   }
 
   @Test
-  void shouldNotScheduleHistoryCleanupWhenCanceledOnOtherPartition() {
+  void shouldNotScheduleHistoryCleanupWhenCanceledOnNonLeadPartition() {
     // given
-    // Partition 2 exports the same cancel as partition 1, and both would update the same audit log
-    // entries. Only partition 1 may do that, or the two flushes deadlock on AUDIT_LOG (#72027).
-    final var record = createCanceledRecord(2);
+    // Partition 1 receives the same cancel of a batch operation led by partition 2. Both partitions
+    // would update the same audit log entries, so only the lead partition may do that (#72027).
+    final var record = createRecord(BatchOperationIntent.CANCELED, 2, 1);
     final var batchOperationKey = String.valueOf(record.getValue().getBatchOperationKey());
     when(batchOperationCache.get(batchOperationKey))
         .thenReturn(
@@ -125,11 +125,47 @@ class BatchOperationLifecycleManagementExportHandlerTest {
     verifyNoInteractions(historyCleanupService);
   }
 
-  private Record<BatchOperationLifecycleManagementRecordValue> createCanceledRecord(
-      final int partitionId) {
+  @ParameterizedTest
+  @EnumSource(
+      value = BatchOperationIntent.class,
+      names = {"COMPLETED", "FAILED"})
+  void shouldScheduleHistoryCleanupWhenFinishedOnLeadPartitionOtherThanOne(
+      final BatchOperationIntent intent) {
+    // given
+    // Only the lead partition emits COMPLETED and FAILED, so a batch operation led by partition 2
+    // must still be cleaned up by partition 2.
+    final var record = createRecord(intent, 2, 2);
+    final var batchOperationKey = String.valueOf(record.getValue().getBatchOperationKey());
+    when(batchOperationCache.get(batchOperationKey))
+        .thenReturn(
+            Optional.of(
+                new CachedBatchOperationEntity(
+                    batchOperationKey, BatchOperationType.CANCEL_PROCESS_INSTANCE)));
+
+    // when
+    handler.export(record);
+
+    // then
+    verify(historyCleanupService, times(1))
+        .scheduleBatchOperationForHistoryCleanup(
+            eq(batchOperationKey), eq(BatchOperationType.CANCEL_PROCESS_INSTANCE), any());
+  }
+
+  private Record<BatchOperationLifecycleManagementRecordValue> createRecord(
+      final BatchOperationIntent intent, final int leadPartitionId, final int partitionId) {
     return factory.generateRecord(
         ValueType.BATCH_OPERATION_LIFECYCLE_MANAGEMENT,
-        b -> b.withIntent(BatchOperationIntent.CANCELED).withPartitionId(partitionId));
+        b ->
+            b.withIntent(intent)
+                .withPartitionId(partitionId)
+                .withValue(
+                    ImmutableBatchOperationLifecycleManagementRecordValue.builder()
+                        .from(
+                            factory.generateObject(
+                                BatchOperationLifecycleManagementRecordValue.class))
+                        .withBatchOperationKey(Protocol.encodePartitionId(leadPartitionId, 42L))
+                        .withErrors(List.of())
+                        .build()));
   }
 
   private Record<BatchOperationLifecycleManagementRecordValue> createRecordWithError(
@@ -144,6 +180,8 @@ class BatchOperationLifecycleManagementExportHandlerTest {
                         .from(
                             factory.generateObject(
                                 BatchOperationLifecycleManagementRecordValue.class))
+                        .withBatchOperationKey(
+                            Protocol.encodePartitionId(Protocol.DEPLOYMENT_PARTITION, 42L))
                         .withErrors(
                             List.of(
                                 ImmutableBatchOperationErrorValue.builder()
