@@ -399,6 +399,78 @@ class BackupReadRateLimiterTest {
   }
 
   @Test
+  void shouldThrottleDirectAcquireCallsSharingSameBudget() throws Exception {
+    // given
+    final var limiter =
+        new BackupReadRateLimiter(MIB, 2, clock::nanos, clock::sleep, clock::schedule);
+
+    // when - acquire two 1 MiB budgets (16 x 64 KiB chunks each)
+    limiter.acquire(MIB);
+    final long afterFirstNanos = clock.nanos();
+    limiter.acquire(MIB);
+
+    // then
+    assertThat(afterFirstNanos).isEqualTo(Duration.ofNanos(937_500_000L).toNanos());
+    assertThat(clock.nanos()).isEqualTo(Duration.ofNanos(1_937_500_000L).toNanos());
+    BackupReadRateLimiter.unlimited().acquire(100L * MIB);
+  }
+
+  @Test
+  void shouldNotWaitForOpenStreamSlotsWhenAcquiringDirectly() throws Exception {
+    // given - the only slot is held by an open upload stream
+    final var limiter =
+        new BackupReadRateLimiter(MIB, 1, clock::nanos, clock::sleep, clock::schedule);
+    try (final var ignored = limiter.wrap(new ByteArrayInputStream(new byte[1]))) {
+      // when
+      final var acquired =
+          CompletableFuture.runAsync(
+              () -> {
+                try {
+                  limiter.acquire(MIB);
+                } catch (final InterruptedException e) {
+                  throw new IllegalStateException(e);
+                }
+              });
+
+      // then
+      assertThat(acquired).succeedsWithin(Duration.ofSeconds(30));
+    }
+  }
+
+  @Test
+  void shouldShareTheBudgetBetweenDirectAcquireAndStreams() throws Exception {
+    // given - a stream read of 64 KiB takes 62.5 ms of budget
+    final var limiter =
+        new BackupReadRateLimiter(MIB, 1, clock::nanos, clock::sleep, clock::schedule);
+    try (final var stream = limiter.wrap(new ZeroInputStream(MIB))) {
+      assertThat(stream.read(new byte[MAX_BYTES_PER_READ])).isEqualTo(MAX_BYTES_PER_READ);
+
+      // when
+      limiter.acquire(MAX_BYTES_PER_READ);
+
+      // then - the direct acquire waits for the stream's read
+      assertThat(clock.slept()).isEqualTo(Duration.ofNanos(62_500_000));
+    }
+  }
+
+  @Test
+  void shouldPropagateInterruptWhileWaitingToAcquire() {
+    // given
+    final var limiter =
+        new BackupReadRateLimiter(
+            MIB,
+            1,
+            clock::nanos,
+            nanos -> {
+              throw new InterruptedException("interrupted while waiting");
+            },
+            clock::schedule);
+
+    // when - then
+    assertThatThrownBy(() -> limiter.acquire(2 * MIB)).isInstanceOf(InterruptedException.class);
+  }
+
+  @Test
   void shouldRejectNegativeRate() {
     // when - then
     assertThatThrownBy(() -> BackupReadRateLimiter.of(-1))

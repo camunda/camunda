@@ -189,6 +189,31 @@ public final class BackupReadRateLimiter {
   }
 
   /**
+   * Charges {@code bytes} against this limiter's read budget and sleeps until those bytes fit
+   * within the configured rate. Used by local readers that do not stream via {@link InputStream},
+   * such as cold journal catch-up reads.
+   *
+   * <p>Splits the charge into chunks of at most {@link RateLimitedInputStream#MAX_BYTES_PER_READ}
+   * but does not take an open-stream slot: such reads are short, so they must not queue behind
+   * long-lived upload streams. They still push back the next read of every stream, which can
+   * therefore wait longer than {@link #MAX_READ_PAUSE} while direct reads are active.
+   */
+  public void acquire(final long bytes) throws InterruptedException {
+    if (isUnlimited() || bytes <= 0L) {
+      return;
+    }
+    long remaining = bytes;
+    while (remaining > 0L) {
+      final long chunk = Math.min(remaining, RateLimitedInputStream.MAX_BYTES_PER_READ);
+      final long waitNanos = reserve(chunk).waitNanos();
+      if (waitNanos > 0L) {
+        sleep(waitNanos);
+      }
+      remaining -= chunk;
+    }
+  }
+
+  /**
    * Pays for the given number of bytes.
    *
    * @return how long the caller has to {@link #sleep(long) wait} until the reads before these bytes
