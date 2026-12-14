@@ -98,7 +98,7 @@ def verdict(
 # ---------- rendering ----------
 
 def optimal_metrics(optimal: dict, storage_type: str) -> dict:
-    # The max scenario starts more instances without secondary storage (see
+    # The stress scenario starts more instances without secondary storage (see
     # load-tests/setup/common.mk), so the optimal values of that storage differ.
     base = optimal.get("metrics", {})
     overrides = optimal.get("storage-type-overrides", {}).get(storage_type, {})

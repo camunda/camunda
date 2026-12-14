@@ -4,7 +4,7 @@
 #              tenant is a multiplier of its allowance (its weighted share of the cluster
 #              capacity), computed by `loadtestctl physical-tenants profiles`, and
 #              the deployment is delegated to camunda-load-test.yml. Use the same inputs on every
-#              solution to compare results. It runs the max scenario of the daily stress test.
+#              solution to compare results. It runs the stress scenario, as the daily stress test does.
 #              saturating-tenant-count 0 is the reference run
 #              without a noisy neighbour, tenant-count 1 with total-rate the single tenant one.
 # calls: camunda-load-test.yml
@@ -236,7 +236,7 @@ jobs:
       ttl: ${{ fromJSON(format('{0}', inputs.ttl)) }}
       # The scenario of the daily stress test, which is validated every day. More scenarios (e.g.
       # realistic) need a measured capacity of their own first.
-      scenario: max
+      scenario: stress
       secondary-storage-type: ${{ inputs.secondary-storage-type }}
       use-pgbouncer: ${{ needs.prepare.outputs.use-pgbouncer == 'true' }}
       physical-tenant-count: ${{ fromJSON(needs.prepare.outputs.physical-tenant-count) }}

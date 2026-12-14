@@ -85,7 +85,7 @@ graph TD
     DAILY -- "aggregate metrics, GCS,<br/>Slack summary" --> PUBLISH
     STABLE_STRESS -- "one call per stable<br/>branch and storage" --> VARIANT
     STABLE_STRESS -- "aggregate metrics, GCS,<br/>Slack summary" --> PUBLISH
-    VARIANT -- "scenario: max" --> CORE
+    VARIANT -- "scenario: stress" --> CORE
     VARIANT -- "profiles each variant<br/>after the soak" --> PROFILE
     VARIANT -- "45 min soak, then<br/>snapshot metrics" --> METRICS
     VARIANT -- "delete namespace<br/>after metrics and profiling" --> DELETE
@@ -94,7 +94,7 @@ graph TD
     WEEKLY -- "stable: 1 job per branch<br/>(cross-branch ref)" --> CORE
     ROLLING -- "latest release tag<br/>custom helm values" --> CORE
     RELEASE -- "scenario: realistic<br/>orchestration-tag" --> CORE
-    PR -- "scenario: max" --> CORE
+    PR -- "scenario: stress" --> CORE
     PR -- "profile path:<br/>after 45min wait" --> PROFILE
     PR -- "metrics path:<br/>15min warmup + 30min window,<br/>compare vs daily-on-main" --> METRICS
     ADHOC --> CORE
@@ -472,7 +472,7 @@ In practice, most ad-hoc runs only need a test `name`, a Git `ref`, a built-in `
 
 * Specification of the Camunda/Zeebe version to test against (by selecting the workflow revision) — will make sure to use the right Camunda Platform Helm Chart version and values file.
 * Specification of the branch to test against (default: main) — will build a Docker image based on the specified branch and be used for the cluster under test and load test applications.
-* Specification of a workload scenario (`max`, `realistic`, `typical`, `latency`, or `archiver`) — making it easy to start from a known workload profile before applying targeted overrides.
+* Specification of a workload scenario (`stress`, `realistic`, `typical`, `latency`, or `archiver`) — making it easy to start from a known workload profile before applying targeted overrides.
 * Specification of the time to live (TTL) for the load test — making sure that the load test is automatically cleaned up after the specified time.
 * Specification of an existing Docker image to use — making it possible to reuse existing images.
 * Specification of platform chart overrides via `platform-helm-values` — for example orchestration sizing, env vars, and image-related settings.
@@ -509,7 +509,7 @@ If you need custom tuning, start with the closest `scenario` and then add target
 
 Select the `scenario` input in the workflow dispatch form:
 
-- `max`: artificial stress workload (currently `300` PI/s, or `650` PI/s with secondary storage `none`; an explicit `load-test-load` such as `--set load-tester.starter.rate=...` takes precedence) for stress and quick regression validation; this is the default ad-hoc option. The rate is below the capacity on purpose, see [regression test vs maximum test](../docs/testing/reliability-testing.md#regression-test-vs-maximum-test). To find the limit, run with a higher rate (for example `--set load-tester.starter.rate=900`). Keep the rate in `setup/common.mk` and `docs/scripts/optimal.json` together.
+- `stress`: artificial stress workload (currently `300` PI/s, or `650` PI/s with secondary storage `none`; an explicit `load-test-load` such as `--set load-tester.starter.rate=...` takes precedence) for stress and quick regression validation; this is the default ad-hoc option. The rate is below the capacity on purpose, see [regression test vs maximum test](../docs/testing/reliability-testing.md#regression-test-vs-maximum-test). To find the limit, run with a higher rate (for example `--set load-tester.starter.rate=900`). Keep the rate in `setup/common.mk` and `docs/scripts/optimal.json` together.
 - `realistic` — complex, customer-like workload with multi-instance activities, call activities, and DMN; use this for release-like validation and broader functional realism. See [realistic load](../docs/testing/reliability-testing.md#realistic-load).
 - `typical` — straight-through baseline with a representative BPMN model and `50` PI/s target load; use it for sustained baseline comparisons. See [typical load](../docs/testing/reliability-testing.md#typical-load).
 - `latency` — low-throughput artificial workload (`1` PI/s, `1` worker) to isolate latency and reduce blast radius while debugging. See [latency load test](../docs/testing/reliability-testing.md#latency-load-test).
