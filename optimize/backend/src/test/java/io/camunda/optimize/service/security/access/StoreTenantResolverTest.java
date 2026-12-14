@@ -10,6 +10,7 @@ package io.camunda.optimize.service.security.access;
 import static io.camunda.optimize.service.db.DatabaseConstants.ZEEBE_DATA_SOURCE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import io.camunda.optimize.dto.optimize.TenantDto;
@@ -52,6 +53,22 @@ class StoreTenantResolverTest {
   }
 
   @Test
+  void shouldGiveTheTenantIdsOfThePrincipalWithoutReadingTheStore() {
+    // given
+    when(providers.getIfAvailable()).thenReturn(provider);
+    when(provider.getCamundaAuthentication())
+        .thenReturn(
+            CamundaAuthentication.of(b -> b.user("alice").tenants(List.of("analysts", "ghost"))));
+
+    // when
+    final List<String> result = resolver.currentUserTenantIds();
+
+    // then
+    assertThat(result).containsExactly("analysts", "ghost");
+    verifyNoInteractions(tenants);
+  }
+
+  @Test
   void shouldHaveNoTenantsForAnAnonymousRequest() {
     // given
     when(providers.getIfAvailable()).thenReturn(provider);
@@ -59,6 +76,7 @@ class StoreTenantResolverTest {
 
     // when / then
     assertThat(resolver.currentUserTenants()).isEmpty();
+    assertThat(resolver.currentUserTenantIds()).isEmpty();
   }
 
   @Test
