@@ -59,15 +59,6 @@
 
 rdbms_storages ?= postgresql mysql mariadb mssql oracle
 optimize_self_sufficient_storages ?= elasticsearch opensearch
-# Temporary, remove together with the scenario=max alias below, see
-# https://github.com/camunda/camunda/issues/65719. A namespace folder scaffolded before the rename has
-# its own copy of the version Makefile, which still sets the scenario_max_* names and includes this file.
-ifneq ($(origin scenario_max_override_key),undefined)
-scenario_stress_override_key ?= $(scenario_max_override_key)
-endif
-ifneq ($(origin scenario_max_archive_wait_flag),undefined)
-scenario_stress_archive_wait_flag ?= $(scenario_max_archive_wait_flag)
-endif
 scenario_stress_override_key ?= orchestration.extraConfiguration[1].content=
 install_storage_target ?= install-storage
 physical_tenants_supported ?= true
@@ -121,13 +112,6 @@ helm_chart_platform = charts/camunda-platform
 # Options: latency, realistic, typical, stress, archiver
 # Use named targets (make stress) or pass directly: make install scenario=stress
 scenario ?=
-
-# Temporary: the workflows of the stable branches still pass scenario=max, because they run the setup
-# of main. Remove this alias once they pass stress, see https://github.com/camunda/camunda/issues/65719.
-# `override` is needed because CI sets scenario on the make command line.
-ifeq ($(scenario),max)
-override scenario := stress
-endif
 
 ifeq ($(scenario),latency)
 _scenario_load_test_flags = --set load-tester.starter.rate=1 --set load-tester.workers.worker.replicas=1

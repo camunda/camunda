@@ -475,63 +475,6 @@ func TestShouldFailToRenderWithoutTopologyZone(t *testing.T) {
 	}
 }
 
-// TestShouldRenderTheMaxAliasLikeStress checks the temporary alias that keeps scenario=max working
-// for the workflows of the stable branches, which pass it to the setup of main. Delete this test
-// together with the alias in common.mk, see https://github.com/camunda/camunda/issues/65719.
-func TestShouldRenderTheMaxAliasLikeStress(t *testing.T) {
-	for _, version := range versions {
-		t.Run(version, func(t *testing.T) {
-			t.Parallel()
-
-			// given
-			ns := Scaffold(t, version, "c8-golden-max-alias-"+version, "elasticsearch", "true")
-			defer ns.Cleanup()
-
-			for _, target := range []string{"template", "template-load-test-setup"} {
-				// when
-				withStress := collectManifests(t, ns.Render(t, target, "stress"), nil)
-				withMax := collectManifests(t, ns.Render(t, target, "max"), nil)
-
-				// then
-				require.NotEmpty(t, withStress, "target %s rendered nothing", target)
-				require.Equal(t, withStress, withMax, "target %s renders scenario=max differently from stress", target)
-			}
-		})
-	}
-}
-
-// TestShouldRenderLegacyScaffoldedMakefilesLikeNewOnes checks the temporary fallback for namespace
-// folders scaffolded before the rename: their copy of the version Makefile still sets
-// scenario_max_override_key and scenario_max_archive_wait_flag, but includes the shared common.mk
-// of the current checkout. Only 8.7 and 8.8 override them. Delete this test together with the alias
-// in common.mk, see https://github.com/camunda/camunda/issues/65719.
-func TestShouldRenderLegacyScaffoldedMakefilesLikeNewOnes(t *testing.T) {
-	for _, version := range []string{"stable-87", "stable-88"} {
-		t.Run(version, func(t *testing.T) {
-			t.Parallel()
-
-			// given
-			ns := Scaffold(t, version, "c8-golden-legacy-max-"+version, "elasticsearch", "true")
-			defer ns.Cleanup()
-			current := collectManifests(t, ns.Render(t, "template", "stress"), nil)
-
-			makefile := filepath.Join(ns.Dir, "Makefile")
-			content, err := os.ReadFile(makefile)
-			require.NoError(t, err)
-			legacy := strings.ReplaceAll(string(content), "scenario_stress_", "scenario_max_")
-			require.NotEqual(t, string(content), legacy, "the version Makefile no longer overrides the scenario variables")
-			require.NoError(t, os.WriteFile(makefile, []byte(legacy), 0o644))
-
-			// when
-			rendered := collectManifests(t, ns.Render(t, "template", "max"), nil)
-
-			// then
-			require.NotEmpty(t, current)
-			require.Equal(t, current, rendered)
-		})
-	}
-}
-
 // TestShouldRejectUnsupportedDualRegionConfigurations checks that the Makefile refuses dual region
 // combinations it cannot deploy before anything is provisioned. The workflow validates its own
 // inputs, but a manual `make install dual_region=true ...` only goes through common.mk. The
