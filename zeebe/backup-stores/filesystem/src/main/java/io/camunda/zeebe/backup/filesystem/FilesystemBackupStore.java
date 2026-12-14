@@ -100,6 +100,13 @@ public final class FilesystemBackupStore implements BackupStore {
   }
 
   FilesystemBackupStore(final FilesystemBackupConfig config, final ExecutorService executor) {
+    this(config, executor, new Semaphore(config.maxConcurrentTransfers(), true));
+  }
+
+  private FilesystemBackupStore(
+      final FilesystemBackupConfig config,
+      final ExecutorService executor,
+      final Semaphore transferPermits) {
     validateConfig(config);
     this.config = config;
     this.executor = executor;
@@ -121,7 +128,7 @@ public final class FilesystemBackupStore implements BackupStore {
           e);
     }
 
-    transferPermits = new Semaphore(config.maxConcurrentTransfers(), true);
+    this.transferPermits = transferPermits;
     fileSetManager = new FileSetManager(contentsDir, transferPermits);
     manifestManager = new ManifestManager(manifestsDir);
   }
@@ -513,6 +520,13 @@ public final class FilesystemBackupStore implements BackupStore {
 
   public static BackupStore of(final FilesystemBackupConfig storeConfig) {
     return new FilesystemBackupStore(storeConfig);
+  }
+
+  /** Shares the tenant's transfer budget with stores still draining during a mode change. */
+  public static BackupStore of(
+      final FilesystemBackupConfig storeConfig, final Semaphore transferPermits) {
+    return new FilesystemBackupStore(
+        storeConfig, Executors.newVirtualThreadPerTaskExecutor(), transferPermits);
   }
 
   private record ObjectStores(ObjectStore raw, ObjectStore limited) {}
