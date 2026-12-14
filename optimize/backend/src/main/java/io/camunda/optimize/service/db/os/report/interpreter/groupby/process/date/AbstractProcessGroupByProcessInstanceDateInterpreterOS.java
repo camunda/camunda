@@ -101,7 +101,7 @@ public abstract class AbstractProcessGroupByProcessInstanceDateInterpreterOS
             .subAggregations(getDistributedByInterpreter().createAggregations(context, query))
             .processGroupByType(context.getReportData().getGroupBy().getType())
             .processFilters(context.getReportData().getFilter())
-            .processQueryFilterEnhancer(getQueryFilterEnhancer())
+            .instanceDateQueryFilterEnhancer(getQueryFilterEnhancer())
             .filterContext(context.getFilterContext())
             .build();
 

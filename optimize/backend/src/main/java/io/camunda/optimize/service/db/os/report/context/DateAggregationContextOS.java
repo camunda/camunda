@@ -17,7 +17,7 @@ public class DateAggregationContextOS extends DateAggregationContext {
 
   private final Map<String, Aggregation> subAggregations;
   private final DecisionQueryFilterEnhancerOS decisionQueryFilterEnhancer;
-  private final InstanceDateQueryFilterEnhancerOS processQueryFilterEnhancer;
+  private final InstanceDateQueryFilterEnhancerOS instanceDateQueryFilterEnhancer;
 
   protected DateAggregationContextOS(final DateAggregationContextOSBuilder<?, ?> b) {
     super(b);
@@ -27,7 +27,7 @@ public class DateAggregationContextOS extends DateAggregationContext {
     }
 
     decisionQueryFilterEnhancer = b.decisionQueryFilterEnhancer;
-    processQueryFilterEnhancer = b.processQueryFilterEnhancer;
+    instanceDateQueryFilterEnhancer = b.instanceDateQueryFilterEnhancer;
   }
 
   public Map<String, Aggregation> getSubAggregations() {
@@ -38,8 +38,8 @@ public class DateAggregationContextOS extends DateAggregationContext {
     return decisionQueryFilterEnhancer;
   }
 
-  public InstanceDateQueryFilterEnhancerOS getProcessQueryFilterEnhancer() {
-    return processQueryFilterEnhancer;
+  public InstanceDateQueryFilterEnhancerOS getInstanceDateQueryFilterEnhancer() {
+    return instanceDateQueryFilterEnhancer;
   }
 
   public static DateAggregationContextOSBuilder<?, ?> builder() {
@@ -52,7 +52,7 @@ public class DateAggregationContextOS extends DateAggregationContext {
 
     private Map<String, Aggregation> subAggregations;
     private DecisionQueryFilterEnhancerOS decisionQueryFilterEnhancer;
-    private InstanceDateQueryFilterEnhancerOS processQueryFilterEnhancer;
+    private InstanceDateQueryFilterEnhancerOS instanceDateQueryFilterEnhancer;
 
     public B subAggregations(final Map<String, Aggregation> subAggregations) {
       if (subAggregations == null) {
@@ -69,9 +69,9 @@ public class DateAggregationContextOS extends DateAggregationContext {
       return self();
     }
 
-    public B processQueryFilterEnhancer(
-        final InstanceDateQueryFilterEnhancerOS processQueryFilterEnhancer) {
-      this.processQueryFilterEnhancer = processQueryFilterEnhancer;
+    public B instanceDateQueryFilterEnhancer(
+        final InstanceDateQueryFilterEnhancerOS instanceDateQueryFilterEnhancer) {
+      this.instanceDateQueryFilterEnhancer = instanceDateQueryFilterEnhancer;
       return self();
     }
 
@@ -89,8 +89,8 @@ public class DateAggregationContextOS extends DateAggregationContext {
           + subAggregations
           + ", decisionQueryFilterEnhancer="
           + decisionQueryFilterEnhancer
-          + ", processQueryFilterEnhancer="
-          + processQueryFilterEnhancer
+          + ", instanceDateQueryFilterEnhancer="
+          + instanceDateQueryFilterEnhancer
           + ")";
     }
   }

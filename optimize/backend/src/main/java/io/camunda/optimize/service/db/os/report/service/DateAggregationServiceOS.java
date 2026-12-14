@@ -387,7 +387,7 @@ public class DateAggregationServiceOS extends DateAggregationService {
       final DateAggregationContextOS context) {
     return (final DateHistogramAggregation.Builder builder) -> {
       final InstanceDateQueryFilterEnhancerOS queryFilterEnhancer =
-          context.getProcessQueryFilterEnhancer();
+          context.getInstanceDateQueryFilterEnhancer();
       final List<DateFilterDataDto<?>> dateFilters =
           context.isStartDateAggregation()
               ? queryFilterEnhancer.extractInstanceFilters(
@@ -404,7 +404,7 @@ public class DateAggregationServiceOS extends DateAggregationService {
   private static Query createProcessDateHistogramLimitingFilterQuery(
       final DateAggregationContextOS context) {
     final InstanceDateQueryFilterEnhancerOS queryFilterEnhancer =
-        context.getProcessQueryFilterEnhancer();
+        context.getInstanceDateQueryFilterEnhancer();
     final List<DateFilterDataDto<?>> startDateFilters =
         queryFilterEnhancer.extractInstanceFilters(
             context.getProcessFilters(), InstanceStartDateFilterDto.class);

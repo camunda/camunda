@@ -93,7 +93,7 @@ public final class DateHistogramFilterUtilES {
       final DateTimeFormatter dateTimeFormatter) {
 
     final InstanceDateQueryFilterEnhancerES queryFilterEnhancer =
-        context.getProcessQueryFilterEnhancer();
+        context.getInstanceDateQueryFilterEnhancer();
 
     final List<DateFilterDataDto<?>> startDateFilters =
         queryFilterEnhancer.extractInstanceFilters(
@@ -130,7 +130,7 @@ public final class DateHistogramFilterUtilES {
       final DateTimeFormatter dateTimeFormatter) {
 
     final InstanceDateQueryFilterEnhancerES queryFilterEnhancer =
-        context.getProcessQueryFilterEnhancer();
+        context.getInstanceDateQueryFilterEnhancer();
 
     final List<DateFilterDataDto<?>> startDateFilters =
         queryFilterEnhancer.extractInstanceFilters(
