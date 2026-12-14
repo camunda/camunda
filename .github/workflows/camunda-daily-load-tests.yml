@@ -74,7 +74,7 @@ jobs:
     with:
       name: ${{ needs.benchmark-data.outputs.benchmark }}
       ttl: 1
-      scenario: max
+      scenario: stress
       build-frontend: true
 
   notify:
