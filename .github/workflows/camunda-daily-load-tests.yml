@@ -74,7 +74,7 @@ jobs:
     with:
       name: ${{ needs.benchmark-data.outputs.benchmark }}
       ttl: 1
-      scenario: max
+      scenario: stress
       build-frontend: true
 
   setup-max-rest-load-test:
@@ -86,7 +86,7 @@ jobs:
     with:
       name: ${{ needs.benchmark-data.outputs.benchmark }}-rest
       ttl: 1
-      scenario: max
+      scenario: stress
       build-frontend: true
       load-test-load: --set global.preferRest.enabled=true
 
