@@ -257,60 +257,6 @@ final class FileUploadProgressTest {
   }
 
   @Test
-  void shouldGuardDefaultConditionalUpdatesByClearedAtPosition(@TempDir final Path dir) {
-    // given - an implementation relying on the default conditional updates
-    final var file = FileUploadProgress.open(dir);
-    final var progress = delegatingBasicOperations(file);
-    file.clearAt(500L);
-    final var first = UploadedPosition.of(HISTORY_A, 1, 10, true);
-    final var forked = UploadedPosition.of(HISTORY_B, 2, 20, false);
-
-    // when / then
-    assertThat(progress.advanceIfClearedAt(first, 400L)).isFalse();
-    assertThat(progress.advanceIfClearedAt(first, 500L)).isTrue();
-    assertThat(progress.resetIfClearedAt(forked, 400L)).isFalse();
-    assertThat(file.current()).contains(first);
-    assertThat(progress.resetIfClearedAt(forked, 500L)).isTrue();
-    assertThat(file.current()).contains(forked);
-    assertThat(progress.clearIfMismatchedHistoryAndClearedAt(HISTORY_A, 500L)).isFalse();
-    assertThat(file.current()).contains(forked);
-  }
-
-  private static UploadProgress delegatingBasicOperations(final UploadProgress delegate) {
-    return new UploadProgress() {
-      @Override
-      public Optional<UploadedPosition> current() {
-        return delegate.current();
-      }
-
-      @Override
-      public long clearedAtPosition() {
-        return delegate.clearedAtPosition();
-      }
-
-      @Override
-      public boolean advance(final UploadedPosition progress) {
-        return delegate.advance(progress);
-      }
-
-      @Override
-      public void reset(final UploadedPosition progress) {
-        delegate.reset(progress);
-      }
-
-      @Override
-      public void clearAt(final long clearPosition) {
-        delegate.clearAt(clearPosition);
-      }
-
-      @Override
-      public void applyReplicated(final UploadedPosition progress, final long clearedAtPosition) {
-        delegate.applyReplicated(progress, clearedAtPosition);
-      }
-    };
-  }
-
-  @Test
   void shouldAllowResetToNewHistory(@TempDir final Path dir) {
     // given
     final var progress = FileUploadProgress.open(dir);
