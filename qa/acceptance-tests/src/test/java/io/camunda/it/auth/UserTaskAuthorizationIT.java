@@ -23,6 +23,7 @@ import io.camunda.client.api.search.enums.PermissionType;
 import io.camunda.client.api.search.enums.ResourceType;
 import io.camunda.client.api.search.response.Authorization;
 import io.camunda.client.api.search.response.UserTask;
+import io.camunda.client.api.search.response.Variable;
 import io.camunda.qa.util.auth.Authenticated;
 import io.camunda.qa.util.auth.GroupDefinition;
 import io.camunda.qa.util.auth.Membership;
@@ -36,6 +37,8 @@ import io.camunda.qa.util.multidb.MultiDbTestApplication;
 import io.camunda.security.api.model.authz.EntityType;
 import io.camunda.zeebe.qa.util.cluster.TestStandaloneBroker;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.awaitility.Awaitility;
@@ -156,7 +159,7 @@ class UserTaskAuthorizationIT {
     deployResource(adminClient, "process/process_with_form.bpmn");
 
     startProcessInstance(adminClient, PROCESS_ID_1);
-    startProcessInstance(adminClient, PROCESS_ID_2);
+    startProcessInstance(adminClient, PROCESS_ID_2, Map.of("orderNumber", "A12"));
 
     waitForProcessAndTasksBeingExported(adminClient);
 
@@ -398,6 +401,73 @@ class UserTaskAuthorizationIT {
   }
 
   @Test
+  void searchWithIncludeVariablesShouldReturnVariablesOnlyOfAuthorizedUserTasks(
+      @Authenticated(USER_WITH_PROCESS_DEF_READ_USER_TASK_PROCESS_1)
+          final CamundaClient camundaClient) {
+    // when / then - orderNumber exists only on the PROCESS_ID_2 instance, which this user may not
+    // read; retried because variables can become searchable after their tasks
+    Awaitility.await()
+        .atMost(CamundaMultiDBExtension.TIMEOUT_DATA_AVAILABILITY)
+        .untilAsserted(
+            () -> {
+              final var result =
+                  camundaClient
+                      .newUserTaskSearchRequest()
+                      .includeVariables("process01", "task01", "task02", "orderNumber")
+                      .send()
+                      .join();
+              assertThat(result.items())
+                  .hasSize(2)
+                  .allSatisfy(
+                      task -> {
+                        assertThat(task.getBpmnProcessId()).isEqualTo(PROCESS_ID_1);
+                        assertThat(task.getVariables())
+                            .extracting(Variable::getProcessInstanceKey)
+                            .containsOnly(task.getProcessInstanceKey());
+                      });
+              final var byElement =
+                  result.items().stream()
+                      .collect(Collectors.toMap(UserTask::getElementId, task -> task));
+              assertThat(variablesByName(byElement.get("p1")))
+                  .containsOnlyKeys("process01", "task02");
+              assertThat(variablesByName(byElement.get("p2")))
+                  .containsOnlyKeys("process01", "task01", "task02");
+            });
+  }
+
+  @Test
+  void searchWithIncludeVariablesShouldReturnVariablesForUserWithAssigneeProperty(
+      @Authenticated(USER_WITH_USER_TASK_READ_BY_ASSIGNEE_PROPERTY)
+          final CamundaClient camundaClient) {
+    // when / then - the user may read only the task it is assigned to, and has no permission on
+    // the process definition or instance: reading the task is enough to get its variables
+    Awaitility.await()
+        .atMost(CamundaMultiDBExtension.TIMEOUT_DATA_AVAILABILITY)
+        .untilAsserted(
+            () -> {
+              final var result =
+                  camundaClient
+                      .newUserTaskSearchRequest()
+                      .includeVariables("orderNumber")
+                      .send()
+                      .join();
+              assertThat(result.items())
+                  .singleElement()
+                  .satisfies(
+                      task -> {
+                        assertThat(task.getBpmnProcessId()).isEqualTo(PROCESS_ID_2);
+                        assertThat(task.getVariables())
+                            .singleElement()
+                            .satisfies(
+                                variable -> {
+                                  assertThat(variable.getName()).isEqualTo("orderNumber");
+                                  assertThat(variable.getValue()).isEqualTo("\"A12\"");
+                                });
+                      });
+            });
+  }
+
+  @Test
   void getByKeyShouldReturnTaskForUserWithAssigneeProperty(
       @Authenticated(USER_WITH_USER_TASK_READ_BY_ASSIGNEE_PROPERTY)
           final CamundaClient camundaClient) {
@@ -545,6 +615,24 @@ class UserTaskAuthorizationIT {
   private static void startProcessInstance(
       final CamundaClient camundaClient, final String processId) {
     camundaClient.newCreateInstanceCommand().bpmnProcessId(processId).latestVersion().send().join();
+  }
+
+  private static void startProcessInstance(
+      final CamundaClient camundaClient,
+      final String processId,
+      final Map<String, Object> variables) {
+    camundaClient
+        .newCreateInstanceCommand()
+        .bpmnProcessId(processId)
+        .latestVersion()
+        .variables(variables)
+        .send()
+        .join();
+  }
+
+  private static Map<String, Variable> variablesByName(final UserTask task) {
+    return task.getVariables().stream()
+        .collect(Collectors.toMap(Variable::getName, variable -> variable));
   }
 
   private static void waitForProcessAndTasksBeingExported(final CamundaClient camundaClient) {
