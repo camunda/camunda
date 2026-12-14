@@ -217,9 +217,6 @@ jobs:
             owner: "@camunda/employee-engagement-tasklist"
           - component: shared
             owner: "@camunda/orchestration-cluster-webapps"
-    container:
-      image: mcr.microsoft.com/playwright:v1.65.1
-      options: --user 1001:1000
     defaults:
       run:
         working-directory: ${{ env.CLIENT_DIR }}
@@ -239,6 +236,8 @@ jobs:
           directory: ${{ env.CLIENT_DIR }}
           max_attempts: "2"
           timeout_minutes: "6"
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps --only-shell chromium
       - name: Unit tests
         env:
           # Capture failure screenshots even when CI contention delays web font loading.
@@ -274,9 +273,6 @@ jobs:
     timeout-minutes: 14
     permissions:
       id-token: write # Vault JWT login
-    container:
-      image: mcr.microsoft.com/playwright:v1.65.1
-      options: --user 1001:1000
     defaults:
       run:
         working-directory: ${{ env.CLIENT_DIR }}
@@ -296,6 +292,8 @@ jobs:
           directory: ${{ env.CLIENT_DIR }}
           max_attempts: "2"
           timeout_minutes: "6"
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps --only-shell chromium
       - name: Unit tests
         run: npm run test:unit -w packages --if-present
       - name: Observe build status
@@ -332,9 +330,6 @@ jobs:
             owner: "@camunda/employee-engagement-tasklist"
           - component: shared
             owner: "@camunda/orchestration-cluster-webapps"
-    container:
-      image: mcr.microsoft.com/playwright:v1.65.1
-      options: --user 1001:1000
     defaults:
       run:
         working-directory: ${{ env.CLIENT_DIR }}
@@ -354,6 +349,8 @@ jobs:
           directory: ${{ env.CLIENT_DIR }}
           max_attempts: "2"
           timeout_minutes: "6"
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps --only-shell chromium
       - name: Build frontend
         run: npm run build -w @camunda/orchestration-cluster-webapp
       - name: Integration tests
@@ -399,9 +396,6 @@ jobs:
             owner: "@camunda/employee-engagement-tasklist"
           - component: shared
             owner: "@camunda/orchestration-cluster-webapps"
-    container:
-      image: mcr.microsoft.com/playwright:v1.65.1
-      options: --user 1001:1000
     defaults:
       run:
         working-directory: ${{ env.CLIENT_DIR }}
@@ -421,6 +415,8 @@ jobs:
           directory: ${{ env.CLIENT_DIR }}
           max_attempts: "2"
           timeout_minutes: "6"
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps --only-shell chromium
       - name: Build frontend
         run: npm run build:test -w @camunda/orchestration-cluster-webapp
       - name: Accessibility tests
