@@ -8,7 +8,7 @@ networks:
 services:
 
   postgres:
-    image: postgres:${IMAGE_VERSION:-18-alpine}
+    image: postgres:${IMAGE_VERSION:-19-alpine}
     restart: always
     # set shared memory limit when using docker-compose
     shm_size: 128mb
