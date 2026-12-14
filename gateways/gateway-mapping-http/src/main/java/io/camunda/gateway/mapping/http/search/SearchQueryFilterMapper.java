@@ -1198,6 +1198,9 @@ public class SearchQueryFilterMapper {
       Optional.ofNullable(filter.getBusinessId())
           .map(mapToStringOperations())
           .ifPresent(builder::businessIdOperations);
+      Optional.ofNullable(filter.getDisplayName())
+          .map(mapToStringOperations())
+          .ifPresent(builder::displayNameOperations);
       Optional.ofNullable(filter.getPriority())
           .map(mapToIntegerOperations("priority", validationErrors))
           .ifPresent(builder::priorityOperations);

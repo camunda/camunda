@@ -988,6 +988,7 @@ class ResponseMapperTest {
                       .setPriority(80)
                       .setTags(Set.of("urgent"))
                       .setBusinessId("loan-42")
+                      .setDisplayName("Review loan for Alice")
                       .setCreationTimestamp(Instant.parse("2026-11-02T10:00:00Z").toEpochMilli())
                       .setVariables(
                           new UnsafeBuffer(
@@ -1019,6 +1020,7 @@ class ResponseMapperTest {
       assertThat(result.getPriority()).isEqualTo(80);
       assertThat(result.getTags()).containsExactly("urgent");
       assertThat(result.getBusinessId()).isEqualTo("loan-42");
+      assertThat(result.getDisplayName()).isEqualTo("Review loan for Alice");
       assertThat(result.getCreationDate()).isEqualTo("2026-11-02T10:00:00.000Z");
       assertThat(result.getVariables()).containsExactly(Map.entry("recommendation", "recommended"));
     }
@@ -1042,6 +1044,7 @@ class ResponseMapperTest {
       assertThat(result.getFormKey()).isNull();
       assertThat(result.getExternalFormReference()).isNull();
       assertThat(result.getBusinessId()).isNull();
+      assertThat(result.getDisplayName()).isNull();
       assertThat(result.getCandidateGroups()).isEmpty();
       assertThat(result.getCandidateUsers()).isEmpty();
       assertThat(result.getVariables()).isEmpty();
