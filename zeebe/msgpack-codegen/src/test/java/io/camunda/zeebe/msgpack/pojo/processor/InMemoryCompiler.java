@@ -56,9 +56,6 @@ final class InMemoryCompiler {
       import org.jspecify.annotations.Nullable;
       """;
 
-  private static final String UNKNOWN =
-      "\n  final UnknownProperties unknown = new UnknownProperties();";
-
   static final Source KIND =
       new Source("sample.Kind", "package sample; public enum Kind { ONE, TWO }");
 
@@ -79,6 +76,9 @@ final class InMemoryCompiler {
             }
           }
           """);
+
+  private static final String UNKNOWN =
+      "\n  final UnknownProperties unknown = new UnknownProperties();";
 
   private InMemoryCompiler() {}
 

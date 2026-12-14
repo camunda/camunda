@@ -75,3 +75,4 @@ is temporary. When it is removed is still open.
 - [Replace UnpackedObject state classes with generated msgpack codecs](https://github.com/camunda/camunda/issues/69223)
 - [feat: add module generating msgpack codecs for plain data classes](https://github.com/camunda/camunda/pull/69757)
 - [`zeebe/msgpack-codegen` README](../../msgpack-codegen/README.md)
+
