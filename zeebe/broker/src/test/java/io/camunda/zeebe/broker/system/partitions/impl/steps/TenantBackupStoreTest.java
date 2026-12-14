@@ -21,6 +21,7 @@ import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.broker.system.InvalidConfigurationException;
 import io.camunda.zeebe.broker.system.configuration.backup.BackupCfg;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.opentelemetry.api.OpenTelemetry;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
@@ -42,7 +43,8 @@ final class TenantBackupStoreTest {
     // given
     final var registry = new SimpleMeterRegistry();
     final var tenant =
-        new TenantBackupStore(BackupReadRateLimiter.unlimited(), registry, "tenant-a");
+        new TenantBackupStore(
+            BackupReadRateLimiter.unlimited(), registry, "tenant-a", OpenTelemetry.noop());
     final var cfg = new BackupCfg();
     cfg.setStore(BackupCfg.BackupStoreType.FILESYSTEM);
     cfg.getFilesystem().setBasePath(dir.toString());

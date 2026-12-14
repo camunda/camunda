@@ -36,6 +36,7 @@ import io.camunda.zeebe.broker.system.partitions.impl.steps.PartitionTransitionT
 import io.camunda.zeebe.broker.system.partitions.impl.steps.PartitionTransitionTestArgumentProviders.TransitionsThatShouldInstallService;
 import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.opentelemetry.api.OpenTelemetry;
 import java.net.ConnectException;
 import java.time.Duration;
 import java.util.Optional;
@@ -75,7 +76,10 @@ class BackupStoreTransitionStepTest {
 
     tenantBackupStore =
         new TenantBackupStore(
-            BackupReadRateLimiter.unlimited(), new SimpleMeterRegistry(), "tenant");
+            BackupReadRateLimiter.unlimited(),
+            new SimpleMeterRegistry(),
+            "tenant",
+            OpenTelemetry.noop());
     step = new BackupStoreTransitionStep(tenantBackupStore);
   }
 
