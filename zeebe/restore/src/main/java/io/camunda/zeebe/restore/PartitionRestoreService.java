@@ -866,13 +866,23 @@ public class PartitionRestoreService {
                     new IllegalStateException(
                         "Expected the backup metadata of partition %d to name the log uploaded after backup %s up to position %d, but there is none"
                             .formatted(partitionId, backup.id(), untilPosition)));
-    return TailLogSource.resolve(
-            partitionId, backup.id().checkpointId(), metadata, backup.descriptor())
-        .orElseThrow(
-            () ->
-                new IllegalStateException(
-                    "Expected the backup metadata of partition %d to name the cluster and tenant of the log uploaded after backup %s up to position %d, but it names none that agree with the backup"
-                        .formatted(partitionId, backup.id(), untilPosition)));
+    final var source =
+        TailLogSource.resolve(
+                partitionId, backup.id().checkpointId(), metadata, backup.descriptor())
+            .orElseThrow(
+                () ->
+                    new IllegalStateException(
+                        "Expected the backup metadata of partition %d to name the cluster and tenant of the log uploaded after backup %s up to position %d, but it names none that agree with the backup"
+                            .formatted(partitionId, backup.id(), untilPosition)));
+    LOG.info(
+        "Restoring partition {} past legacy backup {} up to position {} from the log uploaded under cluster '{}', tenant '{}', and history {}",
+        partitionId,
+        backup.id().checkpointId(),
+        untilPosition,
+        source.logId().clusterId(),
+        source.logId().tenantId(),
+        source.historyId());
+    return source;
   }
 
   private BackupMetadata parseBackupMetadata(final byte[] content) {

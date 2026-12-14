@@ -23,6 +23,12 @@ import org.slf4j.LoggerFactory;
  * backup in the legacy layout, it is the log the partition uploads continuously once enabled, which
  * starts at the last backup's checkpoint.
  *
+ * <p>A legacy (pre-8.11) backup names no cluster, tenant, or history. Its cluster and tenant are
+ * then taken from the partition's backup metadata, which brokers stamp with the cluster and tenant
+ * of their configured {@link DeterministicHistorySupplier}, and its history is the one that
+ * supplier derives from them. Until history forks (#71721), a cluster and tenant have this single
+ * deterministic history, so it is the history the log after the legacy backup was uploaded in.
+ *
  * <p>Both the restore validation, which reads how far this log reaches, and the restore, which
  * streams it, resolve it here, so they always read the same log.
  *
