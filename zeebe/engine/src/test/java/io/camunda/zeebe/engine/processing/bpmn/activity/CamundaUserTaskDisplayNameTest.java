@@ -227,19 +227,18 @@ public final class CamundaUserTaskDisplayNameTest {
   }
 
   @Test
-  public void shouldLogFailedEvaluationAtDebug() {
+  public void shouldLogFailedEvaluationAtWarn() {
     try (final var logs =
-        LogCapturer.capturing("io.camunda.zeebe.engine.processing.bpmn.behavior", Level.DEBUG)) {
+        LogCapturer.capturing("io.camunda.zeebe.engine.processing.bpmn.behavior", Level.WARN)) {
       final long pik = createInstance(b -> b.zeebeDisplayNameExpression("missingVar"), Map.of());
 
       displayNameOf(pik);
 
-      assertThat(logs.messagesAt(Level.DEBUG))
+      assertThat(logs.messagesAt(Level.WARN))
           .anySatisfy(
               message ->
                   assertThat(message)
                       .contains("display name", "'task'", "'" + PROCESS_ID + "'", "missingVar"));
-      assertThat(logs.messagesAt(Level.WARN)).noneMatch(m -> m.contains("display name"));
       assertThat(logs.messagesAt(Level.ERROR)).noneMatch(m -> m.contains("display name"));
     }
   }

@@ -192,7 +192,7 @@ public final class BpmnUserTaskBehavior {
             ExpressionLabel.displayNameExpression(element.getId()))
         .fold(
             failure -> {
-              LOGGER.debug(
+              LOGGER.warn(
                   "Failed to evaluate the display name of user task '{}' in process '{}' (process instance key {}, element instance key {}); the user task is created without a display name. {}",
                   BufferUtil.bufferAsString(element.getId()),
                   BufferUtil.bufferAsString(context.getBpmnProcessId()),
