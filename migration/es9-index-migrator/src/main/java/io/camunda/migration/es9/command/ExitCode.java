@@ -9,12 +9,16 @@ package io.camunda.migration.es9.command;
 
 /**
  * The exit-code contract between the Job and the operator's Job definition. Any other exit code
- * (e.g. {@link #UNEXPECTED_ERROR}) is a crash that Kubernetes retries.
+ * (e.g. {@link #UNEXPECTED_ERROR}) is a crash that Kubernetes retries, and so is {@link
+ * #SUPERSEDED}, which only differs in that the pod stopped before its next destructive step. A
+ * retried pod resumes from the state it left.
  */
 public enum ExitCode {
   DONE(0),
   NEEDS_HUMAN_CLEAN(10),
-  NEEDS_HUMAN_UNCLEAN(20);
+  NEEDS_HUMAN_UNCLEAN(20),
+  /** A pod that lost the token to its own Job, or to a missing state document: retried. */
+  SUPERSEDED(75);
 
   /** Outside the contract on purpose, so that Kubernetes retries the pod. */
   public static final int UNEXPECTED_ERROR = 1;
@@ -35,6 +39,7 @@ public enum ExitCode {
       case ModeResult.Done ignored -> DONE;
       case ModeResult.NeedsHumanClean ignored -> NEEDS_HUMAN_CLEAN;
       case ModeResult.NeedsHumanUnclean ignored -> NEEDS_HUMAN_UNCLEAN;
+      case ModeResult.Superseded ignored -> SUPERSEDED;
     };
   }
 }

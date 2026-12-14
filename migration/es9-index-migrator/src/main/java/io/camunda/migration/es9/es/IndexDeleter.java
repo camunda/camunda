@@ -16,7 +16,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Deletes indices and data streams by exact name. Both deletes are idempotent: a name that is
- * already gone counts as deleted, so a call may go through the {@link Retrier}.
+ * already gone counts as deleted, so a call may go through the {@link Retrier}. Each delete first
+ * passes the {@link Fence}, so a pod that lost the token deletes nothing.
  */
 @NullMarked
 public final class IndexDeleter {
@@ -25,13 +26,16 @@ public final class IndexDeleter {
 
   private final ElasticsearchClient client;
   private final Retrier retrier;
+  private final Fence fence;
 
-  public IndexDeleter(final ElasticsearchClient client, final Retrier retrier) {
+  public IndexDeleter(final ElasticsearchClient client, final Retrier retrier, final Fence fence) {
     this.client = client;
     this.retrier = retrier;
+    this.fence = fence;
   }
 
   public void deleteIndex(final String name) throws IOException {
+    fence.check();
     retrier.call(
         "delete " + name,
         () -> client.indices().delete(d -> d.index(name).ignoreUnavailable(true)));
@@ -39,6 +43,7 @@ public final class IndexDeleter {
   }
 
   public void deleteDataStream(final String name) throws IOException {
+    fence.check();
     retrier.call(
         "delete the data stream " + name,
         () -> {
