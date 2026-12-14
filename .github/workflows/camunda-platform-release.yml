@@ -171,6 +171,7 @@ jobs:
       - name: Setup Build Tooling
         uses: ./.github/actions/setup-build
         with:
+          artifactory-publish: true
           maven-servers: |
             [{
                 "id": "central",
