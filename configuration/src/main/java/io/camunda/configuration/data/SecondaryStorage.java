@@ -76,12 +76,13 @@ public class SecondaryStorage {
     if (resolvedType == null) {
       synchronized (this) {
         if (resolvedType == null) {
-          resolvedType = UnifiedConfigurationHelper.validateLegacyConfigurationUnsafe(
-              PREFIX + ".type",
-              type,
-              SecondaryStorageType.class,
-              SUPPORTED_ONLY_IF_VALUES_MATCH,
-              LEGACY_TYPE_PROPERTIES);
+          resolvedType =
+              UnifiedConfigurationHelper.validateLegacyConfigurationUnsafe(
+                  PREFIX + ".type",
+                  type,
+                  SecondaryStorageType.class,
+                  SUPPORTED_ONLY_IF_VALUES_MATCH,
+                  LEGACY_TYPE_PROPERTIES);
         }
       }
     }
