@@ -10,7 +10,6 @@ package io.camunda.zeebe.broker.system.configuration.backup;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.azure.AzureBackupStore;
 import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
-import io.camunda.zeebe.backup.filesystem.FilesystemBackupStore;
 import io.camunda.zeebe.backup.gcs.GcsBackupStore;
 import io.camunda.zeebe.backup.s3.S3BackupStore;
 import io.camunda.zeebe.backup.schedule.Schedule;
@@ -247,9 +246,7 @@ public class BackupCfg implements ConfigurationEntry {
             AzureBackupStore.of(
                 AzureBackupStoreConfig.toStoreConfig(
                     backupCfg.getAzure(), backupCfg.getReadTimeout(), backupCfg.getWriteTimeout()));
-        case FILESYSTEM ->
-            FilesystemBackupStore.of(
-                FilesystemBackupStoreConfig.toStoreConfig(backupCfg.getFilesystem()));
+        case FILESYSTEM -> backupCfg.getFilesystem().createStore();
       };
     }
 

@@ -7,9 +7,12 @@
  */
 package io.camunda.zeebe.broker.system.configuration.backup;
 
+import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.filesystem.FilesystemBackupConfig;
+import io.camunda.zeebe.backup.filesystem.FilesystemBackupStore;
 import io.camunda.zeebe.broker.system.configuration.ConfigurationEntry;
 import java.util.Objects;
+import java.util.concurrent.Semaphore;
 
 public class FilesystemBackupStoreConfig implements ConfigurationEntry {
 
@@ -18,12 +21,20 @@ public class FilesystemBackupStoreConfig implements ConfigurationEntry {
   /** Maximum simultaneous file transfers shared by all partitions of this tenant on a broker. */
   private int maxConcurrentTransfers = FilesystemBackupConfig.DEFAULT_MAX_CONCURRENT_TRANSFERS;
 
+  // Normal and recovery managers share this tenant configuration, even when their stores overlap.
+  private transient Semaphore transferPermits = new Semaphore(maxConcurrentTransfers, true);
+
+  BackupStore createStore() {
+    return FilesystemBackupStore.of(toStoreConfig(this), transferPermits);
+  }
+
   public int getMaxConcurrentTransfers() {
     return maxConcurrentTransfers;
   }
 
   public void setMaxConcurrentTransfers(final int maxConcurrentTransfers) {
     this.maxConcurrentTransfers = maxConcurrentTransfers;
+    transferPermits = new Semaphore(maxConcurrentTransfers, true);
   }
 
   public String getBasePath() {
