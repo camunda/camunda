@@ -102,15 +102,107 @@ public final class StorageOrdinalRolloverTest {
     assertThat(event.getValue().getIssuedByStrategy()).isEqualTo("fixed");
   }
 
+  @Test
+  public void shouldStartAgainFromFirstStorageOrdinalAfterTheLast() {
+    // given
+    advanceUntilRolledOver(11);
+    advanceUntilRolledOver(22);
+    advanceUntilRolledOver(33);
+
+    // when
+    advanceUntilRolledOverTimes(11, 2);
+
+    // then
+    assertThat(rolledOverStorageOrdinals()).containsExactly(11, 22, 33, 11);
+  }
+
+  @Test
+  public void shouldContinueWithNextStorageOrdinalAfterRestart() {
+    // given
+    advanceUntilRolledOver(11);
+    final long positionBeforeRestart =
+        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ORDINAL_ROLLED_OVER)
+            .withStorageOrdinal(11)
+            .getFirst()
+            .getPosition();
+
+    // when
+    engine.stop();
+    engine.start();
+    advanceUntilRolledOver(22);
+
+    // then only the events after the restart count, because the exporter exports the records from
+    // before the restart again
+    assertThat(rolledOverStorageOrdinalsAfter(positionBeforeRestart)).containsExactly(22);
+  }
+
+  private List<Integer> rolledOverStorageOrdinals() {
+    return rolledOverStorageOrdinalsAfter(-1L);
+  }
+
+  private List<Integer> rolledOverStorageOrdinalsAfter(final long position) {
+    return RecordingExporter.getRecords().stream()
+        .filter(
+            record ->
+                record.getValueType() == ValueType.STORAGE_ORDINAL
+                    && record.getIntent() == StorageOrdinalManagementIntent.ORDINAL_ROLLED_OVER
+                    && record.getPosition() > position)
+        .map(record -> ((StorageOrdinalRecordValue) record.getValue()).getStorageOrdinal())
+        .toList();
+  }
+
+  private void advanceUntilRolledOverTimes(final int storageOrdinal, final int times) {
+    await("until storage ordinal " + storageOrdinal + " is rolled over " + times + " times")
+        .atMost(Duration.ofSeconds(30))
+        .until(
+            () -> {
+              final long count =
+                  rolledOverStorageOrdinals().stream()
+                      .filter(ordinal -> ordinal == storageOrdinal)
+                      .count();
+              if (count >= times) {
+                return true;
+              }
+              increaseTimeWhenNoRolloverIsPending();
+              return false;
+            });
+  }
+
   private void advanceUntilRolledOver(final int storageOrdinal) {
     await("until storage ordinal " + storageOrdinal + " is rolled over")
         .atMost(Duration.ofSeconds(30))
-        .untilAsserted(
+        .until(
             () -> {
-              engine.increaseTime(ROLLOVER_INTERVAL);
-              assertThat(RecordingExporter.getRecords())
-                  .anyMatch(record -> isRolledOver(record, storageOrdinal));
+              if (RecordingExporter.getRecords().stream()
+                  .anyMatch(record -> isRolledOver(record, storageOrdinal))) {
+                return true;
+              }
+              increaseTimeWhenNoRolloverIsPending();
+              return false;
             });
+  }
+
+  /**
+   * Moves the clock only when each rollover command has its event. If the clock moves while a
+   * command is not processed yet, the scheduler reads the old state and issues the same storage
+   * ordinal again.
+   */
+  private void increaseTimeWhenNoRolloverIsPending() {
+    final long commands =
+        countStorageOrdinalRecords(StorageOrdinalManagementIntent.ROLLOVER_ORDINAL);
+    final long events =
+        countStorageOrdinalRecords(StorageOrdinalManagementIntent.ORDINAL_ROLLED_OVER);
+    if (commands == events) {
+      engine.increaseTime(ROLLOVER_INTERVAL);
+    }
+  }
+
+  private static long countStorageOrdinalRecords(final StorageOrdinalManagementIntent intent) {
+    return RecordingExporter.getRecords().stream()
+        .filter(
+            record ->
+                record.getValueType() == ValueType.STORAGE_ORDINAL && record.getIntent() == intent)
+        .count();
   }
 
   private static boolean isRolledOver(final Record<?> record, final int storageOrdinal) {

@@ -16,6 +16,12 @@ import java.time.Duration;
  */
 public interface StorageOrdinalRolloverStrategy {
 
+  /** Priority of a strategy that serves the global scope. */
+  int GLOBAL_SCOPE_PRIORITY = 100;
+
+  /** Priority of a strategy that serves one partition. It wins over a global strategy. */
+  int PARTITION_SCOPE_PRIORITY = 50;
+
   /**
    * Returns the short stable code that identifies the strategy. It is stored on each storage
    * ordinal that the strategy issues.
@@ -32,16 +38,36 @@ public interface StorageOrdinalRolloverStrategy {
   String getScopeId();
 
   /**
-   * Returns the storage ordinal to issue next.
-   *
-   * @param ordinal the storage ordinal that is replaced, or {@code null} when there is none
+   * Returns the priority of the strategy. When more than one strategy applies to a storage ordinal,
+   * the strategy with the lowest value wins. A narrower scope has a lower value.
    */
-  int getNextStorageOrdinal(StorageOrdinalRecord ordinal);
+  int getPriority();
 
   /**
-   * Returns how long to wait before the next rollover check for the given storage ordinal.
+   * Returns true when the strategy issues storage ordinals from the reserved range, from 1 to 1000.
+   */
+  boolean isReservedAllocation();
+
+  /** Returns true when this strategy manages the given active storage ordinal. */
+  boolean shouldApply(StorageOrdinalRecord ordinal);
+
+  /** Returns true when the given active storage ordinal must be replaced now. */
+  boolean shouldRollover(StorageOrdinalRecord ordinal);
+
+  /**
+   * Returns the storage ordinal to issue next. It comes after {@code current} in the order of the
+   * strategy.
    *
-   * @param ordinal the storage ordinal that was issued last
+   * @param current the active storage ordinal that is replaced, or {@code null} when the scope has
+   *     no active storage ordinal
+   */
+  int getNextStorageOrdinal(StorageOrdinalRecord current);
+
+  /**
+   * Returns the time that remains until the given storage ordinal is due for a rollover. The result
+   * is never negative.
+   *
+   * @param ordinal the storage ordinal to check
    */
   Duration getNextRolloverDelay(StorageOrdinalRecord ordinal);
 }

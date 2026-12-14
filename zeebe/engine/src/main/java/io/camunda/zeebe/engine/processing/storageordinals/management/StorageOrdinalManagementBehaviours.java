@@ -8,11 +8,14 @@
 package io.camunda.zeebe.engine.processing.storageordinals.management;
 
 import io.camunda.zeebe.engine.processing.storageordinals.management.rollover.StorageOrdinalRolloverStrategy;
+import io.camunda.zeebe.engine.state.immutable.StorageOrdinalManagementState;
 import io.camunda.zeebe.engine.state.storageordinal.PersistedStorageOrdinal;
 import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
 import java.time.InstantSource;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 
 /** Shared helpers for the storage ordinal processors and schedulers. */
 public final class StorageOrdinalManagementBehaviours {
@@ -20,9 +23,13 @@ public final class StorageOrdinalManagementBehaviours {
   private final List<StorageOrdinalRolloverStrategy> rolloverStrategies;
 
   private final InstantSource clock;
+  private final StorageOrdinalManagementState managementState;
 
   public StorageOrdinalManagementBehaviours(
-      final List<StorageOrdinalRolloverStrategy> rolloverStrategies, final InstantSource clock) {
+      final StorageOrdinalManagementState managementState,
+      final List<StorageOrdinalRolloverStrategy> rolloverStrategies,
+      final InstantSource clock) {
+    this.managementState = managementState;
     this.rolloverStrategies = rolloverStrategies;
     this.clock = clock;
   }
@@ -58,5 +65,22 @@ public final class StorageOrdinalManagementBehaviours {
         .setIssuedByStrategyScope(strategy.getScopeId())
         .setStatus(StorageOrdinalStatus.ACTIVE)
         .setTransitionedAt(now);
+  }
+
+  /** Returns the active storage ordinals from the state, one for each scope. */
+  public List<PersistedStorageOrdinal> getActiveOrdinals() {
+    return managementState.getActiveStorageOrdinals();
+  }
+
+  /**
+   * Returns the strategy that manages the given active storage ordinal. When more than one strategy
+   * applies, the one with the lowest priority value wins. The result is empty when no strategy
+   * applies.
+   */
+  public Optional<StorageOrdinalRolloverStrategy> maybeGetRolloverUsingStrategy(
+      final StorageOrdinalRecord ordinalRecord) {
+    return rolloverStrategies.stream()
+        .filter(strategy -> strategy.shouldApply(ordinalRecord))
+        .min(Comparator.comparingInt(StorageOrdinalRolloverStrategy::getPriority));
   }
 }

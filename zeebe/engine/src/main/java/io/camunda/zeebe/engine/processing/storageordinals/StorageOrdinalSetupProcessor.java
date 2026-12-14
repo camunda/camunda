@@ -15,11 +15,13 @@ import io.camunda.zeebe.engine.processing.storageordinals.management.rollover.St
 import io.camunda.zeebe.engine.processing.storageordinals.management.rollover.StorageOrdinalRolloverStrategyFactory;
 import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessors;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
+import io.camunda.zeebe.engine.state.immutable.ScheduledTaskState;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.StorageOrdinalManagementIntent;
 import io.camunda.zeebe.stream.api.state.KeyGenerator;
 import java.time.InstantSource;
 import java.util.List;
+import java.util.function.Supplier;
 
 /** Registers the storage ordinal processors and the rollover scheduler. */
 public final class StorageOrdinalSetupProcessor {
@@ -27,6 +29,7 @@ public final class StorageOrdinalSetupProcessor {
   private StorageOrdinalSetupProcessor() {}
 
   public static void addStorageOrdinalProcessors(
+      final Supplier<ScheduledTaskState> scheduledTaskStateFactory,
       final TypedRecordProcessors typedRecordProcessors,
       final Writers writers,
       final KeyGenerator keyGenerator,
@@ -34,10 +37,14 @@ public final class StorageOrdinalSetupProcessor {
       final InstantSource clock) {
 
     final List<StorageOrdinalRolloverStrategy> rolloverStrategies =
-        StorageOrdinalRolloverStrategyFactory.getEnabledStrategies(config);
+        StorageOrdinalRolloverStrategyFactory.getEnabledStrategies(config, clock);
 
+    // the scheduler runs outside the stream processor thread, so it reads the scheduled task state
     final StorageOrdinalManagementBehaviours managementBehaviours =
-        new StorageOrdinalManagementBehaviours(rolloverStrategies, clock);
+        new StorageOrdinalManagementBehaviours(
+            scheduledTaskStateFactory.get().getStorageOrdinalManagementState(),
+            rolloverStrategies,
+            clock);
 
     typedRecordProcessors
         .withListener(
