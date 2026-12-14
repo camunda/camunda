@@ -18,13 +18,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.google.common.collect.Maps;
-import com.google.common.collect.Streams;
 import io.camunda.search.schema.config.SearchEngineConfiguration;
+import io.camunda.search.schema.utils.NonAdditiveSchemaChanges;
 import io.camunda.search.schema.utils.SchemaManagerITInvocationProvider;
 import io.camunda.search.test.utils.SearchClientAdapter;
 import io.camunda.webapps.schema.descriptors.IndexDescriptor;
 import io.camunda.webapps.schema.descriptors.IndexDescriptors;
 import io.camunda.webapps.schema.descriptors.IndexTemplateDescriptor;
+import io.camunda.webapps.schema.descriptors.index.UserIndex;
 import io.camunda.zeebe.util.VersionUtil;
 import java.io.IOException;
 import java.time.Duration;
@@ -33,10 +34,10 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
-import java.util.stream.Stream;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -64,10 +65,7 @@ class SchemaUpdateIT {
 
   private static final String CURRENT_VERSION_PREFIX = "current-version";
 
-  // the keys under which a mapping nests fields: object fields and multi-fields
-  private static final String ANALYSIS_SETTINGS = "/settings/index/analysis";
-
-  private static final Set<String> FIELD_CONTAINERS = Set.of("properties", "fields");
+  private static final String USER_INDEX = "camunda-user-8.8.0_";
 
   @BeforeAll
   static void beforeAll() {
@@ -215,16 +213,11 @@ class SchemaUpdateIT {
   void shouldOnlyAddToPreviousVersionSchema(
       final SearchEngineConfiguration config, final SearchClientAdapter searchClientAdapter)
       throws IOException {
-    // given
-    final var previousIndices = searchClientAdapter.getAllIndicesAsNode(PREVIOUS_VERSION_PREFIX);
-
     // when
-    createCurrentVersionSchema(config, CURRENT_VERSION_PREFIX);
-    final var currentIndices = searchClientAdapter.getAllIndicesAsNode(CURRENT_VERSION_PREFIX);
+    final var changes = nonAdditiveChanges(config, searchClientAdapter, UnaryOperator.identity());
 
     // then
-    assertThat(previousIndices).isNotEmpty();
-    assertThat(nonAdditiveChanges(previousIndices, currentIndices))
+    assertThat(changes)
         .describedAs(
             """
             Changes the previous version (%s) can't run on after a rollback. Only add new \
@@ -233,8 +226,126 @@ class SchemaUpdateIT {
         .isEmpty();
   }
 
+  @TestTemplate
+  void shouldAllowAddedField(
+      final SearchEngineConfiguration config, final SearchClientAdapter searchClientAdapter)
+      throws IOException {
+    // when
+    final var changes =
+        nonAdditiveChanges(
+            config,
+            searchClientAdapter,
+            replaceUserIndex(userIndexWithMapping(config, "camunda-user-added-field.json")));
+
+    // then
+    assertThat(changes).isEmpty();
+  }
+
+  @TestTemplate
+  void shouldReportRemovedField(
+      final SearchEngineConfiguration config, final SearchClientAdapter searchClientAdapter)
+      throws IOException {
+    // when
+    final var changes =
+        nonAdditiveChanges(
+            config,
+            searchClientAdapter,
+            replaceUserIndex(userIndexWithMapping(config, "camunda-user-removed-field.json")));
+
+    // then
+    assertThat(changes).containsExactly("removed " + USER_INDEX + "/mappings/properties/email");
+  }
+
+  @TestTemplate
+  void shouldReportChangedFieldType(
+      final SearchEngineConfiguration config, final SearchClientAdapter searchClientAdapter)
+      throws IOException {
+    // when
+    final var changes =
+        nonAdditiveChanges(
+            config,
+            searchClientAdapter,
+            replaceUserIndex(userIndexWithMapping(config, "camunda-user-changed-field-type.json")));
+
+    // then
+    assertThat(changes)
+        .containsExactly(
+            "changed %s/mappings/properties/key/type from \"long\" to \"keyword\""
+                .formatted(USER_INDEX));
+  }
+
+  @TestTemplate
+  void shouldReportAddedParameterToExistingField(
+      final SearchEngineConfiguration config, final SearchClientAdapter searchClientAdapter)
+      throws IOException {
+    // when
+    final var changes =
+        nonAdditiveChanges(
+            config,
+            searchClientAdapter,
+            replaceUserIndex(
+                userIndexWithMapping(config, "camunda-user-added-field-parameter.json")));
+
+    // then
+    assertThat(changes)
+        .containsExactly(
+            "added parameter %s/mappings/properties/name/index to an existing field"
+                .formatted(USER_INDEX));
+  }
+
+  @TestTemplate
+  void shouldReportChangedMappingSetting(
+      final SearchEngineConfiguration config, final SearchClientAdapter searchClientAdapter)
+      throws IOException {
+    // when
+    final var changes =
+        nonAdditiveChanges(
+            config,
+            searchClientAdapter,
+            replaceUserIndex(userIndexWithMapping(config, "camunda-user-changed-dynamic.json")));
+
+    // then
+    // Elasticsearch returns the new value as boolean, OpenSearch as string
+    assertThat(changes)
+        .singleElement()
+        .asString()
+        .startsWith("changed %s/mappings/dynamic from \"strict\" to ".formatted(USER_INDEX));
+  }
+
+  @TestTemplate
+  void shouldReportChangedIndexVersion(
+      final SearchEngineConfiguration config, final SearchClientAdapter searchClientAdapter)
+      throws IOException {
+    // when
+    final var changes =
+        nonAdditiveChanges(
+            config, searchClientAdapter, replaceUserIndex(userIndexWithVersion(config, "8.99.0")));
+
+    // then
+    assertThat(changes)
+        .containsExactly(USER_INDEX + " removed, renamed or its version part changed");
+  }
+
+  /**
+   * Creates the current version's schema next to the previous version's one, with the indices
+   * passed through {@code replaceIndex}, and returns the non-additive changes between the two.
+   */
+  private static List<String> nonAdditiveChanges(
+      final SearchEngineConfiguration config,
+      final SearchClientAdapter searchClientAdapter,
+      final UnaryOperator<IndexDescriptor> replaceIndex)
+      throws IOException {
+    createCurrentVersionSchema(config, CURRENT_VERSION_PREFIX, replaceIndex);
+    return NonAdditiveSchemaChanges.between(
+        indicesWithoutPrefix(searchClientAdapter, PREVIOUS_VERSION_PREFIX),
+        indicesWithoutPrefix(searchClientAdapter, CURRENT_VERSION_PREFIX));
+  }
+
   private static void createCurrentVersionSchema(
-      final SearchEngineConfiguration config, final String indexPrefix) throws IOException {
+      final SearchEngineConfiguration config,
+      final String indexPrefix,
+      final UnaryOperator<IndexDescriptor> replaceIndex)
+      throws IOException {
     config.connect().setIndexPrefix(indexPrefix);
     final var indexDescriptors =
         new IndexDescriptors(indexPrefix, config.connect().getTypeEnum().isElasticSearch());
@@ -242,106 +353,43 @@ class SchemaUpdateIT {
         final SchemaManager schemaManager =
             createSchemaManager(
                 searchEngineClient,
-                indexDescriptors.indices(),
+                indexDescriptors.indices().stream().map(replaceIndex).toList(),
                 indexDescriptors.templates(),
                 config)) {
       schemaManager.startupOnce();
     }
   }
 
-  private static List<String> nonAdditiveChanges(
-      final Map<String, JsonNode> previousIndices, final Map<String, JsonNode> currentIndices) {
-    return previousIndices.entrySet().stream()
-        .flatMap(
-            previousIndex -> {
-              final var indexName = previousIndex.getKey();
-              final var currentIndexName =
-                  CURRENT_VERSION_PREFIX + indexName.substring(PREVIOUS_VERSION_PREFIX.length());
-              return indexChanges(
-                  indexName, previousIndex.getValue(), currentIndices.get(currentIndexName));
-            })
-        .toList();
+  private static Map<String, JsonNode> indicesWithoutPrefix(
+      final SearchClientAdapter searchClientAdapter, final String indexPrefix) throws IOException {
+    return searchClientAdapter.getAllIndicesAsNode(indexPrefix).entrySet().stream()
+        .collect(
+            Collectors.toMap(
+                index -> index.getKey().substring(indexPrefix.length() + 1), Map.Entry::getValue));
   }
 
-  private static Stream<String> indexChanges(
-      final String indexName, final JsonNode previous, final JsonNode current) {
-    if (current == null) {
-      return Stream.of(indexName + " removed, renamed or its version part changed");
-    }
-    return Stream.concat(
-        mappingChanges(
-            indexName + "/mappings", previous.path("mappings"), current.path("mappings")),
-        valueChanges(
-            indexName + ANALYSIS_SETTINGS,
-            previous.at(ANALYSIS_SETTINGS),
-            current.at(ANALYSIS_SETTINGS)));
+  private static UnaryOperator<IndexDescriptor> replaceUserIndex(final UserIndex replacement) {
+    return index -> index instanceof UserIndex ? replacement : index;
   }
 
-  /** A mapping holds its fields under "properties", next to settings such as "dynamic". */
-  private static Stream<String> mappingChanges(
-      final String path, final JsonNode previous, final JsonNode current) {
-    return fieldNames(previous)
-        .flatMap(
-            name ->
-                name.equals("properties")
-                    ? fieldsChanges(path + "/" + name, previous.path(name), current.path(name))
-                    : valueChanges(path + "/" + name, previous.path(name), current.path(name)));
+  private static UserIndex userIndexWithMapping(
+      final SearchEngineConfiguration config, final String mappingFile) {
+    return new UserIndex(CURRENT_VERSION_PREFIX, config.connect().getTypeEnum().isElasticSearch()) {
+      @Override
+      public String getMappingsClasspathFilename() {
+        return "/schema-update-it/" + mappingFile;
+      }
+    };
   }
 
-  private static Stream<String> fieldsChanges(
-      final String path, final JsonNode previousFields, final JsonNode currentFields) {
-    return fieldNames(previousFields)
-        .flatMap(
-            name ->
-                fieldChanges(
-                    path + "/" + name, previousFields.path(name), currentFields.path(name)));
-  }
-
-  /** A field may not gain parameters, but its object fields and multi-fields may gain fields. */
-  private static Stream<String> fieldChanges(
-      final String path, final JsonNode previous, final JsonNode current) {
-    if (current.isMissingNode()) {
-      return Stream.of("removed " + path);
-    }
-    return Stream.concat(
-        addedParameters(path, previous, current),
-        fieldNames(previous)
-            .flatMap(
-                name ->
-                    FIELD_CONTAINERS.contains(name)
-                        ? fieldsChanges(path + "/" + name, previous.path(name), current.path(name))
-                        : valueChanges(
-                            path + "/" + name, previous.path(name), current.path(name))));
-  }
-
-  private static Stream<String> addedParameters(
-      final String path, final JsonNode previous, final JsonNode current) {
-    return fieldNames(current)
-        .filter(name -> !previous.has(name) && !FIELD_CONTAINERS.contains(name))
-        .map(name -> "added parameter %s/%s to an existing field".formatted(path, name));
-  }
-
-  /** Every value the previous version set must still be there, unchanged. */
-  private static Stream<String> valueChanges(
-      final String path, final JsonNode previous, final JsonNode current) {
-    if (previous.isMissingNode()) {
-      return Stream.empty();
-    }
-    if (current.isMissingNode()) {
-      return Stream.of("removed " + path);
-    }
-    if (previous.isObject() && current.isObject()) {
-      return fieldNames(previous)
-          .flatMap(
-              name -> valueChanges(path + "/" + name, previous.path(name), current.path(name)));
-    }
-    return previous.equals(current)
-        ? Stream.empty()
-        : Stream.of("changed %s from %s to %s".formatted(path, previous, current));
-  }
-
-  private static Stream<String> fieldNames(final JsonNode node) {
-    return Streams.stream(node.fieldNames());
+  private static UserIndex userIndexWithVersion(
+      final SearchEngineConfiguration config, final String version) {
+    return new UserIndex(CURRENT_VERSION_PREFIX, config.connect().getTypeEnum().isElasticSearch()) {
+      @Override
+      public String getVersion() {
+        return version;
+      }
+    };
   }
 
   private static Optional<IndexDescriptor> getMatchingIndexDescriptor(

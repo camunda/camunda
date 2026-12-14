@@ -1,0 +1,26 @@
+{
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "id": {
+        "type": "keyword"
+      },
+      "key": {
+        "type": "long"
+      },
+      "name": {
+        "type": "keyword",
+        "index": false
+      },
+      "username": {
+        "type": "keyword"
+      },
+      "email": {
+        "type": "keyword"
+      },
+      "password": {
+        "type": "keyword"
+      }
+    }
+  }
+}
