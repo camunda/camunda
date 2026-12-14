@@ -59,9 +59,10 @@ The DRI will also be mentioned on the Renovate PR with a link to the below respo
 
 We have GitHub teams of engineers grouped by expertise:
 
-- [Monorepo Backend engineers](https://github.com/orgs/camunda/teams/monorepo-backend-engineers)
-- [Monorepo Frontend engineers](https://github.com/orgs/camunda/teams/monorepo-frontend-engineers)
-- [Engineering Operations team](https://github.com/orgs/camunda/teams/engineering-operations)
+- [Backend engineers](https://github.com/orgs/camunda/teams/virtual-monorepo-renovate-backend)
+- [Build engineers](https://github.com/orgs/camunda/teams/virtual-monorepo-renovate-build)
+- [Frontend engineers](https://github.com/orgs/camunda/teams/virtual-monorepo-renovate-frontend)
+- [Load test engineers](https://github.com/orgs/camunda/teams/reliability-testing)
 
 If you spot errors in the grouping, reach out to the Engineering Operations team!
 

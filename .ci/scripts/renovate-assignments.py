@@ -19,9 +19,9 @@ STATUS_FIELD_ID = "PVTSSF_lADOACVKPs4BKNKDzg6JEH8"  # Status field ID
 DELAYED_OPTION_ID = "47fc9ee4"  # "Delayed" option ID
 
 TEAM_SLUGS = {
-    "area/backend": "monorepo-backend-engineers",
-    "area/build": "monorepo-devops-engineers",
-    "area/frontend": "monorepo-frontend-engineers",
+    "area/backend": "virtual-monorepo-renovate-backend",
+    "area/build": "virtual-monorepo-renovate-build",
+    "area/frontend": "virtual-monorepo-renovate-frontend",
     "area/load-tests": "reliability-testing",
 }
 
