@@ -40,13 +40,12 @@ public class ApiGrpcGatewayPropertiesTest {
 
     @Test
     void shouldUseDefaultMaxConnectionAge() {
-      assertThat(gatewayCfg.getNetwork().getMaxConnectionAge()).isEqualTo(Duration.ofMinutes(5));
+      assertThat(gatewayCfg.getNetwork().getMaxConnectionAge()).isNull();
     }
 
     @Test
     void shouldUseDefaultMaxConnectionAgeGrace() {
-      assertThat(gatewayCfg.getNetwork().getMaxConnectionAgeGrace())
-          .isEqualTo(Duration.ofMinutes(1));
+      assertThat(gatewayCfg.getNetwork().getMaxConnectionAgeGrace()).isNull();
     }
   }
 

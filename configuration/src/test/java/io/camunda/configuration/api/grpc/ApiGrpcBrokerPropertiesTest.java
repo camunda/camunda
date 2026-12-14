@@ -42,14 +42,12 @@ public class ApiGrpcBrokerPropertiesTest {
 
     @Test
     void shouldUseDefaultMaxConnectionAge() {
-      assertThat(brokerCfg.getGateway().getNetwork().getMaxConnectionAge())
-          .isEqualTo(Duration.ofMinutes(5));
+      assertThat(brokerCfg.getGateway().getNetwork().getMaxConnectionAge()).isNull();
     }
 
     @Test
     void shouldUseDefaultMaxConnectionAgeGrace() {
-      assertThat(brokerCfg.getGateway().getNetwork().getMaxConnectionAgeGrace())
-          .isEqualTo(Duration.ofMinutes(1));
+      assertThat(brokerCfg.getGateway().getNetwork().getMaxConnectionAgeGrace()).isNull();
     }
   }
 
