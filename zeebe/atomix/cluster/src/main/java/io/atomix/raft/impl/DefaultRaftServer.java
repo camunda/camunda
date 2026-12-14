@@ -179,6 +179,11 @@ public class DefaultRaftServer implements RaftServer {
         () -> context.transition(Role.FOLLOWER), context.getThreadContext());
   }
 
+  @Override
+  public CompletableFuture<Void> disallowCampaigning() {
+    return context.disallowCampaigning();
+  }
+
   /** Starts the server. */
   private CompletableFuture<RaftServer> start(final Supplier<CompletableFuture<Void>> joiner) {
     if (started) {
