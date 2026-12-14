@@ -7,6 +7,7 @@
  */
 package io.camunda.it.migration.util;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.operate.webapp.api.v1.entities.ProcessDefinition;
 import io.camunda.search.clients.core.SearchQueryHit;
@@ -24,7 +25,9 @@ public class MigrationTestUtils {
 
   public static void awaitProcessDefinitionCreated(
       final long processDefinitionKey, final CamundaMigrator migrator) {
-    final ObjectMapper mapper = new ObjectMapper();
+    // the previous-version webapp may return fields this version's v1 entities don't know
+    final ObjectMapper mapper =
+        new ObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
 
     Awaitility.await()
         .atMost(Duration.ofSeconds(30))
