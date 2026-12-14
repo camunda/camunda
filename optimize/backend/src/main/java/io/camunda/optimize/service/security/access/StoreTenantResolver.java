@@ -38,16 +38,26 @@ public class StoreTenantResolver {
     this.tenantRepository = tenantRepository;
   }
 
+  /**
+   * The ids of the tenants of the current principal. CSL resolves them once per authentication and
+   * keeps them for the request, so this reads no database and is the one to use in access checks.
+   */
+  public List<String> currentUserTenantIds() {
+    final CamundaAuthentication authentication = currentAuthentication();
+    return authentication == null ? List.of() : authentication.authenticatedTenantIds();
+  }
+
   /** Tenants of the current principal; a tenant id that has no tenant in the store is skipped. */
   public List<TenantDto> currentUserTenants() {
+    return tenantRepository.getByIds(currentUserTenantIds()).stream()
+        .map(tenant -> new TenantDto(tenant.tenantId(), tenant.name(), ZEEBE_DATA_SOURCE))
+        .toList();
+  }
+
+  private CamundaAuthentication currentAuthentication() {
     final CamundaAuthenticationProvider provider = authenticationProvider.getIfAvailable();
     final CamundaAuthentication authentication =
         provider == null ? null : provider.getCamundaAuthentication();
-    if (authentication == null || authentication.isAnonymous()) {
-      return List.of();
-    }
-    return tenantRepository.getByIds(authentication.authenticatedTenantIds()).stream()
-        .map(tenant -> new TenantDto(tenant.tenantId(), tenant.name(), ZEEBE_DATA_SOURCE))
-        .toList();
+    return authentication == null || authentication.isAnonymous() ? null : authentication;
   }
 }

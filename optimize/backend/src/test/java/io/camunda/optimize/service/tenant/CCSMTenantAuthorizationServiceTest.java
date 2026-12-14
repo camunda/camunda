@@ -71,6 +71,7 @@ public class CCSMTenantAuthorizationServiceTest {
     final var storeTenants = Mockito.mock(StoreTenantResolver.class);
     final var tenant = new TenantDto("tenantA", "Tenant A", "zeebe");
     when(storeTenants.currentUserTenants()).thenReturn(List.of(tenant));
+    when(storeTenants.currentUserTenantIds()).thenReturn(List.of("tenantA"));
     when(storeTenantResolver.getIfAvailable()).thenReturn(storeTenants);
     underTest =
         new CamundaCCSMTenantAuthorizationService(
@@ -84,6 +85,8 @@ public class CCSMTenantAuthorizationServiceTest {
     Mockito.verify(ccsmTokenService, never()).getAuthorizedTenantsFromToken(any());
     assertTenantAuthorization("tenantA");
     assertNoTenantAuthorization("tenantB");
+    // the checks read the ids and do not load the tenants again
+    Mockito.verify(storeTenants, times(1)).currentUserTenants();
   }
 
   @Test
