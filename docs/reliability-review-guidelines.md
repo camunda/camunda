@@ -88,17 +88,23 @@ response, and overall.
 - **Failure scenario:** in S3, a call without a limit can wait for minutes. Whatever waits on it
   (a thread, a connection, a lock) is stuck for that long.
 - **Does not apply when:** the call is deliberately long-lived, such as a stream or a long poll,
-  and has its own liveness check (keepalive, heartbeat, server-side limit). Section 8 covers those.
-  Also when the call runs on a thread that serves other work: rule 7.1 covers it and wins, because
-  the thread is held whether or not the call is bounded, so a bound alone would not fix it.
+  and the client can itself see that it is still alive (keepalive, heartbeat). Section 8 covers
+  those. A server-side limit alone does not count: the client never observes it, so if the
+  connection or the response is lost the client waits anyway. Opening the connection, and
+  noticing that an open one has stalled, still need bounds of their own.
+  Also when the call blocks a thread that serves other work: rule 7.1 covers it and wins, because
+  the thread is held whether or not the call is bounded, so a bound alone would not fix it. A call
+  only started on such a thread, completing elsewhere, holds nothing: 7.1 does not reach it, so it
+  still needs a deadline under this rule.
 - **Sources:** AWS Builders' Library, *Timeouts, retries, and backoff with jitter*; *Release It!*,
   Timeouts pattern and Integration Points anti-pattern.
 
 ### 4.2 Make timeouts fit together
 
 Timeouts along one call path are consistent with each other: an inner timeout, multiplied by the
-number of attempts and plus the backoff between them, fits within the outer deadline. A caller
-does not wait longer than the callee will keep working on the request.
+number of attempts and plus the backoff between them, fits within the outer deadline. The callee
+stops working on a request once the caller's deadline has passed, so that no capacity is spent
+producing an answer nobody is waiting for.
 
 - **Look for:** a new or changed timeout without a look at the timeouts around it; retries inside
   a call that has its own deadline; a client request timeout shorter than the server's processing
