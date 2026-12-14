@@ -1043,6 +1043,11 @@ final class LogUploaderTest {
     assertThat(gap.expectedNextIndex()).isEqualTo(4L);
     assertThat(gap.journalFirstIndex()).isEqualTo(journalFirstIndex);
     assertThat(gap.storeLastIndex()).hasValue(3L);
+    assertThat(gap)
+        .hasMessageContaining("compaction is held")
+        .hasMessageContaining("disk usage will grow")
+        .hasMessageContaining("unset log-upload-interval")
+        .hasMessageContaining("switch the backup store base path");
   }
 
   @Test

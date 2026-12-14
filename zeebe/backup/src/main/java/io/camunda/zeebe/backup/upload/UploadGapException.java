@@ -26,7 +26,11 @@ public final class UploadGapException extends RuntimeException {
       final long journalFirstIndex,
       final OptionalLong storeLastIndex) {
     super(
-        "Unrecoverable log upload gap: expected next index %d, but local journal starts at %d (object store latest index: %s)"
+        ("Unrecoverable log upload gap: expected next index %d, but local journal starts at %d"
+                + " (object store latest index: %s). Log compaction is held and disk usage will"
+                + " grow until the gap is resolved. To recover, either temporarily unset"
+                + " log-upload-interval and take a backup whose checkpoint supersedes the gap, or"
+                + " switch the backup store base path.")
             .formatted(
                 expectedNextIndex,
                 journalFirstIndex,
