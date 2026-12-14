@@ -67,10 +67,8 @@ public class AuthorizationAdminService {
         filters.ownerType(),
         filters.ownerId(),
         filters.resourceIds(),
-        Optional.ofNullable(pagination.getOffset())
-            .orElse(AccessStoreValidation.DEFAULT_PAGE_OFFSET),
-        Optional.ofNullable(pagination.getLimit())
-            .orElse(AccessStoreValidation.DEFAULT_PAGE_LIMIT));
+        AccessStoreValidation.offsetOf(pagination),
+        AccessStoreValidation.limitOf(pagination));
   }
 
   /**
