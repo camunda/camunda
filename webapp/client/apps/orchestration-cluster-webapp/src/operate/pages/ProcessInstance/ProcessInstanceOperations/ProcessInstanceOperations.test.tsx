@@ -215,6 +215,7 @@ describe('<ProcessInstanceOperations />', () => {
 	});
 
 	afterEach(() => {
+		vi.useRealTimers();
 		vi.restoreAllMocks();
 		notificationsStore.reset();
 		authenticationStore.reset();
@@ -354,6 +355,7 @@ describe('<ProcessInstanceOperations />', () => {
 		'should surface $action failures with HTTP status $status and recover',
 		async ({action, status, title, kind, subtitle}, {worker}) => {
 			mockViewport(false);
+			vi.useFakeTimers();
 			const {state, mock} = ACTION_BY_NAME[action];
 			const instance = createInstance(state);
 			worker.use(
@@ -366,6 +368,7 @@ describe('<ProcessInstanceOperations />', () => {
 			expect(notificationsStore.notifications[0]?.kind).toBe(kind);
 			expect(notificationsStore.notifications[0]?.subtitle).toBe(subtitle);
 			await expect.element(screen.getByText('Failed', {exact: true})).toBeVisible();
+			await vi.advanceTimersByTimeAsync(2000);
 			await expect
 				.element(screen.getByRole('button', {name: `${action} Instance ${instance.processInstanceKey}`}))
 				.toBeEnabled();
@@ -376,6 +379,7 @@ describe('<ProcessInstanceOperations />', () => {
 		'should surface $action network failures and recover',
 		async ({action, title, subtitle}, {worker}) => {
 			mockViewport(false);
+			vi.useFakeTimers();
 			const {state, mock} = ACTION_BY_NAME[action];
 			const instance = createInstance(state);
 			worker.use(
@@ -388,6 +392,7 @@ describe('<ProcessInstanceOperations />', () => {
 			expect(notificationsStore.notifications[0]?.kind).toBe('error');
 			expect(notificationsStore.notifications[0]?.subtitle).toBe(subtitle);
 			await expect.element(screen.getByText('Failed', {exact: true})).toBeVisible();
+			await vi.advanceTimersByTimeAsync(2000);
 			await expect
 				.element(screen.getByRole('button', {name: `${action} Instance ${instance.processInstanceKey}`}))
 				.toBeEnabled();

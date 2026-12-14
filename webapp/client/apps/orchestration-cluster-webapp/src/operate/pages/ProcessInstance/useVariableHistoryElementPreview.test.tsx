@@ -33,11 +33,11 @@ const PreviewLabel: React.FC = () => {
 	return <span>{previewElementId ?? 'none'}</span>;
 };
 
-const PreviewHarness: React.FC<{showFirst: boolean}> = ({showFirst}) => {
+const PreviewHarness: React.FC<{showFirst: boolean; showSecond: boolean}> = ({showFirst, showSecond}) => {
 	return (
 		<VariableHistoryProvider>
 			{showFirst && <PreviewButton elementId="task-a" label="Task A" />}
-			<PreviewButton elementId="task-b" label="Task B" />
+			{showSecond && <PreviewButton elementId="task-b" label="Task B" />}
 			<PreviewLabel />
 		</VariableHistoryProvider>
 	);
@@ -45,7 +45,7 @@ const PreviewHarness: React.FC<{showFirst: boolean}> = ({showFirst}) => {
 
 describe('useVariableHistoryElementPreview', () => {
 	it('should follow the latest hover or focus without moving keyboard focus', async () => {
-		const screen = await render(<PreviewHarness showFirst={true} />);
+		const screen = await render(<PreviewHarness showFirst={true} showSecond={true} />);
 		const first = screen.getByRole('button', {name: 'Task A'});
 		const second = screen.getByRole('button', {name: 'Task B'});
 
@@ -63,15 +63,25 @@ describe('useVariableHistoryElementPreview', () => {
 		await expect.element(screen.getByText('task-b')).toBeVisible();
 	});
 
-	it('should keep the active preview when another element unmounts', async () => {
-		const screen = await render(<PreviewHarness showFirst={true} />);
+	it('should keep the focused preview when an element before it unmounts', async () => {
+		const screen = await render(<PreviewHarness showFirst={true} showSecond={true} />);
 
-		await expect.element(screen.getByText('none')).toBeVisible();
+		await userEvent.tab();
+		await userEvent.tab();
+		await expect.element(screen.getByRole('button', {name: 'Task B'})).toHaveFocus();
+		await expect.element(screen.getByText('task-b')).toBeVisible();
+		await screen.rerender(<PreviewHarness showFirst={false} showSecond={true} />);
+		await expect.element(screen.getByRole('button', {name: 'Task A'})).not.toBeInTheDocument();
+		await expect.element(screen.getByText('task-b')).toBeVisible();
+	});
+
+	it('should keep the hovered preview when an element after it unmounts', async () => {
+		const screen = await render(<PreviewHarness showFirst={true} showSecond={true} />);
+
 		await userEvent.hover(screen.getByRole('button', {name: 'Task A'}));
 		await expect.element(screen.getByText('task-a')).toBeVisible();
-		await userEvent.hover(screen.getByRole('button', {name: 'Task B'}));
-		await expect.element(screen.getByText('task-b')).toBeVisible();
-		await screen.rerender(<PreviewHarness showFirst={false} />);
-		await expect.element(screen.getByText('task-b')).toBeVisible();
+		await screen.rerender(<PreviewHarness showFirst={true} showSecond={false} />);
+		await expect.element(screen.getByRole('button', {name: 'Task B'})).not.toBeInTheDocument();
+		await expect.element(screen.getByText('task-a')).toBeVisible();
 	});
 });

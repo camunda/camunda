@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {afterEach, beforeEach, describe, expect} from 'vitest';
+import {afterEach, beforeEach, describe, expect, vi} from 'vitest';
 import {userEvent} from 'vitest/browser';
 import {cleanup} from 'vitest-browser-react';
 import {http, HttpResponse} from 'msw';
@@ -213,6 +213,7 @@ describe('Processes migration', () => {
 
 	afterEach(async () => {
 		await cleanup();
+		vi.useRealTimers();
 		sessionStorage.clear();
 		localStorage.clear();
 		notificationsStore.reset();
@@ -971,6 +972,7 @@ describe('Processes migration', () => {
 		{status: 403, title: "You don't have permission to perform this operation"},
 		{status: 500, title: "Couldn't create operation"},
 	])('should stay on the summary when the migration fails with $status', async ({status, title}, {worker}) => {
+		vi.useFakeTimers();
 		mockPage(worker);
 		worker.use(mockCreateMigrationBatchOperationEndpoint({successResponse: new HttpResponse(null, {status})}));
 		const screen = await renderPage();
@@ -980,7 +982,8 @@ describe('Processes migration', () => {
 
 		await expect.element(screen.getByText(title)).toBeVisible();
 		await expect.element(screen.getByText('Failed')).toBeVisible();
-		await expect.element(screen.getByRole('button', {name: 'Confirm'}), {timeout: 3000}).toBeVisible();
+		await vi.advanceTimersByTimeAsync(2000);
+		await expect.element(screen.getByRole('button', {name: 'Confirm'})).toBeVisible();
 		await expect.element(screen.getByText('Failed')).not.toBeInTheDocument();
 		await expect.element(screen.getByText('Migration step 2 - confirm')).toBeVisible();
 		await expect.element(screen.getByRole('button', {name: 'Back'})).toBeEnabled();
