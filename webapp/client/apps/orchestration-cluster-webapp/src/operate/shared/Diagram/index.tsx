@@ -38,6 +38,7 @@ type Props = {
 	hasOuterBorderOnSelection?: boolean;
 	onElementDoubleClick?: OnElementDoubleClick;
 	customElementClasses?: [elementId: string, className: string][];
+	historyPreviewElementId?: string | null;
 	download?: {xml: string; filename: string};
 };
 
@@ -49,8 +50,8 @@ const useMinimap = (
 	const [isMinimapOpen, setIsMinimapOpen] = useState(false);
 
 	const resetMinimap = useCallback(() => {
-		setIsMinimapOpen(false);
-	}, []);
+		setIsMinimapOpen(viewerRef.current?.isMinimapOpen() ?? false);
+	}, [viewerRef]);
 
 	useEffect(() => {
 		if (isDiagramRendered && diagramCanvasRef.current) {
@@ -85,11 +86,13 @@ function Diagram({
 	hasOuterBorderOnSelection = true,
 	onElementDoubleClick,
 	customElementClasses,
+	historyPreviewElementId,
 	download,
 }: Props) {
 	const {t} = useTranslation();
 	const diagramCanvasRef = useRef<HTMLDivElement | null>(null);
 	const diagramRef = useRef<HTMLDivElement | null>(null);
+	const renderedXmlRef = useRef<string | null>(null);
 	const [isDiagramRendered, setIsDiagramRendered] = useState(false);
 	const viewerRef = useRef<BpmnJS | null>(null);
 	const [isViewboxChanging, setIsViewboxChanging] = useState(false);
@@ -117,7 +120,10 @@ function Diagram({
 			const viewer = viewerRef.current;
 
 			viewer.onOverlayChange = setActiveOverlays;
-			setIsDiagramRendered(false);
+			if (renderedXmlRef.current !== xml) {
+				renderedXmlRef.current = xml;
+				setIsDiagramRendered(false);
+			}
 
 			await viewer.render({
 				container: diagramCanvasRef.current,
@@ -130,6 +136,7 @@ function Diagram({
 				nonSelectableNodeTooltipText,
 				hasOuterBorderOnSelection,
 				customElementClasses,
+				historyPreviewElementId,
 			});
 
 			if (mounted) {
@@ -154,6 +161,7 @@ function Diagram({
 		hasOuterBorderOnSelection,
 		resetMinimap,
 		customElementClasses,
+		historyPreviewElementId,
 	]);
 
 	useLayoutEffect(() => {
