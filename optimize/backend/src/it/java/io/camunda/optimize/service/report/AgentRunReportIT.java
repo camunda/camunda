@@ -78,9 +78,9 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
+import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
@@ -366,14 +366,15 @@ class AgentRunReportIT extends AbstractBrokerlessZeebeCCSMIT {
 
   @Test
   void shouldBucketByTheDateUnitTheEvaluationAsksFor() {
-    // given
+    // given runs in two different weeks of the range
     final String processKey = uniqueKey();
     persistAgenticProcess(processKey, ZEEBE_DEFAULT_TENANT_ID);
+    final OffsetDateTime recently = OffsetDateTime.now(ZoneOffset.UTC).minusHours(1);
+    final OffsetDateTime tenDaysAgo = recently.minusDays(10);
     persistAgentRuns(
-        completedRun(processKey, 1L, "anthropic", "claude-sonnet-5"),
-        endedAt(
-            completedRun(processKey, 2L, "anthropic", "claude-sonnet-5"),
-            OffsetDateTime.now(ZoneOffset.UTC).minusDays(10)));
+        endedAt(completedRun(processKey, 1L, "anthropic", "claude-sonnet-5"), recently),
+        endedAt(completedRun(processKey, 2L, "openai", "gpt-4o"), recently),
+        endedAt(completedRun(processKey, 4L, "anthropic", "claude-sonnet-5"), tenDaysAgo));
     final String reportId = createTokensByModelOverTimeReport();
     final AdditionalProcessReportEvaluationFilterDto weekly = endedInLast(30, DateUnit.DAYS);
     weekly.setGroupByDateUnit(AggregateByDateUnit.WEEK);
@@ -381,20 +382,27 @@ class AgentRunReportIT extends AbstractBrokerlessZeebeCCSMIT {
     // when
     final List<HyperMapResultEntryDto> buckets = hyperMapData(evaluateMeasures(reportId, weekly));
 
-    // then every bucket starts on a Monday, and the runs are still all counted
+    // then every bucket starts on a Monday
     assertThat(buckets)
         .isNotEmpty()
         .allSatisfy(
             bucket ->
                 assertThat(parseKey(bucket.getKey()).getDayOfWeek()).isEqualTo(DayOfWeek.MONDAY));
-    assertThat(
-            buckets.stream()
-                .flatMap(bucket -> bucket.getValue().stream())
-                .map(MapResultEntryDto::getValue)
-                .filter(Objects::nonNull)
-                .mapToDouble(Double::doubleValue)
-                .sum())
-        .isEqualTo(tokenFactor(TOTAL_TOKENS) * 3);
+    // and each week sums its own runs' total tokens per model
+    final double factor = tokenFactor(TOTAL_TOKENS);
+    assertThat(buckets)
+        .filteredOn(bucket -> !bucket.getValue().stream().allMatch(e -> e.getValue() == null))
+        .extracting(HyperMapResultEntryDto::getKey, bucket -> modelTotals(bucket))
+        .containsExactly(
+            tuple(
+                weekKey(tenDaysAgo),
+                List.of(
+                    tuple("anthropic:claude-sonnet-5", factor * 4), tuple("openai:gpt-4o", null))),
+            tuple(
+                weekKey(recently),
+                List.of(
+                    tuple("anthropic:claude-sonnet-5", factor * 1),
+                    tuple("openai:gpt-4o", factor * 2))));
   }
 
   @Test
@@ -534,6 +542,10 @@ class AgentRunReportIT extends AbstractBrokerlessZeebeCCSMIT {
 
   private static String dayKey(final OffsetDateTime dateTime) {
     return DATE_KEY_FORMAT.format(dateTime.truncatedTo(ChronoUnit.DAYS));
+  }
+
+  private static String weekKey(final OffsetDateTime dateTime) {
+    return dayKey(dateTime.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)));
   }
 
   private static OffsetDateTime parseKey(final String key) {

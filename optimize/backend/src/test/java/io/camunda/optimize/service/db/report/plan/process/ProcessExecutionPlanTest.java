@@ -12,7 +12,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.camunda.optimize.dto.optimize.query.report.single.ViewProperty;
 import io.camunda.optimize.dto.optimize.query.report.single.group.AggregateByDateUnit;
 import io.camunda.optimize.dto.optimize.query.report.single.process.ProcessReportDataDto;
+import io.camunda.optimize.dto.optimize.query.report.single.process.distributed.AgentModelDistributedByDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.distributed.NoneDistributedByDto;
+import io.camunda.optimize.dto.optimize.query.report.single.process.distributed.ProcessReportDistributedByDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.group.EndDateGroupByDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.group.value.DateGroupByValueDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.view.ProcessViewDto;
@@ -52,24 +54,45 @@ class ProcessExecutionPlanTest {
   }
 
   @Test
+  void shouldMatchAnAgentRunReportSplitByModelToTheSplitPlan() {
+    // given
+    final ProcessReportDataDto reportData =
+        agentRunTokensByEndDate(new AgentModelDistributedByDto());
+
+    // when
+    final List<String> commandKeys = reportData.createCommandKeys();
+
+    // then
+    assertThat(commandKeys)
+        .containsExactly(
+            ProcessExecutionPlan.AGENT_RUN_TOTAL_TOKENS_GROUP_BY_END_DATE_BY_AGENT_MODEL
+                .getCommandKey());
+  }
+
+  @Test
   void shouldMatchAnAgentRunReportOnlyToThePlanWithItsDistribution() {
     // given an agentRun report grouped by end date but not split by model
-    final EndDateGroupByDto byEndDate = new EndDateGroupByDto();
-    byEndDate.setValue(new DateGroupByValueDto(AggregateByDateUnit.DAY));
-    final ProcessReportDataDto reportData =
-        ProcessReportDataDto.builder()
-            .view(new ProcessViewDto(ProcessViewEntity.AGENT_RUN, ViewProperty.TOTAL_TOKENS))
-            .groupBy(byEndDate)
-            .distributedBy(new NoneDistributedByDto())
-            .build();
+    final ProcessReportDataDto reportData = agentRunTokensByEndDate(new NoneDistributedByDto());
 
     // when
     final List<String> commandKeys = reportData.createCommandKeys();
 
     // then it does not silently evaluate as the split-by-model plan
     assertThat(commandKeys)
+        .isNotEmpty()
         .doesNotContain(
             ProcessExecutionPlan.AGENT_RUN_TOTAL_TOKENS_GROUP_BY_END_DATE_BY_AGENT_MODEL
                 .getCommandKey());
+  }
+
+  private static ProcessReportDataDto agentRunTokensByEndDate(
+      final ProcessReportDistributedByDto<?> distributedBy) {
+    final EndDateGroupByDto byEndDate = new EndDateGroupByDto();
+    byEndDate.setValue(new DateGroupByValueDto(AggregateByDateUnit.DAY));
+    return ProcessReportDataDto.builder()
+        .view(new ProcessViewDto(ProcessViewEntity.AGENT_RUN, ViewProperty.TOTAL_TOKENS))
+        .groupBy(byEndDate)
+        .distributedBy(distributedBy)
+        .build();
   }
 }
