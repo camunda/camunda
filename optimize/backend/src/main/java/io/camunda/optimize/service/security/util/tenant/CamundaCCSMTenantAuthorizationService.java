@@ -130,7 +130,7 @@ public class CamundaCCSMTenantAuthorizationService implements DataSourceTenantAu
   private boolean isCurrentUserAuthorizedToSeeTenant(final String tenantId) {
     // the ids are enough to decide, so the store does not read the tenants once per tenant checked
     if (storeTenantResolver != null && configurationService.isMultiTenancyEnabled()) {
-      return storeTenantResolver.currentUserTenantIds().contains(tenantId);
+      return tenantId != null && storeTenantResolver.currentUserTenantIds().contains(tenantId);
     }
     return getCurrentUserAuthorizedTenants().stream()
         .anyMatch(tenant -> Objects.equals(tenantId, tenant.getId()));
