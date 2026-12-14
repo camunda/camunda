@@ -37,6 +37,9 @@ import org.springframework.stereotype.Component;
 @Conditional(CslAccessStoreCondition.class)
 public class AccessStoreValidation {
 
+  public static final int DEFAULT_PAGE_OFFSET = 0;
+  public static final int DEFAULT_PAGE_LIMIT = 100;
+
   private final RoleValidator roleValidator;
   private final GroupValidator groupValidator;
   private final AuthorizationValidator authorizationValidator;

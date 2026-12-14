@@ -7,8 +7,6 @@
  */
 package io.camunda.optimize.service.security.access;
 
-import static io.camunda.optimize.dto.optimize.ReportConstants.PAGINATION_DEFAULT_LIMIT;
-import static io.camunda.optimize.dto.optimize.ReportConstants.PAGINATION_DEFAULT_OFFSET;
 import static io.camunda.optimize.service.security.access.CslAccessStoreInitializer.OPTIMIZE_ADMIN_COMPONENT;
 import static io.camunda.optimize.service.security.access.CslAccessStoreInitializer.OPTIMIZE_COMPONENT;
 
@@ -60,11 +58,7 @@ public class AuthorizationAdminService {
     this.validation = validation;
   }
 
-  /**
-   * One page of the authorizations matching every filter of the request, which may be null for no
-   * filter; see {@link AuthorizationRepository#search}. The page defaults to the first entries, as
-   * for the reports.
-   */
+  /** One page of the authorizations matching every filter of the request */
   public Page<AuthorizationDto> search(
       final AuthorizationSearchRequest request, final PaginationRequestDto pagination) {
     final AuthorizationSearchRequest filters =
@@ -73,8 +67,10 @@ public class AuthorizationAdminService {
         filters.ownerType(),
         filters.ownerId(),
         filters.resourceIds(),
-        Optional.ofNullable(pagination.getOffset()).orElse(PAGINATION_DEFAULT_OFFSET),
-        Optional.ofNullable(pagination.getLimit()).orElse(PAGINATION_DEFAULT_LIMIT));
+        Optional.ofNullable(pagination.getOffset())
+            .orElse(AccessStoreValidation.DEFAULT_PAGE_OFFSET),
+        Optional.ofNullable(pagination.getLimit())
+            .orElse(AccessStoreValidation.DEFAULT_PAGE_LIMIT));
   }
 
   /**
