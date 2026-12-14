@@ -8,6 +8,7 @@
 package io.camunda.zeebe.engine.processing.storageordinals.management.rollover;
 
 import io.camunda.zeebe.engine.EngineConfiguration;
+import java.time.InstantSource;
 import java.util.List;
 
 /** Creates the rollover strategies that the engine configuration enables. */
@@ -17,7 +18,8 @@ public final class StorageOrdinalRolloverStrategyFactory {
 
   /** Returns the rollover strategies that are enabled in the given configuration. */
   public static List<StorageOrdinalRolloverStrategy> getEnabledStrategies(
-      final EngineConfiguration config) {
-    return List.of(new FixedStorageOrdinalRolloverStrategy(config.getFixedStorageOrdinals()));
+      final EngineConfiguration config, final InstantSource clock) {
+    return List.of(
+        new FixedStorageOrdinalRolloverStrategy(config.getFixedStorageOrdinals(), clock));
   }
 }

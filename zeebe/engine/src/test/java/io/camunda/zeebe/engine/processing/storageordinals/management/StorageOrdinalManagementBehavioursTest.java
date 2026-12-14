@@ -8,10 +8,15 @@
 package io.camunda.zeebe.engine.processing.storageordinals.management;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import io.camunda.zeebe.engine.processing.storageordinals.management.rollover.FixedStorageOrdinalRolloverStrategy;
 import io.camunda.zeebe.engine.processing.storageordinals.management.rollover.StorageOrdinalRolloverStrategy;
+import io.camunda.zeebe.engine.state.immutable.StorageOrdinalManagementState;
 import io.camunda.zeebe.engine.state.storageordinal.PersistedStorageOrdinal;
+import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
 import java.time.Instant;
 import java.time.InstantSource;
@@ -22,11 +27,13 @@ final class StorageOrdinalManagementBehavioursTest {
 
   private static final long NOW = 5000L;
 
+  private final StorageOrdinalManagementState managementState =
+      mock(StorageOrdinalManagementState.class);
   private final StorageOrdinalRolloverStrategy strategy =
-      new FixedStorageOrdinalRolloverStrategy(List.of(11, 22));
+      new FixedStorageOrdinalRolloverStrategy(List.of(11, 22), InstantSource.system());
   private final StorageOrdinalManagementBehaviours behaviours =
       new StorageOrdinalManagementBehaviours(
-          List.of(strategy), InstantSource.fixed(Instant.ofEpochMilli(NOW)));
+          managementState, List.of(strategy), InstantSource.fixed(Instant.ofEpochMilli(NOW)));
 
   @Test
   void shouldCreateActiveStorageOrdinalIssuedByStrategy() {
@@ -76,5 +83,81 @@ final class StorageOrdinalManagementBehavioursTest {
 
     // then
     assertThat(strategies).containsExactly(strategy);
+  }
+
+  @Test
+  void shouldReturnActiveOrdinalsFromState() {
+    // given
+    final var active = new PersistedStorageOrdinal().setStorageOrdinal(11);
+    when(managementState.getActiveStorageOrdinals()).thenReturn(List.of(active));
+
+    // when
+    final var activeOrdinals = behaviours.getActiveOrdinals();
+
+    // then
+    assertThat(activeOrdinals).containsExactly(active);
+  }
+
+  @Test
+  void shouldFindStrategyThatAppliesToStorageOrdinal() {
+    // given
+    final var ordinal =
+        new StorageOrdinalRecord()
+            .setStorageOrdinal(11)
+            .setIssuedByStrategy("fixed")
+            .setIssuedByStrategyScope("global");
+
+    // when
+    final var found = behaviours.maybeGetRolloverUsingStrategy(ordinal);
+
+    // then
+    assertThat(found).containsSame(strategy);
+  }
+
+  @Test
+  void shouldFindNoStrategyWhenNoneApplies() {
+    // given
+    final var ordinal =
+        new StorageOrdinalRecord()
+            .setStorageOrdinal(2000)
+            .setIssuedByStrategy("other")
+            .setIssuedByStrategyScope("4");
+
+    // when
+    final var found = behaviours.maybeGetRolloverUsingStrategy(ordinal);
+
+    // then
+    assertThat(found).isEmpty();
+  }
+
+  @Test
+  void shouldPreferStrategyWithLowestPriorityValue() {
+    // given
+    final var globalStrategy =
+        applicableStrategy(StorageOrdinalRolloverStrategy.GLOBAL_SCOPE_PRIORITY);
+    final var partitionStrategy =
+        applicableStrategy(StorageOrdinalRolloverStrategy.PARTITION_SCOPE_PRIORITY);
+    final var ordinal = new StorageOrdinalRecord().setStorageOrdinal(11);
+
+    // when
+    final var globalFirst =
+        new StorageOrdinalManagementBehaviours(
+                managementState, List.of(globalStrategy, partitionStrategy), InstantSource.system())
+            .maybeGetRolloverUsingStrategy(ordinal);
+    final var partitionFirst =
+        new StorageOrdinalManagementBehaviours(
+                managementState, List.of(partitionStrategy, globalStrategy), InstantSource.system())
+            .maybeGetRolloverUsingStrategy(ordinal);
+
+    // then
+    assertThat(globalFirst).containsSame(partitionStrategy);
+    assertThat(partitionFirst).containsSame(partitionStrategy);
+  }
+
+  private static StorageOrdinalRolloverStrategy applicableStrategy(final int priority) {
+    final var applicable = mock(StorageOrdinalRolloverStrategy.class);
+    when(applicable.shouldApply(any())).thenReturn(true);
+    when(applicable.getPriority()).thenReturn(priority);
+    return applicable;
   }
 }
