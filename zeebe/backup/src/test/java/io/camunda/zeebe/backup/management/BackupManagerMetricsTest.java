@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.camunda.zeebe.backup.metrics.BackupManagerMetrics;
 import io.camunda.zeebe.backup.metrics.BackupManagerMetricsDoc;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
 final class BackupManagerMetricsTest {
@@ -33,7 +34,12 @@ final class BackupManagerMetricsTest {
 
     // then
     assertThat(registry.find(BackupManagerMetricsDoc.BACKUP_OPERATIONS_LATENCY.getName()).timers())
-        .hasSize(3);
+        .hasSize(3)
+        .allSatisfy(
+            timer ->
+                assertThat(timer.takeSnapshot().histogramCounts())
+                    .extracting(bucket -> bucket.bucket(TimeUnit.MILLISECONDS))
+                    .containsExactly(10d, 100d, 1000d, 10000d, 60000d, 300000d));
     assertThat(
             registry.find(BackupManagerMetricsDoc.BACKUP_OPERATIONS_IN_PROGRESS.getName()).gauges())
         .hasSize(3);
