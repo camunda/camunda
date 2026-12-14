@@ -101,6 +101,21 @@ describe('<Operations />', () => {
 		await expect.element(screen.getByRole('button')).not.toBeInTheDocument();
 	});
 
+	it('should hide empty slots from assistive technology', async () => {
+		const screen = await render(
+			<Operations
+				operations={[null, {type: 'SUSPEND_PROCESS_INSTANCE', onExecute: vi.fn()}, null]}
+				processInstanceKey={PROCESS_INSTANCE_KEY}
+			/>,
+			{wrapper: getWrapper()},
+		);
+
+		await expect
+			.element(screen.getByRole('listitem').getByRole('button', {name: `Suspend instance ${PROCESS_INSTANCE_KEY}`}))
+			.toBeVisible();
+		await expect.element(screen.getByRole('listitem')).toHaveLength(1);
+	});
+
 	it('should execute resolve incident operation', async () => {
 		const onExecute = vi.fn();
 

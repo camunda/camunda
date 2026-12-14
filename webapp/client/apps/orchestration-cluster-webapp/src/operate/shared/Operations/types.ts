@@ -23,4 +23,4 @@ type OperationConfig = {
 
 type OperationSlot = OperationConfig | null;
 
-export type {OperationConfig, OperationSlot};
+export type {OperationSlot};

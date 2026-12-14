@@ -10,10 +10,10 @@ import {OperationItems} from '#/operate/shared/OperationItems/shadcn.components/
 import {Spinner} from '@camunda/design-system';
 import {useTranslation} from 'react-i18next';
 import {OperationRenderer} from './OperationRenderer';
-import type {OperationConfig} from '#/operate/shared/Operations/types';
+import type {OperationSlot} from '#/operate/shared/Operations/types';
 
 type Props = {
-	operations: OperationConfig[];
+	operations: OperationSlot[];
 	processInstanceKey: string;
 	isLoading?: boolean;
 	loadingMessage?: string;
@@ -32,8 +32,12 @@ const Operations: React.FC<Props> = ({operations, processInstanceKey, isLoading 
 				) : null}
 			</div>
 			<OperationItems>
-				{operations.map((operation) => (
-					<OperationRenderer key={operation.type} operation={operation} processInstanceKey={processInstanceKey} />
+				{operations.map((operation, index) => (
+					<OperationRenderer
+						key={operation?.type ?? `empty-${index}`}
+						operation={operation}
+						processInstanceKey={processInstanceKey}
+					/>
 				))}
 			</OperationItems>
 		</div>

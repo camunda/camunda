@@ -35,6 +35,8 @@ import {useProcessInstanceElementSelection} from '../useProcessInstanceElementSe
 import {useProcessInstancePage} from '../useProcessInstancePage';
 import type {ProcessInstanceOperationsLogSearch} from '../processInstanceOperationsLog.schema';
 import {ProcessInstanceOperationsLogFilters} from './ProcessInstanceOperationsLogFilters';
+import {cn} from '#/shared/cn';
+import {STICKY_LAST_COLUMN_CLASS_NAME} from './stickyLastColumn';
 
 const DEFAULT_SORT = {field: 'timestamp', order: 'DESC'} as const;
 const sortSearchParamSchema = createSortSearchParamSchema(auditLogSortFieldEnum);
@@ -175,7 +177,7 @@ const ProcessInstanceOperationsLog: React.FC<{search: ProcessInstanceOperationsL
 			<div className="min-h-0 flex-1 p-4">
 				<PaginatedSortableTable
 					ariaLabel={t('operate.processInstance.operationsLog.list')}
-					className="[&_td]:whitespace-nowrap [&_th]:whitespace-nowrap [&_td:last-child]:shadow-[inset_1px_0_0_var(--border)] [&_td:last-child]:sticky [&_td:last-child]:right-0 [&_td:last-child]:z-[1] [&_td:last-child]:bg-[var(--neutral-background-subtle)] [&_tr:hover_td:last-child]:bg-[var(--neutral-background-medium)] [&_th:last-child]:shadow-[inset_1px_0_0_var(--border),inset_0_-1px_0_var(--border)]! [&_th:last-child]:sticky [&_th:last-child]:right-0 [&_th:last-child]:z-10 [&_th:last-child]:bg-[var(--neutral-background-medium)]"
+					className={cn('[&_td]:whitespace-nowrap [&_th]:whitespace-nowrap', STICKY_LAST_COLUMN_CLASS_NAME)}
 					columns={columns}
 					rows={error === null && isScopeResolved ? auditLogs : []}
 					rowKey={(row) => row.auditLogKey}
