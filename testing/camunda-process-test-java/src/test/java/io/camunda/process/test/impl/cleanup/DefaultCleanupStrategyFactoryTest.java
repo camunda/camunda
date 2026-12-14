@@ -54,6 +54,8 @@ class DefaultCleanupStrategyFactoryTest {
   private static Stream<Arguments> dataDeletionModes() {
     return Stream.of(
         Arguments.of(DataDeletionMode.CLUSTER_PURGE, ClusterPurgeCleanupStrategy.class),
+        Arguments.of(
+            DataDeletionMode.CANCEL_PROCESS_INSTANCES, CancelProcessInstancesCleanupStrategy.class),
         Arguments.of(DataDeletionMode.NONE, NoneCleanupStrategy.class));
   }
 }

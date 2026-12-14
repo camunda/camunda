@@ -30,6 +30,8 @@ public final class DefaultCleanupStrategyFactory {
     switch (dataDeletionMode) {
       case CLUSTER_PURGE:
         return new ClusterPurgeCleanupStrategy();
+      case CANCEL_PROCESS_INSTANCES:
+        return new CancelProcessInstancesCleanupStrategy();
       case NONE:
         return new NoneCleanupStrategy();
       default:
