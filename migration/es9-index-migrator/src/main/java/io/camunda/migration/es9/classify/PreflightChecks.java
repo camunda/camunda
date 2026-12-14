@@ -75,22 +75,18 @@ public final class PreflightChecks {
   public static List<String> tmpBlockers(final List<TmpCopy> copies) {
     final var blockers = new ArrayList<String>();
     for (final var copy : copies) {
-      final var source = copy.source();
       final var name = copy.marker().sourceName();
-      if (!copy.marker().swapStarted() && !source.exists()) {
-        blockers.add(
-            ReasonCode.UNRECOVERABLE_SWAP.with(
-                name + " is missing next to its copy " + copy.tmpName()));
-      } else if (copy.marker().swapStarted() && source.exists()) {
-        if (source.pre8() && source.changedSinceBaselines()) {
-          blockers.add(
-              ReasonCode.SWAP_CONFLICT.with(name + " changed since its copy " + copy.tmpName()));
-        } else if (!source.pre8() && !source.carriesMarker() && source.nonEmpty()) {
-          blockers.add(
-              ReasonCode.FRESH_NONEMPTY_INDEX.with(
-                  name + " is a new non-empty index next to its copy " + copy.tmpName()));
-        }
+      final var reason = Resume.of(copy.marker(), true, copy.source()).holdReason();
+      if (reason == null) {
+        continue;
       }
+      blockers.add(
+          reason.with(
+              switch (reason) {
+                case UNRECOVERABLE_SWAP -> name + " is missing next to its copy " + copy.tmpName();
+                case SWAP_CONFLICT -> name + " changed since its copy " + copy.tmpName();
+                default -> name + " is a new non-empty index next to its copy " + copy.tmpName();
+              }));
     }
     return blockers;
   }
