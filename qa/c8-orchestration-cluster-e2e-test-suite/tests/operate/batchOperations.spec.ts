@@ -175,7 +175,6 @@ test.describe('Batch Operations', () => {
     request,
     operateOperationsDetailsPage,
   }) => {
-    test(true, 'FE polling bug: useBatchOperation has no refetchInterval');
     test.slow();
     const batchKey = await createCancellationBatch(
       request,
@@ -248,7 +247,6 @@ test.describe('Batch Operations', () => {
     request,
     operateOperationsDetailsPage,
   }) => {
-    test(true, 'FE polling bug: useBatchOperation has no refetchInterval');
     test.slow();
     const batchKey = await createCancellationBatch(
       request,
@@ -286,7 +284,6 @@ test.describe('Batch Operations', () => {
     request,
     operateOperationsDetailsPage,
   }) => {
-    test(true, 'FE polling bug: useBatchOperation has no refetchInterval');
     test.slow();
     const batchKey = await createCancellationBatch(
       request,
