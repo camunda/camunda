@@ -586,7 +586,7 @@ final class SegmentsManager implements AutoCloseable {
         segments.add(segment);
         previousSegment = segment;
       } catch (final CorruptedJournalException e) {
-        closeRejectedSegment(segment);
+        CloseHelper.quietClose(segment);
         final CorruptedJournalException failure;
         try {
           if (handleSegmentCorruption(files, segments, i, lastFlushedIndex)) {
@@ -602,20 +602,13 @@ final class SegmentsManager implements AutoCloseable {
         segments.forEach(Segment::close);
         throw failure;
       } catch (final RuntimeException e) {
-        closeRejectedSegment(segment);
+        CloseHelper.quietClose(segment);
         segments.forEach(Segment::close);
         throw e;
       }
     }
 
     return segments;
-  }
-
-  /** A segment that is not handed out stays mapped until it is closed. */
-  private static void closeRejectedSegment(final @Nullable Segment segment) {
-    if (segment != null) {
-      segment.close();
-    }
   }
 
   /**
