@@ -1,0 +1,112 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.optimize.service.security.access;
+
+import io.camunda.optimize.dto.optimize.access.TenantDto;
+import io.camunda.optimize.dto.optimize.access.TenantMemberDto;
+import io.camunda.optimize.dto.optimize.rest.Page;
+import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
+import io.camunda.optimize.rest.exceptions.BadRequestException;
+import io.camunda.optimize.rest.exceptions.NotFoundException;
+import io.camunda.optimize.service.db.repository.TenantRepository;
+import io.camunda.optimize.service.exceptions.conflict.OptimizeConflictException;
+import io.camunda.security.api.model.authz.EntityType;
+import java.util.List;
+import java.util.Set;
+import org.springframework.context.annotation.Conditional;
+import org.springframework.stereotype.Component;
+
+/**
+ * Manages the tenants of Optimize's access store and their members. Deleting a tenant also deletes
+ * its members, so a tenant recreated with the same id does not inherit them.
+ */
+@Component
+@Conditional(CslAccessStoreCondition.class)
+public class TenantAdminService {
+
+  private static final Set<EntityType> MEMBER_TYPES =
+      Set.of(
+          EntityType.USER,
+          EntityType.CLIENT,
+          EntityType.GROUP,
+          EntityType.ROLE,
+          EntityType.MAPPING_RULE);
+
+  private final TenantRepository tenantRepository;
+  private final AccessStoreValidation validation;
+
+  public TenantAdminService(
+      final TenantRepository tenantRepository, final AccessStoreValidation validation) {
+    this.tenantRepository = tenantRepository;
+    this.validation = validation;
+  }
+
+  public Page<TenantDto> getTenants(final PaginationRequestDto pagination) {
+    return tenantRepository.search(
+        AccessStoreValidation.offsetOf(pagination), AccessStoreValidation.limitOf(pagination));
+  }
+
+  public TenantDto getTenant(final String tenantId) {
+    return tenantRepository
+        .get(tenantId)
+        .orElseThrow(() -> new NotFoundException("Tenant '" + tenantId + "' does not exist"));
+  }
+
+  public TenantDto createTenant(final TenantDto tenant) {
+    AccessStoreValidation.requireNoViolations(
+        validation.validateTenant(tenant.tenantId(), tenant.name()));
+    if (tenantRepository.get(tenant.tenantId()).isPresent()
+        || !tenantRepository.insertIfAbsent(tenant)) {
+      throw new OptimizeConflictException("Tenant '" + tenant.tenantId() + "' already exists");
+    }
+    return tenant;
+  }
+
+  /** Deletes the tenant and its members. */
+  public void deleteTenant(final String tenantId) {
+    getTenant(tenantId);
+    tenantRepository.delete(tenantId);
+  }
+
+  public Page<TenantMemberDto> getMembers(
+      final String tenantId, final PaginationRequestDto pagination) {
+    getTenant(tenantId);
+    return tenantRepository.searchMembers(
+        tenantId,
+        AccessStoreValidation.offsetOf(pagination),
+        AccessStoreValidation.limitOf(pagination));
+  }
+
+  public void addMember(final String tenantId, final EntityType memberType, final String memberId) {
+    getTenant(tenantId);
+    requireValidMember(memberType, memberId);
+    validation.requireMemberExists(memberType, memberId);
+    if (!tenantRepository.addMember(tenantId, new TenantMemberDto(memberType, memberId))) {
+      throw new OptimizeConflictException(
+          "'" + memberId + "' is already a member of tenant '" + tenantId + "'");
+    }
+  }
+
+  public void removeMember(
+      final String tenantId, final EntityType memberType, final String memberId) {
+    getTenant(tenantId);
+    requireValidMember(memberType, memberId);
+    if (!tenantRepository.removeMember(tenantId, new TenantMemberDto(memberType, memberId))) {
+      throw new NotFoundException(
+          "'" + memberId + "' is not a member of tenant '" + tenantId + "'");
+    }
+  }
+
+  private void requireValidMember(final EntityType memberType, final String memberId) {
+    if (memberType == null || !MEMBER_TYPES.contains(memberType)) {
+      throw new BadRequestException("Member type must be one of " + MEMBER_TYPES);
+    }
+    AccessStoreValidation.requireNoViolations(
+        validation.validateMembers(List.of(memberId), memberType));
+  }
+}

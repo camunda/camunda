@@ -30,6 +30,7 @@ import co.elastic.clients.elasticsearch.core.SearchResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.optimize.dto.optimize.access.TenantDto;
 import io.camunda.optimize.dto.optimize.access.TenantMemberDto;
+import io.camunda.optimize.dto.optimize.rest.Page;
 import io.camunda.optimize.service.db.es.OptimizeElasticsearchClient;
 import io.camunda.optimize.service.db.es.builders.OptimizeDeleteRequestBuilderES;
 import io.camunda.optimize.service.db.es.builders.OptimizeGetRequestBuilderES;
@@ -162,6 +163,33 @@ public class TenantRepositoryES implements TenantRepository {
     } catch (final IOException e) {
       throw new OptimizeRuntimeException("Could not delete tenant " + tenantId, e);
     }
+  }
+
+  @Override
+  public Page<TenantDto> search(final int offset, final int limit) {
+    return ElasticsearchReaderUtil.searchPage(
+        esClient,
+        TENANT_INDEX_NAME,
+        term(JOIN, JOIN_PARENT),
+        List.of(TENANT_ID),
+        offset,
+        limit,
+        TenantDto::fromDocument,
+        "Could not read tenants");
+  }
+
+  @Override
+  public Page<TenantMemberDto> searchMembers(
+      final String tenantId, final int offset, final int limit) {
+    return ElasticsearchReaderUtil.searchPage(
+        esClient,
+        TENANT_INDEX_NAME,
+        membersOf(tenantId),
+        List.of(MEMBER_ID, MEMBER_TYPE),
+        offset,
+        limit,
+        TenantMemberDto::fromDocument,
+        "Could not read members of tenant " + tenantId);
   }
 
   @Override
