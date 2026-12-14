@@ -197,6 +197,19 @@ public class DbMigratorImpl implements DbMigrator {
         .behaviorVersion();
   }
 
+  /**
+   * Names a committed behavior version newer than this binary, because it is why the state of a
+   * newer minor is refused although the marker alone would allow a rollback.
+   */
+  private String describeNewerCommittedBehaviorVersion() {
+    final var committedBehaviorVersion = committedBehaviorVersion();
+    final var runningVersion = SemanticVersion.parse(currentVersion);
+    if (runningVersion.isEmpty() || committedBehaviorVersion.compareTo(runningVersion.get()) <= 0) {
+      return "";
+    }
+    return "; the behavior version %s is committed".formatted(committedBehaviorVersion);
+  }
+
   private void verifyCompatibility(final CheckResult checkResult) {
     switch (checkResult) {
       case final Indeterminate indeterminate ->
@@ -214,7 +227,8 @@ public class DbMigratorImpl implements DbMigrator {
       }
       case final Incompatible incompatible -> {
         final String errorMsg =
-            "Snapshot is not compatible with current version: %s".formatted(incompatible);
+            "Snapshot is not compatible with current version: %s%s"
+                .formatted(incompatible, describeNewerCommittedBehaviorVersion());
         if (versionCheckRestrictionEnabled) {
           throw new IllegalStateException(errorMsg);
         } else {

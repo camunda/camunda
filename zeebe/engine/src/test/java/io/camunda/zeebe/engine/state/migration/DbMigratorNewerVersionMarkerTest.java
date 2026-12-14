@@ -98,7 +98,8 @@ final class DbMigratorNewerVersionMarkerTest {
     assertThatThrownBy(migrator::runMigrations)
         .as("no rollback once the next minor's behavior version is committed")
         .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("MinorDowngrade");
+        .hasMessageContaining("MinorDowngrade")
+        .hasMessageContaining("the behavior version 8.12.0 is committed");
     verify(migrationTask, never()).runMigration(any());
     assertThat(migratedByVersion())
         .as("refused state keeps its version marker")
@@ -116,7 +117,8 @@ final class DbMigratorNewerVersionMarkerTest {
     assertThatThrownBy(migrator::runMigrations)
         .as("a committed later patch makes this binary a patch downgrade")
         .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("MinorDowngrade");
+        .hasMessageContaining("MinorDowngrade")
+        .hasMessageContaining("the behavior version 8.11.3 is committed");
     verify(migrationTask, never()).runMigration(any());
     assertThat(migratedByVersion())
         .as("refused state keeps its version marker")
