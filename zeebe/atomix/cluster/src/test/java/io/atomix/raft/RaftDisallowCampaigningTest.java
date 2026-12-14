@@ -18,13 +18,16 @@ package io.atomix.raft;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.atomix.cluster.MemberId;
+import io.atomix.raft.RaftException.ProtocolException;
 import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.impl.RaftContext;
+import io.atomix.raft.impl.ReconfigurationHelper;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.ExecutionException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -78,6 +81,53 @@ final class RaftDisallowCampaigningTest {
     // then
     assertThat(context(LOWEST_PRIORITY).getRole()).isEqualTo(Role.FOLLOWER);
     assertThat(context(LOWEST_PRIORITY).getTerm()).isEqualTo(term);
+  }
+
+  @Test
+  void shouldRejectAnointWhenDisallowed() {
+    // given
+    electLeader(HIGHEST_PRIORITY);
+    disallowCampaigning(LOWEST_PRIORITY);
+    final var term = context(HIGHEST_PRIORITY).getTerm();
+
+    // when
+    final var anointed = new ReconfigurationHelper(context(LOWEST_PRIORITY)).anoint();
+    raft.runUntilDone(LOWEST_PRIORITY);
+    raft.processAllMessage();
+    raft.runUntilDone();
+
+    // then - no transfer was requested from the leader
+    assertThat(anointed)
+        .failsWithin(Duration.ZERO)
+        .withThrowableOfType(ExecutionException.class)
+        .withCauseInstanceOf(ProtocolException.class);
+    assertThat(context(LOWEST_PRIORITY).getRole()).isEqualTo(Role.FOLLOWER);
+    assertThat(context(HIGHEST_PRIORITY).getRole()).isEqualTo(Role.LEADER);
+    assertThat(context(HIGHEST_PRIORITY).getTerm()).isEqualTo(term);
+  }
+
+  @Test
+  void shouldNotCampaignWhenDisallowedWhileAnointIsInFlight() {
+    // given - the transfer request is sent, but not yet answered by the leader
+    electLeader(HIGHEST_PRIORITY);
+    final var anointed = new ReconfigurationHelper(context(LOWEST_PRIORITY)).anoint();
+    raft.runUntilDone(LOWEST_PRIORITY);
+
+    // when
+    disallowCampaigning(LOWEST_PRIORITY);
+    for (int i = 0; i < 20 && !anointed.isDone(); i++) {
+      raft.processAllMessage();
+      raft.runUntilDone();
+    }
+
+    // then
+    assertThat(anointed)
+        .failsWithin(Duration.ZERO)
+        .withThrowableOfType(ExecutionException.class)
+        .withCauseInstanceOf(ProtocolException.class);
+    assertThat(context(LOWEST_PRIORITY).getRole()).isEqualTo(Role.FOLLOWER);
+    final var newLeader = runUntilLeaderOtherThan(LOWEST_PRIORITY);
+    assertThat(context(LOWEST_PRIORITY).getTerm()).isEqualTo(context(newLeader).getTerm());
   }
 
   @Test
