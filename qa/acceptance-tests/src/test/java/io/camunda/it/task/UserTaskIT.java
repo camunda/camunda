@@ -7,14 +7,17 @@
  */
 package io.camunda.it.task;
 
+import static io.camunda.it.util.TestHelper.waitUntilProcessInstanceHasVariable;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import io.camunda.client.CamundaClient;
 import io.camunda.client.api.command.DeployResourceCommandStep1;
 import io.camunda.client.api.response.DeploymentEvent;
 import io.camunda.client.api.search.enums.UserTaskState;
 import io.camunda.client.api.search.filter.UserTaskFilter;
 import io.camunda.client.api.search.response.UserTask;
+import io.camunda.it.util.TestHelper;
 import io.camunda.qa.util.multidb.CamundaMultiDBExtension;
 import io.camunda.qa.util.multidb.MultiDbTest;
 import io.camunda.zeebe.model.bpmn.Bpmn;
@@ -24,14 +27,18 @@ import io.camunda.zeebe.model.bpmn.builder.UserTaskBuilder;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.Consumer;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
 
 @MultiDbTest
 public class UserTaskIT {
+
+  private static final String USER_TASKS_SEARCH = "v2/user-tasks/search";
 
   private static CamundaClient client;
 
@@ -334,6 +341,100 @@ public class UserTaskIT {
     assertThat(userTasks).hasSize(1);
     assertThat(userTasks.getFirst().getExternalFormReference()).isNull();
     assertThat(userTasks.getFirst().getFormKey()).isEqualTo(form.getFormKey());
+  }
+
+  @Test
+  void shouldReturnSelectedVariablesWithUserTaskSearch() {
+    // given a task that shadows the process variable orderId with a local one
+    final var processId = "include-variables-" + UUID.randomUUID();
+    createAndDeployUserTaskProcess(
+        client,
+        processId,
+        "task",
+        t -> t.zeebeUserTask().zeebeInputExpression("\"local\"", "orderId"));
+    final var longValue = "x".repeat(9_000);
+    final var processInstanceKey =
+        startProcessInstance(
+            client,
+            processId,
+            Map.of("orderId", "process", "city", "Berlin", "note", longValue, "other", "o"));
+    waitForProcessTasks(client, processInstanceKey);
+    final var request =
+        Map.of(
+            "filter",
+            Map.of("processInstanceKey", String.valueOf(processInstanceKey)),
+            "includeVariables",
+            List.of("orderId", "city", "note", "missing"));
+
+    // when / then the innermost scope wins, a missing name is left out, and a long value is a
+    // preview; retried as a whole because the task-local orderId can become searchable after the
+    // process variables
+    Awaitility.await()
+        .timeout(CamundaMultiDBExtension.TIMEOUT_DATA_AVAILABILITY)
+        .untilAsserted(
+            () -> {
+              final var items =
+                  TestHelper.sendRawSearchRequest(client, USER_TASKS_SEARCH, request).get("items");
+              assertThat(items).hasSize(1);
+              final Map<String, JsonNode> byName = new HashMap<>();
+              items
+                  .get(0)
+                  .get("variables")
+                  .forEach(variable -> byName.put(variable.get("name").asText(), variable));
+              assertThat(byName).containsOnlyKeys("orderId", "city", "note");
+              assertThat(byName.get("orderId").get("value").asText()).isEqualTo("\"local\"");
+              assertThat(byName.get("orderId").get("scopeKey").asText())
+                  .isNotEqualTo(String.valueOf(processInstanceKey));
+              assertThat(byName.get("city").get("value").asText()).isEqualTo("\"Berlin\"");
+              assertThat(byName.get("city").get("isTruncated").asBoolean()).isFalse();
+              assertThat(byName.get("note").get("isTruncated").asBoolean()).isTrue();
+              assertThat(byName.get("note").get("value").asText())
+                  .hasSizeLessThan(longValue.length());
+            });
+  }
+
+  @Test
+  void shouldReturnNoVariablesWithUserTaskSearchWithoutIncludeVariables() {
+    // given
+    final var processId = "no-include-variables-" + UUID.randomUUID();
+    createAndDeployUserTaskProcess(
+        client, processId, "task", AbstractUserTaskBuilder::zeebeUserTask);
+    final var processInstanceKey =
+        startProcessInstance(client, processId, Map.of("orderId", "process"));
+    waitForProcessTasks(client, processInstanceKey);
+    waitUntilProcessInstanceHasVariable(client, processInstanceKey, "orderId", "\"process\"");
+
+    // when
+    final var items =
+        TestHelper.sendRawSearchRequest(
+                client,
+                USER_TASKS_SEARCH,
+                Map.of("filter", Map.of("processInstanceKey", String.valueOf(processInstanceKey))))
+            .get("items");
+
+    // then
+    assertThat(items).hasSize(1);
+    assertThat(items.get(0).get("variables")).isEmpty();
+  }
+
+  @Test
+  void shouldRejectUserTaskSearchAboveIncludeVariablesLimits() {
+    // given
+    final var request =
+        Map.of(
+            "includeVariables",
+            List.of("v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11"),
+            "page",
+            Map.of("limit", 101));
+
+    // when
+    final var problem = TestHelper.sendRawSearchRequest(client, USER_TASKS_SEARCH, request, 400);
+
+    // then
+    assertThat(problem.get("title").asText()).isEqualTo("INVALID_ARGUMENT");
+    assertThat(problem.get("detail").asText())
+        .contains("includeVariables names 11 variables, but at most 10 are allowed")
+        .contains("page.limit is 101, but at most 100 are allowed when includeVariables is set");
   }
 
   public static List<UserTask> fetchUserTasks(
