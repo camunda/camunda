@@ -8,7 +8,6 @@
 package io.camunda.zeebe.journal.file;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.zeebe.journal.JournalReader;
 import io.camunda.zeebe.journal.JournalRecord;
@@ -23,12 +22,6 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.time.Duration;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import org.agrona.CloseHelper;
 import org.agrona.DirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
@@ -281,153 +274,6 @@ class SegmentedJournalReaderTest {
 
     // then
     assertThat(reader.bytesUntilEnd()).isEqualTo((long) (total - seekIndex + 1) * entrySize);
-  }
-
-  @Test
-  void shouldBatchSmallRecordsUntilChunkSizeIsReached() {
-    // given
-    for (int i = 1; i <= 3; i++) {
-      journal.append(i, recordDataWriter);
-    }
-    final int recordSize = reader.next().size();
-    reader.seekToFirst();
-    final int chunkSize = 2 * recordSize;
-    final List<Integer> chunks = new ArrayList<>();
-    reader.setReadPacer(chunkSize, chunks::add);
-
-    // when - two records add up to exactly one chunk, which is charged before the third is read
-    reader.next();
-    reader.next();
-
-    // then
-    assertThat(chunks).isEmpty();
-
-    // when
-    reader.next();
-
-    // then
-    assertThat(chunks).containsExactly(chunkSize);
-  }
-
-  @Test
-  void shouldChargeLargeRecordInChunksOnNextRead() {
-    // given
-    journal.append(1, recordDataWriter);
-    journal.append(2, recordDataWriter);
-    final int recordSize = reader.next().size();
-    reader.seekToFirst();
-    final int chunkSize = recordSize / 4;
-    final List<Integer> chunks = new ArrayList<>();
-    reader.setReadPacer(chunkSize, chunks::add);
-
-    // when
-    reader.next();
-
-    // then - nothing is charged until the next read
-    assertThat(chunks).isEmpty();
-
-    // when
-    reader.next();
-
-    // then
-    assertThat(chunks).hasSize(recordSize / chunkSize).containsOnly(chunkSize);
-  }
-
-  @Test
-  void shouldNotBlockCompactionWhileReadPacerWaits() throws InterruptedException {
-    // given - a reader in the second segment whose pacer blocks until released
-    for (int i = 1; i <= ENTRIES_PER_SEGMENT * 2; i++) {
-      journal.append(i, recordDataWriter);
-    }
-    final long readIndex = ENTRIES_PER_SEGMENT + 1;
-    reader.seek(readIndex);
-    final var pacerEntered = new CountDownLatch(1);
-    final var releasePacer = new CountDownLatch(1);
-    reader.setReadPacer(
-        1,
-        bytes -> {
-          pacerEntered.countDown();
-          try {
-            releasePacer.await();
-          } catch (final InterruptedException e) {
-            Thread.currentThread().interrupt();
-          }
-        });
-    reader.next();
-    final var read = CompletableFuture.supplyAsync(() -> reader.next().index());
-
-    try {
-      assertThat(pacerEntered.await(10, TimeUnit.SECONDS)).isTrue();
-
-      // when - compaction takes the journal's write lock while the pacer waits
-      final var compacted = CompletableFuture.supplyAsync(() -> journal.deleteUntil(readIndex));
-
-      // then
-      assertThat(compacted).succeedsWithin(Duration.ofSeconds(5)).isEqualTo(true);
-    } finally {
-      releasePacer.countDown();
-    }
-    assertThat(read).succeedsWithin(Duration.ofSeconds(5)).isEqualTo(readIndex + 1);
-  }
-
-  @Test
-  void shouldNotReadWhenReadPacerThrows() {
-    // given
-    journal.append(1, recordDataWriter);
-    journal.append(2, recordDataWriter);
-    reader.setReadPacer(
-        1,
-        bytes -> {
-          throw new IllegalStateException("interrupted");
-        });
-    reader.next();
-
-    // when - then
-    assertThatThrownBy(reader::next).isInstanceOf(IllegalStateException.class);
-    reader.setReadPacer(0, null);
-    assertThat(reader.next().index()).isEqualTo(2);
-  }
-
-  @Test
-  void shouldNotPaceWhenReadPacerIsDisabled() {
-    // given
-    journal.append(1, recordDataWriter);
-    journal.append(2, recordDataWriter);
-    journal.append(3, recordDataWriter);
-    final List<Integer> chunks = new ArrayList<>();
-    reader.setReadPacer(1, chunks::add);
-    reader.next();
-    reader.next();
-    final int chargedBeforeDisabling = chunks.size();
-
-    // when - disabled by a non-positive chunk size, then re-enabled
-    reader.setReadPacer(0, chunks::add);
-    reader.seekToFirst();
-    reader.next();
-    reader.next();
-    reader.setReadPacer(1, chunks::add);
-    reader.next();
-
-    // then - no bytes read while disabled are charged after re-enabling
-    assertThat(chargedBeforeDisabling).isPositive();
-    assertThat(chunks).hasSize(chargedBeforeDisabling);
-  }
-
-  @Test
-  void shouldNotInvokeReadPacerDuringSeekToAsqn() {
-    // given
-    journal.append(10, recordDataWriter);
-    journal.append(20, recordDataWriter);
-    journal.append(30, recordDataWriter);
-    final List<Integer> chunks = new ArrayList<>();
-    reader.setReadPacer(1, chunks::add);
-
-    // when - seekToAsqn scans under the journal read lock and must not invoke a blocking pacer
-    final long index = reader.seekToAsqn(20);
-
-    // then
-    assertThat(index).isEqualTo(2);
-    assertThat(chunks).isEmpty();
   }
 
   private int getSerializedSize(final DirectBuffer data) {

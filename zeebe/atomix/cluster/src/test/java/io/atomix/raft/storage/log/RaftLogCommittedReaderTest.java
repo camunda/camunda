@@ -25,8 +25,6 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.File;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.util.ArrayList;
-import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeEach;
@@ -150,48 +148,6 @@ class RaftLogCommittedReaderTest {
     assertThat(nextIndex).isEqualTo(4);
     assertThat(committedReader.hasNext()).isTrue();
     assertThat(committedReader.next().getPersistedRaftRecord().asqn()).isEqualTo(4);
-  }
-
-  @Test
-  void shouldOpenCommittedReaderThatStopsAtCommitIndex() {
-    // given
-    appendEntries(5);
-    raftlog.setCommitIndex(3);
-
-    // when
-    final var reader = raftlog.openCommittedReader();
-
-    // then
-    assertThat(reader).isInstanceOf(RaftLogCommittedReader.class);
-    for (int index = 1; index <= 3; index++) {
-      assertThat(reader.next().index()).isEqualTo(index);
-    }
-    assertThat(reader.hasNext()).isFalse();
-    reader.close();
-  }
-
-  @Test
-  void shouldForwardReadPacerToJournalReader() {
-    // given
-    appendEntries(3);
-    raftlog.setCommitIndex(3);
-    final List<Integer> chunks = new ArrayList<>();
-    committedReader.setReadPacer(1, chunks::add);
-
-    // when - the bytes of the first entry are charged before the second is read
-    committedReader.next();
-    committedReader.next();
-
-    // then
-    assertThat(chunks).isNotEmpty().containsOnly(1);
-
-    // when - disabled
-    chunks.clear();
-    committedReader.setReadPacer(0, null);
-    committedReader.next();
-
-    // then
-    assertThat(chunks).isEmpty();
   }
 
   private void appendEntries(final int count) {

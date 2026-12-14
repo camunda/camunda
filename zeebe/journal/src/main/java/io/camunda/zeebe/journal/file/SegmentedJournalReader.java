@@ -21,8 +21,6 @@ import static io.camunda.zeebe.journal.file.SegmentedJournal.ASQN_IGNORE;
 import io.camunda.zeebe.journal.JournalReader;
 import io.camunda.zeebe.journal.JournalRecord;
 import java.util.NoSuchElementException;
-import java.util.function.IntConsumer;
-import org.jspecify.annotations.Nullable;
 
 class SegmentedJournalReader implements JournalReader {
 
@@ -33,9 +31,6 @@ class SegmentedJournalReader implements JournalReader {
   private SegmentReader currentReader;
   private final JournalMetrics metrics;
   private final boolean readsConcurrently;
-  private int readPacerChunkBytes;
-  private @Nullable IntConsumer readPacer;
-  private long unpacedBytes;
 
   /**
    * The index a truncation deleted after, set by the truncating thread and applied by this reader's
@@ -77,41 +72,11 @@ class SegmentedJournalReader implements JournalReader {
 
   @Override
   public JournalRecord next() {
-    final var pacer = readPacer;
-    if (pacer != null) {
-      payUnpacedBytes(pacer);
-    }
     final var stamp = journal.acquireReadlock();
     try {
-      final var record = unsafeNext();
-      if (pacer != null) {
-        unpacedBytes += record.size();
-      }
-      return record;
+      return unsafeNext();
     } finally {
       journal.releaseReadlock(stamp);
-    }
-  }
-
-  /**
-   * Charges the bytes of previously read records to the read pacer in chunks. The pacer may block,
-   * so it runs without the journal's read lock: a writer waiting for the lock, such as compaction
-   * on the Raft thread, would otherwise wait for the pacer too. If the pacer throws, the chunk
-   * stays unpaced and the exception aborts {@link #next()} before it reads.
-   */
-  private void payUnpacedBytes(final IntConsumer pacer) {
-    while (unpacedBytes >= readPacerChunkBytes) {
-      pacer.accept(readPacerChunkBytes);
-      unpacedBytes -= readPacerChunkBytes;
-    }
-  }
-
-  @Override
-  public void setReadPacer(final int chunkSizeBytes, final @Nullable IntConsumer beforeChunkRead) {
-    readPacerChunkBytes = chunkSizeBytes;
-    readPacer = chunkSizeBytes > 0 ? beforeChunkRead : null;
-    if (readPacer == null) {
-      unpacedBytes = 0;
     }
   }
 
@@ -185,7 +150,7 @@ class SegmentedJournalReader implements JournalReader {
         // being at the second position if the first entry has a greater ASQN
         JournalRecord record = null;
         while (unsafeHasNext()) {
-          final var currentRecord = unsafeNext();
+          final var currentRecord = next();
           if (currentRecord.index() > indexUpperBound) {
             break;
           }
