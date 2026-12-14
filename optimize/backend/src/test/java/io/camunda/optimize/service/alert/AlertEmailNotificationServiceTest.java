@@ -30,13 +30,10 @@ import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 import java.security.Security;
 import java.util.List;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.servlet.view.freemarker.FreeMarkerConfigurer;
@@ -79,12 +76,27 @@ public class AlertEmailNotificationServiceTest {
     greenMail.setUser("from@localhost.com", "demo", "demo");
   }
 
-  @ParameterizedTest(name = "test send email with security protocol = {0}")
-  @MethodSource("getSecurityProtocolVariations")
-  public void sendEmailWithSecurityProtocolVariations(
-      final EmailSecurityProtocol emailSecurityProtocol) {
+  @Test
+  public void sendEmailWithoutSecurityProtocol() {
     // given
-    mockConfig(true, "demo", "demo", emailSecurityProtocol);
+    mockConfig(true, "demo", "demo", NONE);
+    initGreenMail(ServerSetup.PROTOCOL_SMTP);
+
+    // when
+    notificationService.notify(
+        createEmailNotification("some body text", singletonList("to@localhost.com")));
+
+    // then
+    final MimeMessage[] emails = greenMail.getReceivedMessages();
+    assertThat(emails).hasSize(1);
+    assertThat(GreenMailUtil.getBody(emails[0])).isEqualTo("some body text&utm_medium=email");
+  }
+
+  @Test
+  public void sendEmailWithSTARTTLSProtocol() {
+    // given
+    Security.setProperty("ssl.SocketFactory.provider", DummySSLSocketFactory.class.getName());
+    mockConfig(true, "demo", "demo", STARTTLS);
     initGreenMail(ServerSetup.PROTOCOL_SMTP);
 
     // when
@@ -197,10 +209,6 @@ public class AlertEmailNotificationServiceTest {
     // then
     final MimeMessage[] emails = greenMail.getReceivedMessages();
     assertThat(emails).isEmpty();
-  }
-
-  private static Stream<EmailSecurityProtocol> getSecurityProtocolVariations() {
-    return Stream.of(NONE, STARTTLS);
   }
 
   private void mockConfig(
