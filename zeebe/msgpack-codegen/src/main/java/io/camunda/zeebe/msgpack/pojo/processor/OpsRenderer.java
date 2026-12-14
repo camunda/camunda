@@ -34,7 +34,7 @@ final class OpsRenderer {
 
             /** Generated and stateless. The operations on {@link $pojo} besides reading and writing. */
             public final class $pojoOps {
-              public static final MsgpackOps<$pojo> INSTANCE = new Instance();
+              public static final MsgpackOps<$pojo> INSTANCE = new $pojoOpsDelegate();
 
               private static final $pojo DEFAULTS = new $pojo();
 
@@ -76,7 +76,7 @@ final class OpsRenderer {
               }
 
               /** For code that is generic in the type; it delegates to the static methods. */
-              private static final class Instance implements MsgpackOps<$pojo> {
+              private static final class $pojoOpsDelegate implements MsgpackOps<$pojo> {
                 @Override
                 public void reset(final $pojo target) {
                   $pojoOps.reset(target);

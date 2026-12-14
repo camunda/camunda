@@ -123,6 +123,21 @@ final class MsgpackPojoProcessorTest {
   }
 
   @Test
+  void shouldGenerateOpsForAPojoNamedInstance() throws Exception {
+    // given
+    final var result = compile(pojo("Instance", "long key = 42L;"));
+    assertThat(result.errors()).isEmpty();
+    final var value = result.newInstance("sample.Instance");
+    set(value, "key", 7L);
+
+    // when
+    value.reset();
+
+    // then
+    assertThat(get(value, "key")).isEqualTo(42L);
+  }
+
+  @Test
   void shouldIgnoreFieldsMarkedAsIgnored() {
     // given a field of a type that would be rejected
     final var source = pojo("Sample", "long key; @Ignore Thread ignored;");

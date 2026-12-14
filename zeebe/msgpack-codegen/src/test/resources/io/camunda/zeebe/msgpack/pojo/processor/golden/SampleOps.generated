@@ -13,7 +13,7 @@ import io.camunda.zeebe.msgpack.pojo.MsgpackOps;
 
 /** Generated and stateless. The operations on {@link Sample} besides reading and writing. */
 public final class SampleOps {
-  public static final MsgpackOps<Sample> INSTANCE = new Instance();
+  public static final MsgpackOps<Sample> INSTANCE = new SampleOpsDelegate();
 
   private static final Sample DEFAULTS = new Sample();
 
@@ -406,7 +406,7 @@ public final class SampleOps {
   }
 
   /** For code that is generic in the type; it delegates to the static methods. */
-  private static final class Instance implements MsgpackOps<Sample> {
+  private static final class SampleOpsDelegate implements MsgpackOps<Sample> {
     @Override
     public void reset(final Sample target) {
       SampleOps.reset(target);
