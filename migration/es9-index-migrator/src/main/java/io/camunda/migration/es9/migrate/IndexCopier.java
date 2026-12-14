@@ -15,7 +15,6 @@ import co.elastic.clients.json.JsonpUtils;
 import co.elastic.clients.json.jackson.JacksonJsonpMapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.camunda.migration.es9.classify.PreflightChecks;
 import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.Fence;
 import io.camunda.migration.es9.es.IndexDeleter;
@@ -100,7 +99,7 @@ public final class IndexCopier {
   }
 
   private boolean copyOnce(final String source) throws IOException {
-    final var tmp = PreflightChecks.TMP_PREFIX + source;
+    final var tmp = TmpCopy.tmpName(source);
     final var state = ops.read(source);
     final var original = new Original(source, state);
 
@@ -195,7 +194,7 @@ public final class IndexCopier {
       final Map<String, Object> recorded) {
     final var meta = new HashMap<>(sourceMeta);
     final var marker = new HashMap<String, Object>();
-    marker.put(TmpCopy.Marker.SOURCE_NAME, tmp.substring(PreflightChecks.TMP_PREFIX.length()));
+    marker.put(TmpCopy.Marker.SOURCE_NAME, TmpCopy.sourceName(tmp));
     marker.put(TmpCopy.Marker.BASELINES, baselines);
     marker.put(TmpCopy.Marker.COPY_COMPLETE, progress != Progress.CREATED);
     marker.put(TmpCopy.Marker.SWAP_STARTED, progress == Progress.SWAP_STARTED);

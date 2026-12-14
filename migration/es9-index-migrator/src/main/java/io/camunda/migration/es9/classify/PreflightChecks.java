@@ -21,7 +21,6 @@ import org.jspecify.annotations.NullMarked;
 @NullMarked
 public final class PreflightChecks {
 
-  public static final String TMP_PREFIX = "es9-migration-tmp-";
   public static final int MAX_INDEX_NAME_BYTES = 255;
 
   private PreflightChecks() {}
@@ -100,7 +99,7 @@ public final class PreflightChecks {
   private static Optional<String> temporaryNameBlocker(final Classification classified) {
     final var name = classified.index().name();
     final var tooLong =
-        (TMP_PREFIX + name).getBytes(StandardCharsets.UTF_8).length > MAX_INDEX_NAME_BYTES;
+        TmpCopy.tmpName(name).getBytes(StandardCharsets.UTF_8).length > MAX_INDEX_NAME_BYTES;
     return classified.action() == Action.COPY && tooLong
         ? Optional.of(
             ReasonCode.TEMPORARY_NAME_TOO_LONG.with(

@@ -166,7 +166,7 @@ public final class PrepareExecutor {
     final var groups = new TreeSet<Group>();
     classified.stream().map(Classification::group).filter(Objects::nonNull).forEach(groups::add);
     markers.copies().stream()
-        .map(t -> classifier.groupOf(t.name().substring(PreflightChecks.TMP_PREFIX.length())))
+        .map(t -> classifier.groupOf(TmpCopy.sourceName(t.name())))
         .filter(Objects::nonNull)
         .forEach(groups::add);
     markers.markedIndices().stream()
