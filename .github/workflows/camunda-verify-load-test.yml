@@ -1,6 +1,6 @@
 # description: Verifies a load test deployment is healthy: pods are ready and the client is connected
 #              to the gateway, and the k6 tests (if any) are healthy.
-# called-by: camunda-scheduled-release-load-tests.yml, camunda-verify-and-cleanup-load-test.yml
+# called-by: camunda-scheduled-release-load-tests.yml, camunda-verify-and-cleanup-load-test.yml, stress-load-test.yml
 # type: CI
 # owner: @camunda/reliability-testing
 name: Verify load test
