@@ -64,6 +64,7 @@ import io.camunda.zeebe.engine.processing.dmn.DecisionEvaluationEvaluateProcesso
 import io.camunda.zeebe.engine.processing.expression.ExpressionProcessors;
 import io.camunda.zeebe.engine.processing.globallistener.GlobalListenersProcessors;
 import io.camunda.zeebe.engine.processing.historydeletion.HistoryDeletionProcessors;
+import io.camunda.zeebe.engine.processing.hub.HubProcessors;
 import io.camunda.zeebe.engine.processing.identity.AuthorizationProcessors;
 import io.camunda.zeebe.engine.processing.identity.GroupProcessors;
 import io.camunda.zeebe.engine.processing.identity.IdentitySetupProcessors;
@@ -546,13 +547,8 @@ public final class EngineProcessors {
         keyGenerator, typedRecordProcessors, writers, securityConfig, config);
 
     PolicyUpdateProcessors.addPolicyUpdateProcessors(
-        typedRecordProcessors,
-        processingState,
-        keyGenerator,
-        writers,
-        commandDistributionBehavior,
-        hubFanoutFactory,
-        config);
+        typedRecordProcessors, processingState, keyGenerator, writers, commandDistributionBehavior);
+    HubProcessors.addHubProcessors(typedRecordProcessors, hubFanoutFactory, config);
 
     addResourceFetchProcessors(
         typedRecordProcessors, writers, processingState, permissionsBehavior, tenantCheck, config);

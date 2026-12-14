@@ -5,7 +5,7 @@
  * Licensed under the Camunda License 1.0. You may not use this file
  * except in compliance with the Camunda License 1.0.
  */
-package io.camunda.zeebe.engine.processing.policy.hub;
+package io.camunda.zeebe.engine.processing.hub;
 
 import io.camunda.fanout.client.FanoutFactory;
 import io.camunda.fanout.client.FanoutInbox;
@@ -42,7 +42,7 @@ import org.slf4j.LoggerFactory;
  * starts from the last answered event.
  */
 @NullMarked
-public final class HubUpdateScheduler implements StreamProcessorLifecycleAware {
+final class HubUpdateScheduler implements StreamProcessorLifecycleAware {
 
   /** How long until the next cycle looks into the inbox again, when it had no delivery. */
   static final Duration POLL_INTERVAL = Duration.ofSeconds(1);
@@ -72,7 +72,7 @@ public final class HubUpdateScheduler implements StreamProcessorLifecycleAware {
   /** The last answered event, from which a new inbox starts; used only on the HUB actor. */
   private ClientState answered = new ClientState(0, null);
 
-  public HubUpdateScheduler(final FanoutFactory fanoutFactory, final String target) {
+  HubUpdateScheduler(final FanoutFactory fanoutFactory, final String target) {
     this.fanoutFactory = fanoutFactory;
     this.target = target;
   }

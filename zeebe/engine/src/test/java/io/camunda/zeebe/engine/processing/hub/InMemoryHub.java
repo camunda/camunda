@@ -5,7 +5,7 @@
  * Licensed under the Camunda License 1.0. You may not use this file
  * except in compliance with the Camunda License 1.0.
  */
-package io.camunda.zeebe.engine.processing.policy.hub;
+package io.camunda.zeebe.engine.processing.hub;
 
 import io.camunda.fanout.client.FanoutConfig;
 import io.camunda.fanout.client.inmemory.InMemoryFanoutFactory;
