@@ -34,15 +34,15 @@ jobs:
     permissions: {}
     outputs:
       # renovate: datasource=docker depName=docker.io/camunda/camunda
-      v8-7: '8.7.46'
+      v8-7: '8.7.47'
       # renovate: datasource=docker depName=docker.io/camunda/camunda
-      v8-8: '8.8.48'
+      v8-8: '8.8.49'
       # renovate: datasource=docker depName=docker.io/camunda/camunda
-      v8-9: '8.9.30'
+      v8-9: '8.9.31'
       # renovate: datasource=docker depName=docker.io/camunda/camunda
-      v8-10: '8.10.12'
+      v8-10: '8.10.13'
       # renovate: datasource=docker depName=docker.io/camunda/camunda depType=main
-      main: '8.11.0-alpha2-rc1'
+      main: '8.11.0-alpha2-rc3'
     steps:
       - run: 'true' # a job requires at least one step
 
