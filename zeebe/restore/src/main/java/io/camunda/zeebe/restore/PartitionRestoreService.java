@@ -687,6 +687,13 @@ public class PartitionRestoreService {
                   metadata.maxExportedPosition(),
                   manifest));
     }
+    if (metadata.minExportedPosition() == 0) {
+      // exporter bootability for snapshots without a known lower bound is tracked in #73399
+      LOG.warn(
+          "The archived snapshot {} of backup {} reports a lowest exported position of 0, so its exporters' lower bound is unknown; the restore cannot verify that the restored journal holds the records its exporters resume from",
+          snapshotId,
+          backup.id());
+    }
     return new InstalledSnapshot(
         snapshotIndex, metadata.processedPosition(), metadata.minExportedPosition());
   }
