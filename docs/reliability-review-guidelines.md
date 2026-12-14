@@ -35,11 +35,14 @@ The rules apply to changes in:
   mapping they share, `gateways/gateway-mapping-http/` — the REST error path ends there, in
   `GatewayErrorMapper`, so a review that stopped at the module boundary could not see how a
   failure is mapped or logged
-- configuration and its defaults: `configuration/`, `dist/src/main/config/defaults.yaml`, and
-  client defaults set by the Spring Boot starters in `clients/`
+- configuration and its defaults: `configuration/`, `dist/src/main/config/defaults.yaml`, client
+  defaults set by the Spring Boot starters in `clients/`, and the broker's own config classes in
+  `zeebe/broker/src/main/java/io/camunda/zeebe/broker/system/configuration/` — backpressure
+  settings live there and decide what a client sees as overload, and rule 9.2 compares a setting
+  with its counterpart, which it cannot do when only one side can trigger a review
 
-Out of scope for now: broker internals, the engine, exporters, the webapps, the Go client and
-the MCP gateway `gateways/gateway-mcp/`.
+Out of scope for now: broker internals other than those config classes, the engine, exporters,
+the webapps, the Go client and the MCP gateway `gateways/gateway-mcp/`.
 
 ## 2. How to apply these rules
 
