@@ -1309,6 +1309,42 @@ public final class InclusiveGatewayTest {
   }
 
   @Test
+  public void shouldCreateConditionIncidentWhenNoInclusiveFlowMatchesAndNoDefault() {
+    // given
+    final String processId = Strings.newRandomValidBpmnId();
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .inclusiveGateway("inclusive")
+                .sequenceFlowId("s1")
+                .conditionExpression("= x = 1")
+                .endEvent("end1")
+                .moveToLastInclusiveGateway()
+                .sequenceFlowId("s2")
+                .conditionExpression("= x = 2")
+                .endEvent("end2")
+                .done())
+        .deploy();
+
+    // when
+    final long processInstanceKey =
+        ENGINE.processInstance().ofBpmnProcessId(processId).withVariable("x", 0).create();
+
+    // then
+    final var incident =
+        RecordingExporter.incidentRecords(IncidentIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .getFirst();
+    assertThat(incident.getValue().getErrorType()).isEqualTo(ErrorType.CONDITION_ERROR);
+    assertThat(incident.getValue().getErrorMessage())
+        .isEqualTo(
+            "Expected at least one condition to evaluate to true, or to have a default flow");
+    assertThat(incident.getValue().getElementId()).isEqualTo("inclusive");
+  }
+
+  @Test
   public void shouldResolveInclusiveGatewayIncidentWhenTerminating() {
     // given
     final String processId = Strings.newRandomValidBpmnId();
