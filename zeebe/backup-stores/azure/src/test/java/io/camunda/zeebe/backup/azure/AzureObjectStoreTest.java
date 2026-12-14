@@ -99,6 +99,17 @@ final class AzureObjectStoreTest {
   }
 
   @Test
+  void shouldFailSelectiveDeleteOnPartialFailure() {
+    // given
+    when(container.getBlobClient(anyString()).getBlobUrl()).thenReturn("https://blob/p");
+    final var forbidden = failure(403);
+    givenBatchResponses(List.of(failedResponse(failure(404)), failedResponse(forbidden)));
+
+    // when / then
+    assertThatThrownBy(() -> store.delete(List.of("p/a", "p/b"))).isSameAs(forbidden);
+  }
+
+  @Test
   void shouldContinueWithLaterBatchesAfterMissingBlobs() {
     // given
     final int blobCount = FileSetManager.MAX_DELETE_BATCH_SIZE + 1;

@@ -54,6 +54,16 @@ final class MeteredObjectStoreTest {
   }
 
   @Test
+  void shouldCountBatchDeleteAsOneRequest() {
+    // when
+    store.delete(List.of("a", "b"));
+
+    // then
+    assertThat(requests(Operation.DELETE_BATCH, Outcome.OK)).isOne();
+    assertThat(requests(Operation.DELETE, Outcome.OK)).isZero();
+  }
+
+  @Test
   void shouldRecordOkOutcomeAndUploadedBytesForPut() {
     // when
     store.put(key, new byte[] {1, 2, 3});

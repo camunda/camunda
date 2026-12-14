@@ -138,6 +138,7 @@ public enum ObjectStoreMetricsDoc implements ExtendedMeterDocumentation {
     HEAD("head"),
     LIST("list"),
     DELETE("delete"),
+    DELETE_BATCH("delete_batch"),
     DELETE_PREFIX("delete_prefix"),
     AWAIT_REPLICATION("await_replication");
 

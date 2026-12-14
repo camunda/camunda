@@ -17,6 +17,7 @@ import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -126,6 +127,11 @@ public final class ConcurrencyLimitingObjectStore extends ForwardingObjectStore 
   @Override
   public void delete(final String key) {
     withPermit(() -> super.delete(key));
+  }
+
+  @Override
+  public void delete(final Collection<String> keys) {
+    withPermit(() -> super.delete(keys));
   }
 
   @Override

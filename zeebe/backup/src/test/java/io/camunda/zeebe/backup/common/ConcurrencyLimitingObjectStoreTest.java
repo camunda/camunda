@@ -65,6 +65,22 @@ final class ConcurrencyLimitingObjectStoreTest {
   }
 
   @Test
+  void shouldNotDeleteBatchWithoutPermit() {
+    // given
+    final var store = new ConcurrencyLimitingObjectStore(backing, new Semaphore(0));
+    backing.put(key, new byte[0]);
+    Thread.currentThread().interrupt();
+
+    // when
+    final var thrown = catchThrowable(() -> store.delete(List.of(key)));
+
+    // then
+    assertThat(Thread.interrupted()).isTrue();
+    assertThat(thrown).isInstanceOf(UncheckedIOException.class);
+    assertThat(backing.head(key)).isPresent();
+  }
+
+  @Test
   void shouldReleasePermitWhenRequestFails() {
     // given
     final var permits = new Semaphore(1);

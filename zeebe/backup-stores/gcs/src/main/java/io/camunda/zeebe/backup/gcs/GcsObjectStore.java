@@ -20,6 +20,7 @@ import com.google.cloud.storage.StorageException;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.StoredObject;
 import io.camunda.zeebe.backup.common.BackupStoreFiles;
+import io.camunda.zeebe.backup.common.DeleteBatches;
 import io.camunda.zeebe.backup.gcs.GcsBackupStoreException.BatchOperationException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -35,6 +36,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -274,6 +276,14 @@ final class GcsObjectStore implements ObjectStore {
   }
 
   @Override
+  public void delete(final Collection<String> keys) {
+    DeleteBatches.forEach(
+        keys,
+        MAX_DELETE_BATCH_SIZE,
+        batch -> submitDeleteBatch("", batch.stream().map(this::blobId).toList()));
+  }
+
+  @Override
   public void deletePrefix(final String prefix) {
     ObjectStore.validateDeletePrefix(prefix);
     final var batchIds = new ArrayList<BlobId>(MAX_DELETE_BATCH_SIZE);
@@ -368,8 +378,8 @@ final class GcsObjectStore implements ObjectStore {
                             failure.error().getCode(),
                             failure.error().getMessage()))
             .collect(Collectors.joining(", "));
-    return "Failed to delete %d objects under prefix '%s': %s"
-        .formatted(failures.size(), prefix, sample);
+    final var scope = prefix.isEmpty() ? "" : " under prefix '%s'".formatted(prefix);
+    return "Failed to delete %d objects%s: %s".formatted(failures.size(), scope, sample);
   }
 
   private StoredObject toStoredObject(final Blob blob) {

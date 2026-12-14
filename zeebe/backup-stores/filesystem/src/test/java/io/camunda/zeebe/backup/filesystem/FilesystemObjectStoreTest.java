@@ -11,11 +11,14 @@ import static io.camunda.zeebe.backup.filesystem.FilesystemObjectStore.STAGING_D
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assumptions.assumeThat;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mockStatic;
 
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.StoredObject;
 import io.camunda.zeebe.backup.testkit.ObjectStoreContractTest;
+import io.camunda.zeebe.util.FileUtil;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
@@ -65,6 +68,17 @@ final class FilesystemObjectStoreTest implements ObjectStoreContractTest {
     return Charset.forName(System.getProperty("sun.jnu.encoding", "UTF-8"))
         .newEncoder()
         .canEncode("\uE000\uD800\uDC00");
+  }
+
+  @Test
+  void shouldRejectSelectionContainingAStagingKeyBeforeDeleting() {
+    // given
+    store().put("keep", new byte[0]);
+
+    // when / then
+    assertThatThrownBy(() -> store().delete(List.of("keep", STAGING_DIRECTORY + "/file")))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThat(store().head("keep")).isPresent();
   }
 
   @Test
@@ -225,6 +239,39 @@ final class FilesystemObjectStoreTest implements ObjectStoreContractTest {
     // then
     assertThat(store().get("p/a")).hasValue(new byte[] {2});
     assertThat(objectStoreRoot().resolve("p/a")).isRegularFile();
+  }
+
+  @Test
+  void shouldFlushSurvivingParentOnceAfterPruningSiblingDirectories() {
+    // given
+    store().put("p/keep", new byte[0]);
+    store().put("p/a/1", new byte[0]);
+    store().put("p/b/2", new byte[0]);
+    final var parent = objectStoreRoot().resolve("p");
+
+    try (final var files = mockStatic(FileUtil.class, CALLS_REAL_METHODS)) {
+      // when
+      store().delete(List.of("p/a/1", "p/b/2"));
+
+      // then
+      files.verify(() -> FileUtil.flushDirectory(parent));
+    }
+  }
+
+  @Test
+  void shouldPruneEarlierDeletesWhenALaterPathFails() throws IOException {
+    // given
+    store().put("p/child", new byte[0]);
+    final var loop = objectStoreRoot().resolve("loop");
+    Files.createSymbolicLink(loop, loop);
+
+    // when
+    assertThatThrownBy(() -> store().delete(List.of("p/child", "loop")))
+        .isInstanceOf(UncheckedIOException.class);
+
+    // then
+    store().put("p", new byte[] {1});
+    assertThat(store().get("p")).hasValue(new byte[] {1});
   }
 
   @Test

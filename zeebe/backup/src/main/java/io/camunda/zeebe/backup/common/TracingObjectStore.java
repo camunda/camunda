@@ -173,6 +173,20 @@ public final class TracingObjectStore extends ForwardingObjectStore {
   }
 
   @Override
+  public void delete(final Collection<String> keys) {
+    final var span = startSpan("delete_batch", keys);
+    try (final Scope ignored = span.makeCurrent()) {
+      super.delete(keys);
+    } catch (final RuntimeException | Error e) {
+      // Partial-delete exceptions can include individual keys. Keep this span count-only.
+      span.setStatus(StatusCode.ERROR);
+      throw e;
+    } finally {
+      span.end();
+    }
+  }
+
+  @Override
   public void deletePrefix(final String prefix) {
     final var span = startSpan("delete_prefix", PREFIX, prefix);
     inSpan(span, () -> super.deletePrefix(prefix));
@@ -180,11 +194,16 @@ public final class TracingObjectStore extends ForwardingObjectStore {
 
   @Override
   public void awaitReplication(final Collection<String> keys) {
-    final var span = startSpan("await_replication");
+    final var span = startSpan("await_replication", keys);
+    inSpan(span, () -> super.awaitReplication(keys));
+  }
+
+  private Span startSpan(final String operation, final Collection<String> keys) {
+    final var span = startSpan(operation);
     if (keys != null) {
       span.setAttribute(COUNT, (long) keys.size());
     }
-    inSpan(span, () -> super.awaitReplication(keys));
+    return span;
   }
 
   private Span startSpan(final String operation) {

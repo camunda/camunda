@@ -24,6 +24,7 @@ import com.azure.storage.blob.options.BlobUploadFromFileOptions;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.StoredObject;
 import io.camunda.zeebe.backup.common.BackupStoreFiles;
+import io.camunda.zeebe.backup.common.DeleteBatches;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -34,6 +35,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -338,6 +340,21 @@ final class AzureObjectStore implements ObjectStore {
             notFound(e);
           }
         });
+  }
+
+  @Override
+  public void delete(final Collection<String> keys) {
+    DeleteBatches.forEach(
+        keys, MAX_DELETE_BATCH_SIZE, batch -> executeSdk(() -> deleteKeys(batch)));
+  }
+
+  private void deleteKeys(final List<String> keys) {
+    try {
+      submitDeleteBatch(
+          keys.stream().map(key -> container.getBlobClient(blobName(key)).getBlobUrl()).toList());
+    } catch (final BlobStorageException e) {
+      notFound(e);
+    }
   }
 
   @Override

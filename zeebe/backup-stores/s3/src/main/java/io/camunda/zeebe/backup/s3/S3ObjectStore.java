@@ -11,6 +11,7 @@ import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.StoredObject;
 import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.backup.common.BackupStoreFiles;
+import io.camunda.zeebe.backup.common.DeleteBatches;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.BackupDeletionIncomplete;
 import java.io.IOException;
 import java.io.InputStream;
@@ -328,6 +329,26 @@ final class S3ObjectStore implements ObjectStore {
   }
 
   @Override
+  public void delete(final Collection<String> keys) {
+    DeleteBatches.forEach(keys, MAX_KEYS_PER_PAGE, batch -> submitDeleteBatch("", batch));
+  }
+
+  private void submitDeleteBatch(final String prefix, final List<String> keys) {
+    final var ids =
+        keys.stream().map(key -> ObjectIdentifier.builder().key(basePath + key).build()).toList();
+    final var response =
+        await(
+            client.deleteObjects(
+                req ->
+                    req.bucket(bucket).delete(Delete.builder().objects(ids).quiet(true).build())));
+    final var realErrors =
+        response.errors().stream().filter(err -> !"NoSuchKey".equals(err.code())).toList();
+    if (!realErrors.isEmpty()) {
+      throw new BackupDeletionIncomplete(formatDeleteErrors(prefix, realErrors));
+    }
+  }
+
+  @Override
   public void deletePrefix(final String prefix) {
     ObjectStore.validateDeletePrefix(prefix);
     String startAfter = null;
@@ -336,21 +357,7 @@ final class S3ObjectStore implements ObjectStore {
       if (page.isEmpty()) {
         return;
       }
-      final var ids =
-          page.stream()
-              .map(o -> ObjectIdentifier.builder().key(basePath + o.key()).build())
-              .toList();
-      final var response =
-          await(
-              client.deleteObjects(
-                  req ->
-                      req.bucket(bucket)
-                          .delete(Delete.builder().objects(ids).quiet(true).build())));
-      final var realErrors =
-          response.errors().stream().filter(err -> !"NoSuchKey".equals(err.code())).toList();
-      if (!realErrors.isEmpty()) {
-        throw new BackupDeletionIncomplete(formatDeleteErrors(prefix, realErrors));
-      }
+      submitDeleteBatch(prefix, page.stream().map(StoredObject::key).toList());
       if (page.size() < MAX_KEYS_PER_PAGE) {
         return;
       }
@@ -397,8 +404,8 @@ final class S3ObjectStore implements ObjectStore {
             .limit(5)
             .map(e -> "%s (%s: %s)".formatted(e.key(), e.code(), e.message()))
             .collect(Collectors.joining(", "));
-    return "Failed to delete %d objects under prefix '%s': %s"
-        .formatted(errors.size(), prefix, sample);
+    final var scope = prefix.isEmpty() ? "" : " under prefix '%s'".formatted(prefix);
+    return "Failed to delete %d objects%s: %s".formatted(errors.size(), scope, sample);
   }
 
   /**

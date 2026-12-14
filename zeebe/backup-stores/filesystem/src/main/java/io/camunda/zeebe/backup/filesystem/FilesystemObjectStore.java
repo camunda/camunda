@@ -10,6 +10,7 @@ package io.camunda.zeebe.backup.filesystem;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.StoredObject;
 import io.camunda.zeebe.util.FileUtil;
+import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
@@ -32,6 +33,8 @@ import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -207,12 +210,19 @@ final class FilesystemObjectStore implements ObjectStore {
 
   @Override
   public void delete(final String key) {
-    final var path = resolveKey(key);
-    try {
-      if (!isObject(path) || !Files.deleteIfExists(path)) {
-        return;
+    delete(Collections.singletonList(key));
+  }
+
+  @Override
+  public void delete(final Collection<String> keys) {
+    final var paths = keys.stream().map(this::resolveKey).toList();
+    final Set<Path> parents = new HashSet<>();
+    try (final Closeable cleanup = () -> pruneAndFlush(parents)) {
+      for (final var path : paths) {
+        if (isObject(path) && Files.deleteIfExists(path)) {
+          parents.add(FileUtil.requireParent(path));
+        }
       }
-      flushIfExists(pruneEmptyDirectories(FileUtil.requireParent(path)));
     } catch (final IOException e) {
       throw unchecked(e);
     }
@@ -232,24 +242,24 @@ final class FilesystemObjectStore implements ObjectStore {
     } while (page.size() == DELETE_PAGE_SIZE);
   }
 
-  /**
-   * Deletes a page of listed objects, prunes the directories they leave empty, and flushes every
-   * surviving affected directory once for the whole page instead of once per deleted object.
-   */
+  /** Prunes empty directories and flushes each surviving directory once per batch. */
+  private void pruneAndFlush(final Set<Path> parents) throws IOException {
+    final Set<Path> survivors = new HashSet<>();
+    for (final var parent : parents) {
+      survivors.add(pruneEmptyDirectories(parent));
+    }
+    for (final var survivor : survivors) {
+      flushIfExists(survivor);
+    }
+  }
+
   private void deleteObjects(final List<StoredObject> objects) {
-    try {
-      final Set<Path> parents = new HashSet<>();
+    final Set<Path> parents = new HashSet<>();
+    try (final Closeable cleanup = () -> pruneAndFlush(parents)) {
       for (final var object : objects) {
         final var path = root.resolve(object.key());
         Files.deleteIfExists(path);
         parents.add(FileUtil.requireParent(path));
-      }
-      final Set<Path> survivors = new HashSet<>();
-      for (final var parent : parents) {
-        survivors.add(pruneEmptyDirectories(parent));
-      }
-      for (final var survivor : survivors) {
-        flushIfExists(survivor);
       }
     } catch (final IOException e) {
       throw unchecked(e);

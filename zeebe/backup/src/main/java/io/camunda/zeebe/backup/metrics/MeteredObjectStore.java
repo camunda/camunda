@@ -197,6 +197,11 @@ public final class MeteredObjectStore extends ForwardingObjectStore implements A
   }
 
   @Override
+  public void delete(final Collection<String> keys) {
+    record(Operation.DELETE_BATCH, () -> super.delete(keys));
+  }
+
+  @Override
   public void deletePrefix(final String prefix) {
     record(Operation.DELETE_PREFIX, () -> super.deletePrefix(prefix));
   }

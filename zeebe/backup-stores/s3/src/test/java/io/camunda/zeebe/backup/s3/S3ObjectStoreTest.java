@@ -50,6 +50,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.stream.IntStream;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -58,6 +59,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.reactivestreams.Subscriber;
@@ -73,6 +75,7 @@ import software.amazon.awssdk.services.s3.model.AbortMultipartUploadResponse;
 import software.amazon.awssdk.services.s3.model.CompleteMultipartUploadRequest;
 import software.amazon.awssdk.services.s3.model.CompleteMultipartUploadResponse;
 import software.amazon.awssdk.services.s3.model.CreateMultipartUploadResponse;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectsResponse;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
@@ -100,6 +103,48 @@ final class S3ObjectStoreTest {
   private static final String BASE_PATH = "tenant-a/";
 
   @Mock private S3AsyncClient client;
+
+  @Test
+  void shouldDeleteSelectedKeysInBatchesOfAtMostOneThousand() {
+    // given
+    final var keys = IntStream.range(0, 1001).mapToObj(i -> "p/" + i).toList();
+    final var batches = new ArrayList<List<String>>();
+    when(client.deleteObjects(ArgumentMatchers.<Consumer<DeleteObjectsRequest.Builder>>any()))
+        .thenAnswer(
+            invocation -> {
+              final var request = DeleteObjectsRequest.builder();
+              invocation.<Consumer<DeleteObjectsRequest.Builder>>getArgument(0).accept(request);
+              batches.add(request.build().delete().objects().stream().map(id -> id.key()).toList());
+              return CompletableFuture.completedFuture(
+                  DeleteObjectsResponse.builder()
+                      .errors(S3Error.builder().code("NoSuchKey").build())
+                      .build());
+            });
+
+    // when
+    final var selection = new ArrayList<>(keys);
+    selection.add(keys.getFirst());
+    store().delete(selection);
+
+    // then
+    assertThat(batches).extracting(List::size).containsExactly(1000, 1);
+    assertThat(batches)
+        .flatExtracting(batch -> batch)
+        .containsExactlyElementsOf(keys.stream().map(key -> BASE_PATH + key).toList());
+  }
+
+  @Test
+  void shouldRejectInvalidKeyBeyondFirstBatchBeforeSendingDeletes() {
+    // given
+    final var keys = new ArrayList<String>();
+    IntStream.range(0, 1000).forEach(i -> keys.add("p/" + i));
+    keys.add("../invalid");
+
+    // when / then
+    assertThatThrownBy(() -> store().delete(keys)).isInstanceOf(IllegalArgumentException.class);
+    verify(client, never())
+        .deleteObjects(ArgumentMatchers.<Consumer<DeleteObjectsRequest.Builder>>any());
+  }
 
   @Test
   void shouldUseSinglePutAtOrBelowMultipartThreshold(@TempDir final Path tempDir)
@@ -663,7 +708,7 @@ final class S3ObjectStoreTest {
   }
 
   @Test
-  void shouldFailDeletePrefixWhenBatchDeleteReportsErrors() {
+  void shouldFailSelectiveAndPrefixDeletesWhenBatchReportsErrors() {
     // given
     when(client.listObjectsV2(any(ListObjectsV2Request.class)))
         .thenReturn(
@@ -691,9 +736,13 @@ final class S3ObjectStoreTest {
     final var store = store();
 
     // when / then
+    assertThatThrownBy(() -> store.delete(List.of("p/a", "p/b")))
+        .isInstanceOf(BackupDeletionIncomplete.class)
+        .hasMessage("Failed to delete 1 objects: tenant-a/p/a (AccessDenied: denied)");
     assertThatThrownBy(() -> store.deletePrefix("p/"))
         .isInstanceOf(BackupDeletionIncomplete.class)
-        .hasMessageContaining("AccessDenied");
+        .hasMessage(
+            "Failed to delete 1 objects under prefix 'p/': tenant-a/p/a (AccessDenied: denied)");
   }
 
   @Test

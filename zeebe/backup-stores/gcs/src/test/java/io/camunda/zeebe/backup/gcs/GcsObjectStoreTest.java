@@ -67,7 +67,7 @@ final class GcsObjectStoreTest {
 
   @Test
   @SuppressWarnings("unchecked")
-  void shouldFailDeletePrefixBatchWhenNonNotFoundErrorOccurs() {
+  void shouldFailSelectiveAndPrefixDeletesWhenNonNotFoundErrorOccurs() {
     // given
     final var blobNotFound = mock(Blob.class);
     final var blobForbidden = mock(Blob.class);
@@ -103,6 +103,9 @@ final class GcsObjectStoreTest {
     final var store = store(DEFAULT_RETRY);
 
     // when / then
+    assertThatThrownBy(() -> store.delete(List.of("p/gone", "p/denied")))
+        .isInstanceOf(BatchOperationException.class)
+        .hasRootCauseMessage("Forbidden");
     assertThatThrownBy(() -> store.deletePrefix("p/"))
         .isInstanceOf(BatchOperationException.class)
         .hasRootCauseMessage("Forbidden")
