@@ -114,11 +114,14 @@ public class RoleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     roleRepository.upsert(new RoleDto(roleId, "Analysts", null));
 
     // when
-    roleRepository.addMember(roleId, user);
-    roleRepository.addMember(roleId, group);
-    roleRepository.addMember(roleId, user);
+    final boolean userAdded = roleRepository.addMember(roleId, user);
+    final boolean groupAdded = roleRepository.addMember(roleId, group);
+    final boolean userAddedAgain = roleRepository.addMember(roleId, user);
 
     // then
+    assertThat(userAdded).isTrue();
+    assertThat(groupAdded).isTrue();
+    assertThat(userAddedAgain).isFalse();
     assertThat(roleRepository.getMembers(roleId)).containsExactlyInAnyOrder(user, group);
   }
 
@@ -133,10 +136,13 @@ public class RoleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     roleRepository.addMember(roleId, kept);
 
     // when
-    roleRepository.removeMember(roleId, removed);
-    roleRepository.removeMember(roleId, new RoleMemberDto(EntityType.USER, uniqueId("user")));
+    final boolean removedMember = roleRepository.removeMember(roleId, removed);
+    final boolean removedStranger =
+        roleRepository.removeMember(roleId, new RoleMemberDto(EntityType.USER, uniqueId("user")));
 
     // then
+    assertThat(removedMember).isTrue();
+    assertThat(removedStranger).isFalse();
     assertThat(roleRepository.getMembers(roleId)).containsExactly(kept);
   }
 

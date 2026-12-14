@@ -48,7 +48,7 @@ class RoleAdminServiceTest {
     service.createRole(new RoleDto("ops", "Ops", null));
 
     // when / then
-    assertThatThrownBy(() -> service.addMember("ops", new RoleMemberDto(EntityType.USER, "a/b")))
+    assertThatThrownBy(() -> service.addMember("ops", EntityType.USER, "a/b"))
         .isInstanceOf(BadRequestException.class);
   }
 
@@ -57,7 +57,7 @@ class RoleAdminServiceTest {
     // given
     grantRootAdmin();
     service.createRole(new RoleDto("ops", "Ops", null));
-    service.addMember("ops", new RoleMemberDto(EntityType.USER, "alice"));
+    service.addMember("ops", EntityType.USER, "alice");
     authorizationService.grant(AuthorizationOwnerType.ROLE, "ops", "optimize");
     authorizationService.grant(AuthorizationOwnerType.USER, "bob", "optimize");
 
@@ -113,11 +113,11 @@ class RoleAdminServiceTest {
   void shouldRemoveEveryMemberOfTheAdminRole() {
     // given
     service.createRole(new RoleDto("admin", "Admin", null));
-    service.addMember("admin", new RoleMemberDto(EntityType.USER, "alice"));
+    service.addMember("admin", EntityType.USER, "alice");
     authorizationService.grant(AuthorizationOwnerType.ROLE, "admin", "optimize-admin");
 
     // when, as in the Orchestration Cluster
-    service.removeMember("admin", new RoleMemberDto(EntityType.USER, "alice"));
+    service.removeMember("admin", EntityType.USER, "alice");
 
     // then
     assertThat(service.getMembers("admin")).isEmpty();
@@ -130,27 +130,48 @@ class RoleAdminServiceTest {
     service.createRole(new RoleDto("ops", "Ops", null));
 
     // when
-    service.addMember("ops", new RoleMemberDto(EntityType.USER, "alice"));
-    service.addMember("ops", new RoleMemberDto(EntityType.USER, "alice"));
+    service.addMember("ops", EntityType.USER, "alice");
 
     // then
     assertThat(service.getMembers("ops"))
         .containsExactly(new RoleMemberDto(EntityType.USER, "alice"));
 
     // when
-    service.removeMember("ops", new RoleMemberDto(EntityType.USER, "alice"));
+    service.removeMember("ops", EntityType.USER, "alice");
 
     // then
     assertThat(service.getMembers("ops")).isEmpty();
   }
 
   @Test
+  void shouldRejectAddingAMemberThatIsAlreadyInTheRole() {
+    // given
+    grantRootAdmin();
+    service.createRole(new RoleDto("ops", "Ops", null));
+    service.addMember("ops", EntityType.USER, "alice");
+
+    // when / then
+    assertThatThrownBy(() -> service.addMember("ops", EntityType.USER, "alice"))
+        .isInstanceOf(OptimizeConflictException.class);
+  }
+
+  @Test
+  void shouldRejectRemovingAMemberThatIsNotInTheRole() {
+    // given
+    grantRootAdmin();
+    service.createRole(new RoleDto("ops", "Ops", null));
+
+    // when / then
+    assertThatThrownBy(() -> service.removeMember("ops", EntityType.USER, "alice"))
+        .isInstanceOf(NotFoundException.class);
+  }
+
+  @Test
   void shouldRejectAMemberOfTheWrongTypeOrOfAMissingRole() {
     service.createRole(new RoleDto("ops", "Ops", null));
-    assertThatThrownBy(() -> service.addMember("ops", new RoleMemberDto(EntityType.ROLE, "x")))
+    assertThatThrownBy(() -> service.addMember("ops", EntityType.ROLE, "x"))
         .isInstanceOf(BadRequestException.class);
-    assertThatThrownBy(
-            () -> service.addMember("ghost", new RoleMemberDto(EntityType.USER, "alice")))
+    assertThatThrownBy(() -> service.addMember("ghost", EntityType.USER, "alice"))
         .isInstanceOf(NotFoundException.class);
   }
 
@@ -191,10 +212,9 @@ class RoleAdminServiceTest {
     service.createRole(new RoleDto("ops", "Ops", null));
 
     // then
-    assertThatThrownBy(() -> service.addMember("ops", new RoleMemberDto(EntityType.GROUP, "devs")))
+    assertThatThrownBy(() -> service.addMember("ops", EntityType.GROUP, "devs"))
         .isInstanceOf(NotFoundException.class);
-    assertThatThrownBy(
-            () -> service.addMember("ops", new RoleMemberDto(EntityType.MAPPING_RULE, "mr")))
+    assertThatThrownBy(() -> service.addMember("ops", EntityType.MAPPING_RULE, "mr"))
         .isInstanceOf(NotFoundException.class);
     assertThat(roles.getMembers("ops")).isEmpty();
   }
@@ -206,7 +226,7 @@ class RoleAdminServiceTest {
     mappingRules.upsert(new MappingRuleDto("mr", "groups", "ops", "Ops"));
 
     // when
-    service.addMember("ops", new RoleMemberDto(EntityType.MAPPING_RULE, "mr"));
+    service.addMember("ops", EntityType.MAPPING_RULE, "mr");
 
     // then
     assertThat(roles.getMembers("ops"))
@@ -220,7 +240,7 @@ class RoleAdminServiceTest {
     service.createRole(new RoleDto("ops", "Ops", null));
 
     // when
-    service.addMember("ops", new RoleMemberDto(EntityType.GROUP, "devs"));
+    service.addMember("ops", EntityType.GROUP, "devs");
 
     // then
     assertThat(roles.getMembers("ops"))

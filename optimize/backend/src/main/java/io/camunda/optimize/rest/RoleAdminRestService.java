@@ -13,6 +13,7 @@ import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
 import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
 import io.camunda.optimize.service.security.access.RoleAdminService;
+import io.camunda.security.api.model.authz.EntityType;
 import java.util.List;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.http.HttpStatus;
@@ -66,17 +67,21 @@ public class RoleAdminRestService {
     return service.getMembers(roleId);
   }
 
-  @PutMapping("/{roleId}/members")
+  @PutMapping("/{roleId}/{memberType}/{memberId}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void addMember(
-      @PathVariable final String roleId, @RequestBody final RoleMemberDto member) {
-    service.addMember(roleId, member);
+      @PathVariable final String roleId,
+      @PathVariable final EntityType memberType,
+      @PathVariable final String memberId) {
+    service.addMember(roleId, memberType, memberId);
   }
 
-  @DeleteMapping("/{roleId}/members")
+  @DeleteMapping("/{roleId}/{memberType}/{memberId}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void removeMember(
-      @PathVariable final String roleId, @RequestBody final RoleMemberDto member) {
-    service.removeMember(roleId, member);
+      @PathVariable final String roleId,
+      @PathVariable final EntityType memberType,
+      @PathVariable final String memberId) {
+    service.removeMember(roleId, memberType, memberId);
   }
 }

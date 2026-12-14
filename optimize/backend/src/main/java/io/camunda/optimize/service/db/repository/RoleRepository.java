@@ -51,11 +51,19 @@ public interface RoleRepository {
    */
   List<RoleMemberDto> getMembersIfExists(String roleId);
 
-  /** Adds the member to the role; a no-op when it is already a member. */
-  void addMember(String roleId, RoleMemberDto member);
+  /**
+   * Adds the member to the role, atomically, so of two concurrent callers exactly one succeeds.
+   *
+   * @return whether the member was added, false when it already was a member
+   */
+  boolean addMember(String roleId, RoleMemberDto member);
 
-  /** Removes the member from the role; a no-op when it is not a member. */
-  void removeMember(String roleId, RoleMemberDto member);
+  /**
+   * Removes the member from the role.
+   *
+   * @return whether the member was removed, false when it was not a member
+   */
+  boolean removeMember(String roleId, RoleMemberDto member);
 
   /** Returns the ids of the roles that any of the given members belongs to. */
   Set<String> getRoleIdsOfMembers(EntityType memberType, Collection<String> memberIds);

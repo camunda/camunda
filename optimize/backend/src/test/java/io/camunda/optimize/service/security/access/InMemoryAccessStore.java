@@ -85,17 +85,15 @@ final class InMemoryAccessStore {
     }
 
     @Override
-    public void addMember(final String roleId, final RoleMemberDto member) {
+    public boolean addMember(final String roleId, final RoleMemberDto member) {
       final List<RoleMemberDto> roleMembers =
           members.computeIfAbsent(roleId, ignored -> new ArrayList<>());
-      if (!roleMembers.contains(member)) {
-        roleMembers.add(member);
-      }
+      return !roleMembers.contains(member) && roleMembers.add(member);
     }
 
     @Override
-    public void removeMember(final String roleId, final RoleMemberDto member) {
-      members.getOrDefault(roleId, new ArrayList<>()).remove(member);
+    public boolean removeMember(final String roleId, final RoleMemberDto member) {
+      return members.getOrDefault(roleId, new ArrayList<>()).remove(member);
     }
 
     @Override

@@ -87,24 +87,30 @@ public class RoleAdminService {
     return roleRepository.getMembers(roleId);
   }
 
-  public void addMember(final String roleId, final RoleMemberDto member) {
+  public void addMember(final String roleId, final EntityType memberType, final String memberId) {
     getRole(roleId);
-    requireValidMember(member);
-    validation.requireMemberExists(member.memberType(), member.memberId());
-    roleRepository.addMember(roleId, member);
+    requireValidMember(memberType, memberId);
+    validation.requireMemberExists(memberType, memberId);
+    if (!roleRepository.addMember(roleId, new RoleMemberDto(memberType, memberId))) {
+      throw new OptimizeConflictException(
+          "'" + memberId + "' is already a member of role '" + roleId + "'");
+    }
   }
 
-  public void removeMember(final String roleId, final RoleMemberDto member) {
+  public void removeMember(
+      final String roleId, final EntityType memberType, final String memberId) {
     getRole(roleId);
-    requireValidMember(member);
-    roleRepository.removeMember(roleId, member);
+    requireValidMember(memberType, memberId);
+    if (!roleRepository.removeMember(roleId, new RoleMemberDto(memberType, memberId))) {
+      throw new NotFoundException("'" + memberId + "' is not a member of role '" + roleId + "'");
+    }
   }
 
-  private void requireValidMember(final RoleMemberDto member) {
-    if (member.memberType() == null || !MEMBER_TYPES.contains(member.memberType())) {
+  private void requireValidMember(final EntityType memberType, final String memberId) {
+    if (memberType == null || !MEMBER_TYPES.contains(memberType)) {
       throw new BadRequestException("Member type must be one of " + MEMBER_TYPES);
     }
     AccessStoreValidation.requireNoViolations(
-        validation.validateMembers(List.of(member.memberId()), member.memberType()));
+        validation.validateMembers(List.of(memberId), memberType));
   }
 }

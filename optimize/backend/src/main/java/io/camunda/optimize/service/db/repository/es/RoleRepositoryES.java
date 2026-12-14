@@ -22,6 +22,7 @@ import static io.camunda.optimize.service.db.schema.index.RoleIndex.ROLE_ID;
 import co.elastic.clients.elasticsearch._types.ElasticsearchException;
 import co.elastic.clients.elasticsearch._types.OpType;
 import co.elastic.clients.elasticsearch._types.Refresh;
+import co.elastic.clients.elasticsearch._types.Result;
 import co.elastic.clients.elasticsearch._types.Time;
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import co.elastic.clients.elasticsearch.core.GetResponse;
@@ -178,7 +179,7 @@ public class RoleRepositoryES implements RoleRepository {
   }
 
   @Override
-  public void addMember(final String roleId, final RoleMemberDto member) {
+  public boolean addMember(final String roleId, final RoleMemberDto member) {
     try {
       esClient.index(
           OptimizeIndexRequestBuilderES.of(
@@ -187,8 +188,15 @@ public class RoleRepositoryES implements RoleRepository {
                       .id(member.documentId(roleId))
                       // a join child must live on its parent's shard
                       .routing(RoleDto.documentId(roleId))
+                      .opType(OpType.Create)
                       .refresh(Refresh.True)
                       .document(member.toDocument(roleId))));
+      return true;
+    } catch (final ElasticsearchException e) {
+      if (e.status() == HttpStatus.CONFLICT.value()) {
+        return false;
+      }
+      throw e;
     } catch (final IOException e) {
       throw new OptimizeRuntimeException(
           "Could not add member " + member.memberId() + " to role " + roleId, e);
@@ -196,15 +204,18 @@ public class RoleRepositoryES implements RoleRepository {
   }
 
   @Override
-  public void removeMember(final String roleId, final RoleMemberDto member) {
+  public boolean removeMember(final String roleId, final RoleMemberDto member) {
     try {
-      esClient.delete(
-          OptimizeDeleteRequestBuilderES.of(
-              d ->
-                  d.optimizeIndex(esClient, ROLE_INDEX_NAME)
-                      .id(member.documentId(roleId))
-                      .routing(RoleDto.documentId(roleId))
-                      .refresh(Refresh.True)));
+      return esClient
+              .delete(
+                  OptimizeDeleteRequestBuilderES.of(
+                      d ->
+                          d.optimizeIndex(esClient, ROLE_INDEX_NAME)
+                              .id(member.documentId(roleId))
+                              .routing(RoleDto.documentId(roleId))
+                              .refresh(Refresh.True)))
+              .result()
+          == Result.Deleted;
     } catch (final IOException e) {
       throw new OptimizeRuntimeException(
           "Could not remove member " + member.memberId() + " from role " + roleId, e);
