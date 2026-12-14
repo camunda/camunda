@@ -50,7 +50,9 @@ import io.camunda.db.rdbms.sql.VariableMapper;
 import io.camunda.db.rdbms.sql.WaitStateMapper;
 import org.apache.ibatis.session.SqlSession;
 import org.apache.ibatis.session.SqlSessionFactory;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public record RdbmsMapperBundle(
     SqlSessionFactory sqlSessionFactory,
     VendorDatabaseProperties vendorDatabaseProperties,

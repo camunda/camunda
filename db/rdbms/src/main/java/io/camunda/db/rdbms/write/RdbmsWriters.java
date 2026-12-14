@@ -75,9 +75,12 @@ import io.camunda.db.rdbms.write.service.WaitStateWriter;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import org.jspecify.annotations.NullMarked;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+@NullMarked
 public class RdbmsWriters implements AutoCloseable {
   private static final Logger LOG = LoggerFactory.getLogger(RdbmsWriters.class);
 
@@ -352,7 +355,9 @@ public class RdbmsWriters implements AutoCloseable {
   }
 
   private <W> W getWriter(final Class<W> writerClass) {
-    return (W) writers.get(writerClass);
+    return (W)
+        Objects.requireNonNull(
+            writers.get(writerClass), () -> "No writer registered for " + writerClass.getName());
   }
 
   public ExporterPositionService getExporterPositionService() {
