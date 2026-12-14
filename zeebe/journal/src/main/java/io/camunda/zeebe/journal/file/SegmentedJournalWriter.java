@@ -103,16 +103,12 @@ final class SegmentedJournalWriter {
     flusher.resetLastFlushedIndex();
     try {
       segments.resetSegments(index);
-      // the new segment is empty; the next flush stores this
+      // the new segment is empty; the next flush stores what it flushed after this
       flusher.setLastFlushedIndexInMemory(index - 1);
-    } catch (final RuntimeException e) {
-      // the old segments are left, or the oldest of them; the next flush must not store an index
-      // after them. Until then, no index is stored: the reset was to delete these entries anyway
-      final var lastSegment = requireNonNull(segments.getCurrentSegment(), "journal not open");
-      flusher.setLastFlushedIndexInMemory(
-          Math.min(flusher.lastFlushedIndex(), lastSegment.lastIndex()));
-      throw e;
     } finally {
+      // after a failure the old segments, or the oldest of them, are left, and the last flushed
+      // index stays reset: the next flush flushes them again and stores the last index left, never
+      // one after it. Until then no index is stored: the reset was to delete these entries anyway
       currentSegment = requireNonNull(segments.getCurrentSegment(), "journal not open");
       currentWriter = currentSegment.writer();
     }

@@ -33,11 +33,12 @@ final class SegmentsFlusher {
   }
 
   /**
-   * Forgets the stored index without changing the one held in memory, so that a restart treats
-   * every segment as not flushed.
+   * Forgets what was flushed: a restart treats every segment as not flushed, and so does the next
+   * flush, which then stores what it flushed.
    */
   void resetLastFlushedIndex() {
     metaStore.resetLastFlushedIndex();
+    lastFlushedIndex = metaStore.loadLastFlushedIndex();
   }
 
   /**
