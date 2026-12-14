@@ -67,6 +67,12 @@ public final class MigrateExecutor {
   }
 
   private ModeResult migrate(final Group group) throws IOException {
+    final var hold = fence.state().hold();
+    if (hold != null) {
+      LOG.error(
+          "a HOLD is set, it has to be cleared manually before anything is migrated: {}", hold);
+      return new ModeResult.NeedsHumanUnclean(ReasonCode.HOLD_UNRESOLVED.with(hold));
+    }
     final var classified = classify();
     final var cleanupResult = cleanup(group, classified);
     if (!cleanupResult.unknownStreams().isEmpty()) {

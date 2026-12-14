@@ -38,6 +38,10 @@ public record StateDoc(
     return new StateDoc(token, job, newOutcome, hold, redo);
   }
 
+  public StateDoc withHold(final String reason) {
+    return new StateDoc(token, job, outcome, reason, redo);
+  }
+
   /** The document with one more automatic redo counted for the index. */
   public StateDoc withRedoOf(final String index) {
     final var counts = new HashMap<>(redo);
