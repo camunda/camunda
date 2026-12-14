@@ -603,7 +603,18 @@ final class BackupServiceImpl {
         .setMessage("Marking backup as failed if its manifest is still in progress")
         .log();
     backupSaved.completeExceptionally(error);
-    backupStore.markFailedIfInProgress(inProgressBackup.id(), failureReason(error));
+    backupStore
+        .markFailedIfInProgress(inProgressBackup.id(), failureReason(error))
+        .exceptionallyAsync(
+            failed -> {
+              LOG.atWarn()
+                  .addKeyValue("backup", inProgressBackup.id())
+                  .setCause(failed)
+                  .setMessage("Failed to mark backup as failed if still in progress")
+                  .log();
+              return null;
+            },
+            Runnable::run);
   }
 
   private static @Nullable Throwable failureOf(final CompletableFuture<?> completed) {
@@ -673,7 +684,18 @@ final class BackupServiceImpl {
         .setMessage("Marking backup as failed")
         .log();
     backupSaved.completeExceptionally(error);
-    backupStore.markFailed(inProgressBackup.id(), failureReason(error));
+    backupStore
+        .markFailed(inProgressBackup.id(), failureReason(error))
+        .exceptionallyAsync(
+            failed -> {
+              LOG.atWarn()
+                  .addKeyValue("backup", inProgressBackup.id())
+                  .setCause(failed)
+                  .setMessage("Failed to mark backup as failed")
+                  .log();
+              return null;
+            },
+            Runnable::run);
   }
 
   private static String failureReason(final Throwable error) {
