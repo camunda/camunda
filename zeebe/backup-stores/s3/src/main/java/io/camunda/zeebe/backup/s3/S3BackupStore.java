@@ -33,18 +33,22 @@ import io.camunda.zeebe.backup.api.BackupStatus;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ListOptions;
+import io.camunda.zeebe.backup.api.ManifestAlreadyExistsException;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.ObjectStoreLayer;
 import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
 import io.camunda.zeebe.backup.common.BackupImpl;
 import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore;
+import io.camunda.zeebe.backup.common.InProgressCompletion;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.BackupDeletionIncomplete;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.BackupInInvalidStateException;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.BackupReadException;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.ConfigurationException;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.ManifestParseException;
+import io.camunda.zeebe.backup.s3.manifest.CompletedBackupManifest;
 import io.camunda.zeebe.backup.s3.manifest.FileSet;
+import io.camunda.zeebe.backup.s3.manifest.InProgressBackupManifest;
 import io.camunda.zeebe.backup.s3.manifest.Manifest;
 import io.camunda.zeebe.backup.s3.manifest.NoBackupManifest;
 import io.camunda.zeebe.backup.s3.manifest.ValidBackupManifest;
@@ -65,6 +69,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -348,6 +353,132 @@ public final class S3BackupStore implements BackupStore {
         .thenApply(ignored -> null);
   }
 
+  @Override
+  public CompletableFuture<Void> saveInProgress(final Backup backup) {
+    return updateManifestObject(
+            backup.id(), Manifest::expectNoBackup, manifest -> manifest.asInProgress(backup))
+        .<Void>thenApply(ignored -> null)
+        .exceptionallyCompose(
+            error -> {
+              final var cause = error instanceof CompletionException ? error.getCause() : error;
+              // creating the manifest fails with this exception only if a manifest already exists
+              return CompletableFuture.failedFuture(
+                  cause instanceof BackupInInvalidStateException
+                      ? new ManifestAlreadyExistsException(backup.id(), cause)
+                      : error);
+            });
+  }
+
+  /**
+   * Completes the {@code IN_PROGRESS} manifest. If the completed manifest then fails to replicate,
+   * it is marked as failed unless it was deleted in the meantime. If it replicates, the completion
+   * only succeeds if the manifest is still completed, see {@link #expectStillCompleted}.
+   */
+  @Override
+  public CompletableFuture<Void> completeInProgress(final Backup backup) {
+    return InProgressCompletion.withoutFiles(backup, () -> completeInProgressManifest(backup));
+  }
+
+  private CompletableFuture<Void> completeInProgressManifest(final Backup backup) {
+    final var deadline = replicationAwaiter.deadline();
+    return updateManifestObject(
+            backup.id(),
+            Manifest::expectInProgress,
+            inProgress ->
+                inProgress.asCompleted(
+                    io.camunda.zeebe.backup.common.BackupDescriptorImpl.from(backup.descriptor()),
+                    FileSet.withoutMetadata(backup.snapshot().names()),
+                    FileSet.withoutMetadata(backup.segments().names())))
+        .thenComposeAsync(
+            completed ->
+                replicationAwaiter
+                    .awaitReplication(List.of(manifestKey(completed)), deadline)
+                    .exceptionallyComposeAsync(
+                        throwable ->
+                            failUnlessDeleted(completed.id(), throwable)
+                                .thenCompose(ignore -> CompletableFuture.failedStage(throwable)))
+                    .thenComposeAsync(ignored -> expectStillCompleted(completed.id())))
+        .thenApply(ignored -> null);
+  }
+
+  /**
+   * When {@link S3BackupConfig#waitForReplication()} is enabled, awaits the replication of the
+   * backup's manifest, which must be {@code COMPLETED}, and fails like a completion would if it
+   * does not replicate in time or is replaced while its replication is awaited, see {@link
+   * #expectStillCompleted}. Unlike a completion, never marks the backup as failed.
+   */
+  @Override
+  public CompletableFuture<Void> awaitManifestReplication(final BackupIdentifier id) {
+    if (!config.waitForReplication()) {
+      return CompletableFuture.completedFuture(null);
+    }
+    final var deadline = replicationAwaiter.deadline();
+    return readManifestObject(id)
+        .thenApply(manifest -> expectCompletedToAwaitReplication(id, manifest))
+        .thenComposeAsync(
+            completed ->
+                replicationAwaiter
+                    .awaitReplication(List.of(manifestKey(completed)), deadline)
+                    .thenComposeAsync(ignored -> expectStillCompleted(id)));
+  }
+
+  private static CompletedBackupManifest expectCompletedToAwaitReplication(
+      final BackupIdentifier id, final Manifest manifest) {
+    if (!(manifest instanceof final CompletedBackupManifest completed)) {
+      throw new BackupInInvalidStateException(
+          "Expected manifest of backup %s to be COMPLETED to await its replication, but it is %s"
+              .formatted(id, manifest.statusCode()));
+    }
+    return completed;
+  }
+
+  /**
+   * Fails unless the manifest of the backup is still {@code COMPLETED}. The bucket reports the
+   * replication status of whichever manifest is current, so a manifest that replaced the completed
+   * one while its replication was awaited, for example one marked as failed or deleted, may have
+   * been the one that replicated.
+   */
+  private CompletableFuture<Void> expectStillCompleted(final BackupIdentifier id) {
+    if (!config.waitForReplication()) {
+      return CompletableFuture.completedFuture(null);
+    }
+    return readManifestObject(id)
+        .thenAccept(
+            current -> {
+              if (current.statusCode() != BackupStatusCode.COMPLETED) {
+                throw new BackupInInvalidStateException(
+                    "Manifest of backup %s changed to %s while awaiting its replication"
+                        .formatted(id, current.statusCode()));
+              }
+            });
+  }
+
+  /**
+   * Marks the manifest as failed if it is still {@code COMPLETED} or {@code IN_PROGRESS}. Never
+   * fails: the caller reports {@code failure}, and a manifest that was deleted in the meantime must
+   * not be turned into a failed one.
+   */
+  private CompletableFuture<Void> failUnlessDeleted(
+      final BackupIdentifier id, final Throwable failure) {
+    return readManifestObject(id)
+        .thenComposeAsync(
+            manifest ->
+                switch (manifest.statusCode()) {
+                  case COMPLETED, IN_PROGRESS ->
+                      writeManifestObject(manifest.asFailed(failure)).thenApply(ignored -> null);
+                  default -> CompletableFuture.<Void>completedFuture(null);
+                })
+        .exceptionally(
+            error -> {
+              LOG.atWarn()
+                  .addKeyValue("backup", id)
+                  .setCause(error)
+                  .setMessage("Failed to mark backup as failed after its replication failed")
+                  .log();
+              return null;
+            });
+  }
+
   private CompletableFuture<ValidBackupManifest> saveContents(final Backup backup) {
     return uploadContents(backup)
         .thenComposeAsync(
@@ -467,6 +598,23 @@ public final class S3BackupStore implements BackupStore {
       final BackupIdentifier id, final String failureReason) {
     return updateManifestObject(id, manifest -> manifest.asFailed(failureReason))
         .thenApply(Manifest::statusCode);
+  }
+
+  /**
+   * Reads the stored manifest rather than the status reported to readers, which reports a completed
+   * manifest that is still replicating as {@code IN_PROGRESS}, and marks it as failed only if it is
+   * stored as {@code IN_PROGRESS}, so a completed, failed, or deleted manifest is left as it is.
+   */
+  @Override
+  public CompletableFuture<Void> markFailedIfInProgress(
+      final BackupIdentifier id, final String failureReason) {
+    return readManifestObject(id)
+        .thenComposeAsync(
+            manifest ->
+                manifest instanceof final InProgressBackupManifest inProgress
+                    ? writeManifestObject(inProgress.asFailed(failureReason))
+                        .<Void>thenApply(ignored -> null)
+                    : CompletableFuture.<Void>completedFuture(null));
   }
 
   @Override

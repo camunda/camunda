@@ -61,6 +61,21 @@ final class PartitionScopedBackupStore implements BackupStore {
   }
 
   @Override
+  public CompletableFuture<Void> saveInProgress(final Backup backup) {
+    return admit(() -> coordinator.trackSave(() -> delegate.saveInProgress(backup)));
+  }
+
+  @Override
+  public CompletableFuture<Void> completeInProgress(final Backup backup) {
+    return admit(() -> coordinator.trackSave(() -> delegate.completeInProgress(backup)));
+  }
+
+  @Override
+  public CompletableFuture<Void> awaitManifestReplication(final BackupIdentifier id) {
+    return admit(() -> delegate.awaitManifestReplication(id));
+  }
+
+  @Override
   public CompletableFuture<BackupStatus> getStatus(final BackupIdentifier id) {
     return admit(() -> delegate.getStatus(id));
   }
@@ -90,6 +105,12 @@ final class PartitionScopedBackupStore implements BackupStore {
   public CompletableFuture<BackupStatusCode> markFailed(
       final BackupIdentifier id, final String failureReason) {
     return admit(() -> delegate.markFailed(id, failureReason));
+  }
+
+  @Override
+  public CompletableFuture<Void> markFailedIfInProgress(
+      final BackupIdentifier id, final String failureReason) {
+    return admit(() -> delegate.markFailedIfInProgress(id, failureReason));
   }
 
   @Override

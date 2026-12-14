@@ -20,6 +20,7 @@ import org.junit.jupiter.params.provider.Arguments;
     target = ResourceLockTarget.CHILDREN)
 public interface BackupStoreTestKit
     extends SavingBackup,
+        CompletingInProgressBackup,
         DeletingBackup,
         RestoringBackup,
         UpdatingBackupStatus,
