@@ -75,11 +75,11 @@ Reading a trace:
 
 ### Backups
 
-| Span | Kind | What it measures |
-| --- | --- | --- |
-| `camunda.backup.log_upload` | INTERNAL | One non-empty log upload batch, from checking the history manifest through segment replication and progress updates. `camunda.backup.first_index` is the first attempted index; `camunda.backup.last_index` advances after each confirmed segment and is absent if none was confirmed. |
-| `objectstore.<operation>` | CLIENT | One streaming object request. `object_store.key` or `object_store.prefix` identifies the target. Writes include `object_store.bytes` even on failure when the size is known. `objectstore.await_replication` reports the key count and the first key as a sample. |
-| `camunda.backup.store.<operation>` | CLIENT | One asynchronous backup store call through completion. Manifest operations include `save`, `save_in_progress`, `complete_in_progress`, `await_manifest_replication`, `get_status`, `list`, `mark_failed`, `mark_failed_if_in_progress`, `mark_deleted` and `delete`. Metadata operations are `store_backup_metadata` and `load_backup_metadata`. |
+|                Span                |   Kind   |                                                                                                                                                                 What it measures                                                                                                                                                                 |
+|------------------------------------|----------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `camunda.backup.log_upload`        | INTERNAL | One non-empty log upload batch, from checking the history manifest through segment replication and progress updates. `camunda.backup.first_index` is the first attempted index; `camunda.backup.last_index` advances after each confirmed segment and is absent if none was confirmed.                                                           |
+| `objectstore.<operation>`          | CLIENT   | One streaming object request. `object_store.key` or `object_store.prefix` identifies the target. Writes include `object_store.bytes` even on failure when the size is known. `objectstore.await_replication` reports the key count and the first key as a sample.                                                                                |
+| `camunda.backup.store.<operation>` | CLIENT   | One asynchronous backup store call through completion. Manifest operations include `save`, `save_in_progress`, `complete_in_progress`, `await_manifest_replication`, `get_status`, `list`, `mark_failed`, `mark_failed_if_in_progress`, `mark_deleted` and `delete`. Metadata operations are `store_backup_metadata` and `load_backup_metadata`. |
 
 Match spans to metrics using `camunda.physical_tenant.id`, `camunda.partition.id` (when known)
 and, on streaming requests, `camunda.backup.component`. Single-backup manifest operations also
