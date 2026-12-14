@@ -13,6 +13,8 @@ import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.AuthorizationScope;
 import io.camunda.security.api.model.authz.EntityType;
 import io.camunda.security.api.model.authz.PermissionType;
+import java.util.Arrays;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -44,6 +46,30 @@ public final class AuthzModelMapper {
   public static io.camunda.zeebe.protocol.record.value.PermissionType toProtocol(
       final PermissionType value) {
     return io.camunda.zeebe.protocol.record.value.PermissionType.valueOf(value.name());
+  }
+
+  /**
+   * The protocol counterpart of the resource type, or empty if the Orchestration Cluster does not
+   * know it: the shared catalogue also holds types of other products, which have none.
+   */
+  public static Optional<io.camunda.zeebe.protocol.record.value.AuthorizationResourceType>
+      toProtocolIfKnown(final AuthorizationResourceType value) {
+    return byName(io.camunda.zeebe.protocol.record.value.AuthorizationResourceType.class, value);
+  }
+
+  /**
+   * The protocol counterpart of the permission type, or empty if the Orchestration Cluster does not
+   * know it: the shared catalogue also holds permission types of other products, which have none.
+   */
+  public static Optional<io.camunda.zeebe.protocol.record.value.PermissionType> toProtocolIfKnown(
+      final PermissionType value) {
+    return byName(io.camunda.zeebe.protocol.record.value.PermissionType.class, value);
+  }
+
+  private static <E extends Enum<E>> Optional<E> byName(final Class<E> type, final Enum<?> value) {
+    return Arrays.stream(type.getEnumConstants())
+        .filter(constant -> constant.name().equals(value.name()))
+        .findFirst();
   }
 
   public static Set<io.camunda.zeebe.protocol.record.value.PermissionType>

@@ -130,8 +130,8 @@ public final class OptimizePublicApiAccessFilter extends OncePerRequestFilter {
   // every other CSL consumer agree on who is a client. A token CSL cannot classify is denied.
   private boolean isApiClient() {
     try {
-      final var camundaAuthentication = authenticationProvider.getCamundaAuthentication();
-      return camundaAuthentication != null && camundaAuthentication.authenticatedClientId() != null;
+      return authenticationProvider.hasAuthentication()
+          && authenticationProvider.getCamundaAuthentication().authenticatedClientId() != null;
     } catch (final RuntimeException e) {
       LOG.debug("Could not classify the bearer token's subject, denying the public API request", e);
       return false;

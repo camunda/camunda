@@ -8,6 +8,7 @@
 package io.camunda.zeebe.gateway.rest.controller.authentication;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.when;
 
 import io.camunda.search.query.AuthorizationQuery;
@@ -50,6 +51,9 @@ class AuthenticationControllerTenantAuthorizationsTest extends RestControllerTes
 
   @BeforeEach
   void setUp() {
+    // a mock skips default methods; the real hasAuthentication() treats the exception from
+    // getCamundaAuthentication() as "no authentication", as the provider contract says
+    doCallRealMethod().when(authenticationProvider).hasAuthentication();
     when(serviceRegistry.authorizationServices(any())).thenReturn(authorizationServices);
     when(authenticationProvider.getCamundaAuthentication())
         .thenReturn(AUTHENTICATION_WITH_DEFAULT_TENANT);

@@ -121,7 +121,7 @@ public class AuthorizationMapper {
 
   private static AuthorizationResourceMatcher resolveIdBasedResourceMatcher(
       final String resourceId) {
-    return AuthorizationScope.WILDCARD.getResourceId().equals(resourceId)
+    return AuthorizationScope.WILDCARD_CHAR.equals(resourceId)
         ? AuthorizationResourceMatcher.ANY
         : AuthorizationResourceMatcher.ID;
   }

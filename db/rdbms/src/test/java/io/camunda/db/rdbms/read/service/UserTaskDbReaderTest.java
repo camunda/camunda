@@ -33,7 +33,8 @@ class UserTaskDbReaderTest {
     final UserTaskQuery query = UserTaskQuery.of(b -> b);
     final ResourceAccessChecks resourceAccessChecks =
         ResourceAccessChecks.of(
-            AuthorizationCheck.enabled(RequiredAuthorization.of(a -> a.readUserTask().read())),
+            AuthorizationCheck.enabled(
+                RequiredAuthorization.of(a -> a.processDefinition().readUserTask())),
             TenantCheck.disabled());
 
     final var items = userTaskDbReader.search(query, resourceAccessChecks).items();

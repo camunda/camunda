@@ -101,9 +101,11 @@ public class AuthenticationController {
       @PhysicalTenantId final String physicalTenantId,
       @RequestBody(required = false) final AuthorizationSearchQuery query,
       final HttpServletRequest request) {
+    if (!authenticationProvider.hasAuthentication()) {
+      return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+    }
     final var authentication = authenticationProvider.getCamundaAuthentication();
-    if (authentication == null
-        || (authentication.isAnonymous() && securityProperties.isApiProtected())) {
+    if (authentication.isAnonymous() && securityProperties.isApiProtected()) {
       return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
     }
     return SearchQueryRequestMapper.toAuthorizationQuery(query)
@@ -118,9 +120,8 @@ public class AuthenticationController {
   }
 
   private boolean isAnonymousOnUnprotectedApi() {
-    final var authentication = authenticationProvider.getCamundaAuthentication();
-    return authentication != null
-        && authentication.isAnonymous()
+    return authenticationProvider.hasAuthentication()
+        && authenticationProvider.getCamundaAuthentication().isAnonymous()
         && !securityProperties.isApiProtected();
   }
 
