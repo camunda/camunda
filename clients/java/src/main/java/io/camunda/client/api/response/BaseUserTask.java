@@ -29,6 +29,14 @@ public interface BaseUserTask {
 
   Long getUserTaskKey();
 
+  /**
+   * Returns the display name evaluated when the user task was created.
+   *
+   * @return the display name, or {@code null} if the model defines none, evaluation failed, or the
+   *     task was created before version 8.11
+   */
+  String getDisplayName();
+
   /** State of the task */
   UserTaskState getState();
 
