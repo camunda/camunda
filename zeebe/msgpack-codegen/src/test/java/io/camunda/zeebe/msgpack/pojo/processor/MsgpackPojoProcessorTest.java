@@ -384,6 +384,22 @@ final class MsgpackPojoProcessorTest {
     assertThat(read).extracting("key").isEqualTo(1L);
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"a561", "db7fffffff"})
+  void shouldRejectATruncatedOrOverflowingMapKey(final String truncatedKey) throws Exception {
+    // given a map whose key header promises more bytes than remain in the input
+    final var codec = codecOf("long key = 1L;");
+    final var message = HexFormat.of().parseHex("81" + truncatedKey);
+    final var read = codec.newInstance();
+    read.reset();
+
+    // when
+    final ThrowingCallable readMessage = () -> codec.read(read, message);
+
+    // then it fails with MsgpackReaderException instead of an out-of-bounds read in propertyFailure
+    assertThatThrownBy(readMessage).isInstanceOf(MsgpackReaderException.class);
+  }
+
   @Test
   void shouldWrapAFinalUnsafeBufferInPlace() throws Exception {
     // given

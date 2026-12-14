@@ -91,6 +91,20 @@ public final class Decoding {
    */
   public static void skipValue(final MsgPackReader reader) {
     reader.skipValue();
+    requireInBounds(reader);
+  }
+
+  /**
+   * Skips {@code length} bytes, rejecting a slice that extends past the buffer. {@link
+   * MsgPackReader#skipBytes(int)} only advances the offset, so a truncated key or string would
+   * otherwise fail later with an {@link IndexOutOfBoundsException} when its bytes are read.
+   */
+  public static void skipBytes(final MsgPackReader reader, final int length) {
+    reader.skipBytes(length);
+    requireInBounds(reader);
+  }
+
+  private static void requireInBounds(final MsgPackReader reader) {
     if (Integer.compareUnsigned(reader.getOffset(), reader.getBuffer().capacity()) > 0) {
       throw new MsgpackReaderException(
           "Expected a value that ends at offset %d, but the input has only %d bytes"
@@ -274,7 +288,7 @@ public final class Decoding {
       final MsgPackReader reader, final UnsafeBuffer[] names, final E[] values) {
     final int length = reader.readStringLength();
     final int offset = reader.getOffset();
-    reader.skipBytes(length);
+    skipBytes(reader, length);
     final DirectBuffer buffer = reader.getBuffer();
     for (int i = 0; i < names.length; i++) {
       final UnsafeBuffer name = names[i];

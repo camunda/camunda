@@ -14,6 +14,7 @@ import io.camunda.zeebe.msgpack.MsgpackPropertyException;
 import io.camunda.zeebe.msgpack.property.LongProperty;
 import io.camunda.zeebe.msgpack.spec.MsgPackReader;
 import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
+import io.camunda.zeebe.msgpack.spec.MsgpackReaderException;
 import io.camunda.zeebe.msgpack.value.BaseValue;
 import java.util.ArrayList;
 import java.util.List;
@@ -124,6 +125,58 @@ final class DecodingTest {
 
     // then
     assertThat(reader.getOffset()).isEqualTo(3);
+  }
+
+  @Test
+  void shouldRejectSkippedBytesThatExtendPastTheBuffer() {
+    // given a buffer with 2 bytes
+    final var buffer = new UnsafeBuffer(new byte[] {'a', 'b'});
+    final var reader = new MsgPackReader();
+
+    // when skipping up to the exact end, it succeeds
+    reader.wrap(buffer, 0, buffer.capacity());
+    Decoding.skipBytes(reader, 2);
+    assertThat(reader.getOffset()).isEqualTo(2);
+
+    // when skipping past the end, it fails with MsgpackReaderException
+    reader.wrap(buffer, 0, buffer.capacity());
+    assertThatThrownBy(() -> Decoding.skipBytes(reader, 3))
+        .isInstanceOf(MsgpackReaderException.class)
+        .hasMessage("Expected a value that ends at offset 3, but the input has only 2 bytes");
+
+    // and when the length overflows the offset into a negative int
+    reader.wrap(buffer, 0, buffer.capacity());
+    reader.skipBytes(1);
+    assertThatThrownBy(() -> Decoding.skipBytes(reader, Integer.MAX_VALUE))
+        .isInstanceOf(MsgpackReaderException.class)
+        .hasMessageContaining("but the input has only 2 bytes");
+  }
+
+  @Test
+  void shouldRejectATruncatedOrOverflowingEnumName() {
+    // given
+    final var names = new UnsafeBuffer[] {Decoding.encodedKey("ONE")};
+    final var values = SampleEnum.values();
+    final var reader = new MsgPackReader();
+
+    // when the enum string is truncated
+    final var truncated = new UnsafeBuffer(new byte[] {(byte) 0xa5, 'O'});
+    reader.wrap(truncated, 0, truncated.capacity());
+    assertThatThrownBy(() -> Decoding.readEnum(reader, names, values))
+        .isInstanceOf(MsgpackReaderException.class)
+        .hasMessage("Expected a value that ends at offset 6, but the input has only 2 bytes");
+
+    // and when a str32 enum length overflows the offset
+    final var overflow =
+        new UnsafeBuffer(new byte[] {(byte) 0xdb, 0x7f, (byte) 0xff, (byte) 0xff, (byte) 0xff});
+    reader.wrap(overflow, 0, overflow.capacity());
+    assertThatThrownBy(() -> Decoding.readEnum(reader, names, values))
+        .isInstanceOf(MsgpackReaderException.class)
+        .hasMessageContaining("but the input has only 5 bytes");
+  }
+
+  private enum SampleEnum {
+    ONE
   }
 
   /** Writes and reads a nil, and records what is done to it. */

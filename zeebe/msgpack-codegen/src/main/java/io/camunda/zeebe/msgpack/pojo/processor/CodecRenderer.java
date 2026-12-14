@@ -70,7 +70,7 @@ final class CodecRenderer {
             $entryStart\
                   final int keyLength = r.readStringLength();
                   final int keyOffset = r.getOffset();
-                  r.skipBytes(keyLength);
+                  Decoding.skipBytes(r, keyLength);
                   final int property = indexOf(r.getBuffer(), keyOffset, keyLength, i);
                   try {
                     switch (property) {
