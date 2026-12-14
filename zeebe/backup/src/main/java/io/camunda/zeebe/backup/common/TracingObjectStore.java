@@ -7,12 +7,14 @@
  */
 package io.camunda.zeebe.backup.common;
 
+import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.backup.api.ForwardingObjectStore;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.ObjectStoreLayer;
 import io.camunda.zeebe.backup.api.StoredObject;
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.common.AttributeKey;
+import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.SpanKind;
 import io.opentelemetry.api.trace.StatusCode;
@@ -54,9 +56,31 @@ public final class TracingObjectStore extends ForwardingObjectStore {
   static final AttributeKey<Long> COUNT = AttributeKey.longKey("object_store.count");
 
   private final Tracer tracer;
+  private final Attributes attributes;
 
   public TracingObjectStore(final ObjectStore delegate, final OpenTelemetry openTelemetry) {
+    this(delegate, openTelemetry, Attributes.empty());
+  }
+
+  public TracingObjectStore(
+      final ObjectStore delegate,
+      final OpenTelemetry openTelemetry,
+      final PartitionId partition,
+      final String component) {
+    this(
+        delegate,
+        openTelemetry,
+        Attributes.builder()
+            .put("camunda.partition.id", (long) partition.number())
+            .put("camunda.physical_tenant.id", partition.group())
+            .put("camunda.backup.component", component)
+            .build());
+  }
+
+  private TracingObjectStore(
+      final ObjectStore delegate, final OpenTelemetry openTelemetry, final Attributes attributes) {
     super(delegate);
+    this.attributes = attributes;
     tracer =
         Objects.requireNonNull(openTelemetry, "openTelemetry")
             .getTracer(INSTRUMENTATION_SCOPE_NAME);
@@ -74,8 +98,8 @@ public final class TracingObjectStore extends ForwardingObjectStore {
     inSpan(
         span,
         () -> {
-          super.put(key, content);
           span.setAttribute(BYTES, (long) content.length);
+          super.put(key, content);
         });
   }
 
@@ -85,8 +109,8 @@ public final class TracingObjectStore extends ForwardingObjectStore {
     inSpan(
         span,
         () -> {
-          super.putFile(key, file);
           setFileBytes(span, file);
+          super.putFile(key, file);
         });
   }
 
@@ -96,8 +120,8 @@ public final class TracingObjectStore extends ForwardingObjectStore {
     inSpan(
         span,
         () -> {
-          super.putStagedFile(key, file);
           setFileBytes(span, file);
+          super.putStagedFile(key, file);
         });
   }
 
@@ -174,7 +198,10 @@ public final class TracingObjectStore extends ForwardingObjectStore {
 
   @Override
   public void delete(final Collection<String> keys) {
-    final var span = startSpan("delete_batch", keys);
+    final var span = startSpan("delete_batch");
+    if (span.isRecording() && keys != null) {
+      span.setAttribute(COUNT, (long) keys.size());
+    }
     try (final Scope ignored = span.makeCurrent()) {
       super.delete(keys);
     } catch (final RuntimeException | Error e) {
@@ -194,22 +221,22 @@ public final class TracingObjectStore extends ForwardingObjectStore {
 
   @Override
   public void awaitReplication(final Collection<String> keys) {
-    final var span = startSpan("await_replication", keys);
-    inSpan(span, () -> super.awaitReplication(keys));
-  }
-
-  private Span startSpan(final String operation, final Collection<String> keys) {
-    final var span = startSpan(operation);
-    if (keys != null) {
-      span.setAttribute(COUNT, (long) keys.size());
+    final var span = startSpan("await_replication");
+    if (span.isRecording() && keys != null) {
+      final long count = keys.size();
+      span.setAttribute(COUNT, count);
+      if (count > 0) {
+        span.setAttribute(KEY, keys.iterator().next());
+      }
     }
-    return span;
+    inSpan(span, () -> super.awaitReplication(keys));
   }
 
   private Span startSpan(final String operation) {
     return tracer
         .spanBuilder(SPAN_NAME_PREFIX + operation)
         .setSpanKind(SpanKind.CLIENT)
+        .setAllAttributes(attributes)
         .setAttribute(OPERATION, operation)
         .startSpan();
   }
@@ -277,10 +304,13 @@ public final class TracingObjectStore extends ForwardingObjectStore {
   }
 
   private static void setFileBytes(final Span span, final Path file) {
+    if (!span.isRecording()) {
+      return;
+    }
     try {
       span.setAttribute(BYTES, Files.size(file));
     } catch (final IOException ignored) {
-      // the transfer succeeded; only its size is unknown because the file changed meanwhile
+      // Size is best-effort; let the transfer report any file error.
     }
   }
 

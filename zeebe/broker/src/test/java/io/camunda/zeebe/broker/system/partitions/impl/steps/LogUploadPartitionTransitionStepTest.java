@@ -29,6 +29,7 @@ import io.atomix.raft.storage.serializer.ApplicationEntryEncoder;
 import io.atomix.raft.storage.serializer.EntryType;
 import io.atomix.raft.storage.serializer.MessageHeaderEncoder;
 import io.atomix.raft.storage.serializer.RaftLogEntryEncoder;
+import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.ObjectStoreLayer;
@@ -379,7 +380,8 @@ final class LogUploadPartitionTransitionStepTest {
             backupStore,
             registry,
             OpenTelemetry.noop(),
-            LogUploadPartitionTransitionStep.METRIC_TAGS);
+            new PartitionId("tenant", 1),
+            "log-uploader");
 
     // when - a PUT waits 10 s for the permit before reaching the backend
     permits.acquire();
@@ -391,7 +393,7 @@ final class LogUploadPartitionTransitionStepTest {
     final double inflightWhileWaiting =
         registry
             .get("zeebe.backup.object.store.inflight")
-            .tags(LogUploadPartitionTransitionStep.METRIC_TAGS)
+            .tag("component", "log-uploader")
             .tag("operation", "put")
             .gauge()
             .value();
@@ -403,7 +405,7 @@ final class LogUploadPartitionTransitionStepTest {
     final Timer duration =
         registry
             .get("zeebe.backup.object.store.request.duration")
-            .tags(LogUploadPartitionTransitionStep.METRIC_TAGS)
+            .tag("component", "log-uploader")
             .tag("operation", "put")
             .timer();
     assertThat(inflightWhileWaiting).isZero();
@@ -901,7 +903,7 @@ final class LogUploadPartitionTransitionStepTest {
     return context
         .getPartitionTransitionMeterRegistry()
         .find("zeebe.backup.object.store.inflight")
-        .tags(LogUploadPartitionTransitionStep.SNAPSHOT_METRIC_TAGS)
+        .tag("component", "snapshot-uploader")
         .meters()
         .stream()
         .toList();
@@ -911,7 +913,7 @@ final class LogUploadPartitionTransitionStepTest {
     return context
         .getPartitionTransitionMeterRegistry()
         .find("zeebe.backup.object.store.inflight")
-        .tags(LogUploadPartitionTransitionStep.METRIC_TAGS)
+        .tag("component", "log-uploader")
         .meters()
         .stream()
         .toList();
