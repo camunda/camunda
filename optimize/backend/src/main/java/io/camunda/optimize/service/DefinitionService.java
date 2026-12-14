@@ -209,10 +209,8 @@ public class DefinitionService implements ConfigurationReloadable {
             definitionWithTenantIdsDto -> {
               final List<TenantDto> authorizedTenants =
                   definitionAuthorizationService.resolveAuthorizedTenantsForProcess(
-                      userId,
-                      definitionWithTenantIdsDto,
-                      definitionWithTenantIdsDto.getTenantIds(),
-                      definitionWithTenantIdsDto.getEngines());
+                      getAuthorizedTenantDtosForUser(userId),
+                      definitionWithTenantIdsDto.getTenantIds());
               if (authorizedTenants.isEmpty()) {
                 throw new ForbiddenException(
                     String.format(
@@ -625,16 +623,14 @@ public class DefinitionService implements ConfigurationReloadable {
 
   private Stream<DefinitionResponseDto> filterAndMapDefinitionsWithTenantIdsByAuthorizations(
       final String userId, final Collection<DefinitionWithTenantIdsDto> definitionsWithTenantIds) {
+    final Map<String, TenantDto> authorizedTenantsById = getAuthorizedTenantDtosForUser(userId);
     return definitionsWithTenantIds.stream()
         .map(
             definitionWithTenantIdsDto ->
                 DefinitionResponseDto.from(
                     definitionWithTenantIdsDto,
                     definitionAuthorizationService.resolveAuthorizedTenantsForProcess(
-                        userId,
-                        definitionWithTenantIdsDto,
-                        definitionWithTenantIdsDto.getTenantIds(),
-                        definitionWithTenantIdsDto.getEngines())))
+                        authorizedTenantsById, definitionWithTenantIdsDto.getTenantIds())))
         .filter(definitionWithTenantsDto -> !definitionWithTenantsDto.getTenants().isEmpty());
   }
 
