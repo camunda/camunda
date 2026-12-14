@@ -168,6 +168,25 @@ public class TenantRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   @Test
+  void shouldReadSeveralTenantsByIdAndSkipTheOnesThatDoNotExist() {
+    // given
+    final TenantDto first = new TenantDto(uniqueId("tenant"), "Analysts", null);
+    final TenantDto second = new TenantDto(uniqueId("tenant"), "Admins", "All admins");
+    final TenantDto unrelated = new TenantDto(uniqueId("tenant"), "Viewers", null);
+    tenantRepository.upsert(first);
+    tenantRepository.upsert(second);
+    tenantRepository.upsert(unrelated);
+
+    // when
+    final var found =
+        tenantRepository.getByIds(List.of(first.tenantId(), second.tenantId(), uniqueId("ghost")));
+
+    // then
+    assertThat(found).containsExactlyInAnyOrder(first, second);
+    assertThat(tenantRepository.getByIds(List.of())).isEmpty();
+  }
+
+  @Test
   void shouldFindTenantsOfMembersOfTheGivenType() {
     // given
     final String firstTenantId = uniqueId("tenant");

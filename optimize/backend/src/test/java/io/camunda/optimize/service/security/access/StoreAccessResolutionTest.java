@@ -14,10 +14,13 @@ import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
 import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
+import io.camunda.optimize.dto.optimize.access.TenantDto;
+import io.camunda.optimize.dto.optimize.access.TenantMemberDto;
 import io.camunda.optimize.service.security.access.InMemoryAccessStore.InMemoryAuthorizations;
 import io.camunda.optimize.service.security.access.InMemoryAccessStore.InMemoryGroups;
 import io.camunda.optimize.service.security.access.InMemoryAccessStore.InMemoryMappingRules;
 import io.camunda.optimize.service.security.access.InMemoryAccessStore.InMemoryRoles;
+import io.camunda.optimize.service.security.access.InMemoryAccessStore.InMemoryTenants;
 import io.camunda.security.api.model.CamundaAuthentication;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
@@ -51,6 +54,7 @@ class StoreAccessResolutionTest {
   private final InMemoryRoles roles = new InMemoryRoles();
   private final InMemoryGroups groups = new InMemoryGroups();
   private final InMemoryMappingRules mappingRules = new InMemoryMappingRules();
+  private final InMemoryTenants tenants = new InMemoryTenants();
   private final InMemoryAuthorizations authorizations = new InMemoryAuthorizations();
 
   @Test
@@ -185,6 +189,29 @@ class StoreAccessResolutionTest {
   }
 
   @Test
+  void shouldResolveTheTenantsOfTheUserItsGroupsItsRolesAndItsMappingRules() {
+    // given
+    roles.upsert(new RoleDto("analysts", "Analysts", null));
+    roles.addMember("analysts", new RoleMemberDto(EntityType.USER, "demo"));
+    mappingRules.upsert(new MappingRuleDto("sales-team", "department", "sales", "Sales"));
+    addTenantMember("of-user", EntityType.USER, "demo");
+    addTenantMember("of-group", EntityType.GROUP, "finance");
+    addTenantMember("of-role", EntityType.ROLE, "analysts");
+    addTenantMember("of-mapping-rule", EntityType.MAPPING_RULE, "sales-team");
+    addTenantMember("of-someone-else", EntityType.USER, "other");
+
+    // when
+    final var authentication =
+        authenticate(
+            withGroupsClaim(),
+            Map.of("sub", "demo", "groups", List.of("finance"), "department", "sales"));
+
+    // then
+    assertThat(authentication.authenticatedTenantIds())
+        .containsExactlyInAnyOrder("of-user", "of-group", "of-role", "of-mapping-rule");
+  }
+
+  @Test
   void shouldResolveOnlyTheGrantedComponentUnlessGrantedOnEvery() {
     // given
     grant(AuthorizationOwnerType.USER, "demo", OPTIMIZE);
@@ -237,7 +264,7 @@ class StoreAccessResolutionTest {
             "sub",
             "client_id",
             false,
-            new StoreMembershipAdapter(mappingRules, groups, roles, properties));
+            new StoreMembershipAdapter(mappingRules, groups, roles, tenants, properties));
     return new AuthorizationService(
             new AuthorizationChecker(new StoreAuthorizationScopeAdapter(authorizations)),
             new PropertyAuthorizationEvaluatorRegistry(List.of()),
@@ -268,9 +295,16 @@ class StoreAccessResolutionTest {
             component, AuthorizationResourceType.COMPONENT, authenticate(properties, claims));
   }
 
+  private void addTenantMember(
+      final String tenantId, final EntityType memberType, final String memberId) {
+    tenants.upsert(new TenantDto(tenantId, tenantId, null));
+    tenants.addMember(tenantId, new TenantMemberDto(memberType, memberId));
+  }
+
   private CamundaAuthentication authenticate(
       final CamundaSecurityLibraryProperties properties, final Map<String, Object> claims) {
-    final var membership = new StoreMembershipAdapter(mappingRules, groups, roles, properties);
+    final var membership =
+        new StoreMembershipAdapter(mappingRules, groups, roles, tenants, properties);
     return new LazyTokenClaimsConverter("sub", "client_id", false, membership).convert(claims);
   }
 

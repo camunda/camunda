@@ -21,6 +21,9 @@ public interface TenantRepository {
 
   List<TenantDto> getAll();
 
+  /** Returns the tenants with the given ids, in one request; an id with no tenant is skipped. */
+  List<TenantDto> getByIds(Collection<String> tenantIds);
+
   /**
    * Inserts the tenant, or replaces it when one with the same id exists; members are kept. A new
    * tenant starts without members, even if a deleted tenant with the same id left some behind.

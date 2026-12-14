@@ -15,6 +15,7 @@ import com.github.benmanes.caffeine.cache.Caffeine;
 import io.camunda.optimize.dto.optimize.IdentityType;
 import io.camunda.optimize.dto.optimize.TenantDto;
 import io.camunda.optimize.service.security.CCSMTokenService;
+import io.camunda.optimize.service.security.access.StoreTenantResolver;
 import io.camunda.optimize.service.util.configuration.ConfigurationService;
 import io.camunda.optimize.service.util.configuration.condition.CCSMCondition;
 import java.util.Collections;
@@ -25,6 +26,7 @@ import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import org.slf4j.Logger;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
 
@@ -36,12 +38,19 @@ public class CamundaCCSMTenantAuthorizationService implements DataSourceTenantAu
       org.slf4j.LoggerFactory.getLogger(CamundaCCSMTenantAuthorizationService.class);
   private final CCSMTokenService ccsmTokenService;
   private final ConfigurationService configurationService;
+  // Only present when Optimize's own store decides access (CslAccessStoreCondition: Self-Managed,
+  // CSL on, Management Identity off). null means Management Identity decides, so the tenants come
+  // from its token and the cache below.
+  private final StoreTenantResolver storeTenantResolver;
   private final Cache<String, List<TenantDto>> userTenantAuthorizations;
 
   public CamundaCCSMTenantAuthorizationService(
-      final CCSMTokenService ccsmTokenService, final ConfigurationService configurationService) {
+      final CCSMTokenService ccsmTokenService,
+      final ConfigurationService configurationService,
+      final ObjectProvider<StoreTenantResolver> storeTenantResolver) {
     this.ccsmTokenService = ccsmTokenService;
     this.configurationService = configurationService;
+    this.storeTenantResolver = storeTenantResolver.getIfAvailable();
     userTenantAuthorizations =
         Caffeine.newBuilder()
             .maximumSize(
@@ -92,6 +101,9 @@ public class CamundaCCSMTenantAuthorizationService implements DataSourceTenantAu
 
   public List<TenantDto> getCurrentUserAuthorizedTenants() {
     if (configurationService.isMultiTenancyEnabled()) {
+      if (storeTenantResolver != null) {
+        return storeTenantResolver.currentUserTenants();
+      }
       final Optional<String> currentUserId = getCurrentUserId();
       if (currentUserId.isEmpty()) {
         LOG.warn(

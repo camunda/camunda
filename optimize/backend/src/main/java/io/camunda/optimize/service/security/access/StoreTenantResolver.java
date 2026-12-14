@@ -1,0 +1,53 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.optimize.service.security.access;
+
+import static io.camunda.optimize.service.db.DatabaseConstants.ZEEBE_DATA_SOURCE;
+
+import io.camunda.optimize.dto.optimize.TenantDto;
+import io.camunda.optimize.service.db.repository.TenantRepository;
+import io.camunda.security.api.context.CamundaAuthenticationProvider;
+import io.camunda.security.api.model.CamundaAuthentication;
+import java.util.List;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.annotation.Conditional;
+import org.springframework.stereotype.Component;
+
+/**
+ * Tenants of the authenticated principal when Optimize's own store decides access: the ids come
+ * from CSL, which resolves them through {@link StoreMembershipAdapter}, and the names from the
+ * tenant store. Nothing is cached, so a change to a tenant or a membership shows on the next
+ * request CSL resolves it for.
+ */
+@Component
+@Conditional(CslAccessStoreCondition.class)
+public class StoreTenantResolver {
+
+  private final ObjectProvider<CamundaAuthenticationProvider> authenticationProvider;
+  private final TenantRepository tenantRepository;
+
+  public StoreTenantResolver(
+      final ObjectProvider<CamundaAuthenticationProvider> authenticationProvider,
+      final TenantRepository tenantRepository) {
+    this.authenticationProvider = authenticationProvider;
+    this.tenantRepository = tenantRepository;
+  }
+
+  /** Tenants of the current principal; a tenant id that has no tenant in the store is skipped. */
+  public List<TenantDto> currentUserTenants() {
+    final CamundaAuthenticationProvider provider = authenticationProvider.getIfAvailable();
+    final CamundaAuthentication authentication =
+        provider == null ? null : provider.getCamundaAuthentication();
+    if (authentication == null || authentication.isAnonymous()) {
+      return List.of();
+    }
+    return tenantRepository.getByIds(authentication.authenticatedTenantIds()).stream()
+        .map(tenant -> new TenantDto(tenant.tenantId(), tenant.name(), ZEEBE_DATA_SOURCE))
+        .toList();
+  }
+}
