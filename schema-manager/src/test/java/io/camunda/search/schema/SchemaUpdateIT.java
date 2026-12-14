@@ -7,6 +7,7 @@
  */
 package io.camunda.search.schema;
 
+import static io.camunda.search.schema.utils.SchemaManagerITInvocationProvider.CONFIG_PREFIX;
 import static io.camunda.search.schema.utils.SchemaManagerITInvocationProvider.ELASTICSEARCH_NETWORK_ALIAS;
 import static io.camunda.search.schema.utils.SchemaManagerITInvocationProvider.OPENSEARCH_NETWORK_ALIAS;
 import static io.camunda.search.schema.utils.SchemaTestUtil.assertMappingsMatch;
@@ -58,6 +59,8 @@ class SchemaUpdateIT {
   private static String currentMinorVersion; // e.g. "8.9"
 
   private static String previousMinorSnapshotVersion; // e.g. "8.8-SNAPSHOT"
+
+  private static final String PREVIOUS_VERSION_PREFIX = CONFIG_PREFIX;
 
   private static final String CURRENT_VERSION_PREFIX = "current-version";
 
@@ -213,8 +216,7 @@ class SchemaUpdateIT {
       final SearchEngineConfiguration config, final SearchClientAdapter searchClientAdapter)
       throws IOException {
     // given
-    final var previousPrefix = config.connect().getIndexPrefix();
-    final var previousIndices = searchClientAdapter.getAllIndicesAsNode(previousPrefix);
+    final var previousIndices = searchClientAdapter.getAllIndicesAsNode(PREVIOUS_VERSION_PREFIX);
 
     // when
     createCurrentVersionSchema(config);
@@ -222,7 +224,7 @@ class SchemaUpdateIT {
 
     // then
     assertThat(previousIndices).isNotEmpty();
-    assertThat(nonAdditiveChanges(previousPrefix, previousIndices, currentIndices))
+    assertThat(nonAdditiveChanges(previousIndices, currentIndices))
         .describedAs(
             """
             Changes the previous version (%s) can't run on after a rollback. Only add new \
@@ -249,15 +251,13 @@ class SchemaUpdateIT {
   }
 
   private static List<String> nonAdditiveChanges(
-      final String previousPrefix,
-      final Map<String, JsonNode> previousIndices,
-      final Map<String, JsonNode> currentIndices) {
+      final Map<String, JsonNode> previousIndices, final Map<String, JsonNode> currentIndices) {
     return previousIndices.entrySet().stream()
         .flatMap(
             previousIndex -> {
               final var indexName = previousIndex.getKey();
               final var currentIndexName =
-                  CURRENT_VERSION_PREFIX + indexName.substring(previousPrefix.length());
+                  CURRENT_VERSION_PREFIX + indexName.substring(PREVIOUS_VERSION_PREFIX.length());
               return indexChanges(
                   indexName, previousIndex.getValue(), currentIndices.get(currentIndexName));
             })
