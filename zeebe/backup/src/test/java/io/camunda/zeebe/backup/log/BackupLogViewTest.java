@@ -784,7 +784,7 @@ final class BackupLogViewTest {
       // when
       final boolean covered =
           view(Thread::startVirtualThread, BackupLogView.DEFAULT_LIST_PAGE_SIZE)
-              .hasContiguousCoverageBackTo(LOG_ID, H0, 80, 15);
+              .hasContiguousCoverageBackTo(LOG_ID, H0, 1, 80, 15);
 
       // then - windows [80, 80], [61, 70], [41, 60], [1, 40] are listed once each
       assertThat(covered).isTrue();
@@ -802,7 +802,7 @@ final class BackupLogViewTest {
       }
 
       // when / then
-      assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 80, 15)).isFalse();
+      assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 1, 80, 15)).isFalse();
     }
 
     @Test
@@ -813,7 +813,7 @@ final class BackupLogViewTest {
       put(memory, H0, log.subList(10, 30));
 
       // when / then
-      assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 30, 100)).isFalse();
+      assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 1, 30, 100)).isFalse();
     }
 
     @Test
@@ -822,7 +822,7 @@ final class BackupLogViewTest {
       putEveryTenEntriesWithForeignObjectFor21To30();
 
       // when / then
-      assertThatThrownBy(() -> view().hasContiguousCoverageBackTo(LOG_ID, H0, 80, 15))
+      assertThatThrownBy(() -> view().hasContiguousCoverageBackTo(LOG_ID, H0, 1, 80, 15))
           .isInstanceOf(BackupLogException.class)
           .hasMessageContaining("but entry 30 is missing; ignored an invalid segment")
           .hasCauseInstanceOf(BackupLogException.class);
@@ -835,7 +835,7 @@ final class BackupLogViewTest {
       put(memory, H0, log.subList(10, 40));
 
       // when / then
-      assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 80, 15)).isTrue();
+      assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 1, 80, 15)).isTrue();
     }
 
     @Test
@@ -844,7 +844,7 @@ final class BackupLogViewTest {
       put(memory, H0, entries(1, 1, 10, 0));
 
       // when / then
-      assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 11, 1)).isFalse();
+      assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 1, 11, 1)).isFalse();
     }
 
     @Test
@@ -855,7 +855,7 @@ final class BackupLogViewTest {
       put(memory, H0, entries(101, 111, 50, 0));
 
       // when / then
-      assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 150, 50)).isFalse();
+      assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 1, 150, 50)).isFalse();
     }
 
     @Test
@@ -867,7 +867,7 @@ final class BackupLogViewTest {
       put(memory, H0, entries(21, 31, 60, 0));
 
       // when / then
-      assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 80, 5)).isFalse();
+      assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 1, 80, 5)).isFalse();
     }
 
     @Test
@@ -878,7 +878,51 @@ final class BackupLogViewTest {
       put(memory, H0, entries(111, 101, 40, 0));
 
       // when / then
-      assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 150, 50)).isTrue();
+      assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 1, 150, 50)).isTrue();
+    }
+
+    @Test
+    void shouldNotWalkBelowFromIndex() {
+      // given - eight objects of ten entries; the one holding position 15 is below fromIndex
+      final var log = entries(1, 1, 80, 0);
+      final List<String> keys = new ArrayList<>();
+      for (int from = 0; from < 80; from += 10) {
+        keys.add(put(memory, H0, log.subList(from, from + 10)));
+      }
+
+      // when
+      final boolean covered = view().hasContiguousCoverageBackTo(LOG_ID, H0, 41, 80, 15);
+
+      // then - objects ending before fromIndex were neither listed nor read
+      assertThat(covered).isFalse();
+      assertThat(store.getRangesByKey())
+          .doesNotContainKeys(keys.subList(0, 4).toArray(String[]::new));
+      assertThat(store.listCursors())
+          .allSatisfy(
+              cursor ->
+                  assertThat(cursor)
+                      .isGreaterThanOrEqualTo(SegmentListing.startAfter(LOG_ID, H0, 41)));
+    }
+
+    @Test
+    void shouldCoverBackToObjectHoldingPositionAtOrAfterFromIndex() {
+      // given
+      final var log = entries(1, 1, 80, 0);
+      for (int from = 0; from < 80; from += 10) {
+        put(memory, H0, log.subList(from, from + 10));
+      }
+
+      // when / then
+      assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 41, 80, 45)).isTrue();
+    }
+
+    @Test
+    void shouldRejectFromIndexOutsideOfIndexRange() {
+      // when / then
+      assertThatThrownBy(() -> view().hasContiguousCoverageBackTo(LOG_ID, H0, 0, 10, 1))
+          .isInstanceOf(IllegalArgumentException.class);
+      assertThatThrownBy(() -> view().hasContiguousCoverageBackTo(LOG_ID, H0, 11, 10, 1))
+          .isInstanceOf(IllegalArgumentException.class);
     }
   }
 

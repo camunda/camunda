@@ -1007,6 +1007,115 @@ final class RestoreValidatorUploadedLogTailTest {
   }
 
   @Test
+  void
+      shouldNotReadTheUploadedLogWhenOnlyAMarkerBeforeTheLatestRangeIsCloserToTheEndOfTheTimeRange() {
+    // given - the uploaded log cannot be read; the marker between the ranges is closest to `to`
+    // but no range holds it, while the marker after the latest range is farther away
+    final var failingStore = failingObjectStore();
+    when(backupStore.objectStore()).thenReturn(failingStore);
+    stubPartition(1, metadataWithLaterRange(1), streamingBackup(1));
+    stubBackup(1, LATER_BACKUP_ID, laterStreamingBackup());
+    final var validator =
+        new RestoreValidator(1, backupStore, partition -> LATER_BACKUP_POSITION - 50);
+
+    // when
+    final var result = validator.validate(rdbmsRequest(MARKER_TIME.toString()));
+
+    // then - no log can make the marker restorable, so the latest range's backup is restored
+    assertThat(result.isRight())
+        .describedAs(
+            "validation succeeds, but failed with %s", result.isLeft() ? result.getLeft() : null)
+        .isTrue();
+    assertThat(result.get().partitions())
+        .containsExactlyEntriesOf(
+            Map.of(
+                1,
+                new PartitionRestore(
+                    new TreeSet<>(List.of(LATER_BACKUP_ID)),
+                    OptionalLong.of(LATER_BACKUP_POSITION))));
+  }
+
+  @Test
+  void shouldReadTheUploadedLogWhenAMarkerAfterTheLatestRangeIsCloserToTheEndOfTheTimeRange()
+      throws IOException {
+    // given
+    stubPartition(1, metadataWithLaterRange(1), streamingBackup(1));
+    stubBackup(1, LATER_BACKUP_ID, laterStreamingBackup());
+    uploadLog(1, HISTORY_ID, LATER_BACKUP_POSITION + 50);
+    final var validator =
+        new RestoreValidator(1, backupStore, partition -> LATER_BACKUP_POSITION - 50);
+
+    // when - to is the time of the marker after the latest range
+    final var result =
+        validator.validate(rdbmsRequest(LATER_BACKUP_TIME.plusSeconds(60).toString()));
+
+    // then
+    assertThat(result.isRight())
+        .describedAs(
+            "validation succeeds, but failed with %s", result.isLeft() ? result.getLeft() : null)
+        .isTrue();
+    assertThat(result.get().partitions())
+        .containsExactlyEntriesOf(
+            Map.of(
+                1,
+                new PartitionRestore(
+                    new TreeSet<>(List.of(LATER_BACKUP_ID)),
+                    OptionalLong.of(LATER_BACKUP_POSITION + 50))));
+  }
+
+  @Test
+  void shouldNotReadObjectsBelowTheBackupsSnapshotWhenCheckingTheUploadedLogForGaps()
+      throws IOException {
+    // given - the backup's checkpoint record at position 100 is held below the snapshot's index
+    // 5000, and the entries from the snapshot's index on start at position 101
+    final var snapshotId = "5000-1-90-90-0";
+    final var readKeys = ConcurrentHashMap.<String>newKeySet();
+    when(backupStore.objectStore())
+        .thenReturn(
+            new ForwardingObjectStore(objectStore) {
+              @Override
+              public Optional<byte[]> getRange(
+                  final String key, final long offset, final int length) {
+                readKeys.add(key);
+                return super.getRange(key, offset, length);
+              }
+
+              @Override
+              public Optional<InputStream> openRange(
+                  final String key, final long offset, final long length) {
+                readKeys.add(key);
+                return super.openRange(key, offset, length);
+              }
+            });
+    stubPartition(
+        1,
+        metadata(1, 1, Optional.of(CLUSTER_ID)),
+        new BackupDescriptorImpl(
+            Optional.of(snapshotId),
+            OptionalLong.of(1),
+            BACKUP_POSITION,
+            1,
+            "8.11.0",
+            BACKUP_TIME,
+            CheckpointType.SCHEDULED_BACKUP,
+            Optional.of(HISTORY_ID),
+            Optional.of(CLUSTER_ID),
+            Optional.of(TENANT_ID)));
+    final var belowSnapshot =
+        uploadEntries(1, HISTORY_ID, BackupSegmentLevel.BROKER, records(4990, 91, 100));
+    uploadEntries(1, HISTORY_ID, BackupSegmentLevel.BROKER, records(5000, 101, 160));
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when
+    final var result = validator.validate(timeRangeRequest());
+
+    // then - the uploaded log is only checked from the snapshot's index on, so it does not prove
+    // the entries after the checkpoint, and the backup itself is restored
+    assertRestoredTo(result, 1, BACKUP_POSITION);
+    assertThat(readKeys).isNotEmpty().doesNotContain(belowSnapshot);
+  }
+
+  @Test
   void shouldRestoreTheBackupTakenAtToAndPastTheExportedPositionWithoutReadingTheUploadedLog() {
     // given - the uploaded log cannot be read, and the backup covers the exported position
     final var failingStore = failingObjectStore();

@@ -363,9 +363,9 @@ public final class RestoreValidator
    * between two backups on partition 1. The resolver tries partition 1's checkpoints by their
    * distance to {@code to}, ties going to the earlier one, so another checkpoint is only chosen if
    * it outranks the resolved one that way. If no checkpoint at or after {@code from} that every
-   * partition recorded does, the logs cannot change the result, so they are not read, and cannot
-   * fail a request they would not change. Without {@code to}, the latest checkpoint is chosen,
-   * which a marker after the last backups would be.
+   * partition recorded does and a log may make restorable, the logs cannot change the result, so
+   * they are not read, and cannot fail a request they would not change. Without {@code to}, the
+   * latest checkpoint is chosen, which a marker after the last backups would be.
    */
   private static Optional<RestorableBackups> resolveFromBackupsAlone(
       final List<BackupMetadata> metadataByPartition,
@@ -397,6 +397,7 @@ public final class RestoreValidator
             .filter(checkpoint -> from == null || !checkpoint.checkpointTimestamp().isBefore(from))
             .filter(checkpoint -> outranks(checkpoint, resolved.get(), to))
             .filter(checkpoint -> recordedOnEveryPartition(metadataByPartition, checkpoint))
+            .filter(checkpoint -> mayBeRestoredFromUploadedLog(metadataByPartition, checkpoint))
             .findFirst();
     if (outranking.isPresent()) {
       LOG.debug(
@@ -407,6 +408,21 @@ public final class RestoreValidator
       return Optional.empty();
     }
     return Optional.of(restorableBackups);
+  }
+
+  /**
+   * Whether the log uploaded past the last backup of a partition's latest range can make {@code
+   * checkpoint} restorable: it is a marker after that backup, as the resolver only continues a
+   * range to markers after its last backup. A checkpoint at or before the last backup of every
+   * partition's latest range, such as a marker between two ranges, is restorable from the backups
+   * alone or not at all.
+   */
+  private static boolean mayBeRestoredFromUploadedLog(
+      final List<BackupMetadata> metadataByPartition, final CheckpointEntry checkpoint) {
+    return !checkpoint.checkpointType().shouldCreateBackup()
+        && metadataByPartition.stream()
+            .filter(metadata -> !metadata.ranges().isEmpty())
+            .anyMatch(metadata -> checkpoint.checkpointId() > metadata.ranges().getLast().end());
   }
 
   /**
@@ -797,18 +813,17 @@ public final class RestoreValidator
       return Optional.empty();
     }
     final long latestUploadedIndex = latestSegment.get().footer().indices().last();
+    // the checkpoint's record is held at or after the snapshot's index, so no earlier object is
+    // read
+    final long walkStartIndex = Math.min(latestUploadedIndex, Math.max(1L, snapshotIndex));
     final long tailPosition;
     if (logView.hasContiguousCoverageBackTo(
-        logId, historyId, latestUploadedIndex, checkpointPosition)) {
+        logId, historyId, walkStartIndex, latestUploadedIndex, checkpointPosition)) {
       tailPosition = latestUploadedPosition;
     } else {
       final var contiguousPosition =
           logView.contiguousPositionFrom(
-              logId,
-              historyId,
-              Math.max(1, snapshotIndex),
-              checkpointPosition,
-              latestUploadedIndex);
+              logId, historyId, walkStartIndex, checkpointPosition, latestUploadedIndex);
       if (contiguousPosition.isEmpty()) {
         LOG.warn(
             "Not restoring partition {} past backup {}: its log uploaded up to position {} misses entries right after the backup's checkpoint at position {}",

@@ -487,24 +487,31 @@ public final class BackupLogView {
   /**
    * Returns whether the uploaded objects of {@code historyId} alone hold every entry without a gap
    * from one holding a record at or before {@code position} through {@code toIndex}, walking back
-   * like {@link #segmentsCoveringBackTo}, and whether the records of each object holding any
-   * continue at the position right after the last record of the object holding records before it,
-   * however many objects without records lie in between. Only the earliest object found is kept, so
-   * memory does not grow with the number of objects walked. Returns false if no valid object holds
-   * {@code toIndex}, or the walk reaches index 1, a gap, or a skipped record position first.
+   * like {@link #segmentsCoveringBackTo} but no further than {@code fromIndex}, such as a
+   * snapshot's index, so a log of many days is not walked down to index 1, and whether the records
+   * of each object holding any continue at the position right after the last record of the object
+   * holding records before it, however many objects without records lie in between. Only the
+   * earliest object found is kept, so memory does not grow with the number of objects walked.
+   * Returns false if no valid object holds {@code toIndex}, or the walk reaches {@code fromIndex},
+   * a gap, or a skipped record position first.
    *
    * @throws BackupLogException if the store keeps failing, or an invalid object was ignored where
    *     the walk reaches a gap, as it may have held the missing entries
    */
   public boolean hasContiguousCoverageBackTo(
-      final LogId logId, final UUID historyId, final long toIndex, final long position) {
+      final LogId logId,
+      final UUID historyId,
+      final long fromIndex,
+      final long toIndex,
+      final long position) {
     Objects.requireNonNull(logId, "logId");
     Objects.requireNonNull(historyId, "historyId");
-    if (toIndex < 1) {
-      throw new IllegalArgumentException("Expected toIndex >= 1, but got " + toIndex);
+    if (fromIndex < 1 || toIndex < fromIndex) {
+      throw new IllegalArgumentException(
+          "Expected 1 <= fromIndex <= toIndex, but got [%d, %d]".formatted(fromIndex, toIndex));
     }
     final var coverage =
-        walkBack(logId, historyId, 1, toIndex, holdsRecordAtOrBefore(position), null, true);
+        walkBack(logId, historyId, fromIndex, toIndex, holdsRecordAtOrBefore(position), null, true);
     if (coverage.reachedTarget()) {
       return true;
     }
