@@ -126,6 +126,7 @@ jobs:
       - name: Setup Maven
         uses: ./.github/actions/setup-build
         with:
+          artifactory-publish: true
           dockerhub: true
           harbor: true
           maven-cache-key-modifier: optimize
