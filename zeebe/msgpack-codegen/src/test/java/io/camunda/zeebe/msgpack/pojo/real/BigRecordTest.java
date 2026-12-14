@@ -59,6 +59,28 @@ final class BigRecordTest {
   }
 
   @Test
+  void shouldReadTheWholeBufferWithWrap() {
+    // given
+    final var bytes = write(legacyExcept(""));
+    final var generated = filledExcept("key");
+
+    // when
+    generated.wrap(new UnsafeBuffer(bytes));
+
+    // then
+    assertThat(generated).isEqualTo(filledExcept(""));
+  }
+
+  @Test
+  void shouldBeEqualToItselfEvenWhenAPropertyIsUnset() {
+    // given a record with an unset property without a default
+    final var unset = filledExcept("key");
+
+    // when / then calling equals on the same instance succeeds and returns true
+    assertThat(unset.equals(unset)).isTrue();
+  }
+
+  @Test
   void shouldBeReadByTheLegacyRecord() {
     // given
     final var bytes = write(filledExcept(""));

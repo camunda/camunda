@@ -43,6 +43,19 @@ final class MsgpackPojoProcessorRejectionTest {
   static Stream<Arguments> invalidPojos() {
     return Stream.of(
         classes(
+            "not a class",
+            List.of(source("Bad", "@MsgpackPojo public interface Bad {}")),
+            "only be applied to classes"),
+        classes(
+            "no stored fields",
+            List.of(
+                source(
+                    "Sample",
+                    pojoClass(
+                        "Sample",
+                        "@Ignore long ignored; final UnknownProperties unknown = new UnknownProperties();"))),
+            "no stored fields"),
+        classes(
             "not Recyclable",
             List.of(source("Bad", "@MsgpackPojo public final class Bad { long key; }")),
             "must implement",
@@ -248,7 +261,9 @@ final class MsgpackPojoProcessorRejectionTest {
         fields(
             "@Nullable final UnsafeBuffer name = new UnsafeBuffer(new byte[0]);",
             "name",
-            "@Nullable"));
+            "@Nullable"),
+        fields("@Nullable final List<DirectBuffer> ids = new ArrayList<>();", "ids", "@Nullable"),
+        fields("@Nullable final Inner nested = new Inner();", "nested", "@Nullable"));
   }
 
   @Test
