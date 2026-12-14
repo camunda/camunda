@@ -13,10 +13,10 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * The {@code DirectBuffer} field holds a document, like the {@code DocumentProperty} it replaces: a
- * msgpack map that the codec stores as a msgpack binary. The codec reads a nil or empty value as
- * the empty map, and rejects any other value that is not a map, see {@code Decoding#document}. Do
- * not use it together with {@link Raw} or {@link Binary}.
+ * The buffer field holds a document, like the {@code DocumentProperty} it replaces: a msgpack map
+ * that the codec stores as a msgpack binary. The codec reads a nil or empty value as the empty map,
+ * and rejects any other value that is not a map, see {@code Decoding#document}. Do not use it
+ * together with {@link Raw} or {@link Binary}.
  */
 @Retention(RetentionPolicy.CLASS)
 @Target(ElementType.FIELD)

@@ -94,6 +94,53 @@ final class BigRecordTest {
   }
 
   @Test
+  void shouldReuseTheBinaryViewEvenWhenTheNextValueIsEmpty() {
+    // given
+    final var record = filledExcept("");
+    final var view = record.data.get();
+    final var empty = filledExcept("");
+    empty.data.set(new UnsafeBuffer(new byte[0]));
+    final var bytes = write(empty);
+    final var legacy = new LegacyBigRecord();
+    legacy.wrap(new UnsafeBuffer(bytes), 0, bytes.length);
+
+    // when
+    record.wrap(new UnsafeBuffer(bytes));
+
+    // then
+    assertThat(record.data.get()).isSameAs(view);
+    assertThat(view.capacity()).isZero();
+    assertThat(write(record)).isEqualTo(write(legacy));
+    assertThat(record).hasToString(legacy.toString());
+
+    // when
+    record.reset();
+
+    // then
+    assertThat(record.data.isSet()).isFalse();
+    assertThat(catchThrowable(record.data::get)).isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void shouldCopyTheSelectedSliceIndependentlyOfItsSource() {
+    // given
+    final var source = filledExcept("data");
+    final var bytes = new byte[] {0, 1, 2, 3};
+    final var wrapper = new UnsafeBuffer(bytes);
+    source.data.set(wrapper, 1, 2);
+    wrapper.wrap(new byte[] {4});
+    final var target = filledExcept("data");
+
+    // when
+    target.copyFrom(source);
+    bytes[1] = 9;
+
+    // then
+    assertThat(source.data.get().getByte(0)).isEqualTo((byte) 9);
+    assertThat(target).isEqualTo(filledExcept("")).isNotEqualTo(source);
+  }
+
+  @Test
   void shouldCopyDeeply() {
     // given
     final var source = filledExcept("");

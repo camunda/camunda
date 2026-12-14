@@ -45,6 +45,7 @@ final class ModelBuilder {
   private static final String INT_ARRAY_LIST = "org.agrona.collections.IntArrayList";
   private static final String LONG_ARRAY_LIST = "org.agrona.collections.LongArrayList";
   private static final String REQUIRED_LONG = "io.camunda.zeebe.msgpack.pojo.RequiredLong";
+  private static final String REQUIRED_BUFFER = "io.camunda.zeebe.msgpack.pojo.RequiredBuffer";
   private static final String REQUIRED_INT = "io.camunda.zeebe.msgpack.pojo.RequiredInt";
   private static final String NULLABLE = "org.jspecify.annotations.Nullable";
   private static final String UNKNOWN_PROPERTIES =
@@ -269,14 +270,14 @@ final class ModelBuilder {
     if (raw || binary || document) {
       if (kind != Type.STRING) {
         throw new IllegalArgumentException(
-            "Field %s: raw, binary and document require a DirectBuffer or UnsafeBuffer field"
+            "Field %s: raw, binary and document require a DirectBuffer, UnsafeBuffer or RequiredBuffer field"
                 .formatted(fieldName));
       }
       kind = raw ? Type.RAW : binary ? Type.BINARY : Type.DOCUMENT;
     }
     final var inPlace = isUnsafeBuffer(mirror);
     final var presence = presenceOf(field, kind, inPlace);
-    requireValidFinality(field, kind, inPlace);
+    requireValidFinality(field, kind.container || presence == Presence.HOLDER, inPlace);
     final var keyLiteral = processingEnv.getElementUtils().getConstantExpression(key);
     final var sanitized = field.getAnnotation(Sanitized.class) != null;
     final var element = kind == Type.LIST ? elementOf(mirror, fieldName) : null;
@@ -296,10 +297,14 @@ final class ModelBuilder {
   }
 
   /** Whether the field can be unset: {@code @Nullable} only where null is its unset state. */
-  private static Presence presenceOf(final Element field, final Type kind, final boolean inPlace) {
+  private Presence presenceOf(final Element field, final Type kind, final boolean inPlace) {
     final var fieldName = field.getSimpleName();
     final var nullable = isNullable(field);
-    if (nullable && !kind.nullable) {
+    final var holder =
+        kind == Type.REQUIRED_LONG
+            || kind == Type.REQUIRED_INT
+            || isType(field.asType(), REQUIRED_BUFFER);
+    if (nullable && (!kind.nullable || holder)) {
       throw new IllegalArgumentException(
           ("Field %s must not be @Nullable: only a string, binary, raw, document, enum, Boolean, "
                   + "Long or Integer field can be unset. Use Long, Integer, RequiredLong or "
@@ -322,9 +327,7 @@ final class ModelBuilder {
     if (nullable) {
       return Presence.NULLABLE;
     }
-    return kind == Type.REQUIRED_LONG || kind == Type.REQUIRED_INT
-        ? Presence.HOLDER
-        : Presence.DEFAULT;
+    return holder ? Presence.HOLDER : Presence.DEFAULT;
   }
 
   /**
@@ -332,10 +335,10 @@ final class ModelBuilder {
    * other fields are replaced, so they are not.
    */
   private static void requireValidFinality(
-      final Element field, final Type kind, final boolean inPlace) {
+      final Element field, final boolean container, final boolean inPlace) {
     final var fieldName = field.getSimpleName();
     final var isFinal = field.getModifiers().contains(Modifier.FINAL);
-    if (!isFinal && kind.container) {
+    if (!isFinal && container) {
       throw new IllegalArgumentException(
           "Field %s must be final: it is read into and reset in place".formatted(fieldName));
     }
@@ -345,7 +348,7 @@ final class ModelBuilder {
                   + "shared default. Declare it as DirectBuffer to replace it on every read")
               .formatted(fieldName));
     }
-    if (isFinal && !kind.container && !inPlace) {
+    if (isFinal && !container && !inPlace) {
       throw new IllegalArgumentException("Field " + fieldName + " must not be final");
     }
   }
@@ -362,7 +365,9 @@ final class ModelBuilder {
         final var declared = (DeclaredType) mirror;
         final var element = (TypeElement) declared.asElement();
         final var name = element.getQualifiedName().toString();
-        if (name.equals(DIRECT_BUFFER) || name.equals(UNSAFE_BUFFER)) {
+        if (name.equals(DIRECT_BUFFER)
+            || name.equals(UNSAFE_BUFFER)
+            || name.equals(REQUIRED_BUFFER)) {
           return Type.STRING;
         }
         if (name.equals(JAVA_STRING)) {

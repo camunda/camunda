@@ -43,7 +43,7 @@ public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
   stored format.
 - Supported field types: `long`, `int`, `boolean`, `String`,
   `RequiredLong`/`RequiredInt` and `@Nullable Long`/`Integer`/`Boolean` (no default, see below),
-  `DirectBuffer`/`UnsafeBuffer` (string, binary,
+  `DirectBuffer`/`UnsafeBuffer`/`RequiredBuffer` (string, binary,
   raw msgpack, or a document), enums (stored by `toString()`, read by `name()`, so `toString()` must
   not be overridden, and no constant may have a body), `List<String>`, `List<DirectBuffer>`,
   `List<Long>`, `List<Integer>` (read with the range
@@ -74,10 +74,16 @@ public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
   lists and `UnsafeBuffer` fields must be `final`: the codec updates them in place. Other fields
   must not be `final`: the codec replaces them on read.
 - A key missing in the input keeps the default.
-- A property without a default starts unset. Use a `final` holder (`RequiredLong` or `RequiredInt`)
-  or a `@Nullable` field (`Long`, `Integer`, `Boolean`, `String`, enum or `DirectBuffer`)
+- A property without a default starts unset. Use a `final` holder (`RequiredLong`, `RequiredInt`
+  or `RequiredBuffer`) or a `@Nullable` field (`Long`, `Integer`, `Boolean`, `String`, enum or `DirectBuffer`)
   with no initializer. Holders track presence separately from the value. For nullable fields,
   `null` means unset. With a default, use a primitive instead of a boxed type.
+- For a required buffer on a frequently reused instance, declare e.g.
+  `@Binary final RequiredBuffer value = new RequiredBuffer();`. The holder costs one extra object
+  per instance but reuses the same view on every read. An empty binary is set, not missing.
+  `value.set(buffer, offset, length)` takes a view without copying bytes. The view returned by
+  `value.get()` changes when the holder is reused. A `@Nullable DirectBuffer` instead allocates
+  a new view on each read.
 - The processor rejects `@Nullable` on a primitive, on a holder, on an `UnsafeBuffer` or on a nested
   value, a holder that is not `final`, and a `Boolean`, `Long` or `Integer` that is not
   `@Nullable`.

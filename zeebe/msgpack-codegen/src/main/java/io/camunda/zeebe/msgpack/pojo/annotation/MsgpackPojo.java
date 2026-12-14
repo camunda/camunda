@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.msgpack.pojo.annotation;
 
+import io.camunda.zeebe.msgpack.pojo.RequiredBuffer;
 import io.camunda.zeebe.msgpack.pojo.RequiredInt;
 import io.camunda.zeebe.msgpack.pojo.RequiredLong;
 import io.camunda.zeebe.msgpack.pojo.UnknownProperties;
@@ -46,12 +47,13 @@ import java.lang.annotation.Target;
  * parameters.
  *
  * <p>A property without default, like a legacy property declared without one, is a {@link
- * RequiredLong} or {@link RequiredInt}, or a {@code @Nullable} {@code DirectBuffer}, {@code
- * String}, enum, {@code Boolean}, {@code Long} or {@code Integer}. Writing it while unset, and
- * reading a message without its key, fails.
+ * RequiredLong}, {@link RequiredInt} or {@link RequiredBuffer}, or a {@code @Nullable} {@code
+ * DirectBuffer}, {@code String}, enum, {@code Boolean}, {@code Long} or {@code Integer}. Writing it
+ * while unset, and reading a message without its key, fails.
  *
  * <p>Buffer fields with a default need an initializer. The default buffer is shared, so it must
- * never be modified.
+ * never be modified. For a buffer without a default, {@link RequiredBuffer} supports the same
+ * encodings as {@code DirectBuffer} and reuses its view across reads.
  *
  * <p>Keys that the class does not declare are unknown properties. By default, the class keeps them
  * in its single final {@link UnknownProperties} field, and the codec writes them back after the

@@ -275,6 +275,9 @@ final class CodecRenderer {
   }
 
   private static String readBuffer(final Property p, final String method) {
+    if (p.presence() == Presence.HOLDER) {
+      return "target.$field.%s(r);".formatted(method);
+    }
     return (p.inPlace() ? "Decoding.%s(r, target.$field);" : "target.$field = Decoding.%s(r);")
         .formatted(method);
   }

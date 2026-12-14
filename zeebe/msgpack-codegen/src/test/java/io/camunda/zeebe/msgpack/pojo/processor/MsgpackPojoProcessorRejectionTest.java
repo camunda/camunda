@@ -262,6 +262,8 @@ final class MsgpackPojoProcessorRejectionTest {
         fields("Integer count;", "count", "@Nullable", "Use int for a default"),
         fields("@Nullable final RequiredLong key = new RequiredLong();", "key", "@Nullable"),
         fields("RequiredLong key = new RequiredLong();", "key", "final"),
+        fields("@Binary RequiredBuffer data = new RequiredBuffer();", "data", "final"),
+        fields("@Nullable final RequiredBuffer data = new RequiredBuffer();", "data", "@Nullable"),
         fields("Boolean accepting;", "accepting", "@Nullable", "Use boolean for a default"),
         fields(
             "@Nullable final UnsafeBuffer name = new UnsafeBuffer(new byte[0]);",

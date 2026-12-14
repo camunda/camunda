@@ -179,10 +179,14 @@ final class OpsRenderer {
                       target.$field.reset();
                     }
                 """;
-            case STRING, BINARY, RAW, DOCUMENT ->
-                p.inPlace()
-                    ? "    Decoding.copyInto(source.$field, target.$field);\n"
-                    : "    target.$field = Decoding.copy(source.$field);\n";
+            case STRING, BINARY, RAW, DOCUMENT -> {
+              if (p.presence() == Presence.HOLDER) {
+                yield "    target.$field.copyFrom(source.$field);\n";
+              }
+              yield p.inPlace()
+                  ? "    Decoding.copyInto(source.$field, target.$field);\n"
+                  : "    target.$field = Decoding.copy(source.$field);\n";
+            }
             case LIST -> "    target.$field.clear();\n$list";
             case NESTED ->
                 p.pojo()
@@ -225,7 +229,8 @@ final class OpsRenderer {
             case BOXED_BOOLEAN, BOXED_LONG, BOXED_INT, JAVA_STRING ->
                 "!java.util.Objects.equals(a.$field, b.$field)";
             case REQUIRED_LONG, REQUIRED_INT -> "a.$field.get() != b.$field.get()";
-            case STRING, BINARY, RAW, DOCUMENT -> "!Decoding.equalContent(a.$field, b.$field)";
+            case STRING, BINARY, RAW, DOCUMENT ->
+                "!Decoding.equalContent(%s, %s)".formatted(p.value("a"), p.value("b"));
             case NESTED ->
                 p.pojo() ? "!$typeOps.equals(a.$field, b.$field)" : "!a.$field.equals(b.$field)";
             case LIST -> null;
@@ -300,13 +305,19 @@ final class OpsRenderer {
                     sb.append("\\"***\\"");
                 """
               : switch (p.type()) {
-                case LONG, INT, BOOLEAN, BOXED_BOOLEAN, BOXED_LONG, BOXED_INT ->
-                    "    sb.append(v.$field);\n";
-                case REQUIRED_LONG, REQUIRED_INT -> "    sb.append(v.$field.get());\n";
-                case STRING -> "    Decoding.appendString(sb, v.$field);\n";
-                case JAVA_STRING -> "    Decoding.appendJavaString(sb, v.$field);\n";
-                case BINARY, DOCUMENT -> "    Decoding.appendBinary(sb, v.$field);\n";
-                case RAW -> "    Decoding.appendRaw(sb, v.$field);\n";
+                case LONG,
+                    INT,
+                    BOOLEAN,
+                    BOXED_BOOLEAN,
+                    BOXED_LONG,
+                    BOXED_INT,
+                    REQUIRED_LONG,
+                    REQUIRED_INT ->
+                    "    sb.append($value);\n";
+                case STRING -> "    Decoding.appendString(sb, $value);\n";
+                case JAVA_STRING -> "    Decoding.appendJavaString(sb, $value);\n";
+                case BINARY, DOCUMENT -> "    Decoding.appendBinary(sb, $value);\n";
+                case RAW -> "    Decoding.appendRaw(sb, $value);\n";
                 case ENUM -> "    Decoding.appendEnum(sb, v.$field);\n";
                 case NESTED ->
                     p.pojo()
@@ -325,7 +336,7 @@ final class OpsRenderer {
               + value;
       final var list =
           p.type() == Type.LIST ? appendList("v." + p.field(), p.listElement(), 0) : "";
-      statements = fill(p, statements, "$list", list.indent(4));
+      statements = fill(p, statements, "$value", p.value("v"), "$list", list.indent(4));
       if (p.canBeUnset()) {
         statements =
             fill("    if ($set) {\n", "$set", p.isSet("v")) + statements.indent(2) + "    }\n";
@@ -380,7 +391,10 @@ final class OpsRenderer {
             case REQUIRED_INT -> "(v.$field.isSet() ? v.$field.get() : -1)";
             case BOXED_BOOLEAN, BOXED_LONG, BOXED_INT, JAVA_STRING, ENUM ->
                 "java.util.Objects.hashCode(v.$field)";
-            case STRING, BINARY, RAW, DOCUMENT -> "Decoding.contentHash(v.$field)";
+            case STRING, BINARY, RAW, DOCUMENT ->
+                p.presence() == Presence.HOLDER
+                    ? "(v.$field.isSet() ? Decoding.contentHash(v.$field.get()) : -1)"
+                    : "Decoding.contentHash(v.$field)";
             // the hash code of a BaseValue is not consistent with its equals (it includes whether
             // a property was set and the recycled ones), so it is not used: equal values must hash
             // alike

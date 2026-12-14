@@ -39,9 +39,10 @@ fails on write and on read in the same way as a legacy property that is not set.
 legacy classes read each other's bytes.
 
 **D3. A property without a default is a holder or a `@Nullable` field.**
-A `long` or `int` without a default is a `RequiredLong` or `RequiredInt`. The other types are
-`@Nullable`, and null means not set. No sentinel value means "not set", because a sentinel can be
-equal to a real value.
+`RequiredLong`, `RequiredInt` and `RequiredBuffer` track presence separately from the value.
+`RequiredBuffer` reuses its view across reads and distinguishes an empty binary from a missing
+key. A `@Nullable` field instead uses null for the unset state. Neither representation reserves a
+value as a sentinel.
 
 **D4. `MsgpackBufferValue` connects the generated classes to the buffer interfaces for now.**
 A class that must still be a `DbValue`, `BufferReader` or `BufferWriter` extends

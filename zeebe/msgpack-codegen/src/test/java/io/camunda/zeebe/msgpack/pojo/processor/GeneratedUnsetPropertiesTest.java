@@ -19,6 +19,7 @@ import static io.camunda.zeebe.msgpack.pojo.processor.InMemoryCompiler.utf8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
+import io.camunda.zeebe.msgpack.pojo.RequiredBuffer;
 import io.camunda.zeebe.msgpack.pojo.RequiredInt;
 import io.camunda.zeebe.msgpack.pojo.RequiredLong;
 import io.camunda.zeebe.msgpack.pojo.processor.InMemoryCompiler.Result;
@@ -51,6 +52,13 @@ final class GeneratedUnsetPropertiesTest {
                 @Nullable DirectBuffer name;
                 @Binary @Nullable DirectBuffer payload;
                 @Nullable Kind kind;
+                """),
+            pojo(
+                "Buffers",
+                """
+                final RequiredBuffer text = new RequiredBuffer();
+                @Raw final RequiredBuffer raw = new RequiredBuffer();
+                @Document final RequiredBuffer doc = new RequiredBuffer();
                 """),
             pojo(
                 "Optional",
@@ -93,6 +101,55 @@ final class GeneratedUnsetPropertiesTest {
     // then every property is unset again
     assertThat(read.toString()).isEqualTo("{}");
     assertThat(catchThrowable(() -> bytes(read))).hasMessageContaining("Property 'key' is invalid");
+  }
+
+  @Test
+  void shouldKeepTheEncodingOfRequiredBufferFields() throws Exception {
+    // given
+    final var message =
+        encoded(
+            w -> {
+              w.writeMapHeader(3);
+              w.writeString(utf8("text"));
+              w.writeString(utf8("abc"));
+              w.writeString(utf8("raw"));
+              w.writeInteger(42);
+              w.writeString(utf8("doc"));
+              w.writeBinary(new UnsafeBuffer(new byte[] {(byte) 0x80}));
+            });
+    final var value = compiled.newInstance("sample.Buffers");
+    final var target = compiled.newInstance("sample.Buffers");
+
+    // when
+    value.wrap(new UnsafeBuffer(message));
+    copy(value, target);
+
+    // then
+    assertThat(bytes(target)).isEqualTo(message);
+    assertThat(target)
+        .isEqualTo(value)
+        .hasSameHashCodeAs(value)
+        .hasToString("{\"text\":\"abc\",\"raw\":\"[packed value (length=1)]\",\"doc\":\"gA==\"}");
+  }
+
+  @Test
+  void shouldLeaveARequiredDocumentUnsetWhenValidationFails() throws Exception {
+    // given
+    final var value = compiled.newInstance("sample.Buffers");
+    final var message =
+        encoded(
+            w -> {
+              w.writeMapHeader(1);
+              w.writeString(utf8("doc"));
+              w.writeBinary(utf8("not a map"));
+            });
+
+    // when
+    final var failure = catchThrowable(() -> value.wrap(new UnsafeBuffer(message)));
+
+    // then
+    assertThat(failure).hasRootCauseInstanceOf(IllegalArgumentException.class);
+    assertThat(((RequiredBuffer) get(value, "doc")).isSet()).isFalse();
   }
 
   @Test

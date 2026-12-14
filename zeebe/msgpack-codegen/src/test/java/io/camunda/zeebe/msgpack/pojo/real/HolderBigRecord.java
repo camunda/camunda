@@ -11,6 +11,7 @@ import io.camunda.zeebe.msgpack.pojo.Decoding;
 import io.camunda.zeebe.msgpack.pojo.MsgpackBufferValue;
 import io.camunda.zeebe.msgpack.pojo.MsgpackCodec;
 import io.camunda.zeebe.msgpack.pojo.MsgpackOps;
+import io.camunda.zeebe.msgpack.pojo.RequiredBuffer;
 import io.camunda.zeebe.msgpack.pojo.RequiredInt;
 import io.camunda.zeebe.msgpack.pojo.RequiredLong;
 import io.camunda.zeebe.msgpack.pojo.UnknownProperties;
@@ -37,7 +38,7 @@ public final class HolderBigRecord extends MsgpackBufferValue<HolderBigRecord> {
   @Nullable RecordKind kind;
   @Nullable DirectBuffer name;
 
-  @Binary @Nullable DirectBuffer data;
+  @Binary final RequiredBuffer data = new RequiredBuffer();
 
   long flowScopeKey = -1L;
   int retries = 0;
@@ -104,7 +105,7 @@ public final class HolderBigRecord extends MsgpackBufferValue<HolderBigRecord> {
       name = new UnsafeBuffer("task-7".getBytes());
     }
     if (!"data".equals(skipped)) {
-      data = new UnsafeBuffer(new byte[] {1, 2});
+      data.set(new UnsafeBuffer(new byte[] {1, 2}));
     }
     flowScopeKey = 2251799813685300L;
     retries = 2;
