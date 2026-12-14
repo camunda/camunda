@@ -238,7 +238,8 @@ final class CodecRenderer {
             case RAW -> readBuffer(p, "readRaw");
             case BINARY -> readBuffer(p, "readBinary");
             case DOCUMENT -> readBuffer(p, "readDocument");
-            case ENUM -> "target.$field = Decoding.readEnum(r, ENUM_NAMES_$i, ENUM_VALUES_$i);";
+            case ENUM ->
+                "target.$field = Decoding.readEnum(r, $type.class, ENUM_NAMES_$i, ENUM_VALUES_$i);";
             case LIST ->
                 """
                 {

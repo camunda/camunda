@@ -195,7 +195,7 @@ public final class SampleCodec implements MsgpackCodec<Sample> {
           case 5 -> target.raw = Decoding.readRaw(r);
           case 6 -> target.doc = Decoding.readDocument(r);
           case 7 -> Decoding.readString(r, target.fixed);
-          case 8 -> target.kind = Decoding.readEnum(r, ENUM_NAMES_8, ENUM_VALUES_8);
+          case 8 -> target.kind = Decoding.readEnum(r, sample.Kind.class, ENUM_NAMES_8, ENUM_VALUES_8);
           case 9 -> {
             target.ids.clear();
             final int n0 = r.readArrayHeader();

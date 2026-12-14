@@ -17,6 +17,7 @@ import io.camunda.zeebe.msgpack.spec.MsgpackReaderException;
 import io.camunda.zeebe.msgpack.value.BaseValue;
 import io.camunda.zeebe.msgpack.value.DocumentValue;
 import io.camunda.zeebe.msgpack.value.StringValue;
+import io.camunda.zeebe.msgpack.value.UnknownEnumValueException;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
@@ -285,7 +286,10 @@ public final class Decoding {
    * EnumValue}, without allocating. {@code names} are the names of {@code values}.
    */
   public static <E extends Enum<E>> E readEnum(
-      final MsgPackReader reader, final UnsafeBuffer[] names, final E[] values) {
+      final MsgPackReader reader,
+      final Class<E> type,
+      final UnsafeBuffer[] names,
+      final E[] values) {
     final int length = reader.readStringLength();
     final int offset = reader.getOffset();
     skipBytes(reader, length);
@@ -296,11 +300,13 @@ public final class Decoding {
         return values[i];
       }
     }
-    throw new IllegalArgumentException(
-        "No enum constant of %s named '%s'"
-            .formatted(
-                values.getClass().getComponentType().getSimpleName(),
-                buffer.getStringWithoutLengthUtf8(offset, length)));
+    // LogRecordReader recognizes newer broker enums by the same cause as EnumValue.read.
+    final var rawName = buffer.getStringWithoutLengthUtf8(offset, length);
+    try {
+      return Enum.valueOf(type, rawName);
+    } catch (final IllegalArgumentException e) {
+      throw new UnknownEnumValueException(type, rawName, e);
+    }
   }
 
   /** Names the property whose value could not be read, like {@code ObjectValue} does. */

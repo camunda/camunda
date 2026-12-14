@@ -27,6 +27,7 @@ import io.camunda.zeebe.msgpack.pojo.processor.InMemoryCompiler.Source;
 import io.camunda.zeebe.msgpack.spec.MsgPackReader;
 import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
 import io.camunda.zeebe.msgpack.spec.MsgpackReaderException;
+import io.camunda.zeebe.msgpack.value.UnknownEnumValueException;
 import io.camunda.zeebe.util.buffer.BufferReader;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -254,11 +255,16 @@ final class MsgpackPojoProcessorTest {
     final ThrowingCallable read = () -> codec.read(codec.newInstance(), message);
 
     // then
+    final var enumType = codec.result().load("sample.Kind");
     assertThatThrownBy(read)
         .hasMessage("Could not read property 'kind'")
         .cause()
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("'SIX'");
+        .isInstanceOfSatisfying(
+            UnknownEnumValueException.class,
+            e -> {
+              assertThat(e.enumType()).isSameAs(enumType);
+              assertThat(e.rawValue()).isEqualTo("SIX");
+            });
   }
 
   @Test

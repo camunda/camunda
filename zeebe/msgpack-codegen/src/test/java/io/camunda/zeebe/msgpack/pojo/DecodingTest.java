@@ -162,7 +162,7 @@ final class DecodingTest {
     // when the enum string is truncated
     final var truncated = new UnsafeBuffer(new byte[] {(byte) 0xa5, 'O'});
     reader.wrap(truncated, 0, truncated.capacity());
-    assertThatThrownBy(() -> Decoding.readEnum(reader, names, values))
+    assertThatThrownBy(() -> Decoding.readEnum(reader, SampleEnum.class, names, values))
         .isInstanceOf(MsgpackReaderException.class)
         .hasMessage("Expected a value that ends at offset 6, but the input has only 2 bytes");
 
@@ -170,7 +170,7 @@ final class DecodingTest {
     final var overflow =
         new UnsafeBuffer(new byte[] {(byte) 0xdb, 0x7f, (byte) 0xff, (byte) 0xff, (byte) 0xff});
     reader.wrap(overflow, 0, overflow.capacity());
-    assertThatThrownBy(() -> Decoding.readEnum(reader, names, values))
+    assertThatThrownBy(() -> Decoding.readEnum(reader, SampleEnum.class, names, values))
         .isInstanceOf(MsgpackReaderException.class)
         .hasMessageContaining("but the input has only 5 bytes");
   }
