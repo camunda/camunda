@@ -51,6 +51,50 @@ final class StorageOrdinalManagementBehavioursTest {
   }
 
   @Test
+  void shouldCloseStorageOrdinalAtCurrentTime() {
+    // given
+    final var record =
+        new StorageOrdinalRecord()
+            .setStorageOrdinal(11)
+            .setCreatedAt(500L)
+            .setStatus(StorageOrdinalStatus.ACTIVE)
+            .setTransitionedAt(1000L)
+            .setIssuedByStrategy("fixed")
+            .setIssuedByStrategyScope("global");
+
+    // when
+    final var closed = behaviours.closeOrdinal(record);
+
+    // then
+    assertThat(closed).isSameAs(record);
+    assertThat(closed.getStatus()).isEqualTo(StorageOrdinalStatus.CLOSED);
+    assertThat(closed.getTransitionedAt()).isEqualTo(NOW);
+    assertThat(closed.getClosedByStrategy()).isEmpty();
+    assertThat(closed.getStorageOrdinal()).isEqualTo(11);
+    assertThat(closed.getCreatedAt()).isEqualTo(500L);
+    assertThat(closed.getIssuedByStrategy()).isEqualTo("fixed");
+    assertThat(closed.getIssuedByStrategyScope()).isEqualTo("global");
+  }
+
+  @Test
+  void shouldClearClosedByStrategyOfAnEarlierClose() {
+    // given a storage ordinal that a strategy closed before, and that was issued again
+    final var record =
+        new StorageOrdinalRecord()
+            .setStorageOrdinal(11)
+            .setStatus(StorageOrdinalStatus.ACTIVE)
+            .setIssuedByStrategy("fixed")
+            .setIssuedByStrategyScope("global")
+            .setClosedByStrategy("fixed");
+
+    // when
+    final var closed = behaviours.closeOrdinal(record);
+
+    // then
+    assertThat(closed.getClosedByStrategy()).isEmpty();
+  }
+
+  @Test
   void shouldWrapPersistedStorageOrdinalIntoRecord() {
     // given
     final var persisted =

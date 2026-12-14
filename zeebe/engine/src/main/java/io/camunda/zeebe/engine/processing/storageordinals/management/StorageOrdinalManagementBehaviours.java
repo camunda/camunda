@@ -73,6 +73,17 @@ public final class StorageOrdinalManagementBehaviours {
   }
 
   /**
+   * Marks the given storage ordinal record as closed at the current time and returns the same
+   * record. It clears the strategy of an earlier close, because no strategy made this decision.
+   */
+  public StorageOrdinalRecord closeOrdinal(final StorageOrdinalRecord storageOrdinalRecord) {
+    return storageOrdinalRecord
+        .setStatus(StorageOrdinalStatus.CLOSED)
+        .setTransitionedAt(clock.millis())
+        .setClosedByStrategy("");
+  }
+
+  /**
    * Returns the strategy that manages the given active storage ordinal. When more than one strategy
    * applies, the one with the lowest priority value wins. The result is empty when no strategy
    * applies.

@@ -9,6 +9,7 @@ package io.camunda.zeebe.engine.processing.storageordinals;
 
 import io.camunda.zeebe.engine.EngineConfiguration;
 import io.camunda.zeebe.engine.processing.storageordinals.management.StorageOrdinalManagementBehaviours;
+import io.camunda.zeebe.engine.processing.storageordinals.management.rollover.StorageOrdinalClosingProcessor;
 import io.camunda.zeebe.engine.processing.storageordinals.management.rollover.StorageOrdinalRolloverExecutionScheduler;
 import io.camunda.zeebe.engine.processing.storageordinals.management.rollover.StorageOrdinalRolloverProcessor;
 import io.camunda.zeebe.engine.processing.storageordinals.management.rollover.StorageOrdinalRolloverStrategy;
@@ -52,6 +53,10 @@ public final class StorageOrdinalSetupProcessor {
         .onCommand(
             ValueType.STORAGE_ORDINAL,
             StorageOrdinalManagementIntent.ROLLOVER_ORDINAL,
-            new StorageOrdinalRolloverProcessor(writers, keyGenerator));
+            new StorageOrdinalRolloverProcessor(writers, keyGenerator))
+        .onCommand(
+            ValueType.STORAGE_ORDINAL,
+            StorageOrdinalManagementIntent.CLOSE_ORDINAL,
+            new StorageOrdinalClosingProcessor(writers, keyGenerator));
   }
 }
