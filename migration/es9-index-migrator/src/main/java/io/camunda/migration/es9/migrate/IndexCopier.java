@@ -15,6 +15,8 @@ import co.elastic.clients.json.JsonpUtils;
 import co.elastic.clients.json.jackson.JacksonJsonpMapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.camunda.migration.es9.classify.Resume;
+import io.camunda.migration.es9.command.ReasonCode;
 import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.Fence;
 import io.camunda.migration.es9.es.IndexDeleter;
@@ -86,6 +88,44 @@ public final class IndexCopier {
    *     copy is left
    */
   boolean copy(final String source) throws IOException {
+    while (true) {
+      final var state = inspector.copyState(source);
+      final var resume = Resume.of(state.marker(), state.copyExists(), state.source());
+      LOG.info("{}: {}", source, resume);
+      switch (resume.step()) {
+        case START -> {
+          return copyFromTheStart(source);
+        }
+        case DONE -> {
+          return true;
+        }
+        case STRIP_MARKER -> {
+          stripMarker(source);
+          return true;
+        }
+        case DELETE_COPY -> deleter.deleteIndex(TmpCopy.tmpName(source));
+        case HOLD -> throw hold(source, Objects.requireNonNull(resume.holdReason()));
+        default -> throw new IllegalStateException("not yet continued: " + resume);
+      }
+    }
+  }
+
+  private HoldException hold(final String source, final ReasonCode code) throws IOException {
+    final var reason = code.with(Resume.holdDetail(code, source, TmpCopy.tmpName(source)));
+    LOG.error("holding, a human has to resolve {}", reason);
+    fence.write(doc -> doc.withHold(reason));
+    return new HoldException(reason);
+  }
+
+  /** The clone is done and its copy is gone: only the marker the clone inherited is left. */
+  private void stripMarker(final String source) throws IOException {
+    final var meta = new HashMap<>(new Original(source, ops.read(source)).meta);
+    meta.remove(TmpCopy.Marker.KEY);
+    ops.writeMeta(source, meta);
+    LOG.info("removed the marker of {}", source);
+  }
+
+  private boolean copyFromTheStart(final String source) throws IOException {
     if (copyOnce(source)) {
       return true;
     }

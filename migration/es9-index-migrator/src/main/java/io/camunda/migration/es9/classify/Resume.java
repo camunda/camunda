@@ -13,38 +13,25 @@ import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 /**
- * What a run does with an index that an earlier run may have left half done: the crash-recovery
- * table, decided from what exists in Elasticsearch alone. Some rows still need a check that costs a
- * request, such as the document counts; the step names it.
+ * What a run does with an index that an earlier run may have left half done
  *
  * @param holdReason why a human is needed, set exactly when the step is {@link Step#HOLD}
  */
 @NullMarked
 public record Resume(Step step, @Nullable ReasonCode holdReason) {
 
-  public enum Step {
-    /** The source is an old index and no copy exists: copy it from the beginning. */
-    START,
-    /** Nothing is left to do for the index. */
-    DONE,
-    /** The clone is done and the copy is deleted: remove the marker from the source. */
-    STRIP_MARKER,
-    /** The copy is not complete: wait for its reindex task or rerun it, then verify. */
-    CONTINUE_REINDEX,
-    /** The copy is complete but the swap has not started: check the source is unchanged. */
-    CONTINUE_AFTER_COPY,
-    /** The swap started and the old source is still there: both checks decide swap or HOLD. */
-    SWAP_IF_UNCHANGED,
-    /** The source is our clone: wait for it, do the post-steps, delete the copy. */
-    FINISH_CLONE,
-    /** The source is gone and the copy is the only one: clone it. */
-    ROLL_FORWARD,
-    /** An empty new index took the source's place: delete it, then clone. */
-    DELETE_SOURCE_THEN_ROLL_FORWARD,
-    /** The copy is not to be continued: delete it, then decide again. */
-    DELETE_COPY,
-    /** A human is needed, see {@link Resume#holdReason()}. */
-    HOLD
+  public Resume(final Step step) {
+    this(step, null);
+  }
+
+  /** What a HOLD of the reason says about the source and its temporary copy. */
+  public static String holdDetail(
+      final ReasonCode reason, final String source, final String tmpName) {
+    return switch (reason) {
+      case UNRECOVERABLE_SWAP -> source + " is missing next to its copy " + tmpName;
+      case SWAP_CONFLICT -> source + " changed since its copy " + tmpName;
+      default -> source + " is a new non-empty index next to its copy " + tmpName;
+    };
   }
 
   public static Resume start() {
@@ -52,7 +39,7 @@ public record Resume(Step step, @Nullable ReasonCode holdReason) {
   }
 
   public static Resume step(final Step step) {
-    return new Resume(step, null);
+    return new Resume(step);
   }
 
   private static Resume hold(final ReasonCode reason) {
@@ -112,5 +99,30 @@ public record Resume(Step step, @Nullable ReasonCode holdReason) {
     }
     // a present ES 8 index is never overwritten by a copy that did not reach the swap
     return step(Step.DELETE_COPY);
+  }
+
+  public enum Step {
+    /** The source is an old index and no copy exists: copy it from the beginning. */
+    START,
+    /** Nothing is left to do for the index. */
+    DONE,
+    /** The clone is done and the copy is deleted: remove the marker from the source. */
+    STRIP_MARKER,
+    /** The copy is not complete: wait for its reindex task or rerun it, then verify. */
+    CONTINUE_REINDEX,
+    /** The copy is complete but the swap has not started: check the source is unchanged. */
+    CONTINUE_AFTER_COPY,
+    /** The swap started and the old source is still there: both checks decide swap or HOLD. */
+    SWAP_IF_UNCHANGED,
+    /** The source is our clone: wait for it, do the post-steps, delete the copy. */
+    FINISH_CLONE,
+    /** The source is gone and the copy is the only one: clone it. */
+    ROLL_FORWARD,
+    /** An empty new index took the source's place: delete it, then clone. */
+    DELETE_SOURCE_THEN_ROLL_FORWARD,
+    /** The copy is not to be continued: delete it, then decide again. */
+    DELETE_COPY,
+    /** A human is needed, see {@link Resume#holdReason()}. */
+    HOLD
   }
 }

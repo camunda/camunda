@@ -14,6 +14,7 @@ import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.ExpandWildcard;
 import co.elastic.clients.elasticsearch.cluster.HealthRequest;
 import co.elastic.clients.elasticsearch.indices.CreateIndexRequest;
+import co.elastic.clients.elasticsearch.indices.DeleteIndexRequest;
 import co.elastic.clients.elasticsearch.indices.IndexState;
 import co.elastic.clients.elasticsearch.indices.PutMappingRequest;
 import co.elastic.clients.json.JsonpMapper;
@@ -25,6 +26,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.migration.es9.Es7MigratedClusterIT;
 import io.camunda.migration.es9.MigratorSettings;
+import io.camunda.migration.es9.command.ReasonCode;
 import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.IndexDeleter;
 import io.camunda.migration.es9.es.IndexOperations;
@@ -448,6 +450,62 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
     }
   }
 
+  @Test
+  void shouldHoldAndKeepTheCopyWhenTheSourceIsMissingAndTheSwapNeverStarted() throws Exception {
+    // given: the pod died after the copy was complete, and someone deleted the source meanwhile
+    restore(DATED);
+    final var dying = crashBefore("es/indices.put_settings", 2);
+    assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
+    http("DELETE", elasticsearchUrl() + "/" + DATED, null);
+
+    // when
+    final var copy = (ThrowingCallable) () -> copier().copy(DATED);
+
+    // then
+    assertThatThrownBy(copy)
+        .isInstanceOfSatisfying(
+            HoldException.class,
+            e -> assertThat(e.reason()).startsWith(ReasonCode.UNRECOVERABLE_SWAP.code()));
+    assertThat(TestFences.acquired(client, JOB).state().hold())
+        .startsWith(ReasonCode.UNRECOVERABLE_SWAP.code());
+    assertThat(indexExists(DATED)).isFalse();
+    assertThat(indexExists(TmpCopy.tmpName(DATED))).isTrue();
+  }
+
+  @Test
+  void shouldOnlyStripTheMarkerWhenTheCloneIsDoneAndTheCopyIsGone() throws Exception {
+    // given: the pod died when it was about to delete the copy, which is gone by now
+    restore(DATED);
+    final var dying = crashBefore("es/indices.delete", 1, TmpCopy.tmpName(DATED));
+    assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
+    http("DELETE", elasticsearchUrl() + "/" + TmpCopy.tmpName(DATED), null);
+    assertThat(state(DATED).mappings().meta()).containsKey("es9_migration");
+
+    // when
+    final var copied = copier().copy(DATED);
+
+    // then
+    assertThat(copied).isTrue();
+    assertThat(state(DATED).mappings().meta()).doesNotContainKey("es9_migration");
+    assertThat(createdVersion(state(DATED))).isGreaterThanOrEqualTo(FIRST_ES8_VERSION);
+    assertThat(existing()).containsExactly(DATED);
+  }
+
+  @Test
+  void shouldDeleteACopyWithoutMarkerAndCopyTheIndexFromTheStart() throws Exception {
+    // given: a copy that something else made
+    restore(DATED);
+    http("PUT", elasticsearchUrl() + "/" + TmpCopy.tmpName(DATED), "{}");
+
+    // when
+    final var copied = copier().copy(DATED);
+
+    // then
+    assertThat(copied).isTrue();
+    assertThat(createdVersion(state(DATED))).isGreaterThanOrEqualTo(FIRST_ES8_VERSION);
+    assertThat(existing()).containsExactly(DATED);
+  }
+
   /** Gives the restored index an ILM policy, a block and a hidden routed alias. */
   private void addIlmBlockAndAlias() throws Exception {
     final var url = elasticsearchUrl();
@@ -516,6 +574,31 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
         .filter(n -> !n.startsWith(".") && !n.equals(StateStore.INDEX))
         .toList();
   }
+
+  /**
+   * A client that stops the pod before the n-th request to the endpoint that names the index, as a
+   * pod that dies there.
+   */
+  private static ElasticsearchClient crashBefore(
+      final String endpointId, final int nth, final String... indexNames) {
+    final var calls = new AtomicInteger();
+    return new ElasticsearchClient(
+        new HookedTransport(
+            client._transport(),
+            endpointId,
+            request -> {
+              final var matches =
+                  indexNames.length == 0
+                      || (request instanceof final DeleteIndexRequest delete
+                          && delete.index().containsAll(List.of(indexNames)));
+              if (matches && calls.incrementAndGet() == nth) {
+                throw new Crash();
+              }
+            }));
+  }
+
+  /** What the pod's death looks like to the code under test: nothing catches it. */
+  private static final class Crash extends RuntimeException {}
 
   private record MarkerWrite(String index, JsonNode marker) {}
 

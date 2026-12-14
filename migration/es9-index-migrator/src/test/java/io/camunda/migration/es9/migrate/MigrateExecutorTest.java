@@ -231,6 +231,22 @@ final class MigrateExecutorTest {
   }
 
   @Test
+  void shouldStopWithTheReasonOfAHoldAndCopyNothingElse() throws IOException {
+    // given
+    classified(
+        classification("first", 1, Action.COPY, Group.OC),
+        classification("second", 2, Action.COPY, Group.OC));
+    when(copier.copy("first")).thenThrow(new HoldException("swap_conflict: first changed"));
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isEqualTo(new ModeResult.NeedsHumanUnclean("swap_conflict: first changed"));
+    verify(copier, never()).copy("second");
+  }
+
+  @Test
   void shouldStopAtTheFirstIndexThatCannotBeVerified() throws IOException {
     // given
     classified(
