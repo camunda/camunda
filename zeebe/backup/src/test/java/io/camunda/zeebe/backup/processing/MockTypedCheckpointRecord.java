@@ -25,8 +25,20 @@ record MockTypedCheckpointRecord(
     RecordType recordType,
     CheckpointRecord value,
     int requestStreamId,
-    long requestId)
+    long requestId,
+    int recordVersion)
     implements TypedRecord<CheckpointRecord> {
+
+  public MockTypedCheckpointRecord(
+      final long position,
+      final long sourceRecordPosition,
+      final Intent intent,
+      final RecordType recordType,
+      final CheckpointRecord value,
+      final int requestStreamId,
+      final long requestId) {
+    this(position, sourceRecordPosition, intent, recordType, value, requestStreamId, requestId, 1);
+  }
 
   public MockTypedCheckpointRecord(
       final long position,
@@ -112,7 +124,7 @@ record MockTypedCheckpointRecord(
 
   @Override
   public int getRecordVersion() {
-    return 1;
+    return recordVersion;
   }
 
   @Override

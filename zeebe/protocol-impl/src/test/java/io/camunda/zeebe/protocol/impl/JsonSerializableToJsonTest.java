@@ -2692,14 +2692,16 @@ final class JsonSerializableToJsonTest {
                     .setCheckpointPosition(10L)
                     .setCheckpointType(CheckpointType.SCHEDULED_BACKUP)
                     .setFirstLogPosition(100L)
-                    .setSnapshotId("1-1-1-0-0-123"),
+                    .setSnapshotId("1-1-1-0-0-123")
+                    .setContiguousWithBackupPosition(7L),
         """
                 {
                   "checkpointId":1,
                   "checkpointPosition":10,
                   "checkpointType":"SCHEDULED_BACKUP",
                   "firstLogPosition":100,
-                  "snapshotId":"1-1-1-0-0-123"
+                  "snapshotId":"1-1-1-0-0-123",
+                  "contiguousWithBackupPosition":7
                 }
                 """
       },
@@ -2716,7 +2718,8 @@ final class JsonSerializableToJsonTest {
                   "checkpointPosition":10,
                   "checkpointType":"MANUAL_BACKUP",
                   "firstLogPosition":-1,
-                  "snapshotId":""
+                  "snapshotId":"",
+                  "contiguousWithBackupPosition":-1
                 }
                 """
       },

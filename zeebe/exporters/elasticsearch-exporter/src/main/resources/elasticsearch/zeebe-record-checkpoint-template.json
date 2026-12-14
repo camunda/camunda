@@ -33,6 +33,9 @@
             },
             "snapshotId": {
               "type": "keyword"
+            },
+            "contiguousWithBackupPosition": {
+              "type": "long"
             }
           }
         }

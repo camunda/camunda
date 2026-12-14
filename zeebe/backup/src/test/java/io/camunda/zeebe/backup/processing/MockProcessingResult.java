@@ -55,7 +55,8 @@ record MockProcessingResult(
       RejectionType rejectionType,
       String rejectionReason,
       long key,
-      RecordValue value) {}
+      RecordValue value,
+      int recordVersion) {}
 
   record Response(
       RecordType recordType, Intent intent, RejectionType rejectionType, String rejectionReason) {}
@@ -77,7 +78,8 @@ record MockProcessingResult(
               metadata.getRejectionType(),
               metadata.getRejectionReason(),
               key,
-              value);
+              value,
+              metadata.getRecordVersion());
       followupRecords.add(record);
       return Either.right(null);
     }

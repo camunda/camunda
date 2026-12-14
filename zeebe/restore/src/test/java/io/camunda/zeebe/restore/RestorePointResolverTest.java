@@ -10,15 +10,25 @@ package io.camunda.zeebe.restore;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.camunda.zeebe.backup.api.BackupRange;
+import io.camunda.zeebe.backup.api.Checkpoint;
 import io.camunda.zeebe.backup.common.BackupMetadata;
 import io.camunda.zeebe.backup.common.BackupMetadata.CheckpointEntry;
 import io.camunda.zeebe.backup.common.BackupMetadata.RangeEntry;
+import io.camunda.zeebe.backup.management.BackupMetadataSyncer;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import io.camunda.zeebe.restore.RestoreFailure.Reason;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.AbstractList;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.RandomAccess;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
@@ -729,6 +739,126 @@ final class RestorePointResolverTest {
   }
 
   @Test
+  void shouldAcceptExplicitlyContiguousStreamingBackupWithNewerStandaloneFirstLogPosition() {
+    // given - streaming backup cp2 has standalone firstLogPosition=400 > cp1.checkpointPosition+1,
+    // but explicit range contiguity was confirmed when cp2 was committed.
+    final var t1 = Instant.parse("2025-01-01T00:00:00Z");
+    final var t2 = Instant.parse("2025-01-02T00:00:00Z");
+
+    final var cp1 = entry(1, 100, t1, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(50));
+    final var cp2 =
+        new CheckpointEntry(
+            2, 500, t2, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(400), Optional.of(true));
+
+    final var meta = metadata(1, List.of(cp1, cp2), List.of(new RangeEntry(1, 2)));
+
+    // when
+    final var result = RestorePointResolver.resolve(List.of(meta), null, null, Map.of());
+
+    // then
+    assertThat(result.globalCheckpointId()).isEqualTo(2);
+    assertThat(result.partitions().get(1).backupIds())
+        .containsExactly(cp1.checkpointId(), cp2.checkpointId());
+  }
+
+  @Test
+  void shouldAcceptSyncedStreamingBackupWhoseContinuityWasVerified() {
+    // given - partition state synced by a broker: a legacy backup, then a streaming backup whose
+    // snapshot boundary (400) is past the previous checkpoint (100) but whose log was verified to
+    // continue it
+    final var t1 = Instant.parse("2025-01-01T00:00:00Z").toEpochMilli();
+    final var t2 = Instant.parse("2025-01-02T00:00:00Z").toEpochMilli();
+    final var meta =
+        syncedMetadata(
+            List.of(
+                new Checkpoint(CheckpointType.SCHEDULED_BACKUP, 1, t1, 100, 50, false),
+                new Checkpoint(CheckpointType.SCHEDULED_BACKUP, 2, t2, 500, 400, true)),
+            List.of(new BackupRange(1, 2)));
+
+    // when
+    final var result = RestorePointResolver.resolve(List.of(meta), null, null, Map.of());
+
+    // then
+    assertThat(result.globalCheckpointId()).isEqualTo(2);
+    assertThat(result.partitions().get(1).backupIds()).containsExactly(1L, 2L);
+  }
+
+  @Test
+  void shouldRejectSyncedBackupWithGapWhoseContinuityWasNotVerified() {
+    // given - the same positions synced without verified continuity
+    final var t1 = Instant.parse("2025-01-01T00:00:00Z").toEpochMilli();
+    final var t2 = Instant.parse("2025-01-02T00:00:00Z").toEpochMilli();
+    final var meta =
+        syncedMetadata(
+            List.of(
+                new Checkpoint(CheckpointType.SCHEDULED_BACKUP, 1, t1, 100, 50, false),
+                new Checkpoint(CheckpointType.SCHEDULED_BACKUP, 2, t2, 500, 400, false)),
+            List.of(new BackupRange(1, 2)));
+
+    // when / then - the legacy boundary check still finds the gap
+    assertThatThrownBy(() -> RestorePointResolver.resolve(List.of(meta), null, null, Map.of()))
+        .isInstanceOf(IllegalStateException.class)
+        .satisfies(RestorePointResolverTest::isBackupsInconsistent)
+        .hasMessageContaining("Unexpected data gaps");
+  }
+
+  @Test
+  void shouldNotRestoreBackupAcrossVerifiedGapFromOverlappingRange() {
+    // given - a gap was verified after backup 1, so backup 2 starts a new range, although its
+    // first log position (90) precedes backup 1's position (100)
+    final var t1 = Instant.parse("2025-01-01T00:00:00Z");
+    final var t2 = Instant.parse("2025-01-02T00:00:00Z");
+    final var cp1 = entry(1, 100, t1, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(50));
+    final var cp2 = entry(2, 200, t2, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(90));
+    final var meta =
+        metadata(1, List.of(cp1, cp2), List.of(new RangeEntry(1, 1), new RangeEntry(2, 2)));
+
+    // when - only backup 2's range covers the exported position
+    final var result = RestorePointResolver.resolve(List.of(meta), null, null, Map.of(1, 150L));
+
+    // then
+    assertThat(result.globalCheckpointId()).isEqualTo(2);
+    assertThat(result.partitions().get(1).backupIds()).containsExactly(2L);
+  }
+
+  @Test
+  void shouldRestoreLatestCheckpointOfLaterRangeOverlappingExportedPosition() {
+    // given - backup 1 covers positions [50, 100] and backup 2, in a separate range after a
+    // verified gap, covers positions [90, 200], so both ranges cover the exported position 95
+    final var t1 = Instant.parse("2025-01-01T00:00:00Z");
+    final var t2 = Instant.parse("2025-01-02T00:00:00Z");
+    final var cp1 = entry(1, 100, t1, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(50));
+    final var cp2 = entry(2, 200, t2, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(90));
+    final var meta =
+        metadata(1, List.of(cp1, cp2), List.of(new RangeEntry(1, 1), new RangeEntry(2, 2)));
+
+    // when
+    final var result = RestorePointResolver.resolve(List.of(meta), null, null, Map.of(1, 95L));
+
+    // then - the latest checkpoint is restored from its own range only
+    assertThat(result.globalCheckpointId()).isEqualTo(2);
+    assertThat(result.partitions().get(1).backupIds()).containsExactly(2L);
+  }
+
+  @Test
+  void shouldRestoreRangeFromLaterBackupWhoseLogStartsBeforeExportedPosition() {
+    // given - backup 2 reused an older snapshot, so its log starts at position 1, while backup 1's
+    // log starts at position 50, after the exported position 20
+    final var t1 = Instant.parse("2025-01-01T00:00:00Z");
+    final var t2 = Instant.parse("2025-01-02T00:00:00Z");
+    final var cp1 = entry(1, 100, t1, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(50));
+    final var cp2 = entry(2, 200, t2, CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(1));
+    final var meta = metadata(1, List.of(cp1, cp2), List.of(new RangeEntry(1, 2)));
+
+    // when
+    final var result = RestorePointResolver.resolve(List.of(meta), null, null, Map.of(1, 20L));
+
+    // then - the range is restored from backup 2 alone
+    assertThat(result.globalCheckpointId()).isEqualTo(2);
+    assertThat(result.partitions().get(1).backupIds()).containsExactly(2L);
+  }
+
+  @Test
   void shouldThrowWhenBackupsHaveDataGap() {
     // given – two backup checkpoints with a gap: cp2.firstLogPosition (300) >
     // cp1.checkpointPosition
@@ -1227,6 +1357,89 @@ final class RestorePointResolverTest {
         .hasMessageContaining("the exporter position 150 is not covered by the first remaining");
   }
 
+  @Test
+  void shouldRestoreMarkersOnlyFromTheRangeTheyFollowABackupIn() {
+    // given - after a verified gap, the second range starts from a backup sharing the first range's
+    // old snapshot, so its log also holds marker 2, which has no backup before it in that range
+    final var backup1 = entry(1, 100, day(1), CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(1));
+    final var marker2 = entry(2, 150, day(2), CheckpointType.MARKER, OptionalLong.empty());
+    final var backup3 =
+        entry(3, 200, day(3), CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(101));
+    final var backup4 = entry(4, 300, day(4), CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(1));
+    final var marker5 = entry(5, 350, day(5), CheckpointType.MARKER, OptionalLong.empty());
+    final var backup6 =
+        entry(6, 400, day(6), CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(301));
+    final var meta =
+        metadata(
+            1,
+            List.of(backup1, marker2, backup3, backup4, marker5, backup6),
+            List.of(new RangeEntry(1, 3), new RangeEntry(4, 6)));
+
+    // when
+    final var toMarker2 = RestorePointResolver.resolve(List.of(meta), null, day(2), null);
+    final var toMarker5 = RestorePointResolver.resolve(List.of(meta), null, day(5), null);
+
+    // then - each marker is restored from the backups of the range it follows a backup in
+    assertThat(toMarker2.globalCheckpointId()).isEqualTo(2);
+    assertThat(toMarker2.partitions().get(1).backupIds()).containsExactly(1L, 3L);
+    assertThat(toMarker2.partitions().get(1).checkpointPosition()).hasValue(150);
+    assertThat(toMarker5.globalCheckpointId()).isEqualTo(5);
+    assertThat(toMarker5.partitions().get(1).backupIds()).containsExactly(4L, 6L);
+    assertThat(toMarker5.partitions().get(1).checkpointPosition()).hasValue(350);
+  }
+
+  @Test
+  void shouldReadCheckpointsLinearlyWhenManyRangesShareAnOldSnapshot() {
+    // given - 500 ranges after verified gaps, each of a backup sharing the old snapshot at
+    // position 1, two markers, and a backup continuing it, so every range's log holds every
+    // earlier checkpoint
+    final int rangeCount = 500;
+    final List<CheckpointEntry> entries = new ArrayList<>();
+    final List<RangeEntry> ranges = new ArrayList<>();
+    for (int range = 0; range < rangeCount; range++) {
+      final long first = 4L * range + 1;
+      entries.add(
+          entry(
+              first, first * 10, day(first), CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(1)));
+      entries.add(
+          entry(
+              first + 1,
+              (first + 1) * 10,
+              day(first + 1),
+              CheckpointType.MARKER,
+              OptionalLong.empty()));
+      entries.add(
+          entry(
+              first + 2,
+              (first + 2) * 10,
+              day(first + 2),
+              CheckpointType.MARKER,
+              OptionalLong.empty()));
+      entries.add(
+          entry(
+              first + 3,
+              (first + 3) * 10,
+              day(first + 3),
+              CheckpointType.SCHEDULED_BACKUP,
+              OptionalLong.of(first * 10 + 1)));
+      ranges.add(new RangeEntry(first, first + 3));
+    }
+    final var checkpoints = new CountingCheckpoints(entries);
+    final var meta = metadata(1, checkpoints, ranges);
+
+    // when
+    final var result = RestorePointResolver.resolve(List.of(meta), null, null, null);
+
+    // then - each range reads only its own checkpoints, far fewer than every checkpoint per range
+    assertThat(result.globalCheckpointId()).isEqualTo(2_000);
+    assertThat(result.partitions().get(1).backupIds()).containsExactly(1_997L, 2_000L);
+    assertThat(checkpoints.reads()).isLessThan(rangeCount * entries.size() / 10);
+  }
+
+  private static Instant day(final long day) {
+    return Instant.parse("2025-01-01T00:00:00Z").plus(Duration.ofDays(day));
+  }
+
   private static CheckpointEntry entry(
       final long id,
       final long position,
@@ -1236,10 +1449,46 @@ final class RestorePointResolverTest {
     return new CheckpointEntry(id, position, timestamp, type, firstLogPosition);
   }
 
+  /** Metadata of partition 1 as a broker syncs it to the backup store and a restore loads it. */
+  private static BackupMetadata syncedMetadata(
+      final List<Checkpoint> checkpoints, final List<BackupRange> ranges) {
+    final var syncer =
+        new BackupMetadataSyncer(new TestRestorableBackupStore(), new SimpleMeterRegistry());
+    syncer.store(1, checkpoints, ranges).join();
+    return syncer.load(1).join().orElseThrow();
+  }
+
   private static BackupMetadata metadata(
       final int partitionId,
       final List<CheckpointEntry> checkpoints,
       final List<RangeEntry> ranges) {
     return new BackupMetadata(1, partitionId, Instant.EPOCH, checkpoints, ranges);
+  }
+
+  /** The checkpoints of a partition, counting how often an entry is read. */
+  private static final class CountingCheckpoints extends AbstractList<CheckpointEntry>
+      implements RandomAccess {
+
+    private final List<CheckpointEntry> checkpoints;
+    private final AtomicInteger reads = new AtomicInteger();
+
+    private CountingCheckpoints(final List<CheckpointEntry> checkpoints) {
+      this.checkpoints = checkpoints;
+    }
+
+    int reads() {
+      return reads.get();
+    }
+
+    @Override
+    public CheckpointEntry get(final int index) {
+      reads.incrementAndGet();
+      return checkpoints.get(index);
+    }
+
+    @Override
+    public int size() {
+      return checkpoints.size();
+    }
   }
 }

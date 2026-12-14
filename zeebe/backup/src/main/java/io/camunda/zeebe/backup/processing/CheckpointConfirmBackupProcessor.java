@@ -8,6 +8,7 @@
 package io.camunda.zeebe.backup.processing;
 
 import io.camunda.zeebe.backup.api.BackupManager;
+import io.camunda.zeebe.backup.metrics.CheckpointMetrics;
 import io.camunda.zeebe.backup.processing.state.CheckpointState;
 import io.camunda.zeebe.backup.processing.state.DbBackupRangeState;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointMetadataState;
@@ -30,17 +31,20 @@ public class CheckpointConfirmBackupProcessor {
   private final DbBackupRangeState backupRangeState;
   private final CheckpointBackupConfirmedApplier backupConfirmedApplier;
   private final BackupManager backupManager;
+  private final CheckpointMetrics metrics;
 
   public CheckpointConfirmBackupProcessor(
       final CheckpointState checkpointState,
       final DbCheckpointMetadataState checkpointMetadataState,
       final DbBackupRangeState backupRangeState,
       final BackupManager backupManager,
+      final CheckpointMetrics metrics,
       final CheckpointBackupConfirmedApplier backupConfirmedApplier) {
     this.checkpointState = checkpointState;
     this.checkpointMetadataState = checkpointMetadataState;
     this.backupRangeState = backupRangeState;
     this.backupManager = backupManager;
+    this.metrics = metrics;
     this.backupConfirmedApplier = backupConfirmedApplier;
   }
 
@@ -51,14 +55,27 @@ public class CheckpointConfirmBackupProcessor {
     final var latestBackupId = checkpointState.getLatestBackupId();
     if (latestBackupId < checkpointId) {
       LOG.debug("Confirming backup for checkpoint {}", checkpointId);
-      backupConfirmedApplier.apply(checkpointRecord, record.getTimestamp());
+      final int recordVersion = confirmedBackupRecordVersion(checkpointRecord);
+      final boolean rangeSplit =
+          backupConfirmedApplier.apply(checkpointRecord, record.getTimestamp(), recordVersion);
+      if (rangeSplit) {
+        LOG.warn(
+            "Backup {} started a new backup range after previous backup {} (checkpointPosition={}, firstLogPosition={}, contiguousWithBackupPosition={}); point-in-time restore cannot cross this gap",
+            checkpointId,
+            latestBackupId,
+            checkpointRecord.getCheckpointPosition(),
+            checkpointRecord.getFirstLogPosition(),
+            checkpointRecord.getContiguousWithBackupPosition());
+        metrics.backupRangeSplit();
+      }
       resultBuilder.appendRecord(
           record.getKey(),
           checkpointRecord,
           new RecordMetadata()
               .recordType(RecordType.EVENT)
               .valueType(ValueType.CHECKPOINT)
-              .intent(CheckpointIntent.CONFIRMED_BACKUP));
+              .intent(CheckpointIntent.CONFIRMED_BACKUP)
+              .recordVersion(recordVersion));
 
       final var checkpoints = checkpointMetadataState.getAllCheckpoints();
       final var ranges = backupRangeState.getAllRanges();
@@ -78,5 +95,20 @@ public class CheckpointConfirmBackupProcessor {
     }
 
     return resultBuilder.build();
+  }
+
+  /**
+   * Returns the record version of the {@code CONFIRMED_BACKUP} event for {@code command}. Replicas
+   * that predate {@link CheckpointRecord#getContiguousWithBackupPosition()} ignore the record
+   * version and replay every confirmation with the legacy {@code firstLogPosition} boundary check.
+   * Only a confirmation whose continuity was verified, either way, is therefore written as {@link
+   * CheckpointBackupConfirmedApplier#CONTIGUOUS_RECORD_VERSION}; only streaming backups verify it,
+   * and they must only be taken once every replica of the partition supports them. Every other
+   * confirmation is written as version 1 and replays the same on every replica.
+   */
+  static int confirmedBackupRecordVersion(final CheckpointRecord command) {
+    return command.getContiguousWithBackupPosition() >= CheckpointRecord.NOT_CONTIGUOUS
+        ? CheckpointBackupConfirmedApplier.CONTIGUOUS_RECORD_VERSION
+        : RecordMetadata.DEFAULT_RECORD_VERSION;
   }
 }

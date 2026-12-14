@@ -14,4 +14,21 @@ public record Checkpoint(
     long checkpointId,
     long checkpointTimestamp,
     long checkpointPosition,
-    long firstLogPosition) {}
+    long firstLogPosition,
+    boolean contiguous) {
+
+  public Checkpoint(
+      final CheckpointType checkpointType,
+      final long checkpointId,
+      final long checkpointTimestamp,
+      final long checkpointPosition,
+      final long firstLogPosition) {
+    this(
+        checkpointType,
+        checkpointId,
+        checkpointTimestamp,
+        checkpointPosition,
+        firstLogPosition,
+        false);
+  }
+}
