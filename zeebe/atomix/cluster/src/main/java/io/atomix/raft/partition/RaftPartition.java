@@ -278,6 +278,14 @@ public final class RaftPartition implements Partition, HealthMonitorable {
   }
 
   /**
+   * Permanently prevents this partition's server from starting elections, see {@link
+   * RaftServer#disallowCampaigning()}.
+   */
+  public CompletableFuture<Void> disallowCampaigning() {
+    return server.disallowCampaigning();
+  }
+
+  /**
    * Step down for leader balancing. Only steps down if priority election is enabled.
    *
    * @return a future that completes when the step down is complete, or completes immediately if

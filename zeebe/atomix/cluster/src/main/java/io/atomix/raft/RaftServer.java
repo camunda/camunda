@@ -437,6 +437,16 @@ public interface RaftServer {
   CompletableFuture<Void> stepDown();
 
   /**
+   * Permanently prevents this server from starting elections: it neither polls nor campaigns, nor
+   * accepts a TimeoutNow or anoint request, but it still grants votes and polls of other members.
+   * The setting lives in memory as long as the server and is not undone. It does not step down a
+   * current leader, use {@link #stepDown()} for that.
+   *
+   * @return a future that completes once the setting is in effect
+   */
+  CompletableFuture<Void> disallowCampaigning();
+
+  /**
    * Builds a single-use Raft server.
    *
    * <p>This builder should be used to programmatically configure and construct a new {@link
