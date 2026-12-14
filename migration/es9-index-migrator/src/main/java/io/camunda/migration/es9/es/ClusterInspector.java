@@ -288,7 +288,51 @@ public final class ClusterInspector {
    */
   public TmpCopy.Source inspectSource(final TmpCopy.Marker marker, final Set<String> markedIndices)
       throws IOException {
-    final var name = marker.sourceName();
+    return inspectSource(
+        marker.sourceName(), marker.baselines(), markedIndices.contains(marker.sourceName()));
+  }
+
+  /**
+   * What an earlier run left of the copy of one source: the temporary copy with its marker, and
+   * what exists under the source's name.
+   */
+  public CopyState copyState(final String source) throws IOException {
+    final var tmp = TmpCopy.tmpName(source);
+    final var copyExists = nameInUse(tmp);
+    final var raw = copyExists ? markerOf(tmp) : null;
+    final var marker = raw == null ? null : parseMarker(raw);
+    final var sourceState =
+        inspectSource(source, marker == null ? null : marker.baselines(), markerOf(source) != null);
+    return new CopyState(marker, copyExists, sourceState);
+  }
+
+  /** The marker in the mapping of the index, or null when it has none or the index is missing. */
+  private @Nullable JsonData markerOf(final String index) throws IOException {
+    final var mappings =
+        retrier
+            .call(
+                "read the marker of " + index,
+                () ->
+                    client
+                        .indices()
+                        .getMapping(
+                            g ->
+                                g.index(index)
+                                    .expandWildcards(ExpandWildcard.All)
+                                    .ignoreUnavailable(true)))
+            .mappings()
+            .get(index);
+    return mappings == null ? null : mappings.mappings().meta().get(TmpCopy.Marker.KEY);
+  }
+
+  /**
+   * @param baselines those of the copy's marker; without them nothing can be compared, so the
+   *     source counts as unchanged
+   * @param carriesMarker whether the source's own mapping carries the marker
+   */
+  private TmpCopy.Source inspectSource(
+      final String name, final @Nullable Map<String, Long> baselines, final boolean carriesMarker)
+      throws IOException {
     final boolean indexExists = nameInUse(name);
     final var state =
         indexExists
@@ -303,20 +347,19 @@ public final class ClusterInspector {
     final var pre8 = createdVersion(name, indexSettings(name, state)) < FIRST_ES8_INDEX_VERSION;
     // a clone whose shards have not started has no mapping yet, so no marker, but it names its
     // source: it is still ours
-    final var carriesMarker =
-        markedIndices.contains(name)
-            || isResizedFrom(indexSettings(name, state), TmpCopy.tmpName(marker.sourceName()));
+    final var ours =
+        carriesMarker || isResizedFrom(indexSettings(name, state), TmpCopy.tmpName(name));
     if (isClosedOrUnreadable(name)) {
       LOG.warn(
           "source index {} of a temporary copy is closed or unreadable, assuming it changed", name);
-      return new TmpCopy.Source(true, pre8, true, carriesMarker, true);
+      return new TmpCopy.Source(true, pre8, true, ours, true);
     }
     return new TmpCopy.Source(
         true,
         pre8,
         exactDocCount(name) > 0,
-        carriesMarker,
-        pre8 && changedSince(name, marker.baselines()));
+        ours,
+        pre8 && baselines != null && changedSince(name, baselines));
   }
 
   /** Whether the index is a clone or shrink of the named index, as its settings say. */
@@ -464,6 +507,9 @@ public final class ClusterInspector {
   }
 
   public record ShardBudget(int currentShards, int limit) {}
+
+  public record CopyState(
+      TmpCopy.@Nullable Marker marker, boolean copyExists, TmpCopy.Source source) {}
 
   public record TmpMarked(String name, TmpCopy.@Nullable Marker marker) {}
 

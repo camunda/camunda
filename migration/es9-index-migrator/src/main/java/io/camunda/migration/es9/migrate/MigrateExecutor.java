@@ -61,6 +61,8 @@ public final class MigrateExecutor {
   public ModeResult run(final Group group) throws IOException {
     try {
       return migrate(group);
+    } catch (final HoldException e) {
+      return new ModeResult.NeedsHumanUnclean(e.reason());
     } catch (final SupersededException e) {
       LOG.warn("stopping, this pod no longer holds the state: {}", e.reason());
       return e.sameJobOrMissing()

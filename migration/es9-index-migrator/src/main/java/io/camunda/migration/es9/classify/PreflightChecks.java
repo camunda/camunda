@@ -80,13 +80,7 @@ public final class PreflightChecks {
       if (reason == null) {
         continue;
       }
-      blockers.add(
-          reason.with(
-              switch (reason) {
-                case UNRECOVERABLE_SWAP -> name + " is missing next to its copy " + copy.tmpName();
-                case SWAP_CONFLICT -> name + " changed since its copy " + copy.tmpName();
-                default -> name + " is a new non-empty index next to its copy " + copy.tmpName();
-              }));
+      blockers.add(reason.with(Resume.holdDetail(reason, name, copy.tmpName())));
     }
     return blockers;
   }
