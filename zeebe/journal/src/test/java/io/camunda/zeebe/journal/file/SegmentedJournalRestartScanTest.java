@@ -205,6 +205,24 @@ final class SegmentedJournalRestartScanTest {
   }
 
   @Test
+  void shouldReportTheLoadFailureWhenTheWholeDescriptorOfAWrittenSegmentIsZeroed()
+      throws IOException {
+    // given - the header reads like the one of the segment pre-created for the next roll, but the
+    // segment before it was rolled, so the records after it can only be in this one
+    appendEntries(6);
+    Files.write(
+        segmentFile(3),
+        new byte[SegmentDescriptorSerializer.currentEncodingLength()],
+        StandardOpenOption.WRITE);
+
+    // when / then
+    assertThatThrownBy(this::openJournal)
+        .isInstanceOf(CorruptedJournalException.class)
+        .hasMessageContaining("version of segment")
+        .hasMessageNotContaining(segmentFile(2).toString());
+  }
+
+  @Test
   void shouldNameTheRecordWhenTheLastRecordOfARolledSegmentHasTheWrongIndex() throws IOException {
     // given - record 4 is a valid copy of record 3, at the position the descriptor names
     appendEntries(6);

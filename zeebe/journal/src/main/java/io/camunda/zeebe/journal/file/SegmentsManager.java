@@ -588,7 +588,8 @@ final class SegmentsManager implements AutoCloseable {
           if (handleSegmentCorruption(files, segments, i, lastFlushedIndex)) {
             return segments;
           }
-          failure = missingFlushedRecords(file, segments, lastFlushedIndex, e);
+          failure =
+              missingFlushedRecords(file, i == files.size() - 1, segments, lastFlushedIndex, e);
         } catch (final RuntimeException recoveryFailure) {
           recoveryFailure.addSuppressed(e);
           segments.forEach(Segment::close);
@@ -629,10 +630,16 @@ final class SegmentsManager implements AutoCloseable {
    */
   private CorruptedJournalException missingFlushedRecords(
       final Path failedFile,
+      final boolean isLastFile,
       final List<Segment> loadedSegments,
       final long lastFlushedIndex,
       final CorruptedJournalException loadFailure) {
-    if (loadedSegments.isEmpty() || !isUnwritten(failedFile)) {
+    // only the last file is pre-created, and only after a segment that was not rolled yet; the
+    // records after a rolled segment can only be in the failed file
+    if (!isLastFile
+        || loadedSegments.isEmpty()
+        || loadedSegments.getLast().descriptor().lastIndex() != 0
+        || !isUnwritten(failedFile)) {
       return loadFailure;
     }
 
