@@ -38,13 +38,14 @@ import org.slf4j.LoggerFactory;
  * One-shot leader actor driving periodic continuous log uploads and on-demand backup catch-up for a
  * single partition.
  *
- * <p>Each upload run executes {@link LogUploader#uploadUpTo(long)} on its own virtual thread, so
- * blocking journal reads and object-store network I/O never block actor threads, and an idle
- * partition holds no thread at all. CPU-heavy zstd encoding is handed from that virtual thread to
- * the physical tenant's {@link BackupCompressor}, which bounds it broker-wide on attributable
- * platform threads. At most one run is active per partition: concurrent on-demand {@link
- * #uploadUpTo(long)} requests queue and coalesce on the actor. Each periodic tick snapshots the
- * partition's current commit index so sustained writes cannot starve on-demand requests.
+ * <p>Each upload run executes {@link LogUploader#uploadUpTo(long)} on its own daemon platform
+ * thread, so blocking journal reads and object-store network I/O never block actor threads, cold
+ * mmap page faults never pin a shared virtual-thread carrier, and an idle partition holds no thread
+ * at all. CPU-heavy zstd encoding is handed from that thread to the physical tenant's {@link
+ * BackupCompressor}, which bounds it broker-wide on attributable platform threads. At most one run
+ * is active per partition: concurrent on-demand {@link #uploadUpTo(long)} requests queue and
+ * coalesce on the actor. Each periodic tick snapshots the partition's current commit index so
+ * sustained writes cannot starve on-demand requests.
  *
  * <p>On object-store failures, retries back off exponentially up to {@link
  * OutageBackoff#DEFAULT_MAX_BACKOFF}, logging once on outage entry, once on initial gap detection,
@@ -149,7 +150,11 @@ public final class LogUploadService extends Actor {
     super(buildActorName("LogUploader", partitionId));
     this.partitionId = partitionId;
     this.uploader = Objects.requireNonNull(uploader, "uploader");
-    workerThreads = Thread.ofVirtual().name("zeebe-log-upload-p" + partitionId + "-", 0).factory();
+    workerThreads =
+        Thread.ofPlatform()
+            .daemon(true)
+            .name("zeebe-log-upload-p" + partitionId + "-", 0)
+            .factory();
     this.metrics = Objects.requireNonNull(metrics, "metrics");
     this.logUploadInterval = Objects.requireNonNull(logUploadInterval, "logUploadInterval");
     this.commitIndexSupplier = Objects.requireNonNull(commitIndexSupplier, "commitIndexSupplier");
@@ -486,7 +491,7 @@ public final class LogUploadService extends Actor {
   private record PendingOnDemand(long targetIndex, ActorFuture<UploadResult> future) {}
 
   /**
-   * One-shot upload run on its own virtual thread. {@link #cancel()} interrupts that thread, and
+   * One-shot upload run on its own worker thread. {@link #cancel()} interrupts that thread, and
    * {@link #workerExited()} completes only once the thread has left {@link
    * LogUploader#uploadUpTo(long)}, after completing the attached callers.
    */

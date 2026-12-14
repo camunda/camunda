@@ -61,7 +61,7 @@ final class LogUploadServiceTest {
   }
 
   @Test
-  void shouldRunOnVirtualThreadSurviveOutageAndRecover() {
+  void shouldRunOnDaemonPlatformThreadSurviveOutageAndRecover() {
     // given
     final var failing = new AtomicBoolean(true);
     final var workerThread = new AtomicReference<Thread>();
@@ -90,13 +90,14 @@ final class LogUploadServiceTest {
     // when - actor starts while store is unreachable
     scheduler.submitActor(service).join();
     try {
-      // then - enters outage on a virtual upload thread (not the actor thread)
-      await("enters outage on a virtual upload thread")
+      // then - enters outage on a daemon platform upload thread (not the actor thread)
+      await("enters outage on a daemon platform upload thread")
           .atMost(Duration.ofSeconds(10))
           .untilAsserted(
               () -> {
                 assertThat(metrics.isOutage()).isTrue();
-                assertThat(workerThread.get().isVirtual()).isTrue();
+                assertThat(workerThread.get().isVirtual()).isFalse();
+                assertThat(workerThread.get().isDaemon()).isTrue();
                 assertThat(workerThread.get().getName()).startsWith("zeebe-log-upload-p1-");
               });
 
