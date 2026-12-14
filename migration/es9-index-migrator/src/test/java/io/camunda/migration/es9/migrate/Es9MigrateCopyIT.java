@@ -25,7 +25,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.migration.es9.Es7MigratedClusterIT;
 import io.camunda.migration.es9.MigratorSettings;
-import io.camunda.migration.es9.classify.PreflightChecks;
 import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.IndexDeleter;
 import io.camunda.migration.es9.es.IndexOperations;
@@ -73,10 +72,7 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
   void removeEverythingTheTestAdded() throws Exception {
     final var url = elasticsearchUrl();
     http("DELETE", url + "/" + DATED + "?ignore_unavailable=true", null);
-    http(
-        "DELETE",
-        url + "/" + PreflightChecks.TMP_PREFIX + DATED + "?ignore_unavailable=true",
-        null);
+    http("DELETE", url + "/" + TmpCopy.tmpName(DATED) + "?ignore_unavailable=true", null);
     // a redo counted by one test must not leak into the next
     http("DELETE", url + "/" + StateStore.INDEX + "?ignore_unavailable=true", null);
     http("DELETE", url + "/_ilm/policy/" + POLICY, null, 404);
@@ -280,7 +276,7 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
         .isInstanceOfSatisfying(
             SupersededException.class, e -> assertThat(e.sameJobOrMissing()).isFalse());
     assertThat(createdVersion(state(DATED))).isLessThan(FIRST_ES8_VERSION);
-    assertThat(indexExists(PreflightChecks.TMP_PREFIX + DATED)).isTrue();
+    assertThat(indexExists(TmpCopy.tmpName(DATED))).isTrue();
   }
 
   @Test
@@ -289,7 +285,7 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
     // given: the state document is taken over once the clone is green, right before the temp copy
     // is deleted
     restore(DATED);
-    final var tmp = PreflightChecks.TMP_PREFIX + DATED;
+    final var tmp = TmpCopy.tmpName(DATED);
     final var takingOver =
         new HookedTransport(
             client._transport(),
@@ -335,7 +331,7 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
     // given: the temp copy is yellow for the first wait, so that Elasticsearch answers it with
     // timed_out=true after the slice, and green again for the second
     restore(DATED);
-    final var tmp = PreflightChecks.TMP_PREFIX + DATED;
+    final var tmp = TmpCopy.tmpName(DATED);
     final var waits = new AtomicInteger();
     final var waitingTransport =
         new HookedTransport(
@@ -378,7 +374,7 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
     // given
     addIlmBlockAndAlias();
     final var creationDate = String.valueOf(state(DATED).settings().index().creationDate());
-    final var tmp = PreflightChecks.TMP_PREFIX + DATED;
+    final var tmp = TmpCopy.tmpName(DATED);
     final var writes = new ArrayList<MarkerWrite>();
     final var creations = new ArrayList<JsonNode>();
     final var spyingTransport =

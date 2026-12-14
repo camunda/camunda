@@ -99,7 +99,7 @@ final class PreflightChecksTest {
   @Test
   void shouldBlockTemporaryNameOver255Bytes() {
     // given: 255 bytes only fit the name itself, the temporary prefix pushes it over
-    final var name = "a".repeat(255 - PreflightChecks.TMP_PREFIX.length() + 1);
+    final var name = "a".repeat(255 - TmpCopy.TMP_PREFIX.length() + 1);
     final var classified = List.of(of(name, false, 1, Action.COPY));
 
     // when / then
@@ -112,7 +112,7 @@ final class PreflightChecksTest {
   @Test
   void shouldNotBlockATemporaryNameOfExactly255Bytes() {
     // given
-    final var name = "a".repeat(255 - PreflightChecks.TMP_PREFIX.length());
+    final var name = "a".repeat(255 - TmpCopy.TMP_PREFIX.length());
     final var classified = List.of(of(name, false, 1, Action.COPY));
 
     // when / then

@@ -17,6 +17,17 @@ import org.jspecify.annotations.NullMarked;
 @NullMarked
 public record TmpCopy(String tmpName, Marker marker, Source source) {
 
+  /** Every temporary copy is named by this prefix and the name of its source index. */
+  public static final String TMP_PREFIX = "es9-migration-tmp-";
+
+  public static String tmpName(final String sourceName) {
+    return TMP_PREFIX + sourceName;
+  }
+
+  public static String sourceName(final String tmpName) {
+    return tmpName.substring(TMP_PREFIX.length());
+  }
+
   /**
    * The {@code es9_migration} entry in the copy's mapping {@code _meta}.
    *

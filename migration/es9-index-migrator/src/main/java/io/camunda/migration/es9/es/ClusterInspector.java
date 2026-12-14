@@ -20,7 +20,6 @@ import co.elastic.clients.elasticsearch.indices.stats.IndicesStats;
 import co.elastic.clients.elasticsearch.indices.stats.ShardSequenceNumber;
 import co.elastic.clients.elasticsearch.indices.stats.ShardStats;
 import co.elastic.clients.json.JsonData;
-import io.camunda.migration.es9.classify.PreflightChecks;
 import io.camunda.migration.es9.model.IndexInfo;
 import io.camunda.migration.es9.model.TmpCopy;
 import java.io.IOException;
@@ -241,7 +240,7 @@ public final class ClusterInspector {
       final var name = entry.getKey();
       final var meta = entry.getValue().mappings().meta();
       final var raw = meta.get(TmpCopy.Marker.KEY);
-      final var isCopy = name.startsWith(PreflightChecks.TMP_PREFIX);
+      final var isCopy = name.startsWith(TmpCopy.TMP_PREFIX);
       if (isCopy) {
         copies.add(new TmpMarked(name, raw == null ? null : parseMarker(raw)));
       } else if (raw != null) {
