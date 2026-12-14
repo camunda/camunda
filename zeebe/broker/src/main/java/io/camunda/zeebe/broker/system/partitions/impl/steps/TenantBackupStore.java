@@ -9,12 +9,14 @@ package io.camunda.zeebe.broker.system.partitions.impl.steps;
 
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
+import io.camunda.zeebe.backup.common.TracingBackupStore;
 import io.camunda.zeebe.backup.metrics.ObjectStoreMetricsDoc;
 import io.camunda.zeebe.broker.system.InvalidConfigurationException;
 import io.camunda.zeebe.broker.system.configuration.backup.BackupCfg;
 import io.camunda.zeebe.util.micrometer.PartitionKeyNames;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.opentelemetry.api.OpenTelemetry;
 import java.time.Duration;
 import java.util.HashSet;
 import java.util.List;
@@ -93,13 +95,17 @@ public final class TenantBackupStore {
   public TenantBackupStore(
       final BackupReadRateLimiter readRateLimiter,
       final MeterRegistry registry,
-      final String physicalTenantId) {
+      final String physicalTenantId,
+      final OpenTelemetry openTelemetry) {
     this(
         backupCfg -> {
           final var store =
               BackupCfg.BackupStoreFactory.createStore(
                   backupCfg, Objects.requireNonNull(readRateLimiter, "readRateLimiter"));
-          return store == null ? null : new DrainingBackupStore(store);
+          return store == null
+              ? null
+              : new DrainingBackupStore(
+                  new TracingBackupStore(store, openTelemetry, physicalTenantId));
         },
         INIT_EXECUTOR,
         registry,

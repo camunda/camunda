@@ -117,7 +117,8 @@ public interface PartitionManager {
         new TenantBackupStore(
             brokerStartupContext.getBackupReadRateLimiter(),
             brokerStartupContext.getMeterRegistry(),
-            physicalTenantId),
+            physicalTenantId,
+            brokerStartupContext.getOpenTelemetry()),
         brokerStartupContext.getBackupCompressionBudget(),
         brokerStartupContext.getBackupReadRateLimiter(),
         PartitionManagerImpl.DEFAULT_BACKUP_CLEANUP_TIMEOUT,
