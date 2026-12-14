@@ -33,11 +33,14 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tags;
 import io.opentelemetry.api.OpenTelemetry;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.InstantSource;
 import java.util.Objects;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
@@ -58,6 +61,11 @@ import org.slf4j.LoggerFactory;
  * {@link LogUploadService} before closing the scoped backup store. Ordered before {@link
  * BackupServiceTransitionStep}, so the uploader already runs when the backup service starts taking
  * backups on the leader.
+ *
+ * <p>Every transition, whatever the role, deletes the staging files a previous process left in the
+ * scratch directory, e.g. after crashing while uploading. It runs off the partition actor so a slow
+ * disk never delays a transition, and only deletes files last modified before this step was
+ * created, so it never races with the staging of an uploader this step installed.
  */
 public final class LogUploadPartitionTransitionStep implements PartitionTransitionStep {
 
@@ -68,18 +76,28 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
 
   private final BackupReadRateLimiter readRateLimiter;
   private final UnaryOperator<Duration> initialTickDelay;
+  private final Executor scratchCleanupExecutor;
+  private final Instant scratchFilesStaleBefore = Instant.now();
 
   public LogUploadPartitionTransitionStep(final BackupReadRateLimiter readRateLimiter) {
-    this(readRateLimiter, LogUploadService.INITIAL_JITTER);
+    this(
+        readRateLimiter,
+        LogUploadService.INITIAL_JITTER,
+        cleanup -> Thread.ofVirtual().name("zeebe-backup-scratch-cleanup").start(cleanup));
   }
 
   /**
    * @param initialTickDelay maps the upload interval to the delay before the first periodic upload
+   * @param scratchCleanupExecutor runs the stale scratch file cleanup off the partition actor
    */
   LogUploadPartitionTransitionStep(
-      final BackupReadRateLimiter readRateLimiter, final UnaryOperator<Duration> initialTickDelay) {
+      final BackupReadRateLimiter readRateLimiter,
+      final UnaryOperator<Duration> initialTickDelay,
+      final Executor scratchCleanupExecutor) {
     this.readRateLimiter = Objects.requireNonNull(readRateLimiter, "readRateLimiter");
     this.initialTickDelay = Objects.requireNonNull(initialTickDelay, "initialTickDelay");
+    this.scratchCleanupExecutor =
+        Objects.requireNonNull(scratchCleanupExecutor, "scratchCleanupExecutor");
   }
 
   @Override
@@ -104,6 +122,11 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
   @Override
   public ActorFuture<Void> transitionTo(
       final PartitionTransitionContext context, final long term, final Role targetRole) {
+    final Path scratchDirectory =
+        context.getRaftPartition().dataDirectory().toPath().resolve(SCRATCH_DIR_NAME);
+    scratchCleanupExecutor.execute(
+        () -> cleanStaleScratchFiles(scratchDirectory, scratchFilesStaleBefore));
+
     final var logUploadInterval =
         context.getBrokerCfg().getData().getBackup().getLogUploadInterval();
     final BackupStore backupStore = context.getBackupStore();
@@ -124,10 +147,6 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
         new LazyLayeredObjectStore(
             context.getPartitionId(),
             () -> LayeredObjectStore.open(backupStore, meterRegistry, openTelemetry));
-
-    final Path scratchDirectory =
-        context.getRaftPartition().dataDirectory().toPath().resolve(SCRATCH_DIR_NAME);
-    cleanStaleScratchFiles(scratchDirectory);
 
     final var historySupplier =
         ClusterHistorySupplier.of(
@@ -207,7 +226,8 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
     return () -> snapshotStore.getLatestSnapshot().map(PersistedSnapshot::getIndex).orElse(0L);
   }
 
-  private static void cleanStaleScratchFiles(final Path scratchDirectory) {
+  private static void cleanStaleScratchFiles(
+      final Path scratchDirectory, final Instant staleBefore) {
     if (!Files.isDirectory(scratchDirectory)) {
       return;
     }
@@ -218,7 +238,8 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
               p -> {
                 final String name = p.getFileName().toString();
                 return name.startsWith(LogUploader.STAGING_FILE_PREFIX)
-                    && name.endsWith(LogUploader.STAGING_FILE_SUFFIX);
+                    && name.endsWith(LogUploader.STAGING_FILE_SUFFIX)
+                    && lastModifiedBefore(p, staleBefore);
               })
           .forEach(
               p -> {
@@ -228,8 +249,17 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
                   LOG.debug("Failed to delete stale backup scratch file {}", p, e);
                 }
               });
-    } catch (final IOException e) {
+    } catch (final IOException | UncheckedIOException e) {
       LOG.debug("Failed to scan stale backup scratch directory {}", scratchDirectory, e);
+    }
+  }
+
+  private static boolean lastModifiedBefore(final Path file, final Instant instant) {
+    try {
+      return Files.getLastModifiedTime(file).toInstant().isBefore(instant);
+    } catch (final IOException e) {
+      LOG.debug("Failed to read the modification time of backup scratch file {}", file, e);
+      return false;
     }
   }
 

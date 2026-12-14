@@ -69,8 +69,11 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.InstantSource;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Optional;
@@ -131,7 +134,7 @@ final class LogUploadPartitionTransitionStepTest {
 
     step =
         new LogUploadPartitionTransitionStep(
-            BackupReadRateLimiter.unlimited(), NO_PERIODIC_UPLOAD_DURING_TEST);
+            BackupReadRateLimiter.unlimited(), NO_PERIODIC_UPLOAD_DURING_TEST, Runnable::run);
   }
 
   @AfterEach
@@ -203,6 +206,36 @@ final class LogUploadPartitionTransitionStepTest {
   }
 
   @Test
+  void shouldCleanStaleScratchOffActorOnNonLeaderTransition() throws Exception {
+    // given - a previous process left a staging file behind
+    final var cleanups = new ArrayList<Runnable>();
+    step =
+        new LogUploadPartitionTransitionStep(
+            BackupReadRateLimiter.unlimited(), NO_PERIODIC_UPLOAD_DURING_TEST, cleanups::add);
+    final Path scratchDir = scratchDirectory();
+    Files.createDirectories(scratchDir);
+    final Path stale = staleStagingFile(scratchDir);
+    final Path current =
+        Files.createFile(
+            scratchDir.resolve(
+                LogUploader.STAGING_FILE_PREFIX + "current" + LogUploader.STAGING_FILE_SUFFIX));
+
+    // when
+    step.transitionTo(context, 1L, Role.FOLLOWER).join();
+
+    // then - the transition completed without waiting for the cleanup
+    assertThat(cleanups).hasSize(1);
+    assertThat(stale).exists();
+
+    // when
+    cleanups.getFirst().run();
+
+    // then - only the staging file of the previous process is deleted
+    assertThat(stale).doesNotExist();
+    assertThat(current).exists();
+  }
+
+  @Test
   void shouldInstallOnLeaderCleanStaleScratchAndCloseOnStepDown() throws Exception {
     // given
     final var backupStore = mock(BackupStore.class);
@@ -214,17 +247,9 @@ final class LogUploadPartitionTransitionStepTest {
         new PartitionScopedBackupStore(backupStore, new PartitionBackupCoordinator());
     context.setBackupStore(scopedStore);
     context.getBrokerCfg().getData().getBackup().setLogUploadInterval(Duration.ofSeconds(10));
-    final Path scratchDir =
-        context
-            .getRaftPartition()
-            .dataDirectory()
-            .toPath()
-            .resolve(LogUploadPartitionTransitionStep.SCRATCH_DIR_NAME);
+    final Path scratchDir = scratchDirectory();
     Files.createDirectories(scratchDir);
-    final Path stale =
-        Files.createFile(
-            scratchDir.resolve(
-                LogUploader.STAGING_FILE_PREFIX + "stale" + LogUploader.STAGING_FILE_SUFFIX));
+    final Path stale = staleStagingFile(scratchDir);
     final Path unrelated = Files.createFile(scratchDir.resolve("keep-me.txt"));
 
     givenUploadsListTheObjectStore();
@@ -296,7 +321,7 @@ final class LogUploadPartitionTransitionStepTest {
     givenUploadsListTheObjectStore();
     final var periodicStep =
         new LogUploadPartitionTransitionStep(
-            BackupReadRateLimiter.unlimited(), interval -> Duration.ZERO);
+            BackupReadRateLimiter.unlimited(), interval -> Duration.ZERO, Runnable::run);
 
     // when
     periodicStep.transitionTo(context, 1L, Role.LEADER).join();
@@ -557,6 +582,24 @@ final class LogUploadPartitionTransitionStepTest {
    * journal compacted past its first index, the uploader lists the store to look for uploaded
    * segments of its history.
    */
+  private Path scratchDirectory() {
+    return context
+        .getRaftPartition()
+        .dataDirectory()
+        .toPath()
+        .resolve(LogUploadPartitionTransitionStep.SCRATCH_DIR_NAME);
+  }
+
+  /** Creates a staging file last modified before the step was created, as a crash leaves it. */
+  private static Path staleStagingFile(final Path scratchDir) throws IOException {
+    final Path stale =
+        Files.createFile(
+            scratchDir.resolve(
+                LogUploader.STAGING_FILE_PREFIX + "stale" + LogUploader.STAGING_FILE_SUFFIX));
+    Files.setLastModifiedTime(stale, FileTime.from(Instant.now().minus(Duration.ofHours(1))));
+    return stale;
+  }
+
   private void givenUploadsListTheObjectStore() {
     final var configurationService = mock(ClusterConfigurationService.class);
     final var configuration = mock(CurrentClusterConfiguration.class);
