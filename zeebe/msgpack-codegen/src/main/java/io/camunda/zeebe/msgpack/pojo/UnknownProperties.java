@@ -30,10 +30,7 @@ public final class UnknownProperties {
     if (other == this) {
       return;
     }
-    clear();
-    if (other.length > 0) {
-      entries.putBytes(0, other.entries, 0, other.length);
-    }
+    entries.putBytes(0, other.entries, 0, other.length);
     length = other.length;
     count = other.count;
   }

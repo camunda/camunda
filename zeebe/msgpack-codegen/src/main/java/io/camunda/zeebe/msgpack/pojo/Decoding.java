@@ -348,8 +348,7 @@ public final class Decoding {
     skipBytes(reader, length);
     final DirectBuffer buffer = reader.getBuffer();
     for (int i = 0; i < names.length; i++) {
-      final UnsafeBuffer name = names[i];
-      if (name.capacity() == length && equalBytes(name, buffer, offset, length)) {
+      if (keyEquals(names[i], buffer, offset, length)) {
         return values[i];
       }
     }
