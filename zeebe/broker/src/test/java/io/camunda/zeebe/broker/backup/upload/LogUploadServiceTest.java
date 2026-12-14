@@ -149,12 +149,13 @@ final class LogUploadServiceTest {
   }
 
   @Test
-  void shouldInterruptAndAwaitActualWorkerExitBeforeClosingResources() throws Exception {
+  void shouldInterruptWorkerAndCloseResourcesOnceBeforeDrainTimeout() throws Exception {
     // given
     final var started = new CountDownLatch(1);
     final var workerExited = new AtomicBoolean(false);
     final var workerWasInterrupted = new AtomicBoolean(false);
     final var closedAfterWorkerExit = new AtomicBoolean(false);
+    final var closeCount = new AtomicInteger();
     final var uploader =
         stubUploader(
             targetIndex -> {
@@ -178,12 +179,15 @@ final class LogUploadServiceTest {
             Duration.ofHours(1),
             () -> 1L,
             Duration.ofHours(1),
-            Duration.ofSeconds(5),
+            Duration.ofHours(1),
             new Random(1L),
-            () -> closedAfterWorkerExit.set(workerExited.get()));
+            () -> {
+              closeCount.incrementAndGet();
+              closedAfterWorkerExit.set(workerExited.get());
+            });
     scheduler.submitActor(service).join();
 
-    // when - worker blocks and service closes
+    // when - worker blocks and service closes; the hour-long drainTimeout never elapses
     final var future = service.uploadUpTo(1L);
     assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
     service.closeAsync().join(5, TimeUnit.SECONDS);
@@ -192,6 +196,7 @@ final class LogUploadServiceTest {
     assertThat(workerWasInterrupted.get()).isTrue();
     assertThat(workerExited.get()).isTrue();
     assertThat(closedAfterWorkerExit.get()).isTrue();
+    assertThat(closeCount).hasValue(1);
     assertThatThrownBy(() -> future.join(5, TimeUnit.SECONDS)).isInstanceOf(Exception.class);
     assertThatThrownBy(() -> service.uploadUpTo(1L).join(2, TimeUnit.SECONDS))
         .isInstanceOf(Exception.class);
@@ -297,17 +302,19 @@ final class LogUploadServiceTest {
   }
 
   @Test
-  void shouldWaitForActualWorkerExitEvenWhenCleanupOutlastsDrainTimeout() throws Exception {
+  void shouldFinishClosingAfterDrainTimeoutButCloseResourcesOnlyOnceHungWorkerExits()
+      throws Exception {
     // given
     final var enteredWorker = new CountDownLatch(1);
     final var allowWorkerExit = new CountDownLatch(1);
     final var workerExited = new AtomicBoolean(false);
     final var closedAfterExit = new AtomicBoolean(false);
+    final var closeCount = new AtomicInteger();
     final var uploader =
         stubUploader(
             targetIndex -> {
               enteredWorker.countDown();
-              // Simulates non-interruptible abort cleanup until allowWorkerExit fires.
+              // Simulates uninterruptible I/O until allowWorkerExit fires.
               awaitUninterruptibly(allowWorkerExit);
               workerExited.set(true);
               return new UploadResult.UpToDate(targetIndex);
@@ -322,23 +329,29 @@ final class LogUploadServiceTest {
             Duration.ofHours(1),
             Duration.ofMillis(50),
             new Random(1L),
-            () -> closedAfterExit.set(workerExited.get()));
+            () -> {
+              closeCount.incrementAndGet();
+              closedAfterExit.set(workerExited.get());
+            });
     scheduler.submitActor(service).join();
     service.uploadUpTo(1L);
     assertThat(enteredWorker.await(5, TimeUnit.SECONDS)).isTrue();
 
-    // when - close while worker ignores interrupt past drainTimeout
-    final var closeFuture = service.closeAsync();
+    try {
+      // when - close while the worker ignores the interrupt past drainTimeout
+      service.closeAsync().join(5, TimeUnit.SECONDS);
 
-    // then - teardown waits past drainTimeout until worker actually exits
-    await("teardown waits past drainTimeout while worker still runs")
-        .during(Duration.ofMillis(150))
-        .atMost(Duration.ofSeconds(2))
-        .until(() -> !closeFuture.isDone() && !closedAfterExit.get());
+      // then - closing finished without closing resources the stuck worker may still use
+      assertThat(workerExited.get()).isFalse();
+      assertThat(closeCount).hasValue(0);
+    } finally {
+      allowWorkerExit.countDown();
+    }
 
-    allowWorkerExit.countDown();
-    closeFuture.join(5, TimeUnit.SECONDS);
-    assertThat(workerExited.get()).isTrue();
+    // then - resources close exactly once after the worker exits
+    await("resources close once the worker exits")
+        .atMost(Duration.ofSeconds(5))
+        .untilAsserted(() -> assertThat(closeCount).hasValue(1));
     assertThat(closedAfterExit.get()).isTrue();
   }
 

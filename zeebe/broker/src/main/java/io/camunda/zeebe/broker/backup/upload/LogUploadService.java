@@ -51,9 +51,10 @@ import org.slf4j.LoggerFactory;
  * and once on recovery while updating {@link LogUploadMetrics}. If the backup store does not expose
  * an object store at all ({@link ObjectStoreUnsupportedException}), periodic uploads stop for good
  * after one warning instead of retrying; on-demand requests still fail with that exception. On role
- * step-down or shutdown, pending timers and queued requests are failed, the active run's thread is
- * interrupted, and actor closure waits for actual worker exit (logging a warning if exit exceeds
- * {@code drainTimeout}) before closing {@code onClose}.
+ * step-down or shutdown, pending timers and queued requests are failed and the active run's thread
+ * is interrupted. Actor closure waits for the worker to exit for at most {@code drainTimeout}, so a
+ * worker stuck in uninterruptible I/O cannot wedge step-down; {@code onClose} is closed only once
+ * the worker has exited.
  */
 public final class LogUploadService extends Actor {
 
@@ -80,6 +81,7 @@ public final class LogUploadService extends Actor {
   private final AutoCloseable onClose;
 
   private final AtomicBoolean closedOrClosing = new AtomicBoolean(false);
+  private final AtomicBoolean resourceClosed = new AtomicBoolean(false);
   private final List<PendingOnDemand> pendingOnDemand = new ArrayList<>();
   private @Nullable ActiveRun activeRun;
   private @Nullable ScheduledTimer nextTickTimer;
@@ -181,23 +183,32 @@ public final class LogUploadService extends Actor {
       closeResourceQuietly();
       return;
     }
-    final var slowDrainWarning =
-        CompletableFuture.runAsync(
+    // Resources stay open until the worker exits, as it may still use them after the timeout.
+    final var drained = new CompletableFuture<Void>();
+    running
+        .workerExited()
+        .onComplete(
+            (ignored, err) -> {
+              closeResourceQuietly();
+              drained.complete(null);
+            },
+            Runnable::run);
+    // The JDK timer fires during the CLOSING phase, unlike actor.schedule, and is cancelled once
+    // the worker exits in time.
+    final var drainGate = new CompletableActorFuture<@Nullable Void>();
+    drained
+        .completeOnTimeout(null, drainTimeout.toMillis(), TimeUnit.MILLISECONDS)
+        .thenRun(
             () -> {
               if (!running.workerExited().isDone()) {
                 LOG.warn(
-                    "In-flight log upload worker on partition {} still draining after {}; waiting for worker exit before closing resources",
+                    "In-flight log upload worker on partition {} did not exit within {}; continuing step-down and closing resources once it exits",
                     partitionId,
                     drainTimeout);
               }
-            },
-            CompletableFuture.delayedExecutor(drainTimeout.toMillis(), TimeUnit.MILLISECONDS));
-    actor.runOnCompletionBlockingCurrentPhase(
-        running.workerExited(),
-        (ignored, err) -> {
-          slowDrainWarning.cancel(false);
-          closeResourceQuietly();
-        });
+              drainGate.complete(null);
+            });
+    actor.runOnCompletionBlockingCurrentPhase(drainGate, (ignored, err) -> {});
   }
 
   /**
@@ -460,6 +471,9 @@ public final class LogUploadService extends Actor {
   }
 
   private void closeResourceQuietly() {
+    if (!resourceClosed.compareAndSet(false, true)) {
+      return;
+    }
     // Removes this leadership's meters, so the next leadership's service can register its own.
     metrics.close();
     try {
