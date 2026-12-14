@@ -70,6 +70,30 @@ class TruncateUtilTest {
   }
 
   @Test
+  void shouldNotSplitSurrogatePairAtCharacterLimit() {
+    // given - the emoji is a surrogate pair, so a limit of 3 chars would cut it in half
+    final var value = "ab😀";
+
+    // when
+    final var truncated = TruncateUtil.truncateValue(value, 3, null);
+
+    // then
+    assertThat(truncated).isEqualTo("ab");
+  }
+
+  @Test
+  void shouldKeepSurrogatePairThatFitsTheCharacterLimit() {
+    // given
+    final var value = "a😀b";
+
+    // when - the pair takes chars 1 and 2, so it fits a limit of 3
+    final var truncated = TruncateUtil.truncateValue(value, 3, null);
+
+    // then
+    assertThat(truncated).isEqualTo("a😀");
+  }
+
+  @Test
   void shouldTruncateLongMultiByteValueToTheByteLimit() {
     // given - 4000 3-byte characters, as Oracle's 4000 character and byte limit would see them
     final var value = "日".repeat(4000);

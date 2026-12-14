@@ -96,26 +96,12 @@ public record VariableHistoryDbModel(
   public VariableHistoryDbModel truncateValue(
       final int sizeLimit, final @Nullable Integer byteLimit) {
     final var wholeValue = fullValue != null ? fullValue : value;
-    final var cutValue =
-        withoutSplitSurrogatePair(
-            TruncateUtil.truncateValue(wholeValue, sizeLimit, byteLimit), wholeValue);
+    final var cutValue = TruncateUtil.truncateValue(wholeValue, sizeLimit, byteLimit);
 
     if (cutValue.length() < wholeValue.length()) {
       return toBuilder().value(cutValue).fullValue(wholeValue).isPreview(true).build();
     }
     return toBuilder().value(wholeValue).fullValue(null).isPreview(false).build();
-  }
-
-  /** Drops the last char of the cut when it is the first half of a pair that the cut separated. */
-  private static String withoutSplitSurrogatePair(final String cutValue, final String wholeValue) {
-    final int end = cutValue.length();
-    if (end > 0
-        && end < wholeValue.length()
-        && Character.isHighSurrogate(cutValue.charAt(end - 1))
-        && Character.isLowSurrogate(wholeValue.charAt(end))) {
-      return cutValue.substring(0, end - 1);
-    }
-    return cutValue;
   }
 
   public static class Builder implements ObjectBuilder<VariableHistoryDbModel> {
