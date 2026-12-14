@@ -143,6 +143,30 @@ final class StorageOrdinalManagementBehavioursTest {
   }
 
   @Test
+  void shouldHaveManagementStorageOrdinalWhenStateHasOne() {
+    // given
+    when(managementState.hasManagementStorageOrdinal()).thenReturn(true);
+
+    // when
+    final var result = behaviours.hasManagementStorageOrdinal();
+
+    // then
+    assertThat(result).isTrue();
+  }
+
+  @Test
+  void shouldHaveNoManagementStorageOrdinalWhenStateHasNone() {
+    // given
+    when(managementState.hasManagementStorageOrdinal()).thenReturn(false);
+
+    // when
+    final var result = behaviours.hasManagementStorageOrdinal();
+
+    // then
+    assertThat(result).isFalse();
+  }
+
+  @Test
   void shouldFindStrategyThatAppliesToStorageOrdinal() {
     // given
     final var ordinal =

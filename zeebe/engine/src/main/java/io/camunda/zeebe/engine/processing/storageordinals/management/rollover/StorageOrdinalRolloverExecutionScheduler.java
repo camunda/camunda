@@ -16,7 +16,6 @@ import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinal
 import io.camunda.zeebe.protocol.record.intent.StorageOrdinalManagementIntent;
 import io.camunda.zeebe.stream.api.ReadonlyStreamProcessorContext;
 import io.camunda.zeebe.stream.api.StreamProcessorLifecycleAware;
-import io.camunda.zeebe.stream.api.scheduling.Task;
 import io.camunda.zeebe.stream.api.scheduling.TaskResult;
 import io.camunda.zeebe.stream.api.scheduling.TaskResultBuilder;
 import java.time.Duration;
@@ -29,17 +28,17 @@ import java.util.Optional;
 import org.slf4j.Logger;
 
 /**
- * On partition 1, when archiverless is enabled, appends {@code ROLLOVER_ORDINAL} commands. First,
- * it rolls over each active storage ordinal that its strategy reports as due. Then it issues a
- * first storage ordinal for each strategy that has no active one. Last, it appends a {@code
- * CLOSE_ORDINAL} command for each active storage ordinal that no strategy manages. It reschedules
- * itself after each run, at the earliest time at which a storage ordinal is due.
+ * On partition 1, when archiverless is enabled or the state holds a storage ordinal, appends {@code
+ * ROLLOVER_ORDINAL} commands. First, it rolls over each active storage ordinal that its strategy
+ * reports as due. Then it issues a first storage ordinal for each strategy that has no active one.
+ * Last, it appends a {@code CLOSE_ORDINAL} command for each active storage ordinal that no strategy
+ * manages. It reschedules itself after each run, at the earliest time at which a storage ordinal is
+ * due. When archiverless is disabled and the state holds no storage ordinal, a run does nothing and
+ * the scheduler stops until the next recovery or resume.
  */
 public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessorLifecycleAware {
   private static final Duration DEFAULT_ORDINAL_ROLLOVER_DURATION =
       Duration.ofMillis(10_000); //  Duration.ofHours(3);
-  private static final Duration DEFAULT_CHECK_ENABLED_ROLLOVER_DURATION =
-      Duration.ofMillis(1_000); // Duration.ofMillis(600_000);
 
   private static final Logger LOGGER = Loggers.ENGINE_PROCESSING_LOGGER;
 
@@ -60,36 +59,41 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
 
   @Override
   public void onRecovered(final ReadonlyStreamProcessorContext context) {
+    if (context.getPartitionId() != Protocol.DEPLOYMENT_PARTITION) {
+      return;
+    }
     processingContext = context;
-    schedule(0L, this::shouldEnableOrdinalRollover);
+    schedule(0L);
   }
 
   @Override
   public void onResumed() {
-    schedule(0L, this::shouldEnableOrdinalRollover);
-  }
-
-  private void schedule(final long next, final Task scheduledTask) {
-    processingContext.getScheduleService().runAtAsync(next, scheduledTask);
-  }
-
-  private TaskResult shouldEnableOrdinalRollover(final TaskResultBuilder taskResultBuilder) {
-    if (!config.isArchiverlessEnabled()
-        || processingContext.getPartitionId() != Protocol.DEPLOYMENT_PARTITION) {
-      schedule(getDefaultNextCheckEnabledRolloverDueAt(), this::shouldEnableOrdinalRollover);
-    } else {
-      schedule(getDefaultNextRolloverDueAt(), this::rollover);
+    if (processingContext == null) {
+      // not the partition that manages the storage ordinals
+      return;
     }
-    return taskResultBuilder.build();
+    schedule(0L);
+  }
+
+  private void schedule(final long next) {
+    processingContext.getScheduleService().runAtAsync(next, this::rollover);
   }
 
   private TaskResult rollover(final TaskResultBuilder taskResultBuilder) {
+    // the state is read here and not in schedule(), because only the task runs on the thread that
+    // can read the scheduled task state
+    if (!config.isArchiverlessEnabled() && !managementBehaviours.hasManagementStorageOrdinal()) {
+      // if archiverless is not enabled and there is no remaining management storage ordinal means
+      // all existing ordinal lifecycle has ended, no need to schedule the rollover processor
+      return taskResultBuilder.build();
+    }
+
     long nextRolloverDue = getDefaultNextRolloverDueAt();
     try {
       nextRolloverDue = executeRollover(taskResultBuilder);
       return taskResultBuilder.build();
     } finally {
-      schedule(nextRolloverDue, this::rollover);
+      schedule(nextRolloverDue);
     }
   }
 
@@ -189,10 +193,6 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
 
   private long getDefaultNextRolloverDueAt() {
     return clock.millis() + DEFAULT_ORDINAL_ROLLOVER_DURATION.toMillis();
-  }
-
-  private long getDefaultNextCheckEnabledRolloverDueAt() {
-    return clock.millis() + DEFAULT_CHECK_ENABLED_ROLLOVER_DURATION.toMillis();
   }
 
   private static long getEarliestRolloverDueAt(
