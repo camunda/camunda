@@ -77,7 +77,9 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
   private final BackupReadRateLimiter readRateLimiter;
   private final UnaryOperator<Duration> initialTickDelay;
   private final Executor scratchCleanupExecutor;
-  private final Instant scratchFilesStaleBefore = Instant.now();
+  // Margin avoids treating a freshly created staging file as stale when filesystem mtimes use a
+  // coarser clock than Instant.now() (e.g. Linux CLOCK_REALTIME_COARSE vs CLOCK_REALTIME).
+  private final Instant scratchFilesStaleBefore = Instant.now().minusSeconds(1);
 
   public LogUploadPartitionTransitionStep(final BackupReadRateLimiter readRateLimiter) {
     this(
