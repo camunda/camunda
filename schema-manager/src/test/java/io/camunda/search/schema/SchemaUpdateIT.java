@@ -219,7 +219,7 @@ class SchemaUpdateIT {
     final var previousIndices = searchClientAdapter.getAllIndicesAsNode(PREVIOUS_VERSION_PREFIX);
 
     // when
-    createCurrentVersionSchema(config);
+    createCurrentVersionSchema(config, CURRENT_VERSION_PREFIX);
     final var currentIndices = searchClientAdapter.getAllIndicesAsNode(CURRENT_VERSION_PREFIX);
 
     // then
@@ -233,12 +233,11 @@ class SchemaUpdateIT {
         .isEmpty();
   }
 
-  private static void createCurrentVersionSchema(final SearchEngineConfiguration config)
-      throws IOException {
-    config.connect().setIndexPrefix(CURRENT_VERSION_PREFIX);
+  private static void createCurrentVersionSchema(
+      final SearchEngineConfiguration config, final String indexPrefix) throws IOException {
+    config.connect().setIndexPrefix(indexPrefix);
     final var indexDescriptors =
-        new IndexDescriptors(
-            CURRENT_VERSION_PREFIX, config.connect().getTypeEnum().isElasticSearch());
+        new IndexDescriptors(indexPrefix, config.connect().getTypeEnum().isElasticSearch());
     try (final var searchEngineClient = searchEngineClientFromConfig(config);
         final SchemaManager schemaManager =
             createSchemaManager(
