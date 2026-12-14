@@ -17,6 +17,7 @@ import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.StoredObject;
 import io.camunda.zeebe.backup.common.BackupCompressionBudget;
 import io.camunda.zeebe.backup.common.BackupCompressor;
+import io.camunda.zeebe.backup.common.TracingObjectStore;
 import io.camunda.zeebe.backup.segment.BackupSegment;
 import io.camunda.zeebe.backup.segment.BackupSegmentFooter;
 import io.camunda.zeebe.backup.segment.BackupSegmentKey;
@@ -30,6 +31,11 @@ import io.camunda.zeebe.backup.upload.LogUploader.UploadResult;
 import io.camunda.zeebe.journal.JournalReader;
 import io.camunda.zeebe.journal.JournalRecord;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.opentelemetry.api.OpenTelemetry;
+import io.opentelemetry.api.common.AttributeKey;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.StatusCode;
+import io.opentelemetry.sdk.testing.junit5.OpenTelemetryExtension;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InterruptedIOException;
@@ -67,8 +73,11 @@ import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
 import net.jqwik.api.Tuple;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -2056,6 +2065,75 @@ final class LogUploaderTest {
     record DropLocalProgress() implements Step {}
   }
 
+  @Nested
+  @ResourceLock("GlobalOpenTelemetry")
+  class Tracing {
+    @RegisterExtension static final OpenTelemetryExtension OTEL = OpenTelemetryExtension.create();
+
+    @Test
+    void shouldGroupUploadsAndReplicationUnderOneSpanAndSkipIdleTicks() {
+      // given
+      final var telemetry = OTEL.getOpenTelemetry();
+      final var store = new TracingObjectStore(new InMemoryObjectStore(), telemetry);
+      final var uploader =
+          uploader(store, FakeJournal.withApplications(1, 3, 400))
+              .options(Options.DEFAULT.withMaxObjectBytes(500).withMaxFrameBytes(500))
+              .build(telemetry);
+
+      // when
+      final var result = upload(uploader, Long.MAX_VALUE);
+      uploader.uploadUpTo(Long.MAX_VALUE);
+
+      // then
+      assertThat(result.objectsWritten()).isGreaterThan(1);
+      final var spans = OTEL.getSpans();
+      final var batches =
+          spans.stream()
+              .filter(span -> span.getName().equals("camunda.backup.log_upload"))
+              .toList();
+      assertThat(batches).hasSize(1);
+      final var batch = batches.getFirst();
+      assertThat(batch.getAttributes().get(AttributeKey.longKey("camunda.partition.id")))
+          .isEqualTo(1L);
+      assertThat(batch.getAttributes().get(AttributeKey.longKey("camunda.backup.first_index")))
+          .isEqualTo(1L);
+      assertThat(batch.getAttributes().get(AttributeKey.longKey("camunda.backup.last_index")))
+          .isEqualTo(3L);
+      assertThat(spans)
+          .filteredOn(span -> span.getParentSpanId().equals(batch.getSpanId()))
+          .extracting(span -> span.getName())
+          .contains("objectstore.head", "objectstore.put", "objectstore.await_replication");
+      assertThat(Span.current().getSpanContext().isValid()).isFalse();
+    }
+
+    @Test
+    void shouldEndFailedBatchWithoutReportingUnreplicatedIndices() {
+      // given
+      final var store = new HookedStore(new InMemoryObjectStore());
+      store.onAwait =
+          keys -> {
+            throw new IllegalStateException("replication timeout");
+          };
+      final var uploader =
+          uploader(store, FakeJournal.withApplications(1, 1)).build(OTEL.getOpenTelemetry());
+
+      // when
+      assertThatThrownBy(() -> uploader.uploadUpTo(1L)).hasMessage("replication timeout");
+
+      // then
+      assertThat(OTEL.getSpans())
+          .singleElement()
+          .satisfies(
+              span -> {
+                assertThat(span.getStatus().getStatusCode()).isEqualTo(StatusCode.ERROR);
+                assertThat(
+                        span.getAttributes().get(AttributeKey.longKey("camunda.backup.last_index")))
+                    .isNull();
+              });
+      assertThat(Span.current().getSpanContext().isValid()).isFalse();
+    }
+  }
+
   /** Builds a {@link LogUploader} with test defaults, so each test only sets what it observes. */
   private final class UploaderBuilder {
     private final ObjectStore store;
@@ -2140,6 +2218,10 @@ final class LogUploaderTest {
     }
 
     LogUploader build() {
+      return build(OpenTelemetry.noop());
+    }
+
+    LogUploader build(final OpenTelemetry openTelemetry) {
       return new LogUploader(
           partitionId,
           store,
@@ -2152,6 +2234,7 @@ final class LogUploaderTest {
           dir.resolve("scratch"),
           metrics,
           options,
+          openTelemetry,
           listPageSize);
     }
   }

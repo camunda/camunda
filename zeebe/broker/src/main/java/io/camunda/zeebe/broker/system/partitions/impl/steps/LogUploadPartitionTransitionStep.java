@@ -223,7 +223,8 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
             compressor,
             scratchDirectory,
             metrics,
-            LogUploader.Options.DEFAULT);
+            LogUploader.Options.DEFAULT,
+            openTelemetry);
 
     final var service =
         new LogUploadService(

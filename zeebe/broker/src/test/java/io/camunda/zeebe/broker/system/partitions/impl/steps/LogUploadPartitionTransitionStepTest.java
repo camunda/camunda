@@ -584,7 +584,8 @@ final class LogUploadPartitionTransitionStepTest {
             compressor,
             dir.resolve("scratch"),
             new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
-            LogUploader.Options.DEFAULT);
+            LogUploader.Options.DEFAULT,
+            OpenTelemetry.noop());
 
     // when
     final var result = uploader.uploadUpTo(52L);
@@ -632,7 +633,8 @@ final class LogUploadPartitionTransitionStepTest {
             compressor,
             dir.resolve("scratch-failover"),
             new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
-            LogUploader.Options.DEFAULT);
+            LogUploader.Options.DEFAULT,
+            OpenTelemetry.noop());
 
     // when
     final var result = failoverUploader.uploadUpTo(52L);
