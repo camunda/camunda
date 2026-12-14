@@ -42,7 +42,20 @@ final class RetryingObjectReaderTest {
         Arguments.of(new RuntimeException(new SocketTimeoutException("Read timed out")), true),
         Arguments.of(new RuntimeException(new InterruptedIOException("interrupted")), false),
         Arguments.of(new RuntimeException(new BackupSegmentException.Corrupt("bad CRC")), false),
-        Arguments.of(new IllegalArgumentException("Invalid object key"), false));
+        Arguments.of(new IllegalArgumentException("Invalid object key"), false),
+        // status codes that are part of object keys or ids are not status reports
+        Arguments.of(
+            new IllegalStateException(
+                "Access denied for streaming/c/t/p1/s00000000000000000503_l0.seg"),
+            false),
+        Arguments.of(
+            new IllegalStateException("Not found: 9f500a2b-7c1e-4d3a-8b6f-1a2b3c4d5e6f"), false),
+        Arguments.of(new IllegalStateException("Quota 4290 exceeded"), false),
+        Arguments.of(new IllegalStateException("HTTP 503"), true),
+        Arguments.of(new IllegalStateException("Status Code: 500"), true),
+        Arguments.of(new IllegalStateException("Request failed (429)"), true),
+        Arguments.of(new IllegalStateException("502"), true),
+        Arguments.of(new IllegalStateException("504 Gateway"), true));
   }
 
   @ParameterizedTest

@@ -68,29 +68,14 @@ final class SegmentProber {
                       .getRange(key, offset, Math.toIntExact(length))
                       .orElseThrow(
                           () -> new IOException("Segment was deleted after it was listed")));
+      segment.verifyIdentity(listed.key(), logId);
     } catch (final IOException e) {
       return new Probe.Invalid(
           listed,
           new BackupLogException(
               "Segment %s is corrupt or unreadable: %s".formatted(key, e.getMessage()), e));
     }
-    final BackupSegmentFooter footer = segment.footer();
-    if (!footer.historyId().equals(listed.key().historyId())
-        || footer.indices().last() != listed.key().lastIndex()) {
-      return invalid(
-          listed,
-          "has a footer for history %s ending at index %d, which does not match its key"
-              .formatted(footer.historyId(), footer.indices().last()));
-    }
-    if (!segment.logId().equals(logId)) {
-      return invalid(listed, "belongs to %s instead of %s".formatted(segment.logId(), logId));
-    }
     return new Probe.Valid(listed, segment);
-  }
-
-  private static Probe invalid(final Listed listed, final String reason) {
-    return new Probe.Invalid(
-        listed, new BackupLogException("Segment %s %s".formatted(listed.object().key(), reason)));
   }
 
   /** A listed canonical segment key of one log and history. */

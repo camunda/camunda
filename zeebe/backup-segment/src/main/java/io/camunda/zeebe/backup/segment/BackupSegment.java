@@ -194,6 +194,34 @@ public final class BackupSegment {
     return metadata.logId();
   }
 
+  /**
+   * Verifies that this segment is the object named by {@code expectedKey}: its footer must carry
+   * the key's history and end at the key's last index, and its metadata must name {@code
+   * expectedLogId}.
+   *
+   * @throws BackupSegmentException.Corrupt if the footer does not match the key or the metadata
+   *     names another log
+   */
+  public void verifyIdentity(final BackupSegmentKey expectedKey, final LogId expectedLogId)
+      throws BackupSegmentException {
+    Objects.requireNonNull(expectedKey, "expectedKey");
+    Objects.requireNonNull(expectedLogId, "expectedLogId");
+    if (!footer.historyId().equals(expectedKey.historyId())
+        || footer.indices().last() != expectedKey.lastIndex()) {
+      throw new BackupSegmentException.Corrupt(
+          "Footer is for history %s ending at index %d, which does not match key history %s ending at index %d"
+              .formatted(
+                  footer.historyId(),
+                  footer.indices().last(),
+                  expectedKey.historyId(),
+                  expectedKey.lastIndex()));
+    }
+    if (!logId().equals(expectedLogId)) {
+      throw new BackupSegmentException.Corrupt(
+          "Metadata belongs to %s instead of %s".formatted(logId(), expectedLogId));
+    }
+  }
+
   /** Returns the compressed byte range of frame {@code frameIndex} inside the body. */
   public ByteRange frameRange(final int frameIndex) {
     final var frames = metadata.frameIndex();

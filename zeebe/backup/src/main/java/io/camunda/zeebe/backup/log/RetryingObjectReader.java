@@ -29,9 +29,9 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>Transient failures are recognized without provider SDK types: any {@link IOException} in the
  * cause chain, or an error whose type name or message reports, in any case, throttling or
- * unavailability ({@code 503}, {@code 429}, {@code SlowDown}, {@code Unavailable}, ...), such as a
- * GCS {@code StorageException} with code 503 and message {@code Unavailable}. Interruption and
- * corrupt segment data are never retried, but a socket read timeout is.
+ * unavailability (a standalone {@code 503} or {@code 429}, {@code SlowDown}, {@code Unavailable},
+ * ...), such as a GCS {@code StorageException} with code 503 and message {@code Unavailable}.
+ * Interruption and corrupt segment data are never retried, but a socket read timeout is.
  */
 final class RetryingObjectReader {
 
@@ -41,14 +41,13 @@ final class RetryingObjectReader {
   private static final Duration MAX_RETRY_DELAY = Duration.ofSeconds(5);
   private static final int MAX_CAUSE_DEPTH = 16;
 
-  /** Lower case markers of throttling or unavailability in error type names or messages. */
-  private static final List<String> TRANSIENT_MARKERS =
+  /** HTTP status codes of throttling or unavailability, matched only as standalone numbers. */
+  private static final List<String> TRANSIENT_STATUS_CODES =
+      List.of("429", "500", "502", "503", "504");
+
+  /** Lower case phrases of throttling or unavailability in error type names or messages. */
+  private static final List<String> TRANSIENT_PHRASES =
       List.of(
-          "429",
-          "500",
-          "502",
-          "503",
-          "504",
           "slowdown",
           "throttl",
           "too many requests",
@@ -146,8 +145,27 @@ final class RetryingObjectReader {
     final String type = error.getClass().getSimpleName().toLowerCase(Locale.ROOT);
     final String message =
         Objects.requireNonNullElse(error.getMessage(), "").toLowerCase(Locale.ROOT);
-    return TRANSIENT_MARKERS.stream()
-        .anyMatch(marker -> type.contains(marker) || message.contains(marker));
+    return containsTransientPhrase(type)
+        || containsTransientPhrase(message)
+        || containsStatusCode(message);
+  }
+
+  private static boolean containsTransientPhrase(final String text) {
+    return TRANSIENT_PHRASES.stream().anyMatch(text::contains);
+  }
+
+  /** Whether {@code text} has a transient status code that is not part of a longer token. */
+  private static boolean containsStatusCode(final String text) {
+    for (final String code : TRANSIENT_STATUS_CODES) {
+      for (int from = text.indexOf(code); from >= 0; from = text.indexOf(code, from + 1)) {
+        final int end = from + code.length();
+        if ((from == 0 || !Character.isLetterOrDigit(text.charAt(from - 1)))
+            && (end == text.length() || !Character.isLetterOrDigit(text.charAt(end)))) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   /** Pauses between retry attempts; interruptible. */
