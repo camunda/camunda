@@ -7,6 +7,7 @@
  */
 package io.camunda.optimize.service.security.access;
 
+import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
 import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.rest.exceptions.NotFoundException;
 import io.camunda.optimize.service.db.repository.GroupRepository;
@@ -23,6 +24,7 @@ import io.camunda.security.validation.IdentifierValidator;
 import io.camunda.security.validation.RoleValidator;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
@@ -109,10 +111,37 @@ public class AccessStoreValidation {
     }
   }
 
+  /**
+   * Rejects a member that is not in the store as not found, as the Orchestration Cluster does when
+   * an entity is added to a role or group. Users and clients live in the identity provider, so they
+   * are not checked.
+   */
+  public void requireMemberExists(final EntityType memberType, final String memberId) {
+    final boolean exists =
+        switch (memberType) {
+          case GROUP -> groupExists(memberId);
+          case MAPPING_RULE -> mappingRuleRepository.get(memberId).isPresent();
+          default -> true;
+        };
+    if (!exists) {
+      throw new NotFoundException(memberType + " '" + memberId + "' does not exist");
+    }
+  }
+
   // with a groups claim, groups come from the token and are not stored
   private boolean groupExists(final String groupId) {
     return securityProperties.getAuthentication().getOidc().isGroupsClaimConfigured()
         || groupRepository.get(groupId).isPresent();
+  }
+
+  /** The requested offset, or {@link #DEFAULT_PAGE_OFFSET} when the caller sent none. */
+  public static int offsetOf(final PaginationRequestDto pagination) {
+    return Optional.ofNullable(pagination.getOffset()).orElse(DEFAULT_PAGE_OFFSET);
+  }
+
+  /** The requested limit, or {@link #DEFAULT_PAGE_LIMIT} when the caller sent none. */
+  public static int limitOf(final PaginationRequestDto pagination) {
+    return Optional.ofNullable(pagination.getLimit()).orElse(DEFAULT_PAGE_LIMIT);
   }
 
   /** Rejects a request with these violations as a bad request; a no-op when there are none. */

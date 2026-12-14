@@ -54,8 +54,31 @@ final class InMemoryAccessStore {
     }
 
     @Override
+    public Page<RoleDto> search(final int offset, final int limit) {
+      final List<RoleDto> sorted =
+          roles.values().stream().sorted(Comparator.comparing(RoleDto::roleId)).toList();
+      return new Page<>(
+          offset,
+          limit,
+          (long) sorted.size(),
+          "roleId",
+          SortOrder.ASC,
+          sorted.stream().skip(offset).limit(limit).toList());
+    }
+
+    @Override
     public void upsert(final RoleDto role) {
       roles.put(role.roleId(), role);
+    }
+
+    @Override
+    public boolean insertIfAbsent(final RoleDto role) {
+      if (roles.containsKey(role.roleId())) {
+        return false;
+      }
+      members.remove(role.roleId());
+      roles.put(role.roleId(), role);
+      return true;
     }
 
     @Override
@@ -70,22 +93,38 @@ final class InMemoryAccessStore {
     }
 
     @Override
+    public Page<RoleMemberDto> searchMembers(
+        final String roleId, final int offset, final int limit) {
+      final List<RoleMemberDto> sorted =
+          getMembers(roleId).stream()
+              .sorted(
+                  Comparator.comparing(RoleMemberDto::memberId)
+                      .thenComparing(RoleMemberDto::memberType))
+              .toList();
+      return new Page<>(
+          offset,
+          limit,
+          (long) sorted.size(),
+          "memberId",
+          SortOrder.ASC,
+          sorted.stream().skip(offset).limit(limit).toList());
+    }
+
+    @Override
     public List<RoleMemberDto> getMembersIfExists(final String roleId) {
       return roles.containsKey(roleId) ? getMembers(roleId) : List.of();
     }
 
     @Override
-    public void addMember(final String roleId, final RoleMemberDto member) {
+    public boolean addMember(final String roleId, final RoleMemberDto member) {
       final List<RoleMemberDto> roleMembers =
           members.computeIfAbsent(roleId, ignored -> new ArrayList<>());
-      if (!roleMembers.contains(member)) {
-        roleMembers.add(member);
-      }
+      return !roleMembers.contains(member) && roleMembers.add(member);
     }
 
     @Override
-    public void removeMember(final String roleId, final RoleMemberDto member) {
-      members.getOrDefault(roleId, new ArrayList<>()).remove(member);
+    public boolean removeMember(final String roleId, final RoleMemberDto member) {
+      return members.getOrDefault(roleId, new ArrayList<>()).remove(member);
     }
 
     @Override

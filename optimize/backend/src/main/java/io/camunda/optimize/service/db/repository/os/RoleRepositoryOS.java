@@ -21,7 +21,10 @@ import static io.camunda.optimize.service.db.schema.index.RoleIndex.ROLE_ID;
 
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
+import io.camunda.optimize.dto.optimize.rest.Page;
 import io.camunda.optimize.service.db.os.OptimizeOpenSearchClient;
+import io.camunda.optimize.service.db.os.reader.OpensearchReaderUtil;
+import io.camunda.optimize.service.db.os.writer.OpenSearchWriterUtil;
 import io.camunda.optimize.service.db.repository.RoleRepository;
 import io.camunda.optimize.service.util.configuration.condition.OpenSearchCondition;
 import io.camunda.security.api.model.authz.EntityType;
@@ -31,7 +34,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.opensearch.client.opensearch._types.OpType;
 import org.opensearch.client.opensearch._types.Refresh;
+import org.opensearch.client.opensearch._types.Result;
 import org.opensearch.client.opensearch._types.query_dsl.Query;
 import org.opensearch.client.opensearch.core.DeleteRequest;
 import org.opensearch.client.opensearch.core.GetRequest;
@@ -74,25 +79,73 @@ public class RoleRepositoryOS implements RoleRepository {
     if (get(role.roleId()).isEmpty()) {
       // an addMember racing a delete of this id can leave members behind; a new role must not
       // inherit them
-      osClient.deleteByQuery(membersOf(role.roleId()), true, ROLE_INDEX_NAME);
+      osClient.deleteByQuery(membersOf(role.roleId()), true, true, ROLE_INDEX_NAME);
     }
+    index(role, OpType.Index);
+  }
+
+  @Override
+  public boolean insertIfAbsent(final RoleDto role) {
+    if (get(role.roleId()).isPresent()) {
+      return false;
+    }
+    osClient.deleteByQuery(membersOf(role.roleId()), true, true, ROLE_INDEX_NAME);
+    try {
+      index(role, OpType.Create);
+      return true;
+    } catch (final RuntimeException e) {
+      if (OpenSearchWriterUtil.isConflict(e)) {
+        return false;
+      }
+      throw e;
+    }
+  }
+
+  private void index(final RoleDto role, final OpType opType) {
     osClient.index(
         new IndexRequest.Builder<Map<String, Object>>()
             .index(ROLE_INDEX_NAME)
             .id(RoleDto.documentId(role.roleId()))
+            .opType(opType)
             .refresh(Refresh.True)
             .document(role.toDocument()));
   }
 
   @Override
   public void delete(final String roleId) {
-    osClient.deleteByQuery(membersOf(roleId), true, ROLE_INDEX_NAME);
+    osClient.deleteByQuery(membersOf(roleId), true, true, ROLE_INDEX_NAME);
     osClient.delete(
         new DeleteRequest.Builder()
             .index(ROLE_INDEX_NAME)
             .id(RoleDto.documentId(roleId))
             .refresh(Refresh.True),
         "Could not delete role " + roleId);
+  }
+
+  @Override
+  public Page<RoleDto> search(final int offset, final int limit) {
+    return OpensearchReaderUtil.searchPage(
+        osClient,
+        ROLE_INDEX_NAME,
+        term(JOIN, JOIN_PARENT),
+        List.of(ROLE_ID),
+        offset,
+        limit,
+        RoleDto::fromDocument,
+        "Could not read roles");
+  }
+
+  @Override
+  public Page<RoleMemberDto> searchMembers(final String roleId, final int offset, final int limit) {
+    return OpensearchReaderUtil.searchPage(
+        osClient,
+        ROLE_INDEX_NAME,
+        membersOf(roleId),
+        List.of(MEMBER_ID, MEMBER_TYPE),
+        offset,
+        limit,
+        RoleMemberDto::fromDocument,
+        "Could not read members of role " + roleId);
   }
 
   @Override
@@ -108,26 +161,38 @@ public class RoleRepositoryOS implements RoleRepository {
   }
 
   @Override
-  public void addMember(final String roleId, final RoleMemberDto member) {
-    osClient.index(
-        new IndexRequest.Builder<Map<String, Object>>()
-            .index(ROLE_INDEX_NAME)
-            .id(member.documentId(roleId))
-            // a join child must live on its parent's shard
-            .routing(RoleDto.documentId(roleId))
-            .refresh(Refresh.True)
-            .document(member.toDocument(roleId)));
+  public boolean addMember(final String roleId, final RoleMemberDto member) {
+    try {
+      osClient.index(
+          new IndexRequest.Builder<Map<String, Object>>()
+              .index(ROLE_INDEX_NAME)
+              .id(member.documentId(roleId))
+              // a join child must live on its parent's shard
+              .routing(RoleDto.documentId(roleId))
+              .opType(OpType.Create)
+              .refresh(Refresh.True)
+              .document(member.toDocument(roleId)));
+      return true;
+    } catch (final RuntimeException e) {
+      if (OpenSearchWriterUtil.isConflict(e)) {
+        return false;
+      }
+      throw e;
+    }
   }
 
   @Override
-  public void removeMember(final String roleId, final RoleMemberDto member) {
-    osClient.delete(
-        new DeleteRequest.Builder()
-            .index(ROLE_INDEX_NAME)
-            .id(member.documentId(roleId))
-            .routing(RoleDto.documentId(roleId))
-            .refresh(Refresh.True),
-        "Could not remove member " + member.memberId() + " from role " + roleId);
+  public boolean removeMember(final String roleId, final RoleMemberDto member) {
+    return osClient
+            .delete(
+                new DeleteRequest.Builder()
+                    .index(ROLE_INDEX_NAME)
+                    .id(member.documentId(roleId))
+                    .routing(RoleDto.documentId(roleId))
+                    .refresh(Refresh.True),
+                "Could not remove member " + member.memberId() + " from role " + roleId)
+            .result()
+        == Result.Deleted;
   }
 
   @Override

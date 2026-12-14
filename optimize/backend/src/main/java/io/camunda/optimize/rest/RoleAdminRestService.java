@@ -1,0 +1,90 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.optimize.rest;
+
+import static io.camunda.optimize.tomcat.OptimizeResourceConstants.REST_API_PATH;
+
+import io.camunda.optimize.dto.optimize.access.RoleDto;
+import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
+import io.camunda.optimize.dto.optimize.rest.Page;
+import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
+import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
+import io.camunda.optimize.service.security.access.RoleAdminService;
+import io.camunda.security.api.model.authz.EntityType;
+import jakarta.validation.Valid;
+import org.springframework.context.annotation.Conditional;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@Conditional(CslAccessStoreCondition.class)
+@RequestMapping(REST_API_PATH + RoleAdminRestService.ROLE_ADMIN_PATH)
+public class RoleAdminRestService {
+
+  public static final String ROLE_ADMIN_PATH = "/admin/roles";
+
+  private final RoleAdminService service;
+
+  public RoleAdminRestService(final RoleAdminService service) {
+    this.service = service;
+  }
+
+  @GetMapping
+  public Page<RoleDto> getRoles(@Valid final PaginationRequestDto pagination) {
+    return service.getRoles(pagination);
+  }
+
+  @GetMapping("/{roleId}")
+  public RoleDto getRole(@PathVariable final String roleId) {
+    return service.getRole(roleId);
+  }
+
+  @PostMapping
+  @ResponseStatus(HttpStatus.CREATED)
+  public RoleDto createRole(@RequestBody final RoleDto role) {
+    return service.createRole(role);
+  }
+
+  @DeleteMapping("/{roleId}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void deleteRole(@PathVariable final String roleId) {
+    service.deleteRole(roleId);
+  }
+
+  @GetMapping("/{roleId}/members")
+  public Page<RoleMemberDto> getMembers(
+      @PathVariable final String roleId, @Valid final PaginationRequestDto pagination) {
+    return service.getMembers(roleId, pagination);
+  }
+
+  @PutMapping("/{roleId}/{memberType}/{memberId}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void addMember(
+      @PathVariable final String roleId,
+      @PathVariable final EntityType memberType,
+      @PathVariable final String memberId) {
+    service.addMember(roleId, memberType, memberId);
+  }
+
+  @DeleteMapping("/{roleId}/{memberType}/{memberId}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void removeMember(
+      @PathVariable final String roleId,
+      @PathVariable final EntityType memberType,
+      @PathVariable final String memberId) {
+    service.removeMember(roleId, memberType, memberId);
+  }
+}

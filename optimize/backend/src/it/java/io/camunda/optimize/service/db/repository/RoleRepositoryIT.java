@@ -114,11 +114,14 @@ public class RoleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     roleRepository.upsert(new RoleDto(roleId, "Analysts", null));
 
     // when
-    roleRepository.addMember(roleId, user);
-    roleRepository.addMember(roleId, group);
-    roleRepository.addMember(roleId, user);
+    final boolean userAdded = roleRepository.addMember(roleId, user);
+    final boolean groupAdded = roleRepository.addMember(roleId, group);
+    final boolean userAddedAgain = roleRepository.addMember(roleId, user);
 
     // then
+    assertThat(userAdded).isTrue();
+    assertThat(groupAdded).isTrue();
+    assertThat(userAddedAgain).isFalse();
     assertThat(roleRepository.getMembers(roleId)).containsExactlyInAnyOrder(user, group);
   }
 
@@ -133,11 +136,53 @@ public class RoleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     roleRepository.addMember(roleId, kept);
 
     // when
-    roleRepository.removeMember(roleId, removed);
-    roleRepository.removeMember(roleId, new RoleMemberDto(EntityType.USER, uniqueId("user")));
+    final boolean removedMember = roleRepository.removeMember(roleId, removed);
+    final boolean removedStranger =
+        roleRepository.removeMember(roleId, new RoleMemberDto(EntityType.USER, uniqueId("user")));
 
     // then
+    assertThat(removedMember).isTrue();
+    assertThat(removedStranger).isFalse();
     assertThat(roleRepository.getMembers(roleId)).containsExactly(kept);
+  }
+
+  @Test
+  void shouldReturnOnePageOfRolesOrderedByRoleId() {
+    // given
+    final String prefix = uniqueId("role");
+    roleRepository.upsert(new RoleDto(prefix + "-c", "C", null));
+    roleRepository.upsert(new RoleDto(prefix + "-a", "A", null));
+    roleRepository.upsert(new RoleDto(prefix + "-b", "B", null));
+
+    // when
+    final var all = roleRepository.search(0, 1000);
+    final var first = roleRepository.search(0, 1);
+
+    // then
+    assertThat(all.getResults())
+        .extracting(RoleDto::roleId)
+        .filteredOn(id -> id.startsWith(prefix))
+        .containsExactly(prefix + "-a", prefix + "-b", prefix + "-c");
+    assertThat(all.getTotal()).isGreaterThanOrEqualTo(3);
+    assertThat(first.getResults()).hasSize(1);
+    assertThat(first.getTotal()).isEqualTo(all.getTotal());
+  }
+
+  @Test
+  void shouldReturnOnePageOfMembersOrderedByMemberId() {
+    // given
+    final String roleId = uniqueId("role");
+    roleRepository.upsert(new RoleDto(roleId, "Analysts", null));
+    roleRepository.addMember(roleId, new RoleMemberDto(EntityType.USER, "carol"));
+    roleRepository.addMember(roleId, new RoleMemberDto(EntityType.USER, "alice"));
+    roleRepository.addMember(roleId, new RoleMemberDto(EntityType.USER, "bob"));
+
+    // when
+    final var page = roleRepository.searchMembers(roleId, 1, 1);
+
+    // then
+    assertThat(page.getResults()).extracting(RoleMemberDto::memberId).containsExactly("bob");
+    assertThat(page.getTotal()).isEqualTo(3);
   }
 
   @Test

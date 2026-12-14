@@ -19,7 +19,10 @@ import static io.camunda.optimize.service.db.schema.index.RoleIndex.MEMBER_ID;
 import static io.camunda.optimize.service.db.schema.index.RoleIndex.MEMBER_TYPE;
 import static io.camunda.optimize.service.db.schema.index.RoleIndex.ROLE_ID;
 
+import co.elastic.clients.elasticsearch._types.ElasticsearchException;
+import co.elastic.clients.elasticsearch._types.OpType;
 import co.elastic.clients.elasticsearch._types.Refresh;
+import co.elastic.clients.elasticsearch._types.Result;
 import co.elastic.clients.elasticsearch._types.Time;
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import co.elastic.clients.elasticsearch.core.GetResponse;
@@ -27,6 +30,7 @@ import co.elastic.clients.elasticsearch.core.SearchResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
+import io.camunda.optimize.dto.optimize.rest.Page;
 import io.camunda.optimize.service.db.es.OptimizeElasticsearchClient;
 import io.camunda.optimize.service.db.es.builders.OptimizeDeleteRequestBuilderES;
 import io.camunda.optimize.service.db.es.builders.OptimizeGetRequestBuilderES;
@@ -46,6 +50,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.context.annotation.Conditional;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -95,21 +100,45 @@ public class RoleRepositoryES implements RoleRepository {
   @Override
   public void upsert(final RoleDto role) {
     if (get(role.roleId()).isEmpty()) {
-      // an addMember racing a delete of this id can leave members behind; a new role must not
-      // inherit them, so abort rather than skip an orphan written during the cleanup
-      taskRepositoryES.tryDeleteByQueryRequest(
-          membersOf(role.roleId()),
-          "orphaned members of role " + role.roleId(),
-          true,
-          true,
-          ROLE_INDEX_NAME);
+      deleteOrphanedMembers(role.roleId());
     }
+    index(role, OpType.Index);
+  }
+
+  @Override
+  public boolean insertIfAbsent(final RoleDto role) {
+    if (get(role.roleId()).isPresent()) {
+      return false;
+    }
+    deleteOrphanedMembers(role.roleId());
+    try {
+      index(role, OpType.Create);
+      return true;
+    } catch (final ElasticsearchException e) {
+      if (e.status() == HttpStatus.CONFLICT.value()) {
+        return false;
+      }
+      throw e;
+    }
+  }
+
+  /**
+   * An addMember racing a delete of this id can leave members behind; a new role must not inherit
+   * them, so abort rather than skip an orphan written during the cleanup.
+   */
+  private void deleteOrphanedMembers(final String roleId) {
+    taskRepositoryES.tryDeleteByQueryRequest(
+        membersOf(roleId), "orphaned members of role " + roleId, true, true, ROLE_INDEX_NAME);
+  }
+
+  private void index(final RoleDto role, final OpType opType) {
     try {
       esClient.index(
           OptimizeIndexRequestBuilderES.of(
               b ->
                   b.optimizeIndex(esClient, ROLE_INDEX_NAME)
                       .id(RoleDto.documentId(role.roleId()))
+                      .opType(opType)
                       .refresh(Refresh.True)
                       .document(role.toDocument())));
     } catch (final IOException e) {
@@ -135,6 +164,32 @@ public class RoleRepositoryES implements RoleRepository {
   }
 
   @Override
+  public Page<RoleDto> search(final int offset, final int limit) {
+    return ElasticsearchReaderUtil.searchPage(
+        esClient,
+        ROLE_INDEX_NAME,
+        term(JOIN, JOIN_PARENT),
+        List.of(ROLE_ID),
+        offset,
+        limit,
+        RoleDto::fromDocument,
+        "Could not read roles");
+  }
+
+  @Override
+  public Page<RoleMemberDto> searchMembers(final String roleId, final int offset, final int limit) {
+    return ElasticsearchReaderUtil.searchPage(
+        esClient,
+        ROLE_INDEX_NAME,
+        membersOf(roleId),
+        List.of(MEMBER_ID, MEMBER_TYPE),
+        offset,
+        limit,
+        RoleMemberDto::fromDocument,
+        "Could not read members of role " + roleId);
+  }
+
+  @Override
   public List<RoleMemberDto> getMembers(final String roleId) {
     return searchAll(membersOf(roleId), "members of role " + roleId).stream()
         .map(RoleMemberDto::fromDocument)
@@ -151,7 +206,7 @@ public class RoleRepositoryES implements RoleRepository {
   }
 
   @Override
-  public void addMember(final String roleId, final RoleMemberDto member) {
+  public boolean addMember(final String roleId, final RoleMemberDto member) {
     try {
       esClient.index(
           OptimizeIndexRequestBuilderES.of(
@@ -160,8 +215,15 @@ public class RoleRepositoryES implements RoleRepository {
                       .id(member.documentId(roleId))
                       // a join child must live on its parent's shard
                       .routing(RoleDto.documentId(roleId))
+                      .opType(OpType.Create)
                       .refresh(Refresh.True)
                       .document(member.toDocument(roleId))));
+      return true;
+    } catch (final ElasticsearchException e) {
+      if (e.status() == HttpStatus.CONFLICT.value()) {
+        return false;
+      }
+      throw e;
     } catch (final IOException e) {
       throw new OptimizeRuntimeException(
           "Could not add member " + member.memberId() + " to role " + roleId, e);
@@ -169,15 +231,18 @@ public class RoleRepositoryES implements RoleRepository {
   }
 
   @Override
-  public void removeMember(final String roleId, final RoleMemberDto member) {
+  public boolean removeMember(final String roleId, final RoleMemberDto member) {
     try {
-      esClient.delete(
-          OptimizeDeleteRequestBuilderES.of(
-              d ->
-                  d.optimizeIndex(esClient, ROLE_INDEX_NAME)
-                      .id(member.documentId(roleId))
-                      .routing(RoleDto.documentId(roleId))
-                      .refresh(Refresh.True)));
+      return esClient
+              .delete(
+                  OptimizeDeleteRequestBuilderES.of(
+                      d ->
+                          d.optimizeIndex(esClient, ROLE_INDEX_NAME)
+                              .id(member.documentId(roleId))
+                              .routing(RoleDto.documentId(roleId))
+                              .refresh(Refresh.True)))
+              .result()
+          == Result.Deleted;
     } catch (final IOException e) {
       throw new OptimizeRuntimeException(
           "Could not remove member " + member.memberId() + " from role " + roleId, e);
