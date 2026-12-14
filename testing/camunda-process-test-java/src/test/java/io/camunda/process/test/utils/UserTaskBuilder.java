@@ -28,6 +28,7 @@ public class UserTaskBuilder implements UserTask {
 
   private Long userTaskKey;
   private String name;
+  private String displayName;
   private UserTaskState state;
   private String assignee;
   private String elementId;
@@ -65,7 +66,7 @@ public class UserTaskBuilder implements UserTask {
 
   @Override
   public String getDisplayName() {
-    return null;
+    return displayName;
   }
 
   @Override
@@ -305,6 +306,11 @@ public class UserTaskBuilder implements UserTask {
 
   public UserTaskBuilder setState(final UserTaskState state) {
     this.state = state;
+    return this;
+  }
+
+  public UserTaskBuilder setDisplayName(final String displayName) {
+    this.displayName = displayName;
     return this;
   }
 
