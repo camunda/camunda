@@ -130,13 +130,13 @@ class StarterLivenessIndicatorTest {
     final var rejection =
         new CompletionException(
             new ProblemException(
-                409,
-                "Failed with code 409: 'Conflict",
+                404,
+                "Failed with code 404: 'Not Found",
                 new ProblemDetail()
-                    .setStatus(409)
+                    .setStatus(404)
                     .setDetail(
-                        "Expected to create instance of process with ID 'bankDisputeHandling' and"
-                            + " version 1 (key 2251799813685249), but it is suspended")));
+                        "Expected to find process definition with process ID"
+                            + " 'bankDisputeHandling', but no active definition was found")));
 
     // when
     for (int i = 0; i < 240; i++) {
