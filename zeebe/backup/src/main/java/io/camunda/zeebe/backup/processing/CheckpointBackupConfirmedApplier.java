@@ -39,7 +39,13 @@ public class CheckpointBackupConfirmedApplier {
     this.trackBackupMetadata = trackBackupMetadata;
   }
 
-  public void apply(
+  /**
+   * Applies a {@code CONFIRMED_BACKUP} event to checkpoint and range state.
+   *
+   * @return {@code true} if backup metadata tracking is enabled and this backup started a new
+   *     backup range after an existing previous backup (a range split across a gap)
+   */
+  public boolean apply(
       final CheckpointRecord checkpointRecord,
       final long checkpointTimestamp,
       final int recordVersion) {
@@ -54,10 +60,10 @@ public class CheckpointBackupConfirmedApplier {
             checkpointRecord, recordVersion, latestBackupId, latestBackupPosition);
     final boolean explicitContiguous = continuity == Continuity.VERIFIED_CONTIGUOUS;
 
-    if (trackBackupMetadata) {
-      updateRangeState(
-          latestBackupId, firstLogPosition, latestBackupPosition, checkpointId, continuity);
-    }
+    final boolean rangeSplit =
+        trackBackupMetadata
+            && updateRangeState(
+                latestBackupId, firstLogPosition, latestBackupPosition, checkpointId, continuity);
 
     // Update the existing checkpoint state (2-entry DEFAULT CF)
     final var checkpointPosition = checkpointRecord.getCheckpointPosition();
@@ -73,6 +79,7 @@ public class CheckpointBackupConfirmedApplier {
           firstLogPosition,
           explicitContiguous);
     }
+    return rangeSplit;
   }
 
   /**
@@ -107,7 +114,7 @@ public class CheckpointBackupConfirmedApplier {
         : Continuity.VERIFIED_NOT_CONTIGUOUS;
   }
 
-  private void updateRangeState(
+  private boolean updateRangeState(
       final long latestBackupId,
       final long firstLogPosition,
       final long latestBackupPosition,
@@ -126,12 +133,15 @@ public class CheckpointBackupConfirmedApplier {
       final var existingRange = backupRangeState.findRangeContaining(latestBackupId);
       if (existingRange.isPresent()) {
         backupRangeState.updateRangeEnd(existingRange.get().start(), checkpointId);
+        return false;
       } else {
         // Range not found — start a new one
         backupRangeState.startNewRange(checkpointId);
+        return true;
       }
     } else {
       backupRangeState.startNewRange(checkpointId);
+      return latestBackupId != CheckpointState.NO_CHECKPOINT;
     }
   }
 

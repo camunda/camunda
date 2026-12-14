@@ -50,6 +50,7 @@ import io.camunda.zeebe.stream.api.StreamClock;
 import io.camunda.zeebe.stream.api.scheduling.ProcessingScheduleService;
 import io.camunda.zeebe.stream.impl.RecordProcessorContextImpl;
 import io.camunda.zeebe.stream.impl.state.DbKeyGenerator;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -73,6 +74,7 @@ final class CheckpointRecordsProcessorTest {
   private final ProcessingScheduleService executor = mock(ProcessingScheduleService.class);
 
   private CheckpointRecordsProcessor processor;
+  private MeterRegistry meterRegistry;
   private ProcessingResultBuilder resultBuilder;
   // Used for verifying state in the tests
   private CheckpointState state;
@@ -95,7 +97,8 @@ final class CheckpointRecordsProcessorTest {
     final RecordProcessorContextImpl context = createContext(executor, zeebedb);
 
     resultBuilder = new MockProcessingResultBuilder();
-    processor = new CheckpointRecordsProcessor(backupManager, context.getMeterRegistry(), true);
+    meterRegistry = context.getMeterRegistry();
+    processor = new CheckpointRecordsProcessor(backupManager, meterRegistry, true);
 
     processor.setScalingInProgressSupplier(scalingInProgress::get);
     processor.setPartitionCountSupplier(() -> (int) dynamicPartitionCount.get());
@@ -717,6 +720,61 @@ final class CheckpointRecordsProcessorTest {
       follower.replay(event, 101, 100);
       assertThat(follower.ranges().getAllRanges())
           .containsExactly(new BackupRange(5, 5), new BackupRange(10, 10));
+    }
+  }
+
+  @Test
+  void shouldRecordBackupRangeSplitMetricOnlyWhenStartingNewRangeAfterExistingBackup()
+      throws Exception {
+    // given - first confirmed backup starts the initial range (not a split)
+    final var first = confirmBackupCommand(5, 50, 1);
+    processor.process(
+        new MockTypedCheckpointRecord(
+            50, 0, CheckpointIntent.CONFIRM_BACKUP, RecordType.COMMAND, first),
+        resultBuilder);
+    assertThat(meterRegistry.get("zeebe.backup.range.splits").counter().count()).isZero();
+
+    // when - contiguous backup extends the range (not a split)
+    final var contiguous = confirmBackupCommand(8, 80, 51).setContiguousWithBackupPosition(50);
+    processor.process(
+        new MockTypedCheckpointRecord(
+            80, 0, CheckpointIntent.CONFIRM_BACKUP, RecordType.COMMAND, contiguous),
+        resultBuilder);
+    assertThat(meterRegistry.get("zeebe.backup.range.splits").counter().count()).isZero();
+
+    // when - verified non-contiguous backup starts a new range (range split #1)
+    final var verifiedGap =
+        confirmBackupCommand(10, 100, 81)
+            .setContiguousWithBackupPosition(CheckpointRecord.NOT_CONTIGUOUS);
+    processor.process(
+        new MockTypedCheckpointRecord(
+            100, 0, CheckpointIntent.CONFIRM_BACKUP, RecordType.COMMAND, verifiedGap),
+        resultBuilder);
+    assertThat(meterRegistry.get("zeebe.backup.range.splits").counter().count()).isEqualTo(1.0);
+
+    // when - legacy backup with a firstLogPosition gap starts a new range (range split #2)
+    final var legacyGap = confirmBackupCommand(12, 140, 120);
+    processor.process(
+        new MockTypedCheckpointRecord(
+            140, 0, CheckpointIntent.CONFIRM_BACKUP, RecordType.COMMAND, legacyGap),
+        resultBuilder);
+    assertThat(meterRegistry.get("zeebe.backup.range.splits").counter().count()).isEqualTo(2.0);
+
+    // then - replaying the range-split event on a follower does not increment the metric
+    final var splitEvent =
+        ((MockProcessingResult) resultBuilder.build())
+            .records().stream()
+                .filter(
+                    e ->
+                        e.intent() == CheckpointIntent.CONFIRMED_BACKUP
+                            && ((CheckpointRecord) e.value()).getCheckpointId() == 10L)
+                .findFirst()
+                .orElseThrow();
+    try (final var follower = Follower.open(database.resolve("follower-split-metric"))) {
+      givenLatestBackupWithRange(follower.state(), follower.ranges(), 8, 80);
+      follower.replay(splitEvent, 101, 100);
+      assertThat(follower.meterRegistry().get("zeebe.backup.range.splits").counter().count())
+          .isZero();
     }
   }
 
@@ -1481,7 +1539,8 @@ final class CheckpointRecordsProcessorTest {
       ZeebeDb db,
       CheckpointRecordsProcessor processor,
       CheckpointState state,
-      DbBackupRangeState ranges)
+      DbBackupRangeState ranges,
+      MeterRegistry meterRegistry)
       implements AutoCloseable {
 
     static Follower open(final Path directory) {
@@ -1513,7 +1572,8 @@ final class CheckpointRecordsProcessorTest {
           db,
           processor,
           new DbCheckpointState(db, db.createContext()),
-          new DbBackupRangeState(db, db.createContext()));
+          new DbBackupRangeState(db, db.createContext()),
+          processorContext.getMeterRegistry());
     }
 
     void replay(final Event event, final long position, final long sourcePosition) {

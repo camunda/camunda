@@ -22,6 +22,7 @@ public class CheckpointMetrics {
       new EnumMap<>(CheckpointMetricsResultValue.class);
   private final StatefulGauge checkpointPosition;
   private final StatefulGauge checkpointId;
+  private final Counter backupRangeSplits;
 
   public CheckpointMetrics(final MeterRegistry meterRegistry) {
     registry = Objects.requireNonNull(meterRegistry, "registry cannot be null");
@@ -35,6 +36,15 @@ public class CheckpointMetrics {
         StatefulGauge.builder(CHECKPOINT_ID.getName())
             .description(CHECKPOINT_POSITION.getDescription())
             .register(meterRegistry);
+
+    backupRangeSplits =
+        Counter.builder(BACKUP_RANGE_SPLITS.getName())
+            .description(BACKUP_RANGE_SPLITS.getDescription())
+            .register(meterRegistry);
+  }
+
+  public void backupRangeSplit() {
+    backupRangeSplits.increment();
   }
 
   public void created(final long checkpointId, final long checkpointPosition) {

@@ -162,6 +162,7 @@ public final class CheckpointRecordsProcessor
             checkpointMetadataState,
             backupRangeState,
             backupManager,
+            metrics,
             checkpointBackupConfirmedApplier);
 
     checkpointDeleteBackupProcessor =

@@ -8,6 +8,7 @@
 package io.camunda.zeebe.backup.processing;
 
 import io.camunda.zeebe.backup.api.BackupManager;
+import io.camunda.zeebe.backup.metrics.CheckpointMetrics;
 import io.camunda.zeebe.backup.processing.state.CheckpointState;
 import io.camunda.zeebe.backup.processing.state.DbBackupRangeState;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointMetadataState;
@@ -30,17 +31,20 @@ public class CheckpointConfirmBackupProcessor {
   private final DbBackupRangeState backupRangeState;
   private final CheckpointBackupConfirmedApplier backupConfirmedApplier;
   private final BackupManager backupManager;
+  private final CheckpointMetrics metrics;
 
   public CheckpointConfirmBackupProcessor(
       final CheckpointState checkpointState,
       final DbCheckpointMetadataState checkpointMetadataState,
       final DbBackupRangeState backupRangeState,
       final BackupManager backupManager,
+      final CheckpointMetrics metrics,
       final CheckpointBackupConfirmedApplier backupConfirmedApplier) {
     this.checkpointState = checkpointState;
     this.checkpointMetadataState = checkpointMetadataState;
     this.backupRangeState = backupRangeState;
     this.backupManager = backupManager;
+    this.metrics = metrics;
     this.backupConfirmedApplier = backupConfirmedApplier;
   }
 
@@ -52,7 +56,18 @@ public class CheckpointConfirmBackupProcessor {
     if (latestBackupId < checkpointId) {
       LOG.debug("Confirming backup for checkpoint {}", checkpointId);
       final int recordVersion = confirmedBackupRecordVersion(checkpointRecord);
-      backupConfirmedApplier.apply(checkpointRecord, record.getTimestamp(), recordVersion);
+      final boolean rangeSplit =
+          backupConfirmedApplier.apply(checkpointRecord, record.getTimestamp(), recordVersion);
+      if (rangeSplit) {
+        LOG.warn(
+            "Backup {} started a new backup range after previous backup {} (checkpointPosition={}, firstLogPosition={}, contiguousWithBackupPosition={}); point-in-time restore cannot cross this gap",
+            checkpointId,
+            latestBackupId,
+            checkpointRecord.getCheckpointPosition(),
+            checkpointRecord.getFirstLogPosition(),
+            checkpointRecord.getContiguousWithBackupPosition());
+        metrics.backupRangeSplit();
+      }
       resultBuilder.appendRecord(
           record.getKey(),
           checkpointRecord,
