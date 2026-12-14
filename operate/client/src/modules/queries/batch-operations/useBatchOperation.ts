@@ -23,6 +23,12 @@ const useBatchOperation = (batchOperationKey: string) => {
 
       throw error;
     },
+    refetchInterval: ({state: {data, status}}) =>
+      status !== 'error' &&
+      data &&
+      ['CREATED', 'ACTIVE', 'SUSPENDED'].includes(data.state)
+        ? 5000
+        : false,
   });
 };
 
