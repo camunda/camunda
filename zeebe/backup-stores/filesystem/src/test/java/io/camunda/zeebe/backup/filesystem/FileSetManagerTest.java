@@ -10,7 +10,9 @@ package io.camunda.zeebe.backup.filesystem;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assumptions.assumeThat;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 import io.camunda.zeebe.backup.api.BackupIdentifier;
@@ -18,6 +20,7 @@ import io.camunda.zeebe.backup.api.NamedFileSet;
 import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
 import io.camunda.zeebe.backup.common.FileSet;
 import io.camunda.zeebe.backup.common.NamedFileSetImpl;
+import io.camunda.zeebe.util.FileUtil;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -25,6 +28,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Semaphore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -42,7 +46,7 @@ class FileSetManagerTest {
   void setUp() {
 
     // do not mock the backupIdentifier
-    fileSetManager = new FileSetManager(backupDir);
+    fileSetManager = new FileSetManager(backupDir, new Semaphore(1, true));
     backupIdentifier = new BackupIdentifierImpl(1337, 0, 42L);
     fileSet = mock(FileSet.class);
   }
@@ -53,10 +57,13 @@ class FileSetManagerTest {
     Files.createFile(filePath);
     final var namedFileSet = new NamedFileSetImpl(Map.of("testFile.txt", filePath));
 
-    fileSetManager.save(backupIdentifier, "fileSetName", namedFileSet);
-
     final Path savedFilePath = backupDir.resolve("0/42/1337/fileSetName/testFile.txt");
-    assertThat(Files.exists(savedFilePath)).isTrue();
+    try (final var fileUtil = mockStatic(FileUtil.class, CALLS_REAL_METHODS)) {
+      fileSetManager.save(backupIdentifier, "fileSetName", namedFileSet);
+
+      assertThat(savedFilePath).exists();
+      fileUtil.verify(() -> FileUtil.flush(savedFilePath));
+    }
   }
 
   @Test
@@ -104,11 +111,14 @@ class FileSetManagerTest {
     final Path targetFolder = tempDir.resolve("restoreTarget");
     Files.createDirectories(targetFolder);
 
-    final NamedFileSet restoredFileSet =
-        fileSetManager.restore(backupIdentifier, "fileSetName", fileSet, targetFolder);
-
     final Path restoredFilePath = targetFolder.resolve("testFile.txt");
-    assertThat(Files.exists(restoredFilePath)).isTrue();
-    assertThat(restoredFileSet.namedFiles()).containsEntry("testFile.txt", restoredFilePath);
+    try (final var fileUtil = mockStatic(FileUtil.class, CALLS_REAL_METHODS)) {
+      final NamedFileSet restoredFileSet =
+          fileSetManager.restore(backupIdentifier, "fileSetName", fileSet, targetFolder);
+
+      assertThat(restoredFilePath).exists();
+      assertThat(restoredFileSet.namedFiles()).containsEntry("testFile.txt", restoredFilePath);
+      fileUtil.verify(() -> FileUtil.flush(restoredFilePath));
+    }
   }
 }

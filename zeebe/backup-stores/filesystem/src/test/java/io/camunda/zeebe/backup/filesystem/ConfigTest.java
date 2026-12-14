@@ -29,6 +29,14 @@ public class ConfigTest {
   }
 
   @Test
+  void shouldRejectNonPositiveTransferLimit() {
+    final var config = new FilesystemBackupConfig(path.toString(), 0);
+    Assertions.assertThatThrownBy(() -> FilesystemBackupStore.validateConfig(config))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("maxConcurrentTransfers");
+  }
+
+  @Test
   void shouldFailDueToMissingBaseDir() {
     final var backupConfig = new FilesystemBackupConfig.Builder().build();
 

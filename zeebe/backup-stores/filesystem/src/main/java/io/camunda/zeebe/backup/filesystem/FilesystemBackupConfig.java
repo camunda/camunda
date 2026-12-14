@@ -9,11 +9,17 @@ package io.camunda.zeebe.backup.filesystem;
 
 import org.jspecify.annotations.Nullable;
 
-public record FilesystemBackupConfig(@Nullable String basePath) {
+public record FilesystemBackupConfig(@Nullable String basePath, int maxConcurrentTransfers) {
+  public static final int DEFAULT_MAX_CONCURRENT_TRANSFERS = 8;
+
+  public FilesystemBackupConfig(final @Nullable String basePath) {
+    this(basePath, DEFAULT_MAX_CONCURRENT_TRANSFERS);
+  }
 
   public static class Builder {
 
     private @Nullable String basePath;
+    private int maxConcurrentTransfers = DEFAULT_MAX_CONCURRENT_TRANSFERS;
 
     /**
      * The base path to store all related backup files in.
@@ -26,8 +32,13 @@ public record FilesystemBackupConfig(@Nullable String basePath) {
       return this;
     }
 
+    public Builder withMaxConcurrentTransfers(final int maxConcurrentTransfers) {
+      this.maxConcurrentTransfers = maxConcurrentTransfers;
+      return this;
+    }
+
     public FilesystemBackupConfig build() {
-      return new FilesystemBackupConfig(basePath);
+      return new FilesystemBackupConfig(basePath, maxConcurrentTransfers);
     }
   }
 }
