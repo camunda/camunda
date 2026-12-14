@@ -5,7 +5,7 @@
 #              posts a side-by-side summary table (with flamegraph links) to
 #              Slack, then immediately deletes both namespaces to reduce cost.
 #              Naming pattern: medic-daily-YYYY-MM-DD-<sha>
-# calls: camunda-load-test.yml (scenario: max),
+# calls: camunda-load-test.yml (scenario: stress),
 #        profile-load-test.yml,
 #        camunda-load-test-metrics.yaml,
 #        camunda-delete-load-test.yml
@@ -84,7 +84,7 @@ jobs:
     with:
       name: ${{ needs.benchmark-data.outputs.benchmark }}
       ttl: 1
-      scenario: max
+      scenario: stress
       build-frontend: true
       # Daily runs are short-lived (soak for ~3h then delete), so they don't need
       # the default disk size sized for longer-running/manual load tests.
@@ -99,7 +99,7 @@ jobs:
     with:
       name: ${{ needs.benchmark-data.outputs.benchmark }}-rest
       ttl: 1
-      scenario: max
+      scenario: stress
       build-frontend: true
       load-test-load: --set global.preferRest.enabled=true
       load-test-setup-helm-values: --set elasticsearch.storage.requests=64Gi

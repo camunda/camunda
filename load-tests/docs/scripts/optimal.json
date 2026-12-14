@@ -1,5 +1,5 @@
 {
-  "scenario": "max",
+  "scenario": "stress",
   "metrics": {
     "process-instances-started": {
       "expected": 540000,
