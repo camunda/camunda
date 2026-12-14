@@ -7,6 +7,9 @@
  */
 package io.camunda.db.rdbms.write.queue;
 
+import org.jspecify.annotations.NullMarked;
+
+@NullMarked
 public enum ContextType {
   // delete+insert is used for AGENT_INSTANCE_ELEMENT_INSTANCE child rows, so order must be
   // preserved to ensure DELETE runs before INSERT
