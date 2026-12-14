@@ -362,7 +362,7 @@ function createEmptyAuthorization(
     return {
       ownerType: "USER",
       ownerId: "",
-      resourceType: "USER",
+      resourceType,
       resourceId: "",
       resourcePropertyName: null,
       permissionTypes: [],
