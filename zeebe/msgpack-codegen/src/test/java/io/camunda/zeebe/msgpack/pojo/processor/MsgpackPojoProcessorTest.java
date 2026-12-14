@@ -20,7 +20,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.zeebe.msgpack.Recyclable;
-import io.camunda.zeebe.msgpack.pojo.Codecs;
 import io.camunda.zeebe.msgpack.pojo.MsgpackCodec;
 import io.camunda.zeebe.msgpack.pojo.processor.InMemoryCompiler.Result;
 import io.camunda.zeebe.msgpack.pojo.processor.InMemoryCompiler.Source;
@@ -897,11 +896,12 @@ final class MsgpackPojoProcessorTest {
     final var result = compile(sources);
     assertThat(result.errors()).isEmpty();
     try {
-      final var type = result.load("sample.Sample");
       @SuppressWarnings("unchecked")
-      final var codec = (MsgpackCodec<Recyclable>) Codecs.of(type.asSubclass(Recyclable.class));
-      return new SampleCodec(result, type, codec);
-    } catch (final ClassNotFoundException e) {
+      final var codec =
+          (MsgpackCodec<Recyclable>)
+              result.load("sample.SampleCodec").getField("INSTANCE").get(null);
+      return new SampleCodec(result, codec);
+    } catch (final ReflectiveOperationException e) {
       throw new IllegalStateException(e);
     }
   }
@@ -971,7 +971,7 @@ final class MsgpackPojoProcessorTest {
   }
 
   /** A compiled sample class with its codec, for tests that read and write bytes. */
-  private record SampleCodec(Result result, Class<?> type, MsgpackCodec<Recyclable> codec) {
+  private record SampleCodec(Result result, MsgpackCodec<Recyclable> codec) {
 
     Recyclable newInstance(final String className) throws ReflectiveOperationException {
       return result.newInstance(className);

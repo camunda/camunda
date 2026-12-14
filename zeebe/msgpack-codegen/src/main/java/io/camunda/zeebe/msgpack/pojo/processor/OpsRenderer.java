@@ -136,7 +136,7 @@ final class OpsRenderer {
       // NoClassDefFoundError on every later call
       case LIST -> {
         final var e = p.listElement();
-        if (e.items() || e.kind() == ListElement.Kind.LIST) {
+        if (e.kind() == ListElement.Kind.ITEM || e.kind() == ListElement.Kind.LIST) {
           yield """
                 requireEmpty(DEFAULTS.$field, "$field");
                 target.$field.clear();

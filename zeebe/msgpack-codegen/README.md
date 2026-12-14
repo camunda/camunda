@@ -101,9 +101,9 @@ public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
   wraps) the default of a shared prototype instance, so a default buffer must never be modified in
   place. An enum that is not `@Nullable` needs one too; if it is `null` anyway, `write` and
   `getLength` fail like for an unset property.
-- Generated code finds the codecs of its nested values with `Codecs.of(Type.class)`
-  (a `ClassValue`, by naming convention) once, when the generated class is initialized. A
-  `MsgpackBufferValue` does no look-up: it declares abstract `codec()` and `ops()`, which every
+- Generated code calls `ChildCodec.INSTANCE` for a nested POJO and calls `read`, `write` and
+  `getEncodedLength` directly on a nested `BaseValue`. This also applies to list items.
+  `MsgpackBufferValue` declares abstract `codec()` and `ops()`, which every
   POJO overrides to return `FooCodec.INSTANCE` and `FooOps.INSTANCE`. They must not be called from
   the constructor: `FooOps` creates its defaults with `new Foo()` in its static initializer.
 - `copyFrom(source)` of `MsgpackBufferValue` (`NameOps.copy(source, target)`) is a deep copy of the

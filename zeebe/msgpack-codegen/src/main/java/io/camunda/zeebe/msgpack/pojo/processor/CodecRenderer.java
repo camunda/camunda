@@ -31,7 +31,6 @@ final class CodecRenderer {
             """
             package $pkg;
 
-            import io.camunda.zeebe.msgpack.pojo.Codecs;
             import io.camunda.zeebe.msgpack.pojo.Decoding;
             import io.camunda.zeebe.msgpack.pojo.MsgpackCodec;
             import io.camunda.zeebe.msgpack.spec.MsgPackReader;
@@ -148,12 +147,12 @@ final class CodecRenderer {
             case DOCUMENT -> "    n += w.writeBinary(Decoding.document($value));\n";
             case ENUM -> "    n += w.writeString(ENUM_NAMES_$i[$value.ordinal()]);\n";
             case LIST -> "$list";
-            case NESTED -> "    n += CODEC_$i.write(w, $value);\n";
+            case NESTED ->
+                p.pojo()
+                    ? "    n += $typeCodec.INSTANCE.write(w, $value);\n"
+                    : "    n += $value.write(w);\n";
           };
-      final var list =
-          p.type() == Type.LIST
-              ? writeList("v." + p.field(), p.listElement(), 0, "CODEC_" + i)
-              : "";
+      final var list = p.type() == Type.LIST ? writeList("v." + p.field(), p.listElement(), 0) : "";
       write.append(
           fill(
               p,
@@ -199,12 +198,13 @@ final class CodecRenderer {
             case ENUM ->
                 "    n += MsgPackWriter.getEncodedStringLength(ENUM_NAMES_$i[$value.ordinal()].capacity());\n";
             case LIST -> "$list";
-            case NESTED -> "    n += CODEC_$i.getLength($value);\n";
+            case NESTED ->
+                p.pojo()
+                    ? "    n += $typeCodec.INSTANCE.getLength($value);\n"
+                    : "    n += $value.getEncodedLength();\n";
           };
       final var list =
-          p.type() == Type.LIST
-              ? listLength("v." + p.field(), p.listElement(), 0, "CODEC_" + i)
-              : "";
+          p.type() == Type.LIST ? listLength("v." + p.field(), p.listElement(), 0) : "";
       length.append(
           fill(
               p,
@@ -247,12 +247,11 @@ final class CodecRenderer {
                 $list\
                         }\
                 """;
-            case NESTED -> "CODEC_$i.read(r, target.$field);";
+            case NESTED ->
+                p.pojo() ? "$typeCodec.INSTANCE.read(r, target.$field);" : "target.$field.read(r);";
           };
       final var list =
-          p.type() == Type.LIST
-              ? readList("target." + p.field(), p.listElement(), 0, "CODEC_" + i)
-              : "";
+          p.type() == Type.LIST ? readList("target." + p.field(), p.listElement(), 0) : "";
       cases.append(
           fill(p, "        case $i -> " + statement + "\n", "$i", i, "$list", list.indent(10)));
       i++;
@@ -333,31 +332,43 @@ final class CodecRenderer {
    * Writes a list as an array, and each element with the code for its type. An element that is a
    * list is written by the same method one level deeper.
    */
-  private static String writeList(
-      final String list, final ListElement e, final int depth, final String codec) {
+  private static String writeList(final String list, final ListElement e, final int depth) {
     final var x = e.at(list, depth);
     final var element =
         switch (e.kind()) {
           case STRING -> fill("n += w.writeString($x);\n", "$x", x);
           case LONG, INT -> fill("n += w.writeInteger($x);\n", "$x", x);
-          case ITEM -> fill("n += $codec.write(w, $x);\n", "$codec", codec, "$x", x);
-          case LIST -> writeList(x, e.inner(), depth + 1, codec);
+          case ITEM ->
+              fill(
+                  e.pojo() ? "n += $typeCodec.INSTANCE.write(w, $x);\n" : "n += $x.write(w);\n",
+                  "$type",
+                  e.javaType(),
+                  "$x",
+                  x);
+          case LIST -> writeList(x, e.inner(), depth + 1);
         };
     return fill("n += w.writeArrayHeader($list.size());\n", "$list", list)
         + loop(list, depth, element);
   }
 
   /** The length of {@link #writeList}. */
-  private static String listLength(
-      final String list, final ListElement e, final int depth, final String codec) {
+  private static String listLength(final String list, final ListElement e, final int depth) {
     final var x = e.at(list, depth);
     final var element =
         switch (e.kind()) {
           case STRING ->
               fill("n += MsgPackWriter.getEncodedStringLength($x.capacity());\n", "$x", x);
           case LONG, INT -> fill("n += MsgPackWriter.getEncodedLongValueLength($x);\n", "$x", x);
-          case ITEM -> fill("n += $codec.getLength($x);\n", "$codec", codec, "$x", x);
-          case LIST -> listLength(x, e.inner(), depth + 1, codec);
+          case ITEM ->
+              fill(
+                  e.pojo()
+                      ? "n += $typeCodec.INSTANCE.getLength($x);\n"
+                      : "n += $x.getEncodedLength();\n",
+                  "$type",
+                  e.javaType(),
+                  "$x",
+                  x);
+          case LIST -> listLength(x, e.inner(), depth + 1);
         };
     return fill("n += MsgPackWriter.getEncodedArrayHeaderLength($list.size());\n", "$list", list)
         + loop(list, depth, element);
@@ -368,8 +379,7 @@ final class CodecRenderer {
    * list is a new {@code ArrayList}, read by the same method one level deeper; the locals have the
    * depth in their name ({@code n0}, {@code i0}, {@code e0}, ...), so the levels do not clash.
    */
-  private static String readList(
-      final String list, final ListElement e, final int depth, final String codec) {
+  private static String readList(final String list, final ListElement e, final int depth) {
     final var x = "e" + depth;
     final var element =
         switch (e.kind()) {
@@ -382,15 +392,20 @@ final class CodecRenderer {
                   final $type $x = new $type();
                   // the contract is a reset before every read, also for list items
                   $x.reset();
-                  $codec.read(r, $x);
+                  $read;
                   $list.add($x);
                   """,
                   "$type",
                   e.javaType(),
                   "$x",
                   x,
-                  "$codec",
-                  codec,
+                  "$read",
+                  fill(
+                      e.pojo() ? "$typeCodec.INSTANCE.read(r, $x)" : "$x.read(r)",
+                      "$type",
+                      e.javaType(),
+                      "$x",
+                      x),
                   "$list",
                   list);
           case LIST ->
@@ -405,7 +420,7 @@ final class CodecRenderer {
                   "$x",
                   x,
                   "$read",
-                  readList(x, e.inner(), depth + 1, codec),
+                  readList(x, e.inner(), depth + 1),
                   "$list",
                   list);
         };
@@ -459,13 +474,6 @@ final class CodecRenderer {
                     }
                   }
                 """,
-                "$i",
-                i));
-      } else if (p.type() == Type.NESTED || p.type() == Type.LIST && p.listElement().items()) {
-        s.append(
-            fill(
-                p,
-                "  private static final MsgpackCodec<$type> CODEC_$i = Codecs.of($type.class);\n",
                 "$i",
                 i));
       }

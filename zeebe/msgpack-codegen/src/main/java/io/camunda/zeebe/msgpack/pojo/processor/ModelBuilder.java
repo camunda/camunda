@@ -68,10 +68,7 @@ final class ModelBuilder {
     return buildModel(type);
   }
 
-  /**
-   * The generated classes are named after the simple name, and {@code Codecs} finds them by the
-   * binary name, which only agree for top-level classes.
-   */
+  /** Codecs and ops are top-level classes named after the annotated class. */
   private static void requireTopLevel(final TypeElement type) {
     if (type.getNestingKind() != NestingKind.TOP_LEVEL) {
       throw new IllegalArgumentException("@MsgpackPojo class must be a top-level class");
@@ -117,10 +114,7 @@ final class ModelBuilder {
     }
   }
 
-  /**
-   * A generated codec resolves the codecs of its nested objects while its class is initialized, so
-   * two classes that contain each other would wait for each other when first used by two threads.
-   */
+  /** Nested values form an owned tree, not a cyclic object graph. */
   private void requireNoCycle(final TypeElement root) {
     final var path = new ArrayList<TypeElement>();
     path.add(root);
@@ -292,7 +286,7 @@ final class ModelBuilder {
         default -> {}
       }
     }
-    final var javaType = element != null ? element.leaf().javaType() : javaType(mirror, kind);
+    final var javaType = javaType(mirror, kind);
     final var pojo =
         kind == Type.NESTED
             && ((DeclaredType) mirror).asElement().getAnnotation(MsgpackPojo.class) != null;

@@ -30,16 +30,6 @@ record ListElement(
     return Objects.requireNonNull(element);
   }
 
-  /** The innermost element, which is not a list. */
-  ListElement leaf() {
-    return kind == Kind.LIST ? inner().leaf() : this;
-  }
-
-  /** The innermost elements are items, which a codec reads and writes. */
-  boolean items() {
-    return leaf().kind == Kind.ITEM;
-  }
-
   String get() {
     return !unboxed ? "get" : kind == Kind.INT ? "getInt" : "getLong";
   }
