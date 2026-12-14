@@ -14,7 +14,7 @@ const {ProcessInstanceVariables} = await import('./ProcessInstanceVariables');
 clearSessionState('enabledFeatureFlags');
 
 runVariableHistoryMarkerTestSuite({
-	path: '/operate-preview/processes/$processInstanceId/variables',
-	initialEntryBase: '/operate-preview/processes',
+	path: '/operate/processes/$processInstanceId/variables',
+	initialEntryBase: '/operate/processes',
 	ProcessInstanceVariables,
 });
