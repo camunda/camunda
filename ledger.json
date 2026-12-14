@@ -894,9 +894,9 @@
     ],
     "last_action": "not_reproduced",
     "last_reason": "baseline passed all 80 runs; the nightly flake did not reproduce",
-    "last_run": "https://github.com/camunda/camunda/actions/runs/48244135167",
-    "updated_at": "2026-12-09T06:58:32Z",
-    "cooldown_until": "2026-12-12T06:58:32Z"
+    "last_run": "https://github.com/camunda/camunda/actions/runs/49228783620",
+    "updated_at": "2026-12-14T07:10:58Z",
+    "cooldown_until": "2026-12-17T07:10:58Z"
   },
   "b156249a": {
     "version": "main",
