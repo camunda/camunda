@@ -22,6 +22,7 @@ import io.camunda.migration.es9.es.IndexDeleter;
 import io.camunda.migration.es9.es.IndexOperations;
 import io.camunda.migration.es9.model.TmpCopy;
 import java.io.IOException;
+import java.io.StringReader;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -105,8 +106,13 @@ public final class IndexCopier {
 
     LOG.info("copying {} through {}", source, tmp);
     final var baselines = inspector.seqNoBaselines(source);
-    ops.create(tmp, original.settingsForTmp(), original.mappings());
-    writeMarker(tmp, original.meta, baselines, Progress.CREATED, Map.of());
+    // the marker is part of the creation, so that no temporary copy exists without it
+    ops.create(
+        tmp,
+        original.settingsForTmp(),
+        withMeta(
+            original.mappings(),
+            marked(tmp, original.meta, baselines, Progress.CREATED, Map.of())));
     LOG.info("created {} without replicas", tmp);
 
     // the baselines count unrefreshed writes, which the reindex cannot read
@@ -178,6 +184,15 @@ public final class IndexCopier {
       final Progress progress,
       final Map<String, Object> recorded)
       throws IOException {
+    ops.writeMeta(tmp, marked(tmp, sourceMeta, baselines, progress, recorded));
+  }
+
+  private static Map<String, JsonData> marked(
+      final String tmp,
+      final Map<String, JsonData> sourceMeta,
+      final Map<String, Long> baselines,
+      final Progress progress,
+      final Map<String, Object> recorded) {
     final var meta = new HashMap<>(sourceMeta);
     final var marker = new HashMap<String, Object>();
     marker.put(TmpCopy.Marker.SOURCE_NAME, tmp.substring(PreflightChecks.TMP_PREFIX.length()));
@@ -186,7 +201,18 @@ public final class IndexCopier {
     marker.put(TmpCopy.Marker.SWAP_STARTED, progress == Progress.SWAP_STARTED);
     marker.putAll(recorded);
     meta.put(TmpCopy.Marker.KEY, JsonData.of(marker, MAPPER));
-    ops.writeMeta(tmp, meta);
+    return meta;
+  }
+
+  /** The typed mapping has no way to change {@code _meta}, so it goes through its JSON. */
+  private static TypeMapping withMeta(final TypeMapping mappings, final Map<String, JsonData> meta)
+      throws IOException {
+    final var body = (ObjectNode) JSON.readTree(JsonpUtils.toJsonString(mappings, MAPPER));
+    final var entries = body.putObject("_meta");
+    for (final var entry : meta.entrySet()) {
+      entries.set(entry.getKey(), JSON.readTree(entry.getValue().toJson().toString()));
+    }
+    return TypeMapping.of(m -> m.withJson(new StringReader(body.toString())));
   }
 
   private void clone(final String tmp, final Original original) throws IOException {
