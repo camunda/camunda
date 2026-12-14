@@ -1427,6 +1427,30 @@ public class UserTaskControllerTest extends RestControllerTest {
   }
 
   @Test
+  void shouldLookUpUserTaskWithDisplayName() {
+    // given
+    final var lookup =
+        new UserTaskLookupRecord()
+            .setLifecycleState(UserTaskLifecycleState.CREATED)
+            .setUserTask(
+                new UserTaskRecord().setUserTaskKey(1L).setDisplayName("Review loan for Alice"));
+    when(userTaskServices.lookupUserTask(anyLong(), any(), any()))
+        .thenReturn(CompletableFuture.completedFuture(lookup));
+
+    // when / then
+    webClient
+        .post()
+        .uri(USER_TASKS_V2_URL + "/1/lookup")
+        .accept(MediaType.APPLICATION_JSON)
+        .exchange()
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.displayName")
+        .isEqualTo("Review loan for Alice");
+  }
+
+  @Test
   void shouldLookUpAllVariablesWithoutRequestBody() {
     // given
     when(userTaskServices.lookupUserTask(anyLong(), any(), any()))

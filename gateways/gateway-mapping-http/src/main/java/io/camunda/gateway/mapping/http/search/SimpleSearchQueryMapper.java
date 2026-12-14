@@ -422,6 +422,9 @@ public class SimpleSearchQueryMapper {
     ofNullable(source.getBusinessId())
         .map(SimpleSearchQueryMapper::getStringFilter)
         .ifPresent(target::businessId);
+    ofNullable(source.getDisplayName())
+        .map(SimpleSearchQueryMapper::getStringFilter)
+        .ifPresent(target::displayName);
     ofNullable(source.getPriority())
         .map(SimpleSearchQueryMapper::getIntegerFilter)
         .ifPresent(target::priority);
@@ -485,6 +488,7 @@ public class SimpleSearchQueryMapper {
         .state(source.getState())
         .assignee(source.getAssignee())
         .businessId(source.getBusinessId())
+        .displayName(source.getDisplayName())
         .priority(source.getPriority())
         .isSuspended(source.getIsSuspended())
         .elementId(source.getElementId())

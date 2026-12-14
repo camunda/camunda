@@ -69,7 +69,7 @@ public class UserTaskQueryControllerTest extends RestControllerTest {
                         "processInstanceKey": "1",
                         "rootProcessInstanceKey": "37",
                         "businessId": "biz-77",
-                        "displayName": null,
+                        "displayName": "Review loan for Alice",
                         "processDefinitionKey": "2",
                         "processName": "ProcessName",
                         "elementInstanceKey": "3",
@@ -296,7 +296,7 @@ public class UserTaskQueryControllerTest extends RestControllerTest {
                         "processInstanceKey": "1",
                         "rootProcessInstanceKey": "37",
                         "businessId": "biz-77",
-                        "displayName": null,
+                        "displayName": "Review loan for Alice",
                         "processDefinitionKey": "2",
                         "processName": "ProcessName",
                         "elementInstanceKey": "3",
@@ -367,7 +367,7 @@ public class UserTaskQueryControllerTest extends RestControllerTest {
                       50, // priority
                       Set.of(), // tags
                       false, // suspended
-                      null // displayName
+                      "Review loan for Alice" // displayName
                       )))
           .startCursor("f")
           .endCursor("v")
@@ -466,7 +466,7 @@ public class UserTaskQueryControllerTest extends RestControllerTest {
                 50,
                 Set.of(),
                 true,
-                null));
+                "Review loan for Alice"));
     // Mock the behavior for an invalid userTaskKey to throw NotFoundException
     when(userTaskServices.getByKey(eq(INVALID_USER_TASK_KEY), any()))
         .thenThrow(
@@ -587,6 +587,54 @@ public class UserTaskQueryControllerTest extends RestControllerTest {
                             .addOrOperation(
                                 new UserTaskFilter.Builder()
                                     .candidateUserOperations(Operation.eq("user2"))
+                                    .build())
+                            .build())
+                    .build()),
+            any());
+  }
+
+  @Test
+  void shouldSearchUserTasksWithDisplayNameInOrFilter() {
+    // given
+    when(userTaskServices.search(any(UserTaskQuery.class), any())).thenReturn(SEARCH_QUERY_RESULT);
+    final var request =
+        """
+            {
+              "filter":{
+                "$or": [
+                  { "displayName": "Review loan for Alice" },
+                  { "displayName": { "$like": "Review*" } }
+                ]
+              }
+            }""";
+    // when / then
+    webClient
+        .post()
+        .uri(USER_TASKS_SEARCH_URL)
+        .accept(APPLICATION_JSON)
+        .contentType(APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isOk()
+        .expectHeader()
+        .contentType(APPLICATION_JSON)
+        .expectBody()
+        .json(EXPECTED_SEARCH_RESPONSE, JsonCompareMode.STRICT);
+
+    verify(userTaskServices)
+        .search(
+            eq(
+                new UserTaskQuery.Builder()
+                    .filter(
+                        new UserTaskFilter.Builder()
+                            .addOrOperation(
+                                new UserTaskFilter.Builder()
+                                    .displayNameOperations(Operation.eq("Review loan for Alice"))
+                                    .build())
+                            .addOrOperation(
+                                new UserTaskFilter.Builder()
+                                    .displayNameOperations(Operation.like("Review*"))
                                     .build())
                             .build())
                     .build()),
@@ -788,6 +836,44 @@ public class UserTaskQueryControllerTest extends RestControllerTest {
             eq(
                 new UserTaskQuery.Builder()
                     .sort(new UserTaskSort.Builder().businessId().asc().build())
+                    .build()),
+            any());
+  }
+
+  @Test
+  void shouldSearchUserTasksWithDisplayNameSorting() {
+    // given
+    when(userTaskServices.search(any(UserTaskQuery.class), any())).thenReturn(SEARCH_QUERY_RESULT);
+    final var request =
+        """
+                {
+                    "sort": [
+                        {
+                            "field": "displayName",
+                            "order": "desc"
+                        }
+                    ]
+                }""";
+    // when / then
+    webClient
+        .post()
+        .uri(USER_TASKS_SEARCH_URL)
+        .accept(APPLICATION_JSON)
+        .contentType(APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isOk()
+        .expectHeader()
+        .contentType(APPLICATION_JSON)
+        .expectBody()
+        .json(EXPECTED_SEARCH_RESPONSE, JsonCompareMode.STRICT);
+
+    verify(userTaskServices)
+        .search(
+            eq(
+                new UserTaskQuery.Builder()
+                    .sort(new UserTaskSort.Builder().displayName().desc().build())
                     .build()),
             any());
   }
@@ -1407,6 +1493,10 @@ public class UserTaskQueryControllerTest extends RestControllerTest {
         streamBuilder,
         "businessId",
         ops -> new UserTaskFilter.Builder().businessIdOperations(ops).build());
+    stringOperationTestCases(
+        streamBuilder,
+        "displayName",
+        ops -> new UserTaskFilter.Builder().displayNameOperations(ops).build());
     stringOperationTestCases(
         streamBuilder,
         "tenantId",

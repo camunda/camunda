@@ -12,6 +12,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.camunda.gateway.protocol.model.AdvancedStringFilter;
 import io.camunda.gateway.protocol.model.simple.ProcessDefinitionFilter;
 import io.camunda.gateway.protocol.model.simple.ProcessDefinitionFilterFields;
+import io.camunda.gateway.protocol.model.simple.UserTaskFilter;
+import io.camunda.gateway.protocol.model.simple.UserTaskFilterFields;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -52,5 +54,38 @@ class SimpleSearchQueryMapperTest {
 
     // then
     assertThat(filter.get$Or()).isNullOrEmpty();
+  }
+
+  @Test
+  void shouldMapUserTaskDisplayName() {
+    // given
+    final var simpleFilter = new UserTaskFilter().displayName("Review loan for Alice");
+
+    // when
+    final var filter = SimpleSearchQueryMapper.toUserTaskFilter(simpleFilter);
+
+    // then
+    assertThat(((AdvancedStringFilter) filter.getDisplayName()).get$Eq())
+        .isEqualTo("Review loan for Alice");
+  }
+
+  @Test
+  void shouldMapUserTaskDisplayNameInOrGroups() {
+    // given
+    final var simpleFilter =
+        new UserTaskFilter()
+            .$or(
+                List.of(
+                    new UserTaskFilterFields().displayName("Review loan for Alice"),
+                    new UserTaskFilterFields().name("Review")));
+
+    // when
+    final var filter = SimpleSearchQueryMapper.toUserTaskFilter(simpleFilter);
+
+    // then
+    assertThat(filter.get$Or()).hasSize(2);
+    assertThat(((AdvancedStringFilter) filter.get$Or().get(0).getDisplayName()).get$Eq())
+        .isEqualTo("Review loan for Alice");
+    assertThat(filter.get$Or().get(1).getDisplayName()).isNull();
   }
 }

@@ -980,8 +980,7 @@ public final class ResponseMapper {
         .priority(userTask.getPriority())
         .tags(userTask.getTags())
         .businessId(emptyToNull(userTask.getBusinessId()))
-        // TODO: return the stored display name once the gateway serves it (camunda/camunda#72340)
-        .displayName(null)
+        .displayName(emptyToNull(userTask.getDisplayName()))
         .creationDate(
             formatDate(
                 OffsetDateTime.ofInstant(

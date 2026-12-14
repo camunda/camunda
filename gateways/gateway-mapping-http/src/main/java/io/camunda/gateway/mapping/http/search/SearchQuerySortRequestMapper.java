@@ -769,6 +769,7 @@ public class SearchQuerySortRequestMapper {
         case PRIORITY -> builder.priority();
         case NAME -> builder.name();
         case BUSINESS_ID -> builder.businessId();
+        case DISPLAY_NAME -> builder.displayName();
         default -> validationErrors.add(ERROR_UNKNOWN_SORT_BY.formatted(field));
       }
     }
