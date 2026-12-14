@@ -27,7 +27,8 @@ export class OperateOperationsLogPage {
     this.operationsLogTable = page.getByRole('table');
     this.operationsLogTableRows = this.operationsLogTable.getByRole('row');
     this.operationsLogHeading = page.getByRole('heading', {
-      name: /^operations log\s+-\s+\d+\+? results?$/i,
+      level: 2,
+      name: /^operations log(\s+-\s+\d+\+? results?)?$/i,
     });
     this.processInstanceKeyFilter = page.getByLabel('Process instance key');
     this.processInstanceCells = this.operationsLogTable.getByRole('cell', {
