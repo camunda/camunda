@@ -310,6 +310,52 @@ public class DbCaseStateTest {
     assertThat(caseState.getStage(10L, "missing")).isNull();
   }
 
+  @Test
+  void shouldUpdateStage() {
+    // given
+    caseState.createStage(
+        newStage(10L, "review")
+            .setName("Review")
+            .setStart(true)
+            .setAlternative(false)
+            .setNextStageIds(List.of("approve", "reject"))
+            .setState(CaseStageState.NOT_STARTED));
+
+    // when
+    caseState.updateStage(
+        newStage(10L, "review")
+            .setName("Check")
+            .setStart(false)
+            .setAlternative(true)
+            .setNextStageIds(List.of("approve"))
+            .setState(CaseStageState.ACTIVE));
+
+    // then
+    final var stored = caseState.getStage(10L, "review");
+    assertThat(stored).isNotNull();
+    assertThat(stored.getName()).isEqualTo("Check");
+    assertThat(stored.isStart()).isFalse();
+    assertThat(stored.isAlternative()).isTrue();
+    assertThat(stored.getNextStageIds()).containsExactly("approve");
+    assertThat(stored.getState()).isEqualTo(CaseStageState.ACTIVE);
+  }
+
+  @Test
+  void shouldDeleteStage() {
+    // given
+    caseState.createStage(newStage(10L, "review"));
+    caseState.createStage(newStage(10L, "approve"));
+    caseState.createStage(newStage(20L, "review"));
+
+    // when
+    caseState.deleteStage(10L, "review");
+
+    // then
+    assertThat(caseState.getStage(10L, "review")).isNull();
+    assertThat(caseState.getStage(10L, "approve")).isNotNull();
+    assertThat(caseState.getStage(20L, "review")).isNotNull();
+  }
+
   private static CaseStageRecord newStage(final long caseKey, final String elementId) {
     return new CaseStageRecord()
         .setCaseKey(caseKey)
