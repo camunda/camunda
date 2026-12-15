@@ -249,19 +249,14 @@ final class LeaderAppender {
   /**
    * Updates the configuration index of the member based on the append response. This allows members
    * which lost a configuration to update the leader and effectively request a configuration update.
+   *
+   * <p>An index of 0 is a real index, the one of the initial configuration. A replica that starts
+   * with empty data after a restore has only this configuration. It must get the current
+   * configuration too, or the leader rejects each change that it requests as stale.
    */
   private void updateConfigurationIndex(
       final RaftMemberContext member, final AppendResponse response) {
-    final var configIndex = response.configurationIndex();
-    if (configIndex == 0) {
-      // Backwards compatibility: old members don't send a configuration index in the response.
-      // When we find the default value of 0, don't update the index and rely on the old behaviour
-      // where the configuration index is only updated in handleConfigureResponse.
-      // Otherwise, we'd constantly update the configuration index of old members to 0 and keep
-      // re-sending the configuration instead of appending.
-      return;
-    }
-    member.setConfigIndex(configIndex);
+    member.setConfigIndex(response.configurationIndex());
   }
 
   /** Updates the match index when a response is received. */
