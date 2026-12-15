@@ -106,9 +106,7 @@ class OperateProcessesPage {
     this.page = page;
     this.isDesignSystem = isDesignSystem;
     this.diagram = new OperateDiagramPage(page, isDesignSystem);
-    this.resultsText = isDesignSystem
-      ? page.getByText(/\d+\+? results?$/)
-      : page.getByText('results');
+    this.resultsText = page.getByText(/\d+\+? results?$/);
     this.noMatchingInstancesMessage = page.getByText(
       isDesignSystem
         ? 'No instances match these filters'
@@ -220,9 +218,7 @@ class OperateProcessesPage {
     this.resumeButton = page.getByRole('button', {name: 'Resume', exact: true});
     this.cancelButton = page.getByRole('button', {name: 'Cancel', exact: true});
     this.applyButton = page.getByRole('button', {name: 'Apply'});
-    this.resultsCount = page.getByText(
-      isDesignSystem ? /\d+\+? results?/ : /\d+ results/,
-    );
+    this.resultsCount = page.getByText(/\d+\+? results?/);
     this.scheduledOperationsIcons = page.getByTitle(
       /has scheduled operations/i,
     );
@@ -644,6 +640,16 @@ class OperateProcessesPage {
     );
   }
 
+  async waitForResultCountAfterModification(count: number): Promise<void> {
+    if (this.isDesignSystem) {
+      return;
+    }
+    await expect(this.resultsCount).toHaveText(
+      new RegExp(`\\b${count} results?$`),
+      {timeout: 30000},
+    );
+  }
+
   async cellInColumn(row: Locator, columnHeader: string): Promise<Locator> {
     return OperateProcessesPage.getCellInColumn(
       this.page,
@@ -703,9 +709,7 @@ class OperateProcessesPage {
     processInstanceKeys: string[],
   ): Promise<void> {
     await expect(this.resultsCount).toHaveText(
-      new RegExp(
-        `\\b${processInstanceKeys.length} ${this.isDesignSystem ? 'results?' : 'results'}$`,
-      ),
+      new RegExp(`\\b${processInstanceKeys.length} results?$`),
       {timeout: TABLE_SETTLE_TIMEOUT},
     );
     await expect(
