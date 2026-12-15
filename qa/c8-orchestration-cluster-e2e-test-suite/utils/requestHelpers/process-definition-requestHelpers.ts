@@ -211,10 +211,13 @@ export async function deployCallActivityPair(prefix: string) {
   const childId = `${prefix}-child`;
   const parentId = `${prefix}-parent`;
   const childJobType = `${prefix}-child-job`;
-  await deployWithSubstitutions('./resources/childProcess_v_1.bpmn', {
-    'id="childProcess"': `id="${childId}"`,
-    'type="Task"': `type="${childJobType}"`,
-  });
+  const child = await deployWithSubstitutions(
+    './resources/childProcess_v_1.bpmn',
+    {
+      'id="childProcess"': `id="${childId}"`,
+      'type="Task"': `type="${childJobType}"`,
+    },
+  );
   const parent = await deployWithSubstitutions(
     './resources/callActivityParentProcess.bpmn',
     {
@@ -222,7 +225,13 @@ export async function deployCallActivityPair(prefix: string) {
       'processId="childProcess"': `processId="${childId}"`,
     },
   );
-  return {parentId, childId, childJobType, parent: parent.processes[0]};
+  return {
+    parentId,
+    childId,
+    childJobType,
+    parent: parent.processes[0],
+    child: child.processes[0],
+  };
 }
 
 /** The correlation key is rewritten to read a `corrId` start variable. */
@@ -682,6 +691,72 @@ export async function waitUntilActiveOnEveryPartition(
   }
   expect(createdInARow).toBe(required);
   return created;
+}
+
+const NO_NONE_START_EVENT =
+  'Expected to create instance of process with none start event, but there is no such event';
+
+/**
+ * `waitUntilSuspendedOnEveryPartition` and `waitUntilActiveOnEveryPartition` for
+ * a version that only has event start events. A create is refused there either
+ * way, but the suspension is checked first, so the refusal tells which state a
+ * partition has applied: `partitions * 2` refusals in a row naming `state`
+ * mean every partition has applied it.
+ */
+export async function waitUntilEventStartedVersionOnEveryPartition(
+  request: APIRequestContext,
+  version: SuspendedVersion,
+  state: 'SUSPENDED' | 'ACTIVE',
+  partitions: number,
+): Promise<void> {
+  const required = partitions * 2;
+  let matchingInARow = 0;
+  for (
+    let attempt = 0;
+    attempt < partitions * 20 && matchingInARow < required;
+    attempt++
+  ) {
+    const res = await createProcessInstanceRequest(request, {
+      processDefinitionKey: version.processDefinitionKey,
+    });
+    await assertStatusCode(res, 409);
+    const detail = String((await res.json()).detail);
+    const suspended = detail.includes('but it is suspended');
+    expect(detail).toContain(
+      suspended
+        ? `process with ID '${version.processDefinitionId}' and version ${version.processDefinitionVersion}`
+        : NO_NONE_START_EVENT,
+    );
+    matchingInARow =
+      suspended === (state === 'SUSPENDED') ? matchingInARow + 1 : 0;
+  }
+  expect(matchingInARow).toBe(required);
+}
+
+export async function suspendEventStartedDefinitionOnEveryPartition(
+  request: APIRequestContext,
+  version: SuspendedVersion,
+): Promise<void> {
+  await suspendDefinitionAndWait(request, version.processDefinitionKey);
+  await waitUntilEventStartedVersionOnEveryPartition(
+    request,
+    version,
+    'SUSPENDED',
+    await partitionsCount(request),
+  );
+}
+
+export async function resumeEventStartedDefinitionOnEveryPartition(
+  request: APIRequestContext,
+  version: SuspendedVersion,
+): Promise<void> {
+  await resumeDefinitionAndWait(request, version.processDefinitionKey);
+  await waitUntilEventStartedVersionOnEveryPartition(
+    request,
+    version,
+    'ACTIVE',
+    await partitionsCount(request),
+  );
 }
 
 /**
