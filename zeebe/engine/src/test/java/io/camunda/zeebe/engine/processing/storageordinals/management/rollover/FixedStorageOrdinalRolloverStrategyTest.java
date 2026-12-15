@@ -100,12 +100,27 @@ final class FixedStorageOrdinalRolloverStrategyTest {
   }
 
   @Test
-  void shouldBeDueAFixedTimeAfterCreation() {
+  void shouldBeDueAFixedTimeAfterItBecameActive() {
     // when
     final var due = strategy.getNextRolloverDue(record(11, 1000L, "fixed", "global"));
 
     // then
     assertThat(due).isEqualTo(1000L + ROLLOVER_DELAY);
+  }
+
+  @Test
+  void shouldTakeDueTimeFromTheActivationAndNotFromTheCreation() {
+    // given a storage ordinal that the pool issued again, a long time after its creation
+    final var issuedAgain = record(11, 1000L, "fixed", "global").setTransitionedAt(50_000L);
+    now.set(50_000L + ROLLOVER_DELAY - 1);
+
+    // when
+    final var due = strategy.getNextRolloverDue(issuedAgain);
+    final var shouldRollover = strategy.shouldRollover(issuedAgain);
+
+    // then
+    assertThat(due).isEqualTo(50_000L + ROLLOVER_DELAY);
+    assertThat(shouldRollover).isFalse();
   }
 
   @Test
@@ -217,6 +232,7 @@ final class FixedStorageOrdinalRolloverStrategyTest {
     assertThat(applies).isFalse();
   }
 
+  /** A storage ordinal record that became active at its creation time. */
   private static StorageOrdinalRecord record(
       final int storageOrdinal,
       final long createdAt,
@@ -225,6 +241,7 @@ final class FixedStorageOrdinalRolloverStrategyTest {
     return new StorageOrdinalRecord()
         .setStorageOrdinal(storageOrdinal)
         .setCreatedAt(createdAt)
+        .setTransitionedAt(createdAt)
         .setIssuedByStrategy(issuedByStrategy)
         .setIssuedByStrategyScope(issuedByStrategyScope);
   }

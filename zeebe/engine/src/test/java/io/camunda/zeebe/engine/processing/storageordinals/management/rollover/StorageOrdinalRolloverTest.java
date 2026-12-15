@@ -220,6 +220,33 @@ public final class StorageOrdinalRolloverTest {
   }
 
   @Test
+  public void shouldKeepCreationTimeWhenStorageOrdinalIsIssuedAgain() {
+    // given
+    advanceUntilRolledOver(11);
+    advanceUntilRolledOver(22);
+    advanceUntilRolledOver(33);
+
+    // when the pool issues the first storage ordinal again
+    advanceUntilRolledOverTimes(11, 2);
+
+    // then the second use keeps the creation time of the first use, and has its own values for
+    // the activation
+    final var events =
+        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLED_OVER)
+            .withStorageOrdinal(11)
+            .limit(2)
+            .toList();
+    final var firstUse = events.get(0).getValue();
+    final var secondUse = events.get(1).getValue();
+
+    assertThat(secondUse.getCreatedAt()).isEqualTo(firstUse.getCreatedAt());
+    assertThat(secondUse.getTransitionedAt()).isGreaterThan(firstUse.getTransitionedAt());
+    assertThat(secondUse.getStatus()).isEqualTo(StorageOrdinalStatus.ACTIVE);
+    assertThat(secondUse.getReplacedStorageOrdinal()).isEqualTo(33);
+    assertThat(secondUse.getClosedByStrategy()).isEmpty();
+  }
+
+  @Test
   public void shouldContinueWithNextStorageOrdinalAfterRestart() {
     // given
     advanceUntilRolledOver(11);

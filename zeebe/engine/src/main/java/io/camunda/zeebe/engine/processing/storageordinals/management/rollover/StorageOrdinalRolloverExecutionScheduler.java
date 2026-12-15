@@ -132,7 +132,6 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
     // in the order of the state, so that the order of the close commands is the same in each run
     final Map<String, StorageOrdinalRecord> pendingCloseOrdinalsByScope = new LinkedHashMap<>();
 
-    // TODO: @yohanfernando >> first check the active ordinals via ordinal state (step 1 below)
     // step 1: roll over the active ordinals that are due
     final List<PersistedStorageOrdinal> activeOrdinals = managementBehaviours.getActiveOrdinals();
     for (final PersistedStorageOrdinal activeOrdinal : activeOrdinals) {
@@ -169,15 +168,10 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
       }
     }
 
-    // TODO: @yohanfernando >> then get all active rollover strategies, and check if there is
-    //  an active ordinal for them, if not issue new (step 2 below).
-    //  THESE ARE NET NEW ORDINALS, and should be done in two stages:
-    //  a) get all definition scoped ordinals AND issue new ordinals
-    //  b) get active general ordinal rollover strategy (should only be one) AND issue new ordinals
-
     // step 2: issue a first ordinal for each strategy that has no active ordinal. If the scope of
-    // the strategy has an active ordinal that no strategy manages, the first ordinal replaces it,
-    // so that the processor closes the old one and activates the new one in one step
+    // the strategy has an active ordinal that no strategy manages, this first ordinal replaces it,
+    // so that the processor closes the old one and activates the new one in one step, and the new
+    // one names the one that it replaced
     final List<StorageOrdinalRolloverStrategy> rolloverStrategies =
         managementBehaviours.getRolloverStrategies();
     for (final StorageOrdinalRolloverStrategy rolloverStrategy : rolloverStrategies) {
@@ -214,27 +208,40 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
   private StorageOrdinalRecord appendRolloverOrdinalCommand(
       final TaskResultBuilder taskResultBuilder,
       final StorageOrdinalRolloverStrategy strategy,
-      final StorageOrdinalRecord current) {
-
-    final int nextOrdinal = strategy.getNextStorageOrdinal(current);
+      final StorageOrdinalRecord currentActiveOrdinalRecord) {
 
     // with no current ordinal this is the first storage ordinal of the scope, so it replaces none
-    final int currentOrdinal =
-        current != null ? current.getStorageOrdinal() : StorageOrdinalUtils.NO_STORAGE_ORDINAL;
+    final int replacesOrdinal =
+        currentActiveOrdinalRecord != null
+            ? currentActiveOrdinalRecord.getStorageOrdinal()
+            : StorageOrdinalUtils.NO_STORAGE_ORDINAL;
 
-    // TODO: @yohanfernando >> check if this ordinal already exist & reuse (could be issued
-    //  previously i.e fixed pool)
-    final StorageOrdinalRecord nextOrdinalRecord =
-        managementBehaviours.createStorageOrdinal(strategy, nextOrdinal, currentOrdinal);
+    final int nextOrdinal = strategy.getNextStorageOrdinal(currentActiveOrdinalRecord);
+
+    // the ordinal can be in the state already, for example when a fixed pool issues it again. Then
+    // it is made active again, so that its stored values are kept and not replaced by new ones
+    final Optional<PersistedStorageOrdinal> maybeExistingOrdinal =
+        managementBehaviours.maybeGetStorageOrdinalRecord(nextOrdinal);
+
+    final StorageOrdinalRecord nextOrdinalRecord;
+    if (maybeExistingOrdinal.isPresent()) {
+      nextOrdinalRecord =
+          managementBehaviours.reactivateOrdinal(
+              managementBehaviours.wrap(maybeExistingOrdinal.get()), strategy, replacesOrdinal);
+    } else {
+      nextOrdinalRecord =
+          managementBehaviours.createStorageOrdinal(strategy, nextOrdinal, replacesOrdinal);
+    }
 
     LOGGER.info(
         "Rolling over {} ordinal with {} strategy, new replacement ordinal is {}",
-        current,
+        currentActiveOrdinalRecord,
         strategy.getShortCode(),
         nextOrdinal);
 
     taskResultBuilder.appendCommandRecord(
         StorageOrdinalManagementIntent.ROLLOVER, nextOrdinalRecord);
+
     return nextOrdinalRecord;
   }
 

@@ -54,6 +54,35 @@ final class StorageOrdinalManagementBehavioursTest {
   }
 
   @Test
+  void shouldMakeStorageOrdinalActiveAgainAndKeepItsCreationTime() {
+    // given a closed storage ordinal that another strategy issued for another scope
+    final var record =
+        new StorageOrdinalRecord()
+            .setStorageOrdinal(11)
+            .setCreatedAt(500L)
+            .setStatus(StorageOrdinalStatus.CLOSED)
+            .setTransitionedAt(1000L)
+            .setIssuedByStrategy("other")
+            .setIssuedByStrategyScope("4")
+            .setReplacedStorageOrdinal(5)
+            .setClosedByStrategy("other");
+
+    // when
+    final var reactivated = behaviours.reactivateOrdinal(record, strategy, 33);
+
+    // then
+    assertThat(reactivated).isSameAs(record);
+    assertThat(reactivated.getStorageOrdinal()).isEqualTo(11);
+    assertThat(reactivated.getCreatedAt()).isEqualTo(500L);
+    assertThat(reactivated.getStatus()).isEqualTo(StorageOrdinalStatus.ACTIVE);
+    assertThat(reactivated.getTransitionedAt()).isEqualTo(NOW);
+    assertThat(reactivated.getIssuedByStrategy()).isEqualTo(strategy.getShortCode());
+    assertThat(reactivated.getIssuedByStrategyScope()).isEqualTo(strategy.getScopeId());
+    assertThat(reactivated.getReplacedStorageOrdinal()).isEqualTo(33);
+    assertThat(reactivated.getClosedByStrategy()).isEmpty();
+  }
+
+  @Test
   void shouldCloseStorageOrdinalAtCurrentTime() {
     // given
     final var record =
