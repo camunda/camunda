@@ -639,6 +639,28 @@ test('should call out a target that never reached a verdict', () => {
   assert.match(text, /• 8\.9 .* — the run failed before any verdict/);
 });
 
+test('should name the triage owner the fix PRs are assigned to', () => {
+  const board = initBoard({targets, date: '2026-11-12', owner: 'U09K8RGKEQ5'});
+  // Rendered from the stored board, so the line survives every rewrite a
+  // dispatched run makes.
+  assert.match(render(board), /:bust_in_silhouette: Owner: <@U09K8RGKEQ5>/);
+  assert.match(
+    render(setRow(board, {fp: 'aaaa1111', status: 'open_pr', rate: 100})),
+    /:bust_in_silhouette: Owner: <@U09K8RGKEQ5>/,
+  );
+  // A roster that could not be read leaves the board without the line rather
+  // than with an empty mention.
+  assert.doesNotMatch(render(initBoard({targets, date: '2026-11-12'})), /Owner:/);
+});
+
+test('should keep the owner the board was posted with when a later pick merges into it', () => {
+  const board = initBoard({targets: [targets[0]], date: '2026-11-12', owner: 'U09K8RGKEQ5'});
+  assert.equal(mergeTargets(board, [targets[1]], undefined, 'UOTHER').owner, 'U09K8RGKEQ5');
+  // ...but a board posted before the owner line existed can still gain one.
+  const {owner, ...legacy} = board;
+  assert.equal(mergeTargets(legacy, [targets[1]], undefined, 'UOTHER').owner, 'UOTHER');
+});
+
 test('should ignore a verdict for a test the board does not carry', () => {
   const board = initBoard({targets, date: '2026-11-12'});
   const after = setRow(board, {fp: 'cccc3333', status: 'open_pr'});

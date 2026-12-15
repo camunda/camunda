@@ -9,7 +9,7 @@
 // hours apart.
 //
 //   node board.mjs --init targets.json --date 2026-11-12 --run-url <url>
-//                  [--postmerge postmerge.json]
+//                  [--postmerge postmerge.json] [--owner <slack-user-id>]
 //     -> board JSON on stdout, every row "dispatched", plus the standing
 //        verdicts on the fixes that already merged
 //
@@ -18,7 +18,7 @@
 //     -> the same board with that row replaced
 //
 //   node board.mjs --merge board.json --targets targets.json
-//                  [--postmerge postmerge.json]
+//                  [--postmerge postmerge.json] [--owner <slack-user-id>]
 //     -> the board with any target it does not yet carry appended
 //
 // Every change bumps `rev`. Writers overlap, so the one that publishes to
@@ -107,6 +107,7 @@ export function initBoard({
   runUrl = '',
   channel = CHANNEL,
   postMerge = [],
+  owner = '',
 }) {
   return {
     date,
@@ -114,6 +115,10 @@ export function initBoard({
     ts: '',
     rev: 1,
     run_url: runUrl,
+    // Stored on the board, not passed to --render: every dispatched run
+    // re-renders this message from the stored board, so an owner that lived
+    // only in the pick job's environment would drop off the first rewrite.
+    owner,
     rows: targets.map(asRow),
     post_merge: postMerge,
   };
@@ -126,7 +131,7 @@ export function initBoard({
 // can merge the board it would have posted into the one already in the channel.
 // `postMerge` is a fresh measurement of the same merged fixes, so the later
 // one replaces the board's rather than being appended to it.
-export function mergeTargets(board, targets, postMerge) {
+export function mergeTargets(board, targets, postMerge, owner) {
   const known = new Set((board.rows ?? []).map((r) => r.fp));
   const added = targets
     .filter((t) => !known.has(t.fp))
@@ -136,6 +141,9 @@ export function mergeTargets(board, targets, postMerge) {
     rev: (board.rev ?? 0) + 1,
     rows: [...(board.rows ?? []), ...added],
     post_merge: postMerge ?? board.post_merge ?? [],
+    // Only when the board has none: the owner the channel was already told
+    // about owns the day, even if the roster has rolled over since.
+    owner: board.owner || owner || '',
   };
 }
 
@@ -272,6 +280,10 @@ export function render(board, {now = new Date()} = {}) {
     `:robot_face: *OC Flakiness Fix Agent — ${escape(board.date)}* _(updated ${stamp} UTC)_`,
     SCOPE,
   ];
+  // The same line the nightly triage board carries, for the same reason: the
+  // fix PRs are assigned to whoever holds OC triage that day, so the channel
+  // can see who they landed on without opening one.
+  if (board.owner) lines.push(`:bust_in_silhouette: Owner: <@${escape(board.owner)}>`);
 
   if (rows.length === 0) {
     lines.push(
@@ -351,6 +363,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
           runUrl: args['run-url'] ?? '',
           channel: args.channel || CHANNEL,
           postMerge: args.postmerge ? readJson(args.postmerge, []) : [],
+          owner: args.owner ?? '',
         }),
       )}\n`,
     );
@@ -384,6 +397,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
           board,
           readJson(args.targets, []),
           args.postmerge ? readJson(args.postmerge, []) : undefined,
+          args.owner ?? '',
         ),
       )}\n`,
     );
