@@ -13,7 +13,6 @@ import co.elastic.clients.elasticsearch.indices.IndexState;
 import co.elastic.clients.json.jackson.JacksonJsonpMapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.migration.es9.migrate.IndexCopier.Original;
-import io.camunda.migration.es9.model.TmpCopy;
 import java.io.IOException;
 import java.io.StringReader;
 import org.junit.jupiter.api.Test;
@@ -97,16 +96,13 @@ final class IndexCopierTest {
     final var original = new Original("source", state(SOURCE_STATE));
 
     // when
-    final var recorded = JSON.valueToTree(original.recorded(42));
+    final var recorded = original.recorded(42);
 
     // then
-    assertThat(recorded.get(TmpCopy.Marker.DOC_COUNT).asLong()).isEqualTo(42);
-    assertThat(
-            recorded.get(TmpCopy.Marker.BLOCKS).get("index.blocks.read_only_allow_delete").asText())
-        .isEqualTo("true");
-    assertThat(recorded.get(TmpCopy.Marker.LIFECYCLE).get("index.lifecycle.name").asText())
-        .isEqualTo("policy");
-    final var alias = recorded.get(TmpCopy.Marker.ALIASES).get("alias-1");
+    assertThat(recorded.docCount()).isEqualTo(42);
+    assertThat(recorded.blocks()).containsEntry("index.blocks.read_only_allow_delete", "true");
+    assertThat(recorded.lifecycle()).containsEntry("index.lifecycle.name", "policy");
+    final var alias = JSON.valueToTree(recorded.aliases().get("alias-1"));
     assertThat(alias.get("is_hidden").asBoolean()).isTrue();
     assertThat(alias.get("routing").asText()).isEqualTo("r1");
   }
