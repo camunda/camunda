@@ -198,6 +198,23 @@ public final class IndexCopier {
 
     final var recorded = original.recorded(inspector.exactDocCount(tmp));
     writeMarker(tmp, original.meta, baselines, Progress.COPY_COMPLETE, recorded);
+    return blockAndSwap(source, tmp, original.meta, baselines, original.replicas(), recorded);
+  }
+
+  /**
+   * From a complete copy: write-blocks it, checks it against the source once more, and replaces the
+   * source with a clone of it.
+   *
+   * @return false when the copy did not verify and was deleted
+   */
+  private boolean blockAndSwap(
+      final String source,
+      final String tmp,
+      final Map<String, JsonData> sourceMeta,
+      final Map<String, Long> baselines,
+      final int replicas,
+      final TmpCopy.Recorded recorded)
+      throws IOException {
     ops.putSetting(tmp, "index.blocks.write", "true");
     LOG.info("write-blocked {}, verifying it against {} again", tmp, source);
     // the source kept taking writes while the copy waited for its replicas, and the copy is all
@@ -207,22 +224,28 @@ public final class IndexCopier {
       deleter.deleteIndex(tmp);
       return false;
     }
-    writeMarker(tmp, original.meta, baselines, Progress.SWAP_STARTED, recorded);
+    writeMarker(tmp, sourceMeta, baselines, Progress.SWAP_STARTED, recorded);
+    swap(source, tmp, replicas, recorded);
+    return true;
+  }
 
+  /** Replaces the source with a clone of the copy and removes the copy and its marker. */
+  private void swap(
+      final String source, final String tmp, final int replicas, final TmpCopy.Recorded recorded)
+      throws IOException {
     LOG.info("deleting {}, {} holds all its documents", source, tmp);
     deleter.deleteIndex(source);
 
     LOG.info("cloning {} to {}", tmp, source);
-    clone(tmp, source, original.replicas(), recorded);
+    clone(tmp, source, replicas, recorded);
     LOG.info("cloned {} to {}, waiting for it to be green", tmp, source);
     ops.awaitGreen(source);
 
     deleter.deleteIndex(tmp);
     LOG.info("deleted {}", tmp);
 
-    ops.writeMeta(source, original.meta);
+    stripMarker(source);
     LOG.info("rewrote {} as an ES 8 index", source);
-    return true;
   }
 
   private void resumeReindex(
