@@ -134,8 +134,8 @@ const publicTest = base.extend<PlaywrightFixtures>({
   operateDashboardPage: async ({page}, use) => {
     await use(new OperateDashboardPage(page));
   },
-  operateDiagramPage: async ({page}, use) => {
-    await use(new OperateDiagramPage(page));
+  operateDiagramPage: async ({page, enableOperateDesignSystem}, use) => {
+    await use(new OperateDiagramPage(page, enableOperateDesignSystem));
   },
   operateProcessMigrationModePage: async ({page}, use) => {
     await use(new OperateProcessMigrationModePage(page));

@@ -105,7 +105,7 @@ class OperateProcessesPage {
   constructor(page: Page, isDesignSystem = true) {
     this.page = page;
     this.isDesignSystem = isDesignSystem;
-    this.diagram = new OperateDiagramPage(page);
+    this.diagram = new OperateDiagramPage(page, isDesignSystem);
     this.resultsText = isDesignSystem
       ? page.getByText(/\d+\+? results?$/)
       : page.getByText('results');
