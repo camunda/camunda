@@ -240,7 +240,8 @@ public final class PhysicalTenantActorSchedulers implements CloseableSilently {
     }
   }
 
-  public record TenantScheduler(ActorScheduler scheduler, ThreadGroup threadGroup) {}
+  public record TenantScheduler(
+      ActorScheduler scheduler, ThreadGroup threadGroup, int workerCount) {}
 
   @FunctionalInterface
   public interface PoolListener {

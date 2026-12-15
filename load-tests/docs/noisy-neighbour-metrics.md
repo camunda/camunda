@@ -68,7 +68,8 @@ To check that the label exists on a namespace: `count by (physicalTenant) (zeebe
 
 ## Other useful numbers not in the report
 
-- Per tenant CPU is not measured by Zeebe today, only per pod. A CPU budget solution would add it.
+- Tenant CPU in cores: `rate(camunda_cpu_budget_used_seconds_total[5m])` with fixed CPU allocation.
+  See [broker capacity and overcommit alerts](../../zeebe/docs/broker-cpu-capacity.md).
 - Processing queue per tenant: `max by (physicalTenant, partition) (zeebe_log_appender_last_appended_position) - max by (physicalTenant, partition) (zeebe_stream_processor_last_processed_position)`.
 
 See the [loadtestctl README](../loadtestctl/README.md#physical-tenants) for how to run the report.

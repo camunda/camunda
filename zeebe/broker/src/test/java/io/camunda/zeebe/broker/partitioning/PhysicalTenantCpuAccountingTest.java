@@ -24,11 +24,11 @@ import io.camunda.zeebe.dynamic.config.state.DynamicPartitionConfig;
 import io.camunda.zeebe.dynamic.config.state.PartitionState;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.scheduler.CpuBudgetGate;
-import io.camunda.zeebe.scheduler.cpu.CpuBudgetMetrics;
 import io.camunda.zeebe.scheduler.cpu.CpuBudgetMetricsDoc;
 import io.camunda.zeebe.scheduler.cpu.CpuUsage;
 import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler;
 import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler.Registration;
+import io.camunda.zeebe.test.util.logging.RecordingAppender;
 import io.camunda.zeebe.util.micrometer.PartitionKeyNames;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
@@ -42,6 +42,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.Logger;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -57,6 +60,52 @@ final class PhysicalTenantCpuAccountingTest {
   private final ThreadGroupCpuSampler sampler = mock(ThreadGroupCpuSampler.class);
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
   private final TenantScheduler pool = newPool();
+
+  @Test
+  void shouldReportLocalBudgetsBeforePoolsStartAndClearAlertAtCapacity() {
+    try (final var accounting = accountingWithReplicas(7)) {
+      assertThat(brokerGauge("capacity")).isEqualTo(2);
+      assertThat(brokerGauge("usable")).isEqualTo(1.5);
+      assertThat(brokerGauge("allocated")).isEqualTo(1.75);
+      assertThat(brokerGauge("overcommitted")).isOne();
+
+      accounting.onClusterConfigurationUpdated(topologyWithReplicas(6));
+      assertThat(brokerGauge("allocated")).isEqualTo(1.5);
+      assertThat(brokerGauge("overcommitted")).isZero();
+      accounting.onClusterConfigurationUpdated(topologyWithReplicas(0));
+      assertThat(brokerGauge("allocated")).isZero();
+    }
+    assertThat(meterRegistry.getMeters()).isEmpty();
+  }
+
+  private double brokerGauge(final String name) {
+    return meterRegistry.get("camunda.cpu.budget.broker." + name).gauge().value();
+  }
+
+  @Test
+  void shouldWarnOnlyWhenLocalBudgetExceedsWorkerCount() {
+    final var recorder = new RecordingAppender();
+    final var logger = (Logger) LogManager.getLogger(PhysicalTenantCpuAccounting.class);
+    recorder.start();
+    logger.addAppender(recorder);
+    try (final var accounting = accountingWithReplicas(8)) {
+      when(schedulers.activePool(TENANT)).thenReturn(Optional.of(pool));
+      accounting.onPoolChanged(TENANT);
+      accounting.onClusterConfigurationUpdated(topologyWithReplicas(9));
+      accounting.onClusterConfigurationUpdated(topologyWithReplicas(9));
+      assertThat(limitGauge()).isEqualTo(2.25);
+      assertThat(recorder.getAppendedEvents())
+          .filteredOn(event -> event.getLevel() == Level.WARN)
+          .singleElement()
+          .satisfies(
+              event ->
+                  assertThat(event.getMessage().getFormattedMessage())
+                      .contains(TENANT, "2.25 cores", "2 worker threads"));
+    } finally {
+      logger.removeAppender(recorder);
+      recorder.stop();
+    }
+  }
 
   @Test
   void shouldRegisterQuotaFromLocalReplicasAndReconcileOnTopologyChanges() {
@@ -357,7 +406,7 @@ final class PhysicalTenantCpuAccountingTest {
     final var scheduler = mock(ActorScheduler.class);
     final var gate = new CpuBudgetGate();
     when(scheduler.cpuBudgetGate()).thenReturn(gate);
-    return new TenantScheduler(scheduler, new ThreadGroup(TENANT));
+    return new TenantScheduler(scheduler, new ThreadGroup(TENANT), 2);
   }
 
   private PhysicalTenantCpuAccounting accountingWithReplicas(final int replicas) {
@@ -367,7 +416,9 @@ final class PhysicalTenantCpuAccountingTest {
         topologyWithReplicas(replicas),
         schedulers,
         sampler,
-        new CpuBudgetMetrics(meterRegistry));
+        meterRegistry,
+        2,
+        0.25);
   }
 
   private static CurrentClusterConfiguration topologyWithReplicas(final int localReplicas) {

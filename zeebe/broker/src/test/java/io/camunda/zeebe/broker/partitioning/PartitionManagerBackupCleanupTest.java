@@ -161,7 +161,8 @@ final class PartitionManagerBackupCleanupTest {
     when(tenantScheduler.stop()).thenReturn(CompletableFuture.completedFuture(null));
     final var schedulers =
         PhysicalTenantActorSchedulers.dedicated(
-            id -> new TenantScheduler(tenantScheduler, new ThreadGroup("physical-tenant-" + id)));
+            id ->
+                new TenantScheduler(tenantScheduler, new ThreadGroup("physical-tenant-" + id), 2));
     final var manager =
         createManager(new TenantBackupStore(cfg -> null), Duration.ofSeconds(5), schedulers);
     assertThat(schedulers.threadGroupOf(TENANT_ID)).isEmpty();

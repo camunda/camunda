@@ -20,14 +20,20 @@ public sealed interface CpuAllocationConfiguration {
   }
 
   static CpuAllocationConfiguration enabled(final Duration samplePeriod) {
-    return new Enabled(samplePeriod);
+    return enabled(samplePeriod, 0);
+  }
+
+  static CpuAllocationConfiguration enabled(
+      final Duration samplePeriod, final double reservedFraction) {
+    return new Enabled(samplePeriod, reservedFraction);
   }
 
   enum Disabled implements CpuAllocationConfiguration {
     INSTANCE
   }
 
-  record Enabled(Duration samplePeriod) implements CpuAllocationConfiguration {
+  record Enabled(Duration samplePeriod, double reservedFraction)
+      implements CpuAllocationConfiguration {
     public Enabled {
       Objects.requireNonNull(samplePeriod, "CPU sample period must not be null");
       if (samplePeriod.isZero() || samplePeriod.isNegative()) {

@@ -61,6 +61,20 @@ public class CpuAllocation {
    */
   private Duration samplePeriod = Duration.ofMillis(100);
 
+  /**
+   * Fraction of the broker's CPUs that no tenant budget includes (0.15 = 15%), for example GC, Raft
+   * and messaging. Usable capacity = availableProcessors × (1 − reserved-fraction).
+   */
+  private double reservedFraction = 0;
+
+  public double getReservedFraction() {
+    return reservedFraction;
+  }
+
+  public void setReservedFraction(final double reservedFraction) {
+    this.reservedFraction = reservedFraction;
+  }
+
   public Duration getSamplePeriod() {
     return samplePeriod;
   }
