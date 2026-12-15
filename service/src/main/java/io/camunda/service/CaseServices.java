@@ -7,6 +7,7 @@
  */
 package io.camunda.service;
 
+import static io.camunda.security.core.auth.RequiredAuthorization.withRequiredAuthorization;
 import static io.camunda.service.authorization.Authorizations.CASE_READ_AUTHORIZATION;
 
 import io.camunda.search.clients.CaseSearchClient;
@@ -37,6 +38,18 @@ public final class CaseServices extends SearchQueryService<CaseServices, CaseQue
         executorProvider,
         brokerRequestAuthorizationConverter);
     this.caseSearchClient = caseSearchClient;
+  }
+
+  public CaseEntity getByKey(final long caseKey, final CamundaAuthentication authentication) {
+    return executeSearchRequest(
+        () ->
+            caseSearchClient
+                .withSecurityContext(
+                    securityContextProvider.provideSecurityContext(
+                        authentication,
+                        withRequiredAuthorization(
+                            CASE_READ_AUTHORIZATION, CaseEntity::processDefinitionId)))
+                .getCase(caseKey));
   }
 
   @Override

@@ -14,6 +14,8 @@ import io.camunda.security.core.auth.SecurityContext;
 
 public interface CaseSearchClient {
 
+  CaseEntity getCase(long key);
+
   SearchQueryResult<CaseEntity> searchCases(CaseQuery query);
 
   CaseSearchClient withSecurityContext(SecurityContext securityContext);

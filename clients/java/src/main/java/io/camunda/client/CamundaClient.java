@@ -124,6 +124,7 @@ import io.camunda.client.api.fetch.AuditLogGetRequest;
 import io.camunda.client.api.fetch.AuthorizationGetRequest;
 import io.camunda.client.api.fetch.AuthorizationsSearchRequest;
 import io.camunda.client.api.fetch.BatchOperationGetRequest;
+import io.camunda.client.api.fetch.CaseGetRequest;
 import io.camunda.client.api.fetch.ClockGetRequest;
 import io.camunda.client.api.fetch.DecisionDefinitionGetRequest;
 import io.camunda.client.api.fetch.DecisionDefinitionGetXmlRequest;
@@ -3909,6 +3910,14 @@ public interface CamundaClient extends AutoCloseable, JobClient {
    * @return a builder for searching cases
    */
   CaseSearchRequest newCaseSearchRequest();
+
+  /**
+   * Retrieves one case with its stages and stage graph.
+   *
+   * @param caseKey the key of the case to retrieve
+   * @return a request for the case
+   */
+  CaseGetRequest newCaseGetRequest(long caseKey);
 
   /**
    * Creates a request to search the conversation history of an agent instance.
