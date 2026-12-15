@@ -89,6 +89,7 @@ import software.amazon.awssdk.core.ResponseBytes;
 import software.amazon.awssdk.core.async.AsyncRequestBody;
 import software.amazon.awssdk.core.async.AsyncResponseTransformer;
 import software.amazon.awssdk.core.async.SdkPublisher;
+import software.amazon.awssdk.core.interceptor.ExecutionInterceptor;
 import software.amazon.awssdk.core.retry.RetryMode;
 import software.amazon.awssdk.http.nio.netty.NettyNioAsyncHttpClient;
 import software.amazon.awssdk.regions.Region;
@@ -1137,6 +1138,11 @@ public final class S3BackupStore implements BackupStore {
   }
 
   public static S3AsyncClient buildClient(final S3BackupConfig config) {
+    return buildClient(config, List.of());
+  }
+
+  static S3AsyncClient buildClient(
+      final S3BackupConfig config, final List<ExecutionInterceptor> interceptors) {
     final var builder = S3AsyncClient.builder();
 
     // Enable auto-tuning of various parameters based on the environment
@@ -1165,6 +1171,7 @@ public final class S3BackupStore implements BackupStore {
           config
               .ssecKey()
               .ifPresent(key -> cfg.addExecutionInterceptor(new SseCKeyInterceptor(key)));
+          interceptors.forEach(cfg::addExecutionInterceptor);
         });
     builder.forcePathStyle(config.forcePathStyleAccess());
     config.endpoint().ifPresent(endpoint -> builder.endpointOverride(URI.create(endpoint)));
