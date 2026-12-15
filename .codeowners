@@ -189,6 +189,7 @@ mwnw*                       @camunda/engineering-operations
 /zeebe/backup-segment/      @camunda/zeebe-distributed-platform
 /zeebe/backup-stores/       @camunda/zeebe-distributed-platform
 /zeebe/broker/              @camunda/zeebe-distributed-platform
+/zeebe/docs/broker-cpu-capacity.md @camunda/zeebe-distributed-platform
 /zeebe/broker-client/       @camunda/zeebe-distributed-platform
 /zeebe/cluster-gossip/      @camunda/zeebe-distributed-platform
 /zeebe/dynamic-config/      @camunda/zeebe-distributed-platform
