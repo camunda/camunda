@@ -651,11 +651,12 @@
       "task details page",
       "task completion with number form by buttons"
     ],
-    "last_action": "not_reproduced",
-    "last_reason": "baseline passed all 20 runs; the nightly flake did not reproduce",
-    "last_run": "https://github.com/camunda/camunda/actions/runs/45768308004",
-    "updated_at": "2026-11-26T06:39:55Z",
-    "cooldown_until": "2026-11-29T06:39:55Z"
+    "last_action": "open_pr",
+    "last_reason": "iter1 100% vs baseline 92.5% (+7.5pp)",
+    "last_run": "https://github.com/camunda/camunda/actions/runs/49479841392",
+    "updated_at": "2026-12-15T07:07:26Z",
+    "cooldown_until": "2026-12-29T07:07:26Z",
+    "pr": "https://github.com/camunda/camunda/pull/73506"
   },
   "5f77ea2f": {
     "version": "8.9",
