@@ -37,10 +37,6 @@ import org.slf4j.LoggerFactory;
  * Rewrites one pre-8 index through a temporary copy, so that the index ends ES 8-created under the
  * same name. A clone keeps the creation version of its source, so the source is cloned from the
  * temporary copy, which this class creates on ES 8.
- *
- * <p>TODO: This is the happy path only: a leftover temporary copy from an earlier run, a crash
- * between the steps and concurrent writers beyond what the verification catches are not handled
- * here.
  */
 @NullMarked
 public final class IndexCopier {
@@ -101,6 +97,20 @@ public final class IndexCopier {
           final var marker = Objects.requireNonNull(state.marker());
           return withRedo(source, () -> continueReindex(source, marker));
         }
+        case CONTINUE_AFTER_COPY -> {
+          final var marker = Objects.requireNonNull(state.marker());
+          if (marker.recorded() == null) {
+            // the source is still there, so copying it again loses nothing
+            LOG.warn(
+                "the marker of the copy of {} lacks what the clone needs, deleting it", source);
+            deleter.deleteIndex(TmpCopy.tmpName(source));
+          } else {
+            return withRedo(source, () -> continueAfterCopy(source, marker));
+          }
+        }
+        case SWAP_IF_UNCHANGED -> {
+          return swapIfUnchanged(source, Objects.requireNonNull(state.marker()));
+        }
         case DONE -> {
           return true;
         }
@@ -124,9 +134,7 @@ public final class IndexCopier {
 
   /** The clone is done and its copy is gone: only the marker the clone inherited is left. */
   private void stripMarker(final String source) throws IOException {
-    final var meta = new HashMap<>(new Original(source, ops.read(source)).meta);
-    meta.remove(TmpCopy.Marker.KEY);
-    ops.writeMeta(source, meta);
+    ops.writeMeta(source, withoutMarker(new Original(source, ops.read(source)).meta));
     LOG.info("removed the marker of {}", source);
   }
 
@@ -169,6 +177,47 @@ public final class IndexCopier {
       throws IOException {
     LOG.info("continuing the copy of {} at the reindex", source);
     return fromTheReindex(source, new Original(source, ops.read(source)), marker.baselines(), true);
+  }
+
+  /** Continues after a pod died once the copy was complete, before the swap began. */
+  private boolean continueAfterCopy(final String source, final TmpCopy.Marker marker)
+      throws IOException {
+    LOG.info("continuing the copy of {} at the write block", source);
+    final var tmp = TmpCopy.tmpName(source);
+    final var copy = new Original(tmp, ops.read(tmp));
+    return blockAndSwap(
+        source,
+        tmp,
+        withoutMarker(copy.meta),
+        marker.baselines(),
+        copy.replicas(),
+        Objects.requireNonNull(marker.recorded()));
+  }
+
+  /**
+   * Continues after a pod died during the swap while the source was still there. The source is
+   * deleted only if it is what the copy was made of: unchanged since the baselines, with as many
+   * documents. Otherwise it took writes that the copy lacks, and a human decides.
+   */
+  private boolean swapIfUnchanged(final String source, final TmpCopy.Marker marker)
+      throws IOException {
+    final var tmp = TmpCopy.tmpName(source);
+    final var recorded = marker.recorded();
+    if (recorded == null) {
+      throw hold(source, ReasonCode.UNRECOVERABLE_SWAP);
+    }
+    if (verificationFailed(source, tmp, marker.baselines())) {
+      throw hold(source, ReasonCode.SWAP_CONFLICT);
+    }
+    LOG.info("continuing the swap of {}, it is what {} was made of", source, tmp);
+    swap(source, tmp, new Original(tmp, ops.read(tmp)).replicas(), recorded);
+    return true;
+  }
+
+  private static Map<String, JsonData> withoutMarker(final Map<String, JsonData> meta) {
+    final var copy = new HashMap<>(meta);
+    copy.remove(TmpCopy.Marker.KEY);
+    return copy;
   }
 
   private boolean fromTheReindex(
@@ -383,17 +432,16 @@ public final class IndexCopier {
 
     private void flatten(final String prefix, final ObjectNode node) {
       node.properties()
-          .forEach(
-              e -> {
-                final var key = prefix + "." + e.getKey();
-                if (e.getValue() instanceof final ObjectNode child) {
-                  flatten(key, child);
-                } else {
-                  settings.put(
-                      key,
-                      e.getValue().isValueNode() ? e.getValue().asText() : e.getValue().toString());
-                }
-              });
+          .forEach(e -> {
+            final var key = prefix + "." + e.getKey();
+            if (e.getValue() instanceof final ObjectNode child) {
+              flatten(key, child);
+            } else {
+              settings.put(
+                  key,
+                  e.getValue().isValueNode() ? e.getValue().asText() : e.getValue().toString());
+            }
+          });
     }
 
     /**
@@ -404,14 +452,13 @@ public final class IndexCopier {
       final var aliasNodes = new HashMap<String, Object>();
       state
           .aliases()
-          .forEach(
-              (alias, definition) -> {
-                try {
-                  aliasNodes.put(alias, JSON.readTree(JsonpUtils.toJsonString(definition, MAPPER)));
-                } catch (final IOException e) {
-                  throw new IllegalStateException("cannot read the alias " + alias, e);
-                }
-              });
+          .forEach((alias, definition) -> {
+            try {
+              aliasNodes.put(alias, JSON.readTree(JsonpUtils.toJsonString(definition, MAPPER)));
+            } catch (final IOException e) {
+              throw new IllegalStateException("cannot read the alias " + alias, e);
+            }
+          });
       final var lifecycle = withPrefix("index.lifecycle.");
       lifecycle.putIfAbsent("index.lifecycle.origination_date", creationDate);
       return new TmpCopy.Recorded(docCount, aliasNodes, withPrefix("index.blocks."), lifecycle);
@@ -419,12 +466,11 @@ public final class IndexCopier {
 
     private Map<String, String> withPrefix(final String prefix) {
       final var matching = new HashMap<String, String>();
-      settings.forEach(
-          (key, value) -> {
-            if (key.startsWith(prefix)) {
-              matching.put(key, value);
-            }
-          });
+      settings.forEach((key, value) -> {
+        if (key.startsWith(prefix)) {
+          matching.put(key, value);
+        }
+      });
       return matching;
     }
 

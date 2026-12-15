@@ -481,6 +481,120 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
   }
 
   @Test
+  void shouldContinueAtTheWriteBlockWhenThePodDiedAfterTheCopyWasComplete() throws Exception {
+    // given: the pod died after the replicas, before the write block
+    addIlmBlockAndAlias();
+    final var dying = crashBefore("es/indices.put_settings", 2);
+    assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
+    final var creates = new AtomicInteger();
+    final var reindexStarts = new AtomicInteger();
+    final var settingChanges = new AtomicInteger();
+    final var restarted = countingClient(creates, reindexStarts, settingChanges);
+
+    // when
+    final var copied = copier(restarted).copy(DATED);
+
+    // then: it neither created the copy again nor reindexed
+    assertThat(copied).isTrue();
+    assertThat(creates).hasValue(0);
+    assertThat(reindexStarts).hasValue(0);
+    assertThat(settingChanges).hasValue(1);
+    final var after = state(DATED);
+    assertThat(createdVersion(after)).isGreaterThanOrEqualTo(FIRST_ES8_VERSION);
+    assertThat(after.aliases()).containsOnlyKeys(ALIAS);
+    assertThat(after.settings().index().lifecycle().name()).isEqualTo(POLICY);
+    assertThat(after.mappings().meta()).doesNotContainKey("es9_migration");
+    assertThat(client.count(c -> c.index(DATED)).count()).isEqualTo(1);
+    assertThat(existing()).containsExactly(DATED);
+  }
+
+  @Test
+  void shouldCopyAgainWhenTheSourceChangedAfterTheCopyWasComplete() throws Exception {
+    // given: the pod died after the copy was complete, and the source took a write meanwhile
+    restore(DATED);
+    final var dying = crashBefore("es/indices.put_settings", 2);
+    assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
+    indexMoreDocuments(1);
+
+    // when
+    final var copied = copier().copy(DATED);
+
+    // then: nothing the write added is lost
+    assertThat(copied).isTrue();
+    assertThat(client.count(c -> c.index(DATED)).count()).isEqualTo(2);
+    assertThat(createdVersion(state(DATED))).isGreaterThanOrEqualTo(FIRST_ES8_VERSION);
+    assertThat(existing()).containsExactly(DATED);
+  }
+
+  @Test
+  void shouldFinishTheSwapWhenThePodDiedBeforeDeletingTheUnchangedSource() throws Exception {
+    // given: the pod died after it wrote swap_started, before it deleted the source
+    addIlmBlockAndAlias();
+    final var dying = crashBefore("es/indices.delete", 1, DATED);
+    assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
+    final var creates = new AtomicInteger();
+    final var reindexStarts = new AtomicInteger();
+    final var settingChanges = new AtomicInteger();
+    final var restarted = countingClient(creates, reindexStarts, settingChanges);
+
+    // when
+    final var copied = copier(restarted).copy(DATED);
+
+    // then
+    assertThat(copied).isTrue();
+    assertThat(creates).hasValue(0);
+    assertThat(reindexStarts).hasValue(0);
+    assertThat(settingChanges).hasValue(0);
+    final var after = state(DATED);
+    assertThat(createdVersion(after)).isGreaterThanOrEqualTo(FIRST_ES8_VERSION);
+    assertThat(after.aliases()).containsOnlyKeys(ALIAS);
+    assertThat(after.mappings().meta()).doesNotContainKey("es9_migration");
+    assertThat(client.count(c -> c.index(DATED)).count()).isEqualTo(1);
+    assertThat(existing()).containsExactly(DATED);
+  }
+
+  @Test
+  void shouldHoldAndKeepBothWhenTheSourceChangedAfterTheSwapStarted() throws Exception {
+    // given: the pod died before it deleted the source, which took a write meanwhile
+    restore(DATED);
+    final var dying = crashBefore("es/indices.delete", 1, DATED);
+    assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
+    indexMoreDocuments(1);
+
+    // when
+    final var copy = (ThrowingCallable) () -> copier().copy(DATED);
+
+    // then
+    assertThatThrownBy(copy)
+        .isInstanceOfSatisfying(
+            HoldException.class,
+            e -> assertThat(e.reason()).startsWith(ReasonCode.SWAP_CONFLICT.code()));
+    assertThat(TestFences.acquired(client, JOB).state().hold())
+        .startsWith(ReasonCode.SWAP_CONFLICT.code());
+    assertThat(client.count(c -> c.index(DATED)).count()).isEqualTo(2);
+    assertThat(indexExists(TmpCopy.tmpName(DATED))).isTrue();
+  }
+
+  /**
+   * A client of a restarted pod that counts the copies it creates, the reindexes it starts and the
+   * settings it changes, of which the write block is one.
+   */
+  private static ElasticsearchClient countingClient(
+      final AtomicInteger creates,
+      final AtomicInteger reindexStarts,
+      final AtomicInteger settingChanges) {
+    return new ElasticsearchClient(
+        new HookedTransport(
+            new HookedTransport(
+                new HookedTransport(
+                    client._transport(), "es/reindex", request -> reindexStarts.incrementAndGet()),
+                "es/indices.create",
+                request -> creates.incrementAndGet()),
+            "es/indices.put_settings",
+            request -> settingChanges.incrementAndGet()));
+  }
+
+  @Test
   void shouldOnlyStripTheMarkerWhenTheCloneIsDoneAndTheCopyIsGone() throws Exception {
     // given: the pod died when it was about to delete the copy, which is gone by now
     restore(DATED);
