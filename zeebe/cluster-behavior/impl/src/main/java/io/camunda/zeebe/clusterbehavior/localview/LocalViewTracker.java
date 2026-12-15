@@ -14,7 +14,10 @@ import io.camunda.zeebe.clusterbehavior.tracker.EnabledBehaviorListener;
 import io.camunda.zeebe.scheduler.Actor;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
+import io.camunda.zeebe.util.ExponentialBackoffRetryDelay;
+import io.camunda.zeebe.util.RetryDelayStrategy;
 import java.io.IOException;
+import java.time.Duration;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
@@ -41,13 +44,23 @@ import org.slf4j.LoggerFactory;
  */
 public final class LocalViewTracker extends Actor implements ClusterBehaviorTracker {
 
+  static final Duration MIN_RETRY_DELAY = Duration.ofSeconds(1);
+  static final Duration MAX_RETRY_DELAY = Duration.ofMinutes(1);
+
   private static final Logger LOG = LoggerFactory.getLogger(LocalViewTracker.class);
 
   private final ClusterBehavior supported;
   private final LocalViewFile file;
   private final Set<EnabledBehaviorListener> listeners = new CopyOnWriteArraySet<>();
+  private final RetryDelayStrategy retryDelay =
+      new ExponentialBackoffRetryDelay(MAX_RETRY_DELAY, MIN_RETRY_DELAY);
   private final CompletableActorFuture<@Nullable Void> started = new CompletableActorFuture<>();
   private volatile ClusterBehavior enabled = ClusterBehavior.empty();
+  // set exactly while a retry waits
+  private @Nullable ClusterBehavior notWritten;
+  // the token of the timer set for the waiting retry: a timer that finds another token, or none,
+  // does nothing when it fires
+  private @Nullable Object retryToken;
 
   /**
    * Does not read the file yet: the tracker reads it when its actor starts.
@@ -111,6 +124,14 @@ public final class LocalViewTracker extends Actor implements ClusterBehaviorTrac
    * to disk, shows it in {@link #enabled()}, and calls the listeners, in this order. If writing
    * fails, the tracker logs an error and keeps the view it had, without calling the listeners.
    *
+   * <p>After a failed write, the tracker tries again later, waiting longer after each failure (from
+   * {@link #MIN_RETRY_DELAY} up to {@link #MAX_RETRY_DELAY}), until the write succeeds or the actor
+   * closes. If more sets fail in the meantime, it tries again only with the greatest of them. It
+   * logs an error for a failed set that is {@link Comparison#INCOMPARABLE} with the set that waits,
+   * and keeps the set that waits. If writing another set succeeds in the meantime, it tries again
+   * at once, and the next failure waits the shortest delay again. It does not try again with a set
+   * that is too large for the file, since that would fail again.
+   *
    * <p>The tracker ignores a set that is {@link Comparison#LOWER} or {@link Comparison#EQUAL}. It
    * logs an error for a set that is {@link Comparison#INCOMPARABLE}, and keeps the view.
    *
@@ -141,7 +162,16 @@ public final class LocalViewTracker extends Actor implements ClusterBehaviorTrac
   private void grow(final ClusterBehavior grown) {
     try {
       file.write(grown);
-    } catch (final IOException | IllegalArgumentException e) {
+    } catch (final IOException e) {
+      LOG.error(
+          "Expected to write the grown enabled set {} to disk, but writing failed. Keeping the"
+              + " local view {}, and trying again later.",
+          grown,
+          enabled,
+          e);
+      retryLater(grown);
+      return;
+    } catch (final IllegalArgumentException e) {
       LOG.error(
           "Expected to write the grown enabled set {} to disk, but writing failed. Keeping the"
               + " local view {}.",
@@ -151,6 +181,7 @@ public final class LocalViewTracker extends Actor implements ClusterBehaviorTrac
       return;
     }
 
+    retryDelay.reset();
     enabled = grown;
     for (final var listener : listeners) {
       try {
@@ -164,5 +195,63 @@ public final class LocalViewTracker extends Actor implements ClusterBehaviorTrac
             e);
       }
     }
+
+    // after the listeners, so that they get the sets in the order that the view takes them
+    retryNow();
+  }
+
+  /**
+   * Sets a timer to try writing the failed set again. If a retry already waits, the failed set
+   * replaces the waiting one only if it is greater, so that one retry waits at a time. If neither
+   * set contains the other, it logs an error, since the failed set is not tried again.
+   *
+   * <p>A retry can run before its timer: once writing another set succeeds, {@link #retryNow()}
+   * runs it at once. So the timer runs its retry only if no retry ran since the timer was set.
+   * Cancelling the timer would not be enough: it may have fired already, with its job waiting
+   * behind the write that succeeded.
+   */
+  private void retryLater(final ClusterBehavior failed) {
+    if (notWritten == null) {
+      notWritten = failed;
+      final var token = new Object();
+      retryToken = token;
+      actor.schedule(
+          retryDelay.nextDelay(),
+          () -> {
+            if (retryToken == token) {
+              retry();
+            }
+          });
+    } else {
+      switch (ClusterBehavior.compare(failed, notWritten)) {
+        case GREATER -> notWritten = failed;
+        case INCOMPARABLE ->
+            LOG.error(
+                "Expected one of the enabled sets {} and {}, which both failed to be written, to"
+                    + " contain the other, but each has a capability that the other lacks. Trying"
+                    + " again only with {}.",
+                failed,
+                notWritten,
+                notWritten);
+        default -> {
+          // a LOWER or EQUAL set adds nothing to the waiting one
+        }
+      }
+    }
+  }
+
+  // writing works again, so a waiting retry does not need to wait for its timer
+  private void retryNow() {
+    if (notWritten != null) {
+      retry();
+    }
+  }
+
+  private void retry() {
+    final var failed = Objects.requireNonNull(notWritten, "notWritten");
+    notWritten = null;
+    retryToken = null;
+    // the view may have grown since, in which case apply ignores the set
+    apply(failed);
   }
 }

@@ -16,8 +16,10 @@ import io.camunda.zeebe.clusterbehavior.tracker.EnabledBehaviorListener;
 import io.camunda.zeebe.scheduler.ActorThread;
 import io.camunda.zeebe.scheduler.testing.ControlledActorSchedulerExtension;
 import io.camunda.zeebe.test.util.logging.LogCapturer;
+import io.camunda.zeebe.util.Loggers;
 import io.camunda.zeebe.util.SemanticVersion;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -357,6 +359,259 @@ final class LocalViewTrackerTest {
   }
 
   @Test
+  void shouldWriteTheSetLaterWhenWritingFails() throws IOException {
+    // given
+    final var tracker = startTracker();
+    tracker.addListener(calls::add);
+    Files.createDirectory(tempFile());
+    updateAndWait(tracker, ClusterBehavior.ofOrdinals(VERSION, 0));
+    Files.delete(tempFile());
+
+    // when
+    waitForRetry();
+
+    // then
+    assertThat(tracker.enabled()).isEqualTo(ClusterBehavior.ofOrdinals(VERSION, 0));
+    assertThat(readFile()).isEqualTo(ClusterBehavior.ofOrdinals(VERSION, 0));
+    assertThat(calls).containsExactly(ClusterBehavior.ofOrdinals(VERSION, 0));
+  }
+
+  @Test
+  void shouldKeepTryingWhileWritingFails() throws IOException {
+    // given
+    final var tracker = startTracker();
+    tracker.addListener(calls::add);
+    Files.createDirectory(tempFile());
+    updateAndWait(tracker, ClusterBehavior.ofOrdinals(VERSION, 0));
+    waitForRetry();
+    Files.delete(tempFile());
+
+    // when
+    waitForRetry();
+
+    // then
+    assertThat(tracker.enabled()).isEqualTo(ClusterBehavior.ofOrdinals(VERSION, 0));
+    assertThat(readFile()).isEqualTo(ClusterBehavior.ofOrdinals(VERSION, 0));
+    assertThat(calls).containsExactly(ClusterBehavior.ofOrdinals(VERSION, 0));
+    assertThat(logs.messagesAt(Level.ERROR))
+        .hasSize(2)
+        .allSatisfy(message -> assertThat(message).contains("trying again later"));
+  }
+
+  @Test
+  void shouldTryAgainWithTheGreatestSetThatFailed() throws IOException {
+    // given a lower set that fails after a greater one
+    final var tracker = startTracker();
+    tracker.addListener(calls::add);
+    Files.createDirectory(tempFile());
+    updateAndWait(tracker, ClusterBehavior.ofOrdinals(VERSION, 0));
+    updateAndWait(tracker, ClusterBehavior.ofOrdinals(VERSION, 0, 1));
+    updateAndWait(tracker, ClusterBehavior.ofOrdinals(VERSION, 0));
+    Files.delete(tempFile());
+
+    // when
+    waitForRetry();
+
+    // then
+    assertThat(tracker.enabled()).isEqualTo(ClusterBehavior.ofOrdinals(VERSION, 0, 1));
+    assertThat(readFile()).isEqualTo(ClusterBehavior.ofOrdinals(VERSION, 0, 1));
+    assertThat(calls).containsExactly(ClusterBehavior.ofOrdinals(VERSION, 0, 1));
+  }
+
+  @Test
+  void shouldLogAnErrorForAFailedSetIncomparableWithTheWaitingOne() throws IOException {
+    // given
+    final var tracker = startTracker();
+    Files.createDirectory(tempFile());
+    updateAndWait(tracker, ClusterBehavior.ofOrdinals(VERSION, 0, 1));
+
+    // when
+    updateAndWait(tracker, ClusterBehavior.ofOrdinals(VERSION, 0, 2));
+
+    // then it keeps the set that waits
+    assertThat(logs.messagesAt(Level.ERROR))
+        .filteredOn(message -> message.contains("each has a capability that the other lacks"))
+        .singleElement(STRING)
+        .contains("Trying again only with");
+    Files.delete(tempFile());
+    waitForRetry();
+    assertThat(tracker.enabled()).isEqualTo(ClusterBehavior.ofOrdinals(VERSION, 0, 1));
+    assertThat(readFile()).isEqualTo(ClusterBehavior.ofOrdinals(VERSION, 0, 1));
+  }
+
+  @Test
+  void shouldNotTryAgainWithASetTooLargeForTheFile() {
+    // given
+    final var tracker = startTracker();
+    tracker.addListener(calls::add);
+    final var tooLarge =
+        ClusterBehavior.ofOrdinals(VERSION, LocalViewFile.MAX_FILE_LENGTH * Long.SIZE);
+    updateAndWait(tracker, tooLarge);
+
+    // when
+    waitForRetry();
+
+    // then
+    assertThat(tracker.enabled()).isEqualTo(ClusterBehavior.empty());
+    assertThat(file()).doesNotExist();
+    assertThat(calls).isEmpty();
+    assertThat(logs.messagesAt(Level.ERROR)).singleElement(STRING).contains("writing failed");
+  }
+
+  @Test
+  void shouldWaitTheShortestDelayAgainAfterAWriteSucceeded() throws IOException {
+    // given a write that failed and then succeeded, followed by another write that failed
+    final var tracker = startTracker();
+    Files.createDirectory(tempFile());
+    updateAndWait(tracker, ClusterBehavior.ofOrdinals(VERSION, 0));
+    Files.delete(tempFile());
+    waitForRetry();
+    Files.createDirectory(tempFile());
+    updateAndWait(tracker, ClusterBehavior.ofOrdinals(VERSION, 0, 1));
+    Files.delete(tempFile());
+
+    // when the shortest delay passed, even with its jitter of 10%, but not the second delay
+    scheduler.updateClock(LocalViewTracker.MIN_RETRY_DELAY.multipliedBy(6).dividedBy(5));
+    scheduler.workUntilDone();
+
+    // then
+    assertThat(tracker.enabled()).isEqualTo(ClusterBehavior.ofOrdinals(VERSION, 0, 1));
+  }
+
+  @Test
+  void shouldWriteAWaitingSetOnceWritingAnotherSetSucceeds() throws IOException {
+    // given a set that failed and waits to be tried again
+    final var tracker = startTracker();
+    tracker.addListener(calls::add);
+    Files.createDirectory(tempFile());
+    updateAndWait(tracker, ClusterBehavior.ofOrdinals(VERSION, 0, 1));
+    Files.delete(tempFile());
+
+    // when a lower set is written before the retry is due
+    updateAndWait(tracker, ClusterBehavior.ofOrdinals(VERSION, 0));
+
+    // then
+    assertThat(tracker.enabled()).isEqualTo(ClusterBehavior.ofOrdinals(VERSION, 0, 1));
+    assertThat(readFile()).isEqualTo(ClusterBehavior.ofOrdinals(VERSION, 0, 1));
+    assertThat(calls)
+        .containsExactly(
+            ClusterBehavior.ofOrdinals(VERSION, 0), ClusterBehavior.ofOrdinals(VERSION, 0, 1));
+  }
+
+  @Test
+  void shouldTryAgainWithASetThatFailedAfterAnotherSetWasWritten() throws IOException {
+    // given a set that failed, an incomparable set that was written, and a greater set that failed
+    final var tracker = startTracker();
+    Files.createDirectory(tempFile());
+    updateAndWait(tracker, ClusterBehavior.ofOrdinals(VERSION, 0, 1));
+    Files.delete(tempFile());
+    updateAndWait(tracker, ClusterBehavior.ofOrdinals(VERSION, 0, 2));
+    Files.createDirectory(tempFile());
+    updateAndWait(tracker, ClusterBehavior.ofOrdinals(VERSION, 0, 2, 3));
+    Files.delete(tempFile());
+
+    // when
+    waitForRetry();
+
+    // then
+    assertThat(tracker.enabled()).isEqualTo(ClusterBehavior.ofOrdinals(VERSION, 0, 2, 3));
+    assertThat(readFile()).isEqualTo(ClusterBehavior.ofOrdinals(VERSION, 0, 2, 3));
+  }
+
+  @Test
+  void shouldWaitTheShortestDelayAgainAfterAnotherSetWasWritten() throws IOException {
+    // given a set that failed three times, so that its next retry waits longer than the shortest
+    // delay, even with its jitter of 10%
+    final var tracker = startTracker();
+    Files.createDirectory(tempFile());
+    updateAndWait(tracker, ClusterBehavior.ofOrdinals(VERSION, 0));
+    waitForRetry();
+    waitForRetry();
+    Files.delete(tempFile());
+    // and a greater set that was written before that retry was due, followed by one that failed
+    updateAndWait(tracker, ClusterBehavior.ofOrdinals(VERSION, 0, 1));
+    Files.createDirectory(tempFile());
+    updateAndWait(tracker, ClusterBehavior.ofOrdinals(VERSION, 0, 1, 2));
+    Files.delete(tempFile());
+
+    // when the shortest delay passed, even with its jitter of 10%
+    scheduler.updateClock(LocalViewTracker.MIN_RETRY_DELAY.multipliedBy(6).dividedBy(5));
+    scheduler.workUntilDone();
+
+    // then
+    assertThat(tracker.enabled()).isEqualTo(ClusterBehavior.ofOrdinals(VERSION, 0, 1, 2));
+  }
+
+  @Test
+  void shouldNotTryAgainEarlyAfterAnotherSetWasWritten() throws IOException {
+    // given a set that failed, and another set that was written before the shortest delay passed,
+    // even with its jitter of 10%
+    final var tracker = startTracker();
+    Files.createDirectory(tempFile());
+    updateAndWait(tracker, ClusterBehavior.ofOrdinals(VERSION, 0, 1));
+    scheduler.updateClock(LocalViewTracker.MIN_RETRY_DELAY.multipliedBy(4).dividedBy(5));
+    scheduler.workUntilDone();
+    Files.delete(tempFile());
+    updateAndWait(tracker, ClusterBehavior.ofOrdinals(VERSION, 0));
+    // and a greater set that failed after that
+    Files.createDirectory(tempFile());
+    updateAndWait(tracker, ClusterBehavior.ofOrdinals(VERSION, 0, 1, 2));
+    Files.delete(tempFile());
+
+    // when the shortest delay passed since the first failure, but not since the last one
+    scheduler.updateClock(LocalViewTracker.MIN_RETRY_DELAY.multipliedBy(2).dividedBy(5));
+    scheduler.workUntilDone();
+
+    // then
+    assertThat(tracker.enabled()).isEqualTo(ClusterBehavior.ofOrdinals(VERSION, 0, 1));
+  }
+
+  @Test
+  void shouldIgnoreATimerWhoseRetryAlreadyRan() throws IOException {
+    // given a set that failed, and whose timer fires while a lower set waits to be written
+    final var tracker = startTracker();
+    Files.createDirectory(tempFile());
+    updateAndWait(tracker, ClusterBehavior.ofOrdinals(VERSION, 0, 1));
+    Files.delete(tempFile());
+    tracker.update(ClusterBehavior.ofOrdinals(VERSION, 0));
+    scheduler.updateClock(LocalViewTracker.MAX_RETRY_DELAY.multipliedBy(2));
+    // and writing fails again right after the lower set is written
+    tracker.addListener(enabled -> createDirectory(tempFile()));
+
+    // when
+    scheduler.workUntilDone();
+
+    // then the failed set was tried again once, right after the lower set was written
+    assertThat(logs.messagesAt(Level.ERROR))
+        .hasSize(2)
+        .allSatisfy(message -> assertThat(message).contains("trying again later"));
+  }
+
+  @Test
+  void shouldIgnoreATimerWhoseRetryAlreadyWroteTheSet() throws IOException {
+    // given a set that failed, and whose timer fires while a lower set waits to be written
+    final var tracker = startTracker();
+    tracker.addListener(calls::add);
+    Files.createDirectory(tempFile());
+    updateAndWait(tracker, ClusterBehavior.ofOrdinals(VERSION, 0, 1));
+    Files.delete(tempFile());
+    tracker.update(ClusterBehavior.ofOrdinals(VERSION, 0));
+    scheduler.updateClock(LocalViewTracker.MAX_RETRY_DELAY.multipliedBy(2));
+
+    // when
+    try (final var actorLogs = LogCapturer.capturing(Loggers.ACTOR_LOGGER.getName(), Level.ERROR)) {
+      scheduler.workUntilDone();
+
+      // then
+      assertThat(actorLogs.messages()).isEmpty();
+    }
+    assertThat(tracker.enabled()).isEqualTo(ClusterBehavior.ofOrdinals(VERSION, 0, 1));
+    assertThat(calls)
+        .containsExactly(
+            ClusterBehavior.ofOrdinals(VERSION, 0), ClusterBehavior.ofOrdinals(VERSION, 0, 1));
+  }
+
+  @Test
   void shouldCallTheOtherListenersWhenOneThrows() {
     // given two listeners that both throw, so that one of them is called after the other threw
     final var tracker = startTracker();
@@ -534,6 +789,12 @@ final class LocalViewTrackerTest {
     scheduler.workUntilDone();
   }
 
+  private void waitForRetry() {
+    // longer than the longest delay, even with its jitter
+    scheduler.updateClock(LocalViewTracker.MAX_RETRY_DELAY.multipliedBy(2));
+    scheduler.workUntilDone();
+  }
+
   private void writeFile(final ClusterBehavior view) throws IOException {
     new LocalViewFile(directory).write(view);
   }
@@ -548,6 +809,15 @@ final class LocalViewTrackerTest {
 
   private Path tempFile() {
     return directory.resolve(LocalViewFile.FILE_NAME + ".tmp");
+  }
+
+  // a directory at the temporary file's path makes writing the file fail
+  private static void createDirectory(final Path path) {
+    try {
+      Files.createDirectory(path);
+    } catch (final IOException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 
   private void assertNothingChanged(
