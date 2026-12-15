@@ -22,6 +22,7 @@ import io.camunda.client.api.command.ProblemException;
 import io.camunda.client.api.search.enums.UserTaskState;
 import io.camunda.client.api.search.filter.UserTaskFilter;
 import io.camunda.client.api.search.filter.builder.StringProperty;
+import io.camunda.client.api.search.request.UserTaskSearchRequest;
 import io.camunda.client.api.search.response.UserTask;
 import io.camunda.client.api.search.response.Variable;
 import io.camunda.qa.util.compatibility.CompatibilityTest;
@@ -39,6 +40,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -72,6 +74,16 @@ class UserTaskSearchIT {
   private static final String SORT_DISPLAY_NAME_B = "Sort B";
   private static List<Long> failedDisplayNameProcessInstanceKeys;
   private static long longDisplayNameProcessInstanceKey;
+  private static final String SELECTED_VARIABLES_PROCESS_ID = "selectedVariablesProcess";
+  // about 1 MB, far above the preview size of every store; the markers show which end a preview
+  // keeps
+  private static final String ONE_MB_NOTE_START = "note-start-";
+  private static final String ONE_MB_NOTE_END = "-note-end";
+  private static final String ONE_MB_NOTE =
+      ONE_MB_NOTE_START + "n".repeat(1024 * 1024) + ONE_MB_NOTE_END;
+  private static long instanceWithBothVariablesKey;
+  private static long instanceWithVarAKey;
+  private static long instanceWithNoVariablesKey;
 
   private static CamundaClient camundaClient;
 
@@ -128,8 +140,10 @@ class UserTaskSearchIT {
     // started after the other instances, so the task completed in waitForTasksBeingExported (the
     // first by key) stays the same
     startDisplayNameInstances();
+    startSelectedVariablesInstances();
 
     waitForTasksBeingExported();
+    waitForSelectedVariablesBeingExported();
 
     final var userTaskList =
         camundaClient.newUserTaskSearchRequest().filter(f -> f.elementId("TaskSub")).send().join();
@@ -437,7 +451,7 @@ class UserTaskSearchIT {
   @Test
   public void shouldRetrieveAllTasks() {
     final var result = camundaClient.newUserTaskSearchRequest().send().join();
-    assertThat(result.items()).hasSize(17);
+    assertThat(result.items()).hasSize(20);
   }
 
   @Test
@@ -503,7 +517,7 @@ class UserTaskSearchIT {
             .filter(f -> f.state(UserTaskState.CREATED))
             .send()
             .join();
-    assertThat(resultCreated.items()).hasSize(16);
+    assertThat(resultCreated.items()).hasSize(19);
     resultCreated
         .items()
         .forEach(item -> assertThat(item.getState()).isEqualTo(UserTaskState.CREATED));
@@ -775,7 +789,7 @@ class UserTaskSearchIT {
             .send()
             .join();
 
-    assertThat(resultAfter.items()).hasSize(16);
+    assertThat(resultAfter.items()).hasSize(19);
     // apply searchBefore
     final var resultBefore =
         camundaClient
@@ -792,7 +806,7 @@ class UserTaskSearchIT {
     final var result =
         camundaClient.newUserTaskSearchRequest().sort(s -> s.creationDate().asc()).send().join();
 
-    assertThat(result.items()).hasSize(17);
+    assertThat(result.items()).hasSize(20);
 
     // Assert that the creation date of item 0 is before item 1, and item 1 is before item 2
     final UserTask firstItem = result.items().get(0);
@@ -806,7 +820,7 @@ class UserTaskSearchIT {
     final var result =
         camundaClient.newUserTaskSearchRequest().sort(s -> s.creationDate().desc()).send().join();
 
-    assertThat(result.items()).hasSize(17);
+    assertThat(result.items()).hasSize(20);
 
     assertThat(result.items().get(0).getCreationDate())
         .isAfterOrEqualTo(result.items().get(1).getCreationDate());
@@ -830,7 +844,7 @@ class UserTaskSearchIT {
   public void shouldRetrieveTaskByTenantId() {
     final var resultDefaultTenant =
         camundaClient.newUserTaskSearchRequest().filter(f -> f.tenantId("<default>")).send().join();
-    assertThat(resultDefaultTenant.items()).hasSize(17);
+    assertThat(resultDefaultTenant.items()).hasSize(20);
     resultDefaultTenant
         .items()
         .forEach(item -> assertThat(item.getTenantId()).isEqualTo("<default>"));
@@ -1199,7 +1213,7 @@ class UserTaskSearchIT {
             .join();
 
     // then - the tasks without a display name definition and those whose display name failed
-    assertThat(result.items()).hasSize(12);
+    assertThat(result.items()).hasSize(15);
     assertThat(result.items()).extracting(UserTask::getDisplayName).containsOnlyNulls();
   }
 
@@ -1266,6 +1280,114 @@ class UserTaskSearchIT {
     assertThat(result.items()).hasSize(1);
     assertThat(result.items().getFirst().getDisplayName())
         .isEqualTo(EXPECTED_TRUNCATED_DISPLAY_NAME);
+  }
+
+  @Test
+  void shouldReturnSelectedVariablesOfEachUserTask() {
+    // when
+    final var tasks = searchSelectedVariablesTasks(r -> r.includeVariables("varA", "varB"));
+
+    // then every task comes back, each with the names it has; short values come back whole
+    assertThat(tasks).hasSize(3);
+    final var both = variablesByName(tasks.get(instanceWithBothVariablesKey));
+    assertThat(both).containsOnlyKeys("varA", "varB");
+    assertThat(both.get("varA").getValue()).isEqualTo("\"a\"");
+    assertThat(both.get("varA").isTruncated()).isFalse();
+    assertThat(both.get("varB").getValue()).isEqualTo("\"b\"");
+    assertThat(both.get("varB").isTruncated()).isFalse();
+    assertThat(variablesByName(tasks.get(instanceWithVarAKey))).containsOnlyKeys("varA");
+    assertThat(tasks.get(instanceWithNoVariablesKey).getVariables()).isEmpty();
+  }
+
+  @Test
+  void shouldReturnInnermostValueOfSelectedVariables() {
+    // when
+    final var task =
+        searchSelectedVariablesTasks(r -> r.includeVariables("orderId", "region"))
+            .get(instanceWithBothVariablesKey);
+
+    // then the task-local orderId wins over the process one, and region is found on the
+    // enclosing subprocess
+    final var variables = variablesByName(task);
+    assertThat(variables).containsOnlyKeys("orderId", "region");
+    assertThat(variables.get("orderId").getValue()).isEqualTo("\"local\"");
+    assertThat(variables.get("orderId").isTruncated()).isFalse();
+    assertThat(variables.get("orderId").getScopeKey()).isEqualTo(task.getElementInstanceKey());
+    assertThat(variables.get("region").getValue()).isEqualTo("\"EMEA\"");
+    assertThat(variables.get("region").isTruncated()).isFalse();
+    assertThat(variables.get("region").getScopeKey())
+        .isNotIn(task.getProcessInstanceKey(), task.getElementInstanceKey());
+  }
+
+  @Test
+  void shouldReturnPreviewOfLargeSelectedVariable() {
+    // when
+    final var note =
+        variablesByName(
+                searchSelectedVariablesTasks(r -> r.includeVariables("note"))
+                    .get(instanceWithBothVariablesKey))
+            .get("note");
+
+    // then the search returns the start of the value as a preview, never the full value. The
+    // preview is 4,000 characters on Oracle and 8,191 on every other store.
+    final var fullValue = "\"" + ONE_MB_NOTE + "\"";
+    assertThat(note.isTruncated()).isTrue();
+    assertThat(note.getValue())
+        .hasSizeBetween(4_000, 8_191)
+        .startsWith("\"" + ONE_MB_NOTE_START)
+        .doesNotContain(ONE_MB_NOTE_END);
+    assertThat(fullValue).startsWith(note.getValue());
+
+    // and get variable returns the full value
+    final var fetched = camundaClient.newVariableGetRequest(note.getVariableKey()).send().join();
+    assertThat(fetched.isTruncated()).isFalse();
+    assertThat(fetched.getValue()).isEqualTo(fullValue);
+  }
+
+  @Test
+  void shouldReturnNoVariablesWithoutIncludeVariables() {
+    // when
+    final var tasks = searchSelectedVariablesTasks(r -> {});
+
+    // then
+    assertThat(tasks)
+        .hasSize(3)
+        .allSatisfy((key, task) -> assertThat(task.getVariables()).isEmpty());
+  }
+
+  @Test
+  void shouldReturnNoVariablesWithEmptyIncludeVariables() {
+    // when
+    final var tasks = searchSelectedVariablesTasks(UserTaskSearchRequest::includeVariables);
+
+    // then
+    assertThat(tasks)
+        .hasSize(3)
+        .allSatisfy((key, task) -> assertThat(task.getVariables()).isEmpty());
+  }
+
+  @Test
+  void shouldRejectSearchAboveIncludeVariablesLimits() {
+    // when
+    final var problemException =
+        assertThatExceptionOfType(ProblemException.class)
+            .isThrownBy(
+                () ->
+                    camundaClient
+                        .newUserTaskSearchRequest()
+                        .includeVariables(
+                            "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11")
+                        .page(p -> p.limit(101))
+                        .send()
+                        .join())
+            .actual();
+
+    // then both limits are reported in one problem detail
+    assertThat(problemException.code()).isEqualTo(400);
+    assertThat(problemException.details().getTitle()).isEqualTo("INVALID_ARGUMENT");
+    assertThat(problemException.details().getDetail())
+        .contains("includeVariables names 11 variables, but at most 10 are allowed")
+        .contains("page.limit is 101, but at most 100 are allowed when includeVariables is set");
   }
 
   @Test
@@ -1555,7 +1677,7 @@ class UserTaskSearchIT {
             .join();
 
     // then
-    assertThat(result.items()).hasSize(17);
+    assertThat(result.items()).hasSize(20);
   }
 
   @Test
@@ -2254,6 +2376,85 @@ class UserTaskSearchIT {
     startProcessInstance(camundaClient, "displayNameProcess", Map.of("label", SORT_DISPLAY_NAME_A));
   }
 
+  private static void startSelectedVariablesInstances() {
+    deployProcessAndWaitForIt(
+        camundaClient,
+        Bpmn.createExecutableProcess(SELECTED_VARIABLES_PROCESS_ID)
+            .startEvent()
+            .subProcess(
+                "selectedVariablesSubProcess",
+                subProcess ->
+                    subProcess
+                        .zeebeInputExpression("\"EMEA\"", "region")
+                        .embeddedSubProcess()
+                        .startEvent()
+                        .userTask("selectedVariablesTask")
+                        // capitalised, so case-sensitive and case-insensitive collations sort it
+                        // the same way
+                        .name("Selected variables task")
+                        .zeebeUserTask()
+                        // shadows the process variable orderId
+                        .zeebeInputExpression("\"local\"", "orderId")
+                        .endEvent())
+            .endEvent()
+            .done(),
+        "selected_variables_process.bpmn");
+
+    instanceWithBothVariablesKey =
+        startProcessInstance(
+                camundaClient,
+                SELECTED_VARIABLES_PROCESS_ID,
+                Map.of("varA", "a", "varB", "b", "orderId", "process", "note", ONE_MB_NOTE))
+            .getProcessInstanceKey();
+    instanceWithVarAKey =
+        startProcessInstance(camundaClient, SELECTED_VARIABLES_PROCESS_ID, Map.of("varA", "a"))
+            .getProcessInstanceKey();
+    instanceWithNoVariablesKey =
+        startProcessInstance(camundaClient, SELECTED_VARIABLES_PROCESS_ID).getProcessInstanceKey();
+  }
+
+  private static void waitForSelectedVariablesBeingExported() {
+    // the task-local orderId and the subprocess region can become searchable after the task
+    Awaitility.await("should export the variables of the selected variables process")
+        .atMost(TIMEOUT_DATA_AVAILABILITY)
+        .ignoreExceptions()
+        .untilAsserted(
+            () -> {
+              final var tasks =
+                  searchSelectedVariablesTasks(
+                      r -> r.includeVariables("varA", "varB", "orderId", "region", "note"));
+              assertThat(variablesByName(tasks.get(instanceWithBothVariablesKey)))
+                  .containsOnlyKeys("varA", "varB", "orderId", "region", "note");
+              assertThat(variablesByName(tasks.get(instanceWithVarAKey)))
+                  .containsOnlyKeys("varA", "orderId", "region");
+              assertThat(variablesByName(tasks.get(instanceWithNoVariablesKey)))
+                  .containsOnlyKeys("orderId", "region");
+              tasks
+                  .values()
+                  .forEach(
+                      task ->
+                          assertThat(variablesByName(task).get("orderId").getValue())
+                              .isEqualTo("\"local\""));
+            });
+  }
+
+  /** The user tasks of the selected variables process, by process instance key. */
+  private static Map<Long, UserTask> searchSelectedVariablesTasks(
+      final Consumer<UserTaskSearchRequest> request) {
+    final var search =
+        camundaClient
+            .newUserTaskSearchRequest()
+            .filter(f -> f.bpmnProcessId(SELECTED_VARIABLES_PROCESS_ID));
+    request.accept(search);
+    return search.send().join().items().stream()
+        .collect(Collectors.toMap(UserTask::getProcessInstanceKey, task -> task));
+  }
+
+  private static Map<String, Variable> variablesByName(final UserTask task) {
+    return task.getVariables().stream()
+        .collect(Collectors.toMap(Variable::getName, variable -> variable));
+  }
+
   private static void waitForTasksBeingExported() {
     Awaitility.await("should receive data from ES")
         .atMost(TIMEOUT_DATA_AVAILABILITY)
@@ -2261,7 +2462,7 @@ class UserTaskSearchIT {
         .untilAsserted(
             () -> {
               final var result = camundaClient.newUserTaskSearchRequest().send().join();
-              assertThat(result.items()).hasSize(17);
+              assertThat(result.items()).hasSize(20);
               userTaskKeyTaskAssigned = result.items().getFirst().getUserTaskKey();
             });
 

@@ -13,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import io.camunda.client.CamundaClient;
 import io.camunda.client.api.command.ProblemException;
 import io.camunda.client.api.search.response.UserTask;
+import io.camunda.client.api.search.response.Variable;
 import io.camunda.qa.util.auth.Authenticated;
 import io.camunda.qa.util.auth.TenantDefinition;
 import io.camunda.qa.util.auth.TestTenant;
@@ -102,6 +103,45 @@ public class UserTaskTenancyIT {
     final var result = camundaClient.newUserTaskSearchRequest().send().join();
     // then
     assertThat(result.items()).hasSize(0);
+  }
+
+  @Test
+  void shouldReturnSelectedVariablesOnlyOfTenantUserTasks(
+      @Authenticated(ADMIN) final CamundaClient adminClient,
+      @Authenticated(USER1) final CamundaClient user1Client) {
+    // when / then - retried because variables can become searchable after their tasks
+    Awaitility.await()
+        .atMost(CamundaMultiDBExtension.TIMEOUT_DATA_AVAILABILITY)
+        .untilAsserted(
+            () -> {
+              final var user1Tasks =
+                  user1Client
+                      .newUserTaskSearchRequest()
+                      .includeVariables("process01", "task01", "task02")
+                      .send()
+                      .join()
+                      .items();
+              assertThat(user1Tasks)
+                  .hasSize(2)
+                  .allSatisfy(task -> assertThat(task.getTenantId()).isEqualTo(TENANT_A))
+                  .flatExtracting(UserTask::getVariables)
+                  .hasSize(5)
+                  .extracting(Variable::getTenantId)
+                  .containsOnly(TENANT_A);
+
+              final var adminTasks =
+                  adminClient
+                      .newUserTaskSearchRequest()
+                      .includeVariables("process01", "task01", "task02")
+                      .send()
+                      .join()
+                      .items();
+              assertThat(adminTasks)
+                  .flatExtracting(UserTask::getVariables)
+                  .hasSize(10)
+                  .extracting(Variable::getTenantId)
+                  .containsOnly(TENANT_A, TENANT_B);
+            });
   }
 
   @Test
