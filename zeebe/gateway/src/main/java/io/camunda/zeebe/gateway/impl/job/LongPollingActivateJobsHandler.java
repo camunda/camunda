@@ -57,7 +57,6 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
   private final long notificationBatchWindowMillis;
 
   private final LongPollingMetricsFactory metricsFactory;
-  private final Map<String, LongPollingMetrics> metricsByPhysicalTenant = new ConcurrentHashMap<>();
 
   private volatile ActorControl actor;
 
@@ -146,8 +145,7 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
 
   /** Returns the {@link LongPollingMetrics} tagged for the given physical tenant. */
   private LongPollingMetrics metricsFor(final String physicalTenantId) {
-    return metricsByPhysicalTenant.computeIfAbsent(
-        physicalTenantId, metricsFactory::forPhysicalTenant);
+    return metricsFactory.forPhysicalTenant(physicalTenantId);
   }
 
   /**

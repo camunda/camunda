@@ -9,16 +9,19 @@ package io.camunda.zeebe.gateway.metrics;
 
 import io.camunda.zeebe.gateway.metrics.LongPollingMetricsDoc.GatewayProtocol;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Builds {@link LongPollingMetrics} instances for a given gateway protocol, one per physical
- * tenant. Created once at gateway startup, before any physical tenant is known; records no metrics
- * itself.
+ * Builds and caches {@link LongPollingMetrics} instances for a given gateway protocol, one per
+ * physical tenant. Created once at gateway startup, before any physical tenant is known; records no
+ * metrics itself.
  */
 public sealed class LongPollingMetricsFactory {
 
   private final MeterRegistry registry;
   private final GatewayProtocol gatewayProtocol;
+  private final Map<String, LongPollingMetrics> metricsByPhysicalTenant = new ConcurrentHashMap<>();
 
   public LongPollingMetricsFactory(
       final MeterRegistry registry, final GatewayProtocol gatewayProtocol) {
@@ -31,9 +34,14 @@ public sealed class LongPollingMetricsFactory {
     return new Noop();
   }
 
-  /** Returns a {@link LongPollingMetrics} instance tagged for the given physical tenant. */
+  /**
+   * Returns the shared {@link LongPollingMetrics} instance tagged for the given physical tenant,
+   * reusing a single bounded meter cache across handler generations and between the shared fallback
+   * and dedicated tenant handlers.
+   */
   public LongPollingMetrics forPhysicalTenant(final String physicalTenantId) {
-    return new LongPollingMetrics(registry, gatewayProtocol, physicalTenantId);
+    return metricsByPhysicalTenant.computeIfAbsent(
+        physicalTenantId, tenantId -> new LongPollingMetrics(registry, gatewayProtocol, tenantId));
   }
 
   private static final class Noop extends LongPollingMetricsFactory {

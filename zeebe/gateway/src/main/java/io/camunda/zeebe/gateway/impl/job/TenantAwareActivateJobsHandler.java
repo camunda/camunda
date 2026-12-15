@@ -123,6 +123,8 @@ public final class TenantAwareActivateJobsHandler<T>
   private static <T> void onHandlerClosing(final ActivateJobsHandler<T> handler) {
     if (handler instanceof LongPollingActivateJobsHandler<T> longPolling) {
       longPolling.onActorClosing();
+    } else if (handler instanceof RoundRobinActivateJobsHandler<T> roundRobin) {
+      roundRobin.onActorClosing();
     }
   }
 }

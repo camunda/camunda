@@ -22,6 +22,7 @@ public final class InFlightLongPollingActivateJobsRequestsState<T> {
       new LinkedHashSet<>();
   private final Set<InflightActivateJobsRequest<T>> activeRequestsToBeRepeated = new HashSet<>();
   private int failedAttempts;
+  private int reportedPendingCount;
   private long lastUpdatedTime;
   private final NotificationThrottle notificationThrottle = new NotificationThrottle();
 
@@ -111,7 +112,12 @@ public final class InFlightLongPollingActivateJobsRequestsState<T> {
   }
 
   private void updatePendingMetrics() {
-    metrics.setBlockedRequestsCount(jobType, pendingRequests.size());
+    final int currentPendingCount = pendingRequests.size();
+    final int delta = currentPendingCount - reportedPendingCount;
+    if (delta != 0) {
+      reportedPendingCount = currentPendingCount;
+      metrics.updateBlockedRequestsCount(jobType, delta);
+    }
   }
 
   /**

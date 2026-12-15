@@ -47,8 +47,10 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -627,6 +629,329 @@ final class TenantAwareActivateJobsHandlerTest {
     }
   }
 
+  @Test
+  void shouldFailRoundRobinActivationWhenTenantActorRetiresDuringAdmission() throws Exception {
+    // given - long polling disabled (RoundRobinActivateJobsHandler); pause the request in
+    // setCancelHandler (after delegate selection, right before actor.call) while retiring
+    final var brokerClient = new SubscriptionTrackingBrokerClient();
+    brokerClient.registerHandler(
+        BrokerActivateJobsRequest.class,
+        request -> new BrokerResponse<>(new JobBatchRecord(), 1, 1L));
+
+    final var retiringGroup = new ThreadGroup("gateway-rr-admit-retire");
+    final var retiringScheduler =
+        newScheduler("tenanta-rr-admit-retire", "gateway-tenanta-rr-admit-", retiringGroup);
+    retiringScheduler.start();
+    final var retirable = new RetirableSchedulingService(retiringScheduler);
+    final var currentTenantAScheduler = new AtomicReference<ActorSchedulingService>(retirable);
+
+    try (final var sut =
+        newRoundRobinTenantAwareHandler(
+            brokerClient,
+            tenantId ->
+                "tenanta".equals(tenantId)
+                    ? Optional.ofNullable(currentTenantAScheduler.get())
+                    : Optional.empty())) {
+      startOnShared("ActivateJobsHandlerRest", sut);
+
+      final var enteredAdmission = new CountDownLatch(1);
+      final var allowSubmit = new CountDownLatch(1);
+      final var completed = new CompletableFuture<Void>();
+      final var onCompletedCount = new AtomicInteger();
+      final var onErrorCount = new AtomicInteger();
+
+      // when - pause after delegate selection, retire tenant actor, then resume admission
+      final var admission =
+          CompletableFuture.runAsync(
+              () ->
+                  sut.activateJobs(
+                      requestFor("tenanta"),
+                      countingObserver(completed, onCompletedCount, onErrorCount),
+                      ignored -> {
+                        enteredAdmission.countDown();
+                        try {
+                          assertThat(allowSubmit.await(5, TimeUnit.SECONDS)).isTrue();
+                        } catch (final InterruptedException e) {
+                          Thread.currentThread().interrupt();
+                        }
+                      },
+                      30_000));
+      assertThat(enteredAdmission.await(5, TimeUnit.SECONDS)).isTrue();
+
+      currentTenantAScheduler.set(null);
+      retirable.retireAndStop();
+      allowSubmit.countDown();
+      admission.get(5, TimeUnit.SECONDS);
+
+      // then - observer receives exactly one terminal retirement error
+      assertThat(completed)
+          .failsWithin(5, TimeUnit.SECONDS)
+          .withThrowableThat()
+          .withMessageContaining("retired");
+      assertThat(onErrorCount.get()).isEqualTo(1);
+      assertThat(onCompletedCount.get()).isZero();
+    }
+  }
+
+  @Test
+  void shouldFailRoundRobinActivationWhenTenantActorRetiresWhileAwaitingBrokerResponse()
+      throws Exception {
+    // given - long polling disabled; broker holds the activate-jobs response open while the
+    // tenant actor retires
+    final var brokerDispatched = new CountDownLatch(1);
+    final var pendingBrokerResponse = new CompletableFuture<BrokerResponse<?>>();
+    final var brokerClient = new SubscriptionTrackingBrokerClient();
+    brokerClient.setSendRequestOverride(
+        request -> {
+          brokerDispatched.countDown();
+          return pendingBrokerResponse;
+        });
+
+    final var retiringGroup = new ThreadGroup("gateway-rr-await-retire");
+    final var retiringScheduler =
+        newScheduler("tenanta-rr-await-retire", "gateway-tenanta-rr-await-", retiringGroup);
+    retiringScheduler.start();
+    final var retirable = new RetirableSchedulingService(retiringScheduler);
+    final var currentTenantAScheduler = new AtomicReference<ActorSchedulingService>(retirable);
+
+    try (final var sut =
+        newRoundRobinTenantAwareHandler(
+            brokerClient,
+            tenantId ->
+                "tenanta".equals(tenantId)
+                    ? Optional.ofNullable(currentTenantAScheduler.get())
+                    : Optional.empty())) {
+      startOnShared("ActivateJobsHandlerRest", sut);
+
+      final var completed = new CompletableFuture<Void>();
+      final var onCompletedCount = new AtomicInteger();
+      final var onErrorCount = new AtomicInteger();
+
+      sut.activateJobs(
+          requestFor("tenanta"),
+          countingObserver(completed, onCompletedCount, onErrorCount),
+          ignored -> {},
+          30_000);
+      assertThat(brokerDispatched.await(5, TimeUnit.SECONDS)).isTrue();
+      assertThat(completed).isNotDone();
+
+      // when - tenant actor retires while awaiting the broker response
+      currentTenantAScheduler.set(null);
+      retirable.retireAndStop();
+
+      // then - observer receives a terminal retirement error
+      assertThat(completed)
+          .failsWithin(5, TimeUnit.SECONDS)
+          .withThrowableThat()
+          .withMessageContaining("retired");
+
+      // and - a late broker response arriving after retirement does not trigger a second callback
+      pendingBrokerResponse.complete(new BrokerResponse<>(new JobBatchRecord(), 1, 1L));
+      assertThat(onErrorCount.get()).isEqualTo(1);
+      assertThat(onCompletedCount.get()).isZero();
+    }
+  }
+
+  @Test
+  void shouldKeepLongPollingMetersBoundedAcrossRepeatedTenantRecreation() throws Exception {
+    // given - repeated tenant scheduler recreations with distinct job types exceeding the 500
+    // entry BoundedMeterCache limit
+    final var brokerClient = new SubscriptionTrackingBrokerClient();
+    brokerClient.registerHandler(
+        BrokerActivateJobsRequest.class,
+        request -> new BrokerResponse<>(new JobBatchRecord(), 1, 1L));
+
+    final var meterRegistry = new SimpleMeterRegistry();
+    final var metricsFactory =
+        new LongPollingMetricsFactory(meterRegistry, LongPollingMetricsDoc.GatewayProtocol.REST);
+    final var currentTenantAScheduler = new AtomicReference<ActorSchedulingService>();
+
+    try (final var sut =
+        newLongPollingTenantAwareHandler(
+            brokerClient,
+            metricsFactory,
+            LongPollingMetricsDoc.GatewayProtocol.REST,
+            tenantId ->
+                "tenanta".equals(tenantId)
+                    ? Optional.ofNullable(currentTenantAScheduler.get())
+                    : Optional.empty())) {
+      startOnShared("ActivateJobsHandlerRest", sut);
+
+      final int generations = 6;
+      final int jobTypesPerGeneration = 100;
+      for (int gen = 0; gen < generations; gen++) {
+        final var genGroup = new ThreadGroup("gateway-meter-gen-" + gen);
+        final var genScheduler =
+            newScheduler("tenanta-meter-gen-" + gen, "gateway-tenanta-gen-" + gen + "-", genGroup);
+        genScheduler.start();
+        final var retirable = new RetirableSchedulingService(genScheduler);
+        currentTenantAScheduler.set(retirable);
+
+        final var generationFutures = new ArrayList<CompletableFuture<Void>>();
+        for (int i = 0; i < jobTypesPerGeneration; i++) {
+          final var completed = new CompletableFuture<Void>();
+          generationFutures.add(completed);
+          sut.activateJobs(
+              requestFor("tenanta", "job-gen-" + gen + "-" + i),
+              completingObserver(completed),
+              ignored -> {},
+              30_000);
+        }
+
+        // wait until requests in this generation have parked, then retire the generation
+        final var lastJobType = "job-gen-" + gen + "-" + (jobTypesPerGeneration - 1);
+        await("last job type gauge registered for generation " + gen)
+            .atMost(Duration.ofSeconds(10))
+            .until(
+                () ->
+                    meterRegistry
+                            .find("zeebe.long.polling.queued.current")
+                            .tag("physicalTenant", "tenanta")
+                            .tag("type", lastJobType)
+                            .gauge()
+                        != null);
+
+        currentTenantAScheduler.set(null);
+        retirable.retireAndStop();
+        for (final var f : generationFutures) {
+          assertThat(f).failsWithin(5, TimeUnit.SECONDS);
+        }
+      }
+
+      // then - meter count for tenanta stays bounded at or below the 500-entry cache limit
+      await("bounded meter cache evicts meters past 500")
+          .atMost(Duration.ofSeconds(10))
+          .untilAsserted(
+              () -> {
+                final var gauges =
+                    meterRegistry
+                        .find("zeebe.long.polling.queued.current")
+                        .tag("physicalTenant", "tenanta")
+                        .gauges();
+                assertThat(gauges).isNotEmpty();
+                assertThat(gauges.size()).isLessThanOrEqualTo(500);
+              });
+    }
+  }
+
+  @Test
+  void shouldAggregateBlockedRequestsGaugeAcrossSharedFallbackAndDedicatedTenantHandler()
+      throws Exception {
+    // given - poll 1 for (tenanta, shared-type) parks on the shared fallback handler before
+    // tenanta's dedicated scheduler is available
+    final var returnJob = new AtomicBoolean(false);
+    final var brokerClient = new SubscriptionTrackingBrokerClient();
+    brokerClient.registerHandler(
+        BrokerActivateJobsRequest.class,
+        request -> {
+          final var batch = new JobBatchRecord();
+          if (returnJob.get()) {
+            batch.jobs().add().setType("shared-type").setRetries(1).setWorker("w");
+          }
+          return new BrokerResponse<>(batch, 1, 1L);
+        });
+
+    final var meterRegistry = new SimpleMeterRegistry();
+    final var metricsFactory =
+        new LongPollingMetricsFactory(meterRegistry, LongPollingMetricsDoc.GatewayProtocol.REST);
+    final var currentTenantAScheduler = new AtomicReference<ActorSchedulingService>(null);
+
+    final var dedicatedGroup = new ThreadGroup("gateway-meter-dedicated");
+    final var dedicatedScheduler =
+        newScheduler("tenanta-meter-dedicated", "gateway-tenanta-dedicated-", dedicatedGroup);
+    dedicatedScheduler.start();
+    final var retirable = new RetirableSchedulingService(dedicatedScheduler);
+
+    try (final var sut =
+        newLongPollingTenantAwareHandler(
+            brokerClient,
+            metricsFactory,
+            LongPollingMetricsDoc.GatewayProtocol.REST,
+            tenantId ->
+                "tenanta".equals(tenantId)
+                    ? Optional.ofNullable(currentTenantAScheduler.get())
+                    : Optional.empty())) {
+      startOnShared("ActivateJobsHandlerRest", sut);
+
+      final var sharedPollCompleted = new CompletableFuture<Void>();
+      sut.activateJobs(
+          requestFor("tenanta", "shared-type"),
+          completingObserver(sharedPollCompleted),
+          ignored -> {},
+          30_000);
+      await("shared fallback poll counted in gauge")
+          .atMost(Duration.ofSeconds(5))
+          .untilAsserted(
+              () ->
+                  assertThat(
+                          meterRegistry
+                              .find("zeebe.long.polling.queued.current")
+                              .tag("physicalTenant", "tenanta")
+                              .tag("type", "shared-type")
+                              .gauge())
+                      .isNotNull()
+                      .extracting(g -> g.value())
+                      .isEqualTo(1.0));
+
+      // when - dedicated scheduler becomes available and poll 2 for the same job type parks there
+      currentTenantAScheduler.set(retirable);
+      final var dedicatedPollCompleted = new CompletableFuture<Void>();
+      sut.activateJobs(
+          requestFor("tenanta", "shared-type"),
+          completingObserver(dedicatedPollCompleted),
+          ignored -> {},
+          30_000);
+
+      // then - gauge reflects the sum of both handlers (2.0), not last-writer-wins (1.0)
+      await("both shared and dedicated polls counted in gauge")
+          .atMost(Duration.ofSeconds(5))
+          .untilAsserted(
+              () ->
+                  assertThat(
+                          meterRegistry
+                              .find("zeebe.long.polling.queued.current")
+                              .tag("physicalTenant", "tenanta")
+                              .tag("type", "shared-type")
+                              .gauge()
+                              .value())
+                      .isEqualTo(2.0));
+
+      // and - retiring the dedicated handler decrements only its contribution, keeping 1.0
+      currentTenantAScheduler.set(null);
+      retirable.retireAndStop();
+      assertThat(dedicatedPollCompleted).failsWithin(5, TimeUnit.SECONDS);
+      await("gauge reflects remaining shared fallback poll after dedicated retirement")
+          .atMost(Duration.ofSeconds(5))
+          .untilAsserted(
+              () ->
+                  assertThat(
+                          meterRegistry
+                              .find("zeebe.long.polling.queued.current")
+                              .tag("physicalTenant", "tenanta")
+                              .tag("type", "shared-type")
+                              .gauge()
+                              .value())
+                      .isEqualTo(1.0));
+
+      // and - unblocking the shared fallback poll drops the gauge back to 0.0
+      returnJob.set(true);
+      brokerClient.notifyAllSubscribers("tenanta-jobsAvailable", "shared-type");
+      sharedPollCompleted.get(5, TimeUnit.SECONDS);
+      await("gauge drops to zero once shared fallback poll completes")
+          .atMost(Duration.ofSeconds(5))
+          .untilAsserted(
+              () ->
+                  assertThat(
+                          meterRegistry
+                              .find("zeebe.long.polling.queued.current")
+                              .tag("physicalTenant", "tenanta")
+                              .tag("type", "shared-type")
+                              .gauge()
+                              .value())
+                      .isEqualTo(0.0));
+    }
+  }
+
   private void startOnShared(final String name, final Consumer<ActorControl> handler)
       throws Exception {
     final var started = new CompletableFuture<Void>();
@@ -644,11 +969,61 @@ final class TenantAwareActivateJobsHandlerTest {
       final java.util.function.Function<String, Optional<ActorSchedulingService>>
           tenantSchedulingServiceProvider) {
     final var metricsFactory = new LongPollingMetricsFactory(new SimpleMeterRegistry(), protocol);
+    return newLongPollingTenantAwareHandler(
+        brokerClient, metricsFactory, protocol, tenantSchedulingServiceProvider);
+  }
+
+  private static TenantAwareActivateJobsHandler<String> newLongPollingTenantAwareHandler(
+      final SubscriptionTrackingBrokerClient brokerClient,
+      final LongPollingMetricsFactory metricsFactory,
+      final LongPollingMetricsDoc.GatewayProtocol protocol,
+      final java.util.function.Function<String, Optional<ActorSchedulingService>>
+          tenantSchedulingServiceProvider) {
     return new TenantAwareActivateJobsHandler<>(
         buildLongPollingHandler(brokerClient, metricsFactory, null),
         tenantId -> buildLongPollingHandler(brokerClient, metricsFactory, tenantId),
         "ActivateJobsHandler-" + protocol.name(),
         tenantSchedulingServiceProvider);
+  }
+
+  private static TenantAwareActivateJobsHandler<String> newRoundRobinTenantAwareHandler(
+      final SubscriptionTrackingBrokerClient brokerClient,
+      final Function<String, Optional<ActorSchedulingService>> tenantSchedulingServiceProvider) {
+    return new TenantAwareActivateJobsHandler<>(
+        buildRoundRobinHandler(brokerClient),
+        ignoredTenantId -> buildRoundRobinHandler(brokerClient),
+        "ActivateJobsHandler-RoundRobin",
+        tenantSchedulingServiceProvider);
+  }
+
+  private static RoundRobinActivateJobsHandler<String> buildRoundRobinHandler(
+      final SubscriptionTrackingBrokerClient brokerClient) {
+    return new RoundRobinActivateJobsHandler<>(
+        brokerClient,
+        4 * 1024 * 1024,
+        response ->
+            new JobActivationResult<>() {
+              @Override
+              public int getJobsCount() {
+                return response.brokerResponse().jobs().size();
+              }
+
+              @Override
+              public List<ActivatedJob> getJobs() {
+                return List.of();
+              }
+
+              @Override
+              public String getActivateJobsResponse() {
+                return "ok";
+              }
+
+              @Override
+              public List<ActivatedJob> getJobsToDefer() {
+                return List.of();
+              }
+            },
+        RuntimeException::new);
   }
 
   private static LongPollingActivateJobsHandler<String> buildLongPollingHandler(
@@ -690,6 +1065,33 @@ final class TenantAwareActivateJobsHandlerTest {
         .setMetricsFactory(metricsFactory)
         .setScopedPhysicalTenantId(scopedPhysicalTenantId)
         .build();
+  }
+
+  private static ResponseObserver<String> countingObserver(
+      final CompletableFuture<Void> completed,
+      final AtomicInteger onCompletedCount,
+      final AtomicInteger onErrorCount) {
+    return new ResponseObserver<>() {
+      @Override
+      public void onCompleted() {
+        onCompletedCount.incrementAndGet();
+        completed.complete(null);
+      }
+
+      @Override
+      public void onError(final Throwable t) {
+        onErrorCount.incrementAndGet();
+        completed.completeExceptionally(t);
+      }
+
+      @Override
+      public void onNext(final String response) {}
+
+      @Override
+      public boolean isCancelled() {
+        return false;
+      }
+    };
   }
 
   private static ResponseObserver<String> completingObserver(
@@ -738,10 +1140,43 @@ final class TenantAwareActivateJobsHandlerTest {
     };
   }
 
+  @SuppressWarnings("unchecked")
+  private static ResponseObserver<String> mockObserver() {
+    return mock(ResponseObserver.class);
+  }
+
+  private static BrokerActivateJobsRequest requestFor(final String physicalTenantId) {
+    return requestFor(physicalTenantId, "test-job");
+  }
+
+  private static BrokerActivateJobsRequest requestFor(
+      final String physicalTenantId, final String jobType) {
+    final var request = new BrokerActivateJobsRequest(jobType).setMaxJobsToActivate(1);
+    request.setPartitionGroup(physicalTenantId);
+    return request;
+  }
+
+  private static ActorScheduler newScheduler(
+      final String name, final String prefix, final ThreadGroup group) {
+    return ActorScheduler.newActorScheduler()
+        .setSchedulerName(name)
+        .setCpuBoundActorThreadCount(1)
+        .setIoBoundActorThreadCount(0)
+        .setActorThreadFactory(new DefaultActorThreadFactory(prefix, group))
+        .build();
+  }
+
   private static final class SubscriptionTrackingBrokerClient implements BrokerClient {
     private final StubbedBrokerClient delegate = new StubbedBrokerClient();
     private final BrokerTopologyManager topologyManager = new StubbedTopologyManager(1);
     private final Map<TopicSubscriber, Consumer<String>> subscriptions = new ConcurrentHashMap<>();
+    private volatile Function<BrokerRequest<?>, CompletableFuture<BrokerResponse<?>>>
+        sendRequestOverride;
+
+    void setSendRequestOverride(
+        final Function<BrokerRequest<?>, CompletableFuture<BrokerResponse<?>>> override) {
+      sendRequestOverride = override;
+    }
 
     <RequestT extends BrokerRequest<?>, ResponseT extends BrokerResponse<?>> void registerHandler(
         final Class<?> requestType,
@@ -759,8 +1194,14 @@ final class TenantAwareActivateJobsHandlerTest {
       delegate.close();
     }
 
+    @SuppressWarnings("unchecked")
     @Override
     public <T> CompletableFuture<BrokerResponse<T>> sendRequest(final BrokerRequest<T> request) {
+      final var override = sendRequestOverride;
+      if (override != null) {
+        return (CompletableFuture<BrokerResponse<T>>)
+            (CompletableFuture<?>) override.apply(request);
+      }
       return delegate.sendRequest(request);
     }
 
@@ -815,27 +1256,6 @@ final class TenantAwareActivateJobsHandlerTest {
     }
 
     private record TopicSubscriber(String topic, Object subscriber) {}
-  }
-
-  @SuppressWarnings("unchecked")
-  private static ResponseObserver<String> mockObserver() {
-    return mock(ResponseObserver.class);
-  }
-
-  private static BrokerActivateJobsRequest requestFor(final String physicalTenantId) {
-    final var request = new BrokerActivateJobsRequest("test-job").setMaxJobsToActivate(1);
-    request.setPartitionGroup(physicalTenantId);
-    return request;
-  }
-
-  private static ActorScheduler newScheduler(
-      final String name, final String prefix, final ThreadGroup group) {
-    return ActorScheduler.newActorScheduler()
-        .setSchedulerName(name)
-        .setCpuBoundActorThreadCount(1)
-        .setIoBoundActorThreadCount(0)
-        .setActorThreadFactory(new DefaultActorThreadFactory(prefix, group))
-        .build();
   }
 
   private static final class RetirableSchedulingService implements ActorSchedulingService {

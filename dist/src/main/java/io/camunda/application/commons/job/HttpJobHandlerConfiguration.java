@@ -63,10 +63,13 @@ public class HttpJobHandlerConfiguration {
 
   @Bean(destroyMethod = "close")
   public TenantAwareActivateJobsHandler<JobActivationResult> activateJobsHandler() {
+    final var metricsFactory =
+        new LongPollingMetricsFactory(meterRegistry, LongPollingMetricsDoc.GatewayProtocol.REST);
     final var handler =
         new TenantAwareActivateJobsHandler<>(
-            buildActivateJobsHandler(brokerClient, null),
-            physicalTenantId -> buildActivateJobsHandler(brokerClient, physicalTenantId),
+            buildActivateJobsHandler(brokerClient, metricsFactory, null),
+            physicalTenantId ->
+                buildActivateJobsHandler(brokerClient, metricsFactory, physicalTenantId),
             config.actorName(),
             gatewayActorScheduler::tenantScheduler);
     if (config.longPolling().isEnabled()) {
@@ -93,9 +96,11 @@ public class HttpJobHandlerConfiguration {
   }
 
   private ActivateJobsHandler<JobActivationResult> buildActivateJobsHandler(
-      final BrokerClient brokerClient, final @Nullable String scopedPhysicalTenantId) {
+      final BrokerClient brokerClient,
+      final LongPollingMetricsFactory metricsFactory,
+      final @Nullable String scopedPhysicalTenantId) {
     if (config.longPolling().isEnabled()) {
-      return buildLongPollingHandler(brokerClient, scopedPhysicalTenantId);
+      return buildLongPollingHandler(brokerClient, metricsFactory, scopedPhysicalTenantId);
     } else {
       return new RoundRobinActivateJobsHandler<>(
           brokerClient,
@@ -106,7 +111,9 @@ public class HttpJobHandlerConfiguration {
   }
 
   private LongPollingActivateJobsHandler<JobActivationResult> buildLongPollingHandler(
-      final BrokerClient brokerClient, final @Nullable String scopedPhysicalTenantId) {
+      final BrokerClient brokerClient,
+      final LongPollingMetricsFactory metricsFactory,
+      final @Nullable String scopedPhysicalTenantId) {
     return LongPollingActivateJobsHandler.<JobActivationResult>newBuilder()
         .setBrokerClient(brokerClient)
         .setMaxMessageSize(config.maxMessageSize().toBytes())
@@ -118,9 +125,7 @@ public class HttpJobHandlerConfiguration {
         .setResourceExhaustedExceptionProvider(
             GatewayErrorMapper.RESOURCE_EXHAUSTED_EXCEPTION_PROVIDER)
         .setRequestCanceledExceptionProvider(GatewayErrorMapper.REQUEST_CANCELED_EXCEPTION_PROVIDER)
-        .setMetricsFactory(
-            new LongPollingMetricsFactory(
-                meterRegistry, LongPollingMetricsDoc.GatewayProtocol.REST))
+        .setMetricsFactory(metricsFactory)
         .setScopedPhysicalTenantId(scopedPhysicalTenantId)
         .build();
   }

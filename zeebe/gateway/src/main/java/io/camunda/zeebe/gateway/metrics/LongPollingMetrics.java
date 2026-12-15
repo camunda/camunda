@@ -61,6 +61,29 @@ public sealed class LongPollingMetrics {
     requestsQueued.get(type).set(count);
   }
 
+  /**
+   * Adjusts the number of long polling requests which are idle for a given job type by {@code
+   * delta}. Safe for concurrent updates from a shared fallback handler and a dedicated tenant
+   * handler targeting the same physical tenant.
+   */
+  public void updateBlockedRequestsCount(final String type, final int delta) {
+    if (delta == 0) {
+      return;
+    }
+    final var gauge = requestsQueued.get(type);
+    if (delta > 0) {
+      for (int i = 0; i < delta; i++) {
+        gauge.increment();
+      }
+    } else {
+      for (int i = 0; i < -delta; i++) {
+        if (gauge.value() > 0) {
+          gauge.decrement();
+        }
+      }
+    }
+  }
+
   private static final class Noop extends LongPollingMetrics {
 
     private Noop() {
@@ -69,5 +92,8 @@ public sealed class LongPollingMetrics {
 
     @Override
     public void setBlockedRequestsCount(final String type, final int count) {}
+
+    @Override
+    public void updateBlockedRequestsCount(final String type, final int delta) {}
   }
 }

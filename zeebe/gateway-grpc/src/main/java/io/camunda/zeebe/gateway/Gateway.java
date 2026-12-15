@@ -443,10 +443,13 @@ public final class Gateway implements CloseableSilently {
 
   private CompletableFuture<ActivateJobsHandler<ActivateJobsResponse>>
       createAndStartActivateJobsHandler(final BrokerClient brokerClient) {
+    final var metricsFactory =
+        new LongPollingMetricsFactory(meterRegistry, LongPollingMetricsDoc.GatewayProtocol.GRPC);
     final var handler =
         new TenantAwareActivateJobsHandler<>(
-            buildActivateJobsHandler(brokerClient, null),
-            physicalTenantId -> buildActivateJobsHandler(brokerClient, physicalTenantId),
+            buildActivateJobsHandler(brokerClient, metricsFactory, null),
+            physicalTenantId ->
+                buildActivateJobsHandler(brokerClient, metricsFactory, physicalTenantId),
             "ActivateJobsHandler",
             tenantSchedulingServiceProvider);
     activateJobsHandler = handler;
@@ -466,9 +469,11 @@ public final class Gateway implements CloseableSilently {
   }
 
   private ActivateJobsHandler<ActivateJobsResponse> buildActivateJobsHandler(
-      final BrokerClient brokerClient, final String scopedPhysicalTenantId) {
+      final BrokerClient brokerClient,
+      final LongPollingMetricsFactory metricsFactory,
+      final String scopedPhysicalTenantId) {
     if (gatewayCfg.getLongPolling().isEnabled()) {
-      return buildLongPollingHandler(brokerClient, scopedPhysicalTenantId);
+      return buildLongPollingHandler(brokerClient, metricsFactory, scopedPhysicalTenantId);
     } else {
       return new RoundRobinActivateJobsHandler<>(
           brokerClient,
@@ -479,7 +484,9 @@ public final class Gateway implements CloseableSilently {
   }
 
   private LongPollingActivateJobsHandler<ActivateJobsResponse> buildLongPollingHandler(
-      final BrokerClient brokerClient, final String scopedPhysicalTenantId) {
+      final BrokerClient brokerClient,
+      final LongPollingMetricsFactory metricsFactory,
+      final String scopedPhysicalTenantId) {
     return LongPollingActivateJobsHandler.<ActivateJobsResponse>newBuilder()
         .setBrokerClient(brokerClient)
         .setMaxMessageSize(gatewayCfg.getNetwork().getMaxMessageSize().toBytes())
@@ -490,9 +497,7 @@ public final class Gateway implements CloseableSilently {
         .setActivationResultMapper(ResponseMapper::toActivateJobsResponse)
         .setResourceExhaustedExceptionProvider(RESOURCE_EXHAUSTED_EXCEPTION_PROVIDER)
         .setRequestCanceledExceptionProvider(REQUEST_CANCELED_EXCEPTION_PROVIDER)
-        .setMetricsFactory(
-            new LongPollingMetricsFactory(
-                meterRegistry, LongPollingMetricsDoc.GatewayProtocol.GRPC))
+        .setMetricsFactory(metricsFactory)
         .setScopedPhysicalTenantId(scopedPhysicalTenantId)
         .build();
   }
