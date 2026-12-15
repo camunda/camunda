@@ -19,7 +19,7 @@ final class OpsRenderer {
   static String ops(final Model m) {
     final var reset = new StringBuilder();
     for (final var p : m.properties()) {
-      reset.append(fill(p, resetStatement(p)));
+      reset.append(fill(p, resetStatement(p), "$pojo", m.name()));
     }
     if (m.unknownField() != null) {
       reset.append(fill("    target.$field.clear();\n", "$field", m.unknownField()));
@@ -31,18 +31,22 @@ final class OpsRenderer {
 
             import io.camunda.zeebe.msgpack.pojo.Decoding;
             import io.camunda.zeebe.msgpack.pojo.MsgpackOps;
+            import io.camunda.zeebe.msgpack.value.BinaryValue;
+            import io.camunda.zeebe.msgpack.value.PackedValue;
+            import io.camunda.zeebe.msgpack.value.StringValue;
             import io.camunda.zeebe.util.buffer.BufferUtil;
 
             /** Generated and stateless. The operations on {@link $pojo} besides reading and writing. */
-            public final class $pojoOps {
-              public static final MsgpackOps<$pojo> INSTANCE = new $pojoOpsDelegate();
+            public final class $pojoOps implements MsgpackOps<$pojo> {
+              public static final $pojoOps INSTANCE = new $pojoOps();
 
               private static final $pojo DEFAULTS = new $pojo();
 
               private $pojoOps() {}
 
               /** Restores the field initializers. */
-              public static void reset(final $pojo target) {
+              @Override
+              public void reset(final $pojo target) {
             $reset\
               }
 
@@ -50,65 +54,14 @@ final class OpsRenderer {
             $equals\
             $hashCode\
             $toString\
-              /**
-               * Items and inner lists are mutable and are copied by reference, so a default with
-               * elements would be shared by every reset.
-               */
-              private static void requireEmpty(final java.util.List<?> value, final String field) {
-                if (!value.isEmpty()) {
-                  throw new IllegalStateException(
-                      "List " + field + " of $pojo must start empty: its elements are created while reading");
-                }
-              }
-
-              private static <T> T requireDefault(final T value, final String field) {
-                if (value == null) {
-                  throw new IllegalStateException(
-                      "Field " + field + " of $pojo has no default: give it an initializer");
-                }
-                return value;
-              }
-
-              private static void requireUnset(final Object value, final String field) {
-                if (value != null) {
-                  throw new IllegalStateException(
-                      "Nullable field " + field + " of $pojo has no default: leave it uninitialized");
-                }
-              }
-
-              /** For code that is generic in the type; it delegates to the static methods. */
-              private static final class $pojoOpsDelegate implements MsgpackOps<$pojo> {
-                @Override
-                public void reset(final $pojo target) {
-                  $pojoOps.reset(target);
-                }
-
-                @Override
-                public void copy(final $pojo source, final $pojo target) {
-                  $pojoOps.copy(source, target);
-                }
-
-                @Override
-                public boolean equals(final $pojo a, final $pojo b) {
-                  return $pojoOps.equals(a, b);
-                }
-
-                @Override
-                public int hashCode(final $pojo value) {
-                  return $pojoOps.hashCode(value);
-                }
-
-                @Override
-                public String toString(final $pojo value) {
-                  return $pojoOps.toString(value);
-                }
-              }
             }
             """,
             "$pkg",
             m.pkg(),
+            "$pojoOps",
+            m.name() + "Ops",
             "$pojo",
-            m.name(),
+            m.typeName(),
             "$reset",
             reset,
             "$copy",
@@ -128,7 +81,7 @@ final class OpsRenderer {
     }
     if (p.presence() == Presence.NULLABLE) {
       return """
-            requireUnset(DEFAULTS.$field, "$field");
+            MsgpackOps.requireUnset(DEFAULTS.$field, "$field", "$pojo");
             target.$field = null;
         """;
     }
@@ -139,7 +92,7 @@ final class OpsRenderer {
         final var e = p.listElement();
         if (e.kind() == ListElement.Kind.ITEM || e.kind() == ListElement.Kind.LIST) {
           yield """
-                requireEmpty(DEFAULTS.$field, "$field");
+                MsgpackOps.requireEmpty(DEFAULTS.$field, "$field", "$pojo");
                 target.$field.clear();
             """;
         }
@@ -159,12 +112,12 @@ final class OpsRenderer {
       case STRING, BINARY, RAW, DOCUMENT, JAVA_STRING, ENUM ->
           p.inPlace()
               ? "    target.$field.wrap(DEFAULTS.$field);\n"
-              : "    target.$field = requireDefault(DEFAULTS.$field, \"$field\");\n";
+              : "    target.$field = MsgpackOps.requireDefault(DEFAULTS.$field, \"$field\", \"$pojo\");\n";
       default -> "    target.$field = DEFAULTS.$field;\n";
     };
   }
 
-  /** The static {@code copy(source, target)} of the ops class. */
+  /** Generates {@code copy(source, target)}. */
   private static String copy(final Model m) {
     final var body = new StringBuilder();
     for (final var p : m.properties()) {
@@ -172,15 +125,7 @@ final class OpsRenderer {
           switch (p.type()) {
             case LONG, INT, BOOLEAN, BOXED_BOOLEAN, BOXED_LONG, BOXED_INT, JAVA_STRING, ENUM ->
                 "    target.$field = source.$field;\n";
-            case REQUIRED_LONG, REQUIRED_INT ->
-                """
-                    if (source.$field.isSet()) {
-                      target.$field.set(source.$field.get());
-                    } else {
-                      target.$field.reset();
-                    }
-                """;
-            case STRING, BINARY, RAW, DOCUMENT -> {
+            case REQUIRED_LONG, REQUIRED_INT, STRING, BINARY, RAW, DOCUMENT -> {
               if (p.presence() == Presence.HOLDER) {
                 yield "    target.$field.copyFrom(source.$field);\n";
               }
@@ -191,7 +136,7 @@ final class OpsRenderer {
             case LIST -> "    target.$field.clear();\n$list";
             case NESTED ->
                 p.pojo()
-                    ? "    $typeOps.copy(source.$field, target.$field);\n"
+                    ? "    $typeOps.INSTANCE.copy(source.$field, target.$field);\n"
                     : "    Decoding.copyValue(source.$field, target.$field);\n";
           };
       final var list =
@@ -206,7 +151,8 @@ final class OpsRenderer {
     return fill(
         """
           /** Deep copy of the stored properties, see {@link MsgpackOps#copy}. */
-          public static void copy(final $pojo source, final $pojo target) {
+          @Override
+          public void copy(final $pojo source, final $pojo target) {
             if (source == target) {
               return;
             }
@@ -215,12 +161,12 @@ final class OpsRenderer {
 
         """,
         "$pojo",
-        m.name(),
+        m.typeName(),
         "$body",
         body);
   }
 
-  /** The static {@code equals(a, b)} of the ops class. */
+  /** Generates {@code equals(a, b)}. */
   private static String equalsMethod(final Model m) {
     final var body = new StringBuilder();
     for (final var p : m.properties()) {
@@ -233,7 +179,9 @@ final class OpsRenderer {
             case STRING, BINARY, RAW, DOCUMENT ->
                 "!BufferUtil.contentsEqual(%s, %s)".formatted(p.value("a"), p.value("b"));
             case NESTED ->
-                p.pojo() ? "!$typeOps.equals(a.$field, b.$field)" : "!a.$field.equals(b.$field)";
+                p.pojo()
+                    ? "!$typeOps.INSTANCE.equals(a.$field, b.$field)"
+                    : "!a.$field.equals(b.$field)";
             case LIST -> null;
           };
       if (p.canBeUnset()) {
@@ -278,7 +226,8 @@ final class OpsRenderer {
     return fill(
         """
           /** Equality of the stored properties, see {@link MsgpackOps#equals}. */
-          public static boolean equals(final $pojo a, final $pojo b) {
+          @Override
+          public boolean equals(final $pojo a, final $pojo b) {
             if (a == b) {
               return true;
             }
@@ -291,12 +240,12 @@ final class OpsRenderer {
 
         """,
         "$pojo",
-        m.name(),
+        m.typeName(),
         "$body",
         body);
   }
 
-  /** The static {@code toString(value)} and {@code appendTo(builder, value)} of the ops class. */
+  /** Generates {@code toString(value)} and {@code appendTo(builder, value)}. */
   private static String toStringMethod(final Model m) {
     final var body = new StringBuilder();
     for (final var p : m.properties()) {
@@ -315,14 +264,14 @@ final class OpsRenderer {
                     REQUIRED_LONG,
                     REQUIRED_INT ->
                     "    sb.append($value);\n";
-                case STRING -> "    Decoding.appendString(sb, $value);\n";
-                case JAVA_STRING -> "    Decoding.appendJavaString(sb, $value);\n";
-                case BINARY, DOCUMENT -> "    Decoding.appendBinary(sb, $value);\n";
-                case RAW -> "    Decoding.appendRaw(sb, $value);\n";
-                case ENUM -> "    Decoding.appendEnum(sb, v.$field);\n";
+                case STRING, JAVA_STRING -> "    StringValue.writeJSON(sb, $value);\n";
+                case BINARY, DOCUMENT -> "    BinaryValue.writeJSON(sb, $value);\n";
+                case RAW -> "    PackedValue.writeJSON(sb, $value);\n";
+                case ENUM ->
+                    "    StringValue.writeJSON(sb, java.util.Objects.toString(v.$field, null));\n";
                 case NESTED ->
                     p.pojo()
-                        ? "    $typeOps.appendTo(sb, v.$field);\n"
+                        ? "    $typeOps.INSTANCE.appendTo(sb, v.$field);\n"
                         : "    v.$field.writeJSON(sb);\n";
                 case LIST -> "$list";
               };
@@ -345,27 +294,20 @@ final class OpsRenderer {
       body.append(statements);
     }
     if (m.unknownField() != null) {
-      body.append(
-          fill(
-              """
-                  if (!v.$field.isEmpty()) {
-                    v.$field.appendJson(sb, start);
-                  }
-              """,
-              "$field",
-              m.unknownField()));
+      body.append(fill("    v.$field.appendJson(sb, start);\n", "$field", m.unknownField()));
     }
     return fill(
         """
           /** JSON of the stored properties, see {@link MsgpackOps#toString}. */
-          public static String toString(final $pojo v) {
+          @Override
+          public String toString(final $pojo v) {
             final StringBuilder sb = new StringBuilder();
             appendTo(sb, v);
             return sb.toString();
           }
 
           /** Appends {@link #toString} to a builder, for the string of a nested value. */
-          public static void appendTo(final StringBuilder sb, final $pojo v) {
+          public void appendTo(final StringBuilder sb, final $pojo v) {
             sb.append('{');
             final int start = sb.length();
         $body\
@@ -374,12 +316,12 @@ final class OpsRenderer {
 
         """,
         "$pojo",
-        m.name(),
+        m.typeName(),
         "$body",
         body);
   }
 
-  /** The static {@code hashCode(value)} of the ops class. */
+  /** Generates {@code hashCode(value)}. */
   private static String hashCodeMethod(final Model m) {
     final var body = new StringBuilder();
     for (final var p : m.properties()) {
@@ -399,7 +341,7 @@ final class OpsRenderer {
             // the hash code of a BaseValue is not consistent with its equals (it includes whether
             // a property was set and the recycled ones), so it is not used: equal values must hash
             // alike
-            case NESTED -> p.pojo() ? "$typeOps.hashCode(v.$field)" : null;
+            case NESTED -> p.pojo() ? "$typeOps.INSTANCE.hashCode(v.$field)" : null;
             case LIST -> null;
           };
       final var statements =
@@ -413,7 +355,8 @@ final class OpsRenderer {
     return fill(
         """
           /** Hash code of the stored properties, see {@link MsgpackOps#hashCode}. */
-          public static int hashCode(final $pojo v) {
+          @Override
+          public int hashCode(final $pojo v) {
             int h = 1;
         $body\
             return h;
@@ -421,7 +364,7 @@ final class OpsRenderer {
 
         """,
         "$pojo",
-        m.name(),
+        m.typeName(),
         "$body",
         body);
   }
@@ -453,7 +396,7 @@ final class OpsRenderer {
                   y,
                   "$copy",
                   fill(
-                      e.pojo() ? "$typeOps.copy($x, $y)" : "Decoding.copyValue($x, $y)",
+                      e.pojo() ? "$typeOps.INSTANCE.copy($x, $y)" : "Decoding.copyValue($x, $y)",
                       "$type",
                       e.javaType(),
                       "$x",
@@ -494,7 +437,7 @@ final class OpsRenderer {
           case STRING -> "!BufferUtil.contentsEqual($x, $y)";
           case JAVA_STRING, LONG, INT -> e.unboxed() ? "$x != $y" : "!$x.equals($y)";
           // equals() of a list would call equals() of the items, which a POJO need not implement
-          case ITEM -> e.pojo() ? "!$typeOps.equals($x, $y)" : "!$x.equals($y)";
+          case ITEM -> e.pojo() ? "!$typeOps.INSTANCE.equals($x, $y)" : "!$x.equals($y)";
           case LIST -> null;
         };
     final var element =
@@ -543,7 +486,12 @@ final class OpsRenderer {
           // nothing for a BaseValue, as its hash code is not used, see hashCodeMethod
           case ITEM ->
               e.pojo()
-                  ? fill("h = 31 * h + $typeOps.hashCode($x);\n", "$type", e.javaType(), "$x", x)
+                  ? fill(
+                      "h = 31 * h + $typeOps.INSTANCE.hashCode($x);\n",
+                      "$type",
+                      e.javaType(),
+                      "$x",
+                      x)
                   : "";
           case LIST -> hashList(x, e.inner(), depth + 1);
         };
@@ -556,12 +504,11 @@ final class OpsRenderer {
     final var x = e.at(list, depth);
     final var element =
         switch (e.kind()) {
-          case STRING -> fill("Decoding.appendString(sb, $x);\n", "$x", x);
-          case JAVA_STRING -> fill("Decoding.appendJavaString(sb, $x);\n", "$x", x);
+          case STRING, JAVA_STRING -> fill("StringValue.writeJSON(sb, $x);\n", "$x", x);
           case LONG, INT -> fill("sb.append($x);\n", "$x", x);
           case ITEM ->
               fill(
-                  e.pojo() ? "$typeOps.appendTo(sb, $x);\n" : "$x.writeJSON(sb);\n",
+                  e.pojo() ? "$typeOps.INSTANCE.appendTo(sb, $x);\n" : "$x.writeJSON(sb);\n",
                   "$type",
                   e.javaType(),
                   "$x",

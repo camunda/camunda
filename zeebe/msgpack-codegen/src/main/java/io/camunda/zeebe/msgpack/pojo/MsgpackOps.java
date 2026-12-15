@@ -11,17 +11,39 @@ import io.camunda.zeebe.msgpack.Recyclable;
 import io.camunda.zeebe.msgpack.pojo.annotation.Ignore;
 import io.camunda.zeebe.msgpack.pojo.annotation.MsgpackPojo;
 import io.camunda.zeebe.msgpack.pojo.annotation.Sanitized;
+import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The operations on a {@code T} besides reading and writing it, such as restoring the field
  * initializers of its {@link MsgpackPojo} class. Generated as {@code <Name>Ops}, like the {@link
  * MsgpackCodec}, and stateless.
- *
- * <p>The generated class also has them as static methods, which generated code calls directly where
- * the type is known. This interface is for code that is generic in the type, such as {@link
- * MsgpackBufferValue}.
  */
 public interface MsgpackOps<T extends Recyclable> {
+
+  /** A default with mutable elements would share them across every reset. */
+  static void requireEmpty(final List<?> value, final String field, final String pojo) {
+    if (!value.isEmpty()) {
+      throw new IllegalStateException(
+          "List %s of %s must start empty: its elements are created while reading"
+              .formatted(field, pojo));
+    }
+  }
+
+  static <V> V requireDefault(final @Nullable V value, final String field, final String pojo) {
+    if (value == null) {
+      throw new IllegalStateException(
+          "Field %s of %s has no default: give it an initializer".formatted(field, pojo));
+    }
+    return value;
+  }
+
+  static void requireUnset(final @Nullable Object value, final String field, final String pojo) {
+    if (value != null) {
+      throw new IllegalStateException(
+          "Nullable field %s of %s has no default: leave it uninitialized".formatted(field, pojo));
+    }
+  }
 
   /** Restores the field initializers. */
   void reset(T target);

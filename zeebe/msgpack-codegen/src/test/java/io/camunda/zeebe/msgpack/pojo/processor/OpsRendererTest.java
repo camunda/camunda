@@ -41,7 +41,6 @@ final class OpsRendererTest {
     final var ops = OpsRenderer.ops(model(key));
 
     // then
-    // the copy of an unset holder resets it too, so look at the reset method only
     assertThat(resetMethod(ops)).contains("    target.key.reset();\n");
   }
 
@@ -55,7 +54,8 @@ final class OpsRendererTest {
 
     // then
     assertThat(resetMethod(ops))
-        .contains("    requireUnset(DEFAULTS.name, \"name\");\n    target.name = null;\n");
+        .contains(
+            "    MsgpackOps.requireUnset(DEFAULTS.name, \"name\", \"Sample\");\n    target.name = null;\n");
   }
 
   @Test
@@ -107,7 +107,7 @@ final class OpsRendererTest {
 
   /** The body of {@code reset}. */
   private static String resetMethod(final String ops) {
-    final var start = ops.indexOf("public static void reset(final Sample target) {");
+    final var start = ops.indexOf("public void reset(final Sample target) {");
     return ops.substring(start, ops.indexOf("\n  }\n", start) + 1);
   }
 

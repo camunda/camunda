@@ -24,9 +24,8 @@ public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
   `@MsgpackPojo` (`write`, `getLength`, `read`). The caller owns the `MsgPackWriter`/`MsgPackReader`.
 - Defaults are the field initializers. The processor also generates a `<Name>Ops` with the other
   operations on the class: `reset`, which copies the defaults from a prototype instance (plain field
-  assignments, no reflection), `copy`, `equals`, `hashCode` and `toString`. The operations are static methods, so generated
-  code calls them directly where the type is known; `NameOps.INSTANCE` implements `MsgpackOps<Name>`
-  for code that is generic in the type. It is separate from the codec.
+  assignments, no reflection), `copy`, `equals`, `hashCode` and `toString`. Like the codec,
+  `NameOps` implements `MsgpackOps<Name>` directly and exposes a single `INSTANCE`.
 - A nested value is the exception: `reset` calls its own `reset()`, so its default is the default
   of its type, and a field initializer that changes it, like `new StringValue("label")` or a
   nested POJO set up with other values, is lost on the first reset. A nested `ObjectProperty` behaves
@@ -111,13 +110,13 @@ public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
   `MsgpackBufferValue` declares abstract `codec()` and `ops()`, which every
   POJO overrides to return `FooCodec.INSTANCE` and `FooOps.INSTANCE`. They must not be called from
   the constructor: `FooOps` creates its defaults with `new Foo()` in its static initializer.
-- `copyFrom(source)` of `MsgpackBufferValue` (`NameOps.copy(source, target)`) is a deep copy of the
+- `copyFrom(source)` of `MsgpackBufferValue` (`NameOps.INSTANCE.copy(source, target)`) is a deep copy of the
   stored properties. The target shares no mutable state with the source. It copies buffer bytes
   and list items, but can share immutable Java strings. A nested value that
   is not a POJO and has no copy of its own is copied by writing it to a new array and reading it
   back. `@Ignore`d fields are not copied: a class with such state overrides `copyFrom` and
   calls `super`.
-- `equals` and `hashCode` of `MsgpackBufferValue` (`NameOps.equals`/`hashCode`) compare the stored
+- `equals` and `hashCode` of `MsgpackBufferValue` (`NameOps.INSTANCE.equals`/`hashCode`) compare the stored
   properties by content, like `UnpackedObject` does: buffers by their bytes, lists by
   their elements, unknown properties by their bytes. A nested `BaseValue` is compared with its
   own `equals`, like `UnpackedObject` does. `hashCode` does not look inside a nested

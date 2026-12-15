@@ -10,27 +10,31 @@ package sample;
 
 import io.camunda.zeebe.msgpack.pojo.Decoding;
 import io.camunda.zeebe.msgpack.pojo.MsgpackOps;
+import io.camunda.zeebe.msgpack.value.BinaryValue;
+import io.camunda.zeebe.msgpack.value.PackedValue;
+import io.camunda.zeebe.msgpack.value.StringValue;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 
 /** Generated and stateless. The operations on {@link Sample} besides reading and writing. */
-public final class SampleOps {
-  public static final MsgpackOps<Sample> INSTANCE = new SampleOpsDelegate();
+public final class SampleOps implements MsgpackOps<Sample> {
+  public static final SampleOps INSTANCE = new SampleOps();
 
   private static final Sample DEFAULTS = new Sample();
 
   private SampleOps() {}
 
   /** Restores the field initializers. */
-  public static void reset(final Sample target) {
+  @Override
+  public void reset(final Sample target) {
     target.key = DEFAULTS.key;
     target.count = DEFAULTS.count;
     target.flag = DEFAULTS.flag;
-    target.name = requireDefault(DEFAULTS.name, "name");
-    target.payload = requireDefault(DEFAULTS.payload, "payload");
-    target.raw = requireDefault(DEFAULTS.raw, "raw");
-    target.doc = requireDefault(DEFAULTS.doc, "doc");
+    target.name = MsgpackOps.requireDefault(DEFAULTS.name, "name", "Sample");
+    target.payload = MsgpackOps.requireDefault(DEFAULTS.payload, "payload", "Sample");
+    target.raw = MsgpackOps.requireDefault(DEFAULTS.raw, "raw", "Sample");
+    target.doc = MsgpackOps.requireDefault(DEFAULTS.doc, "doc", "Sample");
     target.fixed.wrap(DEFAULTS.fixed);
-    target.kind = requireDefault(DEFAULTS.kind, "kind");
+    target.kind = MsgpackOps.requireDefault(DEFAULTS.kind, "kind", "Sample");
     target.ids.clear();
     for (int i0 = 0; i0 < DEFAULTS.ids.size(); i0++) {
       target.ids.add(DEFAULTS.ids.get(i0));
@@ -49,15 +53,16 @@ public final class SampleOps {
     }
     target.inner.reset();
     target.legacy.reset();
-    requireEmpty(DEFAULTS.items, "items");
+    MsgpackOps.requireEmpty(DEFAULTS.items, "items", "Sample");
     target.items.clear();
-    requireEmpty(DEFAULTS.legacyItems, "legacyItems");
+    MsgpackOps.requireEmpty(DEFAULTS.legacyItems, "legacyItems", "Sample");
     target.legacyItems.clear();
     target.unknown.clear();
   }
 
   /** Deep copy of the stored properties, see {@link MsgpackOps#copy}. */
-  public static void copy(final Sample source, final Sample target) {
+  @Override
+  public void copy(final Sample source, final Sample target) {
     if (source == target) {
       return;
     }
@@ -86,12 +91,12 @@ public final class SampleOps {
     for (int i0 = 0; i0 < source.keys.size(); i0++) {
       target.keys.addLong(source.keys.getLong(i0));
     }
-    sample.InnerOps.copy(source.inner, target.inner);
+    sample.InnerOps.INSTANCE.copy(source.inner, target.inner);
     Decoding.copyValue(source.legacy, target.legacy);
     target.items.clear();
     for (int i0 = 0; i0 < source.items.size(); i0++) {
       final sample.Inner e0 = new sample.Inner();
-      sample.InnerOps.copy(source.items.get(i0), e0);
+      sample.InnerOps.INSTANCE.copy(source.items.get(i0), e0);
       target.items.add(e0);
     }
     target.legacyItems.clear();
@@ -104,7 +109,8 @@ public final class SampleOps {
   }
 
   /** Equality of the stored properties, see {@link MsgpackOps#equals}. */
-  public static boolean equals(final Sample a, final Sample b) {
+  @Override
+  public boolean equals(final Sample a, final Sample b) {
     if (a == b) {
       return true;
     }
@@ -170,7 +176,7 @@ public final class SampleOps {
         return false;
       }
     }
-    if (!sample.InnerOps.equals(a.inner, b.inner)) {
+    if (!sample.InnerOps.INSTANCE.equals(a.inner, b.inner)) {
       return false;
     }
     if (!a.legacy.equals(b.legacy)) {
@@ -180,7 +186,7 @@ public final class SampleOps {
       return false;
     }
     for (int i0 = 0; i0 < a.items.size(); i0++) {
-      if (!sample.InnerOps.equals(a.items.get(i0), b.items.get(i0))) {
+      if (!sample.InnerOps.INSTANCE.equals(a.items.get(i0), b.items.get(i0))) {
         return false;
       }
     }
@@ -199,7 +205,8 @@ public final class SampleOps {
   }
 
   /** Hash code of the stored properties, see {@link MsgpackOps#hashCode}. */
-  public static int hashCode(final Sample v) {
+  @Override
+  public int hashCode(final Sample v) {
     int h = 1;
     h = 31 * h + Long.hashCode(v.key);
     h = 31 * h + v.count;
@@ -226,10 +233,10 @@ public final class SampleOps {
     for (int i0 = 0; i0 < v.keys.size(); i0++) {
       h = 31 * h + Long.hashCode(v.keys.getLong(i0));
     }
-    h = 31 * h + sample.InnerOps.hashCode(v.inner);
+    h = 31 * h + sample.InnerOps.INSTANCE.hashCode(v.inner);
     h = 31 * h + v.items.size();
     for (int i0 = 0; i0 < v.items.size(); i0++) {
-      h = 31 * h + sample.InnerOps.hashCode(v.items.get(i0));
+      h = 31 * h + sample.InnerOps.INSTANCE.hashCode(v.items.get(i0));
     }
     h = 31 * h + v.legacyItems.size();
     h = 31 * h + v.unknown.hashCode();
@@ -237,14 +244,15 @@ public final class SampleOps {
   }
 
   /** JSON of the stored properties, see {@link MsgpackOps#toString}. */
-  public static String toString(final Sample v) {
+  @Override
+  public String toString(final Sample v) {
     final StringBuilder sb = new StringBuilder();
     appendTo(sb, v);
     return sb.toString();
   }
 
   /** Appends {@link #toString} to a builder, for the string of a nested value. */
-  public static void appendTo(final StringBuilder sb, final Sample v) {
+  public void appendTo(final StringBuilder sb, final Sample v) {
     sb.append('{');
     final int start = sb.length();
     if (sb.length() > start) {
@@ -266,32 +274,32 @@ public final class SampleOps {
       sb.append(',');
     }
     sb.append("\"").append("name").append("\":");
-    Decoding.appendString(sb, v.name);
+    StringValue.writeJSON(sb, v.name);
     if (sb.length() > start) {
       sb.append(',');
     }
     sb.append("\"").append("payload").append("\":");
-    Decoding.appendBinary(sb, v.payload);
+    BinaryValue.writeJSON(sb, v.payload);
     if (sb.length() > start) {
       sb.append(',');
     }
     sb.append("\"").append("raw").append("\":");
-    Decoding.appendRaw(sb, v.raw);
+    PackedValue.writeJSON(sb, v.raw);
     if (sb.length() > start) {
       sb.append(',');
     }
     sb.append("\"").append("doc").append("\":");
-    Decoding.appendBinary(sb, v.doc);
+    BinaryValue.writeJSON(sb, v.doc);
     if (sb.length() > start) {
       sb.append(',');
     }
     sb.append("\"").append("fixed").append("\":");
-    Decoding.appendString(sb, v.fixed);
+    StringValue.writeJSON(sb, v.fixed);
     if (sb.length() > start) {
       sb.append(',');
     }
     sb.append("\"").append("kind").append("\":");
-    Decoding.appendEnum(sb, v.kind);
+    StringValue.writeJSON(sb, java.util.Objects.toString(v.kind, null));
     if (sb.length() > start) {
       sb.append(',');
     }
@@ -301,7 +309,7 @@ public final class SampleOps {
       if (i0 > 0) {
         sb.append(',');
       }
-      Decoding.appendString(sb, v.ids.get(i0));
+      StringValue.writeJSON(sb, v.ids.get(i0));
     }
     sb.append(']');
     if (sb.length() > start) {
@@ -344,7 +352,7 @@ public final class SampleOps {
       sb.append(',');
     }
     sb.append("\"").append("inner").append("\":");
-    sample.InnerOps.appendTo(sb, v.inner);
+    sample.InnerOps.INSTANCE.appendTo(sb, v.inner);
     if (sb.length() > start) {
       sb.append(',');
     }
@@ -359,7 +367,7 @@ public final class SampleOps {
       if (i0 > 0) {
         sb.append(',');
       }
-      sample.InnerOps.appendTo(sb, v.items.get(i0));
+      sample.InnerOps.INSTANCE.appendTo(sb, v.items.get(i0));
     }
     sb.append(']');
     if (sb.length() > start) {
@@ -374,63 +382,8 @@ public final class SampleOps {
       v.legacyItems.get(i0).writeJSON(sb);
     }
     sb.append(']');
-    if (!v.unknown.isEmpty()) {
-      v.unknown.appendJson(sb, start);
-    }
+    v.unknown.appendJson(sb, start);
     sb.append('}');
   }
 
-  /**
-   * Items and inner lists are mutable and are copied by reference, so a default with
-   * elements would be shared by every reset.
-   */
-  private static void requireEmpty(final java.util.List<?> value, final String field) {
-    if (!value.isEmpty()) {
-      throw new IllegalStateException(
-          "List " + field + " of Sample must start empty: its elements are created while reading");
-    }
-  }
-
-  private static <T> T requireDefault(final T value, final String field) {
-    if (value == null) {
-      throw new IllegalStateException(
-          "Field " + field + " of Sample has no default: give it an initializer");
-    }
-    return value;
-  }
-
-  private static void requireUnset(final Object value, final String field) {
-    if (value != null) {
-      throw new IllegalStateException(
-          "Nullable field " + field + " of Sample has no default: leave it uninitialized");
-    }
-  }
-
-  /** For code that is generic in the type; it delegates to the static methods. */
-  private static final class SampleOpsDelegate implements MsgpackOps<Sample> {
-    @Override
-    public void reset(final Sample target) {
-      SampleOps.reset(target);
-    }
-
-    @Override
-    public void copy(final Sample source, final Sample target) {
-      SampleOps.copy(source, target);
-    }
-
-    @Override
-    public boolean equals(final Sample a, final Sample b) {
-      return SampleOps.equals(a, b);
-    }
-
-    @Override
-    public int hashCode(final Sample value) {
-      return SampleOps.hashCode(value);
-    }
-
-    @Override
-    public String toString(final Sample value) {
-      return SampleOps.toString(value);
-    }
-  }
 }

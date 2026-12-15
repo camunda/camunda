@@ -21,6 +21,6 @@ public final class PojoBatchOperationItem implements Recyclable {
 
   @Override
   public void reset() {
-    PojoBatchOperationItemOps.reset(this);
+    PojoBatchOperationItemOps.INSTANCE.reset(this);
   }
 }

@@ -36,6 +36,11 @@ public final class RequiredInt {
     return value;
   }
 
+  public void copyFrom(final RequiredInt source) {
+    value = source.value;
+    isSet = source.isSet;
+  }
+
   public boolean isSet() {
     return isSet;
   }

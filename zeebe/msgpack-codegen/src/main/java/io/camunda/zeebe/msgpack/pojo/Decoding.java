@@ -15,7 +15,6 @@ import io.camunda.zeebe.msgpack.value.DocumentValue;
 import io.camunda.zeebe.msgpack.value.StringValue;
 import io.camunda.zeebe.msgpack.value.UnknownEnumValueException;
 import io.camunda.zeebe.util.buffer.BufferUtil;
-import java.util.Base64;
 import org.agrona.DirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.Nullable;
@@ -113,49 +112,6 @@ public final class Decoding {
     source.write(new MsgPackWriter().wrap(buffer, 0));
     target.reset();
     target.read(new MsgPackReader().wrap(buffer, 0, length));
-  }
-
-  /** Appends a string as JSON like {@code StringValue}: quoted, and not escaped. */
-  public static void appendString(final StringBuilder builder, final @Nullable DirectBuffer value) {
-    appendJavaString(
-        builder, value == null ? null : value.getStringWithoutLengthUtf8(0, value.capacity()));
-  }
-
-  public static void appendJavaString(final StringBuilder builder, final @Nullable String value) {
-    if (value == null) {
-      builder.append("null");
-    } else {
-      builder.append('"').append(value).append('"');
-    }
-  }
-
-  /** Appends a binary or document as JSON like {@code BinaryValue}: quoted base64. */
-  public static void appendBinary(final StringBuilder builder, final @Nullable DirectBuffer value) {
-    if (value == null) {
-      builder.append("null");
-      return;
-    }
-    final byte[] bytes = new byte[value.capacity()];
-    value.getBytes(0, bytes);
-    builder.append('"').append(Base64.getEncoder().encodeToString(bytes)).append('"');
-  }
-
-  /** Appends a raw value as JSON like {@code PackedValue}: only its length, quoted. */
-  public static void appendRaw(final StringBuilder builder, final @Nullable DirectBuffer value) {
-    builder
-        .append('"')
-        .append("[packed value (length=")
-        .append(value == null ? 0 : value.capacity())
-        .append(")]\"");
-  }
-
-  /** Appends an enum constant as JSON like {@code EnumValue}: quoted name, or null. */
-  public static void appendEnum(final StringBuilder builder, final @Nullable Enum<?> value) {
-    if (value == null) {
-      builder.append("null");
-    } else {
-      builder.append('"').append(value).append('"');
-    }
   }
 
   /** Keys are written in declaration order, so try the expected index first. */

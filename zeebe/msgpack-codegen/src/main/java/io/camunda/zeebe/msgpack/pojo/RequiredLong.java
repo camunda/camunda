@@ -36,6 +36,11 @@ public final class RequiredLong {
     return value;
   }
 
+  public void copyFrom(final RequiredLong source) {
+    value = source.value;
+    isSet = source.isSet;
+  }
+
   public boolean isSet() {
     return isSet;
   }

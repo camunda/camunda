@@ -26,12 +26,12 @@ import java.lang.annotation.Target;
  * <p>The class needs a no-arg constructor that is accessible from the same package. Defaults are
  * the field initializers, and the class must be {@link io.camunda.zeebe.msgpack.Recyclable}: its
  * {@code reset()} is called before a value is read, so properties missing in the input keep their
- * default. Compilation fails otherwise. The generated {@code <Name>Ops.reset(target)} restores all
- * defaults, so {@code reset()} is normally just that call. The generated code reads and writes the
- * fields directly, so they must not be private. Holders, nested objects, lists and {@code
- * UnsafeBuffer} fields must be final because they are updated in place. Other fields must not be
- * final. Every non-static field is stored unless annotated with {@link Ignore}. Properties are
- * written in field declaration order and keyed by field name or by {@link Key} (keys must be
+ * default. Compilation fails otherwise. The generated {@code <Name>Ops.INSTANCE.reset(target)}
+ * restores all defaults, so {@code reset()} is normally just that call. The generated code reads
+ * and writes the fields directly, so they must not be private. Holders, nested objects, lists and
+ * {@code UnsafeBuffer} fields must be final because they are updated in place. Other fields must
+ * not be final. Every non-static field is stored unless annotated with {@link Ignore}. Properties
+ * are written in field declaration order and keyed by field name or by {@link Key} (keys must be
  * unique), both of which are part of the stored format.
  *
  * <p>Supported field types: {@code long}, {@code int}, {@code boolean}, {@code String} (decoded
