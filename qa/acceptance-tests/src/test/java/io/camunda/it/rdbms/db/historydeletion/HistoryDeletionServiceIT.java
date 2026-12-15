@@ -120,6 +120,7 @@ public class HistoryDeletionServiceIT extends ProcessInstanceHistory {
     assertThat(variableCount(testApplication, processInstanceKey)).isEqualTo(10L);
     assertThat(incidentCount(testApplication, processInstanceKey)).isEqualTo(10L);
     assertThat(decisionInstanceCount(testApplication, processInstanceKey)).isEqualTo(10L);
+    assertThat(variableHistoryCount(testApplication, processInstanceKey)).isEqualTo(10L);
     auditLogsNotDeleted(testApplication, processInstanceKey);
   }
 

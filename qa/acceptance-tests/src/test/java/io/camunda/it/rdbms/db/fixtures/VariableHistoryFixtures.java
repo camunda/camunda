@@ -7,6 +7,7 @@
  */
 package io.camunda.it.rdbms.db.fixtures;
 
+import io.camunda.db.rdbms.write.RdbmsWriters;
 import io.camunda.db.rdbms.write.domain.VariableHistoryDbModel;
 import io.camunda.db.rdbms.write.domain.VariableHistoryDbModel.Builder;
 import io.camunda.it.rdbms.db.util.CamundaRdbmsTestApplication;
@@ -42,6 +43,18 @@ public final class VariableHistoryFixtures extends CommonFixtures {
             .variableOperationType(VariableHistoryItemVariableOperationType.API)
             .actorType(VariableHistoryItemActorType.USER);
     return builderFunction.apply(builder).build();
+  }
+
+  /** Saves 20 rows with unique keys through the registered writer, like the other fixtures. */
+  public static void createAndSaveRandomVariableHistoryItems(
+      final RdbmsWriters rdbmsWriters, final Function<Builder, Builder> builderFunction) {
+    for (int i = 0; i < 20; i++) {
+      rdbmsWriters
+          .getVariableHistoryWriter()
+          .create(createRandomVariableHistoryItem(builderFunction));
+    }
+
+    rdbmsWriters.flush();
   }
 
   /** Counts the variable history rows whose column holds the key, with plain JDBC. */

@@ -19,6 +19,7 @@ import io.camunda.it.rdbms.db.fixtures.IncidentFixtures;
 import io.camunda.it.rdbms.db.fixtures.ProcessInstanceFixtures;
 import io.camunda.it.rdbms.db.fixtures.UserTaskFixtures;
 import io.camunda.it.rdbms.db.fixtures.VariableFixtures;
+import io.camunda.it.rdbms.db.fixtures.VariableHistoryFixtures;
 import io.camunda.it.rdbms.db.util.CamundaRdbmsTestApplication;
 import io.camunda.search.clients.reader.SearchEntityReader;
 import io.camunda.search.query.AuditLogQuery;
@@ -45,6 +46,7 @@ public abstract class ProcessInstanceHistory {
     assertThat(incidentCount(testApplication, processInstanceKey)).isEqualTo(20L);
     assertThat(decisionInstanceCount(testApplication, processInstanceKey)).isEqualTo(20L);
     assertThat(auditLogCount(testApplication, processInstanceKey)).isEqualTo(20L);
+    assertThat(variableHistoryCount(testApplication, processInstanceKey)).isEqualTo(20L);
   }
 
   protected void processInstanceAndRelatedRecordsHaveBeenDeleted(
@@ -61,6 +63,7 @@ public abstract class ProcessInstanceHistory {
     assertThat(variableCount(testApplication, processInstanceKey)).isEqualTo(0L);
     assertThat(incidentCount(testApplication, processInstanceKey)).isEqualTo(0L);
     assertThat(decisionInstanceCount(testApplication, processInstanceKey)).isEqualTo(0L);
+    assertThat(variableHistoryCount(testApplication, processInstanceKey)).isEqualTo(0L);
   }
 
   protected long processInstanceCount(
@@ -122,6 +125,12 @@ public abstract class ProcessInstanceHistory {
         AuditLogQuery.of(b -> b.filter(f -> f.processInstanceKeys(processInstanceKey))));
   }
 
+  protected long variableHistoryCount(
+      final CamundaRdbmsTestApplication testApplication, final long processInstanceKey) {
+    return VariableHistoryFixtures.countRows(
+        testApplication, "PROCESS_INSTANCE_KEY", processInstanceKey);
+  }
+
   private <T, Q extends TypedSearchQuery<?, ?>> long entityCount(
       final SearchEntityReader<T, Q> entityReader, final Q query) {
     return entityReader.search(query, ResourceAccessChecks.disabled()).total();
@@ -169,6 +178,12 @@ public abstract class ProcessInstanceHistory {
                 .rootProcessInstanceKey(rootProcessInstanceKey));
 
     AuditLogFixtures.createAndSaveRandomAuditLogs(
+        rdbmsWriters,
+        b ->
+            b.processInstanceKey(processInstanceKey)
+                .rootProcessInstanceKey(rootProcessInstanceKey));
+
+    VariableHistoryFixtures.createAndSaveRandomVariableHistoryItems(
         rdbmsWriters,
         b ->
             b.processInstanceKey(processInstanceKey)
