@@ -138,6 +138,20 @@ final class MsgpackPojoProcessorTest {
   }
 
   @Test
+  void shouldNotShadowThePackageOfASanitizedNestedPojoWhenWriting() {
+    // given
+    final var child =
+        new Source("start.Inner", inner().code().replace("package sample;", "package start;"));
+    final var parent = pojo("Sample", "@Sanitized final start.Inner inner = new start.Inner();");
+
+    // when
+    final var result = compile(child, parent);
+
+    // then
+    assertThat(result.errors()).isEmpty();
+  }
+
+  @Test
   void shouldIgnoreFieldsMarkedAsIgnored() {
     // given a field of a type that would be rejected
     final var source = pojo("Sample", "long key; @Ignore Thread ignored;");
@@ -306,6 +320,43 @@ final class MsgpackPojoProcessorTest {
     assertThat(get(read, "key")).isEqualTo(42L);
     assertThat(get(read, "count")).isEqualTo(3);
     assertThat(get(read, "name")).isEqualTo(utf8("zeebe"));
+  }
+
+  @Test
+  void shouldPreserveRepeatedUnknownEntriesWithTheirOriginalEncodings() throws Exception {
+    // given {"k":0,"u":1,"u":2} with the first "u" and its value encoded as str8 and uint8
+    final var message = HexFormat.of().parseHex("83a16b00d90175cc01a17502");
+    final var input = new UnsafeBuffer(new byte[message.length + 3]);
+    input.putBytes(3, message);
+    final var codec = codecOf("int k;");
+    final var value = codec.newInstance();
+    value.reset();
+
+    // when
+    codec.codec().read(new MsgPackReader().wrap(input, 3, message.length), value);
+    input.setMemory(0, input.capacity(), (byte) 0);
+
+    // then
+    assertThat(codec.write(value)).isEqualTo(message);
+    assertThat(value)
+        .hasToString(
+            "{\"k\":0,\"u\":\"[packed value (length=2)]\",\"u\":\"[packed value (length=1)]\"}");
+  }
+
+  @Test
+  void shouldRejectTheFirstUnsetFieldBeforeWritingTheHeader() throws Exception {
+    // given
+    final var codec =
+        codecOf("final RequiredLong first = new RequiredLong(); @Nullable String second;");
+    final var value = codec.newInstance();
+    final var writer = new MsgPackWriter().wrap(new ExpandableArrayBuffer(), 7);
+
+    // when
+    final ThrowingCallable write = () -> codec.codec().write(writer, value);
+
+    // then
+    assertThatThrownBy(write).hasMessageStartingWith("Property 'first' is invalid:");
+    assertThat(writer.getOffset()).isEqualTo(7);
   }
 
   @Test
@@ -610,6 +661,25 @@ final class MsgpackPojoProcessorTest {
     // then the document is a binary holding the map
     assertThat(bytes).isEqualTo(documentMessage(document));
     assertThat(get(read, "doc")).isEqualTo(new UnsafeBuffer(document));
+  }
+
+  @Test
+  void shouldSizeAndWriteAnEmptyOrNilDocumentAsTheEmptyMap() throws Exception {
+    // given
+    final var codec = documentCodec();
+    final var value = codec.newInstance();
+    final var expected = documentMessage(encoded(w -> w.writeMapHeader(0)));
+    for (final var document : List.of(new byte[0], encoded(MsgPackWriter::writeNil))) {
+      set(value, "doc", new UnsafeBuffer(document));
+
+      // when
+      final var length = codec.codec().getLength(value);
+      final var written = codec.write(value);
+
+      // then
+      assertThat(length).isEqualTo(expected.length);
+      assertThat(written).isEqualTo(expected);
+    }
   }
 
   @Test

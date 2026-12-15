@@ -80,6 +80,20 @@ final class GeneratedStringTest {
     assertThat(value).hasToString(legacy.toString());
   }
 
+  @Test
+  void shouldQuoteStringsWithoutEscapingLikeLegacyProperties() throws Exception {
+    // given
+    final var value = compiled.newInstance("sample.Text");
+    final var text = "a\"b\\c\nd";
+    set(value, "worker", text);
+
+    // when
+    final var printed = value.toString();
+
+    // then
+    assertThat(printed).isEqualTo("{\"worker\":\"" + text + "\",\"tags\":[]}");
+  }
+
   @ParameterizedTest
   @ValueSource(ints = {0, 31, 32, 255, 256, 65535, 65536})
   void shouldSizeTheHeaderByUtf8Bytes(final int length) throws Exception {

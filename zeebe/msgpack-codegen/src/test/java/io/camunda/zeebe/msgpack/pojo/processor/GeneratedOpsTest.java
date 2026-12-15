@@ -97,6 +97,21 @@ final class GeneratedOpsTest {
   }
 
   @Test
+  void shouldCompilePojosNamedAfterImportedValueClasses() {
+    // given
+    final var text = pojo("StringValue", "String text = \"\";");
+    final var binary = pojo("BinaryValue", "@Binary DirectBuffer data = Decoding.EMPTY;");
+    final var packed = pojo("PackedValue", "@Raw DirectBuffer data = Decoding.EMPTY;");
+    final var document = pojo("DocumentValue", "@Document @Nullable DirectBuffer doc;");
+
+    // when
+    final var result = compile(text, binary, packed, document);
+
+    // then
+    assertThat(result.errors()).isEmpty();
+  }
+
+  @Test
   void shouldCopyEveryKindOfProperty() throws Exception {
     // given
     final var source = read(message(0));
