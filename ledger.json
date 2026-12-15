@@ -1045,5 +1045,19 @@
     "updated_at": "2026-12-15T07:14:35Z",
     "cooldown_until": "2026-12-29T07:14:35Z",
     "pr": "https://github.com/camunda/camunda/pull/73508"
+  },
+  "b7d39d1e": {
+    "version": "main",
+    "file": "tests/operate/batchMoveModification.spec.ts",
+    "titlePath": [
+      "Process Instance Batch Modification",
+      "Move Operation"
+    ],
+    "last_action": "open_pr",
+    "last_reason": "iter1 100% vs baseline 80% (+20pp)",
+    "last_run": "https://github.com/camunda/camunda/actions/runs/49511331230",
+    "updated_at": "2026-12-15T10:50:41Z",
+    "cooldown_until": "2026-12-29T10:50:41Z",
+    "pr": "https://github.com/camunda/camunda/pull/73569"
   }
 }
