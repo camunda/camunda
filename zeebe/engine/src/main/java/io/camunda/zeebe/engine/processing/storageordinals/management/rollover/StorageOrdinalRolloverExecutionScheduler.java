@@ -11,6 +11,7 @@ import static java.util.Optional.ofNullable;
 
 import io.camunda.zeebe.engine.EngineConfiguration;
 import io.camunda.zeebe.engine.Loggers;
+import io.camunda.zeebe.engine.processing.storageordinals.StorageOrdinalUtils;
 import io.camunda.zeebe.engine.processing.storageordinals.management.StorageOrdinalManagementBehaviours;
 import io.camunda.zeebe.engine.state.storageordinal.PersistedStorageOrdinal;
 import io.camunda.zeebe.protocol.Protocol;
@@ -219,9 +220,9 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
 
     final int nextOrdinal = strategy.getNextStorageOrdinal(current);
 
-    // if no current ordinal (i.e. not rolling over existing record), use -1 as the replaced ordinal
-    // to indicate this is the first ordinal being issued by this strategy
-    final int currentOrdinal = current != null ? current.getStorageOrdinal() : -1;
+    // with no current ordinal this is the first storage ordinal of the scope, so it replaces none
+    final int currentOrdinal =
+        current != null ? current.getStorageOrdinal() : StorageOrdinalUtils.NO_STORAGE_ORDINAL;
 
     // TODO: @yohanfernando >> check if this ordinal already exist & reuse (could be issued
     //  previously i.e fixed pool)
