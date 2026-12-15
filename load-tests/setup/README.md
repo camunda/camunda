@@ -288,15 +288,29 @@ need to build a custom image. This needs a starter image that deploys models fro
 `main`, or 8.8 and later after the backport. 8.7 does not support it.
 
 Put the process models (`.bpmn`, `.dmn`, `.form`) and payloads (`.json`) into a folder. The
-folder can be anywhere. Then give the folder as `workload_dir`, and use the files by path:
+folder can be anywhere. Add a `values.yaml` to the folder. It sets the process, the payloads and
+the job types, with the files at `/workload`:
+
+```yaml
+load-tester:
+  starter:
+    bpmnXmlPath: /workload/my-process.bpmn
+    processId: my-process
+    payloadPath: /workload/start-payload.json
+    extraResources: [/workload/sub-process.bpmn, /workload/decision.dmn]
+  workers:
+    worker:
+      jobType: task-a
+      payloadPath: /workload/a.json
+    worker-2:
+      jobType: task-b
+      payloadPath: /workload/b.json
+```
+
+Then give the folder as `workload_dir`:
 
 ```shell
-make install workload_dir=/tmp/my-workload \
-  additional_load_test_configuration="--set load-tester.starter.bpmnXmlPath=/workload/my-process.bpmn \
-  --set load-tester.starter.processId=my-process \
-  --set load-tester.starter.payloadPath=/workload/start-payload.json \
-  --set load-tester.workers.worker.jobType=my-job-type \
-  --set load-tester.workers.worker.payloadPath=/workload/worker-payload.json"
+make install workload_dir=/tmp/my-workload
 ```
 
 The Makefile puts the files into the `load-test-workload` ConfigMap. Helm reads files only from
@@ -304,7 +318,8 @@ inside the chart, thus `kubectl` creates the ConfigMap. Every load test mounts t
 `/workload` in the starter and the workers. The volume is optional, so the pods start normally
 without the ConfigMap.
 
-- A ConfigMap holds at most 1 MiB.
+- A ConfigMap holds at most 1 MiB. The ConfigMap also contains `values.yaml`, which does no harm.
+- Values that you set with `--set`, for example in a `scenario`, override `values.yaml`.
 - File names can contain only letters, digits, `-`, `_` and `.`.
 - The mount uses index 0 of `global.extraVolumes` and `global.extraVolumeMounts`. Use index 1 or
   higher for other volumes.
@@ -314,7 +329,7 @@ The starter and the workers read the files only at startup. After you change a f
 worker deployment, for example:
 
 ```shell
-kubectl -n <namespace> rollout restart deployment starter worker
+kubectl -n <namespace> rollout restart deployment starter worker worker-2
 ```
 
 To remove the workload, delete the ConfigMap with

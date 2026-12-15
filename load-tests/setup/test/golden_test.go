@@ -420,6 +420,39 @@ esac`)
 	}
 }
 
+// TestShouldUseTheValuesOfTheWorkloadFolder makes sure that the values.yaml in workload_dir
+// configures the starter and the workers, so that the command needs only workload_dir.
+func TestShouldUseTheValuesOfTheWorkloadFolder(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			t.Parallel()
+
+			// given
+			ns := Scaffold(t, version, "c8-golden-workload-values-"+version, "elasticsearch", "false")
+			defer ns.Cleanup()
+			workloadDir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(workloadDir, "values.yaml"), []byte(`load-tester:
+  starter:
+    bpmnXmlPath: /workload/my-process.bpmn
+  workers:
+    worker:
+      jobType: my-job-type
+`), 0o644))
+
+			// when
+			root := ns.Render(t, "template-load-test-setup", "", "workload_dir="+workloadDir)
+
+			// then
+			starter, err := os.ReadFile(filepath.Join(root, "charts", "load-tester", "templates", "starter.yaml"))
+			require.NoError(t, err)
+			require.Contains(t, string(starter), `value: "/workload/my-process.bpmn"`)
+			workers, err := os.ReadFile(filepath.Join(root, "charts", "load-tester", "templates", "workers.yaml"))
+			require.NoError(t, err)
+			require.Contains(t, string(workers), `value: "my-job-type"`)
+		})
+	}
+}
+
 // TestShouldCreateTheWorkloadConfigMapFromAnyFolder makes sure that the custom workload can be in
 // any folder, and that load tests without a workload do not create the ConfigMap.
 func TestShouldCreateTheWorkloadConfigMapFromAnyFolder(t *testing.T) {
