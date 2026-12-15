@@ -44,9 +44,9 @@ import org.agrona.ExpandableArrayBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 
 /** Builds streaming backup logs from real Raft entries holding log stream records. */
-final class TestBackupLog {
+public final class TestBackupLog {
 
-  static final LogId LOG_ID = new LogId("cluster", "tenant", 1);
+  public static final LogId LOG_ID = new LogId("cluster", "tenant", 1);
 
   /** When root histories were created; a fork is created later, after its fork index. */
   static final Instant HISTORY_CREATED_AT = Instant.parse("2026-01-01T00:00:00Z");
@@ -62,7 +62,7 @@ final class TestBackupLog {
    * or a record-less Raft entry if {@code records} is 0. The {@code seed} makes the bytes differ
    * between histories, and {@code valueLength} pads each record's value.
    */
-  static BackupSegmentEntry entry(
+  public static BackupSegmentEntry entry(
       final long index,
       final long firstPosition,
       final int records,
@@ -85,7 +85,7 @@ final class TestBackupLog {
   }
 
   /** Builds entries {@code [fromIndex, fromIndex + count)} with one record each. */
-  static List<BackupSegmentEntry> entries(
+  public static List<BackupSegmentEntry> entries(
       final long fromIndex, final long firstPosition, final int count, final long seed) {
     final List<BackupSegmentEntry> entries = new ArrayList<>(count);
     for (int i = 0; i < count; i++) {
@@ -116,7 +116,7 @@ final class TestBackupLog {
   }
 
   /** Stores the entries as one object under a random key and returns the key. */
-  static String put(
+  public static String put(
       final ObjectStore store, final UUID historyId, final List<BackupSegmentEntry> entries) {
     return put(
         store,
@@ -126,7 +126,7 @@ final class TestBackupLog {
   }
 
   /** Stores the entries as one object under the key with the given random suffix. */
-  static String put(
+  public static String put(
       final ObjectStore store,
       final UUID historyId,
       final List<BackupSegmentEntry> entries,
