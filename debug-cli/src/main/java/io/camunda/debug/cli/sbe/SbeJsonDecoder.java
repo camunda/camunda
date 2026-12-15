@@ -78,8 +78,18 @@ public final class SbeJsonDecoder {
     final var output = new StringBuilder();
     final var headerOffset = validateOffset(offset, buffer.capacity());
     final var header = new OtfHeaderDecoder(ir.headerStructure());
+    final var schemaId = header.getSchemaId(buffer, headerOffset);
+    if (schemaId != ir.id()) {
+      throw new IllegalArgumentException(
+          "Expected schema id " + ir.id() + ", but the message has schema id " + schemaId);
+    }
+    final var templateId = header.getTemplateId(buffer, headerOffset);
+    final var tokens = ir.getMessage(templateId);
+    if (tokens == null) {
+      throw new IllegalArgumentException(
+          "Schema id " + schemaId + " has no message with template id " + templateId);
+    }
     final var actingVersion = header.getSchemaVersion(buffer, headerOffset);
-    final var tokens = ir.getMessage(header.getTemplateId(buffer, headerOffset));
     // The decoder of SBE skips a group that is newer than the message, but reads every field of
     // the schema and runs past the end of a message of an older version: leave those fields out.
     OtfMessageDecoder.decode(
