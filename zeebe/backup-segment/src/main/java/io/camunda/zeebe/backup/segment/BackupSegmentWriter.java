@@ -75,9 +75,9 @@ public final class BackupSegmentWriter implements AutoCloseable {
   }
 
   /**
-   * Appends the next consecutive journal entry, validating index contiguity and strictly increasing
-   * record positions via {@code zeebe-log-format}, and cutting a new zstd frame once {@code
-   * maxFrameBytes} uncompressed bytes have been written to the current frame.
+   * Appends the next consecutive journal entry, validating index contiguity and consecutive record
+   * positions via {@code zeebe-log-format}, and cutting a new zstd frame once {@code maxFrameBytes}
+   * uncompressed bytes have been written to the current frame.
    *
    * <p>The entry's bytes are written without copying them, so {@code entry} may be a view reused by
    * a cursor.
@@ -270,6 +270,11 @@ public final class BackupSegmentWriter implements AutoCloseable {
       return new Options(level, maxFrameBytes, extraMetadata);
     }
 
+    /**
+     * Returns options writing {@code extraMetadata} into the metadata block next to the entries the
+     * writer always writes. Keys {@value BackupSegmentMetadata#KEY_IDENTITY} ({@link LogId}) and
+     * {@value BackupSegmentMetadata#KEY_FRAME_INDEX} (frame index) are reserved and rejected.
+     */
     public Options withExtraMetadata(final Map<Integer, byte[]> extraMetadata) {
       return new Options(level, maxFrameBytes, extraMetadata);
     }

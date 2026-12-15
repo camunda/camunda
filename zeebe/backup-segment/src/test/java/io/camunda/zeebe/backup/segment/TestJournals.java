@@ -78,6 +78,22 @@ final class TestJournals {
   }
 
   /**
+   * Builds an application entry carrying {@code count} records from {@code position} that declares
+   * {@code [lowestPosition, highestPosition]} as its own position bounds.
+   */
+  static BackupSegmentEntry entryDeclaringPositions(
+      final long index,
+      final long position,
+      final int count,
+      final long lowestPosition,
+      final long highestPosition) {
+    return BackupSegmentEntry.create(
+        index,
+        position,
+        applicationEntry(lowestPosition, highestPosition, rawRecords(count, position, index)));
+  }
+
+  /**
    * Builds a valid application entry whose serialized {@code RecordData} exceeds {@code minBytes}.
    */
   static BackupSegmentEntry largeApplicationEntry(

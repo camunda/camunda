@@ -888,7 +888,7 @@ final class BackupSegmentFramesTest {
         TestJournals.write(
             List.of(
                 TestJournals.largeApplicationEntry(1, 10, oversizedBytes),
-                TestJournals.largeApplicationEntry(2, 20, oversizedBytes)),
+                TestJournals.largeApplicationEntry(2, 11, oversizedBytes)),
             BackupSegmentLevel.BROKER,
             BackupSegmentWriter.DEFAULT_MAX_FRAME_BYTES);
     final var sourceSegment =
@@ -915,7 +915,7 @@ final class BackupSegmentFramesTest {
 
     // then - rollup matches both entries
     assertThat(rollupFooter.indices()).isEqualTo(new IndexRange(1, 2));
-    assertThat(rollupFooter.positions()).contains(new PositionRange(10, 20));
+    assertThat(rollupFooter.positions()).contains(new PositionRange(10, 11));
 
     // and - RawRecordCursorAdapter releases each oversized entry before advancing and at EOF
     final var arrayRefs = new ArrayList<WeakReference<byte[]>>();
@@ -923,7 +923,7 @@ final class BackupSegmentFramesTest {
         var trackingEntries = trackingCursor(rawEntries, arrayRefs);
         var recordCursor = trackingEntries.records()) {
       assertThat(nextPosition(recordCursor)).isEqualTo(10L);
-      assertThat(nextPosition(recordCursor)).isEqualTo(20L);
+      assertThat(nextPosition(recordCursor)).isEqualTo(11L);
       assertCollected(arrayRefs.get(0));
       assertThat(recordCursor.next()).isNull();
       assertCollected(arrayRefs.get(1));
