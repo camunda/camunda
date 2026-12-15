@@ -15,6 +15,7 @@ import static io.camunda.zeebe.backup.log.TestBackupLog.put;
 import static io.camunda.zeebe.backup.log.TestBackupLog.putFork;
 import static io.camunda.zeebe.backup.log.TestBackupLog.putRoot;
 import static io.camunda.zeebe.backup.log.TestBackupLog.putSnapshot;
+import static io.camunda.zeebe.backup.log.TestBackupLog.segment;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -32,6 +33,7 @@ import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -70,7 +72,11 @@ final class BackupLogViewTest {
   }
 
   private BackupLogView view(final Executor tailExecutor) {
-    return new BackupLogView(store, 2, tailExecutor, sleeps::add);
+    return view(tailExecutor, 2);
+  }
+
+  private BackupLogView view(final Executor tailExecutor, final int listPageSize) {
+    return new BackupLogView(store, listPageSize, tailExecutor, sleeps::add);
   }
 
   private List<BackupSegmentEntry> streamRange(
@@ -99,6 +105,28 @@ final class BackupLogViewTest {
     final var key = new BackupSegmentKey(LOG_ID, historyId, lastIndex, rand).key();
     memory.put(key, new byte[256]);
     return key;
+  }
+
+  /**
+   * Stores entries 1 to 80 of H0 in objects of ten entries each, except that entries 21 to 30 are
+   * only held by an object of another log under H0's key, and returns the entries.
+   */
+  private List<BackupSegmentEntry> putEveryTenEntriesWithForeignObjectFor21To30() {
+    final var log = entries(1, 1, 80, 0);
+    for (int from = 0; from < 80; from += 10) {
+      if (from == 20) {
+        memory.put(
+            new BackupSegmentKey(LOG_ID, H0, 30, FIRST).key(),
+            segment(
+                new LogId("cluster", "tenant", 2),
+                H0,
+                log.subList(20, 30),
+                BackupSegmentWriter.Options.DEFAULT));
+      } else {
+        put(memory, H0, log.subList(from, from + 10));
+      }
+    }
+    return log;
   }
 
   @Nested
@@ -168,6 +196,33 @@ final class BackupLogViewTest {
       assertThatThrownBy(() -> view().resolveLineage(LOG_ID, H1, 200))
           .isInstanceOf(BackupLogException.class)
           .hasMessageContaining("Missing history manifest for history " + H0);
+    }
+
+    @Test
+    void shouldJudgeNamedSnapshotsBySelectionRules() {
+      // given
+      putRoot(memory, H0);
+      putFork(memory, H1, H0, 100);
+      final var parentBeforeFork = manifest("90-1-90-90", 90, Optional.of(H0));
+      final var parentPastFork = manifest("101-1-101-101", 101, Optional.of(H0));
+      final var childBeforeFork = manifest("99-1-99-99", 99, Optional.of(H1));
+      final var offLineage = manifest("98-1-98-98", 98, Optional.of(H2));
+      final var untaggedOnFork = manifest("150-1-150-150", 150, Optional.empty());
+
+      // when / then
+      assertThat(view().isEligibleSnapshot(LOG_ID, H1, parentBeforeFork, 1_000)).isTrue();
+      assertThat(view().isEligibleSnapshot(LOG_ID, H1, parentBeforeFork, 90)).isFalse();
+      assertThat(view().isEligibleSnapshot(LOG_ID, H1, parentPastFork, 1_000)).isFalse();
+      assertThat(view().isEligibleSnapshot(LOG_ID, H1, childBeforeFork, 1_000)).isTrue();
+      assertThat(view().isEligibleSnapshot(LOG_ID, H1, offLineage, 1_000)).isFalse();
+      assertThat(view().isEligibleSnapshot(LOG_ID, H1, untaggedOnFork, 1_000)).isFalse();
+      assertThat(view().isEligibleSnapshot(LOG_ID, H0, untaggedOnFork, 1_000)).isTrue();
+    }
+
+    private static SnapshotManifest manifest(
+        final String snapshotId, final long index, final Optional<UUID> historyId) {
+      return new SnapshotManifest(
+          snapshotId, index, 1, index, index, index, index, historyId, Instant.EPOCH, List.of());
     }
   }
 
@@ -355,6 +410,433 @@ final class BackupLogViewTest {
                           }))
           .isSameAs(failure);
       assertThat(store.bodyReads(key)).isEqualTo(1);
+    }
+  }
+
+  @Nested
+  final class StreamStartTowardPosition {
+
+    @Test
+    void shouldStartAtNewestSegmentStartingAtOrBeforePosition() {
+      // given
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 70, 0);
+      put(memory, H0, log.subList(0, 20));
+      put(memory, H0, log.subList(20, 40));
+      put(memory, H0, log.subList(40, 70));
+
+      // when / then
+      assertThat(view().streamStartTowardPosition(LOG_ID, H0, 25, 50)).isEqualTo(21L);
+      assertThat(view().streamStartTowardPosition(LOG_ID, H0, 45, 50)).isEqualTo(41L);
+      assertThat(view().streamStartTowardPosition(LOG_ID, H0, 5, 50)).isEqualTo(1L);
+    }
+
+    @Test
+    void shouldFollowLineageIntoParentHistory() {
+      // given
+      putRoot(memory, H0);
+      putFork(memory, H1, H0, 20);
+      final var parent = entries(1, 1, 30, 0);
+      put(memory, H0, parent.subList(0, 10));
+      put(memory, H0, parent.subList(10, 30));
+      put(memory, H1, entries(21, 21, 20, 1));
+
+      // when
+      final var start = view().streamStartTowardPosition(LOG_ID, H1, 15, 35);
+
+      // then
+      assertThat(start).isEqualTo(11L);
+    }
+
+    @Test
+    void shouldFailWhenEntryBetweenPositionAndMaxIndexIsMissing() {
+      // given - the segment holding entries 21 to 40 is gone
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 70, 0);
+      put(memory, H0, log.subList(0, 20));
+      put(memory, H0, log.subList(40, 70));
+
+      // when / then
+      assertThatThrownBy(() -> view().streamStartTowardPosition(LOG_ID, H0, 25, 50))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining(
+              "to hold every entry from position 25 through index 50, but entry 40 is missing");
+    }
+
+    @Test
+    void shouldStartForkedHistoryWithinItsOwnStretch() {
+      // given - H1, forked at index 20, uploaded one segment holding entries 11 to 40
+      putRoot(memory, H0);
+      putFork(memory, H1, H0, 20);
+      put(memory, H1, entries(11, 11, 30, 1));
+
+      // when
+      final long start = view().streamStartTowardPosition(LOG_ID, H1, 25, 35);
+
+      // then
+      assertThat(start).isEqualTo(21);
+    }
+
+    @Test
+    void shouldWalkIntoParentForPositionBeforeForkHeldByChildSegment() {
+      // given
+      putRoot(memory, H0);
+      putFork(memory, H1, H0, 20);
+      put(memory, H0, entries(1, 1, 30, 0));
+      put(memory, H1, entries(11, 11, 30, 1));
+
+      // when
+      final long start = view().streamStartTowardPosition(LOG_ID, H1, 15, 35);
+
+      // then
+      assertThat(start).isEqualTo(1);
+    }
+
+    @Test
+    void shouldNotReadObjectsEndingAfterTheObjectHoldingMaxIndex() {
+      // given
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 70, 0);
+      put(memory, H0, log.subList(0, 20));
+      put(memory, H0, log.subList(20, 40));
+      put(memory, H0, log.subList(40, 70));
+      final var later =
+          List.of(putCorrupt(H0, 80, FIRST), putCorrupt(H0, 90, FIRST), putCorrupt(H0, 100, FIRST));
+
+      // when
+      final long start = view().streamStartTowardPosition(LOG_ID, H0, 25, 50);
+
+      // then
+      assertThat(start).isEqualTo(21);
+      assertThat(store.getRangesByKey()).doesNotContainKeys(later.toArray(String[]::new));
+    }
+
+    @Test
+    void shouldReportMissingEntryDespiteInvalidObjectsEndingLater() {
+      // given - uploads started at index 41, and objects ending later are corrupt
+      putRoot(memory, H0);
+      put(memory, H0, entries(41, 41, 30, 0));
+      put(memory, H0, entries(71, 71, 10, 0));
+      putCorrupt(H0, 90, FIRST);
+      putCorrupt(H0, 100, FIRST);
+
+      // when / then
+      assertThatThrownBy(() -> view().streamStartTowardPosition(LOG_ID, H0, 25, 50))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("but entry 40 is missing");
+    }
+
+    @Test
+    void shouldReachBackThroughRollupHoldingObjectsFoundOnLaterSteps() {
+      // given - rollups [61, 70] and [1, 70] replaced every broker object but [51, 60]
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 70, 0);
+      put(memory, H0, log.subList(60, 70), "000000000000");
+      put(memory, H0, log, "000000000001");
+      put(memory, H0, log.subList(50, 60));
+
+      // when
+      final long start = view().streamStartTowardPosition(LOG_ID, H0, 25, 70);
+
+      // then
+      assertThat(start).isEqualTo(1);
+    }
+
+    @Test
+    void shouldFindRollupListedAfterSurvivingObjectEndingAfterMaxIndex() {
+      // given - rollup [1, 70] replaced every broker object but [51, 60]
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 80, 0);
+      put(memory, H0, log.subList(50, 60));
+      put(memory, H0, log.subList(0, 70));
+      put(memory, H0, log.subList(70, 80));
+
+      // when
+      final long start = view().streamStartTowardPosition(LOG_ID, H0, 25, 50);
+
+      // then
+      assertThat(start).isEqualTo(1);
+    }
+
+    @Test
+    void shouldFindRollupEndingAfterObjectFoundForMaxIndex() {
+      // given - rollup [1, 70] replaced every broker object but [51, 60]
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 80, 0);
+      put(memory, H0, log.subList(50, 60));
+      put(memory, H0, log.subList(0, 70));
+      put(memory, H0, log.subList(70, 80));
+
+      // when
+      final long start = view().streamStartTowardPosition(LOG_ID, H0, 25, 55);
+
+      // then
+      assertThat(start).isEqualTo(1);
+    }
+
+    @Test
+    void shouldFindRollupEndingAfterLaterObjectsThanTheOneHoldingMaxIndex() {
+      // given - rollup [1, 90] replaced every broker object but [51, 60] and [61, 80]
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 90, 0);
+      put(memory, H0, log.subList(50, 60));
+      put(memory, H0, log.subList(60, 80));
+      put(memory, H0, log);
+
+      // when
+      final long start = view().streamStartTowardPosition(LOG_ID, H0, 25, 55);
+
+      // then
+      assertThat(start).isEqualTo(1);
+    }
+
+    @Test
+    void shouldWalkBackManyObjectsInLogarithmicallyManyListings() {
+      // given - 256 objects of one entry each, each entry holding the record at its index
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 256, 0);
+      for (int index = 0; index < log.size(); index++) {
+        put(memory, H0, log.subList(index, index + 1));
+      }
+
+      // when
+      final long start =
+          view(Thread::startVirtualThread, BackupLogView.DEFAULT_LIST_PAGE_SIZE)
+              .streamStartTowardPosition(LOG_ID, H0, 1, 256);
+
+      // then - windows [256, 256], [255, 255], [253, 254], ..., [1, 128] are listed once each
+      assertThat(start).isEqualTo(1);
+      assertThat(store.listCalls()).isLessThanOrEqualTo(10);
+    }
+
+    @Test
+    void shouldStartAtRecordlessObjectFollowedByRecordsFromPosition() {
+      // given - after a snapshot at index 29, uploads started with a configuration entry
+      putRoot(memory, H0);
+      put(memory, H0, List.of(entry(30, -1, 0, 0, 8)));
+      put(memory, H0, entries(31, 36, 10, 0));
+
+      // when
+      final long start = view().streamStartTowardPosition(LOG_ID, H0, 36, 30);
+
+      // then
+      assertThat(start).isEqualTo(30);
+    }
+
+    @Test
+    void shouldWalkBackFromRecordlessObjectFollowedByRecordsAfterPosition() {
+      // given
+      putRoot(memory, H0);
+      put(memory, H0, List.of(entry(30, -1, 0, 0, 8)));
+      put(memory, H0, entries(31, 36, 10, 0));
+
+      // when / then
+      assertThatThrownBy(() -> view().streamStartTowardPosition(LOG_ID, H0, 35, 30))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("but entry 29 is missing");
+    }
+
+    @Test
+    void shouldWalkBackFromRecordlessObjectWhenNextRecordsMayPrecedeIt() {
+      // given - a rollup holds the record-less entry 30 and records before and after it
+      putRoot(memory, H0);
+      final List<BackupSegmentEntry> log = new ArrayList<>(entries(25, 20, 5, 0));
+      log.add(entry(30, -1, 0, 0, 8));
+      log.addAll(entries(31, 25, 10, 0));
+      put(memory, H0, log);
+      put(memory, H0, List.of(log.get(5)));
+
+      // when
+      final long start = view().streamStartTowardPosition(LOG_ID, H0, 22, 30);
+
+      // then
+      assertThat(start).isEqualTo(25);
+    }
+
+    @Test
+    void shouldStartAtRecordlessObjectFollowedByForkFromPosition() {
+      // given - H1 forked at index 30 and position 35 after record-less entries 29 and 30 of H0
+      putRoot(memory, H0);
+      putFork(memory, H1, H0, 30, 35);
+      put(memory, H0, List.of(entry(29, -1, 0, 0, 8), entry(30, -1, 0, 0, 8)));
+      put(memory, H0, entries(31, 100, 10, 0));
+      put(memory, H1, entries(31, 36, 10, 1));
+
+      // when
+      final long start = view().streamStartTowardPosition(LOG_ID, H1, 36, 29);
+
+      // then
+      assertThat(start).isEqualTo(29);
+    }
+
+    @Test
+    void shouldFailNamingInvalidObjectNoValidOneReplacesInWalkedWindow() {
+      // given - only an object of another log holds entries 21 to 30, so a later window stops
+      putRoot(memory, H0);
+      putEveryTenEntriesWithForeignObjectFor21To30();
+
+      // when / then
+      assertThatThrownBy(() -> view().streamStartTowardPosition(LOG_ID, H0, 15, 80))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("but entry 30 is missing; ignored an invalid segment");
+    }
+
+    @Test
+    void shouldWalkBackThroughInvalidObjectReplacedByRollup() {
+      // given - an object of another log holds entries 21 to 30, and a rollup holds them too
+      putRoot(memory, H0);
+      final var log = putEveryTenEntriesWithForeignObjectFor21To30();
+      put(memory, H0, log.subList(10, 40));
+
+      // when
+      final long start = view().streamStartTowardPosition(LOG_ID, H0, 15, 80);
+
+      // then
+      assertThat(start).isEqualTo(11);
+    }
+
+    @Test
+    void shouldStartForkAtObjectWhoseRecordsAllPrecedeTheFork() {
+      // given - H1 forked at index and position 20; its first object holds the records 11 to 20
+      // and configuration entries 21 to 25, and the objects of H0 were deleted
+      putRoot(memory, H0);
+      putFork(memory, H1, H0, 20);
+      final List<BackupSegmentEntry> first = new ArrayList<>(entries(11, 11, 10, 0));
+      for (long index = 21; index <= 25; index++) {
+        first.add(entry(index, -1, 0, 1, 8));
+      }
+      put(memory, H1, first);
+      put(memory, H1, entries(26, 21, 5, 1));
+
+      // when
+      final long start = view().streamStartTowardPosition(LOG_ID, H1, 21, 21);
+
+      // then
+      assertThat(start).isEqualTo(21);
+    }
+
+    @Test
+    void shouldStartForkAtRecordlessObjectFollowedByObjectHoldingTheFork() {
+      // given - H1 forked at index and position 20; after its configuration entries 21 to 25, a
+      // rollup holding entries 11 to 30 holds its first records, and the objects of H0 were deleted
+      putRoot(memory, H0);
+      putFork(memory, H1, H0, 20);
+      final List<BackupSegmentEntry> log = new ArrayList<>(entries(11, 11, 10, 0));
+      for (long index = 21; index <= 25; index++) {
+        log.add(entry(index, -1, 0, 1, 8));
+      }
+      log.addAll(entries(26, 21, 5, 1));
+      put(memory, H1, log.subList(10, 15));
+      put(memory, H1, log);
+
+      // when
+      final long start = view().streamStartTowardPosition(LOG_ID, H1, 21, 21);
+
+      // then
+      assertThat(start).isEqualTo(21);
+    }
+
+    @Test
+    void shouldStartAtLogStartWhenItStartsAfterPosition() {
+      // given
+      putRoot(memory, H0);
+      put(memory, H0, entries(1, 41, 30, 0));
+
+      // when
+      final var start = view().streamStartTowardPosition(LOG_ID, H0, 25, 20);
+
+      // then
+      assertThat(start).isEqualTo(1L);
+    }
+
+    @Test
+    void shouldFailWhenLogDoesNotHoldMaxIndex() {
+      // given
+      putRoot(memory, H0);
+      put(memory, H0, entries(41, 41, 30, 0));
+
+      // when / then
+      assertThatThrownBy(() -> view().streamStartTowardPosition(LOG_ID, H0, 25, 30))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("to hold index 30, but it is missing");
+    }
+  }
+
+  @Nested
+  final class HasContiguousCoverageBackTo {
+
+    @Test
+    void shouldCoverBackToObjectHoldingPositionInLogarithmicallyManyListings() {
+      // given - eight objects of ten entries, each entry holding the record at its index
+      final var log = entries(1, 1, 80, 0);
+      for (int from = 0; from < 80; from += 10) {
+        put(memory, H0, log.subList(from, from + 10));
+      }
+
+      // when
+      final boolean covered =
+          view(Thread::startVirtualThread, BackupLogView.DEFAULT_LIST_PAGE_SIZE)
+              .hasContiguousCoverageBackTo(LOG_ID, H0, 80, 15);
+
+      // then - windows [80, 80], [61, 70], [41, 60], [1, 40] are listed once each
+      assertThat(covered).isTrue();
+      assertThat(store.listCalls()).isEqualTo(4);
+    }
+
+    @Test
+    void shouldNotCoverPastMissingObject() {
+      // given - entries 21 to 30 were never uploaded
+      final var log = entries(1, 1, 80, 0);
+      for (int from = 0; from < 80; from += 10) {
+        if (from != 20) {
+          put(memory, H0, log.subList(from, from + 10));
+        }
+      }
+
+      // when / then
+      assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 80, 15)).isFalse();
+    }
+
+    @Test
+    void shouldNotCoverWhenLogStartsAfterPosition() {
+      // given
+      final var log = entries(1, 101, 30, 0);
+      put(memory, H0, log.subList(0, 10));
+      put(memory, H0, log.subList(10, 30));
+
+      // when / then
+      assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 30, 100)).isFalse();
+    }
+
+    @Test
+    void shouldFailWhenNoValidObjectReplacesInvalidOneAtGap() {
+      // given - only an object of another log holds entries 21 to 30
+      putEveryTenEntriesWithForeignObjectFor21To30();
+
+      // when / then
+      assertThatThrownBy(() -> view().hasContiguousCoverageBackTo(LOG_ID, H0, 80, 15))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("but entry 30 is missing; ignored an invalid segment")
+          .hasCauseInstanceOf(BackupLogException.class);
+    }
+
+    @Test
+    void shouldCoverThroughInvalidObjectReplacedByRollup() {
+      // given - an object of another log holds entries 21 to 30, and a rollup holds them too
+      final var log = putEveryTenEntriesWithForeignObjectFor21To30();
+      put(memory, H0, log.subList(10, 40));
+
+      // when / then
+      assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 80, 15)).isTrue();
+    }
+
+    @Test
+    void shouldNotCoverWhenNoObjectHoldsTheIndex() {
+      // given
+      put(memory, H0, entries(1, 1, 10, 0));
+
+      // when / then
+      assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 11, 1)).isFalse();
     }
   }
 
@@ -653,6 +1135,7 @@ final class BackupLogViewTest {
     private final Map<String, AtomicInteger> getRangeFailures = new ConcurrentHashMap<>();
     private final Map<String, BodyFailure> bodyFailures = new ConcurrentHashMap<>();
     private final List<String> listCursors = new CopyOnWriteArrayList<>();
+    private final AtomicInteger listCalls = new AtomicInteger();
     private volatile Runnable beforeGetRange = () -> {};
 
     private RecordingStore(final ObjectStore delegate) {
@@ -671,6 +1154,10 @@ final class BackupLogViewTest {
 
     List<String> listCursors() {
       return List.copyOf(listCursors);
+    }
+
+    int listCalls() {
+      return listCalls.get();
     }
 
     void beforeGetRange(final Runnable hook) {
@@ -710,6 +1197,7 @@ final class BackupLogViewTest {
     @Override
     public List<StoredObject> list(
         final String prefix, final @Nullable String startAfter, final int limit) {
+      listCalls.incrementAndGet();
       if (startAfter != null) {
         listCursors.add(startAfter);
       }
