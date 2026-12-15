@@ -128,8 +128,7 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
     // then
     final var command = ArgumentCaptor.forClass(StorageOrdinalRecord.class);
     verify(taskResultBuilder)
-        .appendCommandRecord(
-            eq(StorageOrdinalManagementIntent.ROLLOVER_ORDINAL), command.capture());
+        .appendCommandRecord(eq(StorageOrdinalManagementIntent.ROLLOVER), command.capture());
     assertThat(command.getValue().getStorageOrdinal()).isEqualTo(11);
     assertThat(command.getValue().getReplacedStorageOrdinal()).isEqualTo(-1);
   }
@@ -155,8 +154,7 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
     // then
     final var command = ArgumentCaptor.forClass(StorageOrdinalRecord.class);
     verify(taskResultBuilder)
-        .appendCommandRecord(
-            eq(StorageOrdinalManagementIntent.ROLLOVER_ORDINAL), command.capture());
+        .appendCommandRecord(eq(StorageOrdinalManagementIntent.ROLLOVER), command.capture());
     assertThat(command.getValue().getStorageOrdinal()).isEqualTo(22);
     assertThat(command.getValue().getReplacedStorageOrdinal()).isEqualTo(11);
   }

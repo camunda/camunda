@@ -27,11 +27,11 @@ import java.util.Optional;
 import java.util.OptionalInt;
 
 /**
- * Processes a {@code CLOSE_ORDINAL} command. The command is accepted only if its storage ordinal is
- * the active one of its scope, is in the state, and has the status {@code ACTIVE}. Then the
- * processor writes an {@code ORDINAL_CLOSED} event with the stored storage ordinal, and with the
- * transition time and the closing strategy of the command. In all other cases the command is stale
- * or wrong, and it is rejected.
+ * Processes a {@code CLOSE} command. The command is accepted only if its storage ordinal is the
+ * active one of its scope, is in the state, and has the status {@code ACTIVE}. Then the processor
+ * writes a {@code CLOSED} event with the stored storage ordinal, and with the transition time and
+ * the closing strategy of the command. In all other cases the command is stale or wrong, and it is
+ * rejected.
  */
 @ExcludeAuthorizationCheck
 public final class StorageOrdinalClosingProcessor
@@ -108,9 +108,7 @@ public final class StorageOrdinalClosingProcessor
             .setClosedByStrategy(pendingCloseStorageOrdinalRecord.getClosedByStrategy());
 
     stateWriter.appendFollowUpEvent(
-        keyGenerator.nextKey(),
-        StorageOrdinalManagementIntent.ORDINAL_CLOSED,
-        closingStorageOrdinal);
+        keyGenerator.nextKey(), StorageOrdinalManagementIntent.CLOSED, closingStorageOrdinal);
 
     // TODO: @yohanfernando >> enable redistribution of storage ordinals after rollover
     //    commandDistributionBehavior

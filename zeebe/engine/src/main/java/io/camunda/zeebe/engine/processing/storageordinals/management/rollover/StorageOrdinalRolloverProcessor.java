@@ -26,11 +26,11 @@ import io.camunda.zeebe.stream.api.state.KeyGenerator;
 import java.util.Optional;
 
 /**
- * Processes a {@code ROLLOVER_ORDINAL} command. The command names the storage ordinal that it
- * replaces as the active one of its scope, or {@code -1} if the scope must have none. If the state
- * does not match, the command is stale and it is rejected. If it matches, the processor writes an
- * {@code ORDINAL_CLOSED} event for the replaced storage ordinal, if there is one, and then an
- * {@code ORDINAL_ROLLED_OVER} event for the new one. Thus the close and the rollover are one step.
+ * Processes a {@code ROLLOVER} command. The command names the storage ordinal that it replaces as
+ * the active one of its scope, or {@code -1} if the scope must have none. If the state does not
+ * match, the command is stale and it is rejected. If it matches, the processor writes a {@code
+ * CLOSED} event for the replaced storage ordinal, if there is one, and then a {@code ROLLED_OVER}
+ * event for the new one. Thus the close and the rollover are one step.
  */
 @ExcludeAuthorizationCheck
 public final class StorageOrdinalRolloverProcessor
@@ -110,11 +110,10 @@ public final class StorageOrdinalRolloverProcessor
 
     if (closeReplacedRecord != null) {
       stateWriter.appendFollowUpEvent(
-          key, StorageOrdinalManagementIntent.ORDINAL_CLOSED, closeReplacedRecord);
+          key, StorageOrdinalManagementIntent.CLOSED, closeReplacedRecord);
     }
 
-    stateWriter.appendFollowUpEvent(
-        key, StorageOrdinalManagementIntent.ORDINAL_ROLLED_OVER, ordinalRecord);
+    stateWriter.appendFollowUpEvent(key, StorageOrdinalManagementIntent.ROLLED_OVER, ordinalRecord);
 
     // TODO: @yohanfernando >> enable redistribution of storage ordinals after rollover
     //    commandDistributionBehavior

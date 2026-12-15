@@ -33,11 +33,11 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 
 /**
- * On partition 1, when archiverless is enabled, appends {@code ROLLOVER_ORDINAL} commands. First,
- * it rolls over each active storage ordinal that its strategy reports as due. Then it issues a
- * first storage ordinal for each strategy that has no active one. Last, it appends a {@code
- * CLOSE_ORDINAL} command for each active storage ordinal that no strategy manages. It reschedules
- * itself after each run, at the earliest time at which a storage ordinal is due.
+ * On partition 1, when archiverless is enabled, appends {@code ROLLOVER} commands. First, it rolls
+ * over each active storage ordinal that its strategy reports as due. Then it issues a first storage
+ * ordinal for each strategy that has no active one. Last, it appends a {@code CLOSE} command for
+ * each active storage ordinal that no strategy manages. It reschedules itself after each run, at
+ * the earliest time at which a storage ordinal is due.
  *
  * <p>When archiverless is disabled it schedules nothing, also if the state holds storage ordinals.
  * While the stream processor is paused, a run does not schedule the next one. A resume starts a new
@@ -201,7 +201,7 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
           "No rollover strategy found for active ordinal: {}, trigger closing ordinal.",
           pendingCloseOrdinal);
       taskResultBuilder.appendCommandRecord(
-          StorageOrdinalManagementIntent.CLOSE_ORDINAL,
+          StorageOrdinalManagementIntent.CLOSE,
           managementBehaviours.closeOrdinal(pendingCloseOrdinal, null));
     }
 
@@ -236,7 +236,7 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
         nextOrdinal);
 
     taskResultBuilder.appendCommandRecord(
-        StorageOrdinalManagementIntent.ROLLOVER_ORDINAL, nextOrdinalRecord);
+        StorageOrdinalManagementIntent.ROLLOVER, nextOrdinalRecord);
     return nextOrdinalRecord;
   }
 

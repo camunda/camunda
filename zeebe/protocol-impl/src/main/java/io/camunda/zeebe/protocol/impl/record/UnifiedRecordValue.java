@@ -256,7 +256,7 @@ public class UnifiedRecordValue extends UnpackedObject implements RecordValue {
       case ValueType.POLICY_UPDATE -> new PolicyUpdateRecord();
       case ValueType.PROCESS_DEFINITION_SUSPENSION -> new ProcessDefinitionSuspensionRecord();
       case ValueType.CLUSTER_BEHAVIOR -> new ClusterBehaviorRecord();
-      case ValueType.STORAGE_ORDINAL -> new StorageOrdinalRecord();
+      case ValueType.STORAGE_ORDINAL_MANAGEMENT -> new StorageOrdinalRecord();
       case ValueType.SBE_UNKNOWN -> null;
       case ValueType.NULL_VAL -> null;
     };

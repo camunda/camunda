@@ -7,19 +7,19 @@
  */
 package io.camunda.zeebe.protocol.record.intent;
 
-/** Intents of the {@code STORAGE_ORDINAL} value type, which issues storage ordinals. */
+/** Intents of the {@code STORAGE_ORDINAL_MANAGEMENT} value type, which issues storage ordinals. */
 public enum StorageOrdinalManagementIntent implements Intent {
   /** Command that asks the engine to issue a new storage ordinal and make it the active one. */
-  ROLLOVER_ORDINAL((short) 0, false),
+  ROLLOVER((short) 0, false),
 
   /** Event that says the engine issued a storage ordinal and that it is now the active one. */
-  ORDINAL_ROLLED_OVER((short) 1, true),
+  ROLLED_OVER((short) 1, true),
 
   /** Command that asks the engine to close the current active storage ordinal. */
-  CLOSE_ORDINAL((short) 2, false),
+  CLOSE((short) 2, false),
 
   /** Event that says the engine closed the current active storage ordinal. */
-  ORDINAL_CLOSED((short) 3, true);
+  CLOSED((short) 3, true);
 
   private final short value;
   private final boolean isEvent;
@@ -36,13 +36,13 @@ public enum StorageOrdinalManagementIntent implements Intent {
   public static Intent from(final short value) {
     switch (value) {
       case 0:
-        return ROLLOVER_ORDINAL;
+        return ROLLOVER;
       case 1:
-        return ORDINAL_ROLLED_OVER;
+        return ROLLED_OVER;
       case 2:
-        return CLOSE_ORDINAL;
+        return CLOSE;
       case 3:
-        return ORDINAL_CLOSED;
+        return CLOSED;
       default:
         return Intent.UNKNOWN;
     }

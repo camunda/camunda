@@ -65,13 +65,13 @@ public final class StorageOrdinalSetupProcessor {
             new StorageOrdinalRolloverExecutionScheduler(
                 scheduledTasksManagementBehaviours, config, clock))
         .onCommand(
-            ValueType.STORAGE_ORDINAL,
-            StorageOrdinalManagementIntent.ROLLOVER_ORDINAL,
+            ValueType.STORAGE_ORDINAL_MANAGEMENT,
+            StorageOrdinalManagementIntent.ROLLOVER,
             new StorageOrdinalRolloverProcessor(
                 processingManagementBehaviours, writers, keyGenerator))
         .onCommand(
-            ValueType.STORAGE_ORDINAL,
-            StorageOrdinalManagementIntent.CLOSE_ORDINAL,
+            ValueType.STORAGE_ORDINAL_MANAGEMENT,
+            StorageOrdinalManagementIntent.CLOSE,
             new StorageOrdinalClosingProcessor(
                 processingManagementBehaviours, writers, keyGenerator));
   }

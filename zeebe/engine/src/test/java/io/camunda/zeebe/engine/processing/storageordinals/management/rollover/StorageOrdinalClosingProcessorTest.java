@@ -86,8 +86,7 @@ final class StorageOrdinalClosingProcessorTest {
     // then the event has the stored values, and only the data of the close from the command
     final var closed = ArgumentCaptor.forClass(StorageOrdinalRecord.class);
     verify(stateWriter)
-        .appendFollowUpEvent(
-            eq(KEY), eq(StorageOrdinalManagementIntent.ORDINAL_CLOSED), closed.capture());
+        .appendFollowUpEvent(eq(KEY), eq(StorageOrdinalManagementIntent.CLOSED), closed.capture());
     verifyNoMoreInteractions(stateWriter);
     verify(rejectionWriter, never()).appendRejection(any(), any(), any());
 

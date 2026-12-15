@@ -76,11 +76,10 @@ final class StorageOrdinalRolloverProcessorTest {
     processor.processRecord(command(value));
 
     // then
-    verify(stateWriter)
-        .appendFollowUpEvent(KEY, StorageOrdinalManagementIntent.ORDINAL_ROLLED_OVER, value);
+    verify(stateWriter).appendFollowUpEvent(KEY, StorageOrdinalManagementIntent.ROLLED_OVER, value);
     verify(stateWriter, never())
         .appendFollowUpEvent(
-            anyLong(), eq(StorageOrdinalManagementIntent.ORDINAL_CLOSED), any(RecordValue.class));
+            anyLong(), eq(StorageOrdinalManagementIntent.CLOSED), any(RecordValue.class));
     verifyNoRejection();
   }
 
@@ -101,11 +100,10 @@ final class StorageOrdinalRolloverProcessorTest {
     final var order = inOrder(stateWriter);
     order
         .verify(stateWriter)
-        .appendFollowUpEvent(
-            eq(KEY), eq(StorageOrdinalManagementIntent.ORDINAL_CLOSED), closed.capture());
+        .appendFollowUpEvent(eq(KEY), eq(StorageOrdinalManagementIntent.CLOSED), closed.capture());
     order
         .verify(stateWriter)
-        .appendFollowUpEvent(KEY, StorageOrdinalManagementIntent.ORDINAL_ROLLED_OVER, value);
+        .appendFollowUpEvent(KEY, StorageOrdinalManagementIntent.ROLLED_OVER, value);
     verify(keyGenerator).nextKey();
     verifyNoRejection();
 
