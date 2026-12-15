@@ -112,6 +112,7 @@ test.describe('Variable History API - search paging', () => {
     request,
   }) => {
     let result = await searchPage(request, {limit: PAGE_LIMIT});
+    expect(result.items).toHaveLength(PAGE_LIMIT);
     const keys = result.items.map((item) => item.variableHistoryItemKey);
     for (let page = 1; page < TOTAL_ITEMS / PAGE_LIMIT; page++) {
       result = await searchPage(request, {
@@ -119,6 +120,7 @@ test.describe('Variable History API - search paging', () => {
         after: result.page.endCursor,
       });
       expect(result.page.totalItems).toBe(TOTAL_ITEMS);
+      expect(result.items).toHaveLength(PAGE_LIMIT);
       keys.push(...result.items.map((item) => item.variableHistoryItemKey));
     }
     const pageAfterLast = await searchPage(request, {
