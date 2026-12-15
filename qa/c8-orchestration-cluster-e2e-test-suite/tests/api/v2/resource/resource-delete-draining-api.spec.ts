@@ -29,7 +29,13 @@ import {
   partitionOf,
   createInstancesUntilOn,
   createInstanceAwayFrom,
+  createInstancesUntilEveryPartition,
+  createInstancesUntilSearchable,
+  drainWithInstanceOnPartitionOne,
+  expectBatchItemsCompleted,
   findUserTask,
+  resumeIncludingInstances,
+  suspendIncludingInstances,
   RESOURCE_DELETION_ENDPOINT,
   searchProcessInstances,
 } from '@requestHelpers';
@@ -686,6 +692,122 @@ test.describe.parallel('Process Definition Draining Deletion API', () => {
       expect(batchOperationKey).not.toBeUndefined();
       await expectBatchState(request, batchOperationKey!, 'COMPLETED');
     }).toPass(extendedAssertionOptions);
+  });
+
+  test('Suspend and resume by id with includeProcessInstances cover the instances of a draining version, which stays DRAINING', async ({
+    request,
+  }) => {
+    const processDefinitionId = uniquePrefixedId('draining-cascade');
+    const v1 = await deployUserTaskProcess(processDefinitionId);
+    const v2 = await deployUserTaskProcess(processDefinitionId, '-v2');
+    const v2Instances = await createInstancesUntilSearchable(
+      request,
+      v2.processDefinitionKey,
+      1,
+      (key) => instancesToCancel.push(key),
+    );
+    const v1Instances = await drainWithInstanceOnPartitionOne(
+      request,
+      processDefinitionId,
+      v1.processDefinitionKey,
+      (key) => instancesToCancel.push(key),
+    );
+    const instances = [...v1Instances, ...v2Instances];
+
+    const suspension = await suspendIncludingInstances(request, {
+      processDefinitionId,
+    });
+
+    expect(suspension.outcomes).toEqual([
+      [1, 'DRAINING'],
+      [2, 'SUSPENDED'],
+    ]);
+    await expectBatchItemsCompleted(
+      request,
+      suspension.batchOperationKey,
+      instances,
+    );
+    await expectProcessInstanceCount(
+      request,
+      {processDefinitionId, state: 'SUSPENDED'},
+      instances.length,
+      extendedAssertionOptions,
+    );
+    await expectProcessDefinitionState(
+      request,
+      v1.processDefinitionKey,
+      'DRAINING',
+    );
+
+    const resumption = await resumeIncludingInstances(request, {
+      processDefinitionId,
+    });
+
+    expect(resumption.outcomes).toEqual([
+      [1, 'DRAINING'],
+      [2, 'RESUMED'],
+    ]);
+    await expectBatchItemsCompleted(
+      request,
+      resumption.batchOperationKey,
+      instances,
+    );
+    await expectProcessInstanceCount(
+      request,
+      {processDefinitionId, state: 'ACTIVE'},
+      instances.length,
+      extendedAssertionOptions,
+    );
+    await expectProcessDefinitionState(
+      request,
+      v1.processDefinitionKey,
+      'DRAINING',
+    );
+  });
+
+  test('Suspend by id with includeProcessInstances puts the instances of a draining version from every partition into one batch', async ({
+    request,
+  }) => {
+    const partitions = await partitionsCount(request);
+    const processDefinitionId = uniquePrefixedId('draining-cascade-partitions');
+    const v1 = await deployUserTaskProcess(processDefinitionId);
+    await deployUserTaskProcess(processDefinitionId, '-v2');
+    const instances: string[] = [];
+    const reached = await createInstancesUntilEveryPartition(
+      request,
+      v1.processDefinitionKey,
+      partitions,
+      partitions * 10,
+      (key) => {
+        instances.push(key);
+        instancesToCancel.push(key);
+      },
+    );
+    expect(reached.size).toBe(partitions);
+    await expectProcessInstanceCount(
+      request,
+      {processDefinitionKey: v1.processDefinitionKey},
+      instances.length,
+      extendedAssertionOptions,
+    );
+    await drainProcessDefinition(request, v1.processDefinitionKey);
+
+    const {outcomes, batchOperationKey} = await suspendIncludingInstances(
+      request,
+      {processDefinitionId},
+    );
+
+    expect(outcomes).toEqual([
+      [1, 'DRAINING'],
+      [2, 'SUSPENDED'],
+    ]);
+    await expectBatchItemsCompleted(request, batchOperationKey, instances);
+    await expectProcessInstanceCount(
+      request,
+      {processDefinitionKey: v1.processDefinitionKey, state: 'SUSPENDED'},
+      instances.length,
+      extendedAssertionOptions,
+    );
   });
 
   test('Deleting a definition with running instances leaves the deployment queue usable', async ({

@@ -335,7 +335,8 @@ export function partitionOf(key: string): number {
 
 /**
  * Starts instances of `processDefinitionId` until one lands on `partition`,
- * returning all of them.
+ * returning all of them. `onCreated` receives every instance key as soon as it
+ * exists, so a later failure still leaves the earlier ones for teardown.
  *
  * Placement is round-robin and the gateway's offset is shared with the specs
  * running in parallel, so a fixed instance count cannot guarantee a given
@@ -345,10 +346,12 @@ export async function createInstancesUntilOn(
   processDefinitionId: string,
   partition: number,
   maxAttempts: number,
+  onCreated?: (processInstanceKey: string) => void,
 ) {
   const instances = [];
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const instance = await createInstanceOnceDeployed(processDefinitionId, 1);
+    onCreated?.(instance.processInstanceKey);
     instances.push(instance);
     if (partitionOf(instance.processInstanceKey) === partition) {
       break;
@@ -368,6 +371,10 @@ export type ProcessDefinitionSelector =
       tenantId?: string;
     };
 
+export type SuspensionRequest = ProcessDefinitionSelector & {
+  includeProcessInstances?: boolean;
+};
+
 export type SuspensionOutcome =
   | 'SUSPENDED'
   | 'ALREADY_SUSPENDED'
@@ -377,7 +384,7 @@ export type SuspensionOutcome =
 
 export function suspendProcessDefinitions(
   request: APIRequestContext,
-  selector: ProcessDefinitionSelector,
+  selector: SuspensionRequest,
   token?: string,
 ): Promise<APIResponse> {
   return request.post(buildUrl(SUSPENSION_ENDPOINT), {
@@ -388,7 +395,7 @@ export function suspendProcessDefinitions(
 
 export function resumeProcessDefinitions(
   request: APIRequestContext,
-  selector: ProcessDefinitionSelector,
+  selector: SuspensionRequest,
   token?: string,
 ): Promise<APIResponse> {
   return request.post(buildUrl(RESUMPTION_ENDPOINT), {
@@ -397,21 +404,17 @@ export function resumeProcessDefinitions(
   });
 }
 
-/**
- * Asserts a 200 suspension or resumption response and returns its outcomes as
- * `[version, outcome]` pairs sorted by version, so callers can compare them
- * whatever order the versions were resolved in.
- */
-export async function suspensionOutcomes(
+async function outcomesAndBatchKey(
   response: APIResponse,
   path: typeof SUSPENSION_ENDPOINT | typeof RESUMPTION_ENDPOINT,
-): Promise<Array<[number, SuspensionOutcome]>> {
+): Promise<{
+  outcomes: Array<[number, SuspensionOutcome]>;
+  batchOperationKey: string | null;
+}> {
   await assertStatusCode(response, 200);
   await validateResponse({path, method: 'POST', status: '200'}, response);
   const body = await response.json();
-  // Stays null until includeProcessInstances gets its cascade (#65707).
-  expect(body.batchOperationKey).toBeNull();
-  return (
+  const outcomes = (
     body.processDefinitions as Array<{
       processDefinitionVersion: number;
       outcome: SuspensionOutcome;
@@ -422,6 +425,25 @@ export async function suspensionOutcomes(
       p.outcome,
     ])
     .sort(([a], [b]) => a - b);
+  return {outcomes, batchOperationKey: body.batchOperationKey};
+}
+
+/**
+ * Asserts a 200 suspension or resumption response of a request without
+ * `includeProcessInstances`, which creates no batch, and returns its outcomes
+ * as `[version, outcome]` pairs sorted by version, so callers can compare them
+ * whatever order the versions were resolved in.
+ */
+export async function suspensionOutcomes(
+  response: APIResponse,
+  path: typeof SUSPENSION_ENDPOINT | typeof RESUMPTION_ENDPOINT,
+): Promise<Array<[number, SuspensionOutcome]>> {
+  const {outcomes, batchOperationKey} = await outcomesAndBatchKey(
+    response,
+    path,
+  );
+  expect(batchOperationKey).toBeNull();
+  return outcomes;
 }
 
 export async function suspendAndListOutcomes(
@@ -442,6 +464,53 @@ export async function resumeAndListOutcomes(
     await resumeProcessDefinitions(request, selector),
     RESUMPTION_ENDPOINT,
   );
+}
+
+/**
+ * Suspends with `includeProcessInstances` and returns the outcomes, as
+ * `suspensionOutcomes` sorts them, with the key of the batch that suspends the
+ * running instances. The flag creates that batch even when no version changes
+ * state, so the key is asserted present.
+ */
+export async function suspendIncludingInstances(
+  request: APIRequestContext,
+  selector: ProcessDefinitionSelector,
+  token?: string,
+) {
+  const result = await outcomesAndBatchKey(
+    await suspendProcessDefinitions(
+      request,
+      {...selector, includeProcessInstances: true},
+      token,
+    ),
+    SUSPENSION_ENDPOINT,
+  );
+  expect(result.batchOperationKey).toEqual(expect.any(String));
+  return result as {
+    outcomes: Array<[number, SuspensionOutcome]>;
+    batchOperationKey: string;
+  };
+}
+
+/** The resume counterpart of `suspendIncludingInstances`. */
+export async function resumeIncludingInstances(
+  request: APIRequestContext,
+  selector: ProcessDefinitionSelector,
+  token?: string,
+) {
+  const result = await outcomesAndBatchKey(
+    await resumeProcessDefinitions(
+      request,
+      {...selector, includeProcessInstances: true},
+      token,
+    ),
+    RESUMPTION_ENDPOINT,
+  );
+  expect(result.batchOperationKey).toEqual(expect.any(String));
+  return result as {
+    outcomes: Array<[number, SuspensionOutcome]>;
+    batchOperationKey: string;
+  };
 }
 
 /**
@@ -488,9 +557,11 @@ export function createProcessInstanceRequest(
 
 /**
  * Creates instances of `processDefinitionKey` over REST until every partition
- * holds one or `maxAttempts` is reached, returning the partitions reached. Each
- * create must answer 200; `onCreated` receives every instance key as soon as it
- * exists, so a later failure still leaves the earlier ones for teardown.
+ * holds one or `maxAttempts` is reached, returning the partitions reached. A
+ * create rejected 404 is retried while the deployment is still reaching its
+ * partition; every other create must answer 200. `onCreated` receives every
+ * instance key as soon as it exists, so a later failure still leaves the
+ * earlier ones for teardown.
  */
 export async function createInstancesUntilEveryPartition(
   request: APIRequestContext,
@@ -505,9 +576,14 @@ export async function createInstancesUntilEveryPartition(
     attempt < maxAttempts && reached.size < partitions;
     attempt++
   ) {
-    const res = await createProcessInstanceRequest(request, {
+    const deadline = Date.now() + 30_000;
+    let res = await createProcessInstanceRequest(request, {
       processDefinitionKey,
     });
+    while (res.status() === 404 && Date.now() < deadline) {
+      await sleep(500);
+      res = await createProcessInstanceRequest(request, {processDefinitionKey});
+    }
     await assertStatusCode(res, 200);
     const {processInstanceKey} = await res.json();
     onCreated(processInstanceKey);
@@ -762,4 +838,37 @@ export async function createInstanceAwayFrom(
     await cancelProcessInstance(instance.processInstanceKey);
   }
   return undefined;
+}
+
+/**
+ * Starts instances of version 1 until one lands on partition 1, waits until
+ * search returns them, then deletes the version and waits until it is
+ * `DRAINING`. Suspend and resume resolve a version on partition 1, so only an
+ * instance there keeps a draining version visible to them (camunda#73259).
+ * Returns the instance keys, each also handed to `onCreated` for teardown.
+ */
+export async function drainWithInstanceOnPartitionOne(
+  request: APIRequestContext,
+  processDefinitionId: string,
+  processDefinitionKey: string,
+  onCreated: (processInstanceKey: string) => void,
+): Promise<string[]> {
+  const instances = await createInstancesUntilOn(
+    processDefinitionId,
+    1,
+    10 * (await partitionsCount(request)),
+    onCreated,
+  );
+  const keys = instances.map((instance) => instance.processInstanceKey);
+  expect(keys.map(partitionOf), 'no instance landed on partition 1').toContain(
+    1,
+  );
+  await expectProcessInstanceCount(
+    request,
+    {processDefinitionKey},
+    keys.length,
+    extendedAssertionOptions,
+  );
+  await drainProcessDefinition(request, processDefinitionKey);
+  return keys;
 }

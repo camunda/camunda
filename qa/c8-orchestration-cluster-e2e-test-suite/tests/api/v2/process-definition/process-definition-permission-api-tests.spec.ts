@@ -8,7 +8,11 @@
 
 import {randomUUID} from 'node:crypto';
 import {APIRequestContext, expect, test} from '@playwright/test';
-import {deploy, deployWithSubstitutions} from '../../../../utils/zeebeClient';
+import {
+  cancelProcessInstance,
+  deploy,
+  deployWithSubstitutions,
+} from '../../../../utils/zeebeClient';
 import {
   assertForbiddenRequest,
   assertNotFoundRequest,
@@ -18,16 +22,24 @@ import {
   encode,
   jsonHeaders,
 } from '../../../../utils/http';
-import {defaultAssertionOptions} from '../../../../utils/constants';
+import {
+  defaultAssertionOptions,
+  extendedAssertionOptions,
+} from '../../../../utils/constants';
 import {cleanupUsers} from '../../../../utils/usersCleanup';
 import {
   createComponentAuthorization,
   createInstanceOnceDeployed,
+  createInstancesUntilSearchable,
   createUser,
   createUserWithProcessDefinitionGrant,
   deployUserTaskProcess,
+  expectProcessDefinitionStateByKey,
+  expectProcessInstanceCount,
   grantUserResourceAuthorization,
+  resumeIncludingInstances,
   resumeProcessDefinitions,
+  suspendIncludingInstances,
   suspendProcessDefinitions,
   suspensionOutcomes,
 } from '@requestHelpers';
@@ -48,6 +60,10 @@ const FORM_READ_FORBIDDEN_DETAIL =
 const LINKED_START_FORM_ID = 'sign_up_form';
 const SUSPEND_FORBIDDEN_DETAIL =
   "Insufficient permissions to perform operation 'SUSPEND_PROCESS_DEFINITION' on resource 'PROCESS_DEFINITION'";
+const SUSPEND_INSTANCE_FORBIDDEN_DETAIL =
+  "Insufficient permissions to perform operation 'SUSPEND_PROCESS_INSTANCE' on resource 'PROCESS_DEFINITION'";
+const SUSPEND_BATCH_FORBIDDEN_DETAIL =
+  "Insufficient permissions to perform operation 'CREATE_BATCH_OPERATION_SUSPEND_PROCESS_INSTANCE' on resource 'BATCH'";
 
 type TestUser = {
   username: string;
@@ -462,6 +478,8 @@ test.describe('Process Definition Permission API - Suspension', () => {
   let userWithWildcardPermissionToken: string;
   let userWithInstanceSuspensionOnly: TestUser;
   let userWithInstanceSuspensionOnlyToken: string;
+  const usersCreatedInTests: string[] = [];
+  let instancesToCancel: string[] = [];
 
   test.beforeAll(async ({request}) => {
     await deployUserTaskProcess(grantedProcessId);
@@ -484,12 +502,23 @@ test.describe('Process Definition Permission API - Suspension', () => {
       ]);
   });
 
+  test.beforeEach(() => {
+    instancesToCancel = [];
+  });
+
+  test.afterEach(async () => {
+    for (const processInstanceKey of instancesToCancel) {
+      await cancelProcessInstance(processInstanceKey);
+    }
+  });
+
   test.afterAll(async ({request}) => {
     await cleanupUsers(request, [
       userWithoutPermissions.username,
       userWithSuspendPermission.username,
       userWithWildcardPermission.username,
       userWithInstanceSuspensionOnly.username,
+      ...usersCreatedInTests,
     ]);
   });
 
@@ -636,5 +665,194 @@ test.describe('Process Definition Permission API - Suspension', () => {
 
       await assertForbiddenRequest(res, SUSPEND_FORBIDDEN_DETAIL);
     }).toPass(defaultAssertionOptions);
+  });
+
+  test('Suspend with includeProcessInstances - forbidden without SUSPEND_PROCESS_INSTANCE, by id and by key, and nothing changes', async ({
+    request,
+  }) => {
+    const processDefinitionId = `pd-perm-cascade-no-instance-${suffix}`;
+    const {processDefinitionKey} =
+      await deployUserTaskProcess(processDefinitionId);
+    const instances = await createInstancesUntilSearchable(
+      request,
+      processDefinitionKey,
+      2,
+      (key) => instancesToCancel.push(key),
+    );
+    const [user, token] = await createUserWithProcessDefinitionGrant(
+      request,
+      processDefinitionId,
+      ['SUSPEND_PROCESS_DEFINITION'],
+    );
+    usersCreatedInTests.push(user.username);
+    await createComponentAuthorization(request, {
+      ownerId: user.username,
+      ownerType: 'USER',
+      resourceId: '*',
+      resourceType: 'BATCH',
+      permissionTypes: ['CREATE'],
+    });
+
+    await expect(async () => {
+      const byId = await suspendProcessDefinitions(
+        request,
+        {processDefinitionId, includeProcessInstances: true},
+        token,
+      );
+      const byKey = await suspendProcessDefinitions(
+        request,
+        {processDefinitionKey, includeProcessInstances: true},
+        token,
+      );
+
+      for (const res of [byId, byKey]) {
+        await assertForbiddenRequest(
+          res,
+          `${SUSPEND_INSTANCE_FORBIDDEN_DETAIL}, required resource identifiers are one of '[*, ${processDefinitionId}]'`,
+        );
+      }
+    }).toPass(defaultAssertionOptions);
+    await expectProcessDefinitionStateByKey(
+      request,
+      processDefinitionKey,
+      'ACTIVE',
+    );
+    await expectProcessInstanceCount(
+      request,
+      {processDefinitionKey, state: 'ACTIVE'},
+      instances.length,
+    );
+
+    const withoutFlag = await suspensionOutcomes(
+      await suspendProcessDefinitions(request, {processDefinitionId}, token),
+      '/process-definitions/suspension',
+    );
+    expect(withoutFlag).toEqual([[1, 'SUSPENDED']]);
+  });
+
+  test('Suspend and resume with includeProcessInstances - allowed with CREATE_BATCH_OPERATION_SUSPEND_PROCESS_INSTANCE as the only batch permission', async ({
+    request,
+  }) => {
+    const processDefinitionId = `pd-perm-cascade-batch-type-${suffix}`;
+    const {processDefinitionKey} =
+      await deployUserTaskProcess(processDefinitionId);
+    const instances = await createInstancesUntilSearchable(
+      request,
+      processDefinitionKey,
+      2,
+      (key) => instancesToCancel.push(key),
+    );
+    const [user, token] = await createUserWithProcessDefinitionGrant(
+      request,
+      processDefinitionId,
+      ['SUSPEND_PROCESS_DEFINITION', 'SUSPEND_PROCESS_INSTANCE'],
+    );
+    usersCreatedInTests.push(user.username);
+    await createComponentAuthorization(request, {
+      ownerId: user.username,
+      ownerType: 'USER',
+      resourceId: '*',
+      resourceType: 'BATCH',
+      permissionTypes: ['CREATE_BATCH_OPERATION_SUSPEND_PROCESS_INSTANCE'],
+    });
+
+    let suspendOutcomes: unknown;
+    await expect(async () => {
+      suspendOutcomes = (
+        await suspendIncludingInstances(request, {processDefinitionId}, token)
+      ).outcomes;
+    }).toPass(defaultAssertionOptions);
+
+    expect(suspendOutcomes).toEqual([[1, 'SUSPENDED']]);
+    await expectProcessInstanceCount(
+      request,
+      {processDefinitionKey, state: 'SUSPENDED'},
+      instances.length,
+      extendedAssertionOptions,
+    );
+
+    const resumption = await resumeIncludingInstances(
+      request,
+      {processDefinitionId},
+      token,
+    );
+
+    expect(resumption.outcomes).toEqual([[1, 'RESUMED']]);
+    await expectProcessInstanceCount(
+      request,
+      {processDefinitionKey, state: 'ACTIVE'},
+      instances.length,
+      extendedAssertionOptions,
+    );
+  });
+
+  test('Resume with includeProcessInstances - forbidden without a batch permission or without SUSPEND_PROCESS_INSTANCE, and nothing changes', async ({
+    request,
+  }) => {
+    const processDefinitionId = `pd-perm-cascade-resume-${suffix}`;
+    const {processDefinitionKey} =
+      await deployUserTaskProcess(processDefinitionId);
+    const instances = await createInstancesUntilSearchable(
+      request,
+      processDefinitionKey,
+      2,
+      (key) => instancesToCancel.push(key),
+    );
+    await suspendIncludingInstances(request, {processDefinitionId});
+    await expectProcessInstanceCount(
+      request,
+      {processDefinitionKey, state: 'SUSPENDED'},
+      instances.length,
+      extendedAssertionOptions,
+    );
+    const [noBatchUser, noBatchToken] =
+      await createUserWithProcessDefinitionGrant(request, processDefinitionId, [
+        'SUSPEND_PROCESS_DEFINITION',
+        'SUSPEND_PROCESS_INSTANCE',
+      ]);
+    const [noInstanceUser, noInstanceToken] =
+      await createUserWithProcessDefinitionGrant(request, processDefinitionId, [
+        'SUSPEND_PROCESS_DEFINITION',
+      ]);
+    usersCreatedInTests.push(noBatchUser.username, noInstanceUser.username);
+    await createComponentAuthorization(request, {
+      ownerId: noInstanceUser.username,
+      ownerType: 'USER',
+      resourceId: '*',
+      resourceType: 'BATCH',
+      permissionTypes: ['CREATE'],
+    });
+
+    await expect(async () => {
+      const withoutBatch = await resumeProcessDefinitions(
+        request,
+        {processDefinitionId, includeProcessInstances: true},
+        noBatchToken,
+      );
+      const withoutInstance = await resumeProcessDefinitions(
+        request,
+        {processDefinitionId, includeProcessInstances: true},
+        noInstanceToken,
+      );
+
+      await assertForbiddenRequest(
+        withoutBatch,
+        SUSPEND_BATCH_FORBIDDEN_DETAIL,
+      );
+      await assertForbiddenRequest(
+        withoutInstance,
+        SUSPEND_INSTANCE_FORBIDDEN_DETAIL,
+      );
+    }).toPass(defaultAssertionOptions);
+    await expectProcessDefinitionStateByKey(
+      request,
+      processDefinitionKey,
+      'SUSPENDED',
+    );
+    await expectProcessInstanceCount(
+      request,
+      {processDefinitionKey, state: 'SUSPENDED'},
+      instances.length,
+    );
   });
 });

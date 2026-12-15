@@ -13,6 +13,7 @@ import {
   expectProcessInstanceCount,
 } from './process-instance-requestHelpers';
 import {
+  DEFAULT_PAGE_LIMIT,
   defaultAssertionOptions,
   extendedAssertionOptions,
 } from 'utils/constants';
@@ -353,4 +354,32 @@ export async function batchOperationKeyForItem(
     batchOperationKey = String(items[0]!.batchOperationKey);
   }).toPass(assertionOptions);
   return batchOperationKey;
+}
+
+/**
+ * Waits until the batch holds exactly `itemKeys`, every item `COMPLETED`. The
+ * batch key answers 404 until every partition has acknowledged the batch, and
+ * its own state is aggregated per partition, so only the item search shows
+ * which instances it covered and that each of them succeeded.
+ */
+export async function expectBatchItemsCompleted(
+  request: APIRequestContext,
+  batchOperationKey: string,
+  itemKeys: string[],
+): Promise<void> {
+  await expect(async () => {
+    const res = await request.post(buildUrl('/batch-operation-items/search'), {
+      headers: jsonHeaders(),
+      data: {filter: {batchOperationKey}, page: {limit: DEFAULT_PAGE_LIMIT}},
+    });
+    await assertStatusCode(res, 200);
+    const items: Array<{itemKey: string; state: string}> =
+      (await res.json()).items ?? [];
+    expect(items.map((item) => item.itemKey).sort()).toEqual(
+      [...itemKeys].sort(),
+    );
+    expect(items.map((item) => item.state)).toEqual(
+      Array(itemKeys.length).fill('COMPLETED'),
+    );
+  }).toPass(batchOperationLifecycleOptions);
 }
