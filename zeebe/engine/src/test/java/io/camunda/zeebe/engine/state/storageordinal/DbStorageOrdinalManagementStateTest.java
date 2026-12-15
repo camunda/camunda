@@ -342,43 +342,6 @@ final class DbStorageOrdinalManagementStateTest {
         .containsExactly(22);
   }
 
-  @Test
-  void shouldHaveNoManagementStorageOrdinalWhenNoneIsStored() {
-    // when
-    final var result = state.hasManagementStorageOrdinal();
-
-    // then
-    assertThat(result).isFalse();
-  }
-
-  @Test
-  void shouldHaveManagementStorageOrdinalWhenOneIsStored() {
-    // given
-    state.createStorageOrdinal(record(11, 1000L, GLOBAL_SCOPE));
-
-    // when
-    final var result = state.hasManagementStorageOrdinal();
-
-    // then
-    assertThat(result).isTrue();
-  }
-
-  @Test
-  void shouldHaveManagementStorageOrdinalWhenTheOnlyOneIsClosed() {
-    // given
-    final var record = record(11, 1000L, GLOBAL_SCOPE);
-    state.createStorageOrdinal(record);
-    state.setActiveStorageOrdinal(record);
-    state.closeStorageOrdinal(closedRecord(11, 1000L, 2000L, StorageOrdinalStatus.CLOSED));
-    state.removeActiveStorageOrdinal(record);
-
-    // when
-    final var result = state.hasManagementStorageOrdinal();
-
-    // then
-    assertThat(result).isTrue();
-  }
-
   private static StorageOrdinalRecord closedRecord(
       final int storageOrdinal,
       final long createdAt,

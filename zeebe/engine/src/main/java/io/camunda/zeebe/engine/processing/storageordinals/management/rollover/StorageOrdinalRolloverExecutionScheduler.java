@@ -7,6 +7,8 @@
  */
 package io.camunda.zeebe.engine.processing.storageordinals.management.rollover;
 
+import static java.util.Optional.ofNullable;
+
 import io.camunda.zeebe.engine.EngineConfiguration;
 import io.camunda.zeebe.engine.Loggers;
 import io.camunda.zeebe.engine.processing.storageordinals.management.StorageOrdinalManagementBehaviours;
@@ -16,6 +18,7 @@ import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinal
 import io.camunda.zeebe.protocol.record.intent.StorageOrdinalManagementIntent;
 import io.camunda.zeebe.stream.api.ReadonlyStreamProcessorContext;
 import io.camunda.zeebe.stream.api.StreamProcessorLifecycleAware;
+import io.camunda.zeebe.stream.api.scheduling.SimpleProcessingScheduleService.ScheduledTask;
 import io.camunda.zeebe.stream.api.scheduling.TaskResult;
 import io.camunda.zeebe.stream.api.scheduling.TaskResultBuilder;
 import java.time.Duration;
@@ -25,16 +28,19 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 
 /**
- * On partition 1, when archiverless is enabled or the state holds a storage ordinal, appends {@code
- * ROLLOVER_ORDINAL} commands. First, it rolls over each active storage ordinal that its strategy
- * reports as due. Then it issues a first storage ordinal for each strategy that has no active one.
- * Last, it appends a {@code CLOSE_ORDINAL} command for each active storage ordinal that no strategy
- * manages. It reschedules itself after each run, at the earliest time at which a storage ordinal is
- * due. When archiverless is disabled and the state holds no storage ordinal, a run does nothing and
- * the scheduler stops until the next recovery or resume.
+ * On partition 1, when archiverless is enabled, appends {@code ROLLOVER_ORDINAL} commands. First,
+ * it rolls over each active storage ordinal that its strategy reports as due. Then it issues a
+ * first storage ordinal for each strategy that has no active one. Last, it appends a {@code
+ * CLOSE_ORDINAL} command for each active storage ordinal that no strategy manages. It reschedules
+ * itself after each run, at the earliest time at which a storage ordinal is due.
+ *
+ * <p>When archiverless is disabled it schedules nothing, also if the state holds storage ordinals.
+ * While the stream processor is paused, a run does not schedule the next one. A resume starts a new
+ * run and cancels the one that is still scheduled, so that only one chain of runs exists.
  */
 public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessorLifecycleAware {
   private static final Duration DEFAULT_ORDINAL_ROLLOVER_DURATION =
@@ -48,6 +54,12 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
 
   private ReadonlyStreamProcessorContext processingContext;
 
+  /** False while the stream processor is paused, closed or failed, so that a run ends its chain. */
+  private volatile boolean shouldReschedule = false;
+
+  /** The next run, kept so that a new schedule can cancel it and only one chain of runs exists. */
+  private final AtomicReference<ScheduledTask> scheduledTask = new AtomicReference<>();
+
   public StorageOrdinalRolloverExecutionScheduler(
       final StorageOrdinalManagementBehaviours managementBehaviours,
       final EngineConfiguration config,
@@ -59,37 +71,50 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
 
   @Override
   public void onRecovered(final ReadonlyStreamProcessorContext context) {
-    if (context.getPartitionId() != Protocol.DEPLOYMENT_PARTITION) {
+    if (!config.isArchiverlessEnabled()
+        || context.getPartitionId() != Protocol.DEPLOYMENT_PARTITION) {
       return;
     }
     processingContext = context;
+    shouldReschedule = true;
     schedule(0L);
+  }
+
+  @Override
+  public void onClose() {
+    shouldReschedule = false;
+  }
+
+  @Override
+  public void onFailed() {
+    shouldReschedule = false;
+  }
+
+  @Override
+  public void onPaused() {
+    shouldReschedule = false;
   }
 
   @Override
   public void onResumed() {
     if (processingContext == null) {
-      // not the partition that manages the storage ordinals
+      // archiverless is disabled, or this partition does not manage the storage ordinals
       return;
     }
+    shouldReschedule = true;
     schedule(0L);
   }
 
   private void schedule(final long next) {
-    processingContext.getScheduleService().runAtAsync(next, this::rollover);
+    if (!shouldReschedule) {
+      return;
+    }
+    final ScheduledTask nextTask =
+        processingContext.getScheduleService().runAtAsync(next, this::rollover);
+    ofNullable(scheduledTask.getAndSet(nextTask)).ifPresent(ScheduledTask::cancel);
   }
 
   private TaskResult rollover(final TaskResultBuilder taskResultBuilder) {
-    // the state is read here and not in schedule(), because only the task runs on the thread that
-    // can read the scheduled task state
-    // TODO: this should check in management state (ordinal meta state) to see if the gate is
-    //  enabled, and if not, check if it should be enabled
-    if (!config.isArchiverlessEnabled() && !managementBehaviours.hasManagementStorageOrdinal()) {
-      // if archiverless is not enabled and there is no remaining management storage ordinal means
-      // all existing ordinal lifecycle has ended, no need to schedule the rollover processor
-      return taskResultBuilder.build();
-    }
-
     long nextRolloverDue = getDefaultNextRolloverDueAt();
     try {
       nextRolloverDue = executeRollover(taskResultBuilder);

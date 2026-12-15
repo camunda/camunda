@@ -58,8 +58,8 @@ public final class StorageOrdinalRolloverDisabledTest {
   }
 
   @Test
-  public void shouldManageExistingStorageOrdinalAfterRestartWhenArchiverlessIsDisabled() {
-    // given a storage ordinal in the state, although archiverless is disabled
+  public void shouldNotRollOverExistingStorageOrdinalAfterRestartWhenArchiverlessIsDisabled() {
+    // given a storage ordinal in the state that is due, although archiverless is disabled
     final var existing =
         new StorageOrdinalRecord()
             .setStorageOrdinal(99)
@@ -72,19 +72,29 @@ public final class StorageOrdinalRolloverDisabledTest {
     RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ORDINAL_ROLLED_OVER)
         .withStorageOrdinal(99)
         .getFirst();
-
-    // when
     engine.stop();
     engine.start();
+    engine.increaseTime(Duration.ofMinutes(1));
 
-    // then the scheduler runs again and rolls over the existing storage ordinal, which is due
+    // when a marker command goes through the restarted engine
+    final var marker =
+        new StorageOrdinalRecord()
+            .setStorageOrdinal(98)
+            .setStatus(StorageOrdinalStatus.ACTIVE)
+            .setIssuedByStrategy("fixed")
+            .setIssuedByStrategyScope("global");
+    engine.writeRecords(
+        RecordToWrite.command()
+            .storageOrdinal(StorageOrdinalManagementIntent.ROLLOVER_ORDINAL, marker));
+
+    // then no storage ordinal other than the two written ones is rolled over
     assertThat(
-            RecordingExporter.storageOrdinalRecords(
-                    StorageOrdinalManagementIntent.ORDINAL_ROLLED_OVER)
-                .withStorageOrdinal(11)
-                .getFirst()
-                .getValue()
-                .getIssuedByStrategy())
-        .isEqualTo("fixed");
+            RecordingExporter.storageOrdinalRecords()
+                .limit(
+                    record ->
+                        record.getIntent() == StorageOrdinalManagementIntent.ORDINAL_ROLLED_OVER
+                            && record.getValue().getStorageOrdinal() == 98))
+        .extracting(record -> record.getValue().getStorageOrdinal())
+        .containsOnly(99, 98);
   }
 }

@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -22,14 +23,21 @@ import io.camunda.zeebe.engine.processing.storageordinals.management.StorageOrdi
 import io.camunda.zeebe.engine.state.immutable.StorageOrdinalManagementState;
 import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.stream.api.ReadonlyStreamProcessorContext;
+import io.camunda.zeebe.stream.api.StreamProcessorLifecycleAware;
 import io.camunda.zeebe.stream.api.scheduling.ProcessingScheduleService;
+import io.camunda.zeebe.stream.api.scheduling.SimpleProcessingScheduleService.ScheduledTask;
 import io.camunda.zeebe.stream.api.scheduling.Task;
 import io.camunda.zeebe.stream.api.scheduling.TaskResult;
 import io.camunda.zeebe.stream.api.scheduling.TaskResultBuilder;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.List;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 
 final class StorageOrdinalRolloverExecutionSchedulerTest {
@@ -44,6 +52,8 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
   private final ReadonlyStreamProcessorContext context = mock(ReadonlyStreamProcessorContext.class);
   private final TaskResultBuilder taskResultBuilder = mock(TaskResultBuilder.class);
   private final TaskResult taskResult = mock(TaskResult.class);
+  private final ScheduledTask firstRun = mock(ScheduledTask.class);
+  private final ScheduledTask secondRun = mock(ScheduledTask.class);
 
   @Test
   void shouldScheduleNothingOnPartitionThatDoesNotManageStorageOrdinals() {
@@ -60,9 +70,9 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
   }
 
   @Test
-  void shouldScheduleRunOnRecoveryAndOnResume() {
+  void shouldScheduleNothingWhenArchiverlessIsDisabled() {
     // given
-    final var scheduler = scheduler(true);
+    final var scheduler = scheduler(false);
     onManagementPartition();
 
     // when
@@ -70,24 +80,20 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
     scheduler.onResumed();
 
     // then
-    verify(scheduleService, times(2)).runAtAsync(eq(0L), any(Task.class));
+    verify(context, never()).getScheduleService();
   }
 
   @Test
-  void shouldNotScheduleNextRunWhenArchiverlessIsDisabledAndNoStorageOrdinalExists() {
+  void shouldScheduleFirstRunOnRecovery() {
     // given
-    final var scheduler = scheduler(false);
+    final var scheduler = scheduler(true);
     onManagementPartition();
-    when(managementState.hasManagementStorageOrdinal()).thenReturn(false);
-    scheduler.onRecovered(context);
 
     // when
-    final var result = scheduledTask().execute(taskResultBuilder);
+    scheduler.onRecovered(context);
 
     // then
-    assertThat(result).isSameAs(taskResult);
-    verify(scheduleService, times(1)).runAtAsync(anyLong(), any(Task.class));
-    verify(taskResultBuilder, never()).appendCommandRecord(any(), any());
+    verify(scheduleService).runAtAsync(eq(0L), any(Task.class));
   }
 
   @Test
@@ -95,19 +101,79 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
     // given
     final var scheduler = scheduler(true);
     onManagementPartition();
-    when(managementState.getActiveStorageOrdinals()).thenReturn(List.of());
     scheduler.onRecovered(context);
 
     // when
-    final var result = scheduledTask().execute(taskResultBuilder);
+    final var result = scheduledRun().execute(taskResultBuilder);
 
     // then
     assertThat(result).isSameAs(taskResult);
     verify(scheduleService).runAtAsync(eq(NOW + ROLLOVER_INTERVAL), any(Task.class));
   }
 
+  @Test
+  void shouldCancelScheduledRunWhenResumeSchedulesNewRun() {
+    // given
+    final var scheduler = scheduler(true);
+    onManagementPartition();
+    scheduler.onRecovered(context);
+
+    // when
+    scheduler.onPaused();
+    scheduler.onResumed();
+
+    // then
+    verify(scheduleService, times(2)).runAtAsync(eq(0L), any(Task.class));
+    verify(firstRun).cancel();
+    verify(secondRun, never()).cancel();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("stoppingLifecycleEvents")
+  void shouldNotScheduleNextRunAfterStreamProcessorStopped(
+      final String name, final Consumer<StreamProcessorLifecycleAware> lifecycleEvent) {
+    // given
+    final var scheduler = scheduler(true);
+    onManagementPartition();
+    scheduler.onRecovered(context);
+    final var run = scheduledRun();
+    lifecycleEvent.accept(scheduler);
+
+    // when
+    final var result = run.execute(taskResultBuilder);
+
+    // then
+    assertThat(result).isSameAs(taskResult);
+    verify(scheduleService, times(1)).runAtAsync(anyLong(), any(Task.class));
+  }
+
+  @Test
+  void shouldScheduleNextRunAgainAfterResume() {
+    // given
+    final var scheduler = scheduler(true);
+    onManagementPartition();
+    scheduler.onRecovered(context);
+    scheduler.onPaused();
+    scheduler.onResumed();
+
+    // when
+    scheduledRun().execute(taskResultBuilder);
+
+    // then
+    verify(scheduleService).runAtAsync(eq(NOW + ROLLOVER_INTERVAL), any(Task.class));
+  }
+
+  private static Stream<Arguments> stoppingLifecycleEvents() {
+    return Stream.of(
+        Arguments.of("paused", (Consumer<StreamProcessorLifecycleAware>) l -> l.onPaused()),
+        Arguments.of("closed", (Consumer<StreamProcessorLifecycleAware>) l -> l.onClose()),
+        Arguments.of("failed", (Consumer<StreamProcessorLifecycleAware>) l -> l.onFailed()));
+  }
+
   private StorageOrdinalRolloverExecutionScheduler scheduler(final boolean archiverlessEnabled) {
     when(taskResultBuilder.build()).thenReturn(taskResult);
+    when(managementState.getActiveStorageOrdinals()).thenReturn(List.of());
+    when(scheduleService.runAtAsync(anyLong(), any(Task.class))).thenReturn(firstRun, secondRun);
     final var config = new EngineConfiguration().setArchiverlessEnabled(archiverlessEnabled);
     final List<StorageOrdinalRolloverStrategy> strategies =
         List.of(new FixedStorageOrdinalRolloverStrategy(List.of(11, 22), clock));
@@ -120,9 +186,10 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
     when(context.getScheduleService()).thenReturn(scheduleService);
   }
 
-  private Task scheduledTask() {
+  /** Returns the run that the scheduler scheduled last from a lifecycle event. */
+  private Task scheduledRun() {
     final var task = ArgumentCaptor.forClass(Task.class);
-    verify(scheduleService).runAtAsync(eq(0L), task.capture());
+    verify(scheduleService, atLeastOnce()).runAtAsync(eq(0L), task.capture());
     return task.getValue();
   }
 }

@@ -16,11 +16,6 @@ import java.util.OptionalInt;
 public interface StorageOrdinalManagementState {
 
   /**
-   * @return {@code true} if the state holds a storage ordinal in any status, closed ones included
-   */
-  boolean hasManagementStorageOrdinal();
-
-  /**
    * @return a copy of the stored storage ordinal, or empty if it is not in the state
    */
   Optional<PersistedStorageOrdinal> getStorageOrdinal(int storageOrdinal);
