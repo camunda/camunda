@@ -25,6 +25,7 @@ import io.camunda.zeebe.backup.common.BackupMetadata.RangeEntry;
 import io.camunda.zeebe.backup.metrics.BackupMetadataSyncerMetricsDoc;
 import io.camunda.zeebe.backup.processing.state.DbBackupRangeState;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointMetadataState;
+import io.camunda.zeebe.backup.upload.HistorySupplier.HistoryInfo;
 import io.camunda.zeebe.db.AccessMetricsConfiguration;
 import io.camunda.zeebe.db.AccessMetricsConfiguration.Kind;
 import io.camunda.zeebe.db.ConsistencyChecksSettings;
@@ -40,6 +41,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 import org.jspecify.annotations.Nullable;
@@ -244,8 +246,8 @@ final class BackupMetadataSyncerTest {
 
   /**
    * Round trip from the checkpoint state a partition keeps to the metadata a restore reads: the
-   * explicit continuity flag must survive syncing, and legacy entries must keep serializing without
-   * the field older readers do not know.
+   * explicit continuity flag and the history identity must survive syncing, and legacy entries must
+   * keep serializing without the fields older readers do not know.
    */
   @Nested
   final class CheckpointStateRoundTripTest {
@@ -307,6 +309,42 @@ final class BackupMetadataSyncerTest {
       assertThat(serializedCheckpoints.get(0).has("contiguous")).isFalse();
       assertThat(serializedCheckpoints.get(1).get("contiguous").asBoolean()).isTrue();
       assertThat(loaded.ranges()).containsExactly(new RangeEntry(1L, 2L));
+    }
+
+    @Test
+    void shouldStampKnownHistoryIdentity() throws IOException {
+      // given
+      checkpoints.addBackupCheckpoint(1L, 100L, 1000L, CheckpointType.SCHEDULED_BACKUP, 50L, true);
+      final var history =
+          new HistoryInfo("cluster-a", "tenant-b", UUID.randomUUID(), Instant.ofEpochMilli(1));
+      final var syncer =
+          new BackupMetadataSyncer(store, new SimpleMeterRegistry(), () -> Optional.of(history));
+
+      // when
+      syncer.store(PARTITION_ID, checkpoints.getAllCheckpoints(), ranges.getAllRanges()).join();
+      final var loaded = syncer.load(PARTITION_ID).join().orElseThrow();
+
+      // then
+      assertThat(loaded.clusterId()).contains("cluster-a");
+      assertThat(loaded.tenantId()).contains("tenant-b");
+    }
+
+    @Test
+    void shouldOmitUnknownHistoryIdentity() throws IOException {
+      // given
+      checkpoints.addBackupCheckpoint(1L, 100L, 1000L, CheckpointType.SCHEDULED_BACKUP, 50L, true);
+      final var syncer =
+          new BackupMetadataSyncer(store, new SimpleMeterRegistry(), Optional::empty);
+
+      // when
+      syncer.store(PARTITION_ID, checkpoints.getAllCheckpoints(), ranges.getAllRanges()).join();
+      final var loaded = syncer.load(PARTITION_ID).join().orElseThrow();
+
+      // then
+      assertThat(loaded.clusterId()).isEmpty();
+      assertThat(loaded.tenantId()).isEmpty();
+      assertThat(storedJson().has("clusterId")).isFalse();
+      assertThat(storedJson().has("tenantId")).isFalse();
     }
 
     private JsonNode storedJson() throws IOException {

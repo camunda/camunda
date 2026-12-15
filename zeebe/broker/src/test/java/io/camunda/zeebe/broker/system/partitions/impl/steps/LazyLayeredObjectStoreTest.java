@@ -19,7 +19,6 @@ import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.ObjectStoreLayer;
 import io.camunda.zeebe.broker.backup.upload.ObjectStoreUnsupportedException;
-import io.camunda.zeebe.broker.system.partitions.impl.steps.LogUploadPartitionTransitionStep.LayeredObjectStore;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.opentelemetry.api.OpenTelemetry;
 import org.junit.jupiter.api.Test;
@@ -30,7 +29,13 @@ final class LazyLayeredObjectStoreTest {
   private final BackupStore backupStore = mock(BackupStore.class);
   private final LazyLayeredObjectStore store =
       new LazyLayeredObjectStore(
-          1, () -> LayeredObjectStore.open(backupStore, registry, OpenTelemetry.noop()));
+          1,
+          () ->
+              LayeredObjectStore.open(
+                  backupStore,
+                  registry,
+                  OpenTelemetry.noop(),
+                  LogUploadPartitionTransitionStep.METRIC_TAGS));
 
   @Test
   void shouldOpenStoreOnceOnFirstUse() {
