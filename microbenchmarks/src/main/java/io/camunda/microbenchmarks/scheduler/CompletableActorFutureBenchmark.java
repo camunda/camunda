@@ -36,8 +36,7 @@ import org.openjdk.jmh.infra.Blackhole;
 @OutputTimeUnit(TimeUnit.NANOSECONDS)
 @Warmup(iterations = 5, time = 1, timeUnit = TimeUnit.SECONDS)
 @Measurement(iterations = 10, time = 1, timeUnit = TimeUnit.SECONDS)
-// CompletableActorFuture uses Agrona's UnsafeApi, which needs access to jdk.internal.misc
-@Fork(value = 2, jvmArgsAppend = "--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED")
+@Fork(2)
 public class CompletableActorFutureBenchmark {
 
   private static final Executor INLINE = Runnable::run;
