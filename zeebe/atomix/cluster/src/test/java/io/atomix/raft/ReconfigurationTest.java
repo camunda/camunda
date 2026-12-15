@@ -66,6 +66,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -2303,6 +2304,11 @@ final class ReconfigurationTest {
       final var followerId = follower.cluster().getLocalMember().memberId();
       final var others =
           Stream.of(id1, id2, id3).filter(id -> !id.equals(followerId)).toArray(MemberId[]::new);
+      // A configure request that is still open to the follower reaches the empty replica as well,
+      // and the test then passes without the fix.
+      Awaitility.await("the leader configured the follower in its term")
+          .until(() -> hasConfiguredInCurrentTerm(leader, followerId));
+      final var term = leader.getTerm();
       follower.shutdown().join();
       servers.remove(follower);
       FileUtil.deleteFolder(tmp.resolve(followerId.toString()));
@@ -2329,8 +2335,25 @@ final class ReconfigurationTest {
               });
 
       // then
+      // A new leader sends its configuration to every member, so the demotion then proves nothing.
+      Assumptions.assumeTrue(
+          leader.isLeader() && leader.getTerm() == term, "the leader changed during the test");
       assertThat(appendEntry(awaitLeader(m1, m2, m3, emptyReplica)).commit())
           .succeedsWithin(Duration.ofSeconds(10));
+    }
+
+    private static boolean hasConfiguredInCurrentTerm(
+        final RaftServer leader, final MemberId member) throws Exception {
+      final var configured = new CompletableFuture<Boolean>();
+      leader
+          .getContext()
+          .getThreadContext()
+          .execute(
+              () ->
+                  configured.complete(
+                      leader.getContext().getCluster().getMemberContext(member).getConfigTerm()
+                          == leader.getContext().getTerm()));
+      return configured.get(10, TimeUnit.SECONDS);
     }
 
     /** The restore copies the log of the backup, so the test writes the entries directly. */
