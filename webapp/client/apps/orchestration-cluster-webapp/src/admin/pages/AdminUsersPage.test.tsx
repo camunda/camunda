@@ -333,10 +333,17 @@ describe('<AdminUsersPage />', () => {
 		await userEvent.fill(screen.getByLabelText('Username'), 'new.user');
 		await userEvent.fill(screen.getByLabelText('Password'), 'secret123');
 		await userEvent.fill(screen.getByLabelText('Repeat password'), 'secret123');
+		vi.useFakeTimers();
 		await userEvent.click(screen.getByRole('button', {name: 'Create user'}).last());
 
 		// then
 		await expect.element(screen.getByText('User new.user created')).toBeVisible();
+		await expect
+			.poll(async () => {
+				await vi.advanceTimersByTimeAsync(1000);
+				return screen.getByText("Couldn't confirm the change took effect");
+			})
+			.toBeInTheDocument();
 		await expect.element(screen.getByText("Couldn't confirm the change took effect")).toBeVisible();
 		await expect.element(screen.getByText('Refresh the page to see the latest state.')).toBeVisible();
 	});
@@ -353,10 +360,17 @@ describe('<AdminUsersPage />', () => {
 		// when
 		await userEvent.click(screen.getByRole('button', {name: 'Row actions'}));
 		await userEvent.click(screen.getByRole('menuitem', {name: 'Delete user'}));
+		vi.useFakeTimers();
 		await userEvent.click(screen.getByRole('button', {name: 'Delete user'}).last());
 
 		// then
 		await expect.element(screen.getByText('User john.doe deleted')).toBeVisible();
+		await expect
+			.poll(async () => {
+				await vi.advanceTimersByTimeAsync(1000);
+				return screen.getByText("Couldn't confirm the change took effect");
+			})
+			.toBeInTheDocument();
 		await expect.element(screen.getByText("Couldn't confirm the change took effect")).toBeVisible();
 	});
 

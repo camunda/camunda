@@ -36,6 +36,7 @@ function getWrapper() {
 
 describe('<AddGlobalTaskListenerModal />', () => {
 	afterEach(async () => {
+		vi.useRealTimers();
 		await cleanup();
 		toast.dismiss();
 	});
@@ -312,10 +313,17 @@ describe('<AddGlobalTaskListenerModal />', () => {
 		await userEvent.click(screen.getByRole('combobox', {name: 'Event types'}));
 		await userEvent.click(screen.getByRole('option', {name: 'Creating'}));
 		await userEvent.keyboard('{Escape}');
+		vi.useFakeTimers();
 		await userEvent.click(screen.getByRole('button', {name: 'Create'}));
 
 		// then
 		await expect.element(screen.getByText('Global task listener created')).toBeVisible();
+		await expect
+			.poll(async () => {
+				await vi.advanceTimersByTimeAsync(1000);
+				return screen.getByText("Couldn't confirm the change took effect");
+			})
+			.toBeInTheDocument();
 		await expect.element(screen.getByText("Couldn't confirm the change took effect")).toBeVisible();
 		await expect.element(screen.getByText('Refresh the page to see the latest state.')).toBeVisible();
 	});

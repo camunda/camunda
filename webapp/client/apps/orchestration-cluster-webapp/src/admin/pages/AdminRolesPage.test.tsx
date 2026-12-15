@@ -303,9 +303,16 @@ describe('<AdminRolesPage />', () => {
 		await userEvent.click(screen.getByRole('button', {name: 'Create role'}));
 		await userEvent.fill(screen.getByLabelText('Role ID'), 'ops');
 		await userEvent.fill(screen.getByLabelText('Role name'), 'Operations');
+		vi.useFakeTimers();
 		await userEvent.click(screen.getByRole('button', {name: 'Create role'}).last());
 
 		// then
+		await expect
+			.poll(async () => {
+				await vi.advanceTimersByTimeAsync(1000);
+				return screen.getByText("Couldn't confirm the change took effect");
+			})
+			.toBeInTheDocument();
 		await expect.element(screen.getByText("Couldn't confirm the change took effect")).toBeVisible();
 	});
 

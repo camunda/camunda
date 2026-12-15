@@ -291,9 +291,16 @@ describe('<AdminGroupsPage />', () => {
 		await userEvent.click(screen.getByRole('button', {name: 'Create group'}));
 		await userEvent.fill(screen.getByLabelText('Group ID'), 'ops');
 		await userEvent.fill(screen.getByLabelText('Group name'), 'Operations');
+		vi.useFakeTimers();
 		await userEvent.click(screen.getByRole('button', {name: 'Create group'}).last());
 
 		// then
+		await expect
+			.poll(async () => {
+				await vi.advanceTimersByTimeAsync(1000);
+				return screen.getByText("Couldn't confirm the change took effect");
+			})
+			.toBeInTheDocument();
 		await expect.element(screen.getByText("Couldn't confirm the change took effect")).toBeVisible();
 	});
 
