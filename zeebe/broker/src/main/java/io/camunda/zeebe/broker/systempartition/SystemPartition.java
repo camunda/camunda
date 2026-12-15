@@ -78,6 +78,10 @@ public final class SystemPartition extends Actor implements HealthMonitorable, F
   private final HealthMetrics healthMetrics;
   // only accessed by start and stop, which run on the concurrency control of the caller
   private boolean actorSubmitted;
+  // the replica had a role, and the broker health knows the partition: written on the Raft thread
+  // and the caller of attachHealth, each before it reads the other, so that one of them reports
+  private volatile boolean installed;
+  private volatile boolean healthAttached;
 
   private SystemPartition(
       final RaftPartition raftPartition,
@@ -180,16 +184,15 @@ public final class SystemPartition extends Actor implements HealthMonitorable, F
    * bootstrapped locally, without waiting for it to catch up with a leader: that needs a quorum of
    * brokers, which may still be starting.
    *
-   * <p>The broker is only ready once the replica has a Raft role, and from then on the health of
-   * the system partition is part of the health of the broker.
+   * <p>The start does not touch the health of the broker, so that it can run before the health
+   * check service: {@link #attachHealth()} adds the partition to it later.
    */
   public ActorFuture<@Nullable Void> start(
       final ActorSchedulingService schedulingService,
       final PartitionManagementService managementService,
       final ConcurrencyControl concurrencyControl) {
     final ActorFuture<@Nullable Void> started = concurrencyControl.createFuture();
-    // both before the bootstrap, so that the first role of the replica is not missed
-    brokerHealthCheckService.registerSystemPartition(PARTITION_ID);
+    // before the bootstrap, so that the first role of the replica is not missed
     raftPartition.addRoleChangeListener(this::onNewRaftRole);
 
     concurrencyControl.runOnCompletion(
@@ -228,7 +231,6 @@ public final class SystemPartition extends Actor implements HealthMonitorable, F
                   return;
                 }
                 actorSubmitted = true;
-                brokerHealthCheckService.registerMonitoredPartition(PARTITION_ID.number(), this);
                 started.complete(null);
               });
         });
@@ -238,9 +240,6 @@ public final class SystemPartition extends Actor implements HealthMonitorable, F
   /** Stops the Raft replica of this broker and releases its resources. */
   public ActorFuture<@Nullable Void> stop(final ConcurrencyControl concurrencyControl) {
     final ActorFuture<@Nullable Void> stopped = concurrencyControl.createFuture();
-    // queued behind a registration of a start that just completed, so it cannot outlive the stop
-    brokerHealthCheckService.removeMonitoredPartition(this);
-    brokerHealthCheckService.unregisterSystemPartition(PARTITION_ID);
 
     final ActorFuture<Void> actorClosed =
         actorSubmitted ? closeAsync() : CompletableActorFuture.completed();
@@ -263,6 +262,27 @@ public final class SystemPartition extends Actor implements HealthMonitorable, F
 
   public RaftPartition raftPartition() {
     return raftPartition;
+  }
+
+  /**
+   * Adds the partition to the health and the readiness of the broker. Call it once the health check
+   * service runs, which drops calls made before: from then on the broker is only ready once the
+   * replica has a Raft role, also when the replica had it before this call.
+   */
+  public void attachHealth() {
+    brokerHealthCheckService.registerSystemPartition(PARTITION_ID);
+    brokerHealthCheckService.registerMonitoredPartition(PARTITION_ID.number(), this);
+    healthAttached = true;
+    if (installed) {
+      brokerHealthCheckService.onSystemPartitionInstalled(PARTITION_ID);
+    }
+  }
+
+  /** Removes the partition from the health and the readiness of the broker. */
+  public void detachHealth() {
+    healthAttached = false;
+    brokerHealthCheckService.removeMonitoredPartition(this);
+    brokerHealthCheckService.unregisterSystemPartition(PARTITION_ID);
   }
 
   /** Adds a component that runs on the replica, such as the meta store, to its health. */
@@ -336,7 +356,10 @@ public final class SystemPartition extends Actor implements HealthMonitorable, F
     rolePublisher.onNewRole(role, term);
     // a passive member never becomes a follower: its replica is installed once it is passive
     if (role == Role.LEADER || role == Role.FOLLOWER || role == Role.PASSIVE) {
-      brokerHealthCheckService.onSystemPartitionInstalled(PARTITION_ID);
+      installed = true;
+      if (healthAttached) {
+        brokerHealthCheckService.onSystemPartitionInstalled(PARTITION_ID);
+      }
     }
   }
 

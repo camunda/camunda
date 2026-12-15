@@ -49,6 +49,7 @@ public final class BrokerStartupProcess {
 
     result.add(new ClusterServicesStep());
     result.add(new ClusterBehaviorTrackerStep());
+    result.add(new SystemPartitionStep());
     result.add(new ClusterConfigurationManagerStep());
     result.add(new TenantCpuAccountingStep());
 
@@ -56,8 +57,8 @@ public final class BrokerStartupProcess {
     result.add(new DiskSpaceUsageMonitorStep());
 
     result.add(new MonitoringServerStep());
-
-    result.add(new SystemPartitionStep());
+    // the system partition started before the health check service, which drops earlier calls
+    result.add(new SystemPartitionHealthStep());
 
     result.add(new ApiMessagingServiceStep());
     result.add(new RequestIdGeneratorStep());
