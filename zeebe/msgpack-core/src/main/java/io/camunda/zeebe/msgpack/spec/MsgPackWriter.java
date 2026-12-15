@@ -41,8 +41,10 @@ import static org.agrona.BitUtil.SIZE_OF_INT;
 import static org.agrona.BitUtil.SIZE_OF_LONG;
 import static org.agrona.BitUtil.SIZE_OF_SHORT;
 
+import java.nio.charset.StandardCharsets;
 import org.agrona.DirectBuffer;
 import org.agrona.MutableDirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 
 /**
  * This class uses signed value semantics. That means, an integer 0xffff_ffff is treated as -1
@@ -145,6 +147,13 @@ public final class MsgPackWriter {
 
   public int writeString(final DirectBuffer bytes) {
     return writeString(bytes, 0, bytes.capacity());
+  }
+
+  /** Writes a string, encoding {@code value} as UTF-8. */
+  public int writeString(final String value) {
+    // Agrona's putStringWithoutLengthUtf8 also calls String.getBytes(UTF_8) and copies the
+    // resulting array, so switching to it would not eliminate the temporary bytes.
+    return writeString(new UnsafeBuffer(value.getBytes(StandardCharsets.UTF_8)));
   }
 
   public int writeString(final DirectBuffer buff, final int offset, final int length) {
@@ -379,6 +388,29 @@ public final class MsgPackWriter {
 
   public static int getEncodedStringLength(final int len) {
     return getEncodedStringHeaderLength(len) + len;
+  }
+
+  /**
+   * Returns the encoded length of a string, including its header, without encoding {@code value}
+   * first.
+   */
+  public static int getEncodedStringLength(final String value) {
+    int bytes = 0;
+    for (int i = 0; i < value.length(); ) {
+      final int codePoint = value.codePointAt(i);
+      i += Character.charCount(codePoint);
+      if (codePoint < 0x80) {
+        bytes++;
+      } else if (codePoint < 0x800) {
+        bytes += 2;
+      } else if (Character.isSupplementaryCodePoint(codePoint)) {
+        bytes += 4;
+      } else {
+        // String.getBytes(UTF_8) encodes an unpaired surrogate as a single '?'.
+        bytes += Character.isSurrogate((char) codePoint) ? 1 : 3;
+      }
+    }
+    return getEncodedStringLength(bytes);
   }
 
   public static int getEncodedLongValueLength(final long v) {

@@ -37,6 +37,7 @@ import static io.camunda.zeebe.msgpack.spec.MsgPackCodes.isFixedMap;
 import static org.agrona.BitUtil.SIZE_OF_INT;
 import static org.agrona.BitUtil.SIZE_OF_SHORT;
 
+import java.nio.charset.StandardCharsets;
 import org.agrona.DirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 
@@ -143,6 +144,84 @@ public final class MsgPackReader {
     return stringLength;
   }
 
+  /**
+   * Reads a string as a new view on the buffer, see {@link #readString(UnsafeBuffer)}. Allocates
+   * the view; the overload that takes a target does not.
+   */
+  public UnsafeBuffer readString() {
+    return readString(new UnsafeBuffer(0, 0));
+  }
+
+  /**
+   * Reads a string and wraps {@code target} around it. Nothing is copied, so the result is only
+   * valid while the buffer is not reused.
+   *
+   * @throws MsgpackReaderException if the string is truncated
+   */
+  public UnsafeBuffer readString(final UnsafeBuffer target) {
+    return slice(readStringLength(), target);
+  }
+
+  /**
+   * Reads a string and decodes it as UTF-8, so the result does not depend on the lifetime of the
+   * buffer.
+   *
+   * @throws MsgpackReaderException if the string is truncated, or if it is not valid UTF-8
+   */
+  public String readStringUtf8() {
+    final int length = readStringLength();
+    final int start = offset;
+    skipBytes(length);
+    final byte[] bytes = buffer.byteArray();
+    final String text =
+        bytes == null
+            ? buffer.getStringWithoutLengthUtf8(start, length)
+            : new String(bytes, buffer.wrapAdjustment() + start, length, StandardCharsets.UTF_8);
+    // The JDK replaces malformed UTF-8 with U+FFFD. Only check for a lossy round trip when
+    // that character occurs, since it can also be part of the original text.
+    if (text.indexOf('\uFFFD') >= 0 && !isUtf8(text, start, length)) {
+      throw new MsgpackReaderException("Invalid UTF-8 in string");
+    }
+    return text;
+  }
+
+  private boolean isUtf8(final String text, final int start, final int length) {
+    final byte[] encoded = text.getBytes(StandardCharsets.UTF_8);
+    if (encoded.length != length) {
+      return false;
+    }
+    for (int i = 0; i < length; i++) {
+      if (encoded[i] != buffer.getByte(start + i)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Reads a binary as a new view on the buffer, see {@link #readBinary(UnsafeBuffer)}. Allocates
+   * the view; the overload that takes a target does not.
+   */
+  public UnsafeBuffer readBinary() {
+    return readBinary(new UnsafeBuffer(0, 0));
+  }
+
+  /**
+   * Reads a binary and wraps {@code target} around it, see {@link #readString(UnsafeBuffer)}.
+   *
+   * @throws MsgpackReaderException if the binary is truncated
+   */
+  public UnsafeBuffer readBinary(final UnsafeBuffer target) {
+    return slice(readBinaryLength(), target);
+  }
+
+  private UnsafeBuffer slice(final int length, final UnsafeBuffer target) {
+    final int start = offset;
+    skipBytes(length);
+    target.wrap(buffer, start, length);
+    return target;
+  }
+
   public int readBinaryLength() {
     final int length;
 
@@ -233,6 +312,20 @@ public final class MsgPackReader {
     }
 
     return val;
+  }
+
+  /**
+   * Reads an integer that fits in an {@code int}.
+   *
+   * @throws MsgpackReaderException if the value is outside the {@code int} range
+   */
+  public int readInt() {
+    final long value = readInteger();
+    if (value < Integer.MIN_VALUE || value > Integer.MAX_VALUE) {
+      throw new MsgpackReaderException(
+          String.format("Expected an int value, but got %d, which is out of range", value));
+    }
+    return (int) value;
   }
 
   /**
@@ -476,6 +569,27 @@ public final class MsgPackReader {
   public void skipBytes(final int stringLength) {
     offset += stringLength;
     requireInBounds();
+  }
+
+  /**
+   * Reads one complete value as a new view on the buffer, see {@link #readRaw(UnsafeBuffer)}.
+   * Allocates the view; the overload that takes a target does not.
+   */
+  public UnsafeBuffer readRaw() {
+    return readRaw(new UnsafeBuffer(0, 0));
+  }
+
+  /**
+   * Reads one complete value and wraps {@code target} around it, see {@link
+   * #readString(UnsafeBuffer)}.
+   *
+   * @throws MsgpackReaderException if the value is truncated
+   */
+  public UnsafeBuffer readRaw(final UnsafeBuffer target) {
+    final int start = offset;
+    skipValue();
+    target.wrap(buffer, start, offset - start);
+    return target;
   }
 
   public boolean hasNext() {
