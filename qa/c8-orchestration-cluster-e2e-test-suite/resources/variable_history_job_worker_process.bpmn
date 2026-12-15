@@ -13,12 +13,20 @@
         </zeebe:ioMapping>
       </bpmn:extensionElements>
       <bpmn:incoming>Flow_to_task</bpmn:incoming>
-      <bpmn:outgoing>Flow_to_end</bpmn:outgoing>
+      <bpmn:outgoing>Flow_to_wait</bpmn:outgoing>
     </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="Flow_to_wait" sourceRef="variable_history_service_task" targetRef="variable_history_wait" />
+    <bpmn:userTask id="variable_history_wait" name="Wait">
+      <bpmn:extensionElements>
+        <zeebe:userTask />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_to_wait</bpmn:incoming>
+      <bpmn:outgoing>Flow_to_end</bpmn:outgoing>
+    </bpmn:userTask>
     <bpmn:endEvent id="EndEvent_1">
       <bpmn:incoming>Flow_to_end</bpmn:incoming>
     </bpmn:endEvent>
-    <bpmn:sequenceFlow id="Flow_to_end" sourceRef="variable_history_service_task" targetRef="EndEvent_1" />
+    <bpmn:sequenceFlow id="Flow_to_end" sourceRef="variable_history_wait" targetRef="EndEvent_1" />
   </bpmn:process>
   <bpmndi:BPMNDiagram id="BPMNDiagram_1">
     <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="variable_history_job_worker_process">
@@ -28,16 +36,23 @@
       <bpmndi:BPMNShape id="variable_history_service_task_di" bpmnElement="variable_history_service_task">
         <dc:Bounds x="240" y="80" width="100" height="80" />
       </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="variable_history_wait_di" bpmnElement="variable_history_wait">
+        <dc:Bounds x="390" y="80" width="100" height="80" />
+      </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="EndEvent_1_di" bpmnElement="EndEvent_1">
-        <dc:Bounds x="392" y="102" width="36" height="36" />
+        <dc:Bounds x="542" y="102" width="36" height="36" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNEdge id="Flow_to_task_di" bpmnElement="Flow_to_task">
         <di:waypoint x="188" y="120" />
         <di:waypoint x="240" y="120" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="Flow_to_end_di" bpmnElement="Flow_to_end">
+      <bpmndi:BPMNEdge id="Flow_to_wait_di" bpmnElement="Flow_to_wait">
         <di:waypoint x="340" y="120" />
-        <di:waypoint x="392" y="120" />
+        <di:waypoint x="390" y="120" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_to_end_di" bpmnElement="Flow_to_end">
+        <di:waypoint x="490" y="120" />
+        <di:waypoint x="542" y="120" />
       </bpmndi:BPMNEdge>
     </bpmndi:BPMNPlane>
   </bpmndi:BPMNDiagram>

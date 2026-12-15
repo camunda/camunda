@@ -26,6 +26,8 @@ import {
 const SEARCH_ENDPOINT = '/variables/history/search';
 const RESOURCE_PATH = './resources/variable_history_job_worker_process.bpmn';
 const JOB_TYPE_PLACEHOLDER = 'variable-history-job-worker';
+// Set after the job, so it reaches the history after any entry for `total`.
+const CHECKPOINT = 'historyCheckpoint';
 
 type VariableHistoryItem = {
   name: string;
@@ -87,8 +89,19 @@ test.describe('Variable History API - job worker changes', () => {
       );
     });
 
+    await test.step('Set a checkpoint variable after the job', async () => {
+      const res = await request.put(
+        buildUrl('/element-instances/{elementInstanceKey}/variables', {
+          elementInstanceKey: processInstanceKey!,
+        }),
+        {headers: jsonHeaders(), data: {variables: {[CHECKPOINT]: true}}},
+      );
+      await assertStatusCode(res, 204);
+    });
+
     // then
     await test.step('Search the history of the process instance', async () => {
+      let items: VariableHistoryItem[] = [];
       await expect(async () => {
         const res = await request.post(buildUrl(SEARCH_ENDPOINT), {
           headers: jsonHeaders(),
@@ -99,19 +112,21 @@ test.describe('Variable History API - job worker changes', () => {
           {path: SEARCH_ENDPOINT, method: 'POST', status: '200'},
           res,
         );
-        const items = (await res.json()).items as VariableHistoryItem[];
-        expect(items).toHaveLength(1);
-        expect(items[0]).toMatchObject({
-          name: 'amount',
+        items = (await res.json()).items as VariableHistoryItem[];
+        expect(items.map((item) => item.name)).toContain(CHECKPOINT);
+      }).toPass(defaultAssertionOptions);
+
+      expect(items.filter((item) => item.name === 'amount')).toEqual([
+        expect.objectContaining({
           value: '5',
           elementId: 'variable_history_service_task',
           operationType: 'CREATE',
           variableOperationType: 'JOB_COMPLETION',
           actorType: 'USER',
           actorId: 'demo',
-        });
-        expect(items.filter((item) => item.name === 'total')).toEqual([]);
-      }).toPass(defaultAssertionOptions);
+        }),
+      ]);
+      expect(items.filter((item) => item.name === 'total')).toEqual([]);
     });
   });
 });
