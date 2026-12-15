@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {useEffect, useRef} from 'react';
+import {useCallback, useEffect, useId, useRef} from 'react';
 import {useTranslation} from 'react-i18next';
 import {Badge, Button, DefinitionTooltip, Heading, IconButton, StatusIcon} from '@camunda/design-system';
 import {ArrowLeft, Filter, X} from '@camunda/design-system/icons';
@@ -18,8 +18,11 @@ import {VariableHistoryTable} from './VariableHistoryTable';
 const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 	const {t} = useTranslation();
 	const headingRef = useRef<HTMLHeadingElement>(null);
+	const gapTriggerRef = useRef<HTMLButtonElement>(null);
+	const gapNoticeId = useId();
 	const history = useVariableHistory(variableKey);
 	const headingId = `variable-history-${variableKey}`;
+	const gapHeading = history.gapReason === null ? undefined : t('operate.processInstance.variableHistory.gapHeading');
 	const filterFocus = useVariableHistoryFilterFocus({
 		headingRef,
 		filterBySelection: history.filterBySelection,
@@ -29,6 +32,22 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 	useEffect(() => {
 		headingRef.current?.focus();
 	}, []);
+
+	const setGapTrigger = useCallback((trigger: HTMLButtonElement | null) => {
+		if (trigger === null && gapTriggerRef.current === document.activeElement) {
+			headingRef.current?.focus();
+		}
+		gapTriggerRef.current = trigger;
+	}, []);
+
+	const describeTable = useCallback(
+		(container: HTMLDivElement | null) => {
+			const table = container?.querySelector('table');
+			table?.setAttribute('aria-describedby', gapNoticeId);
+			return () => table?.removeAttribute('aria-describedby');
+		},
+		[gapNoticeId],
+	);
 
 	return (
 		<section aria-labelledby={headingId} className="flex h-full min-h-0 flex-col">
@@ -81,18 +100,20 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 					<p className="m-0 text-xs text-neutral-foreground-subtle">{history.countLabel}</p>
 				)}
 				<p
+					id={gapNoticeId}
 					role="status"
-					aria-labelledby={headingId}
+					aria-label={gapHeading}
 					className="m-0 text-xs text-neutral-foreground-subtle empty:sr-only"
 				>
 					{history.gapReason !== null && (
 						<DefinitionTooltip
+							ref={setGapTrigger}
 							align="bottom-start"
 							definition={history.gapReason}
 							className="inline-flex min-h-6 items-center gap-1"
 						>
 							<StatusIcon variant="info" />
-							{t('operate.processInstance.variableHistory.gapHeading')}
+							{gapHeading}
 						</DefinitionTooltip>
 					)}
 				</p>
@@ -147,7 +168,7 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 				/>
 			) : (
 				<>
-					<div className="@container min-h-0 flex-1">
+					<div ref={history.gapReason === null ? undefined : describeTable} className="@container min-h-0 flex-1">
 						<VariableHistoryTable
 							variableName={history.name}
 							items={history.items}

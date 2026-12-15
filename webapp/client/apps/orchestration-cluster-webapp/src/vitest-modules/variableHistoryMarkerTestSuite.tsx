@@ -7,7 +7,7 @@
  */
 
 import {afterEach, beforeEach, describe, expect, vi} from 'vitest';
-import {userEvent} from 'vitest/browser';
+import {userEvent, type Locator} from 'vitest/browser';
 import {cleanup} from 'vitest-browser-react';
 import {HttpResponse, http} from 'msw';
 import type {SetupWorker} from 'msw/browser';
@@ -281,10 +281,12 @@ function runVariableHistoryMarkerTestSuite({
 	path,
 	initialEntryBase,
 	ProcessInstanceVariables,
+	revealGapReason,
 }: {
 	path: VariablesPath;
 	initialEntryBase: VariablesEntryBase;
 	ProcessInstanceVariables: React.ComponentType;
+	revealGapReason?: (marker: Locator) => Promise<void>;
 }) {
 	const renderVariables = createRenderVariables({path, initialEntryBase, ProcessInstanceVariables});
 	const openHistory = async (worker: SetupWorker, items: VariableHistoryItem[]) => {
@@ -315,7 +317,7 @@ function runVariableHistoryMarkerTestSuite({
 			const marker = screen.getByText('Earlier changes not recorded');
 
 			await expect.element(marker).toBeVisible();
-			await userEvent.hover(marker);
+			await revealGapReason?.(marker);
 			await expect.element(screen.getByText(genericReason)).toBeVisible();
 		});
 
@@ -328,7 +330,7 @@ function runVariableHistoryMarkerTestSuite({
 			const unknownReason = 'Changes by unknown actors are not recorded on this cluster.';
 			const marker = screen.getByText('Earlier changes not recorded');
 
-			await userEvent.hover(marker);
+			await revealGapReason?.(marker);
 			await expect.element(screen.getByText(unknownReason)).toBeVisible();
 		});
 

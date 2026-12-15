@@ -6,6 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
+import {userEvent} from 'vitest/browser';
 import {clearSessionState, storeSessionState} from '#/shared/browser-storage/session-storage';
 import {runVariableHistoryMarkerTestSuite} from '#/vitest-modules/variableHistoryMarkerTestSuite';
 
@@ -17,4 +18,5 @@ runVariableHistoryMarkerTestSuite({
 	path: '/operate-preview/processes/$processInstanceId/variables',
 	initialEntryBase: '/operate-preview/processes',
 	ProcessInstanceVariables,
+	revealGapReason: (marker) => userEvent.hover(marker),
 });
