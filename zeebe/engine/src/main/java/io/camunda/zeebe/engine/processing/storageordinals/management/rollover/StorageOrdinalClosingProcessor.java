@@ -7,40 +7,110 @@
  */
 package io.camunda.zeebe.engine.processing.storageordinals.management.rollover;
 
+import static io.camunda.zeebe.engine.processing.storageordinals.StorageOrdinalUtils.describeStorageOrdinal;
+
 import io.camunda.zeebe.engine.processing.ExcludeAuthorizationCheck;
+import io.camunda.zeebe.engine.processing.storageordinals.StorageOrdinalUtils;
+import io.camunda.zeebe.engine.processing.storageordinals.management.StorageOrdinalManagementBehaviours;
 import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessor;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
+import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedRejectionWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
+import io.camunda.zeebe.engine.state.storageordinal.PersistedStorageOrdinal;
 import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
+import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.intent.StorageOrdinalManagementIntent;
+import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
 import io.camunda.zeebe.stream.api.records.TypedRecord;
 import io.camunda.zeebe.stream.api.state.KeyGenerator;
+import java.util.Optional;
+import java.util.OptionalInt;
 
 /**
- * Processes a {@code CLOSE_ORDINAL} command. It writes an {@code ORDINAL_CLOSED} event with the
- * storage ordinal of the command.
+ * Processes a {@code CLOSE_ORDINAL} command. The command is accepted only if its storage ordinal is
+ * the active one of its scope, is in the state, and has the status {@code ACTIVE}. Then the
+ * processor writes an {@code ORDINAL_CLOSED} event with the stored storage ordinal, and with the
+ * transition time and the closing strategy of the command. In all other cases the command is stale
+ * or wrong, and it is rejected.
  */
 @ExcludeAuthorizationCheck
 public final class StorageOrdinalClosingProcessor
     implements TypedRecordProcessor<StorageOrdinalRecord> {
 
+  private final StorageOrdinalManagementBehaviours managementBehaviours;
+  private final TypedRejectionWriter rejectionWriter;
   private final StateWriter stateWriter;
   private final KeyGenerator keyGenerator;
 
-  public StorageOrdinalClosingProcessor(final Writers writers, final KeyGenerator keyGenerator) {
+  public StorageOrdinalClosingProcessor(
+      final StorageOrdinalManagementBehaviours managementBehaviours,
+      final Writers writers,
+      final KeyGenerator keyGenerator) {
+    this.managementBehaviours = managementBehaviours;
+    rejectionWriter = writers.rejection();
     stateWriter = writers.state();
     this.keyGenerator = keyGenerator;
   }
 
   @Override
   public void processRecord(final TypedRecord<StorageOrdinalRecord> command) {
-    final long key = keyGenerator.nextKey();
+    final StorageOrdinalRecord pendingCloseStorageOrdinalRecord = command.getValue();
 
-    // TODO: @yohanfernando >> validate the command against the state before the event is written.
-    //  A stale or repeated close can overwrite an ordinal that was issued again in the meantime,
-    //  and a close of an unknown ordinal stores a new CLOSED entry. Reject those commands
+    final int pendingCloseOrdinal = pendingCloseStorageOrdinalRecord.getStorageOrdinal();
+    final OptionalInt maybeActiveOrdinal =
+        managementBehaviours.maybeActiveStorageOrdinalByStrategyScope(
+            pendingCloseStorageOrdinalRecord.getIssuedByStrategyScope());
+
+    if (maybeActiveOrdinal.isEmpty() || maybeActiveOrdinal.getAsInt() != pendingCloseOrdinal) {
+      // the storage ordinal is not active for its scope anymore, for example an earlier close or
+      // a rollover replaced it, or it was never active
+      rejectionWriter.appendRejection(
+          command,
+          RejectionType.INVALID_STATE,
+          "Expected the active storage ordinal of scope '%s' to be %d, but it is %s"
+              .formatted(
+                  pendingCloseStorageOrdinalRecord.getIssuedByStrategyScope(),
+                  pendingCloseOrdinal,
+                  describeStorageOrdinal(
+                      maybeActiveOrdinal.orElse(StorageOrdinalUtils.NO_STORAGE_ORDINAL))));
+      return;
+    }
+
+    final Optional<PersistedStorageOrdinal> maybeActiveStorageOrdinal =
+        managementBehaviours.maybeGetStorageOrdinalRecord(pendingCloseOrdinal);
+
+    if (maybeActiveStorageOrdinal.isEmpty()) {
+      rejectionWriter.appendRejection(
+          command,
+          RejectionType.INVALID_STATE,
+          "Expected to find the storage ordinal %d in the state, but it is not"
+              .formatted(pendingCloseOrdinal));
+      return;
+    }
+
+    final PersistedStorageOrdinal persistedActiveStorageOrdinal = maybeActiveStorageOrdinal.get();
+    if (!StorageOrdinalStatus.ACTIVE.equals(persistedActiveStorageOrdinal.getStatus())) {
+      rejectionWriter.appendRejection(
+          command,
+          RejectionType.INVALID_STATE,
+          "Expected the storage ordinal %d to have the status ACTIVE, but it is %s"
+              .formatted(pendingCloseOrdinal, persistedActiveStorageOrdinal.getStatus()));
+      return;
+    }
+
+    // the event takes the storage ordinal from the state, and only the data of the close from the
+    // command, so that a command cannot change the other stored values
+    final StorageOrdinalRecord closingStorageOrdinal =
+        managementBehaviours
+            .wrap(persistedActiveStorageOrdinal)
+            .setStatus(StorageOrdinalStatus.CLOSED)
+            .setTransitionedAt(pendingCloseStorageOrdinalRecord.getTransitionedAt())
+            .setClosedByStrategy(pendingCloseStorageOrdinalRecord.getClosedByStrategy());
+
     stateWriter.appendFollowUpEvent(
-        key, StorageOrdinalManagementIntent.ORDINAL_CLOSED, command.getValue());
+        keyGenerator.nextKey(),
+        StorageOrdinalManagementIntent.ORDINAL_CLOSED,
+        closingStorageOrdinal);
 
     // TODO: @yohanfernando >> enable redistribution of storage ordinals after rollover
     //    commandDistributionBehavior
