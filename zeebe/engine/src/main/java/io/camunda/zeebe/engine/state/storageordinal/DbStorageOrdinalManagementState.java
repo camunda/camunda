@@ -57,10 +57,16 @@ public class DbStorageOrdinalManagementState implements MutableStorageOrdinalMan
 
   @Override
   public void createStorageOrdinal(final StorageOrdinalRecord storageOrdinalRecord) {
-    // TODO: @yohanfernando >> check if there is one already, and update rather than overwrite
     ordinalKey.wrapInt(storageOrdinalRecord.getStorageOrdinal());
     persistedOrdinal.wrap(storageOrdinalRecord);
     ordinalColumnFamily.upsert(ordinalKey, persistedOrdinal);
+  }
+
+  @Override
+  public Optional<PersistedStorageOrdinal> getStorageOrdinal(final int storageOrdinal) {
+    ordinalKey.wrapInt(storageOrdinal);
+    return Optional.ofNullable(ordinalColumnFamily.get(ordinalKey))
+        .map(PersistedStorageOrdinal::copy);
   }
 
   @Override
@@ -68,6 +74,25 @@ public class DbStorageOrdinalManagementState implements MutableStorageOrdinalMan
     wrapActiveOrdinalKey(storageOrdinalRecord.getIssuedByStrategyScope());
     activeOrdinalValue.wrapInt(storageOrdinalRecord.getStorageOrdinal());
     activeOrdinalColumnFamily.upsert(activeOrdinalKey, activeOrdinalValue);
+  }
+
+  @Override
+  public List<PersistedStorageOrdinal> getActiveStorageOrdinals() {
+    final List<PersistedStorageOrdinal> persistedStorageOrdinals = new ArrayList<>();
+    activeOrdinalColumnFamily.forEach(activeOrdinal -> {
+      final PersistedStorageOrdinal storageOrdinal = ordinalColumnFamily.get(activeOrdinal);
+      if (storageOrdinal != null) {
+        persistedStorageOrdinals.add(storageOrdinal.copy());
+      }
+    });
+    return persistedStorageOrdinals;
+  }
+
+  @Override
+  public OptionalInt maybeActiveStorageOrdinalByStrategyScope(final String strategyScope) {
+    wrapActiveOrdinalKey(strategyScope);
+    final DbInt value = activeOrdinalColumnFamily.get(activeOrdinalKey);
+    return value == null ? OptionalInt.empty() : OptionalInt.of(value.getValue());
   }
 
   @Override
@@ -90,33 +115,6 @@ public class DbStorageOrdinalManagementState implements MutableStorageOrdinalMan
         activeOrdinalColumnFamily.deleteExisting(activeOrdinalKey);
       }
     }
-  }
-
-  @Override
-  public Optional<PersistedStorageOrdinal> getStorageOrdinal(final int storageOrdinal) {
-    ordinalKey.wrapInt(storageOrdinal);
-    return Optional.ofNullable(ordinalColumnFamily.get(ordinalKey))
-        .map(PersistedStorageOrdinal::copy);
-  }
-
-  @Override
-  public List<PersistedStorageOrdinal> getActiveStorageOrdinals() {
-    final List<PersistedStorageOrdinal> persistedStorageOrdinals = new ArrayList<>();
-    activeOrdinalColumnFamily.forEach(
-        activeOrdinal -> {
-          final PersistedStorageOrdinal storageOrdinal = ordinalColumnFamily.get(activeOrdinal);
-          if (storageOrdinal != null) {
-            persistedStorageOrdinals.add(storageOrdinal.copy());
-          }
-        });
-    return persistedStorageOrdinals;
-  }
-
-  @Override
-  public OptionalInt maybeActiveStorageOrdinalByStrategyScope(final String strategyScope) {
-    wrapActiveOrdinalKey(strategyScope);
-    final DbInt value = activeOrdinalColumnFamily.get(activeOrdinalKey);
-    return value == null ? OptionalInt.empty() : OptionalInt.of(value.getValue());
   }
 
   private void wrapActiveOrdinalKey(final String strategyScope) {

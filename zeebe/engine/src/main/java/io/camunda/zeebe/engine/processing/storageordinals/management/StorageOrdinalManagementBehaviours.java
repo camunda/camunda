@@ -137,9 +137,4 @@ public final class StorageOrdinalManagementBehaviours {
   public Optional<PersistedStorageOrdinal> maybeGetStorageOrdinalRecord(final int storageOrdinal) {
     return managementState.getStorageOrdinal(storageOrdinal);
   }
-
-  public List<PersistedStorageOrdinal> getOrdinalRecords(final List<Integer> ordinals) {
-    // TODO: @yohanfernando >> TBD
-    return List.of();
-  }
 }
