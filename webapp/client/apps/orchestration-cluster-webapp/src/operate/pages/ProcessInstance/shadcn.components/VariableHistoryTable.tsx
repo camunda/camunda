@@ -148,6 +148,8 @@ const VariableHistoryTable: React.FC<Props> = ({
 		[items, order, nextPageCursor, isPlaceholderData, hasElementFilter, resolveElementName],
 	);
 	const markerInHeader = markerCaption !== undefined && order === 'ASC';
+	const markerInFooter = markerCaption !== undefined && order === 'DESC';
+	const tableClassName = markerInHeader ? 'h-full [&_caption]:caption-top [&_caption]:mt-0 [&_caption]:mb-4' : 'h-full';
 
 	return (
 		<DataTable<VariableHistoryItem>
@@ -160,9 +162,9 @@ const VariableHistoryTable: React.FC<Props> = ({
 			aria-label={t('operate.processInstance.variableHistory.list', {name: variableName})}
 			size="sm"
 			borderless
-			fillHeight
+			fillHeight={!markerInFooter}
 			caption={markerCaption}
-			className={markerInHeader ? '[&_caption]:caption-top [&_caption]:mt-0 [&_caption]:mb-4' : undefined}
+			className={tableClassName}
 			loading={isLoading}
 			sorting={{manual: true, sortState: [{id: 'time', desc: order === 'DESC'}], onSortingChange: onSort}}
 			infiniteScroll={{root: 'self', hasNextPage, isFetchingNextPage, onLoadNext}}

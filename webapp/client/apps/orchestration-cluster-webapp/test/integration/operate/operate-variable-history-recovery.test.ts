@@ -154,6 +154,20 @@ for (const [view, documentsRole, selectedAttribute] of [
 		});
 
 		historyTest(
+			'should keep the unrecorded changes notice visible at latest-first',
+			async ({network, openHistory, page}) => {
+				network.use(historyPage([reviewUpdate, approveUpdate, firstReviewUpdate]));
+				await page.setViewportSize({width: 1440, height: 1300});
+				await openHistory();
+				await expect(
+					page.getByText(
+						'Recording started after this variable was created, or this cluster does not record the source of those changes.',
+					),
+				).toBeInViewport({ratio: 1});
+			},
+		);
+
+		historyTest(
 			'should return from history to the filtered document and its history button',
 			async ({network, openVariables, page}) => {
 				const document = {...variable, value: JSON.stringify(createDocumentReference())};
