@@ -15,6 +15,7 @@ export * from './process-instance-requestHelpers';
 export * from './process-definition-requestHelpers';
 export * from './get-value-from-state-requestHelpers';
 export * from './batch-operation-requestHelpers';
+export * from './start-event-requestHelpers';
 export {createRoleAndStoreResponseFields} from './role-requestHelpers';
 export {createRole} from './role-requestHelpers';
 export {assignRolesToMappingRules} from './role-requestHelpers';
