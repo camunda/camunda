@@ -22,6 +22,7 @@ import java.io.UncheckedIOException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLongFieldUpdater;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,6 +38,8 @@ public final class ExporterMetadata {
   @JsonIgnore private final ObjectWriter objectWriter;
   @JsonIgnore private final ObjectReader objectReader;
   private volatile long lastIncidentUpdatePosition = UNSET_POSITION;
+  private final Map<Integer, Long> lastStorageOrdinalIncidentUpdatePositions =
+      new ConcurrentHashMap<>();
   @JsonIgnore private volatile long lastFlushedPosition = UNSET_POSITION;
   private Map<TaskImplementation, Long> firstUserTaskKeys =
       new HashMap<>(
@@ -62,13 +65,31 @@ public final class ExporterMetadata {
         this, prev -> updateLastIncidentUpdatePositionMonotonic(lastIncidentUpdatePosition, prev));
   }
 
+  @JsonInclude(Include.NON_EMPTY)
+  public Map<Integer, Long> getLastStorageOrdinalIncidentUpdatePositions() {
+    return lastStorageOrdinalIncidentUpdatePositions;
+  }
+
+  public void setLastStorageOrdinalIncidentUpdatePositions(
+      final Map<Integer, Long> lastStorageOrdinalIncidentUpdatePositions) {
+    for (final var entry : lastStorageOrdinalIncidentUpdatePositions.entrySet()) {
+      this.lastStorageOrdinalIncidentUpdatePositions.compute(
+          entry.getKey(),
+          (key, prev) ->
+              updateOrdinalLastIncidentUpdatePositionMonotonic(
+                  key, entry.getValue(), prev == null ? UNSET_POSITION : prev));
+    }
+  }
+
   @JsonIgnore
   public IncidentQueueState getIncidentQueueState() {
-    return IncidentQueueState.of(lastIncidentUpdatePosition);
+    return IncidentQueueState.of(
+        lastIncidentUpdatePosition, Map.copyOf(lastStorageOrdinalIncidentUpdatePositions));
   }
 
   public void setIncidentQueueState(final IncidentQueueState queueState) {
     setLastIncidentUpdatePosition(queueState.fromPosition());
+    setLastStorageOrdinalIncidentUpdatePositions(queueState.storageOrdinalFromPositions());
   }
 
   @JsonIgnore
@@ -147,6 +168,9 @@ public final class ExporterMetadata {
     }
     final ExporterMetadata that = (ExporterMetadata) o;
     return lastIncidentUpdatePosition == that.lastIncidentUpdatePosition
+        && Objects.equals(
+            lastStorageOrdinalIncidentUpdatePositions,
+            that.lastStorageOrdinalIncidentUpdatePositions)
         && firstUserTaskKeys == that.firstUserTaskKeys
         && firstProcessMessageSubscriptionKey == that.firstProcessMessageSubscriptionKey;
   }
@@ -156,6 +180,8 @@ public final class ExporterMetadata {
     return "ExporterMetadata{"
         + "lastIncidentUpdatePosition="
         + lastIncidentUpdatePosition
+        + ", lastOrdinalIncidentUpdatePositions="
+        + lastStorageOrdinalIncidentUpdatePositions
         + ", firstUserTaskKeys="
         + firstUserTaskKeys
         + ", firstProcessMessageSubscriptionKey="
@@ -165,16 +191,39 @@ public final class ExporterMetadata {
 
   private long updateLastIncidentUpdatePositionMonotonic(
       final long newLastIncidentUpdatePosition, final long prev) {
-    if (prev > newLastIncidentUpdatePosition) {
-      LOGGER.warn(
-          """
-          Expected to update the last incident update position {} to a greater value, but got {}; \
+    return updateMonotonic(
+        newLastIncidentUpdatePosition,
+        prev,
+        () ->
+            LOGGER.warn(
+                """
+                Expected to update the last incident update position {} to a greater value, but got {}; \
+                will ignore this update, but this could indicate a bug""",
+                prev,
+                newLastIncidentUpdatePosition));
+  }
+
+  private long updateOrdinalLastIncidentUpdatePositionMonotonic(
+      final int storageOrdinal, final long newLastIncidentUpdatePosition, final long prev) {
+    return updateMonotonic(
+        newLastIncidentUpdatePosition,
+        prev,
+        () ->
+            LOGGER.warn(
+                """
+          Expected to update the storage ordinal {} last incident update position {} to a greater value, but got {}; \
           will ignore this update, but this could indicate a bug""",
-          prev,
-          newLastIncidentUpdatePosition);
+                storageOrdinal,
+                prev,
+                newLastIncidentUpdatePosition));
+  }
+
+  private long updateMonotonic(final long newValue, final long prev, final Runnable logWarning) {
+    if (prev > newValue) {
+      logWarning.run();
       return prev;
     }
 
-    return newLastIncidentUpdatePosition;
+    return newValue;
   }
 }
