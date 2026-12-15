@@ -16,12 +16,9 @@ import io.camunda.zeebe.protocol.record.intent.Intent;
 import io.camunda.zeebe.protocol.record.intent.VariableIntent;
 import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.protocol.record.value.VariableRecordValue;
-import io.camunda.zeebe.util.logging.ThrottledLogger;
-import java.time.Duration;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * Decides whether the variable history records a variable event, who made the change, and which
@@ -29,9 +26,6 @@ import org.slf4j.LoggerFactory;
  */
 @NullMarked
 public final class VariableHistory {
-
-  private static final Logger CUT_FAILURE_LOG =
-      new ThrottledLogger(LoggerFactory.getLogger(VariableHistory.class), Duration.ofMinutes(1));
 
   private VariableHistory() {}
 
@@ -114,9 +108,10 @@ public final class VariableHistory {
   /**
    * Returns the value that the history stores. An update that fills one item of an output
    * collection gives only that item and the index the engine set for it. Any other event gives the
-   * whole value, and so does an item that cannot be cut, which is logged as a warning.
+   * whole value, and so does an item that cannot be cut, which is logged as a warning to {@code
+   * log}.
    */
-  public static HistoryValue valueOf(final Record<VariableRecordValue> record) {
+  public static HistoryValue valueOf(final Record<VariableRecordValue> record, final Logger log) {
     final var recordValue = record.getValue();
     final var value = recordValue.getValue();
     final var itemIndex = recordValue.getSource().getItemIndex();
@@ -126,7 +121,7 @@ public final class VariableHistory {
         return new HistoryValue(JsonListItem.itemAt(value, itemIndex), itemIndex);
       } catch (final IllegalArgumentException e) {
         // throwing would retry the record forever and stop the export of the partition
-        CUT_FAILURE_LOG.warn(
+        log.warn(
             "Expected to store only item {} of variable {} (position {}, partition {}), but stored"
                 + " the whole value. {}",
             itemIndex,
