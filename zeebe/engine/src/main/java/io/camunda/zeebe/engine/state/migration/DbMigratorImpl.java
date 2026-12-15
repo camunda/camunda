@@ -106,16 +106,24 @@ public class DbMigratorImpl implements DbMigrator {
 
   @Override
   public MigrationsPerformed runMigrations() {
+    final var migratedByVersion =
+        migrationTaskContext.processingState().getMigrationState().getMigratedByVersion();
+    final var checkResult = VersionCompatibilityCheck.check(migratedByVersion, currentVersion);
     var initializationOnly = false;
-    switch (checkVersionCompatibility()) {
+    switch (checkResult) {
       case final Indeterminate.PreviousVersionUnknown unknown:
+        LOGGER.trace(
+            "Snapshot is from an unknown version, not checking compatibility with current version: {}",
+            unknown);
         LOGGER.debug("Snapshot is empty, only initialization migrations will be run.");
         initializationOnly = true;
         break;
       case final Compatible.SameVersion compatible:
+        LOGGER.trace("Snapshot is from the same version as the current version: {}", compatible);
         LOGGER.debug("No migrations to run, snapshot is the same as current version");
         return MigrationsPerformed.none();
       default:
+        verifyCompatibility(checkResult);
         break;
     }
     logPreview(migrationTasks, initializationOnly);
@@ -145,16 +153,8 @@ public class DbMigratorImpl implements DbMigrator {
     return executedMigrations;
   }
 
-  private VersionCompatibilityCheck.CheckResult checkVersionCompatibility() {
-    final var migratedByVersion =
-        migrationTaskContext.processingState().getMigrationState().getMigratedByVersion();
-    final CheckResult checkResult =
-        VersionCompatibilityCheck.check(migratedByVersion, currentVersion);
+  private void verifyCompatibility(final CheckResult checkResult) {
     switch (checkResult) {
-      case final Indeterminate.PreviousVersionUnknown previousVersionUnknown ->
-          LOGGER.trace(
-              "Snapshot is from an unknown version, not checking compatibility with current version: {}",
-              previousVersionUnknown);
       case final Indeterminate indeterminate ->
           LOGGER.warn(
               "Could not check compatibility of snapshot with current version: {}", indeterminate);
@@ -178,12 +178,9 @@ public class DbMigratorImpl implements DbMigrator {
               "Detected issue with migration, but ignoring as configured. Details: '{}'", errorMsg);
         }
       }
-      case final Compatible.SameVersion sameVersion ->
-          LOGGER.trace("Snapshot is from the same version as the current version: {}", sameVersion);
       case final Compatible compatible ->
           LOGGER.debug("Snapshot is compatible with current version: {}", compatible);
     }
-    return checkResult;
   }
 
   private void markMigrationsAsCompleted() {
