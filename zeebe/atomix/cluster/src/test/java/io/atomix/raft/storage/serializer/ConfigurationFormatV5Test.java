@@ -8,6 +8,7 @@
 package io.atomix.raft.storage.serializer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
 import io.atomix.cluster.MemberId;
@@ -18,7 +19,9 @@ import io.atomix.raft.cluster.impl.DefaultRaftMember;
 import io.atomix.raft.partition.impl.RaftNamespaces;
 import io.atomix.raft.protocol.ConfigureRequest;
 import io.atomix.raft.protocol.ForceConfigureRequest;
+import io.atomix.raft.protocol.RaftResponse;
 import io.atomix.raft.protocol.ReconfigureRequest;
+import io.atomix.raft.protocol.ReconfigureResponse;
 import io.atomix.raft.storage.log.entry.ConfigurationEntry;
 import io.atomix.raft.storage.system.Configuration;
 import java.nio.ByteBuffer;
@@ -154,9 +157,41 @@ final class ConfigurationFormatV5Test {
             entrySerializer.readRaftLogEntry(new UnsafeBuffer(buffer, 0, length)).entry();
 
     // then
+    final var header = new MessageHeaderDecoder().wrap(buffer, 0);
+    assertThat(header.version()).isEqualTo(5);
+    final var configurationHeader =
+        new MessageHeaderDecoder()
+            .wrap(buffer, MessageHeaderDecoder.ENCODED_LENGTH + header.blockLength());
+    assertThat(configurationHeader.templateId()).isEqualTo(ConfigurationEntryDecoder.TEMPLATE_ID);
+    assertThat(configurationHeader.version()).isEqualTo(5);
     assertThat(configuration.newMembers()).extracting(RaftMember::incarnation).containsExactly(0L);
     assertThat(configuration.fenced()).isEmpty();
     assertThat(configuration.membershipVersion()).isZero();
+  }
+
+  @Test
+  void shouldKeepAnIncarnationAndAMembershipVersionOfAllOnesBitsOfAnEntry() {
+    // given - -1 is the null value of uint64, and a valid value of version 5
+    final var written =
+        new ConfigurationEntry(
+            1_700_000_000_123L,
+            List.of(new DefaultRaftMember(MemberId.from("0"), Type.ACTIVE, UPDATED, -1L)),
+            List.of(new DefaultRaftMember(MemberId.from("0"), Type.ACTIVE, UPDATED, -1L)),
+            List.of(new FencedMember(MemberId.from("2"), -1L)),
+            -1L);
+    final var buffer = new ExpandableArrayBuffer();
+
+    // when
+    final int length = entrySerializer.writeConfigurationEntry(8L, written, buffer, 0);
+    final var configuration =
+        (ConfigurationEntry)
+            entrySerializer.readRaftLogEntry(new UnsafeBuffer(buffer, 0, length)).entry();
+
+    // then
+    assertThat(configuration.newMembers()).extracting(RaftMember::incarnation).containsExactly(-1L);
+    assertThat(configuration.oldMembers()).extracting(RaftMember::incarnation).containsExactly(-1L);
+    assertThat(configuration.fenced()).containsExactly(new FencedMember(MemberId.from("2"), -1L));
+    assertThat(configuration.membershipVersion()).isEqualTo(-1L);
   }
 
   @Test
@@ -218,6 +253,117 @@ final class ConfigurationFormatV5Test {
         .containsExactly(tuple("0", 1L));
     assertThat(read.fenced()).containsExactly(new FencedMember(MemberId.from("2"), 1L));
     assertThat(read.membershipVersion()).isEqualTo(42L);
+  }
+
+  @Test
+  void shouldKeepAnIncarnationAndAMembershipVersionOfAllOnesBitsOfAConfigurationFile() {
+    // given - -1 is the null value of uint64, and a valid value of version 5
+    final var written =
+        new Configuration(
+            12L,
+            8L,
+            1_700_000_000_456L,
+            List.of(new DefaultRaftMember(MemberId.from("0"), Type.ACTIVE, UPDATED, -1L)),
+            List.of(new DefaultRaftMember(MemberId.from("0"), Type.ACTIVE, UPDATED, -1L)),
+            false,
+            List.of(new FencedMember(MemberId.from("2"), -1L)),
+            -1L);
+
+    // when
+    final var read =
+        metaStoreSerializer.readConfiguration(
+            metaStoreSerializer.writeConfiguration(written).rewind());
+
+    // then
+    assertThat(read.newMembers()).extracting(RaftMember::incarnation).containsExactly(-1L);
+    assertThat(read.oldMembers()).extracting(RaftMember::incarnation).containsExactly(-1L);
+    assertThat(read.fenced()).containsExactly(new FencedMember(MemberId.from("2"), -1L));
+    assertThat(read.membershipVersion()).isEqualTo(-1L);
+  }
+
+  @Test
+  void shouldRejectAConfigurationFileWithAFencedEntryShorterThanVersion5() {
+    // given - a fenced entry of 4 bytes, so its incarnation would be read from its memberId
+    final var file = writeFileWithOneMemberAndOneFence();
+    file.putShort(fencedGroupOffset(file), (short) 4);
+
+    // when, then
+    assertThatThrownBy(() -> metaStoreSerializer.readConfiguration(file.byteBuffer().rewind()))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("fenced entries of the configuration file to have at least 8 bytes");
+  }
+
+  @Test
+  void shouldRejectAConfigurationFileWithAMemberEntryShorterThanVersion5() {
+    // given - a member entry of version 4, so its incarnation would be read from its memberId
+    final var file = writeFileWithOneMemberAndOneFence();
+    file.putShort(newMembersGroupOffset(file), (short) 9);
+
+    // when, then
+    assertThatThrownBy(() -> metaStoreSerializer.readConfiguration(file.byteBuffer().rewind()))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("newMembers entries of the configuration file to have at least 17");
+  }
+
+  @Test
+  void shouldSendTheRequestsAndTheResponseBuiltWithTheirConstructorsAndAnImmutableFenceList() {
+    // given - Kryo cannot write the list of List.of
+    final var members =
+        new HashSet<RaftMember>(
+            List.of(new DefaultRaftMember(MemberId.from("0"), Type.ACTIVE, UPDATED, 4L)));
+    final var fenced = List.of(new FencedMember(MemberId.from("2"), 1L));
+    final var messages =
+        List.of(
+            new ConfigureRequest(
+                8L, "0", 12L, 1L, new ArrayList<>(members), new ArrayList<>(), 8L, fenced, 42L),
+            new ReconfigureRequest(new ArrayList<>(members), 12L, 8L, "0", fenced, 42L),
+            new ForceConfigureRequest(8L, 12L, 1L, members, "0", fenced, 42L),
+            new ReconfigureResponse(
+                RaftResponse.Status.OK, null, 12L, 8L, 1L, new ArrayList<>(members), fenced, 42L));
+
+    // when
+    final var read =
+        messages.stream()
+            .map(
+                message ->
+                    RaftNamespaces.RAFT_PROTOCOL.deserialize(
+                        RaftNamespaces.RAFT_PROTOCOL.serialize(message)))
+            .toList();
+
+    // then
+    assertThat(read).isEqualTo(messages);
+  }
+
+  /**
+   * The .conf file of a configuration with member 0 and fenced member 2, after the version byte.
+   */
+  private UnsafeBuffer writeFileWithOneMemberAndOneFence() {
+    final var written =
+        new Configuration(
+            12L,
+            8L,
+            1_700_000_000_456L,
+            List.of(new DefaultRaftMember(MemberId.from("0"), Type.ACTIVE, UPDATED, 3L)),
+            List.of(),
+            false,
+            List.of(new FencedMember(MemberId.from("2"), 1L)),
+            42L);
+    final var bytes = metaStoreSerializer.writeConfiguration(written).rewind();
+    final var copy = ByteBuffer.allocate(bytes.remaining());
+    copy.put(bytes).flip();
+    return new UnsafeBuffer(copy);
+  }
+
+  private static int newMembersGroupOffset(final UnsafeBuffer file) {
+    final var header = new MessageHeaderDecoder().wrap(file, MetaStoreSerializer.VERSION_LENGTH);
+    return MetaStoreSerializer.VERSION_LENGTH
+        + MessageHeaderDecoder.ENCODED_LENGTH
+        + header.blockLength();
+  }
+
+  /** After the one new member of 17 bytes and its memberId of 1 byte, and no old members. */
+  private static int fencedGroupOffset(final UnsafeBuffer file) {
+    return newMembersGroupOffset(file) + 3 + 17 + 4 + 1 + 3;
   }
 
   @Test

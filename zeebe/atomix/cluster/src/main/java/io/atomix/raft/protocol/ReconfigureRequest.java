@@ -58,7 +58,8 @@ public class ReconfigureRequest extends AbstractRaftRequest {
       final String from,
       final Collection<FencedMember> fenced,
       final long membershipVersion) {
-    this.fenced = fenced;
+    // Kryo knows ArrayList, not the collections of List.of
+    this.fenced = fenced == null ? null : new ArrayList<>(fenced);
     this.membershipVersion = membershipVersion;
     this.members = members;
     this.index = index;

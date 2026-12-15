@@ -249,7 +249,8 @@ public final class RaftEntryReader {
       final var type = decodeMemberType(member.type(), member.typeRaw(), actingVersion);
       final long updated = member.updated();
       final long incarnation =
-          unsetAsZero(member.incarnation(), NewMembersDecoder.incarnationNullValue());
+          zeroBefore(
+              member.incarnation(), actingVersion, NewMembersDecoder.incarnationSinceVersion());
       SbeUtil.requireVarData(
           buffer,
           configEntry.limit(),
@@ -277,7 +278,8 @@ public final class RaftEntryReader {
         final var type = decodeMemberType(member.type(), member.typeRaw(), actingVersion);
         final long updated = member.updated();
         final long incarnation =
-            unsetAsZero(member.incarnation(), OldMembersDecoder.incarnationNullValue());
+            zeroBefore(
+                member.incarnation(), actingVersion, OldMembersDecoder.incarnationSinceVersion());
         SbeUtil.requireVarData(
             buffer,
             configEntry.limit(),
@@ -319,9 +321,10 @@ public final class RaftEntryReader {
       fenced = List.of();
     }
     final long membershipVersion =
-        unsetAsZero(
+        zeroBefore(
             configEntry.membershipVersion(),
-            ConfigurationEntryDecoder.membershipVersionNullValue());
+            actingVersion,
+            ConfigurationEntryDecoder.membershipVersionSinceVersion());
     SbeUtil.requireDecodedEnd(
         buffer,
         configEntry.limit(),
@@ -332,9 +335,13 @@ public final class RaftEntryReader {
         term, timestamp, newMembers, oldMembers, fenced, membershipVersion);
   }
 
-  /** A field that a version of the schema before its {@code sinceVersion} did not write is 0. */
-  private static long unsetAsZero(final long value, final long nullValue) {
-    return value == nullValue ? 0L : value;
+  /**
+   * A field that a version of the schema before its {@code sinceVersion} did not write is 0. The
+   * version decides, not the null value of the field: that is a valid value in a newer entry.
+   */
+  private static long zeroBefore(
+      final long value, final int actingVersion, final int sinceVersion) {
+    return actingVersion < sinceVersion ? 0L : value;
   }
 
   private static void requireFencedBlock(final int blockLength) {

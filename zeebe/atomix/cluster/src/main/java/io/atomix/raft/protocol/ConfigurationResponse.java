@@ -65,7 +65,8 @@ public abstract class ConfigurationResponse extends AbstractRaftResponse {
     this.term = term;
     this.timestamp = timestamp;
     this.members = members;
-    this.fenced = fenced;
+    // Kryo knows ArrayList, not the collections of List.of
+    this.fenced = fenced == null ? null : new ArrayList<>(fenced);
     this.membershipVersion = membershipVersion;
   }
 

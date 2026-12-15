@@ -90,7 +90,8 @@ public class ConfigureRequest extends AbstractRaftRequest {
       final long configurationTerm,
       final Collection<FencedMember> fenced,
       final long membershipVersion) {
-    this.fenced = fenced;
+    // Kryo knows ArrayList, not the collections of List.of
+    this.fenced = fenced == null ? null : new ArrayList<>(fenced);
     this.membershipVersion = membershipVersion;
     this.term = term;
     this.leader = leader;
