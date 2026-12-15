@@ -24,6 +24,7 @@ import io.camunda.zeebe.test.util.logging.LogCapturer;
 import io.camunda.zeebe.util.SemanticVersion;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -32,6 +33,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.apache.logging.log4j.Level;
 import org.junit.jupiter.api.AfterEach;
@@ -344,6 +346,31 @@ final class LocalViewGossipTest {
     assertThat(tracker.enabled()).isEqualTo(ClusterBehavior.ofOrdinals(VERSION, 0));
   }
 
+  @Test
+  void shouldLeaveNothingBehindWhenClosed() {
+    // given
+    final var tracker = startTracker(BROKER);
+
+    // when
+    final var gossip = startAndCloseGossip(tracker);
+
+    // then neither the tracker nor the gossiper holds on to it, so it can be garbage collected
+    assertThat(isCollected(gossip)).isTrue();
+  }
+
+  @Test
+  void shouldLeaveNothingBehindWhenItFailsToStart() {
+    // given a gossiper that no longer works, so that publishing the view fails
+    final var tracker = startTracker(BROKER);
+    cluster.removeMember(BROKER);
+
+    // when
+    final var gossip = failToStartGossip(tracker);
+
+    // then the tracker does not hold on to it, so it can be garbage collected
+    assertThat(isCollected(gossip)).isTrue();
+  }
+
   static Stream<Named<byte[]>> unreadableViewFiles() {
     return Stream.of(
         Named.of("an empty file", new byte[0]),
@@ -390,6 +417,32 @@ final class LocalViewGossipTest {
   private void closeGossip(final LocalViewGossip gossip) {
     gossip.closeAsync();
     scheduler.workUntilDone();
+  }
+
+  // runs in a separate frame, so that the test itself holds no reference to the gossip
+  private WeakReference<LocalViewGossip> startAndCloseGossip(final LocalViewTracker tracker) {
+    final var gossip = startGossip(broker, tracker);
+    closeGossip(gossip);
+    return new WeakReference<>(gossip);
+  }
+
+  // runs in a separate frame, so that the test itself holds no reference to the gossip
+  private WeakReference<LocalViewGossip> failToStartGossip(final LocalViewTracker tracker) {
+    final var gossip = new LocalViewGossip(broker, tracker);
+    final var started = scheduler.submitActor(gossip);
+    scheduler.workUntilDone();
+    assertThat(started.isCompletedExceptionally()).isTrue();
+    return new WeakReference<>(gossip);
+  }
+
+  // System.gc() is only a hint, so try a few times before concluding that something holds on to it
+  private static boolean isCollected(final WeakReference<?> reference) {
+    return IntStream.range(0, 20)
+        .anyMatch(
+            i -> {
+              System.gc();
+              return reference.get() == null;
+            });
   }
 
   private LocalViewFile fileOf(final MemberId member) {
