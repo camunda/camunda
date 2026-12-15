@@ -40,7 +40,10 @@ public enum CaseIntent implements Intent {
   COMPLETED(4),
 
   /** The process instance of the case terminated. */
-  TERMINATED(5);
+  TERMINATED(5),
+
+  /** The process instance of the case migrated. */
+  MIGRATED(6);
 
   private final short value;
 
@@ -62,6 +65,8 @@ public enum CaseIntent implements Intent {
         return COMPLETED;
       case 5:
         return TERMINATED;
+      case 6:
+        return MIGRATED;
       default:
         return UNKNOWN;
     }

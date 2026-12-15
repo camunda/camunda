@@ -1024,10 +1024,13 @@ public final class EventAppliers implements EventApplier {
     register(CaseIntent.RESUMED, new CaseResumedApplier(state));
     register(CaseIntent.COMPLETED, new CaseCompletedApplier(state));
     register(CaseIntent.TERMINATED, new CaseTerminatedApplier(state));
+    register(CaseIntent.MIGRATED, new CaseMigratedApplier(state));
     register(CaseStageIntent.CREATED, new CaseStageCreatedApplier(state));
     register(CaseStageIntent.ACTIVATED, new CaseStageActivatedApplier(state));
     register(CaseStageIntent.COMPLETED, new CaseStageCompletedApplier(state));
     register(CaseStageIntent.TERMINATED, new CaseStageTerminatedApplier(state));
+    register(CaseStageIntent.MIGRATED, new CaseStageMigratedApplier(state));
+    register(CaseStageIntent.DELETED, new CaseStageDeletedApplier(state));
   }
 
   private void registerCompensationSubscriptionApplier(

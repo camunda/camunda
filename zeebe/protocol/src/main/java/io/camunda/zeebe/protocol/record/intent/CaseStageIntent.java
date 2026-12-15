@@ -31,7 +31,13 @@ public enum CaseStageIntent implements Intent {
   COMPLETED(2),
 
   /** The stage was terminated before it finished. */
-  TERMINATED(3);
+  TERMINATED(3),
+
+  /** The stage migrated with the process instance of its case. */
+  MIGRATED(4),
+
+  /** The stage was removed from its case. */
+  DELETED(5);
 
   private final short value;
 
@@ -49,6 +55,10 @@ public enum CaseStageIntent implements Intent {
         return COMPLETED;
       case 3:
         return TERMINATED;
+      case 4:
+        return MIGRATED;
+      case 5:
+        return DELETED;
       default:
         return UNKNOWN;
     }
