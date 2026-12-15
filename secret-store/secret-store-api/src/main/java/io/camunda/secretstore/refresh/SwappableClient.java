@@ -82,11 +82,15 @@ public abstract class SwappableClient<C extends AutoCloseable>
 
   /**
    * Builds a new client from the given values, and the rest of the configuration the current client
-   * was built from.
+   * was built from. Like {@link #check}, it can throw a {@link ClientCheckException}.
    */
   protected abstract C build(Map<String, String> values) throws Exception;
 
-  /** Checks the client against the service it connects to, and throws if it can't be used. */
+  /**
+   * Checks the client against the service it connects to, and throws if it can't be used: a {@link
+   * ClientCheckException} where it can tell whether the service rejected the credentials or
+   * couldn't be reached.
+   */
   protected abstract void check(C client) throws Exception;
 
   @Override
