@@ -11,15 +11,74 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import io.camunda.cluster.PartitionId;
+import io.camunda.zeebe.backup.upload.UploadedPosition;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
+import io.camunda.zeebe.broker.system.configuration.backup.BackupCfg;
+import io.camunda.zeebe.broker.system.configuration.backup.BackupCfg.BackupStoreType;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ZeebePartitionFactoryTest {
+
+  @ParameterizedTest
+  @ValueSource(strings = {"backups", "backups/streaming"})
+  void shouldDiscardProgressWhenBackupLinkIsRetargeted(
+      final String linkName, @TempDir final Path directory) throws IOException {
+    // given
+    final var backup = new BackupCfg();
+    backup.setStore(BackupStoreType.FILESYSTEM);
+    final var link = directory.resolve(linkName);
+    Files.createDirectories(link.getParent());
+    Files.createSymbolicLink(link, Files.createDirectory(directory.resolve("a")));
+    backup.getFilesystem().setBasePath(directory.resolve("backups").toString());
+    ZeebePartitionFactory.openOrCleanUploadProgress(directory, BackupDestinationId.from(backup))
+        .advance(UploadedPosition.of("history", 10, 42, true));
+
+    // when
+    Files.delete(link);
+    Files.createSymbolicLink(link, Files.createDirectory(directory.resolve("b")));
+
+    // then
+    assertThat(
+            ZeebePartitionFactory.openOrCleanUploadProgress(
+                    directory, BackupDestinationId.from(backup))
+                .current())
+        .isEmpty();
+  }
+
+  @Test
+  void shouldDiscardProgressWhenBackupDirectoryChanges(@TempDir final Path partitionDirectory) {
+    // given
+    final var backup = new BackupCfg();
+    backup.setStore(BackupStoreType.FILESYSTEM);
+    backup.getFilesystem().setBasePath("backups-a");
+    final var uploaded = UploadedPosition.of("history", 10, 42, true);
+    ZeebePartitionFactory.openOrCleanUploadProgress(
+            partitionDirectory, BackupDestinationId.from(backup))
+        .advance(uploaded);
+    assertThat(
+            ZeebePartitionFactory.openOrCleanUploadProgress(
+                    partitionDirectory, BackupDestinationId.from(backup))
+                .current())
+        .contains(uploaded);
+
+    // when
+    backup.getFilesystem().setBasePath("backups-b");
+
+    // then
+    assertThat(
+            ZeebePartitionFactory.openOrCleanUploadProgress(
+                    partitionDirectory, BackupDestinationId.from(backup))
+                .current())
+        .isEmpty();
+  }
 
   @Test
   void shouldAppendPartitionGroupToSeparateRuntimeDirectory(@TempDir final Path runtimeRoot) {

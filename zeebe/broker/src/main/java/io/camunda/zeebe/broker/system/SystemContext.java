@@ -455,10 +455,15 @@ public final class SystemContext {
             LOG.warn(
                 "[physical tenant '{}'] No backup store is configured. Backups will not be taken",
                 tenantId);
-        case S3 ->
+        case S3 -> {
+          if (backup.getLogUploadInterval() != null) {
+            backup.getS3().validateAndResolve(backup.getReadTimeout(), backup.getWriteTimeout());
+          } else {
             S3BackupStore.validateConfig(
                 S3BackupStoreConfig.toStoreConfig(
                     backup.getS3(), backup.getReadTimeout(), backup.getWriteTimeout()));
+          }
+        }
         case GCS ->
             GcsBackupStore.validateConfig(
                 GcsBackupStoreConfig.toStoreConfig(

@@ -10,6 +10,7 @@ package io.camunda.zeebe.broker.system.configuration.backup;
 import io.camunda.zeebe.backup.s3.S3BackupConfig;
 import io.camunda.zeebe.backup.s3.S3BackupConfig.Builder;
 import io.camunda.zeebe.backup.s3.S3BackupConfig.DefaultsMode;
+import io.camunda.zeebe.backup.s3.S3BackupStore;
 import io.camunda.zeebe.broker.system.configuration.ConfigurationEntry;
 import java.time.Duration;
 import java.util.Objects;
@@ -20,6 +21,8 @@ public class S3BackupStoreConfig implements ConfigurationEntry {
   private String bucketName;
   private String endpoint;
   private String region;
+  private String resolvedEndpoint;
+  private String resolvedRegion;
   private String accessKey;
   private String secretKey;
   private Duration apiCallTimeout = Duration.ofSeconds(180);
@@ -182,6 +185,28 @@ public class S3BackupStoreConfig implements ConfigurationEntry {
     this.replicationTimeout = replicationTimeout;
   }
 
+  // Resolve SDK defaults once on the validation client, before partitions open their cursors.
+  // Keep external endpoint overrides out of the logged broker configuration.
+  public void validateAndResolve(
+      final @Nullable Duration readTimeout, final @Nullable Duration writeTimeout) {
+    resolvedEndpoint = null;
+    resolvedRegion = null;
+    try (final var client =
+        S3BackupStore.buildClient(toStoreConfig(this, readTimeout, writeTimeout))) {
+      final var sdk = client.serviceClientConfiguration();
+      resolvedEndpoint = sdk.endpointOverride().map(Object::toString).orElse(null);
+      resolvedRegion = sdk.region().id();
+    }
+  }
+
+  public String effectiveEndpoint() {
+    return resolvedEndpoint != null ? resolvedEndpoint : endpoint;
+  }
+
+  public String effectiveRegion() {
+    return resolvedRegion != null ? resolvedRegion : region;
+  }
+
   public static S3BackupConfig toStoreConfig(
       final S3BackupStoreConfig config,
       final @Nullable Duration readTimeout,
@@ -191,8 +216,8 @@ public class S3BackupStoreConfig implements ConfigurationEntry {
             .withReadTimeout(readTimeout)
             .withWriteTimeout(writeTimeout)
             .withBucketName(config.getBucketName())
-            .withEndpoint(config.getEndpoint())
-            .withRegion(config.getRegion())
+            .withEndpoint(config.effectiveEndpoint())
+            .withRegion(config.effectiveRegion())
             .withApiCallTimeout(config.getApiCallTimeout())
             .forcePathStyleAccess(config.isForcePathStyleAccess())
             .withCompressionAlgorithm(config.getCompression())

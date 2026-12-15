@@ -58,6 +58,7 @@ import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -341,11 +342,16 @@ final class SystemContextTest {
                 + "configured");
   }
 
-  @Test
-  void shouldThrowExceptionWhenS3BucketIsNotProvided() {
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = "PT10S")
+  void shouldThrowExceptionWhenS3BucketIsNotProvided(final Duration logUploadInterval) {
     // given
     final var brokerCfg = new BrokerCfg();
-    brokerCfg.getData().getBackup().setStore(BackupStoreType.S3);
+    final var backupCfg = brokerCfg.getData().getBackup();
+    backupCfg.setStore(BackupStoreType.S3);
+    backupCfg.setContinuous(logUploadInterval != null);
+    backupCfg.setLogUploadInterval(logUploadInterval);
 
     // when - then
     assertThatCode(() -> initSystemContext(brokerCfg))

@@ -96,6 +96,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -123,6 +124,7 @@ public final class ZeebePartitionFactory {
   private final ClusterConfigurationService clusterConfigurationService;
   private final RocksDbResources rocksDbResources;
   private final TenantBackupStore tenantBackupStore;
+  private final @Nullable String backupDestinationId;
   private final BackupCompressor backupCompressor;
   private final BackupReadRateLimiter backupReadRateLimiter;
   private final EngineFactory engineFactory;
@@ -183,6 +185,9 @@ public final class ZeebePartitionFactory {
     this.clusterConfigurationService = clusterConfigurationService;
     this.rocksDbResources = rocksDbResources;
     this.tenantBackupStore = tenantBackupStore;
+    final var backup = brokerCfg.getData().getBackup();
+    backupDestinationId =
+        backup.getLogUploadInterval() == null ? null : BackupDestinationId.from(backup);
     this.backupCompressor = backupCompressor;
     this.backupReadRateLimiter = backupReadRateLimiter;
     this.secretStoreRegistry = secretStoreRegistry;
@@ -217,7 +222,8 @@ public final class ZeebePartitionFactory {
             new AccessMetricsConfiguration(databaseCfg.getAccessMetrics()),
             () -> MicrometerUtil.wrap(partitionMeterRegistry, PartitionKeyNames.tags(partitionId)),
             rocksDbResources);
-    final UploadProgress uploadProgress = openOrCleanUploadProgress(raftPartition);
+    final UploadProgress uploadProgress =
+        openOrCleanUploadProgress(raftPartition.dataDirectory().toPath(), backupDestinationId);
     final StateController stateController =
         createStateController(
             raftPartition, zeebeFactory, snapshotStore, snapshotStore, uploadProgress);
@@ -285,10 +291,11 @@ public final class ZeebePartitionFactory {
         new AdminApiRequestHandlerStep());
   }
 
-  private UploadProgress openOrCleanUploadProgress(final RaftPartition raftPartition) {
-    final var partitionDirectory = raftPartition.dataDirectory().toPath();
-    if (brokerCfg.getData().getBackup().getLogUploadInterval() != null) {
-      return FileUploadProgress.open(partitionDirectory);
+  @VisibleForTesting
+  static UploadProgress openOrCleanUploadProgress(
+      final Path partitionDirectory, final @Nullable String destinationId) {
+    if (destinationId != null) {
+      return FileUploadProgress.open(partitionDirectory, destinationId);
     }
     FileUploadProgress.deleteFiles(partitionDirectory);
     return UploadProgress.empty();
