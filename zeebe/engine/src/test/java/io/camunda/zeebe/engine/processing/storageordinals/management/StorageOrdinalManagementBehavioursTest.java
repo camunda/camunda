@@ -21,6 +21,8 @@ import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.List;
+import java.util.Optional;
+import java.util.OptionalInt;
 import org.junit.jupiter.api.Test;
 
 final class StorageOrdinalManagementBehavioursTest {
@@ -38,7 +40,7 @@ final class StorageOrdinalManagementBehavioursTest {
   @Test
   void shouldCreateActiveStorageOrdinalIssuedByStrategy() {
     // when
-    final var record = behaviours.createStorageOrdinal(strategy, 11);
+    final var record = behaviours.createStorageOrdinal(strategy, 11, 22);
 
     // then
     assertThat(record.getStorageOrdinal()).isEqualTo(11);
@@ -47,6 +49,7 @@ final class StorageOrdinalManagementBehavioursTest {
     assertThat(record.getStatus()).isEqualTo(StorageOrdinalStatus.ACTIVE);
     assertThat(record.getIssuedByStrategy()).isEqualTo(strategy.getShortCode());
     assertThat(record.getIssuedByStrategyScope()).isEqualTo(strategy.getScopeId());
+    assertThat(record.getReplacedStorageOrdinal()).isEqualTo(22);
     assertThat(record.getClosedByStrategy()).isEmpty();
   }
 
@@ -63,7 +66,7 @@ final class StorageOrdinalManagementBehavioursTest {
             .setIssuedByStrategyScope("global");
 
     // when
-    final var closed = behaviours.closeOrdinal(record);
+    final var closed = behaviours.closeOrdinal(record, null);
 
     // then
     assertThat(closed).isSameAs(record);
@@ -77,7 +80,7 @@ final class StorageOrdinalManagementBehavioursTest {
   }
 
   @Test
-  void shouldClearClosedByStrategyOfAnEarlierClose() {
+  void shouldClearClosedByStrategyOfAnEarlierCloseWhenNoStrategyClosesIt() {
     // given a storage ordinal that a strategy closed before, and that was issued again
     final var record =
         new StorageOrdinalRecord()
@@ -88,10 +91,30 @@ final class StorageOrdinalManagementBehavioursTest {
             .setClosedByStrategy("fixed");
 
     // when
-    final var closed = behaviours.closeOrdinal(record);
+    final var closed = behaviours.closeOrdinal(record, null);
 
     // then
     assertThat(closed.getClosedByStrategy()).isEmpty();
+  }
+
+  @Test
+  void shouldSetStrategyThatClosesTheStorageOrdinal() {
+    // given
+    final var record =
+        new StorageOrdinalRecord()
+            .setStorageOrdinal(11)
+            .setStatus(StorageOrdinalStatus.ACTIVE)
+            .setIssuedByStrategy("fixed")
+            .setIssuedByStrategyScope("global")
+            .setClosedByStrategy("other");
+
+    // when
+    final var closed = behaviours.closeOrdinal(record, "fixed");
+
+    // then
+    assertThat(closed.getStatus()).isEqualTo(StorageOrdinalStatus.CLOSED);
+    assertThat(closed.getTransitionedAt()).isEqualTo(NOW);
+    assertThat(closed.getClosedByStrategy()).isEqualTo("fixed");
   }
 
   @Test
@@ -105,6 +128,7 @@ final class StorageOrdinalManagementBehavioursTest {
             .setStatusTransitionedAt(2000L)
             .setIssuedByStrategy("fixed")
             .setIssuedByStrategyScope("global")
+            .setReplacedStorageOrdinal(6)
             .setClosedByStrategy("manual");
 
     // when
@@ -117,7 +141,41 @@ final class StorageOrdinalManagementBehavioursTest {
     assertThat(record.getTransitionedAt()).isEqualTo(2000L);
     assertThat(record.getIssuedByStrategy()).isEqualTo("fixed");
     assertThat(record.getIssuedByStrategyScope()).isEqualTo("global");
+    assertThat(record.getReplacedStorageOrdinal()).isEqualTo(6);
     assertThat(record.getClosedByStrategy()).isEqualTo("manual");
+  }
+
+  @Test
+  void shouldReturnActiveStorageOrdinalOfScopeFromState() {
+    // given
+    when(managementState.maybeActiveStorageOrdinalByStrategyScope("global"))
+        .thenReturn(OptionalInt.of(11));
+    when(managementState.maybeActiveStorageOrdinalByStrategyScope("4"))
+        .thenReturn(OptionalInt.empty());
+
+    // when
+    final var global = behaviours.maybeActiveStorageOrdinalByStrategyScope("global");
+    final var partition = behaviours.maybeActiveStorageOrdinalByStrategyScope("4");
+
+    // then
+    assertThat(global).hasValue(11);
+    assertThat(partition).isEmpty();
+  }
+
+  @Test
+  void shouldReturnStoredStorageOrdinalFromState() {
+    // given
+    final var stored = new PersistedStorageOrdinal().setStorageOrdinal(11);
+    when(managementState.getStorageOrdinal(11)).thenReturn(Optional.of(stored));
+    when(managementState.getStorageOrdinal(22)).thenReturn(Optional.empty());
+
+    // when
+    final var found = behaviours.maybeGetStorageOrdinalRecord(11);
+    final var missing = behaviours.maybeGetStorageOrdinalRecord(22);
+
+    // then
+    assertThat(found).containsSame(stored);
+    assertThat(missing).isEmpty();
   }
 
   @Test

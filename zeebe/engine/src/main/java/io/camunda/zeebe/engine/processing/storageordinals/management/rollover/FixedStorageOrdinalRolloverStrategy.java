@@ -77,6 +77,7 @@ public final class FixedStorageOrdinalRolloverStrategy implements StorageOrdinal
 
   @Override
   public boolean shouldRollover(final StorageOrdinalRecord ordinal) {
+    // TODO: @yohanfernando >> if the pool is just one ordinal, never rollover
     return getNextRolloverDue(ordinal) <= clock.millis();
   }
 

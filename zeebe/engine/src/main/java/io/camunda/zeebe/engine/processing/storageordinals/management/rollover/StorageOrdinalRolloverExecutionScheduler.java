@@ -141,9 +141,6 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
       if (maybeRolloverStrategy.isPresent()) {
         final StorageOrdinalRolloverStrategy rolloverStrategy = maybeRolloverStrategy.get();
 
-        // TODO: @yohanfernando >> a run that starts before the previous rollover command is
-        //  processed reads the same active ordinal and issues the same replacement again. Carry
-        //  the replaced ordinal in the command and reject a stale command in the processor
         if (rolloverStrategy.shouldRollover(activeOrdinalRecord)) {
           final StorageOrdinalRecord rolledStorageOrdinal =
               appendRolloverOrdinalCommand(
@@ -184,6 +181,14 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
         nextRolloverDue =
             getEarliestRolloverDueAt(nextRolloverDue, rolloverStrategy, rolledStorageOrdinal);
 
+        // TODO: @yohanfernando >> HIGH URGENT - check in the pending close list if there is any
+        //  closed ordinal that has the same scope id, if so use that as the key as the one this
+        // replaced
+        // For e.g.: - Let the first issue replace the old ordinal (my recommendation). When the
+        // scope of a strategy has an active ordinal with no strategy, the scheduler sends
+        // ROLLOVER_ORDINAL (101, replaces 2001) and no close command. The processor then closes
+        // 2001 and activates 101 in one step, with the same code path as a normal rollover. Step 3
+        // stays only for ordinals whose scope has no strategy at all.
         activeOrdinalForStrategy.put(
             rolloverStrategy.getShortCode(), rolledStorageOrdinal.getStorageOrdinal());
       }
@@ -196,7 +201,7 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
           pendingCloseOrdinal);
       taskResultBuilder.appendCommandRecord(
           StorageOrdinalManagementIntent.CLOSE_ORDINAL,
-          managementBehaviours.closeOrdinal(pendingCloseOrdinal));
+          managementBehaviours.closeOrdinal(pendingCloseOrdinal, null));
     }
 
     return nextRolloverDue;
@@ -214,10 +219,14 @@ public class StorageOrdinalRolloverExecutionScheduler implements StreamProcessor
 
     final int nextOrdinal = strategy.getNextStorageOrdinal(current);
 
+    // if no current ordinal (i.e. not rolling over existing record), use -1 as the replaced ordinal
+    // to indicate this is the first ordinal being issued by this strategy
+    final int currentOrdinal = current != null ? current.getStorageOrdinal() : -1;
+
     // TODO: @yohanfernando >> check if this ordinal already exist & reuse (could be issued
     //  previously i.e fixed pool)
     final StorageOrdinalRecord nextOrdinalRecord =
-        managementBehaviours.createStorageOrdinal(strategy, nextOrdinal);
+        managementBehaviours.createStorageOrdinal(strategy, nextOrdinal, currentOrdinal);
 
     LOGGER.info(
         "Rolling over {} ordinal with {} strategy, new replacement ordinal is {}",

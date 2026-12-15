@@ -82,7 +82,8 @@ public final class StorageOrdinalRolloverDisabledTest {
             .setStorageOrdinal(98)
             .setStatus(StorageOrdinalStatus.ACTIVE)
             .setIssuedByStrategy("fixed")
-            .setIssuedByStrategyScope("global");
+            .setIssuedByStrategyScope("global")
+            .setReplacedStorageOrdinal(99);
     engine.writeRecords(
         RecordToWrite.command()
             .storageOrdinal(StorageOrdinalManagementIntent.ROLLOVER_ORDINAL, marker));
