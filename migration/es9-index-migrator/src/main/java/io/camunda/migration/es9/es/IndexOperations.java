@@ -8,7 +8,9 @@
 package io.camunda.migration.es9.es;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
+import co.elastic.clients.elasticsearch._types.Conflicts;
 import co.elastic.clients.elasticsearch._types.HealthStatus;
+import co.elastic.clients.elasticsearch._types.OpType;
 import co.elastic.clients.elasticsearch._types.Slices;
 import co.elastic.clients.elasticsearch._types.SlicesCalculation;
 import co.elastic.clients.elasticsearch._types.Time;
@@ -28,6 +30,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -114,9 +117,46 @@ public final class IndexOperations {
 
   /** Reindexes the source into the destination and waits for the task to complete. */
   public void reindex(final String source, final String destination) throws IOException {
-    final var opaqueId = "es9-migration-" + source;
+    awaitReindex(startReindex(source, destination, false), source);
+  }
+
+  /**
+   * Reindexes the source into a destination that already holds some of its documents: those are
+   * skipped, so the rerun costs the missing ones plus a lookup for each present one.
+   */
+  public void reindexIntoPartial(final String source, final String destination) throws IOException {
+    awaitReindex(startReindex(source, destination, true), source);
+  }
+
+  /**
+   * The task of a reindex of the source that a pod of an earlier run started and that still runs,
+   * found by the {@code X-Opaque-Id} the start sets. The slices of a task carry the same id, and
+   * only the parent is waited on.
+   */
+  public Optional<String> findReindexTask(final String source) throws IOException {
+    final var opaqueId = opaqueId(source);
+    return retrier
+        .call(
+            "list the reindex tasks of " + source,
+            () -> client.tasks().list(l -> l.actions("*reindex").detailed(false)))
+        .nodes()
+        .values()
+        .stream()
+        .flatMap(node -> node.tasks().values().stream())
+        .filter(task -> task.parentTaskId() == null)
+        .filter(task -> opaqueId.equals(task.headers().get("X-Opaque-Id")))
+        .map(task -> task.node() + ":" + task.id())
+        .findFirst();
+  }
+
+  private static String opaqueId(final String source) {
+    return "es9-migration-" + source;
+  }
+
+  private String startReindex(
+      final String source, final String destination, final boolean skipPresent) throws IOException {
     final var options =
-        client._transportOptions().toBuilder().setHeader("X-Opaque-Id", opaqueId).build();
+        client._transportOptions().toBuilder().setHeader("X-Opaque-Id", opaqueId(source)).build();
     final var taskId =
         retrier.callNonIdempotent(
             "start the reindex of " + source,
@@ -125,16 +165,25 @@ public final class IndexOperations {
                     client
                         .withTransportOptions(options)
                         .reindex(
-                            r ->
-                                r.source(s -> s.index(source))
-                                    .dest(d -> d.index(destination))
-                                    .slices(Slices.of(s -> s.computed(SlicesCalculation.Auto)))
-                                    .waitForCompletion(false))
+                            r -> {
+                              r.source(s -> s.index(source))
+                                  .dest(
+                                      d ->
+                                          skipPresent
+                                              ? d.index(destination).opType(OpType.Create)
+                                              : d.index(destination))
+                                  .slices(Slices.of(s -> s.computed(SlicesCalculation.Auto)))
+                                  .waitForCompletion(false);
+                              return skipPresent ? r.conflicts(Conflicts.Proceed) : r;
+                            })
                         .task(),
                     "Elasticsearch returned no task for the reindex of " + source));
-
     LOG.info("reindexing {} into {} as task {}", source, destination, taskId);
+    return taskId;
+  }
 
+  /** Waits for the reindex task to complete and fails when it did not succeed. */
+  public void awaitReindex(final String taskId, final String source) throws IOException {
     while (true) {
       final var task = awaitTask(taskId);
       if (task != null && task.completed()) {

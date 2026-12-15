@@ -37,6 +37,7 @@ import io.camunda.migration.es9.es.TestFences;
 import io.camunda.migration.es9.model.TmpCopy;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -44,6 +45,7 @@ import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -58,6 +60,8 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
   private static final String ALIAS = "es9-copy-test-alias";
   private static final String POLICY = "es9-copy-test-policy";
   private static final int FIRST_ES8_VERSION = 8_000_000;
+
+  private final List<ElasticsearchClient> dyingPods = new ArrayList<>();
 
   @BeforeAll
   static void createPre8IndicesOnEs7ThenStartEs8(@TempDir final Path repository) throws Exception {
@@ -75,6 +79,10 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
 
   @AfterEach
   void removeEverythingTheTestAdded() throws Exception {
+    for (final var dead : dyingPods) {
+      dead.close();
+    }
+    dyingPods.clear();
     final var url = elasticsearchUrl();
     http("DELETE", url + "/" + DATED + "?ignore_unavailable=true", null);
     http("DELETE", url + "/" + TmpCopy.tmpName(DATED) + "?ignore_unavailable=true", null);
@@ -506,6 +514,137 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
     assertThat(existing()).containsExactly(DATED);
   }
 
+  @Test
+  void shouldReattachToTheReindexOfADeadPodInsteadOfStartingItAgain() throws Exception {
+    // given: a pod died after it created the temporary copy, and its reindex runs on, slowly
+    restore(DATED);
+    indexMoreDocuments(19);
+    final var dying = crashBefore("es/reindex", 1);
+    assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
+    final var taskId = startReindexIntoTheCopy(false, null);
+    final var reindexStarts = new AtomicInteger();
+    final var taskPolls = new AtomicInteger();
+    final var restarted =
+        new ElasticsearchClient(
+            new HookedTransport(
+                new HookedTransport(
+                    client._transport(), "es/reindex", request -> reindexStarts.incrementAndGet()),
+                "es/tasks.get",
+                request -> {
+                  taskPolls.incrementAndGet();
+                  speedUp(taskId);
+                }));
+
+    // when
+    final var copied = copier(restarted).copy(DATED);
+
+    // then
+    assertThat(copied).isTrue();
+    assertThat(reindexStarts).hasValue(0);
+    assertThat(taskPolls.get()).isPositive();
+    assertThat(createdVersion(state(DATED))).isGreaterThanOrEqualTo(FIRST_ES8_VERSION);
+    assertThat(client.count(c -> c.index(DATED)).count()).isEqualTo(20);
+    assertThat(existing()).containsExactly(DATED);
+  }
+
+  @Test
+  void shouldNotReindexAgainWhenTheCopyAlreadyHoldsEveryDocument() throws Exception {
+    // given: the reindex of the dead pod finished before the new pod looked
+    restore(DATED);
+    indexMoreDocuments(19);
+    final var dying = crashBefore("es/reindex", 1);
+    assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
+    awaitDone(startReindexIntoTheCopy(true, null));
+    final var reindexStarts = new AtomicInteger();
+    final var taskPolls = new AtomicInteger();
+    final var restarted =
+        new ElasticsearchClient(
+            new HookedTransport(
+                new HookedTransport(
+                    client._transport(), "es/reindex", request -> reindexStarts.incrementAndGet()),
+                "es/tasks.get",
+                request -> taskPolls.incrementAndGet()));
+
+    // when
+    final var copied = copier(restarted).copy(DATED);
+
+    // then
+    assertThat(copied).isTrue();
+    assertThat(reindexStarts).hasValue(0);
+    assertThat(taskPolls).hasValue(0);
+    assertThat(client.count(c -> c.index(DATED)).count()).isEqualTo(20);
+    assertThat(createdVersion(state(DATED))).isGreaterThanOrEqualTo(FIRST_ES8_VERSION);
+  }
+
+  @Test
+  void shouldReindexTheMissingDocumentsIntoTheSameCopyWhenTheTaskIsGone() throws Exception {
+    // given: the reindex of the dead pod ended after half of the documents
+    restore(DATED);
+    indexMoreDocuments(19);
+    final var dying = crashBefore("es/reindex", 1);
+    assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
+    awaitDone(startReindexIntoTheCopy(true, 10L));
+    final var reindexStarts = new AtomicInteger();
+    final var restarted =
+        new ElasticsearchClient(
+            new HookedTransport(
+                client._transport(), "es/reindex", request -> reindexStarts.incrementAndGet()));
+
+    // when
+    final var copied = copier(restarted).copy(DATED);
+
+    // then
+    assertThat(copied).isTrue();
+    assertThat(reindexStarts).hasValue(1);
+    assertThat(client.count(c -> c.index(DATED)).count()).isEqualTo(20);
+    assertThat(createdVersion(state(DATED))).isGreaterThanOrEqualTo(FIRST_ES8_VERSION);
+    assertThat(existing()).containsExactly(DATED);
+  }
+
+  private static void indexMoreDocuments(final int count) throws Exception {
+    for (int i = 0; i < count; i++) {
+      final var id = i;
+      client.index(d -> d.index(DATED).id("extra-" + id).document(Map.of("a", "e" + id)));
+    }
+    client.indices().refresh(r -> r.index(DATED));
+  }
+
+  /**
+   * Starts the reindex that the dead pod would have started, with its task id, so that it runs when
+   * the new pod looks for it.
+   *
+   * @param fast run it unthrottled instead of one document a second
+   * @param maxDocs stop it after this many documents, or {@code null} to copy them all
+   */
+  private static String startReindexIntoTheCopy(final boolean fast, final Long maxDocs)
+      throws Exception {
+    final var opaque =
+        client._transportOptions().toBuilder()
+            .setHeader("X-Opaque-Id", "es9-migration-" + DATED)
+            .build();
+    return client
+        .withTransportOptions(opaque)
+        .reindex(
+            r ->
+                r.source(s -> s.index(DATED).size(1))
+                    .dest(d -> d.index(TmpCopy.tmpName(DATED)))
+                    .requestsPerSecond(fast ? -1f : 1f)
+                    .maxDocs(maxDocs)
+                    .waitForCompletion(false))
+        .task();
+  }
+
+  private static void speedUp(final String taskId) throws IOException {
+    client.reindexRethrottle(r -> r.taskId(taskId).requestsPerSecond(-1f));
+  }
+
+  private static void awaitDone(final String taskId) {
+    Awaitility.await()
+        .atMost(Duration.ofMinutes(1))
+        .untilAsserted(
+            () -> assertThat(client.tasks().get(g -> g.taskId(taskId)).completed()).isTrue());
+  }
+
   /** Gives the restored index an ILM policy, a block and a hidden routed alias. */
   private void addIlmBlockAndAlias() throws Exception {
     final var url = elasticsearchUrl();
@@ -579,22 +718,25 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
    * A client that stops the pod before the n-th request to the endpoint that names the index, as a
    * pod that dies there.
    */
-  private static ElasticsearchClient crashBefore(
+  private ElasticsearchClient crashBefore(
       final String endpointId, final int nth, final String... indexNames) {
     final var calls = new AtomicInteger();
-    return new ElasticsearchClient(
-        new HookedTransport(
-            client._transport(),
-            endpointId,
-            request -> {
-              final var matches =
-                  indexNames.length == 0
-                      || (request instanceof final DeleteIndexRequest delete
-                          && delete.index().containsAll(List.of(indexNames)));
-              if (matches && calls.incrementAndGet() == nth) {
-                throw new Crash();
-              }
-            }));
+    final var dying =
+        new ElasticsearchClient(
+            new HookedTransport(
+                client._transport(),
+                endpointId,
+                request -> {
+                  final var matches =
+                      indexNames.length == 0
+                          || (request instanceof final DeleteIndexRequest delete
+                              && delete.index().containsAll(List.of(indexNames)));
+                  if (matches && calls.incrementAndGet() == nth) {
+                    throw new Crash();
+                  }
+                }));
+    dyingPods.add(dying);
+    return dying;
   }
 
   /** What the pod's death looks like to the code under test: nothing catches it. */
@@ -637,10 +779,9 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
       return delegate.options();
     }
 
+    /** Owns nothing: the shared client closes the connection, so closing a wrapper is safe. */
     @Override
-    public void close() throws IOException {
-      delegate.close();
-    }
+    public void close() {}
   }
 
   @FunctionalInterface

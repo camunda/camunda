@@ -56,6 +56,15 @@ final class IndexCopierTest {
     assertThat(IndexCopier.failsVerification(sourceCount, tmpCount, changed)).isEqualTo(expected);
   }
 
+  @ParameterizedTest
+  @CsvSource({"5, 3, false, true", "5, 5, false, false", "5, 6, false, false", "5, 3, true, false"})
+  void shouldReindexTheRestOnlyIntoACopyThatLacksDocumentsOfAnUnchangedSource(
+      final long sourceCount, final long tmpCount, final boolean changed, final boolean expected) {
+    // when / then
+    assertThat(IndexCopier.needsReindexOfTheRest(sourceCount, tmpCount, changed))
+        .isEqualTo(expected);
+  }
+
   @Test
   void shouldCreateTheTempCopyWithoutReplicasAndWithoutWhatTheSourceOwns() throws IOException {
     // given
