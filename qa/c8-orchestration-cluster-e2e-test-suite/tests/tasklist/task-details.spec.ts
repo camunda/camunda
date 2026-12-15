@@ -190,9 +190,20 @@ test.describe('task details page', () => {
     await taskDetailsPage.clickCompleteTaskButton();
     await sleep(500);
     await expect(taskDetailsPage.taskCompletedBanner).toBeVisible();
-    await taskPanelPage.openTask('JobWorker_user_task');
-    await expect(taskDetailsPage.completeTaskButton).toBeDisabled({
-      timeout: 120000,
+    await waitForAssertion({
+      assertion: async () => {
+        await taskPanelPage.openTask('JobWorker_user_task');
+        await expect(taskDetailsPage.detailsHeader).toContainText(
+          'JobWorker_user_task',
+        );
+        await expect(taskDetailsPage.completeTaskButton).toBeDisabled({
+          timeout: 60000,
+        });
+      },
+      onFailure: async () => {
+        await page.reload();
+      },
+      maxRetries: 3,
     });
     await taskDetailsPage.clickAssignToMeButton();
     await waitForAssertion({
