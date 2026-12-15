@@ -316,6 +316,49 @@ final class IndexOperationsTest {
     return writer.toString();
   }
 
+  @Test
+  void shouldFindTheRunningReindexOfASourceByItsOpaqueIdAndNotItsSlices() throws IOException {
+    // given: the parent task, one of its slices, and the reindex of another index
+    elasticsearch.answer(
+        "GET /_tasks",
+        200,
+        tasks(
+            task(11, "es9-migration-source", null),
+            task(12, "es9-migration-source", "n1:11"),
+            task(13, "es9-migration-other", null)));
+
+    // when
+    final var found = operations().findReindexTask("source");
+
+    // then
+    assertThat(found).contains("n1:11");
+  }
+
+  @Test
+  void shouldFindNoReindexWhenNoneRunsForTheSource() throws IOException {
+    // given
+    elasticsearch.answer("GET /_tasks", 200, tasks(task(13, "es9-migration-other", null)));
+
+    // when / then
+    assertThat(operations().findReindexTask("source")).isEmpty();
+  }
+
+  private static String tasks(final String... tasks) {
+    return "{\"nodes\":{\"n1\":{\"name\":\"n1\",\"tasks\":{%s}}}}"
+        .formatted(String.join(",", tasks));
+  }
+
+  private static String task(final int id, final String opaqueId, final String parent) {
+    final var parentField = parent == null ? "" : "\"parent_task_id\":\"" + parent + "\",";
+    return """
+    "n1:%d":{"node":"n1","id":%d,"type":"transport",
+    "action":"indices:data/write/reindex","start_time_in_millis":0,
+    "running_time_in_nanos":0,"cancellable":true,
+    %s"headers":{"X-Opaque-Id":"%s"}}
+    """
+        .formatted(id, id, parentField, opaqueId);
+  }
+
   @ParameterizedTest
   @CsvSource(
       delimiter = '|',

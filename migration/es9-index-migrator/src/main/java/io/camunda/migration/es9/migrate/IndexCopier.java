@@ -94,7 +94,11 @@ public final class IndexCopier {
       LOG.info("{}: {}", source, resume);
       switch (resume.step()) {
         case START -> {
-          return copyFromTheStart(source);
+          return withRedo(source, () -> copyOnce(source));
+        }
+        case CONTINUE_REINDEX -> {
+          final var marker = Objects.requireNonNull(state.marker());
+          return withRedo(source, () -> continueReindex(source, marker));
         }
         case DONE -> {
           return true;
@@ -125,8 +129,8 @@ public final class IndexCopier {
     LOG.info("removed the marker of {}", source);
   }
 
-  private boolean copyFromTheStart(final String source) throws IOException {
-    if (copyOnce(source)) {
+  private boolean withRedo(final String source, final Attempt first) throws IOException {
+    if (first.run()) {
       return true;
     }
     if (fence.state().redo().getOrDefault(source, 0) > 0) {
@@ -153,10 +157,34 @@ public final class IndexCopier {
             original.mappings(),
             marked(tmp, original.meta, baselines, Progress.CREATED, Map.of())));
     LOG.info("created {} without replicas", tmp);
+    return fromTheReindex(source, original, baselines, false);
+  }
 
+  /**
+   * Continues after a pod died during the reindex: the task it started keeps running in
+   * Elasticsearch and is waited for, and when none runs the documents that the copy lacks are
+   * reindexed into it.
+   */
+  private boolean continueReindex(final String source, final TmpCopy.Marker marker)
+      throws IOException {
+    LOG.info("continuing the copy of {} at the reindex", source);
+    return fromTheReindex(source, new Original(source, ops.read(source)), marker.baselines(), true);
+  }
+
+  private boolean fromTheReindex(
+      final String source,
+      final Original original,
+      final Map<String, Long> baselines,
+      final boolean resuming)
+      throws IOException {
+    final var tmp = TmpCopy.tmpName(source);
     // the baselines count unrefreshed writes, which the reindex cannot read
     ops.refresh(source);
-    ops.reindex(source, tmp);
+    if (resuming) {
+      resumeReindex(source, tmp, baselines);
+    } else {
+      ops.reindex(source, tmp);
+    }
 
     if (verificationFailed(source, tmp, baselines)) {
       LOG.warn("deleting {}, the copy of {} did not verify after the reindex", tmp, source);
@@ -195,6 +223,31 @@ public final class IndexCopier {
     ops.writeMeta(source, original.meta);
     LOG.info("rewrote {} as an ES 8 index", source);
     return true;
+  }
+
+  private void resumeReindex(
+      final String source, final String tmp, final Map<String, Long> baselines) throws IOException {
+    final var runningTask = ops.findReindexTask(source);
+    if (runningTask.isPresent()) {
+      LOG.info(
+          "the reindex of {} still runs as task {}, waiting for it", source, runningTask.get());
+      ops.awaitReindex(runningTask.get(), source);
+    } else if (needsReindexOfTheRest(
+        inspector.exactDocCount(source),
+        inspector.exactDocCount(tmp),
+        inspector.changedSince(source, baselines))) {
+      LOG.info("no reindex of {} runs and {} lacks documents, reindexing the rest", source, tmp);
+      ops.reindexIntoPartial(source, tmp);
+    } else {
+      // either the copy is full, or the source changed and the verification deletes the copy for
+      // the redo
+      LOG.info("no reindex of {} needed into {}", source, tmp);
+    }
+  }
+
+  static boolean needsReindexOfTheRest(
+      final long sourceCount, final long tmpCount, final boolean changed) {
+    return !changed && tmpCount < sourceCount;
   }
 
   private boolean verificationFailed(
@@ -260,12 +313,11 @@ public final class IndexCopier {
     settings.put("index.number_of_replicas", JsonData.of(original.replicas()));
     // the clone copies the temp copy's write block; the source gets back the blocks it had before
     settings.put("index.blocks.write", JsonData.of(false));
-    original.settings.forEach(
-        (key, value) -> {
-          if (key.startsWith("index.blocks.") || key.startsWith("index.lifecycle.")) {
-            settings.put(key, JsonData.of(value));
-          }
-        });
+    original.settings.forEach((key, value) -> {
+      if (key.startsWith("index.blocks.") || key.startsWith("index.lifecycle.")) {
+        settings.put(key, JsonData.of(value));
+      }
+    });
     settings.putIfAbsent("index.lifecycle.origination_date", JsonData.of(original.creationDate));
     ops.clone(tmp, original.name, settings, original.aliases());
   }
@@ -297,17 +349,16 @@ public final class IndexCopier {
 
     private void flatten(final String prefix, final ObjectNode node) {
       node.properties()
-          .forEach(
-              e -> {
-                final var key = prefix + "." + e.getKey();
-                if (e.getValue() instanceof final ObjectNode child) {
-                  flatten(key, child);
-                } else {
-                  settings.put(
-                      key,
-                      e.getValue().isValueNode() ? e.getValue().asText() : e.getValue().toString());
-                }
-              });
+          .forEach(e -> {
+            final var key = prefix + "." + e.getKey();
+            if (e.getValue() instanceof final ObjectNode child) {
+              flatten(key, child);
+            } else {
+              settings.put(
+                  key,
+                  e.getValue().isValueNode() ? e.getValue().asText() : e.getValue().toString());
+            }
+          });
     }
 
     /**
@@ -318,14 +369,13 @@ public final class IndexCopier {
       final var aliasNodes = new HashMap<String, Object>();
       state
           .aliases()
-          .forEach(
-              (alias, definition) -> {
-                try {
-                  aliasNodes.put(alias, JSON.readTree(JsonpUtils.toJsonString(definition, MAPPER)));
-                } catch (final IOException e) {
-                  throw new IllegalStateException("cannot read the alias " + alias, e);
-                }
-              });
+          .forEach((alias, definition) -> {
+            try {
+              aliasNodes.put(alias, JSON.readTree(JsonpUtils.toJsonString(definition, MAPPER)));
+            } catch (final IOException e) {
+              throw new IllegalStateException("cannot read the alias " + alias, e);
+            }
+          });
       final var recorded = new HashMap<String, Object>();
       recorded.put(TmpCopy.Marker.DOC_COUNT, docCount);
       recorded.put(TmpCopy.Marker.ALIASES, aliasNodes);
@@ -338,12 +388,11 @@ public final class IndexCopier {
 
     private Map<String, String> withPrefix(final String prefix) {
       final var matching = new HashMap<String, String>();
-      settings.forEach(
-          (key, value) -> {
-            if (key.startsWith(prefix)) {
-              matching.put(key, value);
-            }
-          });
+      settings.forEach((key, value) -> {
+        if (key.startsWith(prefix)) {
+          matching.put(key, value);
+        }
+      });
       return matching;
     }
 
@@ -369,6 +418,11 @@ public final class IndexCopier {
     Map<String, Alias> aliases() {
       return state.aliases();
     }
+  }
+
+  @FunctionalInterface
+  private interface Attempt {
+    boolean run() throws IOException;
   }
 
   /** How far the copy has got, as the temporary copy's marker says. */
