@@ -18,6 +18,7 @@ import io.camunda.optimize.dto.optimize.ProcessInstanceDto;
 import io.camunda.optimize.dto.optimize.datasource.ZeebeDataSourceDto;
 import io.camunda.optimize.dto.optimize.index.PositionBasedImportIndexDto;
 import io.camunda.optimize.dto.optimize.query.agent.AgentRunDto;
+import io.camunda.optimize.dto.optimize.query.process.FlowNodeInstanceDto;
 import io.camunda.optimize.dto.zeebe.agentinstance.ZeebeAgentInstanceDataDto;
 import io.camunda.optimize.dto.zeebe.agentinstance.ZeebeAgentInstanceRecordDto;
 import io.camunda.optimize.dto.zeebe.incident.ZeebeIncidentDataDto;
@@ -95,6 +96,25 @@ class AgentRunEnrichmentIT extends AbstractBrokerlessZeebeCCSMIT {
     assertThat(run.getToolIncidentCount()).isZero();
     assertThat(run.getFailureReasons()).isEmpty();
     assertThat(run.getRootProcessDefinitionKey()).isEqualTo(processId);
+  }
+
+  @Test
+  void shouldStoreTheDurationOfTheRunsElementInstances() {
+    // given a completed run, and its process instance with the run's element instance and another
+    final long runKey = seedCompletedRun();
+    importAllZeebeEntitiesFromScratch();
+    persistProcessInstance(
+        ProcessInstanceConstants.COMPLETED_STATE,
+        flowNode(String.valueOf(runKey + 1), "agent", 42_000L),
+        flowNode(String.valueOf(nextKey()), "askCustomer", 300_000L));
+
+    // when
+    enrich();
+
+    // then only the run's own element instance counts
+    final AgentRunDto run = getRun(runKey);
+    assertThat(run.getEnrichedAt()).isNotNull();
+    assertThat(run.getActiveDurationMs()).isEqualTo(42_000L);
   }
 
   @Test
@@ -276,15 +296,34 @@ class AgentRunEnrichmentIT extends AbstractBrokerlessZeebeCCSMIT {
         .orElseThrow();
   }
 
-  private void persistProcessInstance(final String state) {
+  private void persistProcessInstance(final String state, final FlowNodeInstanceDto... flowNodes) {
     final ProcessInstanceDto processInstance =
         completedInstance(processId)
             .processInstanceId(String.valueOf(processInstanceKey))
             .processDefinitionId(String.valueOf(processDefinitionKey))
             .state(state)
             .dataSource(new ZeebeDataSourceDto(ZEEBE_RECORD_PREFIX, PARTITION))
+            .flowNodeInstances(List.of(flowNodes))
             .build();
     persistProcessInstances(List.of(processInstance));
+  }
+
+  private FlowNodeInstanceDto flowNode(
+      final String instanceKey, final String elementId, final long durationMs) {
+    final FlowNodeInstanceDto flowNode =
+        new FlowNodeInstanceDto(
+            processId,
+            "1",
+            null,
+            String.valueOf(processInstanceKey),
+            elementId,
+            "serviceTask",
+            instanceKey);
+    final OffsetDateTime end = OffsetDateTime.now().minusHours(1);
+    flowNode.setStartDate(end.minusNanos(durationMs * 1_000_000L));
+    flowNode.setEndDate(end);
+    flowNode.setTotalDurationInMs(durationMs);
+    return flowNode;
   }
 
   private void processImportedUntil(final OffsetDateTime timestamp) {

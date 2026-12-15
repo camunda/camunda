@@ -24,6 +24,7 @@ import static io.camunda.optimize.dto.optimize.query.report.single.configuration
 import static io.camunda.optimize.dto.optimize.query.report.single.configuration.AggregationType.SUM;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.AGENT_INSIGHTS_DASHBOARD_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.AGENT_INVENTORY_REPORT_ID;
+import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.AGENT_RUN_DURATION_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.INCIDENT_RATE_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.PROCESS_DURATION_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOKENS_BY_MODEL_OVER_TIME_REPORT_ID;
@@ -78,6 +79,7 @@ import org.junit.jupiter.api.Test;
 class AgentInsightsDashboardIT extends AbstractBrokerlessZeebeCCSMIT {
 
   private static final String USER_ID = "testUser";
+  private static final long MINUTE_MS = 60_000L;
   private static final long HOUR_MS = 3_600_000L;
 
   @BeforeEach
@@ -115,7 +117,10 @@ class AgentInsightsDashboardIT extends AbstractBrokerlessZeebeCCSMIT {
             tuple(TOP_MODELS_REPORT_ID, Map.of("section", "models", "tile", "topModels")),
             tuple(
                 AGENT_INVENTORY_REPORT_ID,
-                Map.of("section", "inventory", "tile", "agentInventory")));
+                Map.of("section", "inventory", "tile", "agentInventory")),
+            tuple(
+                AGENT_RUN_DURATION_REPORT_ID,
+                Map.of("section", "summary", "tile", "agentRunDuration")));
   }
 
   @Test
@@ -242,6 +247,41 @@ class AgentInsightsDashboardIT extends AbstractBrokerlessZeebeCCSMIT {
         .containsExactlyInAnyOrder(
             tuple(DURATION, PERCENTILE, 50.0, (double) HOUR_MS),
             tuple(DURATION, PERCENTILE, 95.0, (double) HOUR_MS));
+  }
+
+  @Test
+  void shouldReturnAverageAndPercentileDurationsOfCompletedRunsInTheRange() {
+    // given three runs of a minute in the range, one the enrichment job gave no duration, one
+    // still running, and a long one that ended before the range
+    final String processKey = uniqueKey();
+    persistProcessDefinition(processKey);
+    persistAgentDefinition(processKey);
+    final AgentRunDto withoutDuration = completedRun(processKey, 1L, 1);
+    final AgentRunDto running = runningRun(processKey, 1L);
+    running.setActiveDurationMs(10 * MINUTE_MS);
+    persistAgentRuns(
+        withDuration(completedRun(processKey, 1L, 1), MINUTE_MS),
+        withDuration(completedRun(processKey, 1L, 2), MINUTE_MS),
+        withDuration(completedRun(processKey, 1L, 3), MINUTE_MS),
+        withoutDuration,
+        running,
+        withDuration(completedRun(processKey, 1L, 40), 100 * MINUTE_MS));
+
+    // when
+    final List<MeasureDto<?>> measures =
+        evaluateMeasures(AGENT_RUN_DURATION_REPORT_ID, rollingEndDateFilter(30L, DateUnit.DAYS));
+
+    // then the run without a duration is left out instead of counted as zero
+    assertThat(measures)
+        .extracting(
+            MeasureDto::getProperty,
+            measure -> measure.getAggregationType().getType(),
+            measure -> measure.getAggregationType().getValue(),
+            MeasureDto::getData)
+        .containsExactlyInAnyOrder(
+            tuple(DURATION, AVERAGE, null, (double) MINUTE_MS),
+            tuple(DURATION, PERCENTILE, 50.0, (double) MINUTE_MS),
+            tuple(DURATION, PERCENTILE, 95.0, (double) MINUTE_MS));
   }
 
   @Test
@@ -375,6 +415,11 @@ class AgentInsightsDashboardIT extends AbstractBrokerlessZeebeCCSMIT {
     // the enrichment job has enriched the run, so the dashboard shows it
     run.setEnrichedAt(run.getEndDate().plusSeconds(10));
     run.setStatus("COMPLETED");
+    return run;
+  }
+
+  private static AgentRunDto withDuration(final AgentRunDto run, final long durationMs) {
+    run.setActiveDurationMs(durationMs);
     return run;
   }
 
