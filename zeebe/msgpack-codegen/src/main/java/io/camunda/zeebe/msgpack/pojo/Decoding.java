@@ -8,10 +8,7 @@
 package io.camunda.zeebe.msgpack.pojo;
 
 import io.camunda.zeebe.msgpack.MsgpackPropertyException;
-import io.camunda.zeebe.msgpack.spec.MsgPackCodes;
-import io.camunda.zeebe.msgpack.spec.MsgPackFormat;
 import io.camunda.zeebe.msgpack.spec.MsgPackReader;
-import io.camunda.zeebe.msgpack.spec.MsgPackType;
 import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
 import io.camunda.zeebe.msgpack.value.BaseValue;
 import io.camunda.zeebe.msgpack.value.DocumentValue;
@@ -23,14 +20,7 @@ import org.agrona.DirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Helpers called by generated deserializers. Not meant to be used directly.
- *
- * <p>Reading and writing msgpack itself is the job of {@link MsgPackReader} and {@link
- * MsgPackWriter}; what remains here are the semantics of the legacy property types that the
- * generated code replaces, like the default of an unset property or the JSON of a {@code
- * StringValue}.
- */
+/** Property handling shared by generated codecs. */
 public final class Decoding {
   public static final DirectBuffer EMPTY = new UnsafeBuffer(new byte[0]);
 
@@ -56,6 +46,26 @@ public final class Decoding {
         new StringValue(key), "Expected a value or default value to be specified, but has nothing");
   }
 
+  public static void verifyForWrite(final @Nullable String key) {
+    if (key != null) {
+      throw new MsgpackPropertyException(
+          new StringValue(key),
+          "Expected a value or default value to be set before writing, but has nothing");
+    }
+  }
+
+  public static void verifyForLength(final @Nullable String key) {
+    if (key != null) {
+      throw unset(key);
+    }
+  }
+
+  public static void verifyAfterRead(final @Nullable String key) {
+    if (key != null) {
+      throw new RuntimeException("Property '" + key + "' has no valid value");
+    }
+  }
+
   /**
    * Returns the encoded value of a raw property, to be written as it is.
    *
@@ -68,62 +78,28 @@ public final class Decoding {
     return value;
   }
 
-  /**
-   * Returns the document to store for {@code value}, like {@code DocumentValue#wrap} does: an empty
-   * or nil value is the empty document {@link DocumentValue#EMPTY_DOCUMENT} (shared, never modify
-   * it), a map is returned as it is. Call it in a setter of a {@code document} field to keep the
-   * guarantee of the {@code DocumentProperty} that only a map can be stored.
-   *
-   * @throws IllegalArgumentException if the value is not a msgpack map
-   */
-  public static DirectBuffer document(final DirectBuffer value) {
-    final int length = value.capacity();
-    if (length == 0 || (length == 1 && value.getByte(0) == MsgPackCodes.NIL)) {
-      return DocumentValue.EMPTY_DOCUMENT;
-    }
-    final MsgPackType type = MsgPackFormat.valueOf(value.getByte(0)).getType();
-    if (type != MsgPackType.MAP) {
-      throw new IllegalArgumentException(
-          "Expected document to be a root level object, but was '%s'".formatted(type.name()));
-    }
-    return value;
-  }
-
-  /**
-   * Reads a document, which is stored as a binary, as a new view on the source buffer, see {@link
-   * MsgPackReader#readBinary()} and {@link #document}.
-   */
+  /** Reads a document as a new view on the source buffer. */
   public static UnsafeBuffer readDocument(final MsgPackReader reader) {
     return readDocument(reader, new UnsafeBuffer(0, 0));
   }
 
   /** Wraps {@code target} around a document of the source buffer, see {@link #readDocument}. */
   public static UnsafeBuffer readDocument(final MsgPackReader reader, final UnsafeBuffer target) {
-    reader.readBinary(target);
-    final DirectBuffer document = document(target);
+    final DirectBuffer document = DocumentValue.normalize(reader.readBinary(target));
     if (document != target) {
       target.wrap(document);
     }
     return target;
   }
 
-  /**
-   * Returns a view on a new array holding the bytes of {@code source}, or null for null. Used to
-   * copy a string, binary, raw value or document, which are only views on another buffer.
-   */
+  /** Copies the bytes of a buffer view, or returns null for null. */
   public static @Nullable UnsafeBuffer copy(final @Nullable DirectBuffer source) {
-    return source == null ? null : new UnsafeBuffer(bytesOf(source));
+    return source == null ? null : new UnsafeBuffer(BufferUtil.bufferAsArray(source));
   }
 
   /** Wraps {@code target} around a new array holding the bytes of {@code source}. */
   public static void copyInto(final DirectBuffer source, final UnsafeBuffer target) {
-    target.wrap(bytesOf(source));
-  }
-
-  private static byte[] bytesOf(final DirectBuffer source) {
-    final byte[] bytes = new byte[source.capacity()];
-    source.getBytes(0, bytes);
-    return bytes;
+    target.wrap(BufferUtil.bufferAsArray(source));
   }
 
   /**
@@ -182,6 +158,22 @@ public final class Decoding {
     }
   }
 
+  /** Keys are written in declaration order, so try the expected index first. */
+  public static int indexOf(
+      final DirectBuffer[] names,
+      final DirectBuffer buffer,
+      final int offset,
+      final int length,
+      final int hint) {
+    for (int k = 0; k < names.length; k++) {
+      final int index = (hint + k) % names.length;
+      if (BufferUtil.contentsEqual(names[index], buffer, offset, length)) {
+        return index;
+      }
+    }
+    return -1;
+  }
+
   /**
    * Reads a string and resolves it to the constant with that {@code name()}, like {@code
    * EnumValue}, without allocating. {@code names} are the names of {@code values}.
@@ -195,10 +187,9 @@ public final class Decoding {
     final int offset = reader.getOffset();
     reader.skipBytes(length);
     final DirectBuffer buffer = reader.getBuffer();
-    for (int i = 0; i < names.length; i++) {
-      if (BufferUtil.contentsEqual(names[i], buffer, offset, length)) {
-        return values[i];
-      }
+    final int index = indexOf(names, buffer, offset, length, 0);
+    if (index >= 0) {
+      return values[index];
     }
     // LogRecordReader recognizes newer broker enums by the same cause as EnumValue.read.
     final var rawName = buffer.getStringWithoutLengthUtf8(offset, length);

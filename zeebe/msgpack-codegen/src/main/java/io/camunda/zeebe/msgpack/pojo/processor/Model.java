@@ -14,4 +14,13 @@ import org.jspecify.annotations.Nullable;
  * @param unknownField the {@code UnknownProperties} field, or null if the class does not keep
  *     unknown properties
  */
-record Model(String pkg, String name, List<Property> properties, @Nullable String unknownField) {}
+record Model(String pkg, String name, List<Property> properties, @Nullable String unknownField) {
+
+  /** A single-type import in a generated class takes precedence over a POJO in its package. */
+  String typeName() {
+    return switch (name) {
+      case "BinaryValue", "DocumentValue", "PackedValue", "StringValue" -> pkg + "." + name;
+      default -> name;
+    };
+  }
+}

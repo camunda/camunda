@@ -62,7 +62,7 @@ public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
   holds a map. It reads a nil or empty value as the empty map, and it rejects any other value that
   is not a map. The usual default is `DocumentValue.EMPTY_DOCUMENT`, which, like
   every default buffer, must never be modified. A setter that has to keep the guarantee of
-  `DocumentProperty#setValue` calls `Decoding.document(buffer)`, which normalizes and validates.
+  `DocumentProperty#setValue` calls `DocumentValue.normalize(buffer)`, which normalizes and validates.
 - A `List<Item>` of `@MsgpackPojo`s or `BaseValue`s, or a list of such lists, is a `final` field
   that starts empty (the generated class checks it on reset: the items are owned by one list, so a
   default with items would be shared). It is stored as a msgpack array of maps, like an `ArrayProperty`.

@@ -12,6 +12,7 @@ import io.camunda.zeebe.msgpack.pojo.Decoding;
 import io.camunda.zeebe.msgpack.pojo.MsgpackCodec;
 import io.camunda.zeebe.msgpack.spec.MsgPackReader;
 import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
+import io.camunda.zeebe.msgpack.value.DocumentValue;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import org.agrona.DirectBuffer;
 
@@ -51,69 +52,68 @@ public final class SampleCodec implements MsgpackCodec<Sample> {
 
   @Override
   public int write(final MsgPackWriter w, final Sample v) {
-    verifyFieldsAreSet(v, UNSET_ON_WRITE);
-    int n = w.writeMapHeader(17 + v.unknown.count());
-    n += w.writeString(KEY_0);
-    n += w.writeInteger(v.key);
-    n += w.writeString(KEY_1);
-    n += w.writeInteger(v.count);
-    n += w.writeString(KEY_2);
-    n += w.writeBoolean(v.flag);
-    n += w.writeString(KEY_3);
-    n += w.writeString(v.name);
-    n += w.writeString(KEY_4);
-    n += w.writeBinary(v.payload);
-    n += w.writeString(KEY_5);
-    n += w.writeRaw(Decoding.raw(v.raw, "raw"));
-    n += w.writeString(KEY_6);
-    n += w.writeBinary(Decoding.document(v.doc));
-    n += w.writeString(KEY_7);
-    n += w.writeString(v.fixed);
-    n += w.writeString(KEY_8);
-    n += w.writeString(ENUM_NAMES_8[v.kind.ordinal()]);
-    n += w.writeString(KEY_9);
-    n += w.writeArrayHeader(v.ids.size());
+    Decoding.verifyForWrite(firstUnset(v, true));
+    final int n = w.getOffset();
+    w.writeMapHeader(17 + v.unknown.count());
+    w.writeString(KEY_0);
+    w.writeInteger(v.key);
+    w.writeString(KEY_1);
+    w.writeInteger(v.count);
+    w.writeString(KEY_2);
+    w.writeBoolean(v.flag);
+    w.writeString(KEY_3);
+    w.writeString(v.name);
+    w.writeString(KEY_4);
+    w.writeBinary(v.payload);
+    w.writeString(KEY_5);
+    w.writeRaw(Decoding.raw(v.raw, "raw"));
+    w.writeString(KEY_6);
+    w.writeBinary(DocumentValue.normalize(v.doc));
+    w.writeString(KEY_7);
+    w.writeString(v.fixed);
+    w.writeString(KEY_8);
+    w.writeString(ENUM_NAMES_8[v.kind.ordinal()]);
+    w.writeString(KEY_9);
+    w.writeArrayHeader(v.ids.size());
     for (int i0 = 0; i0 < v.ids.size(); i0++) {
-      n += w.writeString(v.ids.get(i0));
+      w.writeString(v.ids.get(i0));
     }
-    n += w.writeString(KEY_10);
-    n += w.writeArrayHeader(v.versions.size());
+    w.writeString(KEY_10);
+    w.writeArrayHeader(v.versions.size());
     for (int i0 = 0; i0 < v.versions.size(); i0++) {
-      n += w.writeInteger(v.versions.get(i0));
+      w.writeInteger(v.versions.get(i0));
     }
-    n += w.writeString(KEY_11);
-    n += w.writeArrayHeader(v.counts.size());
+    w.writeString(KEY_11);
+    w.writeArrayHeader(v.counts.size());
     for (int i0 = 0; i0 < v.counts.size(); i0++) {
-      n += w.writeInteger(v.counts.getInt(i0));
+      w.writeInteger(v.counts.getInt(i0));
     }
-    n += w.writeString(KEY_12);
-    n += w.writeArrayHeader(v.keys.size());
+    w.writeString(KEY_12);
+    w.writeArrayHeader(v.keys.size());
     for (int i0 = 0; i0 < v.keys.size(); i0++) {
-      n += w.writeInteger(v.keys.getLong(i0));
+      w.writeInteger(v.keys.getLong(i0));
     }
-    n += w.writeString(KEY_13);
-    n += sample.InnerCodec.INSTANCE.write(w, v.inner);
-    n += w.writeString(KEY_14);
-    n += v.legacy.write(w);
-    n += w.writeString(KEY_15);
-    n += w.writeArrayHeader(v.items.size());
+    w.writeString(KEY_13);
+    sample.InnerCodec.INSTANCE.write(w, v.inner);
+    w.writeString(KEY_14);
+    v.legacy.write(w);
+    w.writeString(KEY_15);
+    w.writeArrayHeader(v.items.size());
     for (int i0 = 0; i0 < v.items.size(); i0++) {
-      n += sample.InnerCodec.INSTANCE.write(w, v.items.get(i0));
+      sample.InnerCodec.INSTANCE.write(w, v.items.get(i0));
     }
-    n += w.writeString(KEY_16);
-    n += w.writeArrayHeader(v.legacyItems.size());
+    w.writeString(KEY_16);
+    w.writeArrayHeader(v.legacyItems.size());
     for (int i0 = 0; i0 < v.legacyItems.size(); i0++) {
-      n += v.legacyItems.get(i0).write(w);
+      v.legacyItems.get(i0).write(w);
     }
-    if (!v.unknown.isEmpty()) {
-      n += w.writeRaw(v.unknown.buffer(), 0, v.unknown.length());
-    }
-    return n;
+    v.unknown.write(w);
+    return w.getOffset() - n;
   }
 
   @Override
   public int getLength(final Sample v) {
-    verifyFieldsAreSet(v, UNSET_ON_LENGTH);
+    Decoding.verifyForLength(firstUnset(v, true));
     int n = MsgPackWriter.getEncodedMapHeaderLength(17 + v.unknown.count());
     n += MsgPackWriter.getEncodedStringLength(KEY_0.capacity());
     n += MsgPackWriter.getEncodedLongValueLength(v.key);
@@ -128,7 +128,7 @@ public final class SampleCodec implements MsgpackCodec<Sample> {
     n += MsgPackWriter.getEncodedStringLength(KEY_5.capacity());
     n += Decoding.raw(v.raw, "raw").capacity();
     n += MsgPackWriter.getEncodedStringLength(KEY_6.capacity());
-    n += MsgPackWriter.getEncodedBinaryValueLength(Decoding.document(v.doc).capacity());
+    n += MsgPackWriter.getEncodedBinaryValueLength(DocumentValue.normalize(v.doc).capacity());
     n += MsgPackWriter.getEncodedStringLength(KEY_7.capacity());
     n += MsgPackWriter.getEncodedStringLength(v.fixed.capacity());
     n += MsgPackWriter.getEncodedStringLength(KEY_8.capacity());
@@ -179,7 +179,7 @@ public final class SampleCodec implements MsgpackCodec<Sample> {
       final int keyLength = r.readStringLength();
       final int keyOffset = r.getOffset();
       r.skipBytes(keyLength);
-      final int property = indexOf(r.getBuffer(), keyOffset, keyLength, i);
+      final int property = Decoding.indexOf(KEYS, r.getBuffer(), keyOffset, keyLength, i);
       try {
         switch (property) {
           case 0 -> target.key = r.readInteger();
@@ -243,27 +243,11 @@ public final class SampleCodec implements MsgpackCodec<Sample> {
               target.legacyItems.add(e0);
             }
           }
-          default -> {
-            r.skipValue();
-            target.unknown.append(r.getBuffer(), entryStart, r.getOffset() - entryStart);
-          }
+          default -> target.unknown.readEntry(r, entryStart);
         }
       } catch (final RuntimeException e) {
         throw Decoding.propertyFailure(r.getBuffer(), keyOffset, keyLength, e);
       }
-    }
-  }
-
-  private static final String UNSET_ON_WRITE =
-      "Expected a value or default value to be set before writing, but has nothing";
-  private static final String UNSET_ON_LENGTH =
-      "Expected a value or default value to be specified, but has nothing";
-
-  private static void verifyFieldsAreSet(final Sample v, final String message) {
-    final String unset = firstUnset(v, true);
-    if (unset != null) {
-      throw new io.camunda.zeebe.msgpack.MsgpackPropertyException(
-          new io.camunda.zeebe.msgpack.value.StringValue(unset), message);
     }
   }
 
@@ -276,19 +260,6 @@ public final class SampleCodec implements MsgpackCodec<Sample> {
       return "kind";
     }
     return null;
-  }
-
-  /** Keys are written in declaration order, so the expected index is tried first. */
-  private static int indexOf(
-      final DirectBuffer buffer, final int offset, final int length, final int hint) {
-    final int n = KEYS.length;
-    for (int k = 0; k < n; k++) {
-      final int index = (hint + k) % n;
-      if (BufferUtil.contentsEqual(KEYS[index], buffer, offset, length)) {
-        return index;
-      }
-    }
-    return -1;
   }
 
 }

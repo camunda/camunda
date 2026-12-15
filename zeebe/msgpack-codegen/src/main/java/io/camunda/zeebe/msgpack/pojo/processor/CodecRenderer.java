@@ -35,6 +35,7 @@ final class CodecRenderer {
             import io.camunda.zeebe.msgpack.pojo.MsgpackCodec;
             import io.camunda.zeebe.msgpack.spec.MsgPackReader;
             import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
+            import io.camunda.zeebe.msgpack.value.DocumentValue;
             import io.camunda.zeebe.util.buffer.BufferUtil;
             import org.agrona.DirectBuffer;
 
@@ -49,9 +50,10 @@ final class CodecRenderer {
               @Override
               public int write(final MsgPackWriter w, final $pojo v) {
             $verifyOnWrite\
-                int n = w.writeMapHeader($count);
+                final int n = w.getOffset();
+                w.writeMapHeader($count);
             $write\
-                return n;
+                return w.getOffset() - n;
               }
 
               @Override
@@ -70,7 +72,7 @@ final class CodecRenderer {
                   final int keyLength = r.readStringLength();
                   final int keyOffset = r.getOffset();
                   r.skipBytes(keyLength);
-                  final int property = indexOf(r.getBuffer(), keyOffset, keyLength, i);
+                  final int property = Decoding.indexOf(KEYS, r.getBuffer(), keyOffset, keyLength, i);
                   try {
                     switch (property) {
             $cases\
@@ -83,35 +85,24 @@ final class CodecRenderer {
               }
 
             $unsetChecks\
-              /** Keys are written in declaration order, so the expected index is tried first. */
-              private static int indexOf(
-                  final DirectBuffer buffer, final int offset, final int length, final int hint) {
-                final int n = KEYS.length;
-                for (int k = 0; k < n; k++) {
-                  final int index = (hint + k) % n;
-                  if (BufferUtil.contentsEqual(KEYS[index], buffer, offset, length)) {
-                    return index;
-                  }
-                }
-                return -1;
-              }
-
             }
             """,
             "$pkg",
             m.pkg(),
+            "$pojoCodec",
+            m.name() + "Codec",
             "$pojo",
-            m.name(),
+            m.typeName(),
             "$constants",
             constants(m),
             "$count",
             count,
             "$verifyOnWrite",
-            hasWriteCheck ? "    verifyFieldsAreSet(v, UNSET_ON_WRITE);\n" : "",
+            hasWriteCheck ? "    Decoding.verifyForWrite(firstUnset(v, true));\n" : "",
             "$write",
             writeBody(m),
             "$verifyOnLength",
-            hasWriteCheck ? "    verifyFieldsAreSet(v, UNSET_ON_LENGTH);\n" : "",
+            hasWriteCheck ? "    Decoding.verifyForLength(firstUnset(v, true));\n" : "",
             "$length",
             lengthBody(m),
             "$entryStart",
@@ -120,14 +111,7 @@ final class CodecRenderer {
             readCases(m).indent(2),
             // like ObjectValue, a property without default must be in the input
             "$requireSet",
-            hasUnset
-                ? """
-                      final String unset = firstUnset(target, false);
-                      if (unset != null) {
-                        throw new RuntimeException("Property '" + unset + "' has no valid value");
-                      }
-                  """
-                : "",
+            hasUnset ? "    Decoding.verifyAfterRead(firstUnset(target, false));\n" : "",
             "$unsetChecks",
             hasWriteCheck ? unsetChecks(m) : "");
   }
@@ -139,25 +123,22 @@ final class CodecRenderer {
       final var value =
           switch (p.type()) {
             case LONG, INT, BOXED_LONG, BOXED_INT, REQUIRED_LONG, REQUIRED_INT ->
-                "    n += w.writeInteger($value);\n";
-            case BOOLEAN, BOXED_BOOLEAN -> "    n += w.writeBoolean($value);\n";
-            case STRING -> "    n += w.writeString($value);\n";
-            case JAVA_STRING -> "    n += w.writeString($value);\n";
-            case BINARY -> "    n += w.writeBinary($value);\n";
-            case RAW -> "    n += w.writeRaw(Decoding.raw($value, $key));\n";
-            case DOCUMENT -> "    n += w.writeBinary(Decoding.document($value));\n";
-            case ENUM -> "    n += w.writeString(ENUM_NAMES_$i[$value.ordinal()]);\n";
+                "    w.writeInteger($value);\n";
+            case BOOLEAN, BOXED_BOOLEAN -> "    w.writeBoolean($value);\n";
+            case STRING, JAVA_STRING -> "    w.writeString($value);\n";
+            case BINARY -> "    w.writeBinary($value);\n";
+            case RAW -> "    w.writeRaw(Decoding.raw($value, $key));\n";
+            case DOCUMENT -> "    w.writeBinary(DocumentValue.normalize($value));\n";
+            case ENUM -> "    w.writeString(ENUM_NAMES_$i[$value.ordinal()]);\n";
             case LIST -> "$list";
             case NESTED ->
-                p.pojo()
-                    ? "    n += $typeCodec.INSTANCE.write(w, $value);\n"
-                    : "    n += $value.write(w);\n";
+                p.pojo() ? "    $typeCodec.INSTANCE.write(w, $value);\n" : "    $value.write(w);\n";
           };
       final var list = p.type() == Type.LIST ? writeList("v." + p.field(), p.listElement(), 0) : "";
       write.append(
           fill(
               p,
-              "    n += w.writeString(KEY_$i);\n" + value,
+              "    w.writeString(KEY_$i);\n" + value,
               "$i",
               i,
               "$value",
@@ -167,15 +148,7 @@ final class CodecRenderer {
       i++;
     }
     if (m.unknownField() != null) {
-      write.append(
-          fill(
-              """
-                  if (!v.$field.isEmpty()) {
-                    n += w.writeRaw(v.$field.buffer(), 0, v.$field.length());
-                  }
-              """,
-              "$field",
-              m.unknownField()));
+      write.append(fill("    v.$field.write(w);\n", "$field", m.unknownField()));
     }
     return write.toString();
   }
@@ -196,7 +169,7 @@ final class CodecRenderer {
                 "    n += MsgPackWriter.getEncodedBinaryValueLength($value.capacity());\n";
             case RAW -> "    n += Decoding.raw($value, $key).capacity();\n";
             case DOCUMENT ->
-                "    n += MsgPackWriter.getEncodedBinaryValueLength(Decoding.document($value).capacity());\n";
+                "    n += MsgPackWriter.getEncodedBinaryValueLength(DocumentValue.normalize($value).capacity());\n";
             case ENUM ->
                 "    n += MsgPackWriter.getEncodedStringLength(ENUM_NAMES_$i[$value.ordinal()].capacity());\n";
             case LIST -> "$list";
@@ -262,12 +235,7 @@ final class CodecRenderer {
     cases.append(
         m.unknownField() != null
             ? fill(
-                """
-                        default -> {
-                          r.skipValue();
-                          target.$field.append(r.getBuffer(), entryStart, r.getOffset() - entryStart);
-                        }
-                """,
+                "        default -> target.$field.readEntry(r, entryStart);\n",
                 "$field",
                 m.unknownField())
             : "        default -> r.skipValue();\n");
@@ -292,10 +260,7 @@ final class CodecRenderer {
         : "target.$field = Decoding.%s(r);".formatted(method);
   }
 
-  /**
-   * The check of the properties that can be unset, in the order of declaration, with the messages
-   * of {@code ObjectValue}: one for writing, one for the length, and the one used after reading.
-   */
+  /** Checks properties in declaration order so failures identify the first unset key. */
   private static String unsetChecks(final Model m) {
     final var checks = new StringBuilder();
     for (final var p : m.properties()) {
@@ -315,19 +280,6 @@ final class CodecRenderer {
     }
     return fill(
         """
-          private static final String UNSET_ON_WRITE =
-              "Expected a value or default value to be set before writing, but has nothing";
-          private static final String UNSET_ON_LENGTH =
-              "Expected a value or default value to be specified, but has nothing";
-
-          private static void verifyFieldsAreSet(final $pojo v, final String message) {
-            final String unset = firstUnset(v, true);
-            if (unset != null) {
-              throw new io.camunda.zeebe.msgpack.MsgpackPropertyException(
-                  new io.camunda.zeebe.msgpack.value.StringValue(unset), message);
-            }
-          }
-
           /**
            * The key of the first property without a value, or null. Non-nullable enums and strings
            * are checked only on write: they have a default unless assigned null.
@@ -339,7 +291,7 @@ final class CodecRenderer {
 
         """,
         "$pojo",
-        m.name(),
+        m.typeName(),
         "$checks",
         checks);
   }
@@ -352,20 +304,18 @@ final class CodecRenderer {
     final var x = e.at(list, depth);
     final var element =
         switch (e.kind()) {
-          case STRING -> fill("n += w.writeString($x);\n", "$x", x);
-          case JAVA_STRING -> fill("n += w.writeString($x);\n", "$x", x);
-          case LONG, INT -> fill("n += w.writeInteger($x);\n", "$x", x);
+          case STRING, JAVA_STRING -> fill("w.writeString($x);\n", "$x", x);
+          case LONG, INT -> fill("w.writeInteger($x);\n", "$x", x);
           case ITEM ->
               fill(
-                  e.pojo() ? "n += $typeCodec.INSTANCE.write(w, $x);\n" : "n += $x.write(w);\n",
+                  e.pojo() ? "$typeCodec.INSTANCE.write(w, $x);\n" : "$x.write(w);\n",
                   "$type",
                   e.javaType(),
                   "$x",
                   x);
           case LIST -> writeList(x, e.inner(), depth + 1);
         };
-    return fill("n += w.writeArrayHeader($list.size());\n", "$list", list)
-        + loop(list, depth, element);
+    return fill("w.writeArrayHeader($list.size());\n", "$list", list) + loop(list, depth, element);
   }
 
   /** The length of {@link #writeList}. */
