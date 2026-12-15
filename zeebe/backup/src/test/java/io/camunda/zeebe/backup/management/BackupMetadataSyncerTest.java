@@ -733,7 +733,7 @@ final class BackupMetadataSyncerTest {
         assertThat(checkpointIds(write.content())).containsExactly(1L);
       }
       assertThat(checkpointIds(storedContent)).containsExactly(1L);
-      assertThat(retryDelays).containsExactly(500L, 1000L);
+      assertJitteredRetryDelays(500, 1000);
       assertThat(behind()).isZero();
       assertThat(concurrencyControl.scheduledTasks()).isZero();
     }
@@ -797,7 +797,7 @@ final class BackupMetadataSyncerTest {
 
       // then - it waits for the scheduled retry instead of writing or rescheduling
       assertThat(writes).hasSize(1);
-      assertThat(retryDelays).containsExactly(500L);
+      assertJitteredRetryDelays(500);
 
       // when - the retry writes the newest state and fails again, and another update arrives
       concurrencyControl.runAll();
@@ -807,7 +807,7 @@ final class BackupMetadataSyncerTest {
 
       // then
       assertThat(second).isCompletedExceptionally();
-      assertThat(retryDelays).containsExactly(500L, 1000L);
+      assertJitteredRetryDelays(500, 1000);
 
       // when
       concurrencyControl.runAll();
@@ -1035,7 +1035,7 @@ final class BackupMetadataSyncerTest {
 
       // then - the backoff continues where it was
       assertThat(synced).isCompletedExceptionally();
-      assertThat(retryDelays).containsExactly(500L, 1000L);
+      assertJitteredRetryDelays(500, 1000);
 
       // when
       final var retried = syncer.storeLatest();
@@ -1089,7 +1089,7 @@ final class BackupMetadataSyncerTest {
 
       // then - the write waits for the timer of the new backoff
       assertThat(writes).hasSize(2);
-      assertThat(retryDelays).containsExactly(500L, 1000L);
+      assertJitteredRetryDelays(500, 1000);
 
       // when
       concurrencyControl.runAll();
@@ -1135,7 +1135,7 @@ final class BackupMetadataSyncerTest {
 
       // then - nobody waits for it, so it is retried after the backoff
       assertThat(writes).hasSize(1);
-      assertThat(retryDelays).containsExactly(500L);
+      assertJitteredRetryDelays(500);
     }
 
     @Test
@@ -1180,7 +1180,7 @@ final class BackupMetadataSyncerTest {
       assertThat(writes).isEmpty();
       assertThat(failedSyncs()).isOne();
       assertThat(behind()).isOne();
-      assertThat(retryDelays).containsExactly(500L);
+      assertJitteredRetryDelays(500);
 
       // when
       concurrencyControl.runAll();
@@ -1211,6 +1211,16 @@ final class BackupMetadataSyncerTest {
       assertThat(writes).hasSize(1);
       assertThat(checkpointIds(storedContent)).containsExactly(1L);
       assertThat(behind()).isZero();
+    }
+
+    private void assertJitteredRetryDelays(final long... nominalMillis) {
+      assertThat(retryDelays).hasSize(nominalMillis.length);
+      final long max = BackupMetadataSyncer.MAX_RETRY_DELAY.toMillis();
+      for (int i = 0; i < nominalMillis.length; i++) {
+        final long base = nominalMillis[i];
+        final long jitter = base / 5;
+        assertThat(retryDelays.get(i)).isBetween(base - jitter, Math.min(base + jitter, max));
+      }
     }
 
     private double failedSyncs() {
