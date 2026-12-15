@@ -26,32 +26,38 @@ class JsonListItemTest {
   /** The other items of the list, with the characters that end an item in plain text. */
   private static final List<String> OTHER_ITEMS = List.of("\"x,]}\"", "{\"k\":[1,\"]\"]}");
 
-  /** One item of every JSON type, with the strings and nestings that are easy to cut wrong. */
-  private static Stream<String> items() {
+  /**
+   * One item of every JSON type, with the strings and nestings that are easy to cut wrong, and the
+   * text the engine writes for it.
+   */
+  private static Stream<Arguments> items() {
     return Stream.of(
-        "42",
-        "-2.5E10",
-        "12345678901234567890",
-        "\"text\"",
-        "\"\"",
-        "\"a\\\"b\"",
-        "\"c\\\\\"",
-        "\"d,]}\"",
-        "\"éü中\"",
-        "\"😀\"",
-        "null",
-        "true",
-        "false",
-        "[]",
-        "{}",
-        "[1,[2,\"]\"]]",
-        "{\"k\":\"}\"}");
+        arguments("42", "42"),
+        arguments("-2.5E10", "-2.5E10"),
+        arguments("12345678901234567890", "12345678901234567890"),
+        arguments("\"text\"", "\"text\""),
+        arguments("\"\"", "\"\""),
+        arguments("\"a\\\"b\"", "\"a\\\"b\""),
+        arguments("\"c\\\\\"", "\"c\\\\\""),
+        arguments("\"d,]}\"", "\"d,]}\""),
+        arguments("\"éü中\"", "\"éü中\""),
+        arguments("\"😀\"", "\"\\uD83D\\uDE00\""),
+        arguments("null", "null"),
+        arguments("true", "true"),
+        arguments("false", "false"),
+        arguments("[]", "[]"),
+        arguments("{}", "{}"),
+        arguments("[1,[2,\"]\"]]", "[1,[2,\"]\"]]"),
+        arguments("{\"k\":\"}\"}", "{\"k\":\"}\"}"));
   }
 
   private static Stream<Arguments> itemsAtEveryIndex() {
     return items()
+        .map(Arguments::get)
         .flatMap(
-            item -> IntStream.rangeClosed(0, OTHER_ITEMS.size()).mapToObj(i -> arguments(item, i)));
+            item ->
+                IntStream.rangeClosed(0, OTHER_ITEMS.size())
+                    .mapToObj(index -> arguments(item[0], item[1], index)));
   }
 
   /** Returns the JSON text of the value as the exporter gets it from the engine. */
@@ -59,25 +65,25 @@ class JsonListItemTest {
     return MsgPackConverter.convertToJson(MsgPackConverter.convertToMsgPack(json));
   }
 
-  @ParameterizedTest(name = "{0} at index {1}")
+  @ParameterizedTest(name = "{0} at index {2}")
   @MethodSource("itemsAtEveryIndex")
-  void shouldReturnTheItemAtTheIndex(final String item, final int index) {
+  void shouldReturnTheItemAtTheIndex(final String item, final String expected, final int index) {
     // given a list with the item at the index
     final var listItems = new ArrayList<>(OTHER_ITEMS);
     listItems.add(index, item);
     final var list = engineJson("[" + String.join(",", listItems) + "]");
-    final var itemAlone = engineJson("[" + item + "]");
 
     // when
     final var cut = JsonListItem.itemAt(list, index);
 
-    // then the item has the same text as in the list
-    assertThat(cut).isEqualTo(itemAlone.substring(1, itemAlone.length() - 1));
+    // then
+    assertThat(cut).isEqualTo(expected);
   }
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("items")
-  void shouldReturnTheItemAtTheEndOfAListLongerThanTheReadBuffer(final String item) {
+  void shouldReturnTheItemAtTheEndOfAListLongerThanTheReadBuffer(
+      final String item, final String expected) {
     // given a list of more than 100,000 characters with the item last, so the parser reads the
     // list in several chunks before it reaches the item
     final var listItems = new ArrayList<String>();
@@ -86,14 +92,13 @@ class JsonListItemTest {
     }
     listItems.add(item);
     final var list = engineJson("[" + String.join(",", listItems) + "]");
-    final var itemAlone = engineJson("[" + item + "]");
 
     // when
     final var cut = JsonListItem.itemAt(list, listItems.size() - 1);
 
     // then
     assertThat(list).hasSizeGreaterThan(100_000);
-    assertThat(cut).isEqualTo(itemAlone.substring(1, itemAlone.length() - 1));
+    assertThat(cut).isEqualTo(expected);
   }
 
   @ParameterizedTest
