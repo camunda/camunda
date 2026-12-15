@@ -41,6 +41,11 @@
 
     <dependency>
       <groupId>io.camunda</groupId>
+      <artifactId>camunda-cluster</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
       <artifactId>zeebe-msgpack-core</artifactId>
     </dependency>
 
@@ -86,12 +91,6 @@
     <dependency>
       <groupId>io.camunda</groupId>
       <artifactId>zeebe-cluster-gossip-testkit</artifactId>
-      <scope>test</scope>
-    </dependency>
-
-    <dependency>
-      <groupId>io.camunda</groupId>
-      <artifactId>camunda-cluster</artifactId>
       <scope>test</scope>
     </dependency>
 

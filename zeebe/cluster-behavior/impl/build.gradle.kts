@@ -11,6 +11,7 @@ dependencies {
   api(project(":zeebe-cluster-gossip-api"))
   // LocalViewTracker extends Actor, so the broker that submits it needs the scheduler to compile
   api(project(":zeebe-scheduler"))
+  implementation(project(":camunda-cluster"))
   implementation(project(":zeebe-cluster-behavior-encoding"))
   implementation(project(":zeebe-msgpack-core"))
   implementation(project(":zeebe-util"))
