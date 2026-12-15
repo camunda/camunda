@@ -374,11 +374,17 @@ public abstract class BackgroundTaskIT<T extends BackgroundTask> {
     return processInstance;
   }
 
+  /** Returns the root key of the process instance, or its own key when it has none. */
+  private static long rootKeyOf(final ProcessInstanceForListViewEntity processInstance) {
+    final var rootKey = processInstance.getRootProcessInstanceKey();
+    return rootKey != null ? rootKey : processInstance.getKey();
+  }
+
   protected FlowNodeInstanceForListViewEntity flowNodeInstanceForListViewEntity(
       final ProcessInstanceForListViewEntity processInstance) {
     final FlowNodeInstanceForListViewEntity entity = create(FlowNodeInstanceForListViewEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
     entity.getJoinRelation().setParent(processInstance.getKey());
 
     return entity;
@@ -388,7 +394,7 @@ public abstract class BackgroundTaskIT<T extends BackgroundTask> {
       final ProcessInstanceForListViewEntity processInstance) {
     final VariableForListViewEntity entity = create(VariableForListViewEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
     entity.getJoinRelation().setParent(processInstance.getKey());
 
     return entity;
@@ -398,7 +404,7 @@ public abstract class BackgroundTaskIT<T extends BackgroundTask> {
       final ProcessInstanceForListViewEntity processInstance) {
     final FlowNodeInstanceEntity entity = create(FlowNodeInstanceEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
 
     return entity;
   }
@@ -406,7 +412,7 @@ public abstract class BackgroundTaskIT<T extends BackgroundTask> {
   protected VariableEntity variableEntity(final ProcessInstanceForListViewEntity processInstance) {
     final VariableEntity entity = create(VariableEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
 
     return entity;
   }
@@ -414,7 +420,7 @@ public abstract class BackgroundTaskIT<T extends BackgroundTask> {
   protected IncidentEntity incidentEntity(final ProcessInstanceForListViewEntity processInstance) {
     final IncidentEntity entity = create(IncidentEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
     entity.setErrorMessage("Error message");
 
     return entity;
@@ -423,7 +429,7 @@ public abstract class BackgroundTaskIT<T extends BackgroundTask> {
   protected JobEntity jobEntity(final ProcessInstanceForListViewEntity processInstance) {
     final JobEntity entity = create(JobEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
 
     return entity;
   }
@@ -432,7 +438,7 @@ public abstract class BackgroundTaskIT<T extends BackgroundTask> {
       final ProcessInstanceForListViewEntity processInstance) {
     final OperationEntity entity = create(OperationEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
 
     return entity;
   }
@@ -441,7 +447,7 @@ public abstract class BackgroundTaskIT<T extends BackgroundTask> {
       final ProcessInstanceForListViewEntity processInstance) {
     final MessageSubscriptionEntity entity = create(MessageSubscriptionEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
 
     return entity;
   }
@@ -451,7 +457,7 @@ public abstract class BackgroundTaskIT<T extends BackgroundTask> {
     final CorrelatedMessageSubscriptionEntity entity =
         create(CorrelatedMessageSubscriptionEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
 
     return entity;
   }
@@ -460,7 +466,7 @@ public abstract class BackgroundTaskIT<T extends BackgroundTask> {
       final ProcessInstanceForListViewEntity processInstance) {
     final SequenceFlowEntity entity = create(SequenceFlowEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
     return entity;
   }
 
@@ -468,7 +474,7 @@ public abstract class BackgroundTaskIT<T extends BackgroundTask> {
       final ProcessInstanceForListViewEntity processInstance) {
     final PostImporterQueueEntity entity = create(PostImporterQueueEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
     return entity;
   }
 
@@ -476,7 +482,7 @@ public abstract class BackgroundTaskIT<T extends BackgroundTask> {
       final ProcessInstanceForListViewEntity processInstance) {
     final SnapshotTaskVariableEntity entity = create(SnapshotTaskVariableEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
     return entity;
   }
 
@@ -484,14 +490,14 @@ public abstract class BackgroundTaskIT<T extends BackgroundTask> {
       final ProcessInstanceForListViewEntity processInstance) {
     final DecisionInstanceEntity entity = create(DecisionInstanceEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
     return entity;
   }
 
   protected AuditLogEntity auditLogEntity(final ProcessInstanceForListViewEntity processInstance) {
     final AuditLogEntity entity = create(AuditLogEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
     return entity;
   }
 
@@ -499,14 +505,14 @@ public abstract class BackgroundTaskIT<T extends BackgroundTask> {
       final ProcessInstanceForListViewEntity processInstance) {
     final WaitStateEntity entity = create(WaitStateEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
     return entity;
   }
 
   protected TaskEntity taskEntity(final ProcessInstanceForListViewEntity processInstance) {
     final TaskEntity entity = create(TaskEntity::new);
     entity.setProcessInstanceId(String.valueOf(processInstance.getKey()));
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
     return entity;
   }
 
@@ -514,7 +520,7 @@ public abstract class BackgroundTaskIT<T extends BackgroundTask> {
       final ProcessInstanceForListViewEntity processInstance) {
     final AgentInstanceEntity entity = create(AgentInstanceEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
     return entity;
   }
 
@@ -522,7 +528,7 @@ public abstract class BackgroundTaskIT<T extends BackgroundTask> {
       final ProcessInstanceForListViewEntity processInstance) {
     final AgentHistoryEntity entity = create(AgentHistoryEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
     return entity;
   }
 
@@ -530,14 +536,14 @@ public abstract class BackgroundTaskIT<T extends BackgroundTask> {
       final ProcessInstanceForListViewEntity processInstance) {
     final VariableHistoryEntity entity = create(VariableHistoryEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
     return entity;
   }
 
   protected CaseEntity caseEntity(final ProcessInstanceForListViewEntity processInstance) {
     final CaseEntity entity = create(CaseEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
-    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(rootKeyOf(processInstance));
     entity.setCaseKey(Long.parseLong(entity.getId()));
     entity.setJoin(new CaseJoinRelation(CaseTemplate.CASE_JOIN_RELATION));
     return entity;
