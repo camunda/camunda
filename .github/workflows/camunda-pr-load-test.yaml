@@ -19,7 +19,7 @@ on:
         required: true
         type: string
       ref:
-        description: 'Branch ref to sanitize, deploy, and profile'
+        description: 'Git ref (branch or SHA) to build, deploy, and profile'
         required: true
         type: string
       secondary-storage-type:
