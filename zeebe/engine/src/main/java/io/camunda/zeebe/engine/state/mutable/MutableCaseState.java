@@ -28,6 +28,12 @@ public interface MutableCaseState extends CaseState {
   /** Changes the state of a stored stage. Does nothing if the stage does not exist. */
   void updateStageState(long caseKey, String elementId, CaseStageState state);
 
+  /** Replaces the stored stage with the same case key and element id. The stage must exist. */
+  void updateStage(CaseStageRecord caseStageRecord);
+
+  /** Removes one stage of a case. The stage must exist. */
+  void deleteStage(long caseKey, String elementId);
+
   /**
    * Removes the case, its entry by root process instance and all of its stages. The case must
    * exist.
