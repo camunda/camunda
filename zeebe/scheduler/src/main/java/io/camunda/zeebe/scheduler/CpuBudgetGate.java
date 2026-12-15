@@ -10,6 +10,7 @@ package io.camunda.zeebe.scheduler;
 import com.google.errorprone.annotations.concurrent.GuardedBy;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import org.jspecify.annotations.NullMarked;
 
 /**
@@ -33,6 +34,32 @@ public final class CpuBudgetGate {
 
   public boolean isExhausted() {
     return state == State.EXHAUSTED;
+  }
+
+  /** Waits for budget refill or retirement. Intended only for dedicated background workers. */
+  public void awaitOpen() throws InterruptedException {
+    awaitOpen(() -> false);
+  }
+
+  boolean awaitOpen(final BooleanSupplier cancelled) throws InterruptedException {
+    if (!isExhausted()) {
+      return true;
+    }
+    synchronized (this) {
+      while (state == State.EXHAUSTED) {
+        if (cancelled.getAsBoolean()) {
+          return false;
+        }
+        wait();
+      }
+      return !cancelled.getAsBoolean();
+    }
+  }
+
+  synchronized void wakeWaitingWorkers() {
+    if (state == State.EXHAUSTED) {
+      notifyAll();
+    }
   }
 
   /** Updates the budget state; a retired gate stays open. */
@@ -82,6 +109,7 @@ public final class CpuBudgetGate {
         return;
       }
       state = next;
+      notifyAll();
       if (setAside.isEmpty()) {
         return;
       }

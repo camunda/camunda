@@ -21,12 +21,39 @@ import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.Intent;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.InstantSource;
+import java.util.concurrent.RejectedExecutionHandler;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.ThreadFactory;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 
 /** Encapsulates context associated with the exporter on open. */
 public interface Context {
 
   MeterRegistry getMeterRegistry();
+
+  /**
+   * Creates a dedicated executor for background tasks. The exporter owns its lifecycle and must
+   * shut it down when done. Background tasks share the physical tenant's CPU budget, so do not wait
+   * for them from an exporter callback.
+   *
+   * <p>Use platform threads for workers. The broker always runs them in the tenant's thread group,
+   * even if the executor is created from another thread, and preserves the factory's thread
+   * settings, but not custom thread subclasses or wrapped runnables. This also applies to {@link
+   * ScheduledThreadPoolExecutor#setThreadFactory}.
+   *
+   * @param corePoolSize the number of threads to keep in the pool
+   * @param threadFactory the worker factory, or {@code null} for {@link
+   *     java.util.concurrent.Executors#defaultThreadFactory()}
+   * @param handler the rejection handler, or {@code null} for {@link
+   *     java.util.concurrent.ThreadPoolExecutor.AbortPolicy}
+   */
+  default ScheduledThreadPoolExecutor createScheduledExecutor(
+      final int corePoolSize,
+      final @Nullable ThreadFactory threadFactory,
+      final @Nullable RejectedExecutionHandler handler) {
+    return ScheduledExecutorFactory.UNGATED.create(corePoolSize, threadFactory, handler);
+  }
 
   /**
    * @return pre-configured logger for this exporter

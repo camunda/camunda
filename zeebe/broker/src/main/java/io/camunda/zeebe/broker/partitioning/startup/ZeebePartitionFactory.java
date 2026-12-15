@@ -72,6 +72,7 @@ import io.camunda.zeebe.engine.api.EngineDependencies;
 import io.camunda.zeebe.engine.api.EngineFactory;
 import io.camunda.zeebe.engine.processing.streamprocessor.JobStreamer;
 import io.camunda.zeebe.engine.processing.streamprocessor.ProbeNotifier;
+import io.camunda.zeebe.exporter.api.context.ScheduledExecutorFactory;
 import io.camunda.zeebe.protocol.ZbColumnFamilies;
 import io.camunda.zeebe.protocol.impl.encoding.BrokerInfo;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
@@ -124,6 +125,7 @@ public final class ZeebePartitionFactory {
   private final EngineFactory engineFactory;
   private final FanoutFactory hubFanoutFactory;
   private final OpenTelemetry openTelemetry;
+  private final ScheduledExecutorFactory scheduledExecutorFactory;
 
   // The tenant's secret store registry, shared across its partitions: the caches are read on job
   // activation to inject resolved secrets and populated by the background secret-resolution flow.
@@ -157,8 +159,10 @@ public final class ZeebePartitionFactory {
       final ClusterBehaviorTracker clusterBehaviorTracker,
       final EngineFactory engineFactory,
       final FanoutFactory hubFanoutFactory,
-      final OpenTelemetry openTelemetry) {
+      final OpenTelemetry openTelemetry,
+      final ScheduledExecutorFactory scheduledExecutorFactory) {
     this.openTelemetry = openTelemetry;
+    this.scheduledExecutorFactory = scheduledExecutorFactory;
     this.actorSchedulingService = actorSchedulingService;
     this.brokerCfg = brokerCfg;
     this.localBroker = localBroker;
@@ -244,7 +248,8 @@ public final class ZeebePartitionFactory {
             brokerHealthCheckService,
             securityConfig,
             partitionMeterRegistry,
-            openTelemetry);
+            openTelemetry,
+            scheduledExecutorFactory);
     context.setUploadProgress(uploadProgress);
     context.setDynamicPartitionConfig(initialPartitionConfig);
     context.setClusterConfigurationService(clusterConfigurationService);

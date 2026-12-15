@@ -137,6 +137,7 @@ public class RdbmsExporterWrapper implements Exporter {
 
     final var builder =
         new RdbmsExporter.Builder()
+            .context(context)
             .partitionId(partitionId)
             .physicalTenantId(physicalTenantId)
             .flushInterval(config.getFlushInterval())

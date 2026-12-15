@@ -45,6 +45,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeEach;
@@ -93,6 +94,39 @@ final class IncidentUpdateTaskTest {
     // then
     assertThat(result).succeedsWithin(TIMEOUT).isEqualTo(0);
     verify(incidentNotifier, times(0)).notifyAsync(any());
+  }
+
+  @Test
+  void shouldReleaseIncidentWorkerWhenShutdownDiscardsItsContinuation() throws Exception {
+    // given
+    final var executor = new ScheduledThreadPoolExecutor(1);
+    final var pending = new CompletableFuture<PendingIncidentUpdateBatch>();
+    final var submitted = new CompletableFuture<Void>();
+    when(repository.getPendingIncidentsBatch(anyLong(), anyInt()))
+        .thenAnswer(
+            invocation -> {
+              executor.execute(
+                  () -> pending.complete(new PendingIncidentUpdateBatch(-1, Map.of())));
+              submitted.complete(null);
+              return pending;
+            });
+    final var task =
+        new IncidentUpdateTask(
+            metadata, repository, false, 10, executor, incidentNotifier, metrics, LOGGER);
+    try {
+      executor.submit(task::execute);
+      submitted.get(TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+
+      // when
+      executor.shutdownNow();
+
+      // then
+      assertThat(executor.awaitTermination(TIMEOUT.toSeconds(), TimeUnit.SECONDS)).isTrue();
+    } finally {
+      pending.cancel(false);
+      executor.shutdownNow();
+      task.close();
+    }
   }
 
   @Test

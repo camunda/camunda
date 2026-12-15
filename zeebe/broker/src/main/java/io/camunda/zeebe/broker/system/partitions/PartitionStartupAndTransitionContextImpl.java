@@ -47,6 +47,7 @@ import io.camunda.zeebe.dynamic.config.state.DynamicPartitionConfig;
 import io.camunda.zeebe.engine.api.EngineDependencies;
 import io.camunda.zeebe.engine.api.EngineFactory;
 import io.camunda.zeebe.engine.state.QueryService;
+import io.camunda.zeebe.exporter.api.context.ScheduledExecutorFactory;
 import io.camunda.zeebe.logstreams.log.LogStream;
 import io.camunda.zeebe.scheduler.ActorControl;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
@@ -91,6 +92,7 @@ public class PartitionStartupAndTransitionContextImpl
   private final PartitionId partitionId;
   private final int maxFragmentSize;
   private final ExporterRepository exporterRepository;
+  private final ScheduledExecutorFactory scheduledExecutorFactory;
   private final PartitionProcessingState partitionProcessingState;
   private final DiskSpaceUsageMonitor diskSpaceUsageMonitor;
   private final SnapshotCopy snapshotCopy;
@@ -160,7 +162,9 @@ public class PartitionStartupAndTransitionContextImpl
       final BrokerHealthCheckService brokerHealthCheckService,
       final EngineSecurityConfig securityConfig,
       final MeterRegistry startupMeterRegistry,
-      final OpenTelemetry openTelemetry) {
+      final OpenTelemetry openTelemetry,
+      final ScheduledExecutorFactory scheduledExecutorFactory) {
+    this.scheduledExecutorFactory = scheduledExecutorFactory;
     this.openTelemetry = openTelemetry;
     this.memberId = memberId;
     this.partitionCount = partitionCount;
@@ -705,6 +709,10 @@ public class PartitionStartupAndTransitionContextImpl
   @Override
   public void setConcurrencyControl(final ConcurrencyControl concurrencyControl) {
     this.concurrencyControl = concurrencyControl;
+  }
+
+  public ScheduledExecutorFactory getScheduledExecutorFactory() {
+    return scheduledExecutorFactory;
   }
 
   public ExporterRepository getExporterRepository() {

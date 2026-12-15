@@ -67,6 +67,16 @@ On the leader, the command API rejects new commands with `RESOURCE_EXHAUSTED` be
 the log writer. This is tenant-local and independent of the partition request limiter. The
 limiter still rejects when its own partition has too many unprocessed commands in flight.
 
+For [#71025](https://github.com/camunda/camunda/issues/71025), exporters obtain dedicated
+background executors from `Context.createScheduledExecutor`. The broker binds workers to the
+tenant's thread group and the same `CpuBudgetGate`; workers wait for the gate before running each
+task, independently of the exporter director's IO workers. The exporter owns the executor
+lifecycle. Standalone contexts and the shared scheduler return ordinary executors, and the gate
+stays open without CPU accounting. Because a platform thread's group cannot be changed after
+construction, the broker recreates out-of-group workers in the tenant group, preserving thread
+settings but not custom thread subclasses or wrapped runnables. Exporters must not synchronously
+wait for background work from exporter callbacks.
+
 ## Alternatives
 
 - **Separate control and processing queues per worker.** Workers poll the control queues first
@@ -91,8 +101,9 @@ limiter still rejects when its own partition has too many unprocessed commands i
 - The partition actor's transition work is charged to the tenant, and runs while the processing
   path is paused. Transition steps that wait for a paused actor take until the refill.
 - Making Raft's snapshot install asynchronous would let the snapshot store pause too.
-- The gate covers actor dispatch, not independent JVM or exporter-owned threads. Platform threads
-  in the tenant group still count toward its measured CPU time.
+- The gate covers actor dispatch and exporter background executors obtained from `Context`. It
+  does not cover independent JVM threads or threads created outside the tenant group by exporter
+  dependencies. Platform threads in the tenant group still count toward its measured CPU time.
 - `isCpuBudgetExhausted()` reads the gate of the scheduler that runs the calling thread. Called
   from any other thread, it returns `false`.
 

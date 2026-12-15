@@ -202,7 +202,8 @@ public final class PartitionManagerImpl
             clusterBehaviorTracker,
             engineFactory,
             hubFanoutFactory,
-            openTelemetry);
+            openTelemetry,
+            tenantActorSchedulers.scheduledExecutorFactory(partitionGroup));
     managementService =
         new DefaultPartitionManagementService(
             clusterServices.getMembershipService(), clusterServices.getCommunicationService());

@@ -34,6 +34,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -225,6 +226,19 @@ public final class IncidentUpdateTask implements BackgroundTask {
             executor);
   }
 
+  // Shutdown can discard a continuation on this same executor. Its stage may never complete,
+  // so the worker must be able to leave the wait when shutdownNow interrupts it.
+  private static <T> T await(final CompletionStage<T> stage) {
+    try {
+      return stage.toCompletableFuture().get();
+    } catch (final InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new CompletionException(e);
+    } catch (final ExecutionException e) {
+      throw new CompletionException(e.getCause());
+    }
+  }
+
   private InstancesCheck searchForInstances(final IncidentsState state) {
     queryData(state);
     if (checkDataAndCollectParentTreePaths(state, false) != InstancesCheck.OK) {
@@ -246,8 +260,7 @@ public final class IncidentUpdateTask implements BackgroundTask {
             .distinct()
             .toList();
 
-    final var flowNodes =
-        repository.getFlowNodesInListView(flowNodeKeys).toCompletableFuture().join();
+    final var flowNodes = await(repository.getFlowNodesInListView(flowNodeKeys));
 
     flowNodes.forEach(doc -> state.addFlowNodeInstanceInListView(doc.id(), doc.index()));
 
@@ -264,7 +277,7 @@ public final class IncidentUpdateTask implements BackgroundTask {
             .collect(Collectors.toSet());
 
     final Set<Long> deletedProcessInstances =
-        repository.deletedProcessInstances(processInstanceKeys).toCompletableFuture().join();
+        await(repository.deletedProcessInstances(processInstanceKeys));
 
     for (final var incidentDocument : incidentDocuments) {
       final IncidentEntity incident = incidentDocument.incident();
@@ -328,8 +341,7 @@ public final class IncidentUpdateTask implements BackgroundTask {
             .distinct()
             .toList();
 
-    final var instances =
-        repository.getProcessInstances(processInstanceIds).toCompletableFuture().join();
+    final var instances = await(repository.getProcessInstances(processInstanceIds));
 
     recordDuplicationMetrics(
         instances.stream().map(IncidentUpdateRepository.ProcessInstanceDocument::id).toList(),
@@ -367,26 +379,27 @@ public final class IncidentUpdateTask implements BackgroundTask {
       final IncidentsState state, final IncidentUpdateRepository.PendingIncidentUpdateBatch batch) {
     final var incidentBulkUpdate = new IncidentBulkUpdate();
     final var nonIncidentBulkUpdate = new NonIncidentBulkUpdate();
-    return mapActiveIncidentsToAffectedInstances(state)
-        .thenApplyAsync(
-            ignored -> {
-              seedResolvedIncidentsAsActive(state, batch);
-              return null;
-            },
-            executor)
-        .thenComposeAsync(
-            ignored ->
-                // processIncident one at a time, stopping if an error is raised
-                FuturesUtil.traverseIgnoring(
-                    state.getIncidentDocuments(),
-                    incident ->
-                        processIncidentInBatch(
-                            state, incident, batch, incidentBulkUpdate, nonIncidentBulkUpdate),
-                    executor),
-            executor)
-        .thenCompose(
-            ignored -> bulkUpdateAndNotify(state, nonIncidentBulkUpdate, incidentBulkUpdate))
-        .join();
+    final var updates =
+        mapActiveIncidentsToAffectedInstances(state)
+            .thenApplyAsync(
+                ignored -> {
+                  seedResolvedIncidentsAsActive(state, batch);
+                  return null;
+                },
+                executor)
+            .thenComposeAsync(
+                ignored ->
+                    // processIncident one at a time, stopping if an error is raised
+                    FuturesUtil.traverseIgnoring(
+                        state.getIncidentDocuments(),
+                        incident ->
+                            processIncidentInBatch(
+                                state, incident, batch, incidentBulkUpdate, nonIncidentBulkUpdate),
+                        executor),
+                executor)
+            .thenCompose(
+                ignored -> bulkUpdateAndNotify(state, nonIncidentBulkUpdate, incidentBulkUpdate));
+    return await(updates);
   }
 
   private CompletionStage<Integer> bulkUpdateAndNotify(
@@ -807,10 +820,9 @@ public final class IncidentUpdateTask implements BackgroundTask {
   private IncidentUpdateRepository.PendingIncidentUpdateBatch getPendingIncidentsBatch(
       final IncidentsState state) {
     final IncidentUpdateRepository.PendingIncidentUpdateBatch pendingIncidentsBatch =
-        repository
-            .getPendingIncidentsBatch(metadata.getLastIncidentUpdatePosition(), batchSize.current())
-            .toCompletableFuture()
-            .join();
+        await(
+            repository.getPendingIncidentsBatch(
+                metadata.getLastIncidentUpdatePosition(), batchSize.current()));
 
     if (pendingIncidentsBatch.newIncidentStates().isEmpty()) {
       return pendingIncidentsBatch;
@@ -822,7 +834,7 @@ public final class IncidentUpdateTask implements BackgroundTask {
     final var incidentIds =
         pendingIncidentsBatch.newIncidentStates().keySet().stream().map(String::valueOf).toList();
     final Collection<IncidentDocument> incidents =
-        repository.getIncidentDocuments(incidentIds).toCompletableFuture().join();
+        await(repository.getIncidentDocuments(incidentIds));
     final var absentIncidents = new HashSet<>(pendingIncidentsBatch.newIncidentStates().keySet());
     for (final var incident : incidents) {
       state.addIncidentDocument(incident);

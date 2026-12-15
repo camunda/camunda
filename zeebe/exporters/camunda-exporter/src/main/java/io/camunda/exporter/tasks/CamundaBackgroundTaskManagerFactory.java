@@ -7,7 +7,8 @@
  */
 package io.camunda.exporter.tasks;
 
-import static io.camunda.zeebe.exporter.common.tasks.BackgroundTaskManager.buildExecutor;
+import static io.camunda.zeebe.exporter.common.tasks.BackgroundTaskManager.buildThreadFactory;
+import static io.camunda.zeebe.exporter.common.tasks.BackgroundTaskManager.configureExecutor;
 import static io.camunda.zeebe.protocol.Protocol.START_PARTITION_ID;
 
 import co.elastic.clients.elasticsearch.ElasticsearchAsyncClient;
@@ -64,6 +65,7 @@ import io.camunda.webapps.schema.descriptors.template.OperationTemplate;
 import io.camunda.webapps.schema.descriptors.template.PostImporterQueueTemplate;
 import io.camunda.webapps.schema.descriptors.template.UsageMetricTUTemplate;
 import io.camunda.webapps.schema.descriptors.template.UsageMetricTemplate;
+import io.camunda.zeebe.exporter.api.context.Context;
 import io.camunda.zeebe.exporter.common.cache.ExporterEntityCacheImpl;
 import io.camunda.zeebe.exporter.common.cache.process.CachedProcessEntity;
 import io.camunda.zeebe.exporter.common.tasks.BackgroundTask;
@@ -100,6 +102,7 @@ public final class CamundaBackgroundTaskManagerFactory {
   private final ExporterEntityCacheImpl<Long, CachedProcessEntity> processCache;
   private final InstantSource clock;
   private final TargetIndexLocator indexLocator;
+  private final Context context;
 
   public CamundaBackgroundTaskManagerFactory(
       final int partitionId,
@@ -112,7 +115,8 @@ public final class CamundaBackgroundTaskManagerFactory {
       final ObjectMapper objectMapper,
       final ExporterEntityCacheImpl<Long, CachedProcessEntity> processCache,
       final InstantSource clock,
-      final TargetIndexLocator indexLocator) {
+      final TargetIndexLocator indexLocator,
+      final Context context) {
     this.partitionId = partitionId;
     this.exporterId = exporterId;
     this.config = config;
@@ -124,10 +128,14 @@ public final class CamundaBackgroundTaskManagerFactory {
     this.processCache = processCache;
     this.clock = clock;
     this.indexLocator = indexLocator;
+    this.context = context;
   }
 
   public CamundaBackgroundTaskManager build() {
-    executor = buildExecutor("CamundaExporter", partitionId, logger);
+    executor =
+        configureExecutor(
+            context.createScheduledExecutor(
+                0, buildThreadFactory("CamundaExporter", partitionId, logger), null));
 
     // initialize all repositories based on connection type to reuse clients
     if (config.getConnect().getTypeEnum().isOpenSearch()) {
@@ -152,7 +160,8 @@ public final class CamundaBackgroundTaskManagerFactory {
       auditLogArchiverRepository = createAuditLogArchiverRepository(asyncClient);
     }
 
-    final List<RunnableTask> tasks = buildTasks();
+    final var tasks = buildTasks();
+    executor.setCorePoolSize(tasks.size());
 
     return new CamundaBackgroundTaskManager(
         partitionId,
@@ -294,7 +303,6 @@ public final class CamundaBackgroundTaskManagerFactory {
     tasks.add(buildHistoryDeletionJob());
     tasks.add(buildAuditLogArchiverJob());
 
-    executor.setCorePoolSize(tasks.size());
     return tasks;
   }
 

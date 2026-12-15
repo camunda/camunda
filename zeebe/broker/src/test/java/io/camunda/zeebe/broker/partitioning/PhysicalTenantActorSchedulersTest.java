@@ -13,26 +13,35 @@ import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import io.camunda.cluster.PartitionId;
+import io.camunda.zeebe.broker.exporter.context.ExporterContext;
 import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers.PoolListener;
 import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers.TenantScheduler;
+import io.camunda.zeebe.exporter.test.ExporterTestConfiguration;
 import io.camunda.zeebe.scheduler.Actor;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.scheduler.ActorScheduler.DefaultActorThreadFactory;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
 import io.camunda.zeebe.scheduler.SchedulingHints;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.lang.management.ManagementFactory;
 import java.time.Duration;
+import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 
 final class PhysicalTenantActorSchedulersTest {
 
@@ -69,6 +78,53 @@ final class PhysicalTenantActorSchedulersTest {
 
     // then
     assertThat(factoryCalls).isEmpty();
+  }
+
+  @Test
+  void shouldCreateBudgetedExporterExecutorAfterTheTenantPoolStarts() throws Exception {
+    final var sut = dedicatedSchedulers();
+    final var tenant = "tenanta";
+    try (final var context = exporterContext(sut, tenant)) {
+      assertThat(factoryCalls).isEmpty();
+      threadNameOf(sut.schedulingService(tenant), SchedulingHints.cpuBound());
+      final var pool = sut.activePool(tenant).orElseThrow();
+      final var gate = pool.scheduler().cpuBudgetGate();
+      try (final var executor = context.createScheduledExecutor(1, null, null)) {
+        gate.setExhausted(true);
+        try {
+          final var task = executor.submit(() -> Thread.currentThread().getThreadGroup());
+          assertThatThrownBy(() -> task.get(100, TimeUnit.MILLISECONDS))
+              .isInstanceOf(TimeoutException.class);
+          gate.setExhausted(false);
+          assertThat(task.get(5, TimeUnit.SECONDS)).isSameAs(pool.threadGroup());
+        } finally {
+          gate.setExhausted(false);
+        }
+      }
+    }
+  }
+
+  @Test
+  void shouldFailToCreateExporterExecutorWithoutAnActiveTenantPool() {
+    final var sut = dedicatedSchedulers();
+    final var factory = sut.scheduledExecutorFactory("tenanta");
+
+    assertThatThrownBy(() -> factory.create(1, null, null))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("tenanta");
+  }
+
+  @Test
+  void shouldCreateUngatedExporterExecutorWhenSharingTheScheduler() throws Exception {
+    final var sut = PhysicalTenantActorSchedulers.shared(sharedScheduler);
+    try (final var context = exporterContext(sut, "tenanta");
+        final var executor =
+            context.createScheduledExecutor(
+                1, Thread.ofPlatform().name("shared-background-", 0).factory(), null)) {
+      assertThat(executor).isExactlyInstanceOf(ScheduledThreadPoolExecutor.class);
+      assertThat(executor.submit(() -> Thread.currentThread().getName()).get(5, TimeUnit.SECONDS))
+          .isEqualTo("shared-background-0");
+    }
   }
 
   @Test
@@ -449,6 +505,19 @@ final class PhysicalTenantActorSchedulersTest {
           final var group = new ThreadGroup(tenantId);
           return new TenantScheduler(newScheduler(tenantId, tenantId + "-", group), group);
         });
+  }
+
+  private static ExporterContext exporterContext(
+      final PhysicalTenantActorSchedulers schedulers, final String tenantId) {
+    return new ExporterContext(
+        LoggerFactory.getLogger(PhysicalTenantActorSchedulersTest.class),
+        new ExporterTestConfiguration<>("test", Map.of()),
+        new PartitionId(tenantId, 1),
+        "",
+        null,
+        new SimpleMeterRegistry(),
+        InstantSource.system(),
+        schedulers.scheduledExecutorFactory(tenantId));
   }
 
   private ActorScheduler newScheduler(final String name, final String threadPrefix) {

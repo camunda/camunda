@@ -16,6 +16,7 @@ import io.camunda.zeebe.exporter.api.Exporter;
 import io.camunda.zeebe.exporter.api.ExporterException;
 import io.camunda.zeebe.exporter.api.context.Context;
 import io.camunda.zeebe.exporter.api.context.Controller;
+import io.camunda.zeebe.exporter.api.context.ScheduledExecutorFactory;
 import io.camunda.zeebe.exporter.api.context.ScheduledTask;
 import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
 import io.camunda.zeebe.protocol.record.Record;
@@ -66,6 +67,7 @@ final class ExporterContainer implements Controller {
       final ExporterInitializationInfo initializationInfo,
       final MeterRegistry meterRegistry,
       final InstantSource clock,
+      final ScheduledExecutorFactory scheduledExecutorFactory,
       final ExporterReplayControl replayControl) {
     this.initializationInfo = initializationInfo;
     this.replayControl = replayControl;
@@ -77,7 +79,8 @@ final class ExporterContainer implements Controller {
             clusterId,
             licenseKey,
             meterRegistry,
-            clock);
+            clock,
+            scheduledExecutorFactory);
 
     exporter = descriptor.newInstance();
   }

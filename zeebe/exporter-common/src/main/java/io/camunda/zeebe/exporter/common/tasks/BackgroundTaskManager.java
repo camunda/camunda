@@ -13,6 +13,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 
@@ -85,14 +86,17 @@ public final class BackgroundTaskManager implements CloseableSilently {
     }
   }
 
-  public static ScheduledThreadPoolExecutor buildExecutor(
+  public static ThreadFactory buildThreadFactory(
       final String executorName, final int partitionId, final Logger logger) {
-    final var threadFactory =
-        Thread.ofPlatform()
-            .name(executorName + "-p" + partitionId + "-tasks-", 0)
-            .uncaughtExceptionHandler(FatalErrorHandler.uncaughtExceptionHandler(logger))
-            .factory();
-    final var executor = new ScheduledThreadPoolExecutor(0, threadFactory);
+    return Thread.ofPlatform()
+        .name(executorName + "-p" + partitionId + "-tasks-", 0)
+        .uncaughtExceptionHandler(FatalErrorHandler.uncaughtExceptionHandler(logger))
+        .factory();
+  }
+
+  /** Applies the background task lifecycle policies to an exporter-owned executor. */
+  public static ScheduledThreadPoolExecutor configureExecutor(
+      final ScheduledThreadPoolExecutor executor) {
     executor.setContinueExistingPeriodicTasksAfterShutdownPolicy(false);
     executor.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
     executor.setRemoveOnCancelPolicy(true);
