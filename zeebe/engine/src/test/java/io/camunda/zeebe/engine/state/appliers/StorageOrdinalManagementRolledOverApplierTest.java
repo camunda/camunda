@@ -51,7 +51,7 @@ final class StorageOrdinalManagementRolledOverApplierTest {
               assertThat(persisted.getCreatedAt()).isEqualTo(1_000L);
               assertThat(persisted.getIssuedByStrategyScope()).isEqualTo(GLOBAL_SCOPE);
             });
-    assertThat(state.getActiveStorageOrdinal(GLOBAL_SCOPE)).hasValue(11);
+    assertThat(state.maybeActiveStorageOrdinalByStrategyScope(GLOBAL_SCOPE)).hasValue(11);
   }
 
   @Test
@@ -65,7 +65,7 @@ final class StorageOrdinalManagementRolledOverApplierTest {
     // then
     assertThat(state.getStorageOrdinal(11)).isPresent();
     assertThat(state.getStorageOrdinal(22)).isPresent();
-    assertThat(state.getActiveStorageOrdinal(GLOBAL_SCOPE)).hasValue(22);
+    assertThat(state.maybeActiveStorageOrdinalByStrategyScope(GLOBAL_SCOPE)).hasValue(22);
   }
 
   @Test
@@ -78,7 +78,7 @@ final class StorageOrdinalManagementRolledOverApplierTest {
     applier.applyState(3L, rolledOver(11, 3_000L));
 
     // then
-    assertThat(state.getActiveStorageOrdinal(GLOBAL_SCOPE)).hasValue(11);
+    assertThat(state.maybeActiveStorageOrdinalByStrategyScope(GLOBAL_SCOPE)).hasValue(11);
     assertThat(state.getStorageOrdinal(11))
         .hasValueSatisfying(persisted -> assertThat(persisted.getCreatedAt()).isEqualTo(3_000L));
   }

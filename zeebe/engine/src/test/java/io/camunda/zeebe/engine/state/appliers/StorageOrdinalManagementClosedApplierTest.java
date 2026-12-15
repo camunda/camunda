@@ -49,7 +49,7 @@ final class StorageOrdinalManagementClosedApplierTest {
     assertThat(state.getStorageOrdinal(11))
         .hasValueSatisfying(
             persisted -> assertThat(persisted.getStatus()).isEqualTo(StorageOrdinalStatus.CLOSED));
-    assertThat(state.getActiveStorageOrdinal(GLOBAL_SCOPE)).isEmpty();
+    assertThat(state.maybeActiveStorageOrdinalByStrategyScope(GLOBAL_SCOPE)).isEmpty();
   }
 
   @Test
@@ -69,7 +69,7 @@ final class StorageOrdinalManagementClosedApplierTest {
     assertThat(state.getStorageOrdinal(11))
         .hasValueSatisfying(
             persisted -> assertThat(persisted.getStatus()).isEqualTo(StorageOrdinalStatus.CLOSED));
-    assertThat(state.getActiveStorageOrdinal(GLOBAL_SCOPE)).hasValue(22);
+    assertThat(state.maybeActiveStorageOrdinalByStrategyScope(GLOBAL_SCOPE)).hasValue(22);
     assertThat(state.getStorageOrdinal(22))
         .hasValueSatisfying(
             persisted -> assertThat(persisted.getStatus()).isEqualTo(StorageOrdinalStatus.ACTIVE));

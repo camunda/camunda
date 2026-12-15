@@ -89,7 +89,7 @@ final class DbStorageOrdinalManagementStateTest {
   @Test
   void shouldReturnEmptyWhenScopeHasNoActiveStorageOrdinal() {
     // when
-    final var result = state.getActiveStorageOrdinal(GLOBAL_SCOPE);
+    final var result = state.maybeActiveStorageOrdinalByStrategyScope(GLOBAL_SCOPE);
 
     // then
     assertThat(result).isEmpty();
@@ -101,7 +101,7 @@ final class DbStorageOrdinalManagementStateTest {
     state.setActiveStorageOrdinal(record(11, 1_000L, GLOBAL_SCOPE));
 
     // then
-    assertThat(state.getActiveStorageOrdinal(GLOBAL_SCOPE)).hasValue(11);
+    assertThat(state.maybeActiveStorageOrdinalByStrategyScope(GLOBAL_SCOPE)).hasValue(11);
   }
 
   @Test
@@ -113,7 +113,7 @@ final class DbStorageOrdinalManagementStateTest {
     state.setActiveStorageOrdinal(record(22, 2_000L, GLOBAL_SCOPE));
 
     // then
-    assertThat(state.getActiveStorageOrdinal(GLOBAL_SCOPE)).hasValue(22);
+    assertThat(state.maybeActiveStorageOrdinalByStrategyScope(GLOBAL_SCOPE)).hasValue(22);
   }
 
   @Test
@@ -123,8 +123,8 @@ final class DbStorageOrdinalManagementStateTest {
     state.setActiveStorageOrdinal(record(22, 2_000L, "4"));
 
     // then
-    assertThat(state.getActiveStorageOrdinal(GLOBAL_SCOPE)).hasValue(11);
-    assertThat(state.getActiveStorageOrdinal("4")).hasValue(22);
+    assertThat(state.maybeActiveStorageOrdinalByStrategyScope(GLOBAL_SCOPE)).hasValue(11);
+    assertThat(state.maybeActiveStorageOrdinalByStrategyScope("4")).hasValue(22);
   }
 
   @Test
@@ -266,7 +266,7 @@ final class DbStorageOrdinalManagementStateTest {
     state.removeActiveStorageOrdinal(record);
 
     // then
-    assertThat(state.getActiveStorageOrdinal(GLOBAL_SCOPE)).isEmpty();
+    assertThat(state.maybeActiveStorageOrdinalByStrategyScope(GLOBAL_SCOPE)).isEmpty();
     assertThat(state.getActiveStorageOrdinals()).isEmpty();
   }
 
@@ -284,7 +284,7 @@ final class DbStorageOrdinalManagementStateTest {
     state.removeActiveStorageOrdinal(first);
 
     // then
-    assertThat(state.getActiveStorageOrdinal(GLOBAL_SCOPE)).hasValue(22);
+    assertThat(state.maybeActiveStorageOrdinalByStrategyScope(GLOBAL_SCOPE)).hasValue(22);
   }
 
   @Test
@@ -301,27 +301,23 @@ final class DbStorageOrdinalManagementStateTest {
     state.removeActiveStorageOrdinal(globalRecord);
 
     // then
-    assertThat(state.getActiveStorageOrdinal("4")).hasValue(22);
-    assertThat(state.getActiveStorageOrdinal(GLOBAL_SCOPE)).isEmpty();
+    assertThat(state.maybeActiveStorageOrdinalByStrategyScope("4")).hasValue(22);
+    assertThat(state.maybeActiveStorageOrdinalByStrategyScope(GLOBAL_SCOPE)).isEmpty();
   }
 
   @Test
-  void shouldRemoveActivePointerOfEachScopeThatPointsToTheStorageOrdinal() {
-    // given two scopes that point to the same storage ordinal, and one that points to another
+  void shouldRemoveActivePointerOnlyOfTheScopeOfTheRecord() {
+    // given two scopes that point to the same storage ordinal
     state.createStorageOrdinal(record(11, 1_000L, GLOBAL_SCOPE));
     state.setActiveStorageOrdinal(record(11, 1_000L, GLOBAL_SCOPE));
     state.setActiveStorageOrdinal(record(11, 1_000L, "4"));
-    final var other = record(22, 2_000L, "5");
-    state.createStorageOrdinal(other);
-    state.setActiveStorageOrdinal(other);
 
     // when
     state.removeActiveStorageOrdinal(record(11, 1_000L, GLOBAL_SCOPE));
 
-    // then
-    assertThat(state.getActiveStorageOrdinal(GLOBAL_SCOPE)).isEmpty();
-    assertThat(state.getActiveStorageOrdinal("4")).isEmpty();
-    assertThat(state.getActiveStorageOrdinal("5")).hasValue(22);
+    // then the pointer of the other scope stays, also if it points to the same storage ordinal
+    assertThat(state.maybeActiveStorageOrdinalByStrategyScope(GLOBAL_SCOPE)).isEmpty();
+    assertThat(state.maybeActiveStorageOrdinalByStrategyScope("4")).hasValue(11);
   }
 
   @Test
@@ -336,7 +332,7 @@ final class DbStorageOrdinalManagementStateTest {
         .doesNotThrowAnyException();
 
     // then
-    assertThat(state.getActiveStorageOrdinal(GLOBAL_SCOPE)).hasValue(22);
+    assertThat(state.maybeActiveStorageOrdinalByStrategyScope(GLOBAL_SCOPE)).hasValue(22);
     assertThat(state.getActiveStorageOrdinals())
         .extracting(PersistedStorageOrdinal::getStorageOrdinal)
         .containsExactly(22);

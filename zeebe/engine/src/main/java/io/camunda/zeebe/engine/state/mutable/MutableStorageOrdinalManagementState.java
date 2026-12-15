@@ -37,10 +37,12 @@ public interface MutableStorageOrdinalManagementState extends StorageOrdinalMana
   void closeStorageOrdinal(StorageOrdinalRecord storageOrdinalRecord);
 
   /**
-   * Removes the active pointer of each scope that points to the storage ordinal of the record. A
-   * scope whose pointer is at another storage ordinal keeps it.
+   * Removes the active pointer of the scope id of the record, if it points to the storage ordinal
+   * of the record. If the pointer of that scope is at another storage ordinal, it stays. The
+   * pointers of other scopes are not read.
    *
-   * @param storageOrdinalRecord the record that holds the storage ordinal to deactivate
+   * @param storageOrdinalRecord the record that holds the storage ordinal to deactivate, and whose
+   *     {@code getIssuedByStrategyScope()} names the scope
    */
   void removeActiveStorageOrdinal(StorageOrdinalRecord storageOrdinalRecord);
 }
