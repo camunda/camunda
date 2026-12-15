@@ -10,10 +10,12 @@ package io.camunda.zeebe.scheduler;
 import io.camunda.zeebe.util.CloseableSilently;
 import io.camunda.zeebe.util.VisibleForTesting;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -43,6 +45,8 @@ public final class TenantActorRegistry<T> implements CloseableSilently {
   private final Function<String, Optional<ActorSchedulingService>> tenantSchedulingServiceProvider;
   private final BiFunction<String, ActorSchedulingService, @Nullable Entry<T>> entryCreator;
   private final Map<String, Entry<T>> entries = new ConcurrentHashMap<>();
+  private final Map<CreationKey, CompletableFuture<@Nullable T>> inFlightCreations =
+      new HashMap<>();
   private volatile boolean closed;
 
   private TenantActorRegistry(
@@ -78,14 +82,20 @@ public final class TenantActorRegistry<T> implements CloseableSilently {
   /**
    * Creates a registry where each tenant entry is an {@link ActorControl}-backed handler. Waits
    * until the actor's {@link Actor#onActorStarting()} binds {@code ActorControl} to the handler
-   * before returning it.
+   * before returning it, and invokes {@code onClosing} during {@link Actor#onActorClosing()} when
+   * the tenant actor retires.
    */
   public static <T extends Consumer<ActorControl>> TenantActorRegistry<T> forHandlers(
       final Function<String, Optional<ActorSchedulingService>> tenantSchedulingServiceProvider,
       final String actorNamePrefix,
-      final Function<String, T> handlerFactory) {
+      final Function<String, T> handlerFactory,
+      final Consumer<T> onClosing) {
     return forHandlers(
-        tenantSchedulingServiceProvider, actorNamePrefix, handlerFactory, DEFAULT_STARTUP_TIMEOUT);
+        tenantSchedulingServiceProvider,
+        actorNamePrefix,
+        handlerFactory,
+        onClosing,
+        DEFAULT_STARTUP_TIMEOUT);
   }
 
   @VisibleForTesting
@@ -93,9 +103,11 @@ public final class TenantActorRegistry<T> implements CloseableSilently {
       final Function<String, Optional<ActorSchedulingService>> tenantSchedulingServiceProvider,
       final String actorNamePrefix,
       final Function<String, T> handlerFactory,
+      final Consumer<T> onClosing,
       final Duration startupTimeout) {
     Objects.requireNonNull(actorNamePrefix, "actorNamePrefix");
     Objects.requireNonNull(handlerFactory, "handlerFactory");
+    Objects.requireNonNull(onClosing, "onClosing");
     Objects.requireNonNull(startupTimeout, "startupTimeout");
     return new TenantActorRegistry<>(
         tenantSchedulingServiceProvider,
@@ -109,6 +121,11 @@ public final class TenantActorRegistry<T> implements CloseableSilently {
                 @Override
                 protected void onActorStarting() {
                   handler.accept(this.actor);
+                }
+
+                @Override
+                protected void onActorClosing() {
+                  onClosing.accept(handler);
                 }
               };
           try {
@@ -181,13 +198,24 @@ public final class TenantActorRegistry<T> implements CloseableSilently {
     }
   }
 
+  @VisibleForTesting
+  int entryCount() {
+    return entries.size();
+  }
+
   @Override
   public void close() {
     final List<Entry<T>> toClose;
+    final List<CompletableFuture<@Nullable T>> pendingCreations;
     synchronized (entries) {
       closed = true;
       toClose = List.copyOf(entries.values());
       entries.clear();
+      pendingCreations = List.copyOf(inFlightCreations.values());
+      inFlightCreations.clear();
+    }
+    for (final var future : pendingCreations) {
+      future.complete(null);
     }
     for (final var entry : toClose) {
       closeSilently(entry.actor());
@@ -196,36 +224,122 @@ public final class TenantActorRegistry<T> implements CloseableSilently {
 
   private @Nullable T createOrReplace(
       final String physicalTenantId, final ActorSchedulingService tenantScheduler) {
-    if (closed) {
-      return null;
-    }
-    // Create and start the actor outside the registry lock so a stalled tenant startup cannot
-    // block unrelated tenants or registry shutdown.
-    final var created = entryCreator.apply(physicalTenantId, tenantScheduler);
-    if (created == null) {
-      return null;
-    }
-    final Entry<T> toClose;
-    final @Nullable T result;
+    final var key = new CreationKey(physicalTenantId, tenantScheduler);
+    final CompletableFuture<@Nullable T> inFlight;
+    final boolean isLeader;
     synchronized (entries) {
       if (closed) {
-        toClose = created;
-        result = null;
+        return null;
+      }
+      final var existing = entries.get(physicalTenantId);
+      if (existing != null && existing.isUsableOn(tenantScheduler)) {
+        return existing.value();
+      }
+      final var existingInFlight = inFlightCreations.get(key);
+      if (existingInFlight != null) {
+        inFlight = existingInFlight;
+        isLeader = false;
       } else {
-        final var existing = entries.get(physicalTenantId);
-        if (existing != null && existing.isUsableOn(tenantScheduler)) {
-          toClose = created;
-          result = existing.value();
-        } else {
-          toClose = entries.put(physicalTenantId, created);
-          result = created.value();
-        }
+        inFlight = new CompletableFuture<>();
+        inFlightCreations.put(key, inFlight);
+        isLeader = true;
       }
     }
-    if (toClose != null) {
-      closeSilently(toClose.actor());
+    if (!isLeader) {
+      return awaitInFlight(inFlight, physicalTenantId);
     }
-    return result;
+
+    // Create and start the actor outside the registry lock so a stalled tenant startup cannot
+    // block unrelated tenants, newer scheduler generations, or registry shutdown.
+    try {
+      final var created = entryCreator.apply(physicalTenantId, tenantScheduler);
+      final @Nullable Entry<T> toClose;
+      final @Nullable T result;
+      final boolean installed;
+      synchronized (entries) {
+        inFlightCreations.remove(key, inFlight);
+        if (created == null) {
+          toClose = null;
+          result = null;
+          installed = false;
+        } else {
+          final var currentScheduler =
+              closed ? null : tenantSchedulingServiceProvider.apply(physicalTenantId).orElse(null);
+          final var existing = entries.get(physicalTenantId);
+          if (currentScheduler != tenantScheduler) {
+            // The tenant's scheduler generation changed (or was released / registry closed) while
+            // creating this actor; discard the stale creation rather than replacing a newer entry.
+            toClose = created;
+            result =
+                currentScheduler != null
+                        && existing != null
+                        && existing.isUsableOn(currentScheduler)
+                    ? existing.value()
+                    : null;
+            installed = false;
+          } else if (existing != null && existing.isUsableOn(tenantScheduler)) {
+            toClose = created;
+            result = existing.value();
+            installed = false;
+          } else {
+            toClose = entries.put(physicalTenantId, created);
+            result = created.value();
+            installed = true;
+          }
+        }
+      }
+      if (installed && created != null) {
+        created
+            .actor()
+            .actor
+            .task
+            .closeFuture
+            .onComplete((ignored, error) -> evict(physicalTenantId, created), Runnable::run);
+      }
+      if (toClose != null) {
+        closeSilently(toClose.actor());
+      }
+      inFlight.complete(result);
+      return result;
+    } finally {
+      if (!inFlight.isDone()) {
+        synchronized (entries) {
+          inFlightCreations.remove(key, inFlight);
+        }
+        inFlight.complete(null);
+      }
+    }
+  }
+
+  private @Nullable T awaitInFlight(
+      final CompletableFuture<@Nullable T> inFlight, final String physicalTenantId) {
+    try {
+      return inFlight.get();
+    } catch (final InterruptedException e) {
+      Thread.currentThread().interrupt();
+      LOG.debug(
+          "Interrupted while awaiting tenant actor creation for '{}'; falling back to shared actor",
+          physicalTenantId,
+          e);
+      return null;
+    } catch (final ExecutionException e) {
+      LOG.debug(
+          "Concurrent tenant actor creation for '{}' failed; falling back to shared actor",
+          physicalTenantId,
+          e);
+      return null;
+    }
+  }
+
+  private void evict(final String physicalTenantId, final Entry<T> entry) {
+    if (!entry.actor().isActorClosed()) {
+      return;
+    }
+    synchronized (entries) {
+      if (entries.get(physicalTenantId) == entry) {
+        entries.remove(physicalTenantId);
+      }
+    }
   }
 
   private static void closeSilently(final Actor actor) {
@@ -233,6 +347,28 @@ public final class TenantActorRegistry<T> implements CloseableSilently {
       actor.closeAsync();
     } catch (final Exception e) {
       LOG.debug("Failed to close tenant actor '{}'", actor.getName(), e);
+    }
+  }
+
+  private static final class CreationKey {
+    private final String physicalTenantId;
+    private final ActorSchedulingService scheduler;
+
+    private CreationKey(final String physicalTenantId, final ActorSchedulingService scheduler) {
+      this.physicalTenantId = physicalTenantId;
+      this.scheduler = scheduler;
+    }
+
+    @Override
+    public boolean equals(final Object o) {
+      return o instanceof final CreationKey other
+          && physicalTenantId.equals(other.physicalTenantId)
+          && scheduler == other.scheduler;
+    }
+
+    @Override
+    public int hashCode() {
+      return 31 * physicalTenantId.hashCode() + System.identityHashCode(scheduler);
     }
   }
 

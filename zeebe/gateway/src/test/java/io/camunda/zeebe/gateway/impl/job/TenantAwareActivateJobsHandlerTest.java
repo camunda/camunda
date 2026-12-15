@@ -31,6 +31,7 @@ import io.camunda.zeebe.scheduler.ActorControl;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.scheduler.ActorScheduler.DefaultActorThreadFactory;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
+import io.camunda.zeebe.scheduler.SchedulingHints;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
@@ -39,9 +40,11 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -309,6 +312,321 @@ final class TenantAwareActivateJobsHandlerTest {
     }
   }
 
+  @Test
+  void shouldFailPendingJobLongPollsWhenTenantSchedulerRetires() throws Exception {
+    // given - broker returns no jobs so the long poll stays pending for 30s
+    final var brokerClient = new SubscriptionTrackingBrokerClient();
+    final var polled = new CountDownLatch(1);
+    brokerClient.registerHandler(
+        BrokerActivateJobsRequest.class,
+        request -> {
+          polled.countDown();
+          return new BrokerResponse<>(new JobBatchRecord(), 1, 1L);
+        });
+
+    final var retiringGroup = new ThreadGroup("gateway-jobs-retire");
+    final var retiringScheduler =
+        newScheduler("tenanta-jobs-retire", "gateway-tenanta-jobs-retire-", retiringGroup);
+    retiringScheduler.start();
+    final var retirable = new RetirableSchedulingService(retiringScheduler);
+    final var currentTenantAScheduler = new AtomicReference<ActorSchedulingService>(retirable);
+
+    try (final var sut =
+        newLongPollingTenantAwareHandler(
+            brokerClient,
+            LongPollingMetricsDoc.GatewayProtocol.GRPC,
+            tenantId ->
+                "tenanta".equals(tenantId)
+                    ? Optional.ofNullable(currentTenantAScheduler.get())
+                    : Optional.empty())) {
+      startOnShared("ActivateJobsHandlerGrpc", sut);
+
+      final var completed = new CompletableFuture<Void>();
+      sut.activateJobs(requestFor("tenanta"), completingObserver(completed), r -> {}, 30_000);
+      assertThat(polled.await(5, TimeUnit.SECONDS)).isTrue();
+      assertThat(completed).isNotDone();
+
+      // when - retire tenant A's gateway scheduler while the long poll is pending
+      currentTenantAScheduler.set(null);
+      retirable.retireAndStop();
+
+      // then - pending long poll fails immediately instead of waiting for its 30s timeout
+      assertThat(completed)
+          .failsWithin(5, TimeUnit.SECONDS)
+          .withThrowableThat()
+          .withMessageContaining("retired");
+    }
+  }
+
+  @Test
+  void shouldFailPendingProbeLongPollsWhenTenantSchedulerRetires() throws Exception {
+    // given - broker returns no probes so the probe poll stays open for 30s
+    final var brokerClient = new SubscriptionTrackingBrokerClient();
+    final var polled = new CountDownLatch(1);
+    brokerClient.registerHandler(
+        BrokerActivateProbesRequest.class,
+        request -> {
+          polled.countDown();
+          return new BrokerResponse<>(new ProbeBatchRecord(), 1, 1L);
+        });
+
+    final var retiringGroup = new ThreadGroup("gateway-probes-retire");
+    final var retiringScheduler =
+        newScheduler("tenanta-probes-retire", "gateway-tenanta-probes-retire-", retiringGroup);
+    retiringScheduler.start();
+    final var retirable = new RetirableSchedulingService(retiringScheduler);
+    final var currentTenantAScheduler = new AtomicReference<ActorSchedulingService>(retirable);
+
+    final var longPollingCfg = new LongPollingCfg();
+    longPollingCfg.setEnabled(true);
+    longPollingCfg.setTimeout(30_000);
+
+    try (final var sut =
+        new LongPollingActivateProbesHandler(
+            brokerClient,
+            4 * 1024 * 1024,
+            longPollingCfg,
+            RuntimeException::new,
+            RuntimeException::new,
+            tenantId ->
+                "tenanta".equals(tenantId)
+                    ? Optional.ofNullable(currentTenantAScheduler.get())
+                    : Optional.empty())) {
+      startOnShared("ActivateProbesHandlerRest", sut);
+
+      final var completed = new CompletableFuture<Void>();
+      final var request =
+          new BrokerActivateProbesRequest(List.of("probe-1"))
+              .setWorker("worker")
+              .setMaxProbesToActivate(1);
+      request.setPartitionGroup("tenanta");
+      sut.activateProbes(request, completingProbeObserver(completed), r -> {}, 30_000);
+      assertThat(polled.await(5, TimeUnit.SECONDS)).isTrue();
+      assertThat(completed).isNotDone();
+
+      // when - retire tenant A's gateway scheduler while the probe poll is open
+      currentTenantAScheduler.set(null);
+      retirable.retireAndStop();
+
+      // then - pending probe poll fails immediately instead of waiting for its 30s timeout
+      assertThat(completed)
+          .failsWithin(5, TimeUnit.SECONDS)
+          .withThrowableThat()
+          .withMessageContaining("retired");
+    }
+  }
+
+  @Test
+  void shouldWakeSharedFallbackProbePollAfterTenantHandlerIsCreated() throws Exception {
+    // given - tenant A initially has no local scheduler so poll 1 falls back to the shared handler
+    final var brokerClient = new SubscriptionTrackingBrokerClient();
+    final var returnProbe = new AtomicBoolean(false);
+    final var poll1Dispatched = new CountDownLatch(1);
+    final var poll2Dispatched = new CountDownLatch(1);
+    brokerClient.registerHandler(
+        BrokerActivateProbesRequest.class,
+        (final BrokerActivateProbesRequest request) -> {
+          final var probeIds = request.getRequestWriter().getProbeIds();
+          if (probeIds.contains("probe-1")) {
+            poll1Dispatched.countDown();
+          }
+          if (probeIds.contains("probe-2")) {
+            poll2Dispatched.countDown();
+          }
+          final var batch = new ProbeBatchRecord();
+          if (returnProbe.get() && probeIds.contains("probe-1")) {
+            batch.probeKeys().add().setValue(1L);
+            batch.probes().add().setProbeId("probe-1");
+          }
+          return new BrokerResponse<>(batch, 1, 1L);
+        });
+
+    final var currentTenantAScheduler = new AtomicReference<ActorSchedulingService>();
+    final var longPollingCfg = new LongPollingCfg();
+    longPollingCfg.setEnabled(true);
+    longPollingCfg.setTimeout(30_000);
+
+    try (final var sut =
+        new LongPollingActivateProbesHandler(
+            brokerClient,
+            4 * 1024 * 1024,
+            longPollingCfg,
+            RuntimeException::new,
+            RuntimeException::new,
+            tenantId ->
+                "tenanta".equals(tenantId)
+                    ? Optional.ofNullable(currentTenantAScheduler.get())
+                    : Optional.empty())) {
+      startOnShared("ActivateProbesHandlerRest", sut);
+
+      final var sharedPollCompleted = new CompletableFuture<Void>();
+      final var sharedRequest =
+          new BrokerActivateProbesRequest(List.of("probe-1"))
+              .setWorker("worker")
+              .setMaxProbesToActivate(1);
+      sharedRequest.setPartitionGroup("tenanta");
+      sut.activateProbes(
+          sharedRequest, completingProbeObserver(sharedPollCompleted), r -> {}, 30_000);
+      assertThat(poll1Dispatched.await(5, TimeUnit.SECONDS)).isTrue();
+      assertThat(sharedPollCompleted).isNotDone();
+
+      // when - tenant A's dedicated scheduler becomes available and a tenant handler is created
+      currentTenantAScheduler.set(tenantAScheduler);
+      final var tenantPollCompleted = new CompletableFuture<Void>();
+      final var tenantRequest =
+          new BrokerActivateProbesRequest(List.of("probe-2"))
+              .setWorker("worker")
+              .setMaxProbesToActivate(1);
+      tenantRequest.setPartitionGroup("tenanta");
+      sut.activateProbes(
+          tenantRequest, completingProbeObserver(tenantPollCompleted), r -> {}, 30_000);
+      assertThat(poll2Dispatched.await(5, TimeUnit.SECONDS)).isTrue();
+
+      // and - a probe-available notification arrives for probe-1
+      returnProbe.set(true);
+      brokerClient.notifyAllSubscribers("tenanta-probesAvailable", "probe-1");
+
+      // then - poll 1 waiting on the shared fallback handler still wakes and completes
+      sharedPollCompleted.get(5, TimeUnit.SECONDS);
+    }
+  }
+
+  @Test
+  void shouldFailJobLongPollWhenTenantActorRetiresDuringAdmission() throws Exception {
+    // given - tenant A's handler is active; pause the second request in setCancelHandler
+    // (after delegate selection, right before actor.call) while retiring the tenant actor
+    final var brokerClient = new SubscriptionTrackingBrokerClient();
+    brokerClient.registerHandler(
+        BrokerActivateJobsRequest.class,
+        request -> new BrokerResponse<>(new JobBatchRecord(), 1, 1L));
+
+    final var retiringGroup = new ThreadGroup("gateway-jobs-admit-retire");
+    final var retiringScheduler =
+        newScheduler(
+            "tenanta-jobs-admit-retire", "gateway-tenanta-jobs-admit-retire-", retiringGroup);
+    retiringScheduler.start();
+    final var retirable = new RetirableSchedulingService(retiringScheduler);
+    final var currentTenantAScheduler = new AtomicReference<ActorSchedulingService>(retirable);
+
+    try (final var sut =
+        newLongPollingTenantAwareHandler(
+            brokerClient,
+            LongPollingMetricsDoc.GatewayProtocol.REST,
+            tenantId ->
+                "tenanta".equals(tenantId)
+                    ? Optional.ofNullable(currentTenantAScheduler.get())
+                    : Optional.empty())) {
+      startOnShared("ActivateJobsHandlerRest", sut);
+
+      final var enteredAdmission = new CountDownLatch(1);
+      final var allowSubmit = new CountDownLatch(1);
+      final var completed = new CompletableFuture<Void>();
+
+      // when - start activateJobs on another thread, pause after delegate selection, then retire
+      final var admission =
+          CompletableFuture.runAsync(
+              () ->
+                  sut.activateJobs(
+                      requestFor("tenanta"),
+                      completingObserver(completed),
+                      ignored -> {
+                        enteredAdmission.countDown();
+                        try {
+                          assertThat(allowSubmit.await(5, TimeUnit.SECONDS)).isTrue();
+                        } catch (final InterruptedException e) {
+                          Thread.currentThread().interrupt();
+                        }
+                      },
+                      30_000));
+      assertThat(enteredAdmission.await(5, TimeUnit.SECONDS)).isTrue();
+
+      currentTenantAScheduler.set(null);
+      retirable.retireAndStop();
+      allowSubmit.countDown();
+      admission.get(5, TimeUnit.SECONDS);
+
+      // then - observer receives a terminal retirement error instead of hanging silently
+      assertThat(completed)
+          .failsWithin(5, TimeUnit.SECONDS)
+          .withThrowableThat()
+          .withMessageContaining("retired");
+    }
+  }
+
+  @Test
+  void shouldFailProbeLongPollWhenTenantActorRetiresDuringAdmission() throws Exception {
+    // given - tenant A's probe handler is active; pause the request in setCancelHandler
+    // (after delegate selection, right before actor.call) while retiring the tenant actor
+    final var brokerClient = new SubscriptionTrackingBrokerClient();
+    brokerClient.registerHandler(
+        BrokerActivateProbesRequest.class,
+        request -> new BrokerResponse<>(new ProbeBatchRecord(), 1, 1L));
+
+    final var retiringGroup = new ThreadGroup("gateway-probes-admit-retire");
+    final var retiringScheduler =
+        newScheduler(
+            "tenanta-probes-admit-retire", "gateway-tenanta-probes-admit-retire-", retiringGroup);
+    retiringScheduler.start();
+    final var retirable = new RetirableSchedulingService(retiringScheduler);
+    final var currentTenantAScheduler = new AtomicReference<ActorSchedulingService>(retirable);
+
+    final var longPollingCfg = new LongPollingCfg();
+    longPollingCfg.setEnabled(true);
+    longPollingCfg.setTimeout(30_000);
+
+    try (final var sut =
+        new LongPollingActivateProbesHandler(
+            brokerClient,
+            4 * 1024 * 1024,
+            longPollingCfg,
+            RuntimeException::new,
+            RuntimeException::new,
+            tenantId ->
+                "tenanta".equals(tenantId)
+                    ? Optional.ofNullable(currentTenantAScheduler.get())
+                    : Optional.empty())) {
+      startOnShared("ActivateProbesHandlerRest", sut);
+
+      final var enteredAdmission = new CountDownLatch(1);
+      final var allowSubmit = new CountDownLatch(1);
+      final var completed = new CompletableFuture<Void>();
+      final var request =
+          new BrokerActivateProbesRequest(List.of("probe-1"))
+              .setWorker("worker")
+              .setMaxProbesToActivate(1);
+      request.setPartitionGroup("tenanta");
+
+      // when - start activateProbes on another thread, pause after delegate selection, then retire
+      final var admission =
+          CompletableFuture.runAsync(
+              () ->
+                  sut.activateProbes(
+                      request,
+                      completingProbeObserver(completed),
+                      ignored -> {
+                        enteredAdmission.countDown();
+                        try {
+                          assertThat(allowSubmit.await(5, TimeUnit.SECONDS)).isTrue();
+                        } catch (final InterruptedException e) {
+                          Thread.currentThread().interrupt();
+                        }
+                      },
+                      30_000));
+      assertThat(enteredAdmission.await(5, TimeUnit.SECONDS)).isTrue();
+
+      currentTenantAScheduler.set(null);
+      retirable.retireAndStop();
+      allowSubmit.countDown();
+      admission.get(5, TimeUnit.SECONDS);
+
+      // then - observer receives a terminal retirement error instead of hanging silently
+      assertThat(completed)
+          .failsWithin(5, TimeUnit.SECONDS)
+          .withThrowableThat()
+          .withMessageContaining("retired");
+    }
+  }
+
   private void startOnShared(final String name, final Consumer<ActorControl> handler)
       throws Exception {
     final var started = new CompletableFuture<Void>();
@@ -518,6 +836,37 @@ final class TenantAwareActivateJobsHandlerTest {
         .setIoBoundActorThreadCount(0)
         .setActorThreadFactory(new DefaultActorThreadFactory(prefix, group))
         .build();
+  }
+
+  private static final class RetirableSchedulingService implements ActorSchedulingService {
+    private final ActorScheduler delegate;
+    private final Set<Actor> submitted = ConcurrentHashMap.newKeySet();
+
+    private RetirableSchedulingService(final ActorScheduler delegate) {
+      this.delegate = delegate;
+    }
+
+    @Override
+    public ActorFuture<Void> submitActor(final Actor actor) {
+      submitted.add(actor);
+      return delegate.submitActor(actor);
+    }
+
+    @Override
+    public ActorFuture<Void> submitActor(final Actor actor, final SchedulingHints schedulingHints) {
+      submitted.add(actor);
+      return delegate.submitActor(actor, schedulingHints);
+    }
+
+    private void retireAndStop() throws Exception {
+      final var futures =
+          submitted.stream()
+              .filter(a -> !a.isActorClosed())
+              .map(a -> a.closeAsync().toCompletableFuture())
+              .toArray(CompletableFuture[]::new);
+      CompletableFuture.allOf(futures).get(10, TimeUnit.SECONDS);
+      delegate.stop().get(10, TimeUnit.SECONDS);
+    }
   }
 
   private static final class RecordingHandler implements ActivateJobsHandler<String> {

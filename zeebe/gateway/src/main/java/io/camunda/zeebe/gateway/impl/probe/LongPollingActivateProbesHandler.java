@@ -75,6 +75,8 @@ public final class LongPollingActivateProbesHandler
       "Expected to activate probes of %s, but no probes available and at least one broker returned 'RESOURCE_EXHAUSTED'. Please try again later.";
   private static final String PURGE_ERROR_MSG =
       "Cluster was purged; pending probe activation requests have been cancelled. Please retry.";
+  private static final String RETIRED_ERROR_MSG =
+      "Probe activation handler retired; pending probe activation requests have been cancelled. Please retry.";
   private static final String NOT_SENT_MSG = "Failed to send activated probes to client";
 
   private final BrokerClient brokerClient;
@@ -163,7 +165,8 @@ public final class LongPollingActivateProbesHandler
                         resourceExhaustedExceptionProvider,
                         requestCanceledExceptionProvider,
                         null,
-                        this));
+                        this),
+                LongPollingActivateProbesHandler::onActorClosing);
   }
 
   @Override
@@ -193,12 +196,20 @@ public final class LongPollingActivateProbesHandler
     final var poll = new Poll(request, responseObserver, requestTimeout);
     // set before the actor call: the observer may not be changed once this method returns
     setCancelHandler.accept(() -> actor.run(() -> onCancel(poll)));
-    actor.run(
-        () -> {
-          if (!responseObserver.isCancelled()) {
-            open(poll);
-          }
-        });
+    actor
+        .call(
+            () -> {
+              if (!responseObserver.isCancelled()) {
+                open(poll);
+              }
+            })
+        .onComplete(
+            (ignored, error) -> {
+              if (error != null && !poll.done && !responseObserver.isCancelled()) {
+                notifyError(poll, new RuntimeException(RETIRED_ERROR_MSG, error));
+              }
+            },
+            Runnable::run);
   }
 
   /**
@@ -218,6 +229,15 @@ public final class LongPollingActivateProbesHandler
           final var error = new RuntimeException(PURGE_ERROR_MSG);
           List.copyOf(openPolls).forEach(poll -> fail(poll, error));
         });
+  }
+
+  private void onActorClosing() {
+    if (openPolls.isEmpty()) {
+      return;
+    }
+    LOG.debug("Closing probe activation handler, cancelling {} open probe polls", openPolls.size());
+    final var error = new RuntimeException(RETIRED_ERROR_MSG);
+    List.copyOf(openPolls).forEach(poll -> fail(poll, error));
   }
 
   @Override
@@ -267,8 +287,10 @@ public final class LongPollingActivateProbesHandler
   private void dispatchProbesAvailable(final String physicalTenantId, final String probeId) {
     final var tenantHandler =
         tenantHandlers != null ? tenantHandlers.getActive(physicalTenantId) : null;
-    final var target = tenantHandler != null ? tenantHandler : this;
-    target.notifyProbesAvailable(physicalTenantId, probeId);
+    if (tenantHandler != null) {
+      tenantHandler.notifyProbesAvailable(physicalTenantId, probeId);
+    }
+    notifyProbesAvailable(physicalTenantId, probeId);
   }
 
   private void notifyProbesAvailable(final String physicalTenantId, final String probeId) {

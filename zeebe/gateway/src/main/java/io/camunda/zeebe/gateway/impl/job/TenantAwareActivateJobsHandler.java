@@ -49,7 +49,8 @@ public final class TenantAwareActivateJobsHandler<T>
               final var handler = tenantHandlerFactory.apply(physicalTenantId);
               wireNotificationRegistrar(handler);
               return handler;
-            });
+            },
+            TenantAwareActivateJobsHandler::onHandlerClosing);
   }
 
   @Override
@@ -116,6 +117,12 @@ public final class TenantAwareActivateJobsHandler<T>
   private static <T> void notifyIncarnationChanged(final ActivateJobsHandler<T> handler) {
     if (handler instanceof LongPollingActivateJobsHandler<T> longPolling) {
       longPolling.onClusterIncarnationChanged();
+    }
+  }
+
+  private static <T> void onHandlerClosing(final ActivateJobsHandler<T> handler) {
+    if (handler instanceof LongPollingActivateJobsHandler<T> longPolling) {
+      longPolling.onActorClosing();
     }
   }
 }

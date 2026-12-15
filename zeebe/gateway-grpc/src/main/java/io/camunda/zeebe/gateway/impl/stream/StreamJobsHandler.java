@@ -28,11 +28,11 @@ import io.camunda.zeebe.util.VisibleForTesting;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.grpc.stub.ServerCallStreamObserver;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -48,7 +48,8 @@ public class StreamJobsHandler extends Actor {
   private final ClientStreamer<JobActivationProperties> jobStreamer;
   private final @Nullable TenantActorRegistry<StreamJobsHandler> tenantHandlers;
   private final @Nullable ActorControl cleanupExecutor;
-  private final Set<ActiveStream> activeStreams = ConcurrentHashMap.newKeySet();
+  private final Set<ActiveStream> activeStreams = new HashSet<>();
+  private boolean closing;
 
   public StreamJobsHandler(final ClientStreamer<JobActivationProperties> jobStreamer) {
     this(jobStreamer, ignored -> Optional.empty());
@@ -83,13 +84,14 @@ public class StreamJobsHandler extends Actor {
     if (tenantHandlers != null) {
       tenantHandlers.close();
     }
-    final var streams = List.copyOf(activeStreams);
-    activeStreams.clear();
+    final List<ActiveStream> streams;
+    synchronized (activeStreams) {
+      closing = true;
+      streams = List.copyOf(activeStreams);
+      activeStreams.clear();
+    }
     if (!streams.isEmpty()) {
-      final var error =
-          Status.UNAVAILABLE
-              .withDescription("Job stream handler retired; reconnect to resume streaming")
-              .asRuntimeException();
+      final var error = retiredError();
       for (final var stream : streams) {
         stream.closeWithError(error);
       }
@@ -138,10 +140,9 @@ public class StreamJobsHandler extends Actor {
     final var consumer =
         new JobStreamConsumer(responseObserver, actor, physicalTenantId, stream::closeWithError);
 
-    activeStreams.add(stream);
     final Runnable onCancelOrClose =
         () -> {
-          activeStreams.remove(stream);
+          removeActiveStream(stream);
           stream.cancel();
         };
 
@@ -149,6 +150,11 @@ public class StreamJobsHandler extends Actor {
     // actor callbacks, which is why the remover can handle being called out of order
     responseObserver.setOnCloseHandler(onCancelOrClose);
     responseObserver.setOnCancelHandler(onCancelOrClose);
+
+    if (!admitStream(stream)) {
+      stream.closeWithError(retiredError());
+      return;
+    }
 
     try {
       actor.run(
@@ -159,9 +165,31 @@ public class StreamJobsHandler extends Actor {
                       (streamId, error) -> onStreamAdded(stream, streamId, error),
                       removerExecutor));
     } catch (final RuntimeException e) {
-      activeStreams.remove(stream);
+      removeActiveStream(stream);
       onStreamAdded(stream, null, e);
     }
+  }
+
+  private boolean admitStream(final ActiveStream stream) {
+    synchronized (activeStreams) {
+      if (closing || isActorClosed()) {
+        return false;
+      }
+      activeStreams.add(stream);
+      return true;
+    }
+  }
+
+  private void removeActiveStream(final ActiveStream stream) {
+    synchronized (activeStreams) {
+      activeStreams.remove(stream);
+    }
+  }
+
+  private static StatusRuntimeException retiredError() {
+    return Status.UNAVAILABLE
+        .withDescription("Job stream handler retired; reconnect to resume streaming")
+        .asRuntimeException();
   }
 
   private void onStreamAdded(
@@ -172,7 +200,7 @@ public class StreamJobsHandler extends Actor {
     // shutting down or a fatal error occurred; in either case, retrying would do no good
     if (error != null) {
       LOGGER.warn("Failed to register new job stream", error);
-      activeStreams.remove(stream);
+      removeActiveStream(stream);
       stream.closeWithError(
           Status.UNAVAILABLE
               .withDescription("Failed to register new job stream")
@@ -255,12 +283,29 @@ public class StreamJobsHandler extends Actor {
     public ActorFuture<Void> push(final DirectBuffer payload) {
       final var result = new CompletableActorFuture<Void>();
       try {
-        executor.run(() -> handlePushedJob(payload, result));
+        executor
+            .call(
+                () -> {
+                  handlePushedJob(payload, result);
+                  return null;
+                })
+            .onComplete(
+                (ignored, error) -> {
+                  if (error != null) {
+                    errorHandler.accept(error);
+                    if (!result.isDone()) {
+                      result.completeExceptionally(error);
+                    }
+                  }
+                },
+                Runnable::run);
       } catch (final Exception e) {
         // only possible failure here is that the actor is not running, so close the stream
         // preemptively
         errorHandler.accept(e);
-        result.completeExceptionally(e);
+        if (!result.isDone()) {
+          result.completeExceptionally(e);
+        }
       }
 
       return result;

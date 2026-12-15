@@ -37,6 +37,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.agrona.DirectBuffer;
@@ -191,6 +192,123 @@ final class StreamJobsHandlerTenantLifecycleTest {
     handler.closeAsync().join(10, TimeUnit.SECONDS);
   }
 
+  @Test
+  void shouldTerminateObserverWhenRegistrationRacesWithTenantHandlerRetirement() throws Exception {
+    // given - a tenant handler is active for tenant A
+    final var streamer = new RecordingClientStreamer();
+    final var group = new ThreadGroup("gateway-tenanta-race");
+    final var tenantScheduler = new RetirableSchedulingService(newScheduler("tenanta-race", group));
+    final var currentTenantScheduler = new AtomicReference<ActorSchedulingService>(tenantScheduler);
+
+    final var handler =
+        new StreamJobsHandler(
+            streamer,
+            tenantId ->
+                TENANT_A.equals(tenantId)
+                    ? Optional.ofNullable(currentTenantScheduler.get())
+                    : Optional.empty());
+    sharedScheduler.submitActor(handler).join(10, TimeUnit.SECONDS);
+
+    // Pause a registration after handler selection (in setOnCloseHandler, before stream admission)
+    final var enteredHandleInternal = new CountDownLatch(1);
+    final var allowAdmission = new CountDownLatch(1);
+    final var observer = new RecordingObserver();
+    observer.onSetCloseHandlerCallback =
+        () -> {
+          enteredHandleInternal.countDown();
+          try {
+            assertThat(allowAdmission.await(10, TimeUnit.SECONDS)).isTrue();
+          } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+          }
+        };
+
+    // when - start registration on another thread, pause after delegate selection, then retire
+    final var registration =
+        CompletableFuture.runAsync(
+            () -> handler.handle("job-type", jobActivationProperties(), observer, TENANT_A));
+    assertThat(enteredHandleInternal.await(10, TimeUnit.SECONDS)).isTrue();
+
+    currentTenantScheduler.set(null);
+    tenantScheduler.retireAndStop();
+    allowAdmission.countDown();
+    registration.get(10, TimeUnit.SECONDS);
+
+    // then - observer receives UNAVAILABLE instead of hanging, and no stream is registered
+    assertThat(streamer.activeStreams).isEmpty();
+    assertThat(observer.errors).hasSize(1);
+    assertThat(observer.errors.getFirst())
+        .isInstanceOf(StatusRuntimeException.class)
+        .extracting(e -> ((StatusRuntimeException) e).getStatus().getCode())
+        .isEqualTo(Status.Code.UNAVAILABLE);
+
+    handler.closeAsync().join(10, TimeUnit.SECONDS);
+  }
+
+  @Test
+  void shouldFailOutstandingPushWhenTenantActorRetiresBeforeExecution() throws Exception {
+    // given - a registered tenant stream whose consumer is captured
+    final var streamer = new RecordingClientStreamer();
+    final var group = new ThreadGroup("gateway-tenanta-push-retire");
+    final var tenantScheduler =
+        new RetirableSchedulingService(newScheduler("tenanta-push-retire", group));
+    final var currentTenantScheduler = new AtomicReference<ActorSchedulingService>(tenantScheduler);
+
+    final var handler =
+        new StreamJobsHandler(
+            streamer,
+            tenantId ->
+                TENANT_A.equals(tenantId)
+                    ? Optional.ofNullable(currentTenantScheduler.get())
+                    : Optional.empty());
+    sharedScheduler.submitActor(handler).join(10, TimeUnit.SECONDS);
+
+    final var inFirstPush = new CountDownLatch(1);
+    final var allowFirstPushToFinish = new CountDownLatch(1);
+    final var observer = new RecordingObserver();
+    observer.onNextCallback =
+        () -> {
+          inFirstPush.countDown();
+          try {
+            assertThat(allowFirstPushToFinish.await(10, TimeUnit.SECONDS)).isTrue();
+          } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+          }
+        };
+
+    handler.handle("job-type", jobActivationProperties(), observer, TENANT_A);
+    await("stream is registered")
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> assertThat(streamer.activeStreams).hasSize(1));
+    final var consumer = streamer.activeStreams.values().iterator().next();
+
+    // when - block the tenant actor in push 1, enqueue actor closure, then submit push 2 while the
+    // actor is still open so push 2 is queued behind closure and discarded on retirement
+    final var firstPush =
+        consumer.push(BufferUtil.createCopy(new ActivatedJobImpl().setJobKey(1L)));
+    assertThat(inFirstPush.await(10, TimeUnit.SECONDS)).isTrue();
+
+    currentTenantScheduler.set(null);
+    final var closeFuture = tenantScheduler.requestCloseAll();
+    final var queuedPush =
+        consumer.push(BufferUtil.createCopy(new ActivatedJobImpl().setJobKey(2L)));
+    assertThat(queuedPush.isDone()).isFalse();
+
+    allowFirstPushToFinish.countDown();
+    firstPush.join(10, TimeUnit.SECONDS);
+    closeFuture.get(10, TimeUnit.SECONDS);
+    tenantScheduler.stop();
+
+    // then - queued push completes exceptionally instead of hanging indefinitely
+    assertThat(queuedPush.toCompletableFuture()).failsWithin(10, TimeUnit.SECONDS);
+
+    // and - any subsequent push after retirement also fails exceptionally
+    final var latePush = consumer.push(BufferUtil.createCopy(new ActivatedJobImpl().setJobKey(3L)));
+    assertThat(latePush.toCompletableFuture()).failsWithin(10, TimeUnit.SECONDS);
+
+    handler.closeAsync().join(10, TimeUnit.SECONDS);
+  }
+
   private JobActivationProperties jobActivationProperties() {
     return new JobActivationPropertiesImpl().setTimeout(10_000L);
   }
@@ -228,14 +346,22 @@ final class StreamJobsHandlerTenantLifecycleTest {
       return delegate.submitActor(actor, schedulingHints);
     }
 
-    private void retireAndStop() throws Exception {
+    private CompletableFuture<Void> requestCloseAll() {
       final var futures =
           submitted.stream()
               .filter(a -> !a.isActorClosed())
               .map(a -> a.closeAsync().toCompletableFuture())
               .toArray(CompletableFuture[]::new);
-      CompletableFuture.allOf(futures).get(10, TimeUnit.SECONDS);
+      return CompletableFuture.allOf(futures);
+    }
+
+    private void stop() throws Exception {
       delegate.stop().get(10, TimeUnit.SECONDS);
+    }
+
+    private void retireAndStop() throws Exception {
+      requestCloseAll().get(10, TimeUnit.SECONDS);
+      stop();
     }
   }
 
@@ -269,6 +395,7 @@ final class StreamJobsHandlerTenantLifecycleTest {
     private final List<Throwable> errors = new CopyOnWriteArrayList<>();
     private volatile Runnable onCancelHandler;
     private volatile Runnable onNextCallback;
+    private volatile Runnable onSetCloseHandlerCallback;
 
     void triggerCancel() {
       final var handler = onCancelHandler;
@@ -288,7 +415,12 @@ final class StreamJobsHandlerTenantLifecycleTest {
     }
 
     @Override
-    public void setOnCloseHandler(final Runnable onCloseHandler) {}
+    public void setOnCloseHandler(final Runnable onCloseHandler) {
+      final var callback = onSetCloseHandlerCallback;
+      if (callback != null) {
+        callback.run();
+      }
+    }
 
     @Override
     public void setCompression(final String compression) {}

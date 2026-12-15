@@ -43,6 +43,8 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
       "Expected to activate jobs of type '%s', but no jobs available and at least one broker returned 'RESOURCE_EXHAUSTED'. Please try again later.";
   private static final String PURGE_ERROR_MSG =
       "Cluster was purged; pending job activation requests have been cancelled. Please retry.";
+  private static final String RETIRED_ERROR_MSG =
+      "Job activation handler retired; pending job activation requests have been cancelled. Please retry.";
 
   private final RoundRobinActivateJobsHandler<T> activateJobsHandler;
   private final BrokerClient brokerClient;
@@ -157,14 +159,27 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
     if (actor == null) {
       return;
     }
-    actor.run(this::failAllOpenRequests);
+    actor.run(
+        () -> {
+          LOG.info(
+              "Cluster purge detected, cancelling all pending job activation requests across {} job types",
+              jobTypeState.size());
+          failAllOpenRequests(PURGE_ERROR_MSG);
+        });
   }
 
-  private void failAllOpenRequests() {
-    final var error = new RuntimeException(PURGE_ERROR_MSG);
-    LOG.info(
-        "Cluster purge detected, cancelling all pending job activation requests across {} job types",
+  void onActorClosing() {
+    if (jobTypeState.isEmpty()) {
+      return;
+    }
+    LOG.debug(
+        "Closing job activation handler, cancelling all pending job activation requests across {} job types",
         jobTypeState.size());
+    failAllOpenRequests(RETIRED_ERROR_MSG);
+  }
+
+  private void failAllOpenRequests(final String errorMessage) {
+    final var error = new RuntimeException(errorMessage);
     jobTypeState.forEach((type, state) -> state.failAllRequests(error));
     jobTypeState.clear();
   }
@@ -235,22 +250,30 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
     // We are not allowed to change the responseObserver after we completed this call
     // this means we can't do it async in the following actor call.
     setCancelHandler.accept(() -> onRequestCancel(key, longPollingRequest));
-    actor.run(
-        () -> {
-          if (!longPollingRequest.isOpen()) {
-            return;
-          }
+    actor
+        .call(
+            () -> {
+              if (!longPollingRequest.isOpen()) {
+                return;
+              }
 
-          subscribeIfNeeded(physicalTenantId);
-          final InFlightLongPollingActivateJobsRequestsState<T> state =
-              jobTypeState.computeIfAbsent(
-                  key,
-                  k ->
-                      new InFlightLongPollingActivateJobsRequestsState<>(
-                          jobType, metricsFor(physicalTenantId)));
+              subscribeIfNeeded(physicalTenantId);
+              final InFlightLongPollingActivateJobsRequestsState<T> state =
+                  jobTypeState.computeIfAbsent(
+                      key,
+                      k ->
+                          new InFlightLongPollingActivateJobsRequestsState<>(
+                              jobType, metricsFor(physicalTenantId)));
 
-          tryToActivateJobsOnAllPartitions(state, longPollingRequest);
-        });
+              tryToActivateJobsOnAllPartitions(state, longPollingRequest);
+            })
+        .onComplete(
+            (ignored, error) -> {
+              if (error != null) {
+                longPollingRequest.onError(new RuntimeException(RETIRED_ERROR_MSG, error));
+              }
+            },
+            Runnable::run);
   }
 
   private void onRequestCancel(

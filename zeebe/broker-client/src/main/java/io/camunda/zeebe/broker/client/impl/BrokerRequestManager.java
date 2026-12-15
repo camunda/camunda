@@ -9,6 +9,7 @@ package io.camunda.zeebe.broker.client.impl;
 
 import io.atomix.cluster.BrokerMemberId;
 import io.camunda.cluster.PartitionId;
+import io.camunda.zeebe.broker.client.api.BrokerClientException;
 import io.camunda.zeebe.broker.client.api.BrokerClientMetricsDoc.AdditionalErrorCodes;
 import io.camunda.zeebe.broker.client.api.BrokerClientRequestMetrics;
 import io.camunda.zeebe.broker.client.api.BrokerClusterState;
@@ -38,8 +39,11 @@ import io.opentelemetry.api.trace.propagation.W3CTraceContextPropagator;
 import io.opentelemetry.context.Context;
 import io.opentelemetry.context.propagation.TextMapSetter;
 import java.time.Duration;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
@@ -84,6 +88,8 @@ final class BrokerRequestManager extends Actor {
   private final Duration requestTimeout;
   private final BrokerClientRequestMetrics metrics;
   private final Tracer tracer;
+  private final Set<InFlightRequest<?>> inFlightRequests = new HashSet<>();
+  private boolean closing;
 
   BrokerRequestManager(
       final ClientTransport clientTransport,
@@ -120,6 +126,22 @@ final class BrokerRequestManager extends Actor {
     this.requestTimeout = requestTimeout;
     this.metrics = metrics;
     tracer = openTelemetry.getTracer("io.camunda.zeebe.broker.client");
+  }
+
+  @Override
+  protected void onActorClosing() {
+    final List<InFlightRequest<?>> pending;
+    synchronized (inFlightRequests) {
+      closing = true;
+      pending = List.copyOf(inFlightRequests);
+      inFlightRequests.clear();
+    }
+    if (!pending.isEmpty()) {
+      final var error = retiredException();
+      for (final var inFlight : pending) {
+        finishWithError(inFlight, error, null);
+      }
+    }
   }
 
   private static boolean responseValidation(final DirectBuffer responseContent) {
@@ -171,72 +193,112 @@ final class BrokerRequestManager extends Actor {
     final CompletableFuture<BrokerResponse<T>> responseFuture = new CompletableFuture<>();
     // The broker client only continues traces and never starts one: requests of untraced callers
     // create no span, and clear any trace context from an earlier attempt on a reused request.
+    final @Nullable Span span;
     if (!Span.current().getSpanContext().isSampled()) {
       request.setTraceContext(null);
       request.serializeValue();
-      actor.run(() -> sendRequestInternal(request, responseFuture, sender, requestTimeout, null));
-      return responseFuture;
+      span = null;
+    } else {
+      final var requestType = request.getType();
+      final int separator = requestType.indexOf('#');
+      final var spanBuilder =
+          tracer
+              .spanBuilder(
+                  SPAN_NAME_PREFIX + (separator >= 0 ? requestType.replace('#', ' ') : requestType))
+              .setSpanKind(SpanKind.CLIENT)
+              .setParent(Context.current());
+      final var physicalTenantId = request.getPartitionGroup();
+      if (physicalTenantId != null) {
+        spanBuilder.setAttribute(PHYSICAL_TENANT_ID, physicalTenantId);
+      }
+      if (separator > 0 && separator + 1 < requestType.length()) {
+        spanBuilder
+            .setAttribute(VALUE_TYPE, requestType.substring(0, separator))
+            .setAttribute(INTENT, requestType.substring(separator + 1));
+      }
+      span = spanBuilder.startSpan();
+      try {
+        // the context is lost when hopping to the actor, so it has to be captured on this thread
+        if (span.getSpanContext().isSampled()) {
+          W3CTraceContextPropagator.getInstance()
+              .inject(Context.current().with(span), request, TRACEPARENT_SETTER);
+        } else {
+          request.setTraceContext(null);
+        }
+        request.serializeValue();
+      } catch (final Throwable e) {
+        span.recordException(e);
+        span.setStatus(StatusCode.ERROR, e.getMessage());
+        span.end();
+        throw e;
+      }
     }
 
-    final var requestType = request.getType();
-    final int separator = requestType.indexOf('#');
-    final var spanBuilder =
-        tracer
-            .spanBuilder(
-                SPAN_NAME_PREFIX + (separator >= 0 ? requestType.replace('#', ' ') : requestType))
-            .setSpanKind(SpanKind.CLIENT)
-            .setParent(Context.current());
-    final var physicalTenantId = request.getPartitionGroup();
-    if (physicalTenantId != null) {
-      spanBuilder.setAttribute(PHYSICAL_TENANT_ID, physicalTenantId);
+    final var inFlight = new InFlightRequest<>(responseFuture, request, span);
+    if (!registerInFlight(inFlight)) {
+      finishWithError(inFlight, retiredException(), null);
+      return responseFuture;
     }
-    if (separator > 0 && separator + 1 < requestType.length()) {
-      spanBuilder
-          .setAttribute(VALUE_TYPE, requestType.substring(0, separator))
-          .setAttribute(INTENT, requestType.substring(separator + 1));
-    }
-    final var span = spanBuilder.startSpan();
     try {
-      // the context is lost when hopping to the actor, so it has to be captured on this thread
-      if (span.getSpanContext().isSampled()) {
-        W3CTraceContextPropagator.getInstance()
-            .inject(Context.current().with(span), request, TRACEPARENT_SETTER);
-      } else {
-        request.setTraceContext(null);
-      }
-      request.serializeValue();
-    } catch (final Throwable e) {
-      span.recordException(e);
-      span.setStatus(StatusCode.ERROR, e.getMessage());
-      span.end();
-      throw e;
+      actor.run(() -> sendRequestInternal(inFlight, sender, requestTimeout));
+    } catch (final RuntimeException e) {
+      completeWithError(inFlight, e, null);
     }
-    actor.run(() -> sendRequestInternal(request, responseFuture, sender, requestTimeout, span));
     return responseFuture;
   }
 
-  private <T> void completeWithResponse(
-      final CompletableFuture<BrokerResponse<T>> returnFuture,
-      final BrokerResponse<T> response,
-      final BrokerRequest<T> request,
-      final @Nullable BrokerMemberId brokerId,
-      final @Nullable Span span) {
-    if (span != null) {
-      endSpan(span, request, brokerId, response, null);
+  private boolean registerInFlight(final InFlightRequest<?> inFlight) {
+    synchronized (inFlightRequests) {
+      if (closing || isActorClosed()) {
+        return false;
+      }
+      inFlightRequests.add(inFlight);
+      return true;
     }
-    returnFuture.complete(response);
+  }
+
+  private boolean unregisterInFlight(final InFlightRequest<?> inFlight) {
+    synchronized (inFlightRequests) {
+      return inFlightRequests.remove(inFlight);
+    }
+  }
+
+  private static BrokerClientException retiredException() {
+    return new BrokerClientException(
+        "Broker request manager retired before completing the request");
+  }
+
+  private <T> void completeWithResponse(
+      final InFlightRequest<T> inFlight,
+      final BrokerResponse<T> response,
+      final @Nullable BrokerMemberId brokerId) {
+    if (!unregisterInFlight(inFlight)) {
+      return;
+    }
+    if (inFlight.span() != null) {
+      endSpan(inFlight.span(), inFlight.request(), brokerId, response, null);
+    }
+    inFlight.returnFuture().complete(response);
   }
 
   private <T> void completeWithError(
-      final CompletableFuture<BrokerResponse<T>> returnFuture,
+      final InFlightRequest<T> inFlight,
       final Throwable error,
-      final BrokerRequest<T> request,
-      final @Nullable BrokerMemberId brokerId,
-      final @Nullable Span span) {
-    if (span != null) {
-      endSpan(span, request, brokerId, null, error);
+      final @Nullable BrokerMemberId brokerId) {
+    if (!unregisterInFlight(inFlight)) {
+      return;
     }
-    returnFuture.completeExceptionally(error);
+    finishWithError(inFlight, error, brokerId);
+  }
+
+  private <T> void finishWithError(
+      final InFlightRequest<T> inFlight,
+      final Throwable error,
+      final @Nullable BrokerMemberId brokerId) {
+    if (inFlight.span() != null) {
+      endSpan(inFlight.span(), inFlight.request(), brokerId, null, error);
+    }
+    inFlight.returnFuture().completeExceptionally(error);
   }
 
   private <T> void endSpan(
@@ -278,15 +340,14 @@ final class BrokerRequestManager extends Actor {
   }
 
   private <T> void sendRequestInternal(
-      final BrokerRequest<T> request,
-      final CompletableFuture<BrokerResponse<T>> returnFuture,
+      final InFlightRequest<T> inFlight,
       final TransportRequestSender sender,
-      final Duration requestTimeout,
-      final @Nullable Span span) {
+      final Duration requestTimeout) {
 
+    final var request = inFlight.request();
     final var partitionGroup = request.getPartitionGroup();
     if (partitionGroup == null) {
-      completeWithError(returnFuture, missingPartitionGroupException(request), request, null, span);
+      completeWithError(inFlight, missingPartitionGroupException(request), null);
       return;
     }
 
@@ -294,22 +355,22 @@ final class BrokerRequestManager extends Actor {
     try {
       nodeIdProvider = determineBrokerNodeIdProvider(request, partitionGroup);
     } catch (final PartitionNotFoundException e) {
-      completeWithError(returnFuture, e, request, null, span);
+      completeWithError(inFlight, e, null);
       metrics.registerFailedRequest(
           request.getPartitionId(), request.getType(), AdditionalErrorCodes.PARTITION_NOT_FOUND);
       return;
     } catch (final NoTopologyAvailableException e) {
-      completeWithError(returnFuture, e, request, null, span);
+      completeWithError(inFlight, e, null);
       metrics.registerFailedRequest(
           request.getPartitionId(), request.getType(), AdditionalErrorCodes.NO_TOPOLOGY);
       return;
     } catch (final PartitionInactiveException e) {
-      completeWithError(returnFuture, e, request, null, span);
+      completeWithError(inFlight, e, null);
       metrics.registerFailedRequest(
           request.getPartitionId(), request.getType(), AdditionalErrorCodes.PARTITION_INACTIVE);
       return;
     } catch (final PartitionInRecoveryException e) {
-      completeWithError(returnFuture, e, request, null, span);
+      completeWithError(inFlight, e, null);
       metrics.registerFailedRequest(
           request.getPartitionId(), request.getType(), AdditionalErrorCodes.PARTITION_IN_RECOVERY);
       return;
@@ -328,7 +389,7 @@ final class BrokerRequestManager extends Actor {
             if (error == null) {
               final BrokerResponse<T> response = request.getResponse(clientResponse);
 
-              result = handleResponse(response, returnFuture, request, brokerId, span);
+              result = handleResponse(response, inFlight, brokerId);
               if (result.wasProcessed()) {
                 final long elapsedTime = System.currentTimeMillis() - startTime;
                 metrics.registerSuccessfulRequest(
@@ -336,11 +397,10 @@ final class BrokerRequestManager extends Actor {
                 return;
               }
             } else {
-              completeWithError(returnFuture, error, request, brokerId, span);
+              completeWithError(inFlight, error, brokerId);
             }
           } catch (final RuntimeException e) {
-            completeWithError(
-                returnFuture, new BrokerResponseException(e), request, brokerId, span);
+            completeWithError(inFlight, new BrokerResponseException(e), brokerId);
           }
 
           registerFailure(request, result, error);
@@ -375,26 +435,24 @@ final class BrokerRequestManager extends Actor {
    */
   private <T> RequestResult handleResponse(
       final BrokerResponse<T> response,
-      final CompletableFuture<BrokerResponse<T>> responseFuture,
-      final BrokerRequest<T> request,
-      final @Nullable BrokerMemberId brokerId,
-      final @Nullable Span span) {
+      final InFlightRequest<T> inFlight,
+      final @Nullable BrokerMemberId brokerId) {
     try {
       if (response.isResponse()) {
-        completeWithResponse(responseFuture, response, request, brokerId, span);
+        completeWithResponse(inFlight, response, brokerId);
         return RequestResult.processed();
       } else if (response.isRejection()) {
-        completeWithResponse(responseFuture, response, request, brokerId, span);
+        completeWithResponse(inFlight, response, brokerId);
         return RequestResult.processed();
       } else if (response.isError()) {
-        completeWithResponse(responseFuture, response, request, brokerId, span);
+        completeWithResponse(inFlight, response, brokerId);
         final var error = response.getError();
         return RequestResult.failed(error == null ? ErrorCode.NULL_VAL : error.getCode());
       } else {
-        completeWithError(responseFuture, response.toException(), request, brokerId, span);
+        completeWithError(inFlight, response.toException(), brokerId);
       }
     } catch (final RuntimeException e) {
-      completeWithError(responseFuture, new BrokerResponseException(e), request, brokerId, span);
+      completeWithError(inFlight, new BrokerResponseException(e), brokerId);
     }
 
     return RequestResult.failed(ErrorCode.NULL_VAL);
@@ -496,6 +554,11 @@ final class BrokerRequestManager extends Actor {
       return new RequestResult(false, code);
     }
   }
+
+  private record InFlightRequest<T>(
+      CompletableFuture<BrokerResponse<T>> returnFuture,
+      BrokerRequest<T> request,
+      @Nullable Span span) {}
 
   private interface TransportRequestSender {
 
