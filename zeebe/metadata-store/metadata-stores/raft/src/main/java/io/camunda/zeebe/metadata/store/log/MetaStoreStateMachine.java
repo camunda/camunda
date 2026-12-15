@@ -67,7 +67,9 @@ public final class MetaStoreStateMachine extends Actor {
 
   public MetaStoreStateMachine(final CommittedLog log) {
     this.log = log;
-    watches = new WatchRegistry(actor::run, () -> state);
+    // until the replay ended, the namespace of a new watch is checked by its registration, which
+    // runs on the actor after the replay
+    watches = new WatchRegistry(actor::run, () -> state, () -> started);
   }
 
   /** The state after the last applied entry; safe to read from any thread. */
