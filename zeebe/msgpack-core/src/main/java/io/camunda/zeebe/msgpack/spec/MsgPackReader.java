@@ -37,6 +37,7 @@ import static io.camunda.zeebe.msgpack.spec.MsgPackCodes.isFixedMap;
 import static org.agrona.BitUtil.SIZE_OF_INT;
 import static org.agrona.BitUtil.SIZE_OF_SHORT;
 
+import java.nio.charset.StandardCharsets;
 import org.agrona.DirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 
@@ -143,6 +144,84 @@ public final class MsgPackReader {
     return stringLength;
   }
 
+  /**
+   * Reads a string as a new view on the buffer, see {@link #readString(UnsafeBuffer)}. Allocates
+   * the view; the overload that takes a target does not.
+   */
+  public UnsafeBuffer readString() {
+    return readString(new UnsafeBuffer(0, 0));
+  }
+
+  /**
+   * Reads a string and wraps {@code target} around it. Nothing is copied, so the result is only
+   * valid while the buffer is not reused.
+   *
+   * @throws MsgpackReaderException if the string is truncated
+   */
+  public UnsafeBuffer readString(final UnsafeBuffer target) {
+    return slice(readStringLength(), target);
+  }
+
+  /**
+   * Reads a string and decodes it as UTF-8, so the result does not depend on the lifetime of the
+   * buffer.
+   *
+   * @throws MsgpackReaderException if the string is truncated, or if it is not valid UTF-8
+   */
+  public String readStringUtf8() {
+    final int length = readStringLength();
+    final int start = offset;
+    skipBytes(length);
+    final byte[] bytes = buffer.byteArray();
+    final String text =
+        bytes == null
+            ? buffer.getStringWithoutLengthUtf8(start, length)
+            : new String(bytes, buffer.wrapAdjustment() + start, length, StandardCharsets.UTF_8);
+    // The JDK replaces malformed UTF-8 with U+FFFD. Only check for a lossy round trip when
+    // that character occurs, since it can also be part of the original text.
+    if (text.indexOf('\uFFFD') >= 0 && !isUtf8(text, start, length)) {
+      throw new MsgpackReaderException("Invalid UTF-8 in string");
+    }
+    return text;
+  }
+
+  private boolean isUtf8(final String text, final int start, final int length) {
+    final byte[] encoded = text.getBytes(StandardCharsets.UTF_8);
+    if (encoded.length != length) {
+      return false;
+    }
+    for (int i = 0; i < length; i++) {
+      if (encoded[i] != buffer.getByte(start + i)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Reads a binary as a new view on the buffer, see {@link #readBinary(UnsafeBuffer)}. Allocates
+   * the view; the overload that takes a target does not.
+   */
+  public UnsafeBuffer readBinary() {
+    return readBinary(new UnsafeBuffer(0, 0));
+  }
+
+  /**
+   * Reads a binary and wraps {@code target} around it, see {@link #readString(UnsafeBuffer)}.
+   *
+   * @throws MsgpackReaderException if the binary is truncated
+   */
+  public UnsafeBuffer readBinary(final UnsafeBuffer target) {
+    return slice(readBinaryLength(), target);
+  }
+
+  private UnsafeBuffer slice(final int length, final UnsafeBuffer target) {
+    final int start = offset;
+    skipBytes(length);
+    target.wrap(buffer, start, length);
+    return target;
+  }
+
   public int readBinaryLength() {
     final int length;
 
@@ -236,6 +315,20 @@ public final class MsgPackReader {
   }
 
   /**
+   * Reads an integer that fits in an {@code int}.
+   *
+   * @throws MsgpackReaderException if the value is outside the {@code int} range
+   */
+  public int readInt() {
+    final long value = readInteger();
+    if (value < Integer.MIN_VALUE || value > Integer.MAX_VALUE) {
+      throw new MsgpackReaderException(
+          String.format("Expected an int value, but got %d, which is out of range", value));
+    }
+    return (int) value;
+  }
+
+  /**
    * Float is the term in the msgpack spec for all values represented by Java types float and double
    *
    * @return the value
@@ -304,14 +397,18 @@ public final class MsgPackReader {
       case BINARY:
         token.setType(MsgPackType.BINARY);
         final int binaryLength = readBinaryLength();
-        token.setValue(buffer, offset, binaryLength);
+        // check the bounds before taking the view, which would fail with an
+        // IndexOutOfBoundsException instead of a MsgpackReaderException
+        final int binaryOffset = offset;
         skipBytes(binaryLength);
+        token.setValue(buffer, binaryOffset, binaryLength);
         break;
       case STRING:
         token.setType(MsgPackType.STRING);
         final int stringLength = readStringLength();
-        token.setValue(buffer, offset, stringLength);
+        final int stringOffset = offset;
         skipBytes(stringLength);
+        token.setValue(buffer, stringOffset, stringLength);
         break;
       case EXTENSION:
       case NEVER_USED:
@@ -331,10 +428,26 @@ public final class MsgPackReader {
     return offset;
   }
 
+  /**
+   * Skips one complete value.
+   *
+   * @throws MsgpackReaderException if the value ends past the end of the buffer, which means that
+   *     its payload is truncated
+   * @throws IndexOutOfBoundsException if a header byte or length of the value is missing, since
+   *     reading them fails before the bounds can be checked
+   */
   public void skipValue() {
     skipValues(1);
   }
 
+  /**
+   * Skips {@code count} complete values.
+   *
+   * @throws MsgpackReaderException if the values end past the end of the buffer, which means that
+   *     their payloads are truncated
+   * @throws IndexOutOfBoundsException if a header byte or length of a value is missing, since
+   *     reading it fails before the bounds can be checked
+   */
   public void skipValues(long count) {
     while (count > 0) {
       final byte b = buffer.getByte(offset);
@@ -441,16 +554,54 @@ public final class MsgPackReader {
           throw new MsgpackReaderException("Encountered 0xC1 \"NEVER_USED\" byte");
       }
 
+      requireInBounds();
       count--;
     }
   }
 
+  /**
+   * Skips the payload of a string or binary whose length was just read.
+   *
+   * @throws MsgpackReaderException if the payload ends past the end of the buffer, which means that
+   *     it is truncated
+   */
   public void skipBytes(final int stringLength) {
     offset += stringLength;
+    requireInBounds();
+  }
+
+  /**
+   * Reads one complete value as a new view on the buffer, see {@link #readRaw(UnsafeBuffer)}.
+   * Allocates the view; the overload that takes a target does not.
+   */
+  public UnsafeBuffer readRaw() {
+    return readRaw(new UnsafeBuffer(0, 0));
+  }
+
+  /**
+   * Reads one complete value and wraps {@code target} around it, see {@link
+   * #readString(UnsafeBuffer)}.
+   *
+   * @throws MsgpackReaderException if the value is truncated
+   */
+  public UnsafeBuffer readRaw(final UnsafeBuffer target) {
+    final int start = offset;
+    skipValue();
+    target.wrap(buffer, start, offset - start);
+    return target;
   }
 
   public boolean hasNext() {
     return offset < buffer.capacity();
+  }
+
+  private void requireInBounds() {
+    if (Integer.compareUnsigned(offset, buffer.capacity()) > 0) {
+      throw new MsgpackReaderException(
+          String.format(
+              "Expected a value that ends at offset %d, but the input has only %d bytes",
+              offset, buffer.capacity()));
+    }
   }
 
   private MsgpackReaderException exceptionOnUnknownHeader(
