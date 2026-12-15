@@ -33,12 +33,14 @@ import org.jspecify.annotations.Nullable;
  * behavior keeps ordinals that the {@link CapabilityCatalog} of this binary does not list.
  *
  * <p>The behavior version is a semantic version without pre-release and build metadata (it is only
- * meaningful for a released version). It is never used for gating. {@link #equals(Object)} and
- * {@link #hashCode()} compare the set and the behavior version, so two behaviors are equal exactly
- * when {@link #compare} returns {@link Comparison#EQUAL}. {@link #compare} uses the version only to
- * order two behaviors that have the same set. To check only the capabilities, use {@link
- * #isSuperset}. {@link #UNKNOWN_VERSION} stands for a version that is not known and orders before
- * every known one.
+ * meaningful for a released version). It never decides which behavior a binary supports: capability
+ * checks ({@link #isSuperset}) ignore it. It does order behaviors and tells which version's
+ * behavior is committed, for example to refuse a rollback once a newer minor's behavior version is
+ * committed. {@link #equals(Object)} and {@link #hashCode()} compare the set and the behavior
+ * version, so two behaviors are equal exactly when {@link #compare} returns {@link
+ * Comparison#EQUAL}. {@link #compare} uses the version only to order two behaviors that have the
+ * same set. To check only the capabilities, use {@link #isSuperset}. {@link #UNKNOWN_VERSION}
+ * stands for a version that is not known and orders before every known one.
  */
 public final class ClusterBehavior {
 
