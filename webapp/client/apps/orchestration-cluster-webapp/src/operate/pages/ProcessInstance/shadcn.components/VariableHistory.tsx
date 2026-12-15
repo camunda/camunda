@@ -40,11 +40,27 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 		gapTriggerRef.current = trigger;
 	}, []);
 
-	const describeTable = useCallback(
+	const linkTableToGapNotice = useCallback(
 		(container: HTMLDivElement | null) => {
-			const table = container?.querySelector('table');
-			table?.setAttribute('aria-describedby', gapNoticeId);
-			return () => table?.removeAttribute('aria-describedby');
+			if (container === null) {
+				return;
+			}
+
+			let table: HTMLTableElement | null = null;
+			const syncDescription = () => {
+				if (!container.contains(table)) {
+					table = container.querySelector('table');
+					table?.setAttribute('aria-describedby', gapNoticeId);
+				}
+			};
+
+			syncDescription();
+			const observer = new MutationObserver(syncDescription);
+			observer.observe(container, {childList: true, subtree: true});
+			return () => {
+				observer.disconnect();
+				table?.removeAttribute('aria-describedby');
+			};
 		},
 		[gapNoticeId],
 	);
@@ -168,7 +184,10 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 				/>
 			) : (
 				<>
-					<div ref={history.gapReason === null ? undefined : describeTable} className="@container min-h-0 flex-1">
+					<div
+						ref={history.gapReason === null ? undefined : linkTableToGapNotice}
+						className="@container min-h-0 flex-1"
+					>
 						<VariableHistoryTable
 							variableName={history.name}
 							items={history.items}

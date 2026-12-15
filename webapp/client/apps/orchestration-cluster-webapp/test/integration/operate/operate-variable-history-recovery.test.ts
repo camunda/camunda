@@ -204,28 +204,37 @@ for (const [view, documentsRole, selectedAttribute] of [
 					['Shift+Tab', 'Back to variables', 'button', 'Back to variables'],
 				] as const) {
 					historyTest(
-						`should focus ${targetName} when a refresh removes the notice`,
+						`should preserve focus across updates and focus ${targetName} when the notice disappears`,
 						async ({network, openHistory, page}) => {
 							const table = page.getByRole('table', {name: 'Changes of order'});
+							const gapNotice = page.getByRole('button', {name: gapHeading});
+							const focusedControl = page.getByRole('button', {name: focusedButton});
 							await page.clock.install();
 							network.use(
 								mockGetProcessInstanceEndpoint({
 									successResponse: HttpResponse.json(createProcessInstance({state: 'ACTIVE'})),
 								}),
-								historyPage(changes),
+								historyPage(changes.slice(-4)),
 							);
 							await openHistory();
+							await expect(gapNotice).toBeInViewport({ratio: 1});
 							await expect(table).toHaveAccessibleDescription(gapHeading);
 							await expect(page.getByRole('heading', {name: 'History of order'})).toBeFocused();
 							await page.keyboard.press(key);
-							await expect(page.getByRole('button', {name: focusedButton})).toBeFocused();
+							await expect(focusedControl).toBeFocused();
+
+							network.use(historyPage(changes));
+							await page.clock.fastForward(5_000);
+							await expect(page.getByText('50 of 50 changes')).toBeVisible();
+							await expect(table).toHaveAccessibleDescription(gapHeading);
+							await expect(focusedControl).toBeFocused();
 
 							const latest = {...reviewUpdate, variableHistoryItemKey: '51', value: '51'};
 							network.use(historyPage([latest, ...changes.slice(0, -1)], 51, 'next'));
 							await page.clock.fastForward(5_000);
 
 							await expect(page.getByText('50 of 51 changes')).toBeVisible();
-							await expect(page.getByRole('button', {name: gapHeading})).toHaveCount(0);
+							await expect(gapNotice).toHaveCount(0);
 							await expect(page.getByRole(targetRole, {name: targetName})).toBeFocused();
 							await expect(table).toHaveAccessibleDescription('');
 						},
