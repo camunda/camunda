@@ -49,13 +49,29 @@ final class CaseStageHandlerTest {
   }
 
   @ParameterizedTest
-  @EnumSource(CaseStageIntent.class)
-  void shouldHandleEveryCaseStageIntent(final CaseStageIntent intent) {
+  @EnumSource(
+      value = CaseStageIntent.class,
+      mode = EnumSource.Mode.EXCLUDE,
+      names = {"MIGRATED", "DELETED"})
+  void shouldHandleSupportedCaseStageIntents(final CaseStageIntent intent) {
     // given
     final var record = record(intent, stageValue().build());
 
     // when - then
     assertThat(underTest.handlesRecord(record)).isTrue();
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = CaseStageIntent.class,
+      mode = EnumSource.Mode.INCLUDE,
+      names = {"MIGRATED", "DELETED"})
+  void shouldNotHandleUnsupportedCaseStageIntents(final CaseStageIntent intent) {
+    // given
+    final var record = record(intent, stageValue().build());
+
+    // when - then
+    assertThat(underTest.handlesRecord(record)).isFalse();
   }
 
   @Test
