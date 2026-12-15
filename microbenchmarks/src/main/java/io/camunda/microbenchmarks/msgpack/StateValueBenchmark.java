@@ -150,7 +150,7 @@ public class StateValueBenchmark {
     }
 
     private void initChunks(final int itemCount) {
-      if (impl.equals("unpacked")) {
+      if ("unpacked".equals(impl)) {
         init(
             BatchOperationChunkRecord::new,
             i -> chunk(i, itemCount),
