@@ -12,10 +12,7 @@ import {type VariableFormValues} from 'modules/types/variables';
 
 import arrayMutators from 'final-form-arrays';
 import {VariablesForm} from './VariablesForm';
-import {notificationsStore} from 'modules/stores/notifications';
 import {useProcessInstancePageParams} from 'App/ProcessInstance/useProcessInstancePageParams';
-import {useQueryClient} from '@tanstack/react-query';
-import {queryKeys} from 'modules/queries/queryKeys';
 import {useElementInstanceVariables} from 'modules/mutations/elementInstances/useElementInstanceVariables';
 import {modificationsStore} from 'modules/stores/modifications';
 
@@ -24,7 +21,6 @@ type Props = {
 };
 
 const VariablesFinalForm: React.FC<Props> = ({scopeId}) => {
-  const queryClient = useQueryClient();
   const {processInstanceId = ''} = useProcessInstancePageParams();
   const {mutateAsync: mutateAsyncVariables} = useElementInstanceVariables(
     scopeId,
@@ -60,37 +56,22 @@ const VariablesFinalForm: React.FC<Props> = ({scopeId}) => {
       render={(props) => <VariablesForm {...props} />}
       onSubmit={async (values, form) => {
         const {initialValues} = form.getState();
-        const isNewVariable = initialValues?.name === '';
         const {name, value} = values;
         const variableKey = initialValues?.variableKey;
 
-        try {
-          await mutateAsyncVariables({
+        await mutateAsyncVariables(
+          {
             name,
             value: JSON.stringify(JSON.parse(value)),
             variableKey,
-          });
-
-          notificationsStore.displayNotification({
-            kind: 'success',
-            title: isNewVariable ? 'Variable added' : 'Variable updated',
-            isDismissable: true,
-          });
-        } catch (error) {
-          if (error instanceof Error) {
-            notificationsStore.displayNotification({
-              kind: 'error',
-              title: 'Variable could not be saved',
-              subtitle: error.message,
-              isDismissable: true,
-            });
-          }
-        } finally {
-          form.reset({});
-          await queryClient.invalidateQueries({
-            queryKey: queryKeys.variables.search(),
-          });
-        }
+            isNewVariable: initialValues?.name === '',
+          },
+          {
+            onSettled: () => {
+              form.reset({});
+            },
+          },
+        ).catch(() => void 0);
       }}
     />
   );
