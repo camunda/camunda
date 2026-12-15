@@ -64,7 +64,7 @@ public class JsonReportResultExportService {
               .getViewProperties()
               .contains(ViewProperty.RAW_DATA);
       final ReportEvaluationInfo.ReportEvaluationInfoBuilder evaluationInfoBuilder =
-          ReportEvaluationInfo.builder(reportId)
+          ReportEvaluationInfo.builder(reportData)
               .timezone(timezone)
               .isCsvExport(false)
               .isJsonExport(true);
