@@ -403,16 +403,44 @@ class BackupServiceTransitionStepTest {
   }
 
   @Test
-  void shouldReportNoHistoryBeforeClusterConfigurationIsKnown() {
+  void shouldOmitHistoryWithoutLogUploadsEvenWhenClusterIdIsKnown() {
+    // given
+    final var configurationService = mock(ClusterConfigurationService.class);
+    lenient()
+        .when(configurationService.getCurrentClusterConfiguration())
+        .thenReturn(
+            CurrentClusterConfiguration.init()
+                .updateGlobalConfiguration(g -> g.setClusterId("cluster")));
+    transitionContext.setClusterConfigurationService(configurationService);
+
+    // when
+    final var support = BackupServiceTransitionStep.createStreamingBackupSupport(transitionContext);
+
+    // then
+    assertThat(support.historySupplier().current()).isEmpty();
+  }
+
+  @Test
+  void shouldReportHistoryOnceClusterConfigurationIsKnownWithLogUploads() {
     // given - the configuration service has not received a cluster configuration yet
+    when(brokerCfg.getData().getBackup().getLogUploadInterval()).thenReturn(Duration.ofSeconds(5));
+    when(raftPartition.getServer()).thenReturn(mock(RaftPartitionServer.class));
     final var configurationService = mock(ClusterConfigurationService.class);
     when(configurationService.getCurrentClusterConfiguration()).thenReturn(null);
     transitionContext.setClusterConfigurationService(configurationService);
 
     final var support = BackupServiceTransitionStep.createStreamingBackupSupport(transitionContext);
     try {
-      // when / then
       assertThat(support.historySupplier().current()).isEmpty();
+
+      // when
+      when(configurationService.getCurrentClusterConfiguration())
+          .thenReturn(
+              CurrentClusterConfiguration.init()
+                  .updateGlobalConfiguration(g -> g.setClusterId("cluster")));
+
+      // then
+      assertThat(support.historySupplier().current()).isPresent();
     } finally {
       assertThat(support.closeAsync()).succeedsWithin(Duration.ofSeconds(5));
     }

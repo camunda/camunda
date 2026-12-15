@@ -38,6 +38,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -193,20 +194,20 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
 
   static StreamingBackupSupport createStreamingBackupSupport(
       final PartitionTransitionContext context) {
-    final var historySupplier =
-        ClusterHistorySupplier.of(
-            context::getClusterConfigurationService, context.partitionId().group());
-
     final var logUploadInterval =
         context.getBrokerCfg().getData().getBackup().getLogUploadInterval();
     if (logUploadInterval == null) {
+      // Keep metadata.json readable by 8.10, which rejects unknown clusterId and tenantId fields.
       return new StreamingBackupSupport(
           context.getBackupFormatGate(),
-          historySupplier,
+          Optional::empty,
           () -> null,
           () -> CompletableFuture.completedFuture(null));
     }
 
+    final var historySupplier =
+        ClusterHistorySupplier.of(
+            context::getClusterConfigurationService, context.partitionId().group());
     // Opened by the first streaming backup, so an unavailable backup store fails that backup
     // instead of the transition to leader.
     final var backupStore = Objects.requireNonNull(context.getBackupStore(), "backupStore");
