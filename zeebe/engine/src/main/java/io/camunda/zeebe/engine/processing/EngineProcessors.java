@@ -337,7 +337,13 @@ public final class EngineProcessors {
             clock);
 
     StorageOrdinalSetupProcessor.addStorageOrdinalProcessors(
-        scheduledTaskStateFactory, typedRecordProcessors, writers, keyGenerator, config, clock);
+        processingState.getStorageOrdinalManagementState(),
+        scheduledTaskStateFactory,
+        typedRecordProcessors,
+        writers,
+        keyGenerator,
+        config,
+        clock);
 
     final var deploymentDistributionCommandSender =
         new DeploymentDistributionCommandSender(

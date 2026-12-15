@@ -45,17 +45,25 @@ public class PersistedStorageOrdinal extends UnpackedObject implements DbValue {
   private final StringProperty issuedByStrategyScopeProp =
       new StringProperty("issuedByStrategyScope", "");
 
+  /**
+   * The storage ordinal that this one replaced as the active storage ordinal of its scope, or -1 if
+   * there was none
+   */
+  private final IntegerProperty replacedStorageOrdinalProp =
+      new IntegerProperty("replacedStorageOrdinal", -1);
+
   /** The short code of the strategy that closed the storage ordinal, empty before that */
   private final StringProperty closedByStrategyProp = new StringProperty("closedByStrategy", "");
 
   public PersistedStorageOrdinal() {
-    super(7);
+    super(8);
     declareProperty(storageOrdinalProp)
         .declareProperty(createdAtProp)
         .declareProperty(statusProp)
         .declareProperty(statusTransitionedAtProp)
         .declareProperty(issuedByStrategyProp)
         .declareProperty(issuedByStrategyScopeProp)
+        .declareProperty(replacedStorageOrdinalProp)
         .declareProperty(closedByStrategyProp);
   }
 
@@ -72,6 +80,7 @@ public class PersistedStorageOrdinal extends UnpackedObject implements DbValue {
         .setStatusTransitionedAt(storageOrdinalRecord.getTransitionedAt())
         .setIssuedByStrategy(storageOrdinalRecord.getIssuedByStrategy())
         .setIssuedByStrategyScope(storageOrdinalRecord.getIssuedByStrategyScope())
+        .setReplacedStorageOrdinal(storageOrdinalRecord.getReplacedStorageOrdinal())
         .setClosedByStrategy(storageOrdinalRecord.getClosedByStrategy());
     return this;
   }
@@ -127,6 +136,15 @@ public class PersistedStorageOrdinal extends UnpackedObject implements DbValue {
 
   public PersistedStorageOrdinal setIssuedByStrategyScope(final String issuedByStrategyScope) {
     issuedByStrategyScopeProp.setValue(issuedByStrategyScope);
+    return this;
+  }
+
+  public int getReplacedStorageOrdinal() {
+    return replacedStorageOrdinalProp.getValue();
+  }
+
+  public PersistedStorageOrdinal setReplacedStorageOrdinal(final int replacedStorageOrdinal) {
+    replacedStorageOrdinalProp.setValue(replacedStorageOrdinal);
     return this;
   }
 

@@ -21,7 +21,11 @@ import static org.mockito.Mockito.when;
 import io.camunda.zeebe.engine.EngineConfiguration;
 import io.camunda.zeebe.engine.processing.storageordinals.management.StorageOrdinalManagementBehaviours;
 import io.camunda.zeebe.engine.state.immutable.StorageOrdinalManagementState;
+import io.camunda.zeebe.engine.state.storageordinal.PersistedStorageOrdinal;
 import io.camunda.zeebe.protocol.Protocol;
+import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
+import io.camunda.zeebe.protocol.record.intent.StorageOrdinalManagementIntent;
+import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
 import io.camunda.zeebe.stream.api.ReadonlyStreamProcessorContext;
 import io.camunda.zeebe.stream.api.StreamProcessorLifecycleAware;
 import io.camunda.zeebe.stream.api.scheduling.ProcessingScheduleService;
@@ -109,6 +113,52 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
     // then
     assertThat(result).isSameAs(taskResult);
     verify(scheduleService).runAtAsync(eq(NOW + ROLLOVER_INTERVAL), any(Task.class));
+  }
+
+  @Test
+  void shouldIssueFirstStorageOrdinalThatReplacesNone() {
+    // given no active storage ordinal
+    final var scheduler = scheduler(true);
+    onManagementPartition();
+    scheduler.onRecovered(context);
+
+    // when
+    scheduledRun().execute(taskResultBuilder);
+
+    // then
+    final var command = ArgumentCaptor.forClass(StorageOrdinalRecord.class);
+    verify(taskResultBuilder)
+        .appendCommandRecord(
+            eq(StorageOrdinalManagementIntent.ROLLOVER_ORDINAL), command.capture());
+    assertThat(command.getValue().getStorageOrdinal()).isEqualTo(11);
+    assertThat(command.getValue().getReplacedStorageOrdinal()).isEqualTo(-1);
+  }
+
+  @Test
+  void shouldRollOverDueStorageOrdinalAndNameItAsTheReplacedOne() {
+    // given an active storage ordinal that is due
+    final var scheduler = scheduler(true);
+    onManagementPartition();
+    final var active =
+        new PersistedStorageOrdinal()
+            .setStorageOrdinal(11)
+            .setCreatedAt(NOW - ROLLOVER_INTERVAL)
+            .setStatus(StorageOrdinalStatus.ACTIVE)
+            .setIssuedByStrategy("fixed")
+            .setIssuedByStrategyScope("global");
+    when(managementState.getActiveStorageOrdinals()).thenReturn(List.of(active));
+    scheduler.onRecovered(context);
+
+    // when
+    scheduledRun().execute(taskResultBuilder);
+
+    // then
+    final var command = ArgumentCaptor.forClass(StorageOrdinalRecord.class);
+    verify(taskResultBuilder)
+        .appendCommandRecord(
+            eq(StorageOrdinalManagementIntent.ROLLOVER_ORDINAL), command.capture());
+    assertThat(command.getValue().getStorageOrdinal()).isEqualTo(22);
+    assertThat(command.getValue().getReplacedStorageOrdinal()).isEqualTo(11);
   }
 
   @Test

@@ -17,6 +17,7 @@ import io.camunda.zeebe.engine.processing.storageordinals.management.rollover.St
 import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessors;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
 import io.camunda.zeebe.engine.state.immutable.ScheduledTaskState;
+import io.camunda.zeebe.engine.state.mutable.MutableStorageOrdinalManagementState;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.StorageOrdinalManagementIntent;
 import io.camunda.zeebe.stream.api.state.KeyGenerator;
@@ -30,6 +31,7 @@ public final class StorageOrdinalSetupProcessor {
   private StorageOrdinalSetupProcessor() {}
 
   public static void addStorageOrdinalProcessors(
+      final MutableStorageOrdinalManagementState managementState,
       final Supplier<ScheduledTaskState> scheduledTaskStateFactory,
       final TypedRecordProcessors typedRecordProcessors,
       final Writers writers,
@@ -40,9 +42,12 @@ public final class StorageOrdinalSetupProcessor {
     final List<StorageOrdinalRolloverStrategy> rolloverStrategies =
         StorageOrdinalRolloverStrategyFactory.getEnabledStrategies(config, clock);
 
+    // any processing in stream processor threads uses this management behaviors instance
+    final StorageOrdinalManagementBehaviours processingManagementBehaviours =
+        new StorageOrdinalManagementBehaviours(managementState, rolloverStrategies, clock);
+
     // the scheduler runs outside the stream processor thread, so it reads the scheduled task state
-    // TODO: @yohanfernando >> add two management states, one for schedular and one for processing
-    final StorageOrdinalManagementBehaviours managementBehaviours =
+    final StorageOrdinalManagementBehaviours scheduledTasksManagementBehaviours =
         new StorageOrdinalManagementBehaviours(
             scheduledTaskStateFactory.get().getStorageOrdinalManagementState(),
             rolloverStrategies,
@@ -57,11 +62,13 @@ public final class StorageOrdinalSetupProcessor {
 
     typedRecordProcessors
         .withListener(
-            new StorageOrdinalRolloverExecutionScheduler(managementBehaviours, config, clock))
+            new StorageOrdinalRolloverExecutionScheduler(
+                scheduledTasksManagementBehaviours, config, clock))
         .onCommand(
             ValueType.STORAGE_ORDINAL,
             StorageOrdinalManagementIntent.ROLLOVER_ORDINAL,
-            new StorageOrdinalRolloverProcessor(writers, keyGenerator))
+            new StorageOrdinalRolloverProcessor(
+                processingManagementBehaviours, writers, keyGenerator))
         .onCommand(
             ValueType.STORAGE_ORDINAL,
             StorageOrdinalManagementIntent.CLOSE_ORDINAL,

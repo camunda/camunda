@@ -14,6 +14,7 @@ import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.engine.util.RecordToWrite;
 import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalRecord;
 import io.camunda.zeebe.protocol.record.Record;
+import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.StorageOrdinalManagementIntent;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalRecordValue;
@@ -36,13 +37,14 @@ public final class StorageOrdinalRolloverTest {
 
   @Test
   public void shouldRollOverStorageOrdinalOnCommand() {
-    // given
+    // given a first storage ordinal for a scope that the scheduler does not issue for, so that the
+    // scope has no active storage ordinal
     final var command =
         new StorageOrdinalRecord()
             .setStorageOrdinal(77)
             .setStatus(StorageOrdinalStatus.ACTIVE)
-            .setIssuedByStrategy("fixed")
-            .setIssuedByStrategyScope("global")
+            .setIssuedByStrategy("other")
+            .setIssuedByStrategyScope("4")
             .setCreatedAt(1000L)
             .setTransitionedAt(2000L);
 
@@ -59,10 +61,72 @@ public final class StorageOrdinalRolloverTest {
     assertThat(event.getKey()).isGreaterThan(0L);
     assertThat(event.getValue().getStorageOrdinal()).isEqualTo(77);
     assertThat(event.getValue().getStatus()).isEqualTo(StorageOrdinalStatus.ACTIVE);
-    assertThat(event.getValue().getIssuedByStrategy()).isEqualTo("fixed");
-    assertThat(event.getValue().getIssuedByStrategyScope()).isEqualTo("global");
+    assertThat(event.getValue().getIssuedByStrategy()).isEqualTo("other");
+    assertThat(event.getValue().getIssuedByStrategyScope()).isEqualTo("4");
+    assertThat(event.getValue().getReplacedStorageOrdinal()).isEqualTo(-1);
     assertThat(event.getValue().getCreatedAt()).isEqualTo(1000L);
     assertThat(event.getValue().getTransitionedAt()).isEqualTo(2000L);
+  }
+
+  @Test
+  public void shouldCloseReplacedStorageOrdinalInTheSameStepAsTheRollover() {
+    // given
+    advanceUntilRolledOver(11);
+
+    // when
+    advanceUntilRolledOver(22);
+
+    // then the one command gives the close of 11 first, and then the rollover to 22
+    final var command =
+        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLOVER_ORDINAL)
+            .withStorageOrdinal(22)
+            .getFirst();
+    final var closed =
+        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ORDINAL_CLOSED)
+            .withStorageOrdinal(11)
+            .getFirst();
+    final var rolledOver =
+        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ORDINAL_ROLLED_OVER)
+            .withStorageOrdinal(22)
+            .getFirst();
+
+    assertThat(command.getValue().getReplacedStorageOrdinal()).isEqualTo(11);
+    assertThat(closed.getSourceRecordPosition()).isEqualTo(command.getPosition());
+    assertThat(rolledOver.getSourceRecordPosition()).isEqualTo(command.getPosition());
+    assertThat(closed.getPosition()).isLessThan(rolledOver.getPosition());
+    assertThat(closed.getKey()).isEqualTo(rolledOver.getKey());
+    assertThat(closed.getValue().getStatus()).isEqualTo(StorageOrdinalStatus.CLOSED);
+    assertThat(closed.getValue().getClosedByStrategy()).isEqualTo("fixed");
+    assertThat(rolledOver.getValue().getStatus()).isEqualTo(StorageOrdinalStatus.ACTIVE);
+    assertThat(rolledOver.getValue().getReplacedStorageOrdinal()).isEqualTo(11);
+  }
+
+  @Test
+  public void shouldRejectRolloverThatReplacesAStorageOrdinalThatIsNotActive() {
+    // given
+    advanceUntilRolledOver(11);
+    final var staleCommand =
+        new StorageOrdinalRecord()
+            .setStorageOrdinal(55)
+            .setStatus(StorageOrdinalStatus.ACTIVE)
+            .setIssuedByStrategy("fixed")
+            .setIssuedByStrategyScope("global")
+            .setReplacedStorageOrdinal(99);
+
+    // when
+    engine.writeRecords(
+        RecordToWrite.command()
+            .storageOrdinal(StorageOrdinalManagementIntent.ROLLOVER_ORDINAL, staleCommand));
+
+    // then
+    final var rejection =
+        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLOVER_ORDINAL)
+            .onlyCommandRejections()
+            .withStorageOrdinal(55)
+            .getFirst();
+    assertThat(rejection.getRejectionType()).isEqualTo(RejectionType.INVALID_STATE);
+    assertThat(rejection.getRejectionReason())
+        .isEqualTo("Expected the active storage ordinal of scope 'global' to be 99, but it is 11");
   }
 
   @Test

@@ -27,6 +27,7 @@ final class PersistedStorageOrdinalTest {
             .setTransitionedAt(2_000L)
             .setIssuedByStrategy("fixed")
             .setIssuedByStrategyScope("global")
+            .setReplacedStorageOrdinal(6)
             .setClosedByStrategy("manual");
 
     // when
@@ -39,6 +40,7 @@ final class PersistedStorageOrdinalTest {
     assertThat(persisted.getStatusTransitionedAt()).isEqualTo(2_000L);
     assertThat(persisted.getIssuedByStrategy()).isEqualTo("fixed");
     assertThat(persisted.getIssuedByStrategyScope()).isEqualTo("global");
+    assertThat(persisted.getReplacedStorageOrdinal()).isEqualTo(6);
     assertThat(persisted.getClosedByStrategy()).isEqualTo("manual");
   }
 
@@ -53,6 +55,7 @@ final class PersistedStorageOrdinalTest {
             .setStatusTransitionedAt(2_000L)
             .setIssuedByStrategy("fixed")
             .setIssuedByStrategyScope("global")
+            .setReplacedStorageOrdinal(6)
             .setClosedByStrategy("manual");
 
     // when
@@ -64,6 +67,7 @@ final class PersistedStorageOrdinalTest {
         .setStatusTransitionedAt(4_000L)
         .setIssuedByStrategy("other")
         .setIssuedByStrategyScope("4")
+        .setReplacedStorageOrdinal(7)
         .setClosedByStrategy("");
 
     // then
@@ -74,6 +78,7 @@ final class PersistedStorageOrdinalTest {
     assertThat(copy.getStatusTransitionedAt()).isEqualTo(2_000L);
     assertThat(copy.getIssuedByStrategy()).isEqualTo("fixed");
     assertThat(copy.getIssuedByStrategyScope()).isEqualTo("global");
+    assertThat(copy.getReplacedStorageOrdinal()).isEqualTo(6);
     assertThat(copy.getClosedByStrategy()).isEqualTo("manual");
   }
 
@@ -92,6 +97,7 @@ final class PersistedStorageOrdinalTest {
     assertThat(readBack.getStorageOrdinal()).isEqualTo(1);
     assertThat(readBack.getIssuedByStrategy()).isEmpty();
     assertThat(readBack.getIssuedByStrategyScope()).isEmpty();
+    assertThat(readBack.getReplacedStorageOrdinal()).isEqualTo(-1);
     assertThat(readBack.getClosedByStrategy()).isEmpty();
   }
 }
