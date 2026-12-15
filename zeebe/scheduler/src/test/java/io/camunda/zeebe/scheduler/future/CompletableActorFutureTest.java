@@ -584,6 +584,23 @@ public class CompletableActorFutureTest {
 
     @Test
     @Timeout(30)
+    void shouldWaitForCompletionWithMaxValueTimeout() throws Exception {
+      // given
+      final var future = new CompletableActorFuture<String>();
+      final Future<String> waiter =
+          EXECUTOR.submit(() -> future.get(Long.MAX_VALUE, TimeUnit.SECONDS));
+      Awaitility.await("waiter registered its latch callback")
+          .until(() -> future.pendingCallbackCount() == 1);
+
+      // when
+      future.complete("done");
+
+      // then
+      assertThat(waiter.get(10, TimeUnit.SECONDS)).isEqualTo("done");
+    }
+
+    @Test
+    @Timeout(30)
     void shouldWakeUpWaiterWhenAnotherCallbackThrows() throws Exception {
       // given -- a throwing callback registered before the waiter's latch callback
       final var future = new CompletableActorFuture<String>();

@@ -197,19 +197,24 @@ public final class CompletableActorFuture<V extends @Nullable Object> implements
                 + "Actors must be non-blocking. Use actor.runOnCompletion().");
       }
     } else {
-      // blocking get for non-actor threads
-      final long deadline = System.nanoTime() + unit.toNanos(timeout);
+      // blocking get for non-actor threads; track the budget relative to the start instead of
+      // adding it to System.nanoTime(), as a deadline overflows for timeouts near Long.MAX_VALUE
+      long remainingNanos = unit.toNanos(timeout);
+      long lastCheck = System.nanoTime();
 
       while (!isDone()) {
-        final long remaining = deadline - System.nanoTime();
-        if (timeout <= 0 || remaining <= 0) {
+        if (remainingNanos <= 0) {
           throw new TimeoutException("Timeout after: " + timeout + " " + unit);
         }
 
         final var latch = completionLatch();
-        if (!isDone() && !latch.await(remaining, TimeUnit.NANOSECONDS) && !isDone()) {
+        if (!isDone() && !latch.await(remainingNanos, TimeUnit.NANOSECONDS) && !isDone()) {
           throw new TimeoutException("Timeout after: " + timeout + " " + unit);
         }
+
+        final long now = System.nanoTime();
+        remainingNanos -= now - lastCheck;
+        lastCheck = now;
       }
     }
 
