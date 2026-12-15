@@ -111,6 +111,12 @@ public final class IndexCopier {
         case SWAP_IF_UNCHANGED -> {
           return swapIfUnchanged(source, Objects.requireNonNull(state.marker()));
         }
+        case ROLL_FORWARD, DELETE_SOURCE_THEN_ROLL_FORWARD -> {
+          return rollForward(source, Objects.requireNonNull(state.marker()));
+        }
+        case FINISH_CLONE -> {
+          return continueClone(source);
+        }
         case DONE -> {
           return true;
         }
@@ -120,7 +126,7 @@ public final class IndexCopier {
         }
         case DELETE_COPY -> deleter.deleteIndex(TmpCopy.tmpName(source));
         case HOLD -> throw hold(source, Objects.requireNonNull(resume.holdReason()));
-        default -> throw new IllegalStateException("not yet continued: " + resume);
+        default -> throw new IllegalStateException("unhandled: " + resume);
       }
     }
   }
@@ -287,7 +293,13 @@ public final class IndexCopier {
 
     LOG.info("cloning {} to {}", tmp, source);
     clone(tmp, source, replicas, recorded);
-    LOG.info("cloned {} to {}, waiting for it to be green", tmp, source);
+    LOG.info("cloned {} to {}", tmp, source);
+    finishClone(source, tmp);
+  }
+
+  /** What follows the clone, each step safe to run again */
+  private void finishClone(final String source, final String tmp) throws IOException {
+    LOG.info("waiting for {} to be green", source);
     ops.awaitGreen(source);
 
     deleter.deleteIndex(tmp);
@@ -295,6 +307,29 @@ public final class IndexCopier {
 
     stripMarker(source);
     LOG.info("rewrote {} as an ES 8 index", source);
+  }
+
+  /** Continues after a pod died during the clone or right after it */
+  private boolean continueClone(final String source) throws IOException {
+    LOG.info("finishing the clone of {}", source);
+    finishClone(source, TmpCopy.tmpName(source));
+    return true;
+  }
+
+  /**
+   * Continues after a pod died once the source was deleted, or replaced by a new empty index. The
+   * copy is all that is left of the data, and the marker holds what the clone needs.
+   */
+  private boolean rollForward(final String source, final TmpCopy.Marker marker) throws IOException {
+    final var recorded = marker.recorded();
+    if (recorded == null) {
+      throw hold(source, ReasonCode.UNRECOVERABLE_SWAP);
+    }
+    final var tmp = TmpCopy.tmpName(source);
+    LOG.info("rolling the swap of {} forward from {}", source, tmp);
+    // deleting a source that is gone is a no-op, and a new empty one has to go before the clone
+    swap(source, tmp, new Original(tmp, ops.read(tmp)).replicas(), recorded);
+    return true;
   }
 
   private void resumeReindex(
@@ -432,16 +467,17 @@ public final class IndexCopier {
 
     private void flatten(final String prefix, final ObjectNode node) {
       node.properties()
-          .forEach(e -> {
-            final var key = prefix + "." + e.getKey();
-            if (e.getValue() instanceof final ObjectNode child) {
-              flatten(key, child);
-            } else {
-              settings.put(
-                  key,
-                  e.getValue().isValueNode() ? e.getValue().asText() : e.getValue().toString());
-            }
-          });
+          .forEach(
+              e -> {
+                final var key = prefix + "." + e.getKey();
+                if (e.getValue() instanceof final ObjectNode child) {
+                  flatten(key, child);
+                } else {
+                  settings.put(
+                      key,
+                      e.getValue().isValueNode() ? e.getValue().asText() : e.getValue().toString());
+                }
+              });
     }
 
     /**
@@ -452,13 +488,14 @@ public final class IndexCopier {
       final var aliasNodes = new HashMap<String, Object>();
       state
           .aliases()
-          .forEach((alias, definition) -> {
-            try {
-              aliasNodes.put(alias, JSON.readTree(JsonpUtils.toJsonString(definition, MAPPER)));
-            } catch (final IOException e) {
-              throw new IllegalStateException("cannot read the alias " + alias, e);
-            }
-          });
+          .forEach(
+              (alias, definition) -> {
+                try {
+                  aliasNodes.put(alias, JSON.readTree(JsonpUtils.toJsonString(definition, MAPPER)));
+                } catch (final IOException e) {
+                  throw new IllegalStateException("cannot read the alias " + alias, e);
+                }
+              });
       final var lifecycle = withPrefix("index.lifecycle.");
       lifecycle.putIfAbsent("index.lifecycle.origination_date", creationDate);
       return new TmpCopy.Recorded(docCount, aliasNodes, withPrefix("index.blocks."), lifecycle);
@@ -466,11 +503,12 @@ public final class IndexCopier {
 
     private Map<String, String> withPrefix(final String prefix) {
       final var matching = new HashMap<String, String>();
-      settings.forEach((key, value) -> {
-        if (key.startsWith(prefix)) {
-          matching.put(key, value);
-        }
-      });
+      settings.forEach(
+          (key, value) -> {
+            if (key.startsWith(prefix)) {
+              matching.put(key, value);
+            }
+          });
       return matching;
     }
 

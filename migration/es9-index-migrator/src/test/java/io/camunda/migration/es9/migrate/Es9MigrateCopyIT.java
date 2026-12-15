@@ -486,19 +486,18 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
     addIlmBlockAndAlias();
     final var dying = crashBefore("es/indices.put_settings", 2);
     assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
-    final var creates = new AtomicInteger();
-    final var reindexStarts = new AtomicInteger();
-    final var settingChanges = new AtomicInteger();
-    final var restarted = countingClient(creates, reindexStarts, settingChanges);
+    final var counters = new Counters();
+    final var restarted = countingClient(counters);
 
     // when
     final var copied = copier(restarted).copy(DATED);
 
     // then: it neither created the copy again nor reindexed
     assertThat(copied).isTrue();
-    assertThat(creates).hasValue(0);
-    assertThat(reindexStarts).hasValue(0);
-    assertThat(settingChanges).hasValue(1);
+    assertThat(counters.creates).hasValue(0);
+    assertThat(counters.reindexStarts).hasValue(0);
+    assertThat(counters.clones).hasValue(1);
+    assertThat(counters.settingChanges).hasValue(1);
     final var after = state(DATED);
     assertThat(createdVersion(after)).isGreaterThanOrEqualTo(FIRST_ES8_VERSION);
     assertThat(after.aliases()).containsOnlyKeys(ALIAS);
@@ -532,19 +531,18 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
     addIlmBlockAndAlias();
     final var dying = crashBefore("es/indices.delete", 1, DATED);
     assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
-    final var creates = new AtomicInteger();
-    final var reindexStarts = new AtomicInteger();
-    final var settingChanges = new AtomicInteger();
-    final var restarted = countingClient(creates, reindexStarts, settingChanges);
+    final var counters = new Counters();
+    final var restarted = countingClient(counters);
 
     // when
     final var copied = copier(restarted).copy(DATED);
 
     // then
     assertThat(copied).isTrue();
-    assertThat(creates).hasValue(0);
-    assertThat(reindexStarts).hasValue(0);
-    assertThat(settingChanges).hasValue(0);
+    assertThat(counters.creates).hasValue(0);
+    assertThat(counters.reindexStarts).hasValue(0);
+    assertThat(counters.clones).hasValue(1);
+    assertThat(counters.settingChanges).hasValue(0);
     final var after = state(DATED);
     assertThat(createdVersion(after)).isGreaterThanOrEqualTo(FIRST_ES8_VERSION);
     assertThat(after.aliases()).containsOnlyKeys(ALIAS);
@@ -575,23 +573,172 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
     assertThat(indexExists(TmpCopy.tmpName(DATED))).isTrue();
   }
 
-  /**
-   * A client of a restarted pod that counts the copies it creates, the reindexes it starts and the
-   * settings it changes, of which the write block is one.
-   */
-  private static ElasticsearchClient countingClient(
-      final AtomicInteger creates,
-      final AtomicInteger reindexStarts,
-      final AtomicInteger settingChanges) {
-    return new ElasticsearchClient(
+  /** A client of a restarted pod that counts the requests that would redo a step. */
+  private static ElasticsearchClient countingClient(final Counters counters) {
+    return new ElasticsearchClient(countingTransport(counters));
+  }
+
+  private static ElasticsearchTransport countingTransport(final Counters counters) {
+    final var reindexes =
         new HookedTransport(
-            new HookedTransport(
-                new HookedTransport(
-                    client._transport(), "es/reindex", request -> reindexStarts.incrementAndGet()),
-                "es/indices.create",
-                request -> creates.incrementAndGet()),
+            client._transport(), "es/reindex", request -> counters.reindexStarts.incrementAndGet());
+    final var creates =
+        new HookedTransport(
+            reindexes, "es/indices.create", request -> counters.creates.incrementAndGet());
+    final var settings =
+        new HookedTransport(
+            creates,
             "es/indices.put_settings",
-            request -> settingChanges.incrementAndGet()));
+            request -> counters.settingChanges.incrementAndGet());
+    return new HookedTransport(
+        settings, "es/indices.clone", request -> counters.clones.incrementAndGet());
+  }
+
+  @Test
+  void shouldCloneTheSourceFromTheCopyWhenThePodDiedAfterDeletingTheSource() throws Exception {
+    // given: the pod died after it deleted the source, before it cloned the copy
+    addIlmBlockAndAlias();
+    final var dying = crashBefore("es/indices.clone", 1);
+    assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
+    assertThat(indexExists(DATED)).isFalse();
+    final var counters = new Counters();
+    final var restarted = countingClient(counters);
+
+    // when
+    final var copied = copier(restarted).copy(DATED);
+
+    // then: the source is back as it was, from the copy alone
+    assertThat(copied).isTrue();
+    assertThat(counters.creates).hasValue(0);
+    assertThat(counters.reindexStarts).hasValue(0);
+    assertThat(counters.clones).hasValue(1);
+    final var after = state(DATED);
+    assertThat(createdVersion(after)).isGreaterThanOrEqualTo(FIRST_ES8_VERSION);
+    assertThat(after.aliases()).containsOnlyKeys(ALIAS);
+    assertThat(after.aliases().get(ALIAS).indexRouting()).isEqualTo("r1");
+    assertThat(after.settings().index().blocks().readOnlyAllowDelete()).isTrue();
+    assertThat(after.settings().index().blocks().write()).isNotEqualTo(true);
+    assertThat(after.settings().index().lifecycle().name()).isEqualTo(POLICY);
+    assertThat(after.mappings().meta()).doesNotContainKey("es9_migration");
+    assertThat(client.count(c -> c.index(DATED)).count()).isEqualTo(1);
+    assertThat(existing()).containsExactly(DATED);
+  }
+
+  @Test
+  void shouldDeleteTheCopyWhenThePodDiedAfterTheClone() throws Exception {
+    // given: the pod died after it cloned the copy, before it deleted it
+    restore(DATED);
+    final var dying = crashBefore("es/cluster.health", 2);
+    assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
+    assertThat(existing()).containsExactlyInAnyOrder(DATED, TmpCopy.tmpName(DATED));
+    // only a finished clone puts the marker on the source
+    assertThat(state(DATED).mappings().meta()).containsKey("es9_migration");
+    final var counters = new Counters();
+    final var restarted = countingClient(counters);
+
+    // when
+    final var copied = copier(restarted).copy(DATED);
+
+    // then
+    assertThat(copied).isTrue();
+    assertThat(counters.creates).hasValue(0);
+    assertThat(counters.reindexStarts).hasValue(0);
+    assertThat(counters.clones).hasValue(0);
+    assertThat(state(DATED).mappings().meta()).doesNotContainKey("es9_migration");
+    assertThat(client.count(c -> c.index(DATED)).count()).isEqualTo(1);
+    assertThat(existing()).containsExactly(DATED);
+  }
+
+  @Test
+  void shouldWaitForAHalfClonedSourceInsteadOfHoldingOrCloningAgain() throws Exception {
+    // given: the pod died while the clone was not allocated yet, so that the source is red
+    restore(DATED);
+    final var dying = crashBefore("es/indices.clone", 1);
+    assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
+    final var url = elasticsearchUrl();
+    http(
+        "POST",
+        url + "/" + TmpCopy.tmpName(DATED) + "/_clone/" + DATED + "?timeout=1s",
+        """
+        {"settings":{"index.number_of_replicas":0,"index.routing.allocation.require._name":"nowhere","index.blocks.write":false}}\
+        """);
+    final var counters = new Counters();
+    final var restarted =
+        new ElasticsearchClient(
+            new HookedTransport(
+                countingTransport(counters),
+                "es/cluster.health",
+                request -> allocateAgain(url + "/" + DATED + "/_settings")));
+
+    // when
+    final var copied = copier(restarted).copy(DATED);
+
+    // then
+    assertThat(copied).isTrue();
+    assertThat(counters.clones).hasValue(0);
+    assertThat(counters.creates).hasValue(0);
+    assertThat(TestFences.acquired(client, JOB).state().hold()).isNull();
+    assertThat(state(DATED).mappings().meta()).doesNotContainKey("es9_migration");
+    assertThat(client.count(c -> c.index(DATED)).count()).isEqualTo(1);
+    assertThat(existing()).containsExactly(DATED);
+  }
+
+  private static void allocateAgain(final String settingsUrl) throws IOException {
+    try {
+      http("PUT", settingsUrl, "{\"index.routing.allocation.require._name\":null}");
+    } catch (final IOException e) {
+      throw e;
+    } catch (final Exception e) {
+      throw new IOException(e);
+    }
+  }
+
+  @Test
+  void shouldReplaceAnEmptyIndexThatTookTheSourcesPlaceWithTheClone() throws Exception {
+    // given: the source is gone and something created an empty index under its name meanwhile
+    restore(DATED);
+    final var dying = crashBefore("es/indices.clone", 1);
+    assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
+    http("PUT", elasticsearchUrl() + "/" + DATED, "{}");
+    final var counters = new Counters();
+    final var restarted = countingClient(counters);
+
+    // when
+    final var copied = copier(restarted).copy(DATED);
+
+    // then: the document of the source is back, from the copy
+    assertThat(copied).isTrue();
+    assertThat(counters.clones).hasValue(1);
+    assertThat(counters.creates).hasValue(0);
+    assertThat(counters.reindexStarts).hasValue(0);
+    assertThat(client.count(c -> c.index(DATED)).count()).isEqualTo(1);
+    assertThat(createdVersion(state(DATED))).isGreaterThanOrEqualTo(FIRST_ES8_VERSION);
+    assertThat(state(DATED).mappings().meta()).doesNotContainKey("es9_migration");
+    assertThat(existing()).containsExactly(DATED);
+  }
+
+  @Test
+  void shouldHoldAndKeepBothWhenANewIndexWithDocumentsTookTheSourcesPlace() throws Exception {
+    // given: the source is gone and an index with documents of its own took its name
+    restore(DATED);
+    final var dying = crashBefore("es/indices.clone", 1);
+    assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
+    http("PUT", elasticsearchUrl() + "/" + DATED, "{}");
+    client.index(d -> d.index(DATED).id("new").document(Map.of("a", "new")));
+    client.indices().refresh(r -> r.index(DATED));
+
+    // when
+    final var copy = (ThrowingCallable) () -> copier().copy(DATED);
+
+    // then: neither side is touched
+    assertThatThrownBy(copy)
+        .isInstanceOfSatisfying(
+            HoldException.class,
+            e -> assertThat(e.reason()).startsWith(ReasonCode.FRESH_NONEMPTY_INDEX.code()));
+    assertThat(TestFences.acquired(client, JOB).state().hold())
+        .startsWith(ReasonCode.FRESH_NONEMPTY_INDEX.code());
+    assertThat(client.count(c -> c.index(DATED)).count()).isEqualTo(1);
+    assertThat(indexExists(TmpCopy.tmpName(DATED))).isTrue();
   }
 
   @Test
@@ -851,6 +998,17 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
                 }));
     dyingPods.add(dying);
     return dying;
+  }
+
+  /** What a restarted pod sent that tells how far it had to go again. */
+  private record Counters(
+      AtomicInteger creates,
+      AtomicInteger reindexStarts,
+      AtomicInteger settingChanges,
+      AtomicInteger clones) {
+    Counters() {
+      this(new AtomicInteger(), new AtomicInteger(), new AtomicInteger(), new AtomicInteger());
+    }
   }
 
   /** What the pod's death looks like to the code under test: nothing catches it. */
