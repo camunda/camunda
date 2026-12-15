@@ -18,6 +18,7 @@ import static io.camunda.optimize.dto.optimize.query.report.single.ViewProperty.
 import static io.camunda.optimize.dto.optimize.query.report.single.ViewProperty.INPUT_TOKENS;
 import static io.camunda.optimize.dto.optimize.query.report.single.ViewProperty.OUTPUT_TOKENS;
 import static io.camunda.optimize.dto.optimize.query.report.single.ViewProperty.REASONING_TOKENS;
+import static io.camunda.optimize.dto.optimize.query.report.single.ViewProperty.TOOL_CALLS;
 import static io.camunda.optimize.dto.optimize.query.report.single.ViewProperty.TOTAL_TOKENS;
 import static io.camunda.optimize.dto.optimize.query.report.single.configuration.AggregationType.AVERAGE;
 import static io.camunda.optimize.dto.optimize.query.report.single.configuration.AggregationType.PERCENTILE;
@@ -28,6 +29,7 @@ import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardServic
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.INCIDENT_RATE_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.PROCESS_DURATION_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOKENS_BY_MODEL_OVER_TIME_REPORT_ID;
+import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOOL_CALLS_HEATMAP_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOP_MODELS_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOTAL_TOKENS_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgenticReportFilters.rollingEndDateFilter;
@@ -38,14 +40,18 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import io.camunda.optimize.AbstractBrokerlessZeebeCCSMIT;
 import io.camunda.optimize.dto.optimize.ProcessDefinitionOptimizeDto;
+import io.camunda.optimize.dto.optimize.ProcessInstanceConstants;
 import io.camunda.optimize.dto.optimize.ProcessInstanceDto;
 import io.camunda.optimize.dto.optimize.datasource.ZeebeDataSourceDto;
 import io.camunda.optimize.dto.optimize.query.agent.AgentDefinitionDto;
 import io.camunda.optimize.dto.optimize.query.agent.AgentRunDto;
 import io.camunda.optimize.dto.optimize.query.collection.CollectionEntity;
 import io.camunda.optimize.dto.optimize.query.dashboard.tile.DashboardReportTileDto;
+import io.camunda.optimize.dto.optimize.query.process.AgentInstanceDto;
+import io.camunda.optimize.dto.optimize.query.process.AgentInstanceDto.AgentMetricsDto;
 import io.camunda.optimize.dto.optimize.query.report.AdditionalProcessReportEvaluationFilterDto;
 import io.camunda.optimize.dto.optimize.query.report.SingleReportEvaluationResult;
+import io.camunda.optimize.dto.optimize.query.report.single.ReportDataDefinitionDto;
 import io.camunda.optimize.dto.optimize.query.report.single.filter.data.date.DateUnit;
 import io.camunda.optimize.dto.optimize.query.report.single.group.AggregateByDateUnit;
 import io.camunda.optimize.dto.optimize.query.report.single.result.MeasureDto;
@@ -60,11 +66,13 @@ import io.camunda.optimize.service.db.writer.AgentDefinitionWriter;
 import io.camunda.optimize.service.db.writer.AgentRunWriter;
 import io.camunda.optimize.service.db.writer.ProcessDefinitionWriter;
 import io.camunda.optimize.service.report.ReportEvaluationService;
+import io.camunda.zeebe.model.bpmn.Bpmn;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -120,7 +128,10 @@ class AgentInsightsDashboardIT extends AbstractBrokerlessZeebeCCSMIT {
                 Map.of("section", "inventory", "tile", "agentInventory")),
             tuple(
                 AGENT_RUN_DURATION_REPORT_ID,
-                Map.of("section", "summary", "tile", "agentRunDuration")));
+                Map.of("section", "summary", "tile", "agentRunDuration")),
+            tuple(
+                TOOL_CALLS_HEATMAP_REPORT_ID,
+                Map.of("section", "heatmap", "tile", "toolCallsHeatmap")));
   }
 
   @Test
@@ -303,6 +314,41 @@ class AgentInsightsDashboardIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   @Test
+  void shouldSumToolCallsPerAgentElementOfCompletedAgenticInstancesOfTheSelectedProcess() {
+    // given two completed instances with two agents each, a running instance and an instance of
+    // another process; the selected process also has an element without an agent
+    final String processKey = uniqueKey();
+    final String otherProcessKey = uniqueKey();
+    persistProcessInstances(
+        List.of(
+            withAgents(completedInstance(processKey), Map.of("agentA", 3L, "agentB", 1L)),
+            withAgents(completedInstance(processKey), Map.of("agentA", 3L, "agentB", 1L)),
+            withAgents(
+                completedInstance(processKey)
+                    .state(ProcessInstanceConstants.ACTIVE_STATE)
+                    .endDate(null)
+                    .duration(null),
+                Map.of("agentA", 100L)),
+            withAgents(completedInstance(otherProcessKey), Map.of("agentA", 100L))));
+    // after the instances, which store a model without elements for their definitions
+    persistProcessDefinitionWithAgents(processKey);
+
+    // when
+    final List<MeasureDto<?>> measures =
+        evaluateMeasures(TOOL_CALLS_HEATMAP_REPORT_ID, lastThirtyDaysOf(processKey));
+
+    // then
+    assertThat(measures)
+        .singleElement()
+        .satisfies(
+            measure -> {
+              assertThat(measure.getProperty()).isEqualTo(TOOL_CALLS);
+              assertThat(nonEmptyMapValues(measure))
+                  .containsExactlyInAnyOrderEntriesOf(Map.of("agentA", 6.0, "agentB", 2.0));
+            });
+  }
+
+  @Test
   void shouldHideTheTilesWhenPhase2IsDisabled() {
     // given
     setAgenticPhase2Enabled(false);
@@ -344,6 +390,69 @@ class AgentInsightsDashboardIT extends AbstractBrokerlessZeebeCCSMIT {
             .collect(
                 Collectors.toMap(
                     MapResultEntryDto::getKey, MapResultEntryDto::getValue, Double::sum));
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, Double> nonEmptyMapValues(final MeasureDto<?> measure) {
+    return ((List<MapResultEntryDto>) measure.getData())
+        .stream()
+            .filter(entry -> Objects.nonNull(entry.getValue()))
+            .collect(Collectors.toMap(MapResultEntryDto::getKey, MapResultEntryDto::getValue));
+  }
+
+  private static AdditionalProcessReportEvaluationFilterDto lastThirtyDaysOf(
+      final String processKey) {
+    final AdditionalProcessReportEvaluationFilterDto filters =
+        rollingEndDateFilter(30L, DateUnit.DAYS);
+    final ReportDataDefinitionDto definition = new ReportDataDefinitionDto(processKey);
+    definition.setVersions(List.of("1"));
+    filters.setDefinitions(List.of(definition));
+    return filters;
+  }
+
+  /** One agent instance per given agent element, with the given tool calls. */
+  private static ProcessInstanceDto withAgents(
+      final ProcessInstanceDto.ProcessInstanceDtoBuilder builder,
+      final Map<String, Long> toolCallsByElement) {
+    return builder
+        .agentInstances(
+            toolCallsByElement.entrySet().stream()
+                .map(
+                    entry -> {
+                      final AgentMetricsDto metrics = new AgentMetricsDto();
+                      metrics.setToolCalls(entry.getValue());
+                      final AgentInstanceDto agentInstance = new AgentInstanceDto();
+                      agentInstance.setAgentInstanceId(UUID.randomUUID().toString());
+                      agentInstance.setFlowNodeId(entry.getKey());
+                      agentInstance.setMetrics(metrics);
+                      return agentInstance;
+                    })
+                .toList())
+        .build();
+  }
+
+  /** Version 1 of a process with the agent elements agentA and agentB and a plain task. */
+  private void persistProcessDefinitionWithAgents(final String key) {
+    final String bpmnXml =
+        Bpmn.convertToString(
+            Bpmn.createExecutableProcess(key)
+                .startEvent("start")
+                .serviceTask("agentA", task -> task.zeebeJobType("agent"))
+                .serviceTask("agentB", task -> task.zeebeJobType("agent"))
+                .serviceTask("task", task -> task.zeebeJobType("task"))
+                .endEvent("end")
+                .done());
+    persistProcessDefinitions(
+        List.of(
+            ProcessDefinitionOptimizeDto.builder()
+                .id(key + ":1:1")
+                .key(key)
+                .version("1")
+                .name(key)
+                .dataSource(new ZeebeDataSourceDto("test-source", 1))
+                .tenantId(ZEEBE_DEFAULT_TENANT_ID)
+                .bpmn20Xml(bpmnXml)
+                .build()));
   }
 
   private static AgentRunDto withModel(
