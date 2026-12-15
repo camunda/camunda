@@ -29,7 +29,7 @@ public interface StorageOrdinalManagementState {
   List<PersistedStorageOrdinal> getActiveStorageOrdinals();
 
   /**
-   * @return the storage ordinal that is active for the scope id, or empty if there is none
+   * @return the storage ordinal that is active for the strategy scope, or empty if there is none
    */
-  OptionalInt getActiveStorageOrdinal(String scopeId);
+  OptionalInt maybeActiveStorageOrdinalByStrategyScope(String strategyScope);
 }

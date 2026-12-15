@@ -80,20 +80,15 @@ public class DbStorageOrdinalManagementState implements MutableStorageOrdinalMan
 
   @Override
   public void removeActiveStorageOrdinal(final StorageOrdinalRecord storageOrdinalRecord) {
-    // collect the keys of the active ordinals that point to this storage ordinal first,
-    // a delete op during the scan would change the entries that the scan reads
-    final int storageOrdinal = storageOrdinalRecord.getStorageOrdinal();
-    final List<String> pendingDeleteKeys = new ArrayList<>();
-    activeOrdinalColumnFamily.forEach(
-        (pointerKey, activeOrdinal) -> {
-          if (activeOrdinal.getValue() == storageOrdinal) {
-            pendingDeleteKeys.add(pointerKey.toString());
-          }
-        });
-
-    for (final String pointerKey : pendingDeleteKeys) {
-      activeOrdinalKey.wrapString(pointerKey);
-      activeOrdinalColumnFamily.deleteExisting(activeOrdinalKey);
+    // remove the active storage ordinal for the strategy scope of the given storage
+    // ordinal (where the ids match), if active ordinal exists
+    wrapActiveOrdinalKey(storageOrdinalRecord.getIssuedByStrategyScope());
+    final DbInt result = activeOrdinalColumnFamily.get(activeOrdinalKey);
+    if (result != null) {
+      final int storageOrdinal = result.getValue();
+      if (storageOrdinalRecord.getStorageOrdinal() == storageOrdinal) {
+        activeOrdinalColumnFamily.deleteExisting(activeOrdinalKey);
+      }
     }
   }
 
@@ -118,13 +113,13 @@ public class DbStorageOrdinalManagementState implements MutableStorageOrdinalMan
   }
 
   @Override
-  public OptionalInt getActiveStorageOrdinal(final String scopeId) {
-    wrapActiveOrdinalKey(scopeId);
+  public OptionalInt maybeActiveStorageOrdinalByStrategyScope(final String strategyScope) {
+    wrapActiveOrdinalKey(strategyScope);
     final DbInt value = activeOrdinalColumnFamily.get(activeOrdinalKey);
     return value == null ? OptionalInt.empty() : OptionalInt.of(value.getValue());
   }
 
-  private void wrapActiveOrdinalKey(final String scopeId) {
-    activeOrdinalKey.wrapString(ACTIVE_ORDINAL_KEY_PREFIX + scopeId);
+  private void wrapActiveOrdinalKey(final String strategyScope) {
+    activeOrdinalKey.wrapString(ACTIVE_ORDINAL_KEY_PREFIX + strategyScope);
   }
 }
