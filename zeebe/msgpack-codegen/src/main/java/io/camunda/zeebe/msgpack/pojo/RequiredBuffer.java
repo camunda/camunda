@@ -57,17 +57,17 @@ public final class RequiredBuffer {
   }
 
   public void readString(final MsgPackReader reader) {
-    Decoding.readString(reader, value);
+    reader.readString(value);
     isSet = true;
   }
 
   public void readBinary(final MsgPackReader reader) {
-    Decoding.readBinary(reader, value);
+    reader.readBinary(value);
     isSet = true;
   }
 
   public void readRaw(final MsgPackReader reader) {
-    Decoding.readRaw(reader, value);
+    reader.readRaw(value);
     isSet = true;
   }
 

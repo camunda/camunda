@@ -31,6 +31,7 @@ final class OpsRenderer {
 
             import io.camunda.zeebe.msgpack.pojo.Decoding;
             import io.camunda.zeebe.msgpack.pojo.MsgpackOps;
+            import io.camunda.zeebe.util.buffer.BufferUtil;
 
             /** Generated and stateless. The operations on {@link $pojo} besides reading and writing. */
             public final class $pojoOps {
@@ -230,7 +231,7 @@ final class OpsRenderer {
                 "!java.util.Objects.equals(a.$field, b.$field)";
             case REQUIRED_LONG, REQUIRED_INT -> "a.$field.get() != b.$field.get()";
             case STRING, BINARY, RAW, DOCUMENT ->
-                "!Decoding.equalContent(%s, %s)".formatted(p.value("a"), p.value("b"));
+                "!BufferUtil.contentsEqual(%s, %s)".formatted(p.value("a"), p.value("b"));
             case NESTED ->
                 p.pojo() ? "!$typeOps.equals(a.$field, b.$field)" : "!a.$field.equals(b.$field)";
             case LIST -> null;
@@ -393,8 +394,8 @@ final class OpsRenderer {
                 "java.util.Objects.hashCode(v.$field)";
             case STRING, BINARY, RAW, DOCUMENT ->
                 p.presence() == Presence.HOLDER
-                    ? "(v.$field.isSet() ? Decoding.contentHash(v.$field.get()) : -1)"
-                    : "Decoding.contentHash(v.$field)";
+                    ? "(v.$field.isSet() ? BufferUtil.contentsHash(v.$field.get()) : -1)"
+                    : "BufferUtil.contentsHash(v.$field)";
             // the hash code of a BaseValue is not consistent with its equals (it includes whether
             // a property was set and the recycled ones), so it is not used: equal values must hash
             // alike
@@ -490,7 +491,7 @@ final class OpsRenderer {
     final var y = e.at(b, depth);
     final var differs =
         switch (e.kind()) {
-          case STRING -> "!Decoding.equalContent($x, $y)";
+          case STRING -> "!BufferUtil.contentsEqual($x, $y)";
           case JAVA_STRING, LONG, INT -> e.unboxed() ? "$x != $y" : "!$x.equals($y)";
           // equals() of a list would call equals() of the items, which a POJO need not implement
           case ITEM -> e.pojo() ? "!$typeOps.equals($x, $y)" : "!$x.equals($y)";
@@ -535,7 +536,7 @@ final class OpsRenderer {
     final var x = e.at(list, depth);
     final var element =
         switch (e.kind()) {
-          case STRING -> fill("h = 31 * h + Decoding.contentHash($x);\n", "$x", x);
+          case STRING -> fill("h = 31 * h + BufferUtil.contentsHash($x);\n", "$x", x);
           case JAVA_STRING -> fill("h = 31 * h + $x.hashCode();\n", "$x", x);
           case LONG -> fill("h = 31 * h + Long.hashCode($x);\n", "$x", x);
           case INT -> fill("h = 31 * h + Integer.hashCode($x);\n", "$x", x);

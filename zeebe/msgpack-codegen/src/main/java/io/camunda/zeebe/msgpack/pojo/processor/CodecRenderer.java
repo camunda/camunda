@@ -35,8 +35,8 @@ final class CodecRenderer {
             import io.camunda.zeebe.msgpack.pojo.MsgpackCodec;
             import io.camunda.zeebe.msgpack.spec.MsgPackReader;
             import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
+            import io.camunda.zeebe.util.buffer.BufferUtil;
             import org.agrona.DirectBuffer;
-            import org.agrona.concurrent.UnsafeBuffer;
 
             /** Generated, stateless and thread-safe. */
             public final class $pojoCodec implements MsgpackCodec<$pojo> {
@@ -69,7 +69,7 @@ final class CodecRenderer {
             $entryStart\
                   final int keyLength = r.readStringLength();
                   final int keyOffset = r.getOffset();
-                  Decoding.skipBytes(r, keyLength);
+                  r.skipBytes(keyLength);
                   final int property = indexOf(r.getBuffer(), keyOffset, keyLength, i);
                   try {
                     switch (property) {
@@ -89,7 +89,7 @@ final class CodecRenderer {
                 final int n = KEYS.length;
                 for (int k = 0; k < n; k++) {
                   final int index = (hint + k) % n;
-                  if (Decoding.keyEquals(KEYS[index], buffer, offset, length)) {
+                  if (BufferUtil.contentsEqual(KEYS[index], buffer, offset, length)) {
                     return index;
                   }
                 }
@@ -142,7 +142,7 @@ final class CodecRenderer {
                 "    n += w.writeInteger($value);\n";
             case BOOLEAN, BOXED_BOOLEAN -> "    n += w.writeBoolean($value);\n";
             case STRING -> "    n += w.writeString($value);\n";
-            case JAVA_STRING -> "    n += Decoding.writeJavaString(w, $value);\n";
+            case JAVA_STRING -> "    n += w.writeString($value);\n";
             case BINARY -> "    n += w.writeBinary($value);\n";
             case RAW -> "    n += w.writeRaw(Decoding.raw($value, $key));\n";
             case DOCUMENT -> "    n += w.writeBinary(Decoding.document($value));\n";
@@ -191,7 +191,7 @@ final class CodecRenderer {
             case BOOLEAN, BOXED_BOOLEAN ->
                 "    n += MsgPackWriter.getEncodedBooleanValueLength();\n";
             case STRING -> "    n += MsgPackWriter.getEncodedStringLength($value.capacity());\n";
-            case JAVA_STRING -> "    n += Decoding.javaStringLength($value);\n";
+            case JAVA_STRING -> "    n += MsgPackWriter.getEncodedStringLength($value);\n";
             case BINARY ->
                 "    n += MsgPackWriter.getEncodedBinaryValueLength($value.capacity());\n";
             case RAW -> "    n += Decoding.raw($value, $key).capacity();\n";
@@ -232,15 +232,15 @@ final class CodecRenderer {
       final var statement =
           switch (p.type()) {
             case LONG, BOXED_LONG -> "target.$field = r.readInteger();";
-            case INT, BOXED_INT -> "target.$field = Decoding.readInt(r);";
+            case INT, BOXED_INT -> "target.$field = r.readInt();";
             case BOOLEAN, BOXED_BOOLEAN -> "target.$field = r.readBoolean();";
             case REQUIRED_LONG -> "target.$field.set(r.readInteger());";
-            case REQUIRED_INT -> "target.$field.set(Decoding.readInt(r));";
-            case STRING -> readBuffer(p, "readString");
-            case JAVA_STRING -> "target.$field = Decoding.readJavaString(r);";
-            case RAW -> readBuffer(p, "readRaw");
-            case BINARY -> readBuffer(p, "readBinary");
-            case DOCUMENT -> readBuffer(p, "readDocument");
+            case REQUIRED_INT -> "target.$field.set(r.readInt());";
+            case STRING -> readBuffer(p, true, "readString");
+            case JAVA_STRING -> "target.$field = r.readStringUtf8();";
+            case RAW -> readBuffer(p, true, "readRaw");
+            case BINARY -> readBuffer(p, true, "readBinary");
+            case DOCUMENT -> readBuffer(p, false, "readDocument");
             case ENUM ->
                 "target.$field = Decoding.readEnum(r, $type.class, ENUM_NAMES_$i, ENUM_VALUES_$i);";
             case LIST ->
@@ -264,22 +264,32 @@ final class CodecRenderer {
             ? fill(
                 """
                         default -> {
-                          Decoding.skipValue(r);
+                          r.skipValue();
                           target.$field.append(r.getBuffer(), entryStart, r.getOffset() - entryStart);
                         }
                 """,
                 "$field",
                 m.unknownField())
-            : "        default -> Decoding.skipValue(r);\n");
+            : "        default -> r.skipValue();\n");
     return cases.toString();
   }
 
-  private static String readBuffer(final Property p, final String method) {
+  /**
+   * Reads a buffer property: the reader returns the value, or wraps the target it is given, while
+   * {@link Decoding} takes the reader as its first argument.
+   */
+  private static String readBuffer(final Property p, final boolean viaReader, final String method) {
     if (p.presence() == Presence.HOLDER) {
       return "target.$field.%s(r);".formatted(method);
     }
-    return (p.inPlace() ? "Decoding.%s(r, target.$field);" : "target.$field = Decoding.%s(r);")
-        .formatted(method);
+    if (viaReader) {
+      return p.inPlace()
+          ? "r.%s(target.$field);".formatted(method)
+          : "target.$field = r.%s();".formatted(method);
+    }
+    return p.inPlace()
+        ? "Decoding.%s(r, target.$field);".formatted(method)
+        : "target.$field = Decoding.%s(r);".formatted(method);
   }
 
   /**
@@ -343,7 +353,7 @@ final class CodecRenderer {
     final var element =
         switch (e.kind()) {
           case STRING -> fill("n += w.writeString($x);\n", "$x", x);
-          case JAVA_STRING -> fill("n += Decoding.writeJavaString(w, $x);\n", "$x", x);
+          case JAVA_STRING -> fill("n += w.writeString($x);\n", "$x", x);
           case LONG, INT -> fill("n += w.writeInteger($x);\n", "$x", x);
           case ITEM ->
               fill(
@@ -365,7 +375,7 @@ final class CodecRenderer {
         switch (e.kind()) {
           case STRING ->
               fill("n += MsgPackWriter.getEncodedStringLength($x.capacity());\n", "$x", x);
-          case JAVA_STRING -> fill("n += Decoding.javaStringLength($x);\n", "$x", x);
+          case JAVA_STRING -> fill("n += MsgPackWriter.getEncodedStringLength($x);\n", "$x", x);
           case LONG, INT -> fill("n += MsgPackWriter.getEncodedLongValueLength($x);\n", "$x", x);
           case ITEM ->
               fill(
@@ -391,10 +401,10 @@ final class CodecRenderer {
     final var x = "e" + depth;
     final var element =
         switch (e.kind()) {
-          case STRING -> fill("$list.add(Decoding.readString(r));\n", "$list", list);
-          case JAVA_STRING -> fill("$list.add(Decoding.readJavaString(r));\n", "$list", list);
+          case STRING -> fill("$list.add(r.readString());\n", "$list", list);
+          case JAVA_STRING -> fill("$list.add(r.readStringUtf8());\n", "$list", list);
           case LONG -> fill("$list.$add(r.readInteger());\n", "$list", list, "$add", e.add());
-          case INT -> fill("$list.$add(Decoding.readInt(r));\n", "$list", list, "$add", e.add());
+          case INT -> fill("$list.$add(r.readInt());\n", "$list", list, "$add", e.add());
           case ITEM ->
               fill(
                   """
@@ -455,7 +465,7 @@ final class CodecRenderer {
       s.append(
           fill(
               p,
-              "  private static final UnsafeBuffer KEY_$i = Decoding.encodedKey($key);\n",
+              "  private static final DirectBuffer KEY_$i = BufferUtil.wrapString($key);\n",
               "$i",
               i));
       i++;
@@ -463,7 +473,7 @@ final class CodecRenderer {
     final var keys = IntStream.range(0, i).mapToObj(k -> "KEY_" + k);
     s.append(
         fill(
-            "  private static final UnsafeBuffer[] KEYS = {$keys};\n",
+            "  private static final DirectBuffer[] KEYS = {$keys};\n",
             "$keys",
             keys.collect(Collectors.joining(", "))));
     i = 0;
@@ -474,12 +484,12 @@ final class CodecRenderer {
                 p,
                 """
                   private static final $type[] ENUM_VALUES_$i = $type.values();
-                  private static final UnsafeBuffer[] ENUM_NAMES_$i =
-                      new UnsafeBuffer[ENUM_VALUES_$i.length];
+                  private static final DirectBuffer[] ENUM_NAMES_$i =
+                      new DirectBuffer[ENUM_VALUES_$i.length];
 
                   static {
                     for (int i = 0; i < ENUM_VALUES_$i.length; i++) {
-                      ENUM_NAMES_$i[i] = Decoding.encodedKey(ENUM_VALUES_$i[i].name());
+                      ENUM_NAMES_$i[i] = BufferUtil.wrapString(ENUM_VALUES_$i[i].name());
                     }
                   }
                 """,

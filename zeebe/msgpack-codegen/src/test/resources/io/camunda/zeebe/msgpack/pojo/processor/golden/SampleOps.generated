@@ -10,6 +10,7 @@ package sample;
 
 import io.camunda.zeebe.msgpack.pojo.Decoding;
 import io.camunda.zeebe.msgpack.pojo.MsgpackOps;
+import io.camunda.zeebe.util.buffer.BufferUtil;
 
 /** Generated and stateless. The operations on {@link Sample} besides reading and writing. */
 public final class SampleOps {
@@ -119,19 +120,19 @@ public final class SampleOps {
     if (a.flag != b.flag) {
       return false;
     }
-    if (!Decoding.equalContent(a.name, b.name)) {
+    if (!BufferUtil.contentsEqual(a.name, b.name)) {
       return false;
     }
-    if (!Decoding.equalContent(a.payload, b.payload)) {
+    if (!BufferUtil.contentsEqual(a.payload, b.payload)) {
       return false;
     }
-    if (!Decoding.equalContent(a.raw, b.raw)) {
+    if (!BufferUtil.contentsEqual(a.raw, b.raw)) {
       return false;
     }
-    if (!Decoding.equalContent(a.doc, b.doc)) {
+    if (!BufferUtil.contentsEqual(a.doc, b.doc)) {
       return false;
     }
-    if (!Decoding.equalContent(a.fixed, b.fixed)) {
+    if (!BufferUtil.contentsEqual(a.fixed, b.fixed)) {
       return false;
     }
     if (a.kind != b.kind) {
@@ -141,7 +142,7 @@ public final class SampleOps {
       return false;
     }
     for (int i0 = 0; i0 < a.ids.size(); i0++) {
-      if (!Decoding.equalContent(a.ids.get(i0), b.ids.get(i0))) {
+      if (!BufferUtil.contentsEqual(a.ids.get(i0), b.ids.get(i0))) {
         return false;
       }
     }
@@ -203,15 +204,15 @@ public final class SampleOps {
     h = 31 * h + Long.hashCode(v.key);
     h = 31 * h + v.count;
     h = 31 * h + Boolean.hashCode(v.flag);
-    h = 31 * h + Decoding.contentHash(v.name);
-    h = 31 * h + Decoding.contentHash(v.payload);
-    h = 31 * h + Decoding.contentHash(v.raw);
-    h = 31 * h + Decoding.contentHash(v.doc);
-    h = 31 * h + Decoding.contentHash(v.fixed);
+    h = 31 * h + BufferUtil.contentsHash(v.name);
+    h = 31 * h + BufferUtil.contentsHash(v.payload);
+    h = 31 * h + BufferUtil.contentsHash(v.raw);
+    h = 31 * h + BufferUtil.contentsHash(v.doc);
+    h = 31 * h + BufferUtil.contentsHash(v.fixed);
     h = 31 * h + java.util.Objects.hashCode(v.kind);
     h = 31 * h + v.ids.size();
     for (int i0 = 0; i0 < v.ids.size(); i0++) {
-      h = 31 * h + Decoding.contentHash(v.ids.get(i0));
+      h = 31 * h + BufferUtil.contentsHash(v.ids.get(i0));
     }
     h = 31 * h + v.versions.size();
     for (int i0 = 0; i0 < v.versions.size(); i0++) {

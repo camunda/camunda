@@ -12,38 +12,38 @@ import io.camunda.zeebe.msgpack.pojo.Decoding;
 import io.camunda.zeebe.msgpack.pojo.MsgpackCodec;
 import io.camunda.zeebe.msgpack.spec.MsgPackReader;
 import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
+import io.camunda.zeebe.util.buffer.BufferUtil;
 import org.agrona.DirectBuffer;
-import org.agrona.concurrent.UnsafeBuffer;
 
 /** Generated, stateless and thread-safe. */
 public final class SampleCodec implements MsgpackCodec<Sample> {
   public static final SampleCodec INSTANCE = new SampleCodec();
 
-  private static final UnsafeBuffer KEY_0 = Decoding.encodedKey("key");
-  private static final UnsafeBuffer KEY_1 = Decoding.encodedKey("count");
-  private static final UnsafeBuffer KEY_2 = Decoding.encodedKey("flag");
-  private static final UnsafeBuffer KEY_3 = Decoding.encodedKey("name");
-  private static final UnsafeBuffer KEY_4 = Decoding.encodedKey("payload");
-  private static final UnsafeBuffer KEY_5 = Decoding.encodedKey("raw");
-  private static final UnsafeBuffer KEY_6 = Decoding.encodedKey("doc");
-  private static final UnsafeBuffer KEY_7 = Decoding.encodedKey("fixed");
-  private static final UnsafeBuffer KEY_8 = Decoding.encodedKey("kind");
-  private static final UnsafeBuffer KEY_9 = Decoding.encodedKey("ids");
-  private static final UnsafeBuffer KEY_10 = Decoding.encodedKey("versions");
-  private static final UnsafeBuffer KEY_11 = Decoding.encodedKey("counts");
-  private static final UnsafeBuffer KEY_12 = Decoding.encodedKey("keys");
-  private static final UnsafeBuffer KEY_13 = Decoding.encodedKey("inner");
-  private static final UnsafeBuffer KEY_14 = Decoding.encodedKey("legacy");
-  private static final UnsafeBuffer KEY_15 = Decoding.encodedKey("items");
-  private static final UnsafeBuffer KEY_16 = Decoding.encodedKey("legacyItems");
-  private static final UnsafeBuffer[] KEYS = {KEY_0, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_10, KEY_11, KEY_12, KEY_13, KEY_14, KEY_15, KEY_16};
+  private static final DirectBuffer KEY_0 = BufferUtil.wrapString("key");
+  private static final DirectBuffer KEY_1 = BufferUtil.wrapString("count");
+  private static final DirectBuffer KEY_2 = BufferUtil.wrapString("flag");
+  private static final DirectBuffer KEY_3 = BufferUtil.wrapString("name");
+  private static final DirectBuffer KEY_4 = BufferUtil.wrapString("payload");
+  private static final DirectBuffer KEY_5 = BufferUtil.wrapString("raw");
+  private static final DirectBuffer KEY_6 = BufferUtil.wrapString("doc");
+  private static final DirectBuffer KEY_7 = BufferUtil.wrapString("fixed");
+  private static final DirectBuffer KEY_8 = BufferUtil.wrapString("kind");
+  private static final DirectBuffer KEY_9 = BufferUtil.wrapString("ids");
+  private static final DirectBuffer KEY_10 = BufferUtil.wrapString("versions");
+  private static final DirectBuffer KEY_11 = BufferUtil.wrapString("counts");
+  private static final DirectBuffer KEY_12 = BufferUtil.wrapString("keys");
+  private static final DirectBuffer KEY_13 = BufferUtil.wrapString("inner");
+  private static final DirectBuffer KEY_14 = BufferUtil.wrapString("legacy");
+  private static final DirectBuffer KEY_15 = BufferUtil.wrapString("items");
+  private static final DirectBuffer KEY_16 = BufferUtil.wrapString("legacyItems");
+  private static final DirectBuffer[] KEYS = {KEY_0, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_10, KEY_11, KEY_12, KEY_13, KEY_14, KEY_15, KEY_16};
   private static final sample.Kind[] ENUM_VALUES_8 = sample.Kind.values();
-  private static final UnsafeBuffer[] ENUM_NAMES_8 =
-      new UnsafeBuffer[ENUM_VALUES_8.length];
+  private static final DirectBuffer[] ENUM_NAMES_8 =
+      new DirectBuffer[ENUM_VALUES_8.length];
 
   static {
     for (int i = 0; i < ENUM_VALUES_8.length; i++) {
-      ENUM_NAMES_8[i] = Decoding.encodedKey(ENUM_VALUES_8[i].name());
+      ENUM_NAMES_8[i] = BufferUtil.wrapString(ENUM_VALUES_8[i].name());
     }
   }
 
@@ -178,24 +178,24 @@ public final class SampleCodec implements MsgpackCodec<Sample> {
       final int entryStart = r.getOffset();
       final int keyLength = r.readStringLength();
       final int keyOffset = r.getOffset();
-      Decoding.skipBytes(r, keyLength);
+      r.skipBytes(keyLength);
       final int property = indexOf(r.getBuffer(), keyOffset, keyLength, i);
       try {
         switch (property) {
           case 0 -> target.key = r.readInteger();
-          case 1 -> target.count = Decoding.readInt(r);
+          case 1 -> target.count = r.readInt();
           case 2 -> target.flag = r.readBoolean();
-          case 3 -> target.name = Decoding.readString(r);
-          case 4 -> target.payload = Decoding.readBinary(r);
-          case 5 -> target.raw = Decoding.readRaw(r);
+          case 3 -> target.name = r.readString();
+          case 4 -> target.payload = r.readBinary();
+          case 5 -> target.raw = r.readRaw();
           case 6 -> target.doc = Decoding.readDocument(r);
-          case 7 -> Decoding.readString(r, target.fixed);
+          case 7 -> r.readString(target.fixed);
           case 8 -> target.kind = Decoding.readEnum(r, sample.Kind.class, ENUM_NAMES_8, ENUM_VALUES_8);
           case 9 -> {
             target.ids.clear();
             final int n0 = r.readArrayHeader();
             for (int i0 = 0; i0 < n0; i0++) {
-              target.ids.add(Decoding.readString(r));
+              target.ids.add(r.readString());
             }
           }
           case 10 -> {
@@ -209,7 +209,7 @@ public final class SampleCodec implements MsgpackCodec<Sample> {
             target.counts.clear();
             final int n0 = r.readArrayHeader();
             for (int i0 = 0; i0 < n0; i0++) {
-              target.counts.addInt(Decoding.readInt(r));
+              target.counts.addInt(r.readInt());
             }
           }
           case 12 -> {
@@ -244,7 +244,7 @@ public final class SampleCodec implements MsgpackCodec<Sample> {
             }
           }
           default -> {
-            Decoding.skipValue(r);
+            r.skipValue();
             target.unknown.append(r.getBuffer(), entryStart, r.getOffset() - entryStart);
           }
         }
@@ -284,7 +284,7 @@ public final class SampleCodec implements MsgpackCodec<Sample> {
     final int n = KEYS.length;
     for (int k = 0; k < n; k++) {
       final int index = (hint + k) % n;
-      if (Decoding.keyEquals(KEYS[index], buffer, offset, length)) {
+      if (BufferUtil.contentsEqual(KEYS[index], buffer, offset, length)) {
         return index;
       }
     }

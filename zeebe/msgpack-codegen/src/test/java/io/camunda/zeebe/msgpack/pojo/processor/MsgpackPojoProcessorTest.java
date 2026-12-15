@@ -249,7 +249,7 @@ final class MsgpackPojoProcessorTest {
     assertThatThrownBy(read)
         .hasMessage("Could not read property 'count'")
         .cause()
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOf(MsgpackReaderException.class)
         .hasMessageContaining("int");
   }
 

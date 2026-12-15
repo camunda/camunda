@@ -13,19 +13,24 @@ import io.camunda.zeebe.msgpack.spec.MsgPackFormat;
 import io.camunda.zeebe.msgpack.spec.MsgPackReader;
 import io.camunda.zeebe.msgpack.spec.MsgPackType;
 import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
-import io.camunda.zeebe.msgpack.spec.MsgpackReaderException;
 import io.camunda.zeebe.msgpack.value.BaseValue;
 import io.camunda.zeebe.msgpack.value.DocumentValue;
 import io.camunda.zeebe.msgpack.value.StringValue;
 import io.camunda.zeebe.msgpack.value.UnknownEnumValueException;
 import io.camunda.zeebe.util.buffer.BufferUtil;
-import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import org.agrona.DirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.Nullable;
 
-/** Helpers called by generated deserializers. Not meant to be used directly. */
+/**
+ * Helpers called by generated deserializers. Not meant to be used directly.
+ *
+ * <p>Reading and writing msgpack itself is the job of {@link MsgPackReader} and {@link
+ * MsgPackWriter}; what remains here are the semantics of the legacy property types that the
+ * generated code replaces, like the default of an unset property or the JSON of a {@code
+ * StringValue}.
+ */
 public final class Decoding {
   public static final DirectBuffer EMPTY = new UnsafeBuffer(new byte[0]);
 
@@ -49,163 +54,6 @@ public final class Decoding {
   public static MsgpackPropertyException unset(final String key) {
     return new MsgpackPropertyException(
         new StringValue(key), "Expected a value or default value to be specified, but has nothing");
-  }
-
-  /**
-   * Compares two buffers by their bytes, whatever their class, like the {@code StringValue}, {@code
-   * BinaryValue} and {@code PackedValue} they replace.
-   */
-  public static boolean equalContent(
-      final @Nullable DirectBuffer a, final @Nullable DirectBuffer b) {
-    return a == b || a != null && b != null && BufferUtil.contentsEqual(a, b);
-  }
-
-  /** Hash code of the bytes of a buffer, consistent with {@link #equalContent}. */
-  public static int contentHash(final @Nullable DirectBuffer buffer) {
-    if (buffer == null) {
-      return 0;
-    }
-    int hash = 1;
-    for (int i = 0; i < buffer.capacity(); i++) {
-      hash = 31 * hash + buffer.getByte(i);
-    }
-    return hash;
-  }
-
-  public static UnsafeBuffer encodedKey(final String key) {
-    return new UnsafeBuffer(key.getBytes(StandardCharsets.UTF_8));
-  }
-
-  /** Reads an integer, rejecting values outside the {@code int} range like {@code IntegerValue}. */
-  public static int readInt(final MsgPackReader reader) {
-    final long value = reader.readInteger();
-    if (value < Integer.MIN_VALUE || value > Integer.MAX_VALUE) {
-      throw new IllegalStateException(
-          "Expected an int value, but got %d, which is out of range".formatted(value));
-    }
-    return (int) value;
-  }
-
-  /**
-   * Skips a value, rejecting one that is truncated. {@link MsgPackReader#skipValue()} moves past
-   * the payload without reading it, so it does not fail if the payload is missing.
-   */
-  public static void skipValue(final MsgPackReader reader) {
-    reader.skipValue();
-    requireInBounds(reader);
-  }
-
-  /**
-   * Skips {@code length} bytes, rejecting a slice that extends past the buffer. {@link
-   * MsgPackReader#skipBytes(int)} only advances the offset, so a truncated key or string would
-   * otherwise fail later with an {@link IndexOutOfBoundsException} when its bytes are read.
-   */
-  public static void skipBytes(final MsgPackReader reader, final int length) {
-    reader.skipBytes(length);
-    requireInBounds(reader);
-  }
-
-  private static void requireInBounds(final MsgPackReader reader) {
-    if (Integer.compareUnsigned(reader.getOffset(), reader.getBuffer().capacity()) > 0) {
-      throw new MsgpackReaderException(
-          "Expected a value that ends at offset %d, but the input has only %d bytes"
-              .formatted(reader.getOffset(), reader.getBuffer().capacity()));
-    }
-  }
-
-  /**
-   * Reads a string as a new view on the source buffer, like the StringProperty it replaces: nothing
-   * is copied, so the result is only valid while the source buffer is not reused. Allocates the
-   * view; {@link #readString(MsgPackReader, UnsafeBuffer)} does not.
-   */
-  public static UnsafeBuffer readString(final MsgPackReader reader) {
-    return readString(reader, new UnsafeBuffer(0, 0));
-  }
-
-  /** Wraps {@code target} around a string of the source buffer, see {@link #readString}. */
-  public static UnsafeBuffer readString(final MsgPackReader reader, final UnsafeBuffer target) {
-    return slice(reader, reader.readStringLength(), target);
-  }
-
-  /** Decodes the text once, independently of the lifetime of the input buffer. */
-  public static String readJavaString(final MsgPackReader reader) {
-    final int length = reader.readStringLength();
-    final int offset = reader.getOffset();
-    skipBytes(reader, length);
-    final var buffer = reader.getBuffer();
-    final var bytes = buffer.byteArray();
-    final String text =
-        bytes == null
-            ? buffer.getStringWithoutLengthUtf8(offset, length)
-            : new String(bytes, buffer.wrapAdjustment() + offset, length, StandardCharsets.UTF_8);
-    // The JDK replaces malformed UTF-8 with U+FFFD. Only check for a lossy round trip when
-    // that character occurs, since it can also be part of the original text.
-    if (text.indexOf('\uFFFD') >= 0) {
-      final var encoded = BufferUtil.wrapString(text);
-      if (encoded.capacity() != length || !equalBytes(encoded, buffer, offset, length)) {
-        throw new MsgpackReaderException("Invalid UTF-8 in string");
-      }
-    }
-    return text;
-  }
-
-  public static int writeJavaString(final MsgPackWriter writer, final String value) {
-    // Agrona's putStringWithoutLengthUtf8 also calls String.getBytes(UTF_8) and copies the
-    // resulting array, so switching to it would not eliminate the temporary bytes.
-    return writer.writeString(BufferUtil.wrapString(value));
-  }
-
-  /** Includes the msgpack header without allocating a second encoded array just to size it. */
-  public static int javaStringLength(final String value) {
-    int bytes = 0;
-    for (int i = 0; i < value.length(); ) {
-      final int codePoint = value.codePointAt(i);
-      i += Character.charCount(codePoint);
-      if (codePoint < 0x80) {
-        bytes++;
-      } else if (codePoint < 0x800) {
-        bytes += 2;
-      } else if (Character.isSupplementaryCodePoint(codePoint)) {
-        bytes += 4;
-      } else {
-        // String.getBytes(UTF_8) encodes an unpaired surrogate as a single '?'.
-        bytes += Character.isSurrogate((char) codePoint) ? 1 : 3;
-      }
-    }
-    return MsgPackWriter.getEncodedStringLength(bytes);
-  }
-
-  /** Reads a binary as a new view on the source buffer, see {@link #readString}. */
-  public static UnsafeBuffer readBinary(final MsgPackReader reader) {
-    return readBinary(reader, new UnsafeBuffer(0, 0));
-  }
-
-  /** Wraps {@code target} around a binary of the source buffer, see {@link #readString}. */
-  public static UnsafeBuffer readBinary(final MsgPackReader reader, final UnsafeBuffer target) {
-    return slice(reader, reader.readBinaryLength(), target);
-  }
-
-  private static UnsafeBuffer slice(
-      final MsgPackReader reader, final int length, final UnsafeBuffer target) {
-    final int offset = reader.getOffset();
-    reader.skipBytes(length);
-    target.wrap(reader.getBuffer(), offset, length);
-    return target;
-  }
-
-  /**
-   * Reads one complete msgpack value as a new view on the source buffer, see {@link #readString}.
-   */
-  public static UnsafeBuffer readRaw(final MsgPackReader reader) {
-    return readRaw(reader, new UnsafeBuffer(0, 0));
-  }
-
-  /** Wraps {@code target} around one complete msgpack value, see {@link #readString}. */
-  public static UnsafeBuffer readRaw(final MsgPackReader reader, final UnsafeBuffer target) {
-    final int start = reader.getOffset();
-    skipValue(reader);
-    target.wrap(reader.getBuffer(), start, reader.getOffset() - start);
-    return target;
   }
 
   /**
@@ -243,7 +91,7 @@ public final class Decoding {
 
   /**
    * Reads a document, which is stored as a binary, as a new view on the source buffer, see {@link
-   * #readString} and {@link #document}.
+   * MsgPackReader#readBinary()} and {@link #document}.
    */
   public static UnsafeBuffer readDocument(final MsgPackReader reader) {
     return readDocument(reader, new UnsafeBuffer(0, 0));
@@ -251,7 +99,7 @@ public final class Decoding {
 
   /** Wraps {@code target} around a document of the source buffer, see {@link #readDocument}. */
   public static UnsafeBuffer readDocument(final MsgPackReader reader, final UnsafeBuffer target) {
-    readBinary(reader, target);
+    reader.readBinary(target);
     final DirectBuffer document = document(target);
     if (document != target) {
       target.wrap(document);
@@ -341,14 +189,14 @@ public final class Decoding {
   public static <E extends Enum<E>> E readEnum(
       final MsgPackReader reader,
       final Class<E> type,
-      final UnsafeBuffer[] names,
+      final DirectBuffer[] names,
       final E[] values) {
     final int length = reader.readStringLength();
     final int offset = reader.getOffset();
-    skipBytes(reader, length);
+    reader.skipBytes(length);
     final DirectBuffer buffer = reader.getBuffer();
     for (int i = 0; i < names.length; i++) {
-      if (keyEquals(names[i], buffer, offset, length)) {
+      if (BufferUtil.contentsEqual(names[i], buffer, offset, length)) {
         return values[i];
       }
     }
@@ -368,20 +216,5 @@ public final class Decoding {
         "Could not read property '%s'"
             .formatted(buffer.getStringWithoutLengthUtf8(keyOffset, keyLength)),
         cause);
-  }
-
-  public static boolean keyEquals(
-      final UnsafeBuffer key, final DirectBuffer buffer, final int offset, final int length) {
-    return key.capacity() == length && equalBytes(key, buffer, offset, length);
-  }
-
-  private static boolean equalBytes(
-      final DirectBuffer expected, final DirectBuffer actual, final int offset, final int length) {
-    for (int i = 0; i < length; i++) {
-      if (expected.getByte(i) != actual.getByte(offset + i)) {
-        return false;
-      }
-    }
-    return true;
   }
 }
