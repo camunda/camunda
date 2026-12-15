@@ -919,6 +919,36 @@ final class OpensearchExporterTest {
           .containsExactly(3L, 2L, 1L);
     }
 
+    @Test
+    void shouldRestoreRecordCountersWrittenByNewerVersion() {
+      // given
+      final var storedMetadataAsJSON =
+          """
+          {"recordCountersByValueType":{"PROCESS_INSTANCE":2,"NEWER_VALUE_TYPE":5},\
+          "newerField":{"key":"value"}}""";
+      final var serializedMetadata = storedMetadataAsJSON.getBytes(StandardCharsets.UTF_8);
+      controller.updateLastExportedRecordPosition(0L, serializedMetadata);
+
+      exporter.open(controller);
+
+      final var records =
+          List.of(
+              newRecord(PARTITION_ID, ValueType.PROCESS_INSTANCE),
+              newRecord(PARTITION_ID, ValueType.VARIABLE));
+      when(client.index(any(), any())).thenReturn(true);
+
+      // when
+      records.forEach(exporter::export);
+
+      // then
+      final var recordSequenceCaptor = ArgumentCaptor.forClass(RecordSequence.class);
+      verify(client, times(records.size())).index(any(), recordSequenceCaptor.capture());
+
+      assertThat(recordSequenceCaptor.getAllValues())
+          .extracting(RecordSequence::counter)
+          .containsExactly(3L, 1L);
+    }
+
     private static Record<?> newRecord(final int partitionId, final ValueType valueType) {
       return ImmutableRecord.builder()
           .withBrokerVersion(VersionUtil.getVersionLowerCase())
