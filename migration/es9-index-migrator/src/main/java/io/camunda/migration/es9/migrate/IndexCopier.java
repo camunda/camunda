@@ -288,6 +288,9 @@ public final class IndexCopier {
   private void swap(
       final String source, final String tmp, final int replicas, final TmpCopy.Recorded recorded)
       throws IOException {
+    // the copy is all that is left once the source is gone, so it must not be a single copy; on the
+    // uninterrupted path this has been true since the replicas were built, a restarted pod checks
+    ops.awaitGreen(tmp);
     LOG.info("deleting {}, {} holds all its documents", source, tmp);
     deleter.deleteIndex(source);
 
