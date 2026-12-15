@@ -176,8 +176,11 @@ const publicTest = base.extend<PlaywrightFixtures>({
   operateOperationsLogPage: async ({page}, use) => {
     await use(new OperateOperationsLogPage(page));
   },
-  operateBatchOperationsPage: async ({page}, use) => {
-    await use(new OperateBatchOperationsPage(page));
+  operateBatchOperationsPage: async (
+    {page, enableOperateDesignSystem},
+    use,
+  ) => {
+    await use(new OperateBatchOperationsPage(page, enableOperateDesignSystem));
   },
   taskDetailsPage: async ({page}, use) => {
     await use(new TaskDetailsPage(page));
