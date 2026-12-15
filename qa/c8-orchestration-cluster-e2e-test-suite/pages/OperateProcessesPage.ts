@@ -653,6 +653,41 @@ class OperateProcessesPage {
     );
   }
 
+  processInstanceStateIndicator(
+    processInstanceKey: string,
+    state: 'incident' | 'active',
+  ): Locator {
+    const row = this.processInstanceRow(processInstanceKey);
+    if (!this.isDesignSystem) {
+      return row.getByRole('img', {name: `${state} state`, exact: true});
+    }
+    return row.getByText(state === 'incident' ? 'Incidents' : 'Active', {
+      exact: true,
+    });
+  }
+
+  async expectNoProcessSelectedMessage(): Promise<void> {
+    if (!this.isDesignSystem) {
+      await expect(
+        this.page.getByText('There is no Process selected'),
+      ).toBeVisible();
+      await expect(
+        this.page.getByText(
+          'To see a Diagram, select a Process in the filters panel',
+        ),
+      ).toBeVisible();
+      return;
+    }
+    await expect(
+      this.page.getByRole('heading', {name: 'Select a process', exact: true}),
+    ).toBeVisible();
+    await expect(
+      this.page.getByText(
+        'To see a diagram, select a process in the filters panel',
+      ),
+    ).toBeVisible();
+  }
+
   processInstanceRow(processInstanceKey: string): Locator {
     return getDataList(this.page, this.isDesignSystem)
       .getByRole('row')

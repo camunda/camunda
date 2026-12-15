@@ -128,9 +128,7 @@ test.describe('Process Instances Filters', () => {
 
     await test.step('Change version and see flow node filter has been reset', async () => {
       await operateFiltersPanelPage.selectVersion('1');
-      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveText(
-        'Search by process element',
-      );
+      await operateFiltersPanelPage.expectFlowNodeCleared();
 
       await operateFiltersPanelPage.selectFlowNode('StartEvent_1');
       await waitForAssertion({
@@ -148,9 +146,7 @@ test.describe('Process Instances Filters', () => {
     await test.step('Select another flow node from the diagram', async () => {
       await operateProcessesPage.diagram.clickFlowNode('alwaysFails');
 
-      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveText(
-        'Always fails',
-      );
+      await operateFiltersPanelPage.expectFlowNodeSelected('Always fails');
     });
 
     await test.step('Select same flow node again and see filter is removed', async () => {
@@ -160,9 +156,7 @@ test.describe('Process Instances Filters', () => {
         operateProcessesPage.noMatchingInstancesMessage,
       ).toBeHidden();
 
-      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveText(
-        'Search by process element',
-      );
+      await operateFiltersPanelPage.expectFlowNodeCleared();
     });
   });
 
@@ -288,13 +282,10 @@ test.describe('Process Instances Filters', () => {
     await test.step('Re-open modal and verify JSON editor', async () => {
       await operateFiltersPanelPage.openVariableFilterModal();
       await operateFiltersPanelPage.openJsonEditorForRow(0);
-      const jsonEditorDialog = page.getByRole('dialog', {
-        name: 'Edit value: filtersTest',
-      });
-      await expect(jsonEditorDialog).toBeVisible();
-      await expect(
-        jsonEditorDialog.getByText(orderProcessFiltersValue),
-      ).toBeVisible();
+      await operateFiltersPanelPage.expectJsonEditorValue(
+        'filtersTest',
+        orderProcessFiltersValue,
+      );
       await operateFiltersPanelPage.cancelJsonEditorModal();
       await operateFiltersPanelPage.cancelVariableFilterModal();
       // The second Cancel closes the modal via a route change. Without waiting
@@ -802,7 +793,7 @@ test.describe('Process Instances Filters', () => {
       await operateFiltersPanelPage.selectProcess('NamedEventsProcess');
       await waitForAssertion({
         assertion: async () => {
-          await expect(operateFiltersPanelPage.processNameFilter).toHaveText(
+          await operateFiltersPanelPage.expectProcessNameSelected(
             'NamedEventsProcess',
           );
         },
@@ -815,48 +806,36 @@ test.describe('Process Instances Filters', () => {
 
     await test.step('Click start flow node and assert filter value and results', async () => {
       await operateDiagramPage.clickFlowNode('StartEvent_OrderReceived');
-      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveText(
-        'Order received',
-      );
+      await operateFiltersPanelPage.expectFlowNodeSelected('Order received');
     });
 
     await test.step('Click task flow nodes and assert filter value and results', async () => {
       await operateDiagramPage.clickFlowNode('Activity_SendOrderConfirmation');
-      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveText(
+      await operateFiltersPanelPage.expectFlowNodeSelected(
         'Send order confirmation',
       );
 
       await operateDiagramPage.clickFlowNode('Activity_PackItems');
-      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveText(
-        'Pack Items',
-      );
+      await operateFiltersPanelPage.expectFlowNodeSelected('Pack Items');
 
       await operateDiagramPage.clickFlowNode('Activity_SendItems');
-      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveText(
-        'Send items',
-      );
+      await operateFiltersPanelPage.expectFlowNodeSelected('Send items');
     });
 
     await test.step('Click end event flow node and assert filter value and results', async () => {
       await operateDiagramPage.clickFlowNode('Event_OrderFulfilled');
-      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveText(
-        'Order fulfilled',
-      );
+      await operateFiltersPanelPage.expectFlowNodeSelected('Order fulfilled');
     });
 
     await test.step('Click intermediate throw event flow node and assert results', async () => {
       await operateDiagramPage.clickFlowNode('Event_OrderConfirmed');
-      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveText(
-        'Order Confirmed',
-      );
+      await operateFiltersPanelPage.expectFlowNodeSelected('Order Confirmed');
     });
 
     await test.step('Click same flow node again and see filter is removed', async () => {
       await operateDiagramPage.clickFlowNode('Event_OrderConfirmed');
 
-      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveText(
-        'Search by process element',
-      );
+      await operateFiltersPanelPage.expectFlowNodeCleared();
     });
   });
 

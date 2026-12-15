@@ -376,7 +376,47 @@ export class OperateFiltersPanelPage {
       .click();
   }
 
+  async expectFlowNodeSelected(name: string) {
+    if (!this.isDesignSystem) {
+      await expect(this.flowNodeFilter).toHaveValue(name);
+      return;
+    }
+    await expect(this.flowNodeFilter).toHaveText(name);
+  }
+
+  async expectFlowNodeCleared() {
+    if (!this.isDesignSystem) {
+      await expect(this.flowNodeFilter).toHaveValue('');
+      return;
+    }
+    await expect(this.flowNodeFilter).toHaveText('Search by process element');
+  }
+
+  async expectProcessNameSelected(name: string) {
+    if (!this.isDesignSystem) {
+      await expect(this.processNameFilter).toHaveValue(name);
+      return;
+    }
+    await expect(this.processNameFilter).toHaveText(name);
+  }
+
+  async expectJsonEditorValue(variableName: string, value: string) {
+    const jsonEditorDialog = this.isDesignSystem
+      ? this.page.getByRole('dialog', {name: `Edit value: ${variableName}`})
+      : this.variableFilterDialog;
+    await expect(
+      this.isDesignSystem
+        ? jsonEditorDialog
+        : jsonEditorDialog.getByText(`Edit value: ${variableName}`),
+    ).toBeVisible();
+    await expect(jsonEditorDialog.getByText(value)).toBeVisible();
+  }
+
   async cancelJsonEditorModal() {
+    if (!this.isDesignSystem) {
+      await this.cancelVariableFilterModal();
+      return;
+    }
     await this.page
       .getByRole('dialog', {name: /^Edit value:/})
       .getByRole('button', {name: 'Cancel'})
@@ -470,9 +510,15 @@ export class OperateFiltersPanelPage {
     fromTime?: string;
     toTime?: string;
   }) {
-    await this.page.getByRole('textbox', {name: filter.toLowerCase()}).click();
     const dialog = this.page.getByRole('dialog');
-    await expect(dialog).toBeVisible();
+    await expect(async () => {
+      if (!(await dialog.isVisible())) {
+        await this.page
+          .getByRole('textbox', {name: filter.toLowerCase()})
+          .click({timeout: 2_000});
+      }
+      await expect(dialog).toBeVisible({timeout: 2_000});
+    }).toPass({timeout: 15_000});
 
     const date = new Date();
     const monthName = date.toLocaleString('default', {month: 'long'});

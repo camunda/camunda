@@ -95,9 +95,7 @@ test.describe('Process Instance Batch Modification', () => {
     await test.step('Test undo functionality', async () => {
       await operateProcessModificationModePage.clickUndoButton();
 
-      await expect(
-        operateProcessModificationModePage.modificationNotification,
-      ).toBeHidden();
+      await operateProcessModificationModePage.expectModificationNotificationHidden();
 
       await expect(
         operateProcessModificationModePage.batchModificationModeText,

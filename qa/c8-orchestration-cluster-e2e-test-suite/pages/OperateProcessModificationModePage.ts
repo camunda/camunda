@@ -55,7 +55,7 @@ export class OperateProcessModificationModePage {
     };
 
     this.exitModificationModeModal = {
-      dialog: page.getByRole('alertdialog', {
+      dialog: page.getByRole(exitDialogRole, {
         name: /exit batch modification mode/i,
       }),
       cancelButton: page
@@ -109,6 +109,18 @@ export class OperateProcessModificationModePage {
 
   async confirmExitModificationMode(): Promise<void> {
     await this.exitModificationModeModal.exitButton.click();
+  }
+
+  async expectModificationNotificationHidden(): Promise<void> {
+    if (!this.isDesignSystem) {
+      await expect(
+        this.modificationNotification.filter({
+          hasText: 'Modification scheduled',
+        }),
+      ).toBeHidden();
+      return;
+    }
+    await expect(this.modificationNotification).toBeHidden();
   }
 
   async expectModificationNotification(

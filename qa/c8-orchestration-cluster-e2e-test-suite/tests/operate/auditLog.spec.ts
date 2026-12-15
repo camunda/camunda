@@ -181,15 +181,12 @@ test.describe('Audit Log (Operations Log)', () => {
   });
 
   test('Operations Log shows empty state when no results match filters', async ({
-    page,
     operateOperationsLogPage,
   }) => {
     await operateOperationsLogPage.gotoOperationsLogPage({
       searchParams: {processInstanceKey: '0'},
     });
 
-    await expect(
-      page.getByText(/no operations match these filters/i),
-    ).toBeVisible();
+    await expect(operateOperationsLogPage.noResultsMessage).toBeVisible();
   });
 });

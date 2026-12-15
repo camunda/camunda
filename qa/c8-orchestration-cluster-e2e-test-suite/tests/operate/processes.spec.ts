@@ -110,14 +110,7 @@ test.describe('Processes', () => {
     });
 
     await test.step('Validate no process selected message', async () => {
-      await expect(
-        page.getByRole('heading', {name: 'Select a process', exact: true}),
-      ).toBeVisible();
-      await expect(
-        page.getByText(
-          'To see a diagram, select a process in the filters panel',
-        ),
-      ).toBeVisible();
+      await operateProcessesPage.expectNoProcessSelectedMessage();
     });
 
     await test.step('Filter by process instance keys and validate results', async () => {
@@ -144,9 +137,10 @@ test.describe('Processes', () => {
       await waitForAssertion({
         assertion: async () => {
           await expect(
-            operateProcessesPage
-              .processInstanceRow(instanceWithAnIncident.processInstanceKey)
-              .getByText('Incidents', {exact: true}),
+            operateProcessesPage.processInstanceStateIndicator(
+              instanceWithAnIncident.processInstanceKey,
+              'incident',
+            ),
           ).toBeVisible();
         },
         onFailure: async () => {
@@ -155,9 +149,10 @@ test.describe('Processes', () => {
       });
 
       await expect(
-        operateProcessesPage
-          .processInstanceRow(instanceWithoutAnIncident.processInstanceKey)
-          .getByText('Active', {exact: true}),
+        operateProcessesPage.processInstanceStateIndicator(
+          instanceWithoutAnIncident.processInstanceKey,
+          'active',
+        ),
       ).toBeVisible();
     });
   });
@@ -202,9 +197,7 @@ test.describe('Processes', () => {
 
     await test.step('Select Ship Articles flow node', async () => {
       await operateDiagramPage.clickFlowNode('shipArticles');
-      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveText(
-        'Ship Articles',
-      );
+      await operateFiltersPanelPage.expectFlowNodeSelected('Ship Articles');
 
       await expect(
         operateProcessesPage.noMatchingInstancesMessage,
@@ -221,9 +214,7 @@ test.describe('Processes', () => {
 
     await test.step('Select Check Payment flow node', async () => {
       await operateDiagramPage.clickFlowNode('checkPayment');
-      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveText(
-        'Check payment',
-      );
+      await operateFiltersPanelPage.expectFlowNodeSelected('Check payment');
 
       await expect(operateProcessesPage.processInstancesTable).toHaveCount(1);
 
@@ -280,9 +271,7 @@ test.describe('Processes', () => {
       ).toBeVisible();
 
       await expect(operateFiltersPanelPage.processNameFilter).toBeEnabled();
-      await expect(operateFiltersPanelPage.processNameFilter).toHaveText(
-        'Test Process',
-      );
+      await operateFiltersPanelPage.expectProcessNameSelected('Test Process');
     });
   });
 

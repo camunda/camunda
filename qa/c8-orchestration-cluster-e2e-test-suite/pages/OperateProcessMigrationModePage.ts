@@ -75,6 +75,23 @@ export class OperateProcessMigrationModePage {
     await this.targetProcessCombobox.fill(text);
   }
 
+  async expectTargetProcessSelected(name: string): Promise<void> {
+    if (!this.isDesignSystem) {
+      await expect(this.targetProcessCombobox).toHaveValue(name);
+      return;
+    }
+    await expect(this.targetProcessCombobox).toHaveText(name);
+  }
+
+  async confirmTargetProcess(name: string): Promise<void> {
+    if (!this.isDesignSystem) {
+      await this.targetProcessCombobox.click();
+      await this.getOptionByName(name).click();
+      return;
+    }
+    await expect(this.targetProcessCombobox).toHaveText(name);
+  }
+
   async clickTargetVersionDropdown(): Promise<void> {
     await this.targetVersionDropdown.click();
   }
