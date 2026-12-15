@@ -31,6 +31,8 @@ import io.camunda.spring.utils.PhysicalTenantContext;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.context.ApplicationContext;
@@ -90,6 +92,63 @@ class PhysicalTenantBasicAuthAdminSetupRedirectIT {
 
               assertThat(response.getStatus()).isEqualTo(302);
               assertThat(response.getRedirectedUrl()).endsWith("/admin/setup");
+            });
+  }
+
+  @Test
+  void shouldRedirectAdminDocumentToSetupWhenPtHasNoAdmin() {
+    buildRunner()
+        .run(
+            ctx -> {
+              final var proxy = buildProxy(ctx);
+              final var request = new MockHttpServletRequest("GET", "/admin/users");
+              PhysicalTenantContext.setPhysicalTenantId(request, PT_WITHOUT_ADMIN);
+              final var response = new MockHttpServletResponse();
+
+              RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+              try {
+                proxy.doFilter(request, response, new MockFilterChain());
+              } finally {
+                RequestContextHolder.resetRequestAttributes();
+              }
+
+              assertThat(response.getStatus()).isEqualTo(302);
+              assertThat(response.getRedirectedUrl()).endsWith("/admin/setup");
+            });
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "/assets/index-3f9a1c.js",
+        "/assets/index-3f9a1c.css",
+        "/custom.css",
+        "/favicon.ico"
+      })
+  void shouldNotRedirectSetupPageAssetsWhenPtHasNoAdmin(final String assetPath) {
+    buildRunner()
+        .run(
+            ctx -> {
+              // given
+              final var proxy = buildProxy(ctx);
+              final var request = new MockHttpServletRequest("GET", assetPath);
+              request.setServletPath(assetPath);
+              PhysicalTenantContext.setPhysicalTenantId(request, PT_WITHOUT_ADMIN);
+              final var response = new MockHttpServletResponse();
+              final var downstream = new MockFilterChain();
+
+              // when
+              RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+              try {
+                proxy.doFilter(request, response, downstream);
+              } finally {
+                RequestContextHolder.resetRequestAttributes();
+              }
+
+              // then
+              assertThat(response.getRedirectedUrl()).isNull();
+              assertThat(response.getStatus()).isEqualTo(200);
+              assertThat(downstream.getRequest()).isNotNull();
             });
   }
 
