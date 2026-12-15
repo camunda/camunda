@@ -34,7 +34,7 @@ import java.util.OptionalInt;
  * rejected.
  */
 @ExcludeAuthorizationCheck
-public final class StorageOrdinalClosingProcessor
+public final class StorageOrdinalManagementCloseProcessor
     implements TypedRecordProcessor<StorageOrdinalRecord> {
 
   private final StorageOrdinalManagementBehaviours managementBehaviours;
@@ -42,7 +42,7 @@ public final class StorageOrdinalClosingProcessor
   private final StateWriter stateWriter;
   private final KeyGenerator keyGenerator;
 
-  public StorageOrdinalClosingProcessor(
+  public StorageOrdinalManagementCloseProcessor(
       final StorageOrdinalManagementBehaviours managementBehaviours,
       final Writers writers,
       final KeyGenerator keyGenerator) {

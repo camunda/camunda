@@ -9,9 +9,9 @@ package io.camunda.zeebe.engine.processing.storageordinals;
 
 import io.camunda.zeebe.engine.EngineConfiguration;
 import io.camunda.zeebe.engine.processing.storageordinals.management.StorageOrdinalManagementBehaviours;
-import io.camunda.zeebe.engine.processing.storageordinals.management.rollover.StorageOrdinalClosingProcessor;
+import io.camunda.zeebe.engine.processing.storageordinals.management.rollover.StorageOrdinalManagementCloseProcessor;
+import io.camunda.zeebe.engine.processing.storageordinals.management.rollover.StorageOrdinalManagementRolloverProcessor;
 import io.camunda.zeebe.engine.processing.storageordinals.management.rollover.StorageOrdinalRolloverExecutionScheduler;
-import io.camunda.zeebe.engine.processing.storageordinals.management.rollover.StorageOrdinalRolloverProcessor;
 import io.camunda.zeebe.engine.processing.storageordinals.management.rollover.StorageOrdinalRolloverStrategy;
 import io.camunda.zeebe.engine.processing.storageordinals.management.rollover.StorageOrdinalRolloverStrategyFactory;
 import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessors;
@@ -67,12 +67,12 @@ public final class StorageOrdinalSetupProcessor {
         .onCommand(
             ValueType.STORAGE_ORDINAL_MANAGEMENT,
             StorageOrdinalManagementIntent.ROLLOVER,
-            new StorageOrdinalRolloverProcessor(
+            new StorageOrdinalManagementRolloverProcessor(
                 processingManagementBehaviours, writers, keyGenerator))
         .onCommand(
             ValueType.STORAGE_ORDINAL_MANAGEMENT,
             StorageOrdinalManagementIntent.CLOSE,
-            new StorageOrdinalClosingProcessor(
+            new StorageOrdinalManagementCloseProcessor(
                 processingManagementBehaviours, writers, keyGenerator));
   }
 }

@@ -11,10 +11,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import io.camunda.zeebe.engine.processing.storageordinals.management.StorageOrdinalManagementBehaviours;
@@ -31,6 +31,7 @@ import io.camunda.zeebe.protocol.record.intent.StorageOrdinalManagementIntent;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
 import io.camunda.zeebe.stream.api.records.TypedRecord;
 import io.camunda.zeebe.stream.api.state.KeyGenerator;
+import java.time.Instant;
 import java.time.InstantSource;
 import java.util.List;
 import java.util.Optional;
@@ -39,10 +40,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-final class StorageOrdinalClosingProcessorTest {
+final class StorageOrdinalManagementRolloverProcessorTest {
 
+  private static final long NOW = 5000L;
   private static final long KEY = 42L;
-  private static final String SCOPE = "4";
+  private static final String SCOPE = "global";
 
   private final StorageOrdinalManagementState managementState =
       mock(StorageOrdinalManagementState.class);
@@ -50,7 +52,7 @@ final class StorageOrdinalClosingProcessorTest {
   private final TypedRejectionWriter rejectionWriter = mock(TypedRejectionWriter.class);
   private final KeyGenerator keyGenerator = mock(KeyGenerator.class);
 
-  private StorageOrdinalClosingProcessor processor;
+  private StorageOrdinalManagementRolloverProcessor processor;
 
   @BeforeEach
   void setUp() {
@@ -60,141 +62,159 @@ final class StorageOrdinalClosingProcessorTest {
     when(keyGenerator.nextKey()).thenReturn(KEY);
 
     final var behaviours =
-        new StorageOrdinalManagementBehaviours(managementState, List.of(), InstantSource.system());
-    processor = new StorageOrdinalClosingProcessor(behaviours, writers, keyGenerator);
+        new StorageOrdinalManagementBehaviours(
+            managementState, List.of(), InstantSource.fixed(Instant.ofEpochMilli(NOW)));
+    processor = new StorageOrdinalManagementRolloverProcessor(behaviours, writers, keyGenerator);
   }
 
   @Test
-  void shouldCloseActiveStorageOrdinalOfScope() {
-    // given a command whose values differ from the stored storage ordinal
-    when(managementState.maybeActiveStorageOrdinalByStrategyScope(SCOPE))
-        .thenReturn(OptionalInt.of(77));
-    when(managementState.getStorageOrdinal(77))
-        .thenReturn(Optional.of(stored(77, StorageOrdinalStatus.ACTIVE)));
-    final var value =
-        close(77)
-            .setCreatedAt(999L)
-            .setIssuedByStrategy("wrong")
-            .setReplacedStorageOrdinal(9)
-            .setStatus(StorageOrdinalStatus.ACTIVE)
-            .setTransitionedAt(2000L)
-            .setClosedByStrategy("manual");
+  void shouldRollOverFirstStorageOrdinalOfScope() {
+    // given
+    final var value = rollover(11, -1);
 
     // when
     processor.processRecord(command(value));
 
-    // then the event has the stored values, and only the data of the close from the command
-    final var closed = ArgumentCaptor.forClass(StorageOrdinalRecord.class);
-    verify(stateWriter)
-        .appendFollowUpEvent(eq(KEY), eq(StorageOrdinalManagementIntent.CLOSED), closed.capture());
-    verifyNoMoreInteractions(stateWriter);
-    verify(rejectionWriter, never()).appendRejection(any(), any(), any());
-
-    assertThat(closed.getValue().getStorageOrdinal()).isEqualTo(77);
-    assertThat(closed.getValue().getCreatedAt()).isEqualTo(500L);
-    assertThat(closed.getValue().getIssuedByStrategy()).isEqualTo("other");
-    assertThat(closed.getValue().getIssuedByStrategyScope()).isEqualTo(SCOPE);
-    assertThat(closed.getValue().getReplacedStorageOrdinal()).isEqualTo(66);
-    assertThat(closed.getValue().getStatus()).isEqualTo(StorageOrdinalStatus.CLOSED);
-    assertThat(closed.getValue().getTransitionedAt()).isEqualTo(2000L);
-    assertThat(closed.getValue().getClosedByStrategy()).isEqualTo("manual");
+    // then
+    verify(stateWriter).appendFollowUpEvent(KEY, StorageOrdinalManagementIntent.ROLLED_OVER, value);
+    verify(stateWriter, never())
+        .appendFollowUpEvent(
+            anyLong(), eq(StorageOrdinalManagementIntent.CLOSED), any(RecordValue.class));
+    verifyNoRejection();
   }
 
   @Test
-  void shouldRejectCloseWhenScopeHasNoActiveStorageOrdinal() {
+  void shouldCloseReplacedStorageOrdinalBeforeTheRollover() {
     // given
-    final var command = command(close(77));
-
-    // when
-    processor.processRecord(command);
-
-    // then
-    verifyRejection(
-        command, "Expected the active storage ordinal of scope '4' to be 77, but it is none");
-  }
-
-  @Test
-  void shouldRejectCloseOfNoStorageOrdinalWhenScopeHasNone() {
-    // given a command with the value for "no storage ordinal" for a scope that has none, and a
-    // stored active storage ordinal with that value, as the default fixed pool can give
-    when(managementState.getStorageOrdinal(-1))
-        .thenReturn(Optional.of(stored(-1, StorageOrdinalStatus.ACTIVE)));
-    final var command = command(close(-1));
-
-    // when
-    processor.processRecord(command);
-
-    // then
-    verifyRejection(
-        command, "Expected the active storage ordinal of scope '4' to be -1, but it is none");
-  }
-
-  @Test
-  void shouldRejectCloseWhenAnotherStorageOrdinalIsActive() {
-    // given another storage ordinal that is active and stored, so that only the first check
-    // rejects the command
     when(managementState.maybeActiveStorageOrdinalByStrategyScope(SCOPE))
-        .thenReturn(OptionalInt.of(88));
-    when(managementState.getStorageOrdinal(88))
-        .thenReturn(Optional.of(stored(88, StorageOrdinalStatus.ACTIVE)));
-    final var command = command(close(77));
+        .thenReturn(OptionalInt.of(11));
+    when(managementState.getStorageOrdinal(11))
+        .thenReturn(Optional.of(stored(11, StorageOrdinalStatus.ACTIVE)));
+    final var value = rollover(22, 11);
+
+    // when
+    processor.processRecord(command(value));
+
+    // then
+    final var closed = ArgumentCaptor.forClass(StorageOrdinalRecord.class);
+    final var order = inOrder(stateWriter);
+    order
+        .verify(stateWriter)
+        .appendFollowUpEvent(eq(KEY), eq(StorageOrdinalManagementIntent.CLOSED), closed.capture());
+    order
+        .verify(stateWriter)
+        .appendFollowUpEvent(KEY, StorageOrdinalManagementIntent.ROLLED_OVER, value);
+    verify(keyGenerator).nextKey();
+    verifyNoRejection();
+
+    assertThat(closed.getValue().getStorageOrdinal()).isEqualTo(11);
+    assertThat(closed.getValue().getStatus()).isEqualTo(StorageOrdinalStatus.CLOSED);
+    assertThat(closed.getValue().getTransitionedAt()).isEqualTo(NOW);
+    assertThat(closed.getValue().getClosedByStrategy()).isEqualTo("fixed");
+    assertThat(closed.getValue().getCreatedAt()).isEqualTo(500L);
+    assertThat(closed.getValue().getIssuedByStrategy()).isEqualTo("earlier");
+    assertThat(closed.getValue().getIssuedByStrategyScope()).isEqualTo(SCOPE);
+    assertThat(closed.getValue().getReplacedStorageOrdinal()).isEqualTo(5);
+  }
+
+  @Test
+  void shouldRejectFirstStorageOrdinalWhenScopeHasAnActiveOne() {
+    // given
+    when(managementState.maybeActiveStorageOrdinalByStrategyScope(SCOPE))
+        .thenReturn(OptionalInt.of(11));
+    final var command = command(rollover(22, -1));
 
     // when
     processor.processRecord(command);
 
     // then
     verifyRejection(
-        command, "Expected the active storage ordinal of scope '4' to be 77, but it is 88");
+        command, "Expected the active storage ordinal of scope 'global' to be none, but it is 11");
   }
 
   @Test
-  void shouldRejectCloseWhenStorageOrdinalIsNotStored() {
+  void shouldRejectRolloverWhenScopeHasNoActiveStorageOrdinal() {
+    // given
+    final var command = command(rollover(22, 11));
+
+    // when
+    processor.processRecord(command);
+
+    // then
+    verifyRejection(
+        command, "Expected the active storage ordinal of scope 'global' to be 11, but it is none");
+  }
+
+  @Test
+  void shouldRejectRolloverWhenAnotherStorageOrdinalIsActive() {
+    // given
+    when(managementState.maybeActiveStorageOrdinalByStrategyScope(SCOPE))
+        .thenReturn(OptionalInt.of(33));
+    final var command = command(rollover(22, 11));
+
+    // when
+    processor.processRecord(command);
+
+    // then
+    verifyRejection(
+        command, "Expected the active storage ordinal of scope 'global' to be 11, but it is 33");
+  }
+
+  @Test
+  void shouldRejectRolloverWhenReplacedStorageOrdinalIsNotStored() {
     // given an active pointer with no stored storage ordinal
     when(managementState.maybeActiveStorageOrdinalByStrategyScope(SCOPE))
-        .thenReturn(OptionalInt.of(77));
-    final var command = command(close(77));
-
-    // when
-    processor.processRecord(command);
-
-    // then
-    verifyRejection(command, "Expected to find the storage ordinal 77 in the state, but it is not");
-  }
-
-  @Test
-  void shouldRejectCloseWhenStorageOrdinalIsNotActive() {
-    // given
-    when(managementState.maybeActiveStorageOrdinalByStrategyScope(SCOPE))
-        .thenReturn(OptionalInt.of(77));
-    when(managementState.getStorageOrdinal(77))
-        .thenReturn(Optional.of(stored(77, StorageOrdinalStatus.CLOSED)));
-    final var command = command(close(77));
+        .thenReturn(OptionalInt.of(11));
+    final var command = command(rollover(22, 11));
 
     // when
     processor.processRecord(command);
 
     // then
     verifyRejection(
-        command, "Expected the storage ordinal 77 to have the status ACTIVE, but it is CLOSED");
+        command, "Expected to find the replaced storage ordinal 11 in the state, but it is not");
+  }
+
+  @Test
+  void shouldRejectRolloverWhenReplacedStorageOrdinalIsNotActive() {
+    // given
+    when(managementState.maybeActiveStorageOrdinalByStrategyScope(SCOPE))
+        .thenReturn(OptionalInt.of(11));
+    when(managementState.getStorageOrdinal(11))
+        .thenReturn(Optional.of(stored(11, StorageOrdinalStatus.CLOSED)));
+    final var command = command(rollover(22, 11));
+
+    // when
+    processor.processRecord(command);
+
+    // then
+    verifyRejection(
+        command,
+        "Expected the replaced storage ordinal 11 to have the status ACTIVE, but it is CLOSED");
   }
 
   private void verifyRejection(
       final TypedRecord<StorageOrdinalRecord> command, final String reason) {
     verify(rejectionWriter).appendRejection(command, RejectionType.INVALID_STATE, reason);
-    verifyNoMoreInteractions(rejectionWriter);
     verify(stateWriter, never())
         .appendFollowUpEvent(anyLong(), any(Intent.class), any(RecordValue.class));
     verify(keyGenerator, never()).nextKey();
   }
 
-  private static StorageOrdinalRecord close(final int storageOrdinal) {
+  private void verifyNoRejection() {
+    verify(rejectionWriter, never()).appendRejection(any(), any(), any());
+  }
+
+  private static StorageOrdinalRecord rollover(
+      final int storageOrdinal, final int replacedStorageOrdinal) {
     return new StorageOrdinalRecord()
         .setStorageOrdinal(storageOrdinal)
-        .setCreatedAt(500L)
-        .setStatus(StorageOrdinalStatus.CLOSED)
-        .setTransitionedAt(1000L)
-        .setIssuedByStrategy("other")
-        .setIssuedByStrategyScope(SCOPE);
+        .setCreatedAt(NOW)
+        .setStatus(StorageOrdinalStatus.ACTIVE)
+        .setTransitionedAt(NOW)
+        .setIssuedByStrategy("fixed")
+        .setIssuedByStrategyScope(SCOPE)
+        .setReplacedStorageOrdinal(replacedStorageOrdinal);
   }
 
   private static PersistedStorageOrdinal stored(
@@ -204,9 +224,9 @@ final class StorageOrdinalClosingProcessorTest {
         .setCreatedAt(500L)
         .setStatus(status)
         .setStatusTransitionedAt(500L)
-        .setIssuedByStrategy("other")
+        .setIssuedByStrategy("earlier")
         .setIssuedByStrategyScope(SCOPE)
-        .setReplacedStorageOrdinal(66);
+        .setReplacedStorageOrdinal(5);
   }
 
   @SuppressWarnings("unchecked")

@@ -33,7 +33,7 @@ import java.util.Optional;
  * event for the new one. Thus the close and the rollover are one step.
  */
 @ExcludeAuthorizationCheck
-public final class StorageOrdinalRolloverProcessor
+public final class StorageOrdinalManagementRolloverProcessor
     implements TypedRecordProcessor<StorageOrdinalRecord> {
 
   private final StorageOrdinalManagementBehaviours managementBehaviours;
@@ -41,7 +41,7 @@ public final class StorageOrdinalRolloverProcessor
   private final StateWriter stateWriter;
   private final KeyGenerator keyGenerator;
 
-  public StorageOrdinalRolloverProcessor(
+  public StorageOrdinalManagementRolloverProcessor(
       final StorageOrdinalManagementBehaviours managementBehaviours,
       final Writers writers,
       final KeyGenerator keyGenerator) {
