@@ -182,12 +182,6 @@ jobs:
     secrets: inherit
     with:
       name: ${{ needs.sanitize-branch-name.outputs.sanitized-name }}-upgrade
-      # TODO: keep the "ref" input only for the incoming "build" workflow and
-      # remove it from the incoming "deploy" workflow (see
-      # https://github.com/camunda/camunda/issues/70637).
-      # TODO: for the incoming "deploy" workflow, set "target-version" to
-      # "main". On stable branches, update it to "stable-xx" (for example
-      # "stable-810").
       scenario: realistic
       secondary-storage-type: elasticsearch
       ttl: 1
