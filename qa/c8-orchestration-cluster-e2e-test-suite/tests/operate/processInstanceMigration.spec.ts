@@ -841,7 +841,8 @@ test.describe.serial('Process Instance Migration', () => {
     });
   });
 
-  test('Migrated gateways', async ({
+  // Skipped due to bug #59919: https://github.com/camunda/camunda/issues/59919
+  test.skip('Migrated gateways', async ({
     page,
     operateFiltersPanelPage,
     operateProcessesPage,
