@@ -72,11 +72,7 @@ public final class BufferUtil {
     if (buffer1 == null || buffer2 == null) {
       return false;
     }
-    boolean equal = buffer1.capacity() == buffer2.capacity();
-    for (int i = 0; equal && i < buffer1.capacity(); i++) {
-      equal = buffer1.getByte(i) == buffer2.getByte(i);
-    }
-    return equal;
+    return contentsEqual(buffer1, buffer2, 0, buffer2.capacity());
   }
 
   /**
