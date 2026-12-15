@@ -264,7 +264,6 @@ public class RdbmsSchemaVersionStore {
       return null;
     }
     try (final var stmt = connection.prepareStatement("SELECT VERSION FROM " + tableName)) {
-      stmt.setMaxRows(1);
       try (final var rs = stmt.executeQuery()) {
         return rs.next() ? rs.getString(1) : null;
       }
