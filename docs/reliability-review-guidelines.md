@@ -42,7 +42,7 @@ The rules apply to changes in:
   with its counterpart, which it cannot do when only one side can trigger a review
 
 Out of scope for now: broker internals other than those config classes, the engine, exporters,
-the webapps, the Go client and the MCP gateway `gateways/gateway-mcp/`.
+the webapps and the MCP gateway `gateways/gateway-mcp/`.
 
 ## 2. How to apply these rules
 
