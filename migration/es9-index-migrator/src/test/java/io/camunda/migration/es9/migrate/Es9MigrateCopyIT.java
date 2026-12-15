@@ -26,6 +26,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.migration.es9.Es7MigratedClusterIT;
 import io.camunda.migration.es9.MigratorSettings;
+import io.camunda.migration.es9.classify.IndexClassifier;
+import io.camunda.migration.es9.command.ModeResult;
 import io.camunda.migration.es9.command.ReasonCode;
 import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.IndexDeleter;
@@ -34,6 +36,7 @@ import io.camunda.migration.es9.es.Retrier;
 import io.camunda.migration.es9.es.StateStore;
 import io.camunda.migration.es9.es.SupersededException;
 import io.camunda.migration.es9.es.TestFences;
+import io.camunda.migration.es9.model.Group;
 import io.camunda.migration.es9.model.TmpCopy;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -760,6 +763,67 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
     assertThat(counters.settingChanges).hasValue(0);
     assertThat(client.count(c -> c.index(DATED)).count()).isEqualTo(1);
     assertThat(existing()).containsExactly(DATED);
+  }
+
+  @Test
+  void shouldGetTheSourceBackFromTheCopyWhenTheJobRestartsAfterItWasDeleted() throws Exception {
+    // given: the pod died after it deleted the source, before it cloned the copy
+    addIlmBlockAndAlias();
+    final var dying = crashBefore("es/indices.clone", 1);
+    assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
+    assertThat(indexExists(DATED)).isFalse();
+
+    // when: the next pod runs the whole Job, not only the copy
+    final var result = executor().run(Group.OC);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.Done.class);
+    final var after = state(DATED);
+    assertThat(createdVersion(after)).isGreaterThanOrEqualTo(FIRST_ES8_VERSION);
+    assertThat(after.aliases()).containsOnlyKeys(ALIAS);
+    assertThat(after.mappings().meta()).doesNotContainKey("es9_migration");
+    assertThat(client.count(c -> c.index(DATED)).count()).isEqualTo(1);
+    assertThat(existing()).containsExactly(DATED);
+  }
+
+  @Test
+  void shouldKeepTheSourceAndFinishWhenTheJobRestartsAfterTheCopyWasComplete() throws Exception {
+    // given: the pod died after the replicas, before the write block
+    restore(DATED);
+    final var dying = crashBefore("es/indices.put_settings", 2);
+    assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
+    final var copy = state(TmpCopy.tmpName(DATED));
+    final var marker = copy.mappings().meta().get(TmpCopy.Marker.KEY).toJson().asJsonObject();
+    assertThat(marker.getBoolean(TmpCopy.Marker.COPY_COMPLETE)).isTrue();
+    assertThat(marker.getBoolean(TmpCopy.Marker.SWAP_STARTED)).isFalse();
+    // a copy that was never blocked has no block settings at all
+    assertThat(copy.settings().index().blocks())
+        .satisfiesAnyOf(
+            blocks -> assertThat(blocks).isNull(),
+            blocks -> assertThat(blocks.write()).isNotEqualTo(true));
+
+    // when: the cleanup of the Job runs first and must leave the source and its copy alone
+    final var result = executor().run(Group.OC);
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.Done.class);
+    assertThat(createdVersion(state(DATED))).isGreaterThanOrEqualTo(FIRST_ES8_VERSION);
+    assertThat(client.count(c -> c.index(DATED)).count()).isEqualTo(1);
+    assertThat(existing()).containsExactly(DATED);
+  }
+
+  private static MigrateExecutor executor() throws IOException {
+    final var retrier = new Retrier();
+    final var fence = TestFences.acquired(client, JOB);
+    final var inspector = new ClusterInspector(client, retrier);
+    final var deleter = new IndexDeleter(client, retrier, fence);
+    return new MigrateExecutor(
+        inspector,
+        deleter,
+        new IndexClassifier(),
+        new IndexCopier(
+            new IndexOperations(client, retrier, settings(Map.of())), inspector, deleter, fence),
+        fence);
   }
 
   @Test
