@@ -57,8 +57,9 @@ import software.amazon.awssdk.services.s3.model.S3Object;
 /**
  * Lists a bucket that holds current-layout manifests for checkpoints 0 to 16 and 999 of partition
  * 1, plus two legacy backups for checkpoints 500 and 700, where checkpoint 700 was stored by two
- * brokers. The mocked client answers list requests from that layout and records every request, so
- * the tests can assert which listings and which manifest reads a page costs.
+ * brokers. Cross-partition listings also include checkpoints from other partitions and streaming
+ * segments. The mocked client answers list requests and records every request, so the tests can
+ * assert which listings and which manifest reads a page costs.
  */
 @ExtendWith(MockitoExtension.class)
 final class S3BackupStoreListTest {
@@ -356,19 +357,52 @@ final class S3BackupStoreListTest {
   }
 
   @Test
-  void shouldWalkTheWholeBucketWhenTheWildcardHasNoPartition() {
+  void shouldSkipStreamingPagesWhenLookingUpACheckpointAcrossPartitions() {
+    // given
+    final var wildcard =
+        new BackupIdentifierWildcardImpl(
+            Optional.empty(), Optional.empty(), CheckpointPattern.of(700));
+
     // when
+    final var statuses = store.list(wildcard).join();
+
+    // then: one current page, two root pages and one member listing per legacy partition
+    assertThat(statuses)
+        .extracting(BackupStatus::id)
+        .containsExactlyInAnyOrder(
+            id(0, 700),
+            id(2, 700),
+            new BackupIdentifierImpl(0, 2, 700),
+            new BackupIdentifierImpl(1, 3, 700));
+    assertThat(requests)
+        .extracting(ListObjectsV2Request::prefix)
+        .containsExactlyInAnyOrder("manifests/", "", "", "1/700/", "2/700/");
+  }
+
+  @Test
+  void shouldKeepAllPartitionsOfTheSelectedLegacyCheckpoint() {
+    // given
     final var wildcard =
         new BackupIdentifierWildcardImpl(
             Optional.empty(), Optional.empty(), CheckpointPattern.any());
-    final var statuses = store.list(wildcard, ListOptions.all()).join();
 
-    // then: the legacy layout can only be walked flat, but content objects are not read
-    assertThat(statuses).extracting(BackupStatus::id).containsExactly(id(0, 700), id(1, 0));
-    assertThat(readManifests).containsExactlyInAnyOrder(id(0, 700), id(1, 0));
+    // when
+    final var statuses =
+        store
+            .list(wildcard, ListOptions.newestFirst(OptionalLong.empty(), OptionalInt.of(1)))
+            .join();
+
+    // then
+    assertThat(statuses)
+        .extracting(BackupStatus::id)
+        .containsExactlyInAnyOrder(
+            id(0, 700),
+            id(2, 700),
+            new BackupIdentifierImpl(0, 2, 700),
+            new BackupIdentifierImpl(1, 3, 700));
     assertThat(requests)
         .extracting(ListObjectsV2Request::prefix)
-        .containsExactlyInAnyOrder("manifests/", "");
+        .containsExactlyInAnyOrder("manifests/", "", "", "1/", "1/", "2/", "1/700/", "2/700/");
   }
 
   private ListObjectsV2Response respondTo(final ListObjectsV2Request request) {
@@ -402,16 +436,45 @@ final class S3BackupStoreListTest {
       }
     }
     if (prefix.equals("manifests/") && !delimited) {
-      return objects(List.of("manifests/1/0/1/manifest.json"), null);
-    }
-    if (prefix.isEmpty() && !delimited) {
       return objects(
           List.of(
-              "1/700/0/manifest.json",
-              "1/700/0/segments/segment-1",
-              "1/700/0/snapshot/snapshot-1",
-              "manifests/1/0/1/manifest.json"),
+              "manifests/1/0/1/manifest.json",
+              "manifests/1/700/0/manifest.json", // also present in the legacy layout
+              "manifests/3/700/1/manifest.json"),
           null);
+    }
+    if (prefix.isEmpty() && delimited) {
+      return token == null
+          ? prefixes(List.of("1/"), "root-page-2")
+          : prefixes(
+              List.of(
+                  "2/",
+                  "2x/",
+                  "99999999999/",
+                  "contents/",
+                  "manifests/",
+                  "metadata/",
+                  "other/",
+                  "streaming/"),
+              null);
+    }
+    if (prefix.equals("2/") && delimited) {
+      return prefixes(List.of("2/700/"), null);
+    }
+    if (prefix.equals("2/700/") && delimited) {
+      return prefixes(List.of("2/700/0/", "2/700/1x/"), null);
+    }
+    if (prefix.isEmpty() && !delimited) {
+      if (token == null) {
+        return objects(
+            List.of("1/700/0/manifest.json", "1/700/2/manifest.json", "2/700/0/manifest.json"),
+            "0");
+      }
+      final int start = Integer.parseInt(token);
+      final int end = Math.min(start + request.maxKeys(), 10_000);
+      return objects(
+          IntStream.range(start, end).mapToObj("streaming/1/%d.seg"::formatted).toList(),
+          end < 10_000 ? Integer.toString(end) : null);
     }
     throw new AssertionError("Unexpected listing request: " + request);
   }

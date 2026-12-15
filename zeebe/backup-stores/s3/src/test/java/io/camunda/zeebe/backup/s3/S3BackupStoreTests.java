@@ -38,6 +38,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import software.amazon.awssdk.core.async.AsyncRequestBody;
 import software.amazon.awssdk.core.async.AsyncResponseTransformer;
 import software.amazon.awssdk.services.s3.S3AsyncClient;
@@ -285,8 +287,10 @@ public interface S3BackupStoreTests extends BackupStoreTestKit {
         .withRootCauseInstanceOf(BackupInInvalidStateException.class);
   }
 
-  @Test
-  default void shouldListBackupsForBothStructures() throws IOException {
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(ints = 2)
+  default void shouldListBackupsForBothStructures(final Integer partitionId) throws IOException {
     // given
     final var legacyBackup =
         S3TestBackupProvider.simpleBackupWithId(new BackupIdentifierImpl(1, 2, 3), "8.8.0");
@@ -300,7 +304,9 @@ public interface S3BackupStoreTests extends BackupStoreTestKit {
     // when
     final var pattern =
         new BackupIdentifierWildcardImpl(
-            Optional.of(BrokerMemberId.from(1)), Optional.of(2), CheckpointPattern.any());
+            Optional.of(BrokerMemberId.from(1)),
+            Optional.ofNullable(partitionId),
+            CheckpointPattern.any());
     final var listedBackups = getStore().list(pattern).join();
 
     // then
