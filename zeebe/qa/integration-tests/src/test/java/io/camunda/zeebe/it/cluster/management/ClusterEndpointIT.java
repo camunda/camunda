@@ -43,8 +43,7 @@ abstract class ClusterEndpointIT {
 
   /**
    * Demoting a member that currently leads the partition makes it step down, so the leave that
-   * follows can find no leader on its first attempt and only succeeds once the reconciler retries
-   * after its minimum backoff of ten seconds. That is longer than Awaitility's default timeout.
+   * follows may need several retries while the partition elects a new leader.
    */
   private static final Duration MOVE_PARTITION_TIMEOUT = Duration.ofSeconds(30);
 
