@@ -46,6 +46,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ForkJoinPool;
 import java.util.stream.Collectors;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
@@ -414,7 +415,9 @@ class ClusterConfigurationManagementIntegrationTest {
                   new NoopPartitionScalingChangeExecutor());
             }
           },
-          Runnable::run);
+          // Must not run on an actor thread: ActorControl#run from inside the manager actor puts
+          // the job at the front of its queue, so the two registrations would run in reverse order.
+          ForkJoinPool.commonPool());
       return startFuture;
     }
 
