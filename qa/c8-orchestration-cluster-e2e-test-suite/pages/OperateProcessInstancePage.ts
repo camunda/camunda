@@ -641,7 +641,12 @@ class OperateProcessInstancePage {
 
   async fillNewVariable(name: string, value: string): Promise<void> {
     await this.newVariableNameField.fill(name);
-    await this.newVariableValueField.click();
+    // Click the value editor only once its textbox has mounted, so focus lands
+    // in the editor before keyboard input — the inline editor initialises
+    // asynchronously and a click on the bare group wrapper would be lost.
+    await this.newVariableValueField
+      .filter({has: this.page.getByRole('textbox')})
+      .click();
     await this.fillVariableValueInput(value);
   }
 
