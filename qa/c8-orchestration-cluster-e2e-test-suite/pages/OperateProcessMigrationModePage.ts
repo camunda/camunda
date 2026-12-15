@@ -18,6 +18,7 @@ export class OperateProcessMigrationModePage {
   readonly targetVersionDropdown: Locator;
   readonly modificationConfirmationInput: Locator;
   readonly summaryNotification: Locator;
+  readonly listedOptions: Locator;
 
   constructor(page: Page) {
     this.page = page;
@@ -40,6 +41,12 @@ export class OperateProcessMigrationModePage {
       '#modification-confirmation',
     );
     this.summaryNotification = page.getByRole('main').getByRole('status');
+    this.listedOptions = page.getByRole('listbox').getByRole('option');
+  }
+
+  async searchTargetProcess(text: string): Promise<void> {
+    await this.targetProcessCombobox.click();
+    await this.targetProcessCombobox.fill(text);
   }
 
   async clickTargetVersionDropdown(): Promise<void> {

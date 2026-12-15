@@ -16,6 +16,7 @@ import {
   deployUserTaskProcess,
   drainProcessDefinition,
   expectProcessDefinitionDeleted,
+  expectProcessDefinitionStateByKey,
   findUserTask,
 } from '@requestHelpers';
 import {
@@ -370,6 +371,74 @@ test.describe('Operate Process Definition Draining — lifecycle and incidents',
         await page.reload();
       },
     });
+  });
+
+  test('A draining version offers neither suspend nor resume', async ({
+    request,
+    operateProcessesPage,
+  }) => {
+    const drainingProcessDefinitionId = uniquePrefixedId(
+      'draining-ui-no-suspension',
+    );
+    const {processDefinitionKey} = await deployUserTaskProcess(
+      drainingProcessDefinitionId,
+    );
+    const instance = await createInstanceOnceDeployed(
+      drainingProcessDefinitionId,
+      1,
+    );
+    instancesToCancel.push(instance.processInstanceKey);
+    await findUserTask(request, instance.processInstanceKey, 'CREATED');
+    await drainProcessDefinition(request, processDefinitionKey);
+    const activeVersion = await deployUserTaskProcess(
+      drainingProcessDefinitionId,
+      '-v2',
+    );
+    await expectProcessDefinitionStateByKey(
+      request,
+      activeVersion.processDefinitionKey,
+      'ACTIVE',
+    );
+
+    // The active version shows the suspension controls are switched on, so
+    // their absence on the draining version below is not a disabled flag.
+    await operateProcessesPage.gotoWithDefinitionSuspension({
+      process: drainingProcessDefinitionId,
+      version: '2',
+    });
+    await waitForAssertion({
+      assertion: async () => {
+        await expect(operateProcessesPage.suspendDefinitionButton).toBeVisible({
+          timeout: UI_REFRESH_TIMEOUT,
+        });
+      },
+      onFailure: async () => {
+        await operateProcessesPage.gotoWithDefinitionSuspension({
+          process: drainingProcessDefinitionId,
+          version: '2',
+        });
+      },
+    });
+
+    await operateProcessesPage.gotoWithDefinitionSuspension({
+      process: drainingProcessDefinitionId,
+      version: '1',
+    });
+    await waitForAssertion({
+      assertion: async () => {
+        await expect(operateProcessesPage.drainingTag).toBeVisible({
+          timeout: UI_REFRESH_TIMEOUT,
+        });
+      },
+      onFailure: async () => {
+        await operateProcessesPage.gotoWithDefinitionSuspension({
+          process: drainingProcessDefinitionId,
+          version: '1',
+        });
+      },
+    });
+    await expect(operateProcessesPage.suspendDefinitionButton).toBeHidden();
+    await expect(operateProcessesPage.resumeDefinitionButton).toBeHidden();
   });
 
   test('The instance view keeps the draining tag while the instance is suspended', async ({
