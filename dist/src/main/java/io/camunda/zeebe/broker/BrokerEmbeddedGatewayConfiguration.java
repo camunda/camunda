@@ -83,7 +83,7 @@ public class BrokerEmbeddedGatewayConfiguration {
             brokerCfg.getGateway(),
             physicalTenantResolver,
             brokerClient,
-            actorScheduler,
+            gatewayActorScheduler,
             jobStreamClient.streamer(),
             passwordEncoder,
             meterRegistry,

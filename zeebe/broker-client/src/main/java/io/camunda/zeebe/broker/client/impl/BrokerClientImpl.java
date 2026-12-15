@@ -26,9 +26,12 @@ import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -37,8 +40,13 @@ public final class BrokerClientImpl implements BrokerClient {
 
   private final BrokerTopologyManager topologyManager;
   private final BrokerRequestManager requestManager;
+  private final Duration requestTimeout;
+  private final BrokerClientRequestMetrics metrics;
+  private final OpenTelemetry openTelemetry;
+  private final Function<String, Optional<ActorSchedulingService>> tenantSchedulingServiceProvider;
+  private final Map<String, TenantRequestManager> tenantRequestManagers = new ConcurrentHashMap<>();
 
-  private boolean isClosed;
+  private volatile boolean isClosed;
   // Keyed by (topic, subscriber), not topic alone: topic-only would collapse distinct callers
   // (e.g. gRPC and REST gateways) onto one subscription, dropping every subscriber but the first.
   private final Map<TopicSubscriber, Subscription> jobAvailableSubscriptions =
@@ -72,8 +80,32 @@ public final class BrokerClientImpl implements BrokerClient {
       final BrokerTopologyManager topologyManager,
       final BrokerClientRequestMetrics metrics,
       final OpenTelemetry openTelemetry) {
+    this(
+        requestTimeout,
+        messagingService,
+        eventService,
+        schedulingService,
+        ignored -> Optional.empty(),
+        topologyManager,
+        metrics,
+        openTelemetry);
+  }
+
+  public BrokerClientImpl(
+      final Duration requestTimeout,
+      final MessagingService messagingService,
+      final ClusterEventService eventService,
+      final ActorSchedulingService schedulingService,
+      final Function<String, Optional<ActorSchedulingService>> tenantSchedulingServiceProvider,
+      final BrokerTopologyManager topologyManager,
+      final BrokerClientRequestMetrics metrics,
+      final OpenTelemetry openTelemetry) {
     this.eventService = eventService;
     this.schedulingService = schedulingService;
+    this.requestTimeout = requestTimeout;
+    this.metrics = metrics;
+    this.openTelemetry = openTelemetry;
+    this.tenantSchedulingServiceProvider = Objects.requireNonNull(tenantSchedulingServiceProvider);
 
     this.topologyManager = topologyManager;
     atomixTransportAdapter = new AtomixClientTransportAdapter(messagingService);
@@ -103,6 +135,15 @@ public final class BrokerClientImpl implements BrokerClient {
     isClosed = true;
     LOG.debug("Closing gateway broker client ...");
 
+    final List<TenantRequestManager> tenantManagers;
+    synchronized (tenantRequestManagers) {
+      tenantManagers = List.copyOf(tenantRequestManagers.values());
+      tenantRequestManagers.clear();
+    }
+    for (final var tenantManager : tenantManagers) {
+      doAndLogException(tenantManager.manager()::closeAsync);
+    }
+
     doAndLogException(requestManager::close);
     LOG.debug("request manager closed");
 
@@ -116,25 +157,25 @@ public final class BrokerClientImpl implements BrokerClient {
 
   @Override
   public <T> CompletableFuture<BrokerResponse<T>> sendRequest(final BrokerRequest<T> request) {
-    return requestManager.sendRequest(request);
+    return requestManagerFor(request).sendRequest(request);
   }
 
   @Override
   public <T> CompletableFuture<BrokerResponse<T>> sendRequest(
       final BrokerRequest<T> request, final Duration requestTimeout) {
-    return requestManager.sendRequest(request, requestTimeout);
+    return requestManagerFor(request).sendRequest(request, requestTimeout);
   }
 
   @Override
   public <T> CompletableFuture<BrokerResponse<T>> sendRequestWithRetry(
       final BrokerRequest<T> request) {
-    return requestManager.sendRequestWithRetry(request);
+    return requestManagerFor(request).sendRequestWithRetry(request);
   }
 
   @Override
   public <T> CompletableFuture<BrokerResponse<T>> sendRequestWithRetry(
       final BrokerRequest<T> request, final Duration requestTimeout) {
-    return requestManager.sendRequestWithRetry(request, requestTimeout);
+    return requestManagerFor(request).sendRequestWithRetry(request, requestTimeout);
   }
 
   @Override
@@ -142,7 +183,7 @@ public final class BrokerClientImpl implements BrokerClient {
       final BrokerRequest<T> request,
       final BrokerResponseConsumer<T> responseConsumer,
       final Consumer<Throwable> throwableConsumer) {
-    requestManager
+    requestManagerFor(request)
         .sendRequestWithRetry(request)
         .whenComplete(
             (response, error) -> {
@@ -177,6 +218,71 @@ public final class BrokerClientImpl implements BrokerClient {
                 .join());
   }
 
+  private BrokerRequestManager requestManagerFor(final BrokerRequest<?> request) {
+    if (isClosed || !request.hasPartitionGroup()) {
+      return requestManager;
+    }
+    final var physicalTenantId = request.getPartitionGroup();
+    if (physicalTenantId == null) {
+      return requestManager;
+    }
+    final var tenantScheduler =
+        tenantSchedulingServiceProvider.apply(physicalTenantId).orElse(null);
+    if (tenantScheduler == null) {
+      return requestManager;
+    }
+    final var existing = tenantRequestManagers.get(physicalTenantId);
+    if (existing != null
+        && existing.scheduler() == tenantScheduler
+        && !existing.manager().isActorClosed()) {
+      return existing.manager();
+    }
+    return getOrCreateTenantRequestManager(physicalTenantId, tenantScheduler);
+  }
+
+  private BrokerRequestManager getOrCreateTenantRequestManager(
+      final String physicalTenantId, final ActorSchedulingService tenantScheduler) {
+    final TenantRequestManager replaced;
+    final BrokerRequestManager selected;
+    synchronized (tenantRequestManagers) {
+      if (isClosed) {
+        return requestManager;
+      }
+      final var existing = tenantRequestManagers.get(physicalTenantId);
+      if (existing != null
+          && existing.scheduler() == tenantScheduler
+          && !existing.manager().isActorClosed()) {
+        return existing.manager();
+      }
+      final var created =
+          new BrokerRequestManager(
+              atomixTransportAdapter,
+              topologyManager,
+              new RoundRobinDispatchStrategy(),
+              requestTimeout,
+              metrics,
+              openTelemetry,
+              physicalTenantId);
+      try {
+        tenantScheduler.submitActor(created);
+      } catch (final IllegalStateException e) {
+        LOG.debug(
+            "Tenant gateway scheduler for '{}' is not running; falling back to shared request manager",
+            physicalTenantId,
+            e);
+        return requestManager;
+      }
+      replaced =
+          tenantRequestManagers.put(
+              physicalTenantId, new TenantRequestManager(tenantScheduler, created));
+      selected = created;
+    }
+    if (replaced != null) {
+      doAndLogException(replaced.manager()::closeAsync);
+    }
+    return selected;
+  }
+
   private void doAndLogException(final Runnable r) {
     try {
       r.run();
@@ -188,4 +294,7 @@ public final class BrokerClientImpl implements BrokerClient {
   // Relies on subscriber's default (identity-based) equals/hashCode; a caller-side override to
   // content-based equality would silently collapse distinct subscribers again.
   private record TopicSubscriber(String topic, Object subscriber) {}
+
+  private record TenantRequestManager(
+      ActorSchedulingService scheduler, BrokerRequestManager manager) {}
 }

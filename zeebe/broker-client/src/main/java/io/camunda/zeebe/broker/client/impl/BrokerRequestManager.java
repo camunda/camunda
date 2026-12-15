@@ -38,6 +38,7 @@ import io.opentelemetry.api.trace.propagation.W3CTraceContextPropagator;
 import io.opentelemetry.context.Context;
 import io.opentelemetry.context.propagation.TextMapSetter;
 import java.time.Duration;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeoutException;
@@ -91,6 +92,28 @@ final class BrokerRequestManager extends Actor {
       final Duration requestTimeout,
       final BrokerClientRequestMetrics metrics,
       final OpenTelemetry openTelemetry) {
+    this(
+        clientTransport,
+        topologyManager,
+        dispatchStrategy,
+        requestTimeout,
+        metrics,
+        openTelemetry,
+        null);
+  }
+
+  BrokerRequestManager(
+      final ClientTransport clientTransport,
+      final BrokerTopologyManager topologyManager,
+      final RequestDispatchStrategy dispatchStrategy,
+      final Duration requestTimeout,
+      final BrokerClientRequestMetrics metrics,
+      final OpenTelemetry openTelemetry,
+      final @Nullable String physicalTenantId) {
+    super(
+        physicalTenantId == null ? null : "BrokerRequestManager-" + physicalTenantId,
+        null,
+        physicalTenantId == null ? null : Map.of(ACTOR_PROP_PHYSICAL_TENANT, physicalTenantId));
     this.clientTransport = clientTransport;
     this.dispatchStrategy = dispatchStrategy;
     this.topologyManager = topologyManager;

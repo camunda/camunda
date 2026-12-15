@@ -32,6 +32,7 @@ public final class BrokerClientConfiguration {
 
   private final BrokerClientCfg config;
   private final AtomixCluster cluster;
+  private final GatewayActorScheduler gatewayActorScheduler;
   private final ActorScheduler scheduler;
   private final BrokerClientRequestMetrics metrics;
   private final BrokerClientTopologyMetrics topologyMetrics;
@@ -56,6 +57,7 @@ public final class BrokerClientConfiguration {
       @Autowired(required = false) final @Nullable OpenTelemetry openTelemetry) {
     this.config = config;
     this.cluster = cluster;
+    gatewayActorScheduler = scheduler;
     this.scheduler = scheduler.scheduler();
     metrics = new BrokerClientRequestMetrics(meterRegistry);
     topologyMetrics = new BrokerClientTopologyMetrics(meterRegistry);
@@ -85,6 +87,7 @@ public final class BrokerClientConfiguration {
             cluster.getMessagingService(),
             cluster.getEventService(),
             scheduler,
+            gatewayActorScheduler::tenantScheduler,
             topologyManager,
             metrics,
             openTelemetry);

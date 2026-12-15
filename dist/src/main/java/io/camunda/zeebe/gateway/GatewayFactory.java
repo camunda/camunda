@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.gateway;
 
+import io.camunda.application.commons.actor.GatewayActorScheduler;
 import io.camunda.application.commons.security.EngineSecurityConfigFactory;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
 import io.camunda.security.api.context.OidcClaimsProvider;
@@ -19,7 +20,6 @@ import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.gateway.impl.configuration.GatewayCfg;
 import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.protocol.impl.stream.job.JobActivationProperties;
-import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.transport.stream.api.ClientStreamer;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.ObservationRegistry;
@@ -50,7 +50,7 @@ public final class GatewayFactory {
       final GatewayCfg gatewayCfg,
       final PhysicalTenantResolver physicalTenantResolver,
       final BrokerClient brokerClient,
-      final ActorScheduler actorScheduler,
+      final GatewayActorScheduler actorScheduler,
       final ClientStreamer<JobActivationProperties> jobStreamer,
       final PasswordEncoder passwordEncoder,
       final MeterRegistry meterRegistry,
@@ -74,7 +74,8 @@ public final class GatewayFactory {
         physicalTenantResolver.mapValues(
             camunda -> EngineSecurityConfigFactory.create(camunda.getSecurity())),
         brokerClient,
-        actorScheduler,
+        actorScheduler.scheduler(),
+        actorScheduler::tenantScheduler,
         jobStreamer,
         jwtDecoderFactory,
         oidcClaimsProviderFactory,

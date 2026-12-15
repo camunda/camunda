@@ -14,6 +14,7 @@ import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.ActivatedJob;
 import io.camunda.zeebe.protocol.impl.stream.job.ActivatedJobImpl;
 import io.camunda.zeebe.protocol.impl.stream.job.JobActivationProperties;
 import io.camunda.zeebe.scheduler.Actor;
+import io.camunda.zeebe.scheduler.ActorSchedulingService;
 import io.camunda.zeebe.scheduler.ConcurrencyControl;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
@@ -26,8 +27,15 @@ import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.grpc.stub.ServerCallStreamObserver;
 import io.grpc.stub.StreamObserver;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
+import java.util.function.Function;
 import org.agrona.DirectBuffer;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -35,9 +43,42 @@ public class StreamJobsHandler extends Actor {
   private static final Logger LOGGER = LoggerFactory.getLogger(StreamJobsHandler.class);
 
   private final ClientStreamer<JobActivationProperties> jobStreamer;
+  private final Function<String, Optional<ActorSchedulingService>> tenantSchedulingServiceProvider;
+  private final Map<String, TenantStreamHandler> tenantHandlers = new ConcurrentHashMap<>();
+  private volatile boolean closed;
 
   public StreamJobsHandler(final ClientStreamer<JobActivationProperties> jobStreamer) {
+    this(jobStreamer, ignored -> Optional.empty());
+  }
+
+  public StreamJobsHandler(
+      final ClientStreamer<JobActivationProperties> jobStreamer,
+      final Function<String, Optional<ActorSchedulingService>> tenantSchedulingServiceProvider) {
     this.jobStreamer = jobStreamer;
+    this.tenantSchedulingServiceProvider = Objects.requireNonNull(tenantSchedulingServiceProvider);
+  }
+
+  private StreamJobsHandler(
+      final ClientStreamer<JobActivationProperties> jobStreamer, final String physicalTenantId) {
+    super(
+        "StreamJobsHandler-" + physicalTenantId,
+        null,
+        Map.of(ACTOR_PROP_PHYSICAL_TENANT, physicalTenantId));
+    this.jobStreamer = jobStreamer;
+    tenantSchedulingServiceProvider = ignored -> Optional.empty();
+  }
+
+  @Override
+  protected void onActorClosing() {
+    final List<TenantStreamHandler> toClose;
+    synchronized (tenantHandlers) {
+      closed = true;
+      toClose = List.copyOf(tenantHandlers.values());
+      tenantHandlers.clear();
+    }
+    for (final var tenantHandler : toClose) {
+      closeSilently(tenantHandler.handler());
+    }
   }
 
   public void handle(
@@ -59,8 +100,75 @@ public class StreamJobsHandler extends Actor {
           Long.toString(jobActivationProperties.timeout()));
       return;
     }
+    final var delegate = tenantHandlerFor(physicalTenantId);
+    if (delegate != null) {
+      delegate.handleInternal(jobType, jobActivationProperties, responseObserver, physicalTenantId);
+      return;
+    }
     handleInternal(jobType, jobActivationProperties, responseObserver, physicalTenantId);
   }
+
+  private @Nullable StreamJobsHandler tenantHandlerFor(final @Nullable String physicalTenantId) {
+    if (closed || physicalTenantId == null) {
+      return null;
+    }
+    final var tenantScheduler =
+        tenantSchedulingServiceProvider.apply(physicalTenantId).orElse(null);
+    if (tenantScheduler == null) {
+      return null;
+    }
+    final var existing = tenantHandlers.get(physicalTenantId);
+    if (existing != null
+        && existing.scheduler() == tenantScheduler
+        && !existing.handler().isActorClosed()) {
+      return existing.handler();
+    }
+    return getOrCreateTenantHandler(physicalTenantId, tenantScheduler);
+  }
+
+  private @Nullable StreamJobsHandler getOrCreateTenantHandler(
+      final String physicalTenantId, final ActorSchedulingService tenantScheduler) {
+    final TenantStreamHandler replaced;
+    final StreamJobsHandler selected;
+    synchronized (tenantHandlers) {
+      if (closed) {
+        return null;
+      }
+      final var existing = tenantHandlers.get(physicalTenantId);
+      if (existing != null
+          && existing.scheduler() == tenantScheduler
+          && !existing.handler().isActorClosed()) {
+        return existing.handler();
+      }
+      final var created = new StreamJobsHandler(jobStreamer, physicalTenantId);
+      try {
+        tenantScheduler.submitActor(created);
+      } catch (final IllegalStateException e) {
+        LOGGER.debug(
+            "Tenant gateway scheduler for '{}' is not running; falling back to shared stream handler",
+            physicalTenantId,
+            e);
+        return null;
+      }
+      replaced =
+          tenantHandlers.put(physicalTenantId, new TenantStreamHandler(tenantScheduler, created));
+      selected = created;
+    }
+    if (replaced != null) {
+      closeSilently(replaced.handler());
+    }
+    return selected;
+  }
+
+  private static void closeSilently(final StreamJobsHandler handler) {
+    try {
+      handler.closeAsync();
+    } catch (final Exception e) {
+      LOGGER.debug("Failed to close tenant stream jobs actor '{}'", handler.getName(), e);
+    }
+  }
+
+  private record TenantStreamHandler(ActorSchedulingService scheduler, StreamJobsHandler handler) {}
 
   private void handleInternal(
       final String jobType,

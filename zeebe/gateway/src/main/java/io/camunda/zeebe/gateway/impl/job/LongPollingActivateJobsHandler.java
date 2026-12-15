@@ -28,6 +28,7 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 
 /**
@@ -59,6 +60,7 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
   private ActorControl actor;
 
   private final Function<String, Exception> resourceExhaustedExceptionProvider;
+  private final @Nullable String scopedPhysicalTenantId;
 
   private LongPollingActivateJobsHandler(
       final BrokerClient brokerClient,
@@ -70,7 +72,8 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
       final Function<JobActivationResponse, JobActivationResult<T>> activationResultMapper,
       final Function<String, Exception> resourceExhaustedExceptionProvider,
       final Function<String, Throwable> requestCanceledExceptionProvider,
-      final LongPollingMetricsFactory metricsFactory) {
+      final LongPollingMetricsFactory metricsFactory,
+      final @Nullable String scopedPhysicalTenantId) {
     this.brokerClient = brokerClient;
     activateJobsHandler =
         new RoundRobinActivateJobsHandler<>(
@@ -81,6 +84,7 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
     this.failedAttemptThreshold = failedAttemptThreshold;
     notificationBatchWindowMillis = notificationBatchWindow.toMillis();
     this.metricsFactory = metricsFactory;
+    this.scopedPhysicalTenantId = scopedPhysicalTenantId;
   }
 
   @Override
@@ -93,7 +97,8 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
   void onActorStarted() {
     actor.run(
         () -> {
-          subscribeIfNeeded(DEFAULT_PHYSICAL_TENANT_ID);
+          subscribeIfNeeded(
+              scopedPhysicalTenantId != null ? scopedPhysicalTenantId : DEFAULT_PHYSICAL_TENANT_ID);
           actor.runAtFixedRate(Duration.ofMillis(probeTimeoutMillis), this::probe);
         });
   }
@@ -521,6 +526,7 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
     private Function<String, Exception> resourceExhaustedExceptionProvider;
     private Function<String, Throwable> requestCanceledExceptionProvider;
     private LongPollingMetricsFactory metricsFactory;
+    private @Nullable String scopedPhysicalTenantId;
 
     public Builder<T> setBrokerClient(final BrokerClient brokerClient) {
       this.brokerClient = brokerClient;
@@ -575,6 +581,11 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
       return this;
     }
 
+    public Builder<T> setScopedPhysicalTenantId(final @Nullable String scopedPhysicalTenantId) {
+      this.scopedPhysicalTenantId = scopedPhysicalTenantId;
+      return this;
+    }
+
     public LongPollingActivateJobsHandler<T> build() {
       Objects.requireNonNull(brokerClient, "brokerClient");
       return new LongPollingActivateJobsHandler<>(
@@ -587,7 +598,8 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
           activationResultMapper,
           resourceExhaustedExceptionProvider,
           requestCanceledExceptionProvider,
-          metricsFactory);
+          metricsFactory,
+          scopedPhysicalTenantId);
     }
   }
 }
