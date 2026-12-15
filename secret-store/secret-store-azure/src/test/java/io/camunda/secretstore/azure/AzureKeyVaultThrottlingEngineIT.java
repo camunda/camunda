@@ -63,7 +63,13 @@ public final class AzureKeyVaultThrottlingEngineIT {
 
   private static final int ENGINE_MAX_ATTEMPTS = 3;
   private static final Duration ENGINE_INITIAL_DELAY = Duration.ofMillis(200);
-  private static final long CLOCK_GRANULARITY_MILLIS = 5;
+
+  /**
+   * How far the engine's clock may lag real time when it reads it as a store call fails: the actor
+   * clock only advances when an actor thread loops, and an idle one parks for up to 20ms ({@code
+   * ActorSchedulerBuilder.DEFAULT_MAX_PARK_PERIOD_NS}), plus a few millis of rounding.
+   */
+  private static final long ACTOR_CLOCK_LEEWAY_MILLIS = 25;
 
   /**
    * Reads of one resolution while Key Vault answers every one with {@code Retry-After: 1}: the
@@ -187,13 +193,13 @@ public final class AzureKeyVaultThrottlingEngineIT {
             });
   }
 
-  /** The engine's backoff after {@code attempt}, less the leeway of a clock in whole millis. */
+  /** The engine's backoff after {@code attempt}, less the leeway of its actor clock. */
   private static long backoffMillis(final int attempt) {
     return ENGINE_INITIAL_DELAY.toMillis()
             * (long)
                 Math.pow(
                     EngineConfiguration.DEFAULT_SECRET_RESOLUTION_RETRY_BACKOFF_FACTOR, attempt - 1)
-        - CLOCK_GRANULARITY_MILLIS;
+        - ACTOR_CLOCK_LEEWAY_MILLIS;
   }
 
   private AzureKeyVaultSecretStore throttledStore() {

@@ -438,8 +438,10 @@ final class SecretResolutionSchedulerTest {
     cycle1Refs.put("store-a", "ref-a1");
     cycle1Refs.put("store-b", "ref-b1");
     stubPending(cycle1Refs);
-    when(clock.millis()).thenReturn(0L, 500L, 500L);
+    final var nowMs = new AtomicLong(0);
+    when(clock.millis()).thenAnswer(inv -> nowMs.get());
     localScheduler.resolveSecrets(resultBuilder);
+    nowMs.set(500L);
 
     // when — cycle 2 (t=500): both store-a and store-b are still within their cooldown window
     // (cooldown entered at t=0 with a 1000ms backoff, cycle 2 runs at t=500), so cooldown-aware
