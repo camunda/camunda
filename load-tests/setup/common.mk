@@ -170,9 +170,9 @@ _load_test_setup_flags =
 # Folder with a custom workload (process models and payloads). The folder can be anywhere, so that
 # the files do not need to be in the chart. See "How to run a custom workload" in README.md.
 workload_dir ?=
-# The values.yaml in workload_dir sets the process, the payloads and the job types. Thus the command
-# needs only workload_dir.
-_workload_values = $(if $(and $(workload_dir),$(wildcard $(workload_dir)/values.yaml)),-f $(workload_dir)/values.yaml)
+# The config.yaml in workload_dir holds Helm values. It sets the process, the payloads and the job
+# types. Thus the command needs only workload_dir.
+_workload_values = $(if $(and $(workload_dir),$(wildcard $(workload_dir)/config.yaml)),-f $(workload_dir)/config.yaml)
 # Always mount the custom workload, so that you can add files to a running load test.
 # The volume is optional: without the ConfigMap, the folder is empty and the pods start normally.
 _load_test_setup_flags += --set global.extraVolumes[0].name=load-test-workload \
