@@ -34,11 +34,11 @@ final class ConfigurationSecretResolver {
    * Replaces every reference in the given configuration with its value. A property that is only
    * read from the root configuration is resolved from the default tenant's store, like the root.
    *
-   * @return the references that were resolved in properties read from this tenant, by property
+   * @return the references that were resolved, by property
    * @throws IllegalStateException naming the tenant, the property and the reference (but not the
    *     value) when a reference can't be resolved
    */
-  static Map<String, ConfigurationSecretReference> resolveInPlace(
+  static TenantReferences resolveInPlace(
       final String physicalTenantId,
       final Object configuration,
       final Optional<SecretStore> store,
@@ -51,7 +51,7 @@ final class ConfigurationSecretResolver {
    * bound under the given property prefix (relative to {@code camunda.}), such as {@code
    * security.}.
    */
-  static Map<String, ConfigurationSecretReference> resolveInPlace(
+  static TenantReferences resolveInPlace(
       final String physicalTenantId,
       final Object configuration,
       final String prefix,
@@ -73,7 +73,7 @@ final class ConfigurationSecretResolver {
           return value;
         });
     if (references.isEmpty() && rootReferences.isEmpty()) {
-      return references;
+      return new TenantReferences(references, rootReferences);
     }
 
     final Map<String, String> values = new HashMap<>();
@@ -88,7 +88,7 @@ final class ConfigurationSecretResolver {
 
     ConfigurationValues.walk(
         configuration, (relative, field, value) -> values.getOrDefault(prefix + relative, value));
-    return references;
+    return new TenantReferences(references, rootReferences);
   }
 
   private static void resolve(
@@ -136,6 +136,23 @@ final class ConfigurationSecretResolver {
           "Physical tenant '%s' can't read its configuration secrets store to resolve %s"
               .formatted(physicalTenantId, references.keySet()),
           e);
+    }
+  }
+
+  /**
+   * The secret references of one tenant's configuration, by property.
+   *
+   * @param own the references in properties read from the tenant, resolved with its own store
+   * @param fromRoot the references in properties only read from the root configuration, resolved
+   *     with the store of the default tenant
+   */
+  record TenantReferences(
+      Map<String, ConfigurationSecretReference> own,
+      Map<String, ConfigurationSecretReference> fromRoot) {
+
+    TenantReferences {
+      own = Map.copyOf(own);
+      fromRoot = Map.copyOf(fromRoot);
     }
   }
 }
