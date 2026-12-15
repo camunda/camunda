@@ -129,6 +129,46 @@ public final class StorageOrdinalRolloverTest {
   }
 
   @Test
+  public void shouldReplaceActiveStorageOrdinalThatNoStrategyManagesInOneStep() {
+    // given an active storage ordinal in the global scope that the fixed strategy does not manage,
+    // because another strategy issued it and it is outside the reserved range
+    advanceUntilRolledOver(11);
+    final var unmanaged =
+        new StorageOrdinalRecord()
+            .setStorageOrdinal(2001)
+            .setStatus(StorageOrdinalStatus.ACTIVE)
+            .setIssuedByStrategy("other")
+            .setIssuedByStrategyScope("global")
+            .setReplacedStorageOrdinal(11);
+    engine.writeRecords(
+        RecordToWrite.command().storageOrdinal(StorageOrdinalManagementIntent.ROLLOVER, unmanaged));
+    RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLED_OVER)
+        .withStorageOrdinal(2001)
+        .getFirst();
+
+    // when the scheduler runs again
+    advanceUntilRolledOverTimes(11, 2);
+
+    // then the first storage ordinal of the fixed strategy replaces it in one step, and no close
+    // command is sent
+    final var rolledOver =
+        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLED_OVER)
+            .filter(record -> record.getValue().getReplacedStorageOrdinal() == 2001)
+            .getFirst();
+    final var closed =
+        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.CLOSED)
+            .withStorageOrdinal(2001)
+            .getFirst();
+
+    assertThat(rolledOver.getValue().getStorageOrdinal()).isEqualTo(11);
+    assertThat(rolledOver.getValue().getIssuedByStrategy()).isEqualTo("fixed");
+    assertThat(closed.getSourceRecordPosition()).isEqualTo(rolledOver.getSourceRecordPosition());
+    assertThat(closed.getPosition()).isLessThan(rolledOver.getPosition());
+    assertThat(closed.getValue().getClosedByStrategy()).isEqualTo("fixed");
+    assertThat(countStorageOrdinalRecords(StorageOrdinalManagementIntent.CLOSE)).isZero();
+  }
+
+  @Test
   public void shouldIssueStorageOrdinalOnSchedule() {
     // when
     advanceUntilRolledOver(11);
