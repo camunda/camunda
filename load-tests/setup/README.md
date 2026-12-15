@@ -284,8 +284,7 @@ orchestration:
 ### How to run a custom workload
 
 You can run your own process models and payloads with the generic load test images. You do not
-need to build a custom image. This needs a starter image that deploys models from a file path:
-`main`, or 8.8 and later after the backport. 8.7 does not support it.
+need to build a custom image. This is supported from 8.8 onwards.
 
 Put the process models (`.bpmn`, `.dmn`, `.form`) and payloads (`.json`) into a folder. The
 folder can be anywhere. Add a `config.yaml` to the folder. It holds Helm values and sets the
