@@ -360,15 +360,13 @@ public final class StreamingBackupCoordinator {
     final Optional<SnapshotManifest> lastArchived =
         uploader == null ? Optional.empty() : uploader.lastArchivedSnapshot().filter(eligible);
     if (lastArchived.isPresent()
-        && tail.coversTailOf(lastArchived.get().index())
-        && snapshotArchive
-            .getManifest(logId, lastArchived.get().snapshotId())
-            .equals(lastArchived)) {
+        && snapshotArchive.getManifest(logId, lastArchived.get().snapshotId()).equals(lastArchived)
+        && tail.coversHint(lastArchived.get())) {
       return lastArchived.get();
     }
 
     final var hinted = snapshotArchive.hintedSnapshot(logId).filter(eligible);
-    if (hinted.isPresent() && tail.coversTailOf(hinted.get().index())) {
+    if (hinted.isPresent() && tail.coversHint(hinted.get())) {
       return hinted.get();
     }
 
@@ -514,11 +512,12 @@ public final class StreamingBackupCoordinator {
         computeFirstLogPosition(snapshot, tail.earliestPositionCoveringFrom(standaloneStartIndex));
     tail.extendUntilPosition(candidate);
     final OptionalLong earliestUploaded = tail.earliestCoveredPosition();
-    if (snapshot != null
-        && snapshot.minExportedPosition() > 0L
-        && snapshot.minExportedPosition() < Long.MAX_VALUE
-        && (earliestUploaded.isEmpty()
-            || earliestUploaded.getAsLong() > snapshot.minExportedPosition() + 1L)) {
+    if (snapshot != null && !tail.coversExporters(snapshot)) {
+      if (snapshot.minExportedPosition() == 0L) {
+        throw new IllegalStateException(
+            "Snapshot %s for backup %s requires continuous exporter coverage from index 1, but uploaded segments start at index %d"
+                .formatted(snapshot.snapshotId(), backupId, tail.coveredStart()));
+      }
       throw new IllegalStateException(
           "Uploaded segments for backup %s start at position %s, past snapshot %s minimum exported position %d + 1; restoring this backup would fail exporter recovery"
               .formatted(
@@ -640,6 +639,26 @@ public final class StreamingBackupCoordinator {
     /** Whether the log tail after a snapshot at {@code snapshotIndex} is covered. */
     boolean coversTailOf(final long snapshotIndex) {
       return coversFrom(Math.max(1L, snapshotIndex + 1L));
+    }
+
+    /** An older hint may still have its standalone tail but no longer cover exporter recovery. */
+    boolean coversHint(final SnapshotManifest snapshot) {
+      if (!coversTailOf(snapshot.index())) {
+        return false;
+      }
+      extendUntilPosition(computeFirstLogPosition(snapshot));
+      return coversExporters(snapshot);
+    }
+
+    boolean coversExporters(final SnapshotManifest snapshot) {
+      final long exported = snapshot.minExportedPosition();
+      if (exported == 0L) {
+        return coversFrom(1L);
+      }
+      return exported < 0L
+          || exported == Long.MAX_VALUE
+          || (earliestCoveredPosition != Long.MAX_VALUE
+              && earliestCoveredPosition <= exported + 1L);
     }
 
     boolean coversFrom(final long start) {

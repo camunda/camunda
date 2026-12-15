@@ -423,10 +423,31 @@ final class StreamingBackupCoordinatorTest {
     }
 
     @Test
-    void shouldUseArchiveHintWithoutListingOnColdStart() {
+    void shouldAcceptArchivedSnapshotAtTheRequiredIndex() {
       // given
       segment(1, 100, 1);
-      archive.uploadIfAbsent(LOG_ID, local("recent", 60, 50, 50, 50), Optional.of(HISTORY_ID));
+      archived("at-target", 90, 70, 70, 70);
+
+      // when
+      final var prepared = prepare(coordinator(90), -1, 80);
+
+      // then
+      assertThat(prepared.backup().descriptor().snapshotId()).contains("at-target");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void shouldReuseSnapshotWithoutListingTheArchive(final boolean coldStart) {
+      // given - the exporter needs a segment before the standalone tail
+      final var exporterLog = segment(1, 60, 1);
+      segment(61, 100, 61);
+      if (coldStart) {
+        archive.uploadIfAbsent(LOG_ID, local("recent", 60, 50, 50, 50), Optional.of(HISTORY_ID));
+        store.awaited.clear();
+      } else {
+        final var last = archived("recent", 60, 50, 50, 50);
+        when(uploader.lastArchivedSnapshot()).thenReturn(Optional.of(last));
+      }
 
       // when
       final var prepared = prepare(coordinator(90), -1, 80);
@@ -435,7 +456,7 @@ final class StreamingBackupCoordinatorTest {
       assertThat(prepared.backup().descriptor().snapshotId()).contains("recent");
       assertThat(store.listedPrefixes)
           .noneMatch(prefix -> prefix.startsWith(LOG_ID.snapshotsPrefix()));
-      assertThat(store.awaited).contains(LOG_ID.snapshotManifestKey("recent"));
+      assertThat(store.awaited).contains(LOG_ID.snapshotManifestKey("recent"), exporterLog);
     }
 
     @ParameterizedTest
@@ -462,20 +483,20 @@ final class StreamingBackupCoordinatorTest {
       assertThat(store.listedPrefixes).contains(LOG_ID.snapshotManifestsPrefix());
     }
 
-    @Test
-    void shouldReuseSnapshotArchivedLastByUploaderWithoutListingTheArchive() {
-      // given
-      segment(1, 100, 1);
-      final var last = archived("60-1-50-50-50", 60, 50, 50, 50);
-      when(uploader.lastArchivedSnapshot()).thenReturn(Optional.of(last));
+    @ParameterizedTest
+    @ValueSource(longs = {0, 10})
+    void shouldFallBackWhenOnlyTheHintedSnapshotsExporterLogWasSwept(final long exported) {
+      // given - the hinted snapshot's standalone tail is intact, but its exporter needs older
+      // records
+      segment(61, 100, 61);
+      archive.uploadIfAbsent(LOG_ID, local("hint", 60, 60, exported, 60), Optional.of(HISTORY_ID));
+      archived("newer", 70, 70, 65, 70);
 
       // when
       final var prepared = prepare(coordinator(90), -1, 80);
 
       // then
-      assertThat(prepared.backup().descriptor().snapshotId()).contains("60-1-50-50-50");
-      assertThat(store.listedPrefixes)
-          .noneMatch(prefix -> prefix.startsWith(LOG_ID.snapshotsPrefix()));
+      assertThat(prepared.backup().descriptor().snapshotId()).contains("newer");
     }
   }
 
@@ -548,6 +569,23 @@ final class StreamingBackupCoordinatorTest {
 
   @Nested
   final class FirstLogPosition {
+
+    @Test
+    void shouldRequireIndexOneEvenWhenTheFirstRecordIsPresentForANewExporter() {
+      // given - the first record follows recordless entries
+      final var start = recordlessSegment(1, 10);
+      segment(11, 100, 1);
+      archived("new-exporter", 60, 50, 0, 50);
+      final var coordinator = coordinator(90);
+
+      // when / then
+      assertThat(prepare(coordinator, -1, 70).firstLogPosition()).isOne();
+      assertThat(store.awaited).contains(start);
+      memory.delete(start);
+      assertThatThrownBy(() -> prepare(coordinator, 70, 80))
+          .cause()
+          .hasMessageContaining("requires continuous exporter coverage from index 1");
+    }
 
     @Test
     void shouldClaimUploadedLogStartingRightAfterTheExportedPosition() {
