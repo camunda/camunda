@@ -7,7 +7,7 @@
  */
 
 import {afterEach, beforeEach, describe, expect, vi} from 'vitest';
-import {userEvent} from 'vitest/browser';
+import {userEvent, type Locator} from 'vitest/browser';
 import {cleanup} from 'vitest-browser-react';
 import {HttpResponse, http} from 'msw';
 import type {SetupWorker} from 'msw/browser';
@@ -281,10 +281,12 @@ function runVariableHistoryMarkerTestSuite({
 	path,
 	initialEntryBase,
 	ProcessInstanceVariables,
+	expectGapReason,
 }: {
 	path: VariablesPath;
 	initialEntryBase: VariablesEntryBase;
 	ProcessInstanceVariables: React.ComponentType;
+	expectGapReason: (reason: Locator, marker: Locator) => Promise<void>;
 }) {
 	const renderVariables = createRenderVariables({path, initialEntryBase, ProcessInstanceVariables});
 	const openHistory = async (worker: SetupWorker, items: VariableHistoryItem[]) => {
@@ -310,15 +312,13 @@ function runVariableHistoryMarkerTestSuite({
 			worker,
 		}) => {
 			const screen = await openHistory(worker, [updated]);
+			const marker = screen.getByText('Earlier changes not recorded');
+			const reason = screen.getByText(
+				'Recording started after this variable was created, or this cluster does not record the source of those changes.',
+			);
 
-			await expect.element(screen.getByText('Earlier changes not recorded')).toBeVisible();
-			await expect
-				.element(
-					screen.getByText(
-						'Recording started after this variable was created, or this cluster does not record the source of those changes.',
-					),
-				)
-				.toBeVisible();
+			await expect.element(marker).toBeVisible();
+			await expectGapReason(reason, marker);
 		});
 
 		it('should name unknown source when only unknown actor changes are not recorded', async ({worker}) => {
@@ -327,10 +327,11 @@ function runVariableHistoryMarkerTestSuite({
 				createSystemConfiguration({variableHistory: {user: true, client: true, engine: true, unknown: false}}),
 			);
 			const screen = await openHistory(worker, [updated]);
+			const marker = screen.getByText('Earlier changes not recorded');
+			const reason = screen.getByText('Changes by unknown actors are not recorded on this cluster.');
 
-			await expect
-				.element(screen.getByText('Changes by unknown actors are not recorded on this cluster.'))
-				.toBeVisible();
+			await expect.element(marker).toBeVisible();
+			await expectGapReason(reason, marker);
 		});
 
 		it('should not mark a gap when the oldest unfiltered change created the variable', async ({worker}) => {

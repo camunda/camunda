@@ -6,9 +6,9 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {useEffect, useRef} from 'react';
+import {useCallback, useEffect, useId, useRef} from 'react';
 import {useTranslation} from 'react-i18next';
-import {Badge, Button, Heading, IconButton} from '@camunda/design-system';
+import {Badge, Button, DefinitionTooltip, Heading, IconButton, StatusIcon} from '@camunda/design-system';
 import {ArrowLeft, Filter, X} from '@camunda/design-system/icons';
 import {DataLoadErrorAlert} from '#/operate/shared/DataLoadErrorAlert/shadcn.components/DataLoadErrorAlert';
 import {useVariableHistory} from '../useVariableHistory';
@@ -18,8 +18,11 @@ import {VariableHistoryTable} from './VariableHistoryTable';
 const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 	const {t} = useTranslation();
 	const headingRef = useRef<HTMLHeadingElement>(null);
+	const gapTriggerRef = useRef<HTMLButtonElement>(null);
+	const gapNoticeId = useId();
 	const history = useVariableHistory(variableKey);
 	const headingId = `variable-history-${variableKey}`;
+	const gapHeading = history.gapReason === null ? undefined : t('operate.processInstance.variableHistory.gapHeading');
 	const filterFocus = useVariableHistoryFilterFocus({
 		headingRef,
 		filterBySelection: history.filterBySelection,
@@ -29,6 +32,38 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 	useEffect(() => {
 		headingRef.current?.focus();
 	}, []);
+
+	const setGapTrigger = useCallback((trigger: HTMLButtonElement | null) => {
+		if (trigger === null && gapTriggerRef.current === document.activeElement) {
+			headingRef.current?.focus();
+		}
+		gapTriggerRef.current = trigger;
+	}, []);
+
+	const linkTableToGapNotice = useCallback(
+		(container: HTMLDivElement | null) => {
+			if (container === null) {
+				return;
+			}
+
+			let table: HTMLTableElement | null = null;
+			const syncDescription = () => {
+				if (!container.contains(table)) {
+					table = container.querySelector('table');
+					table?.setAttribute('aria-describedby', gapNoticeId);
+				}
+			};
+
+			syncDescription();
+			const observer = new MutationObserver(syncDescription);
+			observer.observe(container, {childList: true, subtree: true});
+			return () => {
+				observer.disconnect();
+				table?.removeAttribute('aria-describedby');
+			};
+		},
+		[gapNoticeId],
+	);
 
 	return (
 		<section aria-labelledby={headingId} className="flex h-full min-h-0 flex-col">
@@ -80,6 +115,24 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 				{history.countLabel !== null && (
 					<p className="m-0 text-xs text-neutral-foreground-subtle">{history.countLabel}</p>
 				)}
+				<p
+					id={gapNoticeId}
+					role="status"
+					aria-label={gapHeading}
+					className="m-0 text-xs text-neutral-foreground-subtle empty:sr-only"
+				>
+					{history.gapReason !== null && (
+						<DefinitionTooltip
+							ref={setGapTrigger}
+							align="bottom-start"
+							definition={history.gapReason}
+							className="inline-flex min-h-6 items-center gap-1"
+						>
+							<StatusIcon variant="info" />
+							{gapHeading}
+						</DefinitionTooltip>
+					)}
+				</p>
 				{(history.filterLabel !== null || history.selectionLabel !== null) && (
 					<div className="flex flex-wrap items-center gap-2">
 						{history.filterLabel !== null && (
@@ -131,7 +184,10 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 				/>
 			) : (
 				<>
-					<div className="@container min-h-0 flex-1">
+					<div
+						ref={history.gapReason === null ? undefined : linkTableToGapNotice}
+						className="@container min-h-0 flex-1"
+					>
 						<VariableHistoryTable
 							variableName={history.name}
 							items={history.items}
@@ -140,7 +196,6 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 							isPlaceholderData={history.isPlaceholderData}
 							hasElementFilter={history.hasElementFilter}
 							sortLabel={history.sortLabel}
-							gapReason={history.gapReason}
 							isLoading={history.isLoading}
 							hasNextPage={history.hasNextPage}
 							isFetchingNextPage={history.isFetchingNextPage}
