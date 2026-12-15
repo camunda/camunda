@@ -1,10 +1,10 @@
 {
   "metadata": {
     "sourceRepo": "https://github.com/camunda/camunda",
-    "commit": "dd7d299e90ef17201dbb4263ea3fee435c523abc",
-    "generatedAt": "2026-12-11T12:09:32.769Z",
+    "commit": "40e543caca4586bd76f8a3c7523828a57221426c",
+    "generatedAt": "2026-12-15T12:10:10.429Z",
     "specPath": "zeebe/gateway-protocol/src/main/proto/v2/rest-api.yaml",
-    "specSha256": "65b3556acb1c1611a695383db6648819a2082bc37e8b469369fc576dcf2b14cd"
+    "specSha256": "23d563dddd87018ab4fcb6189f825196b0f0c38111340d5f2a290896319d504d"
   },
   "responses": [
     {
@@ -2563,7 +2563,7 @@
         "required": [
           {
             "name": "items",
-            "type": "array<object>",
+            "type": "array<schema>",
             "children": {
               "required": [
                 {
@@ -2671,6 +2671,91 @@
               ],
               "optional": []
             }
+          }
+        ],
+        "optional": []
+      }
+    },
+    {
+      "path": "/cases/{caseKey}",
+      "method": "GET",
+      "status": "200",
+      "schema": {
+        "required": [
+          {
+            "name": "businessId",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "caseKey",
+            "type": "string"
+          },
+          {
+            "name": "processDefinitionId",
+            "type": "string"
+          },
+          {
+            "name": "processInstanceKey",
+            "type": "string"
+          },
+          {
+            "name": "stages",
+            "type": "array<object>",
+            "children": {
+              "required": [
+                {
+                  "name": "alternative",
+                  "type": "boolean"
+                },
+                {
+                  "name": "elementId",
+                  "type": "string"
+                },
+                {
+                  "name": "name",
+                  "type": "string"
+                },
+                {
+                  "name": "nextStageIds",
+                  "type": "array<string>"
+                },
+                {
+                  "name": "start",
+                  "type": "boolean"
+                },
+                {
+                  "name": "state",
+                  "type": "string",
+                  "enumValues": [
+                    "NOT_STARTED",
+                    "ACTIVE",
+                    "COMPLETED",
+                    "TERMINATED"
+                  ]
+                }
+              ],
+              "optional": []
+            }
+          },
+          {
+            "name": "state",
+            "type": "string",
+            "enumValues": [
+              "ACTIVE",
+              "SUSPENDED",
+              "COMPLETED",
+              "TERMINATED"
+            ]
+          },
+          {
+            "name": "tenantId",
+            "type": "string"
+          },
+          {
+            "name": "title",
+            "type": "string",
+            "nullable": true
           }
         ],
         "optional": []
