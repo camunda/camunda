@@ -9,6 +9,7 @@ package io.camunda.zeebe.restore.validation;
 
 import static io.camunda.zeebe.backup.management.BackupMetadataSyncer.MAPPER;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -18,6 +19,7 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import io.camunda.zeebe.backup.api.BackupIdentifierWildcard;
 import io.camunda.zeebe.backup.api.BackupIdentifierWildcard.CheckpointPattern;
+import io.camunda.zeebe.backup.api.BackupStatus;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
@@ -33,6 +35,8 @@ import io.camunda.zeebe.dynamic.config.api.ClusterConfigurationManagementRequest
 import io.camunda.zeebe.dynamic.config.api.ClusterConfigurationManagementRequest.TenantRestoreArguments;
 import io.camunda.zeebe.dynamic.config.state.PartitionRestore;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
+import io.camunda.zeebe.restore.RestoreFailure;
+import io.camunda.zeebe.restore.RestoreFailure.Reason;
 import io.camunda.zeebe.restore.RestorePointResolver.RestorableBackups;
 import io.camunda.zeebe.util.Either;
 import java.time.Instant;
@@ -44,6 +48,8 @@ import java.util.OptionalLong;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.IntFunction;
+import java.util.stream.IntStream;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -69,6 +75,12 @@ final class RestoreValidatorResolverTest {
   private static final IntFunction<Long> EXPORTED_POSITIONS = partitionId -> 50L;
 
   private final BackupStore backupStore = mock(BackupStore.class);
+
+  /** Like a store that uploads no log continuously, so restore points end at backups. */
+  @BeforeEach
+  void stubNoObjectStore() {
+    when(backupStore.objectStore()).thenThrow(new UnsupportedOperationException());
+  }
 
   @Test
   void shouldRejectWhenNoBackupStoreIsConfigured() {
@@ -108,8 +120,7 @@ final class RestoreValidatorResolverTest {
 
   private void stubBackupExists(final long backupId, final int partitionCount) {
     when(backupStore.list(any(BackupIdentifierWildcard.class)))
-        .thenReturn(
-            CompletableFuture.completedFuture(List.of(completedBackup(backupId, partitionCount))));
+        .thenReturn(CompletableFuture.completedFuture(completedBackups(backupId, partitionCount)));
   }
 
   /** Stubs the backup the validator reads the partition count to restore from. */
@@ -118,13 +129,21 @@ final class RestoreValidatorResolverTest {
         new BackupIdentifierWildcardImpl(
             Optional.empty(), Optional.empty(), CheckpointPattern.of(backupId));
     when(backupStore.list(anyPartition))
-        .thenReturn(
-            CompletableFuture.completedFuture(List.of(completedBackup(backupId, partitionCount))));
+        .thenReturn(CompletableFuture.completedFuture(completedBackups(backupId, partitionCount)));
   }
 
-  private static BackupStatusImpl completedBackup(final long backupId, final int partitionCount) {
+  /** The completed backup on each of the partitions it was taken with. */
+  private static List<BackupStatus> completedBackups(
+      final long backupId, final int partitionCount) {
+    return IntStream.rangeClosed(1, partitionCount)
+        .mapToObj(partitionId -> completedBackup(partitionId, backupId, partitionCount))
+        .toList();
+  }
+
+  private static BackupStatus completedBackup(
+      final int partitionId, final long backupId, final int partitionCount) {
     return new BackupStatusImpl(
-        new BackupIdentifierImpl(1, 1, backupId),
+        new BackupIdentifierImpl(1, partitionId, backupId),
         Optional.of(
             new BackupDescriptorImpl(
                 Optional.empty(),
@@ -136,6 +155,24 @@ final class RestoreValidatorResolverTest {
                 CheckpointType.SCHEDULED_BACKUP)),
         BackupStatusCode.COMPLETED,
         Optional.empty(),
+        Optional.empty(),
+        Optional.empty());
+  }
+
+  /** Stubs the statuses of the given backup on every partition. */
+  private void stubBackupStatuses(final long backupId, final List<BackupStatus> statuses) {
+    when(backupStore.list(
+            new BackupIdentifierWildcardImpl(
+                Optional.empty(), Optional.empty(), CheckpointPattern.of(backupId))))
+        .thenReturn(CompletableFuture.completedFuture(statuses));
+  }
+
+  private static BackupStatus failedBackup(final int partitionId, final long backupId) {
+    return new BackupStatusImpl(
+        new BackupIdentifierImpl(1, partitionId, backupId),
+        Optional.empty(),
+        BackupStatusCode.FAILED,
+        Optional.of("failed"),
         Optional.empty(),
         Optional.empty());
   }
@@ -576,6 +613,7 @@ final class RestoreValidatorResolverTest {
           2,
           metadataOf(
               2, List.of(backupEntry(10, 80, 1), markerEntry(15, 130), backupEntry(25, 260, 81))));
+      stubBackupPartitionCount(10L, 2);
       stubBackupPartitionCount(20L, 2);
       stubBackupPartitionCount(25L, 2);
       final IntFunction<Long> exportedPositionSupplier =
@@ -911,6 +949,50 @@ final class RestoreValidatorResolverTest {
     }
 
     @Test
+    void shouldRejectATimeRangeWhoseEarlierBackupFailedOnAPartitionWithoutExportedPositions() {
+      // given - both partitions restore from backup 10 and continue to backup 20, but backup 10
+      // failed on partition 2 although its metadata recorded it
+      stubMetadata(
+          1, RdbmsBackupResolution.metadataOf(1, List.of(backupEntry(10), backupEntry(20))));
+      stubMetadata(
+          2, RdbmsBackupResolution.metadataOf(2, List.of(backupEntry(10), backupEntry(20))));
+      stubBackupStatuses(10L, List.of(completedBackup(1, 10L, 2), failedBackup(2, 10L)));
+      stubBackupPartitionCount(20L, 2);
+      final var validator = new RestoreValidator(3, backupStore, null);
+
+      // when
+      final var result =
+          validator.validate(
+              noSecondaryStorageTimeRangeRequest(CHECKPOINT_TIMESTAMP.plusSeconds(10)));
+
+      // then - the restore would only miss it after wiping the partitions
+      assertThat(assertInvalid(result))
+          .isInstanceOf(NoSuchElementException.class)
+          .hasMessage("No completed backup found for partition(s) [2] with backup id 10");
+    }
+
+    @Test
+    void shouldRejectATimeRangeWhoseBackupRecordsDifferentPartitionCountsOnItsPartitions() {
+      // given - partition 1's descriptor of backup 1 records 2 partitions, partition 2's records 3
+      stubMetadata(1, singleCheckpointMetadata(1));
+      stubMetadata(2, singleCheckpointMetadata(2));
+      stubMetadata(3, singleCheckpointMetadata(3));
+      stubBackupStatuses(1L, List.of(completedBackup(1, 1L, 2), completedBackup(2, 1L, 3)));
+      final var validator = new RestoreValidator(3, backupStore, null);
+
+      // when
+      final var result = validator.validate(noSecondaryStorageTimeRangeRequest());
+
+      // then - the backup cannot tell which partitions to restore
+      assertThat(assertInvalid(result))
+          .isInstanceOfSatisfying(
+              RestoreFailure.class,
+              failure -> assertThat(failure.reason()).isEqualTo(Reason.BACKUPS_INCONSISTENT))
+          .hasMessage(
+              "Cannot restore: backup 1 was taken with 2 partitions on partition 1, but with 3 on partition 2");
+    }
+
+    @Test
     void shouldRejectBackupsWithAnotherPartitionCountThanTheExportedPositions() {
       // given - the RDBMS holds exported positions for 2 partitions, but the backups were taken
       // with 3: the database was not restored to the point of the backups
@@ -1021,10 +1103,68 @@ final class RestoreValidatorResolverTest {
       final var validator = new RestoreValidator(3, backupStore, null);
 
       // when / then
-      assertThatThrownBy(() -> validator.verifyLastBackupsHoldThePartitions(restorableBackups, 2))
+      assertThatThrownBy(() -> validator.verifyRequiredBackups(restorableBackups, 2))
           .isInstanceOf(IllegalStateException.class)
           .hasMessage(
               "Cannot restore: backup 6 was taken with 3 partitions, but 2 partitions are expected");
+    }
+
+    @Test
+    void shouldAcceptEarlierBackupsTakenBeforeAScaleUp() {
+      // given - partitions 1 and 2 restore from backup 10, taken with 2 partitions, and continue
+      // to backup 20, taken with 3 after a scale up, from which partition 3 restores alone
+      stubBackupPartitionCount(10L, 2);
+      stubBackupPartitionCount(20L, 3);
+      final var validator = new RestoreValidator(3, backupStore, null);
+
+      // when / then - the restored partitions are those of the last backups
+      assertThatCode(() -> validator.verifyRequiredBackups(scaledUpChain(), 3))
+          .doesNotThrowAnyException();
+    }
+
+    @Test
+    void shouldRejectAnEarlierBackupBeforeAScaleUpMissingOnAPartition() {
+      // given - backup 10 failed on partition 2, which restores from it
+      stubBackupStatuses(10L, List.of(completedBackup(1, 10L, 2), failedBackup(2, 10L)));
+      stubBackupPartitionCount(20L, 3);
+      final var validator = new RestoreValidator(3, backupStore, null);
+
+      // when / then
+      assertThatThrownBy(() -> validator.verifyRequiredBackups(scaledUpChain(), 3))
+          .isInstanceOf(NoSuchElementException.class)
+          .hasMessage("No completed backup found for partition(s) [2] with backup id 10");
+    }
+
+    @Test
+    void shouldRejectAnEarlierBackupBeforeAScaleUpWithDifferentPartitionCounts() {
+      // given - partition 1's descriptor of backup 10 records 2 partitions, partition 2's 3
+      stubBackupStatuses(10L, List.of(completedBackup(1, 10L, 2), completedBackup(2, 10L, 3)));
+      stubBackupPartitionCount(20L, 3);
+      final var validator = new RestoreValidator(3, backupStore, null);
+
+      // when / then
+      assertThatThrownBy(() -> validator.verifyRequiredBackups(scaledUpChain(), 3))
+          .isInstanceOfSatisfying(
+              RestoreFailure.class,
+              failure -> assertThat(failure.reason()).isEqualTo(Reason.BACKUPS_INCONSISTENT))
+          .hasMessage(
+              "Cannot restore: backup 10 was taken with 2 partitions on partition 1, but with 3 on partition 2");
+    }
+
+    /**
+     * Partitions 1 and 2 restore backups 10 and 20, partition 3, which a scale up between them
+     * added, backup 20 alone.
+     */
+    private static RestorableBackups scaledUpChain() {
+      return new RestorableBackups(
+          20L,
+          Map.of(
+              1,
+              PartitionRestore.ofBackups(10L, 20L),
+              2,
+              PartitionRestore.ofBackups(10L, 20L),
+              3,
+              PartitionRestore.ofBackups(20L)));
     }
 
     private static PartitionRestore lastBackupAt(final long checkpointId) {

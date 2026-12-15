@@ -15,6 +15,7 @@ import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.OptionalLong;
 
 /**
@@ -47,7 +48,13 @@ public record BackupMetadata(
         version, partitionId, lastUpdated, checkpoints, ranges, Optional.empty(), Optional.empty());
   }
 
-  /** A single checkpoint entry with full metadata. */
+  /**
+   * A single checkpoint entry with full metadata.
+   *
+   * @param numberOfPartitions the number of partitions the group had when the marker was created;
+   *     empty for backups, whose descriptor records it, and for markers created while scaling or
+   *     before it was recorded
+   */
   public record CheckpointEntry(
       @JsonProperty("checkpointId") long checkpointId,
       @JsonProperty("checkpointPosition") long checkpointPosition,
@@ -55,11 +62,31 @@ public record BackupMetadata(
       @JsonProperty("checkpointType") CheckpointType checkpointType,
       @JsonProperty("firstLogPosition") @JsonInclude(Include.NON_ABSENT)
           OptionalLong firstLogPosition,
-      @JsonProperty("contiguous") @JsonInclude(Include.NON_ABSENT) Optional<Boolean> contiguous) {
+      @JsonProperty("contiguous") @JsonInclude(Include.NON_ABSENT) Optional<Boolean> contiguous,
+      @JsonProperty("numberOfPartitions") @JsonInclude(Include.NON_ABSENT)
+          OptionalInt numberOfPartitions) {
 
     public CheckpointEntry {
       firstLogPosition = firstLogPosition == null ? OptionalLong.empty() : firstLogPosition;
       contiguous = contiguous == null ? Optional.empty() : contiguous;
+      numberOfPartitions = numberOfPartitions == null ? OptionalInt.empty() : numberOfPartitions;
+    }
+
+    public CheckpointEntry(
+        final long checkpointId,
+        final long checkpointPosition,
+        final Instant checkpointTimestamp,
+        final CheckpointType checkpointType,
+        final OptionalLong firstLogPosition,
+        final Optional<Boolean> contiguous) {
+      this(
+          checkpointId,
+          checkpointPosition,
+          checkpointTimestamp,
+          checkpointType,
+          firstLogPosition,
+          contiguous,
+          OptionalInt.empty());
     }
 
     public CheckpointEntry(

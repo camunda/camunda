@@ -107,6 +107,11 @@ public final class CheckpointCreateProcessor {
             .setCheckpointPosition(checkpointPosition)
             .setCheckpointType(checkpointType)
             .setSnapshotId(checkpointRecord.getSnapshotId());
+    // A restore only trusts a marker taken with the partitions it restores; while scaling, the
+    // partitions a marker is taken on are not settled yet
+    if (!scalingInProgress && currentPartitionCount > 0) {
+      followupRecord.setNumberOfPartitions(currentPartitionCount);
+    }
 
     // Checkpoint should be created even if we don't take a backup for checkpoint-consistency
     metrics.created(checkpointId, checkpointPosition);

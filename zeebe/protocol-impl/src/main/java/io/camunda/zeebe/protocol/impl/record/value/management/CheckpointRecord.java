@@ -8,6 +8,7 @@
 package io.camunda.zeebe.protocol.impl.record.value.management;
 
 import io.camunda.zeebe.msgpack.property.EnumProperty;
+import io.camunda.zeebe.msgpack.property.IntegerProperty;
 import io.camunda.zeebe.msgpack.property.LongProperty;
 import io.camunda.zeebe.msgpack.property.StringProperty;
 import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
@@ -24,6 +25,12 @@ public class CheckpointRecord extends UnifiedRecordValue implements CheckpointRe
    */
   public static final long NOT_CONTIGUOUS = 0L;
 
+  /**
+   * {@link #getNumberOfPartitions()} of a checkpoint created while the partition count was not
+   * known to be stable, such as while scaling, or by a broker that did not record it.
+   */
+  public static final int UNKNOWN_NUMBER_OF_PARTITIONS = 0;
+
   private static final String CHECKPOINT_ID_KEY = "id";
   private static final String CHECKPOINT_POSITION_KEY = "position";
   private static final String CHECKPOINT_TYPE_KEY = "type";
@@ -37,15 +44,18 @@ public class CheckpointRecord extends UnifiedRecordValue implements CheckpointRe
   private final StringProperty snapshotIdProperty = new StringProperty("snapshotId", "");
   private final LongProperty contiguousWithBackupPositionProperty =
       new LongProperty("contiguousWithBackupPosition", -1L);
+  private final IntegerProperty numberOfPartitionsProperty =
+      new IntegerProperty("numberOfPartitions", UNKNOWN_NUMBER_OF_PARTITIONS);
 
   public CheckpointRecord() {
-    super(6);
+    super(7);
     declareProperty(checkpointIdProperty)
         .declareProperty(checkpointPositionProperty)
         .declareProperty(checkpointTypeProperty)
         .declareProperty(firstLogPositionProperty)
         .declareProperty(snapshotIdProperty)
-        .declareProperty(contiguousWithBackupPositionProperty);
+        .declareProperty(contiguousWithBackupPositionProperty)
+        .declareProperty(numberOfPartitionsProperty);
   }
 
   @Override
@@ -80,6 +90,16 @@ public class CheckpointRecord extends UnifiedRecordValue implements CheckpointRe
 
   public CheckpointRecord setContiguousWithBackupPosition(final long backupPosition) {
     contiguousWithBackupPositionProperty.setValue(backupPosition);
+    return this;
+  }
+
+  @Override
+  public int getNumberOfPartitions() {
+    return numberOfPartitionsProperty.getValue();
+  }
+
+  public CheckpointRecord setNumberOfPartitions(final int numberOfPartitions) {
+    numberOfPartitionsProperty.setValue(numberOfPartitions);
     return this;
   }
 

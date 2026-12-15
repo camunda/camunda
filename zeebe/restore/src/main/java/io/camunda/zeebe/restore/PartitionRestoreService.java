@@ -19,8 +19,10 @@ import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.common.BackupIdentifierWildcardImpl;
+import io.camunda.zeebe.backup.common.BackupMetadata;
 import io.camunda.zeebe.backup.log.BackupLogException;
 import io.camunda.zeebe.backup.log.BackupLogView;
+import io.camunda.zeebe.backup.management.BackupMetadataSyncer;
 import io.camunda.zeebe.backup.segment.BackupSegmentEntryView;
 import io.camunda.zeebe.backup.segment.HistoryLineage;
 import io.camunda.zeebe.backup.segment.HistoryLineage.Stretch;
@@ -36,6 +38,9 @@ import io.camunda.zeebe.journal.JournalRecord;
 import io.camunda.zeebe.journal.file.SegmentedJournal;
 import io.camunda.zeebe.log.format.RaftEntryReader;
 import io.camunda.zeebe.log.format.RawLogRecord;
+import io.camunda.zeebe.protocol.record.MessageHeaderDecoder;
+import io.camunda.zeebe.protocol.record.RecordMetadataDecoder;
+import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import io.camunda.zeebe.snapshots.SnapshotFileInfoProvider;
 import io.camunda.zeebe.snapshots.impl.FileBasedSnapshotId;
@@ -186,12 +191,29 @@ public class PartitionRestoreService {
             snapshotIndex = moveSnapshotFiles(backup);
           }
           renameLegacyJournalFiles(restoreTarget);
-          copyBetweenCheckpoints(previousBackup, untilPosition, restoreTarget, restoredJournal);
+          // Records the backup's files hold past its checkpoint are not proven to be the log that
+          // continued it, so a marker after it is restored from the log uploaded after it.
+          copyBetweenCheckpoints(
+              previousBackup,
+              Math.min(untilPosition, checkpointPosition),
+              restoreTarget,
+              restoredJournal);
+          if (untilPosition > checkpointPosition) {
+            requireEndsAtCheckpoint(restoredJournal, backup);
+            // only the last backup reaches past its checkpoint, so the run is read after the loop
+            final var uploaded = uploadedLogAfter(backup, untilPosition);
+            run =
+                new StreamedRun(
+                    uploaded.logId(), uploaded.historyId(), backup, backup, untilPosition);
+          }
         }
         previousBackup = backup;
         FileUtil.deleteFolder(restoreTarget);
       }
       final boolean endsStreamed = run != null;
+      // restoring past the last backup's checkpoint ends at a marker taken after it
+      final boolean endsAtMarker =
+          untilPosition > requireNonNull(previousBackup).descriptor().checkpointPosition();
       if (run != null) {
         appendStreamedLog(run, restoredJournal);
       }
@@ -203,7 +225,8 @@ public class PartitionRestoreService {
               snapshotIndex,
               firstPositionBound,
               untilPosition,
-              endsStreamed);
+              endsStreamed,
+              endsAtMarker);
       // The record data is valid only while the journal is open
       if (raftMembersSource == RaftMembersSource.TARGET_TOPOLOGY) {
         storeRestoredConfiguration(lastRestoredRecord);
@@ -373,7 +396,8 @@ public class PartitionRestoreService {
    * index 1 if no snapshot was installed, has its first record at or before {@code
    * firstPositionBound} if the first backup is a streaming backup, and ends with an entry whose
    * last record is at the restore position. A journal ending with a legacy backup's log only has
-   * its last entry's first record position checked, the way that log was copied.
+   * its last entry's first record position checked, the way that log was copied. A journal restored
+   * up to a marker after the last backup must end with that marker's checkpoint record.
    */
   private static JournalRecord verifyRestoredJournal(
       final Journal restoredJournal,
@@ -381,7 +405,8 @@ public class PartitionRestoreService {
       final long snapshotIndex,
       final Optional<FirstPositionBound> firstPositionBound,
       final long expectedLastPosition,
-      final boolean endsStreamed) {
+      final boolean endsStreamed,
+      final boolean endsAtMarker) {
     if (restoredJournal.isEmpty()) {
       throw new IllegalStateException(
           "Expected the journal restored from backup %d to end at position %d, but it is empty"
@@ -421,7 +446,76 @@ public class PartitionRestoreService {
                     lastEntry.asqn(),
                     lastPosition));
       }
+      if (endsAtMarker) {
+        requireCheckpointRecord(entryReader, lastEntry.data(), expectedLastPosition);
+      }
       return lastEntry;
+    }
+  }
+
+  /**
+   * Requires the record at {@code markerPosition}, with which the restored journal ends, to be a
+   * checkpoint record: a marker's position is that of the checkpoint record that created it, so any
+   * other record means the restore ended somewhere else than at the marker.
+   */
+  private static void requireCheckpointRecord(
+      final RaftEntryReader entryReader, final DirectBuffer entryData, final long markerPosition) {
+    ValueType valueType = ValueType.NULL_VAL;
+    final var records = entryReader.readRecords(entryData);
+    for (RawLogRecord record; (record = records.next()) != null; ) {
+      if (record.position() == markerPosition) {
+        valueType = valueType(record);
+      }
+    }
+    if (valueType != ValueType.CHECKPOINT) {
+      throw new IllegalStateException(
+          "Expected the restored record at position %d to be the checkpoint record of the marker restored to, but it is a %s record"
+              .formatted(markerPosition, valueType));
+    }
+  }
+
+  private static ValueType valueType(final RawLogRecord record) {
+    if (record.metadataLength() < MessageHeaderDecoder.ENCODED_LENGTH) {
+      return ValueType.NULL_VAL;
+    }
+    final var header =
+        new MessageHeaderDecoder().wrap(record.metadataBuffer(), record.metadataOffset());
+    return new RecordMetadataDecoder()
+        .wrap(
+            record.metadataBuffer(),
+            record.metadataOffset() + header.encodedLength(),
+            header.blockLength(),
+            header.version())
+        .valueType();
+  }
+
+  /**
+   * Requires the journal copied from a legacy backup to end with the backup's checkpoint record, so
+   * that the log uploaded after the backup continues it. The copy ends with the entry the
+   * checkpoint record starts, so a checkpoint record batched with later records leaves them in the
+   * journal, which the uploaded log would then hold again.
+   */
+  private static void requireEndsAtCheckpoint(final Journal restoredJournal, final Backup backup) {
+    final long checkpointPosition = backup.descriptor().checkpointPosition();
+    if (restoredJournal.isEmpty()) {
+      throw new IllegalStateException(
+          "Expected the journal restored from legacy backup %d to end with its checkpoint record at position %d, but it is empty"
+              .formatted(backup.id().checkpointId(), checkpointPosition));
+    }
+    try (final var reader = restoredJournal.openReader()) {
+      reader.seekToLast();
+      final var lastEntry = reader.next();
+      final long lastPosition = lastRecordPosition(new RaftEntryReader(), lastEntry.data());
+      if (lastPosition != checkpointPosition) {
+        throw new IllegalStateException(
+            "Expected the journal restored from legacy backup %d to end with its checkpoint record at position %d to continue with the log uploaded after it, but its last entry %d holds positions %d to %d"
+                .formatted(
+                    backup.id().checkpointId(),
+                    checkpointPosition,
+                    lastEntry.index(),
+                    lastEntry.asqn(),
+                    lastPosition));
+      }
     }
   }
 
@@ -756,6 +850,51 @@ public class PartitionRestoreService {
   }
 
   /**
+   * The log uploaded after the given legacy backup, from which a restore continues past its
+   * checkpoint up to {@code untilPosition}. A legacy backup does not name the log, so it is
+   * resolved from the partition's backup metadata, like the restore validation does to find how far
+   * it reaches.
+   */
+  private TailLogSource uploadedLogAfter(final Backup backup, final long untilPosition) {
+    final var metadata =
+        backupStore
+            .loadBackupMetadata(partitionId)
+            .join()
+            .map(this::parseBackupMetadata)
+            .orElseThrow(
+                () ->
+                    new IllegalStateException(
+                        "Expected the backup metadata of partition %d to name the log uploaded after backup %s up to position %d, but there is none"
+                            .formatted(partitionId, backup.id(), untilPosition)));
+    final var source =
+        TailLogSource.resolve(
+                partitionId, backup.id().checkpointId(), metadata, backup.descriptor())
+            .orElseThrow(
+                () ->
+                    new IllegalStateException(
+                        "Expected the backup metadata of partition %d to name the cluster and tenant of the log uploaded after backup %s up to position %d, but it names none that agree with the backup"
+                            .formatted(partitionId, backup.id(), untilPosition)));
+    LOG.info(
+        "Restoring partition {} past legacy backup {} up to position {} from the log uploaded under cluster '{}', tenant '{}', and history {}",
+        partitionId,
+        backup.id().checkpointId(),
+        untilPosition,
+        source.logId().clusterId(),
+        source.logId().tenantId(),
+        source.historyId());
+    return source;
+  }
+
+  private BackupMetadata parseBackupMetadata(final byte[] content) {
+    try {
+      return BackupMetadataSyncer.MAPPER.readValue(content, BackupMetadata.class);
+    } catch (final IOException e) {
+      throw new UncheckedIOException(
+          "Failed to parse the backup metadata of partition " + partitionId, e);
+    }
+  }
+
+  /**
    * The log the streaming backups of this partition are read from. Every streaming backup restored
    * together must name the same cluster and tenant, so they are read from one log.
    */
@@ -963,9 +1102,21 @@ public class PartitionRestoreService {
       return restoredThroughIndex;
     }
 
-    /** The checkpoint positions of every backup of the run but the last, in order. */
+    /**
+     * The checkpoint positions of the run's backups that its log continues past, in order: those of
+     * every backup but the last, and the last one's if the run continues past it up to a marker. A
+     * legacy backup the run continues is not among them, as the restored journal already ends at
+     * its checkpoint.
+     */
     private List<Long> checkpoints() {
-      return checkpoints;
+      final var lastDescriptor = lastBackup.descriptor();
+      if (lastDescriptor.historyId().isEmpty()
+          || untilPosition <= lastDescriptor.checkpointPosition()) {
+        return checkpoints;
+      }
+      final var continuedPast = new ArrayList<>(checkpoints);
+      continuedPast.add(lastDescriptor.checkpointPosition());
+      return continuedPast;
     }
 
     private String describeBackups() {
@@ -978,8 +1129,9 @@ public class PartitionRestoreService {
   /**
    * Appends streamed entries to the restored journal, each at the index it has in the log, and
    * checks that the first record is at {@code expectedFirstPosition}, unless it is negative. Each
-   * of {@code checkpoints}, the positions where one backup of the run ends and the next begins,
-   * must be the last record of an entry, and the next record must directly follow it.
+   * of {@code checkpoints}, the positions where one backup of the run ends and the next backup or
+   * the log up to a marker after it begins, must be the last record of an entry, and the next
+   * record must directly follow it.
    */
   private static final class StreamedEntryAppender implements Consumer<BackupSegmentEntryView> {
     private final Journal journal;

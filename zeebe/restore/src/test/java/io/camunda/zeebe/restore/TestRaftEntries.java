@@ -15,24 +15,38 @@ import io.atomix.raft.storage.serializer.MessageHeaderEncoder;
 import io.atomix.raft.storage.serializer.RaftLogEntryEncoder;
 import io.camunda.zeebe.log.format.framing.DataFrameDescriptor;
 import io.camunda.zeebe.log.format.framing.LogEntryDescriptor;
+import io.camunda.zeebe.protocol.record.RecordMetadataEncoder;
+import io.camunda.zeebe.protocol.record.RecordType;
+import io.camunda.zeebe.protocol.record.ValueType;
 import org.agrona.ExpandableArrayBuffer;
 
 /**
  * Builds serialized Raft entries as a journal holds them, which streaming backups verify when they
  * are read: application entries carrying log records, and configuration entries without records.
+ * Records are checkpoint records unless typed otherwise, so a test may restore up to any of them
+ * like up to a marker.
  */
-final class TestRaftEntries {
+public final class TestRaftEntries {
 
   private static final int VALUE_LENGTH = 8;
 
   private TestRaftEntries() {}
 
-  /** An application entry holding {@code records} records from {@code firstPosition} on. */
-  static byte[] applicationEntry(final long firstPosition, final int records) {
+  /**
+   * An application entry holding {@code records} checkpoint records from {@code firstPosition} on.
+   */
+  public static byte[] applicationEntry(final long firstPosition, final int records) {
+    return applicationEntry(firstPosition, records, ValueType.CHECKPOINT);
+  }
+
+  /** An application entry holding {@code records} records of {@code valueType}. */
+  public static byte[] applicationEntry(
+      final long firstPosition, final int records, final ValueType valueType) {
+    final var metadata = metadata(valueType);
     final var recordBuffer = new ExpandableArrayBuffer();
     int recordsLength = 0;
     for (int i = 0; i < records; i++) {
-      recordsLength = writeRecord(recordBuffer, recordsLength, firstPosition + i);
+      recordsLength = writeRecord(recordBuffer, recordsLength, firstPosition + i, metadata);
     }
 
     final var buffer = new ExpandableArrayBuffer();
@@ -54,7 +68,7 @@ final class TestRaftEntries {
   }
 
   /** A configuration entry, which holds no records. */
-  static byte[] configurationEntry() {
+  public static byte[] configurationEntry() {
     final var buffer = new ExpandableArrayBuffer();
     final var header = new MessageHeaderEncoder();
     final int offset = writeRaftHeader(buffer, header, EntryType.ConfigurationEntry);
@@ -84,19 +98,41 @@ final class TestRaftEntries {
     return header.encodedLength() + raft.encodedLength();
   }
 
-  /** Writes a log record without metadata, whose value is filled with its position. */
+  /** Encodes the metadata of a command of {@code valueType}. */
+  private static byte[] metadata(final ValueType valueType) {
+    final var buffer = new ExpandableArrayBuffer();
+    final var header = new io.camunda.zeebe.protocol.record.MessageHeaderEncoder();
+    final var encoder =
+        new RecordMetadataEncoder()
+            .wrapAndApplyHeader(buffer, 0, header)
+            .recordType(RecordType.COMMAND)
+            .valueType(valueType)
+            .putRejectionReason(new byte[0], 0, 0)
+            .putAuthorization(new byte[0], 0, 0)
+            .putAgent(new byte[0], 0, 0)
+            .putRequestToolName(new byte[0], 0, 0)
+            .putTraceContext(new byte[0], 0, 0);
+    return copy(buffer, header.encodedLength() + encoder.encodedLength());
+  }
+
+  /** Writes a log record with {@code metadata}, whose value is filled with its position. */
   private static int writeRecord(
-      final ExpandableArrayBuffer buffer, final int offset, final long position) {
+      final ExpandableArrayBuffer buffer,
+      final int offset,
+      final long position,
+      final byte[] metadata) {
     final int message = DataFrameDescriptor.messageOffset(offset);
     LogEntryDescriptor.setVersion(buffer, message);
     LogEntryDescriptor.setPosition(buffer, message, position);
     LogEntryDescriptor.setSourceEventPosition(buffer, message, -1);
     LogEntryDescriptor.setKey(buffer, message, position);
     LogEntryDescriptor.setTimestamp(buffer, message, 1_000 + position);
-    LogEntryDescriptor.setMetadataLength(buffer, message, 0);
-    buffer.putLong(LogEntryDescriptor.valueOffset(message, 0), position);
+    LogEntryDescriptor.setMetadataLength(buffer, message, metadata.length);
+    buffer.putBytes(LogEntryDescriptor.metadataOffset(message), metadata);
+    buffer.putLong(LogEntryDescriptor.valueOffset(message, metadata.length), position);
     final int framedLength =
-        DataFrameDescriptor.framedLength(LogEntryDescriptor.headerLength(0) + VALUE_LENGTH);
+        DataFrameDescriptor.framedLength(
+            LogEntryDescriptor.headerLength(metadata.length) + VALUE_LENGTH);
     DataFrameDescriptor.write(buffer, offset, framedLength);
     return offset + DataFrameDescriptor.alignedLength(framedLength);
   }

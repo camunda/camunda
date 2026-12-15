@@ -43,7 +43,8 @@ public final class CheckpointCreatedEventApplier {
       checkpointMetadataState.addMarkerCheckpoint(
           checkpointRecord.getCheckpointId(),
           checkpointRecord.getCheckpointPosition(),
-          checkpointTimestamp);
+          checkpointTimestamp,
+          checkpointRecord.getNumberOfPartitions());
     }
 
     checkpointListeners.forEach(

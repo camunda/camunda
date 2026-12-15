@@ -42,6 +42,9 @@
             },
             "contiguousWithBackupPosition": {
               "type": "long"
+            },
+            "numberOfPartitions": {
+              "type": "integer"
             }
           }
         }
