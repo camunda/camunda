@@ -871,10 +871,9 @@ abstract class RdbmsRangeRestoreTestBase implements ClockSupport {
             false);
     await("cluster is scaled up to %d partitions".formatted(partitionCount))
         .timeout(Duration.ofSeconds(90))
-        .pollInterval(Duration.ofSeconds(2))
         .untilAsserted(
             () -> {
-              progressClock(broker, 3000);
+              progressClock(broker, 1000);
               ClusterActuatorAssert.assertThat(clusterActuator)
                   .hasCompletedChanges(scaleUp.getChangeId())
                   .doesNotHavePendingChanges();

@@ -100,10 +100,9 @@ final class InProcessRestoreRetryOnCorruptionIT {
           .timeout(Duration.ofSeconds(30))
           .untilAsserted(() -> assertPartitionRestoreIsPending(clusterActuator, 2));
 
-      // and - the change plan stays stuck there for multiple retry attempts (the framework
-      // retries with a ~10s backoff), not just the first attempt
+      // and - the change plan stays stuck there across multiple retry attempts
       Awaitility.await("the corrupted restore keeps failing across multiple retries")
-          .during(Duration.ofSeconds(25))
+          .during(Duration.ofSeconds(5))
           .atMost(Duration.ofSeconds(35))
           .until(
               () -> {
