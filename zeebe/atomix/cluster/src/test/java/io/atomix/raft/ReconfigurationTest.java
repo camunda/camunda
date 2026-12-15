@@ -2346,9 +2346,11 @@ final class ReconfigurationTest {
           Stream.of(id1, id2, id3).filter(id -> !id.equals(followerId)).toArray(MemberId[]::new);
       // A configure request that is still open to the follower reaches the empty replica as well,
       // and the test then passes without the fix.
-      Awaitility.await("the leader configured the follower in its term")
-          .until(() -> hasConfiguredInCurrentTerm(leader, followerId));
       final var term = leader.getTerm();
+      Awaitility.await("the leader configured the follower in its term")
+          .until(() -> leader.getTerm() != term || hasConfiguredInTerm(leader, followerId, term));
+      Assumptions.assumeTrue(
+          leader.isLeader() && leader.getTerm() == term, "the leader changed during the test");
       follower.shutdown().join();
       servers.remove(follower);
       FileUtil.deleteFolder(tmp.resolve(followerId.toString()));
@@ -2382,8 +2384,8 @@ final class ReconfigurationTest {
           .succeedsWithin(Duration.ofSeconds(10));
     }
 
-    private static boolean hasConfiguredInCurrentTerm(
-        final RaftServer leader, final MemberId member) throws Exception {
+    private static boolean hasConfiguredInTerm(
+        final RaftServer leader, final MemberId member, final long term) throws Exception {
       final var configured = new CompletableFuture<Boolean>();
       leader
           .getContext()
@@ -2391,8 +2393,13 @@ final class ReconfigurationTest {
           .execute(
               () ->
                   configured.complete(
-                      leader.getContext().getCluster().getMemberContext(member).getConfigTerm()
-                          == leader.getContext().getTerm()));
+                      leader.getContext().getTerm() == term
+                          && leader
+                                  .getContext()
+                                  .getCluster()
+                                  .getMemberContext(member)
+                                  .getConfigTerm()
+                              == term));
       return configured.get(10, TimeUnit.SECONDS);
     }
 
