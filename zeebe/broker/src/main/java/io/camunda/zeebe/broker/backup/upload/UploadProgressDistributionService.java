@@ -30,7 +30,7 @@ import org.slf4j.LoggerFactory;
  * <p>On {@link Role#LEADER}, exposes {@link #broadcastCurrent()} and periodically re-broadcasts the
  * persisted progress so restarted or catching-up followers converge even when no new log entries
  * are arriving. On non-leader roles ({@link Role#FOLLOWER} / {@link Role#CANDIDATE}), subscribes to
- * the tenant- and partition-scoped subject, ignores broadcasts from stale Raft terms, and applies
+ * the tenant-, partition- and destination-scoped subject, ignores stale Raft terms, and applies
  * received progress via {@link UploadProgress#applyReplicated} on its own I/O-bound actor thread.
  */
 public final class UploadProgressDistributionService extends Actor
@@ -78,7 +78,9 @@ public final class UploadProgressDistributionService extends Actor
           "Expected positive distributionInterval, got " + distributionInterval);
     }
     this.partitionId = partitionId;
-    subject = subjectFor(partitionId);
+    // During a rolling restart, peers may still broadcast for another store or no store ID.
+    subject =
+        subjectFor(partitionId) + uploadProgress.destinationId().map(id -> ":" + id).orElse("");
     this.term = term;
     this.currentTermSupplier = Objects.requireNonNull(currentTermSupplier, "currentTermSupplier");
     this.role = role;

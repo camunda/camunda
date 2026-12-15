@@ -150,6 +150,39 @@ final class UploadProgressDistributionServiceTest {
   }
 
   @Test
+  void shouldOnlyReplicateProgressWithinTheSameBackupDestination(@TempDir final Path dir) {
+    // given - one follower has switched stores during a rolling restart
+    final var bus = new InMemoryMessagingBus();
+    final var leader = FileUploadProgress.open(dir.resolve("leader"), "store-a");
+    final var matching = FileUploadProgress.open(dir.resolve("matching"), "store-a");
+    final var switched = FileUploadProgress.open(dir.resolve("switched"), "store-b");
+    final var uploaded = UploadedPosition.of("hist-1", 10, 100, true);
+    leader.advance(uploaded);
+    final var first = newService(1L, Role.FOLLOWER, matching, bus);
+    final var second = newService(1L, Role.FOLLOWER, switched, bus);
+    final var sender = newService(1L, Role.LEADER, leader, bus);
+    scheduler.submitActor(first);
+    scheduler.submitActor(second);
+    scheduler.workUntilDone();
+
+    // when - an old broker broadcasts unbound progress, then the leader broadcasts for store A
+    bus.broadcast(
+        UploadProgressDistributionService.subjectFor(PARTITION), message(1L, -1L, uploaded));
+    scheduler.workUntilDone();
+    assertThat(matching.current()).isEmpty();
+    scheduler.submitActor(sender);
+    scheduler.workUntilDone();
+
+    // then
+    assertThat(matching.current()).contains(uploaded);
+    assertThat(switched.current()).isEmpty();
+    sender.closeAsync();
+    first.closeAsync();
+    second.closeAsync();
+    scheduler.workUntilDone();
+  }
+
+  @Test
   void shouldIgnoreMalformedAndStaleTermBroadcasts(@TempDir final Path followerDir) {
     // given
     final var bus = new InMemoryMessagingBus();

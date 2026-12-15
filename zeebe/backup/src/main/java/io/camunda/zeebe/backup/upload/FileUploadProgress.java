@@ -148,6 +148,11 @@ public final class FileUploadProgress implements UploadProgress {
   }
 
   @Override
+  public Optional<String> destinationId() {
+    return Optional.ofNullable(destinationId);
+  }
+
+  @Override
   public Optional<UploadedPosition> current() {
     return Optional.ofNullable(cached);
   }

@@ -18,6 +18,11 @@ public interface UploadProgress {
 
   long NO_CLEAR_POSITION = -1L;
 
+  /** Non-secret backup destination identifier, empty for unbound progress. */
+  default Optional<String> destinationId() {
+    return Optional.empty();
+  }
+
   /** Returns the latest known uploaded position, or empty if none has been recorded yet. */
   Optional<UploadedPosition> current();
 
