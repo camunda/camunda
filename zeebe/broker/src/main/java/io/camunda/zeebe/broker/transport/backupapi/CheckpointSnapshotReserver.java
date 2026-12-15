@@ -8,12 +8,14 @@
 package io.camunda.zeebe.broker.transport.backupapi;
 
 import io.camunda.zeebe.backup.processing.state.CheckpointState;
+import io.camunda.zeebe.backup.upload.BackupFormatGate;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import io.camunda.zeebe.scheduler.ConcurrencyControl;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import io.camunda.zeebe.snapshots.PersistedSnapshotStore;
+import java.util.Objects;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -33,16 +35,32 @@ public final class CheckpointSnapshotReserver {
   private final SnapshotTrigger snapshotTrigger;
   private final CheckpointState checkpointState;
   private final ConcurrencyControl concurrencyControl;
+  private final BackupFormatGate formatGate;
 
   public CheckpointSnapshotReserver(
       final PersistedSnapshotStore snapshotStore,
       final SnapshotTrigger snapshotTrigger,
       final CheckpointState checkpointState,
       final ConcurrencyControl concurrencyControl) {
+    this(
+        snapshotStore,
+        snapshotTrigger,
+        checkpointState,
+        concurrencyControl,
+        BackupFormatGate.alwaysLegacy());
+  }
+
+  public CheckpointSnapshotReserver(
+      final PersistedSnapshotStore snapshotStore,
+      final SnapshotTrigger snapshotTrigger,
+      final CheckpointState checkpointState,
+      final ConcurrencyControl concurrencyControl,
+      final BackupFormatGate formatGate) {
     this.snapshotStore = snapshotStore;
     this.snapshotTrigger = snapshotTrigger;
     this.checkpointState = checkpointState;
     this.concurrencyControl = concurrencyControl;
+    this.formatGate = Objects.requireNonNull(formatGate, "formatGate");
   }
 
   /**
@@ -51,10 +69,10 @@ public final class CheckpointSnapshotReserver {
    */
   public ActorFuture<Optional<String>> reserveFor(
       final long checkpointId, final CheckpointType checkpointType) {
-    // The processor ignores a checkpoint that is not newer than the latest one, e.g. a retried
-    // request, and releases its reservation. This check only saves forcing a snapshot for it: a
-    // stale read costs a reservation that the processor releases again.
-    if (!checkpointType.shouldCreateBackup()
+    // Streaming backups archive snapshots asynchronously in the background rather than forcing a
+    // synchronous RocksDB snapshot on every checkpoint.
+    if (formatGate.useNewLayout()
+        || !checkpointType.shouldCreateBackup()
         || checkpointId <= checkpointState.getLatestCheckpointId()) {
       return CompletableActorFuture.completed(Optional.empty());
     }

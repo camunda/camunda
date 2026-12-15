@@ -12,6 +12,7 @@ import io.camunda.zeebe.backup.api.BackupManager;
 import io.camunda.zeebe.backup.processing.state.CheckpointState;
 import io.camunda.zeebe.backup.processing.state.DbBackupRangeState;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointMetadataState;
+import io.camunda.zeebe.backup.upload.BackupFormatGate;
 import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageListener;
 import io.camunda.zeebe.broker.transport.ErrorResponseWriter;
 import io.camunda.zeebe.logstreams.log.LogAppendEntry;
@@ -67,6 +68,32 @@ public final class BackupApiRequestHandler extends ReadOnlyBackupApiRequestHandl
       final SnapshotTrigger snapshotTrigger,
       final PartitionId partition,
       final boolean backupFeatureEnabled) {
+    this(
+        transport,
+        logStreamWriter,
+        backupManager,
+        checkpointState,
+        checkpointMetadataState,
+        backupRangeState,
+        snapshotStore,
+        snapshotTrigger,
+        partition,
+        backupFeatureEnabled,
+        BackupFormatGate.alwaysLegacy());
+  }
+
+  public BackupApiRequestHandler(
+      final AtomixServerTransport transport,
+      final LogStreamWriter logStreamWriter,
+      final BackupManager backupManager,
+      final CheckpointState checkpointState,
+      final DbCheckpointMetadataState checkpointMetadataState,
+      final DbBackupRangeState backupRangeState,
+      final PersistedSnapshotStore snapshotStore,
+      final SnapshotTrigger snapshotTrigger,
+      final PartitionId partition,
+      final boolean backupFeatureEnabled,
+      final BackupFormatGate formatGate) {
     super("BackupApi", backupManager, partition, transport, backupFeatureEnabled);
     this.logStreamWriter = logStreamWriter;
     this.backupManager = backupManager;
@@ -74,7 +101,8 @@ public final class BackupApiRequestHandler extends ReadOnlyBackupApiRequestHandl
     this.checkpointMetadataState = checkpointMetadataState;
     this.backupRangeState = backupRangeState;
     snapshotReserver =
-        new CheckpointSnapshotReserver(snapshotStore, snapshotTrigger, checkpointState, actor);
+        new CheckpointSnapshotReserver(
+            snapshotStore, snapshotTrigger, checkpointState, actor, formatGate);
   }
 
   @Override

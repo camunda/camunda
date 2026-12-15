@@ -17,6 +17,8 @@ import io.camunda.zeebe.backup.api.BackupManager;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.common.BackupCompressor;
 import io.camunda.zeebe.backup.processing.CheckpointRecordsProcessor;
+import io.camunda.zeebe.backup.upload.BackupFormatGate;
+import io.camunda.zeebe.backup.upload.SnapshotUploader;
 import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.broker.PartitionListener;
 import io.camunda.zeebe.broker.PartitionRaftListener;
@@ -122,7 +124,9 @@ public class PartitionStartupAndTransitionContextImpl
   private BackupCompressor backupCompressor;
   private UploadProgress uploadProgress = UploadProgress.empty();
   private UploadProgressDistributionService uploadProgressDistributionService;
-  private LogUploadService logUploadService;
+  private volatile LogUploadService logUploadService;
+  private volatile SnapshotUploader snapshotUploader;
+  private BackupFormatGate backupFormatGate = BackupFormatGate.alwaysLegacy();
   private AdminApiRequestHandler adminApiService;
   private PartitionAdminAccess adminAccess;
   private ControllableStreamClock clock;
@@ -450,6 +454,26 @@ public class PartitionStartupAndTransitionContextImpl
   @Override
   public void setLogUploadService(final LogUploadService logUploadService) {
     this.logUploadService = logUploadService;
+  }
+
+  @Override
+  public SnapshotUploader getSnapshotUploader() {
+    return snapshotUploader;
+  }
+
+  @Override
+  public void setSnapshotUploader(final SnapshotUploader snapshotUploader) {
+    this.snapshotUploader = snapshotUploader;
+  }
+
+  @Override
+  public BackupFormatGate getBackupFormatGate() {
+    return backupFormatGate;
+  }
+
+  @Override
+  public void setBackupFormatGate(final BackupFormatGate backupFormatGate) {
+    this.backupFormatGate = backupFormatGate;
   }
 
   @Override
