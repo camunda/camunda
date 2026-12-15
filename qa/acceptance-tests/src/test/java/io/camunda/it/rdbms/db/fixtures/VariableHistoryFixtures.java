@@ -9,11 +9,14 @@ package io.camunda.it.rdbms.db.fixtures;
 
 import io.camunda.db.rdbms.write.domain.VariableHistoryDbModel;
 import io.camunda.db.rdbms.write.domain.VariableHistoryDbModel.Builder;
+import io.camunda.it.rdbms.db.util.CamundaRdbmsTestApplication;
 import io.camunda.search.entities.VariableHistoryItemEntity.VariableHistoryItemActorType;
 import io.camunda.search.entities.VariableHistoryItemEntity.VariableHistoryItemOperationType;
 import io.camunda.search.entities.VariableHistoryItemEntity.VariableHistoryItemVariableOperationType;
+import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.function.Function;
+import javax.sql.DataSource;
 
 public final class VariableHistoryFixtures extends CommonFixtures {
 
@@ -39,5 +42,22 @@ public final class VariableHistoryFixtures extends CommonFixtures {
             .variableOperationType(VariableHistoryItemVariableOperationType.API)
             .actorType(VariableHistoryItemActorType.USER);
     return builderFunction.apply(builder).build();
+  }
+
+  /** Counts the variable history rows whose column holds the key, with plain JDBC. */
+  public static long countRows(
+      final CamundaRdbmsTestApplication testApplication, final String column, final long key) {
+    try (final var connection = testApplication.bean(DataSource.class).getConnection();
+        final var statement =
+            connection.prepareStatement(
+                "SELECT COUNT(*) FROM VARIABLE_HISTORY WHERE " + column + " = ?")) {
+      statement.setLong(1, key);
+      try (final var resultSet = statement.executeQuery()) {
+        resultSet.next();
+        return resultSet.getLong(1);
+      }
+    } catch (final SQLException e) {
+      throw new IllegalStateException("Failed to count the variable history rows", e);
+    }
   }
 }

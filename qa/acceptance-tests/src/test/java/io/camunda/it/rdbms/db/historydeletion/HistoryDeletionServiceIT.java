@@ -10,7 +10,6 @@ package io.camunda.it.rdbms.db.historydeletion;
 import static io.camunda.it.rdbms.db.fixtures.CommonFixtures.nextStringId;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.camunda.db.rdbms.RdbmsService;
 import io.camunda.db.rdbms.write.RdbmsWriterConfig.HistoryDeletionConfig;
 import io.camunda.db.rdbms.write.domain.HistoryDeletionDbModel;
 import io.camunda.db.rdbms.write.service.HistoryDeletionService;
@@ -48,14 +47,16 @@ public class HistoryDeletionServiceIT extends ProcessInstanceHistory {
 
     final long processInstanceKey = ProcessInstanceFixtures.nextKey();
     createRandomProcessWithRelevantRelatedData(
-        rdbmsService, writers, b -> b.partitionId(0).processInstanceKey(processInstanceKey));
+        testApplication, writers, b -> b.partitionId(0).processInstanceKey(processInstanceKey));
 
     final long otherProcessInstanceKey = ProcessInstanceFixtures.nextKey();
     createRandomProcessWithRelevantRelatedData(
-        rdbmsService, writers, b -> b.partitionId(0).processInstanceKey(otherProcessInstanceKey));
+        testApplication,
+        writers,
+        b -> b.partitionId(0).processInstanceKey(otherProcessInstanceKey));
 
-    processInstanceAndRelatedRecordsExist(rdbmsService, processInstanceKey);
-    processInstanceAndRelatedRecordsExist(rdbmsService, otherProcessInstanceKey);
+    processInstanceAndRelatedRecordsExist(testApplication, processInstanceKey);
+    processInstanceAndRelatedRecordsExist(testApplication, otherProcessInstanceKey);
 
     final HistoryDeletionDbModel deletionDbModel =
         new HistoryDeletionDbModel.Builder()
@@ -72,9 +73,9 @@ public class HistoryDeletionServiceIT extends ProcessInstanceHistory {
     historyDeletionService.deleteHistory(0);
 
     // then
-    processInstanceAndNonAuditLogRelatedRecordsHaveBeenDeleted(rdbmsService, processInstanceKey);
-    auditLogsNotDeleted(rdbmsService, processInstanceKey);
-    processInstanceAndRelatedRecordsExist(rdbmsService, otherProcessInstanceKey);
+    processInstanceAndNonAuditLogRelatedRecordsHaveBeenDeleted(testApplication, processInstanceKey);
+    auditLogsNotDeleted(testApplication, processInstanceKey);
+    processInstanceAndRelatedRecordsExist(testApplication, otherProcessInstanceKey);
   }
 
   @TestTemplate
@@ -94,9 +95,9 @@ public class HistoryDeletionServiceIT extends ProcessInstanceHistory {
 
     final long processInstanceKey = ProcessInstanceFixtures.nextKey();
     createRandomProcessWithRelevantRelatedData(
-        rdbmsService, writers, b -> b.partitionId(0).processInstanceKey(processInstanceKey));
+        testApplication, writers, b -> b.partitionId(0).processInstanceKey(processInstanceKey));
 
-    processInstanceAndRelatedRecordsExist(rdbmsService, processInstanceKey);
+    processInstanceAndRelatedRecordsExist(testApplication, processInstanceKey);
 
     final HistoryDeletionDbModel deletionDbModel =
         new HistoryDeletionDbModel.Builder()
@@ -113,13 +114,13 @@ public class HistoryDeletionServiceIT extends ProcessInstanceHistory {
     historyDeletionService.deleteHistory(0);
 
     // then
-    assertThat(processInstanceCount(rdbmsService, processInstanceKey)).isEqualTo(1L);
-    assertThat(flowNodeInstanceCount(rdbmsService, processInstanceKey)).isEqualTo(10L);
-    assertThat(userTaskCount(rdbmsService, processInstanceKey)).isEqualTo(10L);
-    assertThat(variableCount(rdbmsService, processInstanceKey)).isEqualTo(10L);
-    assertThat(incidentCount(rdbmsService, processInstanceKey)).isEqualTo(10L);
-    assertThat(decisionInstanceCount(rdbmsService, processInstanceKey)).isEqualTo(10L);
-    auditLogsNotDeleted(rdbmsService, processInstanceKey);
+    assertThat(processInstanceCount(testApplication, processInstanceKey)).isEqualTo(1L);
+    assertThat(flowNodeInstanceCount(testApplication, processInstanceKey)).isEqualTo(10L);
+    assertThat(userTaskCount(testApplication, processInstanceKey)).isEqualTo(10L);
+    assertThat(variableCount(testApplication, processInstanceKey)).isEqualTo(10L);
+    assertThat(incidentCount(testApplication, processInstanceKey)).isEqualTo(10L);
+    assertThat(decisionInstanceCount(testApplication, processInstanceKey)).isEqualTo(10L);
+    auditLogsNotDeleted(testApplication, processInstanceKey);
   }
 
   @TestTemplate
@@ -248,7 +249,8 @@ public class HistoryDeletionServiceIT extends ProcessInstanceHistory {
         .isNotNull();
   }
 
-  private void auditLogsNotDeleted(final RdbmsService rdbmsService, final long processInstanceKey) {
-    assertThat(auditLogCount(rdbmsService, processInstanceKey)).isEqualTo(20L);
+  private void auditLogsNotDeleted(
+      final CamundaRdbmsTestApplication testApplication, final long processInstanceKey) {
+    assertThat(auditLogCount(testApplication, processInstanceKey)).isEqualTo(20L);
   }
 }
