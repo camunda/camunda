@@ -11,7 +11,9 @@ import io.camunda.db.rdbms.write.queue.DefaultExecutionQueue;
 import io.camunda.db.rdbms.write.service.ExporterPositionService;
 import io.camunda.db.rdbms.write.service.RdbmsPurger;
 import io.micrometer.core.instrument.MeterRegistry;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public class RdbmsWriterFactory {
 
   private final RdbmsMapperBundle mapperBundle;
@@ -63,6 +65,7 @@ public class RdbmsWriterFactory {
         mapperBundle.agentHistoryMapper(),
         mapperBundle.agentInstanceMapper(),
         mapperBundle.waitStateMapper(),
-        mapperBundle.caseMapper());
+        mapperBundle.caseMapper(),
+        mapperBundle.variableHistoryMapper());
   }
 }

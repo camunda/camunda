@@ -24,7 +24,7 @@ import org.jspecify.annotations.NullMarked;
  * value is cut to the limits of the database vendor first.
  */
 @NullMarked
-public class VariableHistoryWriter extends ProcessInstanceDependant {
+public class VariableHistoryWriter extends ProcessInstanceDependant implements RdbmsWriter {
 
   private final ExecutionQueue executionQueue;
   private final VendorDatabaseProperties vendorDatabaseProperties;

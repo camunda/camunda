@@ -35,13 +35,15 @@ import org.junit.jupiter.api.TestTemplate;
 import org.junit.jupiter.api.extension.ExtendWith;
 
 /**
- * Tests the {@link VariableHistoryMapper} on its own. There is no writer yet, so the rows are
- * inserted and deleted through the mapper and read back with plain JDBC.
+ * Tests the variable history storage on every supported database. Most tests call the {@link
+ * VariableHistoryMapper} directly, and one writes through the writer registered in {@code
+ * RdbmsWriters}. The rows are read back with plain JDBC.
  */
 @Tag("rdbms")
 @ExtendWith(CamundaRdbmsInvocationContextProviderExtension.class)
 public class VariableHistoryIT {
 
+  private static final int PARTITION_ID = 1;
   private static final int BATCH_SIZE = 50;
   private static final int DELETE_LIMIT = 100;
 
@@ -147,6 +149,39 @@ public class VariableHistoryIT {
 
     // then
     final var row = readRow(testApplication, model.variableHistoryItemKey());
+    assertThat(row.value).isEqualTo(fullValue.substring(0, previewSize));
+    assertThat(row.fullValue).isEqualTo(fullValue);
+    assertThat(row.isPreview).isTrue();
+  }
+
+  @TestTemplate
+  public void shouldWriteThroughRegisteredWriter(final CamundaRdbmsTestApplication testApplication)
+      throws SQLException {
+    // given: two changes of one variable, and a value longer than the vendor's preview size
+    final var rdbmsWriters = testApplication.getRdbmsService().createWriter(PARTITION_ID);
+    final var previewSize =
+        bundle(testApplication).vendorDatabaseProperties().variableValuePreviewSize();
+    final var fullValue = generateRandomString(previewSize + 100);
+    final long variableKey = nextKey();
+    final var firstChange =
+        createRandomVariableHistoryItem(
+            b -> b.variableKey(variableKey).operationType(VariableHistoryItemOperationType.CREATE));
+    final var secondChange =
+        createRandomVariableHistoryItem(
+            b -> b.variableKey(variableKey).operationType(VariableHistoryItemOperationType.UPDATE));
+    final var longValueChange = createRandomVariableHistoryItem(b -> b.value(fullValue));
+
+    // when
+    final var writer = rdbmsWriters.getVariableHistoryWriter();
+    writer.create(firstChange);
+    writer.create(secondChange);
+    writer.create(longValueChange);
+    rdbmsWriters.flush();
+
+    // then: both changes of the variable are separate rows
+    assertThat(countRows(testApplication, "VAR_KEY", variableKey)).isEqualTo(2);
+    // and the long value is cut to the preview size, with the full value kept
+    final var row = readRow(testApplication, longValueChange.variableHistoryItemKey());
     assertThat(row.value).isEqualTo(fullValue.substring(0, previewSize));
     assertThat(row.fullValue).isEqualTo(fullValue);
     assertThat(row.isPreview).isTrue();

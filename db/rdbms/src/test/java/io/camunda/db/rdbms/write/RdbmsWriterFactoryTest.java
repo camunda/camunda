@@ -9,6 +9,7 @@ package io.camunda.db.rdbms.write;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 import io.camunda.db.rdbms.config.VendorDatabaseProperties;
 import io.camunda.db.rdbms.sql.AgentDefinitionMapper;
@@ -37,6 +38,7 @@ import io.camunda.db.rdbms.sql.MappingRuleMapper;
 import io.camunda.db.rdbms.sql.MessageSubscriptionMapper;
 import io.camunda.db.rdbms.sql.PersistentWebSessionMapper;
 import io.camunda.db.rdbms.sql.ProcessDefinitionMapper;
+import io.camunda.db.rdbms.sql.ProcessInstanceDependantMapper.DeleteProcessInstanceRelatedDataDto;
 import io.camunda.db.rdbms.sql.ProcessInstanceMapper;
 import io.camunda.db.rdbms.sql.PurgeMapper;
 import io.camunda.db.rdbms.sql.ReplicationStatusMapper;
@@ -48,9 +50,11 @@ import io.camunda.db.rdbms.sql.UsageMetricMapper;
 import io.camunda.db.rdbms.sql.UsageMetricTUMapper;
 import io.camunda.db.rdbms.sql.UserMapper;
 import io.camunda.db.rdbms.sql.UserTaskMapper;
+import io.camunda.db.rdbms.sql.VariableHistoryMapper;
 import io.camunda.db.rdbms.sql.VariableMapper;
 import io.camunda.db.rdbms.sql.WaitStateMapper;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.util.List;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.junit.jupiter.api.Test;
 
@@ -86,7 +90,31 @@ class RdbmsWriterFactoryTest {
         .isNotSameAs(writersPartition1.getExecutionQueue());
   }
 
+  @Test
+  void shouldDeleteVariableHistoryThroughTheProcessInstanceDependantWriters() {
+    // given
+    final var variableHistoryMapper = mock(VariableHistoryMapper.class);
+    final var factory =
+        new RdbmsWriterFactory(newBundle(variableHistoryMapper), new SimpleMeterRegistry());
+    final var writers =
+        factory.createWriter(new RdbmsWriterConfig.Builder().partitionId(0).build());
+
+    // when
+    writers
+        .getProcessInstanceDependantWriters()
+        .forEach(writer -> writer.deleteProcessInstanceRelatedData(List.of(1L, 2L), 10));
+
+    // then
+    verify(variableHistoryMapper)
+        .deleteProcessInstanceRelatedData(
+            new DeleteProcessInstanceRelatedDataDto(List.of(1L, 2L), 10));
+  }
+
   private static RdbmsMapperBundle newBundle() {
+    return newBundle(mock(VariableHistoryMapper.class));
+  }
+
+  private static RdbmsMapperBundle newBundle(final VariableHistoryMapper variableHistoryMapper) {
     return new RdbmsMapperBundle(
         mock(SqlSessionFactory.class),
         mock(VendorDatabaseProperties.class),
@@ -127,6 +155,7 @@ class RdbmsWriterFactoryTest {
         mock(UsageMetricTUMapper.class),
         mock(UserMapper.class),
         mock(UserTaskMapper.class),
+        variableHistoryMapper,
         mock(VariableMapper.class),
         mock(WaitStateMapper.class));
   }
