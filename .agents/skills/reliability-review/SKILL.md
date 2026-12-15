@@ -74,64 +74,41 @@ If nothing survives step 5, report no findings. A clean result is a valid result
 
 ## Finding format
 
-Every finding has:
-
-- the rule line: `🔧 **Reliability** — [<section number and title>](<permalink to the heading>)`
-  for a finding, or `❓ **Reliability** — […](…)` for a question. The emoji is the review emoji
-  code from `CONTRIBUTING.md`. Pin the link to a commit, as `CONTRIBUTING.md` requires for code
-  links: use the guideline SHA the caller gives; failing that, take it from
-  `git log -1 --format=%H -- docs/reliability-review-guidelines.md` and check it is pushed with
-  `git branch -r --contains <sha>`. That command reads the guideline's own history, not the code
-  under review, so the restriction above leaves it alone; on a checkout that predates the guideline
-  it finds nothing and the caller has to supply the SHA. The URL is
-  `https://github.com/camunda/camunda/blob/<sha>/docs/reliability-review-guidelines.md#<anchor>`;
-  the anchor is the heading lower-cased, punctuation dropped, spaces as hyphens, so `4.1 Bound
-  every remote call in time` becomes `#41-bound-every-remote-call-in-time`;
-- **Scenario:** the scenario label and name from section 3, as a link to that section with the
-  same pinned SHA (anchor `#3-failure-scenarios`);
-- **What happens:** the chain from the trigger to the failure, each step with its location;
-- **Impact:** what a user or operator would see;
-- **Confirm with:** a unit test, load test or chaos experiment that would show it, as concrete as
-  you can make it;
-- **Unsure:** for a question only, the step you could not confirm.
-
-Keep findings short: two to five lines for "What happens".
-
-### In a PR (inline comment)
-
-Post each finding on its trigger line. The location of the first step is implicit; give the others
-as permalinks pinned to a pushed commit, never a bare `path:line` — `AGENTS.md` requires that of
-anything a teammate reads on GitHub, and the `github-permalink` skill builds them.
+Every finding follows this template. Replace the example rule and scenario and every placeholder
+in angle brackets; the text in them says what goes there.
 
 ````markdown
 🔧 **Reliability** — [4.1 Bound every remote call in time](https://github.com/camunda/camunda/blob/<sha>/docs/reliability-review-guidelines.md#41-bound-every-remote-call-in-time)
 
 **Scenario:** [S3 Network partition](https://github.com/camunda/camunda/blob/<sha>/docs/reliability-review-guidelines.md#3-failure-scenarios)
 
-**What happens:** <the chain, with a permalink for each step after this one>
+**What happens:** <the chain from the trigger to the failure, each step with its location>
 
-**Impact:** <what users or operators see>
+**Impact:** <what a user or operator would see>
 
-**Confirm with:** <test or experiment>
+**Confirm with:** <unit test, load test or chaos experiment that would show it, as concrete as you can make it>
+
+**Unsure:** <questions only: the step you could not confirm; leave this line out of a finding>
 ````
 
-### As a report (files, branch or commit range)
-
-Open with one line, for example `**2 findings, 1 question** in 5 files reviewed.` Then each
-finding starts with its trigger location in bold, followed by the same fields. End with the list
-of files reviewed, so it is clear what was covered. A report read locally may use `path:line`; one
-posted to GitHub follows the permalink rule above.
-
-````markdown
-**`clients/java/src/main/java/io/camunda/client/impl/Example.java:42`**
-
-🔧 **Reliability** — [5.3 Do not retry into overload](https://github.com/camunda/camunda/blob/<sha>/docs/reliability-review-guidelines.md#53-do-not-retry-into-overload)
-
-**Scenario:** [S4 Overload](https://github.com/camunda/camunda/blob/<sha>/docs/reliability-review-guidelines.md#3-failure-scenarios)
-
-**What happens:** <the chain>
-
-**Impact:** <what users or operators see>
-
-**Confirm with:** <test or experiment>
-````
+- **Rule line:** 🔧 for a finding, and `❓ **Reliability** — […](…)` for a question. The emoji is
+  the review emoji code from `CONTRIBUTING.md`.
+- **Links:** pin every link to a commit, as `CONTRIBUTING.md` requires for code links; `<sha>` in
+  the template is that commit. Use the guideline SHA the caller gives; failing that, take it from
+  `git log -1 --format=%H -- docs/reliability-review-guidelines.md` and check it is pushed with
+  `git branch -r --contains <sha>`. That command reads the guideline's own history, not the code
+  under review, so the restriction above leaves it alone; on a checkout that predates the
+  guideline it finds nothing and the caller has to supply the SHA. The anchor is the heading
+  lower-cased, punctuation dropped, spaces as hyphens, so `4.1 Bound every remote call in time`
+  becomes `#41-bound-every-remote-call-in-time`. The scenario link always uses
+  `#3-failure-scenarios`.
+- **Length:** keep findings short: two to five lines for "What happens".
+- **In a PR:** post each finding as an inline comment on its trigger line, so the location of the
+  first step is implicit. Give the other steps as permalinks pinned to a pushed commit, never a
+  bare `path:line` — `AGENTS.md` requires that of anything a teammate reads on GitHub, and the
+  `github-permalink` skill builds them.
+- **As a report** (files, branch or commit range): open with one line, for example `**2 findings,
+  1 question** in 5 files reviewed.` Start each finding with its trigger location, written
+  ``**`path/to/File.java:42`**``, followed by the template above. End with the list of files
+  reviewed, so it is clear what was covered. A report read locally may use `path:line`; one posted
+  to GitHub follows the permalink rule above.
