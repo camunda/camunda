@@ -1,9 +1,9 @@
 plugins { id("buildlogic.server-conventions") }
 
 dependencies {
-  testImplementation(libs.com.fasterxml.jackson.core.jackson.core)
   testImplementation(libs.com.fasterxml.jackson.core.jackson.databind)
   implementation(libs.org.jspecify.jspecify)
+  implementation(libs.com.fasterxml.jackson.core.jackson.core)
   implementation(project(":camunda-search-domain"))
   implementation(project(":zeebe-util"))
   implementation(project(":zeebe-micrometer"))

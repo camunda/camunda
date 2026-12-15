@@ -20,8 +20,8 @@ import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Decides whether the variable history records a variable event, and who made the change. Both
- * history handlers use it, so they record the same changes with the same actor.
+ * Decides whether the variable history records a variable event, who made the change, and which
+ * value it stores. Both history handlers use it, so they record the same changes the same way.
  */
 @NullMarked
 public final class VariableHistory {
@@ -104,6 +104,25 @@ public final class VariableHistory {
     };
   }
 
+  /**
+   * Returns the value that the history stores. An update that fills one item of an output
+   * collection gives only that item and the index the engine set for it. Any other event, or a
+   * value without an item at that index, gives the whole value.
+   */
+  public static HistoryValue valueOf(final Record<VariableRecordValue> record) {
+    final var recordValue = record.getValue();
+    final var value = recordValue.getValue();
+    final var itemIndex = recordValue.getSource().getItemIndex();
+    // a created collection is the start of its history, so it is stored whole
+    if (record.getIntent() == VariableIntent.UPDATED && itemIndex >= 0) {
+      final var item = JsonListItem.itemAt(value, itemIndex);
+      if (item != null) {
+        return new HistoryValue(item, itemIndex);
+      }
+    }
+    return new HistoryValue(value, null);
+  }
+
   private static Actor requesterOf(final Record<VariableRecordValue> record) {
     final var actor = AuditLogActor.of(record);
     final var agent = record.getAgent();
@@ -130,4 +149,12 @@ public final class VariableHistory {
       return new Actor(actor.actorType(), actor.actorId(), agentElementId);
     }
   }
+
+  /**
+   * The value that the history stores for a variable change.
+   *
+   * @param value the JSON value, or only the filled item of an output collection
+   * @param itemIndex the zero-based index of the filled item, or null when value is the whole value
+   */
+  public record HistoryValue(String value, @Nullable Integer itemIndex) {}
 }

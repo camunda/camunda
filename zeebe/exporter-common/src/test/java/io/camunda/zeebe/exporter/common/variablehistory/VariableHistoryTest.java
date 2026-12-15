@@ -39,6 +39,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class VariableHistoryTest {
 
@@ -650,6 +651,94 @@ class VariableHistoryTest {
       assertThat(xRecorded).as("x, a client change").isFalse();
       assertThat(totalRecorded).as("total, an engine change").isTrue();
       assertThat(paidRecorded).as("paid, an untagged change").isFalse();
+    }
+  }
+
+  @Nested
+  class ValueOf {
+
+    private Record<VariableRecordValue> listChange(
+        final VariableIntent intent,
+        final VariableOperationType type,
+        final String value,
+        final int itemIndex) {
+      final var source = new VariableSourceRecord().setType(type).setItemIndex(itemIndex);
+      final VariableRecordValue recordValue =
+          ImmutableVariableRecordValue.builder()
+              .from(factory.generateObject(VariableRecordValue.class))
+              .withValue(value)
+              .withSource(source)
+              .build();
+      return ImmutableRecord.<VariableRecordValue>builder()
+          .withValueType(ValueType.VARIABLE)
+          .withIntent(intent)
+          .withValue(recordValue)
+          .build();
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+        value = VariableOperationType.class,
+        names = {"MULTI_INSTANCE_OUTPUT_COLLECTION", "AD_HOC_SUB_PROCESS_OUTPUT_COLLECTION"})
+    void shouldStoreOnlyTheFilledItemOfAnOutputCollection(final VariableOperationType type) {
+      // given the engine fills the item at index 1
+      final var record = listChange(VariableIntent.UPDATED, type, "[{\"id\":1},\"b\",null]", 1);
+
+      // when
+      final var value = VariableHistory.valueOf(record);
+
+      // then
+      assertThat(value.value()).isEqualTo("\"b\"");
+      assertThat(value.itemIndex()).isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @EnumSource(VariableOperationType.class)
+    void shouldStoreTheWholeValueOfAnUpdateWithoutItemIndex(final VariableOperationType type) {
+      // given an update without item index, as every other type and older events have
+      final var record = listChange(VariableIntent.UPDATED, type, "[1,2]", -1);
+
+      // when
+      final var value = VariableHistory.valueOf(record);
+
+      // then
+      assertThat(value.value()).isEqualTo("[1,2]");
+      assertThat(value.itemIndex()).isNull();
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+        value = VariableOperationType.class,
+        names = {"MULTI_INSTANCE_OUTPUT_COLLECTION", "AD_HOC_SUB_PROCESS_OUTPUT_COLLECTION"})
+    void shouldStoreTheWholeListOfACreatedEvent(final VariableOperationType type) {
+      // given a created list, which is the start of the history even with an item index
+      final var record = listChange(VariableIntent.CREATED, type, "[1,2]", 0);
+
+      // when
+      final var value = VariableHistory.valueOf(record);
+
+      // then
+      assertThat(value.value()).isEqualTo("[1,2]");
+      assertThat(value.itemIndex()).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"a\":1}", "[1]", "[1,"})
+    void shouldStoreTheWholeValueWhenTheItemCannotBeCut(final String json) {
+      // given a value that is not a list, too short, or broken
+      final var record =
+          listChange(
+              VariableIntent.UPDATED,
+              VariableOperationType.MULTI_INSTANCE_OUTPUT_COLLECTION,
+              json,
+              1);
+
+      // when
+      final var value = VariableHistory.valueOf(record);
+
+      // then
+      assertThat(value.value()).isEqualTo(json);
+      assertThat(value.itemIndex()).isNull();
     }
   }
 }

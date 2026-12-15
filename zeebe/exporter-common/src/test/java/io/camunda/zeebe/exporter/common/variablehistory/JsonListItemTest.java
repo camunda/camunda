@@ -1,0 +1,146 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.zeebe.exporter.common.variablehistory;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
+
+import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+class JsonListItemTest {
+
+  /** The other items of the list, with the characters that end an item in plain text. */
+  private static final List<String> OTHER_ITEMS = List.of("\"x,]}\"", "{\"k\":[1,\"]\"]}");
+
+  /** One item of every JSON type, with the strings and nestings that are easy to cut wrong. */
+  private static Stream<String> items() {
+    return Stream.of(
+        "42",
+        "-2.5E10",
+        "12345678901234567890",
+        "\"text\"",
+        "\"\"",
+        "\"a\\\"b\"",
+        "\"c\\\\\"",
+        "\"d,]}\"",
+        "\"éü中\"",
+        "\"😀\"",
+        "null",
+        "true",
+        "false",
+        "[]",
+        "{}",
+        "[1,[2,\"]\"]]",
+        "{\"k\":\"}\"}");
+  }
+
+  private static Stream<Arguments> itemsAtEveryIndex() {
+    return items()
+        .flatMap(
+            item -> IntStream.rangeClosed(0, OTHER_ITEMS.size()).mapToObj(i -> arguments(item, i)));
+  }
+
+  /** Returns the JSON text of the value as the exporter gets it from the engine. */
+  private static String engineJson(final String json) {
+    return MsgPackConverter.convertToJson(MsgPackConverter.convertToMsgPack(json));
+  }
+
+  @ParameterizedTest(name = "{0} at index {1}")
+  @MethodSource("itemsAtEveryIndex")
+  void shouldReturnTheItemAtTheIndex(final String item, final int index) {
+    // given a list with the item at the index
+    final var listItems = new ArrayList<>(OTHER_ITEMS);
+    listItems.add(index, item);
+    final var list = engineJson("[" + String.join(",", listItems) + "]");
+    final var itemAlone = engineJson("[" + item + "]");
+
+    // when
+    final var cut = JsonListItem.itemAt(list, index);
+
+    // then the item has the same text as in the list
+    assertThat(cut).isEqualTo(itemAlone.substring(1, itemAlone.length() - 1));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("items")
+  void shouldReturnTheItemAtTheEndOfAListLongerThanTheReadBuffer(final String item) {
+    // given a list of more than 100,000 characters with the item last, so the parser reads the
+    // list in several chunks before it reaches the item
+    final var listItems = new ArrayList<String>();
+    for (int i = 0; i < 5_000; i++) {
+      listItems.addAll(OTHER_ITEMS);
+    }
+    listItems.add(item);
+    final var list = engineJson("[" + String.join(",", listItems) + "]");
+    final var itemAlone = engineJson("[" + item + "]");
+
+    // when
+    final var cut = JsonListItem.itemAt(list, listItems.size() - 1);
+
+    // then
+    assertThat(list).hasSizeGreaterThan(100_000);
+    assertThat(cut).isEqualTo(itemAlone.substring(1, itemAlone.length() - 1));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"{\"a\":[1]}", "\"[1]\"", "42", "null"})
+  void shouldReturnNullForAValueThatIsNotAList(final String json) {
+    // when
+    final var cut = JsonListItem.itemAt(json, 0);
+
+    // then
+    assertThat(cut).isNull();
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {2, 3, Integer.MAX_VALUE})
+  void shouldReturnNullForAnIndexPastTheEnd(final int index) {
+    // when
+    final var cut = JsonListItem.itemAt("[1,2]", index);
+
+    // then
+    assertThat(cut).isNull();
+  }
+
+  @Test
+  void shouldReturnNullForAnEmptyList() {
+    // when
+    final var cut = JsonListItem.itemAt("[]", 0);
+
+    // then
+    assertThat(cut).isNull();
+  }
+
+  @Test
+  void shouldReturnNullForANegativeIndex() {
+    // when
+    final var cut = JsonListItem.itemAt("[1,2]", -1);
+
+    // then
+    assertThat(cut).isNull();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"[1,{\"a\":", "[1,\"open", "[1,]", "[1 2]"})
+  void shouldReturnNullForAListThatIsBrokenBeforeTheItemEnds(final String json) {
+    // when
+    final var cut = JsonListItem.itemAt(json, 1);
+
+    // then
+    assertThat(cut).isNull();
+  }
+}
