@@ -165,6 +165,7 @@ describe('InstanceHistory search and filters', () => {
 	});
 	afterEach(async () => {
 		await cleanup();
+		vi.useRealTimers();
 		vi.restoreAllMocks();
 	});
 
@@ -398,11 +399,13 @@ describe('InstanceHistory search and filters', () => {
 			}
 
 			// when
+			vi.useFakeTimers();
 			await userEvent.click(screen.getByRole('button', {name: 'All'}));
 			await expect.element(screen.getByRole('tree', {name: 'Search results'})).not.toBeInTheDocument();
 			shrunk = true;
 			await userEvent.click(screen.getByRole('button', {name: 'Active'}));
 			await expect.poll(() => offsets.at(-1), {timeout: 15000}).toBe(0);
+			await vi.advanceTimersByTimeAsync(5000);
 
 			// then
 			await expect.element(screen.getByRole('treeitem', {name: /^Ship order/})).toBeVisible();
@@ -585,6 +588,7 @@ describe('InstanceHistory search and filters', () => {
 
 	it('should stay at the top and show rows a poll inserts above the first result', async ({worker}) => {
 		// given
+		vi.useFakeTimers();
 		let items = Array.from({length: 30}, (_, index) => row(index + 1));
 		mockSearch(worker, () => HttpResponse.json(createQueryElementInstancesResponse(items)));
 		const screen = await render('elementSearch=row');
@@ -593,6 +597,7 @@ describe('InstanceHistory search and filters', () => {
 
 		// when
 		items = [row(0), ...items];
+		await vi.advanceTimersByTimeAsync(5000);
 		await expect.element(screen.getByRole('treeitem', {name: 'Row 0', exact: true}), {timeout: 15000}).toBeVisible();
 
 		// then
@@ -689,6 +694,7 @@ describe('InstanceHistory search and filters', () => {
 
 	it('should replace the results with the error message when a poll fails', async ({worker}) => {
 		// given
+		vi.useFakeTimers();
 		let calls = 0;
 		mockSearch(worker, () =>
 			++calls === 1
@@ -699,6 +705,7 @@ describe('InstanceHistory search and filters', () => {
 		await expect.element(screen.getByRole('treeitem', {name: /^Ship order/})).toBeVisible();
 
 		// when
+		await vi.advanceTimersByTimeAsync(5000);
 		await expect.element(screen.getByText('Search results could not be fetched'), {timeout: 15000}).toBeVisible();
 
 		// then

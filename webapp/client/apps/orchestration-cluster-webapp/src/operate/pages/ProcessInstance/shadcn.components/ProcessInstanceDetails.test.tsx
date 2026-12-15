@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {afterEach, describe, expect} from 'vitest';
+import {afterEach, describe, expect, vi} from 'vitest';
 import {cleanup} from 'vitest-browser-react';
 import {http, HttpResponse} from 'msw';
 import {z} from 'zod';
@@ -77,6 +77,7 @@ const BPMN_XML = `<?xml version="1.0" encoding="UTF-8"?>
 
 afterEach(async () => {
 	await cleanup();
+	vi.useRealTimers();
 	sessionStorage.clear();
 });
 
@@ -274,6 +275,7 @@ describe('<ProcessInstanceDetails /> (design system)', () => {
 	});
 
 	it('should keep waiting status visible when agent polling fails after an empty result', async ({worker}) => {
+		vi.useFakeTimers();
 		let failedAgentRequests = 0;
 		worker.use(
 			mockQueryElementInstanceInspectionEndpoint({
@@ -298,6 +300,7 @@ describe('<ProcessInstanceDetails /> (design system)', () => {
 		await expect.element(screen.getByRole('heading', {name: 'Status'})).toBeVisible();
 		await expect.element(screen.getByText('Waiting for message: payment-received')).toBeVisible();
 		await expect.element(screen.getByText('Unable to load agent information.')).not.toBeInTheDocument();
+		await vi.advanceTimersByTimeAsync(5000);
 		await expect.poll(() => failedAgentRequests, {timeout: 7000}).toBeGreaterThan(0);
 		await expect.element(screen.getByRole('heading', {name: 'Status'})).toBeVisible();
 		await expect.element(screen.getByText('Waiting for message: payment-received')).toBeVisible();
