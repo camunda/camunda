@@ -18,22 +18,26 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import io.camunda.zeebe.backup.api.Backup;
 import io.camunda.zeebe.backup.api.BackupDescriptor;
 import io.camunda.zeebe.backup.api.BackupIdentifier;
 import io.camunda.zeebe.backup.api.BackupIdentifierWildcard.CheckpointPattern;
+import io.camunda.zeebe.backup.api.BackupMetadataSnapshot;
 import io.camunda.zeebe.backup.api.BackupRange;
 import io.camunda.zeebe.backup.api.BackupRangeStatus;
 import io.camunda.zeebe.backup.api.BackupRangeStatus.CheckpointInfo;
 import io.camunda.zeebe.backup.api.BackupStatus;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
+import io.camunda.zeebe.backup.api.Checkpoint;
 import io.camunda.zeebe.backup.api.ListOptions;
 import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
 import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
 import io.camunda.zeebe.backup.common.BackupIdentifierWildcardImpl;
+import io.camunda.zeebe.backup.common.BackupMetadata;
 import io.camunda.zeebe.backup.common.BackupStatusImpl;
 import io.camunda.zeebe.backup.processing.state.CheckpointMetadataValue;
 import io.camunda.zeebe.backup.processing.state.DbBackupRangeState;
@@ -54,11 +58,13 @@ import io.camunda.zeebe.util.Either;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.LongStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -85,7 +91,13 @@ class BackupServiceImplTest {
   void setup() {
     backupService =
         new BackupServiceImpl(
-            backupStore, logStreamWriter, null, null, 1, new SimpleMeterRegistry());
+            backupStore,
+            logStreamWriter,
+            null,
+            null,
+            1,
+            new SimpleMeterRegistry(),
+            concurrencyControl);
 
     lenient()
         .when(notExistingBackupStatus.statusCode())
@@ -690,6 +702,67 @@ class BackupServiceImplTest {
   }
 
   @Test
+  void shouldWriteTheLatestCommittedSnapshotOnManualSyncWithoutReadingTheState() throws Exception {
+    // given - an actor that runs jobs only when the test lets it
+    final var jobs = new ArrayDeque<Runnable>();
+    final var actor =
+        new TestConcurrencyControl(true) {
+          @Override
+          public void run(final Runnable action) {
+            jobs.add(action);
+          }
+        };
+    final var backupRangeState = mock(DbBackupRangeState.class);
+    final var checkpointMetadataState = mock(DbCheckpointMetadataState.class);
+    final var service =
+        new BackupServiceImpl(
+            backupStore,
+            logStreamWriter,
+            backupRangeState,
+            checkpointMetadataState,
+            1,
+            new SimpleMeterRegistry(),
+            actor);
+    final var written = new AtomicReference<byte[]>();
+    when(backupStore.storeBackupMetadata(eq(1), any()))
+        .thenAnswer(
+            invocation -> {
+              written.set(invocation.getArgument(1));
+              return CompletableFuture.completedFuture(null);
+            });
+
+    // when - a manual sync runs on the actor after the stream processor recorded revision 2, and
+    // a post-commit write of the older revision 1 arrives after it
+    final var backup = new Checkpoint(CheckpointType.MANUAL_BACKUP, 5L, 50L, 500L, 450L);
+    final var marker = new Checkpoint(CheckpointType.MARKER, 7L, 70L, 700L, -1L);
+    service.recordMetadata(
+        new BackupMetadataSnapshot(2, List.of(backup, marker), List.of(new BackupRange(5L, 7L))));
+    final var synced = service.syncMetadata(actor);
+    service.syncMetadata(new BackupMetadataSnapshot(1, List.of(), List.of()));
+    while (!jobs.isEmpty()) {
+      jobs.poll().run();
+    }
+
+    // then - both write the newest committed snapshot, the response describes its range, and
+    // nothing reads the live state
+    assertThat(synced)
+        .succeedsWithin(Duration.ofMillis(100))
+        .asInstanceOf(collection(BackupRangeStatus.class))
+        .containsExactly(
+            new BackupRangeStatus(
+                new BackupRangeStatus.CheckpointInfo(
+                    5L, 500L, 50L, CheckpointType.MANUAL_BACKUP, 450L),
+                new BackupRangeStatus.CheckpointInfo(7L, 700L, 70L, CheckpointType.MARKER, -1L)));
+    assertThat(
+            BackupMetadataSyncer.MAPPER
+                .readValue(written.get(), BackupMetadata.class)
+                .checkpoints())
+        .extracting(BackupMetadata.CheckpointEntry::checkpointId)
+        .containsExactly(5L, 7L);
+    verifyNoInteractions(checkpointMetadataState, backupRangeState);
+  }
+
+  @Test
   void shouldReturnEmptyCollectionWhenNoRangesExist() {
     // given
     final var backupRangeState = mock(DbBackupRangeState.class);
@@ -701,7 +774,8 @@ class BackupServiceImplTest {
             backupRangeState,
             checkpointMetadataState,
             1,
-            new SimpleMeterRegistry());
+            new SimpleMeterRegistry(),
+            concurrencyControl);
     when(backupRangeState.getAllRanges()).thenReturn(List.of());
 
     // when
@@ -726,7 +800,8 @@ class BackupServiceImplTest {
             backupRangeState,
             checkpointMetadataState,
             1,
-            new SimpleMeterRegistry());
+            new SimpleMeterRegistry(),
+            concurrencyControl);
 
     when(backupRangeState.getAllRanges()).thenReturn(List.of(new BackupRange(1L, 5L)));
 
@@ -768,7 +843,8 @@ class BackupServiceImplTest {
             backupRangeState,
             checkpointMetadataState,
             1,
-            new SimpleMeterRegistry());
+            new SimpleMeterRegistry(),
+            concurrencyControl);
 
     when(backupRangeState.getAllRanges())
         .thenReturn(List.of(new BackupRange(1L, 3L), new BackupRange(5L, 8L)));
@@ -805,7 +881,8 @@ class BackupServiceImplTest {
             backupRangeState,
             checkpointMetadataState,
             1,
-            new SimpleMeterRegistry());
+            new SimpleMeterRegistry(),
+            concurrencyControl);
 
     when(backupRangeState.getAllRanges()).thenReturn(List.of(new BackupRange(1L, 5L)));
     when(checkpointMetadataState.getCheckpoint(1L)).thenReturn(null);
@@ -832,7 +909,8 @@ class BackupServiceImplTest {
             backupRangeState,
             checkpointMetadataState,
             1,
-            new SimpleMeterRegistry());
+            new SimpleMeterRegistry(),
+            concurrencyControl);
 
     when(backupRangeState.getAllRanges()).thenReturn(List.of(new BackupRange(1L, 5L)));
     final var firstMeta = mockCheckpointMeta(100L, 1000L, CheckpointType.MANUAL_BACKUP, 0L);
@@ -861,7 +939,8 @@ class BackupServiceImplTest {
             backupRangeState,
             checkpointMetadataState,
             1,
-            new SimpleMeterRegistry());
+            new SimpleMeterRegistry(),
+            concurrencyControl);
 
     when(backupRangeState.getAllRanges()).thenReturn(List.of(new BackupRange(1L, 5L)));
     when(checkpointMetadataState.getCheckpoint(1L)).thenReturn(null);
@@ -889,7 +968,8 @@ class BackupServiceImplTest {
             backupRangeState,
             checkpointMetadataState,
             1,
-            new SimpleMeterRegistry());
+            new SimpleMeterRegistry(),
+            concurrencyControl);
 
     when(backupRangeState.getAllRanges())
         .thenReturn(List.of(new BackupRange(1L, 3L), new BackupRange(5L, 8L)));
@@ -931,7 +1011,8 @@ class BackupServiceImplTest {
             backupRangeState,
             checkpointMetadataState,
             1,
-            new SimpleMeterRegistry());
+            new SimpleMeterRegistry(),
+            concurrencyControl);
 
     when(backupRangeState.getAllRanges()).thenThrow(new RuntimeException("DB error"));
 
@@ -957,7 +1038,8 @@ class BackupServiceImplTest {
             backupRangeState,
             checkpointMetadataState,
             1,
-            new SimpleMeterRegistry());
+            new SimpleMeterRegistry(),
+            concurrencyControl);
 
     when(backupRangeState.getAllRanges()).thenReturn(List.of(new BackupRange(3L, 3L)));
 

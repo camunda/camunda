@@ -10,8 +10,6 @@ package io.camunda.zeebe.broker.transport.backupapi;
 import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.backup.api.BackupManager;
 import io.camunda.zeebe.backup.processing.state.CheckpointState;
-import io.camunda.zeebe.backup.processing.state.DbBackupRangeState;
-import io.camunda.zeebe.backup.processing.state.DbCheckpointMetadataState;
 import io.camunda.zeebe.backup.upload.BackupFormatGate;
 import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageListener;
 import io.camunda.zeebe.broker.transport.ErrorResponseWriter;
@@ -53,19 +51,17 @@ public final class BackupApiRequestHandler extends ReadOnlyBackupApiRequestHandl
   private final LogStreamWriter logStreamWriter;
   private final BackupManager backupManager;
   private final CheckpointState checkpointState;
-  private final DbCheckpointMetadataState checkpointMetadataState;
-  private final DbBackupRangeState backupRangeState;
   private final CheckpointSnapshotReserver snapshotReserver;
+  private final PostCommitTaskBarrier postCommitTaskBarrier;
 
   public BackupApiRequestHandler(
       final AtomixServerTransport transport,
       final LogStreamWriter logStreamWriter,
       final BackupManager backupManager,
       final CheckpointState checkpointState,
-      final DbCheckpointMetadataState checkpointMetadataState,
-      final DbBackupRangeState backupRangeState,
       final PersistedSnapshotStore snapshotStore,
       final SnapshotTrigger snapshotTrigger,
+      final PostCommitTaskBarrier postCommitTaskBarrier,
       final PartitionId partition,
       final boolean backupFeatureEnabled) {
     this(
@@ -73,10 +69,9 @@ public final class BackupApiRequestHandler extends ReadOnlyBackupApiRequestHandl
         logStreamWriter,
         backupManager,
         checkpointState,
-        checkpointMetadataState,
-        backupRangeState,
         snapshotStore,
         snapshotTrigger,
+        postCommitTaskBarrier,
         partition,
         backupFeatureEnabled,
         BackupFormatGate.alwaysLegacy());
@@ -87,10 +82,9 @@ public final class BackupApiRequestHandler extends ReadOnlyBackupApiRequestHandl
       final LogStreamWriter logStreamWriter,
       final BackupManager backupManager,
       final CheckpointState checkpointState,
-      final DbCheckpointMetadataState checkpointMetadataState,
-      final DbBackupRangeState backupRangeState,
       final PersistedSnapshotStore snapshotStore,
       final SnapshotTrigger snapshotTrigger,
+      final PostCommitTaskBarrier postCommitTaskBarrier,
       final PartitionId partition,
       final boolean backupFeatureEnabled,
       final BackupFormatGate formatGate) {
@@ -98,8 +92,7 @@ public final class BackupApiRequestHandler extends ReadOnlyBackupApiRequestHandl
     this.logStreamWriter = logStreamWriter;
     this.backupManager = backupManager;
     this.checkpointState = checkpointState;
-    this.checkpointMetadataState = checkpointMetadataState;
-    this.backupRangeState = backupRangeState;
+    this.postCommitTaskBarrier = postCommitTaskBarrier;
     snapshotReserver =
         new CheckpointSnapshotReserver(
             snapshotStore, snapshotTrigger, checkpointState, actor, formatGate);
@@ -254,10 +247,22 @@ public final class BackupApiRequestHandler extends ReadOnlyBackupApiRequestHandl
           final BackupApiResponseWriter responseWriter, final ErrorResponseWriter errorWriter) {
     final ActorFuture<Either<ErrorResponseWriter, BackupApiResponseWriter>> result =
         new CompletableActorFuture<>();
-    final var checkpoints = checkpointMetadataState.getAllCheckpoints();
-    final var ranges = backupRangeState.getAllRanges();
+    // A marker's response is sent before its post-commit task records the marker, so without the
+    // barrier a sync right after the response could write the metadata from before the marker. If
+    // the barrier fails, the stream processor runs no more post-commit tasks, so sync regardless.
+    postCommitTaskBarrier
+        .awaitPostCommitTasks()
+        .onComplete(
+            (ignored, barrierError) -> syncMetadata(result, responseWriter, errorWriter), actor);
+    return result;
+  }
+
+  private void syncMetadata(
+      final ActorFuture<Either<ErrorResponseWriter, BackupApiResponseWriter>> result,
+      final BackupApiResponseWriter responseWriter,
+      final ErrorResponseWriter errorWriter) {
     backupManager
-        .syncMetadata(checkpoints, ranges)
+        .syncMetadata()
         .onComplete(
             (syncedRanges, error) -> {
               if (error == null) {
@@ -277,7 +282,6 @@ public final class BackupApiRequestHandler extends ReadOnlyBackupApiRequestHandl
                 result.complete(Either.left(errorWriter));
               }
             });
-    return result;
   }
 
   private ActorFuture<Either<ErrorResponseWriter, BackupApiResponseWriter>> handleClearStateRequest(

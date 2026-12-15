@@ -33,12 +33,23 @@ import io.camunda.zeebe.backup.common.Manifest.StatusCode;
 import io.camunda.zeebe.util.FileUtil;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -63,12 +74,19 @@ public final class FilesystemBackupStore implements BackupStore {
       "Expected to restore from completed backup with id '%s', but was in state '%s'";
   private static final String RANGES_PATH = "ranges";
 
+  /** Lets a staged metadata file be written while no one else may read it. */
+  private static final Set<PosixFilePermission> OWNER_ONLY_PERMISSIONS =
+      PosixFilePermissions.fromString("rw-------");
+
   private final ExecutorService executor;
   private final FileSetManager fileSetManager;
   private final ManifestManager manifestManager;
   private final FilesystemBackupConfig config;
   private final Path rangesDir;
+  private final Path basePath;
   private final Path metadataBaseDir;
+  // Directories below basePath whose own entry was flushed into their parent after creation.
+  private final Set<Path> durableDirectories = ConcurrentHashMap.newKeySet();
   private final Path streamingDir;
   private final ReentrantLock objectStoreLock = new ReentrantLock();
   private volatile @Nullable FilesystemObjectStore objectStore;
@@ -85,13 +103,14 @@ public final class FilesystemBackupStore implements BackupStore {
     final var contentsDir = Path.of(config.basePath()).resolve(CONTENTS_DIRECTORY_NAME);
     final var manifestsDir = Path.of(config.basePath()).resolve(MANIFESTS_DIRECTORY_NAME);
     rangesDir = Path.of(config.basePath()).resolve(RANGES_PATH);
-    metadataBaseDir = Path.of(config.basePath()).resolve(METADATA_DIRECTORY_NAME);
+    basePath = Path.of(config.basePath());
+    metadataBaseDir = basePath.resolve(METADATA_DIRECTORY_NAME);
     streamingDir = Path.of(config.basePath()).resolve(STREAMING_DIRECTORY_NAME);
     try {
       FileUtil.ensureDirectoryExists(contentsDir);
       FileUtil.ensureDirectoryExists(manifestsDir);
       FileUtil.ensureDirectoryExists(rangesDir);
-      FileUtil.ensureDirectoryExists(metadataBaseDir);
+      createDirectoriesDurably(metadataBaseDir);
     } catch (final IOException e) {
       throw new UncheckedIOException(
           "Unable to create backup directory structure; do you have the right permissions or configuration?",
@@ -282,20 +301,101 @@ public final class FilesystemBackupStore implements BackupStore {
         () -> {
           final var metadataDir = metadataBaseDir.resolve(String.valueOf(partitionId));
           final var metadataPath = metadataDir.resolve(METADATA_OBJECT_NAME);
+          // Staged and moved into place, so a failed write keeps the previous metadata readable.
+          final var staged = metadataDir.resolve(METADATA_OBJECT_NAME + "." + UUID.randomUUID());
           try {
-            FileUtil.ensureDirectoryExists(metadataDir);
-            Files.write(
+            createDirectoriesDurably(metadataDir);
+            writeStaged(staged, metadataPath, content);
+            Files.move(
+                staged,
                 metadataPath,
-                content,
-                StandardOpenOption.CREATE,
-                StandardOpenOption.SYNC,
-                StandardOpenOption.TRUNCATE_EXISTING);
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING);
             FileUtil.flushDirectory(metadataDir);
           } catch (final IOException e) {
+            try {
+              Files.deleteIfExists(staged);
+            } catch (final IOException suppressed) {
+              e.addSuppressed(suppressed);
+            }
             throw new UncheckedIOException(e);
           }
         },
         executor);
+  }
+
+  /**
+   * Writes {@code content} to the new file {@code staged}, which then replaces {@code target}, and
+   * flushes it. If {@code target} exists on a file system with POSIX permissions, {@code staged} is
+   * created readable and writable by its owner only and given {@code target}'s permissions once
+   * written, so the metadata is never more accessible than before, nor less once replaced.
+   *
+   * <p>The file is flushed through the channel it was written with, which stays open across the
+   * permission change: reopening it to flush would fail for good if {@code target} denies its owner
+   * reading, such as a write-only {@code 0200}, and flushing after the change also persists it.
+   */
+  private static void writeStaged(final Path staged, final Path target, final byte[] content)
+      throws IOException {
+    final var targetPermissions = posixPermissionsIfExists(target);
+    final var options = Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+    try (final var channel =
+        targetPermissions == null
+            ? FileChannel.open(staged, options)
+            : FileChannel.open(
+                staged, options, PosixFilePermissions.asFileAttribute(OWNER_ONLY_PERMISSIONS))) {
+      final var buffer = ByteBuffer.wrap(content);
+      while (buffer.hasRemaining()) {
+        channel.write(buffer);
+      }
+      if (targetPermissions != null) {
+        Files.setPosixFilePermissions(staged, targetPermissions);
+      }
+      channel.force(true);
+    }
+  }
+
+  /** The POSIX permissions of {@code file}, or null if it does not exist or has none. */
+  private static @Nullable Set<PosixFilePermission> posixPermissionsIfExists(final Path file)
+      throws IOException {
+    final var view = Files.getFileAttributeView(file, PosixFileAttributeView.class);
+    if (view == null) {
+      return null;
+    }
+    try {
+      return view.readAttributes().permissions();
+    } catch (final NoSuchFileException e) {
+      return null;
+    }
+  }
+
+  /**
+   * Creates {@code directory}, below {@link #basePath}, and its missing parents, flushing the
+   * parent of each of them, so a crash cannot lose a new directory together with the files written
+   * into it. A directory counts as durable only once its parent was flushed by this store, so a
+   * flush that failed after the directory was created, or a directory created elsewhere, is flushed
+   * on the next call. A durable directory that was removed since is created and flushed again.
+   */
+  private void createDirectoriesDurably(final Path directory) throws IOException {
+    if (directory.equals(basePath)) {
+      return;
+    }
+    if (durableDirectories.contains(directory)) {
+      if (Files.isDirectory(directory)) {
+        return;
+      }
+      durableDirectories.remove(directory);
+    }
+    final var parent = FileUtil.requireParent(directory);
+    createDirectoriesDurably(parent);
+    try {
+      Files.createDirectory(directory);
+    } catch (final FileAlreadyExistsException e) {
+      if (!Files.isDirectory(directory)) {
+        throw e;
+      }
+    }
+    FileUtil.flushDirectory(parent);
+    durableDirectories.add(directory);
   }
 
   @Override
