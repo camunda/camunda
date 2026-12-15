@@ -22,6 +22,7 @@ import io.camunda.secretstore.SecretResolutionResult.Resolved;
 import io.camunda.secretstore.SecretStore;
 import io.camunda.secretstore.refresh.ClientRefreshException;
 import io.camunda.secretstore.refresh.RefreshableClient;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
@@ -153,7 +154,14 @@ class ConfigurationSecretRefresherTest {
       stores.put("tenanta", camunda.getSecrets());
       final var refresh =
           ConfigurationSecretRefresher.tenantRefresh(
-              "tenanta", camunda, Duration.ofMinutes(5), stores, references, clients);
+              "tenanta",
+              camunda,
+              Duration.ofMinutes(5),
+              stores,
+              references,
+              clients,
+              new ConfigurationSecretRefreshReport(
+                  new SimpleMeterRegistry(), InstantSource.system()));
 
       // when
       refresh.run(Instant.EPOCH);
@@ -183,7 +191,9 @@ class ConfigurationSecretRefresherTest {
                     () -> Optional.of(new FakeStore(Map.of("license", "new-license"))),
                     Map.of("license.key", new ConfigurationSecretReference("license")))),
             camunda,
-            () -> clients.forPhysicalTenant("tenanta"));
+            () -> clients.forPhysicalTenant("tenanta"),
+            new ConfigurationSecretRefreshReport(
+                new SimpleMeterRegistry(), InstantSource.system()));
     final List<Integer> attemptsByRun = new CopyOnWriteArrayList<>();
     final Function<Instant, Duration> run =
         started -> {
@@ -225,7 +235,12 @@ class ConfigurationSecretRefresherTest {
       assertThatThrownBy(
               () ->
                   new ConfigurationSecretRefresher(
-                      resolver, stores, new ConfigurationReferences(), new RefreshableClients()))
+                      resolver,
+                      stores,
+                      new ConfigurationReferences(),
+                      new RefreshableClients(),
+                      new ConfigurationSecretRefreshReport(
+                          new SimpleMeterRegistry(), InstantSource.system())))
           .isInstanceOf(IllegalArgumentException.class)
           .hasMessageStartingWith("Physical tenant 'default' has an invalid secrets configuration");
     }
