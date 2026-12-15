@@ -18,9 +18,11 @@ import java.util.ArrayList;
 import java.util.List;
 import org.agrona.DirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
+import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 /** A mix of field types with the same stored format and required fields as {@link UnpackedFull}. */
+@NullMarked
 @MsgpackPojo
 public final class PojoFull extends MsgpackBufferValue<PojoFull> {
   /** The msgpack encoding of the string "abc". */
