@@ -600,6 +600,32 @@ public final class ActivateJobsTest {
                 == jobAmount);
   }
 
+  @Test
+  public void shouldFetchShadowingTaskLocalVariableForJob() {
+    // given
+    final String processId = Strings.newRandomValidBpmnId();
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            processId + ".bpmn",
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .serviceTask(
+                    "task", t -> t.zeebeJobType(taskType).zeebeInputExpression("\"local\"", "x"))
+                .endEvent()
+                .done())
+        .deploy();
+    ENGINE.processInstance().ofBpmnProcessId(processId).withVariable("x", "root").create();
+
+    // when
+    final var batch = ENGINE.jobs().withType(taskType).withFetchVariables("x").activate();
+
+    // then
+    assertThat(batch.getValue().getJobs()).hasSize(1);
+    assertThat(batch.getValue().getJobs().getFirst().getVariables())
+        .containsExactly(entry("x", "local"));
+  }
+
   private JobBatchRecordValue getActivatedJobBatch() {
     return jobBatchRecords(JobBatchIntent.ACTIVATED).withType(taskType).getFirst().getValue();
   }

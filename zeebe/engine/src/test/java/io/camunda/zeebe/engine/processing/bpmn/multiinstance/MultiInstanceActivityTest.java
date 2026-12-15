@@ -11,6 +11,7 @@ import static io.camunda.zeebe.protocol.record.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.junit.Assume.assumeTrue;
 
 import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.model.bpmn.Bpmn;
@@ -29,6 +30,7 @@ import io.camunda.zeebe.protocol.record.value.JobRecordValue;
 import io.camunda.zeebe.protocol.record.value.VariableRecordValue;
 import io.camunda.zeebe.test.util.BrokerClassRuleHelper;
 import io.camunda.zeebe.test.util.JsonUtil;
+import io.camunda.zeebe.test.util.Strings;
 import io.camunda.zeebe.test.util.collection.Maps;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
@@ -1391,6 +1393,64 @@ public final class MultiInstanceActivityTest {
             tuple(processInstanceKey, "1"),
             tuple(processInstanceKey, "2"),
             tuple(processInstanceKey, "3"));
+  }
+
+  @Test
+  public void shouldActivateSequentialInnerInstanceInOwnInstanceAfterOtherInstanceStarted() {
+    assumeTrue(
+        "interleaving with another instance only applies to sequential multi-instance",
+        "sequential".equals(loopCharacteristics));
+
+    // given
+    final String sequentialProcessId = Strings.newRandomValidBpmnId();
+    final String otherProcessId = Strings.newRandomValidBpmnId();
+    final String sequentialType = jobType + "-sequential";
+    final String otherType = jobType + "-other";
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            "sequential.bpmn",
+            Bpmn.createExecutableProcess(sequentialProcessId)
+                .startEvent()
+                .serviceTask(
+                    "task",
+                    t ->
+                        t.zeebeJobType(sequentialType)
+                            .multiInstance(
+                                m -> m.sequential().zeebeInputCollectionExpression("[1,2]")))
+                .endEvent()
+                .done())
+        .withXmlResource(
+            "other.bpmn",
+            Bpmn.createExecutableProcess(otherProcessId)
+                .startEvent()
+                .serviceTask("other-task", t -> t.zeebeJobType(otherType))
+                .endEvent()
+                .done())
+        .deploy();
+    final long sequentialInstanceKey =
+        ENGINE.processInstance().ofBpmnProcessId(sequentialProcessId).create();
+    RecordingExporter.jobRecords(JobIntent.CREATED)
+        .withProcessInstanceKey(sequentialInstanceKey)
+        .await();
+    final long otherInstanceKey = ENGINE.processInstance().ofBpmnProcessId(otherProcessId).create();
+    RecordingExporter.jobRecords(JobIntent.CREATED)
+        .withProcessInstanceKey(otherInstanceKey)
+        .await();
+
+    // when
+    ENGINE.job().ofInstance(sequentialInstanceKey).withType(sequentialType).complete();
+
+    // then the next inner instance belongs to the sequential process instance
+    final List<Record<JobRecordValue>> jobs =
+        RecordingExporter.jobRecords(JobIntent.CREATED).withType(sequentialType).limit(2).asList();
+    assertThat(jobs).hasSize(2);
+    assertThat(jobs)
+        .extracting(r -> r.getValue().getProcessInstanceKey())
+        .containsOnly(sequentialInstanceKey);
+    assertThat(jobs)
+        .extracting(r -> r.getValue().getBpmnProcessId())
+        .containsOnly(sequentialProcessId);
   }
 
   @Test
