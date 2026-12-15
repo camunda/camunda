@@ -13,7 +13,6 @@ import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.core.StreamReadConstraints;
 import java.io.IOException;
 import org.jspecify.annotations.NullMarked;
-import org.jspecify.annotations.Nullable;
 
 /** Cuts one item out of the JSON text of a list, without reading the items after it. */
 @NullMarked
@@ -38,26 +37,31 @@ final class JsonListItem {
 
   /**
    * Returns the JSON text of the item at the zero-based index, exactly as it is written in the
-   * list. Returns null when the JSON is not a list, has no item at the index, or is broken before
-   * the item ends. For example, {@code itemAt("[1,\"b\"]", 1)} returns {@code "b"} with its quotes.
+   * list. For example, {@code itemAt("[1,\"b\"]", 1)} returns {@code "b"} with its quotes.
+   *
+   * @throws IllegalArgumentException if the JSON is not a list, has no item at the index, or is
+   *     broken before the item ends
    */
-  static @Nullable String itemAt(final String json, final int index) {
+  static String itemAt(final String json, final int index) {
     if (index < 0) {
-      return null;
+      throw new IllegalArgumentException(
+          "Expected a non-negative item index, but got %d".formatted(index));
     }
 
     try (final JsonParser parser = FACTORY.createParser(json)) {
-      if (parser.nextToken() != JsonToken.START_ARRAY) {
-        return null;
+      final var firstToken = parser.nextToken();
+      if (firstToken != JsonToken.START_ARRAY) {
+        throw new IllegalArgumentException(
+            "Expected the value to be a list, but it starts with %s".formatted(firstToken));
       }
       for (int i = 0; i < index; i++) {
-        if (!isItem(parser.nextToken())) {
-          return null;
+        if (parser.nextToken() == JsonToken.END_ARRAY) {
+          throw noItemAt(index, i);
         }
         parser.skipChildren();
       }
-      if (!isItem(parser.nextToken())) {
-        return null;
+      if (parser.nextToken() == JsonToken.END_ARRAY) {
+        throw noItemAt(index, index);
       }
 
       final int start = (int) parser.currentTokenLocation().getCharOffset();
@@ -65,17 +69,21 @@ final class JsonListItem {
       // the parser reads a string lazily, so the end of a string item is known only once read
       parser.finishToken();
       final int end = (int) parser.currentLocation().getCharOffset();
-      // a wrong offset must fall back to the whole value, not fail the export of the partition
       if (start < 0 || end <= start || end > json.length()) {
-        return null;
+        throw new IllegalArgumentException(
+            "Expected the item to lie within the value of %d characters, but it spans [%d, %d)"
+                .formatted(json.length(), start, end));
       }
       return json.substring(start, end);
     } catch (final IOException e) {
-      return null;
+      // the parser's message can quote the value, which may hold sensitive data
+      throw new IllegalArgumentException(
+          "Expected the value to be valid JSON up to item %d, but it is not".formatted(index), e);
     }
   }
 
-  private static boolean isItem(final @Nullable JsonToken token) {
-    return token != null && token != JsonToken.END_ARRAY;
+  private static IllegalArgumentException noItemAt(final int index, final int size) {
+    return new IllegalArgumentException(
+        "Expected an item at index %d, but the list has %d items".formatted(index, size));
   }
 }

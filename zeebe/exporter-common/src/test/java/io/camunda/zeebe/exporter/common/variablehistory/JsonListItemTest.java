@@ -8,9 +8,11 @@
 package io.camunda.zeebe.exporter.common.variablehistory;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.IntStream;
@@ -103,49 +105,45 @@ class JsonListItemTest {
 
   @ParameterizedTest
   @ValueSource(strings = {"{\"a\":[1]}", "\"[1]\"", "42", "null"})
-  void shouldReturnNullForAValueThatIsNotAList(final String json) {
-    // when
-    final var cut = JsonListItem.itemAt(json, 0);
-
-    // then
-    assertThat(cut).isNull();
+  void shouldRejectAValueThatIsNotAList(final String json) {
+    // when / then
+    assertThatThrownBy(() -> JsonListItem.itemAt(json, 0))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageStartingWith("Expected the value to be a list, but it starts with ");
   }
 
   @ParameterizedTest
   @ValueSource(ints = {2, 3, Integer.MAX_VALUE})
-  void shouldReturnNullForAnIndexPastTheEnd(final int index) {
-    // when
-    final var cut = JsonListItem.itemAt("[1,2]", index);
-
-    // then
-    assertThat(cut).isNull();
+  void shouldRejectAnIndexPastTheEnd(final int index) {
+    // when / then
+    assertThatThrownBy(() -> JsonListItem.itemAt("[1,2]", index))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("Expected an item at index %d, but the list has 2 items", index);
   }
 
   @Test
-  void shouldReturnNullForAnEmptyList() {
-    // when
-    final var cut = JsonListItem.itemAt("[]", 0);
-
-    // then
-    assertThat(cut).isNull();
+  void shouldRejectAnEmptyList() {
+    // when / then
+    assertThatThrownBy(() -> JsonListItem.itemAt("[]", 0))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("Expected an item at index 0, but the list has 0 items");
   }
 
   @Test
-  void shouldReturnNullForANegativeIndex() {
-    // when
-    final var cut = JsonListItem.itemAt("[1,2]", -1);
-
-    // then
-    assertThat(cut).isNull();
+  void shouldRejectANegativeIndex() {
+    // when / then
+    assertThatThrownBy(() -> JsonListItem.itemAt("[1,2]", -1))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("Expected a non-negative item index, but got -1");
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"[1,{\"a\":", "[1,\"open", "[1,]", "[1 2]"})
-  void shouldReturnNullForAListThatIsBrokenBeforeTheItemEnds(final String json) {
-    // when
-    final var cut = JsonListItem.itemAt(json, 1);
-
-    // then
-    assertThat(cut).isNull();
+  @ValueSource(strings = {"[1", "[1,{\"a\":", "[1,\"open", "[1,]", "[1 2]"})
+  void shouldRejectAListThatIsBrokenBeforeTheItemEnds(final String json) {
+    // when / then
+    assertThatThrownBy(() -> JsonListItem.itemAt(json, 1))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("Expected the value to be valid JSON up to item 1, but it is not")
+        .hasCauseInstanceOf(IOException.class);
   }
 }
