@@ -39,6 +39,10 @@ public sealed interface CpuAllocationConfiguration {
       if (samplePeriod.isZero() || samplePeriod.isNegative()) {
         throw new IllegalArgumentException("CPU sample period must be positive");
       }
+      if (!Double.isFinite(reservedFraction) || reservedFraction < 0 || reservedFraction >= 1) {
+        throw new IllegalArgumentException(
+            "CPU reserved fraction must be in [0, 1), but was " + reservedFraction);
+      }
     }
   }
 }
