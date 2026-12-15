@@ -114,8 +114,11 @@ public class VariableHistoryHandler
         .setActorId(actor.id())
         .setAgentElementId(actor.agentElementId());
 
-    // a preview above the threshold, as in the variable handler, but no cut of a growing list yet
-    final var value = recordValue.getValue();
+    // a preview above the threshold, as in the variable handler. A filled output collection item
+    // gets the same rule.
+    final var historyValue = VariableHistory.valueOf(record);
+    final var value = historyValue.value();
+    entity.setItemIndex(historyValue.itemIndex());
     if (value.length() > variableSizeThreshold) {
       entity.setValue(value.substring(0, variableSizeThreshold));
       entity.setFullValue(value);

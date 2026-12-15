@@ -25,6 +25,7 @@ import io.camunda.webapps.schema.entities.variablehistory.VariableHistoryActorTy
 import io.camunda.webapps.schema.entities.variablehistory.VariableHistoryEntity;
 import io.camunda.webapps.schema.entities.variablehistory.VariableHistoryOperationType;
 import io.camunda.zeebe.auth.Authorization;
+import io.camunda.zeebe.exporter.common.auditlog.AuditLogConfiguration.ActorAuditLogConfiguration;
 import io.camunda.zeebe.exporter.test.ExporterTestConfiguration;
 import io.camunda.zeebe.exporter.test.ExporterTestContext;
 import io.camunda.zeebe.exporter.test.ExporterTestController;
@@ -210,6 +211,38 @@ final class VariableHistoryExportIT {
   }
 
   @TestTemplate
+  void shouldWriteOnlyTheFilledItemOfAnOutputCollection(
+      final ExporterConfiguration config, final SearchClientAdapter clientAdapter)
+      throws IOException {
+    // given the engine section on, as output collections are engine changes
+    createSchemas(config);
+    config.getAuditLog().setEnabled(true);
+    config.getAuditLog().setVariableHistoryEnabled(true);
+    config.getAuditLog().setEngine(ActorAuditLogConfiguration.logAll());
+    exporter = createAndOpenExporter(config);
+    final var source =
+        new VariableSourceRecord()
+            .setType(VariableOperationType.MULTI_INSTANCE_OUTPUT_COLLECTION)
+            .setItemIndex(1);
+
+    // when the engine fills the item at index 1
+    exporter.export(
+        variable(VariableIntent.UPDATED, "results", "[null,\"b\",null]", source, USER, 100L));
+    controller.runScheduledTasks(Duration.ofSeconds(1));
+    clientAdapter.refresh();
+
+    // then
+    final var documents =
+        clientAdapter.searchAll(historyIndexPattern(config), VariableHistoryEntity.class);
+    assertThat(documents).hasSize(1);
+    final var document = documents.getFirst();
+    assertThat(document.getValue()).isEqualTo("\"b\"");
+    assertThat(document.getItemIndex()).isEqualTo(1);
+    assertThat(document.getFullValue()).isNull();
+    assertThat(document.getIsPreview()).isFalse();
+  }
+
+  @TestTemplate
   void shouldWriteNothingButTheAuditLogWhenTheSwitchIsOff(
       final ExporterConfiguration config, final SearchClientAdapter clientAdapter)
       throws IOException {
@@ -247,6 +280,17 @@ final class VariableHistoryExportIT {
       final VariableOperationType type,
       final Map<String, Object> authorizations,
       final long position) {
+    return variable(
+        intent, name, value, new VariableSourceRecord().setType(type), authorizations, position);
+  }
+
+  private Record<VariableRecordValue> variable(
+      final VariableIntent intent,
+      final String name,
+      final String value,
+      final VariableSourceRecord source,
+      final Map<String, Object> authorizations,
+      final long position) {
     return factory.generateRecord(
         ValueType.VARIABLE,
         r ->
@@ -269,7 +313,7 @@ final class VariableHistoryExportIT {
                         .withProcessInstanceKey(PROCESS_INSTANCE_KEY)
                         .withScopeKey(PROCESS_INSTANCE_KEY)
                         .withBpmnProcessId("variableHistoryProcess")
-                        .withSource(new VariableSourceRecord().setType(type))
+                        .withSource(source)
                         .build()));
   }
 

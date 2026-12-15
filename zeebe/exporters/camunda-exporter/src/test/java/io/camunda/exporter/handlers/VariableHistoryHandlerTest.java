@@ -386,6 +386,73 @@ class VariableHistoryHandlerTest {
     assertThat(entity.getIsPreview()).isFalse();
   }
 
+  @ParameterizedTest
+  @EnumSource(
+      value = VariableOperationType.class,
+      names = {"MULTI_INSTANCE_OUTPUT_COLLECTION", "AD_HOC_SUB_PROCESS_OUTPUT_COLLECTION"})
+  void shouldStoreOnlyTheFilledItemOfAnOutputCollection(final VariableOperationType type) {
+    // given the engine fills the item at index 1 of a list above the threshold
+    final var value =
+        variable()
+            .withValue("[null,\"b\",null]")
+            .withSource(new VariableSourceRecord().setType(type).setItemIndex(1))
+            .build();
+    final var record = record(VariableIntent.UPDATED, value, USER, 100L);
+
+    // when
+    final var entity = entityOf(record);
+
+    // then
+    assertThat(entity.getValue()).isEqualTo("\"b\"");
+    assertThat(entity.getItemIndex()).isEqualTo(1);
+    assertThat(entity.getFullValue()).isNull();
+    assertThat(entity.getIsPreview()).isFalse();
+  }
+
+  @Test
+  void shouldStoreTheWholeListOfAnUpdateWithoutItemIndex() {
+    // given
+    final var value =
+        variable()
+            .withValue("[1,2]")
+            .withSource(
+                new VariableSourceRecord()
+                    .setType(VariableOperationType.MULTI_INSTANCE_OUTPUT_COLLECTION))
+            .build();
+    final var record = record(VariableIntent.UPDATED, value, USER, 100L);
+
+    // when
+    final var entity = entityOf(record);
+
+    // then
+    assertThat(entity.getValue()).isEqualTo("[1,2]");
+    assertThat(entity.getItemIndex()).isNull();
+  }
+
+  @Test
+  void shouldStoreAFilledItemAboveTheThresholdAsPreviewAndFullValue() {
+    // given
+    final var item = "\"" + "b".repeat(VARIABLE_SIZE_THRESHOLD) + "\"";
+    final var value =
+        variable()
+            .withValue("[null," + item + "]")
+            .withSource(
+                new VariableSourceRecord()
+                    .setType(VariableOperationType.AD_HOC_SUB_PROCESS_OUTPUT_COLLECTION)
+                    .setItemIndex(1))
+            .build();
+    final var record = record(VariableIntent.UPDATED, value, USER, 100L);
+
+    // when
+    final var entity = entityOf(record);
+
+    // then
+    assertThat(entity.getValue()).isEqualTo(item.substring(0, VARIABLE_SIZE_THRESHOLD));
+    assertThat(entity.getFullValue()).isEqualTo(item);
+    assertThat(entity.getIsPreview()).isTrue();
+    assertThat(entity.getItemIndex()).isEqualTo(1);
+  }
+
   @Test
   void shouldStoreAnEventFromBeforeTheUpgradeWithoutCausingElement() {
     // given an event with a type but without the element, as written by 8.9 and 8.10
