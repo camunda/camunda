@@ -10,7 +10,6 @@ package io.camunda.optimize.service.variable;
 import static io.camunda.optimize.service.DefinitionService.prepareTenantListForDefinitionSearch;
 import static io.camunda.optimize.service.util.ValidationHelper.ensureNotEmpty;
 
-import io.camunda.optimize.dto.optimize.IdentityType;
 import io.camunda.optimize.dto.optimize.query.variable.DecisionVariableNameRequestDto;
 import io.camunda.optimize.dto.optimize.query.variable.DecisionVariableNameResponseDto;
 import io.camunda.optimize.dto.optimize.query.variable.DecisionVariableValueRequestDto;
@@ -67,28 +66,24 @@ public class DecisionVariableService {
         .collect(Collectors.toList());
   }
 
-  public List<String> getInputVariableValues(
-      final String userId, final DecisionVariableValueRequestDto requestDto) {
+  public List<String> getInputVariableValues(final DecisionVariableValueRequestDto requestDto) {
     ensureNotEmpty("decision definition key", requestDto.getDecisionDefinitionKey());
     ensureNotEmpty("variable id", requestDto.getVariableId());
     ensureNotEmpty("variable type", requestDto.getVariableType());
 
-    if (!tenantAuthorizationService.isAuthorizedToSeeAllTenants(
-        userId, IdentityType.USER, requestDto.getTenantIds())) {
+    if (!tenantAuthorizationService.isAuthorizedToSeeAllTenants(requestDto.getTenantIds())) {
       throw new ForbiddenException(
           "Current user is not authorized to access data of all provided tenants");
     }
     return decisionVariableReader.getInputVariableValues(requestDto);
   }
 
-  public List<String> getOutputVariableValues(
-      final String userId, final DecisionVariableValueRequestDto requestDto) {
+  public List<String> getOutputVariableValues(final DecisionVariableValueRequestDto requestDto) {
     ensureNotEmpty("decision definition key", requestDto.getDecisionDefinitionKey());
     ensureNotEmpty("variable id", requestDto.getVariableId());
     ensureNotEmpty("variable type", requestDto.getVariableType());
 
-    if (!tenantAuthorizationService.isAuthorizedToSeeAllTenants(
-        userId, IdentityType.USER, requestDto.getTenantIds())) {
+    if (!tenantAuthorizationService.isAuthorizedToSeeAllTenants(requestDto.getTenantIds())) {
       throw new ForbiddenException(
           "Current user is not authorized to access data of all provided tenants");
     }

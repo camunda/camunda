@@ -490,8 +490,7 @@ public class ReportImportService {
       final DefinitionType definitionType,
       final String definitionKey,
       final List<String> tenantIds) {
-    if (!definitionAuthorizationService.isAuthorizedToAccessDefinition(
-        userId, definitionType, definitionKey, tenantIds)) {
+    if (!definitionAuthorizationService.isAuthorizedToAccessDefinition(definitionKey, tenantIds)) {
       throw new OptimizeImportForbiddenException(
           String.format(
               "User with ID [%s] is not authorized to access the required definition.", userId),

@@ -104,9 +104,8 @@ public class BusinessValueOverviewReadService {
     this.configurationService = configurationService;
   }
 
-  public BusinessValueOverviewResponseDto getOverview(
-      final String userId, final MetricRange range) {
-    final List<String> authorizedTenantIds = tenantService.getTenantIdsForUser(userId);
+  public BusinessValueOverviewResponseDto getOverview(final MetricRange range) {
+    final List<String> authorizedTenantIds = tenantService.getTenantIdsForUser();
     final List<BusinessValueOverviewDto> rawRows =
         overviewRepository.readByRange(range, authorizedTenantIds);
 

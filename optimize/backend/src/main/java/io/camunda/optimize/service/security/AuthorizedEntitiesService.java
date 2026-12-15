@@ -54,7 +54,7 @@ public class AuthorizedEntitiesService {
               final EntityResponseDto entityDto = collectionEntityAndEntityDto.getValue();
               if (entityDto.getEntityType().equals(EntityType.REPORT)) {
                 return reportAuthorizationService.isAuthorizedToAccessReportDefinition(
-                    userId, (ReportDefinitionDto) collectionEntityAndEntityDto.getKey());
+                    (ReportDefinitionDto) collectionEntityAndEntityDto.getKey());
               } else {
                 return true;
               }
@@ -63,8 +63,7 @@ public class AuthorizedEntitiesService {
         .collect(Collectors.toList());
   }
 
-  public List<EntityResponseDto> getAuthorizedCollectionEntities(
-      final String userId, final String collectionId) {
+  public List<EntityResponseDto> getAuthorizedCollectionEntities(final String collectionId) {
     return entitiesReader.getAllEntitiesForCollection(collectionId).stream()
         // defaults to EDITOR, any authorization specific values in a collection have to be applied
         // in responsible service layer
@@ -76,7 +75,7 @@ public class AuthorizedEntitiesService {
               final EntityResponseDto entityDto = collectionEntityAndEntityDto.getValue();
               if (entityDto.getEntityType().equals(EntityType.REPORT)) {
                 return reportAuthorizationService.isAuthorizedToAccessReportDefinition(
-                    userId, (ReportDefinitionDto) collectionEntityAndEntityDto.getKey());
+                    (ReportDefinitionDto) collectionEntityAndEntityDto.getKey());
               } else {
                 return true;
               }

@@ -7,7 +7,6 @@
  */
 package io.camunda.optimize.service;
 
-import io.camunda.optimize.dto.optimize.DefinitionType;
 import io.camunda.optimize.dto.optimize.query.analysis.DurationChartEntryDto;
 import io.camunda.optimize.dto.optimize.query.analysis.FindingsDto;
 import io.camunda.optimize.dto.optimize.query.analysis.FlowNodeOutlierParametersDto;
@@ -65,8 +64,6 @@ public class OutlierAnalysisService {
   private <T extends ProcessDefinitionParametersDto> void doAuthorizationCheck(
       final OutlierAnalysisServiceParameters<T> outlierAnalysisParams) {
     if (!definitionAuthorizationService.isAuthorizedToAccessDefinition(
-        outlierAnalysisParams.getUserId(),
-        DefinitionType.PROCESS,
         outlierAnalysisParams.getProcessDefinitionParametersDto().getProcessDefinitionKey(),
         outlierAnalysisParams.getProcessDefinitionParametersDto().getTenantIds())) {
       throw new ForbiddenException(

@@ -124,7 +124,7 @@ public class DefinitionService implements ConfigurationReloadable {
             definitionWithTenantIdsDto -> {
               final Optional<DefinitionResponseDto> authorizedDefinition =
                   filterAndMapDefinitionsWithTenantIdsByAuthorizations(
-                          userId, Collections.singleton(definitionWithTenantIdsDto))
+                          Collections.singleton(definitionWithTenantIdsDto))
                       .findFirst();
               return authorizedDefinition.orElseThrow(
                   () ->
@@ -203,8 +203,7 @@ public class DefinitionService implements ConfigurationReloadable {
             definitionWithTenantIdsDto -> {
               final List<TenantDto> authorizedTenants =
                   definitionAuthorizationService.resolveAuthorizedTenantsForProcess(
-                      getAuthorizedTenantDtosForUser(userId),
-                      definitionWithTenantIdsDto.getTenantIds());
+                      getAuthorizedTenantDtosForUser(), definitionWithTenantIdsDto.getTenantIds());
               if (authorizedTenants.isEmpty()) {
                 throw new ForbiddenException(
                     String.format(
@@ -217,37 +216,22 @@ public class DefinitionService implements ConfigurationReloadable {
         .orElse(List.of());
   }
 
-  public List<DefinitionResponseDto> getFullyImportedDefinitions(final String userId) {
-    if (userId == null) {
-      throw new ForbiddenException("userId is null");
-    }
-
-    return getFullyImportedDefinitions(null, null, null, userId);
+  public List<DefinitionResponseDto> getFullyImportedDefinitions() {
+    return getFullyImportedDefinitions(null, null, null);
   }
 
   public List<DefinitionResponseDto> getFullyImportedDefinitions(
-      final DefinitionType definitionType, final String userId) {
-    if (userId == null) {
-      throw new ForbiddenException("userId is null");
-    }
-
-    return getFullyImportedDefinitions(definitionType, null, null, userId);
+      final DefinitionType definitionType) {
+    return getFullyImportedDefinitions(definitionType, null, null);
   }
 
   public List<DefinitionResponseDto> getFullyImportedDefinitions(
-      final DefinitionType definitionType,
-      final Set<String> keys,
-      final List<String> tenantIds,
-      final String userId) {
-    if (userId == null) {
-      throw new ForbiddenException("userId is null");
-    }
-
-    final Set<String> tenantsToFilterFor = resolveTenantsToFilterFor(tenantIds, userId);
+      final DefinitionType definitionType, final Set<String> keys, final List<String> tenantIds) {
+    final Set<String> tenantsToFilterFor = resolveTenantsToFilterFor(tenantIds);
     final List<DefinitionWithTenantIdsDto> fullyImportedDefinitions =
         definitionReader.getFullyImportedDefinitionsWithTenantIds(
             definitionType, keys, tenantsToFilterFor);
-    return filterAndMapDefinitionsWithTenantIdsByAuthorizations(userId, fullyImportedDefinitions)
+    return filterAndMapDefinitionsWithTenantIdsByAuthorizations(fullyImportedDefinitions)
         // sort by name case-insensitive
         .sorted(
             Comparator.comparing(
@@ -278,16 +262,16 @@ public class DefinitionService implements ConfigurationReloadable {
     LOG.debug("Fetching definitions of type " + type);
     List<T> definitionsResult = definitionReader.getFullyImportedDefinitions(type, withXml);
     if (userId != null) {
-      definitionsResult = filterAuthorizedDefinitions(userId, definitionsResult);
+      definitionsResult = filterAuthorizedDefinitions(definitionsResult);
     }
     return definitionsResult;
   }
 
-  public List<TenantWithDefinitionsResponseDto> getDefinitionsGroupedByTenant(final String userId) {
+  public List<TenantWithDefinitionsResponseDto> getDefinitionsGroupedByTenant() {
     final Map<String, TenantIdWithDefinitionsDto> definitionsGroupedByTenant =
         definitionReader.getDefinitionsGroupedByTenant();
 
-    final Map<String, TenantDto> authorizedTenantDtosById = getAuthorizedTenantDtosForUser(userId);
+    final Map<String, TenantDto> authorizedTenantDtosById = getAuthorizedTenantDtosForUser();
     addSharedDefinitionsToAllAuthorizedTenantEntries(
         definitionsGroupedByTenant, authorizedTenantDtosById.keySet());
 
@@ -313,7 +297,7 @@ public class DefinitionService implements ConfigurationReloadable {
                       .filter(
                           definition ->
                               definitionAuthorizationService.isAuthorizedToAccessDefinition(
-                                  userId, tenantId, definition))
+                                  tenantId, definition))
                       // sort by name case-insensitive
                       .sorted(
                           Comparator.comparing(
@@ -334,13 +318,11 @@ public class DefinitionService implements ConfigurationReloadable {
 
   public <T extends DefinitionOptimizeResponseDto> Optional<T> getDefinitionWithXml(
       final DefinitionType type,
-      final String userId,
       final String definitionKey,
       final String version,
       final String tenantId) {
     return getDefinitionWithXml(
         type,
-        userId,
         definitionKey,
         Collections.singletonList(version),
         Collections.singletonList(tenantId));
@@ -348,7 +330,6 @@ public class DefinitionService implements ConfigurationReloadable {
 
   public <T extends DefinitionOptimizeResponseDto> Optional<T> getDefinitionWithXml(
       final DefinitionType type,
-      final String userId,
       final String definitionKey,
       final List<String> definitionVersions,
       final List<String> tenantIds) {
@@ -356,7 +337,7 @@ public class DefinitionService implements ConfigurationReloadable {
         .map(
             definitionOptimizeDto -> {
               if (definitionAuthorizationService.isAuthorizedToAccessDefinition(
-                  userId, definitionOptimizeDto)) {
+                  definitionOptimizeDto)) {
                 return (T) definitionOptimizeDto;
               } else {
                 throw new ForbiddenException(
@@ -540,24 +521,19 @@ public class DefinitionService implements ConfigurationReloadable {
     return latestDecisionDefinitionCache.get(definitionKey);
   }
 
-  private HashSet<String> resolveTenantsToFilterFor(
-      final List<String> tenantIds, final String userId) {
-    if (userId == null) {
-      throw new OptimizeRuntimeException("userId is null");
-    }
-
+  private HashSet<String> resolveTenantsToFilterFor(final List<String> tenantIds) {
     return Sets.newHashSet(
         Optional.ofNullable(tenantIds)
-            .map(ids -> filterAuthorizedTenants(userId, ids))
+            .map(this::filterAuthorizedTenants)
             .map(DefinitionService::prepareTenantListForDefinitionSearch)
             // if none provided load just the authorized ones to not fetch more than accessible
             // anyway
-            .orElseGet(() -> tenantService.getTenantIdsForUser(userId)));
+            .orElseGet(() -> tenantService.getTenantIdsForUser()));
   }
 
-  private List<String> filterAuthorizedTenants(final String userId, final List<String> tenantIds) {
+  private List<String> filterAuthorizedTenants(final List<String> tenantIds) {
     return tenantIds.stream()
-        .filter(tenantId -> tenantService.isAuthorizedToSeeTenant(userId, tenantId))
+        .filter(tenantId -> tenantService.isAuthorizedToSeeTenant(tenantId))
         .toList();
   }
 
@@ -593,8 +569,8 @@ public class DefinitionService implements ConfigurationReloadable {
   }
 
   private Stream<DefinitionResponseDto> filterAndMapDefinitionsWithTenantIdsByAuthorizations(
-      final String userId, final Collection<DefinitionWithTenantIdsDto> definitionsWithTenantIds) {
-    final Map<String, TenantDto> authorizedTenantsById = getAuthorizedTenantDtosForUser(userId);
+      final Collection<DefinitionWithTenantIdsDto> definitionsWithTenantIds) {
+    final Map<String, TenantDto> authorizedTenantsById = getAuthorizedTenantDtosForUser();
     return definitionsWithTenantIds.stream()
         .map(
             definitionWithTenantIdsDto ->
@@ -605,17 +581,16 @@ public class DefinitionService implements ConfigurationReloadable {
         .filter(definitionWithTenantsDto -> !definitionWithTenantsDto.getTenants().isEmpty());
   }
 
-  private Map<String, TenantDto> getAuthorizedTenantDtosForUser(final String userId) {
-    return tenantService.getTenantsForUser(userId).stream()
+  private Map<String, TenantDto> getAuthorizedTenantDtosForUser() {
+    return tenantService.getTenantsForUser().stream()
         .collect(toMap(TenantDto::getId, Function.identity()));
   }
 
   private <T extends DefinitionOptimizeResponseDto> List<T> filterAuthorizedDefinitions(
-      final String userId, final List<T> definitions) {
+      final List<T> definitions) {
     return definitions.stream()
         .filter(
-            definition ->
-                definitionAuthorizationService.isAuthorizedToAccessDefinition(userId, definition))
+            definition -> definitionAuthorizationService.isAuthorizedToAccessDefinition(definition))
         .collect(Collectors.toList());
   }
 

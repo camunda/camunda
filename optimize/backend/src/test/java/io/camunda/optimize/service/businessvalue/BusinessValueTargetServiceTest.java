@@ -62,7 +62,7 @@ class BusinessValueTargetServiceTest {
     tenantService = mock(TenantService.class);
     definitionService = mock(DefinitionService.class);
     overviewComputeService = mock(BusinessValueOverviewComputeService.class);
-    when(tenantService.isAuthorizedToSeeTenant(anyString(), anyString())).thenReturn(true);
+    when(tenantService.isAuthorizedToSeeTenant(anyString())).thenReturn(true);
     stubDefinitionExists(PROCESS_KEY, TENANT);
     service =
         new BusinessValueTargetService(
@@ -84,7 +84,7 @@ class BusinessValueTargetServiceTest {
     when(repository.getByKey(TENANT, PROCESS_KEY)).thenReturn(Optional.empty());
 
     // when
-    final BusinessValueTargetResponseDto response = service.readTarget(USER, TENANT, PROCESS_KEY);
+    final BusinessValueTargetResponseDto response = service.readTarget(TENANT, PROCESS_KEY);
 
     // then
     assertThat(response.tenantId()).isEqualTo(TENANT);
@@ -106,7 +106,7 @@ class BusinessValueTargetServiceTest {
                     PROCESS_KEY, TENANT, 28_800_000L, TargetValueUnit.HOURS, 85, updated, "u")));
 
     // when
-    final BusinessValueTargetResponseDto response = service.readTarget(USER, TENANT, PROCESS_KEY);
+    final BusinessValueTargetResponseDto response = service.readTarget(TENANT, PROCESS_KEY);
 
     // then
     assertThat(response.cycleTimeTarget())
@@ -331,10 +331,10 @@ class BusinessValueTargetServiceTest {
   @Test
   void shouldForbidReadWhenTenantNotAuthorized() {
     // given
-    when(tenantService.isAuthorizedToSeeTenant(USER, TENANT)).thenReturn(false);
+    when(tenantService.isAuthorizedToSeeTenant(TENANT)).thenReturn(false);
 
     // when + then
-    assertThatThrownBy(() -> service.readTarget(USER, TENANT, PROCESS_KEY))
+    assertThatThrownBy(() -> service.readTarget(TENANT, PROCESS_KEY))
         .isInstanceOf(ForbiddenException.class);
     verify(repository, never()).getByKey(anyString(), anyString());
   }
@@ -342,7 +342,7 @@ class BusinessValueTargetServiceTest {
   @Test
   void shouldForbidUpsertWhenTenantNotAuthorized() {
     // given
-    when(tenantService.isAuthorizedToSeeTenant(USER, TENANT)).thenReturn(false);
+    when(tenantService.isAuthorizedToSeeTenant(TENANT)).thenReturn(false);
 
     // when + then
     assertThatThrownBy(

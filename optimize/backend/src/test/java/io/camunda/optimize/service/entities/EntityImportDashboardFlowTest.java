@@ -92,8 +92,7 @@ public class EntityImportDashboardFlowTest {
 
     final DataSourceDefinitionAuthorizationService definitionAuthorizationService =
         mock(DataSourceDefinitionAuthorizationService.class);
-    when(definitionAuthorizationService.isAuthorizedToAccessDefinition(
-            anyString(), any(DefinitionType.class), anyString(), anyList()))
+    when(definitionAuthorizationService.isAuthorizedToAccessDefinition(anyString(), anyList()))
         .thenReturn(true);
 
     // real services throughout the import flow, only the persistence and lookups are mocked
