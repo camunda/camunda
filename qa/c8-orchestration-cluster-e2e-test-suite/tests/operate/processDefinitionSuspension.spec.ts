@@ -123,6 +123,94 @@ test.describe('Operate Process Definition Suspension', () => {
     );
   });
 
+  test('Suspending a version without its instances leaves them running', async ({
+    request,
+    operateProcessesPage,
+  }) => {
+    const processDefinitionId = uniquePrefixedId('qa-pd-suspend-ui-only');
+    const {processDefinitionKey} =
+      await deployUserTaskProcess(processDefinitionId);
+    await createInstancesUntilSearchable(
+      request,
+      processDefinitionKey,
+      INSTANCE_COUNT,
+      (key) => instancesToCancel.push(key),
+    );
+
+    await operateProcessesPage.gotoWithDefinitionSuspension({
+      process: processDefinitionId,
+      version: '1',
+    });
+    await operateProcessesPage.suspendDefinition({
+      includeProcessInstances: false,
+    });
+
+    // The toast links a batch only when the request created one.
+    const toast = operateProcessesPage.notification('Version 1 suspended');
+    await expect(toast).toBeVisible({timeout: 60_000});
+    await expect(toast).not.toContainText('Go to operation details');
+    await expect(operateProcessesPage.definitionSuspendedTag).toBeVisible();
+    await expectProcessDefinitionStateByKey(
+      request,
+      processDefinitionKey,
+      'SUSPENDED',
+    );
+    await expectProcessInstanceCount(
+      request,
+      {processDefinitionKey, state: 'ACTIVE'},
+      INSTANCE_COUNT,
+      extendedAssertionOptions,
+    );
+  });
+
+  test('Resuming a version without its instances leaves them suspended', async ({
+    request,
+    operateProcessesPage,
+  }) => {
+    const processDefinitionId = uniquePrefixedId('qa-pd-resume-ui-only');
+    const {processDefinitionKey} =
+      await deployUserTaskProcess(processDefinitionId);
+    const instanceKeys = await createInstancesUntilSearchable(
+      request,
+      processDefinitionKey,
+      INSTANCE_COUNT,
+      (key) => instancesToCancel.push(key),
+    );
+    const {batchOperationKey} = await suspendIncludingInstances(request, {
+      processDefinitionKey,
+    });
+    await expectBatchItemsCompleted(request, batchOperationKey, instanceKeys);
+    await expectProcessDefinitionStateByKey(
+      request,
+      processDefinitionKey,
+      'SUSPENDED',
+    );
+
+    await operateProcessesPage.gotoWithDefinitionSuspension({
+      process: processDefinitionId,
+      version: '1',
+    });
+    await operateProcessesPage.resumeDefinition({
+      includeProcessInstances: false,
+    });
+
+    const toast = operateProcessesPage.notification('Version 1 resumed');
+    await expect(toast).toBeVisible({timeout: 60_000});
+    await expect(toast).not.toContainText('Go to operation details');
+    await expect(operateProcessesPage.suspendDefinitionButton).toBeVisible();
+    await expectProcessDefinitionStateByKey(
+      request,
+      processDefinitionKey,
+      'ACTIVE',
+    );
+    await expectProcessInstanceCount(
+      request,
+      {processDefinitionKey, state: 'SUSPENDED'},
+      INSTANCE_COUNT,
+      extendedAssertionOptions,
+    );
+  });
+
   test('Resuming a version together with its suspended instances resumes them', async ({
     request,
     operateProcessesPage,

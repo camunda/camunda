@@ -804,7 +804,12 @@ test.describe('Process Instance Migration — suspended target version', () => {
         incidents: 'true',
       });
       await operateProcessesPage.selectProcessInstances(1);
+      const sameProcessTargetsLoaded =
+        operateProcessMigrationModePage.waitForSameProcessTargets(
+          processDefinitionId,
+        );
       await operateProcessesPage.startMigration();
+      await sameProcessTargetsLoaded;
       await operateProcessMigrationModePage.searchTargetProcess(
         processDefinitionId,
       );
@@ -831,7 +836,12 @@ test.describe('Process Instance Migration — suspended target version', () => {
         incidents: 'true',
       });
       await operateProcessesPage.selectProcessInstances(1);
+      const sameProcessTargetsLoaded =
+        operateProcessMigrationModePage.waitForSameProcessTargets(
+          processDefinitionId,
+        );
       await operateProcessesPage.startMigration();
+      await sameProcessTargetsLoaded;
       await operateProcessMigrationModePage.searchTargetProcess(
         processDefinitionId,
       );

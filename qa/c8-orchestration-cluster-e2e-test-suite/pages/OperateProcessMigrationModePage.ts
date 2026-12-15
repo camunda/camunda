@@ -44,6 +44,28 @@ export class OperateProcessMigrationModePage {
     this.listedOptions = page.getByRole('listbox').getByRole('option');
   }
 
+  /**
+   * Resolves once Operate has fetched the active versions of the source's own
+   * process. The target list merges that query with a separate one for other
+   * processes, so either can render first.
+   */
+  waitForSameProcessTargets(processDefinitionId: string): Promise<unknown> {
+    return this.page.waitForResponse((response) => {
+      const request = response.request();
+      if (
+        request.method() !== 'POST' ||
+        !response.url().includes('/process-definitions/search')
+      ) {
+        return false;
+      }
+      const filter = request.postDataJSON()?.filter ?? {};
+      return (
+        filter.processDefinitionId === processDefinitionId &&
+        filter.state === 'ACTIVE'
+      );
+    });
+  }
+
   async searchTargetProcess(text: string): Promise<void> {
     await this.targetProcessCombobox.click();
     await this.targetProcessCombobox.fill(text);
