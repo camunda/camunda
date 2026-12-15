@@ -31,6 +31,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
@@ -57,6 +58,7 @@ public final class WatchRegistry {
 
   private final Consumer<Runnable> onActor;
   private final Supplier<StoreState> state;
+  private final BooleanSupplier stateComplete;
   private volatile @Nullable CloseReason closeReason;
 
   /**
@@ -68,8 +70,23 @@ public final class WatchRegistry {
    *     thread, for example from a volatile field.
    */
   public WatchRegistry(final Consumer<Runnable> onActor, final Supplier<StoreState> state) {
+    this(onActor, state, () -> true);
+  }
+
+  /**
+   * @param stateComplete whether the published state already holds everything that the actor
+   *     applies before a task submitted now runs. While it does not, for example while the actor
+   *     replays a log, a namespace that is missing from the state may still exist, so a new watch
+   *     does not throw for it; its registration on the actor checks the namespace instead, and ends
+   *     the watch with {@link CloseReason#NAMESPACE_DELETED} if it is missing then.
+   */
+  public WatchRegistry(
+      final Consumer<Runnable> onActor,
+      final Supplier<StoreState> state,
+      final BooleanSupplier stateComplete) {
     this.onActor = onActor;
     this.state = state;
+    this.stateComplete = stateComplete;
   }
 
   /**
@@ -78,7 +95,7 @@ public final class WatchRegistry {
    * before the registration runs, the subscription ends with {@link CloseReason#NAMESPACE_DELETED}.
    *
    * @throws InvalidArgumentException if the key is empty
-   * @throws NamespaceNotFoundException if the namespace does not exist
+   * @throws NamespaceNotFoundException if the namespace does not exist and the state is complete
    */
   public Subscription watch(
       final StoreKey key, final WatchListener<KeyEvent> listener, final Executor executor) {
@@ -87,7 +104,9 @@ public final class WatchRegistry {
           "Expected a non-empty key to watch, but got the empty key of namespace '%s'"
               .formatted(key.namespace()));
     }
-    state.get().requireNamespace(key.namespace());
+    if (stateComplete.getAsBoolean()) {
+      state.get().requireNamespace(key.namespace());
+    }
     final var subscription =
         new StoreSubscription<>(
             listener, executor, s -> onActor.accept(() -> removeKeyWatch(key, s)));

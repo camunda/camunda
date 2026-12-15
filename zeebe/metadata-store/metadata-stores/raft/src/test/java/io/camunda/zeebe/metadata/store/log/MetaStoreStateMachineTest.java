@@ -349,7 +349,7 @@ final class MetaStoreStateMachineTest {
   }
 
   @Test
-  void shouldFailTheStartWhenAnEntryOfTheLogCannotBeRead() {
+  void shouldStartStalledWhenAnEntryOfTheLogCannotBeRead() {
     // given a committed log with an entry that no reader of this version can decode
     final var bad = log.append(new byte[] {(byte) 0xc1});
     log.commit(bad);
@@ -359,10 +359,11 @@ final class MetaStoreStateMachineTest {
     final var started = scheduler.submitActor(machine);
     scheduler.workUntilDone();
 
-    // then the actor stops with the error instead of starting over a view that has stalled
-    assertThat(started.isCompletedExceptionally()).isTrue();
-    assertThat(started.getException()).isInstanceOf(ViewStalledException.class);
-    assertThat(log.hasListeners()).isFalse();
+    // then the machine starts, and its view has stalled before the entry
+    assertThat(started.isCompletedExceptionally()).isFalse();
+    assertThat(started).isDone();
+    assertThat(machine.stalled()).isNotNull();
+    assertThat(machine.appliedIndex()).isLessThan(bad);
   }
 
   @Test
@@ -398,9 +399,59 @@ final class MetaStoreStateMachineTest {
     scheduler.workUntilDone();
 
     // then the replica refuses to build a state from a suffix of the log
-    assertThat(started.isCompletedExceptionally()).isTrue();
-    assertThat(started.getException()).isInstanceOf(ViewStalledException.class);
+    assertThat(started.isCompletedExceptionally()).isFalse();
+    assertThat(machine.stalled()).isNotNull();
     assertThat(machine.state().exists(CONFIG)).isFalse();
+  }
+
+  @Test
+  void shouldBeReadyOnceItAppliedTheLogItHadWithoutCatchingUp() {
+    // given a log whose last entry is not committed yet
+    log.append(create(CONFIG, put("a", ONE)));
+    log.commitAll();
+    log.append(change(CONFIG, put("a", TWO)));
+    final var machine = new MetaStoreStateMachine(log);
+    assertThat(machine.isReady(0)).isFalse();
+
+    // when
+    scheduler.submitActor(machine);
+    scheduler.workUntilDone();
+
+    // then a follower is ready with the view that it has
+    assertThat(machine.isReady(0)).isTrue();
+  }
+
+  @Test
+  void shouldMakeALeaderReadyOnceItAppliedTheInitialEntryOfItsTerm() {
+    // given a leader of term 2 whose initial entry is not committed yet
+    log.append(create(CONFIG));
+    log.commitAll();
+    final var machine = start(log);
+    final var initial = log.appendRaftEntry(2);
+    assertThat(machine.isReady(2)).isFalse();
+
+    // when
+    log.commit(initial);
+    scheduler.workUntilDone();
+
+    // then
+    assertThat(machine.isReady(2)).isTrue();
+  }
+
+  @Test
+  void shouldNotBeReadyWhenTheViewStalledOrTheMachineClosed() {
+    // given
+    final var stalled = start(log);
+    log.commit(log.append(new byte[] {(byte) 0xc1}));
+    final var closed = start(new FakeCommittedLog());
+
+    // when
+    closed.closeAsync();
+    scheduler.workUntilDone();
+
+    // then
+    assertThat(stalled.isReady(0)).isFalse();
+    assertThat(closed.isReady(0)).isFalse();
   }
 
   private MetaStoreStateMachine start(final FakeCommittedLog log) {

@@ -37,7 +37,8 @@ The stores themselves live in `metadata-stores/`, one module each, as the backup
   `MetaStoreStateMachine` is the actor that every broker with the partition runs: it applies the
   committed entries of the Raft log, in order, to the `StoreState` from `impl/`, publishes it and
   hands the changes to the watches. `CommittedLog` is the part of the Raft server it needs, so a
-  test can stand in a log.
+  test can stand in a log. `RaftClusterMetadataStore` is the store that consumers get: it reads and
+  watches the replica's state and sends every write to the leader through `routing/`.
 - `metadata-stores/testkit/` (`zeebe-metadata-store-testkit`) — `ClusterMetadataStoreContractTest`,
   the suite every store passes, published as a test-jar; a store's test extends it and supplies a
   running store.

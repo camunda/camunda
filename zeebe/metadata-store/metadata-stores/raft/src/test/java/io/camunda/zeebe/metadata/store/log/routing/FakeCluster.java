@@ -26,12 +26,12 @@ import java.util.function.Function;
  * encoded, handed to the handler that the member registered for the subject and answered with
  * encoded bytes. A member that is down, or has no handler, fails the request.
  */
-final class FakeCluster {
+public final class FakeCluster {
 
   private final Map<MemberId, Node> nodes = new ConcurrentHashMap<>();
   private final Map<MemberId, Throwable> lostAnswers = new ConcurrentHashMap<>();
 
-  ClusterCommunicationService communicationOf(final MemberId member) {
+  public ClusterCommunicationService communicationOf(final MemberId member) {
     return nodes.computeIfAbsent(member, ignored -> new Node());
   }
 
