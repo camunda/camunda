@@ -13,6 +13,7 @@ import {TaskPanelPage} from '@pages/TaskPanelPage';
 import {LoginPage} from '@pages/LoginPage';
 import {OperateProcessesPage} from '@pages/OperateProcessesPage';
 import {OperateProcessInstancePage} from '@pages/OperateProcessInstancePage';
+import {OperateVariableHistoryPage} from '@pages/OperateVariableHistoryPage';
 import {OperateDecisionInstancePage} from '@pages/OperateDecisionInstancePage';
 import {OperateDecisionsPage} from '@pages/OperateDecisionsPage';
 import {OperateFiltersPanelPage} from '@pages/OperateFiltersPanelPage';
@@ -48,6 +49,7 @@ type PlaywrightFixtures = {
   taskPanelPage: TaskPanelPage;
   operateProcessesPage: OperateProcessesPage;
   operateProcessInstancePage: OperateProcessInstancePage;
+  operateVariableHistoryPage: OperateVariableHistoryPage;
   operateDecisionInstancePage: OperateDecisionInstancePage;
   operateDecisionsPage: OperateDecisionsPage;
   operateFiltersPanelPage: OperateFiltersPanelPage;
@@ -135,6 +137,9 @@ const publicTest = base.extend<PlaywrightFixtures>({
   },
   operateProcessInstancePage: async ({page}, use) => {
     await use(new OperateProcessInstancePage(page));
+  },
+  operateVariableHistoryPage: async ({page}, use) => {
+    await use(new OperateVariableHistoryPage(page));
   },
   operateDecisionInstancePage: async ({page}, use) => {
     await use(new OperateDecisionInstancePage(page));

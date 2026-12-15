@@ -63,6 +63,11 @@ export {
   expectVariableValue,
   expectVariableValues,
 } from './variable-requestHelpers';
+export {
+  createProcessInstanceWithVariables,
+  setVariables,
+  expectVariableHistoryCount,
+} from './variable-history-requestHelpers';
 export {assertRoleInResponse} from './role-requestHelpers';
 export {assertClientsInResponse} from './clients-requestHelpers';
 export {
