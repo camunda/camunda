@@ -554,10 +554,9 @@ public final class MsgPackReader {
           throw new MsgpackReaderException("Encountered 0xC1 \"NEVER_USED\" byte");
       }
 
+      requireInBounds();
       count--;
     }
-
-    requireInBounds();
   }
 
   /**

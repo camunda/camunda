@@ -282,6 +282,11 @@ final class MsgPackSkippingTest {
   private static Stream<Arguments> provideTruncatedTestCases() {
     return Stream.of(
         Arguments.of(
+            "truncated first element of a two-element array",
+            given((b) -> b.add(0x92, BIN8, 0x02, 0xff)),
+            5),
+        Arguments.of("truncated map key", given((b) -> b.add(0x81, FIXSTR_PREFIX | 0x05, 'a')), 7),
+        Arguments.of(
             "fixstr without payload",
             given((b) -> b.add(FIXSTR_PREFIX | 0x03)), // declares 3 bytes, has none
             4),
