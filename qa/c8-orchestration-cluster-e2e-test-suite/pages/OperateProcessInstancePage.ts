@@ -26,6 +26,7 @@ const INSTANCE_HEADER_ACTIONS: ReadonlyArray<{
 
 class OperateProcessInstancePage {
   private page: Page;
+  private readonly isDesignSystem: boolean;
   readonly diagram: Locator;
   readonly drilldownButton: Locator;
   readonly completedState: Locator;
@@ -139,12 +140,17 @@ class OperateProcessInstancePage {
   };
   readonly editor: Locator;
 
-  constructor(page: Page) {
+  constructor(page: Page, isDesignSystem = true) {
     this.page = page;
-    this.diagram = page.getByRole('region', {name: 'Diagram', exact: true});
+    this.isDesignSystem = isDesignSystem;
+    this.diagram = isDesignSystem
+      ? page.getByRole('region', {name: 'Diagram', exact: true})
+      : page.getByTestId('diagram-canvas');
     this.drilldownButton = this.diagram.locator('.bjs-drilldown').first();
     this.diagramSpinner = page.getByTestId('diagram-spinner');
-    this.variablesList = page.getByRole('table', {name: 'Variable List'});
+    this.variablesList = isDesignSystem
+      ? page.getByRole('table', {name: 'Variable List'})
+      : page.getByTestId('variables-list');
     this.messageVariable = page.getByTestId('variable-message');
     this.statusVariable = page.getByTestId('variable-status');
     this.editVariableButton = page.getByTestId('edit-variable-button');
@@ -152,38 +158,61 @@ class OperateProcessInstancePage {
       name: /edit/i,
     });
     this.variableValueInput = page.getByTestId('edit-variable-value');
-    this.instanceHeader = page.getByRole('group', {name: 'Instance header'});
+    this.instanceHeader = isDesignSystem
+      ? page.getByRole('group', {name: 'Instance header'})
+      : page.getByTestId('instance-header');
     this.drainingTag = this.instanceHeader.getByTestId('draining-tag');
-    this.suspendedStateIcon = this.instanceHeader.getByTestId('SUSPENDED-icon');
+    this.suspendedStateIcon = isDesignSystem
+      ? this.instanceHeader.getByTestId('SUSPENDED-icon')
+      : this.instanceHeader.getByRole('img', {
+          name: 'suspended state',
+          exact: true,
+        });
     this.instanceHistory = page.getByRole('tree', {
       name: /instance history$/i,
     });
     this.rootProcessNode = this.instanceHistory.getByRole('treeitem').first();
-    this.completedState = this.rootProcessNode
-      .getByText('completed state', {exact: true})
-      .first();
-    this.terminatedState = this.rootProcessNode
-      .getByText('terminated state', {exact: true})
-      .first();
-    this.activeState = this.rootProcessNode
-      .getByText('active state', {exact: true})
-      .first();
+    this.completedState = isDesignSystem
+      ? this.rootProcessNode.getByText('completed state', {exact: true}).first()
+      : this.instanceHeader.getByRole('img', {
+          name: 'completed state',
+          exact: true,
+        });
+    this.terminatedState = isDesignSystem
+      ? this.rootProcessNode
+          .getByText('terminated state', {exact: true})
+          .first()
+      : this.instanceHeader.getByRole('img', {
+          name: 'terminated state',
+          exact: true,
+        });
+    this.activeState = isDesignSystem
+      ? this.rootProcessNode.getByText('active state', {exact: true}).first()
+      : this.instanceHeader.getByRole('img', {
+          name: 'active state',
+          exact: true,
+        });
     this.incidentsTable = page.getByRole('table').filter({
       has: page.getByRole('columnheader', {
-        name: /^Failing element$/i,
+        name: isDesignSystem ? /^Failing element$/i : 'Failing Element',
+        exact: isDesignSystem ? undefined : true,
       }),
     });
-    this.incidentsTableOperationSpinner = this.incidentsTable
-      .getByRole('status')
-      .filter({hasText: 'Retrying...'});
+    this.incidentsTableOperationSpinner = isDesignSystem
+      ? this.incidentsTable.getByRole('status').filter({hasText: 'Retrying...'})
+      : this.incidentsTable.getByTestId('operation-spinner');
     this.incidentsTableRows = this.incidentsTable.getByRole('row');
     // A locator, not a click helper: the suspended case asserts it is disabled.
     this.firstIncidentRetryButton = this.incidentsTableRows
       .getByRole('button', {name: 'Retry Incident'})
       .first();
-    this.incidentsTab = page
-      .getByRole('tablist', {name: 'Process instance tabs'})
-      .getByRole('tab', {name: /^Incidents(?:\s*\d+)?$/i});
+    this.incidentsTab = isDesignSystem
+      ? page
+          .getByRole('tablist', {name: 'Process instance tabs'})
+          .getByRole('tab', {name: /^Incidents(?:\s*\d+)?$/i})
+      : page
+          .getByLabel(/^Process Instance (?:Bottom Panel )?Tabs$/i)
+          .getByRole('link', {name: /^Incidents(?:\s*\d+)?$/i});
     this.variablePanelEmptyText = page.getByText(
       'to view the variables, select a single element instance in the instance history',
     );
@@ -192,10 +221,12 @@ class OperateProcessInstancePage {
     this.newVariableNameField = page.getByRole('textbox', {name: 'Name'});
     this.newVariableValueField = page.getByRole('group', {name: 'Value'});
     this.editVariableValueField = page.getByRole('group', {name: 'Value'});
-    this.variableSpinner = page
-      .getByRole('tabpanel', {name: 'Variables'})
-      .getByRole('status', {name: 'Loading variable value'})
-      .first();
+    this.variableSpinner = isDesignSystem
+      ? page
+          .getByRole('tabpanel', {name: 'Variables'})
+          .getByRole('status', {name: 'Loading variable value'})
+          .first()
+      : page.getByTestId('full-variable-loader').first();
     this.operationSpinner = page.getByTestId('operation-spinner');
     this.executionCountToggleOn = this.instanceHistory.getByLabel(
       'show execution count',
@@ -203,42 +234,68 @@ class OperateProcessInstancePage {
     this.executionCountToggleOff = this.instanceHistory.getByLabel(
       'hide execution count',
     );
-    this.listenersTabButton = page
-      .getByRole('tablist', {name: 'Process instance tabs'})
-      .getByRole('tab', {name: /^Listeners$/i});
-    this.detailsTabButton = page
-      .getByRole('tablist', {name: 'Process instance tabs'})
-      .getByRole('tab', {name: /^Details$/i});
-    this.jobPriorityValue = page
-      .getByRole('table', {name: 'Element Instance Details'})
-      .getByRole('row')
-      .filter({
-        has: page.getByRole('cell', {name: 'Job Priority', exact: true}),
-      })
-      .getByRole('cell')
-      .nth(1);
+    this.listenersTabButton = isDesignSystem
+      ? page
+          .getByRole('tablist', {name: 'Process instance tabs'})
+          .getByRole('tab', {name: /^Listeners$/i})
+      : page
+          .getByLabel(/^Process Instance (?:Bottom Panel )?Tabs$/i)
+          .getByRole('link', {name: /^Listeners$/i});
+    this.detailsTabButton = isDesignSystem
+      ? page
+          .getByRole('tablist', {name: 'Process instance tabs'})
+          .getByRole('tab', {name: /^Details$/i})
+      : page
+          .getByLabel(/^Process Instance (?:Bottom Panel )?Tabs$/i)
+          .getByRole('link', {name: /^Details$/i});
+    this.jobPriorityValue = isDesignSystem
+      ? page
+          .getByRole('table', {name: 'Element Instance Details'})
+          .getByRole('row')
+          .filter({
+            has: page.getByRole('cell', {name: 'Job Priority', exact: true}),
+          })
+          .getByRole('cell')
+          .nth(1)
+      : page.getByTestId('job-priority');
     this.openTasklistLink = page.getByRole('link', {name: 'Open Tasklist'});
     this.waitingStatus = page.getByTestId('waiting-status');
-    this.variablesTabButton = page
-      .getByRole('tablist', {name: 'Process instance tabs'})
-      .getByRole('tab', {name: /^Variables$/i});
-    this.operationsLogTabButton = page.getByRole('tab', {
-      name: /^Operations Log$/i,
-    });
+    this.variablesTabButton = isDesignSystem
+      ? page
+          .getByRole('tablist', {name: 'Process instance tabs'})
+          .getByRole('tab', {name: /^Variables$/i})
+      : page
+          .getByLabel(/^Process Instance (?:Bottom Panel )?Tabs$/i)
+          .getByRole('link', {name: /^Variables$/i});
+    this.operationsLogTabButton = page.getByRole(
+      isDesignSystem ? 'tab' : 'link',
+      {name: /^Operations Log$/i},
+    );
     const operationsLogHeader = (name: string | RegExp) =>
       this.operationsLogTable.getByRole('columnheader', {name});
-    this.operationsLogTable = page.getByRole('table', {
-      name: 'Operations Log List',
-    });
+    this.operationsLogTable = isDesignSystem
+      ? page.getByRole('table', {name: 'Operations Log List'})
+      : page.getByRole('table').filter({
+          has: page.getByRole('columnheader', {
+            name: /^(Sort by )?Operation type$/i,
+          }),
+        });
     this.operationsLogTableRow = this.operationsLogTable.getByRole('row');
-    this.operationsLogTableOperationTypeHeader =
-      operationsLogHeader(/Operation type$/i);
-    this.operationsLogTableEntityTypeHeader =
-      operationsLogHeader(/Entity type$/i);
-    this.operationsLogTableEntityKeyHeader =
-      operationsLogHeader(/Entity key$/i);
-    this.operationsLogTableActorHeader = operationsLogHeader(/Actor$/i);
-    this.operationsLogTableSortByDateHeader = operationsLogHeader(/Date$/i);
+    this.operationsLogTableOperationTypeHeader = isDesignSystem
+      ? operationsLogHeader(/Operation type$/i)
+      : operationsLogHeader('Operation Type');
+    this.operationsLogTableEntityTypeHeader = isDesignSystem
+      ? operationsLogHeader(/Entity type$/i)
+      : operationsLogHeader('Entity Type');
+    this.operationsLogTableEntityKeyHeader = isDesignSystem
+      ? operationsLogHeader(/Entity key$/i)
+      : operationsLogHeader('Entity Key');
+    this.operationsLogTableActorHeader = isDesignSystem
+      ? operationsLogHeader(/Actor$/i)
+      : operationsLogHeader('Actor');
+    this.operationsLogTableSortByDateHeader = isDesignSystem
+      ? operationsLogHeader(/Date$/i)
+      : operationsLogHeader('Sort by Date');
     this.operationsLogTableProcessInstanceCell =
       this.operationsLogTable.getByRole('cell', {
         name: /process instance/i,
@@ -252,11 +309,13 @@ class OperateProcessInstancePage {
     this.modifyDialogContinueButton = this.modifyDialog.getByRole('button', {
       name: 'Continue',
     });
-    this.listenerTypeFilter = page.getByRole('combobox', {
-      name: 'Listener type',
-    });
+    this.listenerTypeFilter = isDesignSystem
+      ? page.getByRole('combobox', {name: 'Listener type'})
+      : page.getByTestId('listener-type-filter');
     this.variableAddedBanner = this.page.getByText('Variable added');
-    this.migratedTag = page.getByText(/^Migrated/);
+    this.migratedTag = isDesignSystem
+      ? page.getByText(/^Migrated/)
+      : page.locator('.cds--tag.cds--tag--green', {hasText: /^Migrated/});
     this.continueButton = page.getByRole('button', {name: 'Continue'});
     this.reviewModificationsButton = page.getByRole('button', {
       name: 'Review Modifications',
@@ -271,19 +330,21 @@ class OperateProcessInstancePage {
     this.executionListenerText = page.getByText('Execution listener');
     this.taskListenerText = page.getByText('Task listener');
     this.stateOverlayActive = this.diagram.getByRole('img', {
-      name: /Active(: \d+)?$/,
+      name: isDesignSystem ? /Active(: \d+)?$/ : /^Active(: \d+)?$/,
     });
     this.stateOverlayCompletedEndEvents = this.diagram.getByRole('img', {
-      name: /Completed(: \d+)?$/,
+      name: isDesignSystem ? /Completed(: \d+)?$/ : /^Completed(: \d+)?$/,
     });
     this.cancelInstanceButton = (instanceId: string) =>
       page.getByRole('button', {name: `Cancel Instance ${instanceId}`});
     this.incidentTypeFilter = page.getByRole('combobox', {
       name: /filter by incident type/i,
     });
-    this.cancellationScheduledToast = page.getByText(
-      'Instance is scheduled for cancellation',
-    );
+    this.cancellationScheduledToast = isDesignSystem
+      ? page.getByText('Instance is scheduled for cancellation')
+      : page
+          .getByRole('status')
+          .getByText('Instance is scheduled for cancellation');
     this.endDateField = this.instanceHeader.getByTestId('end-date');
     this.incidentsViewHeader = page.getByRole('heading', {
       name: /^\d+\s+results?$/i,
@@ -301,9 +362,9 @@ class OperateProcessInstancePage {
       name: /add variable/i,
     });
     this.modalDialog = page.getByRole('dialog');
-    this.noVariablesText = page.getByRole('heading', {
-      name: 'This element has no variables',
-    });
+    this.noVariablesText = isDesignSystem
+      ? page.getByRole('heading', {name: 'This element has no variables'})
+      : page.getByText(/The element has no variables/i);
 
     this.variableCellByName = (name) =>
       this.variablesList.getByRole('cell', {name});
@@ -314,9 +375,12 @@ class OperateProcessInstancePage {
     this.viewAllCalledInstancesLink = page.getByRole('link', {
       name: /View Called Process instance \d+/i,
     });
-    this.viewParentInstanceLink = page
-      .getByLabel('Breadcrumb')
-      .getByRole('link');
+    this.viewParentInstanceLink = isDesignSystem
+      ? page.getByLabel('Breadcrumb').getByRole('link')
+      : page
+          .getByLabel('Breadcrumb')
+          .locator('.cds--breadcrumb-item:not(.cds--breadcrumb-item--current)')
+          .getByRole('link');
     this.executionCountToggle = page.getByRole('switch', {
       name: 'Execution count',
       exact: true,
@@ -325,7 +389,11 @@ class OperateProcessInstancePage {
       const newVariableIndex = name.match(/^newVariables\[(\d+)\]$/)?.[1];
       const rows = this.variablesList.getByRole('row');
       return newVariableIndex === undefined
-        ? rows.filter({has: page.getByRole('cell', {name, exact: true})})
+        ? rows.filter({
+            has: isDesignSystem
+              ? page.getByRole('cell', {name, exact: true})
+              : page.getByTitle(name, {exact: true}),
+          })
         : rows
             .filter({
               has: page.getByRole('textbox', {name: 'Name', exact: true}),
@@ -341,7 +409,7 @@ class OperateProcessInstancePage {
       name: this.variableRow(name).getByRole('cell').nth(0),
       value: this.variableValueCellLocator(name),
       readModeValue: this.variableValueCellLocator(name).getByRole('button', {
-        name: `Copy ${name}:`,
+        name: isDesignSystem ? `Copy ${name}:` : `Copy ${name}`,
       }),
       editor: this.variableValueCellLocator(name)
         .getByRole('group')
@@ -351,10 +419,10 @@ class OperateProcessInstancePage {
           name: 'Edit',
         }),
         exitButton: this.variableButtonsCellLocator(name).getByRole('button', {
-          name: 'Exit',
+          name: isDesignSystem ? 'Exit' : `Exit edit mode`,
         }),
         saveButton: this.variableButtonsCellLocator(name).getByRole('button', {
-          name: 'Save',
+          name: isDesignSystem ? 'Save' : `Save variable`,
         }),
         valueInputField:
           this.variableValueCellLocator(name).getByPlaceholder('Value'),
@@ -362,8 +430,11 @@ class OperateProcessInstancePage {
           'button',
           {name: 'Open'},
         ),
-        valueErrorMessage:
-          this.variableValueCellLocator(name).getByRole('alert'),
+        valueErrorMessage: isDesignSystem
+          ? this.variableValueCellLocator(name).getByRole('alert')
+          : this.variableValueCellLocator(name).locator(
+              '.cds--form-requirement',
+            ),
         jsonEditorModal: {
           header: this.page.getByRole('dialog').getByRole('heading'),
           cancelButton: this.page
@@ -434,6 +505,9 @@ class OperateProcessInstancePage {
   }
 
   getNewVariableNameFieldSelector = (variableName: string) => {
+    if (!this.isDesignSystem) {
+      return this.variableRow(variableName).getByTestId('new-variable-name');
+    }
     return this.variableRow(variableName).getByRole('textbox', {
       name: 'Name',
       exact: true,
@@ -454,6 +528,9 @@ class OperateProcessInstancePage {
   getListenerTypeFilterOption = (
     option: 'Execution listeners' | 'User task listeners' | 'All listeners',
   ) => {
+    if (!this.isDesignSystem) {
+      return this.listenerTypeFilter.getByText(option, {exact: true});
+    }
     return this.page.getByRole('option', {name: option, exact: true});
   };
 
@@ -549,7 +626,14 @@ class OperateProcessInstancePage {
     // Tree items no longer carry an aria-label (axe 4.14 dropped it so the
     // accessible name comes from visible content), so there is nothing to read
     // back. Click the root node's own label cell to select the root scope.
-    await this.rootProcessNode.locator('[data-history-row]').first().click();
+    await this.rootProcessNode
+      .locator(
+        this.isDesignSystem
+          ? '[data-history-row]'
+          : '.cds--tree-node__label__details',
+      )
+      .first()
+      .click();
   }
 
   async addNewVariableModificationMode(
@@ -584,10 +668,15 @@ class OperateProcessInstancePage {
   }
 
   async clickVariableValueInput(variableName: string): Promise<void> {
-    await this.variableRow(variableName)
-      .getByRole('group', {name: variableName, exact: true})
-      .locator('.view-line')
-      .click();
+    const valueEditor = this.variableRow(variableName).getByRole('group', {
+      name: variableName,
+      exact: true,
+    });
+    await (
+      this.isDesignSystem
+        ? valueEditor.locator('.view-line')
+        : valueEditor.filter({has: this.page.getByRole('textbox')})
+    ).click();
   }
 
   async fillVariableValueInput(value: string, scope?: Locator) {
@@ -615,6 +704,12 @@ class OperateProcessInstancePage {
   }
 
   async replaceJsonModalValue(value: string) {
+    if (!this.isDesignSystem) {
+      await this.page.getByRole('dialog').getByRole('code').click();
+      await this.clearVariableValueInput();
+      await this.fillVariableValueInput(value);
+      return;
+    }
     const editor = this.page.getByRole('dialog').getByRole('code');
     await expect(editor).toBeVisible();
     await editor.click();
@@ -634,6 +729,11 @@ class OperateProcessInstancePage {
 
   async fillNewVariable(name: string, value: string): Promise<void> {
     await this.newVariableNameField.fill(name);
+    if (!this.isDesignSystem) {
+      await this.newVariableValueField.click();
+      await this.fillVariableValueInput(value);
+      return;
+    }
     const valueEditor = this.newVariableValueField.getByRole('textbox');
     await expect(valueEditor).toBeAttached();
     await this.newVariableValueField.click();
@@ -808,6 +908,9 @@ class OperateProcessInstancePage {
   }
 
   getTreeItem(name: string | RegExp, exact?: boolean): Locator {
+    if (!this.isDesignSystem) {
+      return this.treeNodeByOwnLabel(this.page, name, exact ?? false);
+    }
     return this.page.getByRole('treeitem', {
       name:
         typeof name === 'string' && exact ? this.historyItemName(name) : name,
@@ -816,6 +919,9 @@ class OperateProcessInstancePage {
   }
 
   findTreeItemInHistory(name: string | RegExp, exact?: boolean): Locator {
+    if (!this.isDesignSystem) {
+      return this.historyNode(name, exact ?? false);
+    }
     return this.instanceHistory.getByRole('treeitem', {name, exact});
   }
 
@@ -823,6 +929,11 @@ class OperateProcessInstancePage {
     name: string | RegExp,
     exact?: boolean,
   ): Locator {
+    if (!this.isDesignSystem) {
+      return this.historyNode(name, exact ?? false).and(
+        this.page.locator('[aria-selected="true"]'),
+      );
+    }
     return this.instanceHistory.getByRole('treeitem', {
       name,
       exact,
@@ -830,17 +941,69 @@ class OperateProcessInstancePage {
     });
   }
 
+  findTreeItemInGroup(group: Locator, name: string): Locator {
+    if (!this.isDesignSystem) {
+      return this.historyNode(name, true, group);
+    }
+    return group.getByRole('treeitem', {name: this.historyItemName(name)});
+  }
+
   async clickTreeItem(name: string | RegExp, exact?: boolean): Promise<void> {
+    if (!this.isDesignSystem) {
+      const ownLabel = this.getTreeItem(name, exact)
+        .locator('.cds--tree-node__label__details')
+        .first();
+      await expect(ownLabel).toBeVisible();
+      await ownLabel.click();
+      return;
+    }
     await expect(this.getTreeItem(name, exact)).toBeVisible();
     await this.getTreeItem(name, exact).click();
   }
 
   historyItemName(name: string): RegExp {
     const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (!this.isDesignSystem) {
+      return new RegExp(`^${escaped}$`, 'i');
+    }
     return new RegExp(
       `^(?:\\w+ state\\s*)?${escaped}(?:\\s*\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2})?$`,
       'i',
     );
+  }
+
+  filterTreeItemsByState(
+    treeItems: Locator,
+    state: 'active' | 'terminated',
+  ): Locator {
+    return treeItems.filter({
+      has: this.isDesignSystem
+        ? this.page.getByText(`${state} state`, {exact: true})
+        : this.page.getByTestId(`${state.toUpperCase()}-icon`),
+    });
+  }
+
+  async clickFirstTreeItemInHistory(name: string): Promise<void> {
+    if (!this.isDesignSystem) {
+      await this.findTreeItemInHistory(this.historyItemName(name))
+        .first()
+        .locator('.cds--tree-node__label__details')
+        .first()
+        .click();
+      return;
+    }
+    await this.instanceHistory
+      .getByRole('treeitem', {name: this.historyItemName(name)})
+      .first()
+      .click();
+  }
+
+  private async expandCarbonTreeItem(treeItem: Locator): Promise<void> {
+    const isExpanded = await treeItem.getAttribute('aria-expanded');
+
+    if (isExpanded === 'false') {
+      await treeItem.locator('.cds--tree-parent-node__toggle').click();
+    }
   }
 
   private async expandIfCollapsed(treeItem: Locator): Promise<void> {
@@ -856,6 +1019,12 @@ class OperateProcessInstancePage {
     name: string | RegExp,
     exact?: boolean,
   ): Promise<void> {
+    if (!this.isDesignSystem) {
+      await this.expandCarbonTreeItem(
+        this.findTreeItemInHistory(name, exact).first(),
+      );
+      return;
+    }
     await this.expandIfCollapsed(
       this.findTreeItemInHistory(name, exact).first(),
     );
@@ -869,6 +1038,10 @@ class OperateProcessInstancePage {
       name,
       exact,
     ).all()) {
+      if (!this.isDesignSystem) {
+        await this.expandCarbonTreeItem(treeItem);
+        continue;
+      }
       await this.expandIfCollapsed(treeItem);
     }
   }
@@ -879,6 +1052,12 @@ class OperateProcessInstancePage {
     exact?: boolean,
   ): Promise<void> {
     for (let index = 0; index < count; index++) {
+      if (!this.isDesignSystem) {
+        await this.expandCarbonTreeItem(
+          this.findTreeItemInHistory(name, exact).nth(index),
+        );
+        continue;
+      }
       await this.expandIfCollapsed(
         this.findTreeItemInHistory(name, exact).nth(index),
       );
@@ -886,6 +1065,12 @@ class OperateProcessInstancePage {
   }
 
   getIncidentRow(incidentType: string | RegExp, selected?: boolean): Locator {
+    if (!this.isDesignSystem) {
+      return this.incidentsTable.getByRole('row', {
+        name: incidentType,
+        ...(selected !== undefined && {selected}),
+      });
+    }
     const rows = this.incidentsTable.getByRole('row', {name: incidentType});
     const selectedText = /^Selected/;
     if (selected === undefined) {
@@ -901,6 +1086,9 @@ class OperateProcessInstancePage {
   }
 
   getIncidentRowOperationSpinner(incidentType: string | RegExp): Locator {
+    if (!this.isDesignSystem) {
+      return this.getIncidentRow(incidentType).getByTestId('operation-spinner');
+    }
     return this.getIncidentRow(incidentType).getByRole('status').filter({
       hasText: 'Retrying...',
     });
@@ -1066,6 +1254,22 @@ class OperateProcessInstancePage {
     });
   }
 
+  async getIncidentRowByErrorTypeSpinner(errorType: string) {
+    const incidentRow = await this.getIncidentRowByErrorType(errorType);
+    if (!this.isDesignSystem) {
+      return incidentRow.getByTestId('operation-spinner');
+    }
+    return incidentRow.getByRole('status').filter({hasText: 'Retrying...'});
+  }
+
+  async expectIncidentsTabSelected(): Promise<void> {
+    if (!this.isDesignSystem) {
+      await expect(this.incidentsTab).toHaveAttribute('aria-current', 'page');
+      return;
+    }
+    await expect(this.incidentsTab).toHaveAttribute('aria-selected', 'true');
+  }
+
   async retryIncidentByErrorType(errorType: string) {
     const incidentRow = await this.getIncidentRowByErrorType(errorType);
     const retryButton = incidentRow.getByTestId('retry-operation');
@@ -1078,6 +1282,29 @@ class OperateProcessInstancePage {
 
   async clickModifyDialogContinueButton(): Promise<void> {
     await this.modifyDialogContinueButton.click();
+  }
+
+  historyNode(
+    name: string | RegExp,
+    exact: boolean = typeof name === 'string',
+    scope: Locator = this.instanceHistory,
+  ): Locator {
+    return this.treeNodeByOwnLabel(scope, name, exact);
+  }
+
+  private treeNodeByOwnLabel(
+    scope: Page | Locator,
+    name: string | RegExp,
+    exact: boolean,
+  ): Locator {
+    const byOwnLabel = scope
+      .locator('.cds--tree-node__label__details')
+      .filter({has: this.page.getByText(name, {exact})})
+      .locator('xpath=ancestor::*[@role="treeitem"][1]');
+    const byExplicitLabel = scope
+      .getByRole('treeitem', {name, exact})
+      .and(scope.locator('[aria-label]'));
+    return byOwnLabel.or(byExplicitLabel);
   }
 
   // A history tree node's own label lives in its `.cds--tree-node__label__details`
@@ -1096,6 +1323,12 @@ class OperateProcessInstancePage {
   async checkIfPresentExpandeingElementsInMainProcess(
     mainProcessName: string,
   ): Promise<number> {
+    if (!this.isDesignSystem) {
+      return await this.historyNode(mainProcessName)
+        .getByRole('group')
+        .locator('.cds--tree-parent-node__toggle-icon')
+        .count();
+    }
     const expandingElements = this.historyNodeByName(mainProcessName)
       .locator('xpath=following-sibling::*[@role="group"][1]')
       .locator('[role="treeitem"][aria-expanded]');
@@ -1116,8 +1349,12 @@ class OperateProcessInstancePage {
       expect(isExpanded).not.toBeNull();
 
       if (isExpanded === 'false') {
-        await element.focus();
-        await element.press('ArrowRight');
+        if (this.isDesignSystem) {
+          await element.focus();
+          await element.press('ArrowRight');
+        } else {
+          await element.locator('.cds--tree-parent-node__toggle-icon').click();
+        }
         isExpanded = await element.getAttribute('aria-expanded');
       }
 
@@ -1128,6 +1365,9 @@ class OperateProcessInstancePage {
   async getNestedParentLocatorInHistory(
     parentElementName: string,
   ): Promise<Locator> {
+    if (!this.isDesignSystem) {
+      return this.historyNode(parentElementName);
+    }
     return this.historyNodeByName(parentElementName);
   }
 
@@ -1136,6 +1376,9 @@ class OperateProcessInstancePage {
   ): Promise<Locator> {
     const parentLocator =
       await this.getNestedParentLocatorInHistory(parentElementName);
+    if (!this.isDesignSystem) {
+      return parentLocator.getByRole('group');
+    }
     return parentLocator.locator(
       'xpath=following-sibling::*[@role="group"][1]',
     );
@@ -1156,6 +1399,22 @@ class OperateProcessInstancePage {
     itemName: string,
     expectedStatus: string[],
   ): Promise<void> {
+    if (!this.isDesignSystem) {
+      const historyItems = this.historyNode(itemName);
+      await expect(historyItems).toHaveCount(expectedStatus.length);
+      const states = await Promise.all(
+        (await historyItems.all()).map((historyItem) =>
+          historyItem
+            .locator('[role="img"][aria-label$=" state"]')
+            .first()
+            .getAttribute('aria-label'),
+        ),
+      );
+      expect(states).toEqual(
+        expectedStatus.map((status) => `${status.toLowerCase()} state`),
+      );
+      return;
+    }
     const historyRows = this.instanceHistory
       .locator('[data-history-row]')
       .filter({
