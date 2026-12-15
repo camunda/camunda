@@ -476,14 +476,14 @@ test.describe('Admin role detail', () => {
 
 	test('should report a failure instead of blank names when the user details cannot be loaded', async ({
 		adminRoleDetailPage,
+		expectAfterRetries,
 		network,
 	}) => {
 		network.use(mockQueryUsersEndpoint({successResponse: HttpResponse.json(createMembersPage([]), {status: 500})}));
 
 		await adminRoleDetailPage.goto('developers');
 
-		// The user lookup is retried with backoff before it counts as failed.
-		await expect(adminRoleDetailPage.membersLoadFailure).toBeVisible({timeout: 15_000});
+		await expectAfterRetries(adminRoleDetailPage.membersLoadFailure);
 		await expect(adminRoleDetailPage.cell('jane.doe')).toBeHidden();
 	});
 
