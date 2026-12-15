@@ -332,9 +332,9 @@ worker deployment, for example:
 kubectl -n <namespace> rollout restart deployment starter worker worker-2
 ```
 
-To remove the workload, delete the ConfigMap with
-`kubectl -n <namespace> delete configmap load-test-workload`. `helm uninstall` does not delete it,
-but the namespace cleanup does.
+The install reuses the values of the last install. Thus a key that you remove from `values.yaml`
+keeps its old value. To go back to the default workload, create a new load test namespace.
+`helm uninstall` does not delete the ConfigMap, but the namespace cleanup does.
 
 ### How to run a load test
 

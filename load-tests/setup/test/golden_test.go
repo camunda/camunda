@@ -492,7 +492,7 @@ func TestShouldCreateTheWorkloadConfigMapFromAnyFolder(t *testing.T) {
 					" --from-file=" + workloadDir + " --dry-run=client -o yaml"
 				if withWorkload {
 					require.Contains(t, beforeInstall, createConfigMap)
-					require.Contains(t, beforeInstall, "kubectl apply -f -")
+					require.Contains(t, beforeInstall, "kubectl apply --server-side --field-manager=load-test-setup -f -")
 				} else {
 					require.NotContains(t, string(calls), "configmap")
 				}

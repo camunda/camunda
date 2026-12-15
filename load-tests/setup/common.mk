@@ -548,12 +548,14 @@ install-platform-stable:
 # Load-test scenario flags and values are passed here; no separate install-load-test target needed.
 .PHONY: install-load-test-setup
 # Helm reads files only from inside the chart, so kubectl creates the ConfigMap from workload_dir.
-# Apply updates the ConfigMap if it exists already.
+# Apply updates the ConfigMap if it exists already. Server-side apply does not copy the data into an
+# annotation, which has a limit of 256 KiB.
 .PHONY: install-workload
 install-workload: create-namespace
 ifneq ($(workload_dir),)
 	kubectl create configmap load-test-workload --namespace $(namespace) \
-		--from-file="$(workload_dir)" --dry-run=client -o yaml | kubectl apply -f -
+		--from-file="$(workload_dir)" --dry-run=client -o yaml | \
+		kubectl apply --server-side --field-manager=load-test-setup -f -
 endif
 
 install-load-test-setup: create-namespace install-workload
