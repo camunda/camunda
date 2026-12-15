@@ -31,8 +31,8 @@ import org.springframework.web.bind.annotation.RestController;
  * index so the caller's next {@code GET /business-value/overview} reflects the new target.
  *
  * <p>Both endpoints gate access to the tenant via {@link
- * io.camunda.optimize.service.tenant.TenantService#isAuthorizedToSeeTenant(String, String)} — the
- * same posture used by every read on Optimize's definition surface (see {@code
+ * io.camunda.optimize.service.tenant.TenantService#isAuthorizedToSeeTenant(String)} — the same
+ * posture used by every read on Optimize's definition surface (see {@code
  * bvd-target-solution-design.md} §2.3a).
  *
  * <p>{@code tenantId} travels as a query parameter rather than a path segment (a deviation from
@@ -60,10 +60,8 @@ public class BusinessValueTargetRestService {
   @GetMapping(TARGETS_SUB_PATH)
   public BusinessValueTargetResponseDto getTarget(
       @PathVariable("processDefinitionKey") final String processDefinitionKey,
-      @RequestParam("tenantId") final String tenantId,
-      final HttpServletRequest request) {
-    final String userId = sessionService.getRequestUserOrFailNotAuthorized(request);
-    return targetService.readTarget(userId, tenantId, processDefinitionKey);
+      @RequestParam("tenantId") final String tenantId) {
+    return targetService.readTarget(tenantId, processDefinitionKey);
   }
 
   @PutMapping(TARGETS_SUB_PATH)

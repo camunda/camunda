@@ -58,7 +58,7 @@ public class CollectionEntityService {
     final AuthorizedCollectionDefinitionDto authCollectionDto =
         authorizedCollectionService.getAuthorizedCollectionDefinitionOrFail(userId, collectionId);
     List<EntityResponseDto> entities =
-        authorizedEntitiesService.getAuthorizedCollectionEntities(userId, collectionId);
+        authorizedEntitiesService.getAuthorizedCollectionEntities(collectionId);
 
     final RoleType currentUserResourceRole = authCollectionDto.getCollectionResourceRole();
     entities =

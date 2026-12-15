@@ -79,8 +79,8 @@ public class BusinessValueTargetService {
   }
 
   public BusinessValueTargetResponseDto readTarget(
-      final String userId, final String tenantId, final String processDefinitionKey) {
-    ensureTenantAccess(userId, tenantId);
+      final String tenantId, final String processDefinitionKey) {
+    ensureTenantAccess(tenantId);
     final Optional<BusinessValueTargetDto> row =
         repository.getByKey(tenantId, processDefinitionKey);
     return row.map(BusinessValueTargetService::toResponseDto)
@@ -92,7 +92,7 @@ public class BusinessValueTargetService {
       final String tenantId,
       final String processDefinitionKey,
       final BusinessValueTargetUpsertRequestDto request) {
-    ensureTenantAccess(userId, tenantId);
+    ensureTenantAccess(tenantId);
     ensureDefinitionExistsForTenant(tenantId, processDefinitionKey);
 
     final BusinessValueTargetDto toWrite =
@@ -123,8 +123,8 @@ public class BusinessValueTargetService {
     }
   }
 
-  private void ensureTenantAccess(final String userId, final String tenantId) {
-    if (!tenantService.isAuthorizedToSeeTenant(userId, tenantId)) {
+  private void ensureTenantAccess(final String tenantId) {
+    if (!tenantService.isAuthorizedToSeeTenant(tenantId)) {
       throw new ForbiddenException(
           "user is not authorized to access business-value targets for the requested tenant");
     }

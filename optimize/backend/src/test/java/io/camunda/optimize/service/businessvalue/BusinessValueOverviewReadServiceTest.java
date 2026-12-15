@@ -11,7 +11,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -78,7 +77,7 @@ class BusinessValueOverviewReadServiceTest {
     businessValueConfiguration.setOverviewRefreshInterval(REFRESH_INTERVAL_SECONDS);
     when(configurationService.getBusinessValueConfiguration())
         .thenReturn(businessValueConfiguration);
-    when(tenantService.getTenantIdsForUser(anyString())).thenReturn(List.of(TENANT_A));
+    when(tenantService.getTenantIdsForUser()).thenReturn(List.of(TENANT_A));
     when(definitionService.getAllDefinitionsWithTenants(DefinitionType.PROCESS))
         .thenReturn(List.of());
     readService =
@@ -94,11 +93,11 @@ class BusinessValueOverviewReadServiceTest {
   @Test
   void shouldPushDownAuthorizedTenantIdsToTheRepository() {
     // given
-    when(tenantService.getTenantIdsForUser(USER)).thenReturn(List.of(TENANT_A, "tenant-b"));
+    when(tenantService.getTenantIdsForUser()).thenReturn(List.of(TENANT_A, "tenant-b"));
     when(overviewRepository.readByRange(eq(MetricRange.THIRTY_DAYS), any())).thenReturn(List.of());
 
     // when
-    readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+    readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then
     final ArgumentCaptor<Collection<String>> captor = collectionCaptor();
@@ -113,12 +112,12 @@ class BusinessValueOverviewReadServiceTest {
     // cleanly: pass an empty collection so the repository's is-empty guard returns immediately
     // without hitting the datastore.
     // given
-    when(tenantService.getTenantIdsForUser(USER)).thenReturn(List.of());
+    when(tenantService.getTenantIdsForUser()).thenReturn(List.of());
     when(overviewRepository.readByRange(eq(MetricRange.THIRTY_DAYS), any())).thenReturn(List.of());
 
     // when
     final BusinessValueOverviewResponseDto response =
-        readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+        readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then
     final ArgumentCaptor<Collection<String>> captor = collectionCaptor();
@@ -135,7 +134,7 @@ class BusinessValueOverviewReadServiceTest {
 
     // when
     final BusinessValueOverviewResponseDto response =
-        readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+        readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then
     assertThat(response.isHasAnyTarget()).isFalse();
@@ -161,7 +160,7 @@ class BusinessValueOverviewReadServiceTest {
 
     // when
     final BusinessValueOverviewResponseDto response =
-        readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+        readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then
     assertThat(response.isHasAnyTarget()).isTrue();
@@ -181,7 +180,7 @@ class BusinessValueOverviewReadServiceTest {
 
     // when
     final BusinessValueOverviewResponseDto response =
-        readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+        readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then
     final BusinessValueOverviewResponseDto.CategoryDto cycleTimeCategory =
@@ -218,7 +217,7 @@ class BusinessValueOverviewReadServiceTest {
 
     // when
     final BusinessValueOverviewResponseDto response =
-        readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+        readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then the measured miss leads, and the unmeasured target is reported rather than dropped
     assertThat(response.getOffTarget())
@@ -239,7 +238,7 @@ class BusinessValueOverviewReadServiceTest {
 
     // when
     final BusinessValueOverviewResponseDto response =
-        readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+        readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then both targeted KPIs are listed, with nothing fabricated for the missing measurement
     assertThat(response.getOffTarget())
@@ -276,7 +275,7 @@ class BusinessValueOverviewReadServiceTest {
 
     // when
     final BusinessValueOverviewResponseDto response =
-        readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+        readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then
     assertThat(response.getOffTarget())
@@ -295,7 +294,7 @@ class BusinessValueOverviewReadServiceTest {
 
     // when
     final BusinessValueOverviewResponseDto response =
-        readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+        readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then
     assertThat(response.getOffTarget())
@@ -313,7 +312,7 @@ class BusinessValueOverviewReadServiceTest {
 
     // when
     final BusinessValueOverviewResponseDto response =
-        readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+        readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then
     final BusinessValueOverviewResponseDto.OffTargetEntryDto cycEntry =
@@ -347,7 +346,7 @@ class BusinessValueOverviewReadServiceTest {
 
     // when
     final BusinessValueOverviewResponseDto response =
-        readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+        readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then
     assertThat(response.getOffTarget()).isEmpty();
@@ -362,7 +361,7 @@ class BusinessValueOverviewReadServiceTest {
 
     // when
     final BusinessValueOverviewResponseDto response =
-        readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+        readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then
     assertThat(response.getOffTarget()).isEmpty();
@@ -380,7 +379,7 @@ class BusinessValueOverviewReadServiceTest {
 
     // when
     final BusinessValueOverviewResponseDto response =
-        readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+        readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then
     assertThat(response.getOffTarget())
@@ -400,7 +399,7 @@ class BusinessValueOverviewReadServiceTest {
 
     // when
     final BusinessValueOverviewResponseDto response =
-        readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+        readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then
     assertThat(response.getOffTarget())
@@ -422,7 +421,7 @@ class BusinessValueOverviewReadServiceTest {
 
     // when
     final BusinessValueOverviewResponseDto response =
-        readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+        readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then
     assertThat(response.getOffTarget())
@@ -442,18 +441,18 @@ class BusinessValueOverviewReadServiceTest {
         fresh(row(TENANT_A, "b-key", cyc(null, 8_000L, null), autoNull(), 1, 0));
     first.setProcessDefinitionName("Shared Name");
     second.setProcessDefinitionName("Shared Name");
-    when(tenantService.getTenantIdsForUser(USER)).thenReturn(List.of(TENANT_A, TENANT_B));
+    when(tenantService.getTenantIdsForUser()).thenReturn(List.of(TENANT_A, TENANT_B));
     when(overviewRepository.readByRange(eq(MetricRange.THIRTY_DAYS), any()))
         .thenReturn(List.of(first, second))
         .thenReturn(List.of(second, first));
 
     // when the repository returns them in opposite orders on two reads
     final List<String> firstRead =
-        readService.getOverview(USER, MetricRange.THIRTY_DAYS).getOffTarget().stream()
+        readService.getOverview(MetricRange.THIRTY_DAYS).getOffTarget().stream()
             .map(OffTargetEntryDto::getTenantId)
             .toList();
     final List<String> secondRead =
-        readService.getOverview(USER, MetricRange.THIRTY_DAYS).getOffTarget().stream()
+        readService.getOverview(MetricRange.THIRTY_DAYS).getOffTarget().stream()
             .map(OffTargetEntryDto::getTenantId)
             .toList();
 
@@ -474,7 +473,7 @@ class BusinessValueOverviewReadServiceTest {
 
     // when
     final BusinessValueOverviewResponseDto response =
-        readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+        readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then
     assertThat(response.getOffTarget()).isEmpty();
@@ -499,7 +498,7 @@ class BusinessValueOverviewReadServiceTest {
 
     // when
     final BusinessValueOverviewResponseDto response =
-        readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+        readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then
     assertThat(response.getCoverage().getTotalProcesses()).isEqualTo(1);
@@ -525,7 +524,7 @@ class BusinessValueOverviewReadServiceTest {
 
     // when
     final BusinessValueOverviewResponseDto response =
-        readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+        readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then
     assertThat(response.isHasAnyTarget()).isFalse();
@@ -548,7 +547,7 @@ class BusinessValueOverviewReadServiceTest {
     stubCurrentDefinitions(new DefKey(TENANT_A, "proc-stale"));
 
     // when
-    readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+    readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then
     Awaitility.await()
@@ -570,7 +569,7 @@ class BusinessValueOverviewReadServiceTest {
 
     // when
     final BusinessValueOverviewResponseDto response =
-        readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+        readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then no recompute is queued — otherwise disabling the sweep would still let every read spawn
     // the work it was disabled to prevent — and the read still serves its (now frozen) rows
@@ -587,7 +586,7 @@ class BusinessValueOverviewReadServiceTest {
         fresh(row(TENANT_A, "proc-fresh", cyc(6_000L, 8_000L, true), autoNull(), 1, 1)));
 
     // when
-    readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+    readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then
     Awaitility.await()
@@ -619,7 +618,7 @@ class BusinessValueOverviewReadServiceTest {
         new DefKey(TENANT_A, "proc-c"));
 
     // when
-    readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+    readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then
     Awaitility.await()
@@ -650,8 +649,8 @@ class BusinessValueOverviewReadServiceTest {
         .computeOverviewRows(anyList());
 
     // then
-    readService.getOverview(USER, MetricRange.THIRTY_DAYS);
-    readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+    readService.getOverview(MetricRange.THIRTY_DAYS);
+    readService.getOverview(MetricRange.THIRTY_DAYS);
 
     Awaitility.await()
         .during(java.time.Duration.ofMillis(200))
@@ -676,7 +675,7 @@ class BusinessValueOverviewReadServiceTest {
     stubCurrentDefinitions(new DefKey(TENANT_A, "proc-x"));
 
     // when
-    readService.getOverview(USER, MetricRange.SIX_MONTHS);
+    readService.getOverview(MetricRange.SIX_MONTHS);
 
     // then
     final ArgumentCaptor<List<MetricRange>> ranges = argCaptor();
@@ -725,7 +724,7 @@ class BusinessValueOverviewReadServiceTest {
     stubCurrentDefinitions(new DefKey(TENANT_A, "untargeted"));
 
     // when
-    readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+    readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then
     verify(computeService, never()).computeOverviewRows(any());
@@ -744,7 +743,7 @@ class BusinessValueOverviewReadServiceTest {
     stubCurrentDefinitions(new DefKey(TENANT_A, "targeted"));
 
     // when
-    readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+    readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then
     Awaitility.await().untilAsserted(() -> verify(computeService).computeOverviewRows(any()));
@@ -768,7 +767,7 @@ class BusinessValueOverviewReadServiceTest {
     stubCurrentDefinitions(new DefKey(TENANT_A, "never-stamped"));
 
     // when
-    readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+    readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then the backstop fires, rather than the row sitting unmeasured forever
     Awaitility.await().untilAsserted(() -> verify(computeService).computeOverviewRows(any()));
@@ -791,7 +790,7 @@ class BusinessValueOverviewReadServiceTest {
 
     // when
     final BusinessValueOverviewResponseDto response =
-        readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+        readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then it counts towards coverage and targets set, but nothing is claimed to be met
     assertThat(response.isHasAnyTarget()).isTrue();
@@ -816,7 +815,7 @@ class BusinessValueOverviewReadServiceTest {
 
     // when
     final BusinessValueOverviewResponseDto response =
-        readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+        readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then
     assertThat(response.getOffTarget())
@@ -841,7 +840,7 @@ class BusinessValueOverviewReadServiceTest {
 
     // when
     final BusinessValueOverviewResponseDto response =
-        readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+        readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then measured misses by gap descending, then the unmeasured ones by name for determinism
     assertThat(response.getOffTarget())
@@ -862,7 +861,7 @@ class BusinessValueOverviewReadServiceTest {
         .thenReturn(List.of(target(TENANT_A, "fresh-import", 1_000L, 90)));
 
     // when
-    readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+    readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then
     verify(computeService, never()).computeOverviewRows(any());
@@ -881,7 +880,7 @@ class BusinessValueOverviewReadServiceTest {
 
     // when
     final BusinessValueOverviewResponseDto response =
-        readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+        readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then
     assertThat(response.getCoverage().getTotalProcesses()).isEqualTo(1);
@@ -901,7 +900,7 @@ class BusinessValueOverviewReadServiceTest {
 
     // when
     final BusinessValueOverviewResponseDto response =
-        readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+        readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then
     assertThat(response.isHasAnyTarget()).isFalse();
@@ -924,7 +923,7 @@ class BusinessValueOverviewReadServiceTest {
 
     // when
     final BusinessValueOverviewResponseDto response =
-        readService.getOverview(USER, MetricRange.THIRTY_DAYS);
+        readService.getOverview(MetricRange.THIRTY_DAYS);
 
     // then it is absent, exactly as a never-targeted definition with no row would be
     assertThat(response.isHasAnyTarget()).isFalse();

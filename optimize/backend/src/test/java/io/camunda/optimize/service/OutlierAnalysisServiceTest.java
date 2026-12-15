@@ -12,7 +12,6 @@ import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import io.camunda.optimize.dto.optimize.DefinitionType;
 import io.camunda.optimize.dto.optimize.query.analysis.DurationChartEntryDto;
 import io.camunda.optimize.dto.optimize.query.analysis.FindingsDto;
 import io.camunda.optimize.dto.optimize.query.analysis.FlowNodeOutlierParametersDto;
@@ -165,7 +164,7 @@ public class OutlierAnalysisServiceTest {
       OutlierAnalysisServiceParameters<T> getAnalysisServiceParametersWithAuthMock(
           T processDefinitionParams, boolean auth) {
     when(definitionAuthorizationService.isAuthorizedToAccessDefinition(
-            USER_ID, DefinitionType.PROCESS, PROCESS_DEFINITION_KEY, TENANT_IDS))
+            PROCESS_DEFINITION_KEY, TENANT_IDS))
         .thenReturn(auth);
     processDefinitionParams.setProcessDefinitionKey(PROCESS_DEFINITION_KEY);
     processDefinitionParams.setTenantIds(TENANT_IDS);

@@ -56,15 +56,14 @@ class BusinessValueTargetRestServiceTest {
     // given
     final BusinessValueTargetResponseDto expected =
         new BusinessValueTargetResponseDto(TENANT, PROCESS_KEY, null, 85, null, null);
-    when(targetService.readTarget(USER, TENANT, PROCESS_KEY)).thenReturn(expected);
+    when(targetService.readTarget(TENANT, PROCESS_KEY)).thenReturn(expected);
 
     // when
-    final BusinessValueTargetResponseDto response =
-        restService.getTarget(PROCESS_KEY, TENANT, request);
+    final BusinessValueTargetResponseDto response = restService.getTarget(PROCESS_KEY, TENANT);
 
     // then
     assertThat(response).isSameAs(expected);
-    verify(targetService).readTarget(USER, TENANT, PROCESS_KEY);
+    verify(targetService).readTarget(TENANT, PROCESS_KEY);
   }
 
   @Test
@@ -117,11 +116,10 @@ class BusinessValueTargetRestServiceTest {
   @Test
   void shouldPropagateForbiddenFromService() {
     // given
-    when(targetService.readTarget(USER, TENANT, PROCESS_KEY))
-        .thenThrow(new ForbiddenException("nope"));
+    when(targetService.readTarget(TENANT, PROCESS_KEY)).thenThrow(new ForbiddenException("nope"));
 
     // when + then
-    assertThatThrownBy(() -> restService.getTarget(PROCESS_KEY, TENANT, request))
+    assertThatThrownBy(() -> restService.getTarget(PROCESS_KEY, TENANT))
         .isInstanceOf(ForbiddenException.class);
   }
 
@@ -164,17 +162,16 @@ class BusinessValueTargetRestServiceTest {
       })
   void shouldPassSpecialTenantIdVerbatim(final String tenantId) {
     // given — the controller receives the tenantId already decoded by Spring's @RequestParam
-    when(targetService.readTarget(USER, tenantId, PROCESS_KEY))
+    when(targetService.readTarget(tenantId, PROCESS_KEY))
         .thenReturn(
             new BusinessValueTargetResponseDto(tenantId, PROCESS_KEY, null, null, null, null));
 
     // when
-    final BusinessValueTargetResponseDto response =
-        restService.getTarget(PROCESS_KEY, tenantId, request);
+    final BusinessValueTargetResponseDto response = restService.getTarget(PROCESS_KEY, tenantId);
 
     // then
     assertThat(response.tenantId()).isEqualTo(tenantId);
-    verify(targetService).readTarget(USER, tenantId, PROCESS_KEY);
+    verify(targetService).readTarget(tenantId, PROCESS_KEY);
   }
 
   @ParameterizedTest(name = "shouldPassSpecialProcessDefinitionKeyVerbatim[{0}]")
@@ -187,15 +184,14 @@ class BusinessValueTargetRestServiceTest {
       })
   void shouldPassSpecialProcessDefinitionKeyVerbatim(final String processKey) {
     // given
-    when(targetService.readTarget(USER, TENANT, processKey))
+    when(targetService.readTarget(TENANT, processKey))
         .thenReturn(new BusinessValueTargetResponseDto(TENANT, processKey, null, null, null, null));
 
     // when
-    final BusinessValueTargetResponseDto response =
-        restService.getTarget(processKey, TENANT, request);
+    final BusinessValueTargetResponseDto response = restService.getTarget(processKey, TENANT);
 
     // then
     assertThat(response.processKey()).isEqualTo(processKey);
-    verify(targetService).readTarget(USER, TENANT, processKey);
+    verify(targetService).readTarget(TENANT, processKey);
   }
 }

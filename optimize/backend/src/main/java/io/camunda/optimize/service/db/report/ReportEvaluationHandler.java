@@ -247,7 +247,7 @@ public abstract class ReportEvaluationHandler {
                                       toReportDataDefinitionDto(
                                           def, scopedDef.getVersions(), scopedDef.getTenantIds())))
                   .toList();
-          applyNamesFromResolvedTenants(validatedDefs, reportEvaluationInfo.getUserId());
+          applyNamesFromResolvedTenants(validatedDefs);
           processReportData.setDefinitions(validatedDefs);
           // Heatmap tiles render on top of the BPMN diagram, so the frontend needs the definition
           // XML in the report configuration. Unlike normal reports, agentic reports are stored with
@@ -257,12 +257,10 @@ public abstract class ReportEvaluationHandler {
           populateHeatmapXml(processReportData, validatedDefs);
         } else {
           // L0: no process selected — fetch all fully-imported definitions
-          processReportData.setDefinitions(
-              allFullyImportedProcessDefinitions(reportEvaluationInfo.getUserId()));
+          processReportData.setDefinitions(allFullyImportedProcessDefinitions());
         }
       } else if (processReportData.isManagementReport()) {
-        processReportData.setDefinitions(
-            allFullyImportedProcessDefinitions(reportEvaluationInfo.getUserId()));
+        processReportData.setDefinitions(allFullyImportedProcessDefinitions());
       } else if (processReportData.isInstantPreviewReport()
           && !reportEvaluationInfo.isSharedReport()) {
         // Same logic as above, but just for the single process definition in the report
@@ -298,8 +296,8 @@ public abstract class ReportEvaluationHandler {
         .ifPresent(xml -> processReportData.getConfiguration().setXml(xml));
   }
 
-  private List<ReportDataDefinitionDto> allFullyImportedProcessDefinitions(final String userId) {
-    return definitionService.getFullyImportedDefinitions(DefinitionType.PROCESS, userId).stream()
+  private List<ReportDataDefinitionDto> allFullyImportedProcessDefinitions() {
+    return definitionService.getFullyImportedDefinitions(DefinitionType.PROCESS).stream()
         .map(this::toReportDataDefinitionDto)
         .toList();
   }
@@ -311,8 +309,7 @@ public abstract class ReportEvaluationHandler {
    * distinct tenant set rather than per definition; without a match the name is cleared and labels
    * fall back to the process id.
    */
-  private void applyNamesFromResolvedTenants(
-      final List<ReportDataDefinitionDto> definitions, final String userId) {
+  private void applyNamesFromResolvedTenants(final List<ReportDataDefinitionDto> definitions) {
     definitions.stream()
         .collect(Collectors.groupingBy(definition -> new HashSet<>(definition.getTenantIds())))
         .forEach(
@@ -324,8 +321,7 @@ public abstract class ReportEvaluationHandler {
                           definitionsInTenants.stream()
                               .map(ReportDataDefinitionDto::getKey)
                               .collect(Collectors.toSet()),
-                          new ArrayList<>(tenantIds),
-                          userId)
+                          new ArrayList<>(tenantIds))
                       .stream()
                       .filter(definition -> definition.getName() != null)
                       .collect(
