@@ -83,9 +83,7 @@ Every finding has:
   `git log -1 --format=%H -- docs/reliability-review-guidelines.md` and check it is pushed with
   `git branch -r --contains <sha>`. That command reads the guideline's own history, not the code
   under review, so the restriction above leaves it alone; on a checkout that predates the guideline
-  it finds nothing and the caller has to supply the SHA. A link to `main` 404s until the
-  guideline is merged there, and moves silently when it changes, so reviews from different runs
-  would cite different text. The URL is
+  it finds nothing and the caller has to supply the SHA. The URL is
   `https://github.com/camunda/camunda/blob/<sha>/docs/reliability-review-guidelines.md#<anchor>`;
   the anchor is the heading lower-cased, punctuation dropped, spaces as hyphens, so `4.1 Bound
   every remote call in time` becomes `#41-bound-every-remote-call-in-time`;
