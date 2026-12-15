@@ -104,7 +104,7 @@ final class StreamingBackupCoordinatorTest {
   }
 
   private void uploaded(final long index, final long position, final boolean contiguous) {
-    when(uploadProgress.current())
+    when(uploadProgress.verified())
         .thenReturn(
             Optional.of(UploadedPosition.of(HISTORY_ID.toString(), index, position, contiguous)));
   }

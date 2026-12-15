@@ -49,18 +49,17 @@ final class StoreTailLookup {
   }
 
   /**
-   * Lists only segments that end at or after {@code journalFirstIndex - 1} first, so a failover on
-   * a long-lived history does not list its whole past. Falls back to listing the whole history if
+   * Lists only segments that end at or after {@code minLastIndex} first, so a failover on a
+   * long-lived history does not list its whole past. Falls back to listing the whole history if
    * that finds no segment (to report a gap against the true store tail) or only recordless ones (to
    * look further back for the uploaded position).
    */
-  Optional<StoreTail> find(final LogId logId, final UUID historyId, final long journalFirstIndex) {
-    if (journalFirstIndex >= 2L) {
-      // Sorts after every key of a segment ending at journalFirstIndex - 2, and before every key
-      // of a segment ending at journalFirstIndex - 1.
+  Optional<StoreTail> find(final LogId logId, final UUID historyId, final long minLastIndex) {
+    if (minLastIndex >= 1L) {
+      // Sorts after every key of a segment ending at minLastIndex - 1, and before every key
+      // of a segment ending at minLastIndex.
       final String startAfter =
-          new BackupSegmentKey(logId, historyId, journalFirstIndex - 2L, LAST_SEGMENT_KEY_RAND)
-              .key();
+          new BackupSegmentKey(logId, historyId, minLastIndex - 1L, LAST_SEGMENT_KEY_RAND).key();
       final var bounded = find(logId, historyId, startAfter);
       if (bounded.isPresent() && bounded.get().position().isPresent()) {
         return bounded;
@@ -128,7 +127,11 @@ final class StoreTailLookup {
         tailSegment.metadata().unknown().get(LogUploader.METADATA_KEY_NON_CONTIGUOUS);
     return Optional.of(
         new StoreTail(
-            tailSegmentKey, latestIndex, latestPosition, nonContiguousSince(marker, latestIndex)));
+            tailSegmentKey,
+            tailSegment.footer().indices().first(),
+            latestIndex,
+            latestPosition,
+            nonContiguousSince(marker, latestIndex)));
   }
 
   /** A marker without a valid index still bounds the gap by the segment it marks. */
@@ -193,13 +196,18 @@ final class StoreTailLookup {
    * The latest valid uploaded segment of a history.
    *
    * @param segmentKey the segment's object key
+   * @param firstIndex the first index the segment holds
    * @param index the last index the segment holds
    * @param position the latest record position uploaded up to it, if any segment holds records
    * @param nonContiguousSince the index its non-contiguous marker bounds the latest gap by, or
    *     empty if it has no marker
    */
   record StoreTail(
-      String segmentKey, long index, OptionalLong position, OptionalLong nonContiguousSince) {}
+      String segmentKey,
+      long firstIndex,
+      long index,
+      OptionalLong position,
+      OptionalLong nonContiguousSince) {}
 
   private record ListedSegment(BackupSegmentKey key, StoredObject object) {}
 }

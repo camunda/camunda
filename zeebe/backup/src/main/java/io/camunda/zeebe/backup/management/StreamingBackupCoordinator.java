@@ -249,7 +249,7 @@ public final class StreamingBackupCoordinator {
                             .formatted(backupId)));
     final UploadedPosition uploaded =
         uploadProgress
-            .current()
+            .verified()
             .orElseThrow(
                 () ->
                     new IllegalStateException(

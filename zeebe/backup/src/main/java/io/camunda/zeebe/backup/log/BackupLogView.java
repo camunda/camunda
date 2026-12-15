@@ -445,6 +445,22 @@ public final class BackupLogView {
    */
   public Optional<List<UploadedSegment>> segmentsCovering(
       final LogId logId, final UUID historyId, final long fromIndex, final long toIndex) {
+    final List<UploadedSegment> segments = new ArrayList<>();
+    return forEachSegmentCovering(logId, historyId, fromIndex, toIndex, segments::add)
+        ? Optional.of(List.copyOf(segments))
+        : Optional.empty();
+  }
+
+  /**
+   * Visits the objects selected by {@link #segmentsCovering} without retaining the whole range.
+   * Returns false at the first gap; the consumer may already have seen a partial range.
+   */
+  public boolean forEachSegmentCovering(
+      final LogId logId,
+      final UUID historyId,
+      final long fromIndex,
+      final long toIndex,
+      final Consumer<UploadedSegment> consumer) {
     Objects.requireNonNull(logId, "logId");
     Objects.requireNonNull(historyId, "historyId");
     if (fromIndex < 1 || toIndex < fromIndex) {
@@ -452,15 +468,14 @@ public final class BackupLogView {
           "Expected 1 <= fromIndex <= toIndex, but got [%d, %d]".formatted(fromIndex, toIndex));
     }
     try (final var listing = newListing(logId, historyId, fromIndex, toIndex)) {
-      final List<UploadedSegment> segments = new ArrayList<>();
       for (long next = fromIndex; next <= toIndex; ) {
         if (!(listing.select(next) instanceof final Selection.Found found)) {
-          return Optional.empty();
+          return false;
         }
-        segments.add(found.segment().uploaded());
+        consumer.accept(found.segment().uploaded());
         next = found.segment().footer().indices().last() + 1;
       }
-      return Optional.of(List.copyOf(segments));
+      return true;
     }
   }
 

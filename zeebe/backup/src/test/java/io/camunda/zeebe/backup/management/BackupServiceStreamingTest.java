@@ -606,7 +606,7 @@ final class BackupServiceStreamingTest {
   private StreamingBackupCoordinator coordinator(
       final ObjectStore store, final CommitAwaiter commitAwaiter, final Executor workerExecutor) {
     final var uploadProgress = mock(UploadProgress.class);
-    when(uploadProgress.current())
+    when(uploadProgress.verified())
         .thenReturn(Optional.of(UploadedPosition.of(HISTORY_ID.toString(), 50L, 45L, true)));
     return new StreamingBackupCoordinator(
         PARTITION_ID,

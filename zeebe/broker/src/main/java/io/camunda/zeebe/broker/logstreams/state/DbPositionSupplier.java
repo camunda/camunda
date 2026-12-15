@@ -87,7 +87,7 @@ public final class DbPositionSupplier implements StatePositionSupplier {
       // snapshot past STATE_CLEARED) is stale until the clear reaches it.
       final long lastClearedPosition = checkpointState.getLastClearedPosition();
       if (uploadProgress.clearedAtPosition() >= lastClearedPosition) {
-        final var uploaded = uploadProgress.current().filter(isOfActiveHistory);
+        final var uploaded = uploadProgress.verified().filter(isOfActiveHistory);
         if (uploaded.isPresent() && uploaded.get().position().isPresent()) {
           return uploaded.get().position().getAsLong();
         }
