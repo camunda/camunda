@@ -19,6 +19,7 @@ import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler;
 import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler.Registration;
 import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler.Target;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
@@ -157,7 +158,10 @@ public final class PhysicalTenantCpuAccounting
       metrics.remove(id);
       return;
     }
-    final double cpus = replicas * shares.get(id);
+    final var share = shares.get(id);
+    // Use decimal configuration values so a budget exactly at pool capacity does not warn.
+    final var budget = BigDecimal.valueOf(share).multiply(BigDecimal.valueOf(replicas));
+    final double cpus = budget.doubleValue();
     final var tenantMetrics = metrics.register(id);
     tenantMetrics.setLimitCpus(cpus);
 
@@ -169,13 +173,13 @@ public final class PhysicalTenantCpuAccounting
         previous != null && previous.target().group() == pool.threadGroup()
             ? previous.target()
             : new Target(pool.threadGroup(), ++generation, pool.scheduler().cpuBudgetGate());
-    if (cpus > pool.workerCount()
+    if (budget.compareTo(BigDecimal.valueOf(pool.workerCount())) > 0
         && (previous == null || previous.target() != target || previous.cpus() != cpus)) {
       LOGGER.warn(
           "Physical tenant '{}' has a CPU budget of {} cores (share {} × {} local replicas), exceeding its actor pool capacity of {} worker threads. The budget is unchanged.",
           id,
           cpus,
-          shares.get(id),
+          share,
           replicas,
           pool.workerCount());
     }

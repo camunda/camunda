@@ -108,6 +108,30 @@ final class PhysicalTenantCpuAccountingTest {
   }
 
   @Test
+  void shouldNotWarnWhenDecimalBudgetExactlyMatchesWorkerCount() {
+    // given - 0.14 x 50 is 7.000000000000001 in binary floating point but exactly 7 in decimal
+    final var recorder = new RecordingAppender();
+    final var logger = (Logger) LogManager.getLogger(PhysicalTenantCpuAccounting.class);
+    recorder.start();
+    logger.addAppender(recorder);
+    final var exactPool = newPool(7);
+    when(schedulers.activePool(TENANT)).thenReturn(Optional.of(exactPool));
+    try (final var accounting = accounting(0.14, 50, 2, 0.25)) {
+      // when
+      accounting.onPoolChanged(TENANT);
+
+      // then
+      assertThat(limitGauge()).isEqualTo(7.0);
+      assertThat(recorder.getAppendedEvents())
+          .filteredOn(event -> event.getLevel() == Level.WARN)
+          .isEmpty();
+    } finally {
+      logger.removeAppender(recorder);
+      recorder.stop();
+    }
+  }
+
+  @Test
   void shouldRegisterQuotaFromLocalReplicasAndReconcileOnTopologyChanges() {
     try (final var accounting = accountingWithReplicas(2)) {
       when(schedulers.activePool(TENANT)).thenReturn(Optional.of(pool));
@@ -403,22 +427,31 @@ final class PhysicalTenantCpuAccountingTest {
   }
 
   private static TenantScheduler newPool() {
+    return newPool(2);
+  }
+
+  private static TenantScheduler newPool(final int workerCount) {
     final var scheduler = mock(ActorScheduler.class);
     final var gate = new CpuBudgetGate();
     when(scheduler.cpuBudgetGate()).thenReturn(gate);
-    return new TenantScheduler(scheduler, new ThreadGroup(TENANT), 2);
+    return new TenantScheduler(scheduler, new ThreadGroup(TENANT), workerCount);
   }
 
   private PhysicalTenantCpuAccounting accountingWithReplicas(final int replicas) {
+    return accounting(SHARE, replicas, 2, 0.25);
+  }
+
+  private PhysicalTenantCpuAccounting accounting(
+      final double share, final int replicas, final int processors, final double reservedFraction) {
     return new PhysicalTenantCpuAccounting(
         LOCAL,
-        Map.of(TENANT, SHARE),
+        Map.of(TENANT, share),
         topologyWithReplicas(replicas),
         schedulers,
         sampler,
         meterRegistry,
-        2,
-        0.25);
+        processors,
+        reservedFraction);
   }
 
   private static CurrentClusterConfiguration topologyWithReplicas(final int localReplicas) {
