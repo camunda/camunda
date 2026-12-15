@@ -164,8 +164,8 @@ const publicTest = base.extend<PlaywrightFixtures>({
   operateDecisionsPage: async ({page}, use) => {
     await use(new OperateDecisionsPage(page));
   },
-  operateFiltersPanelPage: async ({page}, use) => {
-    await use(new OperateFiltersPanelPage(page));
+  operateFiltersPanelPage: async ({page, enableOperateDesignSystem}, use) => {
+    await use(new OperateFiltersPanelPage(page, enableOperateDesignSystem));
   },
   operateProcessInstanceViewModificationModePage: async ({page}, use) => {
     await use(new OperateProcessInstanceViewModificationModePage(page));
