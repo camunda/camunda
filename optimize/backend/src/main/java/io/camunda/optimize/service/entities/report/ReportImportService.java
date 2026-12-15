@@ -489,12 +489,17 @@ public class ReportImportService {
       final String userId,
       final String apiClientId,
       final SingleProcessReportDefinitionExportDto exportDto) {
-    validateAuthorizedToAccessDefinitionOrFail(
-        userId,
-        apiClientId,
-        DefinitionType.PROCESS,
-        exportDto.getData().getProcessDefinitionKey(),
-        exportDto.getData().getTenantIds());
+    exportDto
+        .getData()
+        .getDefinitions()
+        .forEach(
+            definition ->
+                validateAuthorizedToAccessDefinitionOrFail(
+                    userId,
+                    apiClientId,
+                    DefinitionType.PROCESS,
+                    definition.getKey(),
+                    definition.getTenantIds()));
   }
 
   private void validateAuthorizedToAccessDefinitionOrFail(
