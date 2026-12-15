@@ -11,12 +11,14 @@ import io.camunda.zeebe.backup.api.Backup;
 import io.camunda.zeebe.backup.api.BackupDescriptor;
 import io.camunda.zeebe.backup.api.BackupIdentifier;
 import io.camunda.zeebe.backup.api.ObjectStore;
+import io.camunda.zeebe.backup.api.StoredObject;
 import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
 import io.camunda.zeebe.backup.common.BackupImpl;
 import io.camunda.zeebe.backup.common.BoundedVirtualThreadExecutor;
 import io.camunda.zeebe.backup.common.NamedFileSetImpl;
 import io.camunda.zeebe.backup.log.BackupLogView;
 import io.camunda.zeebe.backup.log.BackupLogView.UploadedSegment;
+import io.camunda.zeebe.backup.segment.BackupSegmentKey;
 import io.camunda.zeebe.backup.segment.LogId;
 import io.camunda.zeebe.backup.segment.PositionRange;
 import io.camunda.zeebe.backup.segment.SnapshotManifest;
@@ -35,7 +37,6 @@ import io.camunda.zeebe.snapshots.SnapshotException.SnapshotNotFoundException;
 import io.camunda.zeebe.util.VersionUtil;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -43,6 +44,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -94,6 +96,8 @@ public final class StreamingBackupCoordinator {
           .thenComparing(PersistedSnapshot::getId)
           .reversed();
 
+  private static final int MAX_CACHED_SEGMENTS = 1_000;
+
   private final int partitionId;
   private final ObjectStore objectStore;
   private final BackupLogView backupLogView;
@@ -108,6 +112,7 @@ public final class StreamingBackupCoordinator {
 
   private final Object replicatedLock = new Object();
   private @Nullable ReplicatedInterval lastReplicatedInterval;
+  private volatile List<UploadedSegment> replicatedSegments = List.of();
 
   /**
    * Creates a coordinator that treats {@code commitIndexSupplier}'s current commit index as already
@@ -306,7 +311,7 @@ public final class StreamingBackupCoordinator {
     // restoring reads the active history's manifest, which snapshotless or tagged backups have not
     // read so far, so a missing or corrupt one must fail the backup rather than its restore
     backupLogView.resolveLineage(logId, historyId, requiredIndex);
-    objectStore.awaitReplication(List.copyOf(dependencyKeys));
+    tail.awaitReplication(dependencyKeys);
     recordReplicatedInterval(
         new ReplicatedInterval(
             historyId,
@@ -618,8 +623,9 @@ public final class StreamingBackupCoordinator {
     private final LogId logId;
     private final UUID historyId;
     private final long requiredIndex;
-    private final List<UploadedSegment> segments = new ArrayList<>();
-    private final Set<String> segmentKeys = new HashSet<>();
+    // Canonical keys sort by ending index within this history.
+    private final Map<String, UploadedSegment> segments = new TreeMap<>();
+    private List<UploadedSegment> reused = List.of();
     private long coveredStart;
     private long uncoveredThrough;
     private long earliestCoveredPosition = Long.MAX_VALUE;
@@ -643,21 +649,100 @@ public final class StreamingBackupCoordinator {
       if (start <= uncoveredThrough) {
         return false;
       }
+      final List<UploadedSegment> prefix =
+          segments.isEmpty() ? reusablePrefix(replicatedSegments, start) : List.of();
+      return extendFrom(start, prefix);
+    }
+
+    private boolean extendFrom(final long start, final List<UploadedSegment> prefix) {
+      final long next = prefix.isEmpty() ? start : prefix.getLast().footer().indices().last() + 1L;
       final Optional<List<UploadedSegment>> covering =
-          backupLogView.segmentsCovering(logId, historyId, start, coveredStart - 1L);
+          next >= coveredStart
+              ? Optional.of(List.of())
+              : backupLogView.segmentsCovering(logId, historyId, next, coveredStart - 1L);
       if (covering.isEmpty()) {
         uncoveredThrough = start;
         return false;
+      }
+      if (!prefix.isEmpty()) {
+        reused = prefix;
+        prefix.forEach(this::add);
       }
       covering.get().forEach(this::add);
       return true;
     }
 
+    /**
+     * Retain at most one page of gap-free footers per coordinator (one store and leadership term).
+     * Publish only after replication succeeds. Overlapping workers can replace the page, but never
+     * contribute partial proofs to one another.
+     */
+    private void awaitReplication(final Set<String> dependencies) {
+      final var prefix = replicatedPrefix(dependencies);
+      // Only segment keys are immutable; always await snapshot and history objects.
+      reused.forEach(segment -> dependencies.remove(segment.key()));
+      objectStore.awaitReplication(List.copyOf(dependencies));
+      replicatedSegments = prefix;
+    }
+
+    private List<UploadedSegment> replicatedPrefix(final Set<String> dependencies) {
+      final var prefix =
+          segments.values().stream()
+              .filter(segment -> dependencies.contains(segment.key()))
+              .limit(MAX_CACHED_SEGMENTS)
+              .toList();
+      for (int i = 1; i < prefix.size(); i++) {
+        if (prefix.get(i).footer().indices().first()
+            != prefix.get(i - 1).footer().indices().last() + 1L) {
+          return List.of();
+        }
+      }
+      return prefix;
+    }
+
+    /**
+     * One LIST checks that retention, rollup or a late writer hasn't changed the selection. On a
+     * hit only the remaining tail needs probes and replication waits. On a miss the normal proof
+     * runs unchanged (worst case: probe every later segment when looking for a gap).
+     */
+    private List<UploadedSegment> reusablePrefix(
+        final List<UploadedSegment> prefix, final long start) {
+      final String historyPrefix = logId.segmentsPrefix(historyId);
+      if (prefix.isEmpty() || !prefix.getFirst().key().startsWith(historyPrefix)) {
+        return List.of();
+      }
+      final long first = prefix.getFirst().footer().indices().first();
+      final var lastSegment = prefix.getLast().footer().indices();
+      if (start < first || start > lastSegment.last() + 1L || lastSegment.first() > requiredIndex) {
+        return List.of();
+      }
+      // Keep in sync with SegmentListing.startAfter: skip objects ending before this index.
+      final String cursor =
+          first > 1
+              ? new BackupSegmentKey(logId, historyId, first - 1, "ffffffffffff").key()
+              : null;
+      final List<StoredObject> page;
+      try {
+        page = objectStore.list(historyPrefix, cursor, prefix.size());
+      } catch (final RuntimeException unavailable) {
+        // Fall back to BackupLogView's normal retry and error handling.
+        return List.of();
+      }
+      if (page.size() != prefix.size()) {
+        return List.of();
+      }
+      for (int i = 0; i < page.size(); i++) {
+        if (!page.get(i).key().equals(prefix.get(i).key())) {
+          return List.of();
+        }
+      }
+      return prefix;
+    }
+
     private void add(final UploadedSegment segment) {
-      if (!segmentKeys.add(segment.key())) {
+      if (segments.putIfAbsent(segment.key(), segment) != null) {
         return;
       }
-      segments.add(segment);
       coveredStart = Math.min(coveredStart, segment.footer().indices().first());
       segment
           .footer()
@@ -680,8 +765,11 @@ public final class StreamingBackupCoordinator {
      * meets a gap, walking the uploaded log back with {@link BackupLogView#segmentsCoveringBackTo}.
      */
     void extendUntilPosition(final long position) {
+      if (earliestCoveredPosition > position) {
+        extendToCachedPage(position);
+      }
       final long toIndex = coveredStart - 1L;
-      if (toIndex < 1L || toIndex <= uncoveredThrough || earliestCoveredPosition <= position) {
+      if (toIndex <= uncoveredThrough || earliestCoveredPosition <= position) {
         return;
       }
       final List<UploadedSegment> extension =
@@ -693,10 +781,31 @@ public final class StreamingBackupCoordinator {
       }
     }
 
+    // A lagging exporter can need a whole cached page before the standalone tail.
+    // Prove the intervening indices before attaching it, or walk back to the actual gap.
+    private void extendToCachedPage(final long position) {
+      final var page = replicatedSegments;
+      if (page.isEmpty()) {
+        return;
+      }
+      final long last = page.getLast().footer().indices().last();
+      if (last >= coveredStart
+          || last <= uncoveredThrough
+          || page.stream()
+              .flatMap(s -> s.footer().positions().stream())
+              .noneMatch(p -> p.last() >= position)) {
+        return;
+      }
+      final var prefix = reusablePrefix(page, last);
+      if (!prefix.isEmpty()) {
+        extendFrom(last, prefix);
+      }
+    }
+
     /** Earliest record position in the covered segments retained from {@code startIndex}. */
     OptionalLong earliestPositionCoveringFrom(final long startIndex) {
       coversFrom(startIndex);
-      return segments.stream()
+      return segments.values().stream()
           .filter(segment -> segment.footer().indices().last() >= startIndex)
           .flatMap(segment -> segment.footer().positions().stream())
           .mapToLong(PositionRange::first)
@@ -718,7 +827,7 @@ public final class StreamingBackupCoordinator {
       // the latest segment whose records all precede position, and every one ending before it,
       // only hold entries preceding the record at position
       final long precedingUpToIndex =
-          segments.stream()
+          segments.values().stream()
               .filter(s -> s.footer().positions().filter(p -> p.last() < position).isPresent())
               .mapToLong(s -> s.footer().indices().last())
               .max()
@@ -730,11 +839,7 @@ public final class StreamingBackupCoordinator {
     }
 
     private List<String> segmentKeys(final Predicate<UploadedSegment> needed) {
-      return segments.stream()
-          .filter(needed)
-          .sorted(Comparator.comparingLong(segment -> segment.footer().indices().last()))
-          .map(UploadedSegment::key)
-          .toList();
+      return segments.values().stream().filter(needed).map(UploadedSegment::key).toList();
     }
   }
 

@@ -621,6 +621,133 @@ final class StreamingBackupCoordinatorTest {
   final class Continuity {
 
     @Test
+    void shouldProbeAndAwaitOnlyNewSegmentsIncludingAfterASpanningSegment() {
+      // given - the lagging exporter needs a segment before the standalone tail
+      final var exporter = segment(1, 20, 1);
+      final var snapshot = archived("shared", 40, 40, 15, 20);
+      final var middle = segment(21, 40, 21);
+      final var spanning = segment(41, 80, 41);
+      final var coordinator =
+          coordinator(CompletableFuture::completedFuture, immediateFlusher, Runnable::run);
+      prepare(coordinator, -1, 50);
+      assertThat(store.awaited).contains(exporter, middle, spanning);
+      store.probed.clear();
+      store.awaited.clear();
+
+      // when - both checkpoints are covered by the same segment
+      final var second = prepare(coordinator, 50, 70);
+
+      // then
+      assertThat(second.firstLogPosition()).isEqualTo(15);
+      assertThat(second.contiguousWithBackupPosition()).isEqualTo(50);
+      assertThat(store.probed).isEmpty();
+      assertThat(store.awaited)
+          .containsExactly(
+              LOG_ID.historyManifestKey(HISTORY_ID),
+              LOG_ID.snapshotManifestKey(snapshot.snapshotId()));
+
+      // when - only the new suffix needs probing and replication
+      store.awaited.clear();
+      final var next = segment(81, 120, 81);
+      final var third = prepare(coordinator, 70, 110);
+
+      // then
+      assertThat(third.firstLogPosition()).isEqualTo(15);
+      assertThat(third.contiguousWithBackupPosition()).isEqualTo(70);
+      assertThat(store.probed).containsOnly(next);
+      assertThat(store.awaited)
+          .containsExactly(
+              LOG_ID.historyManifestKey(HISTORY_ID),
+              LOG_ID.snapshotManifestKey(snapshot.snapshotId()),
+              next);
+    }
+
+    @Test
+    void shouldReuseAFullPageBeforeTheStandaloneTailOnlyWithAGapFreeBridge() {
+      // given - the exporter needs the entire cached page, well before the snapshot
+      final var page = LongStream.rangeClosed(1, 1_000).mapToObj(i -> segment(i, i, i)).toList();
+      final var bridge = segment(1_001, 1_500, 1_001);
+      final var tail = segment(1_501, 2_000, 1_501);
+      archived("shared", 1_500, 1_500, 1, 1_500);
+      uploaded(2_000, 2_000, true);
+      final var coordinator = coordinator(2_000);
+      prepare(coordinator, -1, 1_800);
+      store.probed.clear();
+      store.awaited.clear();
+
+      // when
+      final var second = prepare(coordinator, 1_800, 1_900);
+
+      // then
+      assertThat(second.firstLogPosition()).isOne();
+      assertThat(store.probed).containsOnly(bridge, tail);
+      assertThat(store.awaited).contains(bridge, tail).doesNotContainAnyElementsOf(page);
+
+      memory.delete(bridge);
+      assertThatThrownBy(() -> prepare(coordinator, 1_900, 2_000))
+          .cause()
+          .hasMessageContaining("minimum exported position 1 + 1");
+    }
+
+    @Test
+    void shouldNotReuseAnUnreplicatedTailAfterFailure() {
+      // given
+      final var coordinator = coordinator(100);
+      final var key = segment(1, 100, 1);
+      store.onAwaitReplication =
+          () -> {
+            throw new IllegalStateException("replication failed");
+          };
+      assertThatThrownBy(() -> prepare(coordinator, -1, 90))
+          .hasRootCauseMessage("replication failed");
+      store.onAwaitReplication = () -> {};
+      store.probed.clear();
+
+      // when
+      prepare(coordinator, -1, 90);
+
+      // then
+      assertThat(store.probed).contains(key);
+      assertThat(store.awaited).contains(key);
+    }
+
+    @Test
+    void shouldDetectDeletedPrefixAndAwaitReplacementEvenAtSameIndices() {
+      // given
+      final var coordinator =
+          coordinator(CompletableFuture::completedFuture, immediateFlusher, Runnable::run);
+      final var original = segment(1, 50, 1);
+      prepare(coordinator, -1, 50);
+      memory.delete(original);
+      final var next = segment(51, 100, 51);
+      store.awaited.clear();
+
+      // when - the prefix no longer exists
+      assertThatThrownBy(() -> prepare(coordinator, 50, 100))
+          .hasRootCauseInstanceOf(SnapshotNotFoundException.class);
+
+      // then - the same indices under a different immutable key need their own wait
+      final var replacement = segment(1, 50, 1);
+      prepare(coordinator, 50, 100);
+      assertThat(store.probed).contains(replacement);
+      assertThat(store.awaited).contains(replacement, next);
+    }
+
+    @Test
+    void shouldNotBridgeMissingIndicesAfterReplicatedPrefix() {
+      // given
+      final var coordinator =
+          coordinator(CompletableFuture::completedFuture, immediateFlusher, Runnable::run);
+      segment(1, 50, 1);
+      prepare(coordinator, -1, 50);
+      segment(52, 100, 51);
+
+      // when - then
+      assertThatThrownBy(() -> prepare(coordinator, 50, 99))
+          .hasRootCauseInstanceOf(SnapshotNotFoundException.class);
+    }
+
+    @Test
     void shouldStartNewRangeAfterUploadGapAndContinueItOnceGapFree() {
       // given - indices 51..99 were never uploaded between backup 1 (50) and backup 2 (140)
       segment(1, 50, 1);
@@ -914,6 +1041,7 @@ final class StreamingBackupCoordinatorTest {
   private static final class RecordingStore extends ForwardingObjectStore {
 
     private final List<String> awaited = new CopyOnWriteArrayList<>();
+    private final List<String> probed = new CopyOnWriteArrayList<>();
     private final List<String> listedPrefixes = new CopyOnWriteArrayList<>();
     private volatile Runnable onAwaitReplication = () -> {};
     private volatile Runnable onGetRange = () -> {};
@@ -932,6 +1060,7 @@ final class StreamingBackupCoordinatorTest {
     @Override
     public Optional<byte[]> getRange(final String key, final long offset, final int length) {
       if (key.endsWith(".seg")) {
+        probed.add(key);
         onGetRange.run();
       }
       return super.getRange(key, offset, length);
