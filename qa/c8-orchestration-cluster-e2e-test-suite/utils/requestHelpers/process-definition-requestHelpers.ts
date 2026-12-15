@@ -701,7 +701,9 @@ const NO_NONE_START_EVENT =
  * a version that only has event start events. A create is refused there either
  * way, but the suspension is checked first, so the refusal tells which state a
  * partition has applied: `partitions * 2` refusals in a row naming `state`
- * mean every partition has applied it.
+ * mean every partition has applied it. A 404 from a partition the deployment
+ * has not reached yet breaks the run and is retried. The streak shares the
+ * limits described on `waitUntilSuspendedOnEveryPartition`.
  */
 export async function waitUntilEventStartedVersionOnEveryPartition(
   request: APIRequestContext,
@@ -719,6 +721,11 @@ export async function waitUntilEventStartedVersionOnEveryPartition(
     const res = await createProcessInstanceRequest(request, {
       processDefinitionKey: version.processDefinitionKey,
     });
+    if (res.status() === 404) {
+      matchingInARow = 0;
+      await sleep(500);
+      continue;
+    }
     await assertStatusCode(res, 409);
     const detail = String((await res.json()).detail);
     const suspended = detail.includes('but it is suspended');
