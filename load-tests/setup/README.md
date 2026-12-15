@@ -287,8 +287,9 @@ You can run your own process models and payloads with the generic load test imag
 need to build a custom image. This is supported from 8.8 onwards.
 
 Put the process models (`.bpmn`, `.dmn`, `.form`) and payloads (`.json`) into a folder. The
-folder can be anywhere. Add a `config.yaml` to the folder. It holds Helm values and sets the
-process, the payloads and the job types, with the files at `/workload`:
+folder can be anywhere. Add a `values.yaml` to the folder. It is a Helm values file for the
+`load-test-setup` chart. It sets the process, the payloads and the job types, with the files at
+`/workload`:
 
 ```yaml
 load-tester:
@@ -317,8 +318,8 @@ inside the chart, thus `kubectl` creates the ConfigMap. Every load test mounts t
 `/workload` in the starter and the workers. The volume is optional, so the pods start normally
 without the ConfigMap.
 
-- A ConfigMap holds at most 1 MiB. The ConfigMap also contains `config.yaml`, which does no harm.
-- Values that you set with `--set`, for example in a `scenario`, override `config.yaml`.
+- A ConfigMap holds at most 1 MiB. The ConfigMap also contains `values.yaml`, which does no harm.
+- Values that you set with `--set`, for example in a `scenario`, override `values.yaml`.
 - File names can contain only letters, digits, `-`, `_` and `.`.
 - The mount uses index 0 of `global.extraVolumes` and `global.extraVolumeMounts`. Use index 1 or
   higher for other volumes.

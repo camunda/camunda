@@ -420,9 +420,9 @@ esac`)
 	}
 }
 
-// TestShouldUseTheConfigOfTheWorkloadFolder makes sure that the config.yaml in workload_dir
+// TestShouldUseTheValuesOfTheWorkloadFolder makes sure that the values.yaml in workload_dir
 // configures the starter and the workers, so that the command needs only workload_dir.
-func TestShouldUseTheConfigOfTheWorkloadFolder(t *testing.T) {
+func TestShouldUseTheValuesOfTheWorkloadFolder(t *testing.T) {
 	for _, version := range versions {
 		t.Run(version, func(t *testing.T) {
 			t.Parallel()
@@ -431,7 +431,7 @@ func TestShouldUseTheConfigOfTheWorkloadFolder(t *testing.T) {
 			ns := Scaffold(t, version, "c8-golden-workload-values-"+version, "elasticsearch", "false")
 			defer ns.Cleanup()
 			workloadDir := t.TempDir()
-			require.NoError(t, os.WriteFile(filepath.Join(workloadDir, "config.yaml"), []byte(`load-tester:
+			require.NoError(t, os.WriteFile(filepath.Join(workloadDir, "values.yaml"), []byte(`load-tester:
   starter:
     bpmnXmlPath: /workload/my-process.bpmn
   workers:
