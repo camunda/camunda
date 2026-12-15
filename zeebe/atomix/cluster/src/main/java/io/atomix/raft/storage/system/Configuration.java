@@ -149,4 +149,35 @@ public record Configuration(
   public boolean hasMember(final MemberId member) {
     return allMembers().stream().anyMatch(m -> m.memberId().equals(member));
   }
+
+  /**
+   * Checks if the membership is equal in terms of member ids, types and incarnations, the fenced
+   * members and the membership version.
+   */
+  public static boolean equalMembership(
+      final Collection<RaftMember> currentMembers,
+      final Collection<FencedMember> currentFenced,
+      final long currentMembershipVersion,
+      final Collection<RaftMember> updatedMembers,
+      final Collection<FencedMember> updatedFenced,
+      final long updatedMembershipVersion) {
+    return membersWithTypesAndIncarnations(currentMembers)
+            .equals(membersWithTypesAndIncarnations(updatedMembers))
+        && new HashSet<>(currentFenced).equals(new HashSet<>(updatedFenced))
+        && currentMembershipVersion == updatedMembershipVersion;
+  }
+
+  // Unpack the members because DefaultRaftMember#equals only compares the id
+  private static Set<MemberIdTypeAndIncarnation> membersWithTypesAndIncarnations(
+      final Collection<RaftMember> members) {
+    return members.stream()
+        .map(
+            member ->
+                new MemberIdTypeAndIncarnation(
+                    member.memberId(), member.getType(), member.incarnation()))
+        .collect(Collectors.toSet());
+  }
+
+  private record MemberIdTypeAndIncarnation(
+      MemberId memberId, RaftMember.Type type, long incarnation) {}
 }

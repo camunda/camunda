@@ -71,11 +71,9 @@ import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.Collection;
-import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
-import java.util.stream.Collectors;
 
 /** Leader state. */
 public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
@@ -283,7 +281,7 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
                   .build()));
     }
 
-    if (equalMembership(
+    if (Configuration.equalMembership(
         currentMembers,
         configuration.fenced(),
         configuration.membershipVersion(),
@@ -572,46 +570,13 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
 
   private boolean isDuplicateReconfigureRequest(final ReconfigureRequest request) {
     final var ongoing = raft.getCluster().getConfiguration();
-    return equalMembership(
+    return Configuration.equalMembership(
         ongoing.newMembers(),
         ongoing.fenced(),
         ongoing.membershipVersion(),
         request.members(),
         request.fenced(),
         request.membershipVersion());
-  }
-
-  /**
-   * Checks if the membership is equal in terms of member ids, types and incarnations, the fenced
-   * members and the membership version.
-   */
-  private boolean equalMembership(
-      final Collection<RaftMember> currentMembers,
-      final Collection<FencedMember> currentFenced,
-      final long currentMembershipVersion,
-      final Collection<RaftMember> updatedMembers,
-      final Collection<FencedMember> updatedFenced,
-      final long updatedMembershipVersion) {
-    // Unpack the members because DefaultRaftMember#equals only compares the id
-    record MemberIdTypeAndIncarnation(MemberId memberId, RaftMember.Type type, long incarnation) {}
-
-    final var currentMembersWithTypes =
-        currentMembers.stream()
-            .map(
-                member ->
-                    new MemberIdTypeAndIncarnation(
-                        member.memberId(), member.getType(), member.incarnation()))
-            .collect(Collectors.toSet());
-    final var updatedMembersWithTypes =
-        updatedMembers.stream()
-            .map(
-                member ->
-                    new MemberIdTypeAndIncarnation(
-                        member.memberId(), member.getType(), member.incarnation()))
-            .collect(Collectors.toSet());
-    return currentMembersWithTypes.equals(updatedMembersWithTypes)
-        && new HashSet<>(currentFenced).equals(new HashSet<>(updatedFenced))
-        && currentMembershipVersion == updatedMembershipVersion;
   }
 
   private ApplicationEntry findLastZeebeEntry() {
