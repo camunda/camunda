@@ -89,7 +89,7 @@ public final class CallActivityProcessor
       final ExecutableCallActivity element, final BpmnElementContext context) {
     return variableMappingBehavior
         .applyInputMappings(context, element)
-        .flatMap(ok -> validateProcessDepth(context));
+        .flatMap(ok -> hasStubList(context) ? Either.right(null) : validateProcessDepth(context));
   }
 
   @Override
@@ -97,7 +97,53 @@ public final class CallActivityProcessor
       final ExecutableCallActivity element, final BpmnElementContext context) {
     return evaluateProcessId(context, element)
         .flatMap(
-            processId ->
+            processId -> {
+              final var calledBpmnProcessId = BufferUtil.bufferAsString(processId);
+              final var stubbedBpmnProcessIds =
+                  stateBehavior.getStubbedCallActivityBpmnProcessIds(
+                      context.getRootProcessInstanceKey());
+              if (stubbedBpmnProcessIds.contains(calledBpmnProcessId)) {
+                return activateWithStubJob(element, context, calledBpmnProcessId);
+              }
+              return activateWithChildInstance(
+                  element, context, processId, !stubbedBpmnProcessIds.isEmpty());
+            });
+  }
+
+  /**
+   * Instances without a stub list check the process depth at activation, before the start execution
+   * listeners. Instances with one check it only on the real-child path, because a stub creates no
+   * child instance.
+   */
+  private boolean hasStubList(final BpmnElementContext context) {
+    return !stateBehavior
+        .getStubbedCallActivityBpmnProcessIds(context.getRootProcessInstanceKey())
+        .isEmpty();
+  }
+
+  private Either<Failure, Void> activateWithStubJob(
+      final ExecutableCallActivity element,
+      final BpmnElementContext context,
+      final String calledBpmnProcessId) {
+    return jobBehavior
+        .validateCallActivityStubJobType(calledBpmnProcessId)
+        .flatMap(ok -> eventSubscriptionBehavior.subscribeToEvents(element, context))
+        .thenDo(
+            ok -> {
+              final var activated =
+                  stateTransitionBehavior.transitionToActivated(context, element.getEventType());
+              jobBehavior.createNewCallActivityStubJob(activated, element, calledBpmnProcessId);
+            });
+  }
+
+  private Either<Failure, Void> activateWithChildInstance(
+      final ExecutableCallActivity element,
+      final BpmnElementContext context,
+      final DirectBuffer processId,
+      final boolean hasStubList) {
+    return (hasStubList ? validateProcessDepth(context) : Either.<Failure, Void>right(null))
+        .flatMap(
+            ok ->
                 getCalledProcess(
                     processId, element.getBindingType(), element.getVersionTag(), context))
         .flatMap(this::rejectIfCannotCreateNewInstances)
@@ -145,7 +191,8 @@ public final class CallActivityProcessor
                     storageOrdinal,
                     process);
               }
-            });
+            })
+        .map(calledProcess -> null);
   }
 
   @Override
@@ -177,10 +224,7 @@ public final class CallActivityProcessor
   public TransitionOutcome onTerminate(
       final ExecutableCallActivity element, final BpmnElementContext context) {
 
-    if (element.hasExecutionListeners()) {
-      jobBehavior.cancelJob(context);
-    }
-
+    jobBehavior.cancelJob(context);
     eventSubscriptionBehavior.unsubscribeFromEvents(context);
     incidentBehavior.resolveIncidents(context);
     stateTransitionBehavior.terminateChildProcessInstance(this, element, context);

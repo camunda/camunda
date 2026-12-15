@@ -20,6 +20,7 @@ import io.camunda.zeebe.engine.processing.common.ExpressionLabel;
 import io.camunda.zeebe.engine.processing.common.ExpressionProcessor;
 import io.camunda.zeebe.engine.processing.common.Failure;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableAdHocSubProcess;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableCallActivity;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableFlowElement;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableJobWorkerElement;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableMultiInstanceBody;
@@ -426,6 +427,37 @@ public final class BpmnJobBehavior {
         JobListenerEventType.UNSPECIFIED,
         element.getJobWorkerProperties().getTaskHeaders(),
         mergedSecretReferences(context, element),
+        element);
+  }
+
+  public Either<Failure, Void> validateCallActivityStubJobType(final String calledBpmnProcessId) {
+    final var type = Protocol.callActivityStubJobType(calledBpmnProcessId);
+    if (type.length() > maxJobTypeLength) {
+      return Either.left(
+          new Failure(
+              String.format(
+                  "Expected the job type of the stub for the called BPMN process id '%s' to have a maximum length of %d, but it has a length of %d.",
+                  calledBpmnProcessId, maxJobTypeLength, type.length()),
+              ErrorType.EXTRACT_VALUE_ERROR));
+    }
+    return Either.right(null);
+  }
+
+  public void createNewCallActivityStubJob(
+      final BpmnElementContext context,
+      final ExecutableCallActivity element,
+      final String calledBpmnProcessId) {
+
+    writeJobCreatedEvent(
+        context,
+        new JobProperties()
+            .type(Protocol.callActivityStubJobType(calledBpmnProcessId))
+            .retries(1L)
+            .priority(0),
+        JobKind.CALL_ACTIVITY_STUB,
+        JobListenerEventType.UNSPECIFIED,
+        Map.of(),
+        Map.of(),
         element);
   }
 
