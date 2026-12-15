@@ -306,7 +306,10 @@ public class UserTaskFilterTransformer extends IndexFilterTransformer<UserTaskFi
 
   private List<SearchQuery> getDisplayNameQuery(
       final List<Operation<String>> displayNameOperations) {
-    return stringOperations(DISPLAY_NAME, displayNameOperations);
+    // Tasks without a display name are documented as not found, so negative operators skip them.
+    final var queries = new ArrayList<>(stringOperations(DISPLAY_NAME, displayNameOperations));
+    queries.addAll(existsIfNegated(DISPLAY_NAME, displayNameOperations));
+    return queries;
   }
 
   private SearchQuery getProcessInstanceVariablesQuery(

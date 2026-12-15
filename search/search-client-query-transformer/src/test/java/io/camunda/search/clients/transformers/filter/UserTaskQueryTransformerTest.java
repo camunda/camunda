@@ -1017,6 +1017,89 @@ public class UserTaskQueryTransformerTest extends AbstractTransformerTest {
   }
 
   @Test
+  public void shouldRequireDisplayNameToExistForNotEquals() {
+    // given
+    final var filter =
+        FilterBuilders.userTask((f) -> f.displayNameOperations(Operation.neq("Review order 42")));
+
+    // when
+    final var searchRequest = transformQuery(filter);
+
+    // then
+    assertThat(searchRequest.queryOption())
+        .isInstanceOfSatisfying(
+            SearchBoolQuery.class,
+            (t) -> {
+              assertThat(t.must()).hasSize(4);
+              assertThat(t.must().get(0).queryOption())
+                  .isInstanceOfSatisfying(
+                      SearchBoolQuery.class,
+                      notQuery ->
+                          assertThat(notQuery.mustNot())
+                              .singleElement()
+                              .satisfies(
+                                  mustNot ->
+                                      assertSearchTermQuery(
+                                          mustNot.queryOption(),
+                                          "displayName",
+                                          "Review order 42")));
+              assertExistsQuery(t.must().get(1).queryOption(), "displayName");
+            });
+  }
+
+  @Test
+  public void shouldRequireDisplayNameToExistForNotIn() {
+    // given
+    final var filter =
+        FilterBuilders.userTask(
+            (f) -> f.displayNameOperations(Operation.notIn("Review order 42", "Review order 43")));
+
+    // when
+    final var searchRequest = transformQuery(filter);
+
+    // then
+    assertThat(searchRequest.queryOption())
+        .isInstanceOfSatisfying(
+            SearchBoolQuery.class,
+            (t) -> {
+              assertThat(t.must()).hasSize(4);
+              assertThat(t.must().get(0).queryOption())
+                  .isInstanceOfSatisfying(
+                      SearchBoolQuery.class,
+                      notQuery ->
+                          assertThat(notQuery.mustNot())
+                              .singleElement()
+                              .satisfies(
+                                  mustNot ->
+                                      assertSearchTermsQuery(
+                                          mustNot.queryOption(),
+                                          "displayName",
+                                          "Review order 42",
+                                          "Review order 43")));
+              assertExistsQuery(t.must().get(1).queryOption(), "displayName");
+            });
+  }
+
+  @Test
+  public void shouldNotAddExistsClauseForDisplayNameEquals() {
+    // given
+    final var filter = FilterBuilders.userTask((f) -> f.displayNames("Review order 42"));
+
+    // when
+    final var searchRequest = transformQuery(filter);
+
+    // then - the term clause and the two always-on clauses, no exists clause
+    assertThat(searchRequest.queryOption())
+        .isInstanceOfSatisfying(
+            SearchBoolQuery.class,
+            (t) -> {
+              assertThat(t.must()).hasSize(3);
+              assertSearchTermQuery(
+                  t.must().get(0).queryOption(), "displayName", "Review order 42");
+            });
+  }
+
+  @Test
   public void shouldQueryByProcessInstanceVariableValueFilter() {
     // given
     final VariableValueFilter.Builder variableValueFilterBuilder =
