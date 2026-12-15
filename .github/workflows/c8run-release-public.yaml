@@ -75,6 +75,17 @@ jobs:
           secrets: |
             secret/data/products/smx/ci/harbor HARBOR_REGISTRY_USER;
             secret/data/products/smx/ci/harbor HARBOR_REGISTRY_PASSWORD;
+
+      - name: Import Download Center Secrets
+        id: download-center-secrets
+        uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
+        with:
+          url: ${{ secrets.VAULT_ADDR }}
+          method: jwt
+          role: ${{ secrets.VAULT_JWT_ROLE }}
+          path: ${{ secrets.VAULT_JWT_PATH }}
+          jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+          secrets: |
             secret/data/common/jenkins/downloads-camunda-cloud_google_sa_key DOWNLOAD_CENTER_GCLOUD_KEY_BYTES | GCP_CREDENTIALS_NAME;
 
       - name: Install regctl CLI
@@ -150,7 +161,7 @@ jobs:
         if: ${{ !inputs.dryRun }}
         uses: camunda/infra-global-github-actions/download-center-upload@d54c4bb50dbcbf50e5ba177db504b8b97ce20a8d # main
         with:
-          gcp_credentials: ${{ steps.secrets.outputs.GCP_CREDENTIALS_NAME }}
+          gcp_credentials: ${{ steps.download-center-secrets.outputs.GCP_CREDENTIALS_NAME }}
           version: ${{ steps.vars.outputs.minor }}
           artifact_subpath: c8run
           artifact_file: artifacts/camunda8-run-${{ steps.vars.outputs.minor }}-*
@@ -159,7 +170,7 @@ jobs:
         if: ${{ !inputs.dryRun }}
         uses: camunda/infra-global-github-actions/download-center-upload@d54c4bb50dbcbf50e5ba177db504b8b97ce20a8d # main
         with:
-          gcp_credentials: ${{ steps.secrets.outputs.GCP_CREDENTIALS_NAME }}
+          gcp_credentials: ${{ steps.download-center-secrets.outputs.GCP_CREDENTIALS_NAME }}
           version: ${{ inputs.camundaVersion }}
           artifact_subpath: c8run
           artifact_file: artifacts/camunda8-run-${{ inputs.camundaVersion }}-*
