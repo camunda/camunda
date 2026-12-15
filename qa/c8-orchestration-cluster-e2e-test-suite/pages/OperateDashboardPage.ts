@@ -36,7 +36,7 @@ export class OperateDashboardPage {
   readonly expandRowButtonFromItem: (item: Locator) => Locator;
   readonly firstLinkFromItem: (item: Locator) => Locator;
 
-  constructor(page: Page) {
+  constructor(page: Page, isDesignSystem = true) {
     this.page = page;
     this.metricPanel = page.getByTestId('metric-panel');
     this.runningInstancesText = page.getByText(
@@ -56,16 +56,30 @@ export class OperateDashboardPage {
         .filter({hasNot: page.locator('[data-row-kind="detail"]')});
 
     this.instancesByProcessItem = (index: number) =>
-      dataRows(this.instancesByProcess).nth(index);
+      isDesignSystem
+        ? dataRows(this.instancesByProcess).nth(index)
+        : this.instancesByProcess
+            .locator('[data-testid^="instances-by-process-definition-"]')
+            .nth(index);
 
     this.instancesByProcessItemByName = (name: string) =>
-      dataRows(this.instancesByProcess).filter({hasText: name});
+      isDesignSystem
+        ? dataRows(this.instancesByProcess).filter({hasText: name})
+        : this.instancesByProcess
+            .locator('[data-testid^="instances-by-process-definition-"]')
+            .filter({hasText: name});
 
     this.incidentsByErrorItem = (index: number) =>
-      dataRows(this.incidentsByError).nth(index);
+      isDesignSystem
+        ? dataRows(this.incidentsByError).nth(index)
+        : page.getByTestId(`incident-byError-${index}`);
 
     this.incidentsByErrorItemByMessage = (message: string | RegExp) =>
-      dataRows(this.incidentsByError).filter({hasText: message});
+      isDesignSystem
+        ? dataRows(this.incidentsByError).filter({hasText: message})
+        : this.incidentsByError
+            .locator('[data-testid^="incident-byError-"]')
+            .filter({hasText: message});
 
     this.activeInstancesBadge = page
       .getByTestId('active-instances-badge')
@@ -92,7 +106,7 @@ export class OperateDashboardPage {
 
     this.expandRowButton = () =>
       page.getByRole('button', {
-        name: 'Expand row',
+        name: isDesignSystem ? 'Expand row' : 'Expand current row',
       });
 
     this.incidentBadgeFromItem = (item) =>
@@ -106,7 +120,7 @@ export class OperateDashboardPage {
 
     this.expandRowButtonFromItem = (item) =>
       item.getByRole('button', {
-        name: 'Expand row',
+        name: isDesignSystem ? 'Expand row' : 'Expand current row',
       });
 
     this.firstLinkFromItem = (item) => item.getByRole('link').nth(0);
