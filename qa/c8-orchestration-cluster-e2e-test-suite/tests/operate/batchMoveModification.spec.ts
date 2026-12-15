@@ -122,10 +122,9 @@ test.describe('Process Instance Batch Modification', () => {
     });
 
     await test.step('Filter and verify modified instances', async () => {
-      await operateDiagramPage.clickFlowNode('shipArticles');
-
       await waitForAssertion({
         assertion: async () => {
+          await operateDiagramPage.clickFlowNode('shipArticles');
           await expect(
             page.getByText(`${NUM_SELECTED_PROCESS_INSTANCES} results`),
           ).toBeVisible({
