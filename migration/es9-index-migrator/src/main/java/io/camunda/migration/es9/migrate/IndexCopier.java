@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -154,8 +155,7 @@ public final class IndexCopier {
         tmp,
         original.settingsForTmp(),
         withMeta(
-            original.mappings(),
-            marked(tmp, original.meta, baselines, Progress.CREATED, Map.of())));
+            original.mappings(), marked(tmp, original.meta, baselines, Progress.CREATED, null)));
     LOG.info("created {} without replicas", tmp);
     return fromTheReindex(source, original, baselines, false);
   }
@@ -213,7 +213,7 @@ public final class IndexCopier {
     deleter.deleteIndex(source);
 
     LOG.info("cloning {} to {}", tmp, source);
-    clone(tmp, original);
+    clone(tmp, source, original.replicas(), recorded);
     LOG.info("cloned {} to {}, waiting for it to be green", tmp, source);
     ops.awaitGreen(source);
 
@@ -274,7 +274,7 @@ public final class IndexCopier {
       final Map<String, JsonData> sourceMeta,
       final Map<String, Long> baselines,
       final Progress progress,
-      final Map<String, Object> recorded)
+      final TmpCopy.Recorded recorded)
       throws IOException {
     ops.writeMeta(tmp, marked(tmp, sourceMeta, baselines, progress, recorded));
   }
@@ -284,14 +284,19 @@ public final class IndexCopier {
       final Map<String, JsonData> sourceMeta,
       final Map<String, Long> baselines,
       final Progress progress,
-      final Map<String, Object> recorded) {
+      final TmpCopy.@Nullable Recorded recorded) {
     final var meta = new HashMap<>(sourceMeta);
     final var marker = new HashMap<String, Object>();
     marker.put(TmpCopy.Marker.SOURCE_NAME, TmpCopy.sourceName(tmp));
     marker.put(TmpCopy.Marker.BASELINES, baselines);
     marker.put(TmpCopy.Marker.COPY_COMPLETE, progress != Progress.CREATED);
     marker.put(TmpCopy.Marker.SWAP_STARTED, progress == Progress.SWAP_STARTED);
-    marker.putAll(recorded);
+    if (recorded != null) {
+      marker.put(TmpCopy.Marker.DOC_COUNT, recorded.docCount());
+      marker.put(TmpCopy.Marker.ALIASES, recorded.aliases());
+      marker.put(TmpCopy.Marker.BLOCKS, recorded.blocks());
+      marker.put(TmpCopy.Marker.LIFECYCLE, recorded.lifecycle());
+    }
     meta.put(TmpCopy.Marker.KEY, JsonData.of(marker, MAPPER));
     return meta;
   }
@@ -307,25 +312,31 @@ public final class IndexCopier {
     return TypeMapping.of(m -> m.withJson(new StringReader(body.toString())));
   }
 
-  private void clone(final String tmp, final Original original) throws IOException {
+  /**
+   * Clones the copy to the source's name, from what the marker recorded, so that it also works when
+   * the source is gone.
+   */
+  private void clone(
+      final String tmp, final String source, final int replicas, final TmpCopy.Recorded recorded)
+      throws IOException {
     final var settings = new HashMap<String, JsonData>();
     // a clone does not inherit the replicas of its source and would get the default
-    settings.put("index.number_of_replicas", JsonData.of(original.replicas()));
+    settings.put("index.number_of_replicas", JsonData.of(replicas));
     // the clone copies the temp copy's write block; the source gets back the blocks it had before
     settings.put("index.blocks.write", JsonData.of(false));
-    original.settings.forEach(
-        (key, value) -> {
-          if (key.startsWith("index.blocks.") || key.startsWith("index.lifecycle.")) {
-            settings.put(key, JsonData.of(value));
-          }
-        });
-    settings.putIfAbsent("index.lifecycle.origination_date", JsonData.of(original.creationDate));
-    ops.clone(tmp, original.name, settings, original.aliases());
+    recorded.blocks().forEach((key, value) -> settings.put(key, JsonData.of(value)));
+    recorded.lifecycle().forEach((key, value) -> settings.put(key, JsonData.of(value)));
+    final var aliases = new HashMap<String, Alias>();
+    recorded.aliases().forEach((name, json) -> aliases.put(name, alias(json)));
+    ops.clone(tmp, source, settings, aliases);
+  }
+
+  private static Alias alias(final Object json) {
+    return JsonData.of(json, MAPPER).to(Alias.class, MAPPER);
   }
 
   /** What the source looked like before the copy, which the clone must give back. */
   static final class Original {
-    private final String name;
     private final IndexState state;
     private final ObjectNode settingsTree;
     private final Map<String, String> settings = new HashMap<>();
@@ -333,7 +344,6 @@ public final class IndexCopier {
     private final String creationDate;
 
     Original(final String name, final IndexState state) {
-      this.name = name;
       this.state = state;
       final var indexSettings = Objects.requireNonNull(state.settings(), "settings of " + name);
       final var index = Objects.requireNonNull(indexSettings.index(), "index settings of " + name);
@@ -367,7 +377,7 @@ public final class IndexCopier {
      * What a run that finds only the temporary copy needs to give the source back its blocks,
      * aliases and ILM settings: the marker is all that is left of them once the source is deleted.
      */
-    Map<String, Object> recorded(final long docCount) {
+    TmpCopy.Recorded recorded(final long docCount) {
       final var aliasNodes = new HashMap<String, Object>();
       state
           .aliases()
@@ -379,14 +389,9 @@ public final class IndexCopier {
                   throw new IllegalStateException("cannot read the alias " + alias, e);
                 }
               });
-      final var recorded = new HashMap<String, Object>();
-      recorded.put(TmpCopy.Marker.DOC_COUNT, docCount);
-      recorded.put(TmpCopy.Marker.ALIASES, aliasNodes);
-      recorded.put(TmpCopy.Marker.BLOCKS, withPrefix("index.blocks."));
       final var lifecycle = withPrefix("index.lifecycle.");
       lifecycle.putIfAbsent("index.lifecycle.origination_date", creationDate);
-      recorded.put(TmpCopy.Marker.LIFECYCLE, lifecycle);
-      return recorded;
+      return new TmpCopy.Recorded(docCount, aliasNodes, withPrefix("index.blocks."), lifecycle);
     }
 
     private Map<String, String> withPrefix(final String prefix) {
