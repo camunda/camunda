@@ -9,10 +9,12 @@ package io.camunda.zeebe.clusterbehavior.gossip;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.zeebe.cluster.gossip.GossipCodec;
 import io.camunda.zeebe.clusterbehavior.ClusterBehavior;
 import io.camunda.zeebe.util.SemanticVersion;
 import java.util.Arrays;
 import java.util.HexFormat;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvFileSource;
 
@@ -22,7 +24,7 @@ import org.junit.jupiter.params.provider.CsvFileSource;
  *
  * <p>{@code golden/view-gossip-8.11.csv} holds the bytes that 8.11 gossips, as hex. The golden file
  * of the encoding module guards these bytes in more cases, so this one keeps a few rows to guard
- * that the codec uses them as they are.
+ * that the key uses them as they are.
  *
  * <p>Once 8.11.0 is released, never edit the file: later binaries must read these bytes. When the
  * bytes that a binary gossips change, add a file with the bytes of the new binary, and check
@@ -31,8 +33,19 @@ import org.junit.jupiter.params.provider.CsvFileSource;
 final class ClusterBehaviorGossipCompatibilityTest {
 
   private static final String GOLDEN_FILE = "/golden/view-gossip-8.11.csv";
+  // the name is part of the format too: members only read the views of peers that use the same name
+  private static final String KEY_NAME = "clusterBehavior.view";
 
-  private final ClusterBehaviorGossipCodec codec = new ClusterBehaviorGossipCodec();
+  private final GossipCodec<ClusterBehavior> codec = ClusterBehaviorGossipKeys.VIEW.codec();
+
+  @Test
+  void shouldUseTheGoldenKeyName() {
+    // when
+    final var name = ClusterBehaviorGossipKeys.VIEW.name();
+
+    // then
+    assertThat(name).isEqualTo(KEY_NAME);
+  }
 
   @ParameterizedTest(name = "{0}")
   @CsvFileSource(resources = GOLDEN_FILE, numLinesToSkip = 1)

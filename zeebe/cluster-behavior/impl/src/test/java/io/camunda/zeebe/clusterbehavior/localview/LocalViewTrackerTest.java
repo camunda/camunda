@@ -93,6 +93,22 @@ final class LocalViewTrackerTest {
   }
 
   @Test
+  void shouldCompleteStartedOnceTheViewIsRead() throws IOException {
+    // given
+    final var tracker = new LocalViewTracker(SUPPORTED, new LocalViewFile(directory));
+    writeFile(ClusterBehavior.ofOrdinals(VERSION, 0, 1));
+    assertThat(tracker.started()).isNotDone();
+
+    // when
+    scheduler.submitActor(tracker);
+    scheduler.workUntilDone();
+
+    // then
+    assertThat(tracker.started()).isDone();
+    assertThat(tracker.enabled()).isEqualTo(ClusterBehavior.ofOrdinals(VERSION, 0, 1));
+  }
+
+  @Test
   void shouldStartWithAnEmptyViewWhenThereIsNoFile() {
     // when
     final var tracker = startTracker();

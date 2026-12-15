@@ -20,6 +20,7 @@ dependencies {
 
   testImplementation(project(":zeebe-test-util"))
   testImplementation(projectArtifact(":zeebe-scheduler", ArtifactKind.TESTS))
+  testImplementation(project(":zeebe-cluster-gossip-testkit"))
   testImplementation(libs.org.apache.logging.log4j.log4j.api)
 }
 

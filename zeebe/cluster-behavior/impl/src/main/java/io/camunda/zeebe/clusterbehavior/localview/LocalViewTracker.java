@@ -12,10 +12,13 @@ import io.camunda.zeebe.clusterbehavior.ClusterBehavior.Comparison;
 import io.camunda.zeebe.clusterbehavior.tracker.ClusterBehaviorTracker;
 import io.camunda.zeebe.clusterbehavior.tracker.EnabledBehaviorListener;
 import io.camunda.zeebe.scheduler.Actor;
+import io.camunda.zeebe.scheduler.future.ActorFuture;
+import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import java.io.IOException;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -25,9 +28,9 @@ import org.slf4j.LoggerFactory;
  *
  * <p>The tracker reads the view from the file when its actor starts, not when it is created, so
  * that the read runs on the actor's thread like every write. Until then the view is empty, so wait
- * for the start before reading {@link #enabled()}. If the file cannot be read, the view starts
- * empty and the file stays as it is: the tracker does not write the empty view over it, only a set
- * that is greater.
+ * for {@link #started()} before reading {@link #enabled()}. If the file cannot be read, the view
+ * starts empty and the file stays as it is: the tracker does not write the empty view over it, only
+ * a set that is greater.
  *
  * <p>The view grows through {@link #update}. The tracker applies updates one at a time on its own
  * actor, in the order they arrive, and calls the listeners there. An update that a listener sends
@@ -43,6 +46,7 @@ public final class LocalViewTracker extends Actor implements ClusterBehaviorTrac
   private final ClusterBehavior supported;
   private final LocalViewFile file;
   private final Set<EnabledBehaviorListener> listeners = new CopyOnWriteArraySet<>();
+  private final CompletableActorFuture<@Nullable Void> started = new CompletableActorFuture<>();
   private volatile ClusterBehavior enabled = ClusterBehavior.empty();
 
   /**
@@ -59,6 +63,22 @@ public final class LocalViewTracker extends Actor implements ClusterBehaviorTrac
   @Override
   protected void onActorStarting() {
     enabled = file.read();
+  }
+
+  @Override
+  protected void onActorStarted() {
+    started.complete(null);
+  }
+
+  /**
+   * Completes once the actor of the tracker has started, so once the view has been read from the
+   * file and updates are applied. It never completes exceptionally, and does not complete at all if
+   * the actor never starts.
+   */
+  public ActorFuture<@Nullable Void> started() {
+    // an actor that waits for a future that is already done leaves a callback on it for good, so
+    // give it a new one: otherwise the tracker would keep every such actor from being collected
+    return started.isDone() ? CompletableActorFuture.completed(null) : started;
   }
 
   @Override
