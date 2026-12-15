@@ -16,6 +16,7 @@ import java.util.Objects;
 import org.agrona.DirectBuffer;
 import org.agrona.MutableDirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
+import org.jspecify.annotations.Nullable;
 
 public final class StringValue extends BaseValue {
   public static final String EMPTY_STRING = "";
@@ -81,9 +82,20 @@ public final class StringValue extends BaseValue {
 
   @Override
   public void writeJSON(final StringBuilder builder) {
-    builder.append("\"");
-    builder.append(toString());
-    builder.append("\"");
+    writeJSON(builder, toString());
+  }
+
+  public static void writeJSON(final StringBuilder builder, final @Nullable DirectBuffer value) {
+    writeJSON(
+        builder, value == null ? null : value.getStringWithoutLengthUtf8(0, value.capacity()));
+  }
+
+  public static void writeJSON(final StringBuilder builder, final @Nullable String value) {
+    if (value == null) {
+      builder.append("null");
+    } else {
+      builder.append('"').append(value).append('"');
+    }
   }
 
   @Override
