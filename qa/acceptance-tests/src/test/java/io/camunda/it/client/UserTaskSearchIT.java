@@ -1189,6 +1189,26 @@ class UserTaskSearchIT {
   }
 
   @Test
+  void shouldExcludeUserTasksWithoutDisplayNameFromNotEquals() {
+    // when
+    final var result =
+        camundaClient
+            .newUserTaskSearchRequest()
+            .filter(f -> f.displayName(b -> b.neq(DISPLAY_NAME_1)))
+            .send()
+            .join();
+
+    // then - the other named tasks, none of the tasks without a display name
+    assertThat(result.items())
+        .extracting(UserTask::getDisplayName)
+        .containsExactlyInAnyOrder(
+            DISPLAY_NAME_2,
+            EXPECTED_TRUNCATED_DISPLAY_NAME,
+            SORT_DISPLAY_NAME_A,
+            SORT_DISPLAY_NAME_B);
+  }
+
+  @Test
   void shouldRetrieveUserTasksWithoutDisplayName() {
     // when
     final var result =
