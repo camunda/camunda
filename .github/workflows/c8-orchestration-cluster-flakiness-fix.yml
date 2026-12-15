@@ -443,6 +443,60 @@ jobs:
           done
           echo "::warning::could not record the post-merge verdicts in the ledger"
 
+      # camunda/team-qa-engineering is internal and this repository is
+      # public, so `uses: camunda/team-qa-engineering/...` cannot resolve and
+      # fails the whole job at setup, before continue-on-error can apply. Check
+      # the action out here and run it as a local action below.
+      - name: Generate team-qa-engineering read token
+        id: owner-action-token
+        if: github.event_name == 'schedule' || inputs.dispatch
+        continue-on-error: true
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@21e0a6167d8da9a1da3d5e186e345c89b638ea3d # generate-github-app-token-from-vault-secrets-2.0.0
+        with:
+          github-app-id-vault-key: GITHUB_APP_ID
+          github-app-id-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
+          github-app-private-key-vault-key: GITHUB_APP_SECRET
+          github-app-private-key-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
+          vault-auth-method: jwt
+          vault-auth-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-auth-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-auth-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+          vault-url: ${{ secrets.VAULT_ADDR }}
+          owner: camunda
+          repositories: team-qa-engineering
+          read-only: true
+
+      - name: Check out the triage-owner action
+        id: owner-action
+        if: steps.owner-action-token.outcome == 'success'
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: camunda/team-qa-engineering
+          # main, not a SHA: the assignment data ships inside the action, so a
+          # pin would freeze ownership at whoever held the area that day.
+          ref: main
+          token: ${{ steps.owner-action-token.outputs.token }}
+          path: team-qa-engineering
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/actions/resolve-triage-owner/
+            /.github/workflows/triage-assignments.json
+
+      # The same roster the fix PRs are assigned from, so the board names the
+      # person those PRs land on instead of leaving the channel to open one.
+      - name: Resolve this area's triage owner
+        id: triage-owner
+        if: steps.owner-action.outcome == 'success'
+        # Best-effort by contract: emits found=false rather than failing, so a
+        # roster that is missing or stale leaves the board without an owner
+        # line instead of turning the pick red.
+        continue-on-error: true
+        uses: ./team-qa-engineering/.github/actions/resolve-triage-owner
+        with:
+          area: oc
+
       # Posted before the dispatch, so a run that finishes unusually fast still
       # finds the board it is meant to update.
       - name: Post the daily board to Slack
@@ -452,6 +506,7 @@ jobs:
           SLACK_BOT_USER_OAUTH_TOKEN: ${{ steps.slack-secret.outputs.SLACK_BOT_USER_OAUTH_TOKEN }}
           TOKEN: ${{ steps.github-token.outputs.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          OWNER_SLACK_ID: ${{ steps.triage-owner.outputs.slack_user_id }}
         run: |
           # No `-e`: the board is a report on the work, not the work. Every
           # failure here is handled in place, so that a Slack outage or a state
@@ -462,6 +517,7 @@ jobs:
           date_key=$(date -u +%Y-%m-%d)
           if ! node "$s/board.mjs" --init "$RUNNER_TEMP/targets.json" \
             --date "$date_key" --run-url "$RUN_URL" \
+            --owner "${OWNER_SLACK_ID:-}" \
             --postmerge "$RUNNER_TEMP/postmerge.json" > "$RUNNER_TEMP/board-init.json"; then
             echo "::warning::could not build the daily board; dispatching without it"
             exit 0
