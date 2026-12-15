@@ -133,6 +133,7 @@ class TaskDetailsPage {
   async clickCompleteTaskButton() {
     await expect(this.completeTaskButton).toBeVisible({timeout: 60000});
     await this.completeTaskButton.click();
+    let recoveryAttempts = 0;
     await waitForAssertion({
       assertion: async () => {
         await expect(this.taskCompletedBanner.first()).toBeVisible({
@@ -141,8 +142,13 @@ class TaskDetailsPage {
       },
       onFailure: async () => {
         console.log('Task completed banner not visible, retrying...');
-        await this.page.reload();
-        await sleep(1000);
+        recoveryAttempts += 1;
+        // Reloading discards variables added to the open form before completing,
+        // so re-submit the current form first and only reload as a fallback.
+        if (recoveryAttempts > 1) {
+          await this.page.reload();
+          await sleep(1000);
+        }
         if (
           (await this.completeTaskButton.isVisible()) &&
           (await this.completeTaskButton.isEnabled())
