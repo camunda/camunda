@@ -48,6 +48,8 @@ final class LogFormatTest {
   // message header (8 bytes) + RaftLogEntry block (term: 8 bytes, type: 1 byte)
   private static final int RAFT_LOG_ENTRY_LENGTH = 17;
   private static final int RAFT_LOG_ENTRY_VERSION_OFFSET = 6;
+  private static final short NEWER_SCHEMA_VERSION =
+      (short) (RaftLogEntryEncoder.SCHEMA_VERSION + 1);
   private static final int RAFT_LOG_ENTRY_TYPE_OFFSET = RAFT_LOG_ENTRY_LENGTH - 1;
 
   @Property(tries = 150)
@@ -1016,7 +1018,7 @@ final class LogFormatTest {
     // given: an entry of an undefined type written by a newer schema version, followed by its body
     final var initialEntry = encodeInitialEntry(7L);
     initialEntry.putByte(RAFT_LOG_ENTRY_TYPE_OFFSET, (byte) 9);
-    initialEntry.putShort(RAFT_LOG_ENTRY_VERSION_OFFSET, (short) 5, LITTLE_ENDIAN);
+    initialEntry.putShort(RAFT_LOG_ENTRY_VERSION_OFFSET, NEWER_SCHEMA_VERSION, LITTLE_ENDIAN);
     final var raftBytes = withTrailingByte(initialEntry);
     final var reader = new RaftEntryReader();
 
@@ -1050,7 +1052,7 @@ final class LogFormatTest {
     // given
     final var raftBytes = encodeInitialEntry(7L);
     raftBytes.putByte(RAFT_LOG_ENTRY_TYPE_OFFSET, (byte) EntryType.NULL_VAL.value());
-    raftBytes.putShort(RAFT_LOG_ENTRY_VERSION_OFFSET, (short) 5, LITTLE_ENDIAN);
+    raftBytes.putShort(RAFT_LOG_ENTRY_VERSION_OFFSET, NEWER_SCHEMA_VERSION, LITTLE_ENDIAN);
     final var reader = new RaftEntryReader();
 
     // when, then
