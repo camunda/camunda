@@ -631,7 +631,8 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
   void shouldDeleteTheCopyWhenThePodDiedAfterTheClone() throws Exception {
     // given: the pod died after it cloned the copy, before it deleted it
     restore(DATED);
-    final var dying = crashBefore("es/cluster.health", 2);
+    // the waits for green: the copy after its replicas, the copy before the delete, the clone
+    final var dying = crashBefore("es/cluster.health", 3);
     assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
     assertThat(existing()).containsExactlyInAnyOrder(DATED, TmpCopy.tmpName(DATED));
     // only a finished clone puts the marker on the source
@@ -824,6 +825,49 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
         new IndexCopier(
             new IndexOperations(client, retrier, settings(Map.of())), inspector, deleter, fence),
         fence);
+  }
+
+  @Test
+  void shouldHoldWhenADocumentOfANewIndexIsNotRefreshedYet() throws Exception {
+    // given: an index took the source's name and holds an acknowledged document that no refresh
+    // has made searchable
+    restore(DATED);
+    final var dying = crashBefore("es/indices.clone", 1);
+    assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
+    http(
+        "PUT",
+        elasticsearchUrl() + "/" + DATED,
+        "{\"settings\":{\"index.refresh_interval\":\"-1\"}}");
+    client.index(d -> d.index(DATED).id("new").document(Map.of("a", "new")));
+
+    // when
+    final var copy = (ThrowingCallable) () -> copier().copy(DATED);
+
+    // then: it is not taken for empty, so it is neither deleted nor replaced
+    assertThatThrownBy(copy)
+        .isInstanceOfSatisfying(
+            HoldException.class,
+            e -> assertThat(e.reason()).startsWith(ReasonCode.FRESH_NONEMPTY_INDEX.code()));
+    assertThat(client.get(g -> g.index(DATED).id("new"), Map.class).found()).isTrue();
+    assertThat(indexExists(TmpCopy.tmpName(DATED))).isTrue();
+  }
+
+  @Test
+  void shouldRollForwardFromACopyThatGotClosed() throws Exception {
+    // given: the source is gone and the copy, which is all that is left, got closed
+    restore(DATED);
+    final var dying = crashBefore("es/indices.clone", 1);
+    assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
+    http("POST", elasticsearchUrl() + "/" + TmpCopy.tmpName(DATED) + "/_close", null);
+
+    // when
+    final var copied = copier().copy(DATED);
+
+    // then: the copy was not taken for an unmarked one and deleted, the source is back
+    assertThat(copied).isTrue();
+    assertThat(client.count(c -> c.index(DATED)).count()).isEqualTo(1);
+    assertThat(createdVersion(state(DATED))).isGreaterThanOrEqualTo(FIRST_ES8_VERSION);
+    assertThat(existing()).containsExactly(DATED);
   }
 
   @Test
