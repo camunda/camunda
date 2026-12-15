@@ -11,7 +11,6 @@ import {expect} from '@playwright/test';
 import {deploy, cancelProcessInstance} from 'utils/zeebeClient';
 import {captureScreenshot, captureFailureVideo} from '@setup';
 import {navigateToAppHome} from '@pages/UtilitiesPage';
-import {OperateProcessesPage} from '@pages/OperateProcessesPage';
 import {
   OperateFiltersPanelPage,
   type AdvancedStringFilterOperator,
@@ -82,6 +81,7 @@ test.describe('Process Instances - Business ID', () => {
 
   test('Filter process instances by Business ID (equals)', async ({
     page,
+    operateProcessesPage,
     operateFiltersPanelPage,
   }) => {
     await test.step('Apply the Business ID equals filter', async () => {
@@ -91,20 +91,14 @@ test.describe('Process Instances - Business ID', () => {
     await test.step('Verify only the matching instance is shown', async () => {
       await waitForAssertion({
         assertion: async () => {
-          const rowA = OperateProcessesPage.getRowByProcessInstanceKey(
-            page,
-            instanceKeyA,
-          );
+          const rowA =
+            operateProcessesPage.rowByProcessInstanceKey(instanceKeyA);
           await expect(rowA).toBeVisible();
           await expect(
-            await OperateProcessesPage.getCellInColumn(
-              page,
-              rowA,
-              'Business ID',
-            ),
+            await operateProcessesPage.cellInColumn(rowA, 'Business ID'),
           ).toHaveText(BUSINESS_ID_A);
           await expect(
-            OperateProcessesPage.getRowByProcessInstanceKey(page, instanceKeyB),
+            operateProcessesPage.rowByProcessInstanceKey(instanceKeyB),
           ).toHaveCount(0);
         },
         onFailure: async () => {
@@ -117,6 +111,7 @@ test.describe('Process Instances - Business ID', () => {
 
   test('Filter process instances by Business ID (contains)', async ({
     page,
+    operateProcessesPage,
     operateFiltersPanelPage,
   }) => {
     await test.step('Apply the Business ID contains filter', async () => {
@@ -131,10 +126,10 @@ test.describe('Process Instances - Business ID', () => {
       await waitForAssertion({
         assertion: async () => {
           await expect(
-            OperateProcessesPage.getRowByProcessInstanceKey(page, instanceKeyA),
+            operateProcessesPage.rowByProcessInstanceKey(instanceKeyA),
           ).toBeVisible();
           await expect(
-            OperateProcessesPage.getRowByProcessInstanceKey(page, instanceKeyB),
+            operateProcessesPage.rowByProcessInstanceKey(instanceKeyB),
           ).toBeVisible();
         },
         onFailure: async () => {
@@ -186,7 +181,7 @@ test.describe('Process Instances - Business ID', () => {
           // never renders.
           await expect(page).toHaveURL(/businessId=eq_/);
           await expect(
-            OperateProcessesPage.getRowByProcessInstanceKey(page, instanceKeyA),
+            operateProcessesPage.rowByProcessInstanceKey(instanceKeyA),
           ).toBeVisible();
         },
         onFailure: async () => {
