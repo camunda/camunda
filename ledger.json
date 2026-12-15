@@ -1031,5 +1031,19 @@
     "updated_at": "2026-12-13T07:40:04Z",
     "cooldown_until": "2026-12-27T07:40:04Z",
     "pr": "https://github.com/camunda/camunda/pull/73358"
+  },
+  "3b7ce27c": {
+    "version": "8.9",
+    "file": "tests/operate/decisionInstances.spec.ts",
+    "titlePath": [
+      "Decision Instances",
+      "Switch between Decision versions"
+    ],
+    "last_action": "open_pr",
+    "last_reason": "iter1 100% vs baseline 95% (+5pp)",
+    "last_run": "https://github.com/camunda/camunda/actions/runs/49479872429",
+    "updated_at": "2026-12-15T07:14:35Z",
+    "cooldown_until": "2026-12-29T07:14:35Z",
+    "pr": "https://github.com/camunda/camunda/pull/73508"
   }
 }
