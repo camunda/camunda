@@ -36,6 +36,7 @@ import io.camunda.zeebe.stream.api.scheduling.TaskResultBuilder;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -142,6 +143,7 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
         new PersistedStorageOrdinal()
             .setStorageOrdinal(11)
             .setCreatedAt(NOW - ROLLOVER_INTERVAL)
+            .setStatusTransitionedAt(NOW - ROLLOVER_INTERVAL)
             .setStatus(StorageOrdinalStatus.ACTIVE)
             .setIssuedByStrategy("fixed")
             .setIssuedByStrategyScope("global");
@@ -157,6 +159,56 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
         .appendCommandRecord(eq(StorageOrdinalManagementIntent.ROLLOVER), command.capture());
     assertThat(command.getValue().getStorageOrdinal()).isEqualTo(22);
     assertThat(command.getValue().getReplacedStorageOrdinal()).isEqualTo(11);
+    assertThat(command.getValue().getCreatedAt()).isEqualTo(NOW);
+    assertThat(command.getValue().getTransitionedAt()).isEqualTo(NOW);
+  }
+
+  @Test
+  void shouldMakeStoredStorageOrdinalActiveAgainAndKeepItsCreationTime() {
+    // given an active storage ordinal that is due, and the next one of the pool is in the state
+    // already, because the pool issued it before
+    final var scheduler = scheduler(true);
+    onManagementPartition();
+    final var active =
+        new PersistedStorageOrdinal()
+            .setStorageOrdinal(11)
+            .setCreatedAt(NOW - 5 * ROLLOVER_INTERVAL)
+            .setStatusTransitionedAt(NOW - ROLLOVER_INTERVAL)
+            .setStatus(StorageOrdinalStatus.ACTIVE)
+            .setIssuedByStrategy("fixed")
+            .setIssuedByStrategyScope("global");
+    final var stored =
+        new PersistedStorageOrdinal()
+            .setStorageOrdinal(22)
+            .setCreatedAt(100L)
+            .setStatusTransitionedAt(200L)
+            .setStatus(StorageOrdinalStatus.CLOSED)
+            .setIssuedByStrategy("earlier")
+            .setIssuedByStrategyScope("4")
+            .setReplacedStorageOrdinal(5)
+            .setClosedByStrategy("fixed");
+    when(managementState.getActiveStorageOrdinals()).thenReturn(List.of(active));
+    when(managementState.getStorageOrdinal(22)).thenReturn(Optional.of(stored));
+    scheduler.onRecovered(context);
+
+    // when
+    scheduledRun().execute(taskResultBuilder);
+
+    // then the command keeps the creation time, and all other values are those of the new use
+    final var command = ArgumentCaptor.forClass(StorageOrdinalRecord.class);
+    verify(taskResultBuilder)
+        .appendCommandRecord(eq(StorageOrdinalManagementIntent.ROLLOVER), command.capture());
+    assertThat(command.getValue().getStorageOrdinal()).isEqualTo(22);
+    assertThat(command.getValue().getCreatedAt()).isEqualTo(100L);
+    assertThat(command.getValue().getStatus()).isEqualTo(StorageOrdinalStatus.ACTIVE);
+    assertThat(command.getValue().getTransitionedAt()).isEqualTo(NOW);
+    assertThat(command.getValue().getIssuedByStrategy()).isEqualTo("fixed");
+    assertThat(command.getValue().getIssuedByStrategyScope()).isEqualTo("global");
+    assertThat(command.getValue().getReplacedStorageOrdinal()).isEqualTo(11);
+    assertThat(command.getValue().getClosedByStrategy()).isEmpty();
+
+    // and the next run is one interval after the new activation, not after the old creation time
+    verify(scheduleService).runAtAsync(eq(NOW + ROLLOVER_INTERVAL), any(Task.class));
   }
 
   @Test
@@ -220,6 +272,7 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
         new PersistedStorageOrdinal()
             .setStorageOrdinal(11)
             .setCreatedAt(NOW - 3 * ROLLOVER_INTERVAL)
+            .setStatusTransitionedAt(NOW - 3 * ROLLOVER_INTERVAL)
             .setStatus(StorageOrdinalStatus.ACTIVE)
             .setIssuedByStrategy("fixed")
             .setIssuedByStrategyScope("global");

@@ -84,6 +84,28 @@ public final class StorageOrdinalManagementBehaviours {
   }
 
   /**
+   * Makes the given storage ordinal record active again for the given strategy and returns the same
+   * record. This is for a storage ordinal that is in the state already, for example one that a
+   * fixed pool issues again. The record keeps its creation time, the transition time is the current
+   * time, and the strategy of an earlier close is cleared.
+   *
+   * @param replacesOrdinal the storage ordinal that this one replaces as the active storage ordinal
+   *     of the scope, or {@code -1} if the scope has none
+   */
+  public StorageOrdinalRecord reactivateOrdinal(
+      final StorageOrdinalRecord storageOrdinalRecord,
+      final StorageOrdinalRolloverStrategy strategy,
+      final int replacesOrdinal) {
+    return storageOrdinalRecord
+        .setIssuedByStrategy(strategy.getShortCode())
+        .setIssuedByStrategyScope(strategy.getScopeId())
+        .setReplacedStorageOrdinal(replacesOrdinal)
+        .setClosedByStrategy("")
+        .setStatus(StorageOrdinalStatus.ACTIVE)
+        .setTransitionedAt(clock.millis());
+  }
+
+  /**
    * Marks the given storage ordinal record as closed at the current time and returns the same
    * record.
    *
