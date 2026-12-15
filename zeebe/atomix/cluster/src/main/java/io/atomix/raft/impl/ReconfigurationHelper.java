@@ -405,7 +405,17 @@ public final class ReconfigurationHelper {
       final Collection<FencedMember> fenced,
       final long membershipVersion) {
     final CompletableFuture<Void> future = new CompletableFuture<>();
-    final Set<RaftMember> newMembers = new HashSet<>(members);
+    // A member is mutable: copy what it is now, as the task runs later
+    final Set<RaftMember> newMembers =
+        members.stream()
+            .<RaftMember>map(
+                member ->
+                    new DefaultRaftMember(
+                        member.memberId(),
+                        member.getType(),
+                        member.getLastUpdated(),
+                        member.incarnation()))
+            .collect(Collectors.toSet());
     final List<FencedMember> newFenced = List.copyOf(fenced);
     threadContext.execute(
         () -> triggerForceConfigure(newMembers, newFenced, membershipVersion, future));

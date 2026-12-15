@@ -7,6 +7,7 @@
  */
 package io.atomix.raft;
 
+import static com.google.common.util.concurrent.Uninterruptibles.awaitUninterruptibly;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
@@ -62,6 +63,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -2771,6 +2773,35 @@ final class ReconfigurationTest {
                   assertThat(member.getContext().getCluster().getConfiguration().newMembers())
                       .extracting(m -> m.memberId().id(), RaftMember::incarnation)
                       .containsExactlyInAnyOrder(tuple("1", 0L), tuple("2", 3L)));
+    }
+
+    @Test
+    void shouldForceTheMembersAsTheyWereWhenTheForceWasRequested(@TempDir final Path tmp) {
+      // given - the Raft thread of member 1 is busy, so the force waits in its queue
+      final var members = startWithMembershipFields(tmp);
+      final var m1 = members.get(0);
+      final var busy = new CountDownLatch(1);
+      m1.getContext().getThreadContext().execute(() -> awaitUninterruptibly(busy));
+      final var m2Active =
+          new DefaultRaftMember(MemberId.from("2"), Type.ACTIVE, Instant.now(), 3L);
+      final var forced =
+          new ReconfigurationHelper(m1.getContext())
+              .forceConfigure(
+                  List.of(
+                      new DefaultRaftMember(MemberId.from("1"), Type.ACTIVE, Instant.now(), 0L),
+                      m2Active),
+                  FENCED,
+                  42L);
+
+      // when - the caller changes a member it passed before the force runs
+      m2Active.update(Type.PASSIVE, Instant.now().plusSeconds(1));
+      busy.countDown();
+
+      // then
+      assertThat(forced).succeedsWithin(Duration.ofSeconds(10));
+      assertThat(m1.getContext().getCluster().getConfiguration().newMembers())
+          .extracting(m -> m.memberId().id(), RaftMember::getType)
+          .containsExactlyInAnyOrder(tuple("1", Type.ACTIVE), tuple("2", Type.ACTIVE));
     }
 
     @Test
