@@ -7,7 +7,10 @@
  */
 package io.camunda.zeebe.engine.processing.storageordinals.management.rollover;
 
+import static io.camunda.zeebe.engine.processing.storageordinals.StorageOrdinalUtils.describeStorageOrdinal;
+
 import io.camunda.zeebe.engine.processing.ExcludeAuthorizationCheck;
+import io.camunda.zeebe.engine.processing.storageordinals.StorageOrdinalUtils;
 import io.camunda.zeebe.engine.processing.storageordinals.management.StorageOrdinalManagementBehaviours;
 import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessor;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
@@ -33,9 +36,6 @@ import java.util.Optional;
 public final class StorageOrdinalRolloverProcessor
     implements TypedRecordProcessor<StorageOrdinalRecord> {
 
-  /** The value of the replaced storage ordinal when a command replaces none. */
-  private static final int NO_STORAGE_ORDINAL = -1;
-
   private final StorageOrdinalManagementBehaviours managementBehaviours;
   private final TypedRejectionWriter rejectionWriter;
   private final StateWriter stateWriter;
@@ -60,7 +60,7 @@ public final class StorageOrdinalRolloverProcessor
     final int activeOrdinal =
         managementBehaviours
             .maybeActiveStorageOrdinalByStrategyScope(ordinalRecord.getIssuedByStrategyScope())
-            .orElse(NO_STORAGE_ORDINAL);
+            .orElse(StorageOrdinalUtils.NO_STORAGE_ORDINAL);
 
     if (activeOrdinal != expectedActiveOrdinal) {
       // another command changed the active storage ordinal of the scope after the scheduler read
@@ -71,12 +71,12 @@ public final class StorageOrdinalRolloverProcessor
           "Expected the active storage ordinal of scope '%s' to be %s, but it is %s"
               .formatted(
                   ordinalRecord.getIssuedByStrategyScope(),
-                  describe(expectedActiveOrdinal),
-                  describe(activeOrdinal)));
+                  describeStorageOrdinal(expectedActiveOrdinal),
+                  describeStorageOrdinal(activeOrdinal)));
       return;
     }
 
-    if (expectedActiveOrdinal != NO_STORAGE_ORDINAL) {
+    if (expectedActiveOrdinal != StorageOrdinalUtils.NO_STORAGE_ORDINAL) {
       final Optional<PersistedStorageOrdinal> maybeActiveStorageOrdinal =
           managementBehaviours.maybeGetStorageOrdinalRecord(activeOrdinal);
 
@@ -125,9 +125,5 @@ public final class StorageOrdinalRolloverProcessor
     //            StorageOrdinalIntent.ACTIVATE_ORDINAL,
     //            command.getValue(),
     //            command.getAuthInfo());
-  }
-
-  private static String describe(final int storageOrdinal) {
-    return storageOrdinal == NO_STORAGE_ORDINAL ? "none" : String.valueOf(storageOrdinal);
   }
 }
