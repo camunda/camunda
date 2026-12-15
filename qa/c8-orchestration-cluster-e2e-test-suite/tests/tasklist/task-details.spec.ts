@@ -547,6 +547,7 @@ test.describe('task details page', () => {
   });
 
   test('task completion with number form by buttons', async ({
+    page,
     taskPanelPage,
     taskDetailsPage,
   }) => {
@@ -566,8 +567,21 @@ test.describe('task details page', () => {
 
     await taskPanelPage.filterBy('Completed');
     await taskPanelPage.assertCompletedHeadingVisible();
-    await taskPanelPage.openTask('UserTask_Number');
-    await taskDetailsPage.assertFieldValue('Number', '1');
+
+    // The sibling "by input" test completes another UserTask_Number instance
+    // with value 4. openTask clicks .nth(0), which can land on that earlier
+    // completion until this task's value-1 completion is indexed. Re-open and
+    // reassert on reload so we eventually inspect the just-completed task.
+    await waitForAssertion({
+      assertion: async () => {
+        await taskPanelPage.openTask('UserTask_Number');
+        await taskDetailsPage.assertFieldValue('Number', '1');
+      },
+      onFailure: async () => {
+        await page.reload();
+        await taskPanelPage.assertCompletedHeadingVisible();
+      },
+    });
   });
 
   test('task completion with date and time form', async ({
