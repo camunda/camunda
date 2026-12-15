@@ -281,6 +281,46 @@ orchestration:
     tag: SNAPSHOT-2024-01-15-abcd1234
 ```
 
+### How to run a custom workload
+
+You can run your own process models and payloads with the generic load test images. You do not
+need to build a custom image. This needs a starter image that deploys models from a file path:
+`main`, or 8.8 and later after the backport. 8.7 does not support it.
+
+Put the process models (`.bpmn`, `.dmn`, `.form`) and payloads (`.json`) into a folder. The
+folder can be anywhere. Then give the folder as `workload_dir`, and use the files by path:
+
+```shell
+make install workload_dir=/tmp/my-workload \
+  additional_load_test_configuration="--set load-tester.starter.bpmnXmlPath=/workload/my-process.bpmn \
+  --set load-tester.starter.processId=my-process \
+  --set load-tester.starter.payloadPath=/workload/start-payload.json \
+  --set load-tester.workers.worker.jobType=my-job-type \
+  --set load-tester.workers.worker.payloadPath=/workload/worker-payload.json"
+```
+
+The Makefile puts the files into the `load-test-workload` ConfigMap. Helm reads files only from
+inside the chart, thus `kubectl` creates the ConfigMap. Every load test mounts the ConfigMap at
+`/workload` in the starter and the workers. The volume is optional, so the pods start normally
+without the ConfigMap.
+
+- A ConfigMap holds at most 1 MiB.
+- File names can contain only letters, digits, `-`, `_` and `.`.
+- The mount uses index 0 of `global.extraVolumes` and `global.extraVolumeMounts`. Use index 1 or
+  higher for other volumes.
+
+The starter and the workers read the files only at startup. After you change a file, run
+`make install-load-test-setup workload_dir=<folder>` again. Then restart the starter and each
+worker deployment, for example:
+
+```shell
+kubectl -n <namespace> rollout restart deployment starter worker
+```
+
+To remove the workload, delete the ConfigMap with
+`kubectl -n <namespace> delete configmap load-test-workload`. `helm uninstall` does not delete it,
+but the namespace cleanup does.
+
 ### How to run a load test
 
 After you set up your load test namespace and make configuration changes, you can start your load test.
