@@ -1,7 +1,8 @@
 # description: Regenerates two OpenAPI-derived, checked-in artifacts for the C8
 #              Orchestration Cluster E2E test suite across all supported refs
 #              (main, stable/8.10, stable/8.9, stable/8.8) via a matrix:
-#                - json-body-assertions/_generated/responses.json, via
+#                - json-body-assertions/_generated/responses.json and its
+#                  typed RESPONSE_INDEX (index.ts), via
 #                  `npm run responses:regenerate`
 #                - utils/_generated/apiPaths.ts (the `ApiPath` union consumed by
 #                  `buildUrl`), via `npm run paths:regenerate`
@@ -74,6 +75,7 @@ jobs:
     env:
       SUITE_DIR: qa/c8-orchestration-cluster-e2e-test-suite
       RESPONSES_FILE: qa/c8-orchestration-cluster-e2e-test-suite/json-body-assertions/_generated/responses.json
+      RESPONSES_INDEX_FILE: qa/c8-orchestration-cluster-e2e-test-suite/json-body-assertions/_generated/index.ts
       PATHS_FILE: qa/c8-orchestration-cluster-e2e-test-suite/utils/_generated/apiPaths.ts
       # matrix context is available to job-level env; shell steps read these
       # instead of interpolating ${{ matrix.* }} directly (injection-safe).
@@ -229,7 +231,12 @@ jobs:
         id: regen-responses
         continue-on-error: true
         working-directory: ${{ env.SUITE_DIR }}
-        run: npm run responses:regenerate
+        # The generator also rewrites index.ts without the license header or
+        # prettier formatting; eslint --fix restores both.
+        run: |
+          set -euo pipefail
+          npm run responses:regenerate
+          npx eslint --fix json-body-assertions/_generated/index.ts
 
       - name: Regenerate API paths
         id: regen-paths
@@ -316,8 +323,10 @@ jobs:
           echo "branch=${branch}" >> "$GITHUB_OUTPUT"
 
           git checkout -B "$branch" "$BASE_SHA"
-          # Stage ONLY the generated responses file — nothing else.
-          git add -- "$RESPONSES_FILE"
+          # Stage ONLY the generated responses artifacts. index.ts must ship
+          # with responses.json: the validators' route type comes from its
+          # RESPONSE_INDEX, so a new endpoint is unusable without it.
+          git add -- "$RESPONSES_FILE" "$RESPONSES_INDEX_FILE"
           # 'test:' prefix — commitlint rejects 'fix:' for this kind of change.
           git commit -m "test: regenerate API response assertions from latest ${TARGET_REF} OpenAPI spec"
           git push origin "$branch"
