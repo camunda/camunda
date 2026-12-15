@@ -1,7 +1,7 @@
 # Reliability review guidelines: clients, gateway and configuration
 
-> **Audience:** engineers changing the Java client, the gateway or configuration defaults, and
-> the `reliability-review` skill that reviews those changes.
+> **Audience:** engineers who change or review the Java client, the gateway or configuration
+> defaults. The `reliability-review` skill reads this document to review such changes.
 
 These rules describe how client, gateway and configuration code should behave when something
 goes wrong: a dependency is slow, an instance restarts, the cluster is overloaded. Each rule says
@@ -15,7 +15,7 @@ hypothesis worth a test, not a measured result.
 ## Table of contents
 
 1. [Scope](#1-scope)
-2. [How to apply these rules](#2-how-to-apply-these-rules)
+2. [How to read a rule](#2-how-to-read-a-rule)
 3. [Failure scenarios](#3-failure-scenarios)
 4. [Timeouts and deadlines](#4-timeouts-and-deadlines)
 5. [Retries, backoff and reconnects](#5-retries-backoff-and-reconnects)
@@ -44,19 +44,12 @@ The rules apply to changes in:
 Out of scope for now: broker internals other than those config classes, the engine, exporters,
 the webapps and the MCP gateway `gateways/gateway-mcp/`.
 
-## 2. How to apply these rules
+## 2. How to read a rule
 
-- **A finding needs a trigger in the change**: a changed line, or a changed effective default.
-  Unchanged code may be cited to explain the impact, but a problem that the change neither
-  introduces nor makes worse is out of scope.
-- **Walk the change through the scenarios in [section 3](#3-failure-scenarios)** that are
-  relevant to it, and cite the code for every step: "this call has no deadline (line X), so in a
-  network partition the caller waits until ...". A step without code behind it is a guess.
-- **Check "Does not apply when"** before reporting. Some rules pull in opposite directions; that
-  part says which one wins.
-- **Report nothing** when the change does not support a finding.
-- **Say what would confirm the finding**: a unit test, a load test or a chaos experiment. Source
-  review cannot measure impact.
+Every rule has the same parts, in the same order: the rule itself, **Look for**, **Failure
+scenario**, **Does not apply when** and **Sources**. When two rules fit the same code, the "Does
+not apply when" of one says which wins, and the problem is reported once, under that rule. The
+steps of a review are in the `reliability-review` skill.
 
 ## 3. Failure scenarios
 
