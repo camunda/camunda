@@ -16,7 +16,8 @@ import java.util.List;
 /**
  * Issues the configured storage ordinals in order. It finds the next one from the active storage
  * ordinal, so the position survives a restart. After the last one, it starts again from the first
- * one. A storage ordinal is due for a rollover a fixed time after it was created.
+ * one. A storage ordinal is due for a rollover a fixed time after it was created. If the pool has
+ * only one storage ordinal, and it is the active one, it is never due.
  */
 public final class FixedStorageOrdinalRolloverStrategy implements StorageOrdinalRolloverStrategy {
 
@@ -77,7 +78,6 @@ public final class FixedStorageOrdinalRolloverStrategy implements StorageOrdinal
 
   @Override
   public boolean shouldRollover(final StorageOrdinalRecord ordinal) {
-    // TODO: @yohanfernando >> if the pool is just one ordinal, never rollover
     return getNextRolloverDue(ordinal) <= clock.millis();
   }
 
@@ -93,6 +93,11 @@ public final class FixedStorageOrdinalRolloverStrategy implements StorageOrdinal
 
   @Override
   public long getNextRolloverDue(final StorageOrdinalRecord ordinal) {
+    if (getNextStorageOrdinal(ordinal) == ordinal.getStorageOrdinal()) {
+      // the pool has only this storage ordinal, so there is no other one to roll over to. The due
+      // time must say so too, a due time in the past makes the scheduler run again at once
+      return Long.MAX_VALUE;
+    }
     return ordinal.getCreatedAt() + rolloverDelay.toMillis();
   }
 }

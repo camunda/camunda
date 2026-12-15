@@ -162,6 +162,30 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
   }
 
   @Test
+  void shouldNotRollOverTheOnlyStorageOrdinalOfThePool() {
+    // given a pool of one storage ordinal, which is active longer than the rollover interval
+    final var scheduler = scheduler(true, List.of(11));
+    onManagementPartition();
+    final var active =
+        new PersistedStorageOrdinal()
+            .setStorageOrdinal(11)
+            .setCreatedAt(NOW - 3 * ROLLOVER_INTERVAL)
+            .setStatus(StorageOrdinalStatus.ACTIVE)
+            .setIssuedByStrategy("fixed")
+            .setIssuedByStrategyScope("global");
+    when(managementState.getActiveStorageOrdinals()).thenReturn(List.of(active));
+    scheduler.onRecovered(context);
+
+    // when
+    scheduledRun().execute(taskResultBuilder);
+
+    // then no command is sent, and the next run is not at a time in the past
+    verify(taskResultBuilder, never()).appendCommandRecord(any(), any());
+    verify(scheduleService).runAtAsync(eq(NOW + ROLLOVER_INTERVAL), any(Task.class));
+    verify(scheduleService, times(2)).runAtAsync(anyLong(), any(Task.class));
+  }
+
+  @Test
   void shouldCancelScheduledRunWhenResumeSchedulesNewRun() {
     // given
     final var scheduler = scheduler(true);
@@ -221,12 +245,17 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
   }
 
   private StorageOrdinalRolloverExecutionScheduler scheduler(final boolean archiverlessEnabled) {
+    return scheduler(archiverlessEnabled, List.of(11, 22));
+  }
+
+  private StorageOrdinalRolloverExecutionScheduler scheduler(
+      final boolean archiverlessEnabled, final List<Integer> storageOrdinals) {
     when(taskResultBuilder.build()).thenReturn(taskResult);
     when(managementState.getActiveStorageOrdinals()).thenReturn(List.of());
     when(scheduleService.runAtAsync(anyLong(), any(Task.class))).thenReturn(firstRun, secondRun);
     final var config = new EngineConfiguration().setArchiverlessEnabled(archiverlessEnabled);
     final List<StorageOrdinalRolloverStrategy> strategies =
-        List.of(new FixedStorageOrdinalRolloverStrategy(List.of(11, 22), clock));
+        List.of(new FixedStorageOrdinalRolloverStrategy(storageOrdinals, clock));
     return new StorageOrdinalRolloverExecutionScheduler(
         new StorageOrdinalManagementBehaviours(managementState, strategies, clock), config, clock);
   }

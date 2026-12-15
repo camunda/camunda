@@ -148,6 +148,40 @@ final class FixedStorageOrdinalRolloverStrategyTest {
   }
 
   @Test
+  void shouldNeverBeDueWhenThePoolHasOnlyTheActiveStorageOrdinal() {
+    // given a pool of one storage ordinal, which is active for a long time
+    final var strategyWithOneOrdinal = new FixedStorageOrdinalRolloverStrategy(List.of(11), clock);
+    final var active = record(11, 0L, "fixed", "global");
+    now.set(100 * ROLLOVER_DELAY);
+
+    // when
+    final var due = strategyWithOneOrdinal.getNextRolloverDue(active);
+    final var shouldRollover = strategyWithOneOrdinal.shouldRollover(active);
+
+    // then
+    assertThat(due).isEqualTo(Long.MAX_VALUE);
+    assertThat(shouldRollover).isFalse();
+  }
+
+  @Test
+  void shouldRollOverToTheOnlyStorageOrdinalWhenAnotherOneIsActive() {
+    // given a pool of one storage ordinal, and an active storage ordinal that is not in the pool
+    final var strategyWithOneOrdinal = new FixedStorageOrdinalRolloverStrategy(List.of(11), clock);
+    final var active = record(99, 1000L, "fixed", "global");
+    now.set(1000L + ROLLOVER_DELAY);
+
+    // when
+    final var due = strategyWithOneOrdinal.getNextRolloverDue(active);
+    final var shouldRollover = strategyWithOneOrdinal.shouldRollover(active);
+    final var next = strategyWithOneOrdinal.getNextStorageOrdinal(active);
+
+    // then
+    assertThat(due).isEqualTo(1000L + ROLLOVER_DELAY);
+    assertThat(shouldRollover).isTrue();
+    assertThat(next).isEqualTo(11);
+  }
+
+  @Test
   void shouldApplyToStorageOrdinalIssuedByFixedStrategy() {
     // when
     final var applies = strategy.shouldApply(record(2000, 0L, "fixed", "4"));
