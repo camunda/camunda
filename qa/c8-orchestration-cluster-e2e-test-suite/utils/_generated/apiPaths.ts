@@ -42,6 +42,7 @@ export type ApiPath =
   | '/batch-operations/{batchOperationKey}/resumption'
   | '/batch-operations/{batchOperationKey}/suspension'
   | '/cases/search'
+  | '/cases/{caseKey}'
   | '/clock'
   | '/clock/add'
   | '/clock/reset'
