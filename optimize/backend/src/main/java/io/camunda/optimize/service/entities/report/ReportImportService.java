@@ -48,6 +48,7 @@ import io.camunda.optimize.service.exceptions.OptimizeValidationException;
 import io.camunda.optimize.service.exceptions.conflict.OptimizeNonDefinitionScopeCompliantException;
 import io.camunda.optimize.service.exceptions.conflict.OptimizeNonTenantScopeCompliantException;
 import io.camunda.optimize.service.report.ReportService;
+import io.camunda.optimize.service.security.ReportAuthorizationService;
 import io.camunda.optimize.service.security.util.definition.DataSourceDefinitionAuthorizationService;
 import io.camunda.optimize.service.util.DataUtil;
 import java.util.ArrayList;
@@ -56,6 +57,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.springframework.stereotype.Component;
 
@@ -68,18 +70,21 @@ public class ReportImportService {
   private final DefinitionService definitionService;
   private final DataSourceDefinitionAuthorizationService definitionAuthorizationService;
   private final OptimizeIndexNameService optimizeIndexNameService;
+  private final ReportAuthorizationService reportAuthorizationService;
 
   public ReportImportService(
       final ReportService reportService,
       final ReportWriter reportWriter,
       final DefinitionService definitionService,
       final DataSourceDefinitionAuthorizationService definitionAuthorizationService,
-      final OptimizeIndexNameService optimizeIndexNameService) {
+      final OptimizeIndexNameService optimizeIndexNameService,
+      final ReportAuthorizationService reportAuthorizationService) {
     this.reportService = reportService;
     this.reportWriter = reportWriter;
     this.definitionService = definitionService;
     this.definitionAuthorizationService = definitionAuthorizationService;
     this.optimizeIndexNameService = optimizeIndexNameService;
+    this.reportAuthorizationService = reportAuthorizationService;
   }
 
   public void importReportsIntoCollection(
@@ -116,13 +121,22 @@ public class ReportImportService {
   }
 
   public void validateAllReportsOrFail(
+      final String userId,
       final CollectionDefinitionDto collection,
       final List<ReportDefinitionExportDto> reportsToImport) {
-    validateAllReportsOrFail(null, collection, reportsToImport);
+    validateAllReportsOrFail(userId, null, collection, reportsToImport);
   }
 
-  public void validateAllReportsOrFail(
+  public void validateAllReportsOrFailForApiClient(
+      final String apiClientId,
+      final CollectionDefinitionDto collection,
+      final List<ReportDefinitionExportDto> reportsToImport) {
+    validateAllReportsOrFail(null, apiClientId, collection, reportsToImport);
+  }
+
+  private void validateAllReportsOrFail(
       final String userId,
+      final String apiClientId,
       final CollectionDefinitionDto collection,
       final List<ReportDefinitionExportDto> reportsToImport) {
     final Set<ImportIndexMismatchDto> indexMismatches = new HashSet<>();
@@ -136,7 +150,7 @@ public class ReportImportService {
     reportsToImport.forEach(
         reportExportDto -> {
           try {
-            validateReportOrFail(userId, collection, reportExportDto);
+            validateReportOrFail(userId, apiClientId, collection, reportExportDto);
           } catch (final OptimizeImportIncorrectIndexVersionException e) {
             indexMismatches.addAll(e.getMismatchingIndices());
           } catch (final OptimizeImportDefinitionDoesNotExistException e) {
@@ -169,9 +183,9 @@ public class ReportImportService {
     if (!forbiddenDefinitions.isEmpty()) {
       throw new OptimizeImportForbiddenException(
           String.format(
-              "Could not import because user with ID [%s] is not authorized to access at least one of the required "
+              "Could not import because %s is not authorized to access at least one of the required "
                   + "definitions.",
-              userId),
+              importingIdentity(userId, apiClientId)),
           forbiddenDefinitions);
     }
 
@@ -392,6 +406,7 @@ public class ReportImportService {
 
   private void validateReportOrFail(
       final String userId,
+      final String apiClientId,
       final CollectionDefinitionDto collection,
       final ReportDefinitionExportDto reportToImport) {
     try {
@@ -404,6 +419,9 @@ public class ReportImportService {
     } catch (final OptimizeValidationException ex) {
       throw new OptimizeImportNameNotValidException(Set.of(reportToImport.getId()));
     }
+    final boolean checkDefinitionAccess =
+        userId != null
+            || (apiClientId != null && reportAuthorizationService.scopesApiClientsToTenants());
     switch (reportToImport.getExportEntityType()) {
       case SINGLE_PROCESS_REPORT:
         final SingleProcessReportDefinitionExportDto processExport =
@@ -412,8 +430,8 @@ public class ReportImportService {
         validateIndexVersionOrFail(
             SingleProcessReportIndex.VERSION, SINGLE_PROCESS_REPORT_INDEX_NAME, processExport);
         removeMissingVersionsOrFailIfNoVersionsExist(processExport);
-        if (userId != null) {
-          validateAuthorizedToAccessDefinitionOrFail(userId, processExport);
+        if (checkDefinitionAccess) {
+          validateAuthorizedToAccessDefinitionOrFail(userId, apiClientId, processExport);
         }
         validateCollectionScopeOrFail(collection, processExport);
         populateDefinitionXml(processExport);
@@ -424,8 +442,8 @@ public class ReportImportService {
         validateIndexVersionOrFail(
             SingleDecisionReportIndex.VERSION, SINGLE_DECISION_REPORT_INDEX_NAME, decisionExport);
         removeMissingVersionsOrFailIfNoVersionsExist(decisionExport);
-        if (userId != null) {
-          validateAuthorizedToAccessDefinitionOrFail(userId, decisionExport);
+        if (checkDefinitionAccess) {
+          validateAuthorizedToAccessDefinitionOrFail(userId, apiClientId, decisionExport);
         }
         validateCollectionScopeOrFail(collection, decisionExport);
         populateDefinitionXml(decisionExport);
@@ -468,18 +486,24 @@ public class ReportImportService {
   }
 
   private void validateAuthorizedToAccessDefinitionOrFail(
-      final String userId, final SingleProcessReportDefinitionExportDto exportDto) {
+      final String userId,
+      final String apiClientId,
+      final SingleProcessReportDefinitionExportDto exportDto) {
     validateAuthorizedToAccessDefinitionOrFail(
         userId,
+        apiClientId,
         DefinitionType.PROCESS,
         exportDto.getData().getProcessDefinitionKey(),
         exportDto.getData().getTenantIds());
   }
 
   private void validateAuthorizedToAccessDefinitionOrFail(
-      final String userId, final SingleDecisionReportDefinitionExportDto exportDto) {
+      final String userId,
+      final String apiClientId,
+      final SingleDecisionReportDefinitionExportDto exportDto) {
     validateAuthorizedToAccessDefinitionOrFail(
         userId,
+        apiClientId,
         DefinitionType.DECISION,
         exportDto.getData().getDecisionDefinitionKey(),
         exportDto.getData().getTenantIds());
@@ -487,13 +511,14 @@ public class ReportImportService {
 
   private void validateAuthorizedToAccessDefinitionOrFail(
       final String userId,
+      final String apiClientId,
       final DefinitionType definitionType,
       final String definitionKey,
       final List<String> tenantIds) {
     if (!definitionAuthorizationService.isAuthorizedToAccessDefinition(definitionKey, tenantIds)) {
       throw new OptimizeImportForbiddenException(
-          String.format(
-              "User with ID [%s] is not authorized to access the required definition.", userId),
+          StringUtils.capitalize(importingIdentity(userId, apiClientId))
+              + " is not authorized to access the required definition.",
           DataUtil.newHashSet(
               DefinitionExceptionItemDto.builder()
                   .type(definitionType)
@@ -519,5 +544,11 @@ public class ReportImportService {
       reportService.ensureCompliesWithCollectionScope(
           reportToImport.getData().getDefinitions(), DefinitionType.DECISION, collection);
     }
+  }
+
+  private static String importingIdentity(final String userId, final String apiClientId) {
+    return userId != null
+        ? String.format("user with ID [%s]", userId)
+        : String.format("API client [%s]", apiClientId);
   }
 }
