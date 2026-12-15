@@ -12,9 +12,15 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 
-import io.camunda.spring.utils.PhysicalTenantContext;
+import jakarta.servlet.http.HttpServletRequest;
+import java.util.ArrayList;
+import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo.BuilderConfiguration;
 import org.springframework.web.util.ServletRequestPathUtils;
@@ -25,28 +31,87 @@ class OptimizedPhysicalTenantRequestMappingHandlerMappingTest {
       new OptimizedPhysicalTenantRequestMappingHandlerMapping();
 
   @Test
-  void shouldShareOneDirectLookupKeyOnlyForStaticTenantApiPaths() {
+  void shouldIndexTenantApiPathsByResourceAndDepth() {
     // given
     final var routes =
         mapping.withPhysicalTenantPrefix(
-            info("/v2/jobs/activation", "/v2/jobs/{key}/completion", "/operate"));
+            info(
+                "/v2/jobs/activation",
+                "/v2/jobs/{key}",
+                "/v2/jobs/{key}/completion",
+                "/v2/jobs/{key}/failure",
+                "/v2/process-instances",
+                "/v2/messages",
+                "/v2/process-instances/{key}",
+                "/operate"));
 
     // when
     final var keys = mapping.getDirectPaths(routes);
 
     // then
     assertThat(keys)
-        .containsExactly(PhysicalTenantContext.PHYSICAL_TENANT_URI_PREFIX + "/v2/jobs/activation");
-    assertThat(keys)
-        .contains(
+        .containsExactlyInAnyOrder(
             mapping.lookupKey("/physical-tenants/first/v2/jobs/activation"),
-            mapping.lookupKey("/physical-tenants/new/v2/jobs/activation"));
+            mapping.lookupKey("/physical-tenants/new/v2/jobs/123/completion"),
+            mapping.lookupKey("/physical-tenants/new/v2/process-instances"),
+            mapping.lookupKey("/physical-tenants/first/v2/messages"),
+            mapping.lookupKey("/physical-tenants/new/v2/process-instances/456"));
+    assertThat(mapping.lookupKey("/physical-tenants/first/v2/jobs/789/failure"))
+        .isEqualTo(mapping.lookupKey("/physical-tenants/new/v2/jobs/123/completion"));
     assertThat(mapping.lookupKey("/v2/jobs/activation")).isEqualTo("/v2/jobs/activation");
     assertThat(mapping.lookupKey("/physical-tenants/first/operate"))
         .isEqualTo("/physical-tenants/first/operate");
     assertThat(mapping.lookupKey("/physical-tenants//v2/jobs/activation"))
         .isEqualTo("/physical-tenants//v2/jobs/activation");
   }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "/physical-tenants/alpha/v2/jobs/42/completion",
+        "/physical-tenants/beta/v2/jobs/987/failure"
+      })
+  void shouldOnlyEvaluateCandidatesForRequestedResourceAndDepth(final String path)
+      throws Exception {
+    // given
+    final var candidates = new ArrayList<RequestMappingInfo>();
+    final var countingMapping =
+        new OptimizedPhysicalTenantRequestMappingHandlerMapping() {
+          @Override
+          protected @Nullable RequestMappingInfo getMatchingMapping(
+              final RequestMappingInfo candidate, final HttpServletRequest request) {
+            candidates.add(candidate);
+            return super.getMatchingMapping(candidate, request);
+          }
+        };
+    final var completion = mapping.withPhysicalTenantPrefix(info("/v2/jobs/{key}/completion"));
+    final var failure = mapping.withPhysicalTenantPrefix(info("/v2/jobs/{key}/failure"));
+    final var statistics = mapping.withPhysicalTenantPrefix(info("/v2/jobs/statistics/global"));
+    final var handler = getClass().getDeclaredMethod("handleJob");
+    for (final var route :
+        List.of(
+            completion,
+            failure,
+            statistics,
+            mapping.withPhysicalTenantPrefix(info("/v2/jobs/activation")),
+            mapping.withPhysicalTenantPrefix(info("/v2/process-instances/{key}/cancellation")),
+            info("/v2/jobs/{key}/completion"))) {
+      countingMapping.registerMapping(route, this, handler);
+    }
+    final var request = new MockHttpServletRequest("POST", path);
+    ServletRequestPathUtils.parseAndCache(request);
+
+    // when
+    final var result = countingMapping.getHandler(request);
+
+    // then
+    assertThat(result).isNotNull();
+    assertThat(candidates).containsExactlyInAnyOrder(completion, failure, statistics);
+    assertThat(request.getAttribute(HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE))
+        .isEqualTo(path);
+  }
+
+  public void handleJob() {}
 
   @Test
   void shouldSkipContentNegotiationForUnrelatedTenantRoutes() {

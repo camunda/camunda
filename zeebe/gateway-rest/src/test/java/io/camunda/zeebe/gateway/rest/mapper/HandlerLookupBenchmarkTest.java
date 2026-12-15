@@ -65,6 +65,7 @@ class HandlerLookupBenchmarkTest extends OptimizedPhysicalTenantRequestMappingHa
           new String[] {
             "/v2/jobs/activation",
             "/v2/jobs/123/completion",
+            "/v2/jobs/123/failure",
             "/v2/process-instances",
             "/v2/process-instances/123"
           }) {
@@ -99,14 +100,15 @@ class HandlerLookupBenchmarkTest extends OptimizedPhysicalTenantRequestMappingHa
       ServletRequestPathUtils.parseAndCache(request);
       requests[i] = request;
     }
-    candidates = mediaReads = 0;
+    candidates = 0;
+    mediaReads = 0;
     final var handler = (HandlerMethod) mapping.getHandler(requests[0]).getHandler();
     final int count = candidates;
     final int reads = mediaReads;
     final var bean = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
     final long[] cpu = new long[5];
     final long[] bytes = new long[5];
-    final int n = count == 1 ? 20000 : 1000;
+    final int n = count < 20 ? 20000 : 1000;
     for (int round = -4; round < 5; round++) {
       final long start = bean.getCurrentThreadCpuTime();
       final long alloc = bean.getCurrentThreadAllocatedBytes();

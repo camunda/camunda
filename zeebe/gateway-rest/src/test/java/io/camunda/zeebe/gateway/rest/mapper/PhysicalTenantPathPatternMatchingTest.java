@@ -86,6 +86,17 @@ class PhysicalTenantPathPatternMatchingTest extends RestTest {
   }
 
   @Test
+  void shouldPreferLiteralRouteOverVariableInSameLookupBucket() {
+    // given
+    final var path = "/physical-tenants/alpha/v2/current-tenant/";
+
+    // when / then
+    assertCurrentTenant(path + "42", "alpha");
+    assertCurrentTenant(path + "summary", "literal");
+    assertCurrentTenant(path + "43", "alpha");
+  }
+
+  @Test
   void shouldResolveTenantFromEachRequestAcrossSharedLookupsAndFallbacks() {
     // given
     final var path = "/v2/current-tenant";
@@ -230,6 +241,11 @@ class PhysicalTenantPathPatternMatchingTest extends RestTest {
     @GetMapping({"/v2/current-tenant", "/v2/current-tenant/{key}"})
     public String currentTenant(@PhysicalTenantId final String tenantId) {
       return tenantId;
+    }
+
+    @GetMapping("/v2/current-tenant/summary")
+    public String summary() {
+      return "literal";
     }
 
     @GetMapping("/v2/widgets")

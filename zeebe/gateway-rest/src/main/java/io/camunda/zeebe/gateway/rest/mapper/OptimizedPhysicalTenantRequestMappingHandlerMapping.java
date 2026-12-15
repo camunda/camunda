@@ -23,12 +23,10 @@ import org.springframework.web.util.ServletRequestPathUtils;
  * keep their original handlers and resolve to the default tenant without a redirect.
  *
  * <p>Spring normally excludes paths with variables from its direct lookup index. Since the tenant
- * ID is a variable, even job activation would require scanning every mapping. Instead, {@link
- * #getDirectPaths} and {@link #lookupKey} use the same index key for all tenants. For example,
- * {@code /physical-tenants/acme/v2/jobs/activation} and {@code
- * /physical-tenants/beta/v2/jobs/activation} both use the registered pattern {@code
- * /physical-tenants/{physicalTenantId}/v2/jobs/activation}. Adding or removing a tenant therefore
- * requires no change to the index.
+ * ID is a variable, even job activation would require scanning every mapping. Instead, group
+ * candidates by API resource and path depth. For example, {@code /v2/jobs/123/completion} and
+ * {@code /v2/jobs/456/failure} share one tenant-independent index entry. The number of entries
+ * depends only on registered routes, never on tenant IDs or job keys.
  */
 public class OptimizedPhysicalTenantRequestMappingHandlerMapping
     extends PhysicalTenantRequestMappingHandlerMapping {
@@ -38,16 +36,10 @@ public class OptimizedPhysicalTenantRequestMappingHandlerMapping
   @Override
   protected Set<String> getDirectPaths(final RequestMappingInfo mapping) {
     final var direct = new LinkedHashSet<>(super.getDirectPaths(mapping));
-    final var parser = getPatternParser();
-    if (parser != null) {
-      // Only the tenant ID can be normalized. A suffix such as /v2/jobs/{jobKey}/completion
-      // still needs Spring's pattern matcher, so index only literal suffixes.
+    if (getPatternParser() != null) {
       for (final var pattern : mapping.getPatternValues()) {
-        if (pattern.startsWith(TENANT_API_PREFIX)
-            && !parser
-                .parse(pattern.substring(PHYSICAL_TENANT_URI_PREFIX.length()))
-                .hasPatternSyntax()) {
-          direct.add(pattern);
+        if (pattern.startsWith(TENANT_API_PREFIX)) {
+          direct.add(lookupKey(pattern));
         }
       }
     }
@@ -63,13 +55,27 @@ public class OptimizedPhysicalTenantRequestMappingHandlerMapping
   String lookupKey(final String lookupPath) {
     // Only the index key is shared across tenants. Spring matches candidates against the original
     // parsed request, including the actual tenant ID. An index miss falls back to normal matching.
-    if (lookupPath.startsWith(PHYSICAL_TENANTS_PATH_SEGMENT)) {
-      final int end = lookupPath.indexOf('/', PHYSICAL_TENANTS_PATH_SEGMENT.length());
-      if (end > PHYSICAL_TENANTS_PATH_SEGMENT.length() && lookupPath.startsWith("/v2/", end)) {
-        return PHYSICAL_TENANT_URI_PREFIX + lookupPath.substring(end);
-      }
+    if (!lookupPath.startsWith(PHYSICAL_TENANTS_PATH_SEGMENT)) {
+      return lookupPath;
     }
-    return lookupPath;
+    final int tenantEnd = lookupPath.indexOf('/', PHYSICAL_TENANTS_PATH_SEGMENT.length());
+    if (tenantEnd <= PHYSICAL_TENANTS_PATH_SEGMENT.length()
+        || !lookupPath.startsWith("/v2/", tenantEnd)) {
+      return lookupPath;
+    }
+
+    // Spring stops scanning once a direct candidate matches. Keep literals and variables at
+    // the same depth together so Spring still compares /jobs/activation with /jobs/{key}.
+    final int start = tenantEnd + "/v2/".length();
+    final int end = lookupPath.indexOf('/', start);
+    if (end < 0) {
+      return PHYSICAL_TENANT_URI_PREFIX + lookupPath.substring(tenantEnd);
+    }
+    int depth = 0;
+    for (int i = end; i >= 0; i = lookupPath.indexOf('/', i + 1)) {
+      depth++;
+    }
+    return TENANT_API_PREFIX + lookupPath.substring(start, end) + "/" + depth;
   }
 
   @Override
