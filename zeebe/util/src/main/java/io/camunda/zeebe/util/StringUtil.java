@@ -21,6 +21,7 @@ import org.jspecify.annotations.Nullable;
 public final class StringUtil {
 
   public static final Charset DEFAULT_CHARSET = StandardCharsets.UTF_8;
+  private static final byte[] EMPTY_BYTES = new byte[0];
 
   /** Helper functions that removes nulls and empty strings and trims all remaining strings */
   public static List<String> sanitizeList(@Nullable final List<? extends @Nullable String> input) {
@@ -36,7 +37,8 @@ public final class StringUtil {
   }
 
   public static byte[] getBytes(final String value, final Charset charset) {
-    return value.getBytes(charset);
+    Objects.requireNonNull(charset);
+    return value.isEmpty() ? EMPTY_BYTES : value.getBytes(charset);
   }
 
   public static String fromBytes(final byte[] bytes) {
@@ -44,7 +46,8 @@ public final class StringUtil {
   }
 
   public static String fromBytes(final byte[] bytes, final Charset charset) {
-    return new String(bytes, charset);
+    Objects.requireNonNull(charset);
+    return bytes.length == 0 ? "" : new String(bytes, charset);
   }
 
   public static String limitString(final String message, final int maxLength) {
