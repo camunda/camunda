@@ -283,9 +283,7 @@ jobs:
               "${RESOLVED_IMAGE_REGISTRY}" \
               "${CAMUNDA_REPO}" \
               "${OPTIMIZE_REPO}" \
-              true \
               "${ENABLE_OPTIMIZE}" \
-              false \
               "${METRICS_EXPORTER_BUILT}" \
               "${ENABLE_CHAOS}" \
               "${PHYSICAL_TENANT_COUNT}" \
