@@ -117,6 +117,45 @@ final class RaftClusterMetadataStoreTest {
         .isInstanceOf(NamespaceNotFoundException.class);
   }
 
+  @Test
+  void shouldReadWhatTheLogHoldsWhileItIsReplayed() {
+    // given a log that created the namespace, which the started machine has not replayed yet
+    log.append(create(CONFIG));
+    log.commitAll();
+    final var machine = new MetaStoreStateMachine(log);
+    scheduler.submitActor(machine);
+    final var store = new RaftClusterMetadataStore(machine, sender());
+
+    // when the namespace is read before the replay
+    final var exists = store.exists(CONFIG);
+    scheduler.workUntilDone();
+
+    // then the read waited for the replay and sees the namespace
+    assertThat(exists.join()).isTrue();
+  }
+
+  @Test
+  void shouldNotLoseAChangeBetweenAWatchAndTheReadAfterIt() {
+    // given a replayed machine and a change that is committed but not applied yet
+    log.append(create(CONFIG));
+    log.commitAll();
+    final var machine = new MetaStoreStateMachine(log);
+    scheduler.submitActor(machine);
+    scheduler.workUntilDone();
+    final var store = new RaftClusterMetadataStore(machine, sender());
+    log.commit(log.append(change(CONFIG, new Operation.Put("a", ONE))));
+
+    // when a watch is registered and the key is read right after it
+    final var listener = new RecordingListener();
+    store.watch(StoreKey.of(CONFIG, "a"), listener, Runnable::run);
+    final var read = store.get(StoreKey.of(CONFIG, "a"));
+    scheduler.workUntilDone();
+
+    // then the change applied in between is seen by the read, as the watch was registered after it
+    assertThat(listener.events).isEmpty();
+    assertThat(read.join()).hasValueSatisfying(kv -> assertThat(kv.current()).isEqualTo(ONE));
+  }
+
   private static Entry create(final Namespace namespace) {
     return entry(new NamespaceEntry.Created(namespace, List.of()));
   }
