@@ -64,22 +64,22 @@ final class PhysicalTenantCpuAccountingTest {
   @Test
   void shouldReportLocalBudgetsBeforePoolsStartAndClearAlertAtCapacity() {
     try (final var accounting = accountingWithReplicas(7)) {
-      assertThat(brokerGauge("capacity")).isEqualTo(2);
-      assertThat(brokerGauge("usable")).isEqualTo(1.5);
-      assertThat(brokerGauge("allocated")).isEqualTo(1.75);
-      assertThat(brokerGauge("overcommitted")).isOne();
+      assertThat(brokerGauge(BrokerCpuMetricsDoc.CAPACITY)).isEqualTo(2);
+      assertThat(brokerGauge(BrokerCpuMetricsDoc.USABLE)).isEqualTo(1.5);
+      assertThat(brokerGauge(BrokerCpuMetricsDoc.ALLOCATED)).isEqualTo(1.75);
+      assertThat(brokerGauge(BrokerCpuMetricsDoc.OVERCOMMITTED)).isOne();
 
       accounting.onClusterConfigurationUpdated(topologyWithReplicas(6));
-      assertThat(brokerGauge("allocated")).isEqualTo(1.5);
-      assertThat(brokerGauge("overcommitted")).isZero();
+      assertThat(brokerGauge(BrokerCpuMetricsDoc.ALLOCATED)).isEqualTo(1.5);
+      assertThat(brokerGauge(BrokerCpuMetricsDoc.OVERCOMMITTED)).isZero();
       accounting.onClusterConfigurationUpdated(topologyWithReplicas(0));
-      assertThat(brokerGauge("allocated")).isZero();
+      assertThat(brokerGauge(BrokerCpuMetricsDoc.ALLOCATED)).isZero();
     }
     assertThat(meterRegistry.getMeters()).isEmpty();
   }
 
-  private double brokerGauge(final String name) {
-    return meterRegistry.get("camunda.cpu.budget.broker." + name).gauge().value();
+  private double brokerGauge(final BrokerCpuMetricsDoc doc) {
+    return meterRegistry.get(doc.getName()).gauge().value();
   }
 
   @Test

@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.broker.partitioning;
 
+import io.camunda.zeebe.util.micrometer.MicrometerUtil;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.math.BigDecimal;
@@ -31,23 +32,13 @@ final class BrokerCpuMetrics implements AutoCloseable {
             .doubleValue();
     gauges =
         List.of(
-            Gauge.builder("camunda.cpu.budget.broker.capacity", this, ignored -> processors)
-                .description("Processors available to the broker JVM.")
-                .baseUnit("cpus")
+            MicrometerUtil.buildGauge(BrokerCpuMetricsDoc.CAPACITY, () -> processors)
                 .register(registry),
-            Gauge.builder("camunda.cpu.budget.broker.usable", this, m -> m.usable)
-                .description("Broker CPU capacity after subtracting the reserved fraction.")
-                .baseUnit("cpus")
+            MicrometerUtil.buildGauge(BrokerCpuMetricsDoc.USABLE, () -> usable).register(registry),
+            MicrometerUtil.buildGauge(BrokerCpuMetricsDoc.ALLOCATED, () -> allocated)
                 .register(registry),
-            Gauge.builder("camunda.cpu.budget.broker.allocated", this, m -> m.allocated)
-                .description("Sum of CPU budgets for all local tenant replicas.")
-                .baseUnit("cpus")
-                .register(registry),
-            Gauge.builder(
-                    "camunda.cpu.budget.broker.overcommitted",
-                    this,
-                    m -> m.allocated > m.usable ? 1 : 0)
-                .description("One if allocated CPU exceeds usable broker capacity, zero otherwise.")
+            MicrometerUtil.buildGauge(
+                    BrokerCpuMetricsDoc.OVERCOMMITTED, () -> allocated > usable ? 1 : 0)
                 .register(registry));
   }
 
