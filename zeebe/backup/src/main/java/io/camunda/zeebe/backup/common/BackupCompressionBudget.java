@@ -14,13 +14,14 @@ import java.util.concurrent.Semaphore;
  *
  * <p>Decouples compression concurrency from thread counts and object-store connection pools, so
  * parallel uploads across partitions or physical tenants cannot spike container CPU and trigger CFS
- * throttling. Permits are granted in fair FIFO order so no caller starves. Permits are only taken
- * by {@link BackupCompressor} callers before an operation is handed to a worker thread and released
- * once it has finished, never across network I/O.
+ * throttling. Permits are granted in fair FIFO order so no caller starves. A separate raw frame
+ * budget lets C callers read ahead while C workers compress. Only the caller may take a raw frame
+ * permit, always before compression, and neither permit is held across network I/O.
  */
 public final class BackupCompressionBudget {
 
   private final Semaphore permits;
+  private final Semaphore rawFramePermits;
   private final int maxConcurrency;
 
   private BackupCompressionBudget(final int maxConcurrency) {
@@ -29,6 +30,7 @@ public final class BackupCompressionBudget {
     }
     this.maxConcurrency = maxConcurrency;
     permits = new Semaphore(maxConcurrency, true);
+    rawFramePermits = new Semaphore((int) Math.min(2L * maxConcurrency, Integer.MAX_VALUE), true);
   }
 
   /** Creates a budget sized for the JVM's available processors via {@link #defaultConcurrency}. */
@@ -56,12 +58,12 @@ public final class BackupCompressionBudget {
     return maxConcurrency;
   }
 
-  void acquire() throws InterruptedException {
-    permits.acquire();
+  Semaphore compressionPermits() {
+    return permits;
   }
 
-  void release() {
-    permits.release();
+  Semaphore rawFramePermits() {
+    return rawFramePermits;
   }
 
   int availablePermits() {

@@ -17,13 +17,13 @@ import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
 import java.util.Objects;
 import org.agrona.DirectBuffer;
-import org.agrona.concurrent.UnsafeBuffer;
 
 /**
  * Adapts a committed {@link RaftLogReader} to the {@link JournalReader} contract used by {@link
  * io.camunda.zeebe.backup.upload.LogUploader}, preserving exact on-disk {@code RecordData} bytes
- * and CRC32C checksums via {@link IndexedRaftLogEntry#getReplicatableJournalRecord()} while
- * throttling only cold catch-up reads via {@link BackupReadRateLimiter}.
+ * and CRC32C checksums while throttling only cold catch-up reads via {@link BackupReadRateLimiter}.
+ * Records borrow the mapped journal buffers from {@link IndexedRaftLogEntry#record()}; consume or
+ * copy them before the next reader operation, including {@link #hasNext()}.
  *
  * <p>Reads whose remaining distance to the committed tail ({@link #bytesUntilEnd()}) is at or below
  * {@code hotTailBytes} (default 32 MiB, resident in OS page cache during steady state) bypass the
@@ -33,8 +33,8 @@ import org.agrona.concurrent.UnsafeBuffer;
  *
  * <p>Only {@link #next()} is charged, after the entry was read: cold bytes accumulate and are
  * charged once they reach {@value #COLD_CHARGE_CHUNK_BYTES} bytes. The uncharged remainder, always
- * below one chunk, is dropped when reads enter the hot tail, on seeks, and on {@link #close()}, so
- * neither seeking nor closing ever waits on the limiter. Seeks read and verify the records they
+ * below one chunk, survives seeks so repeated lookahead rewinds cannot evade the limiter. It is
+ * dropped on entering the hot tail or on {@link #close()}. Seeks read and verify the records they
  * pass from the nearest journal index entry without charging them, so every ASQN they index or
  * position on is checksummed; the distance probe measures the journal without reading records.
  */
@@ -73,7 +73,6 @@ public final class RaftJournalReaderAdapter implements JournalReader {
 
   @Override
   public long seek(final long index) {
-    pendingColdBytes = 0L;
     invalidateDistanceCache();
     nextIndex = reader.seek(index);
     return nextIndex;
@@ -81,7 +80,6 @@ public final class RaftJournalReaderAdapter implements JournalReader {
 
   @Override
   public long seekToFirst() {
-    pendingColdBytes = 0L;
     invalidateDistanceCache();
     nextIndex = reader.reset();
     return nextIndex;
@@ -89,7 +87,6 @@ public final class RaftJournalReaderAdapter implements JournalReader {
 
   @Override
   public long seekToLast() {
-    pendingColdBytes = 0L;
     invalidateDistanceCache();
     nextIndex = reader.seekToLast();
     return nextIndex;
@@ -97,7 +94,6 @@ public final class RaftJournalReaderAdapter implements JournalReader {
 
   @Override
   public long seekToAsqn(final long asqn) {
-    pendingColdBytes = 0L;
     invalidateDistanceCache();
     nextIndex = reader.seekToAsqn(asqn);
     return nextIndex;
@@ -131,16 +127,16 @@ public final class RaftJournalReaderAdapter implements JournalReader {
     final boolean cold = preparePacingForNextRead();
     final IndexedRaftLogEntry entry = reader.next();
     nextIndex = entry.index() + 1L;
-    final var replicatable = entry.getReplicatableJournalRecord();
-    final var serialized = new UnsafeBuffer(replicatable.serializedJournalRecord());
+    final var record = entry.record();
+    final var serialized = record.serializedRecord();
     final var decoded = io.camunda.zeebe.log.format.JournalRecord.readFrom(serialized);
 
     accountEntryRead(entry.size(), cold);
 
     return new AdaptedRecord(
-        replicatable.index(),
+        record.index(),
         decoded.asqn(),
-        replicatable.checksum(),
+        record.checksum(),
         decoded.data(),
         serialized,
         entry.size());

@@ -15,15 +15,16 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import io.atomix.raft.protocol.ReplicatableJournalRecord;
 import io.atomix.raft.storage.log.IndexedRaftLogEntry;
 import io.atomix.raft.storage.log.RaftLog;
 import io.atomix.raft.storage.log.RaftLogReader;
+import io.atomix.raft.storage.log.entry.InitialEntry;
 import io.atomix.raft.storage.log.entry.RaftLogEntry;
 import io.atomix.raft.storage.log.entry.SerializedApplicationEntry;
 import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.backup.segment.BackupSegmentEntry;
 import io.camunda.zeebe.journal.JournalMetaStore.InMemory;
+import io.camunda.zeebe.journal.JournalRecord;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.File;
 import java.nio.ByteBuffer;
@@ -43,11 +44,7 @@ final class RaftJournalReaderAdapterTest {
     final byte[] serialized = new byte[entry.serializedRecord().capacity()];
     entry.serializedRecord().getBytes(0, serialized);
     final long checksum = crc32c(serialized);
-    final var raftEntry = mock(IndexedRaftLogEntry.class);
-    when(raftEntry.index()).thenReturn(7L);
-    when(raftEntry.size()).thenReturn(serialized.length);
-    when(raftEntry.getReplicatableJournalRecord())
-        .thenReturn(new ReplicatableJournalRecord(2L, 7L, checksum, serialized));
+    final var raftEntry = mockEntry(entry, serialized.length);
     final var raftReader = mock(RaftLogReader.class);
     when(raftReader.reset()).thenReturn(7L);
     when(raftReader.hasNext()).thenReturn(true, false);
@@ -137,7 +134,49 @@ final class RaftJournalReaderAdapterTest {
   }
 
   @Test
-  void shouldDropUnchargedColdBytesOnSeekWithoutThrowingOnInterruptedThread() {
+  void shouldChargeAlternatingColdEntriesAcrossLookaheadRewinds(@TempDir final File dir)
+      throws Exception {
+    // given - no single scan between rewinds reaches the 64 KiB charge threshold
+    final var registry = new SimpleMeterRegistry();
+    try (final var log =
+        RaftLog.builder(registry)
+            .withDirectory(dir)
+            .withName("rewinds")
+            .withMetaStore(new InMemory())
+            .build()) {
+      for (long index = 1; index <= 7; index++) {
+        log.append(
+            new RaftLogEntry(
+                1,
+                index % 2 == 0
+                    ? new InitialEntry()
+                    : new SerializedApplicationEntry(
+                        index, index, ByteBuffer.allocate(12 * 1024))));
+      }
+      log.setCommitIndex(7);
+      final var limiter = mock(BackupReadRateLimiter.class);
+      try (final var adapter =
+          new RaftJournalReaderAdapter(
+              log.openCommittedReaderFailingOnMissingEntries(), limiter, 0)) {
+        // when - scan and replay each initial entry through the next application entry
+        long bytes = 0;
+        for (final long index : new long[] {1, 2, 3, 2, 3, 4, 5, 4, 5, 6, 7}) {
+          if (index < adapter.getNextIndex()) {
+            adapter.seek(index);
+          }
+          bytes += adapter.next().size();
+        }
+
+        // then - the sixth application read crosses the threshold
+        verify(limiter).acquire(bytes);
+      }
+    } finally {
+      registry.close();
+    }
+  }
+
+  @Test
+  void shouldSeekWithoutChargingOnInterruptedThread() {
     // given - a real limiter whose acquire throws on an interrupted thread
     final var raftReader = coldReader(1_000_000L, 40_000);
     when(raftReader.seek(1L)).thenReturn(1L);
@@ -198,10 +237,14 @@ final class RaftJournalReaderAdapterTest {
 
       // when
       try (final var adapter =
-          new RaftJournalReaderAdapter(raftLog.openCommittedReader(), limiter, 0L)) {
+          new RaftJournalReaderAdapter(
+              raftLog.openCommittedReaderFailingOnMissingEntries(), limiter, 0L)) {
         final var record = adapter.next();
         assertThat(record.index()).isEqualTo(1L);
         assertThat(record.asqn()).isEqualTo(1L);
+        // The uploader owns the only heap copy; the adapter borrows the mapped journal bytes.
+        assertThat(record.serializedRecord().byteArray()).isNull();
+        assertThat(record.data().byteArray()).isNull();
 
         // then - the whole entry is charged in one call, before the next read
         verify(limiter).acquire(record.size());
@@ -266,9 +309,11 @@ final class RaftJournalReaderAdapterTest {
     final var raftEntry = mock(IndexedRaftLogEntry.class);
     when(raftEntry.index()).thenReturn(entry.index());
     when(raftEntry.size()).thenReturn(size);
-    when(raftEntry.getReplicatableJournalRecord())
-        .thenReturn(
-            new ReplicatableJournalRecord(1L, entry.index(), crc32c(serialized), serialized));
+    final var record = mock(JournalRecord.class);
+    when(record.index()).thenReturn(entry.index());
+    when(record.serializedRecord()).thenReturn(entry.serializedRecord());
+    when(record.checksum()).thenReturn(crc32c(serialized));
+    when(raftEntry.record()).thenReturn(record);
     return raftEntry;
   }
 

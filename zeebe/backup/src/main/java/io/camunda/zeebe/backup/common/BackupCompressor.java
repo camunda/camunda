@@ -16,6 +16,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
@@ -110,6 +111,21 @@ public final class BackupCompressor implements AutoCloseable {
   }
 
   /**
+   * Reserves space for one raw frame at a time on the calling thread. The operation may call {@link
+   * #compress} for that frame but must not retain the buffers or perform network I/O.
+   */
+  public <T extends @Nullable Object> T withRawFrameBuffer(final IOOperation<T> operation)
+      throws IOException {
+    final var permits = budget.rawFramePermits();
+    acquirePermit(permits);
+    try {
+      return operation.run();
+    } finally {
+      permits.release();
+    }
+  }
+
+  /**
    * Takes a budget permit on the calling thread, then runs the operation on a worker thread and
    * blocks until it finishes. Exceptions thrown by the operation are rethrown as is.
    *
@@ -119,7 +135,7 @@ public final class BackupCompressor implements AutoCloseable {
    */
   public <T extends @Nullable Object> T compress(final IOOperation<T> operation)
       throws IOException {
-    acquirePermit();
+    acquirePermit(budget.compressionPermits());
     final var task = new Task<>(operation);
     try {
       executor.execute(task);
@@ -163,7 +179,7 @@ public final class BackupCompressor implements AutoCloseable {
     awaitWorkersExited();
   }
 
-  private void acquirePermit() throws IOException {
+  private void acquirePermit(final Semaphore permits) throws IOException {
     final var current = Thread.currentThread();
     synchronized (budgetWaiters) {
       if (closed) {
@@ -172,7 +188,7 @@ public final class BackupCompressor implements AutoCloseable {
       budgetWaiters.add(current);
     }
     try {
-      budget.acquire();
+      permits.acquire();
     } catch (final InterruptedException e) {
       if (closed) {
         throw closedException();
@@ -187,7 +203,7 @@ public final class BackupCompressor implements AutoCloseable {
     if (closed) {
       // close() may have interrupted us after the permit was granted; that interrupt was ours
       Thread.interrupted();
-      budget.release();
+      permits.release();
       throw closedException();
     }
   }
@@ -296,7 +312,7 @@ public final class BackupCompressor implements AutoCloseable {
           runner = null;
           state = State.DONE;
         }
-        budget.release();
+        budget.compressionPermits().release();
         // drop an interrupt aimed at this task before the worker picks up the next one
         Thread.interrupted();
         finished.countDown();
@@ -308,7 +324,7 @@ public final class BackupCompressor implements AutoCloseable {
         return false;
       }
       state = State.CANCELLED;
-      budget.release();
+      budget.compressionPermits().release();
       finished.countDown();
       return true;
     }

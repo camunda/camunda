@@ -20,6 +20,7 @@ import io.atomix.raft.protocol.PersistedRaftRecord;
 import io.atomix.raft.protocol.ReplicatableJournalRecord;
 import io.atomix.raft.storage.log.entry.ApplicationEntry;
 import io.atomix.raft.storage.log.entry.RaftEntry;
+import io.camunda.zeebe.journal.JournalRecord;
 
 /** Stores a state change in a {@link RaftLog}. */
 public interface IndexedRaftLogEntry {
@@ -53,6 +54,16 @@ public interface IndexedRaftLogEntry {
   }
 
   ApplicationEntry getApplicationEntry();
+
+  /**
+   * Borrows the backing record of a journal entry without copying it. Consume its buffers before
+   * the next reader operation (even {@code hasNext()} can release the mapped segment).
+   *
+   * @throws UnsupportedOperationException if this entry is not backed by a journal record
+   */
+  default JournalRecord record() {
+    throw new UnsupportedOperationException("Entry has no backing journal record");
+  }
 
   /**
    * Returns a {@link PersistedRaftRecord} that can be replicated
