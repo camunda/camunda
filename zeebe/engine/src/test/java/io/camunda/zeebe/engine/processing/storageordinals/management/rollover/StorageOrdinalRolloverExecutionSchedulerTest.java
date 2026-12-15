@@ -160,6 +160,58 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
   }
 
   @Test
+  void shouldReplaceUnmanagedStorageOrdinalOfTheScopeWithTheFirstOneOfTheStrategy() {
+    // given an active storage ordinal in the scope of the strategy that no strategy manages
+    final var scheduler = scheduler(true);
+    onManagementPartition();
+    when(managementState.getActiveStorageOrdinals())
+        .thenReturn(List.of(unmanagedActiveStorageOrdinal(2001, "global")));
+    scheduler.onRecovered(context);
+
+    // when
+    scheduledRun().execute(taskResultBuilder);
+
+    // then one rollover command replaces it, and no close command is sent for it
+    final var command = ArgumentCaptor.forClass(StorageOrdinalRecord.class);
+    verify(taskResultBuilder)
+        .appendCommandRecord(eq(StorageOrdinalManagementIntent.ROLLOVER), command.capture());
+    assertThat(command.getValue().getStorageOrdinal()).isEqualTo(11);
+    assertThat(command.getValue().getReplacedStorageOrdinal()).isEqualTo(2001);
+    assertThat(command.getValue().getIssuedByStrategyScope()).isEqualTo("global");
+    verify(taskResultBuilder, never())
+        .appendCommandRecord(eq(StorageOrdinalManagementIntent.CLOSE), any());
+  }
+
+  @Test
+  void shouldCloseUnmanagedStorageOrdinalOfAScopeWithNoStrategy() {
+    // given an active storage ordinal that no strategy manages, in a scope with no strategy
+    final var scheduler = scheduler(true);
+    onManagementPartition();
+    when(managementState.getActiveStorageOrdinals())
+        .thenReturn(List.of(unmanagedActiveStorageOrdinal(2001, "4")));
+    scheduler.onRecovered(context);
+
+    // when
+    scheduledRun().execute(taskResultBuilder);
+
+    // then the strategy issues its first storage ordinal with nothing to replace
+    final var rollover = ArgumentCaptor.forClass(StorageOrdinalRecord.class);
+    verify(taskResultBuilder)
+        .appendCommandRecord(eq(StorageOrdinalManagementIntent.ROLLOVER), rollover.capture());
+    assertThat(rollover.getValue().getStorageOrdinal()).isEqualTo(11);
+    assertThat(rollover.getValue().getReplacedStorageOrdinal()).isEqualTo(-1);
+
+    // and a close command is sent for the unmanaged one
+    final var close = ArgumentCaptor.forClass(StorageOrdinalRecord.class);
+    verify(taskResultBuilder)
+        .appendCommandRecord(eq(StorageOrdinalManagementIntent.CLOSE), close.capture());
+    assertThat(close.getValue().getStorageOrdinal()).isEqualTo(2001);
+    assertThat(close.getValue().getIssuedByStrategyScope()).isEqualTo("4");
+    assertThat(close.getValue().getStatus()).isEqualTo(StorageOrdinalStatus.CLOSED);
+    assertThat(close.getValue().getClosedByStrategy()).isEmpty();
+  }
+
+  @Test
   void shouldNotRollOverTheOnlyStorageOrdinalOfThePool() {
     // given a pool of one storage ordinal, which is active longer than the rollover interval
     final var scheduler = scheduler(true, List.of(11));
@@ -256,6 +308,17 @@ final class StorageOrdinalRolloverExecutionSchedulerTest {
         List.of(new FixedStorageOrdinalRolloverStrategy(storageOrdinals, clock));
     return new StorageOrdinalRolloverExecutionScheduler(
         new StorageOrdinalManagementBehaviours(managementState, strategies, clock), config, clock);
+  }
+
+  /** An active storage ordinal that the fixed strategy does not manage. */
+  private static PersistedStorageOrdinal unmanagedActiveStorageOrdinal(
+      final int storageOrdinal, final String scope) {
+    return new PersistedStorageOrdinal()
+        .setStorageOrdinal(storageOrdinal)
+        .setCreatedAt(NOW)
+        .setStatus(StorageOrdinalStatus.ACTIVE)
+        .setIssuedByStrategy("other")
+        .setIssuedByStrategyScope(scope);
   }
 
   private void onManagementPartition() {
