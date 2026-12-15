@@ -16,6 +16,9 @@ import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardServic
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOOL_CALLS_HEATMAP_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOP_MODELS_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOTAL_TOKENS_REPORT_ID;
+import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.VERSION_DURATION_P50_REPORT_ID;
+import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.VERSION_INCIDENT_RATE_REPORT_ID;
+import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.VERSION_TOKENS_PER_RUN_REPORT_ID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
@@ -44,6 +47,7 @@ import io.camunda.optimize.dto.optimize.query.report.single.process.filter.Resol
 import io.camunda.optimize.dto.optimize.query.report.single.process.group.AgentModelGroupByDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.group.EndDateGroupByDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.group.FlowNodesGroupByDto;
+import io.camunda.optimize.dto.optimize.query.report.single.process.group.ProcessDefinitionVersionGroupByDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.group.value.DateGroupByValueDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.view.ProcessViewEntity;
 import io.camunda.optimize.service.db.reader.DashboardReader;
@@ -138,7 +142,16 @@ class AgentInsightsDashboardServiceTest {
                 Map.of("section", "summary", "tile", "agentRunDuration")),
             tuple(
                 TOOL_CALLS_HEATMAP_REPORT_ID,
-                Map.of("section", "heatmap", "tile", "toolCallsHeatmap")));
+                Map.of("section", "heatmap", "tile", "toolCallsHeatmap")),
+            tuple(
+                VERSION_TOKENS_PER_RUN_REPORT_ID,
+                Map.of("section", "compareVersions", "tile", "versionTokensPerRun")),
+            tuple(
+                VERSION_DURATION_P50_REPORT_ID,
+                Map.of("section", "compareVersions", "tile", "versionDurationP50")),
+            tuple(
+                VERSION_INCIDENT_RATE_REPORT_ID,
+                Map.of("section", "compareVersions", "tile", "versionIncidentRate")));
   }
 
   @Test
@@ -258,6 +271,55 @@ class AgentInsightsDashboardServiceTest {
             CompletedInstancesOnlyFilterDto.class,
             HasAgentInstancesFilterDto.class,
             ResolvedIncidentFilterDto.class);
+  }
+
+  @Test
+  void shouldSeedTokensPerAgentInstanceByVersionAsAverageTotalTokensOfCompletedRuns() {
+    // when
+    underTest.reconcile();
+
+    // then
+    final ProcessReportDataDto data = capturedReportData(VERSION_TOKENS_PER_RUN_REPORT_ID);
+    assertThat(data.isAgentInsightsReport()).isTrue();
+    assertThat(data.getDefinitions()).isEmpty();
+    assertThat(data.getView().getEntity()).isEqualTo(ProcessViewEntity.AGENT_RUN);
+    assertThat(data.getView().getProperties()).containsExactly(ViewProperty.TOTAL_TOKENS);
+    assertThat(data.getConfiguration().getAggregationTypes())
+        .containsExactly(new AggregationDto(AggregationType.AVERAGE));
+    assertThat(data.getGroupBy()).isInstanceOf(ProcessDefinitionVersionGroupByDto.class);
+    assertThat(data.getFilter())
+        .extracting(ProcessFilterDto::getClass)
+        .containsExactly(CompletedInstancesOnlyFilterDto.class);
+  }
+
+  @Test
+  void shouldSeedDurationP50ByVersionWithTheInstancesOfTheProcessDurationTile() {
+    // when
+    underTest.reconcile();
+
+    // then
+    final ProcessReportDataDto data = capturedReportData(VERSION_DURATION_P50_REPORT_ID);
+    final ProcessReportDataDto processDuration = capturedReportData(PROCESS_DURATION_REPORT_ID);
+    assertThat(data.isAgentInsightsReport()).isTrue();
+    assertThat(data.getView()).isEqualTo(processDuration.getView());
+    assertThat(data.getConfiguration().getAggregationTypes())
+        .containsExactly(new AggregationDto(AggregationType.PERCENTILE, 50.0));
+    assertThat(data.getGroupBy()).isInstanceOf(ProcessDefinitionVersionGroupByDto.class);
+    assertThat(data.getFilter()).isEqualTo(processDuration.getFilter());
+  }
+
+  @Test
+  void shouldSeedIncidentRateByVersionWithTheDefinitionOfTheIncidentRateTile() {
+    // when
+    underTest.reconcile();
+
+    // then
+    final ProcessReportDataDto data = capturedReportData(VERSION_INCIDENT_RATE_REPORT_ID);
+    final ProcessReportDataDto incidentRate = capturedReportData(INCIDENT_RATE_REPORT_ID);
+    assertThat(data.isAgentInsightsReport()).isTrue();
+    assertThat(data.getView()).isEqualTo(incidentRate.getView());
+    assertThat(data.getGroupBy()).isInstanceOf(ProcessDefinitionVersionGroupByDto.class);
+    assertThat(data.getFilter()).isEqualTo(incidentRate.getFilter());
   }
 
   @Test

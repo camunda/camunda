@@ -29,6 +29,7 @@ import io.camunda.optimize.dto.optimize.query.report.single.process.group.AgentM
 import io.camunda.optimize.dto.optimize.query.report.single.process.group.EndDateGroupByDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.group.FlowNodesGroupByDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.group.NoneGroupByDto;
+import io.camunda.optimize.dto.optimize.query.report.single.process.group.ProcessDefinitionVersionGroupByDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.group.ProcessGroupByDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.group.value.DateGroupByValueDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.view.ProcessViewDto;
@@ -76,6 +77,10 @@ public class AgentInsightsDashboardService {
   public static final String TILE_AGENT_INVENTORY = "agentInventory";
   public static final String SECTION_HEATMAP = "heatmap";
   public static final String TILE_TOOL_CALLS_HEATMAP = "toolCallsHeatmap";
+  public static final String SECTION_COMPARE_VERSIONS = "compareVersions";
+  public static final String TILE_VERSION_TOKENS_PER_RUN = "versionTokensPerRun";
+  public static final String TILE_VERSION_DURATION_P50 = "versionDurationP50";
+  public static final String TILE_VERSION_INCIDENT_RATE = "versionIncidentRate";
 
   // Ids are UUIDv3 over these seed strings, so a seed is part of the persisted contract with Hub:
   // changing one orphans its report on every existing installation.
@@ -92,6 +97,12 @@ public class AgentInsightsDashboardService {
       idFromSeed("agent-insights-agent-inventory");
   public static final String TOOL_CALLS_HEATMAP_REPORT_ID =
       idFromSeed("agent-insights-tool-calls-heatmap");
+  public static final String VERSION_TOKENS_PER_RUN_REPORT_ID =
+      idFromSeed("agent-insights-version-tokens-per-run");
+  public static final String VERSION_DURATION_P50_REPORT_ID =
+      idFromSeed("agent-insights-version-duration-p50");
+  public static final String VERSION_INCIDENT_RATE_REPORT_ID =
+      idFromSeed("agent-insights-version-incident-rate");
 
   // The summary tiles fill the first row side by side, and the inventory spans the row below them.
   private static final int SUMMARY_TILE_WIDTH = 6;
@@ -140,6 +151,9 @@ public class AgentInsightsDashboardService {
     tiles.add(buildAgentInventoryTile());
     tiles.add(buildAgentRunDurationTile());
     tiles.add(buildToolCallsHeatmapTile());
+    tiles.add(buildVersionTokensPerRunTile());
+    tiles.add(buildVersionDurationP50Tile());
+    tiles.add(buildVersionIncidentRateTile());
 
     final DashboardDefinitionRestDto dashboard = buildDashboard(tiles);
     if (dashboardReader.getDashboard(AGENT_INSIGHTS_DASHBOARD_ID).isEmpty()) {
@@ -325,6 +339,65 @@ public class AgentInsightsDashboardService {
         TILE_TOOL_CALLS_HEATMAP);
   }
 
+  // The Compare versions table on the single process page: one column per tile, each grouped by
+  // process version. Hub joins the three results on the version key and sorts the rows. Grouping by
+  // version only makes sense for one process, so Hub evaluates these tiles with a process selected.
+  private DashboardReportTileDto buildVersionTokensPerRunTile() {
+    final ProcessReportDataDto reportData =
+        reportData(
+            new ProcessViewDto(ProcessViewEntity.AGENT_RUN, ViewProperty.TOTAL_TOKENS),
+            List.of(new AggregationDto(AggregationType.AVERAGE)),
+            ProcessFilterBuilder.filter().completedInstancesOnly().add().buildList(),
+            new ProcessDefinitionVersionGroupByDto(),
+            new NoneDistributedByDto(),
+            ProcessVisualization.TABLE);
+    reportWriter.createOrUpdateSingleProcessReport(
+        VERSION_TOKENS_PER_RUN_REPORT_ID,
+        null,
+        reportData,
+        "Tokens per agent instance by version",
+        null,
+        null);
+    return buildCompareVersionsTile(
+        VERSION_TOKENS_PER_RUN_REPORT_ID, 0, TILE_VERSION_TOKENS_PER_RUN);
+  }
+
+  // Same instances and duration as the process duration tile, per version.
+  private DashboardReportTileDto buildVersionDurationP50Tile() {
+    final ProcessReportDataDto reportData =
+        reportData(
+            new ProcessViewDto(ProcessViewEntity.PROCESS_INSTANCE, ViewProperty.DURATION),
+            List.of(new AggregationDto(AggregationType.PERCENTILE, 50.0)),
+            completedAgenticInstances().buildList(),
+            new ProcessDefinitionVersionGroupByDto(),
+            new NoneDistributedByDto(),
+            ProcessVisualization.TABLE);
+    reportWriter.createOrUpdateSingleProcessReport(
+        VERSION_DURATION_P50_REPORT_ID,
+        null,
+        reportData,
+        "Process duration P50 by version",
+        null,
+        null);
+    return buildCompareVersionsTile(VERSION_DURATION_P50_REPORT_ID, 1, TILE_VERSION_DURATION_P50);
+  }
+
+  // Same definition as the incident rate tile, per version: the denominator is counted per
+  // version too, so each row is the share of that version's completed agentic instances.
+  private DashboardReportTileDto buildVersionIncidentRateTile() {
+    final ProcessReportDataDto reportData =
+        reportData(
+            new ProcessViewDto(ProcessViewEntity.PROCESS_INSTANCE, ViewProperty.PERCENTAGE),
+            List.of(),
+            completedAgenticInstances().withResolvedIncident().add().buildList(),
+            new ProcessDefinitionVersionGroupByDto(),
+            new NoneDistributedByDto(),
+            ProcessVisualization.TABLE);
+    reportWriter.createOrUpdateSingleProcessReport(
+        VERSION_INCIDENT_RATE_REPORT_ID, null, reportData, "Incident rate by version", null, null);
+    return buildCompareVersionsTile(VERSION_INCIDENT_RATE_REPORT_ID, 2, TILE_VERSION_INCIDENT_RATE);
+  }
+
   private static ProcessFilterBuilder completedAgenticInstances() {
     return ProcessFilterBuilder.filter().completedInstancesOnly().add().hasAgentInstances().add();
   }
@@ -373,6 +446,22 @@ public class AgentInsightsDashboardService {
         new PositionDto(column * SUMMARY_TILE_WIDTH, 0),
         new DimensionDto(SUMMARY_TILE_WIDTH, SUMMARY_TILE_HEIGHT),
         SECTION_SUMMARY,
+        tile);
+  }
+
+  // Below the tool calls heatmap, so no existing tile moves.
+  private static DashboardReportTileDto buildCompareVersionsTile(
+      final String reportId, final int column, final String tile) {
+    return buildTile(
+        reportId,
+        new PositionDto(
+            column * SUMMARY_TILE_WIDTH,
+            2 * SUMMARY_TILE_HEIGHT
+                + MODELS_TILE_HEIGHT
+                + INVENTORY_TILE_HEIGHT
+                + HEATMAP_TILE_HEIGHT),
+        new DimensionDto(SUMMARY_TILE_WIDTH, SUMMARY_TILE_HEIGHT),
+        SECTION_COMPARE_VERSIONS,
         tile);
   }
 
