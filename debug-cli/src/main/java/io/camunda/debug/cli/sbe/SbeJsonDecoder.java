@@ -90,8 +90,8 @@ public final class SbeJsonDecoder {
           "Schema id " + schemaId + " has no message with template id " + templateId);
     }
     final var actingVersion = header.getSchemaVersion(buffer, headerOffset);
-    // The decoder of SBE skips a group that is newer than the message, but reads every field of
-    // the schema and runs past the end of a message of an older version: leave those fields out.
+    // For a field newer than the message, SBE prints the null value of an optional field, but
+    // reads a required one from the bytes and runs past the end of the message: leave those out.
     OtfMessageDecoder.decode(
         buffer,
         headerOffset + header.encodedLength(),
@@ -135,10 +135,18 @@ public final class SbeJsonDecoder {
     return Math.toIntExact(offset);
   }
 
-  /** Prints only the fields that the version of the message has. */
+  /** Leaves out the required fields that are newer than the version of the message. */
   private static final class VersionedJsonTokenListener extends JsonTokenListener {
     private VersionedJsonTokenListener(final StringBuilder output) {
       super(output);
+    }
+
+    /** What SBE prints without reading the bytes: a constant, or the null value if optional. */
+    private static boolean isPrinted(
+        final Token fieldToken, final Token typeToken, final int actingVersion) {
+      return fieldToken.version() <= actingVersion
+          || typeToken.isConstantEncoding()
+          || fieldToken.isOptionalEncoding();
     }
 
     @Override
@@ -148,7 +156,7 @@ public final class SbeJsonDecoder {
         final int bufferIndex,
         final Token typeToken,
         final int actingVersion) {
-      if (fieldToken.version() <= actingVersion) {
+      if (isPrinted(fieldToken, typeToken, actingVersion)) {
         super.onEncoding(fieldToken, buffer, bufferIndex, typeToken, actingVersion);
       }
     }
@@ -162,7 +170,7 @@ public final class SbeJsonDecoder {
         final int beginIndex,
         final int endIndex,
         final int actingVersion) {
-      if (fieldToken.version() <= actingVersion) {
+      if (isPrinted(fieldToken, tokens.get(beginIndex), actingVersion)) {
         super.onEnum(fieldToken, buffer, bufferIndex, tokens, beginIndex, endIndex, actingVersion);
       }
     }
@@ -176,7 +184,7 @@ public final class SbeJsonDecoder {
         final int beginIndex,
         final int endIndex,
         final int actingVersion) {
-      if (fieldToken.version() <= actingVersion) {
+      if (isPrinted(fieldToken, tokens.get(beginIndex), actingVersion)) {
         super.onBitSet(
             fieldToken, buffer, bufferIndex, tokens, beginIndex, endIndex, actingVersion);
       }
