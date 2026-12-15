@@ -7,7 +7,6 @@
  */
 package io.camunda.zeebe.metadata.store.log;
 
-import io.atomix.raft.storage.log.IndexedRaftLogEntry;
 import io.atomix.raft.zeebe.ZeebeLogAppender;
 import io.atomix.raft.zeebe.ZeebeLogAppender.AppendListener;
 import io.camunda.zeebe.metadata.store.api.Batch;
@@ -204,19 +203,9 @@ public final class LeaderWriter extends Actor implements WriteHandler {
       final Request request,
       final List<NamespaceEntry> changes) {
     final var data = EntryCodec.encode(new Entry(producerVersion, clock.getAsLong(), changes));
-    try {
-      // an entry that no replica can apply, the leader's own included, would stop every replica for
-      // good, so the leader applies it to the state first, on a copy, and does not append it if it
-      // fails
-      EntryApplier.apply(
-          machine.state(), machine.appliedIndex() + 1, EntryCodec.decode(new UnsafeBuffer(data)));
-    } catch (final RuntimeException e) {
-      finish(
-          request,
-          new WriteFailedException(
-              "Expected an entry that every replica can apply, so it was not appended: "
-                  + e.getMessage(),
-              e));
+    final var rejection = dryRun(data);
+    if (rejection != null) {
+      finish(request, rejection);
       return;
     }
     final long sequence = machine.lastSequence() + 1;
@@ -224,43 +213,27 @@ public final class LeaderWriter extends Actor implements WriteHandler {
     inFlightTerm = currentTerm.getAsLong();
     watchInFlight(request);
     leaderAppender.appendEntry(
-        sequence,
-        sequence,
-        ByteBuffer.wrap(data),
-        new AppendListener() {
-          @Override
-          public void onWriteError(final Throwable error) {
-            actor.run(
-                () -> {
-                  if (inFlight == request) {
-                    finish(request, unwritten(error));
-                  }
-                });
-          }
+        sequence, sequence, ByteBuffer.wrap(data), new InFlightListener(request));
+  }
 
-          @Override
-          public void onWrite(final IndexedRaftLogEntry indexed) {}
-
-          @Override
-          public void onCommit(final long index, final long highestPosition) {
-            actor.run(
-                () -> {
-                  if (inFlight == request) {
-                    committed(request, index);
-                  }
-                });
-          }
-
-          @Override
-          public void onCommitError(final long index, final Throwable error) {
-            actor.run(
-                () -> {
-                  if (inFlight == request) {
-                    finish(request, uncommitted(error));
-                  }
-                });
-          }
-        });
+  /**
+   * An entry that no replica can apply, the leader's own included, would stop every replica for
+   * good, so the leader applies the bytes it is about to append, as a follower reads them, to its
+   * state first. The result is discarded: the state changes only once the entry is committed.
+   *
+   * @return why the entry must not be appended, or null if every replica can apply it
+   */
+  private @Nullable WriteFailedException dryRun(final byte[] data) {
+    try {
+      EntryApplier.apply(
+          machine.state(), machine.appliedIndex() + 1, EntryCodec.decode(new UnsafeBuffer(data)));
+      return null;
+    } catch (final RuntimeException e) {
+      return new WriteFailedException(
+          "Expected an entry that every replica can apply, so it was not appended: "
+              + e.getMessage(),
+          e);
+    }
   }
 
   /**
@@ -344,6 +317,42 @@ public final class LeaderWriter extends Actor implements WriteHandler {
         "Expected the entry to be committed, but it was not; a later leader may still commit it: "
             + error.getMessage(),
         error);
+  }
+
+  /**
+   * Hands the outcome of an appended entry to the actor. An outcome that arrives after its write
+   * has ended, for example because the leader stopped watching it, is ignored.
+   */
+  private final class InFlightListener implements AppendListener {
+    private final Request request;
+
+    private InFlightListener(final Request request) {
+      this.request = request;
+    }
+
+    @Override
+    public void onWriteError(final Throwable error) {
+      whileInFlight(() -> finish(request, unwritten(error)));
+    }
+
+    @Override
+    public void onCommit(final long index, final long highestPosition) {
+      whileInFlight(() -> committed(request, index));
+    }
+
+    @Override
+    public void onCommitError(final long index, final Throwable error) {
+      whileInFlight(() -> finish(request, uncommitted(error)));
+    }
+
+    private void whileInFlight(final Runnable outcome) {
+      actor.run(
+          () -> {
+            if (inFlight == request) {
+              outcome.run();
+            }
+          });
+    }
   }
 
   private static final class Request {
