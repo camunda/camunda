@@ -68,6 +68,40 @@ final class FileUploadProgressTest {
   }
 
   @Test
+  void shouldOnlyReuseProgressForTheSameDestination(@TempDir final Path dir) throws IOException {
+    // given
+    final var original = FileUploadProgress.open(dir, "store-a");
+    original.clearAt(5);
+    final var first = UploadedPosition.of(HISTORY_A, 10, 42, true);
+    original.advance(first);
+    // Version 1 readers ignore unknown fields, so destinationId alone cannot protect rollbacks.
+    assertThat(Files.readString(dir.resolve(FileUploadProgress.PROGRESS_FILE_NAME)))
+        .contains("\"version\":2");
+    assertThat(FileUploadProgress.open(dir, "store-a").current()).contains(first);
+    assertThat(FileUploadProgress.open(dir).current()).contains(first);
+
+    // when
+    final var switched = FileUploadProgress.open(dir, "store-b");
+
+    // then
+    assertThat(switched.current()).isEmpty();
+    assertThat(switched.clearedAtPosition()).isEqualTo(5);
+    final var earlier = UploadedPosition.of(HISTORY_A, 7, 20, true);
+    assertThat(switched.advance(earlier)).isTrue();
+    assertThat(FileUploadProgress.open(dir, "store-b").current()).contains(earlier);
+    assertThat(FileUploadProgress.open(dir, "store-a").current()).isEmpty();
+  }
+
+  @Test
+  void shouldIgnoreLegacyProgressWhenDestinationIsRequired(@TempDir final Path dir) {
+    // given
+    FileUploadProgress.open(dir).advance(UploadedPosition.of(HISTORY_A, 10, 42, true));
+
+    // when / then
+    assertThat(FileUploadProgress.open(dir, "store-a").current()).isEmpty();
+  }
+
+  @Test
   void shouldPersistWithoutRecordsAcrossReopen(@TempDir final Path dir) {
     // given
     final var progress = FileUploadProgress.open(dir);
@@ -446,7 +480,7 @@ final class FileUploadProgressTest {
             events.add("flushDir");
           }
         };
-    final var progress = FileUploadProgress.open(dir, durability);
+    final var progress = FileUploadProgress.open(dir, null, durability);
 
     // when
     final boolean advanced = progress.advance(UploadedPosition.of(HISTORY_A, 10, 100, true));
@@ -471,7 +505,7 @@ final class FileUploadProgressTest {
           @Override
           public void flushDirectory(final Path directory) {}
         };
-    final var progress = FileUploadProgress.open(dir, durability);
+    final var progress = FileUploadProgress.open(dir, null, durability);
 
     // when / then
     assertThatThrownBy(() -> progress.advance(UploadedPosition.of(HISTORY_A, 10, 100, true)))

@@ -39,7 +39,9 @@ public final class FileUploadProgress implements UploadProgress {
 
   public static final String PROGRESS_FILE_NAME = "backup-upload-progress.json";
   static final String TEMP_FILE_NAME = PROGRESS_FILE_NAME + ".tmp";
-  static final int FORMAT_VERSION = 1;
+  private static final int UNBOUND_VERSION = 1;
+  // Older readers ignore unknown fields. They must reject a bound cursor on downgrade.
+  private static final int BOUND_VERSION = 2;
 
   private static final Logger LOG = LoggerFactory.getLogger(FileUploadProgress.class);
   private static final ObjectMapper MAPPER =
@@ -62,6 +64,7 @@ public final class FileUploadProgress implements UploadProgress {
 
   private final Path partitionDirectory;
   private final Path progressFile;
+  private final @Nullable String destinationId;
   private final Path tempFile;
   private final Durability durability;
   private final Object lock = new Object();
@@ -72,8 +75,12 @@ public final class FileUploadProgress implements UploadProgress {
   private volatile long clearedAtPosition;
 
   private FileUploadProgress(
-      final Path partitionDirectory, final Persisted initial, final Durability durability) {
+      final Path partitionDirectory,
+      final @Nullable String destinationId,
+      final Persisted initial,
+      final Durability durability) {
     this.partitionDirectory = partitionDirectory;
+    this.destinationId = destinationId;
     progressFile = partitionDirectory.resolve(PROGRESS_FILE_NAME);
     tempFile = partitionDirectory.resolve(TEMP_FILE_NAME);
     this.durability = durability;
@@ -83,15 +90,23 @@ public final class FileUploadProgress implements UploadProgress {
 
   /**
    * Opens the upload-progress file in {@code partitionDirectory}, cleaning up any leftover temp
-   * file and loading existing progress if present and valid. If the file is corrupt or has an
-   * unsupported version, logs an error and starts empty so compaction falls back safely rather than
-   * skipping un-uploaded entries.
+   * file and loading existing progress without checking the backup destination. If the file is
+   * corrupt or has an unsupported version, logs an error and starts empty so compaction falls back
+   * safely rather than skipping un-uploaded entries.
    */
   public static FileUploadProgress open(final Path partitionDirectory) {
-    return open(partitionDirectory, DEFAULT_DURABILITY);
+    return open(partitionDirectory, null, DEFAULT_DURABILITY);
   }
 
-  static FileUploadProgress open(final Path partitionDirectory, final Durability durability) {
+  /** Only trusts progress written for the same non-secret backup destination identifier. */
+  public static FileUploadProgress open(final Path partitionDirectory, final String destinationId) {
+    return open(partitionDirectory, Objects.requireNonNull(destinationId), DEFAULT_DURABILITY);
+  }
+
+  static FileUploadProgress open(
+      final Path partitionDirectory,
+      final @Nullable String destinationId,
+      final Durability durability) {
     Objects.requireNonNull(partitionDirectory, "partitionDirectory");
     Objects.requireNonNull(durability, "durability");
     final var temp = partitionDirectory.resolve(TEMP_FILE_NAME);
@@ -101,8 +116,8 @@ public final class FileUploadProgress implements UploadProgress {
       LOG.warn("Failed to remove stale upload progress temp file '{}'", temp, e);
     }
     final var target = partitionDirectory.resolve(PROGRESS_FILE_NAME);
-    final var loaded = loadIfPresent(target);
-    return new FileUploadProgress(partitionDirectory, loaded, durability);
+    final var loaded = loadIfPresent(target, destinationId);
+    return new FileUploadProgress(partitionDirectory, destinationId, loaded, durability);
   }
 
   /**
@@ -282,11 +297,14 @@ public final class FileUploadProgress implements UploadProgress {
 
   private void persistLocked(
       final @Nullable UploadedPosition progress, final long clearedAtPosition) {
+    final int version = destinationId == null ? UNBOUND_VERSION : BOUND_VERSION;
     final var payload =
         progress == null
-            ? new PersistedPayload(FORMAT_VERSION, null, null, null, null, clearedAtPosition)
+            ? new PersistedPayload(
+                version, destinationId, null, null, null, null, clearedAtPosition)
             : new PersistedPayload(
-                FORMAT_VERSION,
+                version,
+                destinationId,
                 progress.historyId(),
                 progress.index(),
                 progress.position().isPresent() ? progress.position().getAsLong() : null,
@@ -329,7 +347,7 @@ public final class FileUploadProgress implements UploadProgress {
     }
   }
 
-  private static Persisted loadIfPresent(final Path target) {
+  private static Persisted loadIfPresent(final Path target, final @Nullable String destinationId) {
     if (!Files.exists(target)) {
       return Persisted.NONE;
     }
@@ -339,7 +357,7 @@ public final class FileUploadProgress implements UploadProgress {
         LOG.error("Ignoring empty upload progress file '{}'", target);
         return Persisted.NONE;
       }
-      if (payload.version() != FORMAT_VERSION) {
+      if (payload.version() != UNBOUND_VERSION && payload.version() != BOUND_VERSION) {
         LOG.error(
             "Ignoring upload progress file '{}' with unsupported version {}",
             target,
@@ -367,6 +385,15 @@ public final class FileUploadProgress implements UploadProgress {
           || (payload.position() != null && payload.position() < 1L)) {
         LOG.error("Ignoring malformed upload progress file '{}': {}", target, payload);
         return Persisted.NONE;
+      }
+      if (destinationId != null
+          && (payload.version() != BOUND_VERSION
+              || !destinationId.equals(payload.destinationId()))) {
+        LOG.warn(
+            "Ignoring upload progress in '{}': backup destination changed or was not recorded",
+            target);
+        // CLEAR_STATE belongs to the partition, not to the backup destination.
+        return new Persisted(null, clearedAtPosition);
       }
       final var position =
           payload.position() == null ? OptionalLong.empty() : OptionalLong.of(payload.position());
@@ -396,6 +423,7 @@ public final class FileUploadProgress implements UploadProgress {
   @JsonInclude(Include.NON_NULL)
   private record PersistedPayload(
       int version,
+      @Nullable String destinationId,
       @Nullable String historyId,
       @Nullable Long index,
       @Nullable Long position,
