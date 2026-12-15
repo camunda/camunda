@@ -17,7 +17,6 @@ import io.camunda.configuration.PrimaryStorageBackup.BackupStoreType;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.client.api.BackupRequestHandler;
 import io.camunda.zeebe.backup.client.api.BackupStatus;
-import io.camunda.zeebe.backup.client.api.BackupStatusRequest;
 import io.camunda.zeebe.backup.client.api.BrokerBackupRequest;
 import io.camunda.zeebe.backup.client.api.State;
 import io.camunda.zeebe.backup.s3.S3BackupConfig;
@@ -32,7 +31,6 @@ import io.camunda.zeebe.model.bpmn.BpmnModelInstance;
 import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.impl.encoding.CheckpointStateResponse;
 import io.camunda.zeebe.protocol.impl.encoding.CheckpointStateResponse.PartitionCheckpointState;
-import io.camunda.zeebe.protocol.management.BackupStatusCode;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.intent.JobIntent;
 import io.camunda.zeebe.protocol.record.intent.MessageSubscriptionIntent;
@@ -372,6 +370,12 @@ class BackupMultiPartitionTest {
   }
 
   private void waitUntilBackupIsCompleted(final long backupId) {
+    // Poll the store only once no partition is still writing the backup, see
+    // waitUntilBackupConfirmedOnPartition.
+    for (int partitionId = 1; partitionId <= cluster.partitionsCount(); partitionId++) {
+      waitUntilBackupConfirmedOnPartition(backupId, partitionId);
+    }
+
     Awaitility.await("Backup must be completed.")
         .timeout(Duration.ofMinutes(1))
         .ignoreExceptions()
@@ -405,22 +409,26 @@ class BackupMultiPartitionTest {
     final BrokerClient brokerClient = cluster.anyGateway().bean(BrokerClient.class);
     brokerClient.sendRequest(backupRequest).orTimeout(30, TimeUnit.SECONDS).join();
 
-    waitUntilBackupCompletedOnPartition(backupId, partitionId);
+    waitUntilBackupConfirmedOnPartition(backupId, partitionId);
   }
 
-  private void waitUntilBackupCompletedOnPartition(final long backupId, final int partitionId) {
-    final BackupStatusRequest backupStatusRequest = new BackupStatusRequest();
-    backupStatusRequest.setPartitionId(partitionId);
-    backupStatusRequest.setBackupId(backupId);
-    final BrokerClient brokerClient = cluster.anyGateway().bean(BrokerClient.class);
-    Awaitility.await()
+  /**
+   * Waits for the partition to confirm the backup in its state, which it does after the backup has
+   * been marked completed in the store. Unlike polling the backup status, this does not read the
+   * manifest from S3Mock while the broker overwrites it: S3Mock can hang a GET that overlaps such a
+   * PUT, so a status poll can block until the request is aborted.
+   */
+  private void waitUntilBackupConfirmedOnPartition(final long backupId, final int partitionId) {
+    Awaitility.await("Backup %d is confirmed on partition %d".formatted(backupId, partitionId))
+        .timeout(Duration.ofMinutes(1))
         .ignoreExceptions()
         .untilAsserted(
             () ->
-                assertThat(brokerClient.sendRequest(backupStatusRequest).join())
-                    .matches(
-                        response ->
-                            response.getResponse().getStatus() == BackupStatusCode.COMPLETED));
+                assertThat(getCheckpointState().getBackupStates())
+                    .anyMatch(
+                        state ->
+                            state.partitionId() == partitionId
+                                && state.checkpointId() == backupId));
   }
 
   private void publishMessageAndWaitUntilCorrelated() {
