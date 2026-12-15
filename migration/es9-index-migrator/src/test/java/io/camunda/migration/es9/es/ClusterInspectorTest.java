@@ -121,6 +121,58 @@ final class ClusterInspectorTest {
   }
 
   @Test
+  void shouldReadWhatTheCopyRecordedForTheClone() {
+    // given
+    final var marker =
+        JsonData.of(
+            Map.of(
+                "source_name",
+                "source",
+                "baselines",
+                Map.of("0", 5),
+                "copy_complete",
+                true,
+                "doc_count",
+                20,
+                "aliases",
+                Map.of("alias", Map.of("is_hidden", true)),
+                "blocks",
+                Map.of("index.blocks.read_only_allow_delete", "true"),
+                "lifecycle",
+                Map.of("index.lifecycle.name", "policy")),
+            new JacksonJsonpMapper());
+
+    // when
+    final var parsed = ClusterInspector.parseMarker(marker);
+
+    // then
+    assertThat(parsed).isNotNull();
+    assertThat(parsed.recorded()).isNotNull();
+    assertThat(parsed.recorded().docCount()).isEqualTo(20);
+    assertThat(parsed.recorded().aliases()).containsOnlyKeys("alias");
+    assertThat(parsed.recorded().blocks())
+        .containsExactlyEntriesOf(Map.of("index.blocks.read_only_allow_delete", "true"));
+    assertThat(parsed.recorded().lifecycle())
+        .containsExactlyEntriesOf(Map.of("index.lifecycle.name", "policy"));
+  }
+
+  @Test
+  void shouldReadNothingRecordedFromAMarkerThatLacksIt() {
+    // given
+    final var marker =
+        JsonData.of(
+            Map.of("source_name", "source", "baselines", Map.of("0", 5), "doc_count", 20),
+            new JacksonJsonpMapper());
+
+    // when
+    final var parsed = ClusterInspector.parseMarker(marker);
+
+    // then
+    assertThat(parsed).isNotNull();
+    assertThat(parsed.recorded()).isNull();
+  }
+
+  @Test
   void shouldNotAcceptAMarkerWithoutBaselines() {
     // given
     final var marker = JsonData.of(Map.of("source_name", "source"), new JacksonJsonpMapper());
