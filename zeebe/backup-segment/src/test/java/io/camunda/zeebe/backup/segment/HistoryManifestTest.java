@@ -19,6 +19,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 final class HistoryManifestTest {
 
@@ -27,6 +28,22 @@ final class HistoryManifestTest {
   private static final UUID H2 = UUID.fromString("01960000-0000-7000-8000-000000000002");
   private static final UUID H3 = UUID.fromString("01960000-0000-7000-8000-000000000003");
   private static final Instant TIMESTAMP = Instant.parse("2026-01-01T12:34:56.789Z");
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"createdAt\":\"private-value\"}",
+        "{\"historyId\":\"private-value\"}",
+        "private-value"
+      })
+  void shouldNotExposeInvalidJsonInExceptionChain(final String json) {
+    // when / then
+    assertThatThrownBy(() -> HistoryManifest.fromJson(json.getBytes(StandardCharsets.UTF_8)))
+        .isInstanceOf(IOException.class)
+        .hasMessageContaining("HistoryManifest")
+        .hasMessageNotContaining("private")
+        .hasNoCause();
+  }
 
   @Test
   void shouldRoundTripRootManifestJson() throws IOException {

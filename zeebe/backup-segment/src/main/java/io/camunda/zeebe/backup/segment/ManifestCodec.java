@@ -11,9 +11,11 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonInclude.Include;
 import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.MapperFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -23,7 +25,9 @@ import com.fasterxml.jackson.databind.deser.std.StdScalarDeserializer;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.type.LogicalType;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -41,6 +45,8 @@ import org.jspecify.annotations.Nullable;
  * still ignoring additive unknown JSON properties for forward compatibility.
  */
 final class ManifestCodec {
+
+  private static final int MAX_JSON_LENGTH = 16 * 1024 * 1024;
 
   private static final ObjectMapper MAPPER =
       JsonMapper.builder()
@@ -171,16 +177,49 @@ final class ManifestCodec {
 
   private static <T> T readObject(final byte[] json, final Class<T> type, final String label)
       throws IOException {
-    final @Nullable T dto = MAPPER.readValue(json, type);
+    if (json.length > MAX_JSON_LENGTH) {
+      throw new IOException(label + " exceeds maximum size: " + json.length);
+    }
+    final @Nullable T dto;
+    try {
+      dto = MAPPER.readValue(json, type);
+    } catch (final IOException e) {
+      // Jackson exceptions can quote input values, even when source locations are redacted.
+      throw new IOException(
+          "Invalid " + label + " JSON (" + json.length + " bytes)" + errorLocation(e));
+    }
     if (dto == null) {
       throw new IOException(label + " JSON must be an object, not null");
     }
     return dto;
   }
 
+  private static String errorLocation(final IOException error) {
+    final var location = new StringBuilder();
+    if (error instanceof JsonMappingException mapping && !mapping.getPath().isEmpty()) {
+      location.append(" at $");
+      for (final var ref : mapping.getPath()) {
+        if (ref.getFieldName() != null) {
+          location.append('.').append(ref.getFieldName());
+        } else {
+          location.append('[').append(ref.getIndex()).append(']');
+        }
+      }
+    }
+    if (error instanceof JsonProcessingException processing && processing.getLocation() != null) {
+      location.append(" (").append(processing.getLocation().offsetDescription()).append(')');
+    }
+    return location.toString();
+  }
+
   private static byte[] writeJson(final Object value, final String label) {
+    final var output = new ManifestOutputStream();
     try {
-      return MAPPER.writeValueAsBytes(value);
+      MAPPER.writeValue(output, value);
+      return output.bytes.toByteArray();
+    } catch (final ManifestTooLargeException e) {
+      throw new IllegalStateException(
+          label + " exceeds maximum size of " + MAX_JSON_LENGTH + " bytes", e);
     } catch (final IOException e) {
       throw new IllegalStateException("Failed to serialize " + label, e);
     }
@@ -192,6 +231,30 @@ final class ManifestCodec {
       throw new IOException("Missing required manifest field: " + fieldName);
     }
     return value;
+  }
+
+  private static final class ManifestTooLargeException extends IOException {}
+
+  private static final class ManifestOutputStream extends OutputStream {
+    private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+
+    @Override
+    public void write(final int value) throws IOException {
+      checkLength(1);
+      bytes.write(value);
+    }
+
+    @Override
+    public void write(final byte[] buffer, final int offset, final int length) throws IOException {
+      checkLength(length);
+      bytes.write(buffer, offset, length);
+    }
+
+    private void checkLength(final int length) throws ManifestTooLargeException {
+      if (length > MAX_JSON_LENGTH - bytes.size()) {
+        throw new ManifestTooLargeException();
+      }
+    }
   }
 
   @JsonIgnoreProperties(ignoreUnknown = true)
@@ -234,12 +297,10 @@ final class ManifestCodec {
       if (!parser.hasToken(JsonToken.VALUE_STRING)) {
         return (Instant) context.handleUnexpectedToken(Instant.class, parser);
       }
-      final String text = parser.getText();
       try {
-        return Instant.parse(text);
+        return Instant.parse(parser.getText());
       } catch (final DateTimeParseException e) {
-        throw context.weirdStringException(
-            text, Instant.class, "Expected ISO-8601 UTC timestamp: " + e.getMessage());
+        throw JsonMappingException.from(parser, "Expected ISO-8601 UTC timestamp");
       }
     }
   }

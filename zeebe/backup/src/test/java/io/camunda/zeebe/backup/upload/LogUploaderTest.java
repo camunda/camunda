@@ -195,6 +195,41 @@ final class LogUploaderTest {
     assertThat(uploadedIndices(store)).containsExactly(1L, 2L, 3L, 4L);
   }
 
+  @ParameterizedTest
+  @CsvSource({"1000000, false", "1000008, false", "1000000, true", "1000008, true"})
+  void shouldSplitAtFrameIndexBudgetBeforeReachingObjectSizeLimit(
+      final int encodedBytes, final boolean lookAhead) throws IOException {
+    // given - a one-byte frame target gives a 1,000,000-byte encoded budget
+    // Eight entries keep the padding adjustment aligned to the journal's 8-byte boundary.
+    final var store = new InMemoryObjectStore();
+    final int padding = 125_000;
+    final var journal = FakeJournal.withApplications(1, 6, padding);
+    if (lookAhead) {
+      journal.appendInitial(7);
+    } else {
+      journal.appendApplication(7, 7, 7_000L, padding);
+    }
+    final int unadjustedSize =
+        7 * journal.entrySize(1)
+            + journal.entrySize(7)
+            + 8 * BackupSegmentWriter.ENTRY_HEADER_LENGTH;
+    final long position = lookAhead ? 7 : 8;
+    journal.appendApplication(8, position, 8_000L, padding + (encodedBytes - unadjustedSize));
+    journal.appendApplication(9, position + 1, 9_000L);
+    final var uploader =
+        uploader(store, journal).options(Options.DEFAULT.withMaxFrameBytes(1)).build();
+
+    // when
+    final var result = upload(uploader, Long.MAX_VALUE);
+
+    // then
+    assertThat(result.objectsWritten()).isEqualTo(2);
+    assertThat(store.list(LOG_ID.segmentsPrefix(HISTORY_ID), null, 100))
+        .extracting(o -> BackupSegmentKey.parse(o.key()).lastIndex())
+        .containsExactly(8L, 9L);
+    assertThat(uploadedIndices(store)).containsExactly(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L);
+  }
+
   @Test
   void shouldSplitTrailingNonApplicationEntriesIntoSeparateRecordlessSegment() throws IOException {
     // given - [App(1), Initial(2), Initial(3)]
