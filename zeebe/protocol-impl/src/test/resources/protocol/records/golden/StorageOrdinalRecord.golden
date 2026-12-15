@@ -17,7 +17,6 @@ import io.camunda.zeebe.msgpack.value.StringValue;
 import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalRecordValue;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
-import io.camunda.zeebe.protocol.record.value.TenantOwned;
 
 /** A storage ordinal with its lifecycle state and the strategies that issued and closed it. */
 public class StorageOrdinalRecord extends UnifiedRecordValue implements StorageOrdinalRecordValue {
@@ -29,8 +28,9 @@ public class StorageOrdinalRecord extends UnifiedRecordValue implements StorageO
   public static final StringValue ISSUED_BY_STRATEGY_KEY = new StringValue("issuedByStrategy");
   public static final StringValue ISSUED_BY_STRATEGY_SCOPE_KEY =
       new StringValue("issuedByStrategyScope");
+  public static final StringValue REPLACED_STORAGE_ORDINAL_KEY =
+      new StringValue("replacedStorageOrdinal");
   public static final StringValue CLOSED_BY_STRATEGY_KEY = new StringValue("closedByStrategy");
-  public static final StringValue TENANT_ID_KEY = new StringValue("tenantId");
 
   private final IntegerProperty storageOrdinalProp = new IntegerProperty(STORAGE_ORDINAL_KEY, 0);
 
@@ -47,11 +47,11 @@ public class StorageOrdinalRecord extends UnifiedRecordValue implements StorageO
   private final StringProperty issuedByStrategyScopeProp =
       new StringProperty(ISSUED_BY_STRATEGY_SCOPE_KEY, "");
 
+  private final IntegerProperty replacedStorageOrdinalProp =
+      new IntegerProperty(REPLACED_STORAGE_ORDINAL_KEY, -1);
+
   private final StringProperty closedByStrategyProp =
       new StringProperty(CLOSED_BY_STRATEGY_KEY, "");
-
-  private final StringProperty tenantIdProp =
-      new StringProperty(TENANT_ID_KEY, TenantOwned.DEFAULT_TENANT_IDENTIFIER);
 
   public StorageOrdinalRecord() {
     super(8);
@@ -61,8 +61,8 @@ public class StorageOrdinalRecord extends UnifiedRecordValue implements StorageO
         .declareProperty(transitionedAtProp)
         .declareProperty(issuedByStrategyProp)
         .declareProperty(issuedByStrategyScopeProp)
-        .declareProperty(closedByStrategyProp)
-        .declareProperty(tenantIdProp);
+        .declareProperty(replacedStorageOrdinalProp)
+        .declareProperty(closedByStrategyProp);
   }
 
   @Override
@@ -126,22 +126,22 @@ public class StorageOrdinalRecord extends UnifiedRecordValue implements StorageO
   }
 
   @Override
+  public int getReplacedStorageOrdinal() {
+    return replacedStorageOrdinalProp.getValue();
+  }
+
+  public StorageOrdinalRecord setReplacedStorageOrdinal(final int replacedStorageOrdinal) {
+    replacedStorageOrdinalProp.setValue(replacedStorageOrdinal);
+    return this;
+  }
+
+  @Override
   public String getClosedByStrategy() {
     return bufferAsString(closedByStrategyProp.getValue());
   }
 
   public StorageOrdinalRecord setClosedByStrategy(final String closedByStrategy) {
     closedByStrategyProp.setValue(closedByStrategy);
-    return this;
-  }
-
-  @Override
-  public String getTenantId() {
-    return bufferAsString(tenantIdProp.getValue());
-  }
-
-  public StorageOrdinalRecord setTenantId(final String tenantId) {
-    tenantIdProp.setValue(tenantId);
     return this;
   }
 }
