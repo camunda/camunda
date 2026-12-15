@@ -47,9 +47,10 @@ public class CheckpointBackupConfirmedApplier {
    */
   public boolean apply(
       final CheckpointRecord checkpointRecord,
-      final long checkpointTimestamp,
+      final long recordTimestamp,
       final int recordVersion) {
     final var checkpointId = checkpointRecord.getCheckpointId();
+    final var checkpointTimestamp = checkpointRecord.checkpointTimestampOr(recordTimestamp);
     final var firstLogPosition = checkpointRecord.getFirstLogPosition();
 
     // Read pre-update state for contiguity check
@@ -71,6 +72,9 @@ public class CheckpointBackupConfirmedApplier {
     checkpointState.setLatestBackupInfo(
         checkpointId, checkpointPosition, checkpointTimestamp, checkpointType, firstLogPosition);
     if (trackBackupMetadata) {
+      if (checkpointRecord.getCheckpointTimestamp() >= 0) {
+        checkpointMetadataState.boundEarlierMarkerTimes(checkpointId, checkpointTimestamp);
+      }
       checkpointMetadataState.addBackupCheckpoint(
           checkpointId,
           checkpointPosition,

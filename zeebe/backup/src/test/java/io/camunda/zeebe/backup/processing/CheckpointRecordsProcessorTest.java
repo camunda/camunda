@@ -18,6 +18,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import io.camunda.zeebe.backup.api.BackupManager;
 import io.camunda.zeebe.backup.api.BackupMetadataSnapshot;
@@ -30,6 +31,7 @@ import io.camunda.zeebe.backup.processing.state.CheckpointState;
 import io.camunda.zeebe.backup.processing.state.DbBackupRangeState;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointMetadataState;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointState;
+import io.camunda.zeebe.backup.upload.BackupFormatGate;
 import io.camunda.zeebe.backup.upload.FileUploadProgress;
 import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.backup.upload.UploadedPosition;
@@ -74,6 +76,7 @@ final class CheckpointRecordsProcessorTest {
 
   @TempDir Path database;
   final BackupManager backupManager = mock(BackupManager.class);
+  private final BackupFormatGate formatGate = mock(BackupFormatGate.class);
   private final ProcessingScheduleService executor = mock(ProcessingScheduleService.class);
 
   private CheckpointRecordsProcessor processor;
@@ -101,7 +104,9 @@ final class CheckpointRecordsProcessorTest {
 
     resultBuilder = new MockProcessingResultBuilder();
     meterRegistry = context.getMeterRegistry();
-    processor = new CheckpointRecordsProcessor(backupManager, meterRegistry, true);
+    processor =
+        new CheckpointRecordsProcessor(
+            backupManager, meterRegistry, true, UploadProgress.empty(), false, formatGate);
 
     processor.setScalingInProgressSupplier(scalingInProgress::get);
     processor.setPartitionCountSupplier(() -> (int) dynamicPartitionCount.get());
@@ -158,9 +163,11 @@ final class CheckpointRecordsProcessorTest {
     zeebedb.close();
   }
 
-  @Test
-  void shouldCreateCheckpointOnCreateRecord() {
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void shouldCreateCheckpointOnCreateRecord(final boolean supportsTimestamp) {
     // given
+    when(formatGate.supportsCheckpointTimestamp()).thenReturn(supportsTimestamp);
     final long checkpointId = 1;
     final long checkpointPosition = 10;
     final CheckpointRecord value =
@@ -190,6 +197,8 @@ final class CheckpointRecordsProcessorTest {
     final CheckpointRecord followupRecord = (CheckpointRecord) followupEvent.value();
     assertThat(followupRecord.getCheckpointId()).isEqualTo(checkpointId);
     assertThat(followupRecord.getCheckpointPosition()).isEqualTo(checkpointPosition);
+    assertThat(followupRecord.getCheckpointTimestamp())
+        .isEqualTo(supportsTimestamp ? backupDescriptor.checkpointTimestamp().toEpochMilli() : -1L);
 
     // state is updated
     assertThat(state.getLatestCheckpointId()).isEqualTo(checkpointId);
@@ -688,6 +697,96 @@ final class CheckpointRecordsProcessorTest {
     // then — the range is extended to [5, 10]
     assertThat(backupRangeState.getAllRanges())
         .containsExactly(new BackupRange(currentBackupId, newCheckpointId));
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void shouldPreserveCheckpointOrderOnReplayWhenBackupIsConfirmedAfterANewerMarker(
+      final boolean supportedAtCreation) throws Exception {
+    // given
+    when(formatGate.supportsCheckpointTimestamp()).thenReturn(supportedAtCreation);
+    final var earlierMarker = createCommand(1, CheckpointType.MARKER);
+    final var backup = createCommand(2, CheckpointType.MANUAL_BACKUP);
+    final var laterMarker = createCommand(3, CheckpointType.MARKER);
+    final var earlierCreated = processCreate(earlierMarker);
+    final var backupCreated = processCreate(backup);
+    when(formatGate.supportsCheckpointTimestamp()).thenReturn(true);
+    final var laterCreated = processCreate(laterMarker);
+    final var confirmation =
+        confirmBackupCommand(2, backup.getPosition(), 1)
+            .setCheckpointTimestamp(backup.getTimestamp());
+
+    // when
+    final var result =
+        processor.process(
+            new MockTypedCheckpointRecord(
+                60, 0, CheckpointIntent.CONFIRM_BACKUP, RecordType.COMMAND, confirmation),
+            resultBuilder);
+    result.getPostCommitTasks().forEach(PostCommitTask::flush);
+
+    // then
+    assertThat(state.getLatestBackupTimestamp()).isEqualTo(backup.getTimestamp());
+    assertThat(state.getLatestCheckpointTimestamp()).isEqualTo(laterMarker.getTimestamp());
+    final var synced = ArgumentCaptor.forClass(BackupMetadataSnapshot.class);
+    verify(backupManager).syncMetadata(synced.capture());
+    assertThat(synced.getValue().checkpoints())
+        .isEqualTo(checkpointMetadataState.getAllCheckpoints())
+        .extracting(Checkpoint::checkpointTimestamp)
+        .containsExactly(
+            earlierMarker.getTimestamp(), backup.getTimestamp(), laterMarker.getTimestamp());
+
+    try (final var follower = Follower.open(database.resolve("follower"))) {
+      // The backup command was already queued when the earlier marker's event was appended.
+      follower.replay(earlierCreated, 21, earlierMarker.getPosition());
+      follower.replay(backupCreated, 22, backup.getPosition());
+      follower.replay(laterCreated, 31, laterMarker.getPosition());
+      follower.replay(confirmedBackupEvent(), 61, 60);
+      final var metadata =
+          new DbCheckpointMetadataState(follower.db(), follower.db().createContext());
+      if (supportedAtCreation) {
+        assertThat(metadata.getAllCheckpoints()).isEqualTo(synced.getValue().checkpoints());
+      } else {
+        // The unstamped marker's exact creation time is lost, but it predates the backup.
+        assertThat(metadata.getAllCheckpoints())
+            .extracting(Checkpoint::checkpointTimestamp)
+            .containsExactly(
+                backup.getTimestamp(), backup.getTimestamp(), laterMarker.getTimestamp());
+      }
+      assertThat(follower.state().getLatestCheckpointTimestamp())
+          .isEqualTo(laterMarker.getTimestamp());
+      assertThat(follower.state().getLatestBackupTimestamp()).isEqualTo(backup.getTimestamp());
+    }
+  }
+
+  @Test
+  void shouldRefreshRecoveredMarkersWhenTheFirstStampedCreateOverlapsTheirAppendTimes() {
+    // given - two legacy marker events appended after the next queued CREATE
+    checkpointMetadataState.addMarkerCheckpoint(1, 10, 11_000);
+    checkpointMetadataState.addMarkerCheckpoint(2, 20, 41_000);
+    checkpointMetadataState.addMarkerCheckpoint(3, 30, 42_000);
+    state.setLatestCheckpointInfo(3, 30, 42_000, CheckpointType.MARKER);
+    processor.onRecovered(mock(ReadonlyStreamProcessorContext.class));
+    when(formatGate.supportsCheckpointTimestamp()).thenReturn(true);
+
+    // when
+    processor
+        .process(createCommand(4, CheckpointType.MARKER), resultBuilder)
+        .getPostCommitTasks()
+        .forEach(PostCommitTask::flush);
+
+    // then
+    final var recorded = ArgumentCaptor.forClass(BackupMetadataSnapshot.class);
+    verify(backupManager, times(2)).recordMetadata(recorded.capture());
+    assertThat(recorded.getValue().checkpoints())
+        .isEqualTo(checkpointMetadataState.getAllCheckpoints())
+        .extracting(Checkpoint::checkpointTimestamp)
+        .containsExactly(11_000L, 40_000L, 40_000L, 40_000L);
+  }
+
+  private Event processCreate(final MockTypedCheckpointRecord command) {
+    final var result =
+        (MockProcessingResult) processor.process(command, new MockProcessingResultBuilder());
+    return result.records().getFirst();
   }
 
   @Test

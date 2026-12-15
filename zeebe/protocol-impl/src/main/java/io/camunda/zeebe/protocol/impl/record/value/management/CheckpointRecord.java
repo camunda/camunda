@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.protocol.impl.record.value.management;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.camunda.zeebe.msgpack.property.EnumProperty;
 import io.camunda.zeebe.msgpack.property.IntegerProperty;
 import io.camunda.zeebe.msgpack.property.LongProperty;
@@ -47,15 +48,19 @@ public class CheckpointRecord extends UnifiedRecordValue implements CheckpointRe
   private final IntegerProperty numberOfPartitionsProperty =
       new IntegerProperty("numberOfPartitions", UNKNOWN_NUMBER_OF_PARTITIONS);
 
+  private final LongProperty checkpointTimestampProperty =
+      new LongProperty("checkpointTimestamp", -1L);
+
   public CheckpointRecord() {
-    super(7);
+    super(8);
     declareProperty(checkpointIdProperty)
         .declareProperty(checkpointPositionProperty)
         .declareProperty(checkpointTypeProperty)
         .declareProperty(firstLogPositionProperty)
         .declareProperty(snapshotIdProperty)
         .declareProperty(contiguousWithBackupPositionProperty)
-        .declareProperty(numberOfPartitionsProperty);
+        .declareProperty(numberOfPartitionsProperty)
+        .declareProperty(checkpointTimestampProperty);
   }
 
   @Override
@@ -100,6 +105,25 @@ public class CheckpointRecord extends UnifiedRecordValue implements CheckpointRe
 
   public CheckpointRecord setNumberOfPartitions(final int numberOfPartitions) {
     numberOfPartitionsProperty.setValue(numberOfPartitions);
+    return this;
+  }
+
+  /**
+   * CREATE time in epoch milliseconds carried by CREATED and backup confirmations, or -1 if absent.
+   */
+  @JsonIgnore
+  public long getCheckpointTimestamp() {
+    return checkpointTimestampProperty.getValue();
+  }
+
+  /** Older records carry no creation time and must replay with their original timestamps. */
+  public long checkpointTimestampOr(final long recordTimestamp) {
+    final long timestamp = getCheckpointTimestamp();
+    return timestamp >= 0 ? timestamp : recordTimestamp;
+  }
+
+  public CheckpointRecord setCheckpointTimestamp(final long checkpointTimestamp) {
+    checkpointTimestampProperty.setValue(checkpointTimestamp);
     return this;
   }
 

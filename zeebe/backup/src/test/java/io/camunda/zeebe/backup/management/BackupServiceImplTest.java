@@ -42,6 +42,7 @@ import io.camunda.zeebe.backup.common.BackupStatusImpl;
 import io.camunda.zeebe.backup.processing.state.CheckpointMetadataValue;
 import io.camunda.zeebe.backup.processing.state.DbBackupRangeState;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointMetadataState;
+import io.camunda.zeebe.backup.upload.BackupFormatGate;
 import io.camunda.zeebe.logstreams.log.LogAppendEntry;
 import io.camunda.zeebe.logstreams.log.LogStreamWriter;
 import io.camunda.zeebe.logstreams.log.LogStreamWriter.WriteFailure;
@@ -72,6 +73,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -83,6 +85,8 @@ class BackupServiceImplTest {
   @Mock BackupStatus notExistingBackupStatus;
 
   @Mock LogStreamWriter logStreamWriter;
+
+  @Mock BackupFormatGate formatGate;
 
   private BackupServiceImpl backupService;
   private final TestConcurrencyControl concurrencyControl = new TestConcurrencyControl();
@@ -97,7 +101,12 @@ class BackupServiceImplTest {
             null,
             1,
             new SimpleMeterRegistry(),
-            concurrencyControl);
+            concurrencyControl,
+            new StreamingBackupSupport(
+                formatGate,
+                Optional::empty,
+                () -> null,
+                () -> CompletableFuture.completedFuture(null)));
 
     lenient()
         .when(notExistingBackupStatus.statusCode())
@@ -610,9 +619,11 @@ class BackupServiceImplTest {
     assertThat(backups).containsExactlyInAnyOrder(backup1, backup2);
   }
 
-  @Test
-  void confirmsSuccessfulBackup() {
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void confirmsSuccessfulBackup(final boolean supportsTimestamp) {
     // given
+    when(formatGate.supportsCheckpointTimestamp()).thenReturn(supportsTimestamp);
     final var inProgressBackup = new ControllableInProgressBackup();
     mockSaveBackup();
 
@@ -620,25 +631,17 @@ class BackupServiceImplTest {
     backupService.takeBackup(inProgressBackup, concurrencyControl).join();
 
     // then
-    verify(logStreamWriter)
-        .tryWrite(
-            eq(WriteContext.internal()),
-            assertArg(
-                (final LogAppendEntry entry) -> {
-                  assertThat(entry.recordMetadata().getRecordType()).isEqualTo(RecordType.COMMAND);
-                  assertThat(entry.recordMetadata().getIntent())
-                      .isEqualTo(CheckpointIntent.CONFIRM_BACKUP);
-                  assertThat(entry.recordValue())
-                      .isInstanceOfSatisfying(
-                          CheckpointRecord.class,
-                          checkpointRecord -> {
-                            assertThat(checkpointRecord.getCheckpointId())
-                                .isEqualTo(inProgressBackup.id().checkpointId());
-                            assertThat(checkpointRecord.getCheckpointPosition())
-                                .isEqualTo(
-                                    inProgressBackup.backupDescriptor().checkpointPosition());
-                          });
-                }));
+    final var written = ArgumentCaptor.forClass(LogAppendEntry.class);
+    verify(logStreamWriter).tryWrite(eq(WriteContext.internal()), written.capture());
+    final var entry = written.getValue();
+    assertThat(entry.recordMetadata().getRecordType()).isEqualTo(RecordType.COMMAND);
+    assertThat(entry.recordMetadata().getIntent()).isEqualTo(CheckpointIntent.CONFIRM_BACKUP);
+    final var confirmation = (CheckpointRecord) entry.recordValue();
+    final var descriptor = inProgressBackup.backupDescriptor();
+    assertThat(confirmation.getCheckpointId()).isEqualTo(inProgressBackup.id().checkpointId());
+    assertThat(confirmation.getCheckpointPosition()).isEqualTo(descriptor.checkpointPosition());
+    assertThat(confirmation.getCheckpointTimestamp())
+        .isEqualTo(supportsTimestamp ? descriptor.checkpointTimestamp().toEpochMilli() : -1L);
   }
 
   @Test

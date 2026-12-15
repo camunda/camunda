@@ -33,15 +33,26 @@ public final class CheckpointMetadataValue extends UnpackedObject implements DbV
   private final BooleanProperty contiguousProperty = new BooleanProperty("contiguous", false);
   private final IntegerProperty numberOfPartitionsProperty =
       new IntegerProperty("numberOfPartitions", CheckpointRecord.UNKNOWN_NUMBER_OF_PARTITIONS);
+  private final BooleanProperty markerHasCreationTimeProperty =
+      new BooleanProperty("markerHasCreationTime", false);
 
   public CheckpointMetadataValue() {
-    super(6);
+    super(7);
     declareProperty(checkpointPositionProperty)
         .declareProperty(checkpointTimestampProperty)
         .declareProperty(checkpointTypeProperty)
         .declareProperty(firstLogPositionProperty)
         .declareProperty(contiguousProperty)
-        .declareProperty(numberOfPartitionsProperty);
+        .declareProperty(numberOfPartitionsProperty)
+        .declareProperty(markerHasCreationTimeProperty);
+  }
+
+  boolean markerHasCreationTime() {
+    return markerHasCreationTimeProperty.getValue();
+  }
+
+  void setMarkerHasCreationTime(final boolean recorded) {
+    markerHasCreationTimeProperty.setValue(recorded);
   }
 
   public long getCheckpointPosition() {

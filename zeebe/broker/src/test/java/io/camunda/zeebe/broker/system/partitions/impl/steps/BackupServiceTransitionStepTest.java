@@ -334,6 +334,20 @@ class BackupServiceTransitionStepTest {
   }
 
   @Test
+  void shouldAllowCheckpointTimestampsAfterUpgradeEvenWithoutContinuousLogUploads() {
+    final var topology = givenTopology();
+    when(topology.getBrokerVersion(BrokerMemberId.from(MemberId.from("1")))).thenReturn("8.11.0");
+    final var upgrading = BrokerMemberId.from(MemberId.from("2"));
+    when(topology.getBrokerVersion(upgrading)).thenReturn("8.10.0");
+    final var gate = BackupServiceTransitionStep.streamingBackupFormatGate(transitionContext);
+    assertThat(gate.supportsCheckpointTimestamp()).isFalse();
+
+    when(topology.getBrokerVersion(upgrading)).thenReturn("8.11.0");
+    assertThat(gate.supportsCheckpointTimestamp()).isTrue();
+    assertThat(gate.useNewLayout()).isFalse();
+  }
+
+  @Test
   void shouldOpenSharedFormatGateOnlyWhileContinuousLogUploadsRun() {
     // given - every configured replica supports streaming backups
     final var topology = givenTopology();

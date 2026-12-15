@@ -11,6 +11,7 @@ import io.camunda.zeebe.backup.api.BackupManager;
 import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
 import io.camunda.zeebe.backup.metrics.CheckpointMetrics;
 import io.camunda.zeebe.backup.processing.state.CheckpointState;
+import io.camunda.zeebe.backup.upload.BackupFormatGate;
 import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
 import io.camunda.zeebe.protocol.impl.record.value.management.CheckpointRecord;
 import io.camunda.zeebe.protocol.record.RecordType;
@@ -32,6 +33,7 @@ public final class CheckpointCreateProcessor {
   private final BackupMetadataMirror metadataMirror;
   private final boolean trackBackupMetadata;
   private final boolean syncMetadataOnMarker;
+  private final BackupFormatGate formatGate;
 
   /**
    * @param trackBackupMetadata whether a created {@link CheckpointType#MARKER} is recorded in the
@@ -48,7 +50,9 @@ public final class CheckpointCreateProcessor {
       final CheckpointMetrics metrics,
       final CheckpointCreatedEventApplier checkpointCreatedApplier,
       final boolean trackBackupMetadata,
-      final boolean syncMetadataOnMarker) {
+      final boolean syncMetadataOnMarker,
+      final BackupFormatGate formatGate) {
+    this.formatGate = formatGate;
     this.checkpointState = checkpointState;
     this.metadataMirror = metadataMirror;
     this.trackBackupMetadata = trackBackupMetadata;
@@ -107,6 +111,10 @@ public final class CheckpointCreateProcessor {
             .setCheckpointPosition(checkpointPosition)
             .setCheckpointType(checkpointType)
             .setSnapshotId(checkpointRecord.getSnapshotId());
+    // CREATED can be appended after the next checkpoint's CREATE command.
+    if (formatGate.supportsCheckpointTimestamp()) {
+      followupRecord.setCheckpointTimestamp(checkpointTimestamp);
+    }
     // A restore only trusts a marker taken with the partitions it restores; while scaling, the
     // partitions a marker is taken on are not settled yet
     if (!scalingInProgress && currentPartitionCount > 0) {
@@ -117,7 +125,11 @@ public final class CheckpointCreateProcessor {
     metrics.created(checkpointId, checkpointPosition);
     appendCheckpointCreatedEvent(record, resultBuilder, followupRecord);
 
-    checkpointCreatedApplier.apply(followupRecord, checkpointTimestamp);
+    final boolean earlierMarkersChanged =
+        checkpointCreatedApplier.apply(followupRecord, checkpointTimestamp);
+    if (earlierMarkersChanged) {
+      metadataMirror.invalidate();
+    }
 
     if (trackBackupMetadata && checkpointType == CheckpointType.MARKER) {
       final var metadata = metadataMirror.addCheckpoint(checkpointId);
