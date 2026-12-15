@@ -94,6 +94,7 @@ public class ProcessInstanceMigrationMigrateProcessor
   private final ProcessInstanceMigrationSequenceFlowBehavior migrationSequenceFlowBehaviour;
   private final ProcessInstanceMigrationUserTaskBehavior migrationUserTaskBehaviour;
   private final ProcessInstanceMigrationAgentInstanceBehavior migrationAgentInstanceBehaviour;
+  private final ProcessInstanceMigrationCaseBehavior migrationCaseBehavior;
 
   public ProcessInstanceMigrationMigrateProcessor(
       final Writers writers,
@@ -146,6 +147,9 @@ public class ProcessInstanceMigrationMigrateProcessor
             stateWriter,
             processingState.getAgentInstanceState(),
             processingState.getAgentDefinitionState());
+    migrationCaseBehavior =
+        new ProcessInstanceMigrationCaseBehavior(
+            stateWriter, processingState.getCaseState(), elementInstanceState);
   }
 
   @Override
@@ -215,6 +219,9 @@ public class ProcessInstanceMigrationMigrateProcessor
           elementInstanceState.getChildren(elementInstance.getKey());
       elementInstances.addAll(children);
     }
+
+    migrationCaseBehavior.migrateCase(
+        processInstanceRecord, targetProcessDefinition, mappingInstructions);
 
     value.setTenantId(processInstanceRecord.getTenantId());
     value.setRootProcessInstanceKey(processInstanceRecord.getRootProcessInstanceKey());

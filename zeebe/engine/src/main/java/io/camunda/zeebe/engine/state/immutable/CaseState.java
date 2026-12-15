@@ -9,6 +9,7 @@ package io.camunda.zeebe.engine.state.immutable;
 
 import io.camunda.zeebe.protocol.impl.record.value.cases.CaseRecord;
 import io.camunda.zeebe.protocol.impl.record.value.cases.CaseStageRecord;
+import java.util.List;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
@@ -45,4 +46,14 @@ public interface CaseState {
    * @return the stage, or {@code null} if the case has no stage with this element id
    */
   @Nullable CaseStageRecord getStage(long caseKey, String elementId);
+
+  /**
+   * Returns all stored stages of a case.
+   *
+   * <p>The returned records are fresh instances that the caller may change.
+   *
+   * @param caseKey the key of the case the stages belong to
+   * @return the stages, or an empty list if the case has none
+   */
+  List<CaseStageRecord> getStages(long caseKey);
 }
