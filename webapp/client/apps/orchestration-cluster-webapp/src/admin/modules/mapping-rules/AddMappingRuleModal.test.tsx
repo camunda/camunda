@@ -33,6 +33,7 @@ function getWrapper() {
 
 describe('<AddMappingRuleModal />', () => {
 	afterEach(async () => {
+		vi.useRealTimers();
 		await cleanup();
 		toast.dismiss();
 	});
@@ -269,9 +270,16 @@ describe('<AddMappingRuleModal />', () => {
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Mapping rule name'}), 'My rule');
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Claim name'}), 'email');
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Claim value'}), 'demo@example.com');
+		vi.useFakeTimers();
 		await userEvent.click(screen.getByRole('button', {name: 'Create mapping rule'}));
 
 		await expect.element(screen.getByText('Mapping rule created')).toBeVisible();
+		await expect
+			.poll(async () => {
+				await vi.advanceTimersByTimeAsync(1000);
+				return screen.getByText("Couldn't confirm the change took effect");
+			})
+			.toBeInTheDocument();
 		await expect.element(screen.getByText("Couldn't confirm the change took effect")).toHaveLength(1);
 		await expect.element(screen.getByText("Couldn't confirm the change took effect")).toBeVisible();
 	});

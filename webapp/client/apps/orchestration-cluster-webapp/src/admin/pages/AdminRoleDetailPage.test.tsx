@@ -78,6 +78,7 @@ async function renderPage({search: initialSearch = {}, ...overrides}: Partial<Ad
 
 describe('<AdminRoleDetailPage />', () => {
 	afterEach(async () => {
+		vi.useRealTimers();
 		await cleanup();
 		toast.dismiss();
 	});
@@ -419,10 +420,17 @@ describe('<AdminRoleDetailPage />', () => {
 		worker.use(
 			mockQueryUsersByRoleEndpoint({successResponse: HttpResponse.json(createMembersPage([{username: 'jane.doe'}]))}),
 		);
+		vi.useFakeTimers();
 		await userEvent.click(screen.getByRole('button', {name: 'Assign user'}).last());
 
 		// then
 		await expect.element(screen.getByText('2 members assigned')).toBeVisible();
+		await expect
+			.poll(async () => {
+				await vi.advanceTimersByTimeAsync(1000);
+				return screen.getByText("Couldn't confirm the change took effect");
+			})
+			.toBeInTheDocument();
 		await expect.element(screen.getByText("Couldn't confirm the change took effect")).toBeVisible();
 		await expect.element(screen.getByRole('cell', {name: 'jane.doe', exact: true})).toBeVisible();
 	});
@@ -761,9 +769,16 @@ describe('<AdminRoleDetailPage />', () => {
 		// when
 		await userEvent.click(screen.getByRole('button', {name: 'Assign user'}));
 		await userEvent.fill(screen.getByLabelText('Username'), 'external.user');
+		vi.useFakeTimers();
 		await userEvent.click(screen.getByRole('button', {name: 'Assign user'}).last());
 
 		// then
+		await expect
+			.poll(async () => {
+				await vi.advanceTimersByTimeAsync(1000);
+				return screen.getByText("Couldn't confirm the change took effect");
+			})
+			.toBeInTheDocument();
 		await expect.element(screen.getByText("Couldn't confirm the change took effect")).toBeVisible();
 	});
 
@@ -888,9 +903,16 @@ describe('<AdminRoleDetailPage />', () => {
 
 		// when
 		await userEvent.click(screen.getByRole('button', {name: 'Remove user john.doe', exact: true}));
+		vi.useFakeTimers();
 		await userEvent.click(screen.getByRole('button', {name: 'Remove user', exact: true}));
 
 		// then
+		await expect
+			.poll(async () => {
+				await vi.advanceTimersByTimeAsync(1000);
+				return screen.getByText("Couldn't confirm the change took effect");
+			})
+			.toBeInTheDocument();
 		await expect.element(screen.getByText("Couldn't confirm the change took effect")).toBeVisible();
 	});
 

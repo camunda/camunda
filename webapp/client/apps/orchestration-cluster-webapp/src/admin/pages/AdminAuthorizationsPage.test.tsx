@@ -561,9 +561,16 @@ describe('<AdminAuthorizationsPage />', () => {
 		await userEvent.fill(screen.getByLabelText('Username'), 'new.user');
 		await userEvent.fill(screen.getByLabelText('Resource ID'), 'order-process');
 		await userEvent.click(screen.getByLabelText('READ_PROCESS_DEFINITION'));
+		vi.useFakeTimers();
 		await userEvent.click(screen.getByRole('dialog').getByRole('button', {name: 'Create authorization'}));
 
 		await expect.element(screen.getByText('Authorization created')).toBeVisible();
+		await expect
+			.poll(async () => {
+				await vi.advanceTimersByTimeAsync(1000);
+				return screen.getByText("Couldn't confirm the change took effect");
+			})
+			.toBeInTheDocument();
 		await expect.element(screen.getByText("Couldn't confirm the change took effect")).toBeVisible();
 	});
 
@@ -578,9 +585,16 @@ describe('<AdminAuthorizationsPage />', () => {
 		const {screen} = await renderPage({authorizations: [authorization]});
 
 		await userEvent.click(screen.getByRole('button', {name: 'Delete authorization'}));
+		vi.useFakeTimers();
 		await userEvent.click(screen.getByRole('alertdialog').getByRole('button', {name: 'Delete authorization'}));
 
 		await expect.element(screen.getByText('Authorization deleted')).toBeVisible();
+		await expect
+			.poll(async () => {
+				await vi.advanceTimersByTimeAsync(1000);
+				return screen.getByText("Couldn't confirm the change took effect");
+			})
+			.toBeInTheDocument();
 		await expect.element(screen.getByText("Couldn't confirm the change took effect")).toBeVisible();
 	});
 });

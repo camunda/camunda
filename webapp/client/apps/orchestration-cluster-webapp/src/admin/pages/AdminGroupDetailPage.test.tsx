@@ -76,6 +76,7 @@ async function renderPage({search: initialSearch = {}, ...overrides}: Partial<Ad
 
 describe('<AdminGroupDetailPage />', () => {
 	afterEach(async () => {
+		vi.useRealTimers();
 		await cleanup();
 		toast.dismiss();
 	});
@@ -761,9 +762,16 @@ describe('<AdminGroupDetailPage />', () => {
 
 		// when
 		await userEvent.click(screen.getByRole('button', {name: 'Remove user john.doe', exact: true}));
+		vi.useFakeTimers();
 		await userEvent.click(screen.getByRole('button', {name: 'Remove user', exact: true}));
 
 		// then
+		await expect
+			.poll(async () => {
+				await vi.advanceTimersByTimeAsync(1000);
+				return screen.getByText("Couldn't confirm the change took effect");
+			})
+			.toBeInTheDocument();
 		await expect.element(screen.getByText("Couldn't confirm the change took effect")).toBeVisible();
 	});
 

@@ -35,6 +35,7 @@ function getWrapper() {
 
 describe('<DeleteGlobalTaskListenerModal />', () => {
 	afterEach(async () => {
+		vi.useRealTimers();
 		await cleanup();
 		toast.dismiss();
 	});
@@ -90,10 +91,17 @@ describe('<DeleteGlobalTaskListenerModal />', () => {
 		);
 
 		// when
+		vi.useFakeTimers();
 		await userEvent.click(screen.getByRole('button', {name: 'Delete'}));
 
 		// then
 		await expect.element(screen.getByText('Global task listener deleted')).toBeVisible();
+		await expect
+			.poll(async () => {
+				await vi.advanceTimersByTimeAsync(1000);
+				return screen.getByText("Couldn't confirm the change took effect");
+			})
+			.toBeInTheDocument();
 		await expect.element(screen.getByText("Couldn't confirm the change took effect")).toBeVisible();
 	});
 
