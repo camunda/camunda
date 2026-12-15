@@ -59,7 +59,8 @@ public class EntityImportServiceTest {
         .thenThrow(new NotFoundException("Collection does not exist"));
 
     // when / then
-    assertThatThrownBy(() -> underTest.importEntities(NON_EXISTENT_COLLECTION_ID, entities))
+    assertThatThrownBy(
+            () -> underTest.importEntities("api-client", NON_EXISTENT_COLLECTION_ID, entities))
         .isInstanceOf(NotFoundException.class);
   }
 
@@ -115,7 +116,7 @@ public class EntityImportServiceTest {
     dashboard.setAgentInsightsDashboard(true);
 
     // when / then
-    assertThatThrownBy(() -> underTest.importEntities(null, Set.of(dashboard)))
+    assertThatThrownBy(() -> underTest.importEntities("api-client", null, Set.of(dashboard)))
         .isInstanceOf(OptimizeValidationException.class)
         .hasMessageContaining("agent insights");
   }

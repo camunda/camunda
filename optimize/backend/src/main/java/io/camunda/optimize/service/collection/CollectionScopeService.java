@@ -36,6 +36,7 @@ import io.camunda.optimize.service.exceptions.OptimizeValidationException;
 import io.camunda.optimize.service.exceptions.conflict.OptimizeCollectionConflictException;
 import io.camunda.optimize.service.report.ReportService;
 import io.camunda.optimize.service.security.AuthorizedCollectionService;
+import io.camunda.optimize.service.security.ReportAuthorizationService;
 import io.camunda.optimize.service.security.util.definition.DataSourceDefinitionAuthorizationService;
 import io.camunda.optimize.service.tenant.TenantService;
 import java.util.AbstractMap;
@@ -72,6 +73,7 @@ public class CollectionScopeService {
   private final AuthorizedCollectionService authorizedCollectionService;
   private final CollectionWriter collectionWriter;
   private final ReportService reportService;
+  private final ReportAuthorizationService reportAuthorizationService;
 
   public CollectionScopeService(
       final TenantService tenantService,
@@ -80,7 +82,8 @@ public class CollectionScopeService {
       final ReportReader reportReader,
       final AuthorizedCollectionService authorizedCollectionService,
       final CollectionWriter collectionWriter,
-      final ReportService reportService) {
+      final ReportService reportService,
+      final ReportAuthorizationService reportAuthorizationService) {
     this.tenantService = tenantService;
     this.definitionService = definitionService;
     this.definitionAuthorizationService = definitionAuthorizationService;
@@ -88,6 +91,7 @@ public class CollectionScopeService {
     this.authorizedCollectionService = authorizedCollectionService;
     this.collectionWriter = collectionWriter;
     this.reportService = reportService;
+    this.reportAuthorizationService = reportAuthorizationService;
   }
 
   public List<CollectionScopeEntryResponseDto> getCollectionScope(
@@ -208,7 +212,12 @@ public class CollectionScopeService {
   }
 
   public void addScopeEntriesToCollectionAsAService(
-      final String collectionId, final List<CollectionScopeEntryDto> scopeUpdates) {
+      final String apiClientId,
+      final String collectionId,
+      final List<CollectionScopeEntryDto> scopeUpdates) {
+    if (reportAuthorizationService.scopesApiClientsToTenants()) {
+      verifyUserIsAuthorizedToAccessScopesOrFail(apiClientId, scopeUpdates);
+    }
     collectionWriter.addScopeEntriesToCollection(API_IMPORT_OWNER_NAME, collectionId, scopeUpdates);
   }
 

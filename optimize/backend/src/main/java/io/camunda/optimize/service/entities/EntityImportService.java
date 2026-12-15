@@ -65,24 +65,28 @@ public class EntityImportService {
   }
 
   public List<EntityIdResponseDto> importEntities(
-      final String collectionId, final Set<OptimizeEntityExportDto> entitiesToImport) {
+      final String apiClientId,
+      final String collectionId,
+      final Set<OptimizeEntityExportDto> entitiesToImport) {
     validateCompletenessOrFail(entitiesToImport);
     validateNoInstantPreviewEntities(entitiesToImport);
     validateNoAgenticControlEntities(entitiesToImport);
     validateNoBusinessValueEntities(entitiesToImport);
     validateNoAgentInsightsEntities(entitiesToImport);
     validateNoAgentRunReports(entitiesToImport);
-    return importValidatedEntities(collectionId, entitiesToImport);
+    return importValidatedEntities(apiClientId, collectionId, entitiesToImport);
   }
 
   public List<EntityIdResponseDto> importInstantPreviewEntities(
       final String collectionId, final Set<OptimizeEntityExportDto> entitiesToImport) {
     validateCompletenessOrFail(entitiesToImport);
-    return importValidatedEntities(collectionId, entitiesToImport);
+    return importValidatedEntities(null, collectionId, entitiesToImport);
   }
 
   private List<EntityIdResponseDto> importValidatedEntities(
-      final String collectionId, final Set<OptimizeEntityExportDto> entitiesToImport) {
+      final String apiClientId,
+      final String collectionId,
+      final Set<OptimizeEntityExportDto> entitiesToImport) {
     final CollectionDefinitionDto collection =
         getAndValidateCollectionExistsAndIsAccessibleOrFail(null, collectionId);
 
@@ -91,7 +95,8 @@ public class EntityImportService {
     final List<DashboardDefinitionExportDto> dashboardsToImport =
         retrieveAllDashboardsToImport(entitiesToImport);
 
-    reportImportService.validateAllReportsOrFail(collection, reportsToImport);
+    reportImportService.validateAllReportsOrFailForApiClient(
+        apiClientId, collection, reportsToImport);
     dashboardImportService.validateAllDashboardsOrFail(dashboardsToImport);
 
     final Map<String, EntityIdResponseDto> originalIdToNewIdMap = new HashMap<>();

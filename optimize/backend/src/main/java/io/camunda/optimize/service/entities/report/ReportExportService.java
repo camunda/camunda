@@ -47,6 +47,7 @@ public class ReportExportService {
     LOG.debug("Exporting all reports with IDs {} for export via API.", reportIds);
     final List<ReportDefinitionDto<?>> reportDefinitions =
         retrieveReportDefinitionsOrFailIfMissing(reportIds);
+    reportAuthorizationService.validateApiClientAuthorizedToReportsOrFail(reportDefinitions);
     return reportDefinitions.stream()
         .map(ReportDefinitionExportDto::mapReportDefinitionToExportDto)
         .toList();
