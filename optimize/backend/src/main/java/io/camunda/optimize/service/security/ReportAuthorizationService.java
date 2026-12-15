@@ -17,7 +17,6 @@ import io.camunda.optimize.dto.optimize.query.report.single.process.ProcessRepor
 import io.camunda.optimize.dto.optimize.query.report.single.process.SingleProcessReportDefinitionRequestDto;
 import io.camunda.optimize.service.db.reader.ReportReader;
 import io.camunda.optimize.service.exceptions.OptimizeRuntimeException;
-import io.camunda.optimize.service.identity.AbstractIdentityService;
 import io.camunda.optimize.service.security.util.definition.DataSourceDefinitionAuthorizationService;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
@@ -25,17 +24,14 @@ import org.springframework.stereotype.Component;
 @Component
 public class ReportAuthorizationService {
 
-  private final AbstractIdentityService identityService;
   private final DataSourceDefinitionAuthorizationService definitionAuthorizationService;
   private final AuthorizedCollectionService collectionAuthorizationService;
   private final ReportReader reportReader;
 
   public ReportAuthorizationService(
-      final AbstractIdentityService identityService,
       final DataSourceDefinitionAuthorizationService definitionAuthorizationService,
       final AuthorizedCollectionService collectionAuthorizationService,
       final ReportReader reportReader) {
-    this.identityService = identityService;
     this.definitionAuthorizationService = definitionAuthorizationService;
     this.collectionAuthorizationService = collectionAuthorizationService;
     this.reportReader = reportReader;
