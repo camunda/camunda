@@ -9,12 +9,15 @@ package io.camunda.zeebe.protocol.impl.record.value.processinstance;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import io.camunda.zeebe.msgpack.property.ArrayProperty;
 import io.camunda.zeebe.msgpack.property.EnumProperty;
 import io.camunda.zeebe.msgpack.property.StringProperty;
 import io.camunda.zeebe.msgpack.value.ObjectValue;
+import io.camunda.zeebe.msgpack.value.StringValue;
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceCreationRecordValue.ProcessInstanceCreationRuntimeInstructionValue;
 import io.camunda.zeebe.protocol.record.value.RuntimeInstructionType;
 import io.camunda.zeebe.util.buffer.BufferUtil;
+import java.util.List;
 import org.agrona.DirectBuffer;
 
 @JsonIgnoreProperties({
@@ -28,11 +31,14 @@ public class ProcessInstanceCreationRuntimeInstruction extends ObjectValue
   private final EnumProperty<RuntimeInstructionType> typeProp =
       new EnumProperty<>("type", RuntimeInstructionType.class);
   private final StringProperty afterElementIdProp = new StringProperty("afterElementId", "");
+  private final ArrayProperty<StringValue> bpmnProcessIdsProp =
+      new ArrayProperty<>("bpmnProcessIds", StringValue::new);
 
   public ProcessInstanceCreationRuntimeInstruction() {
-    super(2);
+    super(3);
     declareProperty(typeProp);
     declareProperty(afterElementIdProp);
+    declareProperty(bpmnProcessIdsProp);
   }
 
   /**
@@ -60,6 +66,22 @@ public class ProcessInstanceCreationRuntimeInstruction extends ObjectValue
     return this;
   }
 
+  @Override
+  public List<String> getBpmnProcessIds() {
+    return bpmnProcessIdsProp.stream()
+        .map(StringValue::getValue)
+        .map(BufferUtil::bufferAsString)
+        .toList();
+  }
+
+  public ProcessInstanceCreationRuntimeInstruction setBpmnProcessIds(
+      final List<String> bpmnProcessIds) {
+    bpmnProcessIdsProp.reset();
+    bpmnProcessIds.forEach(
+        processId -> bpmnProcessIdsProp.add().wrap(BufferUtil.wrapString(processId)));
+    return this;
+  }
+
   @JsonIgnore
   public DirectBuffer getAfterElementIdBuffer() {
     return afterElementIdProp.getValue();
@@ -72,5 +94,6 @@ public class ProcessInstanceCreationRuntimeInstruction extends ObjectValue
   public void copy(final ProcessInstanceCreationRuntimeInstructionValue instruction) {
     setType(instruction.getType());
     setAfterElementId(instruction.getAfterElementId());
+    setBpmnProcessIds(instruction.getBpmnProcessIds());
   }
 }

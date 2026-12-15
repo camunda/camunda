@@ -9,10 +9,13 @@ package io.camunda.zeebe.engine.state.instance;
 
 import io.camunda.zeebe.db.DbValue;
 import io.camunda.zeebe.msgpack.UnpackedObject;
+import io.camunda.zeebe.msgpack.property.ArrayProperty;
 import io.camunda.zeebe.msgpack.property.EnumProperty;
 import io.camunda.zeebe.msgpack.property.StringProperty;
+import io.camunda.zeebe.msgpack.value.StringValue;
 import io.camunda.zeebe.protocol.record.value.RuntimeInstructionType;
 import io.camunda.zeebe.util.buffer.BufferUtil;
+import java.util.List;
 
 public final class RuntimeInstructionValue extends UnpackedObject implements DbValue {
 
@@ -20,11 +23,14 @@ public final class RuntimeInstructionValue extends UnpackedObject implements DbV
   private final EnumProperty<RuntimeInstructionType> typeProp =
       new EnumProperty<>(
           "type", RuntimeInstructionType.class, RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE);
+  private final ArrayProperty<StringValue> bpmnProcessIdsProp =
+      new ArrayProperty<>("bpmnProcessIds", StringValue::new);
 
   public RuntimeInstructionValue() {
-    super(2);
+    super(3);
     declareProperty(afterElementIdProp);
     declareProperty(typeProp);
+    declareProperty(bpmnProcessIdsProp);
   }
 
   public String getAfterElementId() {
@@ -41,5 +47,18 @@ public final class RuntimeInstructionValue extends UnpackedObject implements DbV
 
   public void setType(final RuntimeInstructionType type) {
     typeProp.setValue(type);
+  }
+
+  public List<String> getBpmnProcessIds() {
+    return bpmnProcessIdsProp.stream()
+        .map(StringValue::getValue)
+        .map(BufferUtil::bufferAsString)
+        .toList();
+  }
+
+  public void setBpmnProcessIds(final List<String> bpmnProcessIds) {
+    bpmnProcessIdsProp.reset();
+    bpmnProcessIds.forEach(
+        processId -> bpmnProcessIdsProp.add().wrap(BufferUtil.wrapString(processId)));
   }
 }

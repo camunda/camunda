@@ -34,7 +34,6 @@ import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.RuntimeInstructionIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.BpmnEventType;
-import io.camunda.zeebe.protocol.record.value.RuntimeInstructionType;
 import io.camunda.zeebe.stream.api.state.KeyGenerator;
 import io.camunda.zeebe.util.Either;
 import io.camunda.zeebe.util.buffer.BufferUtil;
@@ -535,18 +534,13 @@ public final class BpmnStateTransitionBehavior {
       return Either.right(context);
     }
 
-    // We only have one runtime instruction type for now (termination), so we can directly execute
-    // its logic (interrupt process instance and request termination).
+    // The lookup only returns terminate instructions, which we can directly execute (interrupt
+    // process instance and request termination).
     // Due to this, we also assume that only one non-duplicate instruction can be present for each
     // element, and always take the first one.
     // In the future, we might have branches for different instruction types
 
     final var runtimeInstruction = runtimeInstructions.getFirst();
-    if (runtimeInstruction.getType() != RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE) {
-      // other runtime instruction types are not supported yet
-      return Either.right(context);
-    }
-
     final var processInstance = stateBehavior.getElementInstance(context.getProcessInstanceKey());
     if (processInstance.isTerminating()) {
       // if the process instance is already terminating, we don't need to interrupt and terminate it

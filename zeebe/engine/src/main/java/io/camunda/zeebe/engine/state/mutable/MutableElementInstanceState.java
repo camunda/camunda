@@ -108,11 +108,27 @@ public interface MutableElementInstanceState extends ElementInstanceState {
    * <p>This method is used to store runtime instructions during the creation of a process instance,
    * when the instance does not yet exist in the state.
    *
+   * <p>It stores only the type and the element id of each instruction, as released event appliers
+   * did, so it must keep doing so. Use {@link #addRuntimeInstructionsWithProcessIds} to also store
+   * the process ids of a {@code STUB_CALL_ACTIVITIES} instruction.
+   *
    * @param processInstanceKey the key of the process instance to which the runtime instructions
    *     belong
    * @param runtimeInstructions the list of runtime instructions to add
    */
   void addRuntimeInstructions(
+      long processInstanceKey,
+      List<ProcessInstanceCreationRuntimeInstructionValue> runtimeInstructions);
+
+  /**
+   * Like {@link #addRuntimeInstructions}, and additionally stores the process ids of each
+   * instruction.
+   *
+   * @param processInstanceKey the key of the process instance to which the runtime instructions
+   *     belong
+   * @param runtimeInstructions the list of runtime instructions to add
+   */
+  void addRuntimeInstructionsWithProcessIds(
       long processInstanceKey,
       List<ProcessInstanceCreationRuntimeInstructionValue> runtimeInstructions);
 

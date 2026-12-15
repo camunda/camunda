@@ -54,6 +54,9 @@
                 },
                 "afterElementId": {
                   "type": "keyword"
+                },
+                "bpmnProcessIds": {
+                  "type": "keyword"
                 }
               }
             },
