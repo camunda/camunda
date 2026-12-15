@@ -21,6 +21,7 @@ import static io.camunda.zeebe.msgpack.spec.MsgPackCodes.FIXEXT16;
 import static io.camunda.zeebe.msgpack.spec.MsgPackCodes.FIXEXT2;
 import static io.camunda.zeebe.msgpack.spec.MsgPackCodes.FIXEXT4;
 import static io.camunda.zeebe.msgpack.spec.MsgPackCodes.FIXEXT8;
+import static io.camunda.zeebe.msgpack.spec.MsgPackCodes.FIXSTR_PREFIX;
 import static io.camunda.zeebe.msgpack.spec.MsgPackCodes.FLOAT32;
 import static io.camunda.zeebe.msgpack.spec.MsgPackCodes.FLOAT64;
 import static io.camunda.zeebe.msgpack.spec.MsgPackCodes.INT16;
@@ -41,6 +42,7 @@ import static io.camunda.zeebe.msgpack.spec.MsgPackCodes.UINT64;
 import static io.camunda.zeebe.msgpack.spec.MsgPackCodes.UINT8;
 import static io.camunda.zeebe.msgpack.spec.MsgPackUtil.toByte;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.charset.StandardCharsets;
 import java.util.function.Consumer;
@@ -48,6 +50,7 @@ import java.util.stream.Stream;
 import org.agrona.DirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.apache.commons.lang3.RandomStringUtils;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -75,6 +78,42 @@ final class MsgPackSkippingTest {
 
     // then
     assertThat(reader.getOffset()).isEqualTo(buffer.capacity());
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("provideTruncatedTestCases")
+  void shouldRejectTruncatedValue(
+      @SuppressWarnings("unused") final String testName,
+      final Consumer<ByteArrayBuilder> given,
+      final int expectedOffset) {
+    // given
+    final ByteArrayBuilder builder = new ByteArrayBuilder();
+    given.accept(builder);
+
+    final DirectBuffer buffer = new UnsafeBuffer(builder.value);
+
+    final MsgPackReader reader = new MsgPackReader();
+    reader.wrap(buffer, 0, buffer.capacity());
+
+    // when - then
+    assertThatThrownBy(reader::skipValue)
+        .isInstanceOf(MsgpackReaderException.class)
+        .hasMessage(
+            "Expected a value that ends at offset %d, but the input has only %d bytes"
+                .formatted(expectedOffset, buffer.capacity()));
+  }
+
+  @Test
+  void shouldRejectTruncatedBytes() {
+    // given
+    final DirectBuffer buffer = new UnsafeBuffer(new byte[] {0x00});
+    final MsgPackReader reader = new MsgPackReader();
+    reader.wrap(buffer, 0, buffer.capacity());
+
+    // when - then
+    assertThatThrownBy(() -> reader.skipBytes(2))
+        .isInstanceOf(MsgpackReaderException.class)
+        .hasMessage("Expected a value that ends at offset 2, but the input has only 1 bytes");
   }
 
   private static Consumer<ByteArrayBuilder> given(final Consumer<ByteArrayBuilder> arg) {
@@ -238,5 +277,37 @@ final class MsgPackSkippingTest {
 
   private static byte[] randomString(final int length) {
     return RandomStringUtils.randomAlphanumeric(length).getBytes();
+  }
+
+  private static Stream<Arguments> provideTruncatedTestCases() {
+    return Stream.of(
+        Arguments.of(
+            "fixstr without payload",
+            given((b) -> b.add(FIXSTR_PREFIX | 0x03)), // declares 3 bytes, has none
+            4),
+        Arguments.of(
+            "str 8 without payload",
+            given((b) -> b.add(STR8, 0x02)), // declares 2 bytes, has none
+            4),
+        Arguments.of(
+            "str 8 with a partial payload",
+            given((b) -> b.add(STR8, 0x02, 0xff)), // declares 2 bytes, has 1
+            4),
+        Arguments.of(
+            "bin 8 with a partial payload",
+            given((b) -> b.add(BIN8, 0x02, 0xff)), // declares 2 bytes, has 1
+            4),
+        Arguments.of(
+            "bin 32 without payload",
+            given((b) -> b.add(BIN32, 0x00, 0x00, 0x00, 0x01)), // declares 1 byte, has none
+            6),
+        Arguments.of(
+            "ext 8 without payload",
+            given((b) -> b.add(EXT8, 0x01, 0x00)), // declares 1 byte, has none
+            4),
+        Arguments.of(
+            "fixext 1 without payload",
+            given((b) -> b.add(FIXEXT1, 0x00)), // declares 1 byte
+            3));
   }
 }

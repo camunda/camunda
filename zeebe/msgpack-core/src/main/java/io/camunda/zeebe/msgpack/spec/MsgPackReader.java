@@ -304,14 +304,18 @@ public final class MsgPackReader {
       case BINARY:
         token.setType(MsgPackType.BINARY);
         final int binaryLength = readBinaryLength();
-        token.setValue(buffer, offset, binaryLength);
+        // check the bounds before taking the view, which would fail with an
+        // IndexOutOfBoundsException instead of a MsgpackReaderException
+        final int binaryOffset = offset;
         skipBytes(binaryLength);
+        token.setValue(buffer, binaryOffset, binaryLength);
         break;
       case STRING:
         token.setType(MsgPackType.STRING);
         final int stringLength = readStringLength();
-        token.setValue(buffer, offset, stringLength);
+        final int stringOffset = offset;
         skipBytes(stringLength);
+        token.setValue(buffer, stringOffset, stringLength);
         break;
       case EXTENSION:
       case NEVER_USED:
@@ -331,10 +335,26 @@ public final class MsgPackReader {
     return offset;
   }
 
+  /**
+   * Skips one complete value.
+   *
+   * @throws MsgpackReaderException if the value ends past the end of the buffer, which means that
+   *     its payload is truncated
+   * @throws IndexOutOfBoundsException if a header byte or length of the value is missing, since
+   *     reading them fails before the bounds can be checked
+   */
   public void skipValue() {
     skipValues(1);
   }
 
+  /**
+   * Skips {@code count} complete values.
+   *
+   * @throws MsgpackReaderException if the values end past the end of the buffer, which means that
+   *     their payloads are truncated
+   * @throws IndexOutOfBoundsException if a header byte or length of a value is missing, since
+   *     reading it fails before the bounds can be checked
+   */
   public void skipValues(long count) {
     while (count > 0) {
       final byte b = buffer.getByte(offset);
@@ -443,14 +463,32 @@ public final class MsgPackReader {
 
       count--;
     }
+
+    requireInBounds();
   }
 
+  /**
+   * Skips the payload of a string or binary whose length was just read.
+   *
+   * @throws MsgpackReaderException if the payload ends past the end of the buffer, which means that
+   *     it is truncated
+   */
   public void skipBytes(final int stringLength) {
     offset += stringLength;
+    requireInBounds();
   }
 
   public boolean hasNext() {
     return offset < buffer.capacity();
+  }
+
+  private void requireInBounds() {
+    if (Integer.compareUnsigned(offset, buffer.capacity()) > 0) {
+      throw new MsgpackReaderException(
+          String.format(
+              "Expected a value that ends at offset %d, but the input has only %d bytes",
+              offset, buffer.capacity()));
+    }
   }
 
   private MsgpackReaderException exceptionOnUnknownHeader(

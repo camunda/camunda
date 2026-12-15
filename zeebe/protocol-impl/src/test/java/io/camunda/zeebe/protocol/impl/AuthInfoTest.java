@@ -25,6 +25,7 @@ import io.camunda.zeebe.msgpack.property.StringProperty;
 import io.camunda.zeebe.msgpack.spec.MsgPackCodes;
 import io.camunda.zeebe.msgpack.spec.MsgPackReader;
 import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
+import io.camunda.zeebe.msgpack.spec.MsgpackReaderException;
 import io.camunda.zeebe.protocol.impl.encoding.AuthInfo;
 import io.camunda.zeebe.protocol.impl.encoding.AuthInfo.AuthDataFormat;
 import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
@@ -591,7 +592,11 @@ final class AuthInfoTest {
       truncatedBin.putByte(0, MsgPackCodes.BIN32);
       truncatedBin.putInt(1, Integer.MAX_VALUE - 16, ByteOrder.BIG_ENDIAN);
       final var reader = new MsgPackReader().wrap(truncatedBin, 0, truncatedBin.capacity());
-      assertThatThrownBy(() -> AuthInfo.read(reader)).isInstanceOf(IllegalArgumentException.class);
+      // the reader rejects the truncated payload before the range is decoded, so nothing is
+      // allocated for it
+      assertThatThrownBy(() -> AuthInfo.read(reader))
+          .isInstanceOf(MsgpackReaderException.class)
+          .hasMessageContaining("but the input has only 5 bytes");
     }
 
     @Test
