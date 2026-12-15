@@ -7,8 +7,14 @@
  */
 package io.camunda.zeebe.engine.processing.storageordinals;
 
-/** Helpers to classify storage ordinals. */
+/** Helpers to classify and describe storage ordinals. */
 public final class StorageOrdinalUtils {
+
+  /**
+   * The value of a storage ordinal field that names no storage ordinal, for example the replaced
+   * storage ordinal of the first storage ordinal of a scope.
+   */
+  public static final int NO_STORAGE_ORDINAL = -1;
 
   /** The first storage ordinal of the reserved range. */
   public static final int MIN_RESERVED_STORAGE_ORDINAL = 1;
@@ -25,5 +31,13 @@ public final class StorageOrdinalUtils {
   public static boolean isReservedOrdinal(final int storageOrdinal) {
     return storageOrdinal >= MIN_RESERVED_STORAGE_ORDINAL
         && storageOrdinal <= MAX_RESERVED_STORAGE_ORDINAL;
+  }
+
+  /**
+   * Returns the storage ordinal as text for a message, and {@code none} for {@link
+   * #NO_STORAGE_ORDINAL}.
+   */
+  public static String describeStorageOrdinal(final int storageOrdinal) {
+    return storageOrdinal == NO_STORAGE_ORDINAL ? "none" : String.valueOf(storageOrdinal);
   }
 }

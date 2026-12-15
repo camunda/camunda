@@ -72,6 +72,7 @@ public final class StorageOrdinalSetupProcessor {
         .onCommand(
             ValueType.STORAGE_ORDINAL,
             StorageOrdinalManagementIntent.CLOSE_ORDINAL,
-            new StorageOrdinalClosingProcessor(writers, keyGenerator));
+            new StorageOrdinalClosingProcessor(
+                processingManagementBehaviours, writers, keyGenerator));
   }
 }

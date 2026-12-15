@@ -7,8 +7,10 @@
  */
 package io.camunda.zeebe.engine.processing.storageordinals;
 
+import static io.camunda.zeebe.engine.processing.storageordinals.StorageOrdinalUtils.describeStorageOrdinal;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -32,5 +34,25 @@ final class StorageOrdinalUtilsTest {
 
     // then
     assertThat(reserved).isFalse();
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {0, 1, 11, 1001})
+  void shouldDescribeStorageOrdinalAsItsNumber(final int storageOrdinal) {
+    // when
+    final var text = describeStorageOrdinal(storageOrdinal);
+
+    // then
+    assertThat(text).isEqualTo(String.valueOf(storageOrdinal));
+  }
+
+  @Test
+  void shouldDescribeNoStorageOrdinalAsNone() {
+    // when
+    final var text = describeStorageOrdinal(StorageOrdinalUtils.NO_STORAGE_ORDINAL);
+
+    // then
+    assertThat(text).isEqualTo("none");
+    assertThat(StorageOrdinalUtils.NO_STORAGE_ORDINAL).isEqualTo(-1);
   }
 }
