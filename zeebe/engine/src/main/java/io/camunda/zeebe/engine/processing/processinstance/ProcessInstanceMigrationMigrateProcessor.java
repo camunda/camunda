@@ -196,6 +196,7 @@ public class ProcessInstanceMigrationMigrateProcessor
         processInstance, targetProcessDefinition, messageState);
     requireReferredElementsExist(
         sourceProcessDefinition, targetProcessDefinition, mappingInstructions, processInstanceKey);
+    requireSameCaseMarker(processInstanceRecord, sourceProcessDefinition, targetProcessDefinition);
 
     final Map<String, String> mappedElementIds =
         mapElementIds(
