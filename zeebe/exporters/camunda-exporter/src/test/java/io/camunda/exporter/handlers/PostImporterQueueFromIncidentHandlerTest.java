@@ -26,6 +26,7 @@ import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.IncidentIntent;
 import io.camunda.zeebe.protocol.record.value.ImmutableIncidentRecordValue;
 import io.camunda.zeebe.protocol.record.value.IncidentRecordValue;
+import io.camunda.zeebe.protocol.record.value.StorageOrdinalRelated;
 import io.camunda.zeebe.test.broker.protocol.ProtocolFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -205,6 +206,50 @@ public class PostImporterQueueFromIncidentHandlerTest {
 
     // then
     assertThat(postImporterQueueEntity.getRootProcessInstanceKey()).isNull();
+  }
+
+  @Test
+  void shouldSetStorageOrdinalFromRecord() {
+    // given
+    final IncidentRecordValue incidentRecordValue =
+        ImmutableIncidentRecordValue.builder()
+            .from(factory.generateObject(IncidentRecordValue.class))
+            .withStorageOrdinal(1001)
+            .build();
+
+    final Record<IncidentRecordValue> incidentRecord =
+        factory.generateRecord(
+            ValueType.INCIDENT,
+            r -> r.withIntent(IncidentIntent.CREATED).withValue(incidentRecordValue));
+
+    // when
+    final PostImporterQueueEntity postImporterQueueEntity = new PostImporterQueueEntity();
+    underTest.updateEntity(incidentRecord, postImporterQueueEntity);
+
+    // then
+    assertThat(postImporterQueueEntity.getStorageOrdinal()).isEqualTo(1001);
+  }
+
+  @Test
+  void shouldNotSetStorageOrdinalFromRecordWhenDefault() {
+    // given
+    final IncidentRecordValue incidentRecordValue =
+        ImmutableIncidentRecordValue.builder()
+            .from(factory.generateObject(IncidentRecordValue.class))
+            .withStorageOrdinal(StorageOrdinalRelated.MAIN_INDEX)
+            .build();
+
+    final Record<IncidentRecordValue> incidentRecord =
+        factory.generateRecord(
+            ValueType.INCIDENT,
+            r -> r.withIntent(IncidentIntent.CREATED).withValue(incidentRecordValue));
+
+    // when
+    final PostImporterQueueEntity postImporterQueueEntity = new PostImporterQueueEntity();
+    underTest.updateEntity(incidentRecord, postImporterQueueEntity);
+
+    // then
+    assertThat(postImporterQueueEntity.getStorageOrdinal()).isNull();
   }
 
   @Test
