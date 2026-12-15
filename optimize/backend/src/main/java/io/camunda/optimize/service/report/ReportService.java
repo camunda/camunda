@@ -227,6 +227,7 @@ public class ReportService implements CollectionReferencingService {
 
   public List<IdResponseDto> getAllReportIdsInCollection(final String collectionId) {
     return reportReader.getReportsForCollectionOmitXml(collectionId).stream()
+        .filter(reportAuthorizationService::isApiClientAuthorizedToAccessReportDefinition)
         .map(report -> new IdResponseDto(report.getId()))
         .collect(toList());
   }
@@ -511,6 +512,8 @@ public class ReportService implements CollectionReferencingService {
 
   public void deleteReport(final String reportId) {
     final ReportDefinitionDto<?> reportDefinition = getReportOrFail(reportId);
+    reportAuthorizationService.validateApiClientAuthorizedToReportsOrFail(
+        List.of(reportDefinition));
     if (isSystemGeneratedReport(reportDefinition)) {
       throw new OptimizeValidationException("System-generated reports cannot be deleted manually");
     }

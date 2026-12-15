@@ -16,16 +16,20 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.camunda.optimize.dto.optimize.ProcessDefinitionOptimizeDto;
 import io.camunda.optimize.dto.optimize.query.job.EntityType;
 import io.camunda.optimize.dto.optimize.query.job.JobRegistryEntryDto;
 import io.camunda.optimize.dto.optimize.query.job.JobStatus;
 import io.camunda.optimize.dto.optimize.query.job.JobType;
 import io.camunda.optimize.rest.exceptions.BadRequestException;
+import io.camunda.optimize.rest.exceptions.ForbiddenException;
 import io.camunda.optimize.rest.exceptions.NotFoundException;
 import io.camunda.optimize.service.db.reader.JobRegistryReader;
 import io.camunda.optimize.service.db.reader.ProcessDefinitionReader;
 import io.camunda.optimize.service.db.writer.JobRegistryWriter;
 import io.camunda.optimize.service.exceptions.conflict.OptimizeConflictException;
+import io.camunda.optimize.service.security.ReportAuthorizationService;
+import io.camunda.optimize.service.security.util.definition.DataSourceDefinitionAuthorizationService;
 import io.github.netmikey.logunit.api.LogCapturer;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -44,6 +48,12 @@ public class ProcessDefinitionDeletionRequestServiceTest {
       mock(ProcessDefinitionReader.class);
   private final JobRegistryReader jobRegistryReader = mock(JobRegistryReader.class);
   private final JobRegistryWriter jobRegistryWriter = mock(JobRegistryWriter.class);
+  private final DataSourceDefinitionAuthorizationService definitionAuthorizationService =
+      mock(DataSourceDefinitionAuthorizationService.class);
+  private final ReportAuthorizationService reportAuthorizationService =
+      mock(ReportAuthorizationService.class);
+  private final ProcessDefinitionOptimizeDto definition =
+      ProcessDefinitionOptimizeDto.builder().id(PROCESS_DEFINITION_ID).tenantId("tenant-a").build();
 
   @RegisterExtension
   private final LogCapturer logs =
@@ -52,7 +62,11 @@ public class ProcessDefinitionDeletionRequestServiceTest {
 
   private final ProcessDefinitionDeletionRequestService underTest =
       new ProcessDefinitionDeletionRequestService(
-          processDefinitionReader, jobRegistryReader, jobRegistryWriter);
+          processDefinitionReader,
+          jobRegistryReader,
+          jobRegistryWriter,
+          definitionAuthorizationService,
+          reportAuthorizationService);
 
   @BeforeEach
   void stubJobCreation() {
@@ -68,7 +82,8 @@ public class ProcessDefinitionDeletionRequestServiceTest {
   @Test
   public void shouldLogRequestingClientWhenRequestIsReceivedAndJobIsQueued() {
     // given
-    when(processDefinitionReader.processDefinitionExists(PROCESS_DEFINITION_ID)).thenReturn(true);
+    when(processDefinitionReader.getProcessDefinition(PROCESS_DEFINITION_ID, false))
+        .thenReturn(Optional.of(definition));
     when(jobRegistryReader.findLastByJobTypeAndEntityId(
             JobType.DELETE, EntityType.PROCESS_DEFINITION, PROCESS_DEFINITION_ID))
         .thenReturn(Optional.empty());
@@ -103,7 +118,8 @@ public class ProcessDefinitionDeletionRequestServiceTest {
   @Test
   public void shouldQueueJobWhenIdIsValidAndNoBlockingEntryExists() {
     // given
-    when(processDefinitionReader.processDefinitionExists(PROCESS_DEFINITION_ID)).thenReturn(true);
+    when(processDefinitionReader.getProcessDefinition(PROCESS_DEFINITION_ID, false))
+        .thenReturn(Optional.of(definition));
     when(jobRegistryReader.findLastByJobTypeAndEntityId(
             JobType.DELETE, EntityType.PROCESS_DEFINITION, PROCESS_DEFINITION_ID))
         .thenReturn(Optional.empty());
@@ -121,7 +137,8 @@ public class ProcessDefinitionDeletionRequestServiceTest {
   public void shouldQueueBothJobsWhenConcurrentRequestsRaceThePreCreationCheck() {
     // given: two requests both check for a blocking entry before either has written its own,
     // modeling the race window between the read and the write
-    when(processDefinitionReader.processDefinitionExists(PROCESS_DEFINITION_ID)).thenReturn(true);
+    when(processDefinitionReader.getProcessDefinition(PROCESS_DEFINITION_ID, false))
+        .thenReturn(Optional.of(definition));
     when(jobRegistryReader.findLastByJobTypeAndEntityId(
             JobType.DELETE, EntityType.PROCESS_DEFINITION, PROCESS_DEFINITION_ID))
         .thenReturn(Optional.empty());
@@ -152,7 +169,8 @@ public class ProcessDefinitionDeletionRequestServiceTest {
   @Test
   public void shouldRejectIdNotFoundInProcessDefinitionIndex() {
     // given
-    when(processDefinitionReader.processDefinitionExists(PROCESS_DEFINITION_ID)).thenReturn(false);
+    when(processDefinitionReader.getProcessDefinition(PROCESS_DEFINITION_ID, false))
+        .thenReturn(Optional.empty());
 
     // when
     final Throwable thrown =
@@ -167,7 +185,8 @@ public class ProcessDefinitionDeletionRequestServiceTest {
   @Test
   public void shouldRejectWhenBlockingQueuedEntryExists() {
     // given
-    when(processDefinitionReader.processDefinitionExists(PROCESS_DEFINITION_ID)).thenReturn(true);
+    when(processDefinitionReader.getProcessDefinition(PROCESS_DEFINITION_ID, false))
+        .thenReturn(Optional.of(definition));
     final JobRegistryEntryDto existingEntry =
         new JobRegistryEntryDto(
             JobType.DELETE, EntityType.PROCESS_DEFINITION, PROCESS_DEFINITION_ID);
@@ -193,7 +212,8 @@ public class ProcessDefinitionDeletionRequestServiceTest {
   public void shouldQueueNewJobWhenExistingEntryHasCompletedOrFailedStatus(
       final JobStatus nonBlockingStatus) {
     // given
-    when(processDefinitionReader.processDefinitionExists(PROCESS_DEFINITION_ID)).thenReturn(true);
+    when(processDefinitionReader.getProcessDefinition(PROCESS_DEFINITION_ID, false))
+        .thenReturn(Optional.of(definition));
     final JobRegistryEntryDto existingEntry =
         new JobRegistryEntryDto(
             JobType.DELETE, EntityType.PROCESS_DEFINITION, PROCESS_DEFINITION_ID);
@@ -209,5 +229,24 @@ public class ProcessDefinitionDeletionRequestServiceTest {
     verify(jobRegistryWriter)
         .createJobEntry(
             JobType.DELETE, EntityType.PROCESS_DEFINITION, PROCESS_DEFINITION_ID, REQUESTED_BY);
+  }
+
+  @Test
+  public void shouldNotQueueJobWhenTheApiClientLacksTheTenantOfTheDefinition() {
+    // given
+    when(processDefinitionReader.getProcessDefinition(PROCESS_DEFINITION_ID, false))
+        .thenReturn(Optional.of(definition));
+    when(reportAuthorizationService.scopesApiClientsToTenants()).thenReturn(true);
+    when(definitionAuthorizationService.isAuthorizedToAccessDefinition(definition))
+        .thenReturn(false);
+
+    // when
+    final Throwable thrown =
+        catchThrowable(
+            () -> underTest.queueProcessDefinitionDeletion(PROCESS_DEFINITION_ID, REQUESTED_BY));
+
+    // then
+    assertThat(thrown).isInstanceOf(ForbiddenException.class);
+    verify(jobRegistryWriter, never()).createJobEntry(any(), any(), any(), any());
   }
 }

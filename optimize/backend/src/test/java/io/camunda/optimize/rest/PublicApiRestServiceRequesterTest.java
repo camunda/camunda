@@ -8,10 +8,15 @@
 package io.camunda.optimize.rest;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.camunda.optimize.dto.optimize.rest.pagination.PaginationScrollableRequestDto;
+import io.camunda.optimize.rest.exceptions.ForbiddenException;
 import io.camunda.optimize.service.SettingsService;
 import io.camunda.optimize.service.collection.CollectionScopeService;
 import io.camunda.optimize.service.collection.CollectionService;
@@ -36,6 +41,8 @@ public class PublicApiRestServiceRequesterTest {
 
   private final ProcessDefinitionDeletionRequestService deletionRequestService =
       mock(ProcessDefinitionDeletionRequestService.class);
+  private final JsonReportResultExportService jsonReportResultExportService =
+      mock(JsonReportResultExportService.class);
   private final CamundaAuthenticationProvider authenticationProvider =
       mock(CamundaAuthenticationProvider.class);
 
@@ -49,7 +56,7 @@ public class PublicApiRestServiceRequesterTest {
 
   private final PublicApiRestService underTest =
       new PublicApiRestService(
-          mock(JsonReportResultExportService.class),
+          jsonReportResultExportService,
           mock(EntityExportService.class),
           mock(EntityImportService.class),
           mock(ReportService.class),
@@ -147,5 +154,18 @@ public class PublicApiRestServiceRequesterTest {
     // then: attribution trouble must never block a deletion
     verify(deletionRequestService).queueProcessDefinitionDeletion(PROCESS_DEFINITION_ID, "unknown");
     logs.assertContains("Could not resolve the public API client id");
+  }
+
+  @Test
+  public void shouldAnswerForbiddenWhenTheReportExportIsRejected() throws Exception {
+    // given
+    when(jsonReportResultExportService.getJsonForEvaluatedReportResult(
+            eq("report-1"), any(), any()))
+        .thenThrow(new ForbiddenException("Not authorized to the tenants of report [report-1]."));
+
+    // when / then
+    assertThatThrownBy(
+            () -> underTest.exportReportData("report-1", new PaginationScrollableRequestDto()))
+        .isInstanceOf(ForbiddenException.class);
   }
 }

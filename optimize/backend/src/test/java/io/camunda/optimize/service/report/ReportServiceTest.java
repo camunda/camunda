@@ -7,17 +7,22 @@
  */
 package io.camunda.optimize.service.report;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.camunda.optimize.dto.optimize.query.IdResponseDto;
 import io.camunda.optimize.dto.optimize.query.report.combined.CombinedReportDefinitionRequestDto;
 import io.camunda.optimize.dto.optimize.query.report.single.ReportDataDefinitionDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.ProcessReportDataDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.SingleProcessReportDefinitionRequestDto;
+import io.camunda.optimize.rest.exceptions.ForbiddenException;
 import io.camunda.optimize.service.DefinitionService;
 import io.camunda.optimize.service.db.reader.ReportReader;
 import io.camunda.optimize.service.db.writer.ReportWriter;
@@ -28,6 +33,7 @@ import io.camunda.optimize.service.security.ReportAuthorizationService;
 import io.camunda.optimize.service.util.configuration.ConfigurationService;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -42,16 +48,18 @@ class ReportServiceTest {
   private ReportReader reportReader;
   private ReportWriter reportWriter;
   private ReportService reportService;
+  private ReportAuthorizationService reportAuthorizationService;
 
   @BeforeEach
   void init() {
     reportReader = mock(ReportReader.class);
     reportWriter = mock(ReportWriter.class);
+    reportAuthorizationService = mock(ReportAuthorizationService.class);
     reportService =
         new ReportService(
             reportWriter,
             reportReader,
-            mock(ReportAuthorizationService.class),
+            reportAuthorizationService,
             mock(ReportRelationService.class),
             mock(AuthorizedCollectionService.class),
             mock(AbstractIdentityService.class),
@@ -191,6 +199,40 @@ class ReportServiceTest {
 
     // then
     verify(reportWriter, never()).clearReportDefinitionXmlForReportIds(anyList(), any(), any());
+  }
+
+  @Test
+  void shouldListOnlyTheReportsTheApiClientIsAuthorizedTo() {
+    // given
+    final var visible = singleProcessReport("visible", BPMN_PROCESS_ID);
+    final var hidden = singleProcessReport("hidden", OTHER_BPMN_PROCESS_ID);
+    when(reportReader.getReportsForCollectionOmitXml("collection-1"))
+        .thenReturn(List.of(visible, hidden));
+    when(reportAuthorizationService.isApiClientAuthorizedToAccessReportDefinition(visible))
+        .thenReturn(true);
+    when(reportAuthorizationService.isApiClientAuthorizedToAccessReportDefinition(hidden))
+        .thenReturn(false);
+
+    // when
+    final var ids = reportService.getAllReportIdsInCollection("collection-1");
+
+    // then
+    assertThat(ids).extracting(IdResponseDto::getId).containsExactly("visible");
+  }
+
+  @Test
+  void shouldNotDeleteAReportWhoseTenantsTheApiClientDoesNotHave() {
+    // given
+    final var report = singleProcessReport("report-1", BPMN_PROCESS_ID);
+    when(reportReader.getReport("report-1")).thenReturn(Optional.of(report));
+    doThrow(new ForbiddenException("denied"))
+        .when(reportAuthorizationService)
+        .validateApiClientAuthorizedToReportsOrFail(List.of(report));
+
+    // when / then
+    assertThatThrownBy(() -> reportService.deleteReport("report-1"))
+        .isInstanceOf(ForbiddenException.class);
+    verify(reportWriter, never()).deleteSingleReport(any());
   }
 
   private SingleProcessReportDefinitionRequestDto singleProcessReport(
