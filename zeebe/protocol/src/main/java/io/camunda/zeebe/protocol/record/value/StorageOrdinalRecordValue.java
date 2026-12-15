@@ -17,7 +17,7 @@ import org.immutables.value.Value;
  */
 @Value.Immutable
 @ImmutableProtocol(builder = ImmutableStorageOrdinalRecordValue.Builder.class)
-public interface StorageOrdinalRecordValue extends RecordValue, TenantOwned {
+public interface StorageOrdinalRecordValue extends RecordValue {
 
   /**
    * @return the storage ordinal identifier for the corresponding record. This is not to determine
@@ -54,6 +54,12 @@ public interface StorageOrdinalRecordValue extends RecordValue, TenantOwned {
    *     global}, or {@code 4} for partition 4, or an empty string if it is not set
    */
   String getIssuedByStrategyScope();
+
+  /**
+   * @return the storage ordinal that this one replaced as the active storage ordinal of its scope,
+   *     or {@code -1} if there was none
+   */
+  int getReplacedStorageOrdinal();
 
   /**
    * @return the short code of the strategy that closed the storage ordinal, or an empty string if

@@ -5710,8 +5710,8 @@ final class JsonSerializableToJsonTest {
                     .setTransitionedAt(2000L)
                     .setIssuedByStrategy("fixed")
                     .setIssuedByStrategyScope("global")
-                    .setClosedByStrategy("fixed")
-                    .setTenantId("tenant-1"),
+                    .setReplacedStorageOrdinal(10)
+                    .setClosedByStrategy("fixed"),
         """
         {
           "storageOrdinal": 11,
@@ -5720,8 +5720,8 @@ final class JsonSerializableToJsonTest {
           "transitionedAt": 2000,
           "issuedByStrategy": "fixed",
           "issuedByStrategyScope": "global",
-          "closedByStrategy": "fixed",
-          "tenantId": "tenant-1"
+          "replacedStorageOrdinal": 10,
+          "closedByStrategy": "fixed"
         }
         """
       },
@@ -5736,8 +5736,8 @@ final class JsonSerializableToJsonTest {
           "transitionedAt": -1,
           "issuedByStrategy": "",
           "issuedByStrategyScope": "",
-          "closedByStrategy": "",
-          "tenantId": "<default>"
+          "replacedStorageOrdinal": -1,
+          "closedByStrategy": ""
         }
         """
       },
