@@ -1021,7 +1021,7 @@ final class BulkIndexRequestTest {
           .map(operation -> MAPPER.readValue(operation.source(), MAP_TYPE_REFERENCE))
           .extracting(source -> runtimeInstructionsOf(source))
           .describedAs(
-              "Expect that runtime instructions are NOT serialized with processIds on previous"
+              "Expect that runtime instructions are NOT serialized with bpmnProcessIds on previous"
                   + " version")
           .allSatisfy(
               instructions ->
@@ -1030,7 +1030,7 @@ final class BulkIndexRequestTest {
                       .satisfies(
                           instruction -> {
                             assertThat(instruction).containsEntry("type", "STUB_CALL_ACTIVITIES");
-                            assertThat(instruction).doesNotContainKey("processIds");
+                            assertThat(instruction).doesNotContainKey("bpmnProcessIds");
                           }));
     }
 
@@ -1055,7 +1055,8 @@ final class BulkIndexRequestTest {
           .map(operation -> MAPPER.readValue(operation.source(), MAP_TYPE_REFERENCE))
           .extracting(source -> runtimeInstructionsOf(source))
           .describedAs(
-              "Expect that runtime instructions are serialized with processIds on current version")
+              "Expect that runtime instructions are serialized with bpmnProcessIds on current"
+                  + " version")
           .allSatisfy(
               instructions ->
                   assertThat(instructions)
@@ -1063,7 +1064,7 @@ final class BulkIndexRequestTest {
                       .satisfies(
                           instruction ->
                               assertThat(instruction)
-                                  .containsEntry("processIds", List.of("child-a", "child-b"))));
+                                  .containsEntry("bpmnProcessIds", List.of("child-a", "child-b"))));
     }
 
     @Test
@@ -1093,7 +1094,7 @@ final class BulkIndexRequestTest {
           .map(operation -> MAPPER.readValue(operation.source(), MAP_TYPE_REFERENCE))
           .extracting(source -> runtimeInstructionsOf(source))
           .describedAs(
-              "Expect that a terminate instruction is serialized with an empty processIds list on"
+              "Expect that a terminate instruction is serialized with an empty bpmnProcessIds list on"
                   + " current version")
           .allSatisfy(
               instructions ->
@@ -1103,7 +1104,7 @@ final class BulkIndexRequestTest {
                           instruction -> {
                             assertThat(instruction)
                                 .containsEntry("type", "TERMINATE_PROCESS_INSTANCE");
-                            assertThat(instruction).containsEntry("processIds", List.of());
+                            assertThat(instruction).containsEntry("bpmnProcessIds", List.of());
                           }));
     }
 
@@ -1113,7 +1114,7 @@ final class BulkIndexRequestTest {
           .addRuntimeInstruction(
               new ProcessInstanceCreationRuntimeInstruction()
                   .setType(RuntimeInstructionType.STUB_CALL_ACTIVITIES)
-                  .setProcessIds(List.of("child-a", "child-b")));
+                  .setBpmnProcessIds(List.of("child-a", "child-b")));
     }
 
     @SuppressWarnings("unchecked")

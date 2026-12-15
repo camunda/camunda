@@ -22,7 +22,7 @@ public enum RuntimeInstructionType {
   /**
    * Instruction to stub the call activities that call the listed process ids, for the lifetime of
    * the created process instance. The ids are carried in {@link
-   * ProcessInstanceCreationRecordValue.ProcessInstanceCreationRuntimeInstructionValue#getProcessIds()}.
+   * ProcessInstanceCreationRecordValue.ProcessInstanceCreationRuntimeInstructionValue#getBpmnProcessIds()}.
    *
    * @since 8.11
    */

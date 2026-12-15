@@ -22,7 +22,8 @@ import java.util.List;
  * persisting exactly these bytes on replay, so this class must not change.
  *
  * <p>It is stored in the same column family as {@link RuntimeInstructions}, which reads these bytes
- * as well, because {@code processIds} is always set.
+ * as well: a missing {@code bpmnProcessIds} reads as an empty list, because an {@code
+ * ArrayProperty} counts as set by default.
  */
 final class LegacyRuntimeInstructions extends UnpackedObject implements DbValue {
 

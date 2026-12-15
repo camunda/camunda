@@ -667,7 +667,7 @@ public final class DbElementInstanceState implements MutableElementInstanceState
   }
 
   @Override
-  public List<String> getStubbedCallActivityProcessIds(final long rootProcessInstanceKey) {
+  public List<String> getStubbedCallActivityBpmnProcessIds(final long rootProcessInstanceKey) {
     elementInstanceKey.wrapLong(rootProcessInstanceKey);
     final var instructions = runtimeInstructionsByProcessInstanceKey.get(elementInstanceKey);
     if (instructions == null) {
@@ -676,7 +676,7 @@ public final class DbElementInstanceState implements MutableElementInstanceState
     return instructions.getRuntimeInstructions().stream()
         .filter(instruction -> instruction.getType() == RuntimeInstructionType.STUB_CALL_ACTIVITIES)
         .findFirst()
-        .map(RuntimeInstructionValue::getProcessIds)
+        .map(RuntimeInstructionValue::getBpmnProcessIds)
         .orElse(List.of());
   }
 

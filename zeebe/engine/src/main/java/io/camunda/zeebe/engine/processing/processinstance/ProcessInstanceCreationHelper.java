@@ -520,29 +520,32 @@ public class ProcessInstanceCreationHelper {
                   .formatted(stubInstructions.size())));
     }
 
-    for (final var instruction : stubInstructions) {
-      final var processIds = instruction.getProcessIds();
-      final var afterElementId = instruction.getAfterElementId();
+    if (stubInstructions.isEmpty()) {
+      return VALID;
+    }
 
-      if (processIds.isEmpty()) {
-        return Either.left(
-            new Rejection(
-                RejectionType.INVALID_ARGUMENT,
-                "Expected to create instance of process with runtime instruction 'STUB_CALL_ACTIVITIES' but no process ids were given."));
-      }
-      if (processIds.stream().anyMatch(String::isBlank)) {
-        return Either.left(
-            new Rejection(
-                RejectionType.INVALID_ARGUMENT,
-                "Expected to create instance of process with runtime instruction 'STUB_CALL_ACTIVITIES' but a process id is blank."));
-      }
-      if (!afterElementId.isEmpty()) {
-        return Either.left(
-            new Rejection(
-                RejectionType.INVALID_ARGUMENT,
-                "Expected to create instance of process with runtime instruction 'STUB_CALL_ACTIVITIES' but it must not have an after element id, got '%s'."
-                    .formatted(afterElementId)));
-      }
+    final var instruction = stubInstructions.getFirst();
+    final var processIds = instruction.getBpmnProcessIds();
+    final var afterElementId = instruction.getAfterElementId();
+
+    if (processIds.isEmpty()) {
+      return Either.left(
+          new Rejection(
+              RejectionType.INVALID_ARGUMENT,
+              "Expected to create instance of process with runtime instruction 'STUB_CALL_ACTIVITIES' but no process ids were given."));
+    }
+    if (processIds.stream().anyMatch(String::isBlank)) {
+      return Either.left(
+          new Rejection(
+              RejectionType.INVALID_ARGUMENT,
+              "Expected to create instance of process with runtime instruction 'STUB_CALL_ACTIVITIES' but a process id is blank."));
+    }
+    if (!afterElementId.isEmpty()) {
+      return Either.left(
+          new Rejection(
+              RejectionType.INVALID_ARGUMENT,
+              "Expected to create instance of process with runtime instruction 'STUB_CALL_ACTIVITIES' but it must not have an after element id, got '%s'."
+                  .formatted(afterElementId)));
     }
     return VALID;
   }
@@ -555,7 +558,7 @@ public class ProcessInstanceCreationHelper {
             .filter(
                 instruction ->
                     instruction.getType() == RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE)
-            .anyMatch(instruction -> !instruction.getProcessIds().isEmpty());
+            .anyMatch(instruction -> !instruction.getBpmnProcessIds().isEmpty());
 
     if (hasProcessIds) {
       return Either.left(

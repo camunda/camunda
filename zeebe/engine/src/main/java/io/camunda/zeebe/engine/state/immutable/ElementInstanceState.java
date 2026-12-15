@@ -169,7 +169,7 @@ public interface ElementInstanceState {
    * @param rootProcessInstanceKey the key of the root process instance
    * @return the process ids to stub, empty if the root process instance has no such instruction
    */
-  List<String> getStubbedCallActivityProcessIds(long rootProcessInstanceKey);
+  List<String> getStubbedCallActivityBpmnProcessIds(long rootProcessInstanceKey);
 
   /**
    * Verifies if there is an active process instance with the given business id. This method is used

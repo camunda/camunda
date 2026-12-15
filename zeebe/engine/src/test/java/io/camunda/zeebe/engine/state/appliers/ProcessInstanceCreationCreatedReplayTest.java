@@ -90,7 +90,7 @@ final class ProcessInstanceCreationCreatedReplayTest {
     assertThat(
             processingState
                 .getElementInstanceState()
-                .getStubbedCallActivityProcessIds(PROCESS_INSTANCE_KEY))
+                .getStubbedCallActivityBpmnProcessIds(PROCESS_INSTANCE_KEY))
         .isEmpty();
   }
 
@@ -102,14 +102,14 @@ final class ProcessInstanceCreationCreatedReplayTest {
             .addRuntimeInstruction(
                 new ProcessInstanceCreationRuntimeInstruction()
                     .setType(RuntimeInstructionType.STUB_CALL_ACTIVITIES)
-                    .setProcessIds(List.of("child-a", "child-b")));
+                    .setBpmnProcessIds(List.of("child-a", "child-b")));
 
     // when
     eventAppliers.applyState(1L, ProcessInstanceCreationIntent.CREATED, record, 3);
 
     // then
     final var elementInstanceState = processingState.getElementInstanceState();
-    assertThat(elementInstanceState.getStubbedCallActivityProcessIds(PROCESS_INSTANCE_KEY))
+    assertThat(elementInstanceState.getStubbedCallActivityBpmnProcessIds(PROCESS_INSTANCE_KEY))
         .containsExactly("child-a", "child-b");
     assertThat(
             elementInstanceState.getRuntimeInstructionsForElementId(PROCESS_INSTANCE_KEY, "taskA"))

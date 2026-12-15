@@ -111,6 +111,6 @@ public interface ProcessInstanceCreationRecordValue
      * @return the called process ids, or an empty list if not set
      * @since 8.11
      */
-    List<String> getProcessIds();
+    List<String> getBpmnProcessIds();
   }
 }

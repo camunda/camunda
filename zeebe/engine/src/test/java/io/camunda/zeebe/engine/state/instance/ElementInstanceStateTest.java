@@ -778,11 +778,11 @@ public final class ElementInstanceStateTest {
         List.of(
             new ProcessInstanceCreationRuntimeInstruction()
                 .setType(RuntimeInstructionType.STUB_CALL_ACTIVITIES)
-                .setProcessIds(List.of("child-a", "child-b"))));
+                .setBpmnProcessIds(List.of("child-a", "child-b"))));
 
     // when
     final var processIds =
-        elementInstanceState.getStubbedCallActivityProcessIds(processInstanceKey);
+        elementInstanceState.getStubbedCallActivityBpmnProcessIds(processInstanceKey);
 
     // then
     assertThat(processIds).containsExactly("child-a", "child-b");
@@ -800,8 +800,9 @@ public final class ElementInstanceStateTest {
                 .setAfterElementId("taskA")));
 
     // when/then
-    assertThat(elementInstanceState.getStubbedCallActivityProcessIds(processInstanceKey)).isEmpty();
-    assertThat(elementInstanceState.getStubbedCallActivityProcessIds(999L)).isEmpty();
+    assertThat(elementInstanceState.getStubbedCallActivityBpmnProcessIds(processInstanceKey))
+        .isEmpty();
+    assertThat(elementInstanceState.getStubbedCallActivityBpmnProcessIds(999L)).isEmpty();
   }
 
   @Test
@@ -813,15 +814,16 @@ public final class ElementInstanceStateTest {
         List.of(
             new ProcessInstanceCreationRuntimeInstruction()
                 .setType(RuntimeInstructionType.STUB_CALL_ACTIVITIES)
-                .setProcessIds(List.of("child-a"))));
-    assertThat(elementInstanceState.getStubbedCallActivityProcessIds(processInstanceKey))
+                .setBpmnProcessIds(List.of("child-a"))));
+    assertThat(elementInstanceState.getStubbedCallActivityBpmnProcessIds(processInstanceKey))
         .containsExactly("child-a");
 
     // when
     elementInstanceState.removeRuntimeInstructions(processInstanceKey);
 
     // then
-    assertThat(elementInstanceState.getStubbedCallActivityProcessIds(processInstanceKey)).isEmpty();
+    assertThat(elementInstanceState.getStubbedCallActivityBpmnProcessIds(processInstanceKey))
+        .isEmpty();
   }
 
   @Test
@@ -836,7 +838,7 @@ public final class ElementInstanceStateTest {
                 .setAfterElementId("taskA"),
             new ProcessInstanceCreationRuntimeInstruction()
                 .setType(RuntimeInstructionType.STUB_CALL_ACTIVITIES)
-                .setProcessIds(List.of("child-a"))));
+                .setBpmnProcessIds(List.of("child-a"))));
 
     // when/then
     assertThat(elementInstanceState.getRuntimeInstructionsForElementId(processInstanceKey, "taskA"))
@@ -844,7 +846,7 @@ public final class ElementInstanceStateTest {
         .containsExactly(RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE);
     assertThat(elementInstanceState.getRuntimeInstructionsForElementId(processInstanceKey, ""))
         .isEmpty();
-    assertThat(elementInstanceState.getStubbedCallActivityProcessIds(processInstanceKey))
+    assertThat(elementInstanceState.getStubbedCallActivityBpmnProcessIds(processInstanceKey))
         .containsExactly("child-a");
   }
 }

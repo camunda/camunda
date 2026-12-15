@@ -210,7 +210,7 @@ final class ElasticsearchExporterIT {
                     ImmutableProcessInstanceCreationRuntimeInstructionValue.builder()
                         .withType(RuntimeInstructionType.STUB_CALL_ACTIVITIES)
                         .withAfterElementId("")
-                        .withProcessIds(List.of("child-a", "child-b"))
+                        .withBpmnProcessIds(List.of("child-a", "child-b"))
                         .build()))
             .build();
     final Record<ProcessInstanceCreationRecordValue> record =

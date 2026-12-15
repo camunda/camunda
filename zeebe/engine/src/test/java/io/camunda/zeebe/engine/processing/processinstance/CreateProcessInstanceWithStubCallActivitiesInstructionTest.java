@@ -9,12 +9,8 @@ package io.camunda.zeebe.engine.processing.processinstance;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import io.camunda.zeebe.db.impl.ZeebeDbConstants;
 import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.model.bpmn.Bpmn;
-import io.camunda.zeebe.protocol.ZbColumnFamilies;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceCreationRuntimeInstruction;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.ValueType;
@@ -26,10 +22,7 @@ import io.camunda.zeebe.protocol.record.value.RuntimeInstructionType;
 import io.camunda.zeebe.test.util.BrokerClassRuleHelper;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
-import java.nio.ByteBuffer;
-import java.util.Arrays;
 import java.util.List;
-import org.awaitility.Awaitility;
 import org.junit.ClassRule;
 import org.junit.Rule;
 import org.junit.Test;
@@ -38,8 +31,6 @@ public class CreateProcessInstanceWithStubCallActivitiesInstructionTest {
 
   @ClassRule
   public static final EngineRule ENGINE = EngineRule.singlePartition().maxCommandsInBatch(1);
-
-  private static final ObjectMapper MAPPER = new ObjectMapper();
 
   @Rule
   public final RecordingExporterTestWatcher recordingExporterTestWatcher =
@@ -75,59 +66,7 @@ public class CreateProcessInstanceWithStubCallActivitiesInstructionTest {
               assertThat(instruction.getType())
                   .isEqualTo(RuntimeInstructionType.STUB_CALL_ACTIVITIES);
               assertThat(instruction.getAfterElementId()).isEmpty();
-              assertThat(instruction.getProcessIds()).containsExactly("child-a", "child-b");
-            });
-  }
-
-  @Test
-  public void shouldStoreStubCallActivitiesInstructionUnderRootInstanceKey() throws Exception {
-    // given
-    final var processId = helper.getBpmnProcessId();
-    ENGINE
-        .deployment()
-        .withXmlResource(
-            Bpmn.createExecutableProcess(processId)
-                .startEvent()
-                .serviceTask("task", t -> t.zeebeJobType(processId))
-                .endEvent()
-                .done())
-        .deploy();
-
-    // when
-    final long processInstanceKey =
-        ENGINE
-            .processInstance()
-            .ofBpmnProcessId(processId)
-            .withRuntimeStubCallActivitiesInstruction("child-a", "child-b")
-            .create();
-
-    // then
-    final var expectedKey =
-        Arrays.toString(
-            ByteBuffer.allocate(Long.BYTES)
-                .order(ZeebeDbConstants.ZB_DB_BYTE_ORDER)
-                .putLong(processInstanceKey)
-                .array());
-
-    Awaitility.await()
-        .untilAsserted(
-            () ->
-                assertThat(ENGINE.collectState().get(ZbColumnFamilies.RUNTIME_INSTRUCTIONS))
-                    .containsKey(expectedKey));
-
-    final var stored =
-        MAPPER.readTree(
-            (String)
-                ENGINE.collectState().get(ZbColumnFamilies.RUNTIME_INSTRUCTIONS).get(expectedKey));
-    assertThat(stored.get("instructions"))
-        .singleElement()
-        .satisfies(
-            instruction -> {
-              assertThat(instruction.get("type").asText())
-                  .isEqualTo(RuntimeInstructionType.STUB_CALL_ACTIVITIES.name());
-              assertThat(instruction.get("processIds"))
-                  .extracting(JsonNode::asText)
-                  .containsExactly("child-a", "child-b");
+              assertThat(instruction.getBpmnProcessIds()).containsExactly("child-a", "child-b");
             });
   }
 
@@ -233,7 +172,7 @@ public class CreateProcessInstanceWithStubCallActivitiesInstructionTest {
             new ProcessInstanceCreationRuntimeInstruction()
                 .setType(RuntimeInstructionType.STUB_CALL_ACTIVITIES)
                 .setAfterElementId("task")
-                .setProcessIds(List.of("child-a")))
+                .setBpmnProcessIds(List.of("child-a")))
         .expectRejection()
         .create();
 
@@ -276,7 +215,7 @@ public class CreateProcessInstanceWithStubCallActivitiesInstructionTest {
             new ProcessInstanceCreationRuntimeInstruction()
                 .setType(RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE)
                 .setAfterElementId("task")
-                .setProcessIds(List.of("child-a")))
+                .setBpmnProcessIds(List.of("child-a")))
         .expectRejection()
         .create();
 

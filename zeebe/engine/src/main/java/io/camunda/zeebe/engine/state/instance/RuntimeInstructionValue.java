@@ -23,14 +23,14 @@ public final class RuntimeInstructionValue extends UnpackedObject implements DbV
   private final EnumProperty<RuntimeInstructionType> typeProp =
       new EnumProperty<>(
           "type", RuntimeInstructionType.class, RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE);
-  private final ArrayProperty<StringValue> processIdsProp =
-      new ArrayProperty<>("processIds", StringValue::new);
+  private final ArrayProperty<StringValue> bpmnProcessIdsProp =
+      new ArrayProperty<>("bpmnProcessIds", StringValue::new);
 
   public RuntimeInstructionValue() {
     super(3);
     declareProperty(afterElementIdProp);
     declareProperty(typeProp);
-    declareProperty(processIdsProp);
+    declareProperty(bpmnProcessIdsProp);
   }
 
   public String getAfterElementId() {
@@ -49,15 +49,16 @@ public final class RuntimeInstructionValue extends UnpackedObject implements DbV
     typeProp.setValue(type);
   }
 
-  public List<String> getProcessIds() {
-    return processIdsProp.stream()
+  public List<String> getBpmnProcessIds() {
+    return bpmnProcessIdsProp.stream()
         .map(StringValue::getValue)
         .map(BufferUtil::bufferAsString)
         .toList();
   }
 
-  public void setProcessIds(final List<String> processIds) {
-    processIdsProp.reset();
-    processIds.forEach(processId -> processIdsProp.add().wrap(BufferUtil.wrapString(processId)));
+  public void setBpmnProcessIds(final List<String> bpmnProcessIds) {
+    bpmnProcessIdsProp.reset();
+    bpmnProcessIds.forEach(
+        processId -> bpmnProcessIdsProp.add().wrap(BufferUtil.wrapString(processId)));
   }
 }

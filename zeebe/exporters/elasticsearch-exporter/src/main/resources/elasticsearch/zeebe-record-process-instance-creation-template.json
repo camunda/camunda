@@ -49,7 +49,7 @@
                 "afterElementId": {
                   "type": "keyword"
                 },
-                "processIds": {
+                "bpmnProcessIds": {
                   "type": "keyword"
                 }
               }

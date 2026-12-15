@@ -89,7 +89,7 @@ final class BulkIndexRequest {
   private static final String RESUME_FROM_USER_TASK_KEY_PROPERTY = "resumeFromUserTaskKey";
   private static final String CONTIGUOUS_WITH_BACKUP_POSITION_PROPERTY =
       "contiguousWithBackupPosition";
-  private static final String PROCESS_IDS_PROPERTY = "processIds";
+  private static final String PROCESS_IDS_PROPERTY = "bpmnProcessIds";
   private final List<IndexOperation> operations = new ArrayList<>();
   private BulkIndexAction lastIndexedMetadata;
   private int memoryUsageBytes = 0;

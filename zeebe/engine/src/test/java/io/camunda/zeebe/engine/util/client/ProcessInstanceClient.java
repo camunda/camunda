@@ -171,7 +171,7 @@ public final class ProcessInstanceClient {
       return withRuntimeInstruction(
           new ProcessInstanceCreationRuntimeInstruction()
               .setType(RuntimeInstructionType.STUB_CALL_ACTIVITIES)
-              .setProcessIds(List.of(processIds)));
+              .setBpmnProcessIds(List.of(processIds)));
     }
 
     public ProcessInstanceCreationClient withRuntimeInstruction(

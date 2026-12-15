@@ -31,14 +31,14 @@ public class ProcessInstanceCreationRuntimeInstruction extends ObjectValue
   private final EnumProperty<RuntimeInstructionType> typeProp =
       new EnumProperty<>("type", RuntimeInstructionType.class);
   private final StringProperty afterElementIdProp = new StringProperty("afterElementId", "");
-  private final ArrayProperty<StringValue> processIdsProp =
-      new ArrayProperty<>("processIds", StringValue::new);
+  private final ArrayProperty<StringValue> bpmnProcessIdsProp =
+      new ArrayProperty<>("bpmnProcessIds", StringValue::new);
 
   public ProcessInstanceCreationRuntimeInstruction() {
     super(3);
     declareProperty(typeProp);
     declareProperty(afterElementIdProp);
-    declareProperty(processIdsProp);
+    declareProperty(bpmnProcessIdsProp);
   }
 
   /**
@@ -67,16 +67,18 @@ public class ProcessInstanceCreationRuntimeInstruction extends ObjectValue
   }
 
   @Override
-  public List<String> getProcessIds() {
-    return processIdsProp.stream()
+  public List<String> getBpmnProcessIds() {
+    return bpmnProcessIdsProp.stream()
         .map(StringValue::getValue)
         .map(BufferUtil::bufferAsString)
         .toList();
   }
 
-  public ProcessInstanceCreationRuntimeInstruction setProcessIds(final List<String> processIds) {
-    processIdsProp.reset();
-    processIds.forEach(processId -> processIdsProp.add().wrap(BufferUtil.wrapString(processId)));
+  public ProcessInstanceCreationRuntimeInstruction setBpmnProcessIds(
+      final List<String> bpmnProcessIds) {
+    bpmnProcessIdsProp.reset();
+    bpmnProcessIds.forEach(
+        processId -> bpmnProcessIdsProp.add().wrap(BufferUtil.wrapString(processId)));
     return this;
   }
 
@@ -92,6 +94,6 @@ public class ProcessInstanceCreationRuntimeInstruction extends ObjectValue
   public void copy(final ProcessInstanceCreationRuntimeInstructionValue instruction) {
     setType(instruction.getType());
     setAfterElementId(instruction.getAfterElementId());
-    setProcessIds(instruction.getProcessIds());
+    setBpmnProcessIds(instruction.getBpmnProcessIds());
   }
 }
