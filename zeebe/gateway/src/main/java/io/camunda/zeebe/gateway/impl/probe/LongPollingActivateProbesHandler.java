@@ -85,6 +85,7 @@ public final class LongPollingActivateProbesHandler
   private final Function<String, Exception> resourceExhaustedExceptionProvider;
   private final Function<String, Throwable> requestCanceledExceptionProvider;
   private final @Nullable TenantActorRegistry<LongPollingActivateProbesHandler> tenantHandlers;
+  private final @Nullable LongPollingActivateProbesHandler parent;
 
   // keeps its round-robin state per partition group, so it is bounded by the physical tenants
   private final RoundRobinDispatchStrategy roundRobin = new RoundRobinDispatchStrategy();
@@ -92,7 +93,7 @@ public final class LongPollingActivateProbesHandler
   private final Map<Key, Set<Poll>> pollsByKey = new HashMap<>();
 
   @SuppressWarnings("NullAway.Init") // set when the actor starts, before any poll
-  private ActorControl actor;
+  private volatile ActorControl actor;
 
   /**
    * @param longPolling the long polling configuration of job activation: probes share its switch
@@ -121,6 +122,25 @@ public final class LongPollingActivateProbesHandler
       final Function<String, Throwable> requestCanceledExceptionProvider,
       final @Nullable Function<String, Optional<ActorSchedulingService>>
           tenantSchedulingServiceProvider) {
+    this(
+        brokerClient,
+        maxMessageSize,
+        longPolling,
+        resourceExhaustedExceptionProvider,
+        requestCanceledExceptionProvider,
+        tenantSchedulingServiceProvider,
+        null);
+  }
+
+  private LongPollingActivateProbesHandler(
+      final BrokerClient brokerClient,
+      final long maxMessageSize,
+      final LongPollingCfg longPolling,
+      final Function<String, Exception> resourceExhaustedExceptionProvider,
+      final Function<String, Throwable> requestCanceledExceptionProvider,
+      final @Nullable Function<String, Optional<ActorSchedulingService>>
+          tenantSchedulingServiceProvider,
+      final @Nullable LongPollingActivateProbesHandler parent) {
     this.brokerClient = brokerClient;
     topologyManager = brokerClient.getTopologyManager();
     this.maxMessageSize = maxMessageSize;
@@ -128,6 +148,7 @@ public final class LongPollingActivateProbesHandler
     defaultLongPollingTimeout = Duration.ofMillis(longPolling.getTimeout());
     this.resourceExhaustedExceptionProvider = resourceExhaustedExceptionProvider;
     this.requestCanceledExceptionProvider = requestCanceledExceptionProvider;
+    this.parent = parent;
     tenantHandlers =
         tenantSchedulingServiceProvider == null
             ? null
@@ -140,7 +161,9 @@ public final class LongPollingActivateProbesHandler
                         maxMessageSize,
                         longPolling,
                         resourceExhaustedExceptionProvider,
-                        requestCanceledExceptionProvider));
+                        requestCanceledExceptionProvider,
+                        null,
+                        this));
   }
 
   @Override
@@ -225,15 +248,41 @@ public final class LongPollingActivateProbesHandler
   }
 
   /**
-   * Safe to call for every poll: the broker client dedups subscriptions by (topic, subscriber). The
-   * topic is not the jobs' one, so a probe never wakes a job poll and a job never wakes a probe
-   * poll.
+   * Safe to call for every poll: the broker client dedups subscriptions by (topic, subscriber). Per
+   * tenant handlers delegate to the stable parent handler as the subscriber so recreating a tenant
+   * handler does not accumulate subscriptions. The topic is not the jobs' one, so a probe never
+   * wakes a job poll and a job never wakes a probe poll.
    */
   private void subscribe(final String physicalTenantId) {
+    if (parent != null) {
+      parent.subscribe(physicalTenantId);
+      return;
+    }
     brokerClient.subscribeJobAvailableNotification(
         physicalTenantId + "-" + PROBES_AVAILABLE_TOPIC,
         this,
-        probeId -> actor.run(() -> onProbesAvailable(new Key(physicalTenantId, probeId))));
+        probeId -> dispatchProbesAvailable(physicalTenantId, probeId));
+  }
+
+  private void dispatchProbesAvailable(final String physicalTenantId, final String probeId) {
+    final var tenantHandler =
+        tenantHandlers != null ? tenantHandlers.getActive(physicalTenantId) : null;
+    final var target = tenantHandler != null ? tenantHandler : this;
+    target.notifyProbesAvailable(physicalTenantId, probeId);
+  }
+
+  private void notifyProbesAvailable(final String physicalTenantId, final String probeId) {
+    final var actorControl = actor;
+    if (actorControl != null && !actorControl.isClosed()) {
+      try {
+        actorControl.run(() -> onProbesAvailable(new Key(physicalTenantId, probeId)));
+      } catch (final RuntimeException e) {
+        LOG.trace(
+            "Ignoring probes available notification for closed handler of physical tenant {}",
+            physicalTenantId,
+            e);
+      }
+    }
   }
 
   private void onProbesAvailable(final Key key) {

@@ -110,6 +110,15 @@ final class GatewayActorSchedulerTest {
     // when
     final var tenantAGateway = gatewayActorScheduler.tenantScheduler(TENANT_A).orElseThrow();
     final var gatewayThread = submitAndAwaitThread(tenantAGateway);
+    final var actorClosed = new CompletableFuture<Void>();
+    final var trackedActor =
+        new Actor() {
+          @Override
+          protected void onActorClosing() {
+            actorClosed.complete(null);
+          }
+        };
+    tenantAGateway.submitActor(trackedActor).join(10, TimeUnit.SECONDS);
 
     // then - gateway thread runs in a child group of physical-tenant-tenanta
     assertThat(gatewayThread.getName()).isEqualTo("gateway-" + TENANT_A + "-zb-actors-0");
@@ -120,7 +129,9 @@ final class GatewayActorSchedulerTest {
     // when - tenant A's pool is released
     tenantSchedulers.release(TENANT_A).get(10, TimeUnit.SECONDS);
 
-    // then - tenant A's gateway scheduler is stopped and removed
+    // then - submitted tenant actors are closed and tenant A's gateway scheduler is removed
+    assertThat(actorClosed).isCompleted();
+    assertThat(trackedActor.isActorClosed()).isTrue();
     assertThat(gatewayActorScheduler.tenantScheduler(TENANT_A)).isEmpty();
   }
 

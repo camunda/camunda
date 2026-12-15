@@ -37,7 +37,7 @@ import org.slf4j.Logger;
  */
 public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHandler<T> {
 
-  private static final String JOBS_AVAILABLE_TOPIC = "jobsAvailable";
+  static final String JOBS_AVAILABLE_TOPIC = "jobsAvailable";
   private static final Logger LOG = Loggers.LONG_POLLING;
   private static final String ERROR_MSG_ACTIVATED_EXHAUSTED =
       "Expected to activate jobs of type '%s', but no jobs available and at least one broker returned 'RESOURCE_EXHAUSTED'. Please try again later.";
@@ -57,10 +57,11 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
   private final LongPollingMetricsFactory metricsFactory;
   private final Map<String, LongPollingMetrics> metricsByPhysicalTenant = new ConcurrentHashMap<>();
 
-  private ActorControl actor;
+  private volatile ActorControl actor;
 
   private final Function<String, Exception> resourceExhaustedExceptionProvider;
   private final @Nullable String scopedPhysicalTenantId;
+  private volatile @Nullable Consumer<String> notificationRegistrar;
 
   private LongPollingActivateJobsHandler(
       final BrokerClient brokerClient,
@@ -103,13 +104,27 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
         });
   }
 
+  void setNotificationRegistrar(final Consumer<String> notificationRegistrar) {
+    this.notificationRegistrar = notificationRegistrar;
+  }
+
+  BrokerClient brokerClient() {
+    return brokerClient;
+  }
+
   /**
    * Safe to call on every request: {@link BrokerClient#subscribeJobAvailableNotification} dedups by
-   * (topic, subscriber), using {@code this} as the subscriber. The default tenant also listens on
-   * the legacy, prefix-less topic for rolling-upgrade compat with 8.9 brokers; remove alongside the
-   * legacy topic in 8.11.
+   * (topic, subscriber). When wrapped in {@link TenantAwareActivateJobsHandler}, registration
+   * delegates to the stable wrapper subscriber so tenant handler recreation does not accumulate
+   * subscriptions. The default tenant also listens on the legacy, prefix-less topic for
+   * rolling-upgrade compat with 8.9 brokers; remove alongside the legacy topic in 8.11.
    */
   private void subscribeIfNeeded(final String physicalTenantId) {
+    final var registrar = notificationRegistrar;
+    if (registrar != null) {
+      registrar.accept(physicalTenantId);
+      return;
+    }
     brokerClient.subscribeJobAvailableNotification(
         topic(physicalTenantId),
         this,
@@ -123,7 +138,7 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
   }
 
   /** The physicalTenantId-scoped topic name, used for every physical tenant, including default. */
-  private static String topic(final String physicalTenantId) {
+  static String topic(final String physicalTenantId) {
     return physicalTenantId + "-" + JOBS_AVAILABLE_TOPIC;
   }
 
@@ -376,16 +391,24 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
         });
   }
 
-  private void onJobAvailableNotification(final String physicalTenantId, final String jobType) {
+  void onJobAvailableNotification(final String physicalTenantId, final String jobType) {
     LOG.trace(
         "Received jobs available notification for type {} of physical tenant {}.",
         jobType,
         physicalTenantId);
 
+    final var actorControl = actor;
     final var key = new JobTypeKey(physicalTenantId, jobType);
-    // skip the actor hop for job types without long polling state
-    if (jobTypeState.containsKey(key)) {
-      actor.run(() -> onNotification(key));
+    // skip the actor hop for job types without long polling state or when actor is not running
+    if (actorControl != null && !actorControl.isClosed() && jobTypeState.containsKey(key)) {
+      try {
+        actorControl.run(() -> onNotification(key));
+      } catch (final RuntimeException e) {
+        LOG.trace(
+            "Ignoring jobs available notification for closed handler of physical tenant {}",
+            physicalTenantId,
+            e);
+      }
     }
   }
 

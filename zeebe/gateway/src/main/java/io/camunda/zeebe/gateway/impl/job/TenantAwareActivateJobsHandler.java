@@ -7,6 +7,8 @@
  */
 package io.camunda.zeebe.gateway.impl.job;
 
+import static io.camunda.cluster.PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID;
+
 import io.camunda.zeebe.gateway.impl.broker.request.BrokerActivateJobsRequest;
 import io.camunda.zeebe.scheduler.ActorControl;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
@@ -37,9 +39,17 @@ public final class TenantAwareActivateJobsHandler<T>
       final String actorNamePrefix,
       final Function<String, Optional<ActorSchedulingService>> tenantSchedulingServiceProvider) {
     this.sharedHandler = Objects.requireNonNull(sharedHandler, "sharedHandler");
+    Objects.requireNonNull(tenantHandlerFactory, "tenantHandlerFactory");
+    wireNotificationRegistrar(sharedHandler);
     tenantHandlers =
         TenantActorRegistry.forHandlers(
-            tenantSchedulingServiceProvider, actorNamePrefix, tenantHandlerFactory);
+            tenantSchedulingServiceProvider,
+            actorNamePrefix,
+            physicalTenantId -> {
+              final var handler = tenantHandlerFactory.apply(physicalTenantId);
+              wireNotificationRegistrar(handler);
+              return handler;
+            });
   }
 
   @Override
@@ -67,6 +77,40 @@ public final class TenantAwareActivateJobsHandler<T>
   @Override
   public void close() {
     tenantHandlers.close();
+  }
+
+  private void wireNotificationRegistrar(final ActivateJobsHandler<T> handler) {
+    if (handler instanceof LongPollingActivateJobsHandler<T> longPolling) {
+      longPolling.setNotificationRegistrar(this::subscribeIfNeeded);
+    }
+  }
+
+  private void subscribeIfNeeded(final String physicalTenantId) {
+    if (!(sharedHandler instanceof LongPollingActivateJobsHandler<T> longPolling)) {
+      return;
+    }
+    final var brokerClient = longPolling.brokerClient();
+    brokerClient.subscribeJobAvailableNotification(
+        LongPollingActivateJobsHandler.topic(physicalTenantId),
+        this,
+        jobType -> dispatchJobAvailableNotification(physicalTenantId, jobType));
+    if (DEFAULT_PHYSICAL_TENANT_ID.equals(physicalTenantId)) {
+      brokerClient.subscribeJobAvailableNotification(
+          LongPollingActivateJobsHandler.JOBS_AVAILABLE_TOPIC,
+          this,
+          jobType -> dispatchJobAvailableNotification(physicalTenantId, jobType));
+    }
+  }
+
+  private void dispatchJobAvailableNotification(
+      final String physicalTenantId, final String jobType) {
+    final var tenantHandler = tenantHandlers.getActive(physicalTenantId);
+    if (tenantHandler instanceof LongPollingActivateJobsHandler<T> longPolling) {
+      longPolling.onJobAvailableNotification(physicalTenantId, jobType);
+    }
+    if (sharedHandler instanceof LongPollingActivateJobsHandler<T> longPolling) {
+      longPolling.onJobAvailableNotification(physicalTenantId, jobType);
+    }
   }
 
   private static <T> void notifyIncarnationChanged(final ActivateJobsHandler<T> handler) {

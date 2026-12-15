@@ -9,14 +9,20 @@ package io.camunda.application.commons.actor;
 
 import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers;
 import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers.PoolListener;
+import io.camunda.zeebe.scheduler.Actor;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
+import io.camunda.zeebe.scheduler.SchedulingHints;
+import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.util.CloseableSilently;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiFunction;
@@ -145,7 +151,7 @@ public final class GatewayActorScheduler implements CloseableSilently {
     }
     final var existing = perTenantSchedulers.get(physicalTenantId);
     if (existing != null && existing.parentGroup() == tenantGroup) {
-      return Optional.of(existing.scheduler());
+      return Optional.of(existing.schedulingService());
     }
     return createOrReplaceTenantScheduler(physicalTenantId, tenantGroup);
   }
@@ -162,7 +168,7 @@ public final class GatewayActorScheduler implements CloseableSilently {
       tenantSchedulers.removePoolListener(poolListener);
     }
     for (final var tenantPool : tenantPools) {
-      stopQuietly(tenantPool.scheduler());
+      tenantPool.schedulingService().retireAndStop();
     }
     if (!dedicated) {
       return;
@@ -178,7 +184,7 @@ public final class GatewayActorScheduler implements CloseableSilently {
   private Optional<ActorSchedulingService> createOrReplaceTenantScheduler(
       final String physicalTenantId, final ThreadGroup expectedGroup) {
     final TenantGatewayScheduler replaced;
-    final ActorScheduler selected;
+    final ActorSchedulingService selected;
     synchronized (this) {
       if (closed || tenantSchedulers == null || tenantSchedulerFactory == null) {
         return Optional.empty();
@@ -189,17 +195,18 @@ public final class GatewayActorScheduler implements CloseableSilently {
       }
       final var existing = perTenantSchedulers.get(physicalTenantId);
       if (existing != null && existing.parentGroup() == currentGroup) {
-        return Optional.of(existing.scheduler());
+        return Optional.of(existing.schedulingService());
       }
       final var created = tenantSchedulerFactory.apply(physicalTenantId, currentGroup);
       created.start();
+      final var schedulingService = new TenantSchedulingService(created);
       replaced =
           perTenantSchedulers.put(
-              physicalTenantId, new TenantGatewayScheduler(currentGroup, created));
-      selected = created;
+              physicalTenantId, new TenantGatewayScheduler(currentGroup, schedulingService));
+      selected = schedulingService;
     }
     if (replaced != null) {
-      stopQuietly(replaced.scheduler());
+      replaced.schedulingService().retireAndStop();
     }
     return Optional.of(selected);
   }
@@ -219,7 +226,7 @@ public final class GatewayActorScheduler implements CloseableSilently {
       }
     }
     if (removed != null) {
-      stopQuietly(removed.scheduler());
+      removed.schedulingService().retireAndStop();
     }
   }
 
@@ -231,5 +238,75 @@ public final class GatewayActorScheduler implements CloseableSilently {
     }
   }
 
-  private record TenantGatewayScheduler(ThreadGroup parentGroup, ActorScheduler scheduler) {}
+  private record TenantGatewayScheduler(
+      ThreadGroup parentGroup, TenantSchedulingService schedulingService) {}
+
+  /**
+   * Tracks actors submitted to a per-tenant gateway {@link ActorScheduler} so they are explicitly
+   * closed (running {@code onActorClosing()}) before the scheduler stops.
+   */
+  private static final class TenantSchedulingService implements ActorSchedulingService {
+
+    private final ActorScheduler delegate;
+    private final Set<Actor> submittedActors = ConcurrentHashMap.newKeySet();
+    private volatile boolean retiring;
+
+    private TenantSchedulingService(final ActorScheduler delegate) {
+      this.delegate = delegate;
+    }
+
+    @Override
+    public ActorFuture<Void> submitActor(final Actor actor) {
+      return submit(actor, () -> delegate.submitActor(actor));
+    }
+
+    @Override
+    public ActorFuture<Void> submitActor(final Actor actor, final SchedulingHints schedulingHints) {
+      return submit(actor, () -> delegate.submitActor(actor, schedulingHints));
+    }
+
+    private ActorFuture<Void> submit(
+        final Actor actor, final java.util.function.Supplier<ActorFuture<Void>> submitter) {
+      if (retiring) {
+        throw new IllegalStateException("Tenant gateway scheduler is retiring");
+      }
+      submittedActors.removeIf(Actor::isActorClosed);
+      submittedActors.add(actor);
+      if (retiring) {
+        submittedActors.remove(actor);
+        throw new IllegalStateException("Tenant gateway scheduler is retiring");
+      }
+      try {
+        return submitter.get();
+      } catch (final RuntimeException e) {
+        submittedActors.remove(actor);
+        throw e;
+      }
+    }
+
+    private void retireAndStop() {
+      retiring = true;
+      final var closeFutures = new ArrayList<CompletableFuture<Void>>();
+      for (final var actor : List.copyOf(submittedActors)) {
+        submittedActors.remove(actor);
+        if (!actor.isActorClosed()) {
+          try {
+            closeFutures.add(actor.closeAsync().toCompletableFuture());
+          } catch (final Exception e) {
+            LOGGER.debug("Failed to close tenant gateway actor '{}'", actor.getName(), e);
+          }
+        }
+      }
+      if (!closeFutures.isEmpty()) {
+        try {
+          CompletableFuture.allOf(closeFutures.toArray(CompletableFuture[]::new))
+              .orTimeout(STOP_TIMEOUT.toSeconds(), TimeUnit.SECONDS)
+              .join();
+        } catch (final Exception e) {
+          LOGGER.warn("Timed out waiting for tenant gateway actors to close", e);
+        }
+      }
+      stopQuietly(delegate);
+    }
+  }
 }

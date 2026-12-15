@@ -8,11 +8,16 @@
 package io.camunda.zeebe.scheduler;
 
 import io.camunda.zeebe.util.CloseableSilently;
+import io.camunda.zeebe.util.VisibleForTesting;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -33,6 +38,7 @@ import org.slf4j.LoggerFactory;
 public final class TenantActorRegistry<T> implements CloseableSilently {
 
   private static final Logger LOG = LoggerFactory.getLogger(TenantActorRegistry.class);
+  private static final Duration DEFAULT_STARTUP_TIMEOUT = Duration.ofSeconds(5);
 
   private final Function<String, Optional<ActorSchedulingService>> tenantSchedulingServiceProvider;
   private final BiFunction<String, ActorSchedulingService, @Nullable Entry<T>> entryCreator;
@@ -78,8 +84,19 @@ public final class TenantActorRegistry<T> implements CloseableSilently {
       final Function<String, Optional<ActorSchedulingService>> tenantSchedulingServiceProvider,
       final String actorNamePrefix,
       final Function<String, T> handlerFactory) {
+    return forHandlers(
+        tenantSchedulingServiceProvider, actorNamePrefix, handlerFactory, DEFAULT_STARTUP_TIMEOUT);
+  }
+
+  @VisibleForTesting
+  static <T extends Consumer<ActorControl>> TenantActorRegistry<T> forHandlers(
+      final Function<String, Optional<ActorSchedulingService>> tenantSchedulingServiceProvider,
+      final String actorNamePrefix,
+      final Function<String, T> handlerFactory,
+      final Duration startupTimeout) {
     Objects.requireNonNull(actorNamePrefix, "actorNamePrefix");
     Objects.requireNonNull(handlerFactory, "handlerFactory");
+    Objects.requireNonNull(startupTimeout, "startupTimeout");
     return new TenantActorRegistry<>(
         tenantSchedulingServiceProvider,
         (physicalTenantId, tenantScheduler) -> {
@@ -95,8 +112,18 @@ public final class TenantActorRegistry<T> implements CloseableSilently {
                 }
               };
           try {
-            tenantScheduler.submitActor(actor).join();
-          } catch (final RuntimeException e) {
+            tenantScheduler.submitActor(actor).get(startupTimeout.toNanos(), TimeUnit.NANOSECONDS);
+          } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+            closeSilently(actor);
+            LOG.debug(
+                "Interrupted while starting tenant actor '{}' for '{}'; falling back to shared handler",
+                actor.getName(),
+                physicalTenantId,
+                e);
+            return null;
+          } catch (final TimeoutException | ExecutionException | RuntimeException e) {
+            closeSilently(actor);
             LOG.debug(
                 "Tenant scheduler for '{}' could not start actor '{}'; falling back to shared handler",
                 physicalTenantId,
@@ -128,6 +155,25 @@ public final class TenantActorRegistry<T> implements CloseableSilently {
     return createOrReplace(physicalTenantId, tenantScheduler);
   }
 
+  /**
+   * Returns the currently registered tenant value if it is still usable on the tenant's current
+   * scheduler, or {@code null} without creating a new actor.
+   */
+  public @Nullable T getActive(final @Nullable String physicalTenantId) {
+    if (closed || physicalTenantId == null) {
+      return null;
+    }
+    final var existing = entries.get(physicalTenantId);
+    if (existing == null || existing.actor().isActorClosed()) {
+      return null;
+    }
+    final var tenantScheduler =
+        tenantSchedulingServiceProvider.apply(physicalTenantId).orElse(null);
+    return tenantScheduler != null && existing.isUsableOn(tenantScheduler)
+        ? existing.value()
+        : null;
+  }
+
   /** Invokes {@code action} for each currently registered tenant value. */
   public void forEachActive(final Consumer<T> action) {
     for (final var entry : entries.values()) {
@@ -150,26 +196,36 @@ public final class TenantActorRegistry<T> implements CloseableSilently {
 
   private @Nullable T createOrReplace(
       final String physicalTenantId, final ActorSchedulingService tenantScheduler) {
-    final Entry<T> replaced;
-    final Entry<T> created;
+    if (closed) {
+      return null;
+    }
+    // Create and start the actor outside the registry lock so a stalled tenant startup cannot
+    // block unrelated tenants or registry shutdown.
+    final var created = entryCreator.apply(physicalTenantId, tenantScheduler);
+    if (created == null) {
+      return null;
+    }
+    final Entry<T> toClose;
+    final @Nullable T result;
     synchronized (entries) {
       if (closed) {
-        return null;
+        toClose = created;
+        result = null;
+      } else {
+        final var existing = entries.get(physicalTenantId);
+        if (existing != null && existing.isUsableOn(tenantScheduler)) {
+          toClose = created;
+          result = existing.value();
+        } else {
+          toClose = entries.put(physicalTenantId, created);
+          result = created.value();
+        }
       }
-      final var existing = entries.get(physicalTenantId);
-      if (existing != null && existing.isUsableOn(tenantScheduler)) {
-        return existing.value();
-      }
-      created = entryCreator.apply(physicalTenantId, tenantScheduler);
-      if (created == null) {
-        return null;
-      }
-      replaced = entries.put(physicalTenantId, created);
     }
-    if (replaced != null) {
-      closeSilently(replaced.actor());
+    if (toClose != null) {
+      closeSilently(toClose.actor());
     }
-    return created.value();
+    return result;
   }
 
   private static void closeSilently(final Actor actor) {

@@ -14,6 +14,7 @@ import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.ActivatedJob;
 import io.camunda.zeebe.protocol.impl.stream.job.ActivatedJobImpl;
 import io.camunda.zeebe.protocol.impl.stream.job.JobActivationProperties;
 import io.camunda.zeebe.scheduler.Actor;
+import io.camunda.zeebe.scheduler.ActorControl;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
 import io.camunda.zeebe.scheduler.ConcurrencyControl;
 import io.camunda.zeebe.scheduler.TenantActorRegistry;
@@ -27,10 +28,14 @@ import io.camunda.zeebe.util.VisibleForTesting;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.grpc.stub.ServerCallStreamObserver;
-import io.grpc.stub.StreamObserver;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import org.agrona.DirectBuffer;
 import org.jspecify.annotations.Nullable;
@@ -42,6 +47,8 @@ public class StreamJobsHandler extends Actor {
 
   private final ClientStreamer<JobActivationProperties> jobStreamer;
   private final @Nullable TenantActorRegistry<StreamJobsHandler> tenantHandlers;
+  private final @Nullable ActorControl cleanupExecutor;
+  private final Set<ActiveStream> activeStreams = ConcurrentHashMap.newKeySet();
 
   public StreamJobsHandler(final ClientStreamer<JobActivationProperties> jobStreamer) {
     this(jobStreamer, ignored -> Optional.empty());
@@ -51,19 +58,23 @@ public class StreamJobsHandler extends Actor {
       final ClientStreamer<JobActivationProperties> jobStreamer,
       final Function<String, Optional<ActorSchedulingService>> tenantSchedulingServiceProvider) {
     this.jobStreamer = jobStreamer;
+    cleanupExecutor = null;
     tenantHandlers =
         TenantActorRegistry.forActors(
             tenantSchedulingServiceProvider,
-            physicalTenantId -> new StreamJobsHandler(jobStreamer, physicalTenantId));
+            physicalTenantId -> new StreamJobsHandler(jobStreamer, physicalTenantId, actor));
   }
 
   private StreamJobsHandler(
-      final ClientStreamer<JobActivationProperties> jobStreamer, final String physicalTenantId) {
+      final ClientStreamer<JobActivationProperties> jobStreamer,
+      final String physicalTenantId,
+      final ActorControl cleanupExecutor) {
     super(
         "StreamJobsHandler-" + physicalTenantId,
         null,
         Map.of(ACTOR_PROP_PHYSICAL_TENANT, physicalTenantId));
     this.jobStreamer = jobStreamer;
+    this.cleanupExecutor = cleanupExecutor;
     tenantHandlers = null;
   }
 
@@ -71,6 +82,17 @@ public class StreamJobsHandler extends Actor {
   protected void onActorClosing() {
     if (tenantHandlers != null) {
       tenantHandlers.close();
+    }
+    final var streams = List.copyOf(activeStreams);
+    activeStreams.clear();
+    if (!streams.isEmpty()) {
+      final var error =
+          Status.UNAVAILABLE
+              .withDescription("Job stream handler retired; reconnect to resume streaming")
+              .asRuntimeException();
+      for (final var stream : streams) {
+        stream.closeWithError(error);
+      }
     }
   }
 
@@ -108,31 +130,50 @@ public class StreamJobsHandler extends Actor {
       final ServerCallStreamObserver<ActivatedJob> responseObserver,
       final String physicalTenantId) {
     final var streamType = wrapString(jobType);
-    final var consumer = new JobStreamConsumer(responseObserver, actor, physicalTenantId);
-    final var cleaner = new AsyncJobStreamRemover(jobStreamer, actor);
+    // Run stream removal and registration completion on the live shared gateway actor so cleanup
+    // still executes even if a per-tenant scheduler is retired.
+    final var removerExecutor = cleanupExecutor != null ? cleanupExecutor : actor;
+    final var cleaner = new AsyncJobStreamRemover(jobStreamer, removerExecutor);
+    final var stream = new ActiveStream(responseObserver, cleaner);
+    final var consumer =
+        new JobStreamConsumer(responseObserver, actor, physicalTenantId, stream::closeWithError);
+
+    activeStreams.add(stream);
+    final Runnable onCancelOrClose =
+        () -> {
+          activeStreams.remove(stream);
+          stream.cancel();
+        };
 
     // setting the handlers has to be done before the call is started, so we cannot do it in the
     // actor callbacks, which is why the remover can handle being called out of order
-    responseObserver.setOnCloseHandler(cleaner);
-    responseObserver.setOnCancelHandler(cleaner);
+    responseObserver.setOnCloseHandler(onCancelOrClose);
+    responseObserver.setOnCancelHandler(onCancelOrClose);
 
-    actor.run(
-        () ->
-            actor.runOnCompletion(
-                jobStreamer.add(streamType, jobActivationProperties, consumer, physicalTenantId),
-                (streamId, error) -> onStreamAdded(responseObserver, cleaner, streamId, error)));
+    try {
+      actor.run(
+          () ->
+              jobStreamer
+                  .add(streamType, jobActivationProperties, consumer, physicalTenantId)
+                  .onComplete(
+                      (streamId, error) -> onStreamAdded(stream, streamId, error),
+                      removerExecutor));
+    } catch (final RuntimeException e) {
+      activeStreams.remove(stream);
+      onStreamAdded(stream, null, e);
+    }
   }
 
   private void onStreamAdded(
-      final StreamObserver<ActivatedJob> responseObserver,
-      final AsyncJobStreamRemover cleaner,
-      final ClientStreamId streamId,
-      final Throwable error) {
+      final ActiveStream stream,
+      final @Nullable ClientStreamId streamId,
+      final @Nullable Throwable error) {
     // the only possible reason it would fail is due to the actor being closed, meaning we would be
     // shutting down or a fatal error occurred; in either case, retrying would do no good
     if (error != null) {
       LOGGER.warn("Failed to register new job stream", error);
-      responseObserver.onError(
+      activeStreams.remove(stream);
+      stream.closeWithError(
           Status.UNAVAILABLE
               .withDescription("Failed to register new job stream")
               .withCause(error)
@@ -141,7 +182,7 @@ public class StreamJobsHandler extends Actor {
       return;
     }
 
-    cleaner.streamId(streamId);
+    stream.cleaner.streamId(streamId);
   }
 
   private void handleError(
@@ -155,20 +196,59 @@ public class StreamJobsHandler extends Actor {
         new StatusRuntimeException(Status.INVALID_ARGUMENT.withDescription(errorMessage)));
   }
 
+  private static final class ActiveStream {
+    private final ServerCallStreamObserver<ActivatedJob> responseObserver;
+    private final AsyncJobStreamRemover cleaner;
+    private final AtomicBoolean terminated = new AtomicBoolean(false);
+
+    private ActiveStream(
+        final ServerCallStreamObserver<ActivatedJob> responseObserver,
+        final AsyncJobStreamRemover cleaner) {
+      this.responseObserver = responseObserver;
+      this.cleaner = cleaner;
+    }
+
+    private void cancel() {
+      terminated.set(true);
+      cleaner.run();
+    }
+
+    private void closeWithError(final Throwable error) {
+      if (terminated.compareAndSet(false, true)) {
+        cleaner.run();
+        try {
+          responseObserver.onError(error);
+        } catch (final Exception e) {
+          LOGGER.debug("Failed to signal job stream error to observer", e);
+        }
+      }
+    }
+  }
+
   @VisibleForTesting("Allow unit testing behavior")
   static final class JobStreamConsumer implements ClientStreamConsumer {
     private final ServerCallStreamObserver<ActivatedJob> responseObserver;
     private final ConcurrencyControl executor;
     private final String physicalTenantId;
+    private final Consumer<Throwable> errorHandler;
 
     @VisibleForTesting("Allow unit testing behavior")
     JobStreamConsumer(
         final ServerCallStreamObserver<ActivatedJob> responseObserver,
         final ConcurrencyControl executor,
         final String physicalTenantId) {
+      this(responseObserver, executor, physicalTenantId, responseObserver::onError);
+    }
+
+    private JobStreamConsumer(
+        final ServerCallStreamObserver<ActivatedJob> responseObserver,
+        final ConcurrencyControl executor,
+        final String physicalTenantId,
+        final Consumer<Throwable> errorHandler) {
       this.responseObserver = responseObserver;
       this.executor = executor;
       this.physicalTenantId = physicalTenantId;
+      this.errorHandler = errorHandler;
     }
 
     @Override
@@ -179,7 +259,7 @@ public class StreamJobsHandler extends Actor {
       } catch (final Exception e) {
         // only possible failure here is that the actor is not running, so close the stream
         // preemptively
-        responseObserver.onError(e);
+        errorHandler.accept(e);
         result.completeExceptionally(e);
       }
 
@@ -212,7 +292,7 @@ public class StreamJobsHandler extends Actor {
         responseObserver.onNext(activatedJob);
         result.complete(null);
       } catch (final Exception e) {
-        responseObserver.onError(e);
+        errorHandler.accept(e);
         result.completeExceptionally(e);
       }
     }
