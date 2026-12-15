@@ -12,6 +12,7 @@ import {captureScreenshot, captureFailureVideo} from '@setup';
 import {deploy} from 'utils/zeebeClient';
 import {navigateToApp} from '@pages/UtilitiesPage';
 import {sleep} from 'utils/sleep';
+import {defaultAssertionOptions} from 'utils/constants';
 
 interface DecisionInfo {
   key: string;
@@ -101,10 +102,15 @@ test.describe('Decision Instances', () => {
 
     await test.step('Clear selection and select Decision 2', async () => {
       await operateDecisionsPage.clearComboBox();
-      await operateDecisionsPage.selectDecisionName('Decision 2');
-      await expect(
-        operateDecisionsPage.decisionViewer.getByText('Decision 2'),
-      ).toBeVisible();
+      // Clearing the name filter triggers an asynchronous reload; a name
+      // selection issued while it is in flight is swallowed and leaves no
+      // decision selected, so re-drive the selection until it takes effect.
+      await expect(async () => {
+        await operateDecisionsPage.selectDecisionName('Decision 2');
+        await expect(
+          operateDecisionsPage.decisionViewer.getByText('Decision 2'),
+        ).toBeVisible();
+      }).toPass(defaultAssertionOptions);
     });
 
     await test.step('Select Decision 2 Version 1', async () => {
