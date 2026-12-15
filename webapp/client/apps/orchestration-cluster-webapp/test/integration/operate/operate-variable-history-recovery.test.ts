@@ -153,19 +153,37 @@ for (const [view, documentsRole, selectedAttribute] of [
 			);
 		});
 
-		historyTest(
-			'should keep the unrecorded changes notice visible at latest-first',
-			async ({network, openHistory, page}) => {
-				network.use(historyPage([reviewUpdate, approveUpdate, firstReviewUpdate]));
-				await page.setViewportSize({width: 1440, height: 1300});
-				await openHistory();
-				await expect(
-					page.getByText(
+		if (view === 'Design System') {
+			historyTest(
+				'should keep the gap notice in view in both sort orders and show the reason on demand',
+				async ({network, openHistory, page}) => {
+					const changes = Array.from({length: 40}, (_, i): VariableHistoryItem => ({
+						...reviewUpdate,
+						variableHistoryItemKey: String(40 - i),
+						value: String(40 - i),
+					}));
+					const gapNotice = page.getByRole('button', {name: 'Earlier changes not recorded'});
+					const gapReason = page.getByText(
 						'Recording started after this variable was created, or this cluster does not record the source of those changes.',
-					),
-				).toBeInViewport({ratio: 1});
-			},
-		);
+					);
+
+					network.use(historyPage(changes));
+					await page.setViewportSize({width: 1440, height: 1300});
+					await openHistory();
+					await expect(gapNotice).toBeInViewport({ratio: 1});
+					await expect(gapReason).toHaveCount(0);
+					await gapNotice.click();
+					await expect(gapReason).toBeVisible();
+					await page.keyboard.press('Escape');
+					await expect(gapReason).toHaveCount(0);
+
+					network.use(historyPage([...changes].reverse()));
+					await page.getByRole('button', {name: 'Sort by time, currently latest first'}).click();
+					await expect(page.getByRole('button', {name: 'Sort by time, currently oldest first'})).toBeVisible();
+					await expect(gapNotice).toBeInViewport({ratio: 1});
+				},
+			);
+		}
 
 		historyTest(
 			'should return from history to the filtered document and its history button',

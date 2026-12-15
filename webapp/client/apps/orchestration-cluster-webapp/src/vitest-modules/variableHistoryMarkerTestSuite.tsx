@@ -310,15 +310,13 @@ function runVariableHistoryMarkerTestSuite({
 			worker,
 		}) => {
 			const screen = await openHistory(worker, [updated]);
+			const genericReason =
+				'Recording started after this variable was created, or this cluster does not record the source of those changes.';
+			const marker = screen.getByText('Earlier changes not recorded');
 
-			await expect.element(screen.getByText('Earlier changes not recorded')).toBeVisible();
-			await expect
-				.element(
-					screen.getByText(
-						'Recording started after this variable was created, or this cluster does not record the source of those changes.',
-					),
-				)
-				.toBeVisible();
+			await expect.element(marker).toBeVisible();
+			await userEvent.hover(marker);
+			await expect.element(screen.getByText(genericReason)).toBeVisible();
 		});
 
 		it('should name unknown source when only unknown actor changes are not recorded', async ({worker}) => {
@@ -327,10 +325,11 @@ function runVariableHistoryMarkerTestSuite({
 				createSystemConfiguration({variableHistory: {user: true, client: true, engine: true, unknown: false}}),
 			);
 			const screen = await openHistory(worker, [updated]);
+			const unknownReason = 'Changes by unknown actors are not recorded on this cluster.';
+			const marker = screen.getByText('Earlier changes not recorded');
 
-			await expect
-				.element(screen.getByText('Changes by unknown actors are not recorded on this cluster.'))
-				.toBeVisible();
+			await userEvent.hover(marker);
+			await expect.element(screen.getByText(unknownReason)).toBeVisible();
 		});
 
 		it('should not mark a gap when the oldest unfiltered change created the variable', async ({worker}) => {

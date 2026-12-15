@@ -8,7 +8,7 @@
 
 import {useEffect, useRef} from 'react';
 import {useTranslation} from 'react-i18next';
-import {Badge, Button, Heading, IconButton} from '@camunda/design-system';
+import {Badge, Button, DefinitionTooltip, Heading, IconButton, StatusIcon} from '@camunda/design-system';
 import {ArrowLeft, Filter, X} from '@camunda/design-system/icons';
 import {DataLoadErrorAlert} from '#/operate/shared/DataLoadErrorAlert/shadcn.components/DataLoadErrorAlert';
 import {useVariableHistory} from '../useVariableHistory';
@@ -80,6 +80,22 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 				{history.countLabel !== null && (
 					<p className="m-0 text-xs text-neutral-foreground-subtle">{history.countLabel}</p>
 				)}
+				<p
+					role="status"
+					aria-labelledby={headingId}
+					className="m-0 text-xs text-neutral-foreground-subtle empty:sr-only"
+				>
+					{history.gapReason !== null && (
+						<DefinitionTooltip
+							align="bottom-start"
+							definition={history.gapReason}
+							className="inline-flex min-h-6 items-center gap-1"
+						>
+							<StatusIcon variant="info" />
+							{t('operate.processInstance.variableHistory.gapHeading')}
+						</DefinitionTooltip>
+					)}
+				</p>
 				{(history.filterLabel !== null || history.selectionLabel !== null) && (
 					<div className="flex flex-wrap items-center gap-2">
 						{history.filterLabel !== null && (
@@ -140,7 +156,6 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 							isPlaceholderData={history.isPlaceholderData}
 							hasElementFilter={history.hasElementFilter}
 							sortLabel={history.sortLabel}
-							gapReason={history.gapReason}
 							isLoading={history.isLoading}
 							hasNextPage={history.hasNextPage}
 							isFetchingNextPage={history.isFetchingNextPage}
