@@ -7,8 +7,17 @@
  */
 
 import {BasePage} from '#/pages/BasePage';
+import {Notifications} from '#/pages/Notifications';
+import type {Page} from '@playwright/test';
 
 class OperateDecisionsPage extends BasePage {
+	readonly notifications: Notifications;
+
+	constructor(page: Page) {
+		super(page);
+		this.notifications = new Notifications(page);
+	}
+
 	async goto(search = '') {
 		return this.page.goto(`/operate/decisions${search}`);
 	}

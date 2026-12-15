@@ -129,6 +129,7 @@ test('should keep keyboard focus on a row control across the background refresh'
 	page,
 	operatePreviewOperationsLogPage,
 }) => {
+	await page.clock.install();
 	await operatePreviewOperationsLogPage.goto();
 	await expect(operatePreviewOperationsLogPage.table).toBeVisible();
 	const openDetails = page.getByRole('button', {name: 'Open details'}).first();
@@ -157,7 +158,8 @@ test('should keep keyboard focus on a row control across the background refresh'
 			),
 		}),
 	);
-	await expect(page.getByRole('link', {name: 'View process instance 77'}).first()).toBeVisible({timeout: 10_000});
+	await page.clock.fastForward(5000);
+	await expect(page.getByRole('link', {name: 'View process instance 77'}).first()).toBeVisible();
 
 	await expect(openDetails).toBeFocused();
 });

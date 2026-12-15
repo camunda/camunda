@@ -126,16 +126,19 @@ test('should recover an initial read failure and preserve usable controls on cac
 		(response) =>
 			response.url().endsWith(`/process-instances/${instance.processInstanceKey}`) && response.status() === 500,
 	);
+	await page.clock.install();
 	await operateProcessInstancePage.goto(instance.processInstanceKey);
 	await initialFailure;
 	await expect(operateProcessInstancePage.action('Suspend', instance.processInstanceKey)).not.toBeVisible();
 	network.use(mockGetProcessInstanceEndpoint({successResponse: HttpResponse.json(instance)}));
 	await expect(operateProcessInstancePage.action('Suspend', instance.processInstanceKey)).toBeEnabled();
 	network.use(mockGetProcessInstanceEndpoint({successResponse: new HttpResponse(null, {status: 500})}));
-	await page.waitForResponse(
+	const cachedFailure = page.waitForResponse(
 		(response) =>
 			response.url().endsWith(`/process-instances/${instance.processInstanceKey}`) && response.status() === 500,
 	);
+	await page.clock.fastForward(5000);
+	await cachedFailure;
 	await expect(page.getByRole('heading', {name: 'Operate Process Instance'})).toBeAttached();
 	await expect(operateProcessInstancePage.action('Cancel', instance.processInstanceKey)).toBeEnabled();
 });

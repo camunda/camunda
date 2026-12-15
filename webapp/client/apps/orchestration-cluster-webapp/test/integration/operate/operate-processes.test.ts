@@ -345,6 +345,10 @@ test.describe('Operate processes page', () => {
 
 			await expect(page.getByText("You don't have permission to perform this operation")).toBeVisible();
 			await expect(action).toBeEnabled();
+			await operateProcessesPage.header.notifications
+				.getByNotificationTitle("You don't have permission to perform this operation")
+				.getByRole('button', {name: 'close notification'})
+				.click();
 		});
 
 		await test.step('delete the definition and refresh the header', async () => {
