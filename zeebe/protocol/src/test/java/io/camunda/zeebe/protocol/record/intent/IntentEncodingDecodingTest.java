@@ -108,12 +108,11 @@ final class IntentEncodingDecodingTest {
     // then
     assertThat(events)
         .containsExactlyInAnyOrder(
-            StorageOrdinalManagementIntent.ORDINAL_ROLLED_OVER,
-            StorageOrdinalManagementIntent.ORDINAL_CLOSED);
-    assertThat(Intent.fromProtocolValue(ValueType.STORAGE_ORDINAL, "ROLLOVER_ORDINAL"))
-        .isSameAs(StorageOrdinalManagementIntent.ROLLOVER_ORDINAL);
-    assertThat(Intent.fromProtocolValue(ValueType.STORAGE_ORDINAL, "CLOSE_ORDINAL"))
-        .isSameAs(StorageOrdinalManagementIntent.CLOSE_ORDINAL);
+            StorageOrdinalManagementIntent.ROLLED_OVER, StorageOrdinalManagementIntent.CLOSED);
+    assertThat(Intent.fromProtocolValue(ValueType.STORAGE_ORDINAL_MANAGEMENT, "ROLLOVER"))
+        .isSameAs(StorageOrdinalManagementIntent.ROLLOVER);
+    assertThat(Intent.fromProtocolValue(ValueType.STORAGE_ORDINAL_MANAGEMENT, "CLOSE"))
+        .isSameAs(StorageOrdinalManagementIntent.CLOSE);
   }
 
   private static Stream<ParameterSet> parameters() {

@@ -42,19 +42,16 @@ public final class StorageOrdinalRolloverDisabledTest {
 
     // when
     engine.writeRecords(
-        RecordToWrite.command()
-            .storageOrdinal(StorageOrdinalManagementIntent.ROLLOVER_ORDINAL, marker));
+        RecordToWrite.command().storageOrdinal(StorageOrdinalManagementIntent.ROLLOVER, marker));
 
     // then
     assertThat(
             RecordingExporter.storageOrdinalRecords()
-                .limit(
-                    record ->
-                        record.getIntent() == StorageOrdinalManagementIntent.ORDINAL_ROLLED_OVER))
+                .limit(record -> record.getIntent() == StorageOrdinalManagementIntent.ROLLED_OVER))
         .extracting(record -> record.getIntent(), record -> record.getValue().getStorageOrdinal())
         .containsExactly(
-            tuple(StorageOrdinalManagementIntent.ROLLOVER_ORDINAL, 99),
-            tuple(StorageOrdinalManagementIntent.ORDINAL_ROLLED_OVER, 99));
+            tuple(StorageOrdinalManagementIntent.ROLLOVER, 99),
+            tuple(StorageOrdinalManagementIntent.ROLLED_OVER, 99));
   }
 
   @Test
@@ -67,9 +64,8 @@ public final class StorageOrdinalRolloverDisabledTest {
             .setIssuedByStrategy("fixed")
             .setIssuedByStrategyScope("global");
     engine.writeRecords(
-        RecordToWrite.command()
-            .storageOrdinal(StorageOrdinalManagementIntent.ROLLOVER_ORDINAL, existing));
-    RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ORDINAL_ROLLED_OVER)
+        RecordToWrite.command().storageOrdinal(StorageOrdinalManagementIntent.ROLLOVER, existing));
+    RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLED_OVER)
         .withStorageOrdinal(99)
         .getFirst();
     engine.stop();
@@ -85,15 +81,14 @@ public final class StorageOrdinalRolloverDisabledTest {
             .setIssuedByStrategyScope("global")
             .setReplacedStorageOrdinal(99);
     engine.writeRecords(
-        RecordToWrite.command()
-            .storageOrdinal(StorageOrdinalManagementIntent.ROLLOVER_ORDINAL, marker));
+        RecordToWrite.command().storageOrdinal(StorageOrdinalManagementIntent.ROLLOVER, marker));
 
     // then no storage ordinal other than the two written ones is rolled over
     assertThat(
             RecordingExporter.storageOrdinalRecords()
                 .limit(
                     record ->
-                        record.getIntent() == StorageOrdinalManagementIntent.ORDINAL_ROLLED_OVER
+                        record.getIntent() == StorageOrdinalManagementIntent.ROLLED_OVER
                             && record.getValue().getStorageOrdinal() == 98))
         .extracting(record -> record.getValue().getStorageOrdinal())
         .containsOnly(99, 98);

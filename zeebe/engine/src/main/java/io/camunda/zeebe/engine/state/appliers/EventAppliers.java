@@ -1274,10 +1274,10 @@ public final class EventAppliers implements EventApplier {
 
   private void registerStorageOrdinalManagementAppliers(final MutableProcessingState state) {
     register(
-        StorageOrdinalManagementIntent.ORDINAL_ROLLED_OVER,
+        StorageOrdinalManagementIntent.ROLLED_OVER,
         new StorageOrdinalManagementRolledOverV1Applier(state.getStorageOrdinalManagementState()));
     register(
-        StorageOrdinalManagementIntent.ORDINAL_CLOSED,
+        StorageOrdinalManagementIntent.CLOSED,
         new StorageOrdinalManagementClosedV1Applier(state.getStorageOrdinalManagementState()));
   }
 

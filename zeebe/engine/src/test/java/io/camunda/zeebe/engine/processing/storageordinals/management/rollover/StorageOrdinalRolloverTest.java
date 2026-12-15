@@ -50,12 +50,11 @@ public final class StorageOrdinalRolloverTest {
 
     // when
     engine.writeRecords(
-        RecordToWrite.command()
-            .storageOrdinal(StorageOrdinalManagementIntent.ROLLOVER_ORDINAL, command));
+        RecordToWrite.command().storageOrdinal(StorageOrdinalManagementIntent.ROLLOVER, command));
 
     // then
     final var event =
-        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ORDINAL_ROLLED_OVER)
+        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLED_OVER)
             .withStorageOrdinal(77)
             .getFirst();
     assertThat(event.getKey()).isGreaterThan(0L);
@@ -78,15 +77,15 @@ public final class StorageOrdinalRolloverTest {
 
     // then the one command gives the close of 11 first, and then the rollover to 22
     final var command =
-        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLOVER_ORDINAL)
+        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLOVER)
             .withStorageOrdinal(22)
             .getFirst();
     final var closed =
-        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ORDINAL_CLOSED)
+        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.CLOSED)
             .withStorageOrdinal(11)
             .getFirst();
     final var rolledOver =
-        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ORDINAL_ROLLED_OVER)
+        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLED_OVER)
             .withStorageOrdinal(22)
             .getFirst();
 
@@ -116,11 +115,11 @@ public final class StorageOrdinalRolloverTest {
     // when
     engine.writeRecords(
         RecordToWrite.command()
-            .storageOrdinal(StorageOrdinalManagementIntent.ROLLOVER_ORDINAL, staleCommand));
+            .storageOrdinal(StorageOrdinalManagementIntent.ROLLOVER, staleCommand));
 
     // then
     final var rejection =
-        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLOVER_ORDINAL)
+        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLOVER)
             .onlyCommandRejections()
             .withStorageOrdinal(55)
             .getFirst();
@@ -136,7 +135,7 @@ public final class StorageOrdinalRolloverTest {
 
     // then
     final var event =
-        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ORDINAL_ROLLED_OVER)
+        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLED_OVER)
             .getFirst();
     assertThat(event.getValue().getStorageOrdinal()).isEqualTo(11);
     assertThat(event.getValue().getStatus()).isEqualTo(StorageOrdinalStatus.ACTIVE);
@@ -144,7 +143,7 @@ public final class StorageOrdinalRolloverTest {
     assertThat(event.getValue().getIssuedByStrategyScope()).isEqualTo("global");
 
     final var command =
-        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLOVER_ORDINAL)
+        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLOVER)
             .withStorageOrdinal(11)
             .getFirst();
     assertThat(command.getPosition()).isLessThan(event.getPosition());
@@ -160,7 +159,7 @@ public final class StorageOrdinalRolloverTest {
 
     // then
     final var event =
-        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ORDINAL_ROLLED_OVER)
+        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLED_OVER)
             .withStorageOrdinal(22)
             .getFirst();
     assertThat(event.getValue().getIssuedByStrategy()).isEqualTo("fixed");
@@ -185,7 +184,7 @@ public final class StorageOrdinalRolloverTest {
     // given
     advanceUntilRolledOver(11);
     final long positionBeforeRestart =
-        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ORDINAL_ROLLED_OVER)
+        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLED_OVER)
             .withStorageOrdinal(11)
             .getFirst()
             .getPosition();
@@ -208,8 +207,8 @@ public final class StorageOrdinalRolloverTest {
     return RecordingExporter.getRecords().stream()
         .filter(
             record ->
-                record.getValueType() == ValueType.STORAGE_ORDINAL
-                    && record.getIntent() == StorageOrdinalManagementIntent.ORDINAL_ROLLED_OVER
+                record.getValueType() == ValueType.STORAGE_ORDINAL_MANAGEMENT
+                    && record.getIntent() == StorageOrdinalManagementIntent.ROLLED_OVER
                     && record.getPosition() > position)
         .map(record -> ((StorageOrdinalRecordValue) record.getValue()).getStorageOrdinal())
         .toList();
@@ -252,10 +251,8 @@ public final class StorageOrdinalRolloverTest {
    * ordinal again.
    */
   private void increaseTimeWhenNoRolloverIsPending() {
-    final long commands =
-        countStorageOrdinalRecords(StorageOrdinalManagementIntent.ROLLOVER_ORDINAL);
-    final long events =
-        countStorageOrdinalRecords(StorageOrdinalManagementIntent.ORDINAL_ROLLED_OVER);
+    final long commands = countStorageOrdinalRecords(StorageOrdinalManagementIntent.ROLLOVER);
+    final long events = countStorageOrdinalRecords(StorageOrdinalManagementIntent.ROLLED_OVER);
     if (commands == events) {
       engine.increaseTime(ROLLOVER_INTERVAL);
     }
@@ -265,13 +262,14 @@ public final class StorageOrdinalRolloverTest {
     return RecordingExporter.getRecords().stream()
         .filter(
             record ->
-                record.getValueType() == ValueType.STORAGE_ORDINAL && record.getIntent() == intent)
+                record.getValueType() == ValueType.STORAGE_ORDINAL_MANAGEMENT
+                    && record.getIntent() == intent)
         .count();
   }
 
   private static boolean isRolledOver(final Record<?> record, final int storageOrdinal) {
-    return record.getValueType() == ValueType.STORAGE_ORDINAL
-        && record.getIntent() == StorageOrdinalManagementIntent.ORDINAL_ROLLED_OVER
+    return record.getValueType() == ValueType.STORAGE_ORDINAL_MANAGEMENT
+        && record.getIntent() == StorageOrdinalManagementIntent.ROLLED_OVER
         && ((StorageOrdinalRecordValue) record.getValue()).getStorageOrdinal() == storageOrdinal;
   }
 }

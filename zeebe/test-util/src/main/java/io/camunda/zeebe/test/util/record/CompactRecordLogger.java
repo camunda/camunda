@@ -370,7 +370,7 @@ public class CompactRecordLogger {
     valueLoggers.put(ValueType.POLICY_UPDATE, this::summarizePolicyUpdate);
     valueLoggers.put(ValueType.PROBE, this::summarizeProbe);
     valueLoggers.put(ValueType.PROBE_BATCH, this::summarizeProbeBatch);
-    valueLoggers.put(ValueType.STORAGE_ORDINAL, this::summarizeStorageOrdinal);
+    valueLoggers.put(ValueType.STORAGE_ORDINAL_MANAGEMENT, this::summarizeStorageOrdinal);
     valueLoggers.put(
         ValueType.PROCESS_DEFINITION_SUSPENSION, this::summarizeProcessDefinitionSuspension);
     valueLoggers.put(ValueType.AGENT_INSTANCE, this::summarizeAgentInstance);

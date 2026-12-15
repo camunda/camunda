@@ -51,12 +51,11 @@ public final class StorageOrdinalClosingTest {
 
     // when
     engine.writeRecords(
-        RecordToWrite.command()
-            .storageOrdinal(StorageOrdinalManagementIntent.CLOSE_ORDINAL, command));
+        RecordToWrite.command().storageOrdinal(StorageOrdinalManagementIntent.CLOSE, command));
 
     // then
     final var rejection =
-        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.CLOSE_ORDINAL)
+        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.CLOSE)
             .onlyCommandRejections()
             .withStorageOrdinal(77)
             .getFirst();
@@ -77,9 +76,8 @@ public final class StorageOrdinalClosingTest {
             .setCreatedAt(1000L)
             .setTransitionedAt(1000L);
     engine.writeRecords(
-        RecordToWrite.command()
-            .storageOrdinal(StorageOrdinalManagementIntent.ROLLOVER_ORDINAL, active));
-    RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ORDINAL_ROLLED_OVER)
+        RecordToWrite.command().storageOrdinal(StorageOrdinalManagementIntent.ROLLOVER, active));
+    RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ROLLED_OVER)
         .withStorageOrdinal(2000)
         .getFirst();
 
@@ -88,7 +86,7 @@ public final class StorageOrdinalClosingTest {
 
     // then
     final var event =
-        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.ORDINAL_CLOSED)
+        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.CLOSED)
             .withStorageOrdinal(2000)
             .getFirst();
     assertThat(event.getValue().getStatus()).isEqualTo(StorageOrdinalStatus.CLOSED);
@@ -97,7 +95,7 @@ public final class StorageOrdinalClosingTest {
     assertThat(event.getValue().getClosedByStrategy()).isEmpty();
 
     final var command =
-        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.CLOSE_ORDINAL)
+        RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.CLOSE)
             .withStorageOrdinal(2000)
             .getFirst();
     assertThat(command.getPosition()).isLessThan(event.getPosition());
@@ -118,9 +116,8 @@ public final class StorageOrdinalClosingTest {
             .setIssuedByStrategy("other")
             .setIssuedByStrategyScope("4");
     engine.writeRecords(
-        RecordToWrite.command()
-            .storageOrdinal(StorageOrdinalManagementIntent.CLOSE_ORDINAL, marker));
-    RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.CLOSE_ORDINAL)
+        RecordToWrite.command().storageOrdinal(StorageOrdinalManagementIntent.CLOSE, marker));
+    RecordingExporter.storageOrdinalRecords(StorageOrdinalManagementIntent.CLOSE)
         .onlyCommandRejections()
         .withStorageOrdinal(999)
         .getFirst();
@@ -133,18 +130,18 @@ public final class StorageOrdinalClosingTest {
     return RecordingExporter.getRecords().stream()
         .filter(
             record ->
-                record.getValueType() == ValueType.STORAGE_ORDINAL
-                    && record.getIntent() == StorageOrdinalManagementIntent.CLOSE_ORDINAL)
+                record.getValueType() == ValueType.STORAGE_ORDINAL_MANAGEMENT
+                    && record.getIntent() == StorageOrdinalManagementIntent.CLOSE)
         .map(record -> ((StorageOrdinalRecordValue) record.getValue()).getStorageOrdinal())
         .toList();
   }
 
   private void advanceUntilClosed(final int storageOrdinal) {
-    advanceUntil(StorageOrdinalManagementIntent.ORDINAL_CLOSED, storageOrdinal);
+    advanceUntil(StorageOrdinalManagementIntent.CLOSED, storageOrdinal);
   }
 
   private void advanceUntilRolledOver(final int storageOrdinal) {
-    advanceUntil(StorageOrdinalManagementIntent.ORDINAL_ROLLED_OVER, storageOrdinal);
+    advanceUntil(StorageOrdinalManagementIntent.ROLLED_OVER, storageOrdinal);
   }
 
   private void advanceUntil(final StorageOrdinalManagementIntent intent, final int storageOrdinal) {
@@ -169,7 +166,7 @@ public final class StorageOrdinalClosingTest {
   private void increaseTimeWhenNoCommandIsPending() {
     final var records =
         RecordingExporter.getRecords().stream()
-            .filter(record -> record.getValueType() == ValueType.STORAGE_ORDINAL)
+            .filter(record -> record.getValueType() == ValueType.STORAGE_ORDINAL_MANAGEMENT)
             .toList();
     final var processedPositions =
         records.stream()
@@ -189,7 +186,7 @@ public final class StorageOrdinalClosingTest {
       final Record<?> record,
       final StorageOrdinalManagementIntent intent,
       final int storageOrdinal) {
-    return record.getValueType() == ValueType.STORAGE_ORDINAL
+    return record.getValueType() == ValueType.STORAGE_ORDINAL_MANAGEMENT
         && record.getIntent() == intent
         && ((StorageOrdinalRecordValue) record.getValue()).getStorageOrdinal() == storageOrdinal;
   }

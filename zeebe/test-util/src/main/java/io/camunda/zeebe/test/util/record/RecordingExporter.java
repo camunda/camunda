@@ -556,7 +556,7 @@ public final class RecordingExporter implements Exporter {
 
   public static StorageOrdinalRecordStream storageOrdinalRecords() {
     return new StorageOrdinalRecordStream(
-        records(ValueType.STORAGE_ORDINAL, StorageOrdinalRecordValue.class));
+        records(ValueType.STORAGE_ORDINAL_MANAGEMENT, StorageOrdinalRecordValue.class));
   }
 
   public static StorageOrdinalRecordStream storageOrdinalRecords(

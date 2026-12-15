@@ -321,7 +321,7 @@ public final class ValueTypeMapping {
         ValueType.SIGNAL_SUBSCRIPTION,
         new Mapping<>(SignalSubscriptionRecordValue.class, SignalSubscriptionIntent.class));
     mapping.put(
-        ValueType.STORAGE_ORDINAL,
+        ValueType.STORAGE_ORDINAL_MANAGEMENT,
         new Mapping<>(StorageOrdinalRecordValue.class, StorageOrdinalManagementIntent.class));
     mapping.put(
         ValueType.RESOURCE_DELETION,

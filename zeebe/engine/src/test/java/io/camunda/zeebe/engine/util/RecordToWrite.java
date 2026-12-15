@@ -300,7 +300,7 @@ public final class RecordToWrite implements LogAppendEntry {
 
   public RecordToWrite storageOrdinal(
       final StorageOrdinalManagementIntent intent, final StorageOrdinalRecord value) {
-    recordMetadata.valueType(ValueType.STORAGE_ORDINAL).intent(intent);
+    recordMetadata.valueType(ValueType.STORAGE_ORDINAL_MANAGEMENT).intent(intent);
     unifiedRecordValue = value;
     return this;
   }
