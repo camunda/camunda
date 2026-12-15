@@ -9,6 +9,9 @@ package io.camunda.zeebe.it.cluster.backup;
 
 import io.camunda.configuration.Camunda;
 import io.camunda.configuration.data.primarystorage.PrimaryStorageBackup;
+import io.camunda.zeebe.backup.api.BackupStore;
+import io.camunda.zeebe.backup.azure.AzureBackupConfig;
+import io.camunda.zeebe.backup.azure.AzureBackupStore;
 import io.camunda.zeebe.test.testcontainers.AzuriteContainer;
 import org.apache.commons.lang3.RandomStringUtils;
 import org.testcontainers.junit.jupiter.Container;
@@ -26,5 +29,14 @@ final class AzureRestoreAcceptanceIT implements RestoreAcceptance {
     final var azure = backup.getAzure();
     azure.setConnectionString(AZURITE_CONTAINER.getConnectString());
     azure.setBasePath(CONTAINER_NAME);
+  }
+
+  @Override
+  public BackupStore createBackupStore() {
+    return AzureBackupStore.of(
+        new AzureBackupConfig.Builder()
+            .withConnectionString(AZURITE_CONTAINER.getConnectString())
+            .withContainerName(CONTAINER_NAME)
+            .build());
   }
 }
