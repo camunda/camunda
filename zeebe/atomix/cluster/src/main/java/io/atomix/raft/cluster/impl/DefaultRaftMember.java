@@ -210,8 +210,11 @@ public final class DefaultRaftMember implements RaftMember, AutoCloseable {
                 .withMembers(currentConfiguration.newMembers())
                 .withFenced(currentConfiguration.fenced())
                 .withMembershipVersion(currentConfiguration.membershipVersion())
-                // Override local member with the new type.
-                .withMember(new DefaultRaftMember(id, type, updated, incarnation))
+                // Override local member with the new type. The incarnation of this object is not
+                // updated when a configuration is applied, so take it from the configuration.
+                .withMember(
+                    new DefaultRaftMember(
+                        id, type, updated, currentConfiguration.incarnationOf(id)))
                 .from(cluster.getLocalMember().memberId().id())
                 .build())
         .whenComplete(

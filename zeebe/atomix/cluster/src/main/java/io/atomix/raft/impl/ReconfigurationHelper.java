@@ -376,14 +376,18 @@ public final class ReconfigurationHelper {
 
     threadContext.execute(
         () -> {
-          // Members of incarnation 0, which keep the fence list and the membership version that
-          // this member knows.
+          // Retained members keep their incarnation, the fence list and the membership version
+          // that this member knows; unknown members get incarnation 0.
           final var current = raftContext.getCluster().getConfiguration();
           triggerForceConfigure(
               newMembersIds.entrySet().stream()
                   .<RaftMember>map(
                       entry ->
-                          new DefaultRaftMember(entry.getKey(), entry.getValue(), Instant.now()))
+                          new DefaultRaftMember(
+                              entry.getKey(),
+                              entry.getValue(),
+                              Instant.now(),
+                              current == null ? 0L : current.incarnationOf(entry.getKey())))
                   .collect(Collectors.toSet()),
               current == null ? List.of() : current.fenced(),
               current == null ? 0L : current.membershipVersion(),
@@ -439,7 +443,7 @@ public final class ReconfigurationHelper {
               membershipVersion);
 
       raftContext.getCluster().configure(newConfiguration);
-    } else if (!(currentConfiguration.allMembers().equals(newMembers))) {
+    } else if (!currentConfiguration.hasMembership(newMembers, fenced, membershipVersion)) {
       // This is not expected. When force configuration is retried, we expect that they are
       // retried with the same state. If this is not the case, it is likely that there are two
       // force configuration requested at the same time.
@@ -447,8 +451,13 @@ public final class ReconfigurationHelper {
       future.completeExceptionally(
           new IllegalStateException(
               String.format(
-                  "Expected to force configure with members '%s', but the member is already in force configuration with a different set of members '%s'",
-                  newMembers, currentConfiguration.allMembers())));
+                  "Expected to force configure with members '%s', fenced members '%s' and membership version %d, but the member is already in force configuration with members '%s', fenced members '%s' and membership version %d",
+                  newMembers,
+                  fenced,
+                  membershipVersion,
+                  currentConfiguration.allMembers(),
+                  currentConfiguration.fenced(),
+                  currentConfiguration.membershipVersion())));
       return;
     }
 

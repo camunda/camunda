@@ -151,6 +151,29 @@ public record Configuration(
   }
 
   /**
+   * @return the incarnation of the given member in this configuration, or 0 if it is not a member
+   */
+  public long incarnationOf(final MemberId member) {
+    return allMembers().stream()
+        .filter(m -> m.memberId().equals(member))
+        .mapToLong(RaftMember::incarnation)
+        .findAny()
+        .orElse(0L);
+  }
+
+  /**
+   * @return true if this configuration has the given members (ids, types and incarnations), fenced
+   *     members and membership version
+   */
+  public boolean hasMembership(
+      final Collection<RaftMember> members,
+      final Collection<FencedMember> fenced,
+      final long membershipVersion) {
+    return equalMembership(
+        allMembers(), this.fenced, this.membershipVersion, members, fenced, membershipVersion);
+  }
+
+  /**
    * Checks if the membership is equal in terms of member ids, types and incarnations, the fenced
    * members and the membership version.
    */

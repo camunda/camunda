@@ -28,6 +28,7 @@ import io.atomix.raft.RaftServer;
 import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.cluster.FencedMember;
 import io.atomix.raft.cluster.RaftMember;
+import io.atomix.raft.cluster.impl.DefaultRaftMember;
 import io.atomix.raft.cluster.impl.RaftMemberContext;
 import io.atomix.raft.impl.RaftContext;
 import io.atomix.raft.protocol.AppendResponse;
@@ -439,8 +440,18 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
                 .withMembers(currentConfiguration.newMembers())
                 .withFenced(currentConfiguration.fenced())
                 .withMembershipVersion(currentConfiguration.membershipVersion())
-                // Override local member with the new type.
-                .withMember(request.joiningMember())
+                // Override the joining member with the new type. A join does not change the
+                // incarnation: an existing member keeps the one it has in the configuration.
+                .withMember(
+                    existingMember
+                        .<RaftMember>map(
+                            member ->
+                                new DefaultRaftMember(
+                                    request.joiningMember().memberId(),
+                                    request.joiningMember().getType(),
+                                    request.joiningMember().getLastUpdated(),
+                                    member.incarnation()))
+                        .orElse(request.joiningMember()))
                 .from(raft.getCluster().getLocalMember().memberId().id())
                 .build())
         .handle(
