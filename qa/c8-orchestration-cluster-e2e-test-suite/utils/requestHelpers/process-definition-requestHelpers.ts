@@ -335,7 +335,8 @@ export function partitionOf(key: string): number {
 
 /**
  * Starts instances of `processDefinitionId` until one lands on `partition`,
- * returning all of them.
+ * returning all of them. `onCreated` receives every instance key as soon as it
+ * exists, so a later failure still leaves the earlier ones for teardown.
  *
  * Placement is round-robin and the gateway's offset is shared with the specs
  * running in parallel, so a fixed instance count cannot guarantee a given
@@ -345,10 +346,12 @@ export async function createInstancesUntilOn(
   processDefinitionId: string,
   partition: number,
   maxAttempts: number,
+  onCreated?: (processInstanceKey: string) => void,
 ) {
   const instances = [];
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const instance = await createInstanceOnceDeployed(processDefinitionId, 1);
+    onCreated?.(instance.processInstanceKey);
     instances.push(instance);
     if (partitionOf(instance.processInstanceKey) === partition) {
       break;
@@ -554,9 +557,11 @@ export function createProcessInstanceRequest(
 
 /**
  * Creates instances of `processDefinitionKey` over REST until every partition
- * holds one or `maxAttempts` is reached, returning the partitions reached. Each
- * create must answer 200; `onCreated` receives every instance key as soon as it
- * exists, so a later failure still leaves the earlier ones for teardown.
+ * holds one or `maxAttempts` is reached, returning the partitions reached. A
+ * create rejected 404 is retried while the deployment is still reaching its
+ * partition; every other create must answer 200. `onCreated` receives every
+ * instance key as soon as it exists, so a later failure still leaves the
+ * earlier ones for teardown.
  */
 export async function createInstancesUntilEveryPartition(
   request: APIRequestContext,
@@ -571,9 +576,14 @@ export async function createInstancesUntilEveryPartition(
     attempt < maxAttempts && reached.size < partitions;
     attempt++
   ) {
-    const res = await createProcessInstanceRequest(request, {
+    const deadline = Date.now() + 30_000;
+    let res = await createProcessInstanceRequest(request, {
       processDefinitionKey,
     });
+    while (res.status() === 404 && Date.now() < deadline) {
+      await sleep(500);
+      res = await createProcessInstanceRequest(request, {processDefinitionKey});
+    }
     await assertStatusCode(res, 200);
     const {processInstanceKey} = await res.json();
     onCreated(processInstanceKey);
@@ -847,9 +857,9 @@ export async function drainWithInstanceOnPartitionOne(
     processDefinitionId,
     1,
     10 * (await partitionsCount(request)),
+    onCreated,
   );
   const keys = instances.map((instance) => instance.processInstanceKey);
-  keys.forEach(onCreated);
   expect(keys.map(partitionOf), 'no instance landed on partition 1').toContain(
     1,
   );
