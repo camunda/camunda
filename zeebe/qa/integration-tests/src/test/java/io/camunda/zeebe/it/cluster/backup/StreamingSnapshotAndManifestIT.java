@@ -17,9 +17,12 @@ import io.camunda.configuration.data.primarystorage.PrimaryStorageBackup.BackupS
 import io.camunda.management.backups.StateCode;
 import io.camunda.zeebe.backup.api.BackupStatus;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
+import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
+import io.camunda.zeebe.backup.common.BackupImpl;
 import io.camunda.zeebe.backup.common.BackupMetadata;
+import io.camunda.zeebe.backup.common.NamedFileSetImpl;
 import io.camunda.zeebe.backup.filesystem.FilesystemBackupConfig;
 import io.camunda.zeebe.backup.filesystem.FilesystemBackupStore;
 import io.camunda.zeebe.backup.management.BackupMetadataSyncer;
@@ -27,9 +30,11 @@ import io.camunda.zeebe.backup.segment.BackupSegmentKey;
 import io.camunda.zeebe.backup.segment.LogId;
 import io.camunda.zeebe.backup.upload.DeterministicHistorySupplier;
 import io.camunda.zeebe.backup.upload.SnapshotArchive;
+import io.camunda.zeebe.broker.Broker;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.qa.util.actuator.BackupActuator;
 import io.camunda.zeebe.qa.util.actuator.PartitionsActuator;
+import io.camunda.zeebe.qa.util.cluster.TestCluster;
 import io.camunda.zeebe.qa.util.cluster.TestStandaloneBroker;
 import io.camunda.zeebe.qa.util.junit.ZeebeIntegration;
 import io.camunda.zeebe.qa.util.junit.ZeebeIntegration.TestZeebe;
@@ -37,12 +42,13 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -61,14 +67,17 @@ final class StreamingSnapshotAndManifestIT {
   @TempDir private static Path tempDir;
   private final Path backupDir = tempDir.resolve(UUID.randomUUID().toString());
 
-  @TestZeebe
-  private final TestStandaloneBroker broker =
-      new TestStandaloneBroker()
-          .withSecondaryStorageType(SecondaryStorageType.none)
-          .withUnifiedConfig(this::configureBroker);
+  private final BackupStore fsStore =
+      FilesystemBackupStore.of(
+          new FilesystemBackupConfig.Builder().withBasePath(backupDir.toString()).build());
 
-  private BackupActuator backupActuator;
-  private PartitionsActuator partitionsActuator;
+  @TestZeebe(autoStart = false)
+  private final TestStandaloneBroker broker = new TestStandaloneBroker();
+
+  private void configureBroker(final TestStandaloneBroker node) {
+    node.withSecondaryStorageType(SecondaryStorageType.none)
+        .withUnifiedConfig(this::configureBroker);
+  }
 
   private void configureBroker(final io.camunda.configuration.Camunda cfg) {
     cfg.getCluster().setClusterId(CLUSTER_ID);
@@ -80,18 +89,18 @@ final class StreamingSnapshotAndManifestIT {
     backup.setLogUploadInterval(Duration.ofMillis(200));
   }
 
-  @BeforeEach
-  void setUp() {
-    backupActuator = BackupActuator.of(broker);
-    partitionsActuator = PartitionsActuator.of(broker);
+  @AfterEach
+  void closeStore() {
+    fsStore.closeAsync().join();
   }
 
   @Test
   void shouldTakeLightweightManifestBackupsAndReuseBackgroundArchivedSnapshots() throws Exception {
     // given
-    final var fsStore =
-        FilesystemBackupStore.of(
-            new FilesystemBackupConfig.Builder().withBasePath(backupDir.toString()).build());
+    configureBroker(broker);
+    broker.start().awaitCompleteTopology();
+    final var backupActuator = BackupActuator.of(broker);
+    final var partitionsActuator = PartitionsActuator.of(broker);
     final ObjectStore objectStore = fsStore.objectStore();
     final var snapshotArchive = new SnapshotArchive(objectStore);
     final var logId = new LogId(CLUSTER_ID, TENANT_ID, PARTITION_ID);
@@ -120,7 +129,7 @@ final class StreamingSnapshotAndManifestIT {
       }
 
       // when - take backup 1 without triggering a manual snapshot
-      final long backupId1 = takeAndAwaitBackup();
+      final long backupId1 = takeAndAwaitBackup(backupActuator);
 
       // then - backup 1 completed WITHOUT forcing a new local snapshot and WITHOUT contents/
       assertThat(partitionsActuator.query().get(PARTITION_ID).snapshotId())
@@ -188,9 +197,9 @@ final class StreamingSnapshotAndManifestIT {
 
       // Advance log past snapshot so the archived snapshot strictly precedes backup 2 & 3
       createInstances(client, 3);
-      final long backupId2 = takeAndAwaitBackup();
+      final long backupId2 = takeAndAwaitBackup(backupActuator);
       createInstances(client, 3);
-      final long backupId3 = takeAndAwaitBackup();
+      final long backupId3 = takeAndAwaitBackup(backupActuator);
 
       // then - backups 2 and 3 reuse the archived snapshot, skip contents/, and form one range
       assertContentsDirectoryEmpty();
@@ -254,9 +263,71 @@ final class StreamingSnapshotAndManifestIT {
           .allSatisfy(counter -> assertThat(counter.count()).isZero());
       assertThat(registry.find("zeebe.backup.snapshot.uploaded.age.seconds").gauges())
           .anySatisfy(gauge -> assertThat(gauge.value()).isGreaterThanOrEqualTo(0.0));
-    } finally {
-      fsStore.closeAsync().join();
     }
+  }
+
+  @Test
+  void shouldFailOnlyInProgressStreamingBackupsAfterLeaderChange() throws Exception {
+    // given
+    try (final var cluster =
+        TestCluster.builder()
+            .withBrokersCount(2)
+            .withPartitionsCount(1)
+            .withReplicationFactor(2)
+            .withEmbeddedGateway(true)
+            .withBrokerConfig(this::configureBroker)
+            .build()) {
+      cluster.start().awaitCompleteTopology();
+      final var leader = cluster.leaderForPartition(PARTITION_ID);
+      final var follower =
+          cluster.brokers().values().stream()
+              .filter(node -> node != leader)
+              .findFirst()
+              .orElseThrow();
+      final var completed = takeStreamingBackupOn(leader);
+      final long completedId = completed.id().checkpointId();
+
+      // Seed an unfinished manifest below the committed checkpoint instead of racing completion.
+      final var unfinished =
+          new BackupIdentifierImpl(completed.id().nodeId(), PARTITION_ID, completedId - 1);
+      final var empty = new NamedFileSetImpl(Map.of());
+      fsStore
+          .saveInProgress(
+              new BackupImpl(unfinished, completed.descriptor().orElseThrow(), empty, empty))
+          .join();
+      assertThat(fsStore.getStatus(unfinished).join().statusCode())
+          .isEqualTo(BackupStatusCode.IN_PROGRESS);
+
+      // when
+      final var partitionManager =
+          follower.bean(Broker.class).getBrokerContext().getPartitionManager();
+      assertThat(partitionManager.getRaftPartition(PARTITION_ID).getServer().anoint())
+          .succeedsWithin(Duration.ofSeconds(15));
+
+      // then
+      final var actuator = BackupActuator.of(follower);
+      await()
+          .atMost(Duration.ofSeconds(30))
+          .ignoreExceptions()
+          .untilAsserted(
+              () -> {
+                assertThat(cluster.leaderForPartition(PARTITION_ID)).isSameAs(follower);
+                assertThat(actuator.status(unfinished.checkpointId()).getState())
+                    .isEqualTo(StateCode.FAILED);
+              });
+      assertThat(actuator.status(completedId).getState()).isEqualTo(StateCode.COMPLETED);
+      takeStreamingBackupOn(follower);
+      assertContentsDirectoryEmpty();
+    }
+  }
+
+  private BackupStatus takeStreamingBackupOn(final TestStandaloneBroker leader) {
+    final long backupId = takeAndAwaitBackup(BackupActuator.of(leader));
+    final var id =
+        new BackupIdentifierImpl(Integer.parseInt(leader.nodeId().id()), PARTITION_ID, backupId);
+    final var status = fsStore.getStatus(id).join();
+    assertThat(status.descriptor().orElseThrow().historyId()).isPresent();
+    return status;
   }
 
   private void createInstances(final CamundaClient client, final int count) {
@@ -270,7 +341,7 @@ final class StreamingSnapshotAndManifestIT {
     }
   }
 
-  private long takeAndAwaitBackup() {
+  private static long takeAndAwaitBackup(final BackupActuator backupActuator) {
     final var response = backupActuator.take();
     final Matcher matcher = Pattern.compile("backup with id (\\d+)").matcher(response.getMessage());
     assertThat(matcher.find())
