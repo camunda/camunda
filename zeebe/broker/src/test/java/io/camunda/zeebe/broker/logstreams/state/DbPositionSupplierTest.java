@@ -66,6 +66,21 @@ final class DbPositionSupplierTest {
   }
 
   @Test
+  void shouldHoldCompactionUntilProgressArrivesForThisDestination(@TempDir final Path dir) {
+    // given a follower that switched stores before its leader
+    final var progress = FileUploadProgress.open(dir, "new-store");
+    final var supplier = new DbPositionSupplier(zeebeDb, continuousWithLogUpload(), progress);
+
+    // when the old leader confirms a backup
+    checkpointState.setLatestBackupInfo(1L, 120L, 1000L, CheckpointType.SCHEDULED_BACKUP, 1L);
+
+    // then only progress for the new destination releases compaction
+    assertThat(supplier.getHighestBackupPosition()).isEqualTo(CheckpointState.NO_CHECKPOINT);
+    progress.advance(UploadedPosition.of("hist-1", 5, 50L, true));
+    assertThat(supplier.getHighestBackupPosition()).isEqualTo(50L);
+  }
+
+  @Test
   void shouldUseLatestBackupPositionWhenContinuousOnlyWithoutLogUpload() {
     // given - without log-upload-interval the partition is wired with an empty UploadProgress
     final var cfg = new BackupCfg();

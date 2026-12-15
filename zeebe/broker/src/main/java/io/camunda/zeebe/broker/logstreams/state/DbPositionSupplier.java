@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.broker.logstreams.state;
 
+import io.camunda.zeebe.backup.processing.state.CheckpointState;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointState;
 import io.camunda.zeebe.backup.upload.HistorySupplier;
 import io.camunda.zeebe.backup.upload.UploadProgress;
@@ -34,8 +35,8 @@ public final class DbPositionSupplier implements StatePositionSupplier {
   /**
    * Only trusts upload progress of the {@code activeHistory}. Progress of another history does not
    * cover the active history's log, e.g. on a follower that did not yet receive the leader's
-   * progress after a history switch, so compaction falls back to the latest backup position. While
-   * the active history is unknown, no progress is trusted.
+   * progress after a history switch, so compaction waits for matching progress. While the active
+   * history is unknown, no progress is trusted.
    */
   public DbPositionSupplier(
       final ZeebeDb zeebeDb,
@@ -92,9 +93,10 @@ public final class DbPositionSupplier implements StatePositionSupplier {
           return uploaded.get().position().getAsLong();
         }
       }
-      // A backup is only confirmed once its log up to checkpointPosition is durably stored, so this
-      // is always a safe lower bound; it is -1 if no backup is confirmed.
-      return checkpointState.getLatestBackupPosition();
+      // The replicated checkpoint may come from a leader still writing to the old store.
+      return uploadProgress.destinationId().isPresent()
+          ? CheckpointState.NO_CHECKPOINT
+          : checkpointState.getLatestBackupPosition();
     } else {
       // When continuous backups are disabled, act as if everything is backed up. Ensures
       // that backups do not control compaction.

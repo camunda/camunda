@@ -28,11 +28,16 @@ import io.atomix.raft.storage.serializer.ApplicationEntryEncoder;
 import io.atomix.raft.storage.serializer.EntryType;
 import io.atomix.raft.storage.serializer.MessageHeaderEncoder;
 import io.atomix.raft.storage.serializer.RaftLogEntryEncoder;
+import io.camunda.zeebe.backup.api.BackupDescriptor;
+import io.camunda.zeebe.backup.api.BackupIdentifierWildcard.CheckpointPattern;
+import io.camunda.zeebe.backup.api.BackupStatus;
+import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.ObjectStoreLayer;
 import io.camunda.zeebe.backup.common.BackupCompressionBudget;
 import io.camunda.zeebe.backup.common.BackupCompressor;
+import io.camunda.zeebe.backup.common.BackupIdentifierWildcardImpl;
 import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore;
 import io.camunda.zeebe.backup.processing.state.CheckpointState;
@@ -188,6 +193,79 @@ final class LogUploadPartitionTransitionStepTest {
       // then - without creating a transaction context, with its native resources, per read
       verify(countingDb, times(1)).createContext();
     }
+  }
+
+  @Test
+  void shouldTrustCompletedBackupWithIdZero(@TempDir final Path dbDirectory) throws Exception {
+    // given
+    try (final ZeebeDb<ZbColumnFamilies> db =
+        TestZeebeDbFactory.defaultFactory().createDb(dbDirectory.toFile())) {
+      context.setZeebeDb(db);
+      final var state = new DbCheckpointState(db, db.createContext());
+      state.setLatestBackupInfo(0L, 120L, 1000L, CheckpointType.SCHEDULED_BACKUP, 1L);
+      final var store = mock(BackupStore.class);
+      final var status = completedBackup(120L);
+      when(store.list(checkpoint(0L)))
+          .thenReturn(CompletableFuture.completedFuture(List.of(status)));
+
+      // when
+      final var start =
+          LogUploadPartitionTransitionStep.initialUploadStart(
+              context, store, () -> new StubJournalReader(applicationEntries(10L, 30L)));
+
+      // then
+      assertThat(start.get()).isEqualTo(new InitialUploadStart(10L, 12L));
+      verify(store).list(checkpoint(0L));
+    }
+  }
+
+  @Test
+  void shouldOnlyTrustCheckpointsCompletedInTheActiveStore(@TempDir final Path dbDirectory)
+      throws Exception {
+    // given a newly elected leader with a checkpoint from the old store
+    try (final ZeebeDb<ZbColumnFamilies> db =
+        TestZeebeDbFactory.defaultFactory().createDb(dbDirectory.toFile())) {
+      context.setZeebeDb(db);
+      final var state = new DbCheckpointState(db, db.createContext());
+      state.setLatestBackupInfo(1L, 120L, 1000L, CheckpointType.SCHEDULED_BACKUP, 1L);
+      final var store = mock(BackupStore.class);
+      final var status = completedBackup(240L);
+      final var oldCheckpoint = checkpoint(1L);
+      final var newCheckpoint = checkpoint(2L);
+      final var outage = new IOException("store unavailable");
+      when(store.list(oldCheckpoint))
+          .thenReturn(CompletableFuture.failedFuture(outage))
+          .thenReturn(CompletableFuture.completedFuture(List.of(status)));
+      when(store.list(newCheckpoint))
+          .thenReturn(CompletableFuture.completedFuture(List.of(status)));
+      final var start =
+          LogUploadPartitionTransitionStep.initialUploadStart(
+              context, store, () -> new StubJournalReader(applicationEntries(10L, 30L)));
+
+      // then a failed lookup is retried, and a different position cannot supersede a gap
+      assertThatThrownBy(start::get).hasCause(outage);
+      assertThat(start.get()).isEqualTo(new InitialUploadStart(1L, 0L));
+
+      // when a backup is confirmed in this store, its checkpoint is usable and cached
+      state.setLatestBackupInfo(2L, 240L, 2000L, CheckpointType.SCHEDULED_BACKUP, 1L);
+      assertThat(start.get()).isEqualTo(new InitialUploadStart(10L, 24L));
+      assertThat(start.get()).isEqualTo(new InitialUploadStart(10L, 24L));
+      verify(store).list(newCheckpoint);
+    }
+  }
+
+  private static BackupIdentifierWildcardImpl checkpoint(final long id) {
+    return new BackupIdentifierWildcardImpl(
+        Optional.empty(), Optional.of(1), CheckpointPattern.of(id));
+  }
+
+  private static BackupStatus completedBackup(final long position) {
+    final var status = mock(BackupStatus.class);
+    final var descriptor = mock(BackupDescriptor.class);
+    when(status.statusCode()).thenReturn(BackupStatusCode.COMPLETED);
+    when(status.descriptor()).thenReturn(Optional.of(descriptor));
+    when(descriptor.checkpointPosition()).thenReturn(position);
+    return status;
   }
 
   @Test
@@ -622,6 +700,7 @@ final class LogUploadPartitionTransitionStepTest {
               }
               return 100L;
             },
+            ignored -> true,
             () -> 12L,
             () -> new StubJournalReader(records));
 
@@ -640,6 +719,7 @@ final class LogUploadPartitionTransitionStepTest {
     final var initialStart =
         new InitialUploadStartIndex(
             () -> 1_200L,
+            ignored -> true,
             () -> {
               if (snapshotReads.incrementAndGet() == 1) {
                 throw new IllegalStateException("snapshot store unavailable");
@@ -668,6 +748,7 @@ final class LogUploadPartitionTransitionStepTest {
               backupPositionReads.incrementAndGet();
               return 100L;
             },
+            ignored -> true,
             () -> {
               snapshotReads.incrementAndGet();
               return 12L;
@@ -697,7 +778,7 @@ final class LogUploadPartitionTransitionStepTest {
     final var backupPosition = new AtomicLong(100L);
     final var initialStart =
         new InitialUploadStartIndex(
-            backupPosition::get, () -> 0L, () -> new StubJournalReader(records));
+            backupPosition::get, ignored -> true, () -> 0L, () -> new StubJournalReader(records));
     assertThat(initialStart.get()).isEqualTo(new InitialUploadStart(50L, 49L));
 
     // when - a newer backup is confirmed at position 510, retained at index 52

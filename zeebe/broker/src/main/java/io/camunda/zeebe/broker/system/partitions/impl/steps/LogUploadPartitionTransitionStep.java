@@ -8,9 +8,12 @@
 package io.camunda.zeebe.broker.system.partitions.impl.steps;
 
 import io.atomix.raft.RaftServer.Role;
+import io.camunda.zeebe.backup.api.BackupIdentifierWildcard.CheckpointPattern;
+import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.common.BackupCompressor;
+import io.camunda.zeebe.backup.common.BackupIdentifierWildcardImpl;
 import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.backup.common.TracingObjectStore;
 import io.camunda.zeebe.backup.metrics.MeteredObjectStore;
@@ -40,6 +43,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
@@ -159,9 +164,7 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
             new RaftJournalReaderAdapter(
                 context.getRaftPartition().getServer().openReader(), readRateLimiter);
 
-    final var initialStart =
-        new InitialUploadStartIndex(
-            latestBackupPosition(context), latestSnapshotIndex(context), readerSupplier);
+    final var initialStart = initialUploadStart(context, backupStore, readerSupplier);
 
     final var metrics = new LogUploadMetrics(meterRegistry, InstantSource.system());
     final var progressBroadcaster = context.getUploadProgressBroadcaster();
@@ -211,12 +214,21 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
     return "LogUploader";
   }
 
-  private static LongSupplier latestBackupPosition(final PartitionTransitionContext context) {
+  static Supplier<LogUploader.InitialUploadStart> initialUploadStart(
+      final PartitionTransitionContext context,
+      final BackupStore backupStore,
+      final Supplier<JournalReader> readerSupplier) {
     final ZeebeDb<ZbColumnFamilies> zeebeDb = context.getZeebeDb();
     if (zeebeDb == null) {
-      return () -> -1L;
+      return () -> LogUploader.InitialUploadStart.FROM_HEAD;
     }
-    return new LatestBackupPosition(zeebeDb);
+    final var latest = new LatestBackupPosition(zeebeDb);
+    final int partitionId = context.getPartitionId();
+    return new InitialUploadStartIndex(
+        latest,
+        position -> latest.isStored(backupStore, partitionId, position),
+        latestSnapshotIndex(context),
+        readerSupplier);
   }
 
   /** Reads the latest snapshot's index without going through the snapshot store's actor. */
@@ -277,7 +289,7 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
    * Reads the latest backup's checkpoint position on every call, so a failed read is retried. All
    * reads share one transaction context, created by the first read: a context holds native RocksDB
    * resources until the database closes, so one per read would leak them on every upload run. The
-   * context is not thread-safe, so reads are serialized.
+   * enclosing InitialUploadStartIndex serializes reads of the non-thread-safe context.
    */
   static final class LatestBackupPosition implements LongSupplier {
     private final ZeebeDb<ZbColumnFamilies> zeebeDb;
@@ -288,13 +300,43 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
     }
 
     @Override
-    public synchronized long getAsLong() {
+    public long getAsLong() {
+      return state().getLatestBackupPosition();
+    }
+
+    // Run on the upload worker once per new checkpoint, never on a compaction or actor thread.
+    private boolean isStored(final BackupStore store, final int partitionId, final long position) {
+      final long id = state().getLatestBackupId();
+      if (id < 0) {
+        return false;
+      }
+      final var wildcard =
+          new BackupIdentifierWildcardImpl(
+              Optional.empty(), Optional.of(partitionId), CheckpointPattern.of(id));
+      try {
+        return store.list(wildcard).get().stream()
+            .anyMatch(
+                status ->
+                    status.statusCode() == BackupStatusCode.COMPLETED
+                        && status
+                            .descriptor()
+                            .filter(d -> d.checkpointPosition() == position)
+                            .isPresent());
+      } catch (final InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new IllegalStateException("Interrupted verifying the latest backup", e);
+      } catch (final ExecutionException e) {
+        throw new IllegalStateException("Failed to verify the latest backup", e.getCause());
+      }
+    }
+
+    private DbCheckpointState state() {
       var state = checkpointState;
       if (state == null) {
         state = new DbCheckpointState(zeebeDb, zeebeDb.createContext());
         checkpointState = state;
       }
-      return state.getLatestBackupPosition();
+      return state;
     }
   }
 

@@ -10,6 +10,7 @@ package io.camunda.zeebe.broker.system.partitions.impl.steps;
 import io.camunda.zeebe.backup.upload.LogUploader.InitialUploadStart;
 import io.camunda.zeebe.journal.JournalReader;
 import java.util.Objects;
+import java.util.function.LongPredicate;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
@@ -38,6 +39,7 @@ import org.jspecify.annotations.Nullable;
 final class InitialUploadStartIndex implements Supplier<InitialUploadStart> {
 
   private final LongSupplier latestBackupPosition;
+  private final LongPredicate storedCheckpoint;
   private final LongSupplier latestSnapshotIndex;
   private final Supplier<JournalReader> readerSupplier;
 
@@ -46,15 +48,18 @@ final class InitialUploadStartIndex implements Supplier<InitialUploadStart> {
   /**
    * @param latestBackupPosition reads the checkpoint position of the latest backup, or a
    *     non-positive value if there is none; throws if it cannot be read
+   * @param storedCheckpoint verifies the checkpoint position against the active destination
    * @param latestSnapshotIndex reads the index of the latest local snapshot, or 0 if there is none
    * @param readerSupplier opens a reader on the partition's committed journal
    */
   InitialUploadStartIndex(
       final LongSupplier latestBackupPosition,
+      final LongPredicate storedCheckpoint,
       final LongSupplier latestSnapshotIndex,
       final Supplier<JournalReader> readerSupplier) {
     this.latestBackupPosition =
         Objects.requireNonNull(latestBackupPosition, "latestBackupPosition");
+    this.storedCheckpoint = Objects.requireNonNull(storedCheckpoint, "storedCheckpoint");
     this.latestSnapshotIndex = Objects.requireNonNull(latestSnapshotIndex, "latestSnapshotIndex");
     this.readerSupplier = Objects.requireNonNull(readerSupplier, "readerSupplier");
   }
@@ -63,10 +68,13 @@ final class InitialUploadStartIndex implements Supplier<InitialUploadStart> {
   public synchronized InitialUploadStart get() {
     final long backupPosition = latestBackupPosition.getAsLong();
     if (resolved == null || resolved.backupPosition() != backupPosition) {
-      resolved =
-          new ResolvedStart(
-              backupPosition,
-              resolve(backupPosition, latestSnapshotIndex.getAsLong(), readerSupplier));
+      // An unverified checkpoint cannot supersede a gap. Request index 1 so a compacted
+      // journal starts a non-contiguous range at its head instead of claiming full coverage.
+      final var start =
+          backupPosition > 0 && !storedCheckpoint.test(backupPosition)
+              ? new InitialUploadStart(1L, 0L)
+              : resolve(backupPosition, latestSnapshotIndex.getAsLong(), readerSupplier);
+      resolved = new ResolvedStart(backupPosition, start);
     }
     return resolved.start();
   }
