@@ -278,7 +278,36 @@ public final class ClusterInspector {
         sourceName,
         parsed,
         Boolean.TRUE.equals(map.get(TmpCopy.Marker.COPY_COMPLETE)),
-        Boolean.TRUE.equals(map.get(TmpCopy.Marker.SWAP_STARTED)));
+        Boolean.TRUE.equals(map.get(TmpCopy.Marker.SWAP_STARTED)),
+        parseRecorded(map));
+  }
+
+  /** Null when the marker lacks any of it, as the marker of a copy that is not complete does. */
+  private static TmpCopy.@Nullable Recorded parseRecorded(final Map<?, ?> marker) {
+    final var docCount = marker.get(TmpCopy.Marker.DOC_COUNT);
+    final var aliases = stringKeyed(marker.get(TmpCopy.Marker.ALIASES));
+    final var blocks = stringKeyed(marker.get(TmpCopy.Marker.BLOCKS));
+    final var lifecycle = stringKeyed(marker.get(TmpCopy.Marker.LIFECYCLE));
+    if (!(docCount instanceof final Number count)
+        || aliases == null
+        || blocks == null
+        || lifecycle == null) {
+      return null;
+    }
+    final var blockSettings = new HashMap<String, String>();
+    blocks.forEach((key, value) -> blockSettings.put(key, String.valueOf(value)));
+    final var lifecycleSettings = new HashMap<String, String>();
+    lifecycle.forEach((key, value) -> lifecycleSettings.put(key, String.valueOf(value)));
+    return new TmpCopy.Recorded(count.longValue(), aliases, blockSettings, lifecycleSettings);
+  }
+
+  private static @Nullable Map<String, Object> stringKeyed(final @Nullable Object value) {
+    if (!(value instanceof final Map<?, ?> map)) {
+      return null;
+    }
+    final var copy = new HashMap<String, Object>();
+    map.forEach((key, entry) -> copy.put(String.valueOf(key), entry));
+    return copy;
   }
 
   /**

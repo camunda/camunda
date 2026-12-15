@@ -9,6 +9,7 @@ package io.camunda.migration.es9.model;
 
 import java.util.Map;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A temporary copy {@code es9-migration-tmp-<source>} that an earlier run left, with what its
@@ -36,9 +37,15 @@ public record TmpCopy(String tmpName, Marker marker, Source source) {
    * @param copyComplete the copy held every document of the source when it was verified against the
    *     baselines, and has its replicas; the source may have changed since
    * @param swapStarted the Job has begun to replace the source with a clone of the copy
+   * @param recorded what the clone needs of the source once it is deleted; null before the copy is
+   *     complete
    */
   public record Marker(
-      String sourceName, Map<String, Long> baselines, boolean copyComplete, boolean swapStarted) {
+      String sourceName,
+      Map<String, Long> baselines,
+      boolean copyComplete,
+      boolean swapStarted,
+      @Nullable Recorded recorded) {
     /** The key in {@code _meta}, and the keys of its entries. */
     public static final String KEY = "es9_migration";
 
@@ -50,7 +57,25 @@ public record TmpCopy(String tmpName, Marker marker, Source source) {
     public static final String BLOCKS = "blocks";
     public static final String LIFECYCLE = "lifecycle";
     public static final String SWAP_STARTED = "swap_started";
+
+    public Marker(
+        final String sourceName,
+        final Map<String, Long> baselines,
+        final boolean copyComplete,
+        final boolean swapStarted) {
+      this(sourceName, baselines, copyComplete, swapStarted, null);
+    }
   }
+
+  /**
+   * What the source had that the copy does not keep: its aliases as JSON, and the settings with the
+   * prefixes {@code index.blocks.} and {@code index.lifecycle.}.
+   */
+  public record Recorded(
+      long docCount,
+      Map<String, Object> aliases,
+      Map<String, String> blocks,
+      Map<String, String> lifecycle) {}
 
   /** What exists now under the source's name. */
   public record Source(
