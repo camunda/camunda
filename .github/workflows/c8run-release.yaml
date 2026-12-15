@@ -129,18 +129,18 @@ jobs:
         with:
           url: ${{ secrets.VAULT_ADDR }}
           method: jwt
-          role: ${{ secrets.VAULT_JWT_ROLE }}
+          role: smx-gha-c8run
           path: ${{ secrets.VAULT_JWT_PATH }}
           jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           secrets: |
-            secret/data/products/distribution/ci/nexus USER | NEXUS_USERNAME;
-            secret/data/products/distribution/ci/nexus PASSWORD | NEXUS_PASSWORD;
-            secret/data/products/distribution/ci APPLE_CERTIFICATE;
-            secret/data/products/distribution/ci APPLE_CERTIFICATE_PASSWORD;
-            secret/data/products/distribution/ci APPLE_DEVELOPER_ID;
-            secret/data/products/distribution/ci APPLE_DEVELOPER_PASSWORD;
-            secret/data/products/distribution/ci APPLE_TEAM_ID;
-            secret/data/products/distribution/ci APPLE_COMMON_NAME;
+            secret/data/products/smx/ci/nexus-c8run USER | NEXUS_USERNAME;
+            secret/data/products/smx/ci/nexus-c8run PASSWORD | NEXUS_PASSWORD;
+            secret/data/products/smx/release/apple-signing APPLE_CERTIFICATE;
+            secret/data/products/smx/release/apple-signing APPLE_CERTIFICATE_PASSWORD;
+            secret/data/products/smx/release/apple-signing APPLE_DEVELOPER_ID;
+            secret/data/products/smx/release/apple-signing APPLE_DEVELOPER_PASSWORD;
+            secret/data/products/smx/release/apple-signing APPLE_TEAM_ID;
+            secret/data/products/smx/release/apple-signing APPLE_COMMON_NAME;
             secret/data/common/jenkins/downloads-camunda-cloud_google_sa_key DOWNLOAD_CENTER_GCLOUD_KEY_BYTES | GCP_CREDENTIALS_NAME;
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:

@@ -69,12 +69,12 @@ jobs:
         with:
           url: ${{ secrets.VAULT_ADDR }}
           method: jwt
-          role: ${{ secrets.VAULT_JWT_ROLE }}
+          role: smx-gha-c8run
           path: ${{ secrets.VAULT_JWT_PATH }}
           jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           secrets: |
-            secret/data/products/distribution/ci HARBOR_REGISTRY_USER;
-            secret/data/products/distribution/ci HARBOR_REGISTRY_PASSWORD;
+            secret/data/products/smx/ci/harbor HARBOR_REGISTRY_USER;
+            secret/data/products/smx/ci/harbor HARBOR_REGISTRY_PASSWORD;
             secret/data/common/jenkins/downloads-camunda-cloud_google_sa_key DOWNLOAD_CENTER_GCLOUD_KEY_BYTES | GCP_CREDENTIALS_NAME;
 
       - name: Install regctl CLI
