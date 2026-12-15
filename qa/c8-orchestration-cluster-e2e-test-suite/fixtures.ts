@@ -128,8 +128,8 @@ const publicTest = base.extend<PlaywrightFixtures>({
 
     await use(makeAxeBuilder);
   },
-  operateHomePage: async ({page}, use) => {
-    await use(new OperateHomePage(page));
+  operateHomePage: async ({page, enableOperateDesignSystem}, use) => {
+    await use(new OperateHomePage(page, enableOperateDesignSystem));
   },
   operateDashboardPage: async ({page}, use) => {
     await use(new OperateDashboardPage(page));
