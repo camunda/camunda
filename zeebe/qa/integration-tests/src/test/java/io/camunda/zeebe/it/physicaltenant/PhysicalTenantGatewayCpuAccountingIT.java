@@ -20,6 +20,7 @@ import io.camunda.zeebe.qa.util.cluster.PhysicalTenantsITHelper;
 import io.camunda.zeebe.qa.util.cluster.PhysicalTenantsITHelper.Storage;
 import io.camunda.zeebe.qa.util.cluster.TestStandaloneBroker;
 import io.camunda.zeebe.scheduler.Actor;
+import io.camunda.zeebe.scheduler.ActorSchedulingService;
 import io.camunda.zeebe.scheduler.cpu.CpuBudgetMetricsDoc;
 import io.camunda.zeebe.util.micrometer.PartitionKeyNames;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -172,8 +173,7 @@ final class PhysicalTenantGatewayCpuAccountingIT {
     }
   }
 
-  private static Thread awaitThread(final io.camunda.zeebe.scheduler.ActorSchedulingService service)
-      throws Exception {
+  private static Thread awaitThread(final ActorSchedulingService service) throws Exception {
     final var thread = new CompletableFuture<Thread>();
     service.submitActor(
         new Actor() {

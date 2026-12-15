@@ -19,6 +19,7 @@ import io.camunda.zeebe.broker.client.api.BrokerTopologyManager;
 import io.camunda.zeebe.broker.client.api.dto.BrokerRequest;
 import io.camunda.zeebe.broker.client.api.dto.BrokerResponse;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
+import io.camunda.zeebe.scheduler.TenantActorRegistry;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.transport.impl.AtomixClientTransportAdapter;
 import io.opentelemetry.api.OpenTelemetry;
@@ -26,7 +27,6 @@ import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -40,11 +40,7 @@ public final class BrokerClientImpl implements BrokerClient {
 
   private final BrokerTopologyManager topologyManager;
   private final BrokerRequestManager requestManager;
-  private final Duration requestTimeout;
-  private final BrokerClientRequestMetrics metrics;
-  private final OpenTelemetry openTelemetry;
-  private final Function<String, Optional<ActorSchedulingService>> tenantSchedulingServiceProvider;
-  private final Map<String, TenantRequestManager> tenantRequestManagers = new ConcurrentHashMap<>();
+  private final TenantActorRegistry<BrokerRequestManager> tenantRequestManagers;
 
   private volatile boolean isClosed;
   // Keyed by (topic, subscriber), not topic alone: topic-only would collapse distinct callers
@@ -102,11 +98,6 @@ public final class BrokerClientImpl implements BrokerClient {
       final OpenTelemetry openTelemetry) {
     this.eventService = eventService;
     this.schedulingService = schedulingService;
-    this.requestTimeout = requestTimeout;
-    this.metrics = metrics;
-    this.openTelemetry = openTelemetry;
-    this.tenantSchedulingServiceProvider = Objects.requireNonNull(tenantSchedulingServiceProvider);
-
     this.topologyManager = topologyManager;
     atomixTransportAdapter = new AtomixClientTransportAdapter(messagingService);
     requestManager =
@@ -117,6 +108,18 @@ public final class BrokerClientImpl implements BrokerClient {
             requestTimeout,
             metrics,
             openTelemetry);
+    tenantRequestManagers =
+        TenantActorRegistry.forActors(
+            tenantSchedulingServiceProvider,
+            physicalTenantId ->
+                new BrokerRequestManager(
+                    atomixTransportAdapter,
+                    topologyManager,
+                    new RoundRobinDispatchStrategy(),
+                    requestTimeout,
+                    metrics,
+                    openTelemetry,
+                    physicalTenantId));
   }
 
   @Override
@@ -135,14 +138,7 @@ public final class BrokerClientImpl implements BrokerClient {
     isClosed = true;
     LOG.debug("Closing gateway broker client ...");
 
-    final List<TenantRequestManager> tenantManagers;
-    synchronized (tenantRequestManagers) {
-      tenantManagers = List.copyOf(tenantRequestManagers.values());
-      tenantRequestManagers.clear();
-    }
-    for (final var tenantManager : tenantManagers) {
-      doAndLogException(tenantManager.manager()::closeAsync);
-    }
+    doAndLogException(tenantRequestManagers::close);
 
     doAndLogException(requestManager::close);
     LOG.debug("request manager closed");
@@ -222,65 +218,8 @@ public final class BrokerClientImpl implements BrokerClient {
     if (isClosed || !request.hasPartitionGroup()) {
       return requestManager;
     }
-    final var physicalTenantId = request.getPartitionGroup();
-    if (physicalTenantId == null) {
-      return requestManager;
-    }
-    final var tenantScheduler =
-        tenantSchedulingServiceProvider.apply(physicalTenantId).orElse(null);
-    if (tenantScheduler == null) {
-      return requestManager;
-    }
-    final var existing = tenantRequestManagers.get(physicalTenantId);
-    if (existing != null
-        && existing.scheduler() == tenantScheduler
-        && !existing.manager().isActorClosed()) {
-      return existing.manager();
-    }
-    return getOrCreateTenantRequestManager(physicalTenantId, tenantScheduler);
-  }
-
-  private BrokerRequestManager getOrCreateTenantRequestManager(
-      final String physicalTenantId, final ActorSchedulingService tenantScheduler) {
-    final TenantRequestManager replaced;
-    final BrokerRequestManager selected;
-    synchronized (tenantRequestManagers) {
-      if (isClosed) {
-        return requestManager;
-      }
-      final var existing = tenantRequestManagers.get(physicalTenantId);
-      if (existing != null
-          && existing.scheduler() == tenantScheduler
-          && !existing.manager().isActorClosed()) {
-        return existing.manager();
-      }
-      final var created =
-          new BrokerRequestManager(
-              atomixTransportAdapter,
-              topologyManager,
-              new RoundRobinDispatchStrategy(),
-              requestTimeout,
-              metrics,
-              openTelemetry,
-              physicalTenantId);
-      try {
-        tenantScheduler.submitActor(created);
-      } catch (final IllegalStateException e) {
-        LOG.debug(
-            "Tenant gateway scheduler for '{}' is not running; falling back to shared request manager",
-            physicalTenantId,
-            e);
-        return requestManager;
-      }
-      replaced =
-          tenantRequestManagers.put(
-              physicalTenantId, new TenantRequestManager(tenantScheduler, created));
-      selected = created;
-    }
-    if (replaced != null) {
-      doAndLogException(replaced.manager()::closeAsync);
-    }
-    return selected;
+    final var tenantManager = tenantRequestManagers.getOrCreate(request.getPartitionGroup());
+    return tenantManager != null ? tenantManager : requestManager;
   }
 
   private void doAndLogException(final Runnable r) {
@@ -294,7 +233,4 @@ public final class BrokerClientImpl implements BrokerClient {
   // Relies on subscriber's default (identity-based) equals/hashCode; a caller-side override to
   // content-based equality would silently collapse distinct subscribers again.
   private record TopicSubscriber(String topic, Object subscriber) {}
-
-  private record TenantRequestManager(
-      ActorSchedulingService scheduler, BrokerRequestManager manager) {}
 }

@@ -208,9 +208,9 @@ public final class GatewayActorScheduler implements CloseableSilently {
     if (tenantSchedulers == null) {
       return;
     }
-    final var currentGroup = tenantSchedulers.threadGroupOf(physicalTenantId).orElse(null);
     final TenantGatewayScheduler removed;
     synchronized (this) {
+      final var currentGroup = tenantSchedulers.threadGroupOf(physicalTenantId).orElse(null);
       final var existing = perTenantSchedulers.get(physicalTenantId);
       if (existing != null && existing.parentGroup() != currentGroup) {
         removed = perTenantSchedulers.remove(physicalTenantId);

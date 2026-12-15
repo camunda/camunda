@@ -26,10 +26,10 @@ import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.impl.record.value.probe.ProbeBatchRecord;
 import io.camunda.zeebe.protocol.impl.record.value.probe.ProbeRecord;
 import io.camunda.zeebe.protocol.record.ErrorCode;
-import io.camunda.zeebe.scheduler.Actor;
 import io.camunda.zeebe.scheduler.ActorControl;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
 import io.camunda.zeebe.scheduler.ScheduledTimer;
+import io.camunda.zeebe.scheduler.TenantActorRegistry;
 import io.camunda.zeebe.util.CloseableSilently;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -42,8 +42,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import org.jspecify.annotations.NullMarked;
@@ -82,14 +80,11 @@ public final class LongPollingActivateProbesHandler
   private final BrokerClient brokerClient;
   private final BrokerTopologyManager topologyManager;
   private final long maxMessageSize;
-  private final LongPollingCfg longPolling;
   private final boolean longPollingEnabled;
   private final Duration defaultLongPollingTimeout;
   private final Function<String, Exception> resourceExhaustedExceptionProvider;
   private final Function<String, Throwable> requestCanceledExceptionProvider;
-  private final Function<String, Optional<ActorSchedulingService>> tenantSchedulingServiceProvider;
-  private final Map<String, TenantProbeHandler> tenantHandlers = new ConcurrentHashMap<>();
-  private volatile boolean closed;
+  private final @Nullable TenantActorRegistry<LongPollingActivateProbesHandler> tenantHandlers;
 
   // keeps its round-robin state per partition group, so it is bounded by the physical tenants
   private final RoundRobinDispatchStrategy roundRobin = new RoundRobinDispatchStrategy();
@@ -115,7 +110,7 @@ public final class LongPollingActivateProbesHandler
         longPolling,
         resourceExhaustedExceptionProvider,
         requestCanceledExceptionProvider,
-        ignored -> Optional.empty());
+        null);
   }
 
   public LongPollingActivateProbesHandler(
@@ -124,17 +119,28 @@ public final class LongPollingActivateProbesHandler
       final LongPollingCfg longPolling,
       final Function<String, Exception> resourceExhaustedExceptionProvider,
       final Function<String, Throwable> requestCanceledExceptionProvider,
-      final Function<String, Optional<ActorSchedulingService>> tenantSchedulingServiceProvider) {
+      final @Nullable Function<String, Optional<ActorSchedulingService>>
+          tenantSchedulingServiceProvider) {
     this.brokerClient = brokerClient;
     topologyManager = brokerClient.getTopologyManager();
     this.maxMessageSize = maxMessageSize;
-    this.longPolling = longPolling;
     longPollingEnabled = longPolling.isEnabled();
     defaultLongPollingTimeout = Duration.ofMillis(longPolling.getTimeout());
     this.resourceExhaustedExceptionProvider = resourceExhaustedExceptionProvider;
     this.requestCanceledExceptionProvider = requestCanceledExceptionProvider;
-    this.tenantSchedulingServiceProvider =
-        Objects.requireNonNull(tenantSchedulingServiceProvider, "tenantSchedulingServiceProvider");
+    tenantHandlers =
+        tenantSchedulingServiceProvider == null
+            ? null
+            : TenantActorRegistry.forHandlers(
+                tenantSchedulingServiceProvider,
+                ACTOR_NAME_PREFIX,
+                ignored ->
+                    new LongPollingActivateProbesHandler(
+                        brokerClient,
+                        maxMessageSize,
+                        longPolling,
+                        resourceExhaustedExceptionProvider,
+                        requestCanceledExceptionProvider));
   }
 
   @Override
@@ -155,7 +161,8 @@ public final class LongPollingActivateProbesHandler
       final ResponseObserver<ProbeBatchRecord> responseObserver,
       final Consumer<Runnable> setCancelHandler,
       final long requestTimeout) {
-    final var delegate = tenantHandlerFor(request.getPartitionGroup());
+    final var delegate =
+        tenantHandlers != null ? tenantHandlers.getOrCreate(request.getPartitionGroup()) : null;
     if (delegate != null) {
       delegate.activateProbes(request, responseObserver, setCancelHandler, requestTimeout);
       return;
@@ -176,8 +183,8 @@ public final class LongPollingActivateProbesHandler
    * example after a purge, as for job polls.
    */
   public void onClusterIncarnationChanged() {
-    for (final var tenantHandler : tenantHandlers.values()) {
-      tenantHandler.handler().onClusterIncarnationChanged();
+    if (tenantHandlers != null) {
+      tenantHandlers.forEachActive(LongPollingActivateProbesHandler::onClusterIncarnationChanged);
     }
     if (actor == null) {
       return;
@@ -192,100 +199,10 @@ public final class LongPollingActivateProbesHandler
 
   @Override
   public void close() {
-    final List<TenantProbeHandler> toClose;
-    synchronized (tenantHandlers) {
-      closed = true;
-      toClose = List.copyOf(tenantHandlers.values());
-      tenantHandlers.clear();
-    }
-    for (final var tenantHandler : toClose) {
-      closeSilently(tenantHandler.actor());
+    if (tenantHandlers != null) {
+      tenantHandlers.close();
     }
   }
-
-  private @Nullable LongPollingActivateProbesHandler tenantHandlerFor(
-      final @Nullable String physicalTenantId) {
-    if (closed || physicalTenantId == null) {
-      return null;
-    }
-    final var tenantScheduler =
-        tenantSchedulingServiceProvider.apply(physicalTenantId).orElse(null);
-    if (tenantScheduler == null) {
-      return null;
-    }
-    final var existing = tenantHandlers.get(physicalTenantId);
-    if (existing != null
-        && existing.scheduler() == tenantScheduler
-        && !existing.actor().isActorClosed()) {
-      return existing.handler();
-    }
-    return getOrCreateTenantHandler(physicalTenantId, tenantScheduler);
-  }
-
-  private @Nullable LongPollingActivateProbesHandler getOrCreateTenantHandler(
-      final String physicalTenantId, final ActorSchedulingService tenantScheduler) {
-    final TenantProbeHandler replaced;
-    final LongPollingActivateProbesHandler selected;
-    synchronized (tenantHandlers) {
-      if (closed) {
-        return null;
-      }
-      final var existing = tenantHandlers.get(physicalTenantId);
-      if (existing != null
-          && existing.scheduler() == tenantScheduler
-          && !existing.actor().isActorClosed()) {
-        return existing.handler();
-      }
-      final var handler =
-          new LongPollingActivateProbesHandler(
-              brokerClient,
-              maxMessageSize,
-              longPolling,
-              resourceExhaustedExceptionProvider,
-              requestCanceledExceptionProvider);
-      final var started = new CompletableFuture<Void>();
-      final var tenantActor =
-          new Actor(
-              ACTOR_NAME_PREFIX + "-" + physicalTenantId,
-              null,
-              Map.of(Actor.ACTOR_PROP_PHYSICAL_TENANT, physicalTenantId)) {
-            @Override
-            protected void onActorStarted() {
-              handler.accept(this.actor);
-              started.complete(null);
-            }
-          };
-      try {
-        tenantScheduler.submitActor(tenantActor);
-      } catch (final IllegalStateException e) {
-        LOG.debug(
-            "Tenant gateway scheduler for '{}' is not running; falling back to shared probe handler",
-            physicalTenantId,
-            e);
-        return null;
-      }
-      started.join();
-      replaced =
-          tenantHandlers.put(
-              physicalTenantId, new TenantProbeHandler(tenantScheduler, tenantActor, handler));
-      selected = handler;
-    }
-    if (replaced != null) {
-      closeSilently(replaced.actor());
-    }
-    return selected;
-  }
-
-  private static void closeSilently(final Actor tenantActor) {
-    try {
-      tenantActor.closeAsync();
-    } catch (final Exception e) {
-      LOG.debug("Failed to close tenant probe actor '{}'", tenantActor.getName(), e);
-    }
-  }
-
-  private record TenantProbeHandler(
-      ActorSchedulingService scheduler, Actor actor, LongPollingActivateProbesHandler handler) {}
 
   /** The polls registered under the probe ID, for tests. Call it on the actor's thread. */
   int registeredPolls(final String physicalTenantId, final String probeId) {
