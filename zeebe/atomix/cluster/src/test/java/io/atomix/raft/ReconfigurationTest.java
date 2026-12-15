@@ -2718,6 +2718,42 @@ final class ReconfigurationTest {
     }
 
     @Test
+    void shouldKeepTheFieldsOfTheRemainingMembersWhenAMemberLeaves(@TempDir final Path tmp) {
+      // given
+      final var members = startWithMembershipFields(tmp);
+      final var leaving =
+          members.stream().filter(member -> !member.isLeader()).findFirst().orElseThrow();
+      final var leavingId = leaving.cluster().getLocalMember().memberId().id();
+      final var remaining = members.stream().filter(member -> member != leaving).toList();
+
+      // when
+      assertThat(leaving.leave()).succeedsWithin(Duration.ofSeconds(10));
+
+      // then
+      final var incarnations = Map.of("1", 0L, "2", 3L, "3", 7L);
+      Awaitility.await(
+              "the remaining members keep the incarnations, the fence list and the version")
+          .untilAsserted(
+              () ->
+                  assertThat(remaining)
+                      .allSatisfy(
+                          member -> {
+                            final var configuration =
+                                member.getContext().getCluster().getConfiguration();
+                            assertThat(configuration.requiresJointConsensus()).isFalse();
+                            assertThat(configuration.newMembers())
+                                .extracting(m -> m.memberId().id(), RaftMember::incarnation)
+                                .containsExactlyInAnyOrderElementsOf(
+                                    incarnations.entrySet().stream()
+                                        .filter(e -> !e.getKey().equals(leavingId))
+                                        .map(e -> tuple(e.getKey(), e.getValue()))
+                                        .toList());
+                            assertThat(configuration.fenced()).containsExactlyElementsOf(FENCED);
+                            assertThat(configuration.membershipVersion()).isEqualTo(42L);
+                          }));
+    }
+
+    @Test
     void shouldKeepTheIncarnationsWhenForcingAConfiguration(@TempDir final Path tmp) {
       // given
       final var members = startWithMembershipFields(tmp);
@@ -2753,7 +2789,7 @@ final class ReconfigurationTest {
               .forceConfigure(forced.newMembers(), forced.fenced(), 43L);
       final var followerRetry =
           protocolFactory
-              .newServerProtocol(MemberId.from("1"))
+              .newServerProtocol(MemberId.from("test-client"))
               .forceConfigure(
                   MemberId.from("2"),
                   ForceConfigureRequest.builder()

@@ -752,7 +752,8 @@ final class LogFormatTest {
   @Test
   void shouldRejectEveryTruncationOfConfigurationRaftEntry() {
     final var raftBytes =
-        encodeConfigurationEntry(4L, 999L, List.of("node-0", "node-1"), List.of("node-0"));
+        encodeConfigurationEntry(
+            4L, 999L, List.of("node-0", "node-1"), List.of("node-0"), List.of("node-2", "node-3"));
 
     for (int len = 0; len < raftBytes.capacity(); len++) {
       final var truncated = new UnsafeBuffer(raftBytes, 0, len);
@@ -760,6 +761,28 @@ final class LogFormatTest {
           .as("truncated configuration Raft entry of length %d/%d", len, raftBytes.capacity())
           .isInstanceOf(MalformedLogEntryException.class);
     }
+  }
+
+  @Test
+  void shouldRejectVersion5ConfigurationEntryWithFencedBlockShorterThanVersion5() {
+    // given: a fenced entry of 4 bytes, so its incarnation would be read from the memberId after it
+    final var buf = new ExpandableArrayBuffer();
+    int off = 0;
+    off += writeHeader(buf, off, 9, 1, 8, 5);
+    buf.putLong(off, 3L, LITTLE_ENDIAN);
+    buf.putByte(off + 8, (byte) EntryType.ConfigurationEntry.value());
+    off += 9;
+    off += writeHeader(buf, off, 16, 4, 8, 5);
+    off += 16;
+    off = writeRawMemberGroup(buf, off, 17, 0);
+    off = writeRawMemberGroup(buf, off, 17, 0);
+    off = writeRawMemberGroup(buf, off, 4, 1);
+    final var entry = new UnsafeBuffer(buf, 0, off);
+
+    // when, then
+    assertThatThrownBy(() -> RaftEntry.readFrom(entry))
+        .isInstanceOf(MalformedLogEntryException.class)
+        .hasMessageContaining("fenced entries of at least 8 bytes, but got 4 bytes");
   }
 
   @Test
@@ -1313,6 +1336,15 @@ final class LogFormatTest {
       final long timestamp,
       final List<String> newMembers,
       final List<String> oldMembers) {
+    return encodeConfigurationEntry(term, timestamp, newMembers, oldMembers, List.of());
+  }
+
+  private static MutableDirectBuffer encodeConfigurationEntry(
+      final long term,
+      final long timestamp,
+      final List<String> newMembers,
+      final List<String> oldMembers,
+      final List<String> fenced) {
     final var buffer = new ExpandableArrayBuffer();
     final var header = new io.atomix.raft.storage.serializer.MessageHeaderEncoder();
     final var raftEncoder = new RaftLogEntryEncoder();
@@ -1330,7 +1362,11 @@ final class LogFormatTest {
       final var bytes = member.getBytes(StandardCharsets.UTF_8);
       oldEnc.next().type(MemberType.ACTIVE).updated(timestamp).putMemberId(bytes, 0, bytes.length);
     }
-    cfgEncoder.fencedCount(0);
+    final var fencedEnc = cfgEncoder.fencedCount(fenced.size());
+    for (final var member : fenced) {
+      final var bytes = member.getBytes(StandardCharsets.UTF_8);
+      fencedEnc.next().incarnation(1L).putMemberId(bytes, 0, bytes.length);
+    }
     return new UnsafeBuffer(
         buffer, 0, cfgOffset + header.encodedLength() + cfgEncoder.encodedLength());
   }
