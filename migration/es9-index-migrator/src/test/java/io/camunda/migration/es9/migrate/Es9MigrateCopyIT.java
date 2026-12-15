@@ -742,6 +742,27 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
   }
 
   @Test
+  void shouldNotRedoAnIndexThatAnEarlierPodFinished() throws Exception {
+    // given: the index was copied, and the pod died before it reported it
+    restore(DATED);
+    assertThat(copier().copy(DATED)).isTrue();
+    final var counters = new Counters();
+    final var restarted = countingClient(counters);
+
+    // when
+    final var copied = copier(restarted).copy(DATED);
+
+    // then: it sent nothing that creates, reindexes, clones or changes the index
+    assertThat(copied).isTrue();
+    assertThat(counters.creates).hasValue(0);
+    assertThat(counters.reindexStarts).hasValue(0);
+    assertThat(counters.clones).hasValue(0);
+    assertThat(counters.settingChanges).hasValue(0);
+    assertThat(client.count(c -> c.index(DATED)).count()).isEqualTo(1);
+    assertThat(existing()).containsExactly(DATED);
+  }
+
+  @Test
   void shouldOnlyStripTheMarkerWhenTheCloneIsDoneAndTheCopyIsGone() throws Exception {
     // given: the pod died when it was about to delete the copy, which is gone by now
     restore(DATED);
