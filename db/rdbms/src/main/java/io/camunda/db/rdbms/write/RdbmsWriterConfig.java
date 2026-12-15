@@ -316,7 +316,7 @@ public record RdbmsWriterConfig(
        */
       int variableInsertBatchSize,
       /*
-       * The maximum size of audit log insert batches.
+       * The maximum size of audit log and variable history insert batches.
        */
       int auditLogInsertBatchSize,
       /*
