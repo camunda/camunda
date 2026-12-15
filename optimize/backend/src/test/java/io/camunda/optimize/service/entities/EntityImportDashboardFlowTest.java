@@ -28,6 +28,7 @@ import io.camunda.optimize.dto.optimize.query.dashboard.filter.data.DashboardStr
 import io.camunda.optimize.dto.optimize.query.dashboard.tile.DashboardReportTileDto;
 import io.camunda.optimize.dto.optimize.query.dashboard.tile.DashboardTileType;
 import io.camunda.optimize.dto.optimize.query.entity.EntityType;
+import io.camunda.optimize.dto.optimize.query.report.single.ReportDataDefinitionDto;
 import io.camunda.optimize.dto.optimize.query.report.single.filter.data.variable.data.DashboardVariableFilterSubDataDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.ProcessReportDataDto;
 import io.camunda.optimize.dto.optimize.rest.DefinitionVersionResponseDto;
@@ -181,6 +182,25 @@ public class EntityImportDashboardFlowTest {
     assertThatThrownBy(() -> underTest.importEntities("api-client", null, exportedEntities))
         .isInstanceOf(OptimizeImportForbiddenException.class)
         .hasMessageContaining("API client [api-client]");
+    verify(reportWriter, never())
+        .createNewSingleProcessReport(anyString(), any(), anyString(), any(), any());
+  }
+
+  @Test
+  public void shouldRejectTheImportOfAReportWhoseSecondDefinitionTheApiClientCannotAccess() {
+    // given
+    when(reportAuthorizationService.scopesApiClientsToTenants()).thenReturn(true);
+    when(definitionAuthorizationService.isAuthorizedToAccessDefinition(eq("payment"), anyList()))
+        .thenReturn(false);
+    final SingleProcessReportDefinitionExportDto report = exportedReport(IdGenerator.getNextId());
+    report
+        .getData()
+        .getDefinitions()
+        .add(new ReportDataDefinitionDto("payment", null, List.of("1"), List.of("tenant-b")));
+
+    // when / then
+    assertThatThrownBy(() -> underTest.importEntities("api-client", null, Set.of(report)))
+        .isInstanceOf(OptimizeImportForbiddenException.class);
     verify(reportWriter, never())
         .createNewSingleProcessReport(anyString(), any(), anyString(), any(), any());
   }
