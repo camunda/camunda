@@ -89,7 +89,8 @@ Every finding has:
   `https://github.com/camunda/camunda/blob/<sha>/docs/reliability-review-guidelines.md#<anchor>`;
   the anchor is the heading lower-cased, punctuation dropped, spaces as hyphens, so `4.1 Bound
   every remote call in time` becomes `#41-bound-every-remote-call-in-time`;
-- **Scenario:** the scenario number and name from section 3;
+- **Scenario:** the scenario label and name from section 3, as a link to that section with the
+  same pinned SHA (anchor `#3-failure-scenarios`);
 - **What happens:** the chain from the trigger to the failure, each step with its location;
 - **Impact:** what a user or operator would see;
 - **Confirm with:** a unit test, load test or chaos experiment that would show it, as concrete as
@@ -107,7 +108,7 @@ anything a teammate reads on GitHub, and the `github-permalink` skill builds the
 ````markdown
 🔧 **Reliability** — [4.1 Bound every remote call in time](https://github.com/camunda/camunda/blob/<sha>/docs/reliability-review-guidelines.md#41-bound-every-remote-call-in-time)
 
-**Scenario:** S3 Network partition
+**Scenario:** [S3 Network partition](https://github.com/camunda/camunda/blob/<sha>/docs/reliability-review-guidelines.md#3-failure-scenarios)
 
 **What happens:** <the chain, with a permalink for each step after this one>
 
@@ -128,7 +129,7 @@ posted to GitHub follows the permalink rule above.
 
 🔧 **Reliability** — [5.3 Do not retry into overload](https://github.com/camunda/camunda/blob/<sha>/docs/reliability-review-guidelines.md#53-do-not-retry-into-overload)
 
-**Scenario:** S4 Overload
+**Scenario:** [S4 Overload](https://github.com/camunda/camunda/blob/<sha>/docs/reliability-review-guidelines.md#3-failure-scenarios)
 
 **What happens:** <the chain>
 

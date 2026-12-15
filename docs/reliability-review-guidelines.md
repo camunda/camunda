@@ -63,6 +63,9 @@ the webapps and the MCP gateway `gateways/gateway-mcp/`.
 Use these scenarios, and only these, when walking through a change. They keep reviews comparable
 and make clear what was checked.
 
+Each scenario has a label (S for scenario) that the rules and the review findings use to refer to
+it: "in scenario S3" means "in a network partition".
+
 - **S1 Rolling restart:** gateways or brokers stop and are replaced one at a time. Their
   connections close, requests in flight fail, and addresses may change.
 - **S2 Slow dependency:** a broker, gateway or secondary storage responds, but much later than
@@ -88,8 +91,8 @@ response, and overall.
 - **Look for:** HTTP, gRPC or database clients built without a connect or request timeout;
   timeouts set to zero, infinite or "disabled" by default; blocking calls on futures or responses
   without a timeout; new remote calls without a deadline.
-- **Failure scenario:** in S3, a call without a limit can wait for minutes. Whatever waits on it
-  (a thread, a connection, a lock) is stuck for that long.
+- **Failure scenario:** in scenario S3, a call without a limit can wait for minutes. Whatever
+  waits on it (a thread, a connection, a lock) is stuck for that long.
 - **Does not apply when:** the call is deliberately long-lived, such as a stream or a long poll,
   and the client can itself see that it is still alive (keepalive, heartbeat). Section 8 covers
   those. A server-side limit alone does not count: the client never observes it, so if the
@@ -113,9 +116,9 @@ producing an answer nobody is waiting for.
   a call that has its own deadline; a client request timeout shorter than the server's processing
   limit, or much longer than it; per-attempt timeouts that do not shrink with the remaining
   deadline.
-- **Failure scenario:** in S2, the outer deadline expires while inner retries are still running.
-  The caller gives up, but the work continues and keeps adding load, or the caller retries again
-  on top of it.
+- **Failure scenario:** in scenario S2, the outer deadline expires while inner retries are still
+  running. The caller gives up, but the work continues and keeps adding load, or the caller
+  retries again on top of it.
 - **Does not apply when:** the inner operation is cancelled when the outer deadline expires, and
   that cancellation reaches the server.
 - **Sources:** gRPC, *Deadlines* guide; AWS Builders' Library, *Timeouts, retries, and backoff
@@ -130,8 +133,9 @@ added so that clients do not retry in step.
 
 - **Look for:** fixed retry delays; retry or reconnect loops without any delay; exponential
   backoff without jitter; backoff that is never reset after a success, or reset too early.
-- **Failure scenario:** in S5, a dependency comes back and every client retries at the same
-  moment, overloading it again. With fixed delays, the clients stay in step after every attempt.
+- **Failure scenario:** in scenario S5, a dependency comes back and every client retries at the
+  same moment, overloading it again. With fixed delays, the clients stay in step after every
+  attempt.
 - **Does not apply when:** the operation is triggered by a user or caller who gets the error
   back, and nothing retries automatically.
 - **Sources:** AWS Architecture Blog, *Exponential backoff and jitter*; gRPC, *Connection backoff
@@ -161,9 +165,9 @@ instead of sending the same requests again. Retries happen in one layer only.
 - **Look for:** retries on backpressure or resource-exhausted responses without backoff; a retry
   in a layer that calls another layer which also retries; no retry budget or token bucket for
   automatic retries.
-- **Failure scenario:** in S4, every rejected request comes back again at once. Retries in two
-  layers multiply: three attempts in each of two layers send up to nine requests for one call. The
-  overload lasts longer, or never ends.
+- **Failure scenario:** in scenario S4, every rejected request comes back again at once. Retries
+  in two layers multiply: three attempts in each of two layers send up to nine requests for one
+  call. The overload lasts longer, or never ends.
 - **Does not apply when:** the retry goes to a different, healthy target, and the overload signal
   is specific to the first one.
 - **Sources:** Google SRE book, *Addressing cascading failures* and *Handling overload*; AWS
@@ -190,8 +194,8 @@ timer, a restart or one shared event, is spread out with jitter.
 - **Look for:** fixed-interval timers that start at the same moment on every instance; caches,
   tokens or connections that all expire after the same fixed duration; many components reacting
   to one event at the same moment.
-- **Failure scenario:** in S6, thousands of clients refresh, reconnect or poll in the same second.
-  The load arrives in spikes, and latency rises for everyone during each spike.
+- **Failure scenario:** in scenario S6, thousands of clients refresh, reconnect or poll in the
+  same second. The load arrives in spikes, and latency rises for everyone during each spike.
 - **Does not apply when:** the number of participants is small and fixed, such as a handful of
   brokers.
 - **Sources:** AWS Architecture Blog, *Exponential backoff and jitter*; AWS Builders' Library,
@@ -206,8 +210,9 @@ is reached: reject, drop, or block the producer.
 
 - **Look for:** unbounded queues, lists or maps that grow with load; executors with unbounded work
   queues; buffering of responses or requests without a size limit.
-- **Failure scenario:** in S2 or S4, the queue keeps growing. Memory runs out, or items wait so
-  long that they time out before they are processed and all the work done on them is wasted.
+- **Failure scenario:** in scenarios S2 or S4, the queue keeps growing. Memory runs out, or items
+  wait so long that they time out before they are processed and all the work done on them is
+  wasted.
 - **Does not apply when:** the size is bounded by something else that is enforced, such as a
   fixed number of partitions or a limit on in-flight requests.
 - **Sources:** AWS Builders' Library, *Avoiding insurmountable queue backlogs*; *Release It!*,
@@ -220,9 +225,9 @@ than processing it, not more.
 
 - **Look for:** failure handling that makes additional remote calls or fans out; fallbacks that
   call another, more expensive path; error handling whose cost grows with the number of failures.
-- **Failure scenario:** in S4, every rejection triggers more requests to the cluster that is
-  already overloaded. The extra load keeps it overloaded after the original cause is gone, which
-  is how a short spike becomes a long outage.
+- **Failure scenario:** in scenario S4, every rejection triggers more requests to the cluster that
+  is already overloaded. The extra load keeps it overloaded after the original cause is gone,
+  which is how a short spike becomes a long outage.
 - **Does not apply when:** the extra work is constant per failure and much cheaper than the
   original request, and it is needed for correctness.
 - **Sources:** Google SRE book, *Addressing cascading failures*; Bronson et al., *Metastable
@@ -236,8 +241,8 @@ tells the caller it is an overload condition.
 
 - **Look for:** limits checked after the work is done; overload reported as a generic error;
   rejections that are hard to tell apart from bugs.
-- **Failure scenario:** in S4, the cluster spends its capacity on requests it rejects at the end,
-  and clients cannot tell that they should back off.
+- **Failure scenario:** in scenario S4, the cluster spends its capacity on requests it rejects at
+  the end, and clients cannot tell that they should back off.
 - **Does not apply when:** the check needs the result of the work, and the work is cheap.
 - **Sources:** AWS Builders' Library, *Using load shedding to avoid overload*; Google SRE book,
   *Handling overload*.
@@ -250,7 +255,7 @@ not stuck behind old work that has already timed out.
 - **Look for:** catch-up loops that process a backlog without a rate limit; old items processed
   before new ones when the old ones are probably expired; no way to drop work that is no longer
   useful.
-- **Failure scenario:** in S5, the backlog overloads the dependency again right after it
+- **Failure scenario:** in scenario S5, the backlog overloads the dependency again right after it
   recovers, and the system never gets back to normal.
 - **Does not apply when:** the backlog is small and bounded by rule 6.1.
 - **Sources:** AWS Builders' Library, *Avoiding insurmountable queue backlogs*; Huang et al.,
@@ -265,8 +270,8 @@ single-thread executors) never sleep, wait on I/O or wait to acquire a resource.
 
 - **Look for:** `Thread.sleep`, blocking `get()` or `join()`, synchronous remote calls or blocking
   queue operations inside callbacks, scheduled tasks or code that runs on a shared executor.
-- **Failure scenario:** in S2, one slow task blocks the shared thread, and every other task on it
-  stops too, including unrelated ones.
+- **Failure scenario:** in scenario S2, one slow task blocks the shared thread, and every other
+  task on it stops too, including unrelated ones.
 - **Does not apply when:** the thread is dedicated to that one task, and blocking it affects
   nothing else. When a call is both unbounded in time and on a shared thread, this rule wins over
   4.1 and the finding is reported here, once.
@@ -280,8 +285,9 @@ every way that work ends: success, failure, rejection, exception, timeout and ca
 - **Look for:** an acquire without a matching release in `finally`; counters increased in one
   place and decreased only on the success path; catch blocks that swallow an exception without
   undoing what was taken.
-- **Failure scenario:** under S1 or S4, the error paths run far more often than in tests. Each one
-  leaks a bit of capacity, until the component believes it is full and stops taking work.
+- **Failure scenario:** under scenarios S1 or S4, the error paths run far more often than in
+  tests. Each one leaks a bit of capacity, until the component believes it is full and stops
+  taking work.
 - **Does not apply when:** the capacity is owned by a resource that is closed as a whole on
   failure, and closing it releases everything.
 - **Sources:** Java SE `Semaphore` documentation (release in `finally`); *Release It!*, Steady
@@ -294,8 +300,8 @@ when several paths share one limit, none of them can be starved.
 
 - **Look for:** independent items or sources processed in sequence, where one of them can block;
   a shared limit with no guarantee that every user of it eventually gets a share.
-- **Failure scenario:** in S2, the first slow item delays every item behind it. Items that were
-  ready are delayed until they time out, or one path never gets capacity.
+- **Failure scenario:** in scenario S2, the first slow item delays every item behind it. Items
+  that were ready are delayed until they time out, or one path never gets capacity.
 - **Does not apply when:** the items must be processed in order, and that ordering is documented.
 - **Sources:** *Release It!*, Blocked Threads anti-pattern; Dean and Barroso, *The tail at scale*.
 
@@ -311,7 +317,7 @@ trying.
 - **Look for:** a new way for a connection or stream to end without a matching recovery path;
   recovery that depends on a callback that some ends do not trigger; states the component can
   enter but never leave on its own.
-- **Failure scenario:** in S1 or S7, a stream ends in a way the code did not expect. The
+- **Failure scenario:** in scenarios S1 or S7, a stream ends in a way the code did not expect. The
   component stays connected but idle, or stops working altogether, until someone restarts it.
 - **Does not apply when:** the end is final by design, such as an explicit close by the user.
 - **Sources:** gRPC proposal A9, *Server-side connection management*; gRPC, *Keepalive* guide.
@@ -322,8 +328,8 @@ During a rolling restart, the addresses behind a service change. A client that r
 earlier may try addresses where nothing is listening anymore.
 
 - **Look for:** addresses resolved once and kept; no re-resolution after connection failures.
-- **Failure scenario:** in S1, the client keeps trying addresses of instances that no longer
-  exist, and requests fail or wait until it reaches one that is running.
+- **Failure scenario:** in scenario S1, the client keeps trying addresses of instances that no
+  longer exist, and requests fail or wait until it reaches one that is running.
 - **Does not apply when:** the client connects through a stable virtual address, and something
   else routes only to running instances.
 - **Sources:** Kubernetes documentation, *Pod lifecycle* (termination) and *Service* (headless
@@ -336,8 +342,8 @@ instance of it is still scheduled.
 
 - **Look for:** `schedule` calls in a start, resume or recover path without cancelling or checking
   the previous task; listeners registered again on every reconnect.
-- **Failure scenario:** in S7, each recovery adds another copy of the task. After many recoveries
-  the work runs many times as often as intended.
+- **Failure scenario:** in scenario S7, each recovery adds another copy of the task. After many
+  recoveries the work runs many times as often as intended.
 - **Does not apply when:** the task is idempotent and cheap, and running it more often is
   harmless.
 - **Sources:** *Release It!*, Steady State pattern.
@@ -349,8 +355,8 @@ flight, then closes its connections.
 
 - **Look for:** connections closed before in-flight requests complete; no drain period; work in
   flight that is neither completed nor returned when the component stops.
-- **Failure scenario:** in S1, every restart fails the requests in flight, and work that was taken
-  but not finished waits for a timeout before anyone else can take it.
+- **Failure scenario:** in scenario S1, every restart fails the requests in flight, and work that
+  was taken but not finished waits for a timeout before anyone else can take it.
 - **Does not apply when:** the in-flight work is safe to drop and is retried elsewhere at once.
 - **Sources:** Kubernetes documentation, *Pod lifecycle* (termination of pods).
 
@@ -406,8 +412,8 @@ tell overload apart from failure and from idleness.
 
 - **Look for:** early returns or rejections that skip the metrics the normal path records; errors
   counted under a generic label; a new failure path without a metric.
-- **Failure scenario:** in S4, the metrics show no load and no errors while every request is
-  rejected, and operators look in the wrong place.
+- **Failure scenario:** in scenario S4, the metrics show no load and no errors while every request
+  is rejected, and operators look in the wrong place.
 - **Does not apply when:** a metric for that path already exists elsewhere and is documented.
 - **Sources:** Google SRE book, *Monitoring distributed systems*.
 
@@ -418,8 +424,8 @@ Logging on a path that runs once per failed or rejected item is rate limited or 
 - **Look for:** `warn` or `error` logs in a per-item failure or rejection path; stack traces
   logged for expected conditions. In the broker and gateway, prefer the existing
   `ThrottledLogger`, held per instance.
-- **Failure scenario:** in S4, logging floods the output, costs CPU and I/O when the system has
-  least to spare, and hides the first message that explained the cause.
+- **Failure scenario:** in scenario S4, logging floods the output, costs CPU and I/O when the
+  system has least to spare, and hides the first message that explained the cause.
 - **Does not apply when:** the path runs at most a few times, such as during startup.
 - **Sources:** Google SRE book, *Monitoring distributed systems*; *Release It!*, Steady State
   pattern.
