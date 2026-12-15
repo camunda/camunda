@@ -1,13 +1,13 @@
 # description: Measures what a PR changes in the maximum throughput of a setup. When a PR gets a maximum load test
 #              label (maximum-load-test-<storage>-<protocol>), deploys 3 clusters from the merge-base with the
-#              base branch and 3 clusters from the PR head, all with the scenario 'max' at a rate above the
+#              base branch and 3 clusters from the PR head, all with the scenario 'stress' at a rate above the
 #              capacity of the setup. After the warmup and the metrics window it posts one comment that compares
 #              the medians of both sides, then tears all 6 namespaces down. The stricter question "did it
 #              regress at the SLO rate" is answered by the regression load test, see camunda-pr-load-test.yaml.
 #              On unlabel or PR close, fires an explicit cleanup. New commits on the PR cancel the in-flight run
 #              (via dispatch-level concurrency), the next run deletes the old namespaces and redeploys fresh.
 # called by: pr-load-test-dispatch.yml
-# calls: camunda-load-test.yml (scenario: max), camunda-verify-load-test.yml,
+# calls: camunda-load-test.yml (scenario: stress), camunda-verify-load-test.yml,
 #        camunda-load-test-metrics.yaml, camunda-delete-load-test.yml
 # type: CI
 # owner: @camunda/reliability-testing
@@ -174,7 +174,7 @@ jobs:
     with:
       name: ${{ needs.sanitize-branch-name.outputs.prefix }}-${{ matrix.side }}-1
       ref: ${{ matrix.side == 'base' && needs.plan.outputs.base-sha || needs.plan.outputs.head-sha }}
-      scenario: 'max'
+      scenario: 'stress'
       # The explicit rate takes precedence over the scenario rate. Do not rely on the load-tester
       # default protocol, the daily comparison of the regression test depends on it too.
       load-test-load: "--set global.preferRest.enabled=${{ inputs.protocol != 'grpc' }} --set load-tester.starter.rate=${{ inputs.rate }}"
@@ -196,7 +196,7 @@ jobs:
     with:
       name: ${{ needs.sanitize-branch-name.outputs.prefix }}-${{ matrix.side }}-${{ matrix.index }}
       ref: ${{ matrix.side == 'base' && needs.plan.outputs.base-sha || needs.plan.outputs.head-sha }}
-      scenario: 'max'
+      scenario: 'stress'
       load-test-load: "--set global.preferRest.enabled=${{ inputs.protocol != 'grpc' }} --set load-tester.starter.rate=${{ inputs.rate }}"
       secondary-storage-type: ${{ inputs.secondary-storage-type }}
       reuse-tag: ${{ matrix.side == 'base' && needs.plan.outputs.base-tag || needs.plan.outputs.pr-tag }}
