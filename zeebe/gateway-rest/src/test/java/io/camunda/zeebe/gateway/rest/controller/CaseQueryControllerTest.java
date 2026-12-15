@@ -13,6 +13,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.camunda.gateway.mapping.http.search.SearchQueryFilterMapper;
 import io.camunda.search.entities.CaseEntity;
 import io.camunda.search.entities.CaseEntity.CaseStageEntity;
 import io.camunda.search.entities.CaseEntity.CaseStageState;
@@ -27,6 +28,8 @@ import io.camunda.service.CaseServices;
 import io.camunda.service.registry.ServiceRegistry;
 import io.camunda.zeebe.gateway.rest.RestControllerTest;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -298,6 +301,51 @@ class CaseQueryControllerTest extends RestControllerTest {
   }
 
   @Test
+  void shouldRejectMoreThanMaxStageFilters() {
+    final int count = SearchQueryFilterMapper.MAX_CASE_STAGE_FILTERS + 1;
+
+    webClient
+        .post()
+        .uri(CASES_SEARCH_URL)
+        .accept(MediaType.APPLICATION_JSON)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(stagesBody(count))
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectHeader()
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .expectBody()
+        .jsonPath("$.detail")
+        .value(
+            detail ->
+                assertThat((String) detail)
+                    .contains(
+                        "filter.stages",
+                        "%d entries".formatted(count),
+                        "at most %d entries"
+                            .formatted(SearchQueryFilterMapper.MAX_CASE_STAGE_FILTERS)));
+
+    verify(caseServices, never()).search(any(CaseQuery.class), any());
+  }
+
+  @Test
+  void shouldAcceptMaxStageFilters() {
+    search(stagesBody(SearchQueryFilterMapper.MAX_CASE_STAGE_FILTERS));
+
+    assertThat(captureQuery().filter().stageFilters())
+        .hasSize(SearchQueryFilterMapper.MAX_CASE_STAGE_FILTERS);
+  }
+
+  @Test
+  void shouldRejectNullStageFilterEntry() {
+    expectBadRequest(
+        """
+        { "filter": { "stages": [null] } }
+        """);
+  }
+
+  @Test
   void shouldRejectUnknownState() {
     expectBadRequest(
         """
@@ -334,6 +382,12 @@ class CaseQueryControllerTest extends RestControllerTest {
         .isEqualTo(400);
 
     verify(caseServices, never()).search(any(CaseQuery.class), any());
+  }
+
+  private static String stagesBody(final int count) {
+    return IntStream.range(0, count)
+        .mapToObj(i -> "{\"elementId\":\"stage%d\"}".formatted(i))
+        .collect(Collectors.joining(",", "{\"filter\":{\"stages\":[", "]}}"));
   }
 
   private CaseQuery captureQuery() {

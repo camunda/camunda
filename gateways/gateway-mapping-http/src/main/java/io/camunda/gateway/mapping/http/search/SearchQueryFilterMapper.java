@@ -17,6 +17,7 @@ import static io.camunda.gateway.mapping.http.util.AdvancedSearchFilterUtil.viol
 import static io.camunda.gateway.mapping.http.util.KeyUtil.mapKeyToLong;
 import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_AT_LEAST_ONE_FIELD;
 import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_EMPTY_ATTRIBUTE;
+import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_INVALID_ATTRIBUTE_VALUE;
 import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_NULL_VARIABLE_NAME;
 import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_NULL_VARIABLE_VALUE;
 import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_ONLY_ONE_FIELD;
@@ -116,6 +117,9 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.util.CollectionUtils;
 
 public class SearchQueryFilterMapper {
+
+  /** Max {@code CaseFilter.stages} entries; each becomes an {@code EXISTS} subquery on RDBMS. */
+  public static final int MAX_CASE_STAGE_FILTERS = 10;
 
   public static Either<List<String>, ProcessDefinitionStatisticsFilter>
       toProcessDefinitionStatisticsFilter(
@@ -1961,9 +1965,19 @@ public class SearchQueryFilterMapper {
       ofNullable(filter.getState())
           .map(mapToStringOperations())
           .ifPresent(builder::stateOperations);
-      if (!CollectionUtils.isEmpty(filter.getStages())) {
-        builder.stages(
-            filter.getStages().stream().map(SearchQueryFilterMapper::toCaseStageFilter).toList());
+      final var stages = filter.getStages();
+      if (!CollectionUtils.isEmpty(stages)) {
+        if (stages.size() > MAX_CASE_STAGE_FILTERS) {
+          validationErrors.add(
+              ERROR_MESSAGE_INVALID_ATTRIBUTE_VALUE.formatted(
+                  "filter.stages",
+                  "%d entries".formatted(stages.size()),
+                  "at most %d entries".formatted(MAX_CASE_STAGE_FILTERS)));
+        } else if (stages.contains(null)) {
+          validationErrors.add("The filter.stages list must not contain null entries.");
+        } else {
+          builder.stages(stages.stream().map(SearchQueryFilterMapper::toCaseStageFilter).toList());
+        }
       }
     }
 
