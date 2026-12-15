@@ -423,6 +423,46 @@ final class StreamingBackupCoordinatorTest {
     }
 
     @Test
+    void shouldUseArchiveHintWithoutListingOnColdStart() {
+      // given
+      segment(1, 100, 1);
+      archive.uploadIfAbsent(LOG_ID, local("recent", 60, 50, 50, 50), Optional.of(HISTORY_ID));
+
+      // when
+      final var prepared = prepare(coordinator(90), -1, 80);
+
+      // then
+      assertThat(prepared.backup().descriptor().snapshotId()).contains("recent");
+      assertThat(store.listedPrefixes)
+          .noneMatch(prefix -> prefix.startsWith(LOG_ID.snapshotsPrefix()));
+      assertThat(store.awaited).contains(LOG_ID.snapshotManifestKey("recent"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"deleted", "wrong-history", "past-target", "past-checkpoint", "gap"})
+    void shouldEnumerateWhenHintCannotBackCheckpoint(final String reason) {
+      // given - only the tail after index 60 is available
+      segment(61, 100, 61);
+      archive.uploadIfAbsent(LOG_ID, local("hint", 50, 50, -1, 50), Optional.of(HISTORY_ID));
+      switch (reason) {
+        case "deleted" -> archive.delete(LOG_ID, "hint");
+        case "wrong-history" ->
+            archive(manifest("hint", 70, 50, -1, 50, Optional.of(OTHER_HISTORY_ID)));
+        case "past-target" -> archived("hint", 91, 50, -1, 50);
+        case "past-checkpoint" -> archived("hint", 70, 80, -1, 80);
+        default -> {} // hint needs indices 51..60
+      }
+      archived("usable", 60, 55, -1, 55);
+
+      // when
+      final var prepared = prepare(coordinator(90), -1, 80);
+
+      // then
+      assertThat(prepared.backup().descriptor().snapshotId()).contains("usable");
+      assertThat(store.listedPrefixes).contains(LOG_ID.snapshotManifestsPrefix());
+    }
+
+    @Test
     void shouldReuseSnapshotArchivedLastByUploaderWithoutListingTheArchive() {
       // given
       segment(1, 100, 1);

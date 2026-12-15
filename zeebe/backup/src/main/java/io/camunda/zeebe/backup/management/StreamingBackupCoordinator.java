@@ -66,7 +66,7 @@ import org.jspecify.annotations.Nullable;
  *   <li>Flushes the continuous log upload through the target index with {@link LogFlusher}, which
  *       coalesces concurrent flushes.
  *   <li>Proves with {@link BackupLogView} which uploaded segments cover the log without a gap, and
- *       selects the newest archived snapshot preceding the checkpoint whose log tail through the
+ *       selects a recent archived snapshot preceding the checkpoint whose log tail through the
  *       target index is covered, or uploads such a local snapshot on demand through {@link
  *       SnapshotUploader}.
  *   <li>Determines whether the uploaded log continues the previous backup without a gap, collects
@@ -269,7 +269,7 @@ public final class StreamingBackupCoordinator {
     final long requiredIndex = Math.max(1L, targetIndex);
     final long previousBackupPosition = descriptor.firstLogPosition().orElse(-1L);
     final var tail = new UploadedTail(logId, historyId, requiredIndex);
-    final var eligible = new EligibleSnapshots(logId, historyId, checkpointPosition);
+    final var eligible = new EligibleSnapshots(logId, historyId, checkpointPosition, requiredIndex);
     final @Nullable SnapshotManifest snapshot = selectOrUploadSnapshot(logId, tail, eligible);
 
     final long standaloneStartIndex = snapshot != null ? Math.max(1L, snapshot.index() + 1L) : 1L;
@@ -340,8 +340,8 @@ public final class StreamingBackupCoordinator {
   }
 
   /**
-   * Selects the newest snapshot preceding the checkpoint whose log tail through the required index
-   * is covered: the snapshot the uploader archived last, the newest archived one, or else the
+   * Selects a snapshot preceding the checkpoint whose log tail through the required index is
+   * covered: the uploader's last snapshot, the archive hint, the newest archived one, or else the
    * newest local one, uploaded on demand. Returns {@code null} if the partition has no snapshot at
    * all, so the log must be covered from index 1.
    *
@@ -356,8 +356,15 @@ public final class StreamingBackupCoordinator {
         uploader == null ? Optional.empty() : uploader.lastArchivedSnapshot().filter(eligible);
     if (lastArchived.isPresent()
         && tail.coversTailOf(lastArchived.get().index())
-        && snapshotArchive.getManifest(logId, lastArchived.get().snapshotId()).isPresent()) {
+        && snapshotArchive
+            .getManifest(logId, lastArchived.get().snapshotId())
+            .equals(lastArchived)) {
       return lastArchived.get();
+    }
+
+    final var hinted = snapshotArchive.hintedSnapshot(logId).filter(eligible);
+    if (hinted.isPresent() && tail.coversTailOf(hinted.get().index())) {
+      return hinted.get();
     }
 
     // older snapshots have longer tails, so if the newest one's is not covered, neither are theirs
@@ -373,6 +380,7 @@ public final class StreamingBackupCoordinator {
     if (uploader != null) {
       final List<PersistedSnapshot> candidates =
           localSnapshots.stream()
+              .filter(local -> local.getIndex() <= tail.requiredIndex)
               .filter(local -> isLocalSnapshotBefore(local, eligible.checkpointPosition))
               .filter(local -> tail.coversTailOf(local.getIndex()))
               .sorted(NEWEST_LOCAL_FIRST)
@@ -566,18 +574,23 @@ public final class StreamingBackupCoordinator {
     private final LogId logId;
     private final UUID historyId;
     private final long checkpointPosition;
+    private final long maxIndex;
     private @Nullable Predicate<SnapshotManifest> onLineage;
 
     private EligibleSnapshots(
-        final LogId logId, final UUID historyId, final long checkpointPosition) {
+        final LogId logId,
+        final UUID historyId,
+        final long checkpointPosition,
+        final long maxIndex) {
       this.logId = logId;
       this.historyId = historyId;
       this.checkpointPosition = checkpointPosition;
+      this.maxIndex = maxIndex;
     }
 
     @Override
     public boolean test(final SnapshotManifest manifest) {
-      if (!manifest.isBefore(checkpointPosition)) {
+      if (manifest.index() > maxIndex || !manifest.isBefore(checkpointPosition)) {
         return false;
       }
       if (manifest.historyId().isPresent()) {
