@@ -406,8 +406,9 @@ public final class ReconfigurationHelper {
       final long membershipVersion) {
     final CompletableFuture<Void> future = new CompletableFuture<>();
     final Set<RaftMember> newMembers = new HashSet<>(members);
+    final List<FencedMember> newFenced = List.copyOf(fenced);
     threadContext.execute(
-        () -> triggerForceConfigure(newMembers, List.copyOf(fenced), membershipVersion, future));
+        () -> triggerForceConfigure(newMembers, newFenced, membershipVersion, future));
     return future;
   }
 
