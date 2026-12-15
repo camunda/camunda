@@ -109,15 +109,5 @@ public final class StorageOrdinalManagementCloseProcessor
 
     stateWriter.appendFollowUpEvent(
         keyGenerator.nextKey(), StorageOrdinalManagementIntent.CLOSED, closingStorageOrdinal);
-
-    // TODO: @yohanfernando >> enable redistribution of storage ordinals after rollover
-    //    commandDistributionBehavior
-    //        .withKey(key)
-    //        .inQueue(DistributionQueue.STORAGE_ORDINAL)
-    //        .distribute(
-    //            ValueType.STORAGE_ORDINAL,
-    //            StorageOrdinalIntent.CLOSE_ORDINAL,
-    //            command.getValue(),
-    //            command.getAuthInfo());
   }
 }
