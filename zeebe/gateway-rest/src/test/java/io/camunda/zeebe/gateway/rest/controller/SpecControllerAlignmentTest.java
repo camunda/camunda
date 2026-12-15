@@ -12,9 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.camunda.zeebe.gateway.rest.util.OpenApiYamlLoader;
 import io.swagger.v3.oas.annotations.Hidden;
 import io.swagger.v3.oas.models.OpenAPI;
-import java.io.IOException;
 import java.lang.reflect.Method;
-import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -29,11 +27,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
-import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
 import org.springframework.core.annotation.AnnotatedElementUtils;
-import org.springframework.core.type.classreading.MetadataReader;
-import org.springframework.core.type.filter.AnnotationTypeFilter;
-import org.springframework.util.ClassUtils;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
 
@@ -69,7 +63,6 @@ final class SpecControllerAlignmentTest {
 
   private static final String SPEC_RELATIVE_PATH =
       "zeebe/gateway-protocol/src/main/proto/v2/rest-api.yaml";
-  private static final String CONTROLLER_BASE_PACKAGE = "io.camunda.zeebe.gateway.rest";
   // Pre-8.6 aliases that share handlers with documented /v2 endpoints (e.g. UserTaskController,
   // TopologyController), so @Hidden cannot exclude them per path.
   private static final String LEGACY_V1_PREFIX = "/v1/";
@@ -186,33 +179,12 @@ final class SpecControllerAlignmentTest {
    * mapping without an HTTP method constraint counts for every HTTP method.
    */
   private static Set<ControllerEndpoint> controllerEndpoints() {
-    return productionControllers().stream()
+    return ProductionControllers.types()
         .flatMap(
             controller ->
                 Arrays.stream(controller.getDeclaredMethods())
                     .flatMap(method -> endpointsOf(controller, method)))
         .collect(Collectors.toSet());
-  }
-
-  private static List<Class<?>> productionControllers() {
-    final var controllerFilter = new AnnotationTypeFilter(CamundaRestController.class);
-    final var scanner =
-        new ClassPathScanningCandidateComponentProvider(false) {
-          // The default implementation also evaluates the @Conditional meta-annotations on
-          // CamundaRestController and would skip every controller without a configured environment.
-          @Override
-          protected boolean isCandidateComponent(final MetadataReader metadataReader)
-              throws IOException {
-            return controllerFilter.match(metadataReader, getMetadataReaderFactory());
-          }
-        };
-
-    final var productionCodeSource = codeSourceOf(CamundaRestController.class);
-    return scanner.findCandidateComponents(CONTROLLER_BASE_PACKAGE).stream()
-        .map(candidate -> loadClass(candidate.getBeanClassName()))
-        // Skip test-scope controllers (target/test-classes): they must not "back" a spec operation.
-        .filter(controller -> productionCodeSource.equals(codeSourceOf(controller)))
-        .collect(Collectors.toList());
   }
 
   private static Stream<ControllerEndpoint> endpointsOf(
@@ -270,18 +242,6 @@ final class SpecControllerAlignmentTest {
       return List.of("");
     }
     return new ArrayList<>(Arrays.asList(mapping.path()));
-  }
-
-  private static URL codeSourceOf(final Class<?> type) {
-    return type.getProtectionDomain().getCodeSource().getLocation();
-  }
-
-  private static Class<?> loadClass(final String className) {
-    try {
-      return ClassUtils.forName(className, SpecControllerAlignmentTest.class.getClassLoader());
-    } catch (final ClassNotFoundException e) {
-      throw new IllegalStateException("Could not load scanned controller " + className, e);
-    }
   }
 
   private static String normalize(final String path) {
