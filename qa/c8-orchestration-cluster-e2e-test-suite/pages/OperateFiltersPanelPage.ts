@@ -254,6 +254,19 @@ export class OperateFiltersPanelPage {
     await this.getOptionByName(option).click({timeout: 30000});
   }
 
+  /** The options of the open Version dropdown, in the order they are offered. */
+  async openVersionOptions(): Promise<Locator> {
+    await expect(this.processVersionFilter).toBeEnabled();
+    const options = this.page.getByRole('listbox').getByRole('option');
+    await expect(async () => {
+      if (!(await options.first().isVisible())) {
+        await this.processVersionFilter.click();
+      }
+      await expect(options.first()).toBeVisible({timeout: 5_000});
+    }).toPass({timeout: 30_000});
+    return options;
+  }
+
   async selectFlowNode(option: string) {
     await expect(async () => {
       await this.flowNodeFilter.click();

@@ -57,6 +57,7 @@ export {
   verifyAuthorizationFields,
   type Authorization,
   expectAuthorizationCanNotBeFound,
+  waitUntilUserHasComponentAccess,
 } from './authorization-requestHelpers';
 export {
   searchVariableByNameAndProcessInstanceKey,

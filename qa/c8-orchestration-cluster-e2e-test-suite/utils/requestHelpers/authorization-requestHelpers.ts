@@ -260,3 +260,22 @@ export async function createUserWithProcessDefinitionGrant(
   }
   return [user, encode(`${user.username}:${user.password}`)];
 }
+
+/**
+ * Waits until a new user can sign in with the given component access. A user
+ * and its grants take effect asynchronously, so a UI login right after
+ * creating them can be refused or land on the no-access page.
+ */
+export async function waitUntilUserHasComponentAccess(
+  request: APIRequestContext,
+  user: {username: string; password: string},
+  component = '*',
+): Promise<void> {
+  await expect(async () => {
+    const res = await request.get(buildUrl('/authentication/me'), {
+      headers: jsonHeaders(encode(`${user.username}:${user.password}`)),
+    });
+    await assertStatusCode(res, 200);
+    expect((await res.json()).authorizedComponents).toContain(component);
+  }).toPass(defaultAssertionOptions);
+}
