@@ -187,6 +187,10 @@ test('should recover from forbidden deletion without losing the selected version
 	await expect(page.getByText("You don't have permission to perform this operation")).toBeVisible();
 	await expect(operateDecisionsPage.deleteDefinitionButton).toBeEnabled();
 	await expect(page).toHaveURL((url) => url.searchParams.get('decisionDefinitionVersion') === '1');
+	await operateDecisionsPage.notifications
+		.getByNotificationTitle("You don't have permission to perform this operation")
+		.getByRole('button', {name: 'close notification'})
+		.click();
 	network.use(
 		mockDeleteResourceEndpoint({
 			successResponse: HttpResponse.json({resourceKey: DEFINITION.decisionRequirementsKey, batchOperation: null}),

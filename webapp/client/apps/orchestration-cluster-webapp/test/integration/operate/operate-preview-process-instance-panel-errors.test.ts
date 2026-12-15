@@ -85,6 +85,7 @@ test.describe('Operate Process Instance DS preview panel errors', () => {
 	});
 
 	test('should recover the incidents panel when retrying after a failed load', async ({
+		expectAfterRetries,
 		network,
 		page,
 		operatePreviewProcessInstancePage,
@@ -105,16 +106,12 @@ test.describe('Operate Process Instance DS preview panel errors', () => {
 			}),
 			mockQueryProcessInstanceIncidentsEndpoint({successResponse: new HttpResponse(null, {status: 500})}),
 		);
-		await page.clock.install();
 
 		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
 		await expect(operatePreviewProcessInstancePage.incidentsTab).toBeVisible();
 		await operatePreviewProcessInstancePage.incidentsTab.click();
 		await expect(operatePreviewProcessInstancePage.incidentsTab).toHaveAttribute('aria-selected', 'true');
-		await expect(operatePreviewProcessInstancePage.incidentsList.getByText("Couldn't fetch data")).toBeVisible({
-			timeout: 20_000,
-		});
-		await page.clock.pauseAt(new Date());
+		await expectAfterRetries(operatePreviewProcessInstancePage.incidentsList.getByText("Couldn't fetch data"));
 		const retryButton = operatePreviewProcessInstancePage.incidentsList.getByRole('button', {name: 'Try again'});
 		const retryRequest = page.waitForRequest(isIncidentsListRequest);
 		network.use(mockQueryProcessInstanceIncidentsEndpoint({successResponse: incidents}));
