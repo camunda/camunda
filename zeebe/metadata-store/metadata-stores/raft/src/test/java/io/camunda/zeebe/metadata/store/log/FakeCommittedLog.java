@@ -34,6 +34,7 @@ final class FakeCommittedLog implements CommittedLog {
   private volatile long commitIndex;
   private long sequence;
   private long firstIndex = 1;
+  private boolean deferred;
 
   /**
    * Makes the next entry that is appended to an empty log the one at the index, like a log whose
@@ -73,9 +74,29 @@ final class FakeCommittedLog implements CommittedLog {
     return index;
   }
 
+  /** The number of entries in the log, committed or not. */
+  int size() {
+    return entries.size();
+  }
+
   /** Commits everything up to the index and tells the listeners. */
   void commit(final long index) {
     commitIndex = index;
+    if (deferred) {
+      return;
+    }
+    listeners.forEach(listener -> listener.onCommit(index));
+  }
+
+  /** Commits without telling the listeners, so that a reader does not see the entries yet. */
+  void deferNotifications() {
+    deferred = true;
+  }
+
+  /** Tells the listeners about what was committed while they were not told. */
+  void notifyListeners() {
+    deferred = false;
+    final var index = commitIndex;
     listeners.forEach(listener -> listener.onCommit(index));
   }
 
