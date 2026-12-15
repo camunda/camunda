@@ -267,6 +267,10 @@ final class ModelBuilder {
     }
     final var mirror = field.asType();
     var kind = typeOf(mirror, fieldName);
+    final var element = kind == Type.LIST ? elementOf(mirror, fieldName) : null;
+    if (kind == Type.LIST && element == null) {
+      throw unsupportedType(mirror, fieldName);
+    }
     if (raw || binary || document) {
       if (kind != Type.STRING) {
         throw new IllegalArgumentException(
@@ -275,12 +279,11 @@ final class ModelBuilder {
       }
       kind = raw ? Type.RAW : binary ? Type.BINARY : Type.DOCUMENT;
     }
-    final var inPlace = isUnsafeBuffer(mirror);
+    final var inPlace = isType(mirror, UNSAFE_BUFFER);
     final var presence = presenceOf(field, kind, inPlace);
     requireValidFinality(field, kind.container || presence == Presence.HOLDER, inPlace);
     final var keyLiteral = processingEnv.getElementUtils().getConstantExpression(key);
     final var sanitized = field.getAnnotation(Sanitized.class) != null;
-    final var element = kind == Type.LIST ? elementOf(mirror, fieldName) : null;
     if (element != null && !element.unboxed()) {
       switch (element.kind()) {
         case INT -> warning(field, boxedListWarning(fieldName, "IntArrayList"));
@@ -388,9 +391,7 @@ final class ModelBuilder {
         if (name.equals("java.lang.Integer")) {
           return Type.BOXED_INT;
         }
-        if (name.equals(INT_ARRAY_LIST)
-            || name.equals(LONG_ARRAY_LIST)
-            || name.equals(LIST) && elementOf(mirror, field) != null) {
+        if (name.equals(INT_ARRAY_LIST) || name.equals(LONG_ARRAY_LIST) || name.equals(LIST)) {
           return Type.LIST;
         }
         if (element.getKind() == ElementKind.ENUM) {
@@ -408,7 +409,12 @@ final class ModelBuilder {
       default:
         break;
     }
-    throw new IllegalArgumentException("Unsupported type " + mirror + " of field " + field);
+    throw unsupportedType(mirror, field);
+  }
+
+  private static IllegalArgumentException unsupportedType(
+      final TypeMirror mirror, final String field) {
+    return new IllegalArgumentException("Unsupported type " + mirror + " of field " + field);
   }
 
   /**
@@ -550,10 +556,6 @@ final class ModelBuilder {
                 ((TypeElement) a.getAnnotationType().asElement())
                     .getQualifiedName()
                     .contentEquals(NULLABLE));
-  }
-
-  private boolean isUnsafeBuffer(final TypeMirror mirror) {
-    return mirror.getKind() == TypeKind.DECLARED && isType(mirror, UNSAFE_BUFFER);
   }
 
   private boolean isBaseValue(final TypeElement element) {

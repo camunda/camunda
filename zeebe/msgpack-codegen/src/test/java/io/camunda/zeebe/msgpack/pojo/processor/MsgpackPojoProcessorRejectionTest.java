@@ -195,6 +195,7 @@ final class MsgpackPojoProcessorRejectionTest {
         // lists of nested objects
         fields("List<Inner> key = new ArrayList<>();", "key", "must be final"),
         fields("final List<Double> items = new ArrayList<>();", "Unsupported type", "items"),
+        fields("List<Double> items;", "Unsupported type", "items"),
         fields(
             "final List<io.camunda.zeebe.msgpack.UnpackedObject> items = new ArrayList<>();",
             "items",
