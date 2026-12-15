@@ -217,6 +217,41 @@ public class CaseFilterIT {
   }
 
   @TestTemplate
+  public void shouldCombineMaxNumberOfStageFiltersWithAnd(
+      final CamundaRdbmsTestApplication testApplication) {
+    // mirrors SearchQueryFilterMapper.MAX_CASE_STAGE_FILTERS
+    final int maxStageFilters = 10;
+    final var fixture = saveStageFilterFixture(testApplication);
+
+    final var allMatch =
+        search(
+            fixture.reader(),
+            f -> {
+              f.tenantIds(fixture.tenantId());
+              for (int i = 0; i < maxStageFilters / 2; i++) {
+                f.stages(s -> s.elementIds("review").states("ACTIVE"));
+                f.stages(s -> s.elementIds("approve").states("COMPLETED"));
+              }
+              return f;
+            });
+    final var oneMissing =
+        search(
+            fixture.reader(),
+            f -> {
+              f.tenantIds(fixture.tenantId());
+              for (int i = 0; i < maxStageFilters - 1; i++) {
+                f.stages(s -> s.elementIds("review").states("ACTIVE"));
+              }
+              return f.stages(s -> s.elementIds("unknown"));
+            });
+
+    assertThat(allMatch.items())
+        .extracting(CaseEntity::caseKey)
+        .containsExactly(fixture.withReview());
+    assertThat(oneMissing.total()).isZero();
+  }
+
+  @TestTemplate
   public void shouldNeverMatchStageFilterForCaseWithoutStages(
       final CamundaRdbmsTestApplication testApplication) {
     final var rdbmsWriters = testApplication.getRdbmsService().createWriter(PARTITION_ID);
