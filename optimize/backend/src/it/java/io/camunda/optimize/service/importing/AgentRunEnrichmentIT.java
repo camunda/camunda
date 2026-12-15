@@ -102,6 +102,26 @@ class AgentRunEnrichmentIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   @Test
+  void shouldStoreTheDurationOfTheRunsElementInstances() {
+    // given a completed run, and its process instance with the run's element instance and another
+    final long runKey = seedCompletedRun();
+    importAllZeebeEntitiesFromScratch();
+    persistProcessInstance(
+        List.of(
+            flowNode(String.valueOf(runKey + 1), "agent", 42_000L),
+            flowNode(String.valueOf(nextKey()), "askCustomer", 300_000L)),
+        List.of());
+
+    // when
+    enrich();
+
+    // then only the run's own element instance counts
+    final AgentRunDto run = getRun(runKey);
+    assertThat(run.getEnrichedAt()).isNotNull();
+    assertThat(run.getActiveDurationMs()).isEqualTo(42_000L);
+  }
+
+  @Test
   void shouldNotEnrichRunWhileItsProcessInstanceIsRunning() {
     // given
     final long runKey = seedCompletedRun();
@@ -437,6 +457,24 @@ class AgentRunEnrichmentIT extends AbstractBrokerlessZeebeCCSMIT {
         .incidentMessage("model call failed")
         .processInstanceId(String.valueOf(processInstanceKey))
         .build();
+  }
+
+  private FlowNodeInstanceDto flowNode(
+      final String instanceKey, final String elementId, final long durationMs) {
+    final FlowNodeInstanceDto flowNode =
+        new FlowNodeInstanceDto(
+            processId,
+            "1",
+            null,
+            String.valueOf(processInstanceKey),
+            elementId,
+            "serviceTask",
+            instanceKey);
+    final OffsetDateTime end = OffsetDateTime.now().minusHours(1);
+    flowNode.setStartDate(end.minusNanos(durationMs * 1_000_000L));
+    flowNode.setEndDate(end);
+    flowNode.setTotalDurationInMs(durationMs);
+    return flowNode;
   }
 
   private void processImportedUntil(final OffsetDateTime timestamp) {
