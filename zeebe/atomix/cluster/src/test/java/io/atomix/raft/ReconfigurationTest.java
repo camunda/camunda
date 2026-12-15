@@ -2270,6 +2270,69 @@ final class ReconfigurationTest {
           .succeedsWithin(Duration.ofSeconds(10));
     }
 
+    /**
+     * The restore stores the restored members without a configuration entry in the log. A replica
+     * that starts with empty data after the restore has only the initial configuration. The leader
+     * must send it the stored configuration, or every change that the replica requests is stale.
+     */
+    @RegressionTest("https://github.com/camunda/camunda/issues/73675")
+    void shouldDemoteReplicaThatStartedEmptyAfterRestore(@TempDir final Path tmp)
+        throws IOException, FlushException {
+      // given
+      final var backup =
+          List.of(
+              new RaftLogEntry(1, new InitialEntry()),
+              applicationEntry(1, 1),
+              // the checkpoint record
+              applicationEntry(1, 2));
+      final var restoredMembers = List.of(id1, id2, id3);
+      for (final var memberId : restoredMembers) {
+        restore(tmp, memberId, backup, restoredMembers);
+      }
+      final var m1 = createServer(tmp, StaticClusterMembershipService.of(id1, id2, id3));
+      final var m2 = createServer(tmp, StaticClusterMembershipService.of(id2, id1, id3));
+      final var m3 = createServer(tmp, StaticClusterMembershipService.of(id3, id1, id2));
+      CompletableFuture.allOf(
+              m1.bootstrap(id1, id2, id3), m2.bootstrap(id1, id2, id3), m3.bootstrap(id1, id2, id3))
+          .join();
+      assertThat(appendEntry(awaitLeader(m1, m2, m3)).commit())
+          .succeedsWithin(Duration.ofSeconds(10));
+      final var leader = getLeaderServer(List.of(m1, m2, m3)).orElseThrow();
+      final var follower =
+          Stream.of(m1, m2, m3).filter(server -> server != leader).findFirst().orElseThrow();
+      final var followerId = follower.cluster().getLocalMember().memberId();
+      final var others =
+          Stream.of(id1, id2, id3).filter(id -> !id.equals(followerId)).toArray(MemberId[]::new);
+      follower.shutdown().join();
+      servers.remove(follower);
+      FileUtil.deleteFolder(tmp.resolve(followerId.toString()));
+      Files.createDirectory(tmp.resolve(followerId.toString()));
+      final var emptyReplica =
+          createServer(tmp, StaticClusterMembershipService.of(followerId, others));
+      emptyReplica.bootstrap(id1, id2, id3);
+      assertThat(appendEntry(awaitLeader(m1, m2, m3, emptyReplica)).commit())
+          .succeedsWithin(Duration.ofSeconds(10));
+
+      // when
+      // The broker retries a rejected demotion, so the test retries it as well.
+      Awaitility.await("the replica that started empty is demoted")
+          .atMost(Duration.ofSeconds(30))
+          .ignoreExceptions()
+          .until(
+              () -> {
+                emptyReplica
+                    .cluster()
+                    .getLocalMember()
+                    .demote(Type.PASSIVE)
+                    .get(5, TimeUnit.SECONDS);
+                return true;
+              });
+
+      // then
+      assertThat(appendEntry(awaitLeader(m1, m2, m3, emptyReplica)).commit())
+          .succeedsWithin(Duration.ofSeconds(10));
+    }
+
     /** The restore copies the log of the backup, so the test writes the entries directly. */
     private void restore(
         final Path dir,
