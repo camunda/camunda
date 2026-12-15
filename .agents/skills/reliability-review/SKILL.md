@@ -86,6 +86,10 @@ in angle brackets; the text in them says what goes there.
 
 **Impact:** <what a user or operator would see>
 
+**Severity:** <low, medium or high> — <the worst outcome the chain reaches>
+
+**Likelihood:** <low, medium or high> — <what has to happen for the chain to start>
+
 **Confirm with:** <unit test, load test or chaos experiment that would show it, as concrete as you can make it>
 
 **Unsure:** <questions only: the step you could not confirm; leave this line out of a finding>
@@ -103,6 +107,17 @@ in angle brackets; the text in them says what goes there.
   becomes `#41-bound-every-remote-call-in-time`. The scenario link always uses
   `#3-failure-scenarios`.
 - **Length:** keep findings short: two to five lines for "What happens".
+- **Severity and likelihood:** estimates read from the code, not measurements; "Confirm with" is
+  what measures them. *Severity* is the worst outcome the chain in "What happens" reaches. Low: one
+  request fails or is slow and the next one works. Medium: a component loses capacity or stops
+  serving until it recovers by itself, or adds load to a struggling cluster. High: a component
+  stops for good until restarted, work is lost or runs twice, or the failure spreads to other
+  components. *Likelihood* is what has to happen before the chain starts. High: the normal path,
+  or any single failed request, is enough. Medium: it needs one of the scenarios in section 3.
+  Low: it needs a scenario plus another condition the code does not make common, such as a
+  non-default setting. For a question, rate both as if the step marked Unsure holds. Never drop or
+  downgrade a finding because either is low: they help the reader decide what to look at first,
+  not what is reported.
 - **In a PR:** post each finding as an inline comment on its trigger line, so the location of the
   first step is implicit. Give the other steps as permalinks pinned to a pushed commit, never a
   bare `path:line` — `AGENTS.md` requires that of anything a teammate reads on GitHub, and the
