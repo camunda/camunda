@@ -222,7 +222,8 @@ public final class ClusterInspector {
   }
 
   /**
-   * Names of indices that carry our marker, and the temporary copies with what their marker says.
+   * The indices whose marker is ours, meaning it is readable and names the index itself as its
+   * source, and the temporary copies with what their marker says.
    */
   public MarkerScan markers() throws IOException {
     return retrier.call("scan the markers", this::readMarkers);
@@ -243,7 +244,7 @@ public final class ClusterInspector {
       final var isCopy = name.startsWith(TmpCopy.TMP_PREFIX);
       if (isCopy) {
         copies.add(new TmpMarked(name, raw == null ? null : parseMarker(raw)));
-      } else if (raw != null) {
+      } else if (isOurs(name, raw)) {
         marked.add(name);
       }
     }
@@ -282,8 +283,18 @@ public final class ClusterInspector {
     final var raw = copyExists ? markerOf(tmp) : null;
     final var marker = raw == null ? null : parseMarker(raw);
     final var sourceState =
-        inspectSource(source, marker == null ? null : marker.baselines(), markerOf(source) != null);
+        inspectSource(
+            source, marker == null ? null : marker.baselines(), isOurs(source, markerOf(source)));
     return new CopyState(marker, copyExists, sourceState);
+  }
+
+  /**
+   * Whether the marker is a readable one that names the index as its source, as the marker that a
+   * clone inherits from its copy does. Any other marker is not ours to act on.
+   */
+  private static boolean isOurs(final String index, final @Nullable JsonData marker) {
+    final var parsed = marker == null ? null : parseMarker(marker);
+    return parsed != null && parsed.sourceName().equals(index);
   }
 
   /** The marker in the mapping of the index, or null when it has none or the index is missing. */
