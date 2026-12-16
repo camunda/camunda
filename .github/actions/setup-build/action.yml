@@ -9,7 +9,7 @@ inputs:
   camunda-nexus:
     description: |
       If enabled, Camunda Nexus will be configured and used as a mirror for Maven repositories
-      (mirror and server id `nexus-mirror`), with the shared CI account.
+      (mirror and server id `nexus-mirror`), with the monorepo's read-only Nexus account.
       Camunda Nexus is automatically disabled for fork PRs.
     required: false
     default: "true"
@@ -162,8 +162,8 @@ runs:
       role: ${{ inputs.vault-jwt-role }}
       jwtGithubAudience: ${{ inputs.vault-jwt-audience }}
       secrets: |
-        secret/data/github.com/organizations/camunda NEXUS_PSW | ci-account-password;
-        secret/data/github.com/organizations/camunda NEXUS_USR | ci-account-username;
+        secret/data/products/camunda/ci/nexus PASSWORD | nexus-mirror-password;
+        secret/data/products/camunda/ci/nexus USER | nexus-mirror-username;
         ${{ steps.checks.outputs.dockerhub-vault-path }} REGISTRY_HUB_DOCKER_COM_PSW${{ inputs.dockerhub-readonly == 'true' && '_READ_ONLY' || ''}} | dockerhub-token;
         ${{ steps.checks.outputs.dockerhub-vault-path }} REGISTRY_HUB_DOCKER_COM_USR | dockerhub-username;
         secret/data/products/camunda/ci/github-actions REGISTRY_MINIMUS_PSW | minimus-token;
@@ -220,8 +220,8 @@ runs:
       CAMUNDA_NEXUS_MAVEN_SERVER: >-
         [{
           "id": "nexus-mirror",
-          "username": "${{ fromJSON(steps.secrets.outputs.secrets || '{}').ci-account-username }}",
-          "password": "${{ fromJSON(steps.secrets.outputs.secrets || '{}').ci-account-password }}"
+          "username": "${{ fromJSON(steps.secrets.outputs.secrets || '{}').nexus-mirror-username }}",
+          "password": "${{ fromJSON(steps.secrets.outputs.secrets || '{}').nexus-mirror-password }}"
         }]
       # Artifactory publishing is disabled for fork PRs
       ARTIFACTORY_PUBLISH_ENABLED: >-
