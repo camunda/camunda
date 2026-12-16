@@ -6,21 +6,12 @@
  * except in compliance with the Camunda License 1.0.
  */
 
+import {compactJSON} from '#/operate/shared/Editors/variableJSON';
 import {beautifyJSON} from '#/shared/json/beautifyJSON';
-
-const JSON_STRING_TOKEN_PATTERN = /"(?:\\.|[^"\\])*"/g;
-const JSON_WHITESPACE_PATTERN = /[ \t\r\n]+/g;
-
-function stripWhitespaceOutsideStrings(value: string) {
-	return value.replace(
-		new RegExp(`${JSON_STRING_TOKEN_PATTERN.source}|${JSON_WHITESPACE_PATTERN.source}`, 'g'),
-		(token) => (token.startsWith('"') ? token : ''),
-	);
-}
 
 function beautifyJSONPreservingNumbers(value: string): string {
 	const beautified = beautifyJSON(value);
-	return stripWhitespaceOutsideStrings(beautified) === stripWhitespaceOutsideStrings(value) ? beautified : value;
+	return compactJSON(beautified) === compactJSON(value) ? beautified : value;
 }
 
 export {beautifyJSONPreservingNumbers};

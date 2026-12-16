@@ -7,8 +7,8 @@
  */
 
 import type {QueryClient} from '@tanstack/react-query';
-import isEqual from 'lodash/isEqual';
 import type {QueryVariablesResponseBody, Variable} from '@camunda/camunda-api-zod-schemas/8.11';
+import {isSameVariableJSON, parseVariableJSON} from '#/operate/shared/Editors/variableJSON';
 import {endpoints} from '#/shared/http/endpoints';
 import {request} from '#/shared/http/request';
 import {waitUntilReady} from '#/shared/http/waitUntilReady';
@@ -23,14 +23,6 @@ type VariableToSave = {
 	variableKey?: string;
 };
 
-const isSameJson = (a: string, b: string) => {
-	try {
-		return isEqual(JSON.parse(a), JSON.parse(b));
-	} catch {
-		return a === b;
-	}
-};
-
 async function waitForVariableValue(queryClient: QueryClient, variableKey: string, value: string) {
 	const variable = await waitUntilReady(
 		queryClient,
@@ -38,7 +30,7 @@ async function waitForVariableValue(queryClient: QueryClient, variableKey: strin
 			queryKey: ['savedVariable', variableKey],
 			queryFn: ({signal}) => instanceRequest<Variable>(endpoints.getVariable({variableKey}), signal),
 		},
-		{isReady: (savedVariable) => isSameJson(savedVariable.value, value), retry: Infinity},
+		{isReady: (savedVariable) => isSameVariableJSON(savedVariable.value, value), retry: Infinity},
 	);
 
 	if (variable === undefined) {
@@ -53,7 +45,7 @@ async function saveVariable(
 	{processInstanceKey, scopeKey, name, value, variableKey}: VariableToSave,
 ) {
 	const {error} = await request(
-		endpoints.updateElementInstanceVariables(scopeKey, {variables: {[name]: JSON.parse(value)}, local: true}),
+		endpoints.updateElementInstanceVariables(scopeKey, {variables: {[name]: parseVariableJSON(value)}, local: true}),
 	);
 
 	if (error !== null) {
@@ -77,7 +69,7 @@ async function saveVariable(
 		},
 		{
 			isReady: ({items}) =>
-				items.some((item) => item.name === name && (item.isTruncated || isSameJson(item.value, value))),
+				items.some((item) => item.name === name && (item.isTruncated || isSameVariableJSON(item.value, value))),
 			retry: Infinity,
 		},
 	);

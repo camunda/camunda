@@ -28,6 +28,7 @@ import {
 	mockQueryDecisionDefinitionsEndpoint,
 	mockQueryVariableHistoryEndpoint,
 	mockQueryVariablesEndpoint,
+	mockUpdateElementInstanceVariablesEndpoint,
 } from '#/shared-test-modules/mock-handlers';
 import {
 	PROCESS_INSTANCE_ID,
@@ -1110,15 +1111,27 @@ for (const [view, documentsRole, selectedAttribute] of [
 			const table = page.getByRole('table', {name: 'Changes of order'});
 			await table.getByRole('row').filter({hasText: '"new"'}).getByRole('button', {name: 'Expand change'}).click();
 
+			await expect(table.getByRole('columnheader', {name: 'Operation'})).toHaveCount(0);
 			await expect(table.getByText('Operation', {exact: true})).toBeVisible();
 			await expect(table.getByText('Instance created', {exact: true})).toBeVisible();
 		});
 
-		historyTest('should show the variable name as code in the heading', async ({openHistory, page}) => {
-			await openHistory();
+		historyTest(
+			'should keep long variable names visible as code in the heading',
+			async ({network, openHistory, page}) => {
+				await page.setViewportSize({width: 1280, height: 900});
+				const name = 'invoiceApprovalWorkflowDocumentVerificationReviewersAndComplianceOfficerNotificationPreferences';
+				network.use(
+					mockGetVariableEndpoint({successResponse: HttpResponse.json({...variable, name})}),
+					historyPage([{...created, name}]),
+				);
+				await openHistory();
 
-			await expect(page.getByRole('heading', {name: 'History of order'}).getByRole('code')).toHaveText('order');
-		});
+				const heading = page.getByRole('heading', {name: `History of ${name}`});
+				await expect(heading.getByRole('code')).toHaveText(name);
+				await expect(heading).toBeInViewport({ratio: 1});
+			},
+		);
 
 		historyTest(
 			'should show a local scope next to the heading with its full element name',
@@ -1139,13 +1152,44 @@ for (const [view, documentsRole, selectedAttribute] of [
 			},
 		);
 
-		historyTest('should open the full current value from the header', async ({openHistory, page}) => {
-			await openHistory();
-			const header = page.getByRole('region', {name: 'History of order'}).locator('header');
-			await header.getByRole('button', {name: 'Open', exact: true}).click();
+		historyTest(
+			'should preserve large integers when viewing, copying and editing the full current value',
+			async ({network, openHistory, page}) => {
+				await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+				const value = '{"amount":9007199254740993,"status":"new"}';
+				const edited = '{"amount":9007199254740993,"status":"paid"}';
+				network.use(
+					mockGetProcessInstanceEndpoint({
+						successResponse: HttpResponse.json(createProcessInstance({state: 'ACTIVE'})),
+					}),
+					mockGetVariableEndpoint({successResponse: HttpResponse.json({...variable, value})}),
+				);
+				await openHistory();
+				const header = page.getByRole('region', {name: 'History of order'}).locator('header');
+				await header.getByRole('button', {name: 'Open', exact: true}).click();
+				const dialog = page.getByRole('dialog', {name: 'Full value of order'});
+				await expect(dialog).toContainText('9007199254740993');
+				await dialog.getByRole('button', {name: 'Copy', exact: true}).click();
+				await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(`{"order":${value}}`);
 
-			await expect(page.getByRole('dialog', {name: 'Full value of order'})).toBeVisible();
-		});
+				await dialog.getByRole('button', {name: 'Edit'}).click();
+				const editor = page.getByRole('dialog', {name: 'Edit Variable "order"'});
+				await editor.getByText('"new"', {exact: true}).dblclick();
+				await page.keyboard.type('paid');
+				network.use(
+					mockUpdateElementInstanceVariablesEndpoint({successResponse: new HttpResponse(null, {status: 204})}),
+					mockGetVariableEndpoint({successResponse: HttpResponse.json({...variable, value: edited})}),
+				);
+				const update = page.waitForRequest(
+					endpoints.updateElementInstanceVariables.getUrl({elementInstanceKey: PROCESS_INSTANCE_ID}),
+				);
+				await editor.getByRole('button', {name: 'Apply'}).click();
+
+				expect((await update).postData()).toBe(`{"variables":{"order":${edited}},"local":true}`);
+				await expect(page.getByText('Variable updated')).toBeVisible();
+				await expect(header.getByText(edited, {exact: true})).toBeVisible();
+			},
+		);
 
 		historyTest(
 			'should edit the current value of a running instance from the header',
@@ -1165,39 +1209,52 @@ for (const [view, documentsRole, selectedAttribute] of [
 		);
 
 		historyTest(
-			'should save the edited current value to the scope of the variable',
+			'should save an exact decimal inline to its own scope and wait for the matching value in exponent notation',
 			async ({network, openHistory, page}) => {
 				const scopeKey = collapsedSubprocessElementInstance.elementInstanceKey;
-				const localVariable = {...variable, value: '100', scopeKey};
+				const localVariable = {...variable, value: '9007199254740996', scopeKey};
+				const edited = '9007199254740997.0';
+				const saved = '9.007199254740997e15';
 				network.use(
 					mockGetProcessInstanceEndpoint({
-						successResponse: HttpResponse.json(createProcessInstance({state: 'ACTIVE'})),
+						successResponse: HttpResponse.json(createProcessInstance({state: 'SUSPENDED'})),
 					}),
 					mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(collapsedSubprocessXml)}),
 					mockGetElementInstanceEndpoint({
-						successResponse: HttpResponse.json({...collapsedSubprocessElementInstance, state: 'ACTIVE'}),
+						successResponse: HttpResponse.json(
+							createElementInstance({
+								elementInstanceKey: scopeKey,
+								elementId: 'subProcess_endEvent',
+								type: 'SUB_PROCESS',
+								state: 'ACTIVE',
+							}),
+						),
 					}),
 					mockGetVariableEndpoint({successResponse: HttpResponse.json(localVariable)}),
 				);
 				await openHistory();
 				const header = page.getByRole('region', {name: 'History of order'}).locator('header');
 				await header.getByRole('button', {name: 'Edit'}).click();
-				await header.getByText('100', {exact: true}).click();
+				await header.getByText(localVariable.value, {exact: true}).click();
 				await expect
 					.poll(() => page.evaluate(() => document.activeElement?.getAttribute('aria-roledescription')))
 					.toBe('editor');
 				await page.keyboard.press('End');
-				await page.keyboard.type('1');
+				await page.keyboard.press('Backspace');
+				await page.keyboard.type('7.0');
 				network.use(
-					http.put(endpoints.updateElementInstanceVariables.getUrl({elementInstanceKey: scopeKey}), () => {
-						return new HttpResponse(null, {status: 204});
-					}),
-					mockGetVariableEndpoint({successResponse: HttpResponse.json({...localVariable, value: '1001'})}),
+					mockUpdateElementInstanceVariablesEndpoint({successResponse: new HttpResponse(null, {status: 204})}),
+					mockGetVariableEndpoint({successResponse: HttpResponse.json(localVariable), once: true}),
+					mockGetVariableEndpoint({successResponse: HttpResponse.json({...localVariable, value: saved})}),
+				);
+				const update = page.waitForRequest(
+					endpoints.updateElementInstanceVariables.getUrl({elementInstanceKey: scopeKey}),
 				);
 				await header.getByRole('button', {name: 'Save'}).click();
 
+				expect((await update).postData()).toBe(`{"variables":{"order":${edited}},"local":true}`);
 				await expect(page.getByText('Variable updated')).toBeVisible();
-				await expect(header.getByText('1001', {exact: true})).toBeVisible();
+				await expect(header.getByText(saved, {exact: true})).toBeVisible();
 			},
 		);
 

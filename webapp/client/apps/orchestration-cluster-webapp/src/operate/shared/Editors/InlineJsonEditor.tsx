@@ -11,7 +11,7 @@ import {useTranslation} from 'react-i18next';
 import {RichTextEditor} from './RichTextEditor';
 import {ReadOnlyEditor} from './ReadOnlyEditor';
 import {EditorWrapper, WriteModeEditor} from './editorStyles';
-import {beautifyJSON} from '#/shared/json/beautifyJSON';
+import {beautifyEditorJSON} from './variableJSON';
 import {isValidJSON} from '#/shared/json/isValidJSON';
 import {beautifyTruncatedJSON} from './beautifyTruncatedJSON';
 
@@ -59,7 +59,7 @@ const InlineJsonEditor = ({
 		if (!isReadOnly && isModified) {
 			return value;
 		}
-		return isTruncatedValue ? beautifyTruncatedJSON(value) : beautifyJSON(value);
+		return isTruncatedValue ? beautifyTruncatedJSON(value) : beautifyEditorJSON(value);
 	}, [value, isReadOnly, isModified, isTruncatedValue]);
 	const height = Math.max(32, Math.min(Math.max(1, displayValue.split('\n').length), maxLines) * 20);
 

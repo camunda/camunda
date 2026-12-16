@@ -73,7 +73,7 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 						id={headingId}
 						ref={headingRef}
 						tabIndex={-1}
-						className="break-words focus:outline-none focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-[var(--ring)]"
+						className="wrap-anywhere focus:outline-none focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-[var(--ring)]"
 					>
 						<Trans
 							i18nKey="operate.processInstance.variableHistory.heading"

@@ -92,7 +92,7 @@ const VariablesForm: React.FC<Props> = ({scopeKey, status, children}) => {
 						processInstanceKey: processInstanceId,
 						scopeKey,
 						name,
-						value: JSON.stringify(JSON.parse(value)),
+						value,
 						variableKey: submittedInitialValues?.variableKey,
 					});
 					notificationsStore.displayNotification({
