@@ -353,6 +353,25 @@ final class Es9PrepareIT extends Es7MigratedClusterIT {
   }
 
   @Test
+  void shouldNotTakeAMarkerThatNamesAnotherSourceForAFinishedClone() throws Exception {
+    // given: an ES 8 index with a marker that is not its own, so that migrate must not touch it
+    http(
+        "PUT",
+        elasticsearchUrl() + "/" + COPIED_OC,
+        """
+        {"settings":{"number_of_replicas":0},"mappings":{"_meta":{"es9_migration":
+        {"source_name":"some-other-index","baselines":{"0":0},"swap_started":true}}}}\
+        """);
+
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.Done.class);
+    assertThat(terminationDir.resolve("message")).hasContent("{\"groups\":[]}");
+  }
+
+  @Test
   void shouldBlockWhenSourceIsMissingNextToItsCopy() throws Exception {
     // given
     createCopy(false, 0);
