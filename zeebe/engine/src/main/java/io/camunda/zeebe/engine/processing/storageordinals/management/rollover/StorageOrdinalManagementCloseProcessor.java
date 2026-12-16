@@ -32,6 +32,10 @@ import java.util.OptionalInt;
  * writes a {@code CLOSED} event with the stored storage ordinal, and with the transition time and
  * the closing strategy of the command. In all other cases the command is stale or wrong, and it is
  * rejected.
+ *
+ * <p>A command for a storage ordinal that is not greater than 0 is rejected before the state is
+ * read. The management does not issue these values: 0 is the main index and {@code -1} is the value
+ * for no storage ordinal.
  */
 @ExcludeAuthorizationCheck
 public final class StorageOrdinalManagementCloseProcessor
@@ -57,6 +61,16 @@ public final class StorageOrdinalManagementCloseProcessor
     final StorageOrdinalRecord pendingCloseStorageOrdinalRecord = command.getValue();
 
     final int pendingCloseOrdinal = pendingCloseStorageOrdinalRecord.getStorageOrdinal();
+
+    if (pendingCloseOrdinal < StorageOrdinalUtils.MIN_RESERVED_STORAGE_ORDINAL) {
+      rejectionWriter.appendRejection(
+          command,
+          RejectionType.INVALID_ARGUMENT,
+          "Expected the storage ordinal to close to be greater than 0, but it is %d"
+              .formatted(pendingCloseOrdinal));
+      return;
+    }
+
     final OptionalInt maybeActiveOrdinal =
         managementBehaviours.maybeActiveStorageOrdinalByStrategyScope(
             pendingCloseStorageOrdinalRecord.getIssuedByStrategyScope());

@@ -31,6 +31,10 @@ import java.util.Optional;
  * match, the command is stale and it is rejected. If it matches, the processor writes a {@code
  * CLOSED} event for the replaced storage ordinal, if there is one, and then a {@code ROLLED_OVER}
  * event for the new one. Thus the close and the rollover are one step.
+ *
+ * <p>A command for a new storage ordinal that is not greater than 0 is rejected before the state is
+ * read. The management does not issue these values: 0 is the main index and {@code -1} is the value
+ * for no storage ordinal. Thus such a value cannot become the active storage ordinal of a scope.
  */
 @ExcludeAuthorizationCheck
 public final class StorageOrdinalManagementRolloverProcessor
@@ -55,6 +59,16 @@ public final class StorageOrdinalManagementRolloverProcessor
   public void processRecord(final TypedRecord<StorageOrdinalRecord> command) {
     final StorageOrdinalRecord ordinalRecord = command.getValue();
     StorageOrdinalRecord closeReplacedRecord = null;
+
+    final int newOrdinal = ordinalRecord.getStorageOrdinal();
+    if (newOrdinal < StorageOrdinalUtils.MIN_RESERVED_STORAGE_ORDINAL) {
+      rejectionWriter.appendRejection(
+          command,
+          RejectionType.INVALID_ARGUMENT,
+          "Expected the new storage ordinal to be greater than 0, but it is %d"
+              .formatted(newOrdinal));
+      return;
+    }
 
     final int expectedActiveOrdinal = ordinalRecord.getReplacedStorageOrdinal();
     final int activeOrdinal =
