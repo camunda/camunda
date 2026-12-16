@@ -296,12 +296,16 @@ final class TenantSecretRefresh {
     final var current =
         applied.computeIfAbsent(client, c -> new Applied(builtWith(c), filesOnRegistration));
     final var wanted = new Applied(values(client), hashes(client, current.files(), failures));
-    if (current.equals(wanted)) {
-      rejected.remove(client);
+    final var previous = rejected.get(client);
+    if (current.equals(wanted) && previous == null) {
       return;
     }
+    // A failed refresh may have updated only some transports or timed out mid-restart.
+    // Reconcile even a rollback to the last confirmed values until the client accepts it.
     final var changed = changes(current, wanted);
-    final var previous = rejected.get(client);
+    if (previous != null && changed.isEmpty()) {
+      changed.putAll(previous.changes());
+    }
     final var repeated = previous != null && previous.values().equals(wanted) ? previous : null;
     if (repeated != null && started.isBefore(repeated.retryAt())) {
       changed
@@ -327,7 +331,7 @@ final class TenantSecretRefresh {
       }
       final var reason = reasonOf(e);
       LOG.warn(
-          "Physical tenant '{}' failed to apply a change of {} to its {} client ({}); keeping the current one",
+          "Physical tenant '{}' failed to apply a change of {} to its {} client ({})",
           physicalTenantId,
           changed.keySet(),
           client.name(),
@@ -337,7 +341,7 @@ final class TenantSecretRefresh {
           .values()
           .forEach(subject -> failures.add(new Failure(subject, client.name(), reason)));
       final var delay = repeated != null ? nextRejectedDelay(repeated.delay()) : interval;
-      rejected.put(client, new Rejected(wanted, reason, delay, started.plus(delay)));
+      rejected.put(client, new Rejected(wanted, changed, reason, delay, started.plus(delay)));
     }
   }
 
@@ -478,5 +482,10 @@ final class TenantSecretRefresh {
 
   private record Applied(Map<String, String> values, Map<Path, String> files) {}
 
-  private record Rejected(Applied values, Reason reason, Duration delay, Instant retryAt) {}
+  private record Rejected(
+      Applied values,
+      Map<String, String> changes,
+      Reason reason,
+      Duration delay,
+      Instant retryAt) {}
 }

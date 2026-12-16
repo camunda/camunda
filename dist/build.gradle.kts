@@ -372,6 +372,7 @@ dependencies {
   implementation(project(":camunda-schema-manager"))
   implementation(libs.co.elastic.clients.elasticsearch.java)
   implementation(libs.org.opensearch.client.opensearch.java)
+  implementation(libs.software.amazon.awssdk.auth)
   implementation(libs.software.amazon.awssdk.regions)
   runtimeOnly(libs.software.amazon.awssdk.rds)
   implementation(project(":camunda-search-client-query-transformer"))

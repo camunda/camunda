@@ -412,6 +412,28 @@ class TenantSecretRefreshTest {
   }
 
   @Test
+  void shouldReconcileAReversionAfterAPartiallyAppliedRefresh() {
+    // given
+    final var refresh = refresh();
+    store.values.put("es-password", new Resolved("new-password"));
+    client.failures = 2;
+    refresh.run(now.get());
+
+    // when
+    store.values.put("es-password", new Resolved("old-password"));
+    refresh.run(now.get());
+    waitFor(INTERVAL);
+    refresh.run(now.get());
+    waitFor(INTERVAL);
+    refresh.run(now.get());
+
+    // then
+    assertThat(client.refreshes)
+        .extracting(values -> values.get(PASSWORD))
+        .containsExactly("new-password", "old-password", "old-password");
+  }
+
+  @Test
   void shouldTryAChangedValueAtTheNextRunWithoutWaitingForTheBackoff() {
     // given
     final var refresh = refresh();
