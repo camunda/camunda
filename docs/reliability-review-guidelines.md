@@ -19,6 +19,9 @@ hypothesis worth a test, not a measured result.
 - [3. Failure scenarios](#3-failure-scenarios)
 - [4. Timeouts and deadlines](#4-timeouts-and-deadlines)
 - [7. Threads, capacity and shared resources](#7-threads-capacity-and-shared-resources)
+- [8. Connection and stream lifecycle](#8-connection-and-stream-lifecycle)
+- [9. Configuration defaults](#9-configuration-defaults)
+- [10. Observability of failures](#10-observability-of-failures)
 - [11. Sources](#11-sources)
 
 ## 1. Scope
@@ -155,6 +158,131 @@ when several paths share one limit, none of them can be starved.
   that were ready are delayed until they time out, or one path never gets capacity.
 - **Does not apply when:** the items must be processed in order, and that ordering is documented.
 - **Sources:** *Release It!*, Blocked Threads anti-pattern; Dean and Barroso, *The tail at scale*.
+
+## 8. Connection and stream lifecycle
+
+### 8.1 Recover from every way a connection or stream can end
+
+Long-lived connections, streams and long polls can end for many reasons: the server closes them,
+an idle or age limit is reached, a keepalive fails, the instance is replaced. The client handles
+each one and recovers without a restart, and no error leaves it in a state from which it stops
+trying.
+
+- **Look for:** a new way for a connection or stream to end without a matching recovery path;
+  recovery that depends on a callback that some ends do not trigger; states the component can
+  enter but never leave on its own.
+- **Failure scenario:** in scenarios S1 or S7, a stream ends in a way the code did not expect. The
+  component stays connected but idle, or stops working altogether, until someone restarts it.
+- **Does not apply when:** the end is final by design, such as an explicit close by the user.
+- **Sources:** gRPC proposal A9, *Server-side connection management*; gRPC, *Keepalive* guide.
+
+### 8.2 Expect endpoints to change during restarts
+
+During a rolling restart, the addresses behind a service change. A client that resolved them
+earlier may try addresses where nothing is listening anymore.
+
+- **Look for:** addresses resolved once and kept; no re-resolution after connection failures.
+- **Failure scenario:** in scenario S1, the client keeps trying addresses of instances that no
+  longer exist, and requests fail or wait until it reaches one that is running.
+- **Does not apply when:** the client connects through a stable virtual address, and something
+  else routes only to running instances.
+- **Sources:** Kubernetes documentation, *Pod lifecycle* (termination) and *Service* (headless
+  Services).
+
+### 8.3 Schedule periodic work exactly once
+
+Restarts, reconnects and recoveries do not schedule the same periodic task again while an earlier
+instance of it is still scheduled.
+
+- **Look for:** `schedule` calls in a start, resume or recover path without cancelling or checking
+  the previous task; listeners registered again on every reconnect.
+- **Failure scenario:** in scenario S7, each recovery adds another copy of the task. After many
+  recoveries the work runs many times as often as intended.
+- **Does not apply when:** the task is idempotent and cheap, and running it more often is
+  harmless.
+- **Sources:** *Release It!*, Steady State pattern.
+
+### 8.4 Shut down in order
+
+On shutdown, a component stops accepting new work first, then finishes or hands back the work in
+flight, then closes its connections.
+
+- **Look for:** connections closed before in-flight requests complete; no drain period; work in
+  flight that is neither completed nor returned when the component stops.
+- **Failure scenario:** in scenario S1, every restart fails the requests in flight, and work that
+  was taken but not finished waits for a timeout before anyone else can take it.
+- **Does not apply when:** the in-flight work is safe to drop and is retried elsewhere at once.
+- **Sources:** Kubernetes documentation, *Pod lifecycle* (termination of pods).
+
+## 9. Configuration defaults
+
+### 9.1 Treat a changed default as a behavior change
+
+A new or changed default changes the behavior of every installation that does not set the value.
+Its effect on all components that depend on it is reviewed like a code change.
+
+- **Look for:** a changed default value in `defaults.yaml`, a configuration class or a client
+  builder, without a description of who is affected; a changed default for a timeout, interval or
+  limit; an option that was off by default being turned on.
+- **Failure scenario:** a default that is right for one problem changes the behavior of clients
+  and long-running calls that nobody checked, and the regression appears only under real load.
+- **Does not apply when:** the default only affects the component it is defined in, and its
+  effect is covered by tests.
+- **Sources:** Google SRE book, *Addressing cascading failures* (changes to limits and settings);
+  AWS Builders' Library, *Timeouts, retries, and backoff with jitter*.
+
+### 9.2 Keep settings on both sides compatible
+
+Settings that the client and the server both have (keepalive intervals, timeouts, message size
+limits, connection limits) work together.
+
+- **Look for:** a client setting changed without checking the server's matching setting, or the
+  other way around; keepalive pings more frequent than the server permits; client timeouts that
+  do not match server limits.
+- **Failure scenario:** the server closes connections it considers misbehaving, or the client
+  gives up on requests the server is still processing.
+- **Does not apply when:** the setting is local and the other side has no counterpart.
+- **Sources:** gRPC, *Keepalive* guide; gRPC proposal A9, *Server-side connection management*.
+
+### 9.3 Validate configured values at the edges
+
+Durations, sizes and counts are checked for zero, negative and very large values, and for values
+that overflow when added to a timestamp or multiplied.
+
+- **Look for:** durations converted to deadlines without a bound; `Duration.ZERO` or a maximum
+  value with an undocumented meaning; sizes and counts used without a range check.
+- **Failure scenario:** a value meant as "no limit" overflows into a deadline in the past, and
+  every call fails at once. A value of zero turns a limit off, or blocks everything.
+- **Does not apply when:** the configuration layer already validates the value, and the check is
+  covered by a test.
+- **Sources:** Java SE `java.time.Duration` documentation.
+
+## 10. Observability of failures
+
+### 10.1 Count rejections and errors where they happen
+
+Error and rejection paths update the same metrics as the success path, so that an operator can
+tell overload apart from failure and from idleness.
+
+- **Look for:** early returns or rejections that skip the metrics the normal path records; errors
+  counted under a generic label; a new failure path without a metric.
+- **Failure scenario:** in scenario S4, the metrics show no load and no errors while every request
+  is rejected, and operators look in the wrong place.
+- **Does not apply when:** a metric for that path already exists elsewhere and is documented.
+- **Sources:** Google SRE book, *Monitoring distributed systems*.
+
+### 10.2 Rate-limit logs on paths that run for every failure
+
+Logging on a path that runs once per failed or rejected item is rate limited or aggregated.
+
+- **Look for:** `warn` or `error` logs in a per-item failure or rejection path; stack traces
+  logged for expected conditions. In the broker and gateway, prefer the existing
+  `ThrottledLogger`, held per instance.
+- **Failure scenario:** in scenario S4, logging floods the output, costs CPU and I/O when the
+  system has least to spare, and hides the first message that explained the cause.
+- **Does not apply when:** the path runs at most a few times, such as during startup.
+- **Sources:** Google SRE book, *Monitoring distributed systems*; *Release It!*, Steady State
+  pattern.
 
 ## 11. Sources
 
