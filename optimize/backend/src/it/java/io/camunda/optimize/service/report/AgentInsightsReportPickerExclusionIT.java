@@ -15,6 +15,9 @@ import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardServic
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOOL_CALLS_HEATMAP_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOP_MODELS_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOTAL_TOKENS_REPORT_ID;
+import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.VERSION_DURATION_P50_REPORT_ID;
+import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.VERSION_INCIDENT_RATE_REPORT_ID;
+import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.VERSION_TOKENS_PER_RUN_REPORT_ID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.optimize.AbstractBrokerlessZeebeCCSMIT;
@@ -43,7 +46,10 @@ class AgentInsightsReportPickerExclusionIT extends AbstractBrokerlessZeebeCCSMIT
           TOP_MODELS_REPORT_ID,
           AGENT_INVENTORY_REPORT_ID,
           AGENT_RUN_DURATION_REPORT_ID,
-          TOOL_CALLS_HEATMAP_REPORT_ID);
+          TOOL_CALLS_HEATMAP_REPORT_ID,
+          VERSION_TOKENS_PER_RUN_REPORT_ID,
+          VERSION_DURATION_P50_REPORT_ID,
+          VERSION_INCIDENT_RATE_REPORT_ID);
 
   private ReportReader reportReader;
 
