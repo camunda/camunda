@@ -133,9 +133,11 @@ jobs:
           tar xzf "${RUNNER_TEMP}/conftest.tar.gz" -C "${RUNNER_TEMP}" conftest
           rm -f "${RUNNER_TEMP}/conftest.tar.gz"
           "${RUNNER_TEMP}/conftest" test --rego-version v0 -o github --policy .github .github/workflows/*.y*ml
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Check reusable workflow calls on a manual dispatch
-        run: |
-          python3 -m pip install --quiet -r .github/scripts/check-dispatch-call-types/requirements.txt
+        run: >-
+          uv run --no-project
+          --with-requirements .github/scripts/check-dispatch-call-types/requirements.txt
           .github/scripts/check-dispatch-call-types/check_dispatch_call_types.py
       - name: Observe build status
         if: always()
