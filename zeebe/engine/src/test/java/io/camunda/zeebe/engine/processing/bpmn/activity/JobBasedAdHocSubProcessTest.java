@@ -844,7 +844,7 @@ public class JobBasedAdHocSubProcessTest {
         .complete();
 
     // when
-    completeJob(jobType, true, Map.of());
+    completeJob(jobType, true, false);
 
     // then
     Assertions.assertThat(
