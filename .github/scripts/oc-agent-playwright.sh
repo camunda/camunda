@@ -90,8 +90,14 @@ as_agent timeout --kill-after=30 1800 npx --no-install playwright test "$@" || s
 # user is left to change what the runner reads next.
 /usr/local/bin/oc-agent-kill || exit 1
 if [ -n "$report" ]; then
-  # Read as the agent user, so a symlink the tests left cannot reach a runner file.
+  # Read as the agent user, so a symlink the tests left cannot reach a runner
+  # file, and only a regular file under the cap: a FIFO or /dev/zero cannot
+  # hang the job or fill the disk.
   # shellcheck disable=SC2024 # only the read needs the agent user
-  sudo -n -u agent cat "$run/json-report/results.json" > "$report" 2>/dev/null || rm -f -- "$report"
+  if ! timeout 60 sudo -n -u agent -- /usr/bin/python3 -I /usr/local/bin/oc-agent-copy-regular \
+      --max-bytes 67108864 "$run/json-report/results.json" - > "$report" 2>/dev/null \
+      || ! [ -s "$report" ]; then
+    rm -f -- "$report"
+  fi
 fi
 exit "$status"

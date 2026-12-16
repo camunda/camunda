@@ -59,6 +59,7 @@ sudo install -m 755 "$scripts/oc-agent-playwright.sh" /usr/local/bin/oc-agent-pl
 sudo install -m 755 "$scripts/oc-agent-kill.sh" /usr/local/bin/oc-agent-kill
 sudo install -m 755 "$scripts/oc-agent-git.sh" /usr/local/bin/agent-git
 sudo install -m 755 "$scripts/oc-agent-tool-hook.py" /usr/local/bin/oc-agent-tool-hook
+sudo install -m 755 "$scripts/oc-agent-copy-regular.py" /usr/local/bin/oc-agent-copy-regular
 sudo install -d -m 755 /etc/oc-agent/cwd
 jq -n '{hooks: {PreToolUse: [{matcher: "Bash|Edit|Write|MultiEdit|NotebookEdit",
                               hooks: [{type: "command", command: "/usr/local/bin/oc-agent-tool-hook"}]}]}}' \
