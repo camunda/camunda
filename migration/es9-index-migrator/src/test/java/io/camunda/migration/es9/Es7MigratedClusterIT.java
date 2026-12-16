@@ -173,6 +173,8 @@ public abstract class Es7MigratedClusterIT {
     return TestSearchContainers.createElasticsearchContainer(
             DockerImageName.parse("docker.elastic.co/elasticsearch/elasticsearch").withTag(version))
         .withEnv("path.repo", REPOSITORY_PATH)
+        // the disk monitor of ES releases a read_only_allow_delete block on its own at every update
+        .withEnv("cluster.info.update.interval", "1h")
         .withFileSystemBind(repository.toString(), REPOSITORY_PATH, BindMode.READ_WRITE);
   }
 
