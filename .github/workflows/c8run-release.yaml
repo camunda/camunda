@@ -141,6 +141,7 @@ jobs:
             secret/data/products/smx/release/apple-signing APPLE_DEVELOPER_PASSWORD;
             secret/data/products/smx/release/apple-signing APPLE_TEAM_ID;
             secret/data/products/smx/release/apple-signing APPLE_COMMON_NAME;
+
       - name: Import Download Center Secrets
         id: download-center-secrets
         uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
