@@ -138,7 +138,18 @@ public final class IndexOperations {
     return retrier
         .call(
             "list the reindex tasks of " + source,
-            () -> client.tasks().list(l -> l.actions("*reindex").detailed(false)))
+            () -> {
+              final var listing = client.tasks().list(l -> l.actions("*reindex").detailed(false));
+              // a listing with failures can miss the task, and a missed task means a second reindex
+              if (!listing.nodeFailures().isEmpty() || !listing.taskFailures().isEmpty()) {
+                throw new IOException(
+                    "the list of reindex tasks is incomplete, node failures: "
+                        + listing.nodeFailures()
+                        + ", task failures: "
+                        + listing.taskFailures());
+              }
+              return listing;
+            })
         .nodes()
         .values()
         .stream()

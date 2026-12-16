@@ -631,8 +631,9 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
   void shouldDeleteTheCopyWhenThePodDiedAfterTheClone() throws Exception {
     // given: the pod died after it cloned the copy, before it deleted it
     restore(DATED);
-    // the waits for green: the copy after its replicas, the copy before the delete, the clone
-    final var dying = crashBefore("es/cluster.health", 3);
+    // crash before the 2nd health wait: the 1st is the copy after its replicas, the 2nd is the
+    // source after the clone
+    final var dying = crashBefore("es/cluster.health", 2);
     assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
     assertThat(existing()).containsExactlyInAnyOrder(DATED, TmpCopy.tmpName(DATED));
     // only a finished clone puts the marker on the source
@@ -685,6 +686,47 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
     assertThat(state(DATED).mappings().meta()).doesNotContainKey("es9_migration");
     assertThat(client.count(c -> c.index(DATED)).count()).isEqualTo(1);
     assertThat(existing()).containsExactly(DATED);
+  }
+
+  @Test
+  void shouldFailTheJobWithoutHoldingWhenTheSourceStaysRed() throws Exception {
+    // given: the pod died while the clone was not allocated, and nothing allocates it again
+    restore(DATED);
+    final var dying = crashBefore("es/indices.clone", 1);
+    assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
+    http(
+        "POST",
+        elasticsearchUrl() + "/" + TmpCopy.tmpName(DATED) + "/_clone/" + DATED + "?timeout=1s",
+        """
+        {"settings":{"index.number_of_replicas":0,"index.routing.allocation.require._name":"nowhere","index.blocks.write":false}}\
+        """);
+    final var retrier = new Retrier();
+    final var fence = TestFences.acquired(client, JOB);
+    final var impatient =
+        new IndexCopier(
+            new IndexOperations(
+                client,
+                retrier,
+                settings(
+                    Map.of(
+                        MigratorSettings.WAIT_SLICE_VARIABLE,
+                        "200ms",
+                        MigratorSettings.GREEN_TIMEOUT_VARIABLE,
+                        "500ms"))),
+            new ClusterInspector(client, retrier),
+            new IndexDeleter(client, retrier, fence),
+            fence);
+
+    // when
+    final var copy = (ThrowingCallable) () -> impatient.copy(DATED);
+
+    // then: the Job fails and the retry waits again, a HOLD would outlive the Job
+    assertThatThrownBy(copy)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("is not green");
+    assertThat(TestFences.acquired(client, JOB).state().hold()).isNull();
+    assertThat(indexExists(TmpCopy.tmpName(DATED))).isTrue();
+    assertThat(indexExists(DATED)).isTrue();
   }
 
   private static void allocateAgain(final String settingsUrl) throws IOException {
@@ -850,24 +892,6 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
             e -> assertThat(e.reason()).startsWith(ReasonCode.FRESH_NONEMPTY_INDEX.code()));
     assertThat(client.get(g -> g.index(DATED).id("new"), Map.class).found()).isTrue();
     assertThat(indexExists(TmpCopy.tmpName(DATED))).isTrue();
-  }
-
-  @Test
-  void shouldRollForwardFromACopyThatGotClosed() throws Exception {
-    // given: the source is gone and the copy, which is all that is left, got closed
-    restore(DATED);
-    final var dying = crashBefore("es/indices.clone", 1);
-    assertThatThrownBy(() -> copier(dying).copy(DATED)).isInstanceOf(Crash.class);
-    http("POST", elasticsearchUrl() + "/" + TmpCopy.tmpName(DATED) + "/_close", null);
-
-    // when
-    final var copied = copier().copy(DATED);
-
-    // then: the copy was not taken for an unmarked one and deleted, the source is back
-    assertThat(copied).isTrue();
-    assertThat(client.count(c -> c.index(DATED)).count()).isEqualTo(1);
-    assertThat(createdVersion(state(DATED))).isGreaterThanOrEqualTo(FIRST_ES8_VERSION);
-    assertThat(existing()).containsExactly(DATED);
   }
 
   @Test

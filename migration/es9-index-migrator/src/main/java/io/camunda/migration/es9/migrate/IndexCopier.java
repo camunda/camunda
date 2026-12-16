@@ -24,10 +24,12 @@ import io.camunda.migration.es9.es.IndexOperations;
 import io.camunda.migration.es9.model.TmpCopy;
 import java.io.IOException;
 import java.io.StringReader;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -40,6 +42,14 @@ import org.slf4j.LoggerFactory;
  */
 @NullMarked
 public final class IndexCopier {
+
+  /** The steps that delete the source or clone over where it was. */
+  private static final Set<Resume.Step> STEPS_DELETING_THE_SOURCE =
+      EnumSet.of(
+          Resume.Step.CONTINUE_AFTER_COPY,
+          Resume.Step.SWAP_IF_UNCHANGED,
+          Resume.Step.ROLL_FORWARD,
+          Resume.Step.DELETE_SOURCE_THEN_ROLL_FORWARD);
 
   private static final Logger LOG = LoggerFactory.getLogger(IndexCopier.class);
   private static final ObjectMapper JSON = new ObjectMapper();
@@ -85,10 +95,19 @@ public final class IndexCopier {
    *     copy is left
    */
   boolean copy(final String source) throws IOException {
+    var copyWasGreen = false;
     while (true) {
       final var state = inspector.copyState(source);
       final var resume = Resume.of(state.marker(), state.copyExists(), state.source());
       LOG.info("{}: {}", source, resume);
+      if (STEPS_DELETING_THE_SOURCE.contains(resume.step()) && !copyWasGreen) {
+        // the copy is all that is left once the source is gone, so it must not be a single copy.
+        // A resumed copy can wait hours for its replicas, and the source could potentially change
+        // meanwhile, so the state is read again after the wait, before anything is deleted
+        ops.awaitGreen(TmpCopy.tmpName(source));
+        copyWasGreen = true;
+        continue;
+      }
       switch (resume.step()) {
         case START -> {
           return withRedo(source, () -> copyOnce(source));
@@ -125,7 +144,16 @@ public final class IndexCopier {
           return true;
         }
         case DELETE_COPY -> deleter.deleteIndex(TmpCopy.tmpName(source));
-        case HOLD -> throw hold(source, Objects.requireNonNull(resume.holdReason()));
+        case HOLD -> {
+          if (inspector.isRed(source)) {
+            // a source that is red after a node restart is not evidence of a write or of a new
+            // index, and a HOLD outlives the Job: wait for it, then decide again
+            LOG.warn("{} is red, waiting for it before deciding that a human has to look", source);
+            ops.awaitGreen(source);
+            continue;
+          }
+          throw hold(source, Objects.requireNonNull(resume.holdReason()));
+        }
         default -> throw new IllegalStateException("unhandled: " + resume);
       }
     }
@@ -288,9 +316,6 @@ public final class IndexCopier {
   private void swap(
       final String source, final String tmp, final int replicas, final TmpCopy.Recorded recorded)
       throws IOException {
-    // the copy is all that is left once the source is gone, so it must not be a single copy; on the
-    // uninterrupted path this has been true since the replicas were built, a restarted pod checks
-    ops.awaitGreen(tmp);
     LOG.info("deleting {}, {} holds all its documents", source, tmp);
     deleter.deleteIndex(source);
 

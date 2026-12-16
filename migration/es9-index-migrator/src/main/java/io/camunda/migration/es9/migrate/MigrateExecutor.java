@@ -79,13 +79,14 @@ public final class MigrateExecutor {
       return new ModeResult.NeedsHumanUnclean(ReasonCode.HOLD_UNRESOLVED.with(hold));
     }
     final var classified = classify();
-    final var cleanupResult = cleanup(group, classified);
+    final var interrupted = interrupted(group);
+    final var cleanupResult = cleanup(group, classified, interrupted);
     if (!cleanupResult.unknownStreams().isEmpty()) {
       final var streams = String.join(", ", cleanupResult.unknownStreams());
       return new ModeResult.NeedsHumanUnclean(
           ReasonCode.UNKNOWN_INDEX.with("data stream " + streams));
     }
-    for (final var index : toCopy(group, classified)) {
+    for (final var index : toCopy(group, classified, interrupted)) {
       if (!copier.copy(index)) {
         return new ModeResult.NeedsHumanUnclean(
             ReasonCode.COPY_NOT_VERIFIED.with(
@@ -101,9 +102,10 @@ public final class MigrateExecutor {
    * have lost its source, which makes its temporary copy the only copy of the data, so it comes
    * before anything that takes time.
    */
-  private List<String> toCopy(final Group group, final List<Classification> classified)
-      throws IOException {
-    final var interrupted = interrupted(group);
+  private List<String> toCopy(
+      final Group group,
+      final List<Classification> classified,
+      final SortedSet<String> interrupted) {
     final var ordered = new ArrayList<>(interrupted);
     copyOrder(group, classified).stream()
         .filter(i -> !interrupted.contains(i))
@@ -112,11 +114,11 @@ public final class MigrateExecutor {
   }
 
   /**
-   * The indices of the group that an earlier run left half done, found from Elasticsearch alone:
-   * the source of a temporary copy, and an index that still carries the marker of a finished clone.
-   * A temporary copy without a readable marker is not ours to continue, so it is left out.
+   * The indices of the group that an earlier run left half done: the source of a temporary copy,
+   * and an index that still carries the marker of a finished clone. A temporary copy without a
+   * readable marker is not ours to continue, so it is left out.
    */
-  private SortedSet<String> interrupted(final Group group) throws IOException {
+  SortedSet<String> interrupted(final Group group) throws IOException {
     final var markers = inspector.markers();
     final var names = new TreeSet<>(markers.markedIndices());
     markers.copies().stream()
@@ -146,11 +148,15 @@ public final class MigrateExecutor {
    * optimize group, the old data streams. Only pre-8 indices are ever listed, so a post-8 index is
    * never touched, and nothing is deleted that the classifier does not mark.
    */
-  CleanupResult cleanup(final Group group, final List<Classification> classified)
+  CleanupResult cleanup(
+      final Group group, final List<Classification> classified, final Set<String> interrupted)
       throws IOException {
     final var indices = new ArrayList<String>();
     for (final var c : classified) {
-      if (c.action() == Action.DELETE && c.group() == group) {
+      // the source of an interrupted copy is not ours to delete here
+      if (c.action() == Action.DELETE
+          && c.group() == group
+          && !interrupted.contains(c.index().name())) {
         deleter.deleteIndex(c.index().name());
         indices.add(c.index().name());
       }

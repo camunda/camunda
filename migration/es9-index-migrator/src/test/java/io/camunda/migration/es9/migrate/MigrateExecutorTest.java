@@ -304,7 +304,7 @@ final class MigrateExecutorTest {
             classification("other-group", 1, Action.DELETE, Group.OPTIMIZE));
 
     // when
-    final var result = executor.cleanup(Group.OC, classified);
+    final var result = executor.cleanup(Group.OC, classified, Set.of());
 
     // then
     assertThat(result.indices()).containsExactly("obsolete");
@@ -312,6 +312,22 @@ final class MigrateExecutorTest {
     verify(deleter, never()).deleteIndex("kept");
     verify(deleter, never()).deleteIndex("other-group");
     verify(inspector, never()).streamsWithPre8Backing(any());
+  }
+
+  @Test
+  void shouldNotDeleteTheSourceOfAnInterruptedCopy() throws IOException {
+    // given: the source is on the cleanup list, and a copy of it was left half done
+    final var classified =
+        List.of(
+            classification("interrupted", 1, Action.DELETE, Group.OC),
+            classification("obsolete", 1, Action.DELETE, Group.OC));
+
+    // when
+    final var result = executor.cleanup(Group.OC, classified, Set.of("interrupted"));
+
+    // then
+    assertThat(result.indices()).containsExactly("obsolete");
+    verify(deleter, never()).deleteIndex("interrupted");
   }
 
   @Test
@@ -328,7 +344,7 @@ final class MigrateExecutorTest {
     when(classifier.isDeletableStream("mystery")).thenReturn(false);
 
     // when
-    final var result = executor.cleanup(Group.OPTIMIZE, classified);
+    final var result = executor.cleanup(Group.OPTIMIZE, classified, Set.of());
 
     // then
     assertThat(result.streams()).containsExactly("ilm-history-5");
@@ -347,7 +363,7 @@ final class MigrateExecutorTest {
     when(inspector.streamsWithPre8Backing(Set.of(".ds-ilm-history-5-1"))).thenReturn(Set.of());
 
     // when
-    executor.cleanup(Group.OPTIMIZE, classified);
+    executor.cleanup(Group.OPTIMIZE, classified, Set.of());
 
     // then
     verify(inspector).streamsWithPre8Backing(Set.of(".ds-ilm-history-5-1"));
