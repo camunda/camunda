@@ -30,7 +30,8 @@ import org.junit.Test;
 
 public final class StorageOrdinalClosingTest {
 
-  private static final Duration ROLLOVER_INTERVAL = Duration.ofSeconds(10);
+  private static final Duration ROLLOVER_INTERVAL =
+      FixedStorageOrdinalRolloverStrategy.DEFAULT_ROLLOVER_DELAY;
 
   // The engine issues the first storage ordinal at its start. Thus the recording exporter is reset
   // before the engine starts and not at the start of each test, where the reset can remove the

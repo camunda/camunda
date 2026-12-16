@@ -51,8 +51,10 @@ import org.mockito.ArgumentCaptor;
 
 final class StorageOrdinalRolloverExecutionSchedulerTest {
 
-  private static final long NOW = 5000L;
-  private static final long ROLLOVER_INTERVAL = 10_000L;
+  private static final long ROLLOVER_INTERVAL =
+      FixedStorageOrdinalRolloverStrategy.DEFAULT_ROLLOVER_DELAY.toMillis();
+  // later than the oldest stored storage ordinal of the tests, so that no time is negative
+  private static final long NOW = 10 * ROLLOVER_INTERVAL;
 
   private final InstantSource clock = InstantSource.fixed(Instant.ofEpochMilli(NOW));
   private final StorageOrdinalManagementState managementState =

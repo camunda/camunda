@@ -76,7 +76,7 @@ public final class StorageOrdinalRolloverDisabledTest {
         .getFirst();
     engine.stop();
     engine.start();
-    engine.increaseTime(Duration.ofMinutes(1));
+    engine.increaseTime(FixedStorageOrdinalRolloverStrategy.DEFAULT_ROLLOVER_DELAY.plusMinutes(1));
 
     // when a marker command goes through the restarted engine
     final var marker =
