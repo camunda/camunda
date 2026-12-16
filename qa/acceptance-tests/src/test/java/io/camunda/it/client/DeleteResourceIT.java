@@ -7,6 +7,7 @@
  */
 package io.camunda.it.client;
 
+import static io.camunda.it.util.TestHelper.assertAllProcessInstanceDependantDataDeleted;
 import static io.camunda.it.util.TestHelper.deployProcessAndWaitForIt;
 import static io.camunda.it.util.TestHelper.waitForProcessInstances;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -47,6 +48,7 @@ public class DeleteResourceIT {
 
   private static CamundaClient camundaClient;
   private static long processDefinitionKey;
+  private static long processInstanceKey;
 
   @BeforeEach
   public void beforeEach() {
@@ -59,11 +61,13 @@ public class DeleteResourceIT {
     processDefinitionKey = process.getProcessDefinitionKey();
 
     // start a process instance
-    camundaClient
-        .newCreateInstanceCommand()
-        .processDefinitionKey(processDefinitionKey)
-        .send()
-        .join();
+    processInstanceKey =
+        camundaClient
+            .newCreateInstanceCommand()
+            .processDefinitionKey(processDefinitionKey)
+            .send()
+            .join()
+            .getProcessInstanceKey();
     waitForProcessInstances(
         camundaClient,
         f -> f.processDefinitionKey(processDefinitionKey).state(ProcessInstanceState.COMPLETED),
@@ -118,7 +122,7 @@ public class DeleteResourceIT {
     assertThat(response.getResourceKey()).isEqualTo(String.valueOf(processDefinitionKey));
     assertThat(response.getCreateBatchOperationResponse()).isNull();
 
-    waitForProcessInstances(camundaClient, f -> f.processDefinitionKey(processDefinitionKey), 0);
+    assertAllProcessInstanceDependantDataDeleted(camundaClient, processInstanceKey);
   }
 
   @Test
