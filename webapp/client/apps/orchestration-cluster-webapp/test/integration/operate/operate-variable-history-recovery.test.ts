@@ -281,6 +281,39 @@ for (const [view, documentsRole, selectedAttribute] of [
 		);
 
 		if (view === 'Design System') {
+			historyTest(
+				'should not restore expanded rows on tab remount and should still allow manual re-expansion',
+				async ({network, openHistory, page}) => {
+					const changes = Array.from({length: 20}, (_, index) => ({
+						...reviewUpdate,
+						variableHistoryItemKey: String(120 - index),
+						value: JSON.stringify(`change ${index}`),
+					}));
+					network.use(
+						historyPage(changes),
+						mockQueryAuditLogsEndpoint({
+							successResponse: HttpResponse.json(createQueryAuditLogsResponse()),
+						}),
+					);
+					await openHistory();
+					const table = page.getByRole('table', {name: 'Changes of order'});
+					const targetRow = table.getByRole('row').filter({hasText: '"change 19"'}).first();
+					await targetRow.getByRole('button', {name: 'Expand change'}).click();
+					await expect(table.getByRole('button', {name: 'Open full diff'})).toHaveCount(1);
+
+					await page.getByRole('tab', {name: 'Operations Log', exact: true}).click();
+					await page.getByRole('tab', {name: 'Variables', exact: true}).click();
+
+					await expect(table.getByText('"change 0"', {exact: true})).toBeInViewport();
+					await expect(targetRow.getByRole('button', {name: 'Expand change'})).toBeVisible();
+					await expect(targetRow.getByRole('button', {name: 'Collapse change'})).toHaveCount(0);
+					await expect(table.getByRole('button', {name: 'Open full diff'})).toHaveCount(0);
+
+					await targetRow.getByRole('button', {name: 'Expand change'}).click();
+					await expect(table.getByRole('button', {name: 'Open full diff'})).toHaveCount(1);
+				},
+			);
+
 			historyTest.describe('history gap notice', () => {
 				historyTest.use({hasTouch: true, viewport: {width: 1440, height: 1300}});
 				const gapHeading = 'Earlier changes not recorded';
