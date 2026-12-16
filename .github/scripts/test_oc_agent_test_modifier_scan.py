@@ -52,6 +52,8 @@ def scan(tmp_path, added, mode="forbid", path="tests/a.spec.ts"):
         "const {['sk' + 'ip']: omit} = {...test}; omit('x', async () => {});",
         "function run({skip}) { skip('x', () => {}); } run(testInfo);",
         "const h = ({['sk' + 'ip']: s}) => s('x', () => {});",
+        "const t = test.extend({}); const omit = t['sk' + 'ip']; omit('example', async () => {});",
+        "const mark = ({info: job}: {info: ReturnType<typeof test.info>}) => job.fail(); mark({info: test.info()});",
     ],
 )
 def test_forbid_mode_refuses(tmp_path, added):
@@ -79,3 +81,52 @@ def test_job_fail_in_a_changed_zeebe_client_is_refused(tmp_path):
 )
 def test_forbid_mode_allows_ordinary_code(tmp_path, added):
     assert scan(tmp_path, added) == 0
+
+
+def scan_patch(tmp_path, body, mode="forbid"):
+    patch = tmp_path / "change.patch"
+    patch.write_text(
+        "diff --git a/tests/a.spec.ts b/tests/a.spec.ts\n"
+        "--- a/tests/a.spec.ts\n"
+        "+++ b/tests/a.spec.ts\n" + body,
+        encoding="utf-8",
+    )
+    return subprocess.run(
+        [sys.executable, "-I", SCAN, str(patch), mode], capture_output=True, text=True
+    ).returncode
+
+
+def test_condition_edit_inside_existing_skip_is_refused(tmp_path):
+    body = (
+        "@@ -1,5 +1,5 @@\n"
+        "   test.skip(\n"
+        "-    process.env.DATABASE === 'RDBMS',\n"
+        "+    true,\n"
+        "     'not on RDBMS',\n"
+        "   );\n"
+    )
+    assert scan_patch(tmp_path, body) == 1
+
+
+def test_edit_after_a_closed_skip_passes(tmp_path):
+    body = (
+        "@@ -1,4 +1,4 @@\n"
+        "   test.skip(cond, 'reason');\n"
+        "   test('a', async ({page}) => {\n"
+        "-    await page.click('#a');\n"
+        "+    await page.dblclick('#a');\n"
+        "   });\n"
+    )
+    assert scan_patch(tmp_path, body) == 0
+
+
+def test_removing_a_whole_skip_passes(tmp_path):
+    body = (
+        "@@ -1,5 +1,1 @@\n"
+        "-  test.skip(\n"
+        "-    process.env.DATABASE === 'RDBMS',\n"
+        "-    'not on RDBMS',\n"
+        "-  );\n"
+        "   test('a', async () => {});\n"
+    )
+    assert scan_patch(tmp_path, body) == 0

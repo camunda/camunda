@@ -92,7 +92,8 @@ JOB_BEFORE = re.compile(r"(?<![\w$.])job\s*$")
 # (const job = test.extend(...), a helper's job parameter) could be a test.
 JOB_DECL = re.compile(r"\b(?:const|let|var|class|function)\s+job\b|(?<![\w$.])job\s*=(?![=>])"
                       r"|\b(?:const|let|var)\s*[\[{][^=;]*\bjob\b[^=;]*="
-                      r"|\bimport\b[^;]*\bjob\b|\bcatch\s*\(\s*job\b|\bas\s+job\b")
+                      r"|\bimport\b[^;]*\bjob\b|\bcatch\s*\(\s*job\b|\bas\s+job\b"
+                      r"|[{,]\s*job\s*[,}=]|:\s*job\s*[,}=]")
 JOB_PARAM = re.compile(r"\((?:[^()]*,)?\s*job\b[^()]*\)\s*(?::[^=;{()]*)?(=>|\{)"
                        r"|(?<![\w$.])job\s*=>")
 NOT_PARAMS = re.compile(r"\b(?:if|while|for|switch|return|await|typeof)\s*$")
@@ -112,6 +113,45 @@ WORKER_BIND = re.compile(r"\b(?:const|let|var|class|function)\s+" + WORKER_NAMES
 WORKER_IMPORT = re.compile(r"\bimport\b[^;]*?\b" + WORKER_NAMES + r"\b[^;]*")
 ZEEBE_CLIENT = re.compile(r"\bfrom\s*(['\"])(?:\.{1,2}/)*utils/zeebeClient\1")
 ZEEBE_CLIENT_PATH = re.compile(r"\bb/(?:\S*/)?utils/zeebeClient\.[jt]s$")
+
+# A string literal, or literals joined with +, that spells a modifier name is
+# only useful as a computed key: t['sk' + 'ip'] reaches skip without a call.
+LITERAL = r"""'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\$]|\\.|\$(?!\{))*`"""
+LITERAL_CHAIN = re.compile(r"(?:" + LITERAL + r")(?:\s*\+\s*(?:" + LITERAL + r"))*")
+MODIFIER_NAMES = {"skip", "fixme", "only", "fail"}
+# An existing modifier call whose arguments the change edits, as in a
+# test.skip(...) condition rewritten to true.
+MODIFIER_OPEN = re.compile(r"\b(?:" + NAMES + r"|testInfo)(?:\.[\w$]+)*?\.(?:skip|fixme|fail|only|slow)\s*\(")
+
+
+def spells_modifier(text):
+    for m in LITERAL_CHAIN.finditer(text):
+        joined = "".join(part[1:-1] for part in re.findall(LITERAL, m.group(0)))
+        if joined in MODIFIER_NAMES:
+            return True
+    return False
+
+
+def track_modifier_call(state, line, unchanged):
+    """Text of a modifier call still open after this line, and whether that
+    call opened on an unchanged line; (None, False) once it has closed."""
+    text, from_context = state
+    norm = normalise(strip_comments(line))
+    opened = None
+    for opened in MODIFIER_OPEN.finditer(norm):
+        pass
+    if opened:
+        text, from_context = norm[opened.end():], unchanged
+    elif text is not None:
+        text += "\n" + norm
+    else:
+        return None, False
+    depth = 1
+    for c in text:
+        depth += (c == "(") - (c == ")")
+        if depth == 0:
+            return None, False
+    return text, from_context
 
 CONFIGURE = re.compile(r"\bconfigure\s*\(")
 # A key named retries: bare, quoted, or a literal computed key, which
@@ -171,6 +211,8 @@ def added_runs(patch):
     """
     runs, cur, in_hunk = [], [], False
     configure_files, path, prev_context = set(), None, ""
+    modifier_arg_files, closed = set(), (None, False)
+    old_call = new_call = closed
     # Only "\n" ends a diff line; splitlines() would also break on \v, \f
     # and others, cutting an added line before its modifier.
     for line in patch.split("\n"):
@@ -181,14 +223,25 @@ def added_runs(patch):
                 cur = []
             in_hunk = False
             path, prev_context = line, ""
+            old_call = new_call = closed
         elif line.startswith("@@ "):
             in_hunk, prev_context = True, ""
+            old_call = new_call = closed
             if cur:
                 runs.append((path, cur))
                 cur = []
             continue
         if in_hunk and line[:1] in (" ", "+", "-") and CONFIGURE.search(normalise(line[1:])):
             configure_files.add(path)
+        if in_hunk and line[:1] in ("+", "-"):
+            # Inside a call that opened on an unchanged line: a removed
+            # modifier (an unskip) or a new one is judged elsewhere.
+            if (new_call if line[0] == "+" else old_call)[1]:
+                modifier_arg_files.add(path)
+        if in_hunk and line[:1] in (" ", "+"):
+            new_call = track_modifier_call(new_call, line[1:], line[0] == " ")
+        if in_hunk and line[:1] in (" ", "-"):
+            old_call = track_modifier_call(old_call, line[1:], line[0] == " ")
         if in_hunk and line.startswith("+"):
             if not cur and DANGLING.search(strip_comments(prev_context)):
                 cur.append(".")  # the added text continues a member access
@@ -206,7 +259,7 @@ def added_runs(patch):
             cur = []
     if cur:
         runs.append((path, cur))
-    return runs, configure_files
+    return runs, configure_files, modifier_arg_files
 
 
 def main():
@@ -214,7 +267,7 @@ def main():
         sys.exit("usage: oc-agent-test-modifier-scan.py <patch> <forbid|skip>")
     with open(sys.argv[1], encoding="utf-8", errors="replace") as f:
         # U+FEFF is whitespace in JavaScript but not to Python's \s.
-        runs, configure_files = added_runs(f.read().replace("\ufeff", " "))
+        runs, configure_files, modifier_arg_files = added_runs(f.read().replace("\ufeff", " "))
 
     line_skips = norm_skips = 0
     job_fail = foreign_job = foreign_worker = False
@@ -232,6 +285,9 @@ def main():
                 if pattern.search(text):
                     print(reason)
                     sys.exit(1)
+            if spells_modifier(text):
+                print("the change spells a test modifier name in a string")
+                sys.exit(1)
             for m in FAIL.finditer(text):
                 if not JOB_BEFORE.search(text[:m.start()]):
                     print("the change adds .fail on an object other than a Zeebe job")
@@ -267,6 +323,9 @@ def main():
 
     if configure_files & retries_files:
         print("the change sets Playwright retries")
+        sys.exit(1)
+    if sys.argv[2] == "forbid" and modifier_arg_files:
+        print("the change edits the arguments of an existing test modifier call")
         sys.exit(1)
     if sys.argv[2] == "forbid" and norm_skips:
         print("the change adds test.skip")
