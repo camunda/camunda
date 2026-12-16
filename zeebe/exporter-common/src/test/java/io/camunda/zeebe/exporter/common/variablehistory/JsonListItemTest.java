@@ -9,12 +9,14 @@ package io.camunda.zeebe.exporter.common.variablehistory;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Named.named;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -27,6 +29,19 @@ class JsonListItemTest {
 
   /** The other items of the list, with the characters that end an item in plain text. */
   private static final List<String> OTHER_ITEMS = List.of("\"x,]}\"", "{\"k\":[1,\"]\"]}");
+
+  /**
+   * An agent output of 10,000 characters, longer than one read buffer of the parser, so a long list
+   * holds it across several buffers.
+   */
+  private static final String LONG_STRING =
+      "\"" + "the agent said \\\"done\\\", ".repeat(400) + "\"";
+
+  /** An object of about 10,000 characters, with many fields and nested lists. */
+  private static final String LONG_OBJECT =
+      IntStream.range(0, 360)
+          .mapToObj(i -> "\"step%03d\":[\"]\",{\"ok\":true}]".formatted(i))
+          .collect(Collectors.joining(",", "{", "}"));
 
   /**
    * One item of every JSON type, with the strings and nestings that are easy to cut wrong, and the
@@ -50,7 +65,9 @@ class JsonListItemTest {
         arguments("[]", "[]"),
         arguments("{}", "{}"),
         arguments("[1,[2,\"]\"]]", "[1,[2,\"]\"]]"),
-        arguments("{\"k\":\"}\"}", "{\"k\":\"}\"}"));
+        arguments("{\"k\":\"}\"}", "{\"k\":\"}\"}"),
+        arguments(named("a string of 10,000 characters", LONG_STRING), LONG_STRING),
+        arguments(named("an object of about 10,000 characters", LONG_OBJECT), LONG_OBJECT));
   }
 
   private static Stream<Arguments> itemsAtEveryIndex() {
