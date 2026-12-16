@@ -67,6 +67,9 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   // configuration that replaces the member later is about its next life, not about this server.
   private volatile long localIncarnation;
   private volatile boolean localIncarnationFixed;
+  // A configuration that a server receives before it bootstraps or joins can be older than what it
+  // stored, so the local incarnation follows only the configurations after that.
+  private volatile boolean started;
 
   public RaftClusterContext(final MemberId localMemberId, final RaftContext raft) {
     final Instant time = Instant.now();
@@ -121,6 +124,8 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
               if (configuration == null) {
                 createInitialConfig(members);
               }
+              started = true;
+              followLocalIncarnation(configuration);
               raft.transition(localMember.getType());
               bootstrapFuture.complete(null);
             });
@@ -130,6 +135,7 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
 
   @Override
   public CompletableFuture<Void> join(final Type type, final Collection<MemberId> cluster) {
+    started = true;
     return new ReconfigurationHelper(raft)
         .join(type, cluster)
         // Usually the transition is triggered by `onConfigure` when the leader sends the updated
@@ -669,7 +675,7 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   }
 
   private void followLocalIncarnation(final Configuration configuration) {
-    if (localIncarnationFixed) {
+    if (localIncarnationFixed || !started) {
       return;
     }
     Stream.concat(configuration.newMembers().stream(), configuration.oldMembers().stream())

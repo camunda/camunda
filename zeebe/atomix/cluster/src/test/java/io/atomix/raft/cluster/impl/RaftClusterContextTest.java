@@ -901,6 +901,37 @@ final class RaftClusterContextTest {
   }
 
   @Test
+  void shouldNotTakeTheIncarnationOfAConfigurationReceivedBeforeTheStart() {
+    // given a server that stored a configuration in which it is incarnation 7
+    final var time = Instant.now();
+    final var raft =
+        raftWithStoredConfiguration(
+            new Configuration(
+                1,
+                1,
+                time.toEpochMilli(),
+                List.of(
+                    new DefaultRaftMember(new MemberId("1"), Type.ACTIVE, time, 7),
+                    new DefaultRaftMember(new MemberId("2"), Type.ACTIVE, time))));
+    final var context = new RaftClusterContext(new MemberId("1"), raft);
+
+    // when, before it starts, it receives a configuration in which it is incarnation 0
+    context.configure(
+        new Configuration(
+            2,
+            1,
+            time.toEpochMilli(),
+            List.of(
+                new DefaultRaftMember(new MemberId("1"), Type.ACTIVE, time),
+                new DefaultRaftMember(new MemberId("2"), Type.ACTIVE, time))));
+    context.bootstrap(List.of()).join();
+
+    // then it is the incarnation of the configuration it starts with
+    assertThat(context.getConfiguration().index()).isOne();
+    assertThat(context.getLocalIncarnation()).isEqualTo(7);
+  }
+
+  @Test
   void shouldKeepTheIncarnationOfTheLocalMemberWhenAConfigurationReplacesIt() {
     // given a server that is the incarnation 0 of member 1
     final var time = Instant.now();
