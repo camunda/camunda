@@ -518,7 +518,7 @@ jobs:
           done
           # The round runs no test that would notice a skipped, inverted or
           # retried test.
-          if ! reason=$(python3 "$GITHUB_WORKSPACE/.github/scripts/oc-agent-test-modifier-scan.py" "$patch" forbid); then
+          if ! reason=$(python3 "$GITHUB_WORKSPACE/.github/scripts/oc-agent-test-modifier-scan.py" "$patch" forbid "$PWD"); then
             fail "${reason:-the test modifier scan failed}"
           fi
           if grep -qE '^(new file|new|old) mode 120000' "$patch"; then

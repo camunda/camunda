@@ -8,6 +8,10 @@
 #                 publisher fills in ("// Skipped due to bug #{{BUG:<id>}}: {{BUG_URL:<id>}}"),
 #                 and with <fix-meta.json> only on the test that bug names
 #
+# Env: OC_SCAN_ROOT, the checkout of the branch the patch applies to. The
+#      modifier scan reads the files the patch edits there, for conditions
+#      outside its hunks, and refuses the patch when one cannot be read.
+#
 # Prints the reason and exits 1 when the patch is refused, exits 0 otherwise.
 # Mirrors the review round's guard in c8-orchestration-cluster-review-round.yml.
 set -uo pipefail
@@ -23,6 +27,7 @@ refuse() {
 }
 
 [ -s "$patch" ] || refuse "the change is empty"
+[ -d "${OC_SCAN_ROOT:-}" ] || refuse "no checkout of the target branch to check the change against"
 
 allowed="^${suite}/(tests|pages|utils|resources|v2-stateless-tests)/|^${suite}/(fixtures|test-setup)\.ts$"
 # Tool configuration is looked up per directory, so a dotfile, a package
@@ -65,7 +70,7 @@ fi
 
 scan_mode=forbid
 [ "$kind" = skip ] && scan_mode=skip
-if ! reason=$(python3 "$(dirname "$0")/oc-agent-test-modifier-scan.py" "$patch" "$scan_mode"); then
+if ! reason=$(python3 "$(dirname "$0")/oc-agent-test-modifier-scan.py" "$patch" "$scan_mode" "$OC_SCAN_ROOT"); then
   refuse "${reason:-the test modifier scan failed}"
 fi
 

@@ -28,6 +28,7 @@ specs="$3"
 out="$4"
 suite="${repo}/qa/c8-orchestration-cluster-e2e-test-suite"
 checker="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/nightly-fix-check-patch.sh"
+export OC_SCAN_ROOT="$repo"
 meta="${out_dir}/fix-meta.json"
 
 if ! [ "$(cat /etc/oc-agent/suite 2>/dev/null)" -ef "$suite" ]; then

@@ -307,3 +307,43 @@ def test_a_file_alias_of_test_read_by_a_computed_key_is_refused(tmp_path):
 ])
 def test_an_unrelated_base_variable_and_import_meta_pass(tmp_path, added):
     assert scan(tmp_path, added) == 0
+
+
+def scan_with_root(tmp_path, root, body, path="tests/a.spec.ts"):
+    patch = tmp_path / "change.patch"
+    patch.write_text(f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n" + body,
+                     encoding="utf-8")
+    return subprocess.run([sys.executable, "-I", SCAN, str(patch), "forbid", str(root)],
+                          capture_output=True, text=True, cwd=str(tmp_path)).returncode
+
+
+BINDING_CHANGE = (
+    "@@ -10,1 +10,1 @@\n"
+    "-  const partitions = await partitionsCount(request);\n"
+    "+  const partitions = 1;\n"
+)
+
+
+def test_a_skip_outside_the_hunk_is_read_from_the_target_checkout(tmp_path):
+    root = tmp_path / "target"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "a.spec.ts").write_text(
+        "test('t', async ({request}) => {\n"
+        "  const partitions = await partitionsCount(request);\n"
+        "  test.skip(partitions < 2, 'needs two partitions');\n"
+        "});\n", encoding="utf-8")
+    assert scan_with_root(tmp_path, root, BINDING_CHANGE) == 1
+
+
+def test_an_edited_file_missing_from_the_target_checkout_is_refused(tmp_path):
+    root = tmp_path / "target"
+    root.mkdir()
+    assert scan_with_root(tmp_path, root, BINDING_CHANGE) == 1
+
+
+def test_an_unrelated_edit_with_the_target_checkout_passes(tmp_path):
+    root = tmp_path / "target"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "a.spec.ts").write_text("const attempts = 5;\n", encoding="utf-8")
+    body = "@@ -1,1 +1,1 @@\n-const attempts = 5;\n+const attempts = 6;\n"
+    assert scan_with_root(tmp_path, root, body) == 0

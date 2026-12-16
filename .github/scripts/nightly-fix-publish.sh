@@ -25,6 +25,7 @@ out="$5"
 meta="${out_dir}/fix-meta.json"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 checker="${here}/nightly-fix-check-patch.sh"
+export OC_SCAN_ROOT="$repo"
 work="$(mktemp -d)"
 
 jq -n '{prs: [], product_bugs: [], proposals: [], dropped: []}' > "$out"

@@ -19,6 +19,7 @@ refused instead of being guessed at.
 Prints the reason and exits 1 on a refusal; exits 0 silently otherwise.
 """
 
+import os
 import re
 import sys
 
@@ -271,6 +272,33 @@ def modifier_conditions(text):
     return out
 
 
+# The checkout of the branch the change applies to, when the caller names it;
+# without one the files are looked up relative to the working directory.
+TARGET_ROOT = None
+NEW_FILES = set()
+
+
+class TargetUnreadable(Exception):
+    pass
+
+
+def read_target(path):
+    """The current text of a file the change touches, or "" for a new file.
+
+    With a target checkout named, a file the change edits must be readable
+    there: skipping it would drop the modifier conditions it holds."""
+    if not path:
+        return ""
+    full = os.path.join(TARGET_ROOT, path) if TARGET_ROOT else path
+    try:
+        with open(full, encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        if TARGET_ROOT and path not in NEW_FILES:
+            raise TargetUnreadable(path)
+        return ""
+
+
 def condition_binding_changed(patch):
     """Whether a changed line assigns a name that an unchanged test modifier's
     condition reads, as in `const partitions = 1;` under test.skip(partitions < 2).
@@ -291,13 +319,8 @@ def condition_binding_changed(patch):
         removed = {l.strip() for l in lines["-"]}
         added = {l.strip() for l in lines["+"]}
         source = "\n".join(lines[" "] + lines["+"])
-        if path:
-            try:
-                with open(path, encoding="utf-8", errors="replace") as f:
-                    source += "\n" + "\n".join(l for l in f.read().split("\n")
-                                               if l.strip() not in removed)
-            except OSError:
-                pass
+        source += "\n" + "\n".join(l for l in read_target(path).split("\n")
+                                   if l.strip() not in removed)
         names = set()
         for cond in modifier_conditions(strip_comments(source)):
             names |= set(re.findall(r"(?<![\w$.])[A-Za-z_$][\w$]*", re.sub(LITERAL, " ", cond)))
@@ -320,13 +343,7 @@ EXPORTED_TEST_NAMES = {"test", "describe", "publicTest"}
 def test_bindings(path, patch_lines):
     """The names that hold a test object in one file, after the change: the
     exported ones, renaming imports of them, and objects extended from them."""
-    source = "\n".join(patch_lines)
-    try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            source += "\n" + f.read()
-    except (OSError, TypeError):
-        pass
-    source = strip_comments(source)
+    source = strip_comments("\n".join(patch_lines) + "\n" + read_target(path))
     names = set(EXPORTED_TEST_NAMES)
     while True:
         found = set(names)
@@ -553,11 +570,28 @@ def zeebe_client_worker_change(patch):
 
 
 def main():
-    if len(sys.argv) != 3 or sys.argv[2] not in ("forbid", "skip"):
-        sys.exit("usage: oc-agent-test-modifier-scan.py <patch> <forbid|skip>")
+    global TARGET_ROOT
+    if len(sys.argv) not in (3, 4) or sys.argv[2] not in ("forbid", "skip"):
+        sys.exit("usage: oc-agent-test-modifier-scan.py <patch> <forbid|skip> [<target checkout>]")
+    if len(sys.argv) == 4:
+        TARGET_ROOT = sys.argv[3]
+        if not os.path.isdir(TARGET_ROOT):
+            print("the target checkout to check the change against is missing")
+            sys.exit(1)
     with open(sys.argv[1], encoding="utf-8", errors="replace") as f:
         # U+FEFF is whitespace in JavaScript but not to Python's \s.
         patch_text = f.read().replace("\ufeff", " ")
+    NEW_FILES.update(re.findall(r"^diff --git a/\S+ b/(\S+)\n(?:(?:old|new) mode \d+\n)*"
+                                r"(?:new file mode|(?:index [^\n]*\n)?--- /dev/null)",
+                                patch_text, re.M))
+    try:
+        scan(patch_text)
+    except TargetUnreadable as e:
+        print(f"the change edits {e}, which the target checkout does not hold to check")
+        sys.exit(1)
+
+
+def scan(patch_text):
     runs, configure_files, modifier_arg_files = added_runs(patch_text)
 
     line_skips = norm_skips = 0
