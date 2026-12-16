@@ -14,6 +14,7 @@ import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.engine.util.RecordToWrite;
 import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
 import io.camunda.zeebe.protocol.record.Record;
+import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.StorageOrdinalManagementIntent;
@@ -22,6 +23,7 @@ import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import java.time.Duration;
 import java.util.List;
+import java.util.stream.Collectors;
 import org.junit.Rule;
 import org.junit.Test;
 
@@ -362,14 +364,25 @@ public final class StorageOrdinalRolloverTest {
   }
 
   /**
-   * Moves the clock only when each rollover command has its event. If the clock moves while a
-   * command is not processed yet, the scheduler reads the old state and issues the same storage
-   * ordinal again.
+   * Moves the clock only when each storage ordinal command is processed, which means that an event
+   * or a rejection has it as its source. If the clock moves while a command is not processed yet,
+   * the scheduler reads the old state and issues the same storage ordinal again.
    */
   private void increaseTimeWhenNoRolloverIsPending() {
-    final long commands = countStorageOrdinalRecords(StorageOrdinalManagementIntent.ROLLOVER);
-    final long events = countStorageOrdinalRecords(StorageOrdinalManagementIntent.ROLLED_OVER);
-    if (commands == events) {
+    final var records =
+        RecordingExporter.getRecords().stream()
+            .filter(record -> record.getValueType() == ValueType.STORAGE_ORDINAL_MANAGEMENT)
+            .toList();
+    final var processedPositions =
+        records.stream()
+            .filter(record -> record.getRecordType() != RecordType.COMMAND)
+            .map(Record::getSourceRecordPosition)
+            .collect(Collectors.toSet());
+    final boolean noCommandIsPending =
+        records.stream()
+            .filter(record -> record.getRecordType() == RecordType.COMMAND)
+            .allMatch(record -> processedPositions.contains(record.getPosition()));
+    if (noCommandIsPending) {
       engine.increaseTime(ROLLOVER_INTERVAL);
     }
   }
