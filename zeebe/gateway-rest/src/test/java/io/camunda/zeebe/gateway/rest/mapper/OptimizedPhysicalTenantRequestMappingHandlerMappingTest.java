@@ -113,11 +113,17 @@ class OptimizedPhysicalTenantRequestMappingHandlerMappingTest {
 
   public void handleJob() {}
 
-  @Test
-  void shouldSkipContentNegotiationForUnrelatedTenantRoutes() {
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "/physical-tenants/acme/v2/jobs/activation",
+        "/v2/jobs/activation",
+        "/physical-tenants/acme/v2/jobs/42/completion",
+        "/v2/jobs/42/completion"
+      })
+  void shouldSkipContentNegotiationForUnrelatedRoutes(final String path) {
     // given
-    final var request =
-        spy(new MockHttpServletRequest("POST", "/physical-tenants/acme/v2/jobs/activation"));
+    final var request = spy(new MockHttpServletRequest("POST", path));
     request.setContentType("application/json");
     ServletRequestPathUtils.parseAndCache(request);
     final var unrelated =

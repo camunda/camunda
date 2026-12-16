@@ -16,7 +16,6 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
-import org.springframework.web.util.ServletRequestPathUtils;
 
 /**
  * Optimizes lookup of tenant-prefixed routes without changing registration. Unprefixed requests
@@ -92,15 +91,9 @@ public class OptimizedPhysicalTenantRequestMappingHandlerMapping
   @Override
   protected @Nullable RequestMappingInfo getMatchingMapping(
       final RequestMappingInfo mapping, final HttpServletRequest request) {
-    if (!ServletRequestPathUtils.hasParsedRequestPath(request)
-        || !ServletRequestPathUtils.getParsedRequestPath(request)
-            .pathWithinApplication()
-            .value()
-            .startsWith(PHYSICAL_TENANTS_PATH_SEGMENT)) {
-      return super.getMatchingMapping(mapping, request);
-    }
     // On an index miss Spring scans the registry, checking media types before paths. Reject
-    // unrelated routes cheaply, but leave full matching and handler selection to Spring.
+    // unrelated routes cheaply for every request, not only tenant-prefixed ones, since
+    // unprefixed dynamic routes (e.g. /v2/jobs/{key}/completion) also fall back to a scan.
     if (mapping.getMethodsCondition().getMatchingCondition(request) == null) {
       return null;
     }
