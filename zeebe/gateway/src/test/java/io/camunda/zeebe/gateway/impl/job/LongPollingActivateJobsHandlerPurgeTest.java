@@ -122,9 +122,6 @@ final class LongPollingActivateJobsHandlerPurgeTest {
     handler.onClusterIncarnationChanged();
     actorScheduler.workUntilDone();
 
-    // The type proves the purge went through the configured cancellation provider instead of
-    // building its own exception. With a bare RuntimeException the REST mapper has no branch for
-    // it, so it answers 500 and logs at ERROR with a stack trace.
     assertThat(errorRef.get()).isNotNull().isInstanceOf(ProviderMarkerException.class);
     assertThat(errorRef.get().getMessage()).containsIgnoringCase("purge");
   }

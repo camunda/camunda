@@ -93,22 +93,20 @@ class HttpRetryStrategyTest {
     assertThat(retry).isTrue();
   }
 
-  /**
-   * The gateway picks the HTTP status for a failure, and a retriable one never reaches the caller:
-   * httpclient5 sends the request again instead. A long poll re-sent this way looks to the caller
-   * like the first one still running, so a status that ends a long poll must not be retriable here.
-   */
+  /** A retried response never reaches the caller, so a status that ends a long poll must not be. */
   @Test
   void shouldSendRequestAgainOnlyForRetriableStatusCodes() {
-    // given the statuses the gateway answers a job activation request with
+    // given
+    final BasicHttpResponse serviceUnavailable = new BasicHttpResponse(503);
+    final BasicHttpResponse internalServerError = new BasicHttpResponse(500);
+    final BasicHttpResponse badGateway = new BasicHttpResponse(502);
 
     // when
     final boolean retriesServiceUnavailable =
-        retryStrategy.retryRequest(new BasicHttpResponse(503), 1, null);
+        retryStrategy.retryRequest(serviceUnavailable, 1, null);
     final boolean retriesInternalServerError =
-        retryStrategy.retryRequest(new BasicHttpResponse(500), 1, null);
-    final boolean retriesBadGateway =
-        retryStrategy.retryRequest(new BasicHttpResponse(502), 1, null);
+        retryStrategy.retryRequest(internalServerError, 1, null);
+    final boolean retriesBadGateway = retryStrategy.retryRequest(badGateway, 1, null);
 
     // then
     assertThat(retriesServiceUnavailable).isTrue();

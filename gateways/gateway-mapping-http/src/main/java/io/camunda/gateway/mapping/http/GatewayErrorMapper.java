@@ -115,11 +115,8 @@ public class GatewayErrorMapper {
     return switch (status) {
       case ABORTED -> HttpStatus.BAD_GATEWAY;
       case UNAVAILABLE, RESOURCE_EXHAUSTED -> HttpStatus.SERVICE_UNAVAILABLE;
-      // CANCELLED must not map to SERVICE_UNAVAILABLE. The Java client's HttpRetryStrategy
-      // inherits httpclient5's default retriable codes, 429 and 503, so a 503 is re-sent
-      // transparently and the caller never learns its request ended; a cancelled long poll would
-      // silently become a fresh one. See HttpRetryStrategyTest and
-      // PurgeCancelsPendingJobActivationRequestsIT.
+      // Not 503: the Java client re-sends a 503 on its own, which would turn a cancelled long poll
+      // into a fresh one without the caller ever learning that it ended.
       case UNKNOWN, INTERNAL, CANCELLED -> HttpStatus.INTERNAL_SERVER_ERROR;
       case FORBIDDEN -> HttpStatus.FORBIDDEN;
       case NOT_FOUND -> HttpStatus.NOT_FOUND;
