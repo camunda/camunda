@@ -8,11 +8,13 @@
 package io.camunda.exporter.query;
 
 import java.util.List;
+import org.jspecify.annotations.NullMarked;
 
 /**
  * Represents a logical AND of multiple query expressions. This is used to construct queries that
  * match if all of the provided expressions are satisfied.
  */
+@NullMarked
 record AllOf(List<QueryExpr> exprs) implements QueryExpr {
 
   AllOf {

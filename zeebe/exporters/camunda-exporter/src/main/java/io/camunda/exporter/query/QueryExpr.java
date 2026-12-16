@@ -9,10 +9,12 @@ package io.camunda.exporter.query;
 
 import java.util.Arrays;
 import java.util.List;
+import org.jspecify.annotations.NullMarked;
 
 /**
  * Interface for query expressions that can be converted to Elasticsearch and OpenSearch queries.
  */
+@NullMarked
 public interface QueryExpr {
 
   static QueryExpr exists(final String field) {

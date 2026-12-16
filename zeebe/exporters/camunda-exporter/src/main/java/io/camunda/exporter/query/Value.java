@@ -7,6 +7,9 @@
  */
 package io.camunda.exporter.query;
 
+import org.jspecify.annotations.NullMarked;
+
+@NullMarked
 public interface Value<T> {
   co.elastic.clients.elasticsearch._types.FieldValue toElasticsearchFieldValue();
 

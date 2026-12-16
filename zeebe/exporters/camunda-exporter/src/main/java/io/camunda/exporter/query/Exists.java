@@ -7,6 +7,9 @@
  */
 package io.camunda.exporter.query;
 
+import org.jspecify.annotations.NullMarked;
+
+@NullMarked
 record Exists(String field) implements QueryExpr {
 
   @Override
