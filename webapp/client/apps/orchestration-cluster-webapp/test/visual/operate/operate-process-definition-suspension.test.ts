@@ -11,11 +11,12 @@ import {HttpResponse} from 'msw';
 import {queryProcessDefinitionsRequestBodySchema, type ProcessDefinition} from '@camunda/camunda-api-zod-schemas/8.11';
 import {
 	mockCurrentUserEndpoint,
+	mockGetIncidentProcessInstanceStatisticsByErrorEndpoint,
+	mockGetProcessDefinitionInstanceStatisticsEndpoint,
 	mockGetProcessDefinitionStatisticsEndpoint,
 	mockGetProcessDefinitionXmlEndpoint,
 	mockLicenseEndpoint,
 	mockQueryAuditLogsEndpoint,
-	mockQueryBatchOperationItemsEndpoint,
 	mockQueryDecisionDefinitionsEndpoint,
 	mockQueryProcessDefinitionsEndpoint,
 	mockQueryProcessInstancesEndpoint,
@@ -54,18 +55,22 @@ const VERSION_1 = {
 	...VERSION_3,
 	processDefinitionKey: '2251799813685111',
 	version: 1,
-	state: 'DELETED',
+	state: 'ACTIVE',
 } satisfies ProcessDefinition;
 
 test.beforeEach(({network}) => {
 	network.use(
-		mockCurrentUserEndpoint({
-			successResponse: HttpResponse.json(createCurrentUser({authorizedComponents: ['operate']})),
-		}),
+		mockCurrentUserEndpoint({successResponse: HttpResponse.json(createCurrentUser())}),
 		mockSystemConfigurationEndpoint({
 			successResponse: HttpResponse.json(createSystemConfiguration({components: {active: ['operate']}})),
 		}),
 		mockLicenseEndpoint({successResponse: HttpResponse.json(createLicense())}),
+		mockGetProcessDefinitionInstanceStatisticsEndpoint({
+			successResponse: HttpResponse.json(createPaginatedResponse()),
+		}),
+		mockGetIncidentProcessInstanceStatisticsByErrorEndpoint({
+			successResponse: HttpResponse.json(createPaginatedResponse()),
+		}),
 		mockQueryProcessDefinitionsEndpoint({
 			schema: queryProcessDefinitionsRequestBodySchema.refine(({filter}) => filter?.state !== 'DRAINING'),
 			successResponse: HttpResponse.json(
@@ -74,10 +79,7 @@ test.beforeEach(({network}) => {
 			failureResponse: HttpResponse.json(createQueryProcessDefinitionsResponse()),
 		}),
 		mockQueryProcessInstancesEndpoint({
-			successResponse: HttpResponse.json(createQueryProcessInstancesResponse({items: []})),
-		}),
-		mockQueryBatchOperationItemsEndpoint({
-			successResponse: HttpResponse.json(createPaginatedResponse({items: []})),
+			successResponse: HttpResponse.json(createQueryProcessInstancesResponse()),
 		}),
 		mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(BPMN_XML)}),
 		mockGetProcessDefinitionStatisticsEndpoint({
@@ -90,68 +92,58 @@ test.beforeEach(({network}) => {
 	);
 });
 
-test('should match the diagram panel header snapshot of a suspended version', async ({
-	operatePreviewProcessesPage,
-	page,
-}) => {
-	await operatePreviewProcessesPage.goto(`?active=true&process=order-process&version=3&${FLAG}`);
-	await expect(operatePreviewProcessesPage.suspendedBadge).toBeVisible();
-	await expect(operatePreviewProcessesPage.resumeDefinitionButton('Order Process - Version 3')).toBeVisible();
+test('should match the diagram panel header snapshot of a suspended version', async ({operateProcessesPage, page}) => {
+	await operateProcessesPage.goto(`?active=true&process=order-process&version=3&${FLAG}`);
+	await expect(operateProcessesPage.resumeDefinitionButton('Order Process - Version 3')).toBeVisible();
 
 	await movePointerAwayFromNavigation(page);
-	await expect(operatePreviewProcessesPage.diagramHeader).toHaveScreenshot();
+	await expect(operateProcessesPage.diagramHeader).toHaveScreenshot();
 });
 
-test('should match the diagram panel header snapshot of an active version', async ({
-	operatePreviewProcessesPage,
-	page,
-}) => {
-	await operatePreviewProcessesPage.goto(`?active=true&process=order-process&version=2&${FLAG}`);
-	await expect(operatePreviewProcessesPage.suspendDefinitionButton('Order Process - Version 2')).toBeVisible();
+test('should match the diagram panel header snapshot of an active version', async ({operateProcessesPage, page}) => {
+	await operateProcessesPage.goto(`?active=true&process=order-process&version=2&${FLAG}`);
+	await expect(operateProcessesPage.suspendDefinitionButton('Order Process - Version 2')).toBeVisible();
 
 	await movePointerAwayFromNavigation(page);
-	await expect(operatePreviewProcessesPage.diagramHeader).toHaveScreenshot();
+	await expect(operateProcessesPage.diagramHeader).toHaveScreenshot();
 });
 
-test('should match the suspension dialog snapshots', async ({operatePreviewProcessesPage, page}) => {
-	await operatePreviewProcessesPage.goto(`?active=true&process=order-process&version=2&${FLAG}`);
-	await operatePreviewProcessesPage.suspendDefinitionButton('Order Process - Version 2').click();
+test('should match the suspension modal snapshots', async ({operateProcessesPage, page}) => {
+	await operateProcessesPage.goto(`?active=true&process=order-process&version=2&${FLAG}`);
+	await operateProcessesPage.suspendDefinitionButton('Order Process - Version 2').click();
 
-	await test.step('capture the dialog with the running instances left out', async () => {
-		await expect(operatePreviewProcessesPage.suspendInstancesCheckbox).not.toBeChecked();
+	await test.step('capture the modal with the running instances left out', async () => {
+		await expect(operateProcessesPage.suspendInstancesCheckbox).not.toBeChecked();
 
 		await movePointerAwayFromNavigation(page);
-		await expect(operatePreviewProcessesPage.suspensionDialog).toHaveScreenshot(
-			'should-match-the-suspension-dialog-snapshot-1.png',
-		);
+		await expect(page).toHaveScreenshot('should-match-the-suspension-modal-snapshot-1.png');
 	});
 
-	await test.step('capture the dialog including the running instances', async () => {
-		await operatePreviewProcessesPage.includeRunningInstancesInSuspension();
-		await expect(operatePreviewProcessesPage.suspendInstancesCheckbox).toBeChecked();
+	await test.step('capture the modal including the running instances', async () => {
+		await operateProcessesPage.includeRunningInstancesInSuspension();
+		await expect(operateProcessesPage.suspendInstancesCheckbox).toBeChecked();
 
 		await movePointerAwayFromNavigation(page);
-		await expect(operatePreviewProcessesPage.suspensionDialog).toHaveScreenshot(
-			'should-match-the-suspension-dialog-snapshot-including-the-running-instances-1.png',
+		await expect(page).toHaveScreenshot(
+			'should-match-the-suspension-modal-snapshot-including-the-running-instances-1.png',
 		);
 	});
 });
 
-test('should match the processes version filter snapshot with suspended, latest active and deleted versions', async ({
-	operatePreviewProcessesPage,
+test('should match the processes version filter snapshot with suspended and latest active versions', async ({
+	operateProcessesPage,
 	page,
 }) => {
-	await operatePreviewProcessesPage.goto(`?active=true&process=order-process&version=2&${FLAG}`);
-	await operatePreviewProcessesPage.versionCombobox.click();
-	await expect(operatePreviewProcessesPage.versionOption('3 (Suspended)')).toBeVisible();
-	await expect(operatePreviewProcessesPage.versionOption('2 (Latest active)')).toBeVisible();
-	await expect(operatePreviewProcessesPage.versionOption('1 (Deleted)')).toBeVisible();
+	await operateProcessesPage.goto(`?active=true&process=order-process&version=2&${FLAG}`);
+	await operateProcessesPage.versionCombobox.click();
+	await expect(operateProcessesPage.versionOption('3 (Suspended)')).toBeVisible();
+	await expect(operateProcessesPage.versionOption('2 (Latest active)')).toBeVisible();
 
 	await movePointerAwayFromNavigation(page);
-	await expect(operatePreviewProcessesPage.versionOptions).toHaveScreenshot();
+	await expect(operateProcessesPage.filtersPanel).toHaveScreenshot();
 });
 
-test('should match the operations log version filter snapshot with suspended and deleted versions', async ({
+test('should match the operations log version filter snapshot with a suspended version', async ({
 	operateOperationsLogPage,
 	page,
 }) => {
@@ -159,8 +151,7 @@ test('should match the operations log version filter snapshot with suspended and
 	await expect(operateOperationsLogPage.versionCombobox).toBeEnabled();
 	await operateOperationsLogPage.versionCombobox.click();
 	await expect(operateOperationsLogPage.versionOption('3 (Suspended)')).toBeVisible();
-	await expect(operateOperationsLogPage.versionOption('1 (Deleted)')).toBeVisible();
 
 	await movePointerAwayFromNavigation(page);
-	await expect(operateOperationsLogPage.versionOptions).toHaveScreenshot();
+	await expect(page).toHaveScreenshot();
 });
