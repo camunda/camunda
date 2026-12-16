@@ -172,7 +172,7 @@ const InstancesTable: React.FC<Props> = ({search}) => {
 			{filter !== undefined && (
 				<Toolbar
 					selectedCount={selection.selectedCount}
-					isCountTruncated={hasMoreTotalItems && (selection.isAllSelected || selection.excludedIds.length > 0)}
+					isCountTruncated={selection.isCountTruncated}
 					includedIds={selection.includedIds}
 					excludedIds={selection.excludedIds}
 					filter={filter}

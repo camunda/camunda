@@ -60,6 +60,7 @@ const InstancesTable: React.FC<Props> = ({search}) => {
 
 	const bulkDelete = useBulkDelete({
 		selectedCount: selection.selectedCount,
+		isCountTruncated: selection.isCountTruncated,
 		includedIds: selection.includedIds,
 		excludedIds: selection.excludedIds,
 		filter,

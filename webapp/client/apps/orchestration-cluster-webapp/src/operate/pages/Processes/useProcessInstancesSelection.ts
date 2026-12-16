@@ -101,7 +101,6 @@ function useProcessInstancesSelection(
 	return {
 		...selection,
 		filterIdentity,
-		isCountTruncated: hasMoreTotalItems && mode !== 'INCLUDE',
 		isSelected: selection.isRowSelected,
 		eligibility,
 		runningCount: running.length,
