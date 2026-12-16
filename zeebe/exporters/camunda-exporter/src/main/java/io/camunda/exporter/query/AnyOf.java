@@ -15,6 +15,12 @@ import java.util.List;
  */
 record AnyOf(List<QueryExpr> exprs) implements QueryExpr {
 
+  AnyOf {
+    if (exprs.isEmpty()) {
+      throw new IllegalArgumentException("anyOf must have at least one expression");
+    }
+  }
+
   @Override
   public co.elastic.clients.elasticsearch._types.query_dsl.Query toElasticsearchQuery() {
     return co.elastic.clients.elasticsearch._types.query_dsl.QueryBuilders.bool(
