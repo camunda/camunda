@@ -88,11 +88,11 @@ runs:
         url: ${{ inputs.vault-address }}
         method: jwt
         path: ${{ inputs.vault-jwt-path }}
-        role: ${{ inputs.vault-jwt-role }}
+        role: smx-gha-c8run
         jwtGithubAudience: ${{ inputs.vault-jwt-audience }}
         secrets: |
-          secret/data/products/distribution/ci NEXUS_USERNAME;
-          secret/data/products/distribution/ci NEXUS_PASSWORD;
+          secret/data/products/smx/ci/nexus-c8run USER | NEXUS_USERNAME;
+          secret/data/products/smx/ci/nexus-c8run PASSWORD | NEXUS_PASSWORD;
 
     - name: print architecture
       run: arch
@@ -107,7 +107,7 @@ runs:
       if: ${{ inputs.source-build == 'true' }}
       with:
         vault-address: ${{ inputs.vault-address }}
-        vault-jwt-role: ${{ inputs.vault-jwt-role }}
+        vault-jwt-role: smx-gha-c8run
         vault-jwt-path: ${{ inputs.vault-jwt-path }}
         vault-jwt-audience: ${{ inputs.vault-jwt-audience }}
 
