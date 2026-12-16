@@ -41,10 +41,15 @@ const DiagramCanvas = styled.div`
 		cursor: pointer;
 	}
 
-	.op-selectable:hover .djs-outline,
+	.op-selectable:not(.djs-connection):hover .djs-outline,
 	.op-selected-frame .djs-outline {
 		stroke-width: 2px;
 		stroke: var(--cds-link-inverse);
+	}
+
+	.op-selectable.djs-connection:hover .djs-visual path,
+	.op-selected.djs-connection .djs-visual path {
+		stroke: var(--cds-link-inverse) !important;
 	}
 
 	.op-non-selectable {
