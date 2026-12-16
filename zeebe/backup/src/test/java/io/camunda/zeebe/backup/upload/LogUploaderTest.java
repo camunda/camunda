@@ -275,7 +275,8 @@ final class LogUploaderTest {
     // given - C=1, two frames of two records each. Entry 2 triggers a scan through entry 4.
     final var journal = FakeJournal.withApplications(1, 1);
     journal.appendInitial(2);
-    journal.appendApplications(3, 4);
+    journal.appendApplication(3, 2, 3_000L);
+    journal.appendApplication(4, 3, 4_000L);
     final int frameBytes = BackupSegmentWriter.ENTRY_HEADER_LENGTH + journal.entrySize(1) + 1;
     final var paused = new CountDownLatch(2);
     final var resume = new CompletableFuture<Void>();
@@ -413,7 +414,7 @@ final class LogUploaderTest {
     final var journal = FakeJournal.withApplications(1, 1);
     for (int i = 2; i <= 200; i += 2) {
       journal.appendInitial(i);
-      journal.appendApplications(i + 1, i + 1);
+      journal.appendApplication(i + 1, i / 2 + 1, (i + 1) * 1_000L);
     }
     journal.appendInitial(202);
     final var seeks = new AtomicInteger();
@@ -480,7 +481,7 @@ final class LogUploaderTest {
     for (long i = 2; i <= 20; i++) {
       journal.appendInitial(i);
     }
-    journal.appendApplications(21, 21);
+    journal.appendApplication(21, 2, 21_000L);
     final var options = Options.DEFAULT.withMaxObjectBytes(journal.entrySize(1) + 1);
     final var uploader =
         new BackupSegmentUploader(new InMemoryObjectStore(), COMPRESSOR, dir, options);
@@ -526,7 +527,8 @@ final class LogUploaderTest {
   private static JournalReader compactDuringReplay(final long newHead) {
     final var journal = FakeJournal.withApplications(1, 1);
     journal.appendInitial(2);
-    journal.appendApplications(3, 4);
+    journal.appendApplication(3, 2, 3_000L);
+    journal.appendApplication(4, 3, 4_000L);
     return new ForwardingJournalReader(journal.openReader()) {
       private boolean replay;
       private boolean deleted;
