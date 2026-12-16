@@ -160,6 +160,25 @@ final class RaftIncarnationTest {
         .until(() -> leaderOf(newIncarnation, other).isPresent());
   }
 
+  @Test
+  void shouldNotElectASingleVoterThatIsAnotherIncarnationOfTheMemberOfTheConfiguration() {
+    // given a single voter that is incarnation 1, while its configuration has incarnation 0
+    final var server = createServer(id1, config -> {});
+    setIncarnation(server, 1);
+    final var bootstrap = server.bootstrap(id1);
+
+    // then it does not elect itself, which a single voter does without asking for votes
+    Awaitility.await("the server does not lead")
+        .during(Duration.ofSeconds(3))
+        .atMost(Duration.ofSeconds(10))
+        .until(() -> !server.isLeader());
+
+    // and it leads once it is the incarnation of the configuration
+    setIncarnation(server, 0);
+    Awaitility.await("the server leads").atMost(Duration.ofSeconds(30)).until(server::isLeader);
+    assertThat(bootstrap).succeedsWithin(Duration.ofSeconds(10));
+  }
+
   /**
    * Starts three voters. Server 1 never starts an election, so it is a follower that does not
    * disturb the others, and the leader is server 2 or 3.

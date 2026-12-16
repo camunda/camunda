@@ -316,7 +316,20 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
    * @return true if the cluster has no remote active members and only the local member is active.
    */
   public boolean isSingleMemberCluster() {
-    return !hasRemoteActiveMembers;
+    return !hasRemoteActiveMembers && !hasLocalVoterOfAnotherIncarnation();
+  }
+
+  // Such a voter is not this server, so this server cannot win or commit alone: the quorum
+  // calculations count it as a member that was not reached.
+  private boolean hasLocalVoterOfAnotherIncarnation() {
+    final var current = configuration;
+    return current != null
+        && Stream.concat(current.newMembers().stream(), current.oldMembers().stream())
+            .anyMatch(
+                member ->
+                    member.getType() == Type.ACTIVE
+                        && member.memberId().equals(localMember.memberId())
+                        && member.incarnation() != localIncarnation);
   }
 
   /**
