@@ -6,15 +6,17 @@
  * except in compliance with the Camunda License 1.0.
  */
 
+import {useEffect, useRef} from 'react';
 import {useInfiniteQuery} from '@tanstack/react-query';
 import type {QueryBatchOperationItemsResponseBody} from '@camunda/camunda-api-zod-schemas/8.11';
 import {request} from '#/shared/http/request';
 import {mapQueryError} from '#/shared/http/mapQueryError';
 import {endpoints} from '#/shared/http/endpoints';
+import {ForbiddenError} from '#/shared/errors';
 
 const PAGE_LIMIT = 50;
 
-function useBatchOperationItems(batchOperationKey: string) {
+function useBatchOperationItems(batchOperationKey: string, itemsRefreshToken = 0) {
 	const query = useInfiniteQuery({
 		queryKey: ['batchOperationItems', batchOperationKey] as const,
 		queryFn: async ({pageParam}): Promise<QueryBatchOperationItemsResponseBody> => {
@@ -55,7 +57,22 @@ function useBatchOperationItems(batchOperationKey: string) {
 		fetchNextPage,
 		isFetchPreviousPageError,
 		refetch,
+		error,
 	} = query;
+
+	const consumedToken = useRef(itemsRefreshToken);
+	useEffect(() => {
+		if (consumedToken.current >= itemsRefreshToken || isFetching) {
+			return;
+		}
+		if (isFetchNextPageError || isFetchPreviousPageError) {
+			return;
+		}
+		consumedToken.current = itemsRefreshToken;
+		if (!(error instanceof ForbiddenError)) {
+			void refetch();
+		}
+	}, [itemsRefreshToken, isFetching, isFetchNextPageError, isFetchPreviousPageError, error, refetch]);
 
 	const items = data?.pages.flatMap((page) => page.items) ?? [];
 	const totalItems = data?.pages.at(0)?.page.totalItems ?? 0;

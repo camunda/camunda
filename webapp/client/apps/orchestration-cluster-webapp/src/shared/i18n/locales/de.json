@@ -2599,6 +2599,8 @@
 					"failureDetails": "Fehlerdetails",
 					"expandFailure": "Fehlerdetails für Element {{key}} anzeigen",
 					"emptyMessage": "Keine Elemente gefunden",
+					"refreshingMessage": "Warten auf die Verarbeitung der Elemente",
+					"unconfirmedMessage": "Elemente sind noch nicht verfügbar. Laden Sie die Seite neu, um es erneut zu prüfen.",
 					"retryHint": "Die Elemente sind möglicherweise nicht mehr aktuell. Versuchen Sie erneut, sie zu laden.",
 					"retry": "Erneut versuchen",
 					"retrying": "Elemente werden erneut geladen"

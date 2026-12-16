@@ -295,6 +295,57 @@ describe('<BatchItemsTable />', () => {
 		await expect.element(screen.getByText("Couldn't fetch data")).not.toBeInTheDocument();
 	});
 
+	it('should refresh the whole window after retrying a failed page once settlement happened during the error', async ({
+		worker,
+	}) => {
+		worker.use(mockQueryBatchOperationItemsEndpoint({successResponse: paginatedItemsResponse(0), once: true}));
+
+		function Harness() {
+			const [itemsRefreshToken, setItemsRefreshToken] = useState(0);
+			const {fetchNextPage} = useBatchOperationItems(BATCH_OPERATION_KEY);
+			return (
+				<div style={{height: '100vh', display: 'flex', flexDirection: 'column'}}>
+					<button type="button" onClick={() => void fetchNextPage()}>
+						Load next page
+					</button>
+					<button type="button" onClick={() => setItemsRefreshToken(1)}>
+						Settle
+					</button>
+					<BatchItemsTable
+						batchOperationKey={BATCH_OPERATION_KEY}
+						batchOperationType="MIGRATE_PROCESS_INSTANCE"
+						itemsRefreshToken={itemsRefreshToken}
+					/>
+				</div>
+			);
+		}
+
+		const screen = await renderWithRouter(Harness, {path: BATCH_OPERATION_LIST_PATH});
+		await expect.element(screen.getByRole('link', {name: 'View process instance 22517998136850'})).toBeVisible();
+		worker.use(mockQueryBatchOperationItemsEndpoint({successResponse: ITEMS_LOAD_ERROR, once: true}));
+		await userEvent.click(screen.getByRole('button', {name: 'Load next page'}));
+		await expect.element(screen.getByText("Couldn't fetch data")).toBeVisible();
+
+		await userEvent.click(screen.getByRole('button', {name: 'Settle'}));
+		worker.use(
+			mockQueryBatchOperationItemsEndpoint({
+				schema: z.object({page: z.object({from: z.literal(50), limit: z.literal(50)})}),
+				successResponse: paginatedItemsResponse(50),
+				failureResponse: ITEMS_LOAD_ERROR,
+				once: true,
+			}),
+			mockQueryBatchOperationItemsEndpoint({successResponse: paginatedItemsResponse(7), once: true}),
+			mockQueryBatchOperationItemsEndpoint({successResponse: paginatedItemsResponse(50), once: true}),
+		);
+		await userEvent.click(screen.getByRole('button', {name: 'Retry'}));
+
+		await expect.element(screen.getByRole('link', {name: 'View process instance 22517998136857'})).toBeVisible();
+		await expect.element(screen.getByRole('link', {name: 'View process instance 225179981368550'})).toBeVisible();
+		await expect
+			.element(screen.getByRole('link', {name: 'View process instance 22517998136850'}))
+			.not.toBeInTheDocument();
+	});
+
 	it('should show a new loading state rather than cached rows when the operation key changes', async ({worker}) => {
 		const nextKey = 'migrate-operation-456';
 		worker.use(

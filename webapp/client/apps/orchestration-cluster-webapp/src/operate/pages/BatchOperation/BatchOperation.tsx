@@ -64,7 +64,7 @@ type Props = {
 const BatchOperation: React.FC<Props> = ({batchOperationKey}) => {
 	const {t} = useTranslation();
 	const navigate = useNavigate();
-	const {data, error} = useBatchOperation(batchOperationKey);
+	const {data, error, settlement, itemsRefreshToken, hasUnconfirmedCounts} = useBatchOperation(batchOperationKey);
 
 	const requestError = requestErrorSchema.safeParse(error);
 	const isUnauthorized = error instanceof ForbiddenError;
@@ -97,7 +97,9 @@ const BatchOperation: React.FC<Props> = ({batchOperationKey}) => {
 			},
 			{
 				label: t('operate.batchOperation.tiles.summaryOfItems'),
-				content: (
+				content: hasUnconfirmedCounts ? (
+					'--'
+				) : (
 					<BatchItemsCount
 						totalCount={data?.operationsTotalCount ?? 0}
 						completedCount={data?.operationsCompletedCount ?? 0}
@@ -118,7 +120,7 @@ const BatchOperation: React.FC<Props> = ({batchOperationKey}) => {
 				content: <span>{data?.actorId ?? '--'}</span>,
 			},
 		],
-		[data, t],
+		[data, hasUnconfirmedCounts, t],
 	);
 
 	if (isUnauthorized) {
@@ -176,7 +178,13 @@ const BatchOperation: React.FC<Props> = ({batchOperationKey}) => {
 					</Tile>
 				))}
 			</TilesContainer>
-			<BatchItemsTable batchOperationKey={batchOperationKey} batchOperationType={data?.batchOperationType} />
+			<BatchItemsTable
+				key={batchOperationKey}
+				batchOperationKey={batchOperationKey}
+				batchOperationType={data?.batchOperationType}
+				settlement={settlement}
+				itemsRefreshToken={itemsRefreshToken}
+			/>
 		</PageContainer>
 	);
 };
