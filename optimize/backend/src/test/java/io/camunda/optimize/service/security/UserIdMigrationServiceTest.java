@@ -9,6 +9,7 @@ package io.camunda.optimize.service.security;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.awaitility.Awaitility.given;
+import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -63,13 +64,14 @@ class UserIdMigrationServiceTest {
         .untilAsserted(() -> verify(repository, times(3)).migrateUserId(OLD_USER_ID, NEW_USER_ID));
 
     // the failed migration is only removed from the handled set once whenComplete runs, which
-    // races with this thread; retry the trigger call on every poll until it takes effect
+    // races with this thread; retry the trigger call on every poll until it takes effect. Polling
+    // may start a further round once the second one has failed, so assert a lower bound only
     given()
         .timeout(10, SECONDS)
         .untilAsserted(
             () -> {
               service.migrateUserIdIfNeeded(NEW_USER_ID, OLD_USER_ID);
-              verify(repository, times(6)).migrateUserId(OLD_USER_ID, NEW_USER_ID);
+              verify(repository, atLeast(6)).migrateUserId(OLD_USER_ID, NEW_USER_ID);
             });
   }
 
