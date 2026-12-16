@@ -103,7 +103,7 @@ function renderTable(initial = SEARCH, isActionMode = false) {
 			</div>
 		);
 	}
-	return renderWithRouter(Harness, {path: '/operate/processes'});
+	return renderWithRouter(Harness, {path: '/operate-carbon/processes'});
 }
 
 async function select(screen: Awaited<ReturnType<typeof renderTable>>, key?: string) {

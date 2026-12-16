@@ -46,7 +46,7 @@ const ProcessOperations: React.FC<Props> = ({definition}) => {
 	const {changeSuspension, isPending: isSuspensionPending} = useDefinitionSuspension(
 		definition,
 		(batchOperationKey) =>
-			void navigate({to: '/operate/batch-operations/$batchOperationKey', params: {batchOperationKey}}),
+			void navigate({to: '/operate-carbon/batch-operations/$batchOperationKey', params: {batchOperationKey}}),
 	);
 
 	const {data: runningInstancesCount} = useDefinitionRunningInstancesCount(definition.processDefinitionKey);

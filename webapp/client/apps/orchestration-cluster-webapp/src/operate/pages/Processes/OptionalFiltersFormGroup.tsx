@@ -147,7 +147,7 @@ const OptionalFiltersFormGroup: React.FC<Props> = ({filters, visibleFilters, onV
 	const {t} = useTranslation();
 	const form = useForm();
 	const hasActiveVariableFilters = useVariableConditions().length > 0;
-	const isOnVariablesRoute = Boolean(useMatchRoute()({to: '/operate/processes/filters/variables'}));
+	const isOnVariablesRoute = Boolean(useMatchRoute()({to: '/operate-carbon/processes/filters/variables'}));
 
 	useEffect(() => {
 		const activeFilters: OptionalFilter[] = [

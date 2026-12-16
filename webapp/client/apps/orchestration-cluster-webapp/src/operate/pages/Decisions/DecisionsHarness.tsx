@@ -14,8 +14,6 @@ function DecisionsHarness() {
 	const search = validateDecisionsSearch(useSearch({strict: false}));
 
 	return (
-		// The app shell gives #app a viewport height; without it the filters
-		// panel (absolutely positioned content) collapses to zero height.
 		<div style={{height: '100vh'}}>
 			<Decisions {...search} />
 		</div>

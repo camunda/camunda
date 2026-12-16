@@ -141,8 +141,8 @@ function renderDetails({
 	}
 
 	return renderWithRouter(Details, {
-		path: '/operate/processes/$processInstanceId/details',
-		initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/details${search}`,
+		path: '/operate-carbon/processes/$processInstanceId/details',
+		initialEntry: `/operate-carbon/processes/${PROCESS_INSTANCE_ID}/details${search}`,
 	});
 }
 
@@ -489,7 +489,7 @@ describe('<ProcessInstanceDetails />', () => {
 
 			await expect
 				.element(screen.getByRole('link', {name: 'View Child instance 2251799813685777'}))
-				.toHaveAttribute('href', '/operate/processes/2251799813685777');
+				.toHaveAttribute('href', '/operate-carbon/processes/2251799813685777');
 		});
 
 		it('should link to the filtered list when several process instances were called', async ({worker}) => {
@@ -598,7 +598,7 @@ describe('<ProcessInstanceDetails />', () => {
 
 			await expect
 				.element(screen.getByRole('link', {name: 'View Invoice instance 999'}))
-				.toHaveAttribute('href', '/operate/decisions/999');
+				.toHaveAttribute('href', '/operate-carbon/decisions/999');
 		});
 
 		it('should show a dash when no decision was called', async ({worker}) => {

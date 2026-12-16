@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {OPERATE_BASE} from '#/shared/operateBase';
+import {OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
 import {useTranslation} from 'react-i18next';
 import {Link} from '@tanstack/react-router';
 import {typographyVariants} from '@camunda/design-system';
@@ -19,10 +19,7 @@ type Props = {
 	count: RunningInstancesCount;
 };
 
-// Carbon's productiveHeading04/03 (28px/20px) map to DS's heading-lg/heading-md
-// (same sizes), but both Carbon tokens are font-weight 400 — unlike the DS's
-// heading-md, which defaults to font-semibold. font-normal is forced on both link
-// styles below to match Carbon's weight instead of the DS default.
+// Keep `font-normal` on both text styles to preserve regular-weight typography.
 const MetricPanel: React.FC<Props> = ({count}) => {
 	const {t} = useTranslation();
 
@@ -30,7 +27,7 @@ const MetricPanel: React.FC<Props> = ({count}) => {
 		<>
 			<Link
 				data-testid="total-instances-link"
-				to={`${OPERATE_BASE}/processes` as const}
+				to={OPERATE_PROCESSES_BASE}
 				search={runningOrAllInstancesFilter(count.total)}
 				className={cn(typographyVariants({variant: 'heading-lg'}), 'mb-4 inline-block text-foreground hover:underline')}
 			>
@@ -40,7 +37,7 @@ const MetricPanel: React.FC<Props> = ({count}) => {
 			<div className="flex w-full justify-between">
 				<Link
 					data-testid="incident-instances-link"
-					to={`${OPERATE_BASE}/processes` as const}
+					to={OPERATE_PROCESSES_BASE}
 					search={{active: false, incidents: true, completed: false, canceled: false, suspended: false}}
 					className={cn(typographyVariants({variant: 'heading-md'}), 'font-normal text-foreground hover:underline')}
 				>
@@ -48,7 +45,7 @@ const MetricPanel: React.FC<Props> = ({count}) => {
 				</Link>
 				<Link
 					data-testid="active-instances-link"
-					to={`${OPERATE_BASE}/processes` as const}
+					to={OPERATE_PROCESSES_BASE}
 					search={{active: true, incidents: false, completed: false, canceled: false, suspended: false}}
 					className={cn(typographyVariants({variant: 'heading-md'}), 'font-normal text-foreground hover:underline')}
 				>

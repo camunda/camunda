@@ -113,7 +113,7 @@ describe('<Dashboard />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(Dashboard, {path: '/operate'});
+		const screen = await renderWithRouter(Dashboard, {path: '/operate-carbon'});
 
 		await expect.element(screen.getByTestId('metric-panel')).toBeVisible();
 		await expect.element(screen.getByText('20 running process instances in total')).toBeVisible();
@@ -134,7 +134,7 @@ describe('<Dashboard />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(Dashboard, {path: '/operate'});
+		const screen = await renderWithRouter(Dashboard, {path: '/operate-carbon'});
 
 		await expect.element(screen.getByText('Process instances by name')).toBeVisible();
 		await expect.element(screen.getByText('Process incidents by error message')).toBeVisible();
@@ -155,7 +155,7 @@ describe('<Dashboard />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(Dashboard, {path: '/operate'});
+		const screen = await renderWithRouter(Dashboard, {path: '/operate-carbon'});
 
 		await expect.element(screen.getByTestId('instances-by-process-list')).toBeVisible();
 		await expect
@@ -189,7 +189,7 @@ describe('<Dashboard />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(Dashboard, {path: '/operate'});
+		const screen = await renderWithRouter(Dashboard, {path: '/operate-carbon'});
 
 		await expect.element(screen.getByTestId('incidents-by-error-list')).toBeVisible();
 		await expect.element(screen.getByText('Connection timeout')).toBeVisible();
@@ -211,7 +211,7 @@ describe('<Dashboard />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(Dashboard, {path: '/operate'});
+		const screen = await renderWithRouter(Dashboard, {path: '/operate-carbon'});
 
 		await expect.element(screen.getByText('Your processes are healthy')).toBeVisible();
 	});
@@ -234,7 +234,7 @@ describe('<Dashboard />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(Dashboard, {path: '/operate'});
+		const screen = await renderWithRouter(Dashboard, {path: '/operate-carbon'});
 
 		await expect.element(screen.getByText('No running process instances')).toBeVisible();
 	});
@@ -257,7 +257,7 @@ describe('<Dashboard />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(Dashboard, {path: '/operate'});
+		const screen = await renderWithRouter(Dashboard, {path: '/operate-carbon'});
 
 		await expect.element(screen.getByText('Process instances by name')).toBeVisible();
 		await expect.element(screen.getByText('Process incidents by error message')).not.toBeInTheDocument();
@@ -283,7 +283,7 @@ describe('<Dashboard />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(Dashboard, {path: '/operate'});
+		const screen = await renderWithRouter(Dashboard, {path: '/operate-carbon'});
 
 		await expect.element(screen.getByText('Connection timeout')).toBeVisible();
 		await expect.element(screen.getByText('No running process instances')).not.toBeInTheDocument();
@@ -304,7 +304,7 @@ describe('<Dashboard />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(Dashboard, {path: '/operate'});
+		const screen = await renderWithRouter(Dashboard, {path: '/operate-carbon'});
 
 		await expect.element(screen.getByText('Connection timeout')).toBeVisible();
 		await expect.element(screen.getByText('Process statistics could not be fetched')).toBeVisible();
@@ -323,7 +323,7 @@ describe('<Dashboard />', () => {
 			mockGetIncidentProcessInstanceStatisticsByErrorEndpoint({successResponse: FAILURE_RESPONSE}),
 		);
 
-		const screen = await renderWithRouter(Dashboard, {path: '/operate'});
+		const screen = await renderWithRouter(Dashboard, {path: '/operate-carbon'});
 
 		await expect.element(screen.getByText('20 running process instances in total')).toBeVisible();
 		await expect.element(screen.getByTestId('instances-by-process-list')).toBeVisible();
@@ -347,7 +347,7 @@ describe('<Dashboard />', () => {
 			mockCurrentUserEndpoint({successResponse: CURRENT_USER_RESPONSE}),
 		);
 
-		const screen = await renderWithRouter(Dashboard, {path: '/operate'});
+		const screen = await renderWithRouter(Dashboard, {path: '/operate-carbon'});
 		await expect.element(screen.getByText('No running process instances')).toBeVisible();
 
 		worker.use(
@@ -380,7 +380,7 @@ describe('<Dashboard />', () => {
 			mockCurrentUserEndpoint({successResponse: CURRENT_USER_RESPONSE}),
 		);
 
-		const screen = await renderWithRouter(Dashboard, {path: '/operate'});
+		const screen = await renderWithRouter(Dashboard, {path: '/operate-carbon'});
 		await expect.element(screen.getByText('No running process instances')).toBeVisible();
 
 		worker.use(mockGetProcessDefinitionInstanceStatisticsEndpoint({successResponse: FAILURE_RESPONSE}));

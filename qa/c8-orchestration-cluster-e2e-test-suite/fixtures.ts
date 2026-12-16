@@ -76,6 +76,8 @@ type PlaywrightFixtures = {
   swaggerPage: SwaggerPage;
   identityGlobalTaskListenersPage: IdentityGlobalTaskListenersPage;
   suppressHelperModals: void;
+  enableOperateDesignSystem: boolean;
+  operateDesignSystemFlag: void;
 };
 
 const publicTest = base.extend<PlaywrightFixtures>({
@@ -90,6 +92,26 @@ const publicTest = base.extend<PlaywrightFixtures>({
           JSON.stringify({...current, hideProcessInstanceHelperModal: true}),
         );
       });
+      await use();
+    },
+    {auto: true},
+  ],
+  enableOperateDesignSystem: [true, {option: true}],
+  operateDesignSystemFlag: [
+    async ({context, enableOperateDesignSystem}, use) => {
+      if (enableOperateDesignSystem) {
+        await context.addInitScript(() => {
+          const enabledFlags: string[] = JSON.parse(
+            sessionStorage.getItem('enabledFeatureFlags') ?? '[]',
+          );
+          sessionStorage.setItem(
+            'enabledFeatureFlags',
+            JSON.stringify([
+              ...new Set([...enabledFlags, 'operateDesignSystem']),
+            ]),
+          );
+        });
+      }
       await use();
     },
     {auto: true},

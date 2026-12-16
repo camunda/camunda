@@ -7,6 +7,7 @@
  */
 
 import type {AuditLog} from '@camunda/camunda-api-zod-schemas/8.11/audit-log';
+import {spaceAndCapitalize} from '#/operate/shared/utils/spaceAndCapitalize';
 import {OperationsLogResultIcon} from '#/operate/shared/OperationsLogDetailsModal/OperationsLogResultIcon';
 import {OperationLogName} from '#/operate/pages/OperationsLog/styled';
 
@@ -18,6 +19,7 @@ const CellResult: React.FC<Props> = ({item}) => {
 	return (
 		<OperationLogName>
 			<OperationsLogResultIcon state={item.result} data-testid={`${item.auditLogKey}-icon`} />
+			<span className="cds--visually-hidden">{spaceAndCapitalize(item.result)}</span>
 		</OperationLogName>
 	);
 };

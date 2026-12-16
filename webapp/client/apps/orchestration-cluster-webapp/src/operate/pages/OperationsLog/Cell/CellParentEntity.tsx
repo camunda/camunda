@@ -30,7 +30,7 @@ const CellParentEntity: React.FC<Props> = ({item, processDefinitionName}) => {
 				<div>
 					<div>
 						<ProcessInstanceLink
-							to="/operate/processes/$processInstanceId"
+							to="/operate-carbon/processes/$processInstanceId"
 							params={{processInstanceId: item.processInstanceKey}}
 							aria-label={t('operate.operationsLog.entityLinks.viewProcessInstance', {key: item.processInstanceKey})}
 						>

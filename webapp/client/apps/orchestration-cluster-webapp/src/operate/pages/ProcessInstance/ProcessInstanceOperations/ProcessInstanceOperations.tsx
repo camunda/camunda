@@ -37,7 +37,7 @@ function useHeaderOperation(action: HeaderAction, processInstanceKey: string) {
 			queryClient,
 			onDeleted: () => {
 				void navigate({
-					to: '/operate/processes',
+					to: '/operate-carbon/processes',
 					search: {active: true, incidents: true, suspended: true, completed: false, canceled: false},
 					replace: true,
 				});

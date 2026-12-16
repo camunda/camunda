@@ -61,21 +61,21 @@ test.beforeEach(async ({network, page}) => {
 });
 
 test.describe('selections-operations', () => {
-	test('selections-operations', async ({operateProcessesPage, page}) => {
-		await operateProcessesPage.goto('?active=true&incidents=true&process=orderProcess&version=1');
-		await expect(operateProcessesPage.processCombobox).toHaveValue('Order process');
-		await expect(operateProcessesPage.diagramElement('checkPayment')).toBeVisible();
+	test('selections-operations', async ({operatePreviewProcessesPage, page}) => {
+		await operatePreviewProcessesPage.goto('?active=true&incidents=true&process=orderProcess&version=1');
+		await expect(operatePreviewProcessesPage.processCombobox).toHaveText('Order process');
+		await expect(operatePreviewProcessesPage.diagramElement('checkPayment')).toBeVisible();
 		await advanceFixedTime(page, 1000);
-		await expect(operateProcessesPage.stateOverlay('Incidents: 3')).toBeVisible();
-		await expect(operateProcessesPage.stateOverlay('Active: 17')).toBeVisible();
+		await expect(operatePreviewProcessesPage.stateOverlay('Incidents: 3')).toBeVisible();
+		await expect(operatePreviewProcessesPage.stateOverlay('Active: 17')).toBeVisible();
 
-		await operateProcessesPage.instanceSelectionCell('2251799813954301').click();
-		await operateProcessesPage.instanceSelectionCell('2251799813954302').click();
-		await operateProcessesPage.instanceSelectionCell('2251799813954303').click();
-		await expect(operateProcessesPage.batchRetryButton).toBeEnabled();
+		await operatePreviewProcessesPage.instanceSelectionCell('2251799813954301').click();
+		await operatePreviewProcessesPage.instanceSelectionCell('2251799813954302').click();
+		await operatePreviewProcessesPage.instanceSelectionCell('2251799813954303').click();
+		await expect(operatePreviewProcessesPage.batchRetryButton).toBeEnabled();
 
 		await addCallouts(page, [
-			{label: 'Retry', target: operateProcessesPage.batchRetryButton, side: 'top', distance: 24},
+			{label: 'Retry', target: operatePreviewProcessesPage.batchRetryButton, side: 'top', distance: 24},
 		]);
 
 		await waitForAnimations(page);

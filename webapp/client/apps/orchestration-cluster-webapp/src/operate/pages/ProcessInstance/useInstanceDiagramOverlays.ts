@@ -85,6 +85,11 @@ function useInstanceDiagramOverlays({
 	return useMemo(() => {
 		const incidentElements =
 			statistics?.filter(({incidents}) => incidents > 0).map(({elementId}) => businessObjects?.[elementId]) ?? [];
+		const elementsWithPendingCancelOrMove = new Set(
+			isModificationModeEnabled
+				? modificationBadges.filter(({payload}) => payload.cancelledTokenCount > 0).map(({elementId}) => elementId)
+				: [],
+		);
 		const stateOverlays: OverlayData[] = (statistics ?? []).flatMap((statistic) => {
 			const businessObject = businessObjects?.[statistic.elementId];
 			if (!businessObject) {
@@ -107,7 +112,13 @@ function useInstanceDiagramOverlays({
 						elementId: statistic.elementId,
 						type: 'instance-state',
 						position: POSITIONS[elementState],
-						payload: {elementState, count},
+						payload: {
+							elementState,
+							count,
+							isFaded:
+								(state === 'active' || state === 'incidents') &&
+								elementsWithPendingCancelOrMove.has(statistic.elementId),
+						},
 					},
 				];
 			});
@@ -119,7 +130,10 @@ function useInstanceDiagramOverlays({
 		);
 		for (const overlay of getSubprocessOverlayFromIncidentElements(incidentElements, 'instance-state')) {
 			if (!incidentOverlayIds.has(overlay.elementId)) {
-				stateOverlays.push(overlay);
+				stateOverlays.push({
+					...overlay,
+					payload: {elementState: 'incidents', isFaded: elementsWithPendingCancelOrMove.has(overlay.elementId)},
+				});
 				incidentOverlayIds.add(overlay.elementId);
 			}
 		}

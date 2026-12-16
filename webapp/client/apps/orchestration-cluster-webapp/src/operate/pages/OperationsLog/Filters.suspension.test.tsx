@@ -61,7 +61,7 @@ describe('<Filters /> definition suspension', () => {
 					<Filters search={operationsLogSearchSchema.parse({process: 'invoice', version: 3})} />
 				</div>
 			),
-			{path: '/operate/operations-log'},
+			{path: '/operate-carbon/operations-log'},
 		);
 		const versionField = screen.getByRole('combobox', {name: 'Version'});
 		await expect.element(versionField).toBeEnabled();

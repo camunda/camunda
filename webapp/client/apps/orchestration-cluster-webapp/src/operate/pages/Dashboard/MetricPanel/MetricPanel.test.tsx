@@ -40,56 +40,56 @@ describe('<MetricPanel />', () => {
 	it('should render the running instances total and link it to running instances', async ({worker}) => {
 		worker.use(mockGetProcessDefinitionInstanceStatisticsEndpoint({successResponse: STATS_WITH_INSTANCES}));
 
-		const screen = await renderWithRouter(MetricPanel, {path: '/operate'});
+		const screen = await renderWithRouter(MetricPanel, {path: '/operate-carbon'});
 
 		await expect.element(screen.getByText('10 running process instances in total')).toBeVisible();
 		await expect
 			.element(screen.getByTestId('total-instances-link'))
 			.toHaveAttribute(
 				'href',
-				'/operate/processes?active=true&incidents=true&completed=false&canceled=false&suspended=false',
+				'/operate-carbon/processes?active=true&incidents=true&completed=false&canceled=false&suspended=false',
 			);
 	});
 
 	it('should link the total instances count to all instances when there are none running', async ({worker}) => {
 		worker.use(mockGetProcessDefinitionInstanceStatisticsEndpoint({successResponse: STATS_EMPTY}));
 
-		const screen = await renderWithRouter(MetricPanel, {path: '/operate'});
+		const screen = await renderWithRouter(MetricPanel, {path: '/operate-carbon'});
 
 		await expect.element(screen.getByText('0 running process instances in total')).toBeVisible();
 		await expect
 			.element(screen.getByTestId('total-instances-link'))
 			.toHaveAttribute(
 				'href',
-				'/operate/processes?active=true&incidents=true&completed=true&canceled=true&suspended=false',
+				'/operate-carbon/processes?active=true&incidents=true&completed=true&canceled=true&suspended=false',
 			);
 	});
 
 	it('should link the incident instances label to the processes page filtered by incidents', async ({worker}) => {
 		worker.use(mockGetProcessDefinitionInstanceStatisticsEndpoint({successResponse: STATS_WITH_INSTANCES}));
 
-		const screen = await renderWithRouter(MetricPanel, {path: '/operate'});
+		const screen = await renderWithRouter(MetricPanel, {path: '/operate-carbon'});
 
 		await expect.element(screen.getByText('10 running process instances in total')).toBeVisible();
 		await expect
 			.element(screen.getByTestId('incident-instances-link'))
 			.toHaveAttribute(
 				'href',
-				'/operate/processes?active=false&incidents=true&completed=false&canceled=false&suspended=false',
+				'/operate-carbon/processes?active=false&incidents=true&completed=false&canceled=false&suspended=false',
 			);
 	});
 
 	it('should link the active instances label to the processes page filtered by active instances', async ({worker}) => {
 		worker.use(mockGetProcessDefinitionInstanceStatisticsEndpoint({successResponse: STATS_WITH_INSTANCES}));
 
-		const screen = await renderWithRouter(MetricPanel, {path: '/operate'});
+		const screen = await renderWithRouter(MetricPanel, {path: '/operate-carbon'});
 
 		await expect.element(screen.getByText('10 running process instances in total')).toBeVisible();
 		await expect
 			.element(screen.getByTestId('active-instances-link'))
 			.toHaveAttribute(
 				'href',
-				'/operate/processes?active=true&incidents=false&completed=false&canceled=false&suspended=false',
+				'/operate-carbon/processes?active=true&incidents=false&completed=false&canceled=false&suspended=false',
 			);
 	});
 
@@ -104,7 +104,7 @@ describe('<MetricPanel />', () => {
 			mockGetProcessDefinitionInstanceStatisticsEndpoint({successResponse: STATS_WITH_INSTANCES, delay: 'infinite'}),
 		);
 
-		const screen = await renderWithRouter(MetricPanel, {path: '/operate'});
+		const screen = await renderWithRouter(MetricPanel, {path: '/operate-carbon'});
 
 		await expect.element(screen.getByText('Running process instances in total')).toBeVisible();
 		await expect.element(screen.getByTestId('total-instances-link')).not.toBeInTheDocument();
@@ -116,7 +116,7 @@ describe('<MetricPanel />', () => {
 	it('should show an explicit, scoped error instead of the running instances total', async ({worker}) => {
 		worker.use(mockGetProcessDefinitionInstanceStatisticsEndpoint({successResponse: ERROR_RESPONSE}));
 
-		const screen = await renderWithRouter(MetricPanel, {path: '/operate'});
+		const screen = await renderWithRouter(MetricPanel, {path: '/operate-carbon'});
 
 		await expect.element(screen.getByText('Process statistics could not be fetched')).toBeVisible();
 		await expect.element(screen.getByText('Refresh the page to try again')).toBeVisible();
@@ -127,7 +127,7 @@ describe('<MetricPanel />', () => {
 		vi.useFakeTimers({shouldAdvanceTime: true});
 		worker.use(mockGetProcessDefinitionInstanceStatisticsEndpoint({successResponse: STATS_WITH_INSTANCES}));
 
-		const screen = await renderWithRouter(MetricPanel, {path: '/operate'});
+		const screen = await renderWithRouter(MetricPanel, {path: '/operate-carbon'});
 		await expect.element(screen.getByText('10 running process instances in total')).toBeVisible();
 
 		worker.use(mockGetProcessDefinitionInstanceStatisticsEndpoint({successResponse: ERROR_RESPONSE}));

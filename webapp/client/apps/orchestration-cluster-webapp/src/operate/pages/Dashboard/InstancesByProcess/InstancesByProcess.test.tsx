@@ -107,7 +107,7 @@ describe('<InstancesByProcess />', () => {
 			mockQueryProcessDefinitionsEndpoint({successResponse: NO_DRAINING_RESPONSE}),
 		);
 
-		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate'});
+		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate-carbon'});
 
 		await expect.element(screen.getByRole('link', {name: ALPHA_PROCESS_LINK_NAME})).toBeVisible();
 		await expect.element(screen.getByRole('link', {name: BETA_PROCESS_LINK_NAME})).toBeVisible();
@@ -130,7 +130,7 @@ describe('<InstancesByProcess />', () => {
 					<InstancesByProcess />
 				</div>
 			),
-			{path: '/operate'},
+			{path: '/operate-carbon'},
 		);
 
 		await expect.element(screen.getByRole('link', {name: ALPHA_PROCESS_LINK_NAME})).toBeVisible();
@@ -182,7 +182,7 @@ describe('<InstancesByProcess />', () => {
 			mockQueryProcessDefinitionsEndpoint({successResponse: NO_DRAINING_RESPONSE}),
 		);
 
-		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate'});
+		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate-carbon'});
 
 		const alphaProcessLink = screen.getByRole('link', {name: ALPHA_PROCESS_LINK_NAME});
 		const betaProcessLink = screen.getByRole('link', {
@@ -194,13 +194,13 @@ describe('<InstancesByProcess />', () => {
 			.element(alphaProcessLink)
 			.toHaveAttribute(
 				'href',
-				'/operate/processes?process=p1&active=true&incidents=true&completed=false&canceled=false&suspended=false',
+				'/operate-carbon/processes?process=p1&active=true&incidents=true&completed=false&canceled=false&suspended=false',
 			);
 		await expect
 			.element(betaProcessLink)
 			.toHaveAttribute(
 				'href',
-				'/operate/processes?process=p2&active=true&incidents=true&completed=true&canceled=true&suspended=false',
+				'/operate-carbon/processes?process=p2&active=true&incidents=true&completed=true&canceled=true&suspended=false',
 			);
 	});
 
@@ -259,7 +259,7 @@ describe('<InstancesByProcess />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate'});
+		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate-carbon'});
 
 		for (const [name, tenant] of [
 			['Tenant A', '<tenant-A>'],
@@ -370,7 +370,7 @@ describe('<InstancesByProcess />', () => {
 						<InstancesByProcess />
 					</I18nextProvider>
 				),
-				{path: '/operate'},
+				{path: '/operate-carbon'},
 			);
 
 			await expect.element(screen.getByTitle(oneVersion)).toHaveAttribute('href', expect.stringContaining('tenantId='));
@@ -429,7 +429,7 @@ describe('<InstancesByProcess />', () => {
 			mockCurrentUserEndpoint({successResponse: HttpResponse.json(createCurrentUser())}),
 		);
 
-		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate'});
+		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate-carbon'});
 		await expect.element(screen.getByRole('button', {name: 'Expand current row'})).toBeVisible();
 		await userEvent.click(screen.getByRole('button', {name: 'Expand current row'}));
 
@@ -473,7 +473,7 @@ describe('<InstancesByProcess />', () => {
 			mockQueryProcessDefinitionsEndpoint({successResponse: NO_DRAINING_RESPONSE}),
 		);
 
-		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate'});
+		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate-carbon'});
 		await userEvent.click(screen.getByRole('button', {name: 'Expand current row'}));
 
 		await expect.element(screen.getByRole('link', {name: /My Process.*version 2/})).toBeVisible();
@@ -487,7 +487,7 @@ describe('<InstancesByProcess />', () => {
 			mockQueryProcessDefinitionsEndpoint({successResponse: NO_DRAINING_RESPONSE}),
 		);
 
-		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate'});
+		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate-carbon'});
 
 		await expect.element(screen.getByText("Couldn't fetch data")).toBeVisible();
 	});
@@ -508,7 +508,7 @@ describe('<InstancesByProcess />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate'});
+		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate-carbon'});
 
 		const betaProcessLink = screen.getByTitle('Beta Process – 3 instances in 1 version');
 		const alphaProcessLink = screen.getByTitle('Alpha Process – 6 instances in 1 version');
@@ -570,7 +570,7 @@ describe('<InstancesByProcess />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate'});
+		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate-carbon'});
 
 		await expect.element(screen.getByTitle('Alpha Process – 4 instances in 2+ versions')).toBeVisible();
 		await userEvent.click(screen.getByRole('button', {name: 'Expand current row'}));

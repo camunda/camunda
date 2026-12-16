@@ -59,8 +59,6 @@ describe('<DeleteDefinitionModal />', () => {
 			/>,
 		);
 
-		// the checkbox's native input is visually covered by its own label, which fails
-		// real-browser hover actionability - click the visible label text instead.
 		await screen.getByText('confirm').click();
 		await screen.getByRole('button', {name: 'Delete'}).click();
 

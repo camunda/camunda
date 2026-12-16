@@ -22,7 +22,7 @@ import {
 } from '#/shared-test-modules/api-mocks/batch-operations';
 import {BatchOperations} from './BatchOperations';
 
-const PATH = '/operate-preview/batch-operations';
+const PATH = '/operate/batch-operations';
 
 const EMPTY_RESPONSE = HttpResponse.json(createQueryBatchOperationsResponse());
 
@@ -73,6 +73,17 @@ function responseExceedingPageSize(batchOperationType: 'RESOLVE_INCIDENT' | 'CAN
 
 const RESPONSE_EXCEEDING_PAGE_SIZE = responseExceedingPageSize('RESOLVE_INCIDENT');
 
+function responseWithSingleBatchOperation(actorId: string) {
+	return HttpResponse.json(
+		createQueryBatchOperationsResponse({
+			items: [
+				createBatchOperation({batchOperationKey: `op-${actorId}`, batchOperationType: 'RESOLVE_INCIDENT', actorId}),
+			],
+			page: {totalItems: 21, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+		}),
+	);
+}
+
 function renderPage() {
 	return renderWithRouter(() => <BatchOperations page={1} pageSize={20} sort="endDate+DESC" />, {path: PATH});
 }
@@ -98,7 +109,7 @@ describe('<BatchOperations /> (DS)', () => {
 		const screen = await renderPage();
 
 		await expect.element(screen.getByText('No batch operations yet')).toBeVisible();
-		await expect.element(screen.getByRole('button', {name: 'Actor'})).not.toBeInTheDocument();
+		await expect.element(screen.getByRole('button', {name: 'Sort by Actor'})).not.toBeInTheDocument();
 	});
 
 	it('should render each batch operation with its link, state, actor and item count', async ({worker}) => {
@@ -145,12 +156,12 @@ describe('<BatchOperations /> (DS)', () => {
 		worker.use(mockQueryBatchOperationsEndpoint({successResponse: RESPONSE_EXCEEDING_PAGE_SIZE}));
 		const screen = await renderRoute();
 		await expect.element(screen.getByText('1–20 of 25 items · Page 1 of 2')).toBeVisible();
-		await expect.element(screen.getByRole('button', {name: 'Batch state'})).toBeVisible();
+		await expect.element(screen.getByRole('button', {name: 'Sort by Batch state'})).toBeVisible();
 
 		await i18n.changeLanguage('de');
 
 		await expect.element(screen.getByText('1–20 von 25 Elementen · Seite 1 von 2')).toBeVisible();
-		await expect.element(screen.getByRole('button', {name: 'Stapelstatus'})).toBeVisible();
+		await expect.element(screen.getByRole('button', {name: 'Sortieren nach Stapelstatus'})).toBeVisible();
 		await expect.element(screen.getByRole('combobox', {name: 'Elemente pro Seite:'})).toBeVisible();
 		await expect.element(screen.getByRole('button', {name: 'Nächste Seite'})).toBeVisible();
 	});
@@ -174,7 +185,13 @@ describe('<BatchOperations /> (DS)', () => {
 	});
 
 	it('should display the first supported page size when the URL carries an unsupported one', async ({worker}) => {
-		worker.use(mockQueryBatchOperationsEndpoint({successResponse: RESPONSE_EXCEEDING_PAGE_SIZE}));
+		worker.use(
+			mockQueryBatchOperationsEndpoint({
+				schema: z.object({page: z.object({from: z.literal(0), limit: z.literal(20)})}),
+				successResponse: RESPONSE_EXCEEDING_PAGE_SIZE,
+				failureResponse: HttpResponse.json({}, {status: 500}),
+			}),
+		);
 
 		const screen = await renderRoute(`${PATH}?pageSize=15`);
 
@@ -272,7 +289,7 @@ describe('<BatchOperations /> (DS)', () => {
 		await expect.element(screen.getByRole('alert')).toMatchTextContent('Failed to refresh batch operations');
 		await expect.element(screen.getByText('No batch operations yet')).not.toBeInTheDocument();
 		await expect.element(screen.getByText('No results.')).not.toBeInTheDocument();
-		await expect.element(screen.getByRole('button', {name: 'Actor'})).toBeVisible();
+		await expect.element(screen.getByRole('button', {name: 'Sort by Actor'})).toBeVisible();
 	});
 
 	it('should request the clicked sort column and the next page of results', async ({worker}) => {
@@ -290,7 +307,7 @@ describe('<BatchOperations /> (DS)', () => {
 				failureResponse: HttpResponse.json({}, {status: 500}),
 			}),
 		);
-		await userEvent.click(screen.getByRole('button', {name: 'Actor'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Sort by Actor'}));
 		await expect.element(screen.getByRole('link', {name: 'Cancel Process Instance'})).toBeVisible();
 
 		worker.use(
@@ -354,5 +371,101 @@ describe('<BatchOperations /> (DS)', () => {
 		await userEvent.click(screen.getByRole('option', {name: '50'}));
 
 		await expect.element(screen.getByRole('link', {name: 'Cancel Process Instance'})).toBeVisible();
+	});
+
+	it('should fall back to the default sort when a bookmarked URL carries a malformed sort', async ({worker}) => {
+		worker.use(
+			mockQueryBatchOperationsEndpoint({
+				schema: z.object({
+					sort: z.array(z.object({field: z.literal('endDate'), order: z.literal('DESC')})),
+				}),
+				successResponse: RESPONSE_EXCEEDING_PAGE_SIZE,
+				failureResponse: HttpResponse.json({}, {status: 500}),
+			}),
+		);
+
+		const screen = await renderRoute(`${PATH}?sort=bogus%2BSIDEWAYS`);
+
+		await expect.element(screen.getByRole('link', {name: 'Resolve Incident'})).toBeVisible();
+	});
+
+	it('should restore the previous sort and page when navigating back', async ({worker}) => {
+		worker.use(
+			mockQueryBatchOperationsEndpoint({
+				schema: z.object({
+					page: z.object({from: z.literal(0), limit: z.literal(20)}),
+					sort: z.array(z.object({field: z.literal('endDate'), order: z.literal('DESC')})),
+				}),
+				successResponse: responseWithSingleBatchOperation('baseline'),
+				failureResponse: HttpResponse.json({}, {status: 500}),
+				once: true,
+			}),
+			mockQueryBatchOperationsEndpoint({
+				schema: z.object({
+					page: z.object({from: z.literal(0), limit: z.literal(20)}),
+					sort: z.array(z.object({field: z.literal('actorId'), order: z.literal('DESC')})),
+				}),
+				successResponse: responseWithSingleBatchOperation('sorted-first-page'),
+				failureResponse: HttpResponse.json({}, {status: 500}),
+				once: true,
+			}),
+			mockQueryBatchOperationsEndpoint({
+				schema: z.object({
+					page: z.object({from: z.literal(20), limit: z.literal(20)}),
+					sort: z.array(z.object({field: z.literal('actorId'), order: z.literal('DESC')})),
+				}),
+				successResponse: responseWithSingleBatchOperation('sorted-second-page'),
+				failureResponse: HttpResponse.json({}, {status: 500}),
+				once: true,
+			}),
+			mockQueryBatchOperationsEndpoint({
+				schema: z.object({
+					page: z.object({from: z.literal(0), limit: z.literal(20)}),
+					sort: z.array(z.object({field: z.literal('actorId'), order: z.literal('DESC')})),
+				}),
+				successResponse: responseWithSingleBatchOperation('sorted-first-page'),
+				failureResponse: HttpResponse.json({}, {status: 500}),
+				once: true,
+			}),
+			mockQueryBatchOperationsEndpoint({
+				schema: z.object({
+					page: z.object({from: z.literal(20), limit: z.literal(20)}),
+					sort: z.array(z.object({field: z.literal('actorId'), order: z.literal('DESC')})),
+				}),
+				successResponse: responseWithSingleBatchOperation('sorted-second-page'),
+				failureResponse: HttpResponse.json({}, {status: 500}),
+				once: true,
+			}),
+		);
+		const screen = await renderRoute();
+		await expect.element(screen.getByText('baseline')).toBeVisible();
+		await userEvent.click(screen.getByRole('button', {name: 'Sort by Actor'}));
+		await expect.element(screen.getByText('sorted-first-page')).toBeVisible();
+		await expect.element(screen.getByRole('cell', {name: 'Sort by Actor'})).toHaveAttribute('aria-sort', 'descending');
+		await userEvent.click(screen.getByRole('button', {name: 'Next page'}));
+		await expect.element(screen.getByText('sorted-second-page')).toBeVisible();
+		await expect.element(screen.getByText('21–21 of 21 items · Page 2 of 2')).toBeVisible();
+
+		screen.router.history.back();
+
+		await expect.element(screen.getByText('sorted-first-page')).toBeVisible();
+		await expect.element(screen.getByRole('cell', {name: 'Sort by Actor'})).toHaveAttribute('aria-sort', 'descending');
+
+		screen.router.history.forward();
+
+		await expect.element(screen.getByText('sorted-second-page')).toBeVisible();
+		await expect.element(screen.getByRole('cell', {name: 'Sort by Actor'})).toHaveAttribute('aria-sort', 'descending');
+	});
+
+	it('should replace the cached rows with the forbidden page when a refresh is forbidden', async ({worker}) => {
+		worker.use(mockQueryBatchOperationsEndpoint({successResponse: RESPONSE_EXCEEDING_PAGE_SIZE}));
+		const screen = await renderRoute();
+		await expect.element(screen.getByRole('link', {name: 'Resolve Incident'})).toBeVisible();
+
+		worker.use(mockQueryBatchOperationsEndpoint({successResponse: HttpResponse.json({}, {status: 403})}));
+		await userEvent.click(screen.getByRole('button', {name: 'Next page'}));
+
+		await expect.element(screen.getByRole('heading', {name: 'You need permission'})).toBeVisible();
+		await expect.element(screen.getByRole('link', {name: 'Resolve Incident'})).not.toBeInTheDocument();
 	});
 });

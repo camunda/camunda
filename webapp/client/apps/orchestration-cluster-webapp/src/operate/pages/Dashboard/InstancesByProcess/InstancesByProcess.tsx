@@ -86,7 +86,7 @@ const InstancesByProcess: React.FC = () => {
 					id: `${item.processDefinitionId}:${item.tenantId}`,
 					instance: (
 						<LinkWrapper
-							to="/operate/processes"
+							to="/operate-carbon/processes"
 							search={{
 								process: item.processDefinitionId,
 								tenantId,

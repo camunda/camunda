@@ -229,11 +229,9 @@ async function waitForBatchOperationTransition(
 	}
 }
 
-type BatchOperationsRoute = '/operate/batch-operations' | '/operate-preview/batch-operations';
-
 function useBatchOperationActions(
 	batchOperationKey: string,
-	batchOperationsRoute: BatchOperationsRoute = '/operate/batch-operations',
+	batchOperationsRoute: '/operate/batch-operations' = '/operate/batch-operations',
 ) {
 	const {t} = useTranslation();
 	const queryClient = useQueryClient();

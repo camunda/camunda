@@ -68,8 +68,8 @@ function renderDecisionsPage(searchParams: Record<string, string> = {}, legacy =
 		...searchParams,
 	}).toString();
 	return renderWithRouter(DecisionsHarness, {
-		path: '/operate/decisions',
-		initialEntry: `/operate/decisions?${query}`,
+		path: '/operate-carbon/decisions',
+		initialEntry: `/operate-carbon/decisions?${query}`,
 	});
 }
 
@@ -478,7 +478,7 @@ describe('<Decisions />', () => {
 
 			const screen = await renderDecisionsPage({}, true);
 			await screen.router.navigate({
-				to: '/operate/decisions',
+				to: '/operate-carbon/decisions',
 				search: {evaluated: true, failed: true},
 			});
 			await expect.element(screen.getByRole('link', {name: 'View decision instance 123567'})).toBeVisible();
@@ -598,8 +598,6 @@ describe('<Decisions />', () => {
 			const screen = await renderDecisionsPage();
 			const getSearch = () => screen.router.state.location.search as Record<string, unknown>;
 
-			// force: the checkbox's labelText is a Stack with an icon, which visually covers the
-			// native input and fails real-browser click actionability (see Processes' own tests).
 			await screen.getByRole('checkbox', {name: 'Failed'}).click({force: true});
 
 			await expect.poll(() => getSearch().failed).toBe(false);
@@ -647,8 +645,8 @@ describe('<Decisions />', () => {
 			mockQueryDecisionInstancesEndpoint({successResponse: EMPTY_DECISION_INSTANCES}),
 		);
 		const screen = await renderWithRouter(DecisionsWithHeader, {
-			path: '/operate/decisions',
-			initialEntry: '/operate/decisions?evaluated=true&failed=true',
+			path: '/operate-carbon/decisions',
+			initialEntry: '/operate-carbon/decisions?evaluated=true&failed=true',
 		});
 		const decisionsHeaderLink = screen.getByRole('link', {name: 'Decisions'});
 

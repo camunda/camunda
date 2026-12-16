@@ -8,7 +8,7 @@
 
 import {describe, expect} from 'vitest';
 import {it} from '#/vitest-modules/test-extend';
-import {smartTransformValue, toVariableEntry, validateCondition} from './variableConditions';
+import {getInlineCondition, smartTransformValue, toVariableEntry, validateCondition} from './variableConditions';
 
 describe('variableConditions', () => {
 	it.for([
@@ -73,5 +73,29 @@ describe('variableConditions', () => {
 		},
 	] as const)('should validate $scenario', ({condition, expected}) => {
 		expect(validateCondition(condition)).toEqual(expected);
+	});
+
+	it.for([
+		{scenario: 'no conditions', conditions: [], expected: undefined},
+		{
+			scenario: 'a single equals condition',
+			conditions: [{name: 'x', operator: 'equals', value: '1'}],
+			expected: {name: 'x', operator: 'equals', value: '1'},
+		},
+		{
+			scenario: 'a single non-equals condition',
+			conditions: [{name: 'x', operator: 'contains', value: '1'}],
+			expected: undefined,
+		},
+		{
+			scenario: 'several conditions',
+			conditions: [
+				{name: 'x', operator: 'equals', value: '1'},
+				{name: 'y', operator: 'equals', value: '2'},
+			],
+			expected: undefined,
+		},
+	] as const)('should resolve the inline condition for $scenario', ({conditions, expected}) => {
+		expect(getInlineCondition([...conditions])).toEqual(expected);
 	});
 });

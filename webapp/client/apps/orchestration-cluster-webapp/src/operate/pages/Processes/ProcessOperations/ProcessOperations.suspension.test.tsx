@@ -157,8 +157,8 @@ const OperationsPage: React.FC<{definition: ProcessDefinition}> = ({definition})
 
 function renderOperations(definition: ProcessDefinition = DEFINITION) {
 	return renderWithRouter(() => <OperationsPage definition={definition} />, {
-		path: '/operate/processes',
-		initialEntry: '/operate/processes?process=order-process&version=2',
+		path: '/operate-carbon/processes',
+		initialEntry: '/operate-carbon/processes?process=order-process&version=2',
 	});
 }
 
@@ -334,7 +334,7 @@ describe('<ProcessOperations /> definition suspension', () => {
 				mockRunningInstancesCount(0),
 				mockSuspendProcessDefinitionsEndpoint({successResponse: new HttpResponse(null, {status})}),
 			);
-			const screen = await renderWithRouter(SelectedOperationsPage, {path: '/operate/processes'});
+			const screen = await renderWithRouter(SelectedOperationsPage, {path: '/operate-carbon/processes'});
 			await userEvent.click(screen.getByRole('button', {name: SUSPEND_ACTION_NAME}));
 			worker.use(mockDefinitionVersions([current]));
 			await userEvent.click(screen.getByRole('dialog').getByRole('button', {name: 'Suspend', exact: true}));
@@ -422,7 +422,7 @@ describe('<ProcessOperations /> definition suspension', () => {
 		await expect.element(screen.getByText('Version 2 suspended', {exact: true})).toBeVisible();
 		await expect.element(screen.getByText('No version of this process is active', {exact: true})).toBeVisible();
 		await userEvent.click(screen.getByRole('button', {name: 'Go to operation details'}));
-		expect(screen.router.state.location.pathname).toBe(`/operate/batch-operations/${BATCH_OPERATION_KEY}`);
+		expect(screen.router.state.location.pathname).toBe(`/operate-carbon/batch-operations/${BATCH_OPERATION_KEY}`);
 	});
 
 	it.for([
@@ -541,7 +541,7 @@ describe('<ProcessOperations /> definition suspension', () => {
 						<BatchOperations page={1} pageSize={20} sort="endDate+DESC" />
 					</>
 				),
-				{path: '/operate/processes'},
+				{path: '/operate-carbon/processes'},
 			);
 			await expect.element(screen.getByRole('button', {name: DELETE_ACTION_NAME})).toBeEnabled();
 			await userEvent.click(screen.getByRole('button', {name: RESUME_ACTION_NAME}));
@@ -621,7 +621,7 @@ describe('<ProcessOperations /> definition suspension', () => {
 		await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
 		const warning = screen.getByRole('alertdialog', {name: /confirm batch operation status/});
 		await userEvent.click(warning.getByRole('button', {name: 'Go to operation details'}));
-		expect(screen.router.state.location.pathname).toBe(`/operate/batch-operations/${BATCH_OPERATION_KEY}`);
+		expect(screen.router.state.location.pathname).toBe(`/operate-carbon/batch-operations/${BATCH_OPERATION_KEY}`);
 	});
 
 	it('should not report the old definition or batch after logout', async ({worker}) => {
@@ -692,7 +692,7 @@ describe('<ProcessOperations /> definition suspension', () => {
 			mockGetProcessDefinitionEndpoint({successResponse: HttpResponse.json(DEFINITION)}),
 			mockBatchOperation(COMPLETED_BATCH),
 		);
-		const screen = await renderWithRouter(SelectedOperationsPage, {path: '/operate/processes'});
+		const screen = await renderWithRouter(SelectedOperationsPage, {path: '/operate-carbon/processes'});
 
 		await userEvent.click(screen.getByRole('button', {name: SUSPEND_ACTION_NAME}));
 		const dialog = screen.getByRole('dialog');
@@ -722,7 +722,7 @@ describe('<ProcessOperations /> definition suspension', () => {
 			}),
 			mockGetProcessDefinitionEndpoint({successResponse: HttpResponse.json(DEFINITION)}),
 		);
-		const screen = await renderWithRouter(SelectedOperationsPage, {path: '/operate/processes'});
+		const screen = await renderWithRouter(SelectedOperationsPage, {path: '/operate-carbon/processes'});
 
 		await userEvent.click(screen.getByRole('button', {name: RESUME_ACTION_NAME}));
 		vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});

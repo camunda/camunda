@@ -24,7 +24,7 @@ vi.mock('#/operate/shared/Editors/LazyMonacoEditor', () => import('#/shared-test
 const TABLE_ID = '4294980768';
 const LITERAL_ID = '4294980769';
 const NEXT_TABLE_ID = '4294980770';
-const ROUTE = '/operate/decisions/$decisionInstanceId';
+const ROUTE = '/operate-carbon/decisions/$decisionInstanceId';
 
 function PanelOnRoute() {
 	const {decisionInstanceId} = useParams({strict: false});
@@ -38,7 +38,7 @@ function PanelOnRoute() {
 function renderPanel() {
 	return renderWithRouter(PanelOnRoute, {
 		path: ROUTE,
-		initialEntry: `/operate/decisions/${TABLE_ID}`,
+		initialEntry: `/operate-carbon/decisions/${TABLE_ID}`,
 	});
 }
 
@@ -69,7 +69,7 @@ describe('<VariablesPanel />', () => {
 							<PanelOnRoute />
 						</div>
 					),
-					{path: ROUTE, initialEntry: `/operate/decisions/${TABLE_ID}`},
+					{path: ROUTE, initialEntry: `/operate-carbon/decisions/${TABLE_ID}`},
 				);
 				const container = screen.getByTestId('resizable-panel-container');
 				const panel = screen.getByRole('region', {name: `${side} variables`});

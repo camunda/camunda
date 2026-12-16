@@ -22,8 +22,8 @@ async function shouldRevealGapReasonOnHover(reason: Locator, marker: Locator) {
 }
 
 runVariableHistoryMarkerTestSuite({
-	path: '/operate-preview/processes/$processInstanceId/variables',
-	initialEntryBase: '/operate-preview/processes',
+	path: '/operate/processes/$processInstanceId/variables',
+	initialEntryBase: '/operate/processes',
 	ProcessInstanceVariables,
 	expectGapReason: shouldRevealGapReasonOnHover,
 });

@@ -91,7 +91,7 @@ const ElementName: React.FC<{
 			<TruncatedText tabIndex={decisionInstance === undefined && !isOtherInstance ? 0 : undefined}>
 				{decisionInstance !== undefined ? (
 					<InstanceLink
-						to="/operate/decisions/$decisionInstanceId"
+						to="/operate-carbon/decisions/$decisionInstanceId"
 						params={{decisionInstanceId: decisionInstance.decisionInstanceKey}}
 						search={{tenantId}}
 						title={t('operate.processInstance.incidents.viewRootCauseDecision', {label})}
@@ -101,7 +101,7 @@ const ElementName: React.FC<{
 					</InstanceLink>
 				) : isOtherInstance ? (
 					<InstanceLink
-						to="/operate/processes/$processInstanceId"
+						to="/operate-carbon/processes/$processInstanceId"
 						params={{processInstanceId: incident.processInstanceKey}}
 						search={{elementId: incident.elementId, tenantId}}
 						title={t('operate.processInstance.incidents.viewRootCauseInstance', {
@@ -160,7 +160,7 @@ const IncidentsTable: React.FC<Props> = ({
 					/>
 					{type === 'process' ? (
 						<InstanceLink
-							to="/operate/processes/$processInstanceId"
+							to="/operate-carbon/processes/$processInstanceId"
 							params={{processInstanceId: key}}
 							search={{tenantId}}
 							title={label}
@@ -169,7 +169,7 @@ const IncidentsTable: React.FC<Props> = ({
 						</InstanceLink>
 					) : (
 						<InstanceLink
-							to="/operate/decisions/$decisionInstanceId"
+							to="/operate-carbon/decisions/$decisionInstanceId"
 							params={{decisionInstanceId: key}}
 							search={{tenantId}}
 							title={label}
@@ -239,7 +239,7 @@ const IncidentsTable: React.FC<Props> = ({
 		<>
 			<ScrollContainer ref={scrollableContainerRef}>
 				<DataTable rows={rows} headers={headers} size="sm">
-					{({rows, getTableProps, getRowProps, getExpandHeaderProps}) => (
+					{({rows, getTableProps, getRowProps, getExpandHeaderProps, getExpandedRowProps}) => (
 						<TableContainer>
 							<Table {...getTableProps()} isSortable>
 								<TableHead>
@@ -289,7 +289,7 @@ const IncidentsTable: React.FC<Props> = ({
 															</TableCell>
 														))}
 													</TableExpandRow>
-													<TableExpandedRow colSpan={headers.length + 1}>
+													<TableExpandedRow colSpan={headers.length + 1} {...getExpandedRowProps({row})}>
 														{rowProps.isExpanded ? (
 															<ExpandedContent>
 																<ExpandedField>

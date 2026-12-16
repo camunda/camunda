@@ -76,7 +76,7 @@ const Toolbar: React.FC<Props> = ({
 			isActionable: true,
 			actionButtonLabel: t('operate.decisions.toolbar.deleteSuccessActionLabel'),
 			onActionButtonClick: () => {
-				void navigate({to: '/operate/batch-operations/$batchOperationKey', params: {batchOperationKey}});
+				void navigate({to: '/operate-carbon/batch-operations/$batchOperationKey', params: {batchOperationKey}});
 			},
 		});
 		onDeleted();

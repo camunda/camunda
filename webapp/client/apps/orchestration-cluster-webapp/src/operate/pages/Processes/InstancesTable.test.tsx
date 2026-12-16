@@ -50,19 +50,15 @@ const BASE_SEARCH: ProcessesSearch = {
 function renderInstancesTable(search: ProcessesSearch = BASE_SEARCH, basepath = '') {
 	return renderWithRouter(
 		() => (
-			// The table's scroll container is `height: 100%` and needs a sized ancestor, which the
-			// full page's Frame/ResizablePanel normally provides — give it one here in isolation.
 			<div style={{height: '100vh'}}>
 				<InstancesTable search={search} />
 				<Notifications />
 			</div>
 		),
-		{path: '/operate/processes', basepath, initialEntry: `${basepath}/operate/processes`},
+		{path: '/operate-carbon/processes', basepath, initialEntry: `${basepath}/operate-carbon/processes`},
 	);
 }
 
-// Renders the table with a button that swaps in a second search, so a filter or sort change can be
-// driven the way the page drives it — by handing the component a new search — rather than remounting.
 function renderSearchHarness(initial: ProcessesSearch, next: ProcessesSearch) {
 	function Harness() {
 		const [search, setSearch] = useState(initial);
@@ -76,7 +72,7 @@ function renderSearchHarness(initial: ProcessesSearch, next: ProcessesSearch) {
 		);
 	}
 
-	return renderWithRouter(Harness, {path: '/operate/processes'});
+	return renderWithRouter(Harness, {path: '/operate-carbon/processes'});
 }
 
 function getRowAction(
@@ -142,7 +138,7 @@ describe('<InstancesTable />', () => {
 					<InstancesTable search={BASE_SEARCH} />
 				</div>
 			),
-			{path: '/operate/processes'},
+			{path: '/operate-carbon/processes'},
 		);
 		const operationsHeader = screen.getByRole('columnheader', {name: 'Operations'});
 		const lastRow = screen.getByRole('row').last();
@@ -185,7 +181,7 @@ describe('<InstancesTable />', () => {
 
 		await expect
 			.element(screen.getByRole('link', {name: 'View instance 42'}))
-			.toHaveAttribute('href', '/operate/processes/42');
+			.toHaveAttribute('href', '/operate-carbon/processes/42');
 	});
 
 	it('should show the version tag and business ID columns only when a row has one', async ({worker}) => {
@@ -990,7 +986,6 @@ describe('<InstancesTable />', () => {
 			mockQueryProcessInstancesEndpoint({
 				successResponse: HttpResponse.json(
 					createQueryProcessInstancesResponse({
-						// An end date keeps `--` unique to the operation-state cell.
 						items: [
 							createProcessInstance({
 								processInstanceKey: '1',
@@ -1031,10 +1026,10 @@ describe('<InstancesTable />', () => {
 
 		await expect
 			.element(screen.getByRole('link', {name: 'View instance 1', exact: true}))
-			.toHaveAttribute('href', '/camunda/operate/processes/1');
+			.toHaveAttribute('href', '/camunda/operate-carbon/processes/1');
 		await expect
 			.element(screen.getByRole('link', {name: 'View parent instance 99'}))
-			.toHaveAttribute('href', '/camunda/operate/processes/99');
+			.toHaveAttribute('href', '/camunda/operate-carbon/processes/99');
 		await expect.element(screen.getByText('None')).toBeVisible();
 	});
 
@@ -1377,8 +1372,6 @@ describe('<InstancesTable />', () => {
 			mockSuspendProcessInstanceEndpoint({
 				successResponse: new HttpResponse(null, {status: 204}),
 			}),
-			// The command was accepted, but the instance keeps reporting ACTIVE — e.g. it was
-			// canceled elsewhere while the suspend was in flight, so SUSPENDED is never observed.
 			mockGetProcessInstanceEndpoint({
 				successResponse: HttpResponse.json(createProcessInstance({processInstanceKey: '1', state: 'ACTIVE'})),
 			}),
@@ -1389,9 +1382,6 @@ describe('<InstancesTable />', () => {
 
 		await expect.element(screen.getByTestId('operation-spinner')).toBeVisible();
 
-		// Each retry's fetch resolves through MSW in real time, which fake timers cannot advance.
-		// Advancing on every poll attempt keeps stepping the clock until all 30 retries have run,
-		// however long the fetches take, instead of assuming each finished within a fixed step.
 		await expect
 			.poll(
 				async () => {

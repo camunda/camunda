@@ -32,9 +32,8 @@ type Props = {
 	className?: string;
 	/**
 	 * Extra row(s) rendered directly inside the `<tbody>`, ahead of `rows`. Typed as `<tr>`
-	 * element(s) rather than `React.ReactNode` (unlike the Carbon counterpart, which wraps its
-	 * body in a non-table `StructuredListBody` and tolerates arbitrary content): this component
-	 * renders a real `<table>`, where only `<tr>` is valid markup directly under `<tbody>`.
+	 * element(s) rather than `React.ReactNode`: this component renders a real `<table>`, where
+	 * only `<tr>` is valid markup directly under `<tbody>`.
 	 */
 	dynamicRows?: React.ReactElement<React.ComponentProps<'tr'>> | React.ReactElement<React.ComponentProps<'tr'>>[];
 	verticalCellPadding?: string;

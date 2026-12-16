@@ -79,8 +79,6 @@ const EmptyStateContainer = styled.div`
 	padding: var(--cds-spacing-09) 0;
 `;
 
-// Used when the empty state replaces the table entirely (no header row) — fills the whole
-// container instead of just padding out a table cell.
 const BareEmptyStateContainer = styled.div`
 	display: flex;
 	justify-content: center;

@@ -24,8 +24,8 @@ function renderBreadcrumb(names: string[]) {
 	return renderWithRouter(
 		() => <ProcessInstanceBreadcrumb callHierarchy={callHierarchy} processInstance={instance} />,
 		{
-			path: '/operate-preview/processes/$processInstanceId',
-			initialEntry: '/operate-preview/processes/99',
+			path: '/operate/processes/$processInstanceId',
+			initialEntry: '/operate/processes/99',
 		},
 	);
 }

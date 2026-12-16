@@ -96,8 +96,8 @@ function renderIncidents(search = '', processInstance: Partial<ProcessInstance> 
 	}
 
 	return renderWithRouter(Incidents, {
-		path: '/operate/processes/$processInstanceId/incidents',
-		initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/incidents${search}`,
+		path: '/operate-carbon/processes/$processInstanceId/incidents',
+		initialEntry: `/operate-carbon/processes/${PROCESS_INSTANCE_ID}/incidents${search}`,
 	});
 }
 
@@ -249,13 +249,13 @@ describe('<IncidentsTab />', () => {
 
 		await expect
 			.element(screen.getByRole('link', {name: 'Invoice Classification - 123567'}))
-			.toHaveAttribute('href', '/operate/decisions/123567');
+			.toHaveAttribute('href', '/operate-carbon/decisions/123567');
 		await expect
 			.element(screen.getByRole('link', {name: 'child-task - Child Process - 9001'}))
-			.toHaveAttribute('href', '/operate/processes/9001?elementId=child-task');
+			.toHaveAttribute('href', '/operate-carbon/processes/9001?elementId=child-task');
 		await expect
 			.element(screen.getByRole('link', {name: 'Child Decision - 123570'}))
-			.toHaveAttribute('href', '/operate/decisions/123570');
+			.toHaveAttribute('href', '/operate-carbon/decisions/123570');
 		expect(screen.getByRole('button', {name: 'Retry Incident'}).elements()).toHaveLength(1);
 	});
 
@@ -298,10 +298,10 @@ describe('<IncidentsTab />', () => {
 
 		await expect
 			.element(screen.getByRole('link', {name: 'Invoice Classification - 123567'}))
-			.toHaveAttribute('href', '/operate/decisions/123567?tenantId=tenant-a');
+			.toHaveAttribute('href', '/operate-carbon/decisions/123567?tenantId=tenant-a');
 		await expect
 			.element(screen.getByRole('link', {name: 'child-task - Child Process - 9001'}))
-			.toHaveAttribute('href', '/operate/processes/9001?elementId=child-task&tenantId=tenant-a');
+			.toHaveAttribute('href', '/operate-carbon/processes/9001?elementId=child-task&tenantId=tenant-a');
 	});
 
 	it('should keep the tenant in the link to the called instance', async ({worker}) => {
@@ -332,7 +332,7 @@ describe('<IncidentsTab />', () => {
 
 		await expect
 			.element(screen.getByRole('link', {name: 'View in Child Process'}))
-			.toHaveAttribute('href', '/operate/processes/9001?tenantId=tenant-a');
+			.toHaveAttribute('href', '/operate-carbon/processes/9001?tenantId=tenant-a');
 	});
 
 	it('should point to the called instance when the selected call activity has no own incidents', async ({worker}) => {
@@ -366,7 +366,7 @@ describe('<IncidentsTab />', () => {
 		await expect.element(screen.getByText('No incidents found on this element.')).toBeVisible();
 		await expect
 			.element(screen.getByRole('link', {name: 'View in Child Process'}))
-			.toHaveAttribute('href', '/operate/processes/9001');
+			.toHaveAttribute('href', '/operate-carbon/processes/9001');
 	});
 
 	it('should point to the called instance once an incident appears below the selected call activity', async ({
@@ -400,7 +400,7 @@ describe('<IncidentsTab />', () => {
 		await expect.element(screen.getByText('No incidents found on this element.')).toBeVisible();
 		await expect
 			.element(screen.getByRole('link', {name: 'View in Child Process'}), {timeout: 10000})
-			.toHaveAttribute('href', '/operate/processes/9001');
+			.toHaveAttribute('href', '/operate-carbon/processes/9001');
 	});
 
 	it('should show the job and full error message of an expanded incident without selecting it', async ({worker}) => {
@@ -475,7 +475,7 @@ describe('<IncidentsTab />', () => {
 
 		await expect
 			.element(screen.getByRole('link', {name: 'View in Failing Decision'}))
-			.toHaveAttribute('href', '/operate/decisions/123567');
+			.toHaveAttribute('href', '/operate-carbon/decisions/123567');
 	});
 
 	it('should reset the error type filter when another process instance opens', async ({worker}) => {
@@ -493,7 +493,7 @@ describe('<IncidentsTab />', () => {
 		await expect.element(incidentRow(screen, 'Filtered')).toBeVisible();
 
 		await screen.router.navigate({
-			to: '/operate/processes/$processInstanceId/incidents',
+			to: '/operate-carbon/processes/$processInstanceId/incidents',
 			params: {processInstanceId: '2251799813685999'},
 		});
 
@@ -514,7 +514,6 @@ describe('<IncidentsTab />', () => {
 			mockResolveIncidentEndpoint({successResponse: new HttpResponse(null, {status: 204})}),
 			mockGetIncidentEndpoint({successResponse: HttpResponse.json(createIncident({state: 'RESOLVED'}))}),
 		);
-		// The list also polls, so it empties even if the retry fails; the resolution request proves the job update passed.
 		const resolutions: string[] = [];
 		const onRequest = ({request}: {request: Request}) => {
 			if (request.url.endsWith('/resolution')) {

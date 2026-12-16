@@ -29,7 +29,6 @@ type Props = {
 const RouterItemLink = createLink<React.FC<React.ComponentProps<'a'>>>(ItemLink);
 
 type ProcessInstanceKeyCellProps = {
-	/** `null` for items that do not target a process instance (e.g. decision or definition items). */
 	processInstanceKey: string | null;
 	fallbackText: string;
 	label: string;
@@ -48,7 +47,7 @@ const ProcessInstanceKeyCell: React.FC<ProcessInstanceKeyCellProps> = ({
 		<ItemKeyCell itemKey={processInstanceKey} fallbackText={fallbackText}>
 			{disableLink ? undefined : (
 				<RouterItemLink
-					to="/operate/processes/$processInstanceId"
+					to="/operate-carbon/processes/$processInstanceId"
 					params={{processInstanceId: processInstanceKey}}
 					title={label}
 					aria-label={label}

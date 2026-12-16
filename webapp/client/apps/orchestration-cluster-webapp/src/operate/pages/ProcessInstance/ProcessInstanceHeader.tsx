@@ -79,7 +79,7 @@ const ProcessInstanceHeader: React.FC<Props> = ({operations}) => {
 			hideOverflowingContent: false,
 			content: (
 				<ProcessInstanceLink
-					to="/operate/processes"
+					to="/operate-carbon/processes"
 					search={{
 						process: processDefinitionId,
 						version: processDefinitionVersion,
@@ -139,7 +139,7 @@ const ProcessInstanceHeader: React.FC<Props> = ({operations}) => {
 			hideOverflowingContent: false,
 			content: hasCalledProcessInstances(diagram?.businessObjects) ? (
 				<ProcessInstanceLink
-					to="/operate/processes"
+					to="/operate-carbon/processes"
 					search={{
 						parentProcessInstanceKey: processInstanceKey,
 						active: true,

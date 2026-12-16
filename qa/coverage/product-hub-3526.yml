@@ -49,7 +49,7 @@ specs:
         count: 2
         status: automated
 
-  - path: webapp/client/apps/orchestration-cluster-webapp/src/operate/pages/Processes/InstancesTable.test.tsx
+  - path: webapp/client/apps/orchestration-cluster-webapp/src/operate/pages/Processes/shadcn.components/InstancesTable.test.tsx
     framework: vitest
     covers: >
       Operate's instances table against a mocked API: the Suspended filter, the
@@ -61,11 +61,34 @@ specs:
           The Suspended filter and suspended indicator behave correctly in the
           instances table
         surface: component
-        count: 8
+        count: 2
         status: automated
         notes: >
           Found while writing this plan, not named in #63902. It materially
           changes what the Operate E2E spec should assert — see SR-UI-04.
+
+  - path: webapp/client/apps/orchestration-cluster-webapp/src/operate/pages/Processes/shadcn.components/InstanceOperations.test.tsx
+    framework: vitest
+    covers: >
+      Operate's per-row instance actions against a mocked API: which of
+      suspend and resume a row offers, that the row stays busy until the
+      command is observed to take effect, and the notification shown for
+      success, failure and a forbidden request.
+    cases:
+      - id: SR-C-02
+        traces_to: >
+          A row offers suspend for an active instance and resume for a
+          suspended one, and suspending or resuming it reports its outcome to
+          the user
+        surface: component
+        count: 12
+        status: automated
+        notes: >
+          Counts the suspend and resume tests only. The same file also covers
+          incident retry, cancel and delete rows, which are not part of this
+          epic. The Carbon cases for suspend-only and resume-only wait-for-
+          effect, failure, forbidden and give-up-after-30-polls behaviour moved
+          here from the deleted Carbon InstancesTable.test.tsx.
 
 # ---------------------------------------------------------------------------
 # Integration — already covered, and the basis for the E2E exclusions

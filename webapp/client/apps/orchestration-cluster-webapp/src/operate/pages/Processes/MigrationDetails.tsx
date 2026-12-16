@@ -17,8 +17,6 @@ type Props = {
 	scope: MigrationScope;
 };
 
-// Like legacy, this states the number of instances selected when migration was entered; it is not recounted,
-// even though the request only covers the active ones.
 function MigrationDetails({source, target, scope}: Props) {
 	const {t} = useTranslation();
 

@@ -27,7 +27,7 @@ import {Toolbar} from './Toolbar';
 import type {DecisionsSearch} from './decisionsFilter';
 
 const BASE_SEARCH: DecisionsSearch = {evaluated: true, failed: true};
-const DECISIONS_LIST_PATH = '/operate/decisions';
+const DECISIONS_LIST_PATH = '/operate-carbon/decisions';
 
 function renderInstancesTable({
 	search = BASE_SEARCH,
@@ -38,8 +38,6 @@ function renderInstancesTable({
 } = {}) {
 	return renderWithRouter(
 		() => (
-			// The table's scroll container is `height: 100%` and needs a sized ancestor, which the
-			// full page's Frame/ResizablePanel normally provides — give it one here in isolation.
 			<div style={{height: '100vh'}}>
 				<InstancesTable search={search} />
 				<Notifications />
@@ -135,7 +133,6 @@ describe('<InstancesTable />', () => {
 
 			await expect.element(screen.getByRole('button', {name: 'Delete'})).not.toBeInTheDocument();
 
-			// force: Carbon's checkbox label visually covers the native input, failing real-browser actionability
 			await screen.getByRole('checkbox', {name: 'Select row 1'}).click({force: true});
 
 			await expect.element(screen.getByRole('button', {name: 'Delete'})).toBeVisible();
@@ -163,7 +160,6 @@ describe('<InstancesTable />', () => {
 
 			const screen = await renderInstancesTable();
 
-			// force: Carbon's checkbox label visually covers the native input, failing real-browser actionability
 			await screen.getByRole('checkbox', {name: 'Select row 1'}).click({force: true});
 			await screen.getByRole('checkbox', {name: 'Select row 2'}).click({force: true});
 			await expect.element(screen.getByText('2 items selected')).toBeVisible();
@@ -221,7 +217,6 @@ describe('<InstancesTable />', () => {
 
 			const screen = await renderInstancesTable();
 
-			// force: Carbon's checkbox label visually covers the native input, failing real-browser actionability
 			await userEvent.click(screen.getByRole('checkbox', {name: 'Select row 1'}), {force: true});
 			await expect.element(screen.getByText('1 item selected')).toBeVisible();
 			await userEvent.click(screen.getByRole('button', {name: 'Delete'}));
@@ -257,7 +252,6 @@ describe('<InstancesTable />', () => {
 
 			const screen = await renderInstancesTable();
 
-			// force: Carbon's checkbox label visually covers the native input, failing real-browser actionability
 			await userEvent.click(screen.getByRole('checkbox', {name: 'Select row 1'}), {force: true});
 			await userEvent.click(screen.getByRole('button', {name: 'Delete'}));
 			await userEvent.click(screen.getByRole('dialog').getByRole('button', {name: 'Delete'}));
@@ -288,7 +282,7 @@ describe('<InstancesTable />', () => {
 
 			await expect
 				.element(screen.getByRole('link', {name: 'View process instance 2251799813685250'}))
-				.toHaveAttribute('href', `${expectedPathPrefix}/operate/processes/2251799813685250`);
+				.toHaveAttribute('href', `${expectedPathPrefix}/operate-carbon/processes/2251799813685250`);
 		},
 	);
 
@@ -312,7 +306,7 @@ describe('<InstancesTable />', () => {
 
 			await expect
 				.element(screen.getByRole('link', {name: 'View decision instance 2251799813702856-1'}))
-				.toHaveAttribute('href', `${expectedPathPrefix}/operate/decisions/2251799813702856-1`);
+				.toHaveAttribute('href', `${expectedPathPrefix}/operate-carbon/decisions/2251799813702856-1`);
 		},
 	);
 

@@ -62,7 +62,7 @@ function renderTable(basepath = '') {
 				<Toaster />
 			</div>
 		),
-		{path: '/operate-preview/processes', basepath},
+		{path: '/operate/processes', basepath},
 	);
 }
 
@@ -224,7 +224,7 @@ describe('Processes DS bulk actions', () => {
 			await userEvent.click(screen.getByRole('button', {name: 'Go to operation details'}));
 
 			await expect.element(screen.getByRole('table', {name: 'Process instances'})).not.toBeInTheDocument();
-			expect(screen.router.history.location.href).toBe(`${basepath}/operate-preview/batch-operations/batch-op-1`);
+			expect(screen.router.history.location.href).toBe(`${basepath}/operate/batch-operations/batch-op-1`);
 		},
 	);
 

@@ -24,6 +24,7 @@ import {
   completeJob,
   completeUserTask,
   findUserTask,
+  expectProcessState,
 } from '@requestHelpers';
 
 let jobInstance: {processInstanceKey: string};
@@ -181,6 +182,7 @@ test.describe('Wait State Lifecycle', () => {
     operateDiagramPage,
   }) => {
     const instance = await createProcessInstanceWaitingOnJob();
+    await expectProcessState(request, instance.processInstanceKey, 'ACTIVE');
 
     await operateProcessInstancePage.gotoProcessInstancePage({
       id: instance.processInstanceKey,
@@ -189,12 +191,17 @@ test.describe('Wait State Lifecycle', () => {
       timeout: 30_000,
     });
 
-    const jobs = await activateJobsByType(
-      request,
-      'task',
-      instance.processInstanceKey,
-    );
-    expect(jobs.length).toBe(1);
+    // Other instances share the generic 'task' job type, so a single
+    // activation batch may not contain this instance's job.
+    let jobs: Awaited<ReturnType<typeof activateJobsByType>> = [];
+    await expect(async () => {
+      jobs = await activateJobsByType(
+        request,
+        'task',
+        instance.processInstanceKey,
+      );
+      expect(jobs).toHaveLength(1);
+    }).toPass({timeout: 60_000});
     await completeJob(request, jobs[0].jobKey);
 
     await waitForAssertion({
@@ -214,6 +221,7 @@ test.describe('Wait State Lifecycle', () => {
     operateDiagramPage,
   }) => {
     const instance = await createProcessInstanceWaitingOnMessage();
+    await expectProcessState(request, instance.processInstanceKey, 'ACTIVE');
 
     await operateProcessInstancePage.gotoProcessInstancePage({
       id: instance.processInstanceKey,
@@ -247,6 +255,7 @@ test.describe('Wait State Lifecycle', () => {
     operateDiagramPage,
   }) => {
     const instance = await createProcessInstanceWaitingOnSignal();
+    await expectProcessState(request, instance.processInstanceKey, 'ACTIVE');
 
     await operateProcessInstancePage.gotoProcessInstancePage({
       id: instance.processInstanceKey,
@@ -280,6 +289,7 @@ test.describe('Wait State Lifecycle', () => {
     operateDiagramPage,
   }) => {
     const instance = await createProcessInstanceWaitingOnUserTask();
+    await expectProcessState(request, instance.processInstanceKey, 'ACTIVE');
 
     await operateProcessInstancePage.gotoProcessInstancePage({
       id: instance.processInstanceKey,
@@ -310,10 +320,12 @@ test.describe('Wait State Lifecycle', () => {
 
   test('TIMER wait indicator clears once the timer fires', async ({
     page,
+    request,
     operateProcessInstancePage,
     operateDiagramPage,
   }) => {
     const instance = await createProcessInstanceWaitingOnTimer('PT10S');
+    await expectProcessState(request, instance.processInstanceKey, 'ACTIVE');
 
     await operateProcessInstancePage.gotoProcessInstancePage({
       id: instance.processInstanceKey,
@@ -337,10 +349,12 @@ test.describe('Wait State Lifecycle', () => {
 
   test('CONDITIONAL wait indicator clears once the condition is met', async ({
     page,
+    request,
     operateProcessInstancePage,
     operateDiagramPage,
   }) => {
     const instance = await createProcessInstanceWaitingOnCondition();
+    await expectProcessState(request, instance.processInstanceKey, 'ACTIVE');
 
     await operateProcessInstancePage.gotoProcessInstancePage({
       id: instance.processInstanceKey,
@@ -365,10 +379,12 @@ test.describe('Wait State Lifecycle', () => {
 
   test('wait indicator disappears when the instance is canceled while waiting', async ({
     page,
+    request,
     operateProcessInstancePage,
     operateDiagramPage,
   }) => {
     const instance = await createProcessInstanceWaitingOnJob();
+    await expectProcessState(request, instance.processInstanceKey, 'ACTIVE');
 
     await operateProcessInstancePage.gotoProcessInstancePage({
       id: instance.processInstanceKey,

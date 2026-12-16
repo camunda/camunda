@@ -103,7 +103,7 @@ function DiagramDataProbe({instance}: {instance: ProcessInstanceData}) {
 function Page({nextInstanceState, modificationState, ...props}: PageProps) {
 	const location = useRouterState({select: (state) => state.location});
 	const processInstanceId = useParams({strict: false}).processInstanceId ?? INSTANCE_ID;
-	if (!location.pathname.startsWith('/operate/processes/')) {
+	if (!location.pathname.startsWith('/operate-carbon/processes/')) {
 		return null;
 	}
 	const search = processInstanceSearchSchema.parse(location.search);
@@ -137,8 +137,8 @@ function Page({nextInstanceState, modificationState, ...props}: PageProps) {
 
 function renderPage(props: PageProps = {}, search = '') {
 	return renderWithRouter(() => <Page {...props} />, {
-		path: '/operate/processes/$processInstanceId/details',
-		initialEntry: `/operate/processes/${INSTANCE_ID}/details${search}`,
+		path: '/operate-carbon/processes/$processInstanceId/details',
+		initialEntry: `/operate-carbon/processes/${INSTANCE_ID}/details${search}`,
 	});
 }
 
@@ -155,7 +155,7 @@ async function renderPageWithPendingInstance(loader: Promise<void>, basepath: st
 	const rootRoute = createRootRouteWithContext<{queryClient: QueryClient}>()({component: () => <Outlet />});
 	const instanceRoute = createRoute({
 		getParentRoute: () => rootRoute,
-		path: '/operate/processes/$processInstanceId/details',
+		path: '/operate-carbon/processes/$processInstanceId/details',
 		loader: async ({params}) => {
 			if (params.processInstanceId === 'instance-2') {
 				await loader;
@@ -166,7 +166,7 @@ async function renderPageWithPendingInstance(loader: Promise<void>, basepath: st
 	const router = createRouter({
 		routeTree: rootRoute.addChildren([instanceRoute]),
 		history: createMemoryHistory({
-			initialEntries: [`${basepath}/operate/processes/${INSTANCE_ID}/details?elementId=task_1`],
+			initialEntries: [`${basepath}/operate-carbon/processes/${INSTANCE_ID}/details?elementId=task_1`],
 		}),
 		basepath,
 		defaultPendingMinMs: 0,
@@ -508,7 +508,7 @@ describe('<InstanceDiagram />', () => {
 		expect(processInstanceSearchSchema.parse(screen.router.state.location.search).elementId).toBeUndefined();
 
 		await userEvent.dblClick(document.querySelector<SVGElement>('[data-element-id="call_1"]')!);
-		expect(screen.router.state.location.pathname).toBe(`/operate/processes/${INSTANCE_ID}/details`);
+		expect(screen.router.state.location.pathname).toBe(`/operate-carbon/processes/${INSTANCE_ID}/details`);
 	});
 
 	it('should synchronize selection and clear the instance key when the selected node is clicked', async ({worker}) => {
@@ -551,7 +551,7 @@ describe('<InstanceDiagram />', () => {
 		const screen = await renderLoadedPage({nextInstanceState: 'COMPLETED'});
 
 		await screen.router.navigate({
-			to: '/operate/processes/$processInstanceId/details',
+			to: '/operate-carbon/processes/$processInstanceId/details',
 			params: {processInstanceId: 'instance-2'},
 			search: {},
 		});
@@ -565,12 +565,12 @@ describe('<InstanceDiagram />', () => {
 		const screen = await renderLoadedPage({}, '?elementId=task_1');
 
 		await screen.router.navigate({
-			to: '/operate/processes/$processInstanceId/details',
+			to: '/operate-carbon/processes/$processInstanceId/details',
 			params: {processInstanceId: 'instance-2'},
 			search: {elementId: 'task_1'},
 		});
 
-		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate/processes/instance-2/details');
+		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate-carbon/processes/instance-2/details');
 		await expect
 			.poll(() => processInstanceSearchSchema.parse(screen.router.state.location.search).elementId)
 			.toBeUndefined();
@@ -597,7 +597,7 @@ describe('<InstanceDiagram />', () => {
 		screen.queryClient.setQueryData(['instanceDiagramSequenceFlows', 'instance-2'], []);
 
 		await screen.router.navigate({
-			to: '/operate/processes/$processInstanceId/details',
+			to: '/operate-carbon/processes/$processInstanceId/details',
 			params: {processInstanceId: 'instance-2'},
 			search: {},
 		});
@@ -686,7 +686,7 @@ describe('<InstanceDiagram />', () => {
 
 		await userEvent.dblClick(document.querySelector<SVGElement>('[data-element-id="call_1"]')!);
 
-		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate/processes/child-1/details');
+		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate-carbon/processes/child-1/details');
 		expect(processInstanceSearchSchema.parse(screen.router.state.location.search).elementId).toBeUndefined();
 	});
 
@@ -707,8 +707,10 @@ describe('<InstanceDiagram />', () => {
 		await expect
 			.poll(() => screen.queryClient.getQueryState(['instanceDiagramDrilldownElement', INSTANCE_ID, 'call_1'])?.status)
 			.toBe('success');
-		await expect.poll(() => screen.router.history.location.pathname).toBe('/camunda/operate/processes/child-1/details');
-		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate/processes/child-1/details');
+		await expect
+			.poll(() => screen.router.history.location.pathname)
+			.toBe('/camunda/operate-carbon/processes/child-1/details');
+		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate-carbon/processes/child-1/details');
 		expect(processInstanceSearchSchema.parse(screen.router.state.location.search).elementId).toBeUndefined();
 		await expect.poll(() => screen.queryClient.isFetching()).toBe(0);
 	});
@@ -727,7 +729,7 @@ describe('<InstanceDiagram />', () => {
 		const screen = await renderLoadedPage();
 		await userEvent.dblClick(document.querySelector<SVGElement>('[data-element-id="rule_1"]')!);
 
-		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate/decisions/decision-1');
+		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate-carbon/decisions/decision-1');
 	});
 
 	it('should mark a called process as loading while its drilldown resolves', async ({worker}) => {
@@ -771,7 +773,7 @@ describe('<InstanceDiagram />', () => {
 
 			await expect.poll(() => notificationsStore.notifications.map(({title}) => title)).toContain(message);
 			await expect.poll(() => shape?.classList.contains('op-drilldown-loading')).toBe(false);
-			expect(screen.router.state.location.pathname).toBe(`/operate/processes/${INSTANCE_ID}/details`);
+			expect(screen.router.state.location.pathname).toBe(`/operate-carbon/processes/${INSTANCE_ID}/details`);
 		},
 	);
 
@@ -804,13 +806,13 @@ describe('<InstanceDiagram />', () => {
 			);
 			const screen = await renderPageWithPendingInstance(pendingLoader, basepath);
 			const navigation = screen.router.navigate({
-				to: '/operate/processes/$processInstanceId/details',
+				to: '/operate-carbon/processes/$processInstanceId/details',
 				params: {processInstanceId: 'instance-2'},
 				search: {elementId: 'task_1'},
 			});
 			await expect
 				.poll(() => screen.router.history.location.pathname)
-				.toBe(`${basepath}/operate/processes/instance-2/details`);
+				.toBe(`${basepath}/operate-carbon/processes/instance-2/details`);
 			await expect.element(screen.getByRole('button', {name: 'Reset diagram zoom'})).toBeVisible();
 			await userEvent.dblClick(document.querySelector<SVGElement>('[data-element-id="call_1"]')!);
 
@@ -821,7 +823,7 @@ describe('<InstanceDiagram />', () => {
 			releaseElementResponse();
 			releaseLoader();
 			await navigation;
-			expect(screen.router.state.location.pathname).toBe('/operate/processes/instance-2/details');
+			expect(screen.router.state.location.pathname).toBe('/operate-carbon/processes/instance-2/details');
 			await expect
 				.poll(() => screen.queryClient.getQueryState(['instanceDiagramStatistics', 'instance-2'])?.status)
 				.toBe('success');
@@ -834,35 +836,36 @@ describe('<InstanceDiagram />', () => {
 			name: 'changing process instances',
 			act: ({router}: LoadedPage) =>
 				router.navigate({
-					to: '/operate/processes/$processInstanceId/details',
+					to: '/operate-carbon/processes/$processInstanceId/details',
 					params: {processInstanceId: 'instance-2'},
 					search: {},
 				}),
-			expectedPathname: '/operate/processes/instance-2/details',
+			expectedPathname: '/operate-carbon/processes/instance-2/details',
 			expectedSearch: {},
 		},
 		{
 			name: 'changing process instances with retained selection',
-			act: ({router}: LoadedPage) => router.history.push('/operate/processes/instance-2/details?elementId=task_1'),
-			expectedPathname: '/operate/processes/instance-2/details',
+			act: ({router}: LoadedPage) =>
+				router.history.push('/operate-carbon/processes/instance-2/details?elementId=task_1'),
+			expectedPathname: '/operate-carbon/processes/instance-2/details',
 			expectedSearch: {},
 		},
 		{
 			name: 'selecting a different element',
 			act: () => userEvent.click(document.querySelector<SVGElement>('[data-element-id="task_1"]')!),
-			expectedPathname: `/operate/processes/${INSTANCE_ID}/details`,
+			expectedPathname: `/operate-carbon/processes/${INSTANCE_ID}/details`,
 			expectedSearch: {elementId: 'task_1'},
 		},
 		{
 			name: 'navigating to a different selection',
 			act: ({router}: LoadedPage) => router.navigate({to: '.', search: {elementId: 'task_1'}}),
-			expectedPathname: `/operate/processes/${INSTANCE_ID}/details`,
+			expectedPathname: `/operate-carbon/processes/${INSTANCE_ID}/details`,
 			expectedSearch: {elementId: 'task_1'},
 		},
 		{
 			name: 'navigating away with unrelated search',
-			act: ({router}: LoadedPage) => router.history.push('/operate/missing?isMultiInstanceBody=invalid'),
-			expectedPathname: '/operate/missing',
+			act: ({router}: LoadedPage) => router.history.push('/operate-carbon/missing?isMultiInstanceBody=invalid'),
+			expectedPathname: '/operate-carbon/missing',
 			expectedSearch: {isMultiInstanceBody: 'invalid'},
 		},
 	])('should ignore a drilldown response after $name', async ({act, expectedPathname, expectedSearch}, {worker}) => {

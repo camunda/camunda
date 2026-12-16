@@ -194,16 +194,16 @@ test.beforeEach(async ({network, page}) => {
 });
 
 test.describe('view-wait-states', () => {
-	test('operate-wait-states', async ({operateProcessInstancePage, page}) => {
-		await operateProcessInstancePage.goto(
+	test('operate-wait-states', async ({operatePreviewProcessInstancePage, page}) => {
+		await operatePreviewProcessInstancePage.goto(
 			PROCESS_INSTANCE_KEY,
 			`/details?elementId=chargePayment&elementInstanceKey=${CHARGE_PAYMENT_INSTANCE_KEY}`,
 		);
-		await expect(operateProcessInstancePage.waitStateStatus('Waiting for job: charge-payment')).toBeVisible();
-		await expect(operateProcessInstancePage.diagramElement('chargePayment')).toBeVisible();
+		await expect(operatePreviewProcessInstancePage.waitStateStatus('Waiting for job: charge-payment')).toBeVisible();
+		await expect(operatePreviewProcessInstancePage.diagramElement('chargePayment')).toBeVisible();
 		await advanceFixedTime(page, 1000);
-		await expect(operateProcessInstancePage.waitingOverlays.first()).toBeVisible();
-		await expect(operateProcessInstancePage.waitingOverlays.last()).toBeVisible();
+		await expect(operatePreviewProcessInstancePage.waitingOverlays.first()).toBeVisible();
+		await expect(operatePreviewProcessInstancePage.waitingOverlays.last()).toBeVisible();
 
 		await waitForAnimations(page);
 		await page.screenshot({

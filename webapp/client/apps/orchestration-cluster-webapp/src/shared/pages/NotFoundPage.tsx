@@ -9,11 +9,13 @@
 import {Layer, Stack, Button} from '@carbon/react';
 import {Link} from '@tanstack/react-router';
 import {useTranslation} from 'react-i18next';
+import {useActiveComponentHomeRoute} from '#/shared/useActiveComponentHomeRoute';
 import SvgErrorRobot from '#/shared/svg/ErrorRobot';
 import styles from './NotFoundPage.module.scss';
 
 const NotFoundPage: React.FC = () => {
 	const {t} = useTranslation();
+	const homeRoute = useActiveComponentHomeRoute() ?? '/';
 
 	return (
 		<div className={styles.page}>
@@ -25,7 +27,7 @@ const NotFoundPage: React.FC = () => {
 							<h1 className={styles.heading}>{t('notFoundPageTitle')}</h1>
 							<p className={styles.description}>{t('notFoundPageDescription')}</p>
 						</Stack>
-						<Button as={Link} to="/">
+						<Button as={Link} to={homeRoute}>
 							{t('notFoundPageButtonLabel')}
 						</Button>
 					</Stack>

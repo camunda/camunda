@@ -32,7 +32,7 @@ import {initialModificationState} from './modifications/modificationReducer';
 import {InstanceHistory} from './InstanceHistory';
 
 const instance = createProcessInstance();
-const path = '/operate/processes/$processInstanceId/variables';
+const path = '/operate-carbon/processes/$processInstanceId/variables';
 const task = createElementInstance({
 	elementId: 'task',
 	elementInstanceKey: '2251799813800201',
@@ -154,7 +154,7 @@ async function scrollToStart(scroller: () => HTMLElement) {
 function render(search = '', modification = false) {
 	return renderWithRouter(() => <Harness modification={modification} />, {
 		path,
-		initialEntry: `/operate/processes/${instance.processInstanceKey}/variables${search ? `?${search}` : ''}`,
+		initialEntry: `/operate-carbon/processes/${instance.processInstanceKey}/variables${search ? `?${search}` : ''}`,
 	});
 }
 

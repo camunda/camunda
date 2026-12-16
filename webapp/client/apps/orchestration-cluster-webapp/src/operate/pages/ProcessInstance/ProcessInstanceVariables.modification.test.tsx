@@ -73,8 +73,8 @@ function Page() {
 async function renderPage(search = '') {
 	localStorage.setItem('sharedState', JSON.stringify({hideModificationHelperModal: true}));
 	const screen = await renderWithRouter(Page, {
-		path: '/operate/processes/$processInstanceId/$',
-		initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/variables${search}`,
+		path: '/operate-carbon/processes/$processInstanceId/$',
+		initialEntry: `/operate-carbon/processes/${PROCESS_INSTANCE_ID}/variables${search}`,
 	});
 	await expect.element(screen.getByRole('button', {name: 'Reset diagram zoom'})).toBeVisible();
 	return screen;

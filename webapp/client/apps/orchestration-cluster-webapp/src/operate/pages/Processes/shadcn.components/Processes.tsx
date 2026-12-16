@@ -17,9 +17,11 @@ import {FilterSidebar} from '#/operate/shared/FilterSidebar/shadcn.components/Fi
 import {ResizablePanel, SplitDirection} from '#/operate/shared/ResizablePanel/shadcn.components/ResizablePanel';
 import {Frame} from '#/operate/shared/Frame/shadcn.components/Frame';
 import {AutoSubmit} from '#/operate/shared/AutoSubmit/AutoSubmit';
+import {useHideOptionalFiltersRequest} from '#/operate/shared/hooks/useHideOptionalFiltersRequest';
 import {stripUnparseableDateTimeBounds} from '#/operate/shared/DateTimeRangePickerField/shadcn.components/dateTimeRangeBounds';
 import {processesSearchSchema, type ProcessesSearch} from '../processesFilter';
 import type {BatchModificationScope} from '../useBatchModificationStatistics';
+import {getInlineCondition} from '../VariablesFilter/variableConditions';
 import {setVariableConditions, useVariableConditions} from '../VariablesFilter/variableFilterStore';
 import type {OptionalFilter, OptionalFilterValues} from './optionalFilters';
 import {OptionalFiltersFormGroup} from './OptionalFiltersFormGroup';
@@ -33,7 +35,14 @@ import {ENABLE_PROCESS_MIGRATION} from '#/shared/feature-flags';
 import {getInstanceMigration} from '../instanceMigration';
 import type {ProcessesMode} from './processesMode';
 
-type FilterFormValues = OptionalFilterValues & {tenantId?: string};
+type FilterFormValues = OptionalFilterValues & {tenantId?: string; variableName?: string; variableValues?: string};
+
+const SESSION_FILTER_FIELDS = new Set(['variableName', 'variableValues']);
+
+function areUrlFilterValuesEqual(previous: Record<string, unknown> = {}, next: Record<string, unknown> = {}) {
+	const keys = new Set([...Object.keys(previous), ...Object.keys(next)]);
+	return [...keys].every((key) => SESSION_FILTER_FIELDS.has(key) || previous[key] === next[key]);
+}
 
 type Props = {
 	search: ProcessesSearch;
@@ -84,6 +93,7 @@ const Processes: React.FC<Props> = ({search}) => {
 	const {t} = useTranslation();
 	const navigate = useNavigate();
 	const [visibleFilters, setVisibleFilters] = useState<OptionalFilter[]>([]);
+	useHideOptionalFiltersRequest(() => setVisibleFilters([]));
 	const instanceMigrationState = useLocation({select: ({state}) => state.operateInstanceMigration});
 	const [migration, setMigration] = useState(() =>
 		ENABLE_PROCESS_MIGRATION ? getInstanceMigration(instanceMigrationState) : null,
@@ -171,12 +181,15 @@ const Processes: React.FC<Props> = ({search}) => {
 			endDateTo,
 		],
 	);
+	const inlineVariableCondition = getInlineCondition(variable);
 	const filterFormValues = useMemo<FilterFormValues>(
 		() => ({
 			tenantId: search.tenantId,
 			...optionalFilterValues,
+			variableName: inlineVariableCondition?.name,
+			variableValues: inlineVariableCondition?.value,
 		}),
-		[search.tenantId, optionalFilterValues],
+		[search.tenantId, optionalFilterValues, inlineVariableCondition?.name, inlineVariableCondition?.value],
 	);
 	const hasOptionalFilters =
 		search.tenantId !== undefined ||
@@ -282,6 +295,7 @@ const Processes: React.FC<Props> = ({search}) => {
 							});
 						}}
 						initialValues={filterFormValues}
+						initialValuesEqual={areUrlFilterValuesEqual}
 					>
 						{({handleSubmit, form}) => (
 							<form onSubmit={handleSubmit} className="flex h-full min-h-0">

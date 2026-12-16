@@ -74,12 +74,12 @@ function getStoredConditions(): unknown {
 	return JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? 'null');
 }
 
-async function renderProcessesPage(initialEntry = '/operate/processes', previousEntries: string[] = []) {
+async function renderProcessesPage(initialEntry = '/operate-carbon/processes', previousEntries: string[] = []) {
 	const queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}});
 	const rootRoute = createRootRouteWithContext<{queryClient: QueryClient}>()({component: () => <Outlet />});
 	const processesRoute = createRoute({
 		getParentRoute: () => rootRoute,
-		path: '/operate/processes',
+		path: '/operate-carbon/processes',
 		component: () => (
 			<>
 				<ProcessesHarness />
@@ -302,7 +302,7 @@ describe('Processes variable filter', () => {
 			mockQueryProcessDefinitionsEndpoint({successResponse: PROCESS_DEFINITIONS}),
 			mockQueryProcessInstancesEndpoint({successResponse: NO_INSTANCES}),
 		);
-		const screen = await renderProcessesPage('/operate/processes?errorMessage=timeout');
+		const screen = await renderProcessesPage('/operate-carbon/processes?errorMessage=timeout');
 
 		await userEvent.click(screen.getByRole('button', {name: 'More Filters'}));
 		await userEvent.click(screen.getByRole('menuitem', {name: 'Variables'}));
@@ -311,7 +311,7 @@ describe('Processes variable filter', () => {
 
 		const dialog = screen.getByRole('dialog', {name: 'Filter by variable'});
 		await expect.element(dialog.getByRole('textbox', {name: 'Name'})).toHaveValue('status');
-		expect(screen.router.state.location.pathname).toBe('/operate/processes/filters/variables');
+		expect(screen.router.state.location.pathname).toBe('/operate-carbon/processes/filters/variables');
 		expect(screen.router.state.location.search).toEqual({errorMessage: 'timeout'});
 		expect(getStoredConditions()).toBeNull();
 	});
@@ -338,7 +338,7 @@ describe('Processes variable filter', () => {
 		await userEvent.click(dialog.getByRole('button', {name: 'Apply'}));
 
 		await expect.element(dialog).not.toBeInTheDocument();
-		expect(screen.router.state.location.pathname).toBe('/operate/processes');
+		expect(screen.router.state.location.pathname).toBe('/operate-carbon/processes');
 		const conditionList = screen.getByRole('list', {name: 'Active variable filters'});
 		await expect.element(conditionList.getByRole('listitem').nth(0)).toHaveTextContent('status equals "open"');
 		await expect.element(conditionList.getByRole('listitem').nth(1)).toHaveTextContent('region exists');
@@ -381,7 +381,7 @@ describe('Processes variable filter', () => {
 		screen.router.history.back();
 
 		await expect.element(dialog).not.toBeInTheDocument();
-		expect(screen.router.state.location.pathname).toBe('/operate/processes');
+		expect(screen.router.state.location.pathname).toBe('/operate-carbon/processes');
 		await expect.element(screen.getByRole('textbox', {name: 'Name'})).toHaveValue('status');
 		expect(getStoredConditions()).toEqual([{name: 'status', operator: 'equals', value: '"open"'}]);
 	});
@@ -391,7 +391,9 @@ describe('Processes variable filter', () => {
 			mockQueryProcessDefinitionsEndpoint({successResponse: PROCESS_DEFINITIONS}),
 			mockQueryProcessInstancesEndpoint({successResponse: NO_INSTANCES}),
 		);
-		const screen = await renderProcessesPage('/operate/processes?errorMessage=timeout', ['/operate/previous']);
+		const screen = await renderProcessesPage('/operate-carbon/processes?errorMessage=timeout', [
+			'/operate-carbon/previous',
+		]);
 
 		await userEvent.click(screen.getByRole('button', {name: 'More Filters'}));
 		await userEvent.click(screen.getByRole('menuitem', {name: 'Variables'}));
@@ -401,12 +403,12 @@ describe('Processes variable filter', () => {
 		await userEvent.click(dialog.getByRole('button', {name: 'Cancel'}));
 
 		await expect.element(dialog).not.toBeInTheDocument();
-		expect(screen.router.state.location.pathname).toBe('/operate/processes');
+		expect(screen.router.state.location.pathname).toBe('/operate-carbon/processes');
 		expect(screen.router.state.location.search).toEqual({errorMessage: 'timeout'});
 
 		screen.router.history.back();
 
-		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate/previous');
+		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate-carbon/previous');
 		await expect.element(dialog).not.toBeInTheDocument();
 	});
 
@@ -419,7 +421,7 @@ describe('Processes variable filter', () => {
 			mockQueryProcessDefinitionsEndpoint({successResponse: PROCESS_DEFINITIONS}),
 			mockQueryProcessInstancesEndpoint({successResponse: NO_INSTANCES}),
 		);
-		const screen = await renderProcessesPage('/operate/processes', ['/operate/previous']);
+		const screen = await renderProcessesPage('/operate-carbon/processes', ['/operate-carbon/previous']);
 
 		await userEvent.click(screen.getByRole('button', {name: 'Edit conditions'}));
 		const dialog = screen.getByRole('dialog', {name: 'Filter by variable'});
@@ -427,12 +429,12 @@ describe('Processes variable filter', () => {
 		await userEvent.click(dialog.getByRole('button', {name: 'Apply'}));
 
 		await expect.element(dialog).not.toBeInTheDocument();
-		expect(screen.router.state.location.pathname).toBe('/operate/processes');
+		expect(screen.router.state.location.pathname).toBe('/operate-carbon/processes');
 		expect(getStoredConditions()).toEqual([{name: 'region', operator: 'exists', value: ''}]);
 
 		screen.router.history.back();
 
-		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate/previous');
+		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate-carbon/previous');
 		await expect.element(dialog).not.toBeInTheDocument();
 	});
 
@@ -441,7 +443,9 @@ describe('Processes variable filter', () => {
 			mockQueryProcessDefinitionsEndpoint({successResponse: PROCESS_DEFINITIONS}),
 			mockQueryProcessInstancesEndpoint({successResponse: NO_INSTANCES}),
 		);
-		const screen = await renderProcessesPage('/operate/processes/filters/variables', ['/operate/previous']);
+		const screen = await renderProcessesPage('/operate-carbon/processes/filters/variables', [
+			'/operate-carbon/previous',
+		]);
 
 		await expect.element(screen.getByRole('dialog', {name: 'Filter by variable'})).toBeVisible();
 		await expect.element(screen.getByRole('heading', {name: 'Variables'})).toBeVisible();
@@ -450,11 +454,11 @@ describe('Processes variable filter', () => {
 
 		await expect.element(screen.getByRole('dialog', {name: 'Filter by variable'})).not.toBeInTheDocument();
 		await expect.element(screen.getByRole('heading', {name: 'Variables'})).toBeVisible();
-		expect(screen.router.state.location.pathname).toBe('/operate/processes');
+		expect(screen.router.state.location.pathname).toBe('/operate-carbon/processes');
 
 		screen.router.history.back();
 
-		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate/previous');
+		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate-carbon/previous');
 		await expect.element(screen.getByRole('dialog', {name: 'Filter by variable'})).not.toBeInTheDocument();
 	});
 

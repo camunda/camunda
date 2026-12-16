@@ -11,18 +11,20 @@ import {afterEach, describe, expect} from 'vitest';
 import {userEvent} from 'vitest/browser';
 import {useSearch} from '@tanstack/react-router';
 import {HttpResponse} from 'msw';
+import {Form} from 'react-final-form';
 import {it} from '#/vitest-modules/test-extend';
 import {renderWithRouter} from '#/vitest-modules/render-with-router';
-import {mockQueryDecisionDefinitionsEndpoint} from '#/shared-test-modules/mock-handlers';
+import {mockCurrentUserEndpoint, mockQueryDecisionDefinitionsEndpoint} from '#/shared-test-modules/mock-handlers';
 import {
 	createDecisionDefinition,
 	createQueryDecisionDefinitionsResponse,
 } from '#/shared-test-modules/api-mocks/decision-definitions';
+import {createCurrentUser} from '#/shared-test-modules/api-mocks/current-user';
 import {createSystemConfiguration} from '#/shared-test-modules/api-mocks/system-configuration';
 import {validateDecisionsSearch} from '../decisionsSearch';
 import {DecisionFilters} from './DecisionFilters';
 
-const PATH = '/operate-preview/decisions';
+const PATH = '/operate/decisions';
 
 const Harness = () => {
 	const search = validateDecisionsSearch(useSearch({strict: false}));
@@ -39,11 +41,21 @@ const Harness = () => {
 	);
 };
 
+const TenantHarness = () => <Form onSubmit={() => {}}>{() => <Harness />}</Form>;
+
 function mockDefinitions(items: ReturnType<typeof createDecisionDefinition>[]) {
 	return mockQueryDecisionDefinitionsEndpoint({
 		successResponse: HttpResponse.json(createQueryDecisionDefinitionsResponse({items})),
 	});
 }
+
+const MULTI_TENANCY_CONFIG = createSystemConfiguration({
+	deployment: {isMultiTenancyEnabled: true, isTenantsApiEnabled: true, isWaitStatesEnabled: true, maxRequestSize: 0},
+});
+const TENANTS = [
+	{tenantId: 'tenant-a', name: 'Tenant A', description: null},
+	{tenantId: 'tenant-b', name: 'Tenant B', description: null},
+];
 
 const INVOICE_V1 = createDecisionDefinition({decisionDefinitionId: 'invoice', name: 'Invoice', version: 1});
 const INVOICE_V2 = createDecisionDefinition({decisionDefinitionId: 'invoice', name: 'Invoice', version: 2});
@@ -92,13 +104,75 @@ describe('<DecisionFilters /> (design system)', () => {
 		await expect.element(screen.getByRole('option', {name: 'Invoice original'})).not.toBeInTheDocument();
 	});
 
+	it('should preselect the version of a decision that has a single version', async ({worker}) => {
+		worker.use(mockDefinitions([INVOICE_V2]));
+		const screen = await renderWithRouter(Harness, {
+			path: PATH,
+			initialEntry: `${PATH}?decisionDefinitionId=invoice`,
+		});
+
+		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('2');
+	});
+
+	it('should keep all versions selected for a decision that has several versions', async () => {
+		const screen = await renderWithRouter(Harness, {
+			path: PATH,
+			initialEntry: `${PATH}?decisionDefinitionId=invoice`,
+		});
+
+		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('All versions');
+	});
+
+	it('should keep all versions selected for a decision that exists in several tenants', async ({worker}) => {
+		worker.use(
+			mockDefinitions([
+				createDecisionDefinition({decisionDefinitionId: 'invoice', name: 'Invoice', version: 1, tenantId: 'tenant-a'}),
+				createDecisionDefinition({decisionDefinitionId: 'invoice', name: 'Invoice', version: 1, tenantId: 'tenant-b'}),
+			]),
+		);
+		const screen = await renderWithRouter(Harness, {
+			path: PATH,
+			initialEntry: `${PATH}?decisionDefinitionId=invoice`,
+		});
+
+		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('All versions');
+	});
+
+	it('should keep all versions selected when navigating back to a single-version decision', async ({worker}) => {
+		worker.use(
+			mockDefinitions([
+				INVOICE_V2,
+				createDecisionDefinition({decisionDefinitionId: 'order', name: 'Order', version: 1}),
+			]),
+		);
+		const screen = await renderWithRouter(Harness, {
+			path: PATH,
+			initialEntry: `${PATH}?decisionDefinitionId=invoice`,
+		});
+		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('2');
+
+		await userEvent.click(screen.getByLabelText('Version'));
+		await userEvent.click(screen.getByRole('option', {name: 'All versions'}));
+		await userEvent.click(screen.getByLabelText('Name'));
+		await userEvent.click(screen.getByRole('option', {name: 'Order'}));
+		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('1');
+		screen.router.history.back();
+
+		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('All versions');
+	});
+
 	it('should write the selected decision to the URL', async () => {
 		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: PATH});
+
+		await expect.element(screen.getByText('Select a decision first to choose a version', {exact: true})).toBeVisible();
 
 		await userEvent.click(screen.getByLabelText('Name'));
 		await userEvent.click(screen.getByRole('option', {name: 'Invoice'}));
 
 		await expect.poll(() => screen.router.state.location.search).toMatchObject({decisionDefinitionId: 'invoice'});
+		await expect
+			.element(screen.getByText('Select a decision first to choose a version', {exact: true}))
+			.not.toBeInTheDocument();
 	});
 
 	it('should clear the selected name when navigating back', async () => {
@@ -112,11 +186,11 @@ describe('<DecisionFilters /> (design system)', () => {
 		await expect.element(screen.getByLabelText('Name')).not.toHaveTextContent('Invoice');
 	});
 
-	it('should clear the version when a different decision is selected', async ({worker}) => {
+	it('should select the latest version when a different decision is selected', async ({worker}) => {
 		worker.use(
 			mockDefinitions([
 				INVOICE_V1,
-				createDecisionDefinition({decisionDefinitionId: 'order', name: 'Order', version: 1}),
+				createDecisionDefinition({decisionDefinitionId: 'order', name: 'Order', version: 3}),
 			]),
 		);
 		const screen = await renderWithRouter(Harness, {
@@ -127,8 +201,81 @@ describe('<DecisionFilters /> (design system)', () => {
 		await userEvent.click(screen.getByLabelText('Name'));
 		await userEvent.click(screen.getByRole('option', {name: 'Order'}));
 
-		await expect.poll(() => screen.router.state.location.search).toMatchObject({decisionDefinitionId: 'order'});
-		expect(screen.router.state.location.search).not.toHaveProperty('decisionDefinitionVersion');
+		await expect
+			.poll(() => screen.router.state.location.search)
+			.toMatchObject({decisionDefinitionId: 'order', decisionDefinitionVersion: 3});
+	});
+
+	it.for([`${PATH}?tenantId=all`, `${PATH}?tenantId=all&decisionDefinitionId=order&decisionDefinitionVersion=3`])(
+		'should switch to the chosen tenant entry version from %s',
+		async (initialEntry, {worker}) => {
+			sessionStorage.setItem('clientConfig', JSON.stringify(MULTI_TENANCY_CONFIG));
+			worker.use(
+				mockCurrentUserEndpoint({successResponse: HttpResponse.json(createCurrentUser({tenants: TENANTS}))}),
+				mockDefinitions([
+					createDecisionDefinition({decisionDefinitionId: 'order', name: 'Order', version: 3, tenantId: 'tenant-a'}),
+					createDecisionDefinition({decisionDefinitionId: 'order', name: 'Order', version: 5, tenantId: 'tenant-b'}),
+				]),
+			);
+			const screen = await renderWithRouter(TenantHarness, {path: PATH, initialEntry});
+
+			await userEvent.click(screen.getByLabelText('Name'));
+			await userEvent.click(screen.getByRole('option', {name: 'Order - Tenant B'}));
+
+			await expect.element(screen.getByLabelText('Name')).toHaveTextContent('Order');
+			await expect.element(screen.getByLabelText('Name')).not.toHaveTextContent('Tenant B');
+			await expect.element(screen.getByLabelText('Version')).toHaveTextContent('5');
+		},
+	);
+
+	it('should show a bookmarked unscoped decision name as the selected value without listing it as an option', async ({
+		worker,
+	}) => {
+		sessionStorage.setItem('clientConfig', JSON.stringify(MULTI_TENANCY_CONFIG));
+		worker.use(
+			mockCurrentUserEndpoint({successResponse: HttpResponse.json(createCurrentUser({tenants: TENANTS}))}),
+			mockDefinitions([
+				createDecisionDefinition({decisionDefinitionId: 'order', name: 'Order', version: 3, tenantId: 'tenant-a'}),
+				createDecisionDefinition({decisionDefinitionId: 'order', name: 'Order', version: 5, tenantId: 'tenant-b'}),
+			]),
+		);
+		const screen = await renderWithRouter(TenantHarness, {
+			path: PATH,
+			initialEntry: `${PATH}?decisionDefinitionId=order&tenantId=all`,
+		});
+
+		await expect.element(screen.getByLabelText('Name')).toHaveTextContent('Order');
+
+		await userEvent.click(screen.getByLabelText('Name'));
+
+		await expect.element(screen.getByRole('option', {name: 'Order - Tenant A'})).toBeVisible();
+		await expect.element(screen.getByRole('option', {name: 'Order - Tenant B'})).toBeVisible();
+		await expect.element(screen.getByRole('option', {name: 'Order'})).not.toBeInTheDocument();
+	});
+
+	it('should show the tenant of the bookmarked version with all tenants and clear both filters when deselected', async ({
+		worker,
+	}) => {
+		sessionStorage.setItem('clientConfig', JSON.stringify(MULTI_TENANCY_CONFIG));
+		worker.use(
+			mockCurrentUserEndpoint({successResponse: HttpResponse.json(createCurrentUser({tenants: TENANTS}))}),
+			mockDefinitions([
+				createDecisionDefinition({decisionDefinitionId: 'order', name: 'Order', version: 3, tenantId: 'tenant-a'}),
+				createDecisionDefinition({decisionDefinitionId: 'order', name: 'Order', version: 5, tenantId: 'tenant-b'}),
+			]),
+		);
+		const screen = await renderWithRouter(TenantHarness, {
+			path: PATH,
+			initialEntry: `${PATH}?decisionDefinitionId=order&decisionDefinitionVersion=3&tenantId=all`,
+		});
+
+		await expect.element(screen.getByLabelText('Name')).toHaveTextContent('Order - Tenant A');
+
+		await userEvent.click(screen.getByLabelText('Name'));
+		await userEvent.click(screen.getByRole('option', {name: 'Order - Tenant A'}));
+
+		await expect.element(screen.getByLabelText('Name')).not.toHaveTextContent('Order');
+		await expect.element(screen.getByText('Select a decision first to choose a version', {exact: true})).toBeVisible();
 	});
 
 	it('should list versions newest first, including a selected version missing from the loaded definitions', async ({
@@ -161,7 +308,6 @@ describe('<DecisionFilters /> (design system)', () => {
 		await userEvent.click(screen.getByRole('option', {name: 'All versions'}));
 
 		await expect.poll(() => screen.router.state.location.search).toMatchObject({decisionDefinitionId: 'invoice'});
-		expect(screen.router.state.location.search).not.toHaveProperty('decisionDefinitionVersion');
 	});
 
 	it('should write both instance state checkboxes to the URL', async () => {

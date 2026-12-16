@@ -109,7 +109,7 @@ const Drd: React.FC<Props> = ({
 							selectedDecisionDefinitionId={decisionDefinitionId}
 							onDecisionSelection={(selectedKey) => {
 								void navigate({
-									to: '/operate/decisions/$decisionInstanceId',
+									to: '/operate-carbon/decisions/$decisionInstanceId',
 									params: {decisionInstanceId: selectedKey},
 									state: (state) => ({
 										...state,

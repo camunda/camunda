@@ -59,7 +59,7 @@ const IncidentsByError: React.FC = () => {
 				id: String(item.errorHashCode),
 				incident: (
 					<LinkWrapper
-						to="/operate/processes"
+						to="/operate-carbon/processes"
 						search={{
 							errorMessage: truncateErrorMessage(item.errorMessage),
 							incidentErrorHashCode: item.errorHashCode,

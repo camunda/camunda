@@ -64,7 +64,7 @@ const DecisionOperations: React.FC<Props> = ({definition}) => {
 				search.tenantId === tenantId
 			) {
 				void router.navigate({
-					to: '/operate/decisions',
+					to: '/operate-carbon/decisions',
 					replace: true,
 					search: (prev) => ({
 						...prev,

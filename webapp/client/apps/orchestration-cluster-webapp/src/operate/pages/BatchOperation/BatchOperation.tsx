@@ -83,7 +83,7 @@ const BatchOperation: React.FC<Props> = ({batchOperationKey}) => {
 					isDismissable: true,
 				}),
 			);
-			void navigate({to: '/operate/batch-operations', replace: true});
+			void navigate({to: '/operate-carbon/batch-operations', replace: true});
 		}
 	}, [isNotFound, batchOperationKey, navigate, t]);
 
@@ -145,11 +145,11 @@ const BatchOperation: React.FC<Props> = ({batchOperationKey}) => {
 						size="md"
 						label={t('operate.batchOperation.backButton')}
 						align="bottom-start"
-						onClick={() => navigate({to: '/operate/batch-operations'})}
+						onClick={() => navigate({to: '/operate-carbon/batch-operations'})}
 					>
 						<ArrowLeft />
 					</IconButton>
-					<h3>{operationType}</h3>
+					<h2>{operationType}</h2>
 				</HeaderTitleContainer>
 				{data && (
 					<BatchOperationActions

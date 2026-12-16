@@ -30,7 +30,7 @@ clearSessionState('enabledFeatureFlags');
 function renderPage() {
 	return renderWithRouter(
 		() => <Processes process="order-process" active incidents suspended completed={false} canceled={false} />,
-		{path: '/operate/processes'},
+		{path: '/operate-carbon/processes'},
 	);
 }
 

@@ -16,7 +16,7 @@ import {DMN_XML} from '#/shared-test-modules/api-mocks/decision-definition-xmls'
 import {DecisionPanel} from './DecisionPanel';
 
 function renderDecisionPanel(props: React.ComponentProps<typeof DecisionPanel>) {
-	return renderWithRouter(() => <DecisionPanel {...props} />, {path: '/operate/decisions'});
+	return renderWithRouter(() => <DecisionPanel {...props} />, {path: '/operate-carbon/decisions'});
 }
 
 const DEFINITION = createDecisionDefinition({

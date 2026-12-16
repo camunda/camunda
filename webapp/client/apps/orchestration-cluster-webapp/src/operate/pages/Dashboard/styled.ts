@@ -100,7 +100,6 @@ const LinkWrapper = styled(Link)`
 ` as typeof Link;
 
 const Li = styled.li`
-	// override the hover color on expandable row's children
 	&:hover {
 		background-color: var(--cds-layer-hover);
 	}

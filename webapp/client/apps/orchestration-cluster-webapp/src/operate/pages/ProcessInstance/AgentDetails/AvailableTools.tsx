@@ -26,8 +26,8 @@ const AvailableTools: React.FC<AvailableToolsProps> = ({tools}) => {
 	return (
 		<ToolList>
 			{sortedTools.map((tool) => (
-				<li key={tool.name} aria-labelledby={`agent-instance-tool-${tool.name}`}>
-					<ToolName id={`agent-instance-tool-${tool.name}`}>{tool.name}</ToolName>
+				<li key={tool.name} aria-label={tool.name}>
+					<ToolName>{tool.name}</ToolName>
 					{tool.description !== null && <ToolDescription>{tool.description}</ToolDescription>}
 				</li>
 			))}

@@ -104,7 +104,7 @@ function renderPage(search = DEFAULT_SEARCH) {
 				<Notifications />
 			</>
 		),
-		{path: '/operate/processes', initialEntry: `/operate/processes?${search}`},
+		{path: '/operate-carbon/processes', initialEntry: `/operate-carbon/processes?${search}`},
 	);
 }
 
@@ -497,7 +497,7 @@ describe('Processes batch modification', () => {
 
 		await userEvent.click(exitDialog.getByRole('button', {name: 'Cancel'}));
 
-		expect(screen.router.state.location.pathname).toBe('/operate/processes');
+		expect(screen.router.state.location.pathname).toBe('/operate-carbon/processes');
 
 		await screen.router.navigate({to: '.', search: (prev) => ({...prev, sort: 'startDate+ASC'})});
 

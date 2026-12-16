@@ -50,7 +50,6 @@ const RESPONSE_WITH_OPERATIONS = HttpResponse.json(
 	}),
 );
 
-// Legacy Operate batches and documents written before the exporter fix carry no type
 const RESPONSE_WITH_UNTYPED_OPERATION = HttpResponse.json(
 	createQueryBatchOperationsResponse({
 		items: [
@@ -73,17 +72,17 @@ function renderPage(props?: {page?: number; pageSize?: number; sort?: string}) {
 		() => (
 			<BatchOperations page={props?.page ?? 1} pageSize={props?.pageSize ?? 20} sort={props?.sort ?? 'endDate+DESC'} />
 		),
-		{path: '/operate/batch-operations'},
+		{path: '/operate-carbon/batch-operations'},
 	);
 }
 
-function renderRoute(initialEntry = '/operate/batch-operations') {
+function renderRoute(initialEntry = '/operate-carbon/batch-operations') {
 	return renderWithRouter(
 		() => {
 			const {page, pageSize, sort} = batchOperationsSearchSchema.parse(useSearch({strict: false}));
 			return <BatchOperations page={page} pageSize={pageSize} sort={sort} />;
 		},
-		{path: '/operate/batch-operations', initialEntry},
+		{path: '/operate-carbon/batch-operations', initialEntry},
 	);
 }
 
@@ -117,7 +116,6 @@ describe('<BatchOperations />', () => {
 
 		const screen = await renderPage();
 
-		// Use regex to avoid case-insensitive collision with "completed" from item count labels
 		await expect.element(screen.getByText(/^Completed$/)).toBeVisible();
 		await expect.element(screen.getByText(/^Active$/)).toBeVisible();
 	});
@@ -306,7 +304,7 @@ describe('<BatchOperations />', () => {
 				failureResponse: HttpResponse.json({}, {status: 500}),
 			}),
 		);
-		const screen = await renderRoute('/operate/batch-operations?page=3&pageSize=50&sort=startDate%2BASC');
+		const screen = await renderRoute('/operate-carbon/batch-operations?page=3&pageSize=50&sort=startDate%2BASC');
 		await expect.element(screen.getByRole('link', {name: 'Resolve Incident'})).toBeVisible();
 	});
 
@@ -321,13 +319,13 @@ describe('<BatchOperations />', () => {
 			}),
 		);
 
-		const screen = await renderRoute('/operate/batch-operations?sort=unknown%2BASC');
+		const screen = await renderRoute('/operate-carbon/batch-operations?sort=unknown%2BASC');
 		await expect.element(screen.getByRole('link', {name: 'Cancel Process Instance'})).toBeVisible();
 	});
 
 	it('should request the selected page size and return to the first page', async ({worker}) => {
 		worker.use(mockQueryBatchOperationsEndpoint({successResponse: RESPONSE_EXCEEDING_PAGE_SIZE}));
-		const screen = await renderRoute('/operate/batch-operations?page=2');
+		const screen = await renderRoute('/operate-carbon/batch-operations?page=2');
 		await expect.element(screen.getByText('21–25 of 25 items')).toBeVisible();
 
 		worker.use(

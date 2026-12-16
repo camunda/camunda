@@ -58,8 +58,8 @@ const PROCESS_XML_WITHOUT_CALL_ACTIVITY =
 
 function renderPage() {
 	return renderWithRouter(() => <ProcessInstance processInstanceId={PROCESS_INSTANCE_ID} search={{}} />, {
-		path: '/operate/processes/$processInstanceId/variables',
-		initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/variables`,
+		path: '/operate-carbon/processes/$processInstanceId/variables',
+		initialEntry: `/operate-carbon/processes/${PROCESS_INSTANCE_ID}/variables`,
 	});
 }
 
@@ -100,8 +100,8 @@ function ModificationPage() {
 
 function renderModificationPage() {
 	return renderWithRouter(ModificationPage, {
-		path: '/operate/processes/$processInstanceId/$',
-		initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/variables?elementId=user-task`,
+		path: '/operate-carbon/processes/$processInstanceId/$',
+		initialEntry: `/operate-carbon/processes/${PROCESS_INSTANCE_ID}/variables?elementId=user-task`,
 	});
 }
 
@@ -200,10 +200,10 @@ describe('<ProcessInstance />', () => {
 		await expect.element(screen.getByRole('heading', {name: 'Operate Process Instance'})).toBeInTheDocument();
 		await expect
 			.element(screen.getByRole('link', {name: 'View Process Root Process - Instance 1'}))
-			.toHaveAttribute('href', '/operate/processes/1');
+			.toHaveAttribute('href', '/operate-carbon/processes/1');
 		await expect
 			.element(screen.getByRole('link', {name: 'View Process Parent Process - Instance 2'}))
-			.toHaveAttribute('href', '/operate/processes/2');
+			.toHaveAttribute('href', '/operate-carbon/processes/2');
 		await expect.element(screen.getByText('Start Date')).toBeVisible();
 		await expect.element(screen.getByText('2 waiting')).toBeVisible();
 		await expect.element(screen.getByText('Tenant', {exact: true})).toBeVisible();
@@ -223,8 +223,8 @@ describe('<ProcessInstance />', () => {
 			);
 		}
 		const screen = await renderWithRouter(SelectionPage, {
-			path: '/operate/processes/$processInstanceId/variables',
-			initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/variables`,
+			path: '/operate-carbon/processes/$processInstanceId/variables',
+			initialEntry: `/operate-carbon/processes/${PROCESS_INSTANCE_ID}/variables`,
 		});
 		await expect.element(screen.getByTestId('instance-header')).toBeVisible();
 
@@ -271,8 +271,8 @@ describe('<ProcessInstance />', () => {
 			}),
 		);
 		const screen = await renderWithRouter(HistoryPage, {
-			path: '/operate/processes/$processInstanceId/variables',
-			initialEntry: `/operate/processes/${instance.processInstanceKey}/variables?elementId=task-1&elementInstanceKey=2251799813685281&anchorElementId=task-1&isMultiInstanceBody=true&isPlaceholder=false&tenantId=tenant-a`,
+			path: '/operate-carbon/processes/$processInstanceId/variables',
+			initialEntry: `/operate-carbon/processes/${instance.processInstanceKey}/variables?elementId=task-1&elementInstanceKey=2251799813685281&anchorElementId=task-1&isMultiInstanceBody=true&isPlaceholder=false&tenantId=tenant-a`,
 		});
 		await expect.element(screen.getByRole('button', {name: 'Reset diagram zoom'})).toBeVisible();
 		await expect.element(screen.getByRole('treeitem', {name: 'My Process'})).toBeVisible();
@@ -293,7 +293,7 @@ describe('<ProcessInstance />', () => {
 		worker.use(mockGetProcessInstanceEndpoint({successResponse: HttpResponse.json(next)}));
 
 		await screen.router.navigate({
-			to: '/operate/processes/$processInstanceId/variables',
+			to: '/operate-carbon/processes/$processInstanceId/variables',
 			params: {processInstanceId: next.processInstanceKey},
 			search: true,
 		});
@@ -321,8 +321,8 @@ describe('<ProcessInstance />', () => {
 			...getProcessInstancePageHandlers(),
 		);
 		const screen = await renderWithRouter(SelectionPage, {
-			path: '/operate/processes/$processInstanceId/variables',
-			initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/variables?elementId=user-task`,
+			path: '/operate-carbon/processes/$processInstanceId/variables',
+			initialEntry: `/operate-carbon/processes/${PROCESS_INSTANCE_ID}/variables?elementId=user-task`,
 		});
 		await expect
 			.poll(() => screen.queryClient.getQueryState(['processInstance', PROCESS_INSTANCE_ID])?.status)
@@ -330,7 +330,7 @@ describe('<ProcessInstance />', () => {
 		await expect.element(screen.getByTestId('instance-header-skeleton')).toBeVisible();
 
 		await screen.router.navigate({to: '.', search: {elementId: 'call-activity'}});
-		expect(screen.router.state.location.pathname).toBe(`/operate/processes/${PROCESS_INSTANCE_ID}/variables`);
+		expect(screen.router.state.location.pathname).toBe(`/operate-carbon/processes/${PROCESS_INSTANCE_ID}/variables`);
 		releaseXml();
 
 		await expect
@@ -347,7 +347,7 @@ describe('<ProcessInstance />', () => {
 
 		const screen = await renderPage();
 
-		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate/processes');
+		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate-carbon/processes');
 		expect(screen.router.state.location.search).toMatchObject({
 			active: true,
 			incidents: true,
@@ -564,16 +564,16 @@ describe('<ProcessInstance />', () => {
 			await userEvent.click(screen.getByRole('button', {name: modifyButton}));
 
 			void screen.router.navigate({
-				to: '/operate/processes/$processInstanceId/$',
+				to: '/operate-carbon/processes/$processInstanceId/$',
 				params: {processInstanceId: PROCESS_INSTANCE_ID, _splat: 'incidents'},
 			});
 			await expect
 				.poll(() => screen.router.state.location.pathname)
-				.toBe(`/operate/processes/${PROCESS_INSTANCE_ID}/incidents`);
+				.toBe(`/operate-carbon/processes/${PROCESS_INSTANCE_ID}/incidents`);
 			await expect.element(screen.getByRole('dialog', {name: 'Leave Modification Mode'})).not.toBeInTheDocument();
 
 			void screen.router.navigate({
-				to: '/operate/processes/$processInstanceId/$',
+				to: '/operate-carbon/processes/$processInstanceId/$',
 				params: {processInstanceId: '2251799813685299', _splat: 'variables'},
 			});
 			await userEvent.click(
@@ -582,7 +582,7 @@ describe('<ProcessInstance />', () => {
 
 			await expect.element(screen.getByRole('dialog', {name: 'Leave Modification Mode'})).not.toBeInTheDocument();
 			await expect.element(screen.getByRole('button', {name: 'Discard All'})).toBeVisible();
-			expect(screen.router.state.location.pathname).toBe(`/operate/processes/${PROCESS_INSTANCE_ID}/incidents`);
+			expect(screen.router.state.location.pathname).toBe(`/operate-carbon/processes/${PROCESS_INSTANCE_ID}/incidents`);
 		});
 
 		it('should not restore modification mode when returning to a left instance', async ({worker}) => {
@@ -593,7 +593,7 @@ describe('<ProcessInstance />', () => {
 			await expect.element(screen.getByRole('button', {name: 'Discard All'})).toBeVisible();
 
 			void screen.router.navigate({
-				to: '/operate/processes/$processInstanceId/$',
+				to: '/operate-carbon/processes/$processInstanceId/$',
 				params: {processInstanceId: '2251799813685299', _splat: 'variables'},
 			});
 			await userEvent.click(

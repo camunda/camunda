@@ -31,8 +31,8 @@ const EMPTY_ITEMS_RESPONSE = HttpResponse.json(createQueryBatchOperationItemsRes
 
 function renderPage() {
 	return renderWithRouter(() => <BatchOperation batchOperationKey={BATCH_OPERATION_KEY} />, {
-		path: '/operate/batch-operations/$batchOperationKey',
-		initialEntry: `/operate/batch-operations/${BATCH_OPERATION_KEY}`,
+		path: '/operate-carbon/batch-operations/$batchOperationKey',
+		initialEntry: `/operate-carbon/batch-operations/${BATCH_OPERATION_KEY}`,
 	});
 }
 
@@ -133,7 +133,6 @@ describe('<BatchOperation />', () => {
 		);
 
 		const renderedErrors: string[] = [];
-		// Capture transient alerts that disappear before the redirect completes.
 		const observer = new MutationObserver((mutations) => {
 			for (const mutation of mutations) {
 				for (const node of mutation.addedNodes) {
@@ -148,7 +147,7 @@ describe('<BatchOperation />', () => {
 		try {
 			const screen = await renderPage();
 
-			await expect.poll(() => screen.router.state.location.pathname).toBe('/operate/batch-operations');
+			await expect.poll(() => screen.router.state.location.pathname).toBe('/operate-carbon/batch-operations');
 			await expect
 				.poll(() => notificationsStore.notifications.map((notification) => notification.title))
 				.toContain(`Couldn't find batch operation ${BATCH_OPERATION_KEY}`);
@@ -167,7 +166,7 @@ describe('<BatchOperation />', () => {
 		);
 
 		const firstVisit = await renderPage();
-		await expect.poll(() => firstVisit.router.state.location.pathname).toBe('/operate/batch-operations');
+		await expect.poll(() => firstVisit.router.state.location.pathname).toBe('/operate-carbon/batch-operations');
 		await expect
 			.poll(() => notificationsStore.notifications.map((notification) => notification.title))
 			.toContain(`Couldn't find batch operation ${BATCH_OPERATION_KEY}`);
@@ -185,7 +184,7 @@ describe('<BatchOperation />', () => {
 		const secondVisit = await renderPage();
 
 		await expect.element(secondVisit.getByRole('heading', {name: 'Cancel Process Instance'})).toBeVisible();
-		expect(secondVisit.router.state.location.pathname).toBe(`/operate/batch-operations/${BATCH_OPERATION_KEY}`);
+		expect(secondVisit.router.state.location.pathname).toBe(`/operate-carbon/batch-operations/${BATCH_OPERATION_KEY}`);
 		expect(notificationsStore.notifications).toEqual([]);
 	});
 

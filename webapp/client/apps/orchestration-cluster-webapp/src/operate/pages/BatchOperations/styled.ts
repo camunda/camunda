@@ -23,7 +23,7 @@ const PanelHeader = styled.div`
 	padding: var(--cds-spacing-05) var(--cds-spacing-07) 0;
 `;
 
-const Title = styled.h3`
+const Title = styled.h2`
 	${styles.productiveHeading04};
 	margin: 0 0 var(--cds-spacing-05);
 `;

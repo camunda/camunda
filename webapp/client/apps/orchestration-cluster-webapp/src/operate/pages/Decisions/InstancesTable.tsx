@@ -81,7 +81,7 @@ const InstancesTable: React.FC<Props> = ({search}) => {
 			label: t('operate.decisions.instancesTable.decisionInstanceKey'),
 			render: (row: DecisionInstance) => (
 				<RouterInstanceLink
-					to="/operate/decisions/$decisionInstanceId"
+					to="/operate-carbon/decisions/$decisionInstanceId"
 					params={{decisionInstanceId: row.decisionEvaluationInstanceKey}}
 					title={t('operate.decisions.instancesTable.viewDecisionInstance', {
 						key: row.decisionEvaluationInstanceKey,
@@ -135,7 +135,7 @@ const InstancesTable: React.FC<Props> = ({search}) => {
 			render: (row: DecisionInstance) =>
 				row.processInstanceKey ? (
 					<RouterInstanceLink
-						to="/operate/processes/$processInstanceId"
+						to="/operate-carbon/processes/$processInstanceId"
 						params={{processInstanceId: row.processInstanceKey}}
 						title={t('operate.decisions.instancesTable.viewProcessInstance', {key: row.processInstanceKey})}
 						aria-label={t('operate.decisions.instancesTable.viewProcessInstance', {key: row.processInstanceKey})}

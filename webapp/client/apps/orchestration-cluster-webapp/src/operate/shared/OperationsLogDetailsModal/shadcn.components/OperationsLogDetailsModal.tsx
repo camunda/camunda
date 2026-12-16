@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {OPERATE_BASE} from '#/shared/operateBase';
+import {OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
 import {Heading, InlineCode, Link, Sheet, SheetContent, SheetHeader, SheetTitle} from '@camunda/design-system';
 import {
 	ArrowRight,
@@ -25,6 +25,7 @@ import type {AuditLog, AuditLogEntityType} from '@camunda/camunda-api-zod-schema
 import {formatTimestamp} from '#/operate/shared/utils/formatTimestamp';
 import {spaceAndCapitalize} from '#/operate/shared/utils/spaceAndCapitalize';
 import {cn} from '#/shared/cn';
+import {getClientConfig} from '#/shared/config/getClientConfig';
 import {AiAgentIcon} from '#/operate/shared/OperationsLogDetailsModal/AiAgentIcon';
 import {McpIcon} from '#/operate/shared/OperationsLogDetailsModal/McpIcon';
 import {
@@ -88,7 +89,7 @@ function renderEntityKey(
 	auditLog: AuditLog,
 	entityKeyData: ReturnType<typeof mapToCellEntityKeyData>,
 ): React.ReactNode {
-	if (auditLog.entityType === 'USER_TASK') {
+	if (auditLog.entityType === 'USER_TASK' && getClientConfig().components.active.includes('tasklist')) {
 		return (
 			<EntityLink
 				to="/tasklist/$userTaskKey"
@@ -104,7 +105,7 @@ function renderEntityKey(
 	if (auditLog.entityType === 'PROCESS_INSTANCE') {
 		return (
 			<EntityLink
-				to={`${OPERATE_BASE}/processes/$processInstanceId` as const}
+				to={`${OPERATE_PROCESSES_BASE}/$processInstanceId` as const}
 				params={{processInstanceId: auditLog.entityKey}}
 				title={entityKeyData.linkLabel}
 				aria-label={entityKeyData.linkLabel}
@@ -121,7 +122,7 @@ function renderEntityKey(
 
 		return (
 			<EntityLink
-				to={`${OPERATE_BASE}/batch-operations/$batchOperationKey` as const}
+				to={'/operate/batch-operations/$batchOperationKey'}
 				params={{batchOperationKey: auditLog.batchOperationKey}}
 				title={entityKeyData.linkLabel}
 				aria-label={entityKeyData.linkLabel}
@@ -134,7 +135,7 @@ function renderEntityKey(
 	if (auditLog.entityType === 'DECISION' && auditLog.operationType === 'EVALUATE') {
 		return (
 			<EntityLink
-				to={`${OPERATE_BASE}/decisions/$decisionInstanceId` as const}
+				to={'/operate/decisions/$decisionInstanceId'}
 				params={{decisionInstanceId: auditLog.entityKey}}
 				title={entityKeyData.linkLabel}
 				aria-label={entityKeyData.linkLabel}
@@ -176,7 +177,7 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 							<Layers aria-hidden="true" className="size-4 shrink-0" />
 							<span>{t('operate.operationsLog.modal.partOfBatch')}</span>
 							<EntityLink
-								to={`${OPERATE_BASE}/batch-operations/$batchOperationKey` as const}
+								to={'/operate/batch-operations/$batchOperationKey'}
 								params={{batchOperationKey: auditLog.batchOperationKey}}
 							>
 								{t('operate.operationsLog.modal.viewBatchOperationDetailsLink')}
@@ -255,7 +256,7 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 							>
 								<span>
 									<EntityLink
-										to={`${OPERATE_BASE}/processes/$processInstanceId` as const}
+										to={`${OPERATE_PROCESSES_BASE}/$processInstanceId` as const}
 										params={{processInstanceId: auditLog.processInstanceKey}}
 										aria-label={t('operate.operationsLog.entityLinks.viewProcessInstance', {
 											key: auditLog.processInstanceKey,
@@ -296,7 +297,7 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 								>
 									{auditLog.batchOperationKey ? (
 										<EntityLink
-											to={`${OPERATE_BASE}/batch-operations/$batchOperationKey` as const}
+											to={'/operate/batch-operations/$batchOperationKey'}
 											params={{batchOperationKey: auditLog.batchOperationKey}}
 											aria-label={t('operate.operationsLog.entityLinks.viewBatchOperation', {
 												key: auditLog.batchOperationKey,

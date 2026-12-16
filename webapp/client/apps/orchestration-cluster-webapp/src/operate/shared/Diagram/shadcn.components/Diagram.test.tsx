@@ -89,11 +89,11 @@ describe('<Diagram />', () => {
 		await expect.element(screen.getByRole('button', {name: 'Zoom out diagram'})).toBeVisible();
 	});
 
-	it('should show BPMN branding after XML import', async () => {
+	it('should hide the bpmn.io logo after XML import', async () => {
 		const screen = await render(<Diagram xml={BPMN_XML} />);
 
 		await expect.element(screen.getByRole('button', {name: 'Reset diagram zoom'})).toBeVisible();
-		await expect.element(screen.getByTitle('Powered by bpmn.io')).toBeVisible();
+		await expect.element(screen.getByTitle('Powered by bpmn.io')).not.toBeVisible();
 	});
 
 	it('should call onElementSelection when a selectable element is clicked', async () => {
@@ -254,6 +254,35 @@ describe('<Diagram />', () => {
 		);
 
 		await expect.element(screen.getByRole('button', {name: 'end event'})).toHaveAttribute('aria-pressed', 'true');
+		await expect.element(screen.getByRole('button', {name: 'Hide minimap'})).toBeVisible();
+	});
+
+	it('should keep the minimap open when history preview rerenders without an XML change', async () => {
+		const screen = await render(
+			<div style={{height: '400px', width: '800px'}}>
+				<Diagram
+					xml={BPMN_XML}
+					selectableElements={['startEvent_1', 'endEvent_1']}
+					selectedElementIds={['startEvent_1']}
+					historyPreviewElementId={null}
+				/>
+			</div>,
+		);
+
+		await userEvent.click(screen.getByRole('button', {name: 'Show minimap'}));
+		await expect.element(screen.getByRole('button', {name: 'Hide minimap'})).toBeVisible();
+
+		await screen.rerender(
+			<div style={{height: '400px', width: '800px'}}>
+				<Diagram
+					xml={BPMN_XML}
+					selectableElements={['startEvent_1', 'endEvent_1']}
+					selectedElementIds={['startEvent_1']}
+					historyPreviewElementId="endEvent_1"
+				/>
+			</div>,
+		);
+
 		await expect.element(screen.getByRole('button', {name: 'Hide minimap'})).toBeVisible();
 	});
 

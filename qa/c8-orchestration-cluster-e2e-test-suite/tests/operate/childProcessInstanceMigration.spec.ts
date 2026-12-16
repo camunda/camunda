@@ -127,7 +127,7 @@ test.describe('Child Process Instance Migration', () => {
 
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('2 results')).toBeVisible({
+          await expect(page.getByText(/\b2 results\b/)).toBeVisible({
             timeout: 30000,
           });
         },
@@ -152,7 +152,7 @@ test.describe('Child Process Instance Migration', () => {
 
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('1 result')).toBeVisible({
+          await expect(page.getByText(/\b1 result\b/)).toBeVisible({
             timeout: 30000,
           });
         },
@@ -186,10 +186,9 @@ test.describe('Child Process Instance Migration', () => {
     });
 
     await test.step('Configure target process, version and map flow nodes', async () => {
-      await operateProcessMigrationModePage.targetProcessCombobox.click();
-      await operateProcessMigrationModePage
-        .getOptionByName(targetBpmnProcessId)
-        .click();
+      await expect(
+        operateProcessMigrationModePage.targetProcessCombobox,
+      ).toHaveText(targetBpmnProcessId);
 
       await operateProcessMigrationModePage.clickTargetVersionDropdown();
       await operateProcessMigrationModePage
@@ -207,7 +206,7 @@ test.describe('Child Process Instance Migration', () => {
 
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('1 result')).toBeVisible({
+          await expect(page.getByText(/\b1 result\b/)).toBeVisible({
             timeout: 3000,
           });
           await expect(
@@ -230,7 +229,7 @@ test.describe('Child Process Instance Migration', () => {
 
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('1 result')).toBeVisible({
+          await expect(page.getByText(/\b1 result\b/)).toBeVisible({
             timeout: 30000,
           });
         },

@@ -84,8 +84,6 @@ describe('<AdvancedStringFilter />', () => {
 			},
 		);
 
-		// force: the listbox auto-scrolls to the already-selected item on open, which can push
-		// other options outside the isolated test viewport. Keyboard navigation is reliable regardless.
 		await screen.getByRole('combobox').click();
 		await userEvent.keyboard('{ArrowDown}{Enter}');
 		await screen.getByRole('button', {name: 'submit'}).click();

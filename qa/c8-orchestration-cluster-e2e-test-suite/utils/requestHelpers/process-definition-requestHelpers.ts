@@ -215,6 +215,7 @@ export async function deployCallActivityPair(prefix: string) {
     './resources/childProcess_v_1.bpmn',
     {
       'id="childProcess"': `id="${childId}"`,
+      'name="childProcess"': `name="${childId}"`,
       'type="Task"': `type="${childJobType}"`,
     },
   );
@@ -222,6 +223,7 @@ export async function deployCallActivityPair(prefix: string) {
     './resources/callActivityParentProcess.bpmn',
     {
       'id="callActivityParentProcess"': `id="${parentId}"`,
+      'name="callActivityParentProcess"': `name="${parentId}"`,
       'processId="childProcess"': `processId="${childId}"`,
     },
   );

@@ -19,19 +19,16 @@ import {storeSessionState} from '#/shared/browser-storage/session-storage';
 import {Header} from '#/shared/header/shadcn.components/Header';
 import type {CurrentApp} from '#/shared/c3/components/C3Provider';
 import {fetchSaasToken} from '#/shared/c3/fetchSaasToken';
+import {OPERATE_DASHBOARD_BASE} from '#/shared/operateBase';
 import {getBootConfig} from '#/shared/config/getBootConfig';
 import {NotFoundPage} from '#/shared/pages/shadcn.components/NotFoundPage';
 import {PageLayout} from '@camunda/design-system';
 
 type FileRouteTypes = RegisteredRouter['routeTree']['types']['fileRouteTypes'];
 
-// 'operate' points at /operate-preview while the Dashboard's DS port is in progress —
-// no /_shadcn/_auth/operate route exists yet, so this repoints nav highlighting to the
-// migration-time leaf. Revert to '/operate' at cutover, once that leaf is renamed.
-// See docs/migration/operate-dashboard-tiering.md.
 const APP_ROUTES = [
 	{app: 'tasklist', to: '/tasklist'},
-	{app: 'operate', to: '/operate-preview'},
+	{app: 'operate', to: OPERATE_DASHBOARD_BASE},
 	{app: 'admin', to: '/admin'},
 ] as const satisfies ReadonlyArray<{app: CurrentApp; to: FileRouteTypes['to']}>;
 

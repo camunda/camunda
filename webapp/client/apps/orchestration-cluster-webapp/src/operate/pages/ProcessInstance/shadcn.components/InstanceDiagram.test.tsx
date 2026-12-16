@@ -34,6 +34,8 @@ import {
 import {notificationsStore} from '#/shared/notifications/notifications.store';
 import {Notifications} from '#/shared/notifications/shadcn.components/Notifications';
 import {ProcessInstanceContext} from '../useProcessInstancePage';
+import {ProcessInstanceModificationContext} from '../useProcessInstanceModification';
+import {initialModificationState, type ModificationState} from '../modifications/modificationReducer';
 import {processInstanceSearchSchema} from '../processInstanceSearch';
 import {InstanceDiagram} from './InstanceDiagram';
 
@@ -45,6 +47,12 @@ const PROCESS_XML = `<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/
 <bpmndi:BPMNDiagram id="Diagram_1"><bpmndi:BPMNPlane id="Plane_1" bpmnElement="Process_1">
 <bpmndi:BPMNShape id="start_di" bpmnElement="start_1"><dc:Bounds x="100" y="100" width="36" height="36" /></bpmndi:BPMNShape><bpmndi:BPMNShape id="task_di" bpmnElement="task_1"><dc:Bounds x="200" y="100" width="100" height="80" /></bpmndi:BPMNShape>
 <bpmndi:BPMNShape id="call_di" bpmnElement="call_1"><dc:Bounds x="350" y="100" width="100" height="80" /></bpmndi:BPMNShape><bpmndi:BPMNShape id="rule_di" bpmnElement="rule_1"><dc:Bounds x="500" y="100" width="100" height="80" /></bpmndi:BPMNShape><bpmndi:BPMNShape id="end_di" bpmnElement="end_1"><dc:Bounds x="650" y="100" width="36" height="36" /></bpmndi:BPMNShape>
+</bpmndi:BPMNPlane></bpmndi:BPMNDiagram></bpmn:definitions>`;
+
+const SUBPROCESS_XML = `<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" id="Definitions_1" targetNamespace="http://bpmn.io/schema/bpmn">
+<bpmn:process id="Process_1" isExecutable="false"><bpmn:subProcess id="sub_1" name="Billing"><bpmn:userTask id="inner_1" name="Charge" /></bpmn:subProcess></bpmn:process>
+<bpmndi:BPMNDiagram id="Diagram_1"><bpmndi:BPMNPlane id="Plane_1" bpmnElement="Process_1">
+<bpmndi:BPMNShape id="sub_di" bpmnElement="sub_1" isExpanded="true"><dc:Bounds x="100" y="50" width="400" height="200" /></bpmndi:BPMNShape><bpmndi:BPMNShape id="inner_di" bpmnElement="inner_1"><dc:Bounds x="200" y="100" width="100" height="80" /></bpmndi:BPMNShape>
 </bpmndi:BPMNPlane></bpmndi:BPMNDiagram></bpmn:definitions>`;
 
 const STATISTICS = [
@@ -59,7 +67,28 @@ const singleResult = <T,>(item: T) => ({
 	page: {totalItems: 1, startCursor: null, endCursor: null, hasMoreTotalItems: false},
 });
 
-function Page() {
+function createModificationState(
+	status: ModificationState['status'],
+	operation: 'ADD_TOKEN' | 'CANCEL_TOKEN',
+	element = {id: 'task_1', name: 'Review'},
+): ModificationState {
+	const base = {element, affectedTokenCount: 1, visibleAffectedTokenCount: 1};
+	return {
+		...initialModificationState,
+		status,
+		modifications: [
+			{
+				type: 'token',
+				payload:
+					operation === 'ADD_TOKEN'
+						? {...base, operation, scopeId: 'scope-1', parentScopeIds: {}}
+						: {...base, operation},
+			},
+		],
+	};
+}
+
+function Page({modificationState = initialModificationState}: {modificationState?: ModificationState}) {
 	const location = useRouterState({select: (state) => state.location});
 	const processInstanceId = useParams({strict: false}).processInstanceId!;
 	const search = processInstanceSearchSchema.parse(location.search);
@@ -70,19 +99,29 @@ function Page() {
 
 	return (
 		<ProcessInstanceContext value={{processInstanceId, processInstance, search, selection: search}}>
-			<div style={{width: '900px', height: '400px'}}>
-				<InstanceDiagram />
-			</div>
+			<ProcessInstanceModificationContext
+				value={{
+					state: modificationState,
+					isModificationModeEnabled: modificationState.status === 'enabled',
+					dispatch: () => {},
+					enterModificationMode: () => {},
+					discardModifications: () => {},
+				}}
+			>
+				<div style={{width: '900px', height: '400px'}}>
+					<InstanceDiagram />
+				</div>
+			</ProcessInstanceModificationContext>
 			<Toaster />
 			<Notifications />
 		</ProcessInstanceContext>
 	);
 }
 
-function renderPage(search = '') {
-	return renderWithRouter(() => <Page />, {
-		path: '/operate-preview/processes/$processInstanceId/details',
-		initialEntry: `/operate-preview/processes/${INSTANCE_ID}/details${search}`,
+function renderPage(search = '', modificationState?: ModificationState) {
+	return renderWithRouter(() => <Page modificationState={modificationState} />, {
+		path: '/operate/processes/$processInstanceId/details',
+		initialEntry: `/operate/processes/${INSTANCE_ID}/details${search}`,
 	});
 }
 
@@ -199,6 +238,65 @@ describe('<InstanceDiagram /> (DS)', () => {
 		await expect.element(screen.getByRole('img', {name: 'Review, Completed: 3'})).not.toBeInTheDocument();
 	});
 
+	it('should mark the active and incident overlays as pending when the element has a pending cancel', async ({
+		worker,
+	}) => {
+		// given
+		worker.use(...handlers());
+
+		// when
+		const screen = await renderPage('', createModificationState('enabled', 'CANCEL_TOKEN'));
+
+		// then
+		await expect
+			.element(screen.getByRole('img', {name: 'Review, Active: 2, pending modification', exact: true}))
+			.toBeVisible();
+		await expect
+			.element(screen.getByRole('img', {name: 'Review, Incidents: 1, pending modification', exact: true}))
+			.toBeVisible();
+	});
+
+	it.for([
+		{scenario: 'the element only receives new tokens', status: 'enabled', operation: 'ADD_TOKEN'},
+		{scenario: 'modification mode is off', status: 'disabled', operation: 'CANCEL_TOKEN'},
+	] as const)('should not mark overlays as pending when $scenario', async ({status, operation}, {worker}) => {
+		// given
+		worker.use(...handlers());
+
+		// when
+		const screen = await renderPage('', createModificationState(status, operation));
+
+		// then
+		await expect.element(screen.getByRole('img', {name: 'Review, Active: 2', exact: true})).toBeVisible();
+		await expect.element(screen.getByRole('img', {name: /pending modification/})).not.toBeInTheDocument();
+	});
+
+	it('should mark the subprocess incident overlay as pending when the subprocess has a pending cancel', async ({
+		worker,
+	}) => {
+		// given
+		worker.use(
+			...handlers({
+				xml: SUBPROCESS_XML,
+				statistics: [
+					createProcessDefinitionStatistic({elementId: 'sub_1', active: 1}),
+					createProcessDefinitionStatistic({elementId: 'inner_1', incidents: 1}),
+				],
+			}),
+		);
+
+		// when
+		const screen = await renderPage(
+			'',
+			createModificationState('enabled', 'CANCEL_TOKEN', {id: 'sub_1', name: 'Billing'}),
+		);
+
+		// then
+		await expect
+			.element(screen.getByRole('img', {name: 'Billing, Incidents, pending modification', exact: true}))
+			.toBeVisible();
+	});
+
 	it('should not show waiting overlays when the wait-states flag is off', async ({worker}) => {
 		storeSessionState(
 			'clientConfig',
@@ -246,7 +344,7 @@ describe('<InstanceDiagram /> (DS)', () => {
 
 		await userEvent.dblClick(screen.getByRole('button', {name: 'call activity'}));
 
-		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate-preview/processes/child-1/details');
+		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate/processes/child-1/details');
 		expect(screen.router.state.location.search).toEqual({});
 	});
 

@@ -23,7 +23,7 @@ import {BatchItemsTable} from './BatchItemsTable';
 import {useBatchOperationItems} from './useBatchOperationItems';
 
 const BATCH_OPERATION_KEY = 'migrate-operation-123';
-const BATCH_OPERATION_LIST_PATH = '/operate/batch-operations';
+const BATCH_OPERATION_LIST_PATH = '/operate-carbon/batch-operations';
 const ITEMS_LOAD_ERROR = HttpResponse.json(createProblemDetails({status: 500}), {status: 500});
 
 function renderBatchItemsTable(
@@ -362,7 +362,9 @@ describe('<BatchItemsTable />', () => {
 
 			const link = screen.getByRole('link', {name: 'View process instance 2251799813685250'});
 			await expect.element(link).toBeVisible();
-			await expect.element(link).toHaveAttribute('href', `${expectedPathPrefix}/operate/processes/2251799813685250`);
+			await expect
+				.element(link)
+				.toHaveAttribute('href', `${expectedPathPrefix}/operate-carbon/processes/2251799813685250`);
 		},
 	);
 
@@ -410,7 +412,7 @@ describe('<BatchItemsTable />', () => {
 
 			await expect
 				.element(screen.getByRole('link', {name: 'View process instance 2251799813685250'}))
-				.toHaveAttribute('href', `${expectedPathPrefix}/operate/processes/2251799813685250`);
+				.toHaveAttribute('href', `${expectedPathPrefix}/operate-carbon/processes/2251799813685250`);
 		},
 	);
 

@@ -97,7 +97,7 @@ const VariableFilterModal: React.FC = () => {
 		if (isOpenedFromList) {
 			router.history.back();
 		} else {
-			void navigate({to: '/operate/processes', search: true, replace: true});
+			void navigate({to: '/operate-carbon/processes', search: true, replace: true});
 		}
 	};
 

@@ -165,8 +165,8 @@ async function renderModificationPage({
 			/>
 		),
 		{
-			path: '/operate/processes/$processInstanceId/details',
-			initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/details${search}`,
+			path: '/operate-carbon/processes/$processInstanceId/details',
+			initialEntry: `/operate-carbon/processes/${PROCESS_INSTANCE_ID}/details${search}`,
 		},
 	);
 	await expect.element(screen.getByRole('button', {name: 'Reset diagram zoom'})).toBeVisible();
@@ -214,7 +214,7 @@ describe('Process instance token modifications', () => {
 		await expect.element(screen.getByTestId('modifications-overlay')).toHaveTextContent('1');
 
 		await screen.router.navigate({
-			to: '/operate/processes/$processInstanceId/details',
+			to: '/operate-carbon/processes/$processInstanceId/details',
 			params: {processInstanceId: PROCESS_INSTANCE_ID},
 			search: {elementId: 'task_1'},
 		});
@@ -467,7 +467,7 @@ describe('Process instance token modifications', () => {
 
 		await userEvent.click(addButton);
 		await screen.router.navigate({
-			to: '/operate/processes/$processInstanceId/details',
+			to: '/operate-carbon/processes/$processInstanceId/details',
 			params: {processInstanceId: PROCESS_INSTANCE_ID},
 			search: {elementId: 'inner_1'},
 		});
@@ -963,7 +963,7 @@ describe('Process instance modification summary', () => {
 
 		await expect
 			.element(dialog.getByRole('link', {name: 'Root Process - 2251799813685260'}))
-			.toHaveAttribute('href', '/operate/processes/2251799813685260');
+			.toHaveAttribute('href', '/operate-carbon/processes/2251799813685260');
 	});
 
 	it('should warn but allow cancelling a root instance entirely', async ({worker}) => {

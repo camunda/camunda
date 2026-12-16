@@ -6,7 +6,8 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {OPERATE_BASE} from '#/shared/operateBase';
+import {useEffect, useLayoutEffect, useRef} from 'react';
+import {OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
 import {useSuspenseQuery} from '@tanstack/react-query';
 import {useTranslation} from 'react-i18next';
 import {Link} from '@tanstack/react-router';
@@ -21,6 +22,8 @@ import {
 	runningOrAllInstancesFilter,
 	useDashboardTenants,
 } from '#/operate/pages/Dashboard/processesLinkFilters';
+import {useExpansionRefreshToken} from '#/operate/pages/Dashboard/shadcn.components/ExpansionRefreshTokenContext';
+import {ExpandedRowErrorFallback} from '#/operate/pages/Dashboard/shadcn.components/ExpandedRowErrorFallback';
 
 type Props = {
 	processDefinitionId: string;
@@ -37,10 +40,57 @@ const InstancesByProcessVersions: React.FC<Props> = ({
 }) => {
 	const {t} = useTranslation();
 	const {isMultiTenancyEnabled, tenantsById} = useDashboardTenants();
-	const {data} = useSuspenseQuery(instancesByProcessVersionsQuery(processDefinitionId, tenantId));
+	const {refreshToken, expansionStartToken, refreshSessionId, onDetailContentChange} = useExpansionRefreshToken();
+	const {data, error, refetch, isFetching} = useSuspenseQuery(
+		instancesByProcessVersionsQuery(processDefinitionId, tenantId, refreshSessionId, expansionStartToken, refreshToken),
+	);
+	const listRef = useRef<HTMLUListElement | null>(null);
+	const focusedLinkKeyRef = useRef<string | null>(null);
+	const lastRefetchedTokenRef = useRef(data.fetchedAtRefreshToken);
+
+	useEffect(() => {
+		const latestFetchedToken = Math.max(lastRefetchedTokenRef.current, data.fetchedAtRefreshToken);
+		if (refreshToken > 0 && !isFetching && refreshToken > latestFetchedToken) {
+			lastRefetchedTokenRef.current = refreshToken;
+			void refetch({cancelRefetch: false});
+		}
+	}, [refreshToken, refetch, isFetching, data.fetchedAtRefreshToken]);
+
+	useLayoutEffect(() => {
+		if (focusedLinkKeyRef.current !== null && document.activeElement === document.body) {
+			const escapedFocusKey = CSS.escape(focusedLinkKeyRef.current);
+			listRef.current?.querySelector<HTMLAnchorElement>(`a[data-focus-key="${escapedFocusKey}"]`)?.focus();
+		}
+
+		onDetailContentChange();
+	}, [data.items, onDetailContentChange]);
+
+	useEffect(() => {
+		const handlePointerDown = (event: PointerEvent) => {
+			const target = event.target;
+			if (target instanceof Node && !listRef.current?.contains(target)) {
+				focusedLinkKeyRef.current = null;
+			}
+		};
+
+		window.addEventListener('pointerdown', handlePointerDown, {capture: true});
+		return () => window.removeEventListener('pointerdown', handlePointerDown, {capture: true});
+	}, []);
+
+	if (error !== null) {
+		return <ExpandedRowErrorFallback message={t('operate.dashboard.versionDetailsFetchError')} />;
+	}
 
 	return (
-		<ul>
+		<ul
+			ref={listRef}
+			onBlurCapture={(event) => {
+				const nextTarget = event.relatedTarget;
+				if (!(nextTarget instanceof Node) || !event.currentTarget.contains(nextTarget)) {
+					focusedLinkKeyRef.current = null;
+				}
+			}}
+		>
 			{data.items.map((version: ProcessDefinitionInstanceVersionStatistics) => {
 				const name = version.processDefinitionName ?? version.processDefinitionId;
 				const total = version.activeInstancesWithoutIncidentCount + version.activeInstancesWithIncidentCount;
@@ -56,14 +106,12 @@ const InstancesByProcessVersions: React.FC<Props> = ({
 							tenant: tenantName,
 						})
 					: `${name} – ${t('operate.dashboard.instancesInVersion', {count: total, version: version.processDefinitionVersion})}`;
+				const focusKey = `${version.processDefinitionKey}:${version.tenantId}`;
 
 				return (
-					<li
-						key={`${version.processDefinitionKey}:${version.tenantId}`}
-						className="hover:bg-neutral-background-medium"
-					>
+					<li key={focusKey} className="hover:bg-neutral-background-medium">
 						<Link
-							to={`${OPERATE_BASE}/processes` as const}
+							to={OPERATE_PROCESSES_BASE}
 							search={{
 								process: version.processDefinitionId,
 								version: version.processDefinitionVersion,
@@ -73,6 +121,10 @@ const InstancesByProcessVersions: React.FC<Props> = ({
 							tabIndex={tabIndex ?? 0}
 							title={isDraining ? `${labelText} – ${drainingDescription}` : labelText}
 							className="block py-1 no-underline"
+							data-focus-key={focusKey}
+							onFocus={() => {
+								focusedLinkKeyRef.current = focusKey;
+							}}
 						>
 							<InstancesBar
 								label={{type: 'process', size: 'small', text: labelText}}

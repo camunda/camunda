@@ -32,9 +32,17 @@ function parseBatchOperationsSort(value: string | undefined) {
 	return sortSearchParamSchema.safeParse(normalizeSortOrder(value)).data ?? DEFAULT_SORT;
 }
 
+const PAGE_SIZES = [20, 50, 100];
+const DEFAULT_PAGE_SIZE = 20;
+
 const batchOperationsSearchSchema = z.object({
 	page: z.number().int().positive().default(1),
-	pageSize: z.number().int().positive().default(20),
+	pageSize: z
+		.number()
+		.int()
+		.positive()
+		.default(DEFAULT_PAGE_SIZE)
+		.transform((pageSize) => (PAGE_SIZES.includes(pageSize) ? pageSize : DEFAULT_PAGE_SIZE)),
 	sort: z
 		.unknown()
 		.optional()
@@ -66,4 +74,4 @@ function batchOperationsOptions(search: BatchOperationsSearch) {
 	});
 }
 
-export {batchOperationsOptions, batchOperationsSearchSchema};
+export {batchOperationsOptions, batchOperationsSearchSchema, PAGE_SIZES};

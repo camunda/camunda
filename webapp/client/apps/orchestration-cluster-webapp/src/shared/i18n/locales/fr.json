@@ -18,6 +18,7 @@
 		"headerPrivacyPolicyLabel": "Politique de confidentialité",
 		"headerImprintLabel": "Mentions légales",
 		"headerVersionLabel": "Version {{version}}",
+		"headerCopyrightLabel": "© Camunda Services GmbH {{year}}. Tous droits réservés.",
 		"headerThemeLabel": "Thème",
 		"headerThemeSystem": "Système",
 		"headerThemeLight": "Clair",
@@ -1241,7 +1242,9 @@
 						"emptyFilteredDescription": "Modifiez ou effacez les filtres pour voir plus d’instances.",
 						"emptyNoStateHeading": "Sélectionnez un état d’instance",
 						"emptyDefaultHeading": "Aucune instance en cours pour le moment",
-						"emptyDefaultDescription": "Les instances apparaissent ici dès qu’un processus démarre. Pour voir les instances terminées, sélectionnez-les dans les filtres."
+						"emptyDefaultDescription": "Les instances apparaissent ici dès qu’un processus démarre. Pour voir les instances terminées, sélectionnez-les dans les filtres.",
+						"expandFailure": "Afficher les détails de l'échec",
+						"collapseFailure": "Masquer les détails de l'échec"
 					},
 					"toolbar": {
 						"selectAll": "Sélectionner toutes les instances",
@@ -1689,13 +1692,18 @@
 					"successTitle": "Opération créée"
 				},
 				"ds": {
+					"diagramHeader": {
+						"copyButtonDescription": "ID de décision / cliquer pour copier"
+					},
 					"definitionDeletion": {
-						"buttonTitle": "Supprimer la définition de décision \"{{name}} - version {{version}}\"",
+						"buttonLabel": "Supprimer le DRD",
+						"buttonTitle": "Supprimer le DRD « {{name}} » et toutes les instances de décision",
 						"details": "Détails du DRD"
 					},
 					"diagramPanel": {
 						"multipleTenantsSelected": "La décision \"{{name}}\" existe dans plusieurs locataires",
 						"multipleVersionsSelected": "Plusieurs versions sont sélectionnées pour la décision \"{{name}}\"",
+						"ariaLabel": "Panneau de décision",
 						"noDecisionSelected": "Sélectionnez une décision",
 						"selectDecisionInFilters": "Pour voir une table de décision ou une expression littérale, sélectionnez une décision dans le panneau de filtres",
 						"selectSingleTenant": "Pour voir une table de décision ou une expression littérale, sélectionnez un seul locataire",
@@ -1708,7 +1716,8 @@
 						"processInstanceKey": "Clé d'instance de processus",
 						"removeFilter": "Supprimer le filtre {{label}}",
 						"searchByName": "Rechercher par nom de décision",
-						"selectVersion": "Sélectionner une version de décision"
+						"selectVersion": "Sélectionner une version de décision",
+						"versionDisabledReason": "Sélectionnez d’abord une décision pour choisir une version"
 					},
 					"instancesTable": {
 						"decisionInstanceKey": "Clé d'instance de décision",
@@ -1719,7 +1728,11 @@
 						"title": "Instances de décision"
 					},
 					"toolbar": {
-						"deleteSuccessSubtitle": "Vous pouvez suivre son avancement dans la page Opérations par lot"
+						"deleteSuccessSubtitle": "Vous pouvez suivre son avancement dans la page Opérations par lot",
+						"deleteSuccessActionLabel": "Voir les détails de l'opération",
+						"instanceSelected": "{{count}} instance sélectionnée",
+						"instancesSelected": "{{count}} instances sélectionnées",
+						"instancesSelectedTruncated": "{{count}}+ instances sélectionnées"
 					}
 				}
 			},
@@ -2913,7 +2926,8 @@
 						"modifyTitle": "Modifier l'instance {{processInstanceKey}}",
 						"deleteTitle": "Supprimer l'instance {{processInstanceKey}}",
 						"suspendTitle": "Suspendre l'instance {{processInstanceKey}}",
-						"resumeTitle": "Reprendre l'instance {{processInstanceKey}}"
+						"resumeTitle": "Reprendre l'instance {{processInstanceKey}}",
+						"migrateTitle": "Migrer l'instance {{processInstanceKey}}"
 					},
 					"clearFilters": "Effacer les filtres"
 				}

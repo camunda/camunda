@@ -73,7 +73,7 @@ function renderOperations(definition: ProcessDefinition = DEFINITION) {
 				<Notifications />
 			</>
 		),
-		{path: '/operate/processes', initialEntry: '/operate/processes?process=order-process&version=2'},
+		{path: '/operate-carbon/processes', initialEntry: '/operate-carbon/processes?process=order-process&version=2'},
 	);
 }
 
@@ -143,7 +143,7 @@ describe('<ProcessOperations />', () => {
 					</section>
 				</>
 			),
-			{path: '/operate/processes'},
+			{path: '/operate-carbon/processes'},
 		);
 
 		await expect
@@ -205,7 +205,7 @@ describe('<ProcessOperations />', () => {
 				}, []);
 				return <ProcessOperations definition={definition} />;
 			};
-			const screen = await renderWithRouter(OperationsWithChangingDefinition, {path: '/operate/processes'});
+			const screen = await renderWithRouter(OperationsWithChangingDefinition, {path: '/operate-carbon/processes'});
 
 			await userEvent.click(screen.getByRole('button', {name: ACTION_NAME}));
 			await userEvent.click(screen.getByText(CONFIRMATION));

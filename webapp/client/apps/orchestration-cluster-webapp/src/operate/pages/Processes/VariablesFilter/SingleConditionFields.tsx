@@ -111,7 +111,7 @@ const SingleConditionFields: React.FC = () => {
 			setVariableConditions([draft]);
 		}
 		void navigate({
-			to: '/operate/processes/filters/variables',
+			to: '/operate-carbon/processes/filters/variables',
 			search: true,
 			state: {
 				operateVariableFilterOpenedFromList: true,
@@ -138,6 +138,9 @@ const SingleConditionFields: React.FC = () => {
 						onBlur={input.onBlur}
 						invalid={!meta.dirtySinceLastSubmit && meta.error !== undefined}
 						invalidText={meta.dirtySinceLastSubmit ? undefined : meta.error}
+						aria-describedby={
+							!meta.dirtySinceLastSubmit && meta.error !== undefined ? 'single-condition-name-error-msg' : undefined
+						}
 						autoComplete="off"
 					/>
 				)}
@@ -158,6 +161,9 @@ const SingleConditionFields: React.FC = () => {
 						onBlur={input.onBlur}
 						invalid={!meta.dirtySinceLastSubmit && meta.error !== undefined}
 						invalidText={meta.dirtySinceLastSubmit ? undefined : meta.error}
+						aria-describedby={
+							!meta.dirtySinceLastSubmit && meta.error !== undefined ? 'single-condition-value-error-msg' : undefined
+						}
 						autoComplete="off"
 					/>
 				)}

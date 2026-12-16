@@ -28,8 +28,8 @@ const DECISION_DEFINITION_KEY = '2251799813685253';
 
 function renderDecisionPanel() {
 	return renderWithRouter(() => <DecisionPanel decisionEvaluationInstanceKey={DECISION_INSTANCE_ID} />, {
-		path: '/operate/decisions/$decisionInstanceId',
-		initialEntry: `/operate/decisions/${DECISION_INSTANCE_ID}`,
+		path: '/operate-carbon/decisions/$decisionInstanceId',
+		initialEntry: `/operate-carbon/decisions/${DECISION_INSTANCE_ID}`,
 	});
 }
 
@@ -113,8 +113,8 @@ describe('<DecisionPanel />', () => {
 					</I18nextProvider>
 				),
 				{
-					path: '/operate/decisions/$decisionInstanceId',
-					initialEntry: `/operate/decisions/${DECISION_INSTANCE_ID}`,
+					path: '/operate-carbon/decisions/$decisionInstanceId',
+					initialEntry: `/operate-carbon/decisions/${DECISION_INSTANCE_ID}`,
 				},
 			);
 

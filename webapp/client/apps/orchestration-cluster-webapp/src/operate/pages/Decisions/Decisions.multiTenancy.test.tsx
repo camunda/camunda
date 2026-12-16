@@ -58,8 +58,8 @@ const FAILURE_RESPONSE = new HttpResponse(null, {status: 400});
 function renderDecisionsPage(searchParams?: Record<string, string>) {
 	const query = `?${new URLSearchParams({evaluated: 'true', failed: 'true', ...searchParams}).toString()}`;
 	return renderWithRouter(DecisionsHarness, {
-		path: '/operate/decisions',
-		initialEntry: `/operate/decisions${query}`,
+		path: '/operate-carbon/decisions',
+		initialEntry: `/operate-carbon/decisions${query}`,
 	});
 }
 

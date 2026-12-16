@@ -30,10 +30,7 @@ import {getClientConfig} from '#/shared/config/getClientConfig';
 import {isSpecificTenant} from '#/operate/shared/utils/isSpecificTenant';
 import {formatTimestamp} from '#/operate/shared/utils/formatTimestamp';
 import {useProcessInstancesSearch} from './useProcessInstancesSearch';
-import {
-	batchOperationItemsForInstancesQueryOptions,
-	batchOperationItemsQueryOptions,
-} from './batchOperationItems.queries';
+import {batchOperationItemsForInstancesQueryOptions} from './batchOperationItems.queries';
 import {InstanceOperations} from './InstanceOperations';
 import type {ProcessesSearch} from './processesFilter';
 import {InstancesTableContainer, ProcessName, InstanceLink, VisuallyHiddenStatus} from './styled';
@@ -196,9 +193,6 @@ const InstancesTable: React.FC<Props> = ({
 			: null;
 	const canSelect = status === 'success' && !isPlaceholderData && !isSubmitting;
 
-	// The operation-state column only exists while the list is filtered by a batch operation —
-	// outside that filter there is no operation for a row to report on. Truthiness, as in legacy,
-	// so an empty key from a hand-edited URL behaves like no filter at all.
 	const batchOperationKey = search.batchOperationKey || undefined;
 	const isOperationStateColumnVisible = batchOperationKey !== undefined;
 	const processInstanceKeys = processInstances.map((instance) => instance.processInstanceKey);
@@ -225,10 +219,9 @@ const InstancesTable: React.FC<Props> = ({
 			processInstanceKey: {$in: processInstanceKeys},
 			state: {$eq: 'ACTIVE'},
 		},
-		page: {limit: processInstanceKeys.length},
 	} satisfies QueryBatchOperationItemsRequestBody;
 	const {data: activeOperationsByInstance} = useQuery({
-		...batchOperationItemsQueryOptions(activeOperationItemsRequestBody),
+		...batchOperationItemsForInstancesQueryOptions(activeOperationItemsRequestBody),
 		enabled: processInstanceKeys.length > 0,
 		select: ({items}) => getActiveOperationsByInstance(items),
 		refetchInterval: (query) => ((query.state.data?.items.length ?? 0) > 0 ? ACTIVE_ITEMS_REFETCH_INTERVAL_MS : false),
@@ -237,8 +230,6 @@ const InstancesTable: React.FC<Props> = ({
 		getClientConfig().deployment.isMultiTenancyEnabled && !isSpecificTenant(search.tenantId);
 	const hasVersionTags = processInstances.some(({processDefinitionVersionTag}) => Boolean(processDefinitionVersionTag));
 	const hasBusinessIds = processInstances.some(({businessId}) => Boolean(businessId));
-	// End date is only meaningful once the list can contain finished instances; legacy disables
-	// sorting on the column otherwise.
 	const listHasFinishedInstances = search.canceled || search.completed;
 
 	const columns = [
@@ -275,7 +266,7 @@ const InstancesTable: React.FC<Props> = ({
 			label: t('operate.processes.instancesTable.processInstanceKey'),
 			render: (row: ProcessInstance) => (
 				<InstanceLink
-					to="/operate/processes/$processInstanceId"
+					to="/operate-carbon/processes/$processInstanceId"
 					params={{processInstanceId: row.processInstanceKey}}
 					title={t('operate.processes.instancesTable.viewInstance', {key: row.processInstanceKey})}
 					aria-label={t('operate.processes.instancesTable.viewInstance', {key: row.processInstanceKey})}
@@ -340,7 +331,7 @@ const InstancesTable: React.FC<Props> = ({
 			render: (row: ProcessInstance) =>
 				row.parentProcessInstanceKey ? (
 					<InstanceLink
-						to="/operate/processes/$processInstanceId"
+						to="/operate-carbon/processes/$processInstanceId"
 						params={{processInstanceId: row.parentProcessInstanceKey}}
 						title={t('operate.processes.instancesTable.viewParentInstance', {key: row.parentProcessInstanceKey})}
 						aria-label={t('operate.processes.instancesTable.viewParentInstance', {
@@ -497,8 +488,6 @@ const InstancesTable: React.FC<Props> = ({
 							selection.toggle(key);
 						}
 					}}
-					// `isPlaceholderData` keeps the overlay to filter and sort changes, where the rows on
-					// screen are stale. A background poll refetches the same key and must not dim the table.
 					isFetching={isFetching && isPlaceholderData && !isFetchingPreviousPage && !isFetchingNextPage}
 					emptyState={emptyState}
 					pagination={{

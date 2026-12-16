@@ -32,7 +32,7 @@ const DEFINITIONS_BY_VERSION: Partial<Record<number, typeof DEFINITION>> = {
 	[NEXT_VERSION_DEFINITION.version]: NEXT_VERSION_DEFINITION,
 };
 const INITIAL_ENTRY =
-	'/operate/decisions?decisionDefinitionId=my-decision&decisionDefinitionVersion=1&tenantId=tenant-a&businessId=order-1&failed=false';
+	'/operate-carbon/decisions?decisionDefinitionId=my-decision&decisionDefinitionVersion=1&tenantId=tenant-a&businessId=order-1&failed=false';
 const ACTION_NAME = 'Delete Decision Definition "My Decision - Version 1"';
 const NEXT_VERSION_ACTION_NAME = 'Delete Decision Definition "My Decision - Version 2"';
 const CONFIRMATION = 'Yes, I confirm I want to delete this DRD and all related instances.';
@@ -45,7 +45,7 @@ function renderOperations(definition = DEFINITION) {
 				<Notifications />
 			</>
 		),
-		{path: '/operate/decisions', initialEntry: INITIAL_ENTRY},
+		{path: '/operate-carbon/decisions', initialEntry: INITIAL_ENTRY},
 	);
 }
 
@@ -58,7 +58,7 @@ function renderOperationsWithVersionLink() {
 			return (
 				<>
 					<Link
-						to="/operate/decisions"
+						to="/operate-carbon/decisions"
 						search={(prev) => ({
 							...prev,
 							evaluated: prev.evaluated ?? false,
@@ -73,7 +73,7 @@ function renderOperationsWithVersionLink() {
 				</>
 			);
 		},
-		{path: '/operate/decisions', initialEntry: INITIAL_ENTRY},
+		{path: '/operate-carbon/decisions', initialEntry: INITIAL_ENTRY},
 	);
 }
 

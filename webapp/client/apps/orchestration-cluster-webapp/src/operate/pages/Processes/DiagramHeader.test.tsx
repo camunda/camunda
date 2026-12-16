@@ -26,8 +26,8 @@ import {DiagramHeader} from './DiagramHeader';
 
 function renderSingleVersion(definition: ReturnType<typeof createProcessDefinition>) {
 	return renderWithRouter(() => <DiagramHeader processDefinitionSelection={{kind: 'single-version', definition}} />, {
-		path: '/operate/processes',
-		initialEntry: '/operate/processes',
+		path: '/operate-carbon/processes',
+		initialEntry: '/operate-carbon/processes',
 	});
 }
 
@@ -106,7 +106,10 @@ describe('<DiagramHeader />', () => {
 			}, []);
 			return <DiagramHeader processDefinitionSelection={{kind: 'single-version', definition}} />;
 		};
-		const screen = await renderWithRouter(Header, {path: '/operate/processes', initialEntry: '/operate/processes'});
+		const screen = await renderWithRouter(Header, {
+			path: '/operate-carbon/processes',
+			initialEntry: '/operate-carbon/processes',
+		});
 		await expect
 			.element(screen.getByRole('button', {name: 'Only process definitions without running instances can be deleted.'}))
 			.toBeDisabled();

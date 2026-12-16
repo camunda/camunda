@@ -41,7 +41,7 @@ const CellEntityKey: React.FC<Props> = ({item, processDefinitionName, decisionDe
 					</RouterLink>
 				) : item.entityType === 'PROCESS_INSTANCE' ? (
 					<ProcessInstanceLink
-						to="/operate/processes/$processInstanceId"
+						to="/operate-carbon/processes/$processInstanceId"
 						params={{processInstanceId: item.entityKey}}
 						title={linkLabel}
 						aria-label={linkLabel}
@@ -50,7 +50,7 @@ const CellEntityKey: React.FC<Props> = ({item, processDefinitionName, decisionDe
 					</ProcessInstanceLink>
 				) : item.entityType === 'BATCH' ? (
 					<BatchOperationLink
-						to="/operate/batch-operations/$batchOperationKey"
+						to="/operate-carbon/batch-operations/$batchOperationKey"
 						params={{batchOperationKey: String(item.batchOperationKey)}}
 						title={linkLabel}
 						aria-label={linkLabel}
@@ -59,7 +59,7 @@ const CellEntityKey: React.FC<Props> = ({item, processDefinitionName, decisionDe
 					</BatchOperationLink>
 				) : item.entityType === 'DECISION' && item.operationType === 'EVALUATE' ? (
 					<DecisionInstanceLink
-						to="/operate/decisions/$decisionInstanceId"
+						to="/operate-carbon/decisions/$decisionInstanceId"
 						params={{decisionInstanceId: item.entityKey}}
 						title={linkLabel}
 						aria-label={linkLabel}

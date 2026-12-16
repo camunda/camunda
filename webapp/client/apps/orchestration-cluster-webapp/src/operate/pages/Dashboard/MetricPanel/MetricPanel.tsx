@@ -34,7 +34,7 @@ const MetricPanel: React.FC = () => {
 			) : (
 				<Title
 					data-testid="total-instances-link"
-					to="/operate/processes"
+					to="/operate-carbon/processes"
 					search={runningOrAllInstancesFilter(count.total)}
 				>
 					{t('operate.dashboard.runningInstancesTotal', {count: count.total})}
@@ -47,14 +47,14 @@ const MetricPanel: React.FC = () => {
 			<LabelContainer>
 				<Label
 					data-testid="incident-instances-link"
-					to="/operate/processes"
+					to="/operate-carbon/processes"
 					search={{active: false, incidents: true, completed: false, canceled: false, suspended: false}}
 				>
 					{t('operate.dashboard.instancesWithIncident')}
 				</Label>
 				<Label
 					data-testid="active-instances-link"
-					to="/operate/processes"
+					to="/operate-carbon/processes"
 					search={{active: true, incidents: false, completed: false, canceled: false, suspended: false}}
 				>
 					{t('operate.dashboard.activeInstances')}

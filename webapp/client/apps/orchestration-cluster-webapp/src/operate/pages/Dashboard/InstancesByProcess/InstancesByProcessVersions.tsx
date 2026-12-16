@@ -32,7 +32,7 @@ const InstancesByProcessVersions: React.FC<Props> = ({
 	tabIndex,
 }) => {
 	const {t} = useTranslation();
-	const {data} = useSuspenseQuery(instancesByProcessVersionsQuery(processDefinitionId, tenantId));
+	const {data} = useSuspenseQuery(instancesByProcessVersionsQuery(processDefinitionId, tenantId, '', 0, 0));
 
 	return (
 		<ul>
@@ -53,7 +53,7 @@ const InstancesByProcessVersions: React.FC<Props> = ({
 				return (
 					<Li key={`${version.processDefinitionKey}:${version.tenantId}`}>
 						<LinkWrapper
-							to="/operate/processes"
+							to="/operate-carbon/processes"
 							search={{
 								process: version.processDefinitionId,
 								version: version.processDefinitionVersion,

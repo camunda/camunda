@@ -20,8 +20,8 @@ const DECISION_INSTANCE_ID = '123567';
 
 function renderHeader() {
 	return renderWithRouter(() => <Header decisionEvaluationInstanceKey={DECISION_INSTANCE_ID} onOpenDrd={() => {}} />, {
-		path: '/operate/decisions/$decisionInstanceId',
-		initialEntry: `/operate/decisions/${DECISION_INSTANCE_ID}`,
+		path: '/operate-carbon/decisions/$decisionInstanceId',
+		initialEntry: `/operate-carbon/decisions/${DECISION_INSTANCE_ID}`,
 	});
 }
 
@@ -69,7 +69,7 @@ describe('<Header /> - multi tenancy', () => {
 			)
 			.toHaveAttribute(
 				'href',
-				'/operate/decisions?decisionDefinitionId=invoiceClassification&decisionDefinitionVersion=1&evaluated=true&failed=true&tenantId=%3Cdefault%3E',
+				'/operate-carbon/decisions?decisionDefinitionId=invoiceClassification&decisionDefinitionVersion=1&evaluated=true&failed=true&tenantId=%3Cdefault%3E',
 			);
 	});
 
@@ -104,7 +104,7 @@ describe('<Header /> - multi tenancy', () => {
 			)
 			.toHaveAttribute(
 				'href',
-				'/operate/decisions?decisionDefinitionId=invoiceClassification&decisionDefinitionVersion=1&evaluated=true&failed=true&tenantId=tenant-a',
+				'/operate-carbon/decisions?decisionDefinitionId=invoiceClassification&decisionDefinitionVersion=1&evaluated=true&failed=true&tenantId=tenant-a',
 			);
 	});
 

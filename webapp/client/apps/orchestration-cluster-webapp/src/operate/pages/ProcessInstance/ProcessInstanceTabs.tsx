@@ -21,14 +21,14 @@ import {useSelectionIncidentsCount} from './useSelectionIncidentsCount';
 import {TabNav} from './processInstanceTabs.styled';
 
 const TAB_PATHS = {
-	history: '/operate/processes/$processInstanceId/history',
-	incidents: '/operate/processes/$processInstanceId/incidents',
-	details: '/operate/processes/$processInstanceId/details',
-	variables: '/operate/processes/$processInstanceId/variables',
-	inputMappings: '/operate/processes/$processInstanceId/input-mappings',
-	outputMappings: '/operate/processes/$processInstanceId/output-mappings',
-	listeners: '/operate/processes/$processInstanceId/listeners',
-	'operations-log': '/operate/processes/$processInstanceId/operations-log',
+	history: '/operate-carbon/processes/$processInstanceId/history',
+	incidents: '/operate-carbon/processes/$processInstanceId/incidents',
+	details: '/operate-carbon/processes/$processInstanceId/details',
+	variables: '/operate-carbon/processes/$processInstanceId/variables',
+	inputMappings: '/operate-carbon/processes/$processInstanceId/input-mappings',
+	outputMappings: '/operate-carbon/processes/$processInstanceId/output-mappings',
+	listeners: '/operate-carbon/processes/$processInstanceId/listeners',
+	'operations-log': '/operate-carbon/processes/$processInstanceId/operations-log',
 } as const;
 
 type TabKey = keyof typeof TAB_PATHS;
@@ -48,7 +48,6 @@ const ProcessInstanceTabs: React.FC<{isHistoryTabVisible: boolean}> = ({isHistor
 		{
 			key: 'incidents',
 			label: t('operate.processInstance.history.incidents'),
-			// A call activity or business rule task can have no incident of its own while the incident is below it.
 			visible:
 				processInstance.hasIncident &&
 				(incidentsCount === undefined || incidentsCount > 0 || resolvedElementInstance?.hasIncident === true),

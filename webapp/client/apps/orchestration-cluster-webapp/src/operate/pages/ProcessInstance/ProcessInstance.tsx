@@ -77,7 +77,7 @@ const ProcessInstance: React.FC<Props> = ({processInstanceId, search, topPanel, 
 				isDismissable: true,
 			});
 			void navigate({
-				to: '/operate/processes',
+				to: '/operate-carbon/processes',
 				search: {active: true, incidents: true, suspended: true, completed: false, canceled: false},
 				replace: true,
 			});

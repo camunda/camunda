@@ -71,6 +71,7 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 		auditLog.decisionDefinitionId,
 	);
 	const detailsData = mapToCellDetailsData(t, auditLog);
+	const copyLabel = t('operate.shared.copyButton.copyToClipboard');
 
 	return (
 		<Modal
@@ -86,7 +87,7 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 					<BatchJob />
 					{t('operate.operationsLog.modal.partOfBatch')}
 					<BatchOperationLink
-						to="/operate/batch-operations/$batchOperationKey"
+						to="/operate-carbon/batch-operations/$batchOperationKey"
 						params={{batchOperationKey: auditLog.batchOperationKey}}
 					>
 						{t('operate.operationsLog.modal.viewBatchOperationDetailsLink')}
@@ -122,7 +123,7 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 							) : (
 								<IconText>
 									<ActorIcon auditLog={auditLog} />
-									<CodeSnippet type="inline" wrapText>
+									<CodeSnippet type="inline" wrapText aria-label={`${copyLabel} ${auditLog.actorId}`}>
 										{auditLog.actorId}
 									</CodeSnippet>
 								</IconText>
@@ -130,7 +131,7 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 							{auditLog.agentElementId && (
 								<IconTextWithTopMargin>
 									<AiAgentIcon />
-									<CodeSnippet type="inline" wrapText>
+									<CodeSnippet type="inline" wrapText aria-label={`${copyLabel} ${auditLog.agentElementId}`}>
 										{auditLog.agentElementId}
 									</CodeSnippet>
 								</IconTextWithTopMargin>
@@ -140,7 +141,7 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 									{auditLog.inboundChannelType === 'MCP' ? <McpIcon data-testid="mcp-icon" /> : <Channels />}
 									<span>
 										{t('operate.operationsLog.modal.inboundChannel')}{' '}
-										<CodeSnippet type="inline" wrapText>
+										<CodeSnippet type="inline" wrapText aria-label={`${copyLabel} ${auditLog.inboundChannelType}`}>
 											{auditLog.inboundChannelType}
 										</CodeSnippet>
 									</span>
@@ -151,7 +152,7 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 									<Tools />
 									<span>
 										{t('operate.operationsLog.modal.inboundChannelToolName')}{' '}
-										<CodeSnippet type="inline" wrapText>
+										<CodeSnippet type="inline" wrapText aria-label={`${copyLabel} ${auditLog.inboundChannelToolName}`}>
 											{auditLog.inboundChannelToolName}
 										</CodeSnippet>
 									</span>
@@ -178,7 +179,7 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 								</RouterLink>
 							) : auditLog.entityType === 'PROCESS_INSTANCE' ? (
 								<ProcessInstanceLink
-									to="/operate/processes/$processInstanceId"
+									to="/operate-carbon/processes/$processInstanceId"
 									params={{processInstanceId: auditLog.entityKey}}
 									title={entityKeyData.linkLabel}
 									aria-label={entityKeyData.linkLabel}
@@ -187,7 +188,7 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 								</ProcessInstanceLink>
 							) : auditLog.entityType === 'BATCH' ? (
 								<BatchOperationLink
-									to="/operate/batch-operations/$batchOperationKey"
+									to="/operate-carbon/batch-operations/$batchOperationKey"
 									params={{batchOperationKey: String(auditLog.batchOperationKey)}}
 									title={entityKeyData.linkLabel}
 									aria-label={entityKeyData.linkLabel}
@@ -196,7 +197,7 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 								</BatchOperationLink>
 							) : auditLog.entityType === 'DECISION' && auditLog.operationType === 'EVALUATE' ? (
 								<DecisionInstanceLink
-									to="/operate/decisions/$decisionInstanceId"
+									to="/operate-carbon/decisions/$decisionInstanceId"
 									params={{decisionInstanceId: auditLog.entityKey}}
 									title={entityKeyData.linkLabel}
 									aria-label={entityKeyData.linkLabel}
@@ -225,7 +226,7 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 							</FirstColumn>
 							<SecondColumn>
 								<ProcessInstanceLink
-									to="/operate/processes/$processInstanceId"
+									to="/operate-carbon/processes/$processInstanceId"
 									params={{processInstanceId: auditLog.processInstanceKey}}
 									aria-label={t('operate.operationsLog.entityLinks.viewProcessInstance', {
 										key: auditLog.processInstanceKey,
@@ -258,13 +259,15 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 										<BatchJob />
 										{t('operate.operationsLog.modal.multiple')}{' '}
 										{formatBatchTitle(t, auditLog.batchOperationType ?? undefined)}
-										<CodeSnippet type="inline">{auditLog.batchOperationKey}</CodeSnippet>
+										<CodeSnippet type="inline" aria-label={`${copyLabel} ${auditLog.batchOperationKey}`}>
+											{auditLog.batchOperationKey}
+										</CodeSnippet>
 									</IconText>
 								</FirstColumn>
 								<SecondColumn>
 									<IconText>
 										<BatchOperationLink
-											to="/operate/batch-operations/$batchOperationKey"
+											to="/operate-carbon/batch-operations/$batchOperationKey"
 											params={{batchOperationKey: String(auditLog.batchOperationKey)}}
 											aria-label={t('operate.operationsLog.entityLinks.viewBatchOperation', {
 												key: auditLog.batchOperationKey,

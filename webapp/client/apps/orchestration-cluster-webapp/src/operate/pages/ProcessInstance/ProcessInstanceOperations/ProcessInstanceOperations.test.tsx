@@ -165,9 +165,9 @@ function renderOperations(instance: ProcessInstance, {isModificationModeEnabled 
 		);
 	}
 	return renderWithRouter(Preview, {
-		path: '/operate/processes/$processInstanceId/variables',
+		path: '/operate-carbon/processes/$processInstanceId/variables',
 		basepath,
-		initialEntry: `${basepath}/operate/processes/${instance.processInstanceKey}/variables?tenantId=tenant-a&elementId=task`,
+		initialEntry: `${basepath}/operate-carbon/processes/${instance.processInstanceKey}/variables?tenantId=tenant-a&elementId=task`,
 	});
 }
 
@@ -323,7 +323,7 @@ describe('<ProcessInstanceOperations />', () => {
 			expect(await requests[0]!.text()).toBe('');
 			expect(requests[0]!.headers.has('content-type')).toBe(false);
 			expect(requests[0]!.url).toContain(`/process-instances/${instance.processInstanceKey}`);
-			await expect.poll(() => screen.router.history.location.pathname).toBe('/deployment/operate/processes');
+			await expect.poll(() => screen.router.history.location.pathname).toBe('/deployment/operate-carbon/processes');
 			expect(screen.router.state.location.search).toEqual({
 				active: true,
 				incidents: true,
@@ -684,12 +684,14 @@ describe('<ProcessInstanceOperations />', () => {
 			await userEvent.click(helper.getByRole('button', {name: 'Cancel'}));
 
 			await expect.element(helper).not.toBeInTheDocument();
-			expect(screen.router.state.location.pathname).toBe(`/operate/processes/${instance.processInstanceKey}/variables`);
+			expect(screen.router.state.location.pathname).toBe(
+				`/operate-carbon/processes/${instance.processInstanceKey}/variables`,
+			);
 
 			await userEvent.click(migrate);
 			await userEvent.click(helper.getByRole('button', {name: 'Continue'}), {force: true});
 
-			await expect.poll(() => screen.router.state.location.pathname).toBe('/operate/processes');
+			await expect.poll(() => screen.router.state.location.pathname).toBe('/operate-carbon/processes');
 			expect(screen.router.state.location.search).toEqual({
 				active: true,
 				incidents: true,
@@ -739,7 +741,7 @@ describe('<ProcessInstanceOperations />', () => {
 			);
 		}
 
-		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate/processes');
+		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate-carbon/processes');
 		expect(screen.router.state.location.state.operateInstanceMigration).toMatchObject({
 			processInstanceKey: instance.processInstanceKey,
 		});

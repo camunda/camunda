@@ -80,8 +80,8 @@ function OperationsLogFromUrl() {
 
 function renderPage(query = '') {
 	return renderWithRouter(OperationsLogFromUrl, {
-		path: '/operate/operations-log',
-		initialEntry: `/operate/operations-log${query}`,
+		path: '/operate-carbon/operations-log',
+		initialEntry: `/operate-carbon/operations-log${query}`,
 	});
 }
 
@@ -89,7 +89,7 @@ async function createSearchRouter(initialEntry: string) {
 	const root = createRootRoute();
 	const route = createRoute({
 		getParentRoute: () => root,
-		path: '/operate/operations-log',
+		path: '/operate-carbon/operations-log',
 		validateSearch: operationsLogSearchSchema,
 		search: {middlewares: [stripLegacyFilters]},
 	});
@@ -211,7 +211,7 @@ describe('Operations Log saved filters', () => {
 
 	it('should strip legacy aliases on navigation and preserve filters through reload, Back and Forward', async () => {
 		const router = await createSearchRouter(
-			'/operate/operations-log?tenantId=%3Ctenant-B%3E&processDefinitionId=invoice&processDefinitionVersion=2&operationType=CREATE,UPDATE',
+			'/operate-carbon/operations-log?tenantId=%3Ctenant-B%3E&processDefinitionId=invoice&processDefinitionVersion=2&operationType=CREATE,UPDATE',
 		);
 		expect(router.state.matches.at(-1)?.search).toMatchObject({
 			tenantId: TENANT_B,
@@ -221,7 +221,7 @@ describe('Operations Log saved filters', () => {
 		});
 
 		await router.navigate({
-			to: '/operate/operations-log',
+			to: '/operate-carbon/operations-log',
 			search: (search) => ({...search, process: 'shipment', version: 5}),
 		});
 		const updatedHref = router.state.location.href;
@@ -251,10 +251,13 @@ describe('Operations Log saved filters', () => {
 
 	it('should retain an explicit legacy All versions choice when canonicalizing the URL', async () => {
 		const router = await createSearchRouter(
-			'/operate/operations-log?tenantId=%3Ctenant-A%3E&processDefinitionId=invoice&processDefinitionVersion=all',
+			'/operate-carbon/operations-log?tenantId=%3Ctenant-A%3E&processDefinitionId=invoice&processDefinitionVersion=all',
 		);
 
-		await router.navigate({to: '/operate/operations-log', search: (search) => ({...search, actorId: 'operator'})});
+		await router.navigate({
+			to: '/operate-carbon/operations-log',
+			search: (search) => ({...search, actorId: 'operator'}),
+		});
 
 		expect(router.state.location.href).not.toContain('processDefinitionVersion');
 		const reloaded = await createSearchRouter(router.state.location.href);
@@ -627,7 +630,7 @@ describe('Operations Log saved filters', () => {
 		const screen = await renderPage('?tenantId=%3Ctenant-A%3E&process=invoice&version=1');
 
 		await expect.element(screen.getByText("Couldn't load the selected process definition")).toBeVisible();
-		await expect.element(screen.getByText('Operations Log', {exact: true})).not.toBeInTheDocument();
+		await expect.element(screen.getByRole('heading', {name: 'Operations Log', level: 2})).not.toBeInTheDocument();
 		expect(auditRequests).not.toHaveBeenCalled();
 	});
 
@@ -884,7 +887,7 @@ describe('Operations Log saved filters', () => {
 		await expect.poll(() => auditFilters.length).toBe(1);
 
 		await screen.router.navigate({
-			to: '/operate/operations-log',
+			to: '/operate-carbon/operations-log',
 			search: {tenantId: TENANT_B, process: 'invoice', version: 2},
 		});
 		await expect.element(screen.getByRole('combobox', {name: 'Name'})).toHaveValue('Invoice B');

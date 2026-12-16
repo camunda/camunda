@@ -218,7 +218,7 @@ const ProcessInstanceDetails: React.FC = () => {
 								value:
 									calledProcessInstancesCount > 1 ? (
 										<ProcessInstanceLink
-											to="/operate/processes"
+											to="/operate-carbon/processes"
 											search={{
 												parentProcessInstanceKey: processInstance.processInstanceKey,
 												active: true,
@@ -235,7 +235,7 @@ const ProcessInstanceDetails: React.FC = () => {
 										</ProcessInstanceLink>
 									) : calledProcessInstance ? (
 										<ProcessInstanceLink
-											to="/operate/processes/$processInstanceId"
+											to="/operate-carbon/processes/$processInstanceId"
 											params={{processInstanceId: calledProcessInstance.processInstanceKey}}
 											title={t('operate.processInstance.details.viewInstance', {
 												name: calledProcessName,
@@ -261,7 +261,7 @@ const ProcessInstanceDetails: React.FC = () => {
 								label: t('operate.processInstance.details.calledDecisionInstance'),
 								value: calledDecisionInstance ? (
 									<ProcessInstanceLink
-										to="/operate/decisions/$decisionInstanceId"
+										to="/operate-carbon/decisions/$decisionInstanceId"
 										params={{decisionInstanceId: calledDecisionInstance.decisionEvaluationInstanceKey}}
 										title={t('operate.processInstance.details.viewInstance', {
 											name: calledDecisionInstance.decisionDefinitionName,

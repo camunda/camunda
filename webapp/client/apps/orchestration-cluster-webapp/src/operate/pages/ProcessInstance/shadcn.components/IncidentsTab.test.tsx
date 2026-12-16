@@ -104,8 +104,8 @@ function renderIncidents(search = '', processInstance: Partial<ProcessInstance> 
 	}
 
 	return renderWithRouter(Incidents, {
-		path: '/operate-preview/processes/$processInstanceId/incidents',
-		initialEntry: `/operate-preview/processes/${PROCESS_INSTANCE_ID}/incidents${search}`,
+		path: '/operate/processes/$processInstanceId/incidents',
+		initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/incidents${search}`,
 	});
 }
 
@@ -251,13 +251,13 @@ describe('<IncidentsTab /> (design system)', () => {
 
 		await expect
 			.element(screen.getByRole('link', {name: 'Invoice Classification - 123567'}))
-			.toHaveAttribute('href', '/operate-preview/decisions/123567?tenantId=tenant-a');
+			.toHaveAttribute('href', '/operate/decisions/123567?tenantId=tenant-a');
 		await expect
 			.element(screen.getByRole('link', {name: 'child-task - Child Process - 9001'}))
-			.toHaveAttribute('href', '/operate-preview/processes/9001?elementId=child-task&tenantId=tenant-a');
+			.toHaveAttribute('href', '/operate/processes/9001?elementId=child-task&tenantId=tenant-a');
 		await expect
 			.element(screen.getByRole('link', {name: 'Child Decision - 123570'}))
-			.toHaveAttribute('href', '/operate-preview/decisions/123570?tenantId=tenant-a');
+			.toHaveAttribute('href', '/operate/decisions/123570?tenantId=tenant-a');
 		await expect.element(screen.getByRole('button', {name: 'Retry Incident'})).toHaveLength(1);
 	});
 
@@ -294,7 +294,7 @@ describe('<IncidentsTab /> (design system)', () => {
 		await expect.element(screen.getByText('No incidents on this element')).toBeVisible();
 		await expect
 			.element(screen.getByRole('link', {name: 'View in Child Process'}))
-			.toHaveAttribute('href', '/operate-preview/processes/9001?tenantId=tenant-a');
+			.toHaveAttribute('href', '/operate/processes/9001?tenantId=tenant-a');
 	});
 
 	it('should show the job and full error message of an expanded incident without selecting it', async ({worker}) => {
@@ -310,6 +310,50 @@ describe('<IncidentsTab /> (design system)', () => {
 		await expect.element(screen.getByText('2251799813685291')).toBeVisible();
 		await expect.element(screen.getByRole('definition').filter({hasText: 'at line 3'})).toBeVisible();
 		await expect.element(incidentRow(screen, 'Expression failed').getByText('Selected')).not.toBeInTheDocument();
+	});
+
+	it('should offer the full error message viewer only for long or multiline error messages', async ({worker}) => {
+		const longSingleLineErrorMessage = 'A'.repeat(201);
+		worker.use(...enrichment());
+		worker.use(
+			mockQueryProcessInstanceIncidentsEndpoint({
+				successResponse: incidentsResponse([
+					createIncident({incidentKey: '1', errorMessage: 'Multiline failure\nat line 3'}),
+					createIncident({incidentKey: '2', errorMessage: longSingleLineErrorMessage}),
+					createIncident({incidentKey: '3', errorMessage: 'Short failure'}),
+				]),
+			}),
+		);
+		const screen = await renderIncidents();
+
+		await userEvent.click(incidentRow(screen, 'Multiline failure').getByRole('button', {name: 'Expand row'}));
+		await userEvent.click(incidentRow(screen, longSingleLineErrorMessage).getByRole('button', {name: 'Expand row'}));
+		await userEvent.click(incidentRow(screen, 'Short failure').getByRole('button', {name: 'Expand row'}));
+
+		await expect.element(incidentRow(screen, 'Multiline failure').getByRole('button', {name: 'More'})).toBeVisible();
+		await expect
+			.element(incidentRow(screen, longSingleLineErrorMessage).getByRole('button', {name: 'More'}))
+			.toBeVisible();
+		await expect
+			.element(incidentRow(screen, 'Short failure').getByRole('button', {name: 'More'}))
+			.not.toBeInTheDocument();
+	});
+
+	it('should show the full error message in a dialog', async ({worker}) => {
+		const errorMessage = 'Expression failed\nat line 3';
+		worker.use(...enrichment());
+		worker.use(
+			mockQueryProcessInstanceIncidentsEndpoint({successResponse: incidentsResponse([createIncident({errorMessage})])}),
+		);
+		const screen = await renderIncidents();
+		await userEvent.click(incidentRow(screen, 'Expression failed').getByRole('button', {name: 'Expand row'}));
+
+		await userEvent.click(screen.getByRole('button', {name: 'More'}));
+
+		const dialog = screen.getByRole('dialog', {name: 'Element "Review invoice" Error'});
+		await expect.element(dialog).toBeVisible();
+		await expect.element(dialog.getByRole('textbox', {name: 'Value'})).toBeVisible();
+		await expect.element(dialog.getByRole('button', {name: 'Copy', exact: true})).toBeVisible();
 	});
 
 	it('should show None as the job of an expanded incident without a job', async ({worker}) => {
@@ -342,7 +386,7 @@ describe('<IncidentsTab /> (design system)', () => {
 		await expect.element(screen.getByRole('row').nth(1)).toMatchTextContent('Newer incident');
 		await expect.element(screen.getByRole('row').nth(2)).toMatchTextContent('Older incident');
 
-		await userEvent.click(screen.getByRole('button', {name: 'Type'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Sort by Type'}));
 
 		await expect.element(screen.getByRole('row').nth(1)).toMatchTextContent('Older incident');
 		await expect.element(screen.getByRole('row').nth(2)).toMatchTextContent('Newer incident');
@@ -386,7 +430,7 @@ describe('<IncidentsTab /> (design system)', () => {
 
 		await expect
 			.element(screen.getByRole('link', {name: 'View in Failing Decision'}))
-			.toHaveAttribute('href', '/operate-preview/decisions/123567');
+			.toHaveAttribute('href', '/operate/decisions/123567');
 	});
 
 	it('should retry an incident by restoring its job retries and resolving it', async ({worker}) => {

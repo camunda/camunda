@@ -57,7 +57,7 @@ const BatchOperations: React.FC<Props> = ({page, pageSize, sort}) => {
 				defaultOrder: 'DESC' as const,
 				render: (row: BatchOperation) => (
 					<BatchOperationLink
-						to="/operate/batch-operations/$batchOperationKey"
+						to="/operate-carbon/batch-operations/$batchOperationKey"
 						params={{batchOperationKey: row.batchOperationKey}}
 					>
 						{formatOperationType(row.batchOperationType)}

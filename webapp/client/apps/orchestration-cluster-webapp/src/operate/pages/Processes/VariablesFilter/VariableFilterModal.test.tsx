@@ -30,7 +30,7 @@ async function waitForEditor(dialog: Locator, name: string) {
 }
 
 async function renderModal() {
-	const screen = await renderWithRouter(VariableFilterModal, {path: '/operate/processes/filters/variables'});
+	const screen = await renderWithRouter(VariableFilterModal, {path: '/operate-carbon/processes/filters/variables'});
 	return {...screen, dialog: screen.getByRole('dialog')};
 }
 
@@ -100,7 +100,7 @@ describe('<VariableFilterModal />', () => {
 		await userEvent.click(dialog.getByRole('button', {name: 'Apply'}));
 
 		await expect.element(dialog.getByText(error)).toBeVisible();
-		expect(router.state.location.pathname).toBe('/operate/processes/filters/variables');
+		expect(router.state.location.pathname).toBe('/operate-carbon/processes/filters/variables');
 		expect(getStoredConditions()).toBeNull();
 	});
 
@@ -117,7 +117,7 @@ describe('<VariableFilterModal />', () => {
 		await userEvent.click(dialog.getByRole('option', {name: 'does not exist'}));
 		await userEvent.click(dialog.getByRole('button', {name: 'Apply'}));
 
-		await expect.poll(() => router.state.location.pathname).toBe('/operate/processes');
+		await expect.poll(() => router.state.location.pathname).toBe('/operate-carbon/processes');
 		expect(getStoredConditions()).toEqual([
 			{name: 'note', operator: 'contains', value: '{"partial'},
 			{name: 'retries', operator: 'doesNotExist', value: ''},
@@ -137,7 +137,7 @@ describe('<VariableFilterModal />', () => {
 		await expect.element(dialog.getByRole('textbox', {name: 'Name'})).toHaveValue('retries');
 		await userEvent.click(dialog.getByRole('button', {name: 'Cancel'}));
 
-		await expect.poll(() => router.state.location.pathname).toBe('/operate/processes');
+		await expect.poll(() => router.state.location.pathname).toBe('/operate-carbon/processes');
 		expect(getStoredConditions()).toEqual(conditions);
 	});
 
@@ -219,7 +219,7 @@ describe('<VariableFilterModal />', () => {
 		await userEvent.click(dialog.getByRole('button', {name: 'Apply'}));
 
 		await expect.element(dialog.getByRole('alert').filter({hasText: 'Could not apply JSON'})).toBeVisible();
-		expect(router.state.location.pathname).toBe('/operate/processes/filters/variables');
+		expect(router.state.location.pathname).toBe('/operate-carbon/processes/filters/variables');
 		expect(getStoredConditions()).toBeNull();
 	});
 
@@ -255,7 +255,7 @@ describe('<VariableFilterModal />', () => {
 		await userEvent.click(dialog.getByRole('tab', {name: 'JSON'}));
 		await userEvent.click(dialog.getByRole('button', {name: 'Apply'}));
 
-		await expect.poll(() => router.state.location.pathname).toBe('/operate/processes');
+		await expect.poll(() => router.state.location.pathname).toBe('/operate-carbon/processes');
 		expect(getStoredConditions()).toEqual([{name: 'total', operator: 'equals', value: '42'}]);
 	});
 
@@ -268,7 +268,7 @@ describe('<VariableFilterModal />', () => {
 		await userEvent.click(dialog.getByRole('tab', {name: 'JSON'}));
 		await userEvent.click(dialog.getByRole('button', {name: 'Apply'}));
 
-		await expect.poll(() => router.state.location.pathname).toBe('/operate/processes');
+		await expect.poll(() => router.state.location.pathname).toBe('/operate-carbon/processes');
 		expect(getStoredConditions()).toBeNull();
 	});
 

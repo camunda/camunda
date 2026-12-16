@@ -204,7 +204,7 @@ function InstanceDiagram({
 			return;
 		}
 		const instancePathname = router.buildLocation({
-			to: '/operate/processes/$processInstanceId',
+			to: '/operate-carbon/processes/$processInstanceId',
 			params: {processInstanceId},
 			search: {},
 		}).pathname;
@@ -251,7 +251,7 @@ function InstanceDiagram({
 				const calledInstance = called.items[0];
 				if (called.page.totalItems === 1 && calledInstance) {
 					await navigate({
-						to: '/operate/processes/$processInstanceId/details',
+						to: '/operate-carbon/processes/$processInstanceId/details',
 						params: {processInstanceId: calledInstance.processInstanceKey},
 						search: {},
 					});
@@ -264,7 +264,7 @@ function InstanceDiagram({
 				const calledDecision = called.items[0];
 				if (called.page.totalItems === 1 && calledDecision) {
 					await navigate({
-						to: '/operate/decisions/$decisionInstanceId',
+						to: '/operate-carbon/decisions/$decisionInstanceId',
 						params: {decisionInstanceId: calledDecision.decisionEvaluationInstanceKey},
 					});
 				}

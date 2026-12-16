@@ -19,7 +19,11 @@ import {getWaitStateLabel} from '#/operate/shared/utils/waitStates';
 import {cn} from '#/shared/cn';
 import {ModificationBadgeOverlay} from '#/operate/shared/ModificationBadgeOverlay/shadcn.components/ModificationBadgeOverlay';
 
-type StatePayload = {elementState: React.ComponentProps<typeof StateOverlay>['state']; count?: number};
+type StatePayload = {
+	elementState: React.ComponentProps<typeof StateOverlay>['state'];
+	count?: number;
+	isFaded?: boolean;
+};
 type WaitingPayload = {waitingCount: number; centered: boolean};
 type AgentPayload = {
 	agentInstanceKey: string;
@@ -70,12 +74,13 @@ const InstanceDiagramOverlays: React.FC<Props> = ({businessObjects}) => {
 	return overlays.map(({type, payload, container, elementId}) => {
 		const elementName = getOverlayElementName(businessObjects, elementId);
 		if (type === 'instance-state') {
-			const {elementState, count} = payload as StatePayload;
+			const {elementState, count, isFaded} = payload as StatePayload;
 			return (
 				<StateOverlay
 					key={`${elementId}-${elementState}`}
 					state={elementState}
 					count={count}
+					isFaded={isFaded}
 					container={container}
 					title={elementState === 'completed' ? t('operate.processInstance.diagram.executionCount') : undefined}
 					elementName={elementName}

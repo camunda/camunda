@@ -43,7 +43,7 @@ const PROCESS_DEFINITIONS = HttpResponse.json(
 );
 
 const NO_DECISION_DEFINITIONS = HttpResponse.json(createQueryDecisionDefinitionsResponse());
-const OPERATIONS_LOG_PATH = '/operate/operations-log';
+const OPERATIONS_LOG_PATH = '/operate-carbon/operations-log';
 const BASEPATH_CASES = [
 	{basepath: '', expectedPathPrefix: ''},
 	{basepath: '/camunda', expectedPathPrefix: '/camunda'},
@@ -128,7 +128,7 @@ describe('<OperationsLog />', () => {
 			await expect.element(screen.getByRole('heading', {name: 'Operations Log - 51+ results'})).toBeVisible();
 			await expect
 				.element(screen.getByRole('link', {name: 'View decision instance 888'}))
-				.toHaveAttribute('href', '/operate/decisions/888');
+				.toHaveAttribute('href', '/operate-carbon/decisions/888');
 			await expect.element(screen.getByText('888', {exact: true})).toBeVisible();
 			await expect.element(screen.getByText("Couldn't fetch audit logs")).not.toBeInTheDocument();
 			await expect.element(screen.getByRole('button', {name: 'Retry decision names'})).toBeVisible();
@@ -352,7 +352,7 @@ describe('<OperationsLog />', () => {
 				await expect.element(table.getByRole('alert')).toMatchTextContent("Couldn't fetch audit logs");
 				await expect.element(table.getByRole('button', {name: 'Try again'})).toBeVisible();
 				await expect.element(screen.getByText('No operation log items yet')).not.toBeInTheDocument();
-				await expect.element(screen.getByRole('heading', {name: 'Operations Log'})).toBeVisible();
+				await expect.element(screen.getByRole('heading', {name: 'Operations Log', level: 2})).toBeVisible();
 				await expect.element(screen.getByRole('status').filter({hasText: "Couldn't fetch audit logs"})).toBeVisible();
 
 				worker.use(
@@ -386,7 +386,7 @@ describe('<OperationsLog />', () => {
 			await expect.element(screen.getByRole('heading', {name: 'Operations Log - 10000+ results'})).toBeVisible();
 			await expect
 				.element(screen.getByRole('link', {name: 'View process instance 42'}))
-				.toHaveAttribute('href', '/operate/processes/42');
+				.toHaveAttribute('href', '/operate-carbon/processes/42');
 		});
 	});
 
@@ -400,7 +400,7 @@ describe('<OperationsLog />', () => {
 		const screen = await renderPage();
 
 		await expect.element(screen.getByText('Process', {exact: true})).toBeVisible();
-		await expect.element(screen.getByText('Operations Log')).toBeVisible();
+		await expect.element(screen.getByRole('heading', {name: 'Operations Log', level: 2})).toBeVisible();
 	});
 
 	it('should render all table column headers', async ({worker}) => {
@@ -509,7 +509,7 @@ describe('<OperationsLog />', () => {
 
 			await expect
 				.element(screen.getByRole('link', {name: 'View batch operation batch-123'}))
-				.toHaveAttribute('href', `${expectedPathPrefix}/operate/batch-operations/batch-123`);
+				.toHaveAttribute('href', `${expectedPathPrefix}/operate-carbon/batch-operations/batch-123`);
 		},
 	);
 
@@ -547,7 +547,7 @@ describe('<OperationsLog />', () => {
 
 			await expect
 				.element(screen.getByRole('link', {name: 'View process instance 999'}))
-				.toHaveAttribute('href', `${expectedPathPrefix}/operate/processes/999`);
+				.toHaveAttribute('href', `${expectedPathPrefix}/operate-carbon/processes/999`);
 		},
 	);
 
@@ -585,7 +585,7 @@ describe('<OperationsLog />', () => {
 
 			await expect
 				.element(screen.getByRole('link', {name: 'View process instance 999'}))
-				.toHaveAttribute('href', `${expectedPathPrefix}/operate/processes/999`);
+				.toHaveAttribute('href', `${expectedPathPrefix}/operate-carbon/processes/999`);
 		},
 	);
 
@@ -622,7 +622,7 @@ describe('<OperationsLog />', () => {
 
 			await expect
 				.element(screen.getByRole('link', {name: 'View decision instance 888'}))
-				.toHaveAttribute('href', `${expectedPathPrefix}/operate/decisions/888`);
+				.toHaveAttribute('href', `${expectedPathPrefix}/operate-carbon/decisions/888`);
 		},
 	);
 

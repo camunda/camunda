@@ -68,7 +68,7 @@ const Header: React.FC<Props> = ({decisionEvaluationInstanceKey, onOpenDrd, open
 				hideOverflowingContent: false,
 				content: (
 					<DecisionInstanceLink
-						to="/operate/decisions"
+						to="/operate-carbon/decisions"
 						search={{
 							decisionDefinitionId: decisionInstance.decisionDefinitionId,
 							decisionDefinitionVersion: decisionInstance.decisionDefinitionVersion,
@@ -102,7 +102,7 @@ const Header: React.FC<Props> = ({decisionEvaluationInstanceKey, onOpenDrd, open
 				hideOverflowingContent: false,
 				content: decisionInstance.processInstanceKey ? (
 					<DecisionInstanceLink
-						to="/operate/processes/$processInstanceId"
+						to="/operate-carbon/processes/$processInstanceId"
 						params={{processInstanceId: decisionInstance.processInstanceKey}}
 						title={t('operate.decisionInstance.header.processInstanceLinkTitle', {
 							processInstanceKey: decisionInstance.processInstanceKey,

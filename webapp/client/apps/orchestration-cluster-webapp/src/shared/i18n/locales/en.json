@@ -18,6 +18,7 @@
 		"headerPrivacyPolicyLabel": "Privacy policy",
 		"headerImprintLabel": "Imprint",
 		"headerVersionLabel": "Version {{version}}",
+		"headerCopyrightLabel": "© Camunda Services GmbH {{year}}. All rights reserved.",
 		"headerThemeLabel": "Theme",
 		"headerThemeSystem": "System",
 		"headerThemeLight": "Light",
@@ -1250,7 +1251,9 @@
 						"emptyFilteredDescription": "Change the filters or clear them to see more instances.",
 						"emptyNoStateHeading": "Select an instance state",
 						"emptyDefaultHeading": "No running instances yet",
-						"emptyDefaultDescription": "Instances appear here once a process starts. To see finished instances, select them in the filters."
+						"emptyDefaultDescription": "Instances appear here once a process starts. To see finished instances, select them in the filters.",
+						"expandFailure": "Show failure details",
+						"collapseFailure": "Hide failure details"
 					},
 					"toolbar": {
 						"selectAll": "Select all instances",
@@ -1698,17 +1701,22 @@
 					"successTitle": "Operation created"
 				},
 				"ds": {
+					"diagramHeader": {
+						"copyButtonDescription": "Decision ID / click to copy"
+					},
 					"diagramPanel": {
 						"multipleVersionsSelected": "There is more than one version selected for decision \"{{name}}\"",
 						"selectSingleVersion": "To see a decision table or a literal expression, select a single version",
 						"multipleTenantsSelected": "Decision \"{{name}}\" exists in more than one tenant",
 						"selectSingleTenant": "To see a decision table or a literal expression, select a single tenant",
+						"ariaLabel": "Decision panel",
 						"noDecisionSelected": "Select a decision",
 						"selectDecisionInFilters": "To see a decision table or a literal expression, select a decision in the filters panel"
 					},
 					"filters": {
 						"searchByName": "Search by decision name",
 						"selectVersion": "Select a decision version",
+						"versionDisabledReason": "Select a decision first to choose a version",
 						"instancesStates": "Instances states",
 						"decisionInstanceKey": "Decision instance key(s)",
 						"processInstanceKey": "Process instance key",
@@ -1724,10 +1732,15 @@
 						"emptyAdditionalInfo": "To see some results, select at least one instance state"
 					},
 					"toolbar": {
-						"deleteSuccessSubtitle": "You can track its progress in the batch operation page"
+						"instanceSelected": "{{count}} instance selected",
+						"instancesSelected": "{{count}} instances selected",
+						"deleteSuccessSubtitle": "You can track its progress in the batch operation page",
+						"deleteSuccessActionLabel": "Go to operation details",
+						"instancesSelectedTruncated": "{{count}}+ instances selected"
 					},
 					"definitionDeletion": {
-						"buttonTitle": "Delete decision definition \"{{name}} - version {{version}}\"",
+						"buttonLabel": "Delete DRD",
+						"buttonTitle": "Delete DRD \"{{name}}\" and all decision instances",
 						"details": "DRD details"
 					}
 				}
@@ -2922,7 +2935,8 @@
 						"modifyTitle": "Modify instance {{processInstanceKey}}",
 						"deleteTitle": "Delete instance {{processInstanceKey}}",
 						"suspendTitle": "Suspend instance {{processInstanceKey}}",
-						"resumeTitle": "Resume instance {{processInstanceKey}}"
+						"resumeTitle": "Resume instance {{processInstanceKey}}",
+						"migrateTitle": "Migrate instance {{processInstanceKey}}"
 					},
 					"clearFilters": "Clear filters"
 				}

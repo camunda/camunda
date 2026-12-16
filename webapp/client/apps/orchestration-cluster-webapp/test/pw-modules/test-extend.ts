@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {expect, test as base, type Locator} from '@playwright/test';
+import {expect, test as base, type Locator, type Page} from '@playwright/test';
 import {defineNetworkFixture, type NetworkFixture} from '@msw/playwright';
 import type {AnyHandler} from 'msw';
 import {HttpNetworkFrame} from 'msw/experimental';
@@ -16,16 +16,10 @@ import {TasklistIndexPage} from '#/pages/tasklist/TasklistIndex.page';
 import {TasklistProcessesPage} from '#/pages/tasklist/TasklistProcesses.page';
 import {TasklistCasesPage} from '#/pages/tasklist/TasklistCases.page';
 import {TaskDetailPage} from '#/pages/tasklist/TaskDetail.page';
-import {OperateIndexPage} from '#/pages/operate/OperateIndex.page';
-import {OperatePreviewPage} from '#/pages/operate/OperatePreview.page';
-import {OperatePreviewBatchOperationsPage} from '#/pages/operate/OperatePreviewBatchOperations.page';
-import {OperatePreviewDecisionsPage} from '#/pages/operate/OperatePreviewDecisions.page';
-import {OperatePreviewOperationsLogPage} from '#/pages/operate/OperatePreviewOperationsLog.page';
+import {OperateDashboardPage} from '#/pages/operate/OperateDashboard.page';
 import {OperatePreviewProcessesPage} from '#/pages/operate/OperatePreviewProcesses.page';
 import {OperatePreviewProcessInstancePage} from '#/pages/operate/OperatePreviewProcessInstance.page';
 import {OperateBatchOperationsPage} from '#/pages/operate/OperateBatchOperations.page';
-import {OperateProcessesPage} from '#/pages/operate/OperateProcesses.page';
-import {OperateProcessInstancePage} from '#/pages/operate/OperateProcessInstance.page';
 import {OperateDecisionsPage} from '#/pages/operate/OperateDecisions.page';
 import {OperateDecisionInstancePage} from '#/pages/operate/OperateDecisionInstance.page';
 import {OperateOperationsLogPage} from '#/pages/operate/OperateOperationsLog.page';
@@ -52,6 +46,8 @@ import {ComponentAccessDeniedPage} from '#/pages/ComponentAccessDenied.page';
 import {TasklistLoginPage} from '#/pages/tasklist/TasklistLogin.page';
 
 type Fixtures = {
+	enableOperateDesignSystem: boolean;
+	operateDesignSystemFlag: void;
 	handlers: Array<AnyHandler>;
 	isProcessInstanceHelperHidden: boolean;
 	network: NetworkFixture;
@@ -63,16 +59,10 @@ type Fixtures = {
 	tasklistProcessesPage: TasklistProcessesPage;
 	tasklistCasesPage: TasklistCasesPage;
 	taskDetailPage: TaskDetailPage;
-	operateIndexPage: OperateIndexPage;
-	operatePreviewPage: OperatePreviewPage;
-	operatePreviewDecisionsPage: OperatePreviewDecisionsPage;
-	operatePreviewOperationsLogPage: OperatePreviewOperationsLogPage;
+	operateDashboardPage: OperateDashboardPage;
 	operatePreviewProcessesPage: OperatePreviewProcessesPage;
-	operatePreviewBatchOperationsPage: OperatePreviewBatchOperationsPage;
 	operatePreviewProcessInstancePage: OperatePreviewProcessInstancePage;
 	operateBatchOperationsPage: OperateBatchOperationsPage;
-	operateProcessesPage: OperateProcessesPage;
-	operateProcessInstancePage: OperateProcessInstancePage;
 	operateDecisionsPage: OperateDecisionsPage;
 	operateDecisionInstancePage: OperateDecisionInstancePage;
 	operateOperationsLogPage: OperateOperationsLogPage;
@@ -98,10 +88,47 @@ type Fixtures = {
 	componentAccessDeniedPage: ComponentAccessDeniedPage;
 };
 
+class SettledAxeBuilder extends AxeBuilder {
+	readonly #page: Page;
+
+	constructor(page: Page) {
+		super({page});
+		this.#page = page;
+	}
+
+	override async analyze() {
+		await this.#page.evaluate(() =>
+			Promise.all(
+				document
+					.getAnimations()
+					.filter((animation) => animation instanceof CSSTransition)
+					.map((animation) => animation.finished.catch(() => undefined)),
+			),
+		);
+		return super.analyze();
+	}
+}
+
 const test = base.extend<Fixtures>({
+	enableOperateDesignSystem: [true, {option: true}],
+	operateDesignSystemFlag: [
+		async ({context, enableOperateDesignSystem}, use) => {
+			if (enableOperateDesignSystem) {
+				await context.addInitScript(() => {
+					const enabledFlags: string[] = JSON.parse(sessionStorage.getItem('enabledFeatureFlags') ?? '[]');
+					sessionStorage.setItem(
+						'enabledFeatureFlags',
+						JSON.stringify([...new Set([...enabledFlags, 'operateDesignSystem'])]),
+					);
+				});
+			}
+			await use();
+		},
+		{auto: true},
+	],
 	makeAxeBuilder: async ({page}, use) => {
 		// TODO: drop the exclusion once https://github.com/camunda/design-system/issues/1114 is fixed
-		const makeAxeBuilder = () => new AxeBuilder({page}).exclude('[data-slot="user-menu-trigger"]');
+		const makeAxeBuilder = () => new SettledAxeBuilder(page).exclude('[data-slot="user-menu-trigger"]');
 		await use(makeAxeBuilder);
 	},
 	expectAfterRetries: async ({page}, use) => {
@@ -131,35 +158,17 @@ const test = base.extend<Fixtures>({
 	taskDetailPage: async ({page}, use) => {
 		await use(new TaskDetailPage(page));
 	},
-	operateIndexPage: async ({page}, use) => {
-		await use(new OperateIndexPage(page));
-	},
-	operatePreviewPage: async ({page}, use) => {
-		await use(new OperatePreviewPage(page));
-	},
-	operatePreviewDecisionsPage: async ({page}, use) => {
-		await use(new OperatePreviewDecisionsPage(page));
-	},
-	operatePreviewOperationsLogPage: async ({page}, use) => {
-		await use(new OperatePreviewOperationsLogPage(page));
+	operateDashboardPage: async ({page}, use) => {
+		await use(new OperateDashboardPage(page));
 	},
 	operatePreviewProcessesPage: async ({page}, use) => {
 		await use(new OperatePreviewProcessesPage(page));
-	},
-	operatePreviewBatchOperationsPage: async ({page}, use) => {
-		await use(new OperatePreviewBatchOperationsPage(page));
 	},
 	operatePreviewProcessInstancePage: async ({page}, use) => {
 		await use(new OperatePreviewProcessInstancePage(page));
 	},
 	operateBatchOperationsPage: async ({page}, use) => {
 		await use(new OperateBatchOperationsPage(page));
-	},
-	operateProcessesPage: async ({page}, use) => {
-		await use(new OperateProcessesPage(page));
-	},
-	operateProcessInstancePage: async ({page}, use) => {
-		await use(new OperateProcessInstancePage(page));
 	},
 	operateDecisionsPage: async ({page}, use) => {
 		await use(new OperateDecisionsPage(page));

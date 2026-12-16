@@ -24,7 +24,7 @@ type Props = {
 const IncidentsByErrorDefinitions: React.FC<Props> = ({errorHashCode, errorMessage, tabIndex}) => {
 	const {t} = useTranslation();
 	const {isMultiTenancyEnabled, tenantsById} = useDashboardTenants();
-	const {data} = useSuspenseQuery(incidentsByErrorDefinitionsQuery(errorHashCode));
+	const {data} = useSuspenseQuery(incidentsByErrorDefinitionsQuery(errorHashCode, '', 0, 0));
 
 	return (
 		<ul>
@@ -43,7 +43,7 @@ const IncidentsByErrorDefinitions: React.FC<Props> = ({errorHashCode, errorMessa
 				return (
 					<Li key={`${item.processDefinitionKey}:${item.tenantId}`}>
 						<LinkWrapper
-							to="/operate/processes"
+							to="/operate-carbon/processes"
 							search={{
 								process: item.processDefinitionId,
 								version: item.processDefinitionVersion,

@@ -26,6 +26,7 @@ const NetworkStatusWatcher: React.FC = () => {
 
 		function handleReconnection() {
 			removeNotification.current?.();
+			removeNotification.current = null;
 		}
 
 		if (!window.navigator.onLine) {
@@ -36,6 +37,8 @@ const NetworkStatusWatcher: React.FC = () => {
 		window.addEventListener('online', handleReconnection);
 
 		return () => {
+			removeNotification.current?.();
+			removeNotification.current = null;
 			window.removeEventListener('offline', handleDisconnection);
 			window.removeEventListener('online', handleReconnection);
 		};

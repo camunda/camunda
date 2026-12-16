@@ -26,8 +26,6 @@ const Container = styled.section`
 	flex-direction: column;
 	overflow: hidden;
 
-	// The error message has no natural width, so it takes the space the other columns leave
-	// ('width: 100%') without adding its content to the table's minimum width ('max-width: 0').
 	td[data-column-key='errorMessage'] {
 		width: 100%;
 		max-width: 0;

@@ -67,8 +67,8 @@ function renderListeners(search = '') {
 	}
 
 	return renderWithRouter(Listeners, {
-		path: '/operate/processes/$processInstanceId/listeners',
-		initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/listeners${search}`,
+		path: '/operate-carbon/processes/$processInstanceId/listeners',
+		initialEntry: `/operate-carbon/processes/${PROCESS_INSTANCE_ID}/listeners${search}`,
 	});
 }
 

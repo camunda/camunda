@@ -163,7 +163,7 @@ function renderPage(search = SEARCH) {
 				<Notifications />
 			</>
 		),
-		{path: '/operate/processes', initialEntry: `/operate/processes?${search}`},
+		{path: '/operate-carbon/processes', initialEntry: `/operate-carbon/processes?${search}`},
 	);
 }
 
@@ -636,7 +636,7 @@ describe('Processes migration', () => {
 		const screen = await renderPage();
 		await enterMigration(screen);
 
-		screen.router.history.push('/operate/processes?process=my_simple_process');
+		screen.router.history.push('/operate-carbon/processes?process=my_simple_process');
 
 		const dialog = screen.getByRole('dialog', {name: 'Leave Migration Mode'});
 		await expect
@@ -649,7 +649,7 @@ describe('Processes migration', () => {
 		await expect.element(screen.getByText('Migration step 1 - mapping elements')).toBeVisible();
 		expect(screen.router.state.location.searchStr).toBe(`?${SEARCH}`);
 
-		screen.router.history.push('/operate/processes?process=my_simple_process');
+		screen.router.history.push('/operate-carbon/processes?process=my_simple_process');
 		await userEvent.click(dialog.getByRole('button', {name: 'Leave'}));
 
 		await expect.element(screen.getByText('Migration step 1 - mapping elements')).not.toBeInTheDocument();
@@ -949,7 +949,7 @@ describe('Processes migration', () => {
 
 			await userEvent.click(screen.getByRole('button', {name: 'Go to operation details'}));
 
-			await expect.poll(() => screen.router.state.location.pathname).toBe('/operate/batch-operations/batch-1');
+			await expect.poll(() => screen.router.state.location.pathname).toBe('/operate-carbon/batch-operations/batch-1');
 		},
 	);
 
@@ -1005,7 +1005,7 @@ describe('Processes migration', () => {
 		const screen = await renderPage();
 		await enterSummary(screen);
 
-		screen.router.history.push('/operate/processes?process=my_simple_process');
+		screen.router.history.push('/operate-carbon/processes?process=my_simple_process');
 
 		const dialog = screen.getByRole('dialog', {name: 'Leave Migration Mode'});
 		await userEvent.click(dialog.getByRole('button', {name: 'Stay'}));
@@ -1024,7 +1024,7 @@ describe('Processes migration', () => {
 			processDefinitionVersion: 1,
 			tenantId: 'tenant-a',
 		});
-		const INSTANCE_PATH = `/operate/processes/${INSTANCE.processInstanceKey}`;
+		const INSTANCE_PATH = `/operate-carbon/processes/${INSTANCE.processInstanceKey}`;
 		const SOURCE_SEARCH = {
 			active: true,
 			incidents: true,
@@ -1043,7 +1043,7 @@ describe('Processes migration', () => {
 						<Notifications />
 					</>
 				),
-				{path: '/operate/processes', initialEntry: INSTANCE_PATH},
+				{path: '/operate-carbon/processes', initialEntry: INSTANCE_PATH},
 			);
 			await screen.router.navigate({...getInstanceMigrationLocation(INSTANCE), state});
 			return screen;
@@ -1245,7 +1245,7 @@ describe('Processes migration', () => {
 			await userEvent.click(dialog.getByRole('button', {name: 'Stay'}));
 
 			await expect.element(screen.getByText('Migration step 1 - mapping elements')).toBeVisible();
-			expect(screen.router.state.location.pathname).toBe('/operate/processes');
+			expect(screen.router.state.location.pathname).toBe('/operate-carbon/processes');
 
 			screen.router.history.push(INSTANCE_PATH);
 			await userEvent.click(dialog.getByRole('button', {name: 'Leave'}));

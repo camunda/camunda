@@ -45,7 +45,7 @@ describe('instanceMigration', () => {
 	it('should target the design system processes route with the same handoff in the preview location', () => {
 		const preview = getPreviewInstanceMigrationLocation(INSTANCE);
 
-		expect(preview.to).toBe('/operate-preview/processes');
+		expect(preview.to).toBe('/operate/processes');
 		expect(preview.state).toEqual(getInstanceMigrationLocation(INSTANCE).state);
 		expect(preview.search).toEqual(getInstanceMigrationLocation(INSTANCE).search);
 	});

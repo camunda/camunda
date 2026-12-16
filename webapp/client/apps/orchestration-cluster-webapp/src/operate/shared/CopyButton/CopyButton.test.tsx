@@ -128,9 +128,6 @@ describe('<CopyButton />', () => {
 		await expect.element(screen.getByText('Copy', {exact: true})).toBeVisible();
 
 		resolveWrite();
-		// Flush past the stale write's .then() without advancing any timer, so a regression
-		// shows 'Copied' here instead of being masked by COPY_FEEDBACK_TIMEOUT_MS coincidentally
-		// elapsing during a longer, retrying assertion.
 		await new Promise((resolve) => setTimeout(resolve, 50));
 
 		expect(screen.getByText('Copy', {exact: true}).elements()).toHaveLength(1);

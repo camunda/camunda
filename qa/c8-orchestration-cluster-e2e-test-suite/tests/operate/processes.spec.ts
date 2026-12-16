@@ -111,11 +111,11 @@ test.describe('Processes', () => {
 
     await test.step('Validate no process selected message', async () => {
       await expect(
-        page.getByText('There is no Process selected'),
+        page.getByRole('heading', {name: 'Select a process', exact: true}),
       ).toBeVisible();
       await expect(
         page.getByText(
-          'To see a Diagram, select a Process in the filters panel',
+          'To see a diagram, select a process in the filters panel',
         ),
       ).toBeVisible();
     });
@@ -146,7 +146,7 @@ test.describe('Processes', () => {
           await expect(
             operateProcessesPage
               .processInstanceRow(instanceWithAnIncident.processInstanceKey)
-              .getByRole('img', {name: 'incident state', exact: true}),
+              .getByText('Incidents', {exact: true}),
           ).toBeVisible();
         },
         onFailure: async () => {
@@ -157,7 +157,7 @@ test.describe('Processes', () => {
       await expect(
         operateProcessesPage
           .processInstanceRow(instanceWithoutAnIncident.processInstanceKey)
-          .getByRole('img', {name: 'active state', exact: true}),
+          .getByText('Active', {exact: true}),
       ).toBeVisible();
     });
   });
@@ -202,7 +202,7 @@ test.describe('Processes', () => {
 
     await test.step('Select Ship Articles flow node', async () => {
       await operateDiagramPage.clickFlowNode('shipArticles');
-      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveValue(
+      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveText(
         'Ship Articles',
       );
 
@@ -221,7 +221,7 @@ test.describe('Processes', () => {
 
     await test.step('Select Check Payment flow node', async () => {
       await operateDiagramPage.clickFlowNode('checkPayment');
-      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveValue(
+      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveText(
         'Check payment',
       );
 
@@ -268,7 +268,7 @@ test.describe('Processes', () => {
       await sleep(5000);
 
       await page.goto(
-        `${baseUrl}/operate/processes?processDefinitionId=testProcess&processDefinitionVersion=1`,
+        `${baseUrl}/operate/processes?processDefinitionId=testProcess&processDefinitionVersion=1&active=true&incidents=true`,
       );
 
       await expect(operateDiagramPage.diagram).toBeInViewport();
@@ -280,9 +280,9 @@ test.describe('Processes', () => {
       ).toBeVisible();
 
       await expect(operateFiltersPanelPage.processNameFilter).toBeEnabled();
-      await expect
-        .poll(() => operateFiltersPanelPage.processNameFilter.inputValue())
-        .toBe('Test Process');
+      await expect(operateFiltersPanelPage.processNameFilter).toHaveText(
+        'Test Process',
+      );
     });
   });
 
@@ -304,7 +304,9 @@ test.describe('Processes', () => {
       );
       await operateFiltersPanelPage.selectVersion('1');
 
-      await expect(page.getByText('1 result')).toBeVisible({timeout: 60000});
+      await expect(page.getByText(/\b1 result\b/)).toBeVisible({
+        timeout: 60000,
+      });
     });
 
     await test.step('Cancel the running instance', async () => {

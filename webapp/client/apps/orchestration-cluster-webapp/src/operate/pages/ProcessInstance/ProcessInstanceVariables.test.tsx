@@ -77,8 +77,8 @@ function renderVariables(search = '', {isModificationModeEnabled: initialModific
 	}
 
 	return renderWithRouter(Variables, {
-		path: '/operate/processes/$processInstanceId/variables',
-		initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/variables${search}`,
+		path: '/operate-carbon/processes/$processInstanceId/variables',
+		initialEntry: `/operate-carbon/processes/${PROCESS_INSTANCE_ID}/variables${search}`,
 	});
 }
 

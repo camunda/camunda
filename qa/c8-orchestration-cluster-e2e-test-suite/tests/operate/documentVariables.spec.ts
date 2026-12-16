@@ -12,6 +12,7 @@ import {deploy, createSingleInstance} from 'utils/zeebeClient';
 import {buildUrl, defaultHeaders} from 'utils/http';
 import {CREATE_ON_FLY_DOCUMENT_REQUEST_BODY_WITH_METADATA} from 'utils/beans/requestBeans';
 import {generateUniqueId} from 'utils/constants';
+import {expectProcessState} from '@requestHelpers';
 import {captureScreenshot, captureFailureVideo} from '@setup';
 
 const VARIABLE_NAME = 'reference_document';
@@ -50,6 +51,7 @@ test.beforeAll(async ({request}) => {
     [VARIABLE_NAME]: documentReference,
   });
   processInstanceKey = String(instance.processInstanceKey);
+  await expectProcessState(request, processInstanceKey, 'ACTIVE');
 });
 
 test.describe('Process Instance Document Variables', () => {
@@ -88,7 +90,9 @@ test.describe('Process Instance Document Variables', () => {
     await test.step('Verify the reference is rendered as a document cell', async () => {
       await expect(documentRow).toBeVisible({timeout: 60000});
       await expect(
-        documentRow.getByTitle(documentReference.metadata.fileName),
+        documentRow.getByRole('cell', {
+          name: documentReference.metadata.fileName,
+        }),
       ).toBeVisible();
     });
 

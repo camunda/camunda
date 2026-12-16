@@ -27,8 +27,9 @@ import {
 	createQueryProcessDefinitionsResponse,
 } from '#/shared-test-modules/api-mocks/process-definitions';
 import {createQueryProcessInstancesResponse} from '#/shared-test-modules/api-mocks/process-instances';
-import {Notifications} from '#/shared/notifications/components/Notifications';
+import {Notifications} from '#/shared/notifications/shadcn.components/Notifications';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
+import {ThemeProvider} from '#/shared/theme/shadcn.components/ThemeProvider';
 import {ProcessOperations} from './ProcessOperations';
 
 const DEFINITION = createProcessDefinition({
@@ -70,12 +71,12 @@ function mockRunningInstancesCount(totalItems: number) {
 function renderOperations(definition: ProcessDefinition = DEFINITION) {
 	return renderWithRouter(
 		() => (
-			<>
+			<ThemeProvider>
 				<ProcessOperations definition={definition} />
 				<Notifications />
-			</>
+			</ThemeProvider>
 		),
-		{path: '/operate-preview/processes', initialEntry: '/operate-preview/processes?process=order-process&version=2'},
+		{path: '/operate/processes', initialEntry: '/operate/processes?process=order-process&version=2'},
 	);
 }
 
@@ -106,7 +107,9 @@ describe('<ProcessOperations /> (design system)', () => {
 
 		const screen = await renderOperations();
 
-		await expect.element(screen.getByRole('button', {name: `Delete. ${RUNNING_INSTANCES_TITLE}`})).toBeDisabled();
+		await expect
+			.element(screen.getByRole('button', {name: `Delete. ${RUNNING_INSTANCES_TITLE}`, exact: true}))
+			.toBeDisabled();
 	});
 
 	it('should keep deletion enabled while running instances are unknown', async ({worker}) => {
@@ -149,7 +152,7 @@ describe('<ProcessOperations /> (design system)', () => {
 					</section>
 				</>
 			),
-			{path: '/operate-preview/processes'},
+			{path: '/operate/processes'},
 		);
 
 		await expect

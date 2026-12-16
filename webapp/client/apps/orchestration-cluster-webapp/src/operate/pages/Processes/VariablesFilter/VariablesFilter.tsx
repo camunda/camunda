@@ -48,7 +48,7 @@ const VariablesFilter: React.FC = () => {
 						renderIcon={Edit}
 						onClick={() =>
 							void navigate({
-								to: '/operate/processes/filters/variables',
+								to: '/operate-carbon/processes/filters/variables',
 								search: true,
 								state: {operateVariableFilterOpenedFromList: true},
 							})

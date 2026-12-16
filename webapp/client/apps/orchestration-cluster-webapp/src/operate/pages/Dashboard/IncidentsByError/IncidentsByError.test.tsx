@@ -96,7 +96,7 @@ describe('<IncidentsByError />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate'});
+		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate-carbon'});
 
 		await expect.element(screen.getByText('Alpha Connection Timeout')).toBeVisible();
 		await expect.element(screen.getByText('Beta Null Pointer')).toBeVisible();
@@ -118,7 +118,7 @@ describe('<IncidentsByError />', () => {
 					<IncidentsByError />
 				</div>
 			),
-			{path: '/operate'},
+			{path: '/operate-carbon'},
 		);
 
 		await expect.element(screen.getByText('Alpha Connection Timeout')).toBeVisible();
@@ -145,14 +145,14 @@ describe('<IncidentsByError />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate'});
+		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate-carbon'});
 
 		await expect.element(screen.getByText('Alpha Connection Timeout')).toBeVisible();
 		await expect
 			.element(screen.getByText('Alpha Connection Timeout').element().closest('a')!)
 			.toHaveAttribute(
 				'href',
-				'/operate/processes?errorMessage=Alpha+Connection+Timeout&incidentErrorHashCode=1&incidents=true&active=false&completed=false&canceled=false&suspended=false',
+				'/operate-carbon/processes?errorMessage=Alpha+Connection+Timeout&incidentErrorHashCode=1&incidents=true&active=false&completed=false&canceled=false&suspended=false',
 			);
 	});
 
@@ -177,7 +177,7 @@ describe('<IncidentsByError />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate'});
+		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate-carbon'});
 
 		await expect
 			.element(screen.getByTestId('incident-byError').getByRole('link').nth(0))
@@ -207,7 +207,7 @@ describe('<IncidentsByError />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate'});
+		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate-carbon'});
 		await userEvent.click(screen.getByRole('button', {name: 'Expand current row'}).first());
 
 		await expect.element(screen.getByRole('link', {name: /Orders/})).toBeVisible();
@@ -245,7 +245,7 @@ describe('<IncidentsByError />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate'});
+		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate-carbon'});
 		const expectedSearch = `errorMessage=${new URLSearchParams({m: truncated}).toString().slice(2)}&incidentErrorHashCode=-481`;
 
 		await expect
@@ -315,7 +315,7 @@ describe('<IncidentsByError />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate'});
+		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate-carbon'});
 		await expect.element(screen.getByRole('button', {name: 'Expand current row'})).toBeVisible();
 		await userEvent.click(screen.getByRole('button', {name: 'Expand current row'}));
 
@@ -401,7 +401,7 @@ describe('<IncidentsByError />', () => {
 						<IncidentsByError />
 					</I18nextProvider>
 				),
-				{path: '/operate'},
+				{path: '/operate-carbon'},
 			);
 
 			await userEvent.click(screen.getByRole('button', {name: 'Expand current row'}));
@@ -421,7 +421,7 @@ describe('<IncidentsByError />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate'});
+		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate-carbon'});
 
 		await expect.element(screen.getByText("Couldn't fetch data")).toBeVisible();
 	});

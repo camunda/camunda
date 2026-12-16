@@ -38,6 +38,7 @@ type TableSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 type Column<TRow> = {
 	key: string;
 	label: string;
+	hiddenLabel?: boolean;
 	sortKey?: string;
 	isDefault?: boolean;
 	defaultOrder?: QuerySortOrder;
@@ -51,8 +52,6 @@ type BaseProps<TRow> = {
 	size?: TableSize;
 	isFetching?: boolean;
 	emptyState?: React.ReactNode;
-	// Renders the empty state on its own, without the table/column headers, instead of inside a
-	// full-width table row. Opt-in because most tables keep their headers visible when empty.
 	hideHeaderWhenEmpty?: boolean;
 	onSort?: (sortKey: string, order: QuerySortOrder) => void;
 	onVerticalScrollStartReach?: React.ComponentProps<typeof InfiniteScroller>['onVerticalScrollStartReach'];
@@ -77,8 +76,6 @@ type SelectionProps = {
 	onSelect: (rowId: string) => void;
 };
 
-// Selection is all-or-nothing: passing `selectionType: 'checkbox'` requires every other
-// selection prop too, so a caller can't accidentally render a checkbox with an empty aria-label.
 type Props<TRow> = BaseProps<TRow> & ({selectionType?: undefined} | SelectionProps);
 
 function SortableTable<TRow>(props: Props<TRow>) {
@@ -240,7 +237,7 @@ function SortableTable<TRow>(props: Props<TRow>) {
 								/>
 							) : (
 								<TableHeader key={col.key} isSortable={false} className={getStickyClassName(col.key)}>
-									{col.label}
+									{col.hiddenLabel ? <span className="cds--visually-hidden">{col.label}</span> : col.label}
 								</TableHeader>
 							),
 						)}

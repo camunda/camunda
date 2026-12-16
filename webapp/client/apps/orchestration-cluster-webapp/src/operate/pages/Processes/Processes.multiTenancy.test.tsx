@@ -57,8 +57,8 @@ const PROCESS_DEFINITIONS = HttpResponse.json(
 function renderProcessesPage(searchParams?: Record<string, string>) {
 	const query = searchParams ? `?${new URLSearchParams(searchParams).toString()}` : '';
 	return renderWithRouter(ProcessesHarness, {
-		path: '/operate/processes',
-		initialEntry: `/operate/processes${query}`,
+		path: '/operate-carbon/processes',
+		initialEntry: `/operate-carbon/processes${query}`,
 	});
 }
 
@@ -233,7 +233,7 @@ describe('Multi tenancy', () => {
 		await expect.poll(currentHash).toBe(-481);
 
 		screen.router.history.push(
-			'/operate/processes?tenantId=%3Ctenant-A%3E&active=false&incidents=false&suspended=false',
+			'/operate-carbon/processes?tenantId=%3Ctenant-A%3E&active=false&incidents=false&suspended=false',
 		);
 		await expect.poll(currentHash).toBeUndefined();
 		screen.router.history.back();

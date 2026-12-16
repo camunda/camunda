@@ -180,7 +180,7 @@ function useProcessInstance(processInstanceKey: string) {
 	const query = useQuery({
 		...processInstanceQuery(processInstanceKey),
 		retry: (failureCount, error) =>
-			isNumericKey(processInstanceKey) && getResponseStatus(error) !== 400 && failureCount < 3,
+			isNumericKey(processInstanceKey) && getProcessInstanceErrorKind(error) === 'generic' && failureCount < 3,
 	});
 	const errorKind = query.isError ? getProcessInstanceErrorKind(query.error) : null;
 
@@ -191,7 +191,6 @@ function useProcessInstance(processInstanceKey: string) {
 		isGenericError: errorKind === 'generic',
 	};
 }
-
 function isProcessInstanceWaitStateStatisticsEnabled(processInstance: ProcessInstance) {
 	return getClientConfig().deployment.isWaitStatesEnabled && isInstanceRunning(processInstance);
 }
@@ -207,6 +206,7 @@ function useProcessInstanceWaitStateStatistics(processInstance: ProcessInstance)
 
 export {
 	POLLING_INTERVAL_MS,
+	useProcessInstance,
 	PROCESS_INSTANCE_INCIDENTS_COUNT_KEY,
 	SELECTION_INCIDENTS_COUNT_KEY,
 	getProcessInstanceErrorKind,
@@ -218,6 +218,5 @@ export {
 	selectionIncidentsCountQuery,
 	processInstanceWaitStateStatisticsQuery,
 	isProcessInstanceWaitStateStatisticsEnabled,
-	useProcessInstance,
 	useProcessInstanceWaitStateStatistics,
 };

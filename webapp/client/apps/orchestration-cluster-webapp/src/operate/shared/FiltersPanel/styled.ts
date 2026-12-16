@@ -40,7 +40,8 @@ const ButtonContainer = styled.div`
 
 const FieldContainer = styled.div`
 	position: relative;
-	&:hover {
+	&:hover,
+	&:focus-within {
 		${ButtonContainer} {
 			display: block;
 		}

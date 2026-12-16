@@ -35,7 +35,7 @@ const ProcessInstanceBreadcrumb: React.FC<Props> = ({callHierarchy, processInsta
 	const renderItem = (breadcrumb: CallHierarchy) => (
 		<BreadcrumbItem key={breadcrumb.processInstanceKey}>
 			<ProcessInstanceLink
-				to="/operate/processes/$processInstanceId"
+				to="/operate-carbon/processes/$processInstanceId"
 				params={{processInstanceId: breadcrumb.processInstanceKey}}
 				title={getLinkTitle(breadcrumb)}
 				aria-label={getLinkTitle(breadcrumb)}
@@ -60,7 +60,7 @@ const ProcessInstanceBreadcrumb: React.FC<Props> = ({callHierarchy, processInsta
 									title={getLinkTitle(breadcrumb)}
 									onClick={() =>
 										void navigate({
-											to: '/operate/processes/$processInstanceId',
+											to: '/operate-carbon/processes/$processInstanceId',
 											params: {processInstanceId: breadcrumb.processInstanceKey},
 										})
 									}

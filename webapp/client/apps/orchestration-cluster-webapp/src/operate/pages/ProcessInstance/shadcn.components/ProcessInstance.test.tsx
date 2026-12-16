@@ -24,8 +24,8 @@ const ProcessInstanceWithHeight: React.FC = () => (
 describe('<ProcessInstance activeTab="variables" header={HEADER} />', () => {
 	it('should render the sr-only process instance title', async () => {
 		const screen = await renderWithRouter(ProcessInstanceWithHeight, {
-			path: '/operate-preview/processes/$processInstanceId',
-			initialEntry: '/operate-preview/processes/2251799813685249',
+			path: '/operate/processes/$processInstanceId',
+			initialEntry: '/operate/processes/2251799813685249',
 		});
 
 		await expect.element(screen.getByRole('heading', {name: 'Operate Process Instance'})).toBeInTheDocument();
@@ -33,8 +33,8 @@ describe('<ProcessInstance activeTab="variables" header={HEADER} />', () => {
 
 	it('should render the provided header and the tabs', async () => {
 		const screen = await renderWithRouter(ProcessInstanceWithHeight, {
-			path: '/operate-preview/processes/$processInstanceId',
-			initialEntry: '/operate-preview/processes/2251799813685249',
+			path: '/operate/processes/$processInstanceId',
+			initialEntry: '/operate/processes/2251799813685249',
 		});
 
 		await expect.element(screen.getByText('Instance header content')).toBeVisible();
@@ -54,8 +54,8 @@ describe('<ProcessInstance activeTab="variables" header={HEADER} />', () => {
 				</div>
 			),
 			{
-				path: '/operate-preview/processes/$processInstanceId',
-				initialEntry: '/operate-preview/processes/2251799813685249',
+				path: '/operate/processes/$processInstanceId',
+				initialEntry: '/operate/processes/2251799813685249',
 			},
 		);
 
@@ -76,8 +76,8 @@ describe('<ProcessInstance activeTab="variables" header={HEADER} />', () => {
 				</div>
 			),
 			{
-				path: '/operate-preview/processes/$processInstanceId',
-				initialEntry: '/operate-preview/processes/2251799813685249',
+				path: '/operate/processes/$processInstanceId',
+				initialEntry: '/operate/processes/2251799813685249',
 			},
 		);
 
@@ -101,8 +101,8 @@ describe('<ProcessInstance activeTab="variables" header={HEADER} />', () => {
 				</div>
 			),
 			{
-				path: '/operate-preview/processes/$processInstanceId',
-				initialEntry: '/operate-preview/processes/2251799813685249',
+				path: '/operate/processes/$processInstanceId',
+				initialEntry: '/operate/processes/2251799813685249',
 			},
 		);
 
@@ -118,8 +118,8 @@ describe('<ProcessInstance activeTab="variables" header={HEADER} />', () => {
 				</div>
 			),
 			{
-				path: '/operate-preview/processes/$processInstanceId',
-				initialEntry: '/operate-preview/processes/2251799813685249',
+				path: '/operate/processes/$processInstanceId',
+				initialEntry: '/operate/processes/2251799813685249',
 			},
 		);
 
@@ -140,8 +140,8 @@ describe('<ProcessInstance activeTab="variables" header={HEADER} />', () => {
 				</div>
 			),
 			{
-				path: '/operate-preview/processes/$processInstanceId',
-				initialEntry: '/operate-preview/processes/2251799813685249',
+				path: '/operate/processes/$processInstanceId',
+				initialEntry: '/operate/processes/2251799813685249',
 			},
 		);
 
@@ -164,8 +164,8 @@ describe('<ProcessInstance activeTab="variables" header={HEADER} />', () => {
 				</div>
 			),
 			{
-				path: '/operate-preview/processes/$processInstanceId',
-				initialEntry: '/operate-preview/processes/2251799813685249',
+				path: '/operate/processes/$processInstanceId',
+				initialEntry: '/operate/processes/2251799813685249',
 			},
 		);
 
@@ -187,8 +187,8 @@ describe('<ProcessInstance activeTab="variables" header={HEADER} />', () => {
 				</div>
 			),
 			{
-				path: '/operate-preview/processes/$processInstanceId',
-				initialEntry: '/operate-preview/processes/2251799813685249',
+				path: '/operate/processes/$processInstanceId',
+				initialEntry: '/operate/processes/2251799813685249',
 			},
 		);
 

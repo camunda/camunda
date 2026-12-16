@@ -36,7 +36,7 @@ function useSidebarChildren(currentUser: AuthenticatedCurrentUser): SidebarNode[
 				key: 'dashboard',
 				label: t('operate.dashboard.title'),
 				icon: LayoutDashboard,
-				linkProps: {to: '/operate'},
+				linkProps: {to: '/operate-carbon'},
 			},
 			{
 				type: 'item',
@@ -45,7 +45,7 @@ function useSidebarChildren(currentUser: AuthenticatedCurrentUser): SidebarNode[
 				icon: Workflow,
 				isActive: (active) => active === 'processes' || active.startsWith('process-details'),
 				linkProps: {
-					to: '/operate/processes',
+					to: '/operate-carbon/processes',
 					search: {active: true, suspended: true, incidents: true},
 					state: {operateHideOptionalFilters: true},
 				},
@@ -57,7 +57,7 @@ function useSidebarChildren(currentUser: AuthenticatedCurrentUser): SidebarNode[
 				icon: GitBranch,
 				isActive: (active) => active === 'decisions' || active === 'decision-details',
 				linkProps: {
-					to: '/operate/decisions',
+					to: '/operate-carbon/decisions',
 					search: {evaluated: true, failed: true},
 					state: {operateHideOptionalFilters: true},
 				},
@@ -77,14 +77,14 @@ function useSidebarChildren(currentUser: AuthenticatedCurrentUser): SidebarNode[
 						key: 'batch-operations',
 						label: t('operate.batchOperations.title'),
 						icon: Table2,
-						linkProps: {to: '/operate/batch-operations'},
+						linkProps: {to: '/operate-carbon/batch-operations'},
 					},
 					{
 						type: 'item',
 						key: 'operations-log',
 						label: t('operate.operationsLog.title'),
 						icon: ListChecks,
-						linkProps: {to: '/operate/operations-log'},
+						linkProps: {to: '/operate-carbon/operations-log'},
 					},
 				],
 			},

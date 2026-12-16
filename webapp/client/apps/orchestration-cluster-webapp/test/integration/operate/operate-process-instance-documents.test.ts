@@ -14,6 +14,7 @@ import {createVariable} from '#/shared-test-modules/api-mocks/variables';
 import {createPaginatedResponse} from '#/shared-test-modules/api-mocks/shared';
 import {createDocumentReference} from '#/shared-test-modules/api-mocks/documents';
 import {processInstanceHeaderHandlers} from '#/shared-test-modules/process-instance-header-handlers';
+import {processInstanceDiagramHandlers} from '#/shared-test-modules/process-instance-diagram-handlers';
 import {mockGetDocumentEndpoint, mockQueryVariablesEndpoint} from '#/shared-test-modules/mock-handlers';
 
 const PNG_PIXEL = Buffer.from(
@@ -29,9 +30,9 @@ function documentVariable(name: string, documentId: string, metadata: Partial<Do
 	});
 }
 
-test('should preview and download document variables', async ({network, operateProcessInstancePage}) => {
+test('should preview and download document variables', async ({network, page, operatePreviewProcessInstancePage}) => {
 	const instance = createProcessInstance({processInstanceKey: '2251799813858009'});
-	network.use(...processInstanceHeaderHandlers(instance));
+	network.use(...processInstanceHeaderHandlers(instance), ...processInstanceDiagramHandlers());
 	network.use(
 		mockQueryVariablesEndpoint({
 			successResponse: HttpResponse.json(
@@ -48,10 +49,10 @@ test('should preview and download document variables', async ({network, operateP
 		}),
 	);
 
-	await operateProcessInstancePage.goto(instance.processInstanceKey, '/variables');
+	await operatePreviewProcessInstancePage.goto(instance.processInstanceKey, '/variables');
 
 	await test.step('download link', async () => {
-		const download = operateProcessInstancePage.variableRow('contract').getByRole('link', {name: 'Download'});
+		const download = operatePreviewProcessInstancePage.variableRow('contract').getByRole('link', {name: 'Download'});
 		await expect(download).toHaveAttribute(
 			'href',
 			/\/v2\/documents\/doc-pdf\?storeId=in-memory&contentHash=sha256-xyz$/,
@@ -60,17 +61,17 @@ test('should preview and download document variables', async ({network, operateP
 	});
 
 	await test.step('image preview', async () => {
-		await operateProcessInstancePage.variableRow('photo').getByRole('button', {name: 'Preview'}).click();
-		const dialog = operateProcessInstancePage.dialog('Preview: photo.png');
+		await operatePreviewProcessInstancePage.variableRow('photo').getByRole('button', {name: 'Preview'}).click();
+		const dialog = page.getByRole('dialog', {name: 'Preview: photo.png'});
 		await expect(dialog.getByRole('img', {name: 'photo.png'})).toBeVisible();
 		await dialog.getByRole('button', {name: 'Close'}).click();
 		await expect(dialog).toBeHidden();
 	});
 });
 
-test('should preview a PDF document variable', async ({network, operateProcessInstancePage}) => {
+test('should preview a PDF document variable', async ({network, page, operatePreviewProcessInstancePage}) => {
 	const instance = createProcessInstance({processInstanceKey: '2251799813858010'});
-	network.use(...processInstanceHeaderHandlers(instance));
+	network.use(...processInstanceHeaderHandlers(instance), ...processInstanceDiagramHandlers());
 	network.use(
 		mockQueryVariablesEndpoint({
 			successResponse: HttpResponse.json(
@@ -84,20 +85,21 @@ test('should preview a PDF document variable', async ({network, operateProcessIn
 		}),
 	);
 
-	await operateProcessInstancePage.goto(instance.processInstanceKey, '/variables');
-	await operateProcessInstancePage.variableRow('contract').getByRole('button', {name: 'Preview'}).click();
+	await operatePreviewProcessInstancePage.goto(instance.processInstanceKey, '/variables');
+	await operatePreviewProcessInstancePage.variableRow('contract').getByRole('button', {name: 'Preview'}).click();
 
-	const dialog = operateProcessInstancePage.dialog('Preview: contract.pdf');
+	const dialog = page.getByRole('dialog', {name: 'Preview: contract.pdf'});
 	await expect(dialog.getByTitle('contract.pdf')).toBeVisible();
 	await expect(dialog.getByTitle('contract.pdf')).toHaveAttribute('src', /^blob:/);
 });
 
 test('should preview a document from a document list and return to the list', async ({
 	network,
-	operateProcessInstancePage,
+	page,
+	operatePreviewProcessInstancePage,
 }) => {
 	const instance = createProcessInstance({processInstanceKey: '2251799813858011'});
-	network.use(...processInstanceHeaderHandlers(instance));
+	network.use(...processInstanceHeaderHandlers(instance), ...processInstanceDiagramHandlers());
 	network.use(
 		mockQueryVariablesEndpoint({
 			successResponse: HttpResponse.json(
@@ -122,16 +124,19 @@ test('should preview a document from a document list and return to the list', as
 		}),
 	);
 
-	await operateProcessInstancePage.goto(instance.processInstanceKey, '/variables');
-	await operateProcessInstancePage.variableRow('attachments').getByRole('button', {name: 'View documents'}).click();
+	await operatePreviewProcessInstancePage.goto(instance.processInstanceKey, '/variables');
+	await operatePreviewProcessInstancePage
+		.variableRow('attachments')
+		.getByRole('button', {name: 'View documents'})
+		.click();
 
-	const list = operateProcessInstancePage.dialog('2 documents in attachments');
+	const list = page.getByRole('dialog', {name: '2 documents in attachments'});
 	const first = list.getByRole('listitem', {name: 'first.png'});
 	await expect(first).toBeVisible();
 	await expect(list.getByRole('listitem', {name: 'second.pdf'})).toBeVisible();
 
 	await first.getByRole('button', {name: 'Preview'}).click();
-	const preview = operateProcessInstancePage.dialog('Preview: first.png');
+	const preview = page.getByRole('dialog', {name: 'Preview: first.png'});
 	await expect(preview.getByRole('img', {name: 'first.png'})).toBeVisible();
 	await preview.getByRole('button', {name: 'Close'}).click();
 
@@ -140,9 +145,9 @@ test('should preview a document from a document list and return to the list', as
 	await expect(first).toBeVisible();
 });
 
-test('should explain why document actions are disabled', async ({network, page, operateProcessInstancePage}) => {
+test('should explain why document actions are disabled', async ({network, page, operatePreviewProcessInstancePage}) => {
 	const instance = createProcessInstance({processInstanceKey: '2251799813858012'});
-	network.use(...processInstanceHeaderHandlers(instance));
+	network.use(...processInstanceHeaderHandlers(instance), ...processInstanceDiagramHandlers());
 	network.use(
 		mockQueryVariablesEndpoint({
 			successResponse: HttpResponse.json(
@@ -156,18 +161,18 @@ test('should explain why document actions are disabled', async ({network, page, 
 		}),
 	);
 
-	await operateProcessInstancePage.goto(instance.processInstanceKey, '/variables');
+	await operatePreviewProcessInstancePage.goto(instance.processInstanceKey, '/variables');
 
-	const expired = operateProcessInstancePage.variableRow('expired');
+	const expired = operatePreviewProcessInstancePage.variableRow('expired');
 	await expect(expired.getByText('Expired', {exact: true})).toBeVisible();
 	await expect(expired.getByRole('button', {name: 'Preview'})).toBeDisabled();
 	await expect(expired.getByRole('button', {name: 'Download'})).toBeDisabled();
 	await expired.getByRole('button', {name: 'Download'}).hover({force: true});
 	await expect(page.getByRole('tooltip', {name: 'Document has expired'})).toBeVisible();
 
-	const unsupported = operateProcessInstancePage.variableRow('notes');
+	const unsupported = operatePreviewProcessInstancePage.variableRow('notes');
 	await expect(unsupported.getByRole('button', {name: 'Preview'})).toBeDisabled();
 	await expect(unsupported.getByRole('link', {name: 'Download'})).toBeVisible();
-	await unsupported.getByRole('button', {name: 'Preview'}).hover({force: true});
+	await unsupported.getByRole('button', {name: 'Preview'}).locator('xpath=..').focus();
 	await expect(page.getByRole('tooltip', {name: 'Unsupported file type'})).toBeVisible();
 });

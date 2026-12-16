@@ -31,8 +31,8 @@ const PROCESS_DEFINITIONS = HttpResponse.json(
 
 function renderProcessesPage() {
 	return renderWithRouter(ProcessesHarness, {
-		path: '/operate/processes',
-		initialEntry: '/operate/processes',
+		path: '/operate-carbon/processes',
+		initialEntry: '/operate-carbon/processes',
 	});
 }
 

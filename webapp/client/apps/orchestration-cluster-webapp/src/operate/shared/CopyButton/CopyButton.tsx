@@ -69,9 +69,7 @@ const CopyButton: React.FC<Props> = ({value, transformValue, hasIconOnly, toolti
 					setIsCopied(false);
 				}, COPY_FEEDBACK_TIMEOUT_MS);
 			})
-			.catch(() => {
-				// Clipboard write blocked (insecure context, missing permission), silently ignore
-			});
+			.catch(() => {});
 	}, [transformValue, value]);
 
 	return (

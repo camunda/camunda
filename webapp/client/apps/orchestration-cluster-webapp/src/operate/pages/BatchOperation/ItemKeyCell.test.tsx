@@ -24,14 +24,14 @@ describe('<ItemKeyCell />', () => {
 			<ItemKeyCell
 				itemKey="123"
 				fallbackText="No process instance"
-				href="/operate/processes/123"
+				href="/operate-carbon/processes/123"
 				label="View process instance 123"
 			/>,
 		);
 
 		const link = screen.getByRole('link', {name: 'View process instance 123'});
 		await expect.element(link).toBeVisible();
-		await expect.element(link).toHaveAttribute('href', '/operate/processes/123');
+		await expect.element(link).toHaveAttribute('href', '/operate-carbon/processes/123');
 		await expect.element(link).toHaveTextContent('123');
 	});
 
@@ -45,7 +45,7 @@ describe('<ItemKeyCell />', () => {
 	it('should show custom content for an associated item', async () => {
 		const screen = await render(
 			<ItemKeyCell itemKey="123" fallbackText="No process instance">
-				<a href="/operate/processes/123">View instance</a>
+				<a href="/operate-carbon/processes/123">View instance</a>
 			</ItemKeyCell>,
 		);
 
@@ -55,7 +55,7 @@ describe('<ItemKeyCell />', () => {
 	it('should show the fallback text instead of custom content for an unassociated item', async () => {
 		const screen = await render(
 			<ItemKeyCell itemKey="-1" fallbackText="No process instance">
-				<a href="/operate/processes/123">View instance</a>
+				<a href="/operate-carbon/processes/123">View instance</a>
 			</ItemKeyCell>,
 		);
 

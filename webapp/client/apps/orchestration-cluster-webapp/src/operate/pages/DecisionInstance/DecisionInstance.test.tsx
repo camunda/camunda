@@ -67,8 +67,8 @@ function renderPage() {
 			</div>
 		),
 		{
-			path: '/operate/decisions/$decisionInstanceId',
-			initialEntry: `/operate/decisions/${DECISION_INSTANCE_ID}`,
+			path: '/operate-carbon/decisions/$decisionInstanceId',
+			initialEntry: `/operate-carbon/decisions/${DECISION_INSTANCE_ID}`,
 		},
 	);
 }
@@ -98,7 +98,10 @@ describe('<DecisionInstance />', () => {
 					<DecisionInstanceShell header={<div>Loading decision instance</div>} />
 				</div>
 			),
-			{path: '/operate/decisions/$decisionInstanceId', initialEntry: `/operate/decisions/${DECISION_INSTANCE_ID}`},
+			{
+				path: '/operate-carbon/decisions/$decisionInstanceId',
+				initialEntry: `/operate-carbon/decisions/${DECISION_INSTANCE_ID}`,
+			},
 		);
 
 		await expect
@@ -120,7 +123,10 @@ describe('<DecisionInstance />', () => {
 					</div>
 				</I18nextProvider>
 			),
-			{path: '/operate/decisions/$decisionInstanceId', initialEntry: `/operate/decisions/${DECISION_INSTANCE_ID}`},
+			{
+				path: '/operate-carbon/decisions/$decisionInstanceId',
+				initialEntry: `/operate-carbon/decisions/${DECISION_INSTANCE_ID}`,
+			},
 		);
 
 		await expect
@@ -293,7 +299,7 @@ describe('<DecisionInstance />', () => {
 
 		const screen = await renderPage();
 
-		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate/decisions');
+		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate-carbon/decisions');
 		await expect.poll(() => screen.router.state.location.search).toMatchObject({evaluated: true, failed: true});
 		await expect.element(screen.getByRole('button', {name: 'Try again'})).not.toBeInTheDocument();
 		await expect

@@ -15,6 +15,7 @@ import type {OperationsLogSearch} from './operationsLog.schema';
 import {resolvedDefinitionQuery, selectedDefinitionsQuery} from '#/operate/shared/queries/processDefinitions.queries';
 import {Filters} from './Filters';
 import {InstancesTable} from './InstancesTable';
+import {VisuallyHiddenH1} from '#/operate/shared/VisuallyHiddenH1/VisuallyHiddenH1';
 import {PageContainer} from './styled';
 
 const OperationsLog: React.FC<OperationsLogSearch> = (search) => {
@@ -58,6 +59,7 @@ const OperationsLog: React.FC<OperationsLogSearch> = (search) => {
 
 	return (
 		<PageContainer>
+			<VisuallyHiddenH1>{t('operate.operationsLog.title')}</VisuallyHiddenH1>
 			<Filters search={search} />
 			{needsLookup && isPending ? (
 				<InlineLoading description={t('operate.operationsLog.filters.resolvingDefinition')} />

@@ -70,7 +70,7 @@ function MigrationFooter({source, target, scope, mapping, step, onStepChange, on
 				isActionable: true,
 				actionButtonLabel: t('operate.processes.toolbar.details'),
 				onActionButtonClick: () =>
-					void navigate({to: '/operate/batch-operations/$batchOperationKey', params: {batchOperationKey}}),
+					void navigate({to: '/operate-carbon/batch-operations/$batchOperationKey', params: {batchOperationKey}}),
 			});
 		},
 		onError: (error) => {
@@ -115,7 +115,7 @@ function MigrationFooter({source, target, scope, mapping, step, onStepChange, on
 				onSuccess: () => {
 					onExit();
 					void navigate({
-						to: '/operate/processes',
+						to: '/operate-carbon/processes',
 						search: {
 							active: true,
 							suspended: true,
