@@ -315,6 +315,37 @@ final class MetaStoreStateMachineTest {
   }
 
   @Test
+  void shouldFailAReadThatIsDiscardedByTheClosing() {
+    // given
+    final var machine = start(log);
+
+    // when the read is queued behind the close request, which discards it
+    machine.closeAsync();
+    final var read = machine.read(state -> state.appliedPosition());
+    scheduler.workUntilDone();
+
+    // then
+    assertThat(read).isDone();
+    assertThat(read.getException()).isInstanceOf(StoreClosedException.class);
+  }
+
+  @Test
+  void shouldFailAReadThatIsQueuedBehindAnEntryThatStalls() {
+    // given a machine with an entry that no reader can decode committed but not applied yet
+    final var machine = start(log);
+    log.commit(log.append(new byte[] {(byte) 0xc1}));
+
+    // when the read is queued behind the entry
+    final var read = machine.read(state -> state.appliedPosition());
+    scheduler.workUntilDone();
+
+    // then the read fails instead of answering from a state that no longer follows the log
+    assertThat(machine.stalled()).isNotNull();
+    assertThat(read).isDone();
+    assertThat(read.getException()).isInstanceOf(ViewStalledException.class);
+  }
+
+  @Test
   void shouldAdvanceThePositionOfTheStateForEntriesThatAreNotApplicationEntries() {
     // given a write at index 1, then a Raft entry at index 2
     log.append(create(CONFIG, put("a", ONE)));
