@@ -10,6 +10,13 @@ package io.camunda.exporter.query;
 import java.util.List;
 
 record Terms<T>(String field, List<? extends Value<T>> terms) implements QueryExpr {
+
+  Terms {
+    if (terms.isEmpty()) {
+      throw new IllegalArgumentException("terms must have at least one term");
+    }
+  }
+
   @Override
   public co.elastic.clients.elasticsearch._types.query_dsl.Query toElasticsearchQuery() {
     return co.elastic.clients.elasticsearch._types.query_dsl.QueryBuilders.terms(

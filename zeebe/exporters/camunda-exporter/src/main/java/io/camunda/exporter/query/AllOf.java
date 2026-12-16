@@ -14,6 +14,13 @@ import java.util.List;
  * match if all of the provided expressions are satisfied.
  */
 record AllOf(List<QueryExpr> exprs) implements QueryExpr {
+
+  AllOf {
+    if (exprs.isEmpty()) {
+      throw new IllegalArgumentException("allOf must have at least one expression");
+    }
+  }
+
   @Override
   public co.elastic.clients.elasticsearch._types.query_dsl.Query toElasticsearchQuery() {
     return co.elastic.clients.elasticsearch._types.query_dsl.QueryBuilders.bool(

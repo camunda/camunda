@@ -16,14 +16,17 @@ import static io.camunda.exporter.query.QueryExpr.not;
 import static io.camunda.exporter.query.QueryExpr.term;
 import static io.camunda.exporter.query.QueryExpr.terms;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import co.elastic.clients.json.JsonpUtils;
 import co.elastic.clients.json.jackson.JacksonJsonpMapper;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -59,6 +62,39 @@ class QueryExprTest {
     final String json = toNormalisedJson(query.toJsonString());
 
     assertThat(json).isEqualTo(expected);
+  }
+
+  @Test
+  void shouldThrowExceptionIfEmptyListPassedToAnyOf() {
+    // given
+    final var exprs = List.<QueryExpr>of();
+
+    // when/then
+    assertThatThrownBy(() -> anyOf(exprs))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("anyOf must have at least one expression");
+  }
+
+  @Test
+  void shouldThrowExceptionIfEmptyListPassedToAllOf() {
+    // given
+    final var exprs = List.<QueryExpr>of();
+
+    // when/then
+    assertThatThrownBy(() -> allOf(exprs))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("allOf must have at least one expression");
+  }
+
+  @Test
+  void shouldThrowExceptionIfEmptyListPassedToTerms() {
+    // given
+    final var exprs = List.<Value<String>>of();
+
+    // when/then
+    assertThatThrownBy(() -> terms("field", exprs))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("terms must have at least one term");
   }
 
   static Stream<Arguments> exprProvider() {
