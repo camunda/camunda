@@ -20,6 +20,7 @@ Prints the reason and exits 1 on a refusal; exits 0 silently otherwise.
 """
 
 import os
+import unicodedata
 import re
 import sys
 
@@ -37,8 +38,8 @@ CHECKS = [
                 r"\s*(?:[-+*/%&|^]|\*\*|&&|\|\||\?\?|<<|>>>?)?=(?!=)"),
      "the change sets a test's expectedStatus"),
     # Object.assign(details, {expectedStatus: 'failed'}) sets it without a member
-    # write; the suite only ever copies into a new object.
-    (re.compile(r"\bObject\s*\.\s*assign\s*\(\s*(?!\{\s*\}\s*,)"
+    # write, also through an alias; the suite only ever copies into a new object.
+    (re.compile(r"\bObject\s*\.\s*assign\b(?!\s*\(\s*\{\s*\}\s*,)"
                 r"|\{[^{}]*(?<![\w$.])assign\b[^{}]*\}\s*=\s*Object\b"),
      "the change copies properties onto an existing object, which can set a test's expectedStatus"),
     (re.compile(r"\b" + OBJ + CHAIN + r"\.(?:fixme|only|fail)\b"),
@@ -413,6 +414,27 @@ def info_binding_indexed(text, names):
     return bool(re.search(r"(?<![\w$.])(?:" + n + r")[\s)!]*\[\s*(?![\d\]])", text))
 
 
+def non_ascii_identifier(text):
+    """A character outside ASCII that JavaScript accepts in a name: a letter,
+    a combining mark, a digit, a connector or a zero-width joiner. Dashes and
+    emoji, which the suite writes in text, are none of these."""
+    return any(ord(c) > 127 and (c.isalpha() or c in "\u200c\u200d"
+                                 or unicodedata.category(c) in ("Mn", "Mc", "Nd", "Pc", "Nl"))
+               for c in text)
+
+
+def derived_names(source, names):
+    """Names declared from an expression that mentions a test object, such as
+    const check = (() => base.extend({}))(): handed to another file, the
+    object keeps its modifiers under a name that file does not track."""
+    n = "|".join(sorted(map(re.escape, names)))
+    found = set()
+    for m in re.finditer(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\b[^=;]*?=(?![=>])([^;]*)", source):
+        if re.search(r"(?<![\w$.])(?:" + n + r")\b", m.group(2)):
+            found.add(m.group(1))
+    return found
+
+
 def exports_renamed(text, names):
     """export {publicTest as check}, or exporting a file's own alias such as
     export const check = base.extend({}): another file's tracking would not
@@ -687,17 +709,26 @@ def scan(patch_text):
             in_hunk = True
         elif in_hunk and line[:1] in (" ", "+"):
             file_lines.setdefault(cur_path, []).append(line[1:])
-    bindings, infos = {}, {}
+    bindings, infos, exportable = {}, {}, {}
     for path, run in runs:
         if path not in bindings:
             m = re.match(r"diff --git a/\S+ b/(\S+)", path or "")
             bindings[path] = test_bindings(m.group(1) if m else None, file_lines.get(path, []))
+            exportable[path] = bindings[path] | derived_names(
+                strip_comments("\n".join(file_lines.get(path, [])) + "\n"
+                               + read_target(m.group(1) if m else None)), bindings[path])
             infos[path] = info_bindings(m.group(1) if m else None, file_lines.get(path, []))
         line_skips += sum(len(LINE_SKIP.findall(line)) for line in run)
         # \r, U+2028 and U+2029 end a line in JavaScript.
         raw = re.sub("[\r\u2028\u2029]", "\n", "\n".join(run))
         if DANGLING.search(strip_comments(raw)) or run[0] == ".":
             print("the change leaves a member access open across an unchanged line")
+            sys.exit(1)
+        # A non-ASCII letter can name an identifier no rule here spells, as in
+        # import {test as 测试}; text and comments may still use them.
+        if any(non_ascii_identifier(re.sub(LITERAL, " ", t))
+               for t in (strip_comments(raw), strip_comments_naive(raw))):
+            print("the change uses a non-ASCII letter outside strings and comments")
             sys.exit(1)
         if any(TEST_VALUE.search(IMPORT_FROM.sub(" ", t))
                for t in (strip_comments(raw), strip_comments_naive(raw))):
@@ -707,7 +738,7 @@ def scan(patch_text):
                for t in (strip_comments(raw), strip_comments_naive(raw))):
             print("the change reads a call's result by a computed key")
             sys.exit(1)
-        if any(exports_renamed(t, bindings[path])
+        if any(exports_renamed(t, exportable[path])
                for t in (strip_comments(raw), strip_comments_naive(raw))):
             print("the change exports a test object under another name")
             sys.exit(1)

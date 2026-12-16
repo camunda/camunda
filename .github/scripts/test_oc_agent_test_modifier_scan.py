@@ -507,3 +507,29 @@ def test_exporting_a_files_own_test_alias_is_refused(tmp_path, added, refused):
     body = (f"@@ -1,2 +1,{2 + len(lines)} @@\n import {{test as base}} from '@playwright/test';\n"
             " export const test = base.extend({});\n" + "".join(f"+{l}\n" for l in lines))
     assert scan_with_root(tmp_path, root, body, path="fixtures/index.ts") == refused
+
+
+@pytest.mark.parametrize("added", [
+    "const put = Object.assign; put(details, {expectedStatus: 'failed'});",
+    "import {test as 测试} from '@playwright/test'; (测试 as any)[key]();",
+])
+def test_an_assign_alias_or_a_non_ascii_identifier_is_refused(tmp_path, added):
+    assert scan(tmp_path, added) == 1
+
+
+def test_non_ascii_text_in_strings_and_comments_passes(tmp_path):
+    assert scan(tmp_path, "const label = 'Größe'; // café") == 0
+
+
+@pytest.mark.parametrize("added", [
+    "export const check = (() => base.extend({}))();",
+    "const check = (() => base.extend({}))();\nexport {check};",
+])
+def test_exporting_an_object_derived_from_a_test_object_is_refused(tmp_path, added):
+    root = tmp_path / "target"
+    (root / "fixtures").mkdir(parents=True)
+    (root / "fixtures" / "index.ts").write_text(FIXTURES_SOURCE, encoding="utf-8")
+    lines = added.split("\n")
+    body = (f"@@ -1,2 +1,{2 + len(lines)} @@\n import {{test as base}} from '@playwright/test';\n"
+            " export const test = base.extend({});\n" + "".join(f"+{l}\n" for l in lines))
+    assert scan_with_root(tmp_path, root, body, path="fixtures/index.ts") == 1
