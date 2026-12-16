@@ -62,6 +62,7 @@ import io.camunda.zeebe.snapshots.impl.FileBasedSnapshotStore;
 import io.camunda.zeebe.util.FileUtil;
 import io.camunda.zeebe.util.buffer.DirectBufferWriter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.opentelemetry.api.OpenTelemetry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -1250,7 +1251,8 @@ final class BackupRestoreRoundTripPropertyTest {
                 compressor,
                 Files.createDirectories(root.resolve("upload-scratch")),
                 new LogUploadMetrics(meterRegistry, InstantSource.system()),
-                LogUploader.Options.DEFAULT.withMaxObjectBytes(MAX_UPLOADED_OBJECT_BYTES));
+                LogUploader.Options.DEFAULT.withMaxObjectBytes(MAX_UPLOADED_OBJECT_BYTES),
+                OpenTelemetry.noop());
         final var archive = new SnapshotArchive(objectStore);
         final var snapshotUploader =
             new SnapshotUploader(
