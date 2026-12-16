@@ -9,8 +9,10 @@
 import {expect, test} from '@playwright/test';
 import {cancelProcessInstance, deploy} from '../../../../utils/zeebeClient';
 import {
+  assertBadRequest,
   assertNotFoundRequest,
   assertStatusCode,
+  assertUnauthorizedRequest,
   buildUrl,
   jsonHeaders,
 } from '../../../../utils/http';
@@ -110,5 +112,31 @@ test.describe('Variable History API - get item', () => {
       res,
       `Variable history item with key '${NON_EXISTENT_KEY}' not found`,
     );
+  });
+
+  test('Get a history item with an invalid key returns 400', async ({
+    request,
+  }) => {
+    // when
+    const res = await request.get(
+      buildUrl(GET_ENDPOINT, {variableHistoryItemKey: 'invalidKey123'}),
+      {headers: jsonHeaders()},
+    );
+
+    // then
+    await assertBadRequest(res, /invalidKey123/);
+  });
+
+  test('Get a history item without authentication returns 401', async ({
+    request,
+  }) => {
+    // when
+    const res = await request.get(
+      buildUrl(GET_ENDPOINT, {variableHistoryItemKey: NON_EXISTENT_KEY}),
+      {headers: {'Content-Type': 'application/json'}},
+    );
+
+    // then
+    await assertUnauthorizedRequest(res);
   });
 });
