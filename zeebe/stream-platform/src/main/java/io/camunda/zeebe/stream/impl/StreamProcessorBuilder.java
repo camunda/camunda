@@ -12,6 +12,7 @@ import static java.util.Objects.requireNonNull;
 import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.db.ZeebeDb;
 import io.camunda.zeebe.logstreams.log.LogStream;
+import io.camunda.zeebe.protocol.impl.record.VersionInfo;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
 import io.camunda.zeebe.stream.api.CommandResponseWriter;
 import io.camunda.zeebe.stream.api.EventFilter;
@@ -26,6 +27,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
 public final class StreamProcessorBuilder {
@@ -95,10 +97,12 @@ public final class StreamProcessorBuilder {
    * alike, when the processor stops because it met a record written by a newer broker version.
    * Instead of reporting the processor as dead, which stops the whole partition, it is reported
    * unhealthy. The owner is expected to make sure this broker does not lead the partition until it
-   * is upgraded. Defaults to doing nothing. Runs on the stream processor's actor, so it must not
+   * is upgraded. It receives the broker version of the record, which is the oldest version that can
+   * process it. Defaults to doing nothing. Runs on the stream processor's actor, so it must not
    * block.
    */
-  public StreamProcessorBuilder onRecordFromNewerVersion(final Runnable onRecordFromNewerVersion) {
+  public StreamProcessorBuilder onRecordFromNewerVersion(
+      final Consumer<VersionInfo> onRecordFromNewerVersion) {
     streamProcessorContext.onRecordFromNewerVersion(onRecordFromNewerVersion);
     return this;
   }
