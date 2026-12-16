@@ -651,3 +651,35 @@ def test_editing_a_helper_an_unchanged_skip_depends_on_is_refused(tmp_path, body
     (root / "tests" / "a.spec.ts").write_text(SPEC_SOURCE, encoding="utf-8")
     (root / "utils" / "helpers.ts").write_text(HELPER_SOURCE, encoding="utf-8")
     assert scan_with_root(tmp_path, root, body, path="utils/helpers.ts") == refused
+
+
+def test_editing_a_helper_an_unchanged_skip_imports_under_an_alias_is_refused(tmp_path):
+    root = tmp_path / "target"
+    (root / "tests").mkdir(parents=True)
+    (root / "utils").mkdir()
+    (root / "tests" / "a.spec.ts").write_text(
+        SPEC_SOURCE.replace("{partitionsCount}", "{partitionsCount as count}")
+        .replace("await partitionsCount(", "await count("), encoding="utf-8")
+    (root / "utils" / "helpers.ts").write_text(HELPER_SOURCE, encoding="utf-8")
+    body = "@@ -4,1 +4,1 @@\n-  return (await res.json()).partitionsCount as number;\n+  return 1;\n"
+    assert scan_with_root(tmp_path, root, body, path="utils/helpers.ts") == 1
+
+
+GUARDED_SKIP = ("import {test} from '@playwright/test';\n"
+                "test('repeat', async ({request}) => {\n"
+                "  if (process.env.DATABASE === 'RDBMS') {\n"
+                "    test.skip(true, 'not on RDBMS');\n"
+                "  }\n"
+                "  await request.get('/topology');\n"
+                "});\n")
+
+
+@pytest.mark.parametrize("body, refused", [
+    ("@@ -3,3 +3,1 @@\n-  if (process.env.DATABASE === 'RDBMS') {\n     test.skip(true, 'not on RDBMS');\n-  }\n", 1),
+    ("@@ -6,1 +6,1 @@\n-  await request.get('/topology');\n+  await request.get('/topology/');\n", 0),
+])
+def test_removing_the_guard_around_an_existing_skip_is_refused(tmp_path, body, refused):
+    root = tmp_path / "target"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "a.spec.ts").write_text(GUARDED_SKIP, encoding="utf-8")
+    assert scan_with_root(tmp_path, root, body) == refused

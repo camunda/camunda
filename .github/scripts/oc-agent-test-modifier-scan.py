@@ -415,10 +415,13 @@ def condition_helpers(prefix):
                     if n not in names:
                         names.add(n)
                         todo.append(n)
-            imported = set()
             for m in re.finditer(r"\bimport\b([^;]*?)\bfrom\b", text):
-                imported |= set(IDENT.findall(m.group(1)))
-            found |= names & imported
+                clause = m.group(1)
+                found |= set(IDENT.findall(clause)) & names
+                # import {partitionsCount as count}: the helper is the exported name.
+                for a in re.finditer(r"([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)", clause):
+                    if a.group(2) in names:
+                        found.add(a.group(1))
     return found - {"import", "type", "as", "from", "test", "expect"}
 
 
@@ -607,6 +610,67 @@ def exports_renamed(text, names):
                               r"(?:async\s+)?function\s*\*?\s*)(?:" + local + r")\b", text)
                     or re.search(r"\bexport\s*(?:type\s*)?\{[^{}]*(?<![\w$.])(?:" + local
                                  + r")\s*(?:[,}]|\bas\b)", text))))
+
+
+RUNTIME_MODIFIER = re.compile(r"\b(?:" + NAMES + r"|testInfo)(?:\.[\w$]+)*?\.(?:skip|fixme|fail)\s*\(")
+CONTROL = re.compile(r"\b(?:if|else|switch|case|default|for|while|do|try|catch|finally|return|break|continue|throw)\b"
+                     r"|[{}?]|&&|\|\|")
+
+
+def guard_lines(text):
+    """Lines that guard a runtime modifier call in text: those of each block
+    enclosing it (its opening and closing braces), and those between the
+    innermost opening brace and the call, where an early return could sit."""
+    lines = set()
+    for m in RUNTIME_MODIFIER.finditer(text):
+        if re.match(r"\s*(?:['\"`]|async\b|function\b|\()", text[m.end():]):
+            continue
+        line_of = lambda i: text.count("\n", 0, i) + 1
+        depth, i, innermost = 0, m.start() - 1, None
+        while i >= 0:
+            c = text[i]
+            if c == "}":
+                depth += 1
+            elif c == "{":
+                if depth:
+                    depth -= 1
+                else:
+                    innermost = innermost or i
+                    d, j = 1, m.end()
+                    while j < len(text) and d:
+                        d += {"{": 1, "}": -1}.get(text[j], 0)
+                        j += 1
+                    lines.update((line_of(i), line_of(j - 1)))
+            i -= 1
+        if innermost is not None:
+            lines.update(range(line_of(innermost), line_of(m.start()) + 1))
+    return lines
+
+
+def modifier_guard_removed(patch):
+    """Whether the change deletes control flow that guards an unchanged runtime
+    modifier call: removing the if (...) { and } around test.skip(true, ...)
+    makes it unconditional without touching the call."""
+    files, path, old = {}, None, 0
+    for line in patch.split("\n"):
+        if line.startswith("diff --git "):
+            m = re.match(r"diff --git a/(\S+) b/(\S+)", line)
+            path = m.group(1) if m else None
+            files.setdefault(path, {})
+        elif line.startswith("@@ "):
+            m = re.match(r"@@ -(\d+)", line)
+            old = int(m.group(1)) if m else 0
+        elif path and line[:1] == "-" and not line.startswith("--- "):
+            files[path][old] = line[1:]
+            old += 1
+        elif path and line[:1] == " ":
+            old += 1
+    for path, removed in files.items():
+        hits = [n for n, l in removed.items()
+                if CONTROL.search(re.sub(LITERAL, " ", strip_comments(l)))]
+        if hits and guard_lines(read_target(path)) & set(hits):
+            return True
+    return False
 
 
 def removed_retries(patch):
@@ -979,6 +1043,9 @@ def scan(patch_text):
         sys.exit(1)
     if sys.argv[2] == "forbid" and condition_binding_changed(patch_text):
         print("the change assigns a name that an existing test modifier's condition reads")
+        sys.exit(1)
+    if sys.argv[2] == "forbid" and modifier_guard_removed(patch_text):
+        print("the change removes control flow in a file with a runtime test modifier")
         sys.exit(1)
     if sys.argv[2] == "forbid" and condition_helper_changed(patch_text):
         print("the change edits a helper that an existing test modifier's condition depends on")
