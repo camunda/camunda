@@ -18,6 +18,10 @@ depends on `encoding/`. Only the broker, which creates the tracker, depends on `
 creates it in `ClusterBehaviorTrackerStep`, with the file in the broker's data directory next to the
 cluster topology file, and hands it to the engine of each partition through `EngineDependencies`.
 
+The test-jar of `api/` holds `InMemoryClusterMembers`, a `ClusterMembers` whose members a test sets.
+Tests of the coordinator use it, through the `tests` classifier in Maven and
+`projectArtifact(":zeebe-cluster-behavior-api", ArtifactKind.TESTS)` in Gradle.
+
 A broker's tracker gives a reader the supported set and the broker's local view of the enabled set,
 and calls a listener when the enabled set grows. Tracking issue:
 [#68566](https://github.com/camunda/camunda/issues/68566).
