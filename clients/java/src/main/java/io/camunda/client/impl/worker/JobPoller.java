@@ -29,4 +29,10 @@ public interface JobPoller {
       IntConsumer doneCallback,
       Consumer<Throwable> errorCallback,
       BooleanSupplier openSupplier);
+
+  /**
+   * Cancels the activations of this poller that are still pending in the gateway, so that they
+   * don't activate jobs once the worker is closed. Best effort: never throws.
+   */
+  default void cancelActivations() {}
 }

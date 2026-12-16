@@ -30,9 +30,15 @@ import io.camunda.client.impl.command.CompleteJobCommandImpl;
 import io.camunda.client.impl.command.FailJobCommandImpl;
 import io.camunda.client.impl.command.StreamJobsCommandImpl;
 import io.camunda.client.impl.command.ThrowErrorCommandImpl;
+import io.camunda.client.impl.http.HttpCamundaFuture;
 import io.camunda.client.impl.http.HttpClient;
+import io.camunda.client.protocol.rest.JobActivationCancellationRequest;
 import io.camunda.zeebe.gateway.protocol.GatewayGrpc.GatewayStub;
+import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
+import org.apache.hc.client5.http.config.RequestConfig;
 
 public final class JobClientImpl implements JobClient {
 
@@ -119,5 +125,28 @@ public final class JobClientImpl implements JobClient {
   @Override
   public StreamJobsCommandStep1 newStreamJobsCommand() {
     return new StreamJobsCommandImpl(asyncStub, jsonMapper, retryPredicate, config);
+  }
+
+  /**
+   * Cancels the pending REST job activations of the given job worker instance. Does nothing when
+   * the client activates jobs over gRPC, because the gateway sees a cancelled gRPC call. Not part
+   * of the public API.
+   */
+  public CompletableFuture<Void> cancelJobActivations(
+      final String workerInstanceId, final Duration requestTimeout) {
+    if (!config.preferRestOverGrpc()) {
+      return CompletableFuture.completedFuture(null);
+    }
+    final HttpCamundaFuture<Void> result = new HttpCamundaFuture<>();
+    final RequestConfig.Builder requestConfig = httpClient.newRequestConfig();
+    requestConfig.setResponseTimeout(requestTimeout.toMillis(), TimeUnit.MILLISECONDS);
+    httpClient.post(
+        "/jobs/activation/cancellation",
+        jsonMapper.toJson(
+            new JobActivationCancellationRequest().workerInstanceId(workerInstanceId)),
+        requestConfig.build(),
+        ignored -> null,
+        result);
+    return result;
   }
 }

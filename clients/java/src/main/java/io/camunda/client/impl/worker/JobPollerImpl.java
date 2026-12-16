@@ -20,10 +20,15 @@ import io.camunda.client.api.command.enums.TenantFilter;
 import io.camunda.client.api.response.ActivatedJob;
 import io.camunda.client.api.worker.JobClient;
 import io.camunda.client.impl.Loggers;
+import io.camunda.client.impl.command.ActivateJobsCommandImpl;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import java.time.Duration;
 import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
@@ -32,6 +37,8 @@ import org.slf4j.Logger;
 public final class JobPollerImpl implements JobPoller {
 
   private static final Logger LOG = Loggers.JOB_POLLER_LOGGER;
+  // the client closes its connections right after its workers, so wait briefly for the cancel
+  private static final Duration CANCEL_ACTIVATIONS_TIMEOUT = Duration.ofSeconds(2);
 
   private final JobClient jobClient;
   private final Duration requestTimeout;
@@ -42,6 +49,7 @@ public final class JobPollerImpl implements JobPoller {
   private final List<String> tenantIds;
   private final TenantFilter tenantFilter;
   private final boolean withLease;
+  private final String workerInstanceId = UUID.randomUUID().toString();
 
   private int maxJobsToActivate;
 
@@ -128,6 +136,9 @@ public final class JobPollerImpl implements JobPoller {
     if (withLease) {
       activateCommand.withLease(true);
     }
+    if (activateCommand instanceof ActivateJobsCommandImpl) {
+      ((ActivateJobsCommandImpl) activateCommand).workerInstanceId(workerInstanceId);
+    }
     activateCommand
         .requestTimeout(requestTimeout)
         .send()
@@ -147,6 +158,26 @@ public final class JobPollerImpl implements JobPoller {
                     e);
               }
             });
+  }
+
+  @Override
+  public void cancelActivations() {
+    if (!(jobClient instanceof JobClientImpl)) {
+      return;
+    }
+    try {
+      ((JobClientImpl) jobClient)
+          .cancelJobActivations(workerInstanceId, CANCEL_ACTIVATIONS_TIMEOUT)
+          .get(CANCEL_ACTIVATIONS_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+    } catch (final InterruptedException e) {
+      Thread.currentThread().interrupt();
+    } catch (final ExecutionException | TimeoutException | RuntimeException e) {
+      LOG.debug(
+          "Failed to cancel pending job activations for worker {} and job type {}",
+          workerName,
+          jobType,
+          e);
+    }
   }
 
   private void onPollFailure(final Throwable throwable) {

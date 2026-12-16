@@ -88,6 +88,15 @@ public final class ActivateJobsCommandImpl
     tenantFilter = config.getDefaultJobWorkerTenantFilter();
   }
 
+  /**
+   * Identifies the job worker instance that sends this activation over REST, so that the worker can
+   * cancel its pending activations when it closes. Not part of the public API.
+   */
+  public ActivateJobsCommandImpl workerInstanceId(final String workerInstanceId) {
+    httpRequestObject.setWorkerInstanceId(workerInstanceId);
+    return this;
+  }
+
   @Override
   public ActivateJobsCommandStep1 useRest() {
     useRest = true;
