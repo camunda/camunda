@@ -8,6 +8,7 @@
 package io.camunda.exporter.query;
 
 import static io.camunda.exporter.query.QueryExpr.allOf;
+import static io.camunda.exporter.query.QueryExpr.anyOf;
 import static io.camunda.exporter.query.QueryExpr.dateRange;
 import static io.camunda.exporter.query.QueryExpr.exists;
 import static io.camunda.exporter.query.QueryExpr.longRange;
@@ -233,6 +234,29 @@ class QueryExprTest {
                   "range" : {
                     "longField" : {
                       "gte" : 123
+                    }
+                  }
+                } ]
+              }
+            }"""),
+        Arguments.of(
+            anyOf(not(exists("someField")), term("someField", 0)),
+            """
+            {
+              "bool" : {
+                "minimum_should_match" : "1",
+                "should" : [ {
+                  "bool" : {
+                    "must_not" : [ {
+                      "exists" : {
+                        "field" : "someField"
+                      }
+                    } ]
+                  }
+                }, {
+                  "term" : {
+                    "someField" : {
+                      "value" : 0
                     }
                   }
                 } ]
