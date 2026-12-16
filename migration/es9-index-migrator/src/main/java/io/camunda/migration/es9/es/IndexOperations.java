@@ -116,16 +116,20 @@ public final class IndexOperations {
   }
 
   /** Reindexes the source into the destination and waits for the task to complete. */
-  public void reindex(final String source, final String destination) throws IOException {
-    awaitReindex(startReindex(source, destination, false), source);
+  public void reindex(
+      final String source, final String destination, final Precondition precondition)
+      throws IOException {
+    awaitReindex(startReindex(source, destination, false, precondition), source);
   }
 
   /**
    * Reindexes the source into a destination that already holds some of its documents: those are
    * skipped, so the rerun costs the missing ones plus a lookup for each present one.
    */
-  public void reindexIntoPartial(final String source, final String destination) throws IOException {
-    awaitReindex(startReindex(source, destination, true), source);
+  public void reindexIntoPartial(
+      final String source, final String destination, final Precondition precondition)
+      throws IOException {
+    awaitReindex(startReindex(source, destination, true, precondition), source);
   }
 
   /**
@@ -165,30 +169,36 @@ public final class IndexOperations {
   }
 
   private String startReindex(
-      final String source, final String destination, final boolean skipPresent) throws IOException {
+      final String source,
+      final String destination,
+      final boolean skipPresent,
+      final Precondition precondition)
+      throws IOException {
     final var options =
         client._transportOptions().toBuilder().setHeader("X-Opaque-Id", opaqueId(source)).build();
     final var taskId =
         retrier.callNonIdempotent(
             "start the reindex of " + source,
-            () ->
-                Objects.requireNonNull(
-                    client
-                        .withTransportOptions(options)
-                        .reindex(
-                            r -> {
-                              r.source(s -> s.index(source))
-                                  .dest(
-                                      d ->
-                                          skipPresent
-                                              ? d.index(destination).opType(OpType.Create)
-                                              : d.index(destination))
-                                  .slices(Slices.of(s -> s.computed(SlicesCalculation.Auto)))
-                                  .waitForCompletion(false);
-                              return skipPresent ? r.conflicts(Conflicts.Proceed) : r;
-                            })
-                        .task(),
-                    "Elasticsearch returned no task for the reindex of " + source));
+            () -> {
+              precondition.check();
+              return Objects.requireNonNull(
+                  client
+                      .withTransportOptions(options)
+                      .reindex(
+                          r -> {
+                            r.source(s -> s.index(source))
+                                .dest(
+                                    d ->
+                                        skipPresent
+                                            ? d.index(destination).opType(OpType.Create)
+                                            : d.index(destination))
+                                .slices(Slices.of(s -> s.computed(SlicesCalculation.Auto)))
+                                .waitForCompletion(false);
+                            return skipPresent ? r.conflicts(Conflicts.Proceed) : r;
+                          })
+                      .task(),
+                  "Elasticsearch returned no task for the reindex of " + source);
+            });
     LOG.info("reindexing {} into {} as task {}", source, destination, taskId);
     return taskId;
   }
@@ -281,10 +291,15 @@ public final class IndexOperations {
   }
 
   /** {@code _meta} is replaced as a whole, so the caller passes every entry that must stay. */
-  public void writeMeta(final String index, final Map<String, JsonData> meta) throws IOException {
+  public void writeMeta(
+      final String index, final Map<String, JsonData> meta, final Precondition precondition)
+      throws IOException {
     retrier.call(
         "write the marker of " + index,
-        () -> client.indices().putMapping(m -> m.index(index).withJson(metaBody(meta))));
+        () -> {
+          precondition.check();
+          return client.indices().putMapping(m -> m.index(index).withJson(metaBody(meta)));
+        });
   }
 
   /** Built as JSON because the typed request leaves out an empty {@code _meta}, which clears it. */
@@ -314,5 +329,11 @@ public final class IndexOperations {
             client
                 .indices()
                 .clone(c -> c.index(index).target(target).settings(settings).aliases(aliases)));
+  }
+
+  /** Runs before every attempt of a write, so that a retry after a takeover does not go through. */
+  @FunctionalInterface
+  public interface Precondition {
+    void check() throws IOException;
   }
 }
