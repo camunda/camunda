@@ -160,6 +160,13 @@ Use the [`load-tester` subchart](../../../load-tester/README.md) instead for:
   [`test.probes.js`](k6/scripts/test.probes.js) lists its phases (steady probes, Desktop Modeler
   bursts, idle pollers). Turn it on with the `load-test-setup-helm-values` workflow input
   `--set k6.tests.probes.enabled=true`.
+* `user-task-search-variables`, off by default: measures the selected variables in the user task
+  search (`POST /v2/user-tasks/search` with `includeVariables`, camunda/camunda#72356). It creates
+  pools of user tasks with realistic variables and with variables at the 8,191-character preview,
+  then runs phases of searches with and without variables, and with 4 to 64 clients. The header of
+  [`test.user-task-search-variables.js`](k6/scripts/test.user-task-search-variables.js) lists the
+  phases and settings. Turn it on with `--set k6.tests.user-task-search-variables.enabled=true`,
+  next to the `realistic` scenario.
 
 ### Run mode
 

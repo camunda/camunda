@@ -247,3 +247,46 @@ describe("Client.decisionDefinitionEvaluation", () => {
     });
   });
 });
+
+describe("Client.createProcessInstance", () => {
+  it("should create an instance of the process definition with the given variables", () => {
+    // given
+    const client = new Client();
+
+    // when
+    client.createProcessInstance("my-process", { orderId: "ORD-1" });
+
+    // then
+    const [method, url, body, params] = http.request.mock.calls[0].arguments;
+    assert.equal(method, "POST");
+    assert.equal(url, "http://camunda:8080/v2/process-instances");
+    assert.deepEqual(JSON.parse(body), {
+      processDefinitionId: "my-process",
+      variables: { orderId: "ORD-1" },
+    });
+    assert.deepEqual(params.tags, { name: "/v2/process-instances" });
+  });
+});
+
+describe("Client.searchUserTasks", () => {
+  it("should send the query as the body and keep the given request params", () => {
+    // given
+    const client = new Client();
+    const query = {
+      filter: { processDefinitionId: "my-process", state: "CREATED" },
+      page: { from: 200, limit: 100 },
+      includeVariables: ["orderId"],
+    };
+
+    // when
+    client.searchUserTasks(query, { responseType: "none" });
+
+    // then
+    const [method, url, body, params] = http.request.mock.calls[0].arguments;
+    assert.equal(method, "POST");
+    assert.equal(url, "http://camunda:8080/v2/user-tasks/search");
+    assert.deepEqual(JSON.parse(body), query);
+    assert.equal(params.responseType, "none");
+    assert.deepEqual(params.tags, { name: "/v2/user-tasks/search" });
+  });
+});

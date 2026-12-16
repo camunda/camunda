@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="Definitions_1" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="k6-ut-vars-limit" name="k6-ut-vars-limit" isExecutable="true">
+    <bpmn:documentation>Only for the k6 user-task-search-variables test: its instances wait in the user task, which nobody completes. The test searches the user tasks with their variables.</bpmn:documentation>
+    <bpmn:startEvent id="start" />
+    <bpmn:userTask id="task" name="task">
+      <bpmn:extensionElements>
+        <zeebe:userTask />
+      </bpmn:extensionElements>
+    </bpmn:userTask>
+    <bpmn:endEvent id="end" />
+    <bpmn:sequenceFlow id="flow_start_task" sourceRef="start" targetRef="task" />
+    <bpmn:sequenceFlow id="flow_task_end" sourceRef="task" targetRef="end" />
+  </bpmn:process>
+</bpmn:definitions>

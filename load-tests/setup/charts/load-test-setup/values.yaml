@@ -537,6 +537,21 @@ k6:
       enabled: true
       script: test.data-read.js
 
+    # Load of the selected variables in the user task search (camunda/camunda#72356): pools of user
+    # tasks with variables, then phases of searches with and without variables; the header of the
+    # script lists them. Off by default: run it next to the `realistic` scenario, once per storage.
+    user-task-search-variables:
+      enabled: false
+      script: test.user-task-search-variables.js
+      # Up to about 85 VUs (64 clients and the probe), streaming pages of up to ~25 MB.
+      resources:
+        requests:
+          cpu: "2"
+          memory: 2Gi
+        limits:
+          cpu: "2"
+          memory: 2Gi
+
     # Probes (`POST /v2/probes`) against the 2-second target (camunda/camunda#68875): steady probes,
     # Desktop Modeler bursts and idle pollers; the header of the script lists the phases. Off by
     # default: it needs a connector runtime that answers probes.

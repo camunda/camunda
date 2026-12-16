@@ -111,6 +111,21 @@ export class Client {
     });
   }
 
+  // https://docs.camunda.io/docs/next/apis-tools/orchestration-cluster-api-rest/specifications/create-process-instance/
+  createProcessInstance(processDefinitionId, variables) {
+    return this.post("/v2/process-instances", {
+      processDefinitionId,
+      variables,
+    });
+  }
+
+  /* `query` is the request body: `filter`, `sort`, `page` and `includeVariables`. `params` are k6
+   * request params, e.g. `{ responseType: "none" }` to drop a large body without reading it. */
+  // https://docs.camunda.io/docs/next/apis-tools/orchestration-cluster-api-rest/specifications/search-user-tasks/
+  searchUserTasks(query, params) {
+    return this.post("/v2/user-tasks/search", query, params);
+  }
+
   // https://docs.camunda.io/docs/next/apis-tools/orchestration-cluster-api-rest/specifications/get-topology/
   topology() {
     return this.get("/v2/topology");
