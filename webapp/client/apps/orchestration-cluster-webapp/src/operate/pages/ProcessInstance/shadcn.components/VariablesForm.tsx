@@ -20,7 +20,7 @@ import {useProcessInstanceModification} from '../useProcessInstanceModification'
 import {getAddVariableModifications} from '../modifications/modificationSelectors';
 import {variableQueryKeys} from '../variables.queries';
 import {saveVariable} from '../saveVariable';
-import {VariableSaveError} from '../VariableSaveError';
+import {getVariableSaveFailure} from '../getVariableSaveFailure';
 import {hasScopeVariable} from '../hasScopeVariable';
 import {VariablesFormContent} from './VariablesFormContent';
 import type {VariableFormValues} from '../variableFormValues';
@@ -102,7 +102,7 @@ const VariablesForm: React.FC<Props> = ({scopeKey, status}) => {
 						isDismissable: true,
 					});
 				} catch (error) {
-					const failure = await VariableSaveError.details(error);
+					const failure = await getVariableSaveFailure(error);
 					await queryClient.invalidateQueries({queryKey: variableQueryKeys.instanceVariables(processInstanceId)});
 					return {
 						[FORM_ERROR]:

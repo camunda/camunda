@@ -365,6 +365,7 @@ describe('<ProcessInstanceVariables /> editing', () => {
 			}),
 			title: 'Variable could not be saved',
 			message: 'Variable store unavailable',
+			iconDescription: 'error icon',
 		},
 		{
 			status: 502,
@@ -372,6 +373,7 @@ describe('<ProcessInstanceVariables /> editing', () => {
 			response: new HttpResponse(null, {status: 502, statusText: 'Bad Gateway'}),
 			title: 'Variable could not be saved',
 			message: 'Bad Gateway',
+			iconDescription: 'error icon',
 		},
 		{
 			status: 403,
@@ -379,10 +381,11 @@ describe('<ProcessInstanceVariables /> editing', () => {
 			response: HttpResponse.json(createProblemDetails({status: 403, detail: 'Not allowed'}), {status: 403}),
 			title: "You don't have permission to perform this operation",
 			message: 'Contact the administrator if you need access.',
+			iconDescription: 'warning icon',
 		},
 	])(
 		'should show a notification when saving fails with $status and $scenario',
-		async ({response, title, message}, {worker}) => {
+		async ({response, title, message, iconDescription}, {worker}) => {
 			worker.use(
 				mockQueryVariablesEndpoint({successResponse: variablesResponse([createVariable({name: 'amount'})])}),
 				mockUpdateElementInstanceVariablesEndpoint({successResponse: response}),
@@ -396,6 +399,7 @@ describe('<ProcessInstanceVariables /> editing', () => {
 
 			await expect.element(screen.getByText(title)).toBeVisible();
 			await expect.element(screen.getByText(message)).toBeVisible();
+			await expect.element(screen.getByLabelText(iconDescription)).toBeVisible();
 			await expect.element(screen.getByRole('button', {name: 'Add Variable'})).toBeEnabled();
 		},
 	);
