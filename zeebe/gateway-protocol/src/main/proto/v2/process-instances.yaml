@@ -1421,7 +1421,7 @@ components:
             $ref: 'identifiers.yaml#/components/schemas/ProcessDefinitionId'
       x-properties-added-in-version:
         - propertyName: type
-          addedInVersion: "8.11"
+          addedInVersion: "8.9"
         - propertyName: processDefinitionIds
           addedInVersion: "8.11"
 
