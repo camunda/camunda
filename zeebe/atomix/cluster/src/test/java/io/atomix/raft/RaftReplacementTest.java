@@ -51,6 +51,71 @@ import org.junit.jupiter.api.io.TempDir;
  * phase adds, in the system partition. The data partitions fence nobody.
  */
 final class RaftReplacementTest {
+  @Test
+  void shouldAnswerWithTheFenceListOfTheConfigurationThatEndsTheJointPhase() {
+    // given a cluster of three voters
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var leaving = idOf(votersOtherThan(cluster, leader, 2).getFirst());
+    final var staying = idOf(votersOtherThan(cluster, leader, 1).getFirst());
+
+    // when a change removes a voter
+    final var response =
+        reconfigure(
+            leader,
+            List.of(member(idOf(leader), Type.ACTIVE, 0L), member(staying, Type.ACTIVE, 0L)),
+            List.of(),
+            1L);
+
+    // then the response describes the configuration at its index, which fences the removed voter
+    assertThat(response.status()).isEqualTo(Status.OK);
+    assertThat(response.index()).isEqualTo(configurationOf(leader).index());
+    assertThat(response.fenced()).containsExactlyElementsOf(configurationOf(leader).fenced());
+  }
+
+  @Test
+  void shouldAcceptTheNextChangeBuiltFromTheResponseOfARemoval() {
+    // given a cluster of four voters, and a change that removes one of them
+    final var cluster = startCluster(true, ID1, ID2, ID3, ID4);
+    final var leader = awaitLeader(cluster);
+    final var staying = idOf(votersOtherThan(cluster, leader, 1).getFirst());
+    final var demoted = idOf(votersOtherThan(cluster, leader, 2).getFirst());
+    final var removal =
+        reconfigure(
+            leader,
+            List.of(
+                member(idOf(leader), Type.ACTIVE, 0L),
+                member(staying, Type.ACTIVE, 0L),
+                member(demoted, Type.ACTIVE, 0L)),
+            List.of(),
+            1L);
+    assertThat(removal.status()).isEqualTo(Status.OK);
+
+    // when the requester makes its next change from what the response told it
+    final var next =
+        protocolFactory
+            .newServerProtocol(MemberId.from("test-client-" + System.nanoTime()))
+            .reconfigure(
+                idOf(leader),
+                ReconfigureRequest.builder()
+                    .withIndex(removal.index())
+                    .withTerm(removal.term())
+                    .withMembers(
+                        List.of(
+                            member(idOf(leader), Type.ACTIVE, 0L),
+                            member(staying, Type.ACTIVE, 0L),
+                            member(demoted, Type.PASSIVE, 0L)))
+                    .withFenced(removal.fenced())
+                    .withMembershipVersion(removal.membershipVersion())
+                    .from(idOf(leader).id())
+                    .build())
+            .orTimeout(30, TimeUnit.SECONDS)
+            .join();
+
+    // then it is accepted
+    assertThat(next.status()).describedAs("error %s", next.error()).isEqualTo(Status.OK);
+  }
+
   private static final MemberId ID1 = MemberId.from("1");
   private static final MemberId ID2 = MemberId.from("2");
   private static final MemberId ID3 = MemberId.from("3");
