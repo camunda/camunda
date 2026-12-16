@@ -1378,6 +1378,7 @@ final class LogRecordReaderTest {
         .updated(1000L)
         .putMemberId(id, 0, id.length);
     cfgEncoder.oldMembersCount(0);
+    cfgEncoder.fencedCount(0);
     return new UnsafeBuffer(
         buffer, 0, cfgOffset + header.encodedLength() + cfgEncoder.encodedLength());
   }

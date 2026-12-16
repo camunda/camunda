@@ -342,8 +342,11 @@ public class PassiveRole extends InactiveRole {
                   request.timestamp(),
                   request.newMembers(),
                   List.of(), // Skip joint consensus
-                  true));
-    } else if (!currentConfiguration.allMembers().equals(request.newMembers())) {
+                  true,
+                  request.fenced(),
+                  request.membershipVersion()));
+    } else if (!currentConfiguration.hasMembership(
+        request.newMembers(), request.fenced(), request.membershipVersion())) {
       // This is not expected. When force configuration is retried, we expect that they are retried
       // with the same state. If this is not the case, it is likely that there are two force
       // configuration requested at the same time.
@@ -358,8 +361,13 @@ public class PassiveRole extends InactiveRole {
                   .withError(
                       Type.CONFIGURATION_ERROR,
                       String.format(
-                          "Expected to force configure with members '%s', but the member is already in force configuration with a different set of members '%s'",
-                          request.newMembers(), currentConfiguration.allMembers()))
+                          "Expected to force configure with members '%s', fenced members '%s' and membership version %d, but the member is already in force configuration with members '%s', fenced members '%s' and membership version %d",
+                          request.newMembers(),
+                          request.fenced(),
+                          request.membershipVersion(),
+                          currentConfiguration.allMembers(),
+                          currentConfiguration.fenced(),
+                          currentConfiguration.membershipVersion()))
                   .build()));
     }
 

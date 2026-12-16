@@ -87,7 +87,8 @@ public class RaftCommandTest {
         "type": "ACTIVE",
         "updated": 1759391120782,
         "memberId": "0"
-    }]
+    }],
+    "fenced": []
 }
 """;
     assertThat(output.trim()).isEqualTo(expected.trim());

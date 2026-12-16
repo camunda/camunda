@@ -12,12 +12,16 @@ import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.List;
 import org.agrona.DirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.xml.sax.InputSource;
 import uk.co.real_logic.sbe.ir.Ir;
 import uk.co.real_logic.sbe.ir.IrDecoder;
-import uk.co.real_logic.sbe.json.JsonPrinter;
+import uk.co.real_logic.sbe.ir.Token;
+import uk.co.real_logic.sbe.json.JsonTokenListener;
+import uk.co.real_logic.sbe.otf.OtfHeaderDecoder;
+import uk.co.real_logic.sbe.otf.OtfMessageDecoder;
 import uk.co.real_logic.sbe.xml.IrGenerator;
 import uk.co.real_logic.sbe.xml.ParserOptions;
 import uk.co.real_logic.sbe.xml.XmlSchemaParser;
@@ -72,7 +76,29 @@ public final class SbeJsonDecoder {
 
   public static String toJson(final DirectBuffer buffer, final Ir ir, final long offset) {
     final var output = new StringBuilder();
-    new JsonPrinter(ir).print(output, buffer, validateOffset(offset, buffer.capacity()));
+    final var headerOffset = validateOffset(offset, buffer.capacity());
+    final var header = new OtfHeaderDecoder(ir.headerStructure());
+    final var schemaId = header.getSchemaId(buffer, headerOffset);
+    if (schemaId != ir.id()) {
+      throw new IllegalArgumentException(
+          "Expected schema id " + ir.id() + ", but the message has schema id " + schemaId);
+    }
+    final var templateId = header.getTemplateId(buffer, headerOffset);
+    final var tokens = ir.getMessage(templateId);
+    if (tokens == null) {
+      throw new IllegalArgumentException(
+          "Schema id " + schemaId + " has no message with template id " + templateId);
+    }
+    final var actingVersion = header.getSchemaVersion(buffer, headerOffset);
+    // For a field newer than the message, SBE prints the null value of an optional field, but
+    // reads a required one from the bytes and runs past the end of the message: leave those out.
+    OtfMessageDecoder.decode(
+        buffer,
+        headerOffset + header.encodedLength(),
+        actingVersion,
+        header.getBlockLength(buffer, headerOffset),
+        tokens,
+        new VersionedJsonTokenListener(output));
     return output.toString();
   }
 
@@ -107,5 +133,61 @@ public final class SbeJsonDecoder {
     }
 
     return Math.toIntExact(offset);
+  }
+
+  /** Leaves out the required fields that are newer than the version of the message. */
+  private static final class VersionedJsonTokenListener extends JsonTokenListener {
+    private VersionedJsonTokenListener(final StringBuilder output) {
+      super(output);
+    }
+
+    /** What SBE prints without reading the bytes: a constant, or the null value if optional. */
+    private static boolean isPrinted(
+        final Token fieldToken, final Token typeToken, final int actingVersion) {
+      return fieldToken.version() <= actingVersion
+          || typeToken.isConstantEncoding()
+          || fieldToken.isOptionalEncoding();
+    }
+
+    @Override
+    public void onEncoding(
+        final Token fieldToken,
+        final DirectBuffer buffer,
+        final int bufferIndex,
+        final Token typeToken,
+        final int actingVersion) {
+      if (isPrinted(fieldToken, typeToken, actingVersion)) {
+        super.onEncoding(fieldToken, buffer, bufferIndex, typeToken, actingVersion);
+      }
+    }
+
+    @Override
+    public void onEnum(
+        final Token fieldToken,
+        final DirectBuffer buffer,
+        final int bufferIndex,
+        final List<Token> tokens,
+        final int beginIndex,
+        final int endIndex,
+        final int actingVersion) {
+      if (isPrinted(fieldToken, tokens.get(beginIndex), actingVersion)) {
+        super.onEnum(fieldToken, buffer, bufferIndex, tokens, beginIndex, endIndex, actingVersion);
+      }
+    }
+
+    @Override
+    public void onBitSet(
+        final Token fieldToken,
+        final DirectBuffer buffer,
+        final int bufferIndex,
+        final List<Token> tokens,
+        final int beginIndex,
+        final int endIndex,
+        final int actingVersion) {
+      if (isPrinted(fieldToken, tokens.get(beginIndex), actingVersion)) {
+        super.onBitSet(
+            fieldToken, buffer, bufferIndex, tokens, beginIndex, endIndex, actingVersion);
+      }
+    }
   }
 }

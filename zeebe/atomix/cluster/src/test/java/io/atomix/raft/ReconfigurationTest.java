@@ -7,18 +7,22 @@
  */
 package io.atomix.raft;
 
+import static com.google.common.util.concurrent.Uninterruptibles.awaitUninterruptibly;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 import io.atomix.cluster.ClusterMembershipService;
 import io.atomix.cluster.MemberId;
 import io.atomix.raft.RaftServer.CancelledBootstrapException;
+import io.atomix.raft.cluster.FencedMember;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.cluster.impl.DefaultRaftMember;
 import io.atomix.raft.impl.RaftContext;
+import io.atomix.raft.impl.ReconfigurationHelper;
 import io.atomix.raft.partition.RaftPartitionConfig;
 import io.atomix.raft.protocol.ConfigureRequest;
+import io.atomix.raft.protocol.ForceConfigureRequest;
 import io.atomix.raft.protocol.JoinRequest;
 import io.atomix.raft.protocol.LeadershipTransferInitiateRequest;
 import io.atomix.raft.protocol.PollRequest;
@@ -59,6 +63,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -2594,6 +2599,349 @@ final class ReconfigurationTest {
                     .containsOnly(
                         replicas.getFirst().getContext().getCluster().getConfiguration().index());
               });
+    }
+  }
+
+  /**
+   * The incarnations, the fence list and the membership version of a configuration are stored and
+   * replicated as they are. Raft does not use them yet, so a configuration that sets them only
+   * changes what the members report.
+   */
+  @Nested
+  final class MembershipFields {
+
+    private static final List<FencedMember> FENCED =
+        List.of(new FencedMember(MemberId.from("5"), 1L));
+
+    @Test
+    void shouldReplicateAndKeepTheFieldsOnEveryMemberAfterARestartOfAllMembers(
+        @TempDir final Path tmp) {
+      // given - a cluster of 3 members
+      final var id1 = MemberId.from("1");
+      final var id2 = MemberId.from("2");
+      final var id3 = MemberId.from("3");
+      final var m1 = createServer(tmp, StaticClusterMembershipService.of(id1, id2, id3));
+      final var m2 = createServer(tmp, StaticClusterMembershipService.of(id2, id1, id3));
+      final var m3 = createServer(tmp, StaticClusterMembershipService.of(id3, id1, id2));
+      CompletableFuture.allOf(
+              m1.bootstrap(id1, id2, id3), m2.bootstrap(id1, id2, id3), m3.bootstrap(id1, id2, id3))
+          .join();
+      assertThat(appendEntry(awaitLeader(m1, m2, m3)).commit())
+          .succeedsWithin(Duration.ofSeconds(1));
+      final var leader = getLeaderServer(List.of(m1, m2, m3)).orElseThrow();
+      final var leaderId = leader.cluster().getLocalMember().memberId();
+      final var configuration = leader.getContext().getCluster().getConfiguration();
+
+      // when - the leader is asked for a configuration with incarnations, a fence list and a
+      // membership version
+      final var fenced = List.of(new FencedMember(MemberId.from("5"), 1L));
+      final var response =
+          protocolFactory
+              .newServerProtocol(MemberId.from("test-client"))
+              .reconfigure(
+                  leaderId,
+                  ReconfigureRequest.builder()
+                      .withIndex(configuration.index())
+                      .withTerm(configuration.term())
+                      .withMembers(
+                          List.of(
+                              new DefaultRaftMember(id1, Type.ACTIVE, Instant.now(), 0L),
+                              new DefaultRaftMember(id2, Type.ACTIVE, Instant.now(), 3L),
+                              new DefaultRaftMember(id3, Type.ACTIVE, Instant.now(), 7L)))
+                      .withFenced(fenced)
+                      .withMembershipVersion(42L)
+                      .from(leaderId.id())
+                      .build());
+      // then - the answer carries the whole configuration, which a promoted or demoted member
+      // installs from it
+      assertThat(response)
+          .succeedsWithin(Duration.ofSeconds(10))
+          .satisfies(
+              r -> {
+                assertThat(r.status()).isEqualTo(Status.OK);
+                assertThat(r.fenced()).containsExactlyElementsOf(fenced);
+                assertThat(r.membershipVersion()).isEqualTo(42L);
+              });
+
+      // then - every member has the final configuration, committed
+      awaitMembershipFields(List.of(m1, m2, m3), fenced);
+
+      // when - every member restarts with its data
+      List.of(m1, m2, m3).forEach(server -> server.shutdown().join());
+      servers.removeAll(List.of(m1, m2, m3));
+      final var r1 = createServer(tmp, StaticClusterMembershipService.of(id1, id2, id3));
+      final var r2 = createServer(tmp, StaticClusterMembershipService.of(id2, id1, id3));
+      final var r3 = createServer(tmp, StaticClusterMembershipService.of(id3, id1, id2));
+      CompletableFuture.allOf(
+              r1.bootstrap(id1, id2, id3), r2.bootstrap(id1, id2, id3), r3.bootstrap(id1, id2, id3))
+          .join();
+
+      // then - they recovered the fields from the stored configuration and the log
+      awaitMembershipFields(List.of(r1, r2, r3), fenced);
+    }
+
+    @Test
+    void shouldKeepTheIncarnationWhenAMemberChangesItsType(@TempDir final Path tmp) {
+      // given
+      final var members = startWithMembershipFields(tmp);
+      final var m2 = members.get(1);
+
+      // when - member 2, of incarnation 3, asks to be ACTIVE again
+      assertThat(m2.cluster().getLocalMember().promote(Type.ACTIVE))
+          .succeedsWithin(Duration.ofSeconds(10));
+
+      // then
+      awaitMembershipFields(members, FENCED);
+    }
+
+    @Test
+    void shouldKeepTheIncarnationWhenAMemberIsDemoted(@TempDir final Path tmp) {
+      // given - a follower of a nonzero incarnation
+      final var members = startWithMembershipFields(tmp);
+      final var demoted =
+          members.stream()
+              .filter(member -> !member.isLeader())
+              .filter(member -> !member.cluster().getLocalMember().memberId().id().equals("1"))
+              .findFirst()
+              .orElseThrow();
+      final var demotedId = demoted.cluster().getLocalMember().memberId();
+
+      // when
+      assertThat(demoted.cluster().getLocalMember().demote(Type.PASSIVE))
+          .succeedsWithin(Duration.ofSeconds(10));
+
+      // then every member has it as passive, of the same incarnation, and the other fields
+      awaitMembershipFields(members, FENCED);
+      Awaitility.await("every member has the demoted member as passive")
+          .untilAsserted(
+              () ->
+                  assertThat(members)
+                      .allSatisfy(
+                          member ->
+                              assertThat(
+                                      member
+                                          .getContext()
+                                          .getCluster()
+                                          .getConfiguration()
+                                          .newMembers())
+                                  .filteredOn(m -> m.memberId().equals(demotedId))
+                                  .extracting(RaftMember::getType)
+                                  .containsExactly(Type.PASSIVE)));
+    }
+
+    @Test
+    void shouldKeepTheIncarnationWhenAMemberJoinsAgain(@TempDir final Path tmp) {
+      // given
+      final var members = startWithMembershipFields(tmp);
+      final var leader = getLeaderServer(members).orElseThrow();
+
+      // when - member 2, of incarnation 3, joins again; a joiner does not know its incarnation
+      // sent by a client: a protocol of member 2 would replace the one that member 2 listens on
+      final var response =
+          protocolFactory
+              .newServerProtocol(MemberId.from("test-client"))
+              .join(
+                  leader.cluster().getLocalMember().memberId(),
+                  JoinRequest.builder()
+                      .withJoiningMember(
+                          new DefaultRaftMember(MemberId.from("2"), Type.ACTIVE, Instant.now()))
+                      .build());
+
+      // then
+      assertThat(response)
+          .succeedsWithin(Duration.ofSeconds(10))
+          .satisfies(r -> assertThat(r.status()).isEqualTo(Status.OK));
+      awaitMembershipFields(members, FENCED);
+    }
+
+    @Test
+    void shouldKeepTheFieldsOfTheRemainingMembersWhenAMemberLeaves(@TempDir final Path tmp) {
+      // given
+      final var members = startWithMembershipFields(tmp);
+      final var leaving =
+          members.stream().filter(member -> !member.isLeader()).findFirst().orElseThrow();
+      final var leavingId = leaving.cluster().getLocalMember().memberId().id();
+      final var remaining = members.stream().filter(member -> member != leaving).toList();
+
+      // when
+      assertThat(leaving.leave()).succeedsWithin(Duration.ofSeconds(10));
+
+      // then
+      final var incarnations = Map.of("1", 0L, "2", 3L, "3", 7L);
+      Awaitility.await(
+              "the remaining members keep the incarnations, the fence list and the version")
+          .untilAsserted(
+              () ->
+                  assertThat(remaining)
+                      .allSatisfy(
+                          member -> {
+                            final var configuration =
+                                member.getContext().getCluster().getConfiguration();
+                            assertThat(configuration.requiresJointConsensus()).isFalse();
+                            assertThat(configuration.newMembers())
+                                .extracting(m -> m.memberId().id(), RaftMember::incarnation)
+                                .containsExactlyInAnyOrderElementsOf(
+                                    incarnations.entrySet().stream()
+                                        .filter(e -> !e.getKey().equals(leavingId))
+                                        .map(e -> tuple(e.getKey(), e.getValue()))
+                                        .toList());
+                            assertThat(configuration.fenced()).containsExactlyElementsOf(FENCED);
+                            assertThat(configuration.membershipVersion()).isEqualTo(42L);
+                          }));
+    }
+
+    @Test
+    void shouldKeepTheIncarnationsWhenForcingAConfiguration(@TempDir final Path tmp) {
+      // given
+      final var members = startWithMembershipFields(tmp);
+      final var m1 = members.get(0);
+      final var m2 = members.get(1);
+
+      // when
+      m1.forceConfigure(Map.of(MemberId.from("1"), Type.ACTIVE, MemberId.from("2"), Type.ACTIVE))
+          .join();
+
+      // then
+      assertThat(List.of(m1, m2))
+          .allSatisfy(
+              member ->
+                  assertThat(member.getContext().getCluster().getConfiguration().newMembers())
+                      .extracting(m -> m.memberId().id(), RaftMember::incarnation)
+                      .containsExactlyInAnyOrder(tuple("1", 0L), tuple("2", 3L)));
+    }
+
+    @Test
+    void shouldForceTheMembersAsTheyWereWhenTheForceWasRequested(@TempDir final Path tmp) {
+      // given - the Raft thread of member 1 is busy, so the force waits in its queue
+      final var members = startWithMembershipFields(tmp);
+      final var m1 = members.get(0);
+      final var busy = new CountDownLatch(1);
+      m1.getContext().getThreadContext().execute(() -> awaitUninterruptibly(busy));
+      final var m2Active =
+          new DefaultRaftMember(MemberId.from("2"), Type.ACTIVE, Instant.now(), 3L);
+      final var forced =
+          new ReconfigurationHelper(m1.getContext())
+              .forceConfigure(
+                  List.of(
+                      new DefaultRaftMember(MemberId.from("1"), Type.ACTIVE, Instant.now(), 0L),
+                      m2Active),
+                  FENCED,
+                  42L);
+
+      // when - the caller changes a member it passed before the force runs
+      m2Active.update(Type.PASSIVE, Instant.now().plusSeconds(1));
+      busy.countDown();
+
+      // then
+      assertThat(forced).succeedsWithin(Duration.ofSeconds(10));
+      assertThat(m1.getContext().getCluster().getConfiguration().newMembers())
+          .extracting(m -> m.memberId().id(), RaftMember::getType)
+          .containsExactlyInAnyOrder(tuple("1", Type.ACTIVE), tuple("2", Type.ACTIVE));
+    }
+
+    @Test
+    void shouldRejectAForcedConfigurationRetryWithOtherMembershipFields(@TempDir final Path tmp) {
+      // given - member 1 forced a configuration on itself and member 2
+      final var members = startWithMembershipFields(tmp);
+      final var m1 = members.get(0);
+      final var m2 = members.get(1);
+      m1.forceConfigure(Map.of(MemberId.from("1"), Type.ACTIVE, MemberId.from("2"), Type.ACTIVE))
+          .join();
+      final var forced = m1.getContext().getCluster().getConfiguration();
+
+      // when - the same members are forced again with another membership version
+      final var leaderRetry =
+          new ReconfigurationHelper(m1.getContext())
+              .forceConfigure(forced.newMembers(), forced.fenced(), 43L);
+      final var followerRetry =
+          protocolFactory
+              .newServerProtocol(MemberId.from("test-client"))
+              .forceConfigure(
+                  MemberId.from("2"),
+                  ForceConfigureRequest.builder()
+                      .withTerm(forced.term())
+                      .withIndex(forced.index())
+                      .withTime(forced.time())
+                      .withNewMembers(Set.copyOf(forced.newMembers()))
+                      .withFenced(forced.fenced())
+                      .withMembershipVersion(43L)
+                      .from(MemberId.from("1"))
+                      .build());
+
+      // then
+      assertThat(leaderRetry)
+          .failsWithin(Duration.ofSeconds(10))
+          .withThrowableThat()
+          .withRootCauseInstanceOf(IllegalStateException.class);
+      assertThat(followerRetry)
+          .succeedsWithin(Duration.ofSeconds(10))
+          .satisfies(r -> assertThat(r.status()).isEqualTo(Status.ERROR));
+      assertThat(m2.getContext().getCluster().getConfiguration().membershipVersion())
+          .isEqualTo(42L);
+    }
+
+    /**
+     * Starts members 1, 2 and 3 and commits a configuration with incarnations 0, 3 and 7, the fence
+     * list {@link #FENCED} and membership version 42.
+     */
+    private List<RaftServer> startWithMembershipFields(final Path tmp) {
+      final var id1 = MemberId.from("1");
+      final var id2 = MemberId.from("2");
+      final var id3 = MemberId.from("3");
+      final var m1 = createServer(tmp, StaticClusterMembershipService.of(id1, id2, id3));
+      final var m2 = createServer(tmp, StaticClusterMembershipService.of(id2, id1, id3));
+      final var m3 = createServer(tmp, StaticClusterMembershipService.of(id3, id1, id2));
+      CompletableFuture.allOf(
+              m1.bootstrap(id1, id2, id3), m2.bootstrap(id1, id2, id3), m3.bootstrap(id1, id2, id3))
+          .join();
+      assertThat(appendEntry(awaitLeader(m1, m2, m3)).commit())
+          .succeedsWithin(Duration.ofSeconds(1));
+      final var leader = getLeaderServer(List.of(m1, m2, m3)).orElseThrow();
+      final var leaderId = leader.cluster().getLocalMember().memberId();
+      final var configuration = leader.getContext().getCluster().getConfiguration();
+      assertThat(
+              protocolFactory
+                  .newServerProtocol(MemberId.from("test-client"))
+                  .reconfigure(
+                      leaderId,
+                      ReconfigureRequest.builder()
+                          .withIndex(configuration.index())
+                          .withTerm(configuration.term())
+                          .withMembers(
+                              List.of(
+                                  new DefaultRaftMember(id1, Type.ACTIVE, Instant.now(), 0L),
+                                  new DefaultRaftMember(id2, Type.ACTIVE, Instant.now(), 3L),
+                                  new DefaultRaftMember(id3, Type.ACTIVE, Instant.now(), 7L)))
+                          .withFenced(FENCED)
+                          .withMembershipVersion(42L)
+                          .from(leaderId.id())
+                          .build()))
+          .succeedsWithin(Duration.ofSeconds(10))
+          .satisfies(r -> assertThat(r.status()).isEqualTo(Status.OK));
+      final var members = List.of(m1, m2, m3);
+      awaitMembershipFields(members, FENCED);
+      return members;
+    }
+
+    private void awaitMembershipFields(
+        final List<RaftServer> members, final List<FencedMember> expectedFenced) {
+      Awaitility.await("every member has the incarnations, the fence list and the version")
+          .untilAsserted(
+              () ->
+                  assertThat(members)
+                      .allSatisfy(
+                          member -> {
+                            final var configuration =
+                                member.getContext().getCluster().getConfiguration();
+                            assertThat(configuration.requiresJointConsensus()).isFalse();
+                            assertThat(configuration.newMembers())
+                                .extracting(m -> m.memberId().id(), RaftMember::incarnation)
+                                .containsExactlyInAnyOrder(
+                                    tuple("1", 0L), tuple("2", 3L), tuple("3", 7L));
+                            assertThat(configuration.fenced())
+                                .containsExactlyElementsOf(expectedFenced);
+                            assertThat(configuration.membershipVersion()).isEqualTo(42L);
+                          }));
     }
   }
 }

@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.atomix.cluster.MemberId;
+import io.atomix.raft.cluster.FencedMember;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.cluster.impl.DefaultRaftMember;
@@ -30,7 +31,9 @@ import io.atomix.raft.storage.log.entry.RaftLogEntry;
 import io.atomix.raft.storage.log.entry.SerializedApplicationEntry;
 import io.camunda.zeebe.log.format.MalformedLogEntryException;
 import java.time.Instant;
+import java.util.List;
 import java.util.Set;
+import java.util.stream.IntStream;
 import org.agrona.ExpandableArrayBuffer;
 import org.agrona.MutableDirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
@@ -163,6 +166,65 @@ public class RaftEntrySBESerializerTest {
     // then
     assertThat(serializer.getConfigurationEntrySerializedLength(configurationEntry))
         .isEqualTo(writtenBytes);
+  }
+
+  @Test
+  public void shouldCalculateTheSizeOfAConfigurationEntryWithIdsOutsideAscii() {
+    // given member ids that take more bytes in UTF-8 than they have characters
+    final ConfigurationEntry configurationEntry =
+        new ConfigurationEntry(
+            1234L,
+            Set.of(
+                new DefaultRaftMember(
+                    MemberId.from("nœud-1"), Type.ACTIVE, Instant.ofEpochMilli(123456L))),
+            Set.of(
+                new DefaultRaftMember(
+                    MemberId.from("knoten-ü"), Type.ACTIVE, Instant.ofEpochMilli(123457L))),
+            List.of(new FencedMember(MemberId.from("ノード-3"), 2L)),
+            7L);
+
+    // when
+    final int writtenBytes = serializer.writeConfigurationEntry(5, configurationEntry, buffer, 0);
+    final var read =
+        serializer
+            .readRaftLogEntry(new UnsafeBuffer(buffer, 0, writtenBytes))
+            .getConfigurationEntry();
+
+    // then the calculated size is the written one, so the journal reserves enough for the entry
+    assertThat(serializer.getConfigurationEntrySerializedLength(configurationEntry))
+        .isEqualTo(writtenBytes);
+    assertThat(read.fenced()).containsExactly(new FencedMember(MemberId.from("ノード-3"), 2L));
+    assertThat(read.newMembers())
+        .extracting(member -> member.memberId().id())
+        .containsExactly("nœud-1");
+  }
+
+  @Test
+  public void shouldKeepMoreFencedMembersThanAUint8CountHolds() {
+    // given - fenced members are never removed, so the list keeps growing
+    final var fenced =
+        IntStream.range(0, 300)
+            .mapToObj(i -> new FencedMember(MemberId.from("fenced-" + i), i))
+            .toList();
+    final ConfigurationEntry configurationEntry =
+        new ConfigurationEntry(
+            1234L,
+            Set.of(new DefaultRaftMember(MemberId.from("0"), Type.ACTIVE, Instant.EPOCH)),
+            Set.of(),
+            fenced,
+            7L);
+
+    // when
+    final int writtenBytes = serializer.writeConfigurationEntry(5, configurationEntry, buffer, 0);
+    final var read =
+        serializer
+            .readRaftLogEntry(new UnsafeBuffer(buffer, 0, writtenBytes))
+            .getConfigurationEntry();
+
+    // then
+    assertThat(serializer.getConfigurationEntrySerializedLength(configurationEntry))
+        .isEqualTo(writtenBytes);
+    assertThat(read.fenced()).containsExactlyElementsOf(fenced);
   }
 
   @Test

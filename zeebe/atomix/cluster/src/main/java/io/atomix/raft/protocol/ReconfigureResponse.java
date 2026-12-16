@@ -17,6 +17,7 @@
 package io.atomix.raft.protocol;
 
 import io.atomix.raft.RaftError;
+import io.atomix.raft.cluster.FencedMember;
 import io.atomix.raft.cluster.RaftMember;
 import java.util.Collection;
 
@@ -31,6 +32,18 @@ public class ReconfigureResponse extends ConfigurationResponse {
       final long timestamp,
       final Collection<RaftMember> members) {
     super(status, error, index, term, timestamp, members);
+  }
+
+  public ReconfigureResponse(
+      final Status status,
+      final RaftError error,
+      final long index,
+      final long term,
+      final long timestamp,
+      final Collection<RaftMember> members,
+      final Collection<FencedMember> fenced,
+      final long membershipVersion) {
+    super(status, error, index, term, timestamp, members, fenced, membershipVersion);
   }
 
   /**
@@ -48,7 +61,8 @@ public class ReconfigureResponse extends ConfigurationResponse {
     @Override
     public ReconfigureResponse build() {
       validate();
-      return new ReconfigureResponse(status, error, index, term, timestamp, members);
+      return new ReconfigureResponse(
+          status, error, index, term, timestamp, members, fenced, membershipVersion);
     }
   }
 }

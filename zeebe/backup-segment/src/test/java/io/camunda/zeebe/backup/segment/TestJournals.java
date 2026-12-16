@@ -313,6 +313,7 @@ final class TestJournals {
     config.wrap(buffer, offset + header.encodedLength()).timestamp(timestamp);
     config.newMembersCount(1).next().type(MemberType.ACTIVE).updated(timestamp).memberId("0");
     config.oldMembersCount(0);
+    config.fencedCount(0);
     final int length = offset + header.encodedLength() + config.encodedLength();
     final var bytes = new byte[length];
     buffer.getBytes(0, bytes);

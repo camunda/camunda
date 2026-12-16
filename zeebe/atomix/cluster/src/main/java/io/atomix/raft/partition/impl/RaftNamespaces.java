@@ -20,6 +20,7 @@ import io.atomix.cluster.MemberId;
 import io.atomix.raft.LeadershipTransferResult;
 import io.atomix.raft.RaftError;
 import io.atomix.raft.RaftError.Type;
+import io.atomix.raft.cluster.FencedMember;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.impl.DefaultRaftMember;
 import io.atomix.raft.protocol.AppendRequest;
@@ -112,6 +113,7 @@ public final class RaftNamespaces {
           .register(LeadershipTransferResultRequest.class)
           .register(LeadershipTransferResultResponse.class)
           .register(LeadershipTransferResult.class)
+          .register(FencedMember.class)
           .name("RaftProtocol")
           .build();
 

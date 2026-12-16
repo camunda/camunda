@@ -82,6 +82,7 @@ public final class TestRaftEntries {
     config.wrap(buffer, offset + header.encodedLength()).timestamp(1);
     config.newMembersCount(1).next().type(MemberType.ACTIVE).updated(1).memberId("0");
     config.oldMembersCount(0);
+    config.fencedCount(0);
     return copy(buffer, offset + header.encodedLength() + config.encodedLength());
   }
 
