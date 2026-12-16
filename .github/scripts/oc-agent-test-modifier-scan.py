@@ -67,6 +67,13 @@ CHECKS = [
                 r"|\brequire\s*\((?!\s*(['\"`])(?:node:[\w/]+|fs|path|os|crypto|util|dotenv)\2\s*\))"
                 r"|\bimport\s*\((?![^()]*\)\s*\.\s*[A-Z])"),
      "the change imports a module as a namespace or at run time"),
+    # A default export, or a default import from the suite's own files or from
+    # Playwright, hands the test object out under any name. The suite's only
+    # default export is its config; its default imports of test keep the name.
+    (re.compile(r"\bexport\s+default\b(?!\s*defineConfig\s*\()|\bmodule\.exports\b|\bexports\.[\w$]+\s*="
+                r"|\bimport\s+(?:type\s+)?(?!(?:" + NAMES + r")\b)[A-Za-z_$][\w$]*\s*(?:,[^;]*?)?"
+                r"\bfrom\s*(['\"`])(?:\.|@playwright/)"),
+     "the change adds a default export or import"),
     (re.compile(r"(['\"`])(?:skip|fixme|only|fail)\1"),
      "the change names a test modifier in a string"),
     (re.compile(r"\.(?:fixme|only)\b"),
