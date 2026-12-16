@@ -1218,8 +1218,8 @@ verdict you cannot spell exactly will never be resolved.
 
 Copilot never reviews a draft. The nightly fix PR opens as a draft, so the round marks it ready and
 requests Copilot, Copilot reviews it within a couple of minutes, and this agent answers that review
-inside the same run. The nightly workflow then returns the PR to draft until a person has read the
-diff. By the time a person opens the PR, every Copilot thread already has a considered reply.
+inside the same run. The round's last job returns the PR to draft until a person has read the
+diff, even when an earlier step failed. By the time a person opens the PR, every Copilot thread already has a considered reply.
 
 **One round, and one round only.** Do not wait for, or solicit, a second Copilot pass. The human
 reviewer's own review is what decides the next cycle — your job is to make their review cheap, not
@@ -1275,7 +1275,7 @@ stated reason** — Copilot does not know this suite's rules, and "the reviewer 
 override them.
 
 Also: do not stand up a Docker environment or run Playwright, do not open another PR, do not change
-the PR's draft state (nightly: the Finalize PR verification status step owns that), do not touch the
+the PR's draft state (the round's last job owns that), do not touch the
 PR's labels, and do not touch threads a human opened.
 
 ### Mechanics

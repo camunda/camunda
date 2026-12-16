@@ -1310,8 +1310,8 @@ jobs:
                 gh pr edit "$pr_num" --repo "$REPO" --remove-label "verified" --remove-label "unverified" 2>/dev/null || true
                 ;;
             esac
-            # The review round marks the PR ready so Copilot reviews it; it
-            # goes back to draft until a person has read the diff.
+            # The review round returns the PR to draft itself; repeated here for
+            # every PR, so one ready by any other path waits for a person too.
             gh pr ready "$pr_num" --repo "$REPO" --undo 2>/dev/null || true
           done
 
