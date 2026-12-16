@@ -33,8 +33,8 @@ def scan(tmp_path, added, mode="forbid"):
     [
         "test.skip('example', async () => {});",
         # U+FEFF is JavaScript whitespace, but not whitespace to Python's \s.
-        "test.﻿skip('example', async () => {});",
-        "test﻿.skip('example', async () => {});",
+        "test.\ufeffskip('example', async () => {});",
+        "test\ufeff.skip('example', async () => {});",
         "Object.getOwnPropertyDescriptor(test, 'sk' + 'ip')!.value('x', () => {});",
         "Object.values(test).forEach((f) => f());",
         "test.only('example', async () => {});",
