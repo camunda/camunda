@@ -441,6 +441,7 @@ public final class LogUploader {
       reader.seek(heldFromIndex);
       heldBytes = Math.max(lagBytes, reader.bytesUntilEnd());
     }
+    PacedJournalReader.settlePacing(reader);
     metrics.recordLag(lagBytes, heldBytes, oldestPendingTimestamp);
   }
 
@@ -596,6 +597,7 @@ public final class LogUploader {
     long latestPosition = -1L;
     while (nextIndex <= index && hasEntryAt(reader, nextIndex)) {
       final var records = raftEntryReader.read(reader.next().data()).records();
+      PacedJournalReader.settlePacing(reader);
       for (var record = records.next(); record != null; record = records.next()) {
         if (record.position() > position) {
           return false;
@@ -827,7 +829,7 @@ public final class LogUploader {
    * segment compaction deleted after seeking has no next entry either, so running out of entries
    * only means the upload is caught up if the journal head has not moved past {@code index}.
    */
-  private static boolean hasEntryAt(final JournalReader reader, final long index) {
+  static boolean hasEntryAt(final JournalReader reader, final long index) {
     if (reader.hasNext()) {
       return true;
     }
@@ -835,7 +837,8 @@ public final class LogUploader {
     if (firstIndex > index) {
       throw new JournalHeadMovedException(index, firstIndex);
     }
-    return false;
+    // Compaction may have removed just the segment we finished, leaving index at the new head.
+    return firstIndex == index && reader.hasNext();
   }
 
   /**

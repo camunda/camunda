@@ -10,6 +10,12 @@ package io.camunda.zeebe.backup.upload;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import io.camunda.zeebe.backup.api.ForwardingObjectStore;
 import io.camunda.zeebe.backup.api.InMemoryObjectStore;
@@ -46,10 +52,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -66,6 +76,7 @@ import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
 import net.jqwik.api.Tuple;
+import org.agrona.DirectBuffer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -212,8 +223,348 @@ final class LogUploaderTest {
   }
 
   @Test
-  void shouldFlushFramePerHeldEntryWhenDrainingTrailingNonAppEntries() throws IOException {
-    // given - held non-application entries 2..10 exceed the frame size once an application entry
+  void shouldBoundRawFrameReadersAcrossPartitionsSharingOneCompressionBudget() throws Exception {
+    // given - C=1 allows one frame being prepared alongside one being compressed
+    final var budget = BackupCompressionBudget.withConcurrency(1);
+    final var journal = FakeJournal.withApplications(1, 2);
+    final var readers = new AtomicInteger();
+    final var threads = new ArrayList<Thread>();
+    final var uploads = new ArrayList<FutureTask<BackupSegmentUploader.UploadedSegment>>();
+    try (final var first = BackupCompressor.create(budget, () -> null, 1, "first-");
+        final var second = BackupCompressor.create(budget, () -> null, 1, "second-")) {
+      // when - the only compression permit is busy and three uploads compete to stage frames
+      first.compress(
+          () -> {
+            for (final var compressor : List.of(first, first, second)) {
+              final var uploader =
+                  new BackupSegmentUploader(
+                      new InMemoryObjectStore(), compressor, dir, Options.DEFAULT);
+              final var reader =
+                  new ForwardingJournalReader(journal.openReader()) {
+                    @Override
+                    public JournalRecord next() {
+                      // The first record is borrowed. Reading the second requires a buffered copy.
+                      if (getNextIndex() == 2) {
+                        readers.incrementAndGet();
+                      }
+                      return super.next();
+                    }
+                  };
+              final var upload =
+                  new FutureTask<>(
+                      () ->
+                          uploader.upload(reader, 1, 2, LOG_ID, HISTORY_ID, OptionalLong.empty()));
+              uploads.add(upload);
+              threads.add(Thread.ofPlatform().start(upload));
+            }
+            awaitCondition(
+                () -> threads.stream().allMatch(t -> t.getState() == Thread.State.WAITING));
+
+            // then - only two frames are buffered, even across different compressors
+            assertThat(readers).hasValue(2);
+            return null;
+          });
+      for (final var upload : uploads) {
+        assertThat(upload.get(5, TimeUnit.SECONDS).footer().indices().last()).isEqualTo(2);
+      }
+    }
+  }
+
+  @Test
+  void shouldLetHotUploadFinishWhileBothColdReadersPayForMidFrameLookahead() throws Exception {
+    // given - C=1, two frames of two records each. Entry 2 triggers a scan through entry 4.
+    final var journal = FakeJournal.withApplications(1, 1);
+    journal.appendInitial(2);
+    journal.appendApplication(3, 2, 3_000L);
+    journal.appendApplication(4, 3, 4_000L);
+    final int frameBytes = BackupSegmentWriter.ENTRY_HEADER_LENGTH + journal.entrySize(1) + 1;
+    final var paused = new CountDownLatch(2);
+    final var resume = new CompletableFuture<Void>();
+    class ColdReader extends ForwardingJournalReader implements PacedJournalReader {
+      private final List<Integer> charges = new ArrayList<>();
+      private int pending;
+
+      ColdReader() {
+        super(journal.openReader());
+      }
+
+      @Override
+      public JournalRecord next() {
+        final var record = super.next();
+        pending += record.serializedRecord().capacity();
+        return record;
+      }
+
+      @Override
+      public void settlePacing() {
+        charges.add(pending);
+        pending = 0;
+        if (charges.size() == 2) {
+          paused.countDown();
+          resume.join();
+        }
+      }
+    }
+    try (final var compressor = singleWorkerCompressor("pacing-");
+        final var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      final var readers = List.of(new ColdReader(), new ColdReader());
+      final var uploads = new ArrayList<Future<BackupSegmentUploader.UploadedSegment>>();
+      try {
+        for (final var reader : readers) {
+          final var cold =
+              new BackupSegmentUploader(
+                  new InMemoryObjectStore(),
+                  compressor,
+                  dir,
+                  Options.DEFAULT.withMaxFrameBytes(frameBytes));
+          uploads.add(
+              executor.submit(
+                  () -> cold.upload(reader, 1, 4, LOG_ID, HISTORY_ID, OptionalLong.empty())));
+        }
+        assertThat(paused.await(5, TimeUnit.SECONDS)).isTrue();
+
+        // when / then - the hot upload still has a frame permit
+        final var hot =
+            new BackupSegmentUploader(new InMemoryObjectStore(), compressor, dir, Options.DEFAULT);
+        assertThat(
+                executor.submit(
+                    () ->
+                        hot.upload(
+                            journal.openReader(), 1, 1, LOG_ID, HISTORY_ID, OptionalLong.empty())))
+            .succeedsWithin(Duration.ofSeconds(5));
+      } finally {
+        resume.complete(null);
+      }
+      for (final var upload : uploads) {
+        assertThat(upload).succeedsWithin(Duration.ofSeconds(5));
+      }
+      // Charge the scan and replay, including the last record before the reader closes.
+      for (final var reader : readers) {
+        assertThat(reader.charges)
+            .containsExactly(
+                journal.entrySize(1),
+                2 * (journal.entrySize(2) + journal.entrySize(3)) + journal.entrySize(4),
+                journal.entrySize(4));
+      }
+    }
+  }
+
+  @Test
+  void shouldLetHotUploadProceedDuringLookaheadBetweenFrames() throws Exception {
+    // given - the first entry fills the frame exactly, releasing its slot before lookahead
+    final var journal = FakeJournal.withApplications(1, 1);
+    final int frameBytes = BackupSegmentWriter.ENTRY_HEADER_LENGTH + journal.entrySize(1);
+    journal.appendInitial(2);
+    journal.appendInitial(3);
+    final var scanning = new CountDownLatch(1);
+    final var resume = new CompletableFuture<Void>();
+    final var coldReader =
+        new ForwardingJournalReader(journal.openReader()) {
+          @Override
+          public JournalRecord next() {
+            if (getNextIndex() == 3) {
+              scanning.countDown();
+              resume.join();
+            }
+            return super.next();
+          }
+        };
+    try (final var compressor = singleWorkerCompressor("frame-");
+        final var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      final var cold =
+          new BackupSegmentUploader(
+              new InMemoryObjectStore(),
+              compressor,
+              dir,
+              Options.DEFAULT.withMaxFrameBytes(frameBytes));
+      final var hot =
+          new BackupSegmentUploader(new InMemoryObjectStore(), compressor, dir, Options.DEFAULT);
+      final var upload =
+          executor.submit(
+              () -> cold.upload(coldReader, 1, 3, LOG_ID, HISTORY_ID, OptionalLong.empty()));
+      try {
+        assertThat(scanning.await(5, TimeUnit.SECONDS)).isTrue();
+        // when - the hot upload needs the remaining slot
+        compressor.withRawFrameBuffer(
+            () -> {
+              final var result =
+                  executor.submit(
+                      () ->
+                          hot.upload(
+                              journal.openReader(),
+                              1,
+                              1,
+                              LOG_ID,
+                              HISTORY_ID,
+                              OptionalLong.empty()));
+              // then - no need to unblock the cold reader
+              assertThat(result).succeedsWithin(Duration.ofSeconds(5));
+              return true;
+            });
+      } finally {
+        resume.complete(null);
+      }
+      assertThat(upload).succeedsWithin(Duration.ofSeconds(5));
+    }
+  }
+
+  @Test
+  void shouldRewindOnlyOnceForAlternatingEntriesAcrossFrames() throws IOException {
+    // given
+    final var journal = FakeJournal.withApplications(1, 1);
+    for (int i = 2; i <= 200; i += 2) {
+      journal.appendInitial(i);
+      journal.appendApplication(i + 1, i / 2 + 1, (i + 1) * 1_000L);
+    }
+    journal.appendInitial(202);
+    final var seeks = new AtomicInteger();
+    final var reader =
+        new ForwardingJournalReader(journal.openReader()) {
+          @Override
+          public long seek(final long index) {
+            seeks.incrementAndGet();
+            return super.seek(index);
+          }
+        };
+    final var uploader =
+        new BackupSegmentUploader(
+            new InMemoryObjectStore(), COMPRESSOR, dir, Options.DEFAULT.withMaxFrameBytes(1024));
+
+    // when
+    final var uploaded = uploader.upload(reader, 1, 202, LOG_ID, HISTORY_ID, OptionalLong.empty());
+
+    // then
+    assertThat(seeks).hasValue(1);
+    assertThat(uploaded.footer().indices().last()).isEqualTo(201);
+    assertThat(reader.getNextIndex()).isEqualTo(202);
+  }
+
+  @Test
+  void shouldFinishAlreadyFlushedOversizedEntryWithoutCopyingTrailingPayload() throws IOException {
+    // given - the first entry alone flushes a frame, so the final batch is empty
+    final var journal = FakeJournal.withApplications(1, 1, 256 * 1024);
+    journal.appendInitial(2);
+    final var payload = mock(DirectBuffer.class);
+    when(payload.capacity()).thenReturn(journal.entrySize(2));
+    final var reader =
+        new ForwardingJournalReader(journal.openReader()) {
+          @Override
+          public JournalRecord next() {
+            final var entry = super.next();
+            if (entry.index() == 1) {
+              return entry;
+            }
+            final var trailing = mock(JournalRecord.class);
+            when(trailing.index()).thenReturn(entry.index());
+            when(trailing.data()).thenReturn(entry.data());
+            when(trailing.serializedRecord()).thenReturn(payload);
+            return trailing;
+          }
+        };
+    final var store = new InMemoryObjectStore();
+    final var uploader =
+        new BackupSegmentUploader(store, COMPRESSOR, dir, Options.DEFAULT.withMaxFrameBytes(1024));
+
+    // when
+    uploader.upload(reader, 1, 2, LOG_ID, HISTORY_ID, OptionalLong.empty());
+
+    // then
+    verify(payload, never()).getBytes(anyInt(), any(byte[].class));
+    assertThat(reader.getNextIndex()).isEqualTo(2);
+    assertThat(uploadedIndices(store)).containsExactly(1L);
+  }
+
+  @Test
+  void shouldStopLookaheadAtHardObjectCap() throws IOException {
+    // given - the next application entry comes after twice the object target
+    final var journal = FakeJournal.withApplications(1, 1);
+    for (long i = 2; i <= 20; i++) {
+      journal.appendInitial(i);
+    }
+    journal.appendApplication(21, 2, 21_000L);
+    final var options = Options.DEFAULT.withMaxObjectBytes(journal.entrySize(1) + 1);
+    final var uploader =
+        new BackupSegmentUploader(new InMemoryObjectStore(), COMPRESSOR, dir, options);
+
+    // when
+    try (final var reader = journal.openReader()) {
+      final var uploaded = uploader.upload(reader, 1, 21, LOG_ID, HISTORY_ID, OptionalLong.empty());
+
+      // then
+      assertThat(uploaded.footer().indices().last()).isOne();
+      assertThat(reader.getNextIndex()).isEqualTo(2);
+    }
+  }
+
+  @Test
+  void shouldRejectIncompleteReplayIfCompactionRemovesTheNextApplicationEntry() {
+    // given - the run at 2 belongs to this object, but replay loses the application at 3
+    final var reader = compactDuringReplay(4);
+    final var store = new InMemoryObjectStore();
+    final var uploader = new BackupSegmentUploader(store, COMPRESSOR, dir, Options.DEFAULT);
+
+    // when / then - never publish a mixed object with trailing non-application entries
+    assertThatThrownBy(
+            () -> uploader.upload(reader, 1, 3, LOG_ID, HISTORY_ID, OptionalLong.empty()))
+        .isInstanceOf(JournalHeadMovedException.class);
+    assertThat(store.list("", null, 10)).isEmpty();
+  }
+
+  @Test
+  void shouldResumeReplayWhenCompactionRetainsTheNextApplicationAtTheHead() throws IOException {
+    // given - compaction deletes the reader's segment but not the next entry
+    final var reader = compactDuringReplay(3);
+    final var store = new InMemoryObjectStore();
+    final var uploader = new BackupSegmentUploader(store, COMPRESSOR, dir, Options.DEFAULT);
+
+    // when
+    uploader.upload(reader, 1, 3, LOG_ID, HISTORY_ID, OptionalLong.empty());
+
+    // then
+    assertThat(uploadedIndices(store)).containsExactly(1L, 2L, 3L);
+  }
+
+  private static JournalReader compactDuringReplay(final long newHead) {
+    final var journal = FakeJournal.withApplications(1, 1);
+    journal.appendInitial(2);
+    journal.appendApplication(3, 2, 3_000L);
+    journal.appendApplication(4, 3, 4_000L);
+    return new ForwardingJournalReader(journal.openReader()) {
+      private boolean replay;
+      private boolean deleted;
+
+      @Override
+      public long seek(final long index) {
+        replay = index == 2;
+        return super.seek(index);
+      }
+
+      @Override
+      public JournalRecord next() {
+        final var record = super.next();
+        if (replay && record.index() == 2) {
+          journal.compactBefore(newHead);
+          deleted = true;
+        }
+        return record;
+      }
+
+      @Override
+      public boolean hasNext() {
+        return !deleted && super.hasNext();
+      }
+
+      @Override
+      public long seekToFirst() {
+        deleted = false;
+        return super.seekToFirst();
+      }
+    };
+  }
+
+  @Test
+  void shouldFlushFramesWhenReplayingInteriorNonApplicationEntries() throws IOException {
+    // given - non-application entries 2..10 exceed the frame size once an application entry
     // follows them
     final var store = new InMemoryObjectStore();
     final var journal = new FakeJournal();

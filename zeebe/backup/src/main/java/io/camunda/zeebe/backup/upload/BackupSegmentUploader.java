@@ -27,7 +27,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.OptionalLong;
 import java.util.UUID;
 import org.agrona.concurrent.UnsafeBuffer;
@@ -99,84 +98,57 @@ final class BackupSegmentUploader {
 
     try (final var staging = new StagingBuffer(scratchDirectory, options.spillThresholdBytes());
         final var writer = BackupSegmentWriter.open(staging, logId, historyId, writerOptions)) {
-      final BackupSegmentFooter footer = writeFrames(reader, firstIndex, targetIndex, writer);
+      final var footer = writeFrames(new ObjectEntries(reader, firstIndex, targetIndex), writer);
       final String key = BackupSegmentKey.random(logId, historyId, footer.indices().last()).key();
+      PacedJournalReader.settlePacing(reader);
       staging.uploadTo(objectStore, key);
       return new UploadedSegment(key, footer, staging.size());
     }
   }
 
   private BackupSegmentFooter writeFrames(
-      final JournalReader reader,
-      final long firstIndex,
-      final long targetIndex,
-      final BackupSegmentWriter writer)
-      throws IOException {
-    final List<BufferedEntry> frameBatch = new ArrayList<>();
-    final List<BufferedEntry> trailingNonApp = new ArrayList<>();
-    long batchEncodedBytes = 0L;
-    long objectRawBytes = 0L;
-    boolean sawApplicationEntry = false;
-    final long hardObjectCap = options.maxObjectBytes() * 2L;
-    long expectedIndex = firstIndex;
-
-    while (reader.hasNext() && reader.getNextIndex() <= targetIndex) {
-      final JournalRecord record = reader.next();
-      if (record.index() != expectedIndex) {
-        // The reader skipped entries, e.g. because compaction removed them while reading.
-        throw new JournalHeadMovedException(expectedIndex, record.index());
+      final ObjectEntries entries, final BackupSegmentWriter writer) throws IOException {
+    while (true) {
+      // Borrow the first record and pay for cold reads (including prior lookahead) before
+      // reserving heap. Reads inside the frame only accumulate debt.
+      final var first = entries.next();
+      if (first == null) {
+        return compressor.compress(writer::finish);
       }
-      expectedIndex++;
-      final var serialized = record.serializedRecord();
-      final int serializedLen = serialized.capacity();
-      final byte[] copy = new byte[serializedLen];
-      serialized.getBytes(0, copy);
-      final boolean isApplication =
-          raftEntryReader.read(record.data()) instanceof RaftEntry.Application;
-      final var buffered = new BufferedEntry(record.index(), new UnsafeBuffer(copy));
-      objectRawBytes += serializedLen;
-
-      if (sawApplicationEntry && !isApplication) {
-        // Held aside until another application entry keeps them inside this object, or the object
-        // ends before them.
-        trailingNonApp.add(buffered);
-      } else {
-        for (final BufferedEntry held : trailingNonApp) {
-          frameBatch.add(held);
-          batchEncodedBytes +=
-              (long) ENTRY_FRAME_OVERHEAD_BYTES + held.serializedRecord().capacity();
-          if (batchEncodedBytes >= options.maxFrameBytes()) {
-            compressBatch(writer, frameBatch, false);
-            frameBatch.clear();
-            batchEncodedBytes = 0L;
-          }
-        }
-        trailingNonApp.clear();
-        frameBatch.add(buffered);
-        batchEncodedBytes += (long) ENTRY_FRAME_OVERHEAD_BYTES + serializedLen;
-        sawApplicationEntry |= isApplication;
-      }
-
-      final boolean reachedEnd = !reader.hasNext() || reader.getNextIndex() > targetIndex;
-      final boolean reachedSizeCap = objectRawBytes >= options.maxObjectBytes();
-      if (reachedEnd
-          || (reachedSizeCap && (isApplication || !sawApplicationEntry))
-          || objectRawBytes >= hardObjectCap) {
-        if (!trailingNonApp.isEmpty()) {
-          seekExactly(reader, trailingNonApp.getFirst().index());
-        }
-        return Objects.requireNonNull(compressBatch(writer, frameBatch, true));
-      }
-
-      if (batchEncodedBytes >= options.maxFrameBytes()) {
-        compressBatch(writer, frameBatch, false);
-        frameBatch.clear();
-        batchEncodedBytes = 0L;
+      PacedJournalReader.settlePacing(entries.reader);
+      final var footer = compressor.withRawFrameBuffer(() -> writeFrame(entries, first, writer));
+      if (footer != null) {
+        return footer;
       }
     }
+  }
 
-    throw new IllegalStateException(
-        "Chunk upload entered without any readable committed entries up to index " + targetIndex);
+  private @Nullable BackupSegmentFooter writeFrame(
+      final ObjectEntries entries, final JournalRecord first, final BackupSegmentWriter writer)
+      throws IOException {
+    // Before each append encoded bytes < F (maxFrameBytes); one record of at most R bytes
+    // can overshoot. Across 2C raw frame permits, copied payload <= 2C * (F - 1 + R) bytes.
+    final List<UnsafeBuffer> batch = new ArrayList<>();
+    long encodedBytes = 0L;
+    for (var record = first; record != null; record = entries.next()) {
+      final var serialized = record.serializedRecord();
+      final byte[] copy = new byte[serialized.capacity()];
+      serialized.getBytes(0, copy);
+      batch.add(new UnsafeBuffer(copy));
+      encodedBytes += (long) ENTRY_FRAME_OVERHEAD_BYTES + copy.length;
+      if (encodedBytes >= options.maxFrameBytes()) {
+        return compressBatch(writer, batch, entries.atEnd());
+      }
+    }
+    return compressBatch(writer, batch, true);
+  }
+
+  private static JournalRecord nextExpected(final JournalReader reader, final long expectedIndex) {
+    final var record = reader.next();
+    if (record.index() != expectedIndex) {
+      throw new JournalHeadMovedException(expectedIndex, record.index());
+    }
+    return record;
   }
 
   /**
@@ -185,19 +157,86 @@ final class BackupSegmentUploader {
    * by this call is also closed by it and no native zstd frame outlives the compression permit.
    */
   private @Nullable BackupSegmentFooter compressBatch(
-      final BackupSegmentWriter writer, final List<BufferedEntry> batch, final boolean finishObject)
+      final BackupSegmentWriter writer, final List<UnsafeBuffer> batch, final boolean finishObject)
       throws IOException {
     return compressor.compress(
         () -> {
-          for (final BufferedEntry entry : batch) {
-            writer.append(entry.serializedRecord());
+          for (final var entry : batch) {
+            writer.append(entry);
           }
           return finishObject ? writer.finish() : null;
         });
   }
 
+  /** A single object's committed entries, excluding any trailing non-application run. */
+  private final class ObjectEntries {
+    private final JournalReader reader;
+    private final long targetIndex;
+    private long expectedIndex;
+    private long rawBytes;
+    private boolean hasApplication;
+    private long replayThrough = -1L;
+
+    private ObjectEntries(
+        final JournalReader reader, final long firstIndex, final long targetIndex) {
+      this.reader = reader;
+      expectedIndex = firstIndex;
+      this.targetIndex = targetIndex;
+    }
+
+    private boolean atEnd() {
+      return replayThrough >= 0
+          ? expectedIndex > replayThrough
+          : expectedIndex > targetIndex || rawBytes >= options.maxObjectBytes();
+    }
+
+    private @Nullable JournalRecord next() {
+      while (!atEnd()) {
+        if (rawBytes == 0 || replayThrough >= 0) {
+          // The first entry and replay entries were already observed. Check for compaction.
+          if (!LogUploader.hasEntryAt(reader, expectedIndex)) {
+            throw new IllegalStateException(
+                "Missing committed journal entry at index " + expectedIndex);
+          }
+        } else if (!reader.hasNext()) {
+          return null;
+        }
+        final var record = nextExpected(reader, expectedIndex);
+        if (replayThrough < 0) {
+          rawBytes += record.serializedRecord().capacity();
+          if (raftEntryReader.read(record.data()) instanceof RaftEntry.Application) {
+            hasApplication = true;
+          } else if (hasApplication) {
+            // Find the final cut once. Seeking per run rechecks the same sparse-index prefix.
+            replayThrough = findLastApplication();
+            seekExactly(reader, expectedIndex);
+            continue;
+          }
+        }
+        expectedIndex++;
+        return record;
+      }
+      return null;
+    }
+
+    private long findLastApplication() {
+      long lastApplication = expectedIndex - 1;
+      long index = expectedIndex + 1;
+      while (rawBytes < options.maxObjectBytes() * 2L && index <= targetIndex && reader.hasNext()) {
+        final var record = nextExpected(reader, index);
+        rawBytes += record.serializedRecord().capacity();
+        if (raftEntryReader.read(record.data()) instanceof RaftEntry.Application) {
+          lastApplication = index;
+          if (rawBytes >= options.maxObjectBytes()) {
+            break;
+          }
+        }
+        index++;
+      }
+      return lastApplication;
+    }
+  }
+
   /** An uploaded object: its key, footer, and compressed size. */
   record UploadedSegment(String key, BackupSegmentFooter footer, long compressedBytes) {}
-
-  private record BufferedEntry(long index, UnsafeBuffer serializedRecord) {}
 }

@@ -29,7 +29,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -66,13 +65,6 @@ final class FileSetManager {
   private final ExecutorService schedulerExecutor;
   private final BackupReadRateLimiter readRateLimiter;
 
-  FileSetManager(
-      final S3AsyncClient client,
-      final S3BackupConfig config,
-      final BackupReadRateLimiter readRateLimiter) {
-    this(client, config, readRateLimiter, uploadPermits(config));
-  }
-
   /**
    * @param concurrencyLimit bounds concurrent transfers; shared with the {@link
    *     io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore} around the streaming object
@@ -82,14 +74,13 @@ final class FileSetManager {
       final S3AsyncClient client,
       final S3BackupConfig config,
       final BackupReadRateLimiter readRateLimiter,
-      final Semaphore concurrencyLimit) {
+      final Semaphore concurrencyLimit,
+      final ExecutorService executor) {
     this.client = client;
     this.config = config;
     this.readRateLimiter = readRateLimiter;
     this.concurrencyLimit = concurrencyLimit;
-    schedulerExecutor =
-        Executors.newThreadPerTaskExecutor(
-            Thread.ofVirtual().name("zeebe-backup-s3-", 0).factory());
+    schedulerExecutor = executor;
   }
 
   /**
@@ -376,24 +367,6 @@ final class FileSetManager {
           e);
     } finally {
       cleanupCompressedFile(compressed);
-    }
-  }
-
-  void close() {
-    if (readRateLimiter.isUnlimited()) {
-      schedulerExecutor.shutdown();
-    } else {
-      // An upload held back by the read limit cannot speed up to finish within the grace period
-      // below; it would only delay closing the store and then be interrupted anyway.
-      schedulerExecutor.shutdownNow();
-    }
-    try {
-      if (!schedulerExecutor.awaitTermination(1, TimeUnit.MINUTES)) {
-        schedulerExecutor.shutdownNow();
-      }
-    } catch (final InterruptedException e) {
-      Thread.currentThread().interrupt();
-      schedulerExecutor.shutdownNow();
     }
   }
 }

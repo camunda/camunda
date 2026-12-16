@@ -45,6 +45,7 @@ import java.util.Random;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -53,6 +54,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
 import org.awaitility.Awaitility;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -102,6 +104,9 @@ final class S3ObjectStoreTest {
 
   private static final String BUCKET = "test-bucket";
   private static final String BASE_PATH = "tenant-a/";
+
+  @AutoClose
+  private final ExecutorService storeExecutor = Executors.newVirtualThreadPerTaskExecutor();
 
   @Mock private S3AsyncClient client;
 
@@ -334,6 +339,7 @@ final class S3ObjectStoreTest {
             "bucket",
             "prefix/",
             ReplicationAwaiter.NONE,
+            storeExecutor,
             limiter,
             Optional.empty(),
             16 * 1024,
@@ -559,21 +565,18 @@ final class S3ObjectStoreTest {
             BUCKET,
             BASE_PATH,
             ReplicationAwaiter.NONE,
+            storeExecutor,
             BackupReadRateLimiter.of(1L << 40),
             Optional.empty(),
             1024,
             1000);
 
-    try {
-      // when
-      store.putFile("snap/limited.sst", file);
+    // when
+    store.putFile("snap/limited.sst", file);
 
-      // then
-      verify(client, times(4)).uploadPart(any(Consumer.class), any(AsyncRequestBody.class));
-      assertThat(maxInFlight).hasValue(1);
-    } finally {
-      store.close();
-    }
+    // then
+    verify(client, times(4)).uploadPart(any(Consumer.class), any(AsyncRequestBody.class));
+    assertThat(maxInFlight).hasValue(1);
   }
 
   @ParameterizedTest
@@ -605,26 +608,23 @@ final class S3ObjectStoreTest {
                 BUCKET,
                 BASE_PATH,
                 ReplicationAwaiter.NONE,
+                storeExecutor,
                 BackupReadRateLimiter.of(1L << 40),
                 Optional.empty(),
                 1024,
                 1000)
             : store(1024, 1000);
 
-    try {
-      // when - putStagedFile bypasses the limiter, putFile on an unlimited store never had one
-      if (staged) {
-        store.putStagedFile("seg/unthrottled.seg", file);
-      } else {
-        store.putFile("seg/unthrottled.seg", file);
-      }
-
-      // then
-      verify(client, times(4)).uploadPart(any(Consumer.class), any(AsyncRequestBody.class));
-      assertThat(maxInFlight).hasValue(1);
-    } finally {
-      store.close();
+    // when - putStagedFile bypasses the limiter, putFile on an unlimited store never had one
+    if (staged) {
+      store.putStagedFile("seg/unthrottled.seg", file);
+    } else {
+      store.putFile("seg/unthrottled.seg", file);
     }
+
+    // then
+    verify(client, times(4)).uploadPart(any(Consumer.class), any(AsyncRequestBody.class));
+    assertThat(maxInFlight).hasValue(1);
   }
 
   @Test
@@ -671,26 +671,23 @@ final class S3ObjectStoreTest {
             BUCKET,
             BASE_PATH,
             ReplicationAwaiter.NONE,
+            storeExecutor,
             countingLimiter(bytesRead),
             Optional.of(Duration.ofMinutes(1)),
             1024,
             1000);
 
-    try {
-      // when
-      store.putFile("small", small);
-      store.putFile("large", large);
+    // when
+    store.putFile("small", small);
+    store.putFile("large", large);
 
-      // then
-      assertThat(uploaded.get(BASE_PATH + "small")).isEqualTo(Files.readAllBytes(small));
-      final var largeContent = Files.readAllBytes(large);
-      assertThat(uploaded.get("part-1")).isEqualTo(Arrays.copyOfRange(largeContent, 0, 1000));
-      assertThat(uploaded.get("part-2")).isEqualTo(Arrays.copyOfRange(largeContent, 1000, 2000));
-      assertThat(uploaded.get("part-3")).isEqualTo(Arrays.copyOfRange(largeContent, 2000, 2500));
-      assertThat(bytesRead).hasValue(900 + 2500);
-    } finally {
-      store.close();
-    }
+    // then
+    assertThat(uploaded.get(BASE_PATH + "small")).isEqualTo(Files.readAllBytes(small));
+    final var largeContent = Files.readAllBytes(large);
+    assertThat(uploaded.get("part-1")).isEqualTo(Arrays.copyOfRange(largeContent, 0, 1000));
+    assertThat(uploaded.get("part-2")).isEqualTo(Arrays.copyOfRange(largeContent, 1000, 2000));
+    assertThat(uploaded.get("part-3")).isEqualTo(Arrays.copyOfRange(largeContent, 2000, 2500));
+    assertThat(bytesRead).hasValue(900 + 2500);
   }
 
   @Test
@@ -922,6 +919,7 @@ final class S3ObjectStoreTest {
             BUCKET,
             BASE_PATH,
             ReplicationAwaiter.NONE,
+            storeExecutor,
             limiter,
             Optional.empty(),
             payload.length,
@@ -957,6 +955,7 @@ final class S3ObjectStoreTest {
             BUCKET,
             BASE_PATH,
             ReplicationAwaiter.NONE,
+            storeExecutor,
             limiter,
             Optional.empty(),
             partSize,
@@ -1004,6 +1003,7 @@ final class S3ObjectStoreTest {
         BUCKET,
         BASE_PATH,
         ReplicationAwaiter.NONE,
+        storeExecutor,
         BackupReadRateLimiter.unlimited(),
         Optional.empty(),
         multipartThreshold,

@@ -30,7 +30,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import software.amazon.awssdk.awscore.AwsRequest;
@@ -87,6 +86,7 @@ final class S3ObjectUploader {
   S3ObjectUploader(
       final S3AsyncClient client,
       final String bucket,
+      final ExecutorService executor,
       final BackupReadRateLimiter readRateLimiter,
       final Optional<Duration> apiCallTimeout,
       final long multipartThresholdBytes,
@@ -105,14 +105,7 @@ final class S3ObjectUploader {
     this.apiCallTimeout = Objects.requireNonNull(apiCallTimeout, "apiCallTimeout");
     this.multipartThresholdBytes = multipartThresholdBytes;
     this.multipartPartSizeBytes = multipartPartSizeBytes;
-    limitedReadExecutor =
-        Executors.newThreadPerTaskExecutor(
-            Thread.ofVirtual().name("zeebe-backup-s3-object-store-", 0).factory());
-  }
-
-  /** Stops rate-limited uploads that are still reading local files. */
-  void close() {
-    limitedReadExecutor.shutdownNow();
+    limitedReadExecutor = executor;
   }
 
   /** Uploads {@code content} with a single PUT. */

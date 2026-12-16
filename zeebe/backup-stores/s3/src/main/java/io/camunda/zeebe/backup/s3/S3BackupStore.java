@@ -69,7 +69,10 @@ import java.util.OptionalInt;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
@@ -135,6 +138,9 @@ public final class S3BackupStore implements BackupStore {
   private final Pattern legacyMemberPrefixPattern;
   private final S3BackupConfig config;
   private final S3AsyncClient client;
+  private final ExecutorService executor =
+      Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("zeebe-backup-s3-", 0).factory());
+  private final BackupReadRateLimiter readRateLimiter;
   private final FileSetManager fileSetManager;
   private final ReplicationAwaiter replicationAwaiter;
   private final Semaphore transferPermits;
@@ -160,8 +166,9 @@ public final class S3BackupStore implements BackupStore {
     // the object store and the file set manager transfer through the same client and connection
     // pool, so they share one bound on concurrent transfers
     transferPermits = FileSetManager.uploadPermits(config);
-    fileSetManager = new FileSetManager(client, config, readRateLimiter, transferPermits);
-    replicationAwaiter = ReplicationAwaiter.of(client, config);
+    this.readRateLimiter = readRateLimiter;
+    fileSetManager = new FileSetManager(client, config, readRateLimiter, transferPermits, executor);
+    replicationAwaiter = ReplicationAwaiter.of(client, config, executor);
     basePath = formatBasePath(config.basePath());
     rawObjectStore =
         new S3ObjectStore(
@@ -169,6 +176,7 @@ public final class S3BackupStore implements BackupStore {
             config.bucketName(),
             basePath + STREAMING_DIRECTORY_NAME + "/",
             replicationAwaiter,
+            executor,
             readRateLimiter,
             config.apiCallTimeout());
     objectStore = ConcurrencyLimitingObjectStore.layer(transferPermits).wrap(rawObjectStore);
@@ -604,10 +612,30 @@ public final class S3BackupStore implements BackupStore {
   public CompletableFuture<Void> closeAsync() {
     return CompletableFuture.runAsync(
         () -> {
-          fileSetManager.close();
-          rawObjectStore.close();
+          replicationAwaiter.close();
+          shutdownExecutor(executor, readRateLimiter);
           client.close();
-        });
+        },
+        Thread::startVirtualThread);
+  }
+
+  static void shutdownExecutor(
+      final ExecutorService executor, final BackupReadRateLimiter readRateLimiter) {
+    if (readRateLimiter.isUnlimited()) {
+      executor.shutdown();
+    } else {
+      // An upload held back by the read limit cannot speed up to finish within the grace period
+      // below; it would only delay closing the store and then be interrupted anyway.
+      executor.shutdownNow();
+    }
+    try {
+      if (!executor.awaitTermination(1, TimeUnit.MINUTES)) {
+        executor.shutdownNow();
+      }
+    } catch (final InterruptedException e) {
+      Thread.currentThread().interrupt();
+      executor.shutdownNow();
+    }
   }
 
   @Override

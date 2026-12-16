@@ -15,13 +15,18 @@ import io.camunda.zeebe.backup.s3.S3BackupStoreException.BackupReplicationTimedO
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.Optional;
+import java.util.PriorityQueue;
 import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -48,18 +53,38 @@ final class PollingReplicationAwaiter implements ReplicationAwaiter {
   private static final Duration FINAL_CHECK_GRACE = Duration.ofSeconds(5);
 
   private final S3AsyncClient client;
+  private final Executor executor;
   private final String bucketName;
   private final Duration pollInterval;
   private final Duration timeout;
   private final int maxInFlight;
+  // Guarded by ready. One queue entry per active round, not per key or sleeping wait.
+  private final Queue<ReplicationWait> ready =
+      new PriorityQueue<>(Comparator.comparingLong(wait -> wait.arrival));
+  private long nextArrival;
+  private final Set<ReplicationWait> active = new HashSet<>();
+  private boolean closed;
+  private int inFlight;
 
-  PollingReplicationAwaiter(final S3AsyncClient client, final S3BackupConfig config) {
+  PollingReplicationAwaiter(
+      final S3AsyncClient client, final S3BackupConfig config, final Executor executor) {
+    this.executor = executor;
     this.client = client;
     bucketName = config.bucketName();
     pollInterval = config.replicationPollInterval();
     timeout = config.replicationTimeout();
     // Same share of the connection pool as uploads, see FileSetManager
     maxInFlight = Math.max(1, config.maxConcurrentConnections() / 2);
+  }
+
+  @Override
+  public void close() {
+    final Set<ReplicationWait> waits;
+    synchronized (ready) {
+      closed = true;
+      waits = Set.copyOf(active);
+    }
+    waits.forEach(wait -> wait.result.cancel(false));
   }
 
   @Override
@@ -77,14 +102,15 @@ final class PollingReplicationAwaiter implements ReplicationAwaiter {
   public CompletableFuture<Void> awaitReplication(
       final Collection<String> keys, final Instant deadline) {
     final var startedAt = Instant.now();
-    LOG.debug("Waiting for replication of {} objects in bucket {}", keys.size(), bucketName);
-    final var wait = new ReplicationWait(Set.copyOf(keys)).start(deadline);
+    final int keyCount = keys.size();
+    LOG.debug("Waiting for replication of {} objects in bucket {}", keyCount, bucketName);
+    final var wait = new ReplicationWait(keys).start(deadline);
     // log from a side stage, so that cancelling the returned future reaches the wait itself
     wait.thenRun(
         () ->
             LOG.debug(
                 "Replication of {} objects completed after {}",
-                keys.size(),
+                keyCount,
                 Duration.between(startedAt, Instant.now())));
     return wait;
   }
@@ -149,23 +175,42 @@ final class PollingReplicationAwaiter implements ReplicationAwaiter {
   }
 
   /**
-   * One wait for a set of objects. Each round checks the objects that are still pending, with at
-   * most {@link #maxInFlight} requests at a time so the checks share the connection pool with
-   * uploads instead of queuing behind it. Every response is inspected as it arrives, so a failed
-   * replication or request ends the wait right away. The deadline is enforced by its own timer,
-   * independently of requests that are still outstanding. Once the wait ends, including when the
-   * caller cancels it, no further round starts and outstanding requests are cancelled.
+   * Drain the oldest ready round first. A wait yields its slots between polls but keeps its
+   * original place when it becomes ready again. Never call the SDK under the queue lock.
    */
+  private void dispatch() {
+    while (true) {
+      final ReplicationWait wait;
+      final String key;
+      synchronized (ready) {
+        if (closed || inFlight == maxInFlight || ready.isEmpty()) {
+          return;
+        }
+        wait = ready.element();
+        if (wait.result.isDone()) {
+          ready.remove();
+          continue;
+        }
+        key = wait.keys.next();
+        if (!wait.keys.hasNext()) {
+          ready.remove();
+        }
+        inFlight++;
+      }
+      wait.check(key);
+    }
+  }
+
   private final class ReplicationWait {
     private final CompletableFuture<Void> result = new CompletableFuture<>();
-    private final Set<String> keys;
-    // Objects not reported as replicated yet, updated as each response arrives
     private final Set<String> notReplicated = ConcurrentHashMap.newKeySet();
     private final Set<CompletableFuture<HeadObjectResponse>> outstandingRequests =
         ConcurrentHashMap.newKeySet();
+    private final AtomicInteger remaining = new AtomicInteger();
+    private long arrival;
+    private Iterator<String> keys = Collections.emptyIterator();
 
-    private ReplicationWait(final Set<String> keys) {
-      this.keys = keys;
+    private ReplicationWait(final Collection<String> keys) {
       notReplicated.addAll(keys);
     }
 
@@ -175,12 +220,26 @@ final class PollingReplicationAwaiter implements ReplicationAwaiter {
       // the manifest's wait shares the deadline of the contents and may start right at it.
       final var enforcedDeadline =
           deadline.isAfter(now) ? deadline : now.plus(max(pollInterval, FINAL_CHECK_GRACE));
-      result.whenComplete((ignored, error) -> outstandingRequests.forEach(r -> r.cancel(true)));
-      round(keys);
+      synchronized (ready) {
+        if (closed) {
+          return CompletableFuture.failedFuture(
+              new IllegalStateException("S3 backup store closed"));
+        }
+        arrival = nextArrival++;
+        active.add(this);
+      }
+      result.whenComplete(
+          (ignored, error) -> {
+            synchronized (ready) {
+              active.remove(this);
+              ready.remove(this);
+            }
+            outstandingRequests.forEach(r -> r.cancel(true));
+          });
+      round();
       final var untilDeadline =
           max(Duration.between(Instant.now(), enforcedDeadline), Duration.ZERO);
-      // The timer starts after the first round's checks are sent, so checks that answer at once
-      // are counted before it can fire. It is cancelled when the wait completes.
+      // The deadline also covers time in the queue and outstanding requests.
       final var wait =
           result
               .orTimeout(untilDeadline.toNanos(), TimeUnit.NANOSECONDS)
@@ -200,77 +259,70 @@ final class PollingReplicationAwaiter implements ReplicationAwaiter {
       return wait;
     }
 
-    /** Empty if the object has no replication status, because no replication rule covers it. */
-    private CompletableFuture<Optional<ReplicationStatus>> replicationStatus(final String key) {
-      final var request = client.headObject(req -> req.bucket(bucketName).key(key));
+    private void round() {
+      if (notReplicated.isEmpty()) {
+        result.complete(null);
+        return;
+      }
+      synchronized (ready) {
+        if (result.isDone()) {
+          return;
+        }
+        remaining.set(notReplicated.size());
+        keys = notReplicated.iterator();
+        ready.add(this);
+      }
+      dispatch();
+    }
+
+    private CompletableFuture<HeadObjectResponse> head(final String key) {
+      try {
+        return client.headObject(req -> req.bucket(bucketName).key(key));
+      } catch (final RuntimeException e) {
+        return CompletableFuture.failedFuture(e);
+      }
+    }
+
+    private void check(final String key) {
+      final var request = head(key);
       outstandingRequests.add(request);
-      request.whenComplete((ignored, error) -> outstandingRequests.remove(request));
+      // Timeout cleanup cancels HEADs on the JVM timer thread. Never dispatch SDK calls there.
+      request.whenCompleteAsync(
+          (response, error) -> {
+            outstandingRequests.remove(request);
+            synchronized (ready) {
+              inFlight--;
+            }
+            if (error != null) {
+              result.completeExceptionally(error);
+            } else {
+              checked(key, Optional.ofNullable(response.replicationStatus()));
+            }
+            dispatch();
+          },
+          executor);
       if (result.isDone()) {
         request.cancel(true);
       }
-      return request.thenApply(response -> Optional.ofNullable(response.replicationStatus()));
     }
 
-    private void round(final Set<String> keys) {
-      if (result.isDone()) {
-        return;
+    private void checked(final String key, final Optional<ReplicationStatus> status) {
+      final var state = ReplicationState.classify(status);
+      if (state == ReplicationState.FAILED) {
+        result.completeExceptionally(replicationFailed(key));
+      } else if (state == ReplicationState.UNTRACKED) {
+        result.completeExceptionally(notTracked(key));
+      } else if (state == ReplicationState.REPLICATED) {
+        notReplicated.remove(key);
       }
-      if (keys.isEmpty()) {
-        result.complete(null);
-        return;
+      if (remaining.decrementAndGet() == 0 && !result.isDone()) {
+        if (notReplicated.isEmpty()) {
+          result.complete(null);
+        } else {
+          CompletableFuture.delayedExecutor(pollInterval.toNanos(), TimeUnit.NANOSECONDS, executor)
+              .execute(this::round);
+        }
       }
-      final var queue = new ConcurrentLinkedQueue<>(keys);
-      final Set<String> stillPending = ConcurrentHashMap.newKeySet();
-      final var outstanding = new AtomicInteger(keys.size());
-      for (int i = 0; i < Math.min(maxInFlight, keys.size()); i++) {
-        checkNext(queue, stillPending, outstanding);
-      }
-    }
-
-    private void checkNext(
-        final Queue<String> queue,
-        final Set<String> stillPending,
-        final AtomicInteger outstanding) {
-      final var key = queue.poll();
-      if (key == null || result.isDone()) {
-        return;
-      }
-      replicationStatus(key)
-          .whenComplete(
-              (status, error) -> {
-                if (error != null) {
-                  result.completeExceptionally(error);
-                  return;
-                }
-                final var state = ReplicationState.classify(status);
-                if (state == ReplicationState.FAILED) {
-                  result.completeExceptionally(replicationFailed(key));
-                  return;
-                }
-                if (state == ReplicationState.UNTRACKED) {
-                  result.completeExceptionally(notTracked(key));
-                  return;
-                }
-                if (state == ReplicationState.PENDING) {
-                  stillPending.add(key);
-                } else {
-                  notReplicated.remove(key);
-                }
-                if (outstanding.decrementAndGet() == 0) {
-                  roundCompleted(Set.copyOf(stillPending));
-                } else {
-                  checkNext(queue, stillPending, outstanding);
-                }
-              });
-    }
-
-    private void roundCompleted(final Set<String> stillPending) {
-      if (stillPending.isEmpty()) {
-        result.complete(null);
-        return;
-      }
-      CompletableFuture.delayedExecutor(pollInterval.toNanos(), TimeUnit.NANOSECONDS)
-          .execute(() -> round(stillPending));
     }
   }
 }

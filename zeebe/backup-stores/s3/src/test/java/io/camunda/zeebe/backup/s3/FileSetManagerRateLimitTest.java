@@ -34,12 +34,15 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import org.awaitility.Awaitility;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.ResourceAccessMode;
@@ -71,7 +74,16 @@ final class FileSetManagerRateLimitTest {
   private final S3AsyncClient client = mockClientStoringUploads();
   private final AtomicLong bytesReadThroughLimiter = new AtomicLong();
 
+  @AutoClose
+  private final ExecutorService storeExecutor = Executors.newVirtualThreadPerTaskExecutor();
+
   @TempDir private Path directory;
+
+  private FileSetManager manager(
+      final S3AsyncClient s3, final S3BackupConfig config, final BackupReadRateLimiter limiter) {
+    return new FileSetManager(
+        s3, config, limiter, FileSetManager.uploadPermits(config), storeExecutor);
+  }
 
   @Test
   void shouldReadEveryByteOfAnUncompressedFileThroughTheLimiter() throws Exception {
@@ -79,7 +91,7 @@ final class FileSetManagerRateLimitTest {
     final var content = randomBytes(UNCOMPRESSED_FILE_SIZE);
     final var file = Files.write(directory.resolve("segment-1.log"), content);
     final var manager =
-        new FileSetManager(
+        manager(
             client, new S3BackupConfig.Builder().withBucketName("b").build(), countingLimiter());
 
     // when
@@ -98,7 +110,7 @@ final class FileSetManagerRateLimitTest {
         Files.write(directory.resolve("segment-1.log"), randomBytes(COMPRESSED_FILE_SIZE));
     final var config =
         new S3BackupConfig.Builder().withBucketName("b").withCompressionAlgorithm("zstd").build();
-    final var manager = new FileSetManager(client, config, countingLimiter());
+    final var manager = manager(client, config, countingLimiter());
 
     // when
     manager.save("prefix/", new NamedFileSetImpl(Map.of("segment-1.log", file))).join();
@@ -120,7 +132,7 @@ final class FileSetManagerRateLimitTest {
     }
     final var content = randomBytes(UNCOMPRESSED_FILE_SIZE);
     final var file = Files.write(directory.resolve("segment-1.log"), content);
-    final var manager = new FileSetManager(client, configWithApiCallTimeout(1), limiter);
+    final var manager = manager(client, configWithApiCallTimeout(1), limiter);
 
     // when
     final var saved = manager.save("prefix/", new NamedFileSetImpl(Map.of("segment-1.log", file)));
@@ -139,8 +151,7 @@ final class FileSetManagerRateLimitTest {
         Files.write(directory.resolve("segment-1.log"), randomBytes(COMPRESSED_FILE_SIZE));
     final var config =
         new S3BackupConfig.Builder().withBucketName("b").withCompressionAlgorithm("zstd").build();
-    final var manager =
-        new FileSetManager(client, config, failingLimiter(COMPRESSED_FILE_SIZE / 2));
+    final var manager = manager(client, config, failingLimiter(COMPRESSED_FILE_SIZE / 2));
     final var compressedFilesBefore = compressedTempFiles();
 
     // when
@@ -159,18 +170,17 @@ final class FileSetManagerRateLimitTest {
   void shouldStopUploadsThatWaitForTheReadLimitWhenClosed() throws Exception {
     // given - an upload that would need two minutes at this rate, and has started to read
     final var file = Files.write(directory.resolve("segment-1.log"), randomBytes((int) MIB));
+    final var limiter = countingLimiter(BackupReadRateLimiter.of(8 * 1024));
     final var manager =
-        new FileSetManager(
-            client,
-            new S3BackupConfig.Builder().withBucketName("b").build(),
-            countingLimiter(BackupReadRateLimiter.of(8 * 1024)));
+        manager(client, new S3BackupConfig.Builder().withBucketName("b").build(), limiter);
     final var saved = manager.save("prefix/", new NamedFileSetImpl(Map.of("segment-1.log", file)));
     Awaitility.await("upload reads through the limiter")
         .atMost(Duration.ofSeconds(30))
         .until(() -> bytesReadThroughLimiter.get() > 0);
 
     // when
-    final var closed = CompletableFuture.runAsync(manager::close);
+    final var closed =
+        CompletableFuture.runAsync(() -> S3BackupStore.shutdownExecutor(storeExecutor, limiter));
 
     // then - closing does not wait for the grace period of a minute that the upload cannot use
     assertThat(closed).succeedsWithin(Duration.ofSeconds(10));
@@ -192,7 +202,7 @@ final class FileSetManagerRateLimitTest {
     final var file =
         Files.write(directory.resolve("segment-1.log"), randomBytes(UNCOMPRESSED_FILE_SIZE));
     final var manager =
-        new FileSetManager(
+        manager(
             stuckClient,
             new S3BackupConfig.Builder()
                 .withBucketName("b")
@@ -217,8 +227,7 @@ final class FileSetManagerRateLimitTest {
     final var file =
         Files.write(directory.resolve("segment-1.log"), randomBytes(UNCOMPRESSED_FILE_SIZE));
     final var manager =
-        new FileSetManager(
-            client, configWithApiCallTimeout(180), BackupReadRateLimiter.of(1L << 40));
+        manager(client, configWithApiCallTimeout(180), BackupReadRateLimiter.of(1L << 40));
 
     // when
     manager.save("prefix/", new NamedFileSetImpl(Map.of("segment-1.log", file))).join();
@@ -253,8 +262,7 @@ final class FileSetManagerRateLimitTest {
     final var file =
         Files.write(directory.resolve("segment-1.log"), randomBytes(UNCOMPRESSED_FILE_SIZE));
     final var manager =
-        new FileSetManager(
-            client, configWithApiCallTimeout(180), BackupReadRateLimiter.unlimited());
+        manager(client, configWithApiCallTimeout(180), BackupReadRateLimiter.unlimited());
 
     // when
     manager.save("prefix/", new NamedFileSetImpl(Map.of("segment-1.log", file))).join();
@@ -275,7 +283,7 @@ final class FileSetManagerRateLimitTest {
             .withCompressionAlgorithm("zstd")
             .withApiCallTimeout(Duration.ofSeconds(180))
             .build();
-    final var manager = new FileSetManager(client, config, BackupReadRateLimiter.of(1L << 40));
+    final var manager = manager(client, config, BackupReadRateLimiter.of(1L << 40));
 
     // when
     manager.save("prefix/", new NamedFileSetImpl(Map.of("segment-1.log", file))).join();

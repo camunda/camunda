@@ -55,6 +55,15 @@ final class BackupCompressorTest {
     assertThat(concurrency).isEqualTo(expected);
   }
 
+  @Test
+  void shouldAllowTwoRawFramesPerCompressionPermit() {
+    // when
+    final var budget = BackupCompressionBudget.withConcurrency(2);
+
+    // then
+    assertThat(budget.rawFramePermits().availablePermits()).isEqualTo(4);
+  }
+
   @ParameterizedTest
   @ValueSource(ints = {0, -1})
   void shouldRejectNonPositiveConcurrency(final int value) {
