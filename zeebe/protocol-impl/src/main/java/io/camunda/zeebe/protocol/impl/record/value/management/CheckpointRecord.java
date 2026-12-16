@@ -20,8 +20,8 @@ import org.jspecify.annotations.Nullable;
 public class CheckpointRecord extends UnifiedRecordValue implements CheckpointRecordValue {
 
   /**
-   * {@link #getContiguousWithBackupPosition()} of a backup whose log was verified not to continue
-   * the previous backup without a gap. It cannot name a checkpoint, as log positions start at 1.
+   * {@link #getContiguousWithBackupPosition()} of a backup that must start a new range. It cannot
+   * name a checkpoint, as log positions start at 1.
    */
   public static final long NOT_CONTIGUOUS = 0L;
 

@@ -19,10 +19,10 @@ public interface BackupFormatGate {
   boolean useNewLayout();
 
   /**
-   * Whether all replicas replay creation timestamps on CREATED and CONFIRMED_BACKUP. The streaming
-   * layout already requires this version; the legacy layout needs an explicit version check.
+   * Whether all replicas can replay checkpoint creation timestamps and v2 backup confirmations. The
+   * streaming layout already requires 8.11; the legacy layout needs an explicit version check.
    */
-  default boolean supportsCheckpointTimestamp() {
+  default boolean allReplicasSupport811Records() {
     return useNewLayout();
   }
 

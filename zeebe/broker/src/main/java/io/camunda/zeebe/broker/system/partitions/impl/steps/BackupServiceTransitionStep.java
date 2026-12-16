@@ -282,13 +282,11 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
     return new BackupFormatGate() {
       @Override
       public boolean useNewLayout() {
-        return context.getLogUploadService() != null
-            && clusterSupportsStreamingBackups(context, observedVersions);
+        return context.getLogUploadService() != null && allReplicasSupport811Records();
       }
 
       @Override
-      public boolean supportsCheckpointTimestamp() {
-        // Older replicas replay checkpoint events using their own record timestamps.
+      public boolean allReplicasSupport811Records() {
         return clusterSupportsStreamingBackups(context, observedVersions);
       }
     };

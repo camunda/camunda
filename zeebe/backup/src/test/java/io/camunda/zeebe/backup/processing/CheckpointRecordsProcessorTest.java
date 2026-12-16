@@ -167,7 +167,7 @@ final class CheckpointRecordsProcessorTest {
   @ValueSource(booleans = {true, false})
   void shouldCreateCheckpointOnCreateRecord(final boolean supportsTimestamp) {
     // given
-    when(formatGate.supportsCheckpointTimestamp()).thenReturn(supportsTimestamp);
+    when(formatGate.allReplicasSupport811Records()).thenReturn(supportsTimestamp);
     final long checkpointId = 1;
     final long checkpointPosition = 10;
     final CheckpointRecord value =
@@ -726,13 +726,13 @@ final class CheckpointRecordsProcessorTest {
   void shouldPreserveCheckpointOrderOnReplayWhenBackupIsConfirmedAfterANewerMarker(
       final boolean supportedAtCreation) throws Exception {
     // given
-    when(formatGate.supportsCheckpointTimestamp()).thenReturn(supportedAtCreation);
+    when(formatGate.allReplicasSupport811Records()).thenReturn(supportedAtCreation);
     final var earlierMarker = createCommand(1, CheckpointType.MARKER);
     final var backup = createCommand(2, CheckpointType.MANUAL_BACKUP);
     final var laterMarker = createCommand(3, CheckpointType.MARKER);
     final var earlierCreated = processCreate(earlierMarker);
     final var backupCreated = processCreate(backup);
-    when(formatGate.supportsCheckpointTimestamp()).thenReturn(true);
+    when(formatGate.allReplicasSupport811Records()).thenReturn(true);
     final var laterCreated = processCreate(laterMarker);
     final var confirmation =
         confirmBackupCommand(2, backup.getPosition(), 1)
@@ -788,7 +788,7 @@ final class CheckpointRecordsProcessorTest {
     checkpointMetadataState.addMarkerCheckpoint(3, 30, 42_000);
     state.setLatestCheckpointInfo(3, 30, 42_000, CheckpointType.MARKER);
     processor.onRecovered(mock(ReadonlyStreamProcessorContext.class));
-    when(formatGate.supportsCheckpointTimestamp()).thenReturn(true);
+    when(formatGate.allReplicasSupport811Records()).thenReturn(true);
 
     // when
     processor
@@ -869,10 +869,98 @@ final class CheckpointRecordsProcessorTest {
     }
   }
 
+  @ParameterizedTest
+  @ValueSource(longs = {-1, 0, 51, 80})
+  void shouldRecordSplitForMissingOrNonOverlappingLegacyBoundary(final long firstLogPosition)
+      throws Exception {
+    // given - the last replica upgrades after processor initialization
+    givenLatestBackupWithRange(state, backupRangeState, 5, 50);
+    when(formatGate.allReplicasSupport811Records()).thenReturn(true);
+
+    // when
+    processor.process(
+        new MockTypedCheckpointRecord(
+            100,
+            0,
+            CheckpointIntent.CONFIRM_BACKUP,
+            RecordType.COMMAND,
+            confirmBackupCommand(10, 100, firstLogPosition)),
+        resultBuilder);
+
+    // then - even a follower with a closed version gate replays the recorded decision
+    final var event = confirmedBackupEvent();
+    assertThat(event.recordVersion())
+        .isEqualTo(CheckpointBackupConfirmedApplier.CONTIGUOUS_RECORD_VERSION);
+    final var confirmation = (CheckpointRecord) event.value();
+    assertThat(confirmation.getFirstLogPosition()).isEqualTo(firstLogPosition);
+    assertThat(confirmation.getContiguousWithBackupPosition())
+        .isEqualTo(CheckpointRecord.NOT_CONTIGUOUS);
+    assertThat(backupRangeState.getAllRanges())
+        .containsExactly(new BackupRange(5, 5), new BackupRange(10, 10));
+    try (final var follower = Follower.open(database.resolve("follower"))) {
+      givenLatestBackupWithRange(follower.state(), follower.ranges(), 5, 50);
+      follower.replay(event, 101, 100);
+      assertThat(follower.ranges().getAllRanges()).isEqualTo(backupRangeState.getAllRanges());
+    }
+  }
+
   @Test
-  void shouldWriteContiguousConfirmationWithoutVerifiedContinuityAsRecordVersionOne() {
-    // given - a confirmation that is contiguous by its first log position only, as every backup
-    // taken without streaming is
+  void shouldPreserveCheckpointFieldsWhenSplittingABackupRange() {
+    // given
+    givenLatestBackupWithRange(state, backupRangeState, 5, 50);
+    when(formatGate.allReplicasSupport811Records()).thenReturn(true);
+    final var command =
+        confirmBackupCommand(10, 100, 51)
+            .setCheckpointTimestamp(90_000L)
+            .setCheckpointType(CheckpointType.SCHEDULED_BACKUP)
+            .setSnapshotId("snapshot-10")
+            .setNumberOfPartitions(3);
+
+    // when
+    processor.process(
+        new MockTypedCheckpointRecord(
+            110, 0, CheckpointIntent.CONFIRM_BACKUP, RecordType.COMMAND, command),
+        resultBuilder);
+
+    // then
+    final var confirmation = (CheckpointRecord) confirmedBackupEvent().value();
+    assertThat(confirmation.getContiguousWithBackupPosition())
+        .isEqualTo(CheckpointRecord.NOT_CONTIGUOUS);
+    assertThat(command.getContiguousWithBackupPosition()).isEqualTo(-1);
+    assertThat(confirmation.getCheckpointTimestamp()).isEqualTo(90_000L);
+    assertThat(confirmation.getCheckpointId()).isEqualTo(10);
+    assertThat(confirmation.getCheckpointPosition()).isEqualTo(100);
+    assertThat(confirmation.getFirstLogPosition()).isEqualTo(51);
+    assertThat(confirmation.getCheckpointType()).isEqualTo(CheckpointType.SCHEDULED_BACKUP);
+    assertThat(confirmation.getSnapshotId()).isEqualTo("snapshot-10");
+    assertThat(confirmation.getNumberOfPartitions()).isEqualTo(3);
+  }
+
+  @Test
+  void shouldExtendOverlappingLegacyBackupWithoutClaimingVerifiedContinuity() {
+    // given
+    givenLatestBackupWithRange(state, backupRangeState, 5, 50);
+    when(formatGate.allReplicasSupport811Records()).thenReturn(true);
+
+    // when
+    processor.process(
+        new MockTypedCheckpointRecord(
+            100,
+            0,
+            CheckpointIntent.CONFIRM_BACKUP,
+            RecordType.COMMAND,
+            confirmBackupCommand(10, 100, 50)),
+        resultBuilder);
+
+    // then
+    final var confirmation = (CheckpointRecord) confirmedBackupEvent().value();
+    assertThat(confirmation.getContiguousWithBackupPosition()).isEqualTo(-1);
+    assertThat(backupRangeState.getAllRanges()).containsExactly(new BackupRange(5, 10));
+  }
+
+  @Test
+  void shouldJoinAdjacentLegacyBackupsAsRecordVersionOneDuringUpgrade() {
+    // given - older replicas join adjacent positions regardless of record version
     givenLatestBackupWithRange(state, backupRangeState, 5, 50);
     final var command = confirmBackupCommand(10, 100, 51);
 

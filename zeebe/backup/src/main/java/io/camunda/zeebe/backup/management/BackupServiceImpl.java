@@ -533,8 +533,8 @@ final class BackupServiceImpl {
   /**
    * A reused backup's manifest does not record whether the log continued the previous backup
    * without a gap. A streaming backup is confirmed as not contiguous, so that a non-application gap
-   * between adjacent record positions never merges ranges. Legacy backups keep reporting no
-   * continuity, so their firstLogPosition boundary check still extends the range.
+   * between adjacent record positions never merges ranges. Legacy backups leave the boundary check
+   * to the confirmation processor.
    */
   private static void recordReusedConfirmation(
       final BackupDescriptor existingDescriptor,
@@ -734,7 +734,7 @@ final class BackupServiceImpl {
             .setCheckpointType(descriptor.checkpointType())
             .setFirstLogPosition(firstLogPosition)
             .setContiguousWithBackupPosition(contiguousWithBackupPosition);
-    if (streamingSupport.formatGate().supportsCheckpointTimestamp()) {
+    if (streamingSupport.formatGate().allReplicasSupport811Records()) {
       confirmation.setCheckpointTimestamp(descriptor.checkpointTimestamp().toEpochMilli());
     }
     final var confirmationWritten =
