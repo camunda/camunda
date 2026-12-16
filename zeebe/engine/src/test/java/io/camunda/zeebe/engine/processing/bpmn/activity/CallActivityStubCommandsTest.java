@@ -442,6 +442,7 @@ public final class CallActivityStubCommandsTest {
     // then
     final var activatedJob = batch.getValue().getJobs().getFirst();
     assertThat(activatedJob.getJobKind()).isEqualTo(JobKind.CALL_ACTIVITY_STUB);
+    assertThat(activatedJob.getElementType()).isEqualTo(BpmnElementType.CALL_ACTIVITY);
     assertThat(activatedJob.getVariables()).isEqualTo(Map.of("shared", 1, "mapped", 2));
   }
 
