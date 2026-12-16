@@ -62,6 +62,14 @@ CHECKS = [
      "the change adds a configure() call"),
     (re.compile(r"\b(?:Reflect|Proxy)\b|\b(?:eval|Function)\s*\("),
      "the change uses reflection or eval, which can reach a test modifier"),
+    (re.compile(r"\bObject\s*\.\s*(?:getOwnProperty\w*|getPrototypeOf|setPrototypeOf|definePropert\w*)\b"
+                r"|__(?:lookup|define)[GS]etter__|__proto__|\bglobalThis\b"),
+     "the change uses a property-descriptor API, which can reach a test modifier"),
+    # Object.entries/keys/values are common on plain data; on a test object they
+    # hand out its modifiers. normalise() has already dropped "(" before a test name.
+    (re.compile(r"\bObject\s*\.\s*(?:entries|keys|values|assign)\s*\(?\s*(?:" + NAMES
+                + r"|testInfo)\b"),
+     "the change enumerates a test object's members"),
     (re.compile(r"\[\s*(?:" + NAMES + r"|testInfo)\s*[\],]|,\s*(?:"
                 + NAMES + r"|testInfo)\s*\]"),
      "the change puts a test object in an array"),
