@@ -1408,7 +1408,7 @@ final class ReconfigurationTest {
     @RegressionTest("https://github.com/camunda/camunda/issues/71321")
     void shouldStoreTermZeroWhenLeaderSendsOtherTermForInitialConfiguration(
         @TempDir final Path tmp) {
-      // A leader without the fix can store another term for the initial configuration and send it.
+      // Older versions can store another term for the initial configuration and send it.
       assertTermOfInitialConfigurationWhenConfiguredBeforeBootstrap(tmp, 3);
     }
 
@@ -1437,7 +1437,8 @@ final class ReconfigurationTest {
                       .withNewMembers(activeMembers(id1, id2, id3))
                       .withOldMembers(List.of())
                       .build());
-      // A rejected request lets the bootstrap create the initial configuration itself.
+      // A rejected request lets the bootstrap create a correct configuration, so the test then
+      // proves nothing.
       assertThat(configured)
           .succeedsWithin(Duration.ofSeconds(5))
           .satisfies(response -> assertThat(response.status()).isEqualTo(Status.OK));

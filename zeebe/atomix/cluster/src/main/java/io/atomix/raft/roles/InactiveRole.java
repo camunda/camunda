@@ -72,9 +72,8 @@ public class InactiveRole extends AbstractRole {
     // that Configuration#term() means the same thing here as on the member that appended the entry.
     // A leader that predates the configurationTerm field sends 0; fall back to its current term,
     // which is the ambiguous value this member would have stored before. The initial configuration
-    // at index 0 always has term 0. A leader without this fix can send another term for it. A
-    // replica that stores another term disagrees with the other replicas for good, because no
-    // configuration entry at index 0 can correct it.
+    // at index 0 always has term 0, also when a leader on an older version sends another term. No
+    // entry at index 0 can correct a wrong stored term.
     final long configurationTerm;
     if (request.index() == 0) {
       configurationTerm = 0;
