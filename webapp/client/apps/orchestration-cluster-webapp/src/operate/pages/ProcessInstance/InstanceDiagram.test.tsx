@@ -163,8 +163,13 @@ async function renderPageWithPendingInstance(loader: Promise<void>, basepath: st
 		},
 		component: () => <Page />,
 	});
+	const calledInstanceRoute = createRoute({
+		getParentRoute: () => rootRoute,
+		path: '/operate/processes/$processInstanceId',
+		component: () => <div>Called instance page</div>,
+	});
 	const router = createRouter({
-		routeTree: rootRoute.addChildren([instanceRoute]),
+		routeTree: rootRoute.addChildren([instanceRoute, calledInstanceRoute]),
 		history: createMemoryHistory({
 			initialEntries: [`${basepath}/operate/processes/${INSTANCE_ID}/details?elementId=task_1`],
 		}),
@@ -686,7 +691,7 @@ describe('<InstanceDiagram />', () => {
 
 		await userEvent.dblClick(document.querySelector<SVGElement>('[data-element-id="call_1"]')!);
 
-		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate/processes/child-1/details');
+		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate/processes/child-1');
 		expect(processInstanceSearchSchema.parse(screen.router.state.location.search).elementId).toBeUndefined();
 	});
 
@@ -704,13 +709,10 @@ describe('<InstanceDiagram />', () => {
 		const screen = await renderPageWithPendingInstance(Promise.resolve(), '/camunda');
 		await userEvent.dblClick(document.querySelector<SVGElement>('[data-element-id="call_1"]')!);
 
-		await expect
-			.poll(() => screen.queryClient.getQueryState(['instanceDiagramDrilldownElement', INSTANCE_ID, 'call_1'])?.status)
-			.toBe('success');
-		await expect.poll(() => screen.router.history.location.pathname).toBe('/camunda/operate/processes/child-1/details');
-		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate/processes/child-1/details');
+		await expect.element(screen.getByText('Called instance page')).toBeVisible();
+		await expect.poll(() => screen.router.history.location.pathname).toBe('/camunda/operate/processes/child-1');
+		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate/processes/child-1');
 		expect(processInstanceSearchSchema.parse(screen.router.state.location.search).elementId).toBeUndefined();
-		await expect.poll(() => screen.queryClient.isFetching()).toBe(0);
 	});
 
 	it('should drill into a called decision and skip ambiguous matches', async ({worker}) => {

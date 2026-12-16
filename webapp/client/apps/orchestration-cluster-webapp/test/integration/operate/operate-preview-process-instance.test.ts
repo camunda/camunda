@@ -51,6 +51,10 @@ import {
 	createQueryAgentInstancesResponse,
 } from '#/shared-test-modules/api-mocks/agent-instances';
 import {createQueryVariablesByUserTaskResponse, createVariable} from '#/shared-test-modules/api-mocks/variables';
+import {
+	callActivityDiagramHandlers,
+	calledInstanceWithIncidentHandlers,
+} from '#/shared-test-modules/called-process-instance-handlers';
 import {processInstanceHeaderHandlers} from '#/shared-test-modules/process-instance-header-handlers';
 import {processInstanceDiagramHandlers} from '#/shared-test-modules/process-instance-diagram-handlers';
 
@@ -902,5 +906,28 @@ test.describe('Operate Process Instance DS preview (/operate-preview/processes/:
 				await expect(row.getByRole('cell').last()).toBeInViewport({ratio: 1});
 			});
 		});
+	});
+
+	test('should open the Incidents tab of a called process instance that has an incident', async ({
+		network,
+		page,
+		operatePreviewProcessInstancePage,
+	}) => {
+		const parent = createProcessInstance({processInstanceKey: '123'});
+		const child = createProcessInstance({
+			processInstanceKey: '1234',
+			parentProcessInstanceKey: parent.processInstanceKey,
+			hasIncident: true,
+		});
+		network.use(...processInstanceHeaderHandlers(parent));
+		network.use(...callActivityDiagramHandlers());
+		await operatePreviewProcessInstancePage.goto(parent.processInstanceKey);
+		await expect(operatePreviewProcessInstancePage.diagramElement('call-activity')).toBeVisible();
+
+		network.use(...calledInstanceWithIncidentHandlers(parent, child, 'Called element error.'));
+		await operatePreviewProcessInstancePage.diagramElement('call-activity').dblclick();
+
+		await expect(page).toHaveURL('/operate-preview/processes/1234/incidents');
+		await expect(operatePreviewProcessInstancePage.incidentsTable.getByText('Called element error.')).toBeVisible();
 	});
 });

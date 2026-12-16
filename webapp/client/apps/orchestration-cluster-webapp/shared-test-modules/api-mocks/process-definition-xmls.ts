@@ -404,4 +404,23 @@ const MIGRATION_SOURCE_BPMN_XML = `<?xml version="1.0" encoding="UTF-8"?>
 </bpmn:definitions>
 `;
 
-export {BPMN_XML, UPDATED_BPMN_XML, FLIGHT_REGISTRATION_BPMN_XML, MIGRATION_SOURCE_BPMN_XML};
+const CALL_ACTIVITY_BPMN_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="Definitions_call" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="parent-process" isExecutable="true">
+    <bpmn:callActivity id="call-activity" name="Call child">
+      <bpmn:extensionElements>
+        <zeebe:calledElement processId="child-process" propagateAllChildVariables="false" />
+      </bpmn:extensionElements>
+    </bpmn:callActivity>
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_call">
+    <bpmndi:BPMNPlane id="BPMNPlane_call" bpmnElement="parent-process">
+      <bpmndi:BPMNShape id="call-activity_di" bpmnElement="call-activity">
+        <dc:Bounds x="160" y="80" width="100" height="80" />
+      </bpmndi:BPMNShape>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>
+`;
+
+export {BPMN_XML, CALL_ACTIVITY_BPMN_XML, UPDATED_BPMN_XML, FLIGHT_REGISTRATION_BPMN_XML, MIGRATION_SOURCE_BPMN_XML};

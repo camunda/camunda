@@ -246,7 +246,7 @@ describe('<InstanceDiagram /> (DS)', () => {
 
 		await userEvent.dblClick(screen.getByRole('button', {name: 'call activity'}));
 
-		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate-preview/processes/child-1/details');
+		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate-preview/processes/child-1');
 		expect(screen.router.state.location.search).toEqual({});
 	});
 

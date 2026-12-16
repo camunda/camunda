@@ -251,7 +251,7 @@ function InstanceDiagram({
 				const calledInstance = called.items[0];
 				if (called.page.totalItems === 1 && calledInstance) {
 					await navigate({
-						to: '/operate/processes/$processInstanceId/details',
+						to: '/operate/processes/$processInstanceId',
 						params: {processInstanceId: calledInstance.processInstanceKey},
 						search: {},
 					});

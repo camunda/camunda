@@ -251,7 +251,7 @@ const InstanceDiagram: React.FC = () => {
 				const calledInstance = called.items[0];
 				if (called.page.totalItems === 1 && calledInstance) {
 					await navigate({
-						to: '/operate-preview/processes/$processInstanceId/details',
+						to: '/operate-preview/processes/$processInstanceId',
 						params: {processInstanceId: calledInstance.processInstanceKey},
 						search: {},
 					});
