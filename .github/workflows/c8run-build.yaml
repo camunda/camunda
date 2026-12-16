@@ -213,11 +213,11 @@ jobs:
         with:
           url: ${{ secrets.VAULT_ADDR }}
           method: jwt
-          role: ${{ secrets.VAULT_JWT_ROLE }}
+          role: smx-gha-c8run
           path: ${{ secrets.VAULT_JWT_PATH }}
           jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           secrets: |
-            secret/data/products/distribution/ci SLACK_DISTRO_BOT_WEBHOOK;
+            secret/data/products/smx/ci/slack-webhooks SLACK_DISTRO_BOT_WEBHOOK;
 
       - name: Upload message to Slack on failure
         if: ${{ failure() && github.event_name == 'schedule' }}
@@ -258,13 +258,13 @@ jobs:
         with:
           url: ${{ secrets.VAULT_ADDR }}
           method: jwt
-          role: ${{ secrets.VAULT_JWT_ROLE }}
+          role: smx-gha-c8run
           path: ${{ secrets.VAULT_JWT_PATH }}
           jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           secrets: |
-            secret/data/products/distribution/ci NEXUS_USERNAME;
-            secret/data/products/distribution/ci NEXUS_PASSWORD;
-            secret/data/products/distribution/ci SLACK_DISTRO_BOT_WEBHOOK;
+            secret/data/products/smx/ci/nexus-c8run USER | NEXUS_USERNAME;
+            secret/data/products/smx/ci/nexus-c8run PASSWORD | NEXUS_PASSWORD;
+            secret/data/products/smx/ci/slack-webhooks SLACK_DISTRO_BOT_WEBHOOK;
 
       - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
         with:
