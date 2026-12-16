@@ -26,6 +26,8 @@ import io.camunda.optimize.service.db.reader.ProcessOverviewReader;
 import io.camunda.optimize.service.db.writer.ProcessOverviewWriter;
 import io.camunda.optimize.service.digest.DigestService;
 import io.camunda.optimize.service.identity.AbstractIdentityService;
+import io.camunda.optimize.service.identity.CCSMIdentityService;
+import io.camunda.optimize.service.security.access.AccessStoreMode;
 import io.camunda.optimize.service.security.util.definition.DataSourceDefinitionAuthorizationService;
 import java.util.Collections;
 import java.util.Comparator;
@@ -53,6 +55,7 @@ public class ProcessOverviewService {
   private final AbstractIdentityService identityService;
   private final KpiService kpiService;
   private final DigestService digestService;
+  private final AccessStoreMode accessStoreMode;
 
   public ProcessOverviewService(
       final DefinitionService definitionService,
@@ -61,7 +64,8 @@ public class ProcessOverviewService {
       final ProcessOverviewReader processOverviewReader,
       final AbstractIdentityService identityService,
       final KpiService kpiService,
-      final DigestService digestService) {
+      final DigestService digestService,
+      final AccessStoreMode accessStoreMode) {
     this.definitionService = definitionService;
     this.definitionAuthorizationService = definitionAuthorizationService;
     this.processOverviewWriter = processOverviewWriter;
@@ -69,6 +73,7 @@ public class ProcessOverviewService {
     this.identityService = identityService;
     this.kpiService = kpiService;
     this.digestService = digestService;
+    this.accessStoreMode = accessStoreMode;
   }
 
   public List<ProcessOverviewResponseDto> getAllProcessOverviews(final String locale) {
@@ -171,6 +176,13 @@ public class ProcessOverviewService {
   }
 
   private String getValidatedOwnerId(final String userId, final String ownerId) {
+    // without Management Identity the owner is only reachable through the address entered
+    if (ownerId != null
+        && accessStoreMode.isEnabled()
+        && !CCSMIdentityService.isEmailAddress(ownerId)) {
+      throw new BadRequestException(
+          String.format("The process owner %s must be an email address.", ownerId));
+    }
     return Optional.ofNullable(ownerId)
         .map(
             owner -> {
