@@ -125,7 +125,8 @@ final class SystemPartitionIT {
                                   report -> {
                                     assertThat(report.getStatus()).isEqualTo(HealthStatus.HEALTHY);
                                     assertThat(report.children())
-                                        .containsOnlyKeys(systemPartition(broker).componentName());
+                                        .containsOnlyKeys(
+                                            systemPartition(broker).componentName(), "MetaStore");
                                   });
                         }));
   }

@@ -94,6 +94,8 @@ final class MetaStoreWriteRoutingIT {
                       .getBrokerContext()
                       .getClusterServices()
                       .getCommunicationService();
+              // replaces the receiver that the broker registered for the subject, so that the
+              // test sees which broker handled a write instead of the broker's leader writer
               receivers.add(
                   WriteRequestReceiver.register(
                       communication,

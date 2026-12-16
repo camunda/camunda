@@ -22,22 +22,22 @@ import io.camunda.zeebe.metadata.store.api.StoreKey;
 import io.camunda.zeebe.metadata.store.api.StoreValue;
 import io.camunda.zeebe.metadata.store.api.Write;
 import io.camunda.zeebe.metadata.store.log.CommittedLog;
-import io.camunda.zeebe.metadata.store.log.LeaderWriter;
 import io.camunda.zeebe.metadata.store.log.MetaStoreStateMachine;
-import io.camunda.zeebe.metadata.store.log.routing.WriteRequestReceiver;
 import io.camunda.zeebe.metadata.store.log.routing.WriteRequestSender;
 import io.camunda.zeebe.qa.util.cluster.TestCluster;
 import io.camunda.zeebe.qa.util.cluster.TestStandaloneBroker;
 import io.camunda.zeebe.qa.util.junit.ZeebeIntegration;
 import io.camunda.zeebe.qa.util.junit.ZeebeIntegration.TestZeebe;
 import io.camunda.zeebe.scheduler.ActorScheduler;
-import io.camunda.zeebe.util.VersionUtil;
+import io.camunda.zeebe.scheduler.future.ActorFuture;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import org.agrona.CloseHelper;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
@@ -46,9 +46,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * The writes of every broker through the leader of the system partition: a state machine and a
- * leader writer run on each broker, and every broker sends its writes to whoever leads. Brokers 0
- * to 2 vote, broker 3 is a passive member.
+ * The writes of every broker through the leader of the system partition: every broker sends its
+ * writes to whoever leads, and the leader writer that the broker runs evaluates them. The test runs
+ * a state machine of its own on each broker to see what its replica applied. Brokers 0 to 2 vote,
+ * broker 3 is a passive member.
  */
 @ZeebeIntegration
 @Timeout(value = 5, unit = TimeUnit.MINUTES)
@@ -73,9 +74,7 @@ final class MetaStoreLeaderWriteIT {
           .build();
 
   private final Map<MemberId, MetaStoreStateMachine> machines = new ConcurrentHashMap<>();
-  private final Map<MemberId, LeaderWriter> writers = new ConcurrentHashMap<>();
   private final Map<MemberId, WriteRequestSender> senders = new ConcurrentHashMap<>();
-  private final List<WriteRequestReceiver> receivers = new ArrayList<>();
   private ActorScheduler scheduler;
 
   @BeforeEach
@@ -94,9 +93,7 @@ final class MetaStoreLeaderWriteIT {
   void stopStores() throws Exception {
     // every resource is closed, also when closing another one fails
     CloseHelper.closeAll(
-        () -> receivers.forEach(WriteRequestReceiver::close),
         () -> senders.values().forEach(sender -> sender.closeAsync().join()),
-        () -> writers.values().forEach(writer -> writer.closeAsync().join()),
         () -> machines.values().forEach(machine -> machine.closeAsync().join()),
         () -> scheduler.stop().get(30, TimeUnit.SECONDS));
   }
@@ -130,7 +127,6 @@ final class MetaStoreLeaderWriteIT {
 
     // when the leader goes away and another voter takes over
     machines.remove(oldLeader).closeAsync().join();
-    writers.remove(oldLeader).closeAsync().join();
     cluster.brokers().get(oldLeader).stop();
     Awaitility.await("another voter leads the system partition")
         .atMost(Duration.ofSeconds(60))
@@ -172,8 +168,7 @@ final class MetaStoreLeaderWriteIT {
     // given a namespace, and many writes sent at once, each of a key of its own
     senders.get(PASSIVE).send(Batch.of(new Write.CreateNamespace(CONFIG))).join(30, SECONDS);
     final var sender = senders.get(PASSIVE);
-    final var futures =
-        new java.util.TreeMap<String, io.camunda.zeebe.scheduler.future.ActorFuture<Void>>();
+    final var futures = new TreeMap<String, ActorFuture<Void>>();
     for (int i = 0; i < 300; i++) {
       final var key = "k%03d".formatted(i);
       futures.put(key, sender.send(put(key, ONE, Condition.absent())));
@@ -220,17 +215,15 @@ final class MetaStoreLeaderWriteIT {
     final var oldLeader = leader();
     cluster.brokers().get(oldLeader).stop();
     final var machine = machines.remove(oldLeader);
-    final var writer = writers.remove(oldLeader);
     senders.remove(oldLeader);
     Awaitility.await("another voter leads the system partition")
         .atMost(Duration.ofSeconds(60))
         .until(() -> leader() != null && !oldLeader.equals(leader()));
     // what ran on the stopped broker is closed after the fact, it cannot reach its log any more
-    writer.closeAsync();
     machine.closeAsync();
   }
 
-  private String outcome(final io.camunda.zeebe.scheduler.future.ActorFuture<Void> future) {
+  private String outcome(final ActorFuture<Void> future) {
     try {
       future.join(30, SECONDS);
       return "written";
@@ -241,7 +234,7 @@ final class MetaStoreLeaderWriteIT {
     }
   }
 
-  private void awaitEveryReplica(final java.util.function.Consumer<MetaStoreStateMachine> check) {
+  private void awaitEveryReplica(final Consumer<MetaStoreStateMachine> check) {
     Awaitility.await("every replica applied the writes")
         .atMost(Duration.ofSeconds(60))
         .untilAsserted(() -> machines.values().forEach(check));
@@ -253,22 +246,8 @@ final class MetaStoreLeaderWriteIT {
     scheduler.submitActor(machine).join();
     machines.put(id, machine);
 
-    final var writer =
-        new LeaderWriter(
-            machine,
-            server::getAppender,
-            server::getTerm,
-            VersionUtil.getVersion(),
-            System::currentTimeMillis,
-            Duration.ofSeconds(30));
-    scheduler.submitActor(writer).join();
-    writers.put(id, writer);
-
     final var communication =
         broker.bean(Broker.class).getBrokerContext().getClusterServices().getCommunicationService();
-    receivers.add(
-        WriteRequestReceiver.register(
-            communication, () -> systemPartition(broker).getRole() == Role.LEADER, writer));
     final var sender =
         new WriteRequestSender(
             communication, this::leader, Duration.ofSeconds(30), Duration.ofMillis(100));

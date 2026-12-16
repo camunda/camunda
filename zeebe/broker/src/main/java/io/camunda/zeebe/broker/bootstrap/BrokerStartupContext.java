@@ -33,6 +33,7 @@ import io.camunda.zeebe.broker.system.management.CheckpointSchedulingService;
 import io.camunda.zeebe.broker.system.monitoring.BrokerHealthCheckService;
 import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageMonitor;
 import io.camunda.zeebe.broker.systempartition.SystemPartition;
+import io.camunda.zeebe.broker.systempartition.SystemPartitionMetaStore;
 import io.camunda.zeebe.broker.transport.adminapi.AdminApiRequestHandler;
 import io.camunda.zeebe.clusterbehavior.tracker.ClusterBehaviorTracker;
 import io.camunda.zeebe.db.impl.rocksdb.RocksDbResources;
@@ -214,6 +215,15 @@ public interface BrokerStartupContext {
   @Nullable SystemPartition getSystemPartition();
 
   void setSystemPartition(@Nullable SystemPartition systemPartition);
+
+  /**
+   * Returns the cluster metadata store on the system partition, or {@code null} if the system
+   * partition is disabled or not started. It is available to every step after the one that starts
+   * it, and its content is complete once its replica has caught up with the log.
+   */
+  @Nullable SystemPartitionMetaStore getMetaStore();
+
+  void setMetaStore(@Nullable SystemPartitionMetaStore metaStore);
 
   /** Returns the physical tenant IDs this broker should run. */
   PhysicalTenantIds getPhysicalTenantIds();
