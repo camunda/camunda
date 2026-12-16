@@ -30,13 +30,14 @@ import io.atomix.raft.impl.RaftContext.State;
 import io.atomix.raft.roles.LeaderRole;
 import io.atomix.raft.storage.RaftStorage;
 import io.camunda.zeebe.util.health.FailureListener;
+import java.io.File;
 import java.nio.file.Path;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Random;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -52,8 +53,9 @@ import org.slf4j.LoggerFactory;
 public class DefaultRaftServer implements RaftServer {
   private static final Logger LOGGER = LoggerFactory.getLogger(DefaultRaftServer.class);
 
-  // The storage directories of the servers in this JVM that were started and not shut down.
-  private static final Set<Path> OPEN_DIRECTORIES = ConcurrentHashMap.newKeySet();
+  // The storage directories of the servers in this JVM that were started and not shut down, with
+  // how many such servers each has.
+  private static final Map<Path, Integer> OPEN_DIRECTORIES = new ConcurrentHashMap<>();
 
   protected final RaftContext context;
   private final AtomicReference<CompletableFuture<RaftServer>> openFutureRef =
@@ -278,7 +280,7 @@ public class DefaultRaftServer implements RaftServer {
             .whenComplete(
                 (result, error) -> {
                   if (error != null) {
-                    releaseDirectory();
+                    // the server keeps its directory until it is shut down, as it is still open
                     openFutureRef.get().completeExceptionally(error);
                   } else if (awaitReady) {
                     LOGGER.info("Server join completed. Waiting for the server to be READY");
@@ -305,21 +307,44 @@ public class DefaultRaftServer implements RaftServer {
             });
   }
 
+  /**
+   * Returns true if a server of the given storage directory was started in this JVM and not shut
+   * down. A caller that is about to create a server checks this first: creating the server already
+   * opens the files of the directory, which the running server writes.
+   */
+  public static boolean isDirectoryInUse(final File directory) {
+    return OPEN_DIRECTORIES.containsKey(normalized(directory));
+  }
+
   private boolean claimDirectory(final boolean exclusive) {
-    final var directory = context.getStorage().directory().toPath().toAbsolutePath().normalize();
-    final var claimed = OPEN_DIRECTORIES.add(directory);
-    if (claimed) {
+    final var directory = normalized(context.getStorage().directory());
+    final var claimed = new AtomicBoolean();
+    OPEN_DIRECTORIES.compute(
+        directory,
+        (path, owners) -> {
+          if (owners != null && exclusive) {
+            return owners;
+          }
+          claimed.set(true);
+          return owners == null ? 1 : owners + 1;
+        });
+    if (claimed.get()) {
       ownedDirectory = directory;
     }
-    return claimed || !exclusive;
+    return claimed.get();
   }
 
   private void releaseDirectory() {
     final var directory = ownedDirectory;
     if (directory != null) {
       ownedDirectory = null;
-      OPEN_DIRECTORIES.remove(directory);
+      OPEN_DIRECTORIES.computeIfPresent(
+          directory, (path, owners) -> owners == 1 ? null : owners - 1);
     }
+  }
+
+  private static Path normalized(final File directory) {
+    return directory.toPath().toAbsolutePath().normalize();
   }
 
   /** Default Raft server builder. */

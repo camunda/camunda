@@ -15,6 +15,7 @@ import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.cluster.impl.DefaultRaftMember;
+import io.atomix.raft.impl.DefaultRaftServer;
 import io.atomix.raft.partition.RaftPartitionConfig;
 import io.atomix.raft.protocol.ConfigureRequest;
 import io.atomix.raft.protocol.ConfigureResponse;
@@ -268,6 +269,39 @@ final class RaftStartWithoutConfigurationTest {
     assertThat(response.get()).succeedsWithin(Duration.ofSeconds(10));
     assertThat(response.get().join().status()).isEqualTo(Status.ERROR);
     assertStillWithoutConfiguration(server);
+  }
+
+  @Test
+  void shouldKeepTheDirectoryInUseUntilEveryServerOfItIsShutDown() {
+    // given two servers that bootstrapped on the same directory, which a bootstrap allows
+    final var protocol = protocolFactory.newServerProtocol(id1);
+    final var first = createServer(id1, protocol);
+    final var second = createServer(id1, protocol);
+    first.bootstrap(id1).orTimeout(30, TimeUnit.SECONDS).join();
+    second.bootstrap(id1).orTimeout(30, TimeUnit.SECONDS).join();
+    final var directory = tmp.resolve(id1.id()).toFile();
+
+    // when the first one shuts down
+    stop(first);
+
+    // then the directory is still in use by the second one, until it shuts down too
+    assertThat(DefaultRaftServer.isDirectoryInUse(directory)).isTrue();
+    stop(second);
+    assertThat(DefaultRaftServer.isDirectoryInUse(directory)).isFalse();
+  }
+
+  @Test
+  void shouldKeepTheDirectoryOfAServerWhoseStartFailedUntilItIsShutDown() {
+    // given a server whose start failed, which is still open
+    final var server = createServer(id1, protocolFactory.newServerProtocol(id1));
+    final var start = server.join(Type.INACTIVE, List.of(id2));
+    assertThat(start).failsWithin(Duration.ofSeconds(30));
+    final var directory = tmp.resolve(id1.id()).toFile();
+
+    // then no other server can use its directory until it shuts down
+    assertThat(DefaultRaftServer.isDirectoryInUse(directory)).isTrue();
+    stop(server);
+    assertThat(DefaultRaftServer.isDirectoryInUse(directory)).isFalse();
   }
 
   @Test
