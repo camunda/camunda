@@ -287,12 +287,14 @@ public class AgentRunEnrichmentSchedulerService extends AbstractScheduledService
   }
 
   private static Map<String, Object> enrichmentFields(final AgentRunEnrichment.Result result) {
-    // A HashMap, since the top-level process key can be null and must still be written.
+    // A HashMap, since the top-level process key and the duration can be null and must still be
+    // written.
     final Map<String, Object> fields = new HashMap<>();
     fields.put(AgentRunIndex.HAS_INCIDENT, result.hasIncident());
     fields.put(AgentRunIndex.TOOL_INCIDENT_COUNT, result.toolIncidentCount());
     fields.put(AgentRunIndex.FAILURE_REASONS, result.failureReasons());
     fields.put(AgentRunIndex.ROOT_PROCESS_DEFINITION_KEY, result.rootProcessDefinitionKey());
+    fields.put(AgentRunIndex.ACTIVE_DURATION_MS, result.durationMs());
     fields.put(AgentRunIndex.ENRICHED_AT, result.enrichedAt());
     return fields;
   }

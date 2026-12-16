@@ -26,6 +26,9 @@ public final class AgentRunEnrichmentReaderFields {
               + "."
               + ProcessInstanceIndex.FLOW_NODE_INSTANCE_ID,
           ProcessInstanceIndex.FLOW_NODE_INSTANCES + "." + ProcessInstanceIndex.FLOW_NODE_ID,
+          ProcessInstanceIndex.FLOW_NODE_INSTANCES
+              + "."
+              + ProcessInstanceIndex.FLOW_NODE_TOTAL_DURATION,
           ProcessInstanceIndex.INCIDENTS + "." + ProcessInstanceIndex.INCIDENT_ACTIVITY_ID,
           ProcessInstanceIndex.INCIDENTS + "." + ProcessInstanceIndex.INCIDENT_CREATE_TIME,
           ProcessInstanceIndex.INCIDENTS + "." + ProcessInstanceIndex.INCIDENT_MESSAGE);
