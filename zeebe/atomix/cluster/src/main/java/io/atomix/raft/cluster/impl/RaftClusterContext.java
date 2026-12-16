@@ -129,9 +129,6 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
 
   @Override
   public CompletableFuture<Void> join(final Type type, final Collection<MemberId> cluster) {
-    if (localIncarnation == LocalIncarnation.NOT_STARTED) {
-      localIncarnation = LocalIncarnation.AWAITING_CONFIGURATION;
-    }
     return new ReconfigurationHelper(raft)
         .join(type, cluster)
         // Usually the transition is triggered by `onConfigure` when the leader sends the updated
@@ -470,10 +467,12 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   }
 
   /**
-   * Applies the stored committed configuration if there is no configuration yet, or if the current
-   * one is newer and so not committed. The latter happens when the whole log was reset, for example
-   * to install a snapshot: no entry remains, so every configuration newer than the stored one has
-   * lost its entry, whatever its index is compared to the new first index of the log.
+   * Applies the stored committed configuration if there is no configuration yet, if the current one
+   * is older, or if the current one is newer and so not committed. An older one is a configuration
+   * that was received before the start, from a member that lagged behind. A newer one remains when
+   * the whole log was reset, for example to install a snapshot: no entry remains, so every
+   * configuration newer than the stored one has lost its entry, whatever its index is compared to
+   * the new first index of the log.
    */
   public void reloadStoredConfiguration() {
     raft.checkThread();
@@ -481,7 +480,7 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
     if (storedConfiguration == null) {
       return;
     }
-    if (configuration == null) {
+    if (configuration == null || configuration.index() < storedConfiguration.index()) {
       updateConfiguration(storedConfiguration);
     } else if (configuration.index() > storedConfiguration.index()) {
       revertConfiguration(storedConfiguration);
@@ -675,9 +674,11 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   /**
    * Starts resolving the local incarnation, from the configuration that the server starts with and
    * from every configuration after it. Must be called on the Raft thread, once the server has the
-   * configuration it starts with.
+   * configuration it starts with: after the stored and the logged configurations are applied, so
+   * that an older configuration received before the start does not decide it.
    */
-  private void resolveLocalIncarnationOnStart() {
+  public void resolveLocalIncarnationOnStart() {
+    raft.checkThread();
     if (localIncarnation == LocalIncarnation.NOT_STARTED) {
       localIncarnation = LocalIncarnation.AWAITING_CONFIGURATION;
     }

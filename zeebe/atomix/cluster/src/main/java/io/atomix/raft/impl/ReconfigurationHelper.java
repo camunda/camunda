@@ -78,6 +78,9 @@ public final class ReconfigurationHelper {
           // reconfiguration step.
           try {
             raftContext.getCluster().reloadConfigurationFromLog();
+            // A retried join can complete without a new configuration, so the configuration it
+            // starts with must resolve the incarnation.
+            raftContext.getCluster().resolveLocalIncarnationOnStart();
           } catch (final Exception e) {
             LOGGER.warn("Failed to join cluster, could not reload configuration from log", e);
             result.completeExceptionally(e);
