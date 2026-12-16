@@ -72,10 +72,11 @@ public class DbMigratorImpl implements DbMigrator {
           new PermissionStateCorrectionMigration());
   private static final Logger LOGGER =
       LoggerFactory.getLogger(DbMigratorImpl.class.getPackageName());
-  private static final String ROLLBACK_BEFORE_BEHAVIOR_VERSION_COMMIT_MESSAGE =
-      "State was migrated by {}, the next minor of {}, and that minor's behavior version is not"
-          + " committed (committed: {}). Opening it without running migrations and keeping its"
-          + " version marker, to allow the rollback.";
+  private static final String NEXT_MINOR_STATE_ACCEPTED_MESSAGE =
+      "Partition state was last migrated by {}, which is newer than this broker ({}). This is"
+          + " expected during a rolling upgrade or a rollback. This broker can run on it because"
+          + " the cluster has not yet switched to the behavior of {}. Once it has, versions older"
+          + " than {} can no longer open this state.";
   // Be mindful of https://github.com/camunda/camunda/issues/7248. In particular, that issue
   // should be solved first, before adding any migration that can take a long time
   private final MutableMigrationTaskContext migrationTaskContext;
@@ -138,12 +139,15 @@ public class DbMigratorImpl implements DbMigrator {
       case final Incompatible.UseOfPreReleaseVersion preRelease ->
           refuse("Cannot upgrade to or from a pre-release version: %s".formatted(preRelease));
       case final Incompatible.MinorDowngrade downgrade
-          when isRollbackBeforeBehaviorVersionCommit(downgrade) -> {
+          when isNextMinorStateBeforeBehaviorVersionCommit(downgrade) -> {
+        final var newerMinor =
+            "%d.%d".formatted(downgrade.from().major(), downgrade.from().minor());
         LOGGER.info(
-            ROLLBACK_BEFORE_BEHAVIOR_VERSION_COMMIT_MESSAGE,
+            NEXT_MINOR_STATE_ACCEPTED_MESSAGE,
             downgrade.from(),
             downgrade.to(),
-            describeCommittedBehaviorVersion());
+            newerMinor,
+            newerMinor);
         return MigrationsPerformed.none();
       }
       case final Incompatible incompatible ->
@@ -180,23 +184,17 @@ public class DbMigratorImpl implements DbMigrator {
 
   /**
    * State that the next minor migrated is opened as long as that minor's behavior version is not
-   * committed, so that a rollback to this minor works. Not committed means the committed behavior
+   * committed: after a rollback to this minor, and on a follower of this minor that installs a
+   * snapshot of a newer leader during a rolling upgrade. Not committed means the committed behavior
    * version is not newer than this binary; nothing committed reads as {@link
    * ClusterBehavior#UNKNOWN_VERSION}. It is decided before {@link #versionCheckRestrictionEnabled}
    * applies, because the state is not incompatible: with the check turned off, migrations would run
    * on the newer state and overwrite its marker.
    */
-  private boolean isRollbackBeforeBehaviorVersionCommit(
+  private boolean isNextMinorStateBeforeBehaviorVersionCommit(
       final Incompatible.MinorDowngrade downgrade) {
     return downgrade.from().minor() == downgrade.to().minor() + 1
         && committedBehaviorVersion().compareTo(downgrade.to()) <= 0;
-  }
-
-  private String describeCommittedBehaviorVersion() {
-    final var committedBehaviorVersion = committedBehaviorVersion();
-    return committedBehaviorVersion.equals(ClusterBehavior.UNKNOWN_VERSION)
-        ? "none"
-        : committedBehaviorVersion.toString();
   }
 
   private SemanticVersion committedBehaviorVersion() {
