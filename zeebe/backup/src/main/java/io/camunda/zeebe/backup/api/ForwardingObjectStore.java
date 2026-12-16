@@ -85,6 +85,11 @@ public abstract class ForwardingObjectStore implements ObjectStore {
   }
 
   @Override
+  public void delete(final Collection<String> keys) {
+    delegate.delete(keys);
+  }
+
+  @Override
   public void deletePrefix(final String prefix) {
     delegate.deletePrefix(prefix);
   }

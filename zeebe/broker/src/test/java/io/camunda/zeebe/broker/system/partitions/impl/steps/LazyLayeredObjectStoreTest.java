@@ -21,6 +21,7 @@ import io.camunda.zeebe.backup.api.ObjectStoreLayer;
 import io.camunda.zeebe.broker.backup.upload.ObjectStoreUnsupportedException;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.opentelemetry.api.OpenTelemetry;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 final class LazyLayeredObjectStoreTest {
@@ -46,12 +47,12 @@ final class LazyLayeredObjectStoreTest {
 
     // when
     store.delete("first");
-    store.delete("second");
+    store.delete(List.of("second", "third"));
 
     // then
     verify(backupStore, times(1)).objectStore(any());
     verify(rawObjectStore).delete("first");
-    verify(rawObjectStore).delete("second");
+    verify(rawObjectStore).delete(List.of("second", "third"));
   }
 
   @Test

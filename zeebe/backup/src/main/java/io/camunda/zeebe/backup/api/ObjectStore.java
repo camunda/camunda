@@ -156,6 +156,13 @@ public interface ObjectStore {
   void delete(String key);
 
   /**
+   * Deletes only the given keys. Empty collections, duplicates and missing objects are allowed.
+   * Validates all keys before deleting any. A storage failure, including a partial batch failure,
+   * throws and may leave some objects already deleted; callers can retry the whole collection.
+   */
+  void delete(Collection<String> keys);
+
+  /**
    * Deletes all objects whose key starts with {@code prefix}; no-op if none exist.
    *
    * <p>{@code prefix} must be non-empty and end with {@code /} (validated by {@link

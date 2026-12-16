@@ -24,6 +24,8 @@ import com.azure.storage.blob.options.BlobUploadFromFileOptions;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.StoredObject;
 import io.camunda.zeebe.backup.common.BackupStoreFiles;
+import io.camunda.zeebe.backup.common.DeleteBatches;
+import io.camunda.zeebe.backup.common.DeleteRetry;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -34,6 +36,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -76,6 +79,7 @@ final class AzureObjectStore implements ObjectStore {
   private static final int MAX_TRANSFER_CONCURRENCY = 1;
   private static final int MAX_CAUSE_DEPTH = 20;
 
+  private final DeleteRetry deleteRetry;
   private final BlobContainerClient container;
   private final BlobBatchClient batchClient;
   private final String basePath;
@@ -93,6 +97,16 @@ final class AzureObjectStore implements ObjectStore {
       final BlobBatchClient batchClient,
       final String basePath,
       final Runnable ensureContainer) {
+    this(container, batchClient, basePath, ensureContainer, DeleteRetry.DEFAULT);
+  }
+
+  AzureObjectStore(
+      final BlobContainerClient container,
+      final BlobBatchClient batchClient,
+      final String basePath,
+      final Runnable ensureContainer,
+      final DeleteRetry deleteRetry) {
+    this.deleteRetry = deleteRetry;
     this.container = Objects.requireNonNull(container, "container");
     this.batchClient = Objects.requireNonNull(batchClient, "batchClient");
     Objects.requireNonNull(basePath, "basePath");
@@ -341,22 +355,36 @@ final class AzureObjectStore implements ObjectStore {
   }
 
   @Override
+  public void delete(final Collection<String> keys) {
+    DeleteBatches.forEach(
+        keys, MAX_DELETE_BATCH_SIZE, batch -> executeSdk(() -> deleteKeys(batch)));
+  }
+
+  private void deleteKeys(final List<String> keys) {
+    try {
+      submitDeleteBatch(keys.stream().map(this::blobName).toList());
+    } catch (final BlobStorageException e) {
+      notFound(e);
+    }
+  }
+
+  @Override
   public void deletePrefix(final String prefix) {
     ObjectStore.validateDeletePrefix(prefix);
     executeSdk(
         () -> {
-          final var batchUrls = new ArrayList<String>(MAX_DELETE_BATCH_SIZE);
+          final var batchNames = new ArrayList<String>(MAX_DELETE_BATCH_SIZE);
           try {
             for (final var item :
                 container.listBlobs(new ListBlobsOptions().setPrefix(basePath + prefix), null)) {
-              batchUrls.add(container.getBlobClient(item.getName()).getBlobUrl());
-              if (batchUrls.size() == MAX_DELETE_BATCH_SIZE) {
-                submitDeleteBatch(batchUrls);
-                batchUrls.clear();
+              batchNames.add(item.getName());
+              if (batchNames.size() == MAX_DELETE_BATCH_SIZE) {
+                submitDeleteBatch(batchNames);
+                batchNames.clear();
               }
             }
-            if (!batchUrls.isEmpty()) {
-              submitDeleteBatch(batchUrls);
+            if (!batchNames.isEmpty()) {
+              submitDeleteBatch(batchNames);
             }
           } catch (final BlobStorageException e) {
             notFound(e);
@@ -372,32 +400,48 @@ final class AzureObjectStore implements ObjectStore {
     return Math.clamp(Math.ceilDiv(fileSize, MAX_BLOCKS), MIN_BLOCK_SIZE, MAX_BLOCK_SIZE);
   }
 
-  private void submitDeleteBatch(final List<String> blobUrls) {
+  private void submitDeleteBatch(final List<String> names) {
+    final var failures =
+        deleteRetry.run(names, this::deleteBlobs, DeleteFailure::retryable, DeleteFailure::name);
+    if (failures.isEmpty()) {
+      return;
+    }
+    final var first = failures.getFirst().error();
+    for (final var failure : failures.subList(1, failures.size())) {
+      first.addSuppressed(failure.error());
+    }
+    if (!failures.stream().allMatch(DeleteFailure::retryable)) {
+      throw first;
+    }
+    final var sample = failures.stream().limit(5).map(DeleteFailure::name).toList();
+    final var exhausted =
+        new BlobStorageException(
+            "Failed to delete %d objects after retries: %s".formatted(failures.size(), sample),
+            first.getResponse(),
+            first.getValue());
+    exhausted.initCause(first);
+    throw exhausted;
+  }
+
+  private List<DeleteFailure> deleteBlobs(final List<String> names) {
     final var batch = batchClient.getBlobBatch();
-    final var responses = new ArrayList<Response<Void>>(blobUrls.size());
-    for (final var url : blobUrls) {
-      responses.add(batch.deleteBlob(url));
+    final var responses = new ArrayList<Response<Void>>(names.size());
+    for (final var name : names) {
+      responses.add(batch.deleteBlob(container.getBlobClient(name).getBlobUrl()));
     }
     batchClient.submitBatchWithResponse(batch, false, null, null);
-    BlobStorageException failure = null;
-    for (final var response : responses) {
+    final var failures = new ArrayList<DeleteFailure>();
+    for (int i = 0; i < responses.size(); i++) {
       try {
-        // a failed sub-response throws its BlobStorageException with Azure's error code
-        response.getStatusCode();
+        // A failed sub-response throws its BlobStorageException with Azure's error code.
+        responses.get(i).getStatusCode();
       } catch (final BlobStorageException e) {
-        if (e.getStatusCode() == HTTP_NOT_FOUND) {
-          continue; // deleted concurrently
-        }
-        if (failure == null) {
-          failure = e;
-        } else {
-          failure.addSuppressed(e);
+        if (e.getStatusCode() != HTTP_NOT_FOUND) {
+          failures.add(new DeleteFailure(names.get(i), e));
         }
       }
     }
-    if (failure != null) {
-      throw failure;
-    }
+    return failures;
   }
 
   private static <T> Optional<T> notFound(final BlobStorageException e) {
@@ -441,5 +485,14 @@ final class AzureObjectStore implements ObjectStore {
                 cause ->
                     cause instanceof InterruptedException
                         || cause instanceof InterruptedIOException);
+  }
+
+  private record DeleteFailure(String name, BlobStorageException error) {
+    boolean retryable() {
+      return switch (error.getStatusCode()) {
+        case 429, 500, 502, 503, 504 -> true;
+        default -> false;
+      };
+    }
   }
 }

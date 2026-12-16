@@ -20,6 +20,8 @@ import com.google.cloud.storage.StorageException;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.StoredObject;
 import io.camunda.zeebe.backup.common.BackupStoreFiles;
+import io.camunda.zeebe.backup.common.DeleteBatches;
+import io.camunda.zeebe.backup.common.DeleteRetry;
 import io.camunda.zeebe.backup.gcs.GcsBackupStoreException.BatchOperationException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -35,6 +37,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -74,6 +77,7 @@ final class GcsObjectStore implements ObjectStore {
   private static final Duration MIN_WRITE_RETRY_DELAY = Duration.ofMillis(50);
   private static final Duration MAX_WRITE_RETRY_DELAY = Duration.ofSeconds(2);
 
+  private final DeleteRetry deleteRetry;
   private final Storage client;
   private final String bucket;
   private final String basePath;
@@ -91,6 +95,17 @@ final class GcsObjectStore implements ObjectStore {
       final String basePath,
       final int bufferSize,
       final GcsBackupConfig.Retry writeRetry) {
+    this(client, bucket, basePath, bufferSize, writeRetry, DeleteRetry.DEFAULT);
+  }
+
+  GcsObjectStore(
+      final Storage client,
+      final String bucket,
+      final String basePath,
+      final int bufferSize,
+      final GcsBackupConfig.Retry writeRetry,
+      final DeleteRetry deleteRetry) {
+    this.deleteRetry = deleteRetry;
     this.client = Objects.requireNonNull(client, "client");
     this.bucket = Objects.requireNonNull(bucket, "bucket");
     this.basePath = Objects.requireNonNull(basePath, "basePath");
@@ -274,6 +289,14 @@ final class GcsObjectStore implements ObjectStore {
   }
 
   @Override
+  public void delete(final Collection<String> keys) {
+    DeleteBatches.forEach(
+        keys,
+        MAX_DELETE_BATCH_SIZE,
+        batch -> submitDeleteBatch("", batch.stream().map(this::blobId).toList()));
+  }
+
+  @Override
   public void deletePrefix(final String prefix) {
     ObjectStore.validateDeletePrefix(prefix);
     final var batchIds = new ArrayList<BlobId>(MAX_DELETE_BATCH_SIZE);
@@ -331,6 +354,22 @@ final class GcsObjectStore implements ObjectStore {
   }
 
   private void submitDeleteBatch(final String prefix, final List<BlobId> blobIds) {
+    final var failures =
+        deleteRetry.run(
+            blobIds,
+            this::deleteBlobs,
+            failure -> {
+              final int status = failure.error().getCode();
+              return status == 429 || (status >= 500 && status < 600);
+            },
+            DeleteFailure::blobId);
+    if (!failures.isEmpty()) {
+      throw new BatchOperationException(
+          formatDeleteFailures(prefix, failures), failures.getFirst().error()) {};
+    }
+  }
+
+  private List<DeleteFailure> deleteBlobs(final List<BlobId> blobIds) {
     final StorageBatch batch = client.batch();
     final var failures = new ArrayList<DeleteFailure>();
     for (final var blobId : blobIds) {
@@ -344,16 +383,13 @@ final class GcsObjectStore implements ObjectStore {
                 @Override
                 public void error(final StorageException exception) {
                   if (exception.getCode() != HTTP_NOT_FOUND) {
-                    failures.add(new DeleteFailure(blobId.getName(), exception));
+                    failures.add(new DeleteFailure(blobId, exception));
                   }
                 }
               });
     }
     batch.submit();
-    if (!failures.isEmpty()) {
-      throw new BatchOperationException(
-          formatDeleteFailures(prefix, failures), failures.getFirst().error()) {};
-    }
+    return failures;
   }
 
   private String formatDeleteFailures(final String prefix, final List<DeleteFailure> failures) {
@@ -364,12 +400,12 @@ final class GcsObjectStore implements ObjectStore {
                 failure ->
                     "%s (%d: %s)"
                         .formatted(
-                            failure.name().substring(basePath.length()),
+                            failure.blobId().getName().substring(basePath.length()),
                             failure.error().getCode(),
                             failure.error().getMessage()))
             .collect(Collectors.joining(", "));
-    return "Failed to delete %d objects under prefix '%s': %s"
-        .formatted(failures.size(), prefix, sample);
+    final var scope = prefix.isEmpty() ? "" : " under prefix '%s'".formatted(prefix);
+    return "Failed to delete %d objects%s: %s".formatted(failures.size(), scope, sample);
   }
 
   private StoredObject toStoredObject(final Blob blob) {
@@ -487,7 +523,7 @@ final class GcsObjectStore implements ObjectStore {
     }
   }
 
-  private record DeleteFailure(String name, StorageException error) {}
+  private record DeleteFailure(BlobId blobId, StorageException error) {}
 
   /** Serves one eagerly probed byte before delegating all subsequent reads to {@code delegate}. */
   private static final class PrefixedInputStream extends InputStream {

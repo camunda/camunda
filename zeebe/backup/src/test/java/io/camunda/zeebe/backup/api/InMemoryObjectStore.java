@@ -17,6 +17,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -147,6 +148,12 @@ public final class InMemoryObjectStore implements ObjectStore {
   public void delete(final String key) {
     ObjectStore.validateKey(key);
     entries.remove(key);
+  }
+
+  @Override
+  public void delete(final Collection<String> keys) {
+    ObjectStore.validateKeys(keys);
+    keys.forEach(entries::remove);
   }
 
   @Override

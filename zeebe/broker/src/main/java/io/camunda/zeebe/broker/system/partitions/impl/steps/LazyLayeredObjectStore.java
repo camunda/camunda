@@ -102,6 +102,11 @@ final class LazyLayeredObjectStore implements ObjectStore, AutoCloseable {
   }
 
   @Override
+  public void delete(final Collection<String> keys) {
+    store().delete(keys);
+  }
+
+  @Override
   public void deletePrefix(final String prefix) {
     store().deletePrefix(prefix);
   }

@@ -77,6 +77,24 @@ public enum ObjectStoreMetricsDoc implements ExtendedMeterDocumentation {
     }
   },
 
+  /** Distinct keys in successful batch deletes, including missing objects */
+  DELETE_BATCH_KEYS {
+    @Override
+    public String getDescription() {
+      return "Number of distinct keys per successful batch delete, including missing objects";
+    }
+
+    @Override
+    public String getName() {
+      return "zeebe.backup.object.store.delete.batch.keys";
+    }
+
+    @Override
+    public Type getType() {
+      return Type.COUNTER;
+    }
+  },
+
   /** Number of object bytes transferred to or from the object store */
   BYTES_TRANSFERRED {
     @Override
@@ -138,6 +156,7 @@ public enum ObjectStoreMetricsDoc implements ExtendedMeterDocumentation {
     HEAD("head"),
     LIST("list"),
     DELETE("delete"),
+    DELETE_BATCH("delete_batch"),
     DELETE_PREFIX("delete_prefix"),
     AWAIT_REPLICATION("await_replication");
 

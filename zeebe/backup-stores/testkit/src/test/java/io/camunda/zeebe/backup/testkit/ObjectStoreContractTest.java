@@ -545,6 +545,34 @@ public interface ObjectStoreContractTest {
   }
 
   @Test
+  default void shouldDeleteOnlySelectedKeysAndTolerateRetries() {
+    // given
+    final var prefix = uniquePrefix();
+    putAll(prefix, "a", "b", "c", "d");
+    final var selection = List.of(prefix + "a", prefix + "missing", prefix + "c", prefix + "a");
+
+    // when
+    store().delete(List.of());
+    store().delete(selection);
+    store().delete(selection);
+
+    // then
+    assertThat(keys(store().list(prefix, null, 10))).containsExactly(prefix + "b", prefix + "d");
+  }
+
+  @Test
+  default void shouldValidateEntireSelectionBeforeDeleting() {
+    // given
+    final var key = uniquePrefix() + "keep";
+    store().put(key, new byte[0]);
+
+    // when / then
+    assertThatThrownBy(() -> store().delete(List.of(key, "../bad")))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThat(store().head(key)).isPresent();
+  }
+
+  @Test
   default void shouldDeletePrefixOnly() {
     // given
     final var prefix = uniquePrefix();

@@ -31,6 +31,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -44,6 +46,42 @@ final class TracingObjectStoreTest {
 
   private final InMemoryObjectStore backing = new InMemoryObjectStore();
   private final String key = "objects/" + UUID.randomUUID();
+
+  @Test
+  void shouldTraceBatchDeleteWithCountInsteadOfKeys() {
+    // when
+    traced(backing).delete(List.of(key, "other"));
+
+    // then
+    final var span = onlySpan();
+    assertThat(span.getName()).isEqualTo("objectstore.delete_batch");
+    assertThat(span.getAttributes().get(COUNT)).isEqualTo(2L);
+    assertThat(span.getAttributes().get(KEY)).isNull();
+  }
+
+  @Test
+  void shouldPropagateBatchDeleteFailureWithoutTracingItsKeys() {
+    // given
+    final var failure = new IllegalStateException("Failed to delete " + key);
+    final var store =
+        traced(
+            new ForwardingObjectStore(backing) {
+              @Override
+              public void delete(final Collection<String> keys) {
+                throw failure;
+              }
+            });
+
+    // when
+    assertThatThrownBy(() -> store.delete(List.of(key, "other"))).isSameAs(failure);
+
+    // then
+    final var span = onlySpan();
+    assertThat(span.getAttributes().get(COUNT)).isEqualTo(2L);
+    assertThat(span.getStatus().getStatusCode()).isEqualTo(StatusCode.ERROR);
+    assertThat(span.getStatus().getDescription()).isEmpty();
+    assertThat(span.getEvents()).isEmpty();
+  }
 
   @Test
   void shouldCreateClientSpanWithRequestAttributes() {

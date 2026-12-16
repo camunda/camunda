@@ -11,11 +11,15 @@ import static io.camunda.zeebe.backup.filesystem.FilesystemObjectStore.STAGING_D
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assumptions.assumeThat;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.atMost;
+import static org.mockito.Mockito.mockStatic;
 
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.StoredObject;
 import io.camunda.zeebe.backup.testkit.ObjectStoreContractTest;
+import io.camunda.zeebe.util.FileUtil;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
@@ -65,6 +69,17 @@ final class FilesystemObjectStoreTest implements ObjectStoreContractTest {
     return Charset.forName(System.getProperty("sun.jnu.encoding", "UTF-8"))
         .newEncoder()
         .canEncode("\uE000\uD800\uDC00");
+  }
+
+  @Test
+  void shouldRejectSelectionContainingAStagingKeyBeforeDeleting() {
+    // given
+    store().put("keep", new byte[0]);
+
+    // when / then
+    assertThatThrownBy(() -> store().delete(List.of("keep", STAGING_DIRECTORY + "/file")))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThat(store().head("keep")).isPresent();
   }
 
   @Test
@@ -228,6 +243,39 @@ final class FilesystemObjectStoreTest implements ObjectStoreContractTest {
   }
 
   @Test
+  void shouldFlushSurvivingParentOnceAfterPruningSiblingDirectories() {
+    // given
+    store().put("p/keep", new byte[0]);
+    store().put("p/a/1", new byte[0]);
+    store().put("p/b/2", new byte[0]);
+    final var parent = objectStoreRoot().resolve("p");
+
+    try (final var files = mockStatic(FileUtil.class, CALLS_REAL_METHODS)) {
+      // when
+      store().delete(List.of("p/a/1", "p/b/2"));
+
+      // then
+      files.verify(() -> FileUtil.flushDirectory(parent));
+    }
+  }
+
+  @Test
+  void shouldPruneEarlierDeletesWhenALaterPathFails() throws IOException {
+    // given
+    store().put("p/child", new byte[0]);
+    final var loop = objectStoreRoot().resolve("loop");
+    Files.createSymbolicLink(loop, loop);
+
+    // when
+    assertThatThrownBy(() -> store().delete(List.of("p/child", "loop")))
+        .isInstanceOf(UncheckedIOException.class);
+
+    // then
+    store().put("p", new byte[] {1});
+    assertThat(store().get("p")).hasValue(new byte[] {1});
+  }
+
+  @Test
   void shouldPruneEmptyDirectoriesOnDeletePrefix() {
     // given
     store().put("prune/x/1", new byte[] {1});
@@ -239,6 +287,64 @@ final class FilesystemObjectStoreTest implements ObjectStoreContractTest {
     // then
     assertThat(objectStoreRoot().resolve("prune")).doesNotExist();
     assertThat(stagingDir()).isDirectory();
+  }
+
+  @Test
+  void shouldSkipAttributeReadsForEntriesEntirelyBeforeCursor() throws IOException {
+    // given: reading attributes would fail, but even keys under a/ sort before a0
+    store().put("b", new byte[0]);
+    final var loop = objectStoreRoot().resolve("a");
+    Files.createSymbolicLink(loop, loop);
+
+    // when
+    final var page = store().list("", "a0", 1);
+
+    // then
+    assertThat(page).extracting(StoredObject::key).containsExactly("b");
+  }
+
+  @Test
+  void shouldAvoidRescanningForEveryWindowOfEmptyDirectoriesOnFirstPage() throws IOException {
+    // given
+    final var store = store();
+    final var history = Files.createDirectory(objectStoreRoot().resolve("history"));
+    for (int i = 0; i < 512; i++) {
+      Files.createDirectory(history.resolve("empty-" + i));
+    }
+    Files.createFile(history.resolve("z.seg"));
+
+    try (final var files = mockStatic(Files.class, CALLS_REAL_METHODS)) {
+      // when
+      final var page = store.list("history/", null, 1);
+
+      // then
+      assertThat(page).extracting(StoredObject::key).containsExactly("history/z.seg");
+      files.verify(() -> Files.newDirectoryStream(history), atMost(4));
+    }
+  }
+
+  @Test
+  void shouldPageThroughThousandsOfSegmentsAcrossCandidateWindows() throws IOException {
+    // given: empty directories force a refill while history/a is deferred behind history/a.seg
+    final var history = Files.createDirectories(objectStoreRoot().resolve("history"));
+    Files.createFile(Files.createDirectory(history.resolve("a")).resolve("keep"));
+    Files.createFile(history.resolve("a.seg"));
+    for (int i = 0; i < 100; i++) {
+      Files.createDirectory(history.resolve("a-" + i));
+    }
+    final var expected = new ArrayList<>(List.of("history/a.seg", "history/a/keep"));
+    for (int i = 0; i < 3000; i++) {
+      final var name = "l0-" + i + ".seg";
+      Files.createFile(history.resolve(name));
+      expected.add("history/" + name);
+    }
+    expected.sort(FilesystemObjectStoreTest::compareUtf8Bytes);
+
+    // when
+    final var listed = listAllPages("history/", null, 73);
+
+    // then
+    assertThat(listed).containsExactlyElementsOf(expected);
   }
 
   @Test
