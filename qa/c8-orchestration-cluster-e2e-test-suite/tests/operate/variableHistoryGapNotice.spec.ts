@@ -14,7 +14,7 @@ import {
   createProcessInstanceWithVariables,
   expectVariableHistoryCount,
   expectVariableValue,
-  setVariables,
+  setVariablesViaApi,
 } from '@requestHelpers';
 
 const PROCESS_ID = 'variable_history_operate_process';
@@ -56,7 +56,7 @@ test.describe('Variable History - earlier changes not recorded', () => {
         {processInstanceKey, name: 'total'},
         '2',
       );
-      await setVariables(request, processInstanceKey, {total: 5});
+      await setVariablesViaApi(request, processInstanceKey, {total: 5});
       await expectVariableHistoryCount(
         request,
         {processInstanceKey, name: 'total'},
@@ -65,8 +65,8 @@ test.describe('Variable History - earlier changes not recorded', () => {
     });
 
     await test.step('Create note and edit it', async () => {
-      await setVariables(request, processInstanceKey, {note: 'first'});
-      await setVariables(request, processInstanceKey, {note: 'second'});
+      await setVariablesViaApi(request, processInstanceKey, {note: 'first'});
+      await setVariablesViaApi(request, processInstanceKey, {note: 'second'});
       await expectVariableHistoryCount(
         request,
         {processInstanceKey, name: 'note'},
