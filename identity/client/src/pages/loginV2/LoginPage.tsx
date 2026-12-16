@@ -91,6 +91,7 @@ const LoginForm: React.FC<LoginFormProps> = ({ onSuccess }) => {
         placeholder={t("username")}
         name="username"
         autoComplete="username"
+        autoFocus
       />
       <TextField
         type="password"
