@@ -14,6 +14,7 @@ import {defaultAssertionOptions} from 'utils/constants';
 import {
   createProcessInstanceWithVariables,
   expectVariableHistoryCount,
+  expectVariableListed,
   setVariablesViaApi,
 } from '@requestHelpers';
 
@@ -68,6 +69,8 @@ test.describe('Variable History - change details and full diff', () => {
         {processInstanceKey, name: 'large'},
         1,
       );
+      await expectVariableListed(request, {processInstanceKey, name: 'amount'});
+      await expectVariableListed(request, {processInstanceKey, name: 'large'});
     });
 
     await test.step('Expand the latest change of amount', async () => {
