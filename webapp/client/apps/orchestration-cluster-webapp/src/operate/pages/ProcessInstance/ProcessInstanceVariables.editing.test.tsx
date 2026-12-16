@@ -360,11 +360,11 @@ describe('<ProcessInstanceVariables /> editing', () => {
 		{
 			status: 409,
 			scenario: 'a problem detail and an empty status text',
-			response: HttpResponse.json(createProblemDetails({status: 409, detail: 'Variable store unavailable'}), {
+			response: HttpResponse.json(createProblemDetails({status: 409, detail: 'Variable was modified concurrently'}), {
 				status: 409,
 			}),
 			title: 'Variable could not be saved',
-			message: 'Variable store unavailable',
+			message: 'Variable was modified concurrently',
 			iconDescription: 'error icon',
 		},
 		{
