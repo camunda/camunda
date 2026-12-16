@@ -1,4 +1,7 @@
 ---
+# description: Weekly report of recent CI changes that could raise CI costs
+# type: scheduled agentic workflow
+# owner: @camunda/engineering-operations
 emoji: 💰
 name: CI Change Cost Impact Analysis
 description: Weekly report analyzing recent CI changes for potential cost increases
@@ -15,10 +18,14 @@ permissions:
   actions: read
   issues: read
   pull-requests: read
+  # Copilot inference through the Actions token, so no PAT or API key secret is needed.
+  copilot-requests: write
 tools:
   github:
     mode: gh-proxy
     toolsets: [default]
+  # The agent only reads the pre-computed files under /tmp/gh-aw/data.
+  bash: [cat, head, tail, wc, grep]
 steps:
   - name: Collect cost-relevant workflow diffs (DataOps)
     shell: bash
@@ -67,13 +74,13 @@ steps:
       } > /tmp/gh-aw/data/summary.txt
       cat /tmp/gh-aw/data/summary.txt
 safe-outputs:
-  create-issue:
-    max: 1
-    labels: [area/build, component/build-pipeline]
+  # Only the body of the one persistent report issue can be written.
   update-issue:
     max: 1
-    target: "*"
+    target: "61419"
+    body: true
   threat-detection:
+    continue-on-error: false
     engine:
       id: copilot
       model: detection
@@ -87,10 +94,7 @@ You are a CI/CD cost analyst. Analyze all changes made to GitHub Actions workflo
 
 **Cost model for this repo**: `camunda/camunda` is a public repository, so standard GitHub-hosted runners are free — including single-CPU variants like `ubuntu-slim` (see [GitHub's docs](https://docs.github.com/en/enterprise-cloud@latest/actions/reference/runners/github-hosted-runners#single-cpu-runners)) and the regular labels `ubuntu-latest`, `ubuntu-24.04`, `windows-latest`, `macos-latest`. Cost is incurred on **self-hosted runners** (labels like `gcp-*`, `aws-*`). Note: GitHub-hosted *larger/premium* runners (e.g., `*-16-core`, `macos-large`, GPU runners) can still be billed and should be treated as cost-relevant if they appear.
 
-Use exactly one persistent issue for reporting:
-- **Persistent issue title**: `Weekly CI Change Cost Impact Analysis`
-- Do not create rotating weekly issues.
-- Overwrite the persistent issue body with the latest report each run.
+Use exactly one persistent issue for reporting: #61419 (`Weekly CI Change Cost Impact Analysis`). Overwrite its body with the latest report each run.
 
 ## Steps
 
@@ -134,11 +138,7 @@ Use exactly one persistent issue for reporting:
    - Address the report to the CI DRI by mentioning `@camunda/monorepo-ci-dri` in the report body (e.g. in the summary or a short intro line) so they are notified.
    - Do NOT inline diff snippets, `<details>` blocks, or per-change breakdowns — link to the commit or PR instead.
 
-5. **Upsert persistent issue**:
-   - Search for an existing issue with exact title `Weekly CI Change Cost Impact Analysis`
-   - If it exists, replace its body with the newly generated report body using `update-issue`
-   - If it does not exist, create it once with `create-issue` using that exact title, then ensure its body is the generated report
-   - Ensure labels `area/build` and `component/build-pipeline` are present
+5. **Update the persistent issue**: replace the body of issue #61419 with the generated report body using `update-issue`.
 
 ## Output Format
 
