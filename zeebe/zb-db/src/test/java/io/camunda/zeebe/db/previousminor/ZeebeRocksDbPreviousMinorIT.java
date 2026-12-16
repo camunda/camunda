@@ -25,6 +25,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.TreeMap;
@@ -113,7 +114,7 @@ final class ZeebeRocksDbPreviousMinorIT {
   }
 
   @Test
-  void shouldRecoverAndScanFilesWrittenByCurrentFactory() throws Exception {
+  void shouldRecoverAndReadFilesWrittenByCurrentFactory() throws Exception {
     // given
     final var reader = new PreviousMinorReaderProcess(tempDir);
     final var factory =
@@ -137,7 +138,7 @@ final class ZeebeRocksDbPreviousMinorIT {
     // when
     final Properties reported =
         reader.run(
-            "recover-and-scan",
+            "recover-and-read",
             snapshotDir.toString(),
             tempDir.resolve("runtime").toString(),
             String.valueOf(SEED),
@@ -145,7 +146,13 @@ final class ZeebeRocksDbPreviousMinorIT {
             FAMILIES.stream().map(f -> f.name() + "=" + f.getValue()).collect(joining(",")));
 
     // then
-    assertThat(reported).containsEntry("scan.entries", String.valueOf(270_000 * FAMILIES.size()));
+    final String expectedEntries = String.valueOf(270_000 * FAMILIES.size());
+    assertThat(reported)
+        .containsAllEntriesOf(
+            Map.of(
+                "scan.entries", expectedEntries,
+                "prefixSeek.entries", expectedEntries,
+                "get.entries", expectedEntries));
   }
 
   private static void write(

@@ -20,10 +20,12 @@ import java.net.URISyntaxException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import java.util.Random;
 import org.rocksdb.ColumnFamilyDescriptor;
+import org.rocksdb.ColumnFamilyHandle;
 import org.rocksdb.ConfigOptions;
 import org.rocksdb.DBOptions;
 import org.rocksdb.OptionsUtil;
@@ -60,7 +62,7 @@ public final class PreviousMinorReader {
     final String command = args.length == 0 ? "" : args[0];
     switch (command) {
       case "binding" -> reportBinding();
-      case "recover-and-scan" -> recoverAndScan(args);
+      case "recover-and-read" -> recoverAndRead(args);
       default -> {
         System.err.println("Unknown command '" + command + "', args: " + Arrays.toString(args));
         System.exit(2);
@@ -72,7 +74,7 @@ public final class PreviousMinorReader {
    * Arguments: snapshot folder, runtime folder (must not exist), seed, entries per column family,
    * comma separated {@code NAME=id} pairs with the current code's {@link ZbColumnFamilies} IDs.
    */
-  private static void recoverAndScan(final String[] args) throws Exception {
+  private static void recoverAndRead(final String[] args) throws Exception {
     final File snapshotDir = new File(args[1]);
     final File runtimeDir = new File(args[2]);
     final long seed = Long.parseLong(args[3]);
@@ -108,15 +110,16 @@ public final class PreviousMinorReader {
         descriptor.getOptions().setTableFormatConfig(factoryOptions.tableFormatConfig());
       }
 
-      final var handles = new ArrayList<org.rocksdb.ColumnFamilyHandle>();
+      final var handles = new ArrayList<ColumnFamilyHandle>();
       try (final RocksDB db =
-              RocksDB.openReadOnly(dbOptions, runtimeDir.getAbsolutePath(), descriptors, handles);
-          final var readOptions = new ReadOptions().setTotalOrderSeek(true);
-          final RocksIterator iterator = db.newIterator(handles.getFirst(), readOptions)) {
-        final long scanned = scan(iterator, seed, entriesPerFamily, families);
-        System.out.println("scan.entries=" + scanned);
+          RocksDB.openReadOnly(dbOptions, runtimeDir.getAbsolutePath(), descriptors, handles)) {
+        final ColumnFamilyHandle handle = handles.getFirst();
+        System.out.println("scan.entries=" + scan(db, handle, seed, entriesPerFamily, families));
+        System.out.println(
+            "prefixSeek.entries=" + prefixSeeks(db, handle, seed, entriesPerFamily, families));
+        System.out.println("get.entries=" + gets(db, handle, seed, entriesPerFamily, families));
       } finally {
-        handles.forEach(org.rocksdb.ColumnFamilyHandle::close);
+        handles.forEach(ColumnFamilyHandle::close);
       }
     } finally {
       for (int i = closeables.size() - 1; i >= 0; i--) {
@@ -125,38 +128,106 @@ public final class PreviousMinorReader {
     }
   }
 
+  /** A total-order scan over the whole default column family, which holds every Zeebe family. */
   private static long scan(
-      final RocksIterator iterator,
+      final RocksDB db,
+      final ColumnFamilyHandle handle,
       final long seed,
       final long entriesPerFamily,
       final long[] families)
       throws RocksDBException {
     long scanned = 0;
-    iterator.seekToFirst();
-    for (final long family : families) {
-      for (long index = 0; index < entriesPerFamily; index++) {
-        if (!iterator.isValid()) {
-          iterator.status();
-          throw new IllegalStateException(
-              "Scan ended after %d entries, expected family %d index %d"
-                  .formatted(scanned, family, index));
+    try (final var readOptions = new ReadOptions().setTotalOrderSeek(true);
+        final RocksIterator iterator = db.newIterator(handle, readOptions)) {
+      iterator.seekToFirst();
+      for (final long family : families) {
+        for (long index = 0; index < entriesPerFamily; index++) {
+          expectNext(iterator, key(family, index), value(seed, family, index, 100));
+          scanned++;
         }
-        if (!Arrays.equals(iterator.key(), key(family, index))
-            || !Arrays.equals(iterator.value(), value(seed, family, index, 100))) {
-          throw new IllegalStateException(
-              "Unexpected entry at position %d, expected family %d index %d"
-                  .formatted(scanned, family, index));
+      }
+      expectEnd(iterator);
+    }
+    return scanned;
+  }
+
+  /**
+   * Seeks to each column family prefix the way Zeebe does: prefix_same_as_start and no total order
+   * seek, so the iterator uses the prefix extractor, the hash index and the prefix Bloom filter,
+   * and must stop at the end of the family.
+   */
+  private static long prefixSeeks(
+      final RocksDB db,
+      final ColumnFamilyHandle handle,
+      final long seed,
+      final long entriesPerFamily,
+      final long[] families)
+      throws RocksDBException {
+    long found = 0;
+    try (final var readOptions =
+            new ReadOptions().setPrefixSameAsStart(true).setTotalOrderSeek(false);
+        final RocksIterator iterator = db.newIterator(handle, readOptions)) {
+      for (final long family : families) {
+        iterator.seek(ByteBuffer.allocate(Long.BYTES).putLong(family).array());
+        for (long index = 0; index < entriesPerFamily; index++) {
+          expectNext(iterator, key(family, index), value(seed, family, index, 100));
+          found++;
         }
-        scanned++;
-        iterator.next();
+        expectEnd(iterator);
       }
     }
+    return found;
+  }
+
+  private static long gets(
+      final RocksDB db,
+      final ColumnFamilyHandle handle,
+      final long seed,
+      final long entriesPerFamily,
+      final long[] families)
+      throws RocksDBException {
+    long found = 0;
+    for (final long family : families) {
+      for (long index = 0; index < entriesPerFamily; index++) {
+        final byte[] actual = db.get(handle, key(family, index));
+        if (!Arrays.equals(actual, value(seed, family, index, 100))) {
+          throw new IllegalStateException(
+              "Unexpected value for family %d index %d: %s"
+                  .formatted(family, index, actual == null ? "no entry" : "other bytes"));
+        }
+        found++;
+      }
+    }
+    return found;
+  }
+
+  private static void expectNext(
+      final RocksIterator iterator, final byte[] expectedKey, final byte[] expectedValue)
+      throws RocksDBException {
+    if (!iterator.isValid()) {
+      iterator.status();
+      throw new IllegalStateException(
+          "Iterator ended, expected key " + HexFormat.of().formatHex(expectedKey));
+    }
+    if (!Arrays.equals(iterator.key(), expectedKey)) {
+      throw new IllegalStateException(
+          "Expected key %s but found %s"
+              .formatted(
+                  HexFormat.of().formatHex(expectedKey), HexFormat.of().formatHex(iterator.key())));
+    }
+    if (!Arrays.equals(iterator.value(), expectedValue)) {
+      throw new IllegalStateException(
+          "Unexpected value for key " + HexFormat.of().formatHex(expectedKey));
+    }
+    iterator.next();
+  }
+
+  private static void expectEnd(final RocksIterator iterator) throws RocksDBException {
     iterator.status();
     if (iterator.isValid()) {
       throw new IllegalStateException(
-          "Scan found more entries than the expected %d".formatted(scanned));
+          "Iterator found more entries, next key " + HexFormat.of().formatHex(iterator.key()));
     }
-    return scanned;
   }
 
   /**
