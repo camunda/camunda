@@ -61,6 +61,12 @@ CHECKS = [
     # The suite calls no computed member.
     (re.compile(r"[\w$)\]]\s*\[(?!\s*\d+\s*\])[^\[\]]*\]\s*\.?\s*(?:\(|(?:call|apply|bind)\b)"),
      "the change calls a member whose name is computed"),
+    # A namespace import, require() or dynamic import() of anything but a Node
+    # built-in or dotenv yields the test object under a name no rule tracks.
+    (re.compile(r"\bimport\s*\*\s*as\s+[\w$]+\s+from\s*(['\"`])(?!(?:node:|fs|path|os|crypto|util|dotenv)\1|node:)"
+                r"|\brequire\s*\((?!\s*(['\"`])(?:node:[\w/]+|fs|path|os|crypto|util|dotenv)\2\s*\))"
+                r"|\bimport\s*\((?![^()]*\)\s*\.\s*[A-Z])"),
+     "the change imports a module as a namespace or at run time"),
     (re.compile(r"(['\"`])(?:skip|fixme|only|fail)\1"),
      "the change names a test modifier in a string"),
     (re.compile(r"\.(?:fixme|only)\b"),
