@@ -125,11 +125,11 @@ for bid in "${bug_ids[@]}"; do
     | if $helm == "true" then map(select(. != "qa/automation-found")) else . end' <<< "$pb")
   marker="Fingerprint: nightly-product-bug fp=${fp}"
 
-  # Anyone can paste the marker into an issue, so a hit counts only when a bot
-  # (this workflow's App) opened it and the marker stands on a line of its own.
+  # Anyone can paste the marker into an issue, so a hit counts only when this
+  # workflow's App opened it and the marker stands on a line of its own.
   existing=$({ gh_bug api -X GET search/issues -f q="\"nightly-product-bug fp=${fp}\" repo:${bug_repo} is:issue" \
                  2>/dev/null || echo '{}'; } \
-    | jq -c --arg m "$marker" '[.items[]? | select(.user.type == "Bot" and .pull_request == null
+    | jq -c --arg m "$marker" '[.items[]? | select(.user.login == "qa-processes[bot]" and .pull_request == null
                                 and ((.body // "") | split("\n") | map(rtrimstr("\r")) | index($m)))]
                               | first // empty | {number, state, html_url}' 2>/dev/null || echo "")
   action=""
@@ -407,8 +407,14 @@ while [ "${MODE:-}" = workflow ] && IFS= read -r id; do
     head -c 40000 "${out_dir}/changes/${id}.patch"
     printf '\n%s\n\n' "$fence"; runs_md
     printf '\n<!-- %s -->\n' "$marker"; } > "${work}/proposal.md"
-  existing=$(gh api -X GET search/issues -f q="\"${marker}\" repo:${REPO} is:issue is:open" \
-    --jq '.items[0].number // empty' 2>/dev/null || echo "")
+  # Anyone can put the marker in an issue: reuse only one this App opened
+  # whose body carries the exact marker line.
+  # shellcheck disable=SC2016 # $line is a jq variable
+  existing=$(gh api -X GET search/issues -f q="\"${marker}\" repo:${REPO} is:issue is:open" 2>/dev/null \
+    | jq -r --arg line "<!-- ${marker} -->" \
+      '[.items[]? | select(.user.login == "qa-processes[bot]")
+        | select((.body // "") | split("\n") | any(. == $line))] | .[0].number // empty' \
+      2>/dev/null || echo "")
   if [ -n "$existing" ]; then
     gh api "repos/${REPO}/issues/${existing}/comments" -F "body=@${work}/proposal.md" --silent && number="$existing"
   else
