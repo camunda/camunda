@@ -540,7 +540,11 @@ public class UpdateTestCaseProvider implements ArgumentsProvider {
                   .send()
                   .join()
                   .getJobs()
-                  .forEach(job -> completed.add(job.getProcessInstanceKey()));
+                  .forEach(
+                      job -> {
+                        state.client().newCompleteCommand(job.getKey()).send().join();
+                        completed.add(job.getProcessInstanceKey());
+                      });
               return completed.size() == CROSS_PARTITION_INSTANCES;
             });
   }

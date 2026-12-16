@@ -109,7 +109,8 @@ final class MixedVersionCrossPartitionTest {
 
   static Stream<Arguments> versionMatrix() {
     if (cachedVersionMatrix == null) {
-      cachedVersionMatrix = VersionCompatibilityMatrix.auto().toList();
+      cachedVersionMatrix =
+          VersionCompatibilityMatrix.auto(MixedVersionCrossPartitionTest.class).toList();
     }
     return cachedVersionMatrix.stream();
   }
@@ -277,15 +278,20 @@ final class MixedVersionCrossPartitionTest {
                     .send()
                     .join());
 
-    // a broadcast signal is distributed to every partition
-    Awaitility.await("signal subscriptions are opened")
-        .atMost(Duration.ofSeconds(30))
+    // a broadcast signal is distributed to every partition; rebroadcast in the same polling loop
+    // so an instance whose subscription was not yet open on the first broadcast still progresses
+    final Set<Long> signalledInstances = ConcurrentHashMap.newKeySet();
+    Awaitility.await("all signal instances reach the job " + AFTER_SIGNAL_JOB)
+        .atMost(Duration.ofSeconds(60))
         .pollInterval(Duration.ofMillis(500))
         .ignoreExceptions()
         .untilAsserted(
             () -> {
-              client.newBroadcastSignalCommand().signalName(signalName).send().join();
-              assertJobsActivated(client, AFTER_SIGNAL_JOB, signalInstances);
+              if (!signalledInstances.containsAll(signalInstances)) {
+                client.newBroadcastSignalCommand().signalName(signalName).send().join();
+              }
+              activateAndCompleteJobs(client, AFTER_SIGNAL_JOB, signalledInstances);
+              assertThat(signalledInstances).containsAll(signalInstances);
             });
 
     assertJobsActivated(client, AFTER_MESSAGE_JOB, Set.copyOf(messageInstances.values()));
@@ -322,20 +328,25 @@ final class MixedVersionCrossPartitionTest {
         .ignoreExceptions()
         .untilAsserted(
             () -> {
-              client
-                  .newActivateJobsCommand()
-                  .jobType(jobType)
-                  .maxJobsToActivate(expectedInstances.size())
-                  .requestTimeout(Duration.ofSeconds(1))
-                  .send()
-                  .join()
-                  .getJobs()
-                  .forEach(
-                      job -> {
-                        client.newCompleteCommand(job.getKey()).send().join();
-                        completedInstances.add(job.getProcessInstanceKey());
-                      });
+              activateAndCompleteJobs(client, jobType, completedInstances);
               assertThat(completedInstances).containsAll(expectedInstances);
+            });
+  }
+
+  private static void activateAndCompleteJobs(
+      final CamundaClient client, final String jobType, final Set<Long> completedInstances) {
+    client
+        .newActivateJobsCommand()
+        .jobType(jobType)
+        .maxJobsToActivate(INSTANCES_PER_ROUND)
+        .requestTimeout(Duration.ofSeconds(1))
+        .send()
+        .join()
+        .getJobs()
+        .forEach(
+            job -> {
+              client.newCompleteCommand(job.getKey()).send().join();
+              completedInstances.add(job.getProcessInstanceKey());
             });
   }
 
