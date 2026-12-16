@@ -55,6 +55,10 @@ public interface QueryExpr {
     return DateRange.builder(field);
   }
 
+  static QueryExpr not(final QueryExpr expr) {
+    return new Not(expr);
+  }
+
   co.elastic.clients.elasticsearch._types.query_dsl.Query toElasticsearchQuery();
 
   org.opensearch.client.opensearch._types.query_dsl.Query toOpenSearchQuery();

@@ -10,6 +10,7 @@ package io.camunda.exporter.query;
 import static io.camunda.exporter.query.QueryExpr.dateRange;
 import static io.camunda.exporter.query.QueryExpr.exists;
 import static io.camunda.exporter.query.QueryExpr.longRange;
+import static io.camunda.exporter.query.QueryExpr.not;
 import static io.camunda.exporter.query.QueryExpr.term;
 import static io.camunda.exporter.query.QueryExpr.terms;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -204,6 +205,18 @@ class QueryExprTest {
                   "gt" : "2026-12-16T14:25:00Z",
                   "lte" : "2026-12-17T10:00:00Z"
                 }
+              }
+            }"""),
+        Arguments.of(
+            not(exists("someField")),
+            """
+            {
+              "bool" : {
+                "must_not" : [ {
+                  "exists" : {
+                    "field" : "someField"
+                  }
+                } ]
               }
             }"""));
   }
