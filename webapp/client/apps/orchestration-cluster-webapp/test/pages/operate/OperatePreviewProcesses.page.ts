@@ -8,6 +8,7 @@
 
 import {type Page} from '@playwright/test';
 import {BasePage} from '#/pages/BasePage';
+import {OperateMigrationDiagram} from '#/pages/operate/OperateMigrationDiagram';
 
 class OperatePreviewProcessesPage extends BasePage {
 	readonly processesUrl = '/operate-preview/processes';
@@ -108,6 +109,18 @@ class OperatePreviewProcessesPage extends BasePage {
 
 	get operationDetailsButton() {
 		return this.page.getByRole('button', {name: 'Go to operation details'});
+	}
+
+	get migrationSourceDiagram() {
+		return new OperateMigrationDiagram(this.page, this.page.getByRole('region', {name: 'Source Diagram', exact: true}));
+	}
+
+	get migrationTargetDiagram() {
+		return new OperateMigrationDiagram(this.page, this.page.getByRole('region', {name: 'Target Diagram', exact: true}));
+	}
+
+	migrationMappingCell(name: string) {
+		return this.page.getByRole('cell', {name, exact: true});
 	}
 }
 

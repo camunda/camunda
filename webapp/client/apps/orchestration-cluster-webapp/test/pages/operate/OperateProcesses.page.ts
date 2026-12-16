@@ -8,6 +8,7 @@
 
 import {type Page} from '@playwright/test';
 import {BasePage} from '#/pages/BasePage';
+import {OperateMigrationDiagram} from '#/pages/operate/OperateMigrationDiagram';
 import {Header} from '#/pages/Header';
 
 class OperateProcessesPage extends BasePage {
@@ -186,6 +187,21 @@ class OperateProcessesPage extends BasePage {
 
 	stateOverlay(label: string) {
 		return this.page.getByRole('img', {name: label});
+	}
+
+	get migrationSourceDiagram() {
+		return new OperateMigrationDiagram(
+			this.page,
+			this.page.getByRole('region', {name: 'Diagram', exact: true}).first(),
+		);
+	}
+
+	get migrationTargetDiagram() {
+		return new OperateMigrationDiagram(this.page, this.page.getByRole('region', {name: 'Diagram', exact: true}).last());
+	}
+
+	migrationMappingCell(name: string) {
+		return this.page.getByRole('cell', {name, exact: true});
 	}
 }
 
