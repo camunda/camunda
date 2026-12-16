@@ -595,7 +595,7 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
                             .withTerm(configuration.term())
                             .withTime(configuration.time())
                             .withMembers(updatedMembers)
-                            .withFenced(joint.fenced())
+                            .withFenced(fenced)
                             .withMembershipVersion(joint.membershipVersion())
                             .build()));
               } else {
