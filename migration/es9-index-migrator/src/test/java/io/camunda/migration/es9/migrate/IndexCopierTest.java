@@ -12,7 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import co.elastic.clients.elasticsearch.indices.IndexState;
 import co.elastic.clients.json.jackson.JacksonJsonpMapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.camunda.migration.es9.migrate.IndexCopier.Original;
+import io.camunda.migration.es9.migrate.IndexCopier.IndexDescription;
 import java.io.IOException;
 import java.io.StringReader;
 import org.junit.jupiter.api.Test;
@@ -67,7 +67,8 @@ final class IndexCopierTest {
   @Test
   void shouldCreateTheTempCopyWithoutReplicasAndWithoutWhatTheSourceOwns() throws IOException {
     // given
-    final var original = new Original("zeebe-record-job_8.2.0_2023-01-01", state(SOURCE_STATE));
+    final var original =
+        new IndexDescription("zeebe-record-job_8.2.0_2023-01-01", state(SOURCE_STATE));
 
     // when
     final var settings = JSON.readTree(original.settingsForTmp());
@@ -84,7 +85,7 @@ final class IndexCopierTest {
   @Test
   void shouldKeepTheReplicasOfTheSource() {
     // when
-    final var original = new Original("source", state(SOURCE_STATE));
+    final var original = new IndexDescription("source", state(SOURCE_STATE));
 
     // then
     assertThat(original.replicas()).isEqualTo(2);
@@ -93,7 +94,7 @@ final class IndexCopierTest {
   @Test
   void shouldRecordWhatTheMarkerMustHoldToGiveTheSourceBack() throws IOException {
     // given
-    final var original = new Original("source", state(SOURCE_STATE));
+    final var original = new IndexDescription("source", state(SOURCE_STATE));
 
     // when
     final var recorded = original.recorded(42);

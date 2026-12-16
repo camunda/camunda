@@ -13,8 +13,10 @@ import io.camunda.migration.es9.command.ReasonCode;
 import io.camunda.migration.es9.model.TmpCopy;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.jspecify.annotations.NullMarked;
 
 /** The conditions under which {@code prepare} exits 20 because a migration could not succeed. */
@@ -83,6 +85,26 @@ public final class PreflightChecks {
       blockers.add(reason.with(Resume.holdDetail(reason, name, copy.tmpName())));
     }
     return blockers;
+  }
+
+  /**
+   * A temporary copy without a readable marker is deleted only when its source is a pre-8 index
+   * that is copied again. Otherwise, it may hold the only copy of the data. This needs a human to
+   * decide.
+   *
+   * @param markerlessCopies the names of the temporary copies without a readable marker
+   * @param sourcesToCopy the names of the pre-8 indices that are copied
+   */
+  public static List<String> markerlessCopyBlockers(
+      final Collection<String> markerlessCopies, final Set<String> sourcesToCopy) {
+    return markerlessCopies.stream()
+        .filter(tmpName -> !sourcesToCopy.contains(TmpCopy.sourceName(tmpName)))
+        .map(
+            tmpName ->
+                ReasonCode.UNKNOWN_INDEX.with(
+                    tmpName
+                        + " has no readable marker and its source is not a pre-8 index to copy"))
+        .toList();
   }
 
   /** Only a copied index gets a temporary copy, and its name must still be a valid index name. */

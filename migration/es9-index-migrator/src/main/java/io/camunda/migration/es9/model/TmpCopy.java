@@ -148,11 +148,26 @@ public record TmpCopy(String tmpName, Marker marker, Source source) {
       Map<String, String> blocks,
       Map<String, String> lifecycle) {}
 
-  /** What exists now under the source's name. */
+  /**
+   * What exists now under the source's name.
+   *
+   * @param cloneOfTheCopy the index is the clone of the temporary copy: its own marker names it, or
+   *     its settings say that it was cloned from the copy
+   */
   public record Source(
       boolean exists,
       boolean pre8,
       boolean nonEmpty,
-      boolean carriesMarker,
-      boolean changedSinceBaselines) {}
+      boolean cloneOfTheCopy,
+      boolean changedSinceBaselines) {
+
+    public static Source missing() {
+      return new Source(false, false, false, false, false);
+    }
+
+    /** A closed or red index cannot be counted or compared, so it counts as full and changed. */
+    public static Source unreadable(final boolean pre8, final boolean cloneOfTheCopy) {
+      return new Source(true, pre8, true, cloneOfTheCopy, true);
+    }
+  }
 }

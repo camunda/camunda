@@ -69,7 +69,7 @@ public record Resume(Step step, @Nullable ReasonCode holdReason) {
     if (source.exists() && source.pre8()) {
       return start();
     }
-    return step(source.exists() && source.carriesMarker() ? Step.STRIP_MARKER : Step.DONE);
+    return step(source.exists() && source.cloneOfTheCopy() ? Step.STRIP_MARKER : Step.DONE);
   }
 
   private static Resume swapStarted(final TmpCopy.Source source) {
@@ -81,7 +81,7 @@ public record Resume(Step step, @Nullable ReasonCode holdReason) {
           ? hold(ReasonCode.SWAP_CONFLICT)
           : step(Step.SWAP_IF_UNCHANGED);
     }
-    if (source.carriesMarker()) {
+    if (source.cloneOfTheCopy()) {
       return step(Step.FINISH_CLONE);
     }
     return source.nonEmpty()

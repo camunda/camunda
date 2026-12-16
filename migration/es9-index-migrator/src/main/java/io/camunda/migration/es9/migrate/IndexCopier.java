@@ -172,7 +172,8 @@ public final class IndexCopier {
 
   /** The clone is done and its copy is gone: only the marker the clone inherited is left. */
   private void stripMarker(final String source) throws IOException {
-    ops.writeMeta(source, withoutMarker(new Original(source, ops.read(source)).meta), fence::check);
+    ops.writeMeta(
+        source, withoutMarker(new IndexDescription(source, ops.read(source)).meta), fence::check);
     LOG.info("removed the marker of {}", source);
   }
 
@@ -192,7 +193,7 @@ public final class IndexCopier {
   private boolean copyOnce(final String source) throws IOException {
     final var tmp = TmpCopy.tmpName(source);
     final var state = ops.read(source);
-    final var original = new Original(source, state);
+    final var original = new IndexDescription(source, state);
 
     LOG.info("copying {} through {}", source, tmp);
     final var baselines = inspector.seqNoBaselines(source);
@@ -203,10 +204,14 @@ public final class IndexCopier {
         withMeta(
             original.mappings(), marked(tmp, original.meta, baselines, Progress.CREATED, null)));
     LOG.info("created {} without replicas", tmp);
-    // the baselines count unrefreshed writes, which the reindex cannot read
-    ops.refresh(source);
+    refreshForReindex(source);
     ops.reindex(source, tmp, fence::check);
     return afterReindex(source, original, baselines);
+  }
+
+  /** The baselines count unrefreshed writes, which the reindex cannot read. */
+  private void refreshForReindex(final String source) throws IOException {
+    ops.refresh(source);
   }
 
   /**
@@ -217,9 +222,8 @@ public final class IndexCopier {
   private boolean continueReindex(final String source, final TmpCopy.Marker marker)
       throws IOException {
     LOG.info("continuing the copy of {} at the reindex", source);
-    final var original = new Original(source, ops.read(source));
-    // the baselines count unrefreshed writes, which the reindex cannot read
-    ops.refresh(source);
+    final var original = new IndexDescription(source, ops.read(source));
+    refreshForReindex(source);
     resumeReindex(source, TmpCopy.tmpName(source), marker.baselines());
     return afterReindex(source, original, marker.baselines());
   }
@@ -229,7 +233,7 @@ public final class IndexCopier {
       throws IOException {
     LOG.info("continuing the copy of {} at the write block", source);
     final var tmp = TmpCopy.tmpName(source);
-    final var copy = new Original(tmp, ops.read(tmp));
+    final var copy = new IndexDescription(tmp, ops.read(tmp));
     return blockAndSwap(
         source,
         tmp,
@@ -267,7 +271,7 @@ public final class IndexCopier {
   }
 
   private int replicasOf(final String index) throws IOException {
-    return new Original(index, ops.read(index)).replicas();
+    return new IndexDescription(index, ops.read(index)).replicas();
   }
 
   private static Map<String, JsonData> withoutMarker(final Map<String, JsonData> meta) {
@@ -278,7 +282,7 @@ public final class IndexCopier {
 
   /** From a finished reindex: verifies the copy, gives it its replicas and swaps it in. */
   private boolean afterReindex(
-      final String source, final Original original, final Map<String, Long> baselines)
+      final String source, final IndexDescription original, final Map<String, Long> baselines)
       throws IOException {
     final var tmp = TmpCopy.tmpName(source);
     if (verificationFailed(source, tmp, baselines)) {
@@ -470,14 +474,14 @@ public final class IndexCopier {
   }
 
   /** What the source looked like before the copy, which the clone must give back. */
-  static final class Original {
+  static final class IndexDescription {
     private final IndexState state;
     private final ObjectNode settingsTree;
     private final Map<String, String> settings = new HashMap<>();
     private final Map<String, JsonData> meta;
     private final String creationDate;
 
-    Original(final String name, final IndexState state) {
+    IndexDescription(final String name, final IndexState state) {
       this.state = state;
       final var indexSettings = Objects.requireNonNull(state.settings(), "settings of " + name);
       final var index = Objects.requireNonNull(indexSettings.index(), "index settings of " + name);
