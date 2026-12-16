@@ -114,7 +114,7 @@ final class ZeebeRocksDbPreviousMinorIT {
   }
 
   @Test
-  void shouldRecoverAndReadFilesWrittenByCurrentFactory() throws Exception {
+  void shouldRecoverReadAndExtendFilesWrittenByCurrentFactory() throws Exception {
     // given
     final var reader = new PreviousMinorReaderProcess(tempDir);
     final var factory =
@@ -138,7 +138,7 @@ final class ZeebeRocksDbPreviousMinorIT {
     // when
     final Properties reported =
         reader.run(
-            "recover-and-read",
+            "recover-read-and-extend",
             snapshotDir.toString(),
             tempDir.resolve("runtime").toString(),
             String.valueOf(SEED),
@@ -146,14 +146,19 @@ final class ZeebeRocksDbPreviousMinorIT {
             FAMILIES.stream().map(f -> f.name() + "=" + f.getValue()).collect(joining(",")));
 
     // then
-    final String expectedEntries = String.valueOf(270_000 * FAMILIES.size());
+    final String recoveredEntries = String.valueOf(270_000 * FAMILIES.size());
+    final String extendedEntries = String.valueOf((270_000 + 2_700) * FAMILIES.size());
     assertThat(reported)
         .containsAllEntriesOf(
             Map.of(
-                "scan.entries", expectedEntries,
-                "prefixSeek.entries", expectedEntries,
-                "get.entries", expectedEntries,
-                "checksum.verified", "true"));
+                "scan.entries", recoveredEntries,
+                "prefixSeek.entries", recoveredEntries,
+                "get.entries", recoveredEntries,
+                "checksum.verified", "true",
+                "extend.bottomLevelFilesRewritten", "true",
+                "extended.scan.entries", extendedEntries,
+                "extended.prefixSeek.entries", extendedEntries,
+                "extended.get.entries", extendedEntries));
   }
 
   private static void write(

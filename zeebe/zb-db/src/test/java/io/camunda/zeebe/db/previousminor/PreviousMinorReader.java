@@ -20,19 +20,26 @@ import java.net.URISyntaxException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import java.util.Random;
+import java.util.Set;
 import org.rocksdb.ColumnFamilyDescriptor;
 import org.rocksdb.ColumnFamilyHandle;
+import org.rocksdb.CompactRangeOptions;
+import org.rocksdb.CompactRangeOptions.BottommostLevelCompaction;
 import org.rocksdb.ConfigOptions;
 import org.rocksdb.DBOptions;
+import org.rocksdb.FlushOptions;
+import org.rocksdb.LiveFileMetaData;
 import org.rocksdb.OptionsUtil;
 import org.rocksdb.ReadOptions;
 import org.rocksdb.RocksDB;
 import org.rocksdb.RocksDBException;
 import org.rocksdb.RocksIterator;
+import org.rocksdb.WriteOptions;
 
 /**
  * Runs in a child JVM against the previous minor's released zeebe-db and its own RocksDB binding.
@@ -50,11 +57,19 @@ import org.rocksdb.RocksIterator;
  * endian long) the keys are the indexes {@code 0..n-1} as 8 byte big endian longs, and {@link
  * #value} gives the value of an index. The test writes with the same generator.
  *
+ * <p>The extend step writes extra keys: for every 100th index, the key of that index followed by
+ * one zero byte, with the value for seed + 1000. They sort between existing keys, so they land in
+ * the existing files' key ranges.
+ *
  * <p>Recovery copies the previous minor's recovery sequence in the broker (read-only open through
  * the factory, checkpoint into a runtime folder, open the runtime folder through the factory). That
  * sequence lives in the broker, not in zeebe-db, so a change to it is not noticed here.
  */
 public final class PreviousMinorReader {
+
+  private static final long EXTENSION_EVERY = 100;
+
+  private static final long EXTENSION_SEED_OFFSET = 1_000;
 
   private PreviousMinorReader() {}
 
@@ -62,7 +77,7 @@ public final class PreviousMinorReader {
     final String command = args.length == 0 ? "" : args[0];
     switch (command) {
       case "binding" -> reportBinding();
-      case "recover-and-read" -> recoverAndRead(args);
+      case "recover-read-and-extend" -> recoverReadAndExtend(args);
       default -> {
         System.err.println("Unknown command '" + command + "', args: " + Arrays.toString(args));
         System.exit(2);
@@ -72,9 +87,10 @@ public final class PreviousMinorReader {
 
   /**
    * Arguments: snapshot folder, runtime folder (must not exist), seed, entries per column family,
-   * comma separated {@code NAME=id} pairs with the current code's {@link ZbColumnFamilies} IDs.
+   * comma separated {@code NAME=id} pairs with the current code's {@link ZbColumnFamilies} IDs. It
+   * reads the recovered copy, then writes to it and reads again.
    */
-  private static void recoverAndRead(final String[] args) throws Exception {
+  private static void recoverReadAndExtend(final String[] args) throws Exception {
     final File snapshotDir = new File(args[1]);
     final File runtimeDir = new File(args[2]);
     final long seed = Long.parseLong(args[3]);
@@ -97,15 +113,29 @@ public final class PreviousMinorReader {
     }
     factory.createDb(runtimeDir).close();
 
-    final var expected = new ExpectedState(seed, entriesPerFamily);
+    final var recovered = new ExpectedState(seed, entriesPerFamily, false);
     openRuntimeCopy(
         factory,
         runtimeDir,
+        true,
         (db, handle) -> {
-          read(db, handle, expected, families);
+          read(db, handle, recovered, families, "");
           db.verifyChecksum();
           System.out.println("checksum.verified=true");
         });
+
+    openRuntimeCopy(
+        factory,
+        runtimeDir,
+        false,
+        (db, handle) -> extend(db, handle, seed, entriesPerFamily, families));
+    factory.createDb(runtimeDir).close();
+    final var extended = new ExpectedState(seed, entriesPerFamily, true);
+    openRuntimeCopy(
+        factory,
+        runtimeDir,
+        true,
+        (db, handle) -> read(db, handle, extended, families, "extended."));
   }
 
   /**
@@ -113,7 +143,10 @@ public final class PreviousMinorReader {
    * old release's {@code createDb} wrote into the OPTIONS file.
    */
   private static void openRuntimeCopy(
-      final ZeebeRocksDbFactory<?> factory, final File runtimeDir, final DbAction action)
+      final ZeebeRocksDbFactory<?> factory,
+      final File runtimeDir,
+      final boolean readOnly,
+      final DbAction action)
       throws Exception {
     final List<AutoCloseable> closeables = new ArrayList<>();
     try (final var dbOptions = new DBOptions();
@@ -130,7 +163,10 @@ public final class PreviousMinorReader {
 
       final var handles = new ArrayList<ColumnFamilyHandle>();
       final String path = runtimeDir.getAbsolutePath();
-      try (final RocksDB db = RocksDB.openReadOnly(dbOptions, path, descriptors, handles)) {
+      try (final RocksDB db =
+          readOnly
+              ? RocksDB.openReadOnly(dbOptions, path, descriptors, handles)
+              : RocksDB.open(dbOptions, path, descriptors, handles)) {
         action.run(db, handles.getFirst());
       } finally {
         handles.forEach(ColumnFamilyHandle::close);
@@ -146,11 +182,71 @@ public final class PreviousMinorReader {
       final RocksDB db,
       final ColumnFamilyHandle handle,
       final ExpectedState expected,
+      final long[] families,
+      final String reportPrefix)
+      throws RocksDBException {
+    System.out.println(reportPrefix + "scan.entries=" + scan(db, handle, expected, families));
+    System.out.println(
+        reportPrefix + "prefixSeek.entries=" + prefixSeeks(db, handle, expected, families));
+    System.out.println(reportPrefix + "get.entries=" + gets(db, handle, expected, families));
+  }
+
+  /**
+   * Writes new keys between the existing ones, flushes, and compacts everything with the bottommost
+   * level forced, then requires that the files that were at the bottom level before are gone.
+   */
+  private static void extend(
+      final RocksDB db,
+      final ColumnFamilyHandle handle,
+      final long seed,
+      final long entriesPerFamily,
       final long[] families)
       throws RocksDBException {
-    System.out.println("scan.entries=" + scan(db, handle, expected, families));
-    System.out.println("prefixSeek.entries=" + prefixSeeks(db, handle, expected, families));
-    System.out.println("get.entries=" + gets(db, handle, expected, families));
+    try (final var writeOptions = new WriteOptions().setDisableWAL(true)) {
+      for (final long family : families) {
+        for (long index = 0; index < entriesPerFamily; index += EXTENSION_EVERY) {
+          db.put(
+              handle,
+              writeOptions,
+              extensionKey(family, index),
+              value(seed + EXTENSION_SEED_OFFSET, family, index, 100));
+        }
+      }
+    }
+    try (final var flushOptions = new FlushOptions().setWaitForFlush(true)) {
+      db.flush(flushOptions, handle);
+    }
+
+    final Set<String> bottomLevelFilesBefore = filesAtBottomLevel(db);
+    try (final var compactOptions =
+        new CompactRangeOptions()
+            .setBottommostLevelCompaction(BottommostLevelCompaction.kForce)
+            .setExclusiveManualCompaction(true)) {
+      db.compactRange(handle, null, null, compactOptions);
+    }
+
+    final Set<String> liveFiles = new HashSet<>();
+    db.getLiveFilesMetaData().forEach(file -> liveFiles.add(file.fileName()));
+    final Set<String> notRewritten = new HashSet<>(bottomLevelFilesBefore);
+    notRewritten.retainAll(liveFiles);
+    if (bottomLevelFilesBefore.isEmpty() || !notRewritten.isEmpty()) {
+      throw new IllegalStateException(
+          "Expected the bottom level files %s to be rewritten, but these are still live: %s"
+              .formatted(bottomLevelFilesBefore, notRewritten));
+    }
+    System.out.println("extend.bottomLevelFilesRewritten=true");
+  }
+
+  private static Set<String> filesAtBottomLevel(final RocksDB db) {
+    final List<LiveFileMetaData> files = db.getLiveFilesMetaData();
+    final int bottomLevel = files.stream().mapToInt(LiveFileMetaData::level).max().orElse(0);
+    final Set<String> names = new HashSet<>();
+    for (final LiveFileMetaData file : files) {
+      if (file.level() == bottomLevel) {
+        names.add(file.fileName());
+      }
+    }
+    return names;
   }
 
   /** A total-order scan over the whole default column family, which holds every Zeebe family. */
@@ -260,6 +356,11 @@ public final class PreviousMinorReader {
     }
   }
 
+  /** Sorts right after {@link #key} of the same index, before the key of the next index. */
+  private static byte[] extensionKey(final long family, final long index) {
+    return Arrays.copyOf(key(family, index), 2 * Long.BYTES + 1);
+  }
+
   /**
    * Parses a {@code NAME=id} pair with the current code's ID, and requires the previous minor's
    * {@link ZbColumnFamilies} to give that column family the same ID.
@@ -335,11 +436,15 @@ public final class PreviousMinorReader {
   }
 
   /** The entries a column family must hold, in key order. */
-  private record ExpectedState(long seed, long entriesPerFamily) {
+  private record ExpectedState(long seed, long entriesPerFamily, boolean extended) {
 
     void forEachEntry(final long family, final EntryConsumer consumer) throws RocksDBException {
       for (long index = 0; index < entriesPerFamily; index++) {
         consumer.accept(key(family, index), value(seed, family, index, 100));
+        if (extended && index % EXTENSION_EVERY == 0) {
+          consumer.accept(
+              extensionKey(family, index), value(seed + EXTENSION_SEED_OFFSET, family, index, 100));
+        }
       }
     }
   }
