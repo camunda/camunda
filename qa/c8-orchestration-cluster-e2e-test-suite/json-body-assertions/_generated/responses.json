@@ -1,10 +1,10 @@
 {
   "metadata": {
     "sourceRepo": "https://github.com/camunda/camunda",
-    "commit": "40e543caca4586bd76f8a3c7523828a57221426c",
-    "generatedAt": "2026-12-15T12:10:10.429Z",
+    "commit": "70d4bf2f866bcd28a950f159e8b87dce8ee359bd",
+    "generatedAt": "2026-12-16T12:07:59.224Z",
     "specPath": "zeebe/gateway-protocol/src/main/proto/v2/rest-api.yaml",
-    "specSha256": "23d563dddd87018ab4fcb6189f825196b0f0c38111340d5f2a290896319d504d"
+    "specSha256": "f0fc459dc85745e6eef4651d187c690ec3846d12bc582d6d9366bc6acb4f064f"
   },
   "responses": [
     {
@@ -6103,7 +6103,8 @@
                     "BPMN_ELEMENT",
                     "EXECUTION_LISTENER",
                     "TASK_LISTENER",
-                    "AD_HOC_SUB_PROCESS"
+                    "AD_HOC_SUB_PROCESS",
+                    "CALL_ACTIVITY_STUB"
                   ],
                   "underlyingPrimitive": "string",
                   "rawRefName": "kind",
@@ -6325,7 +6326,8 @@
                     "BPMN_ELEMENT",
                     "EXECUTION_LISTENER",
                     "TASK_LISTENER",
-                    "AD_HOC_SUB_PROCESS"
+                    "AD_HOC_SUB_PROCESS",
+                    "CALL_ACTIVITY_STUB"
                   ]
                 },
                 {
