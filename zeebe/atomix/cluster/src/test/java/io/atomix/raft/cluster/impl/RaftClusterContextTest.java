@@ -829,6 +829,78 @@ final class RaftClusterContextTest {
   }
 
   @Test
+  void shouldTakeTheIncarnationOfTheLocalMemberWhereverTheConfigurationListsIt() {
+    // given a configuration that lists the local member, incarnation 4, after another member
+    final var time = Instant.now();
+    final var members =
+        List.<RaftMember>of(
+            new DefaultRaftMember(new MemberId("2"), Type.ACTIVE, time),
+            new DefaultRaftMember(new MemberId("1"), Type.ACTIVE, time, 4));
+
+    // when
+    final var raft =
+        raftWithStoredConfiguration(new Configuration(1, 1, time.toEpochMilli(), members));
+    final var context = new RaftClusterContext(new MemberId("1"), raft);
+    context.bootstrap(List.of()).join();
+
+    // then
+    assertThat(context.getLocalIncarnation()).isEqualTo(4);
+  }
+
+  @Test
+  void shouldFollowTheIncarnationOfAMemberThatOnlyTheOldMembersHave() {
+    // given a member 2 with incarnation 0
+    final var time = Instant.now();
+    final var members =
+        List.<RaftMember>of(
+            new DefaultRaftMember(new MemberId("1"), Type.ACTIVE, time),
+            new DefaultRaftMember(new MemberId("2"), Type.ACTIVE, time),
+            new DefaultRaftMember(new MemberId("3"), Type.ACTIVE, time));
+    final var raft =
+        raftWithStoredConfiguration(new Configuration(1, 1, time.toEpochMilli(), members));
+    final var context = new RaftClusterContext(new MemberId("1"), raft);
+    context.bootstrap(List.of()).join();
+
+    // when a joint configuration removes member 2, which the old members have as incarnation 1
+    context.configure(
+        new Configuration(
+            2,
+            1,
+            time.toEpochMilli(),
+            List.of(members.get(0), members.get(2)),
+            List.of(
+                members.get(0),
+                new DefaultRaftMember(new MemberId("2"), Type.ACTIVE, time, 1),
+                members.get(2))));
+
+    // then the context of member 2, which it keeps until the configuration commits, follows that
+    // incarnation
+    assertThat(context.getExpectedIncarnation(new MemberId("2"))).hasValue(1);
+  }
+
+  @Test
+  void shouldNotBeASingleMemberClusterWhenTheOnlyVoterIsAnotherIncarnationOfTheLocalMember() {
+    // given a configuration whose only voter is the local member, incarnation 0
+    final var time = Instant.now();
+    final var raft =
+        raftWithStoredConfiguration(
+            new Configuration(
+                1,
+                1,
+                time.toEpochMilli(),
+                List.of(new DefaultRaftMember(new MemberId("1"), Type.ACTIVE, time))));
+    final var context = new RaftClusterContext(new MemberId("1"), raft);
+    context.bootstrap(List.of()).join();
+    assertThat(context.isSingleMemberCluster()).isTrue();
+
+    // when the server is incarnation 1
+    context.setLocalIncarnation(1);
+
+    // then it cannot win an election or commit alone
+    assertThat(context.isSingleMemberCluster()).isFalse();
+  }
+
+  @Test
   void shouldKeepTheIncarnationOfTheLocalMemberWhenAConfigurationReplacesIt() {
     // given a server that is the incarnation 0 of member 1
     final var time = Instant.now();

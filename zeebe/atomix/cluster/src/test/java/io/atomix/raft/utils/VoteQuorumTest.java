@@ -66,6 +66,26 @@ final class VoteQuorumTest {
     }
 
     @Test
+    void shouldLoseTheElectionWhenAQuorumVotesAsOtherIncarnations() {
+      // given a quorum for incarnation 0 of each member
+      final Consumer<Boolean> callback = mock();
+      final var quorum =
+          SimpleVoteQuorum.ofMembers(
+              callback,
+              List.of(
+                  new DefaultRaftMember(MemberId.from("1"), Type.ACTIVE, Instant.now(), 0),
+                  new DefaultRaftMember(MemberId.from("2"), Type.ACTIVE, Instant.now(), 0),
+                  new DefaultRaftMember(MemberId.from("3"), Type.ACTIVE, Instant.now(), 0)));
+
+      // when two of the three members vote as incarnation 1
+      quorum.succeed(MemberId.from("2"), 1);
+      quorum.succeed(MemberId.from("3"), 1);
+
+      // then their votes count as rejections, which decide the election
+      verify(callback, only()).accept(false);
+    }
+
+    @Test
     void shouldSucceedWith2OutOf3() {
       // given
       final Consumer<Boolean> callback = mock();
