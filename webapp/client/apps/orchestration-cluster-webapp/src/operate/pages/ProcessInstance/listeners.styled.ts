@@ -31,6 +31,7 @@ const StructuredList = styled(BaseStructuredList)`
 
 const CellContainer = styled(BaseStack)`
 	padding: var(--cds-spacing-03) var(--cds-spacing-01);
+	overflow-wrap: anywhere;
 `;
 
 const WarningFilled = styled(BaseWarningFilled)`
