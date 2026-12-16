@@ -208,6 +208,19 @@ for (const [view, documentsRole, selectedAttribute] of [
 			},
 		);
 
+		historyTest('should expose an empty gap status before history loads', async ({network, openHistory, page}) => {
+			network.use(
+				mockQueryVariableHistoryEndpoint({
+					successResponse: HttpResponse.json(createPaginatedResponse()),
+					delay: 'infinite',
+				}),
+			);
+			await openHistory();
+
+			const header = page.getByRole('region', {name: 'History of order'}).locator('header');
+			await expect(header.getByRole('status', {name: /^$/})).toBeEmpty();
+		});
+
 		historyTest(
 			'should keep changes accessible in a short panel with a gap and a selected element',
 			async ({network, openVariables, page}) => {

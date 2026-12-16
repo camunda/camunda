@@ -38,7 +38,7 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 	const history = useVariableHistory(variableKey);
 	const headingId = `variable-history-${variableKey}`;
 	const gapNoticeId = useId();
-	const gapHeading = t('operate.processInstance.variableHistory.gapHeading');
+	const gapHeading = history.hasGap ? t('operate.processInstance.variableHistory.gapHeading') : undefined;
 	const filterFocus = useVariableHistoryFilterFocus({
 		headingRef,
 		filterBySelection: history.filterBySelection,
@@ -93,17 +93,20 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 						<span>{history.forbiddenInfo}</span>
 					</HeaderNote>
 				)}
-				{history.recordingNotice !== null && (
-					<HeaderNote id={gapNoticeId} role="status" aria-label={history.hasGap ? gapHeading : undefined}>
-						{history.hasGap && (
-							<GapHeading>
-								<InformationFilled aria-hidden />
-								{gapHeading}
-							</GapHeading>
-						)}
-						<span>{history.recordingNotice}</span>
-					</HeaderNote>
-				)}
+				<HeaderNote
+					id={gapNoticeId}
+					role="status"
+					aria-label={gapHeading}
+					className={history.recordingNotice === null ? 'cds--visually-hidden' : undefined}
+				>
+					{history.hasGap && (
+						<GapHeading>
+							<InformationFilled aria-hidden />
+							{gapHeading}
+						</GapHeading>
+					)}
+					{history.recordingNotice !== null && <span>{history.recordingNotice}</span>}
+				</HeaderNote>
 				{(history.filterLabel !== null || history.selectionLabel !== null) && (
 					<FilterControls>
 						{history.filterLabel !== null && (
