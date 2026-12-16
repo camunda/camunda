@@ -31,6 +31,7 @@ dependencies {
   testImplementation(projectArtifact(":zeebe-logstreams", ArtifactKind.TESTS))
   testImplementation(projectArtifact(":zeebe-scheduler", ArtifactKind.TESTS))
   testImplementation(projectArtifact(":zeebe-backup", ArtifactKind.TESTS))
+  testImplementation(libs.io.opentelemetry.opentelemetry.api)
   testImplementation(libs.org.junit.jupiter.junit.jupiter.params)
   testImplementation(libs.org.mockito.mockito.core)
   testImplementation(libs.net.jqwik.jqwik)
