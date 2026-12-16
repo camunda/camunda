@@ -18,26 +18,28 @@ import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 
 /**
- * Optimizes lookup of tenant-prefixed routes without changing registration. Unprefixed requests
- * keep their original handlers and resolve to the default tenant without a redirect.
+ * Optimizes lookup of {@code /v2/} routes without changing registration. Unprefixed requests keep
+ * their original handlers and resolve to the default tenant without a redirect.
  *
- * <p>Spring normally excludes paths with variables from its direct lookup index. Since the tenant
- * ID is a variable, even job activation would require scanning every mapping. Instead, group
- * candidates by API resource and path depth. For example, {@code /v2/jobs/123/completion} and
- * {@code /v2/jobs/456/failure} share one tenant-independent index entry. The number of entries
- * depends only on registered routes, never on tenant IDs or job keys.
+ * <p>Spring normally excludes paths with variables from its direct lookup index. The tenant ID
+ * makes every tenant route dynamic, and unprefixed routes have their own variables, so they would
+ * otherwise require scanning every mapping. Instead, group candidates by API resource and path
+ * depth. For example, {@code /v2/jobs/123/completion} and {@code /v2/jobs/456/failure} share one
+ * index entry, and their tenant-prefixed siblings share a tenant-independent entry under the tenant
+ * prefix. The number of entries depends only on registered routes, never on tenant IDs or job keys.
  */
 public class OptimizedPhysicalTenantRequestMappingHandlerMapping
     extends PhysicalTenantRequestMappingHandlerMapping {
 
-  private static final String TENANT_API_PREFIX = PHYSICAL_TENANT_URI_PREFIX + "/v2/";
+  private static final String API_PREFIX = "/v2/";
+  private static final String TENANT_API_PREFIX = PHYSICAL_TENANT_URI_PREFIX + API_PREFIX;
 
   @Override
   protected Set<String> getDirectPaths(final RequestMappingInfo mapping) {
     final var direct = new LinkedHashSet<>(super.getDirectPaths(mapping));
     if (getPatternParser() != null) {
       for (final var pattern : mapping.getPatternValues()) {
-        if (pattern.startsWith(TENANT_API_PREFIX)) {
+        if (pattern.startsWith(TENANT_API_PREFIX) || pattern.startsWith(API_PREFIX)) {
           direct.add(lookupKey(pattern));
         }
       }
@@ -54,27 +56,35 @@ public class OptimizedPhysicalTenantRequestMappingHandlerMapping
   String lookupKey(final String lookupPath) {
     // Only the index key is shared across tenants. Spring matches candidates against the original
     // parsed request, including the actual tenant ID. An index miss falls back to normal matching.
-    if (!lookupPath.startsWith(PHYSICAL_TENANTS_PATH_SEGMENT)) {
-      return lookupPath;
-    }
-    final int tenantEnd = lookupPath.indexOf('/', PHYSICAL_TENANTS_PATH_SEGMENT.length());
-    if (tenantEnd <= PHYSICAL_TENANTS_PATH_SEGMENT.length()
-        || !lookupPath.startsWith("/v2/", tenantEnd)) {
+    final boolean tenantPath = lookupPath.startsWith(PHYSICAL_TENANTS_PATH_SEGMENT);
+    final int tenantEnd;
+    final int start;
+    if (tenantPath) {
+      tenantEnd = lookupPath.indexOf('/', PHYSICAL_TENANTS_PATH_SEGMENT.length());
+      if (tenantEnd <= PHYSICAL_TENANTS_PATH_SEGMENT.length()
+          || !lookupPath.startsWith(API_PREFIX, tenantEnd)) {
+        return lookupPath;
+      }
+      start = tenantEnd + API_PREFIX.length();
+    } else if (lookupPath.startsWith(API_PREFIX)) {
+      tenantEnd = 0;
+      start = API_PREFIX.length();
+    } else {
       return lookupPath;
     }
 
     // Spring stops scanning once a direct candidate matches. Keep literals and variables at
     // the same depth together so Spring still compares /jobs/activation with /jobs/{key}.
-    final int start = tenantEnd + "/v2/".length();
     final int end = lookupPath.indexOf('/', start);
     if (end < 0) {
-      return PHYSICAL_TENANT_URI_PREFIX + lookupPath.substring(tenantEnd);
+      return tenantPath ? PHYSICAL_TENANT_URI_PREFIX + lookupPath.substring(tenantEnd) : lookupPath;
     }
     int depth = 0;
     for (int i = end; i >= 0; i = lookupPath.indexOf('/', i + 1)) {
       depth++;
     }
-    return TENANT_API_PREFIX + lookupPath.substring(start, end) + "/" + depth;
+    final var prefix = tenantPath ? TENANT_API_PREFIX : API_PREFIX;
+    return prefix + lookupPath.substring(start, end) + "/" + depth;
   }
 
   @Override
@@ -84,7 +94,9 @@ public class OptimizedPhysicalTenantRequestMappingHandlerMapping
     // application-relative path so interceptors see the actual tenant ID, not the placeholder.
     super.handleMatch(
         mapping,
-        lookupPath.startsWith(TENANT_API_PREFIX) ? initLookupPath(request) : lookupPath,
+        lookupPath.startsWith(TENANT_API_PREFIX) || lookupPath.startsWith(API_PREFIX)
+            ? initLookupPath(request)
+            : lookupPath,
         request);
   }
 
