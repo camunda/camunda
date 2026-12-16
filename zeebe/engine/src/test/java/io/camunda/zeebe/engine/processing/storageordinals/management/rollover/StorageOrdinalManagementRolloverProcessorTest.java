@@ -47,6 +47,8 @@ import org.mockito.ArgumentCaptor;
 final class StorageOrdinalManagementRolloverProcessorTest {
 
   private static final long NOW = 5000L;
+  // the scheduler sets the times of the command before the processor gets it
+  private static final long COMMAND_TIME = 4000L;
   private static final long KEY = 42L;
   private static final String SCOPE = "global";
   private static final String OTHER_SCOPE = "4";
@@ -144,7 +146,7 @@ final class StorageOrdinalManagementRolloverProcessorTest {
 
     assertThat(closed.getValue().getStorageOrdinal()).isEqualTo(11);
     assertThat(closed.getValue().getStatus()).isEqualTo(StorageOrdinalStatus.CLOSED);
-    assertThat(closed.getValue().getTransitionedAt()).isEqualTo(NOW);
+    assertThat(closed.getValue().getTransitionedAt()).isEqualTo(COMMAND_TIME);
     assertThat(closed.getValue().getClosedByStrategy()).isEqualTo("fixed");
     assertThat(closed.getValue().getCreatedAt()).isEqualTo(500L);
     assertThat(closed.getValue().getIssuedByStrategy()).isEqualTo("earlier");
@@ -177,7 +179,7 @@ final class StorageOrdinalManagementRolloverProcessorTest {
     assertThat(closed.getValue().getStorageOrdinal()).isEqualTo(11);
     assertThat(closed.getValue().getIssuedByStrategyScope()).isEqualTo(OTHER_SCOPE);
     assertThat(closed.getValue().getStatus()).isEqualTo(StorageOrdinalStatus.CLOSED);
-    assertThat(closed.getValue().getTransitionedAt()).isEqualTo(NOW);
+    assertThat(closed.getValue().getTransitionedAt()).isEqualTo(COMMAND_TIME);
     assertThat(closed.getValue().getClosedByStrategy()).isEqualTo("fixed");
     assertThat(closed.getValue().getCreatedAt()).isEqualTo(500L);
     assertThat(closed.getValue().getIssuedByStrategy()).isEqualTo("earlier");
@@ -215,10 +217,11 @@ final class StorageOrdinalManagementRolloverProcessorTest {
             StorageOrdinalManagementRecord::getStorageOrdinal,
             StorageOrdinalManagementRecord::getIssuedByStrategyScope,
             StorageOrdinalManagementRecord::getStatus,
+            StorageOrdinalManagementRecord::getTransitionedAt,
             StorageOrdinalManagementRecord::getClosedByStrategy)
         .containsExactly(
-            tuple(33, SCOPE, StorageOrdinalStatus.CLOSED, "fixed"),
-            tuple(11, OTHER_SCOPE, StorageOrdinalStatus.CLOSED, "fixed"));
+            tuple(33, SCOPE, StorageOrdinalStatus.CLOSED, COMMAND_TIME, "fixed"),
+            tuple(11, OTHER_SCOPE, StorageOrdinalStatus.CLOSED, COMMAND_TIME, "fixed"));
   }
 
   @Test
@@ -357,9 +360,9 @@ final class StorageOrdinalManagementRolloverProcessorTest {
       final int storageOrdinal, final int replacedStorageOrdinal) {
     return new StorageOrdinalManagementRecord()
         .setStorageOrdinal(storageOrdinal)
-        .setCreatedAt(NOW)
+        .setCreatedAt(COMMAND_TIME)
         .setStatus(StorageOrdinalStatus.ACTIVE)
-        .setTransitionedAt(NOW)
+        .setTransitionedAt(COMMAND_TIME)
         .setIssuedByStrategy("fixed")
         .setIssuedByStrategyScope(SCOPE)
         .setReplacedStorageOrdinal(replacedStorageOrdinal);
