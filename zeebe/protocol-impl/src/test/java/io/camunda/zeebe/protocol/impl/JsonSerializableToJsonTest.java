@@ -2705,7 +2705,8 @@ final class JsonSerializableToJsonTest {
                     .setFirstLogPosition(100L)
                     .setSnapshotId("1-1-1-0-0-123")
                     .setContiguousWithBackupPosition(7L)
-                    .setNumberOfPartitions(3),
+                    .setNumberOfPartitions(3)
+                    .setCheckpointTimestamp(1_700_000_000_000L),
         """
                 {
                   "checkpointId":1,
@@ -2714,7 +2715,8 @@ final class JsonSerializableToJsonTest {
                   "firstLogPosition":100,
                   "snapshotId":"1-1-1-0-0-123",
                   "contiguousWithBackupPosition":7,
-                  "numberOfPartitions":3
+                  "numberOfPartitions":3,
+                  "checkpointTimestamp":1700000000000
                 }
                 """
       },
@@ -2733,7 +2735,8 @@ final class JsonSerializableToJsonTest {
                   "firstLogPosition":-1,
                   "snapshotId":"",
                   "contiguousWithBackupPosition":-1,
-                  "numberOfPartitions":0
+                  "numberOfPartitions":0,
+                  "checkpointTimestamp":-1
                 }
                 """
       },
