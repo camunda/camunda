@@ -44,8 +44,25 @@ public final class CaseMigrationTest {
     // given
     final var sourceId = Strings.newRandomValidBpmnId();
     final var targetId = Strings.newRandomValidBpmnId();
-    deploy(caseProcess(sourceId));
-    final long targetKey = deployAndGetKey(plainProcess(targetId), targetId);
+    final var sourceProcess =
+        Bpmn.createExecutableProcess(sourceId)
+            .zeebeCase("=" + TITLE_VARIABLE)
+            .startEvent()
+            .subProcess(
+                "stage-a",
+                stage ->
+                    stage.name("Stage A").zeebeStage().embeddedSubProcess().startEvent().endEvent())
+            .serviceTask("task", task -> task.zeebeJobType(sourceId))
+            .endEvent()
+            .done();
+    final var targetProcess =
+        Bpmn.createExecutableProcess(targetId)
+            .startEvent()
+            .serviceTask("task", task -> task.zeebeJobType(targetId))
+            .endEvent()
+            .done();
+    ENGINE.deployment().withXmlResource(sourceProcess).deploy();
+    final long targetKey = deployAndGetKey(targetProcess, targetId);
     final long processInstanceKey = createCaseInstance(sourceId);
 
     // when
@@ -68,8 +85,25 @@ public final class CaseMigrationTest {
     // given
     final var sourceId = Strings.newRandomValidBpmnId();
     final var targetId = Strings.newRandomValidBpmnId();
-    deploy(plainProcess(sourceId));
-    final long targetKey = deployAndGetKey(caseProcess(targetId), targetId);
+    final var sourceProcess =
+        Bpmn.createExecutableProcess(sourceId)
+            .startEvent()
+            .serviceTask("task", task -> task.zeebeJobType(sourceId))
+            .endEvent()
+            .done();
+    final var targetProcess =
+        Bpmn.createExecutableProcess(targetId)
+            .zeebeCase("=" + TITLE_VARIABLE)
+            .startEvent()
+            .subProcess(
+                "stage-a",
+                stage ->
+                    stage.name("Stage A").zeebeStage().embeddedSubProcess().startEvent().endEvent())
+            .serviceTask("task", task -> task.zeebeJobType(targetId))
+            .endEvent()
+            .done();
+    ENGINE.deployment().withXmlResource(sourceProcess).deploy();
+    final long targetKey = deployAndGetKey(targetProcess, targetId);
     final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(sourceId).create();
 
     // when
@@ -92,8 +126,30 @@ public final class CaseMigrationTest {
     // given
     final var sourceId = Strings.newRandomValidBpmnId();
     final var targetId = Strings.newRandomValidBpmnId();
-    deploy(caseProcess(sourceId));
-    final long targetKey = deployAndGetKey(caseProcess(targetId), targetId);
+    final var sourceProcess =
+        Bpmn.createExecutableProcess(sourceId)
+            .zeebeCase("=" + TITLE_VARIABLE)
+            .startEvent()
+            .subProcess(
+                "stage-a",
+                stage ->
+                    stage.name("Stage A").zeebeStage().embeddedSubProcess().startEvent().endEvent())
+            .serviceTask("task", task -> task.zeebeJobType(sourceId))
+            .endEvent()
+            .done();
+    final var targetProcess =
+        Bpmn.createExecutableProcess(targetId)
+            .zeebeCase("=" + TITLE_VARIABLE)
+            .startEvent()
+            .subProcess(
+                "stage-a",
+                stage ->
+                    stage.name("Stage A").zeebeStage().embeddedSubProcess().startEvent().endEvent())
+            .serviceTask("task", task -> task.zeebeJobType(targetId))
+            .endEvent()
+            .done();
+    ENGINE.deployment().withXmlResource(sourceProcess).deploy();
+    final long targetKey = deployAndGetKey(targetProcess, targetId);
     final long processInstanceKey = createCaseInstance(sourceId);
 
     // when
@@ -114,9 +170,34 @@ public final class CaseMigrationTest {
     final var parentId = Strings.newRandomValidBpmnId();
     final var sourceChildId = Strings.newRandomValidBpmnId();
     final var targetChildId = Strings.newRandomValidBpmnId();
-    deploy(caseProcess(sourceChildId));
-    final long targetKey = deployAndGetKey(plainProcess(targetChildId), targetChildId);
-    final long childKey = createChildInstance(parentId, sourceChildId);
+    final var sourceProcess =
+        Bpmn.createExecutableProcess(sourceChildId)
+            .zeebeCase("=" + TITLE_VARIABLE)
+            .startEvent()
+            .subProcess(
+                "stage-a",
+                stage ->
+                    stage.name("Stage A").zeebeStage().embeddedSubProcess().startEvent().endEvent())
+            .serviceTask("task", task -> task.zeebeJobType(sourceChildId))
+            .endEvent()
+            .done();
+    final var targetProcess =
+        Bpmn.createExecutableProcess(targetChildId)
+            .startEvent()
+            .serviceTask("task", task -> task.zeebeJobType(targetChildId))
+            .endEvent()
+            .done();
+    final var parentProcess =
+        Bpmn.createExecutableProcess(parentId)
+            .startEvent()
+            .callActivity("callActivity", c -> c.zeebeProcessId(sourceChildId))
+            .endEvent()
+            .done();
+    ENGINE.deployment().withXmlResource(sourceProcess).deploy();
+    final long targetKey = deployAndGetKey(targetProcess, targetChildId);
+    ENGINE.deployment().withXmlResource(parentProcess).deploy();
+    final long parentKey = ENGINE.processInstance().ofBpmnProcessId(parentId).create();
+    final long childKey = awaitChildInstanceKey(parentKey);
 
     // when
     migrate(childKey, targetKey);
@@ -136,9 +217,34 @@ public final class CaseMigrationTest {
     final var parentId = Strings.newRandomValidBpmnId();
     final var sourceChildId = Strings.newRandomValidBpmnId();
     final var targetChildId = Strings.newRandomValidBpmnId();
-    deploy(plainProcess(sourceChildId));
-    final long targetKey = deployAndGetKey(caseProcess(targetChildId), targetChildId);
-    final long childKey = createChildInstance(parentId, sourceChildId);
+    final var sourceProcess =
+        Bpmn.createExecutableProcess(sourceChildId)
+            .startEvent()
+            .serviceTask("task", task -> task.zeebeJobType(sourceChildId))
+            .endEvent()
+            .done();
+    final var targetProcess =
+        Bpmn.createExecutableProcess(targetChildId)
+            .zeebeCase("=" + TITLE_VARIABLE)
+            .startEvent()
+            .subProcess(
+                "stage-a",
+                stage ->
+                    stage.name("Stage A").zeebeStage().embeddedSubProcess().startEvent().endEvent())
+            .serviceTask("task", task -> task.zeebeJobType(targetChildId))
+            .endEvent()
+            .done();
+    final var parentProcess =
+        Bpmn.createExecutableProcess(parentId)
+            .startEvent()
+            .callActivity("callActivity", c -> c.zeebeProcessId(sourceChildId))
+            .endEvent()
+            .done();
+    ENGINE.deployment().withXmlResource(sourceProcess).deploy();
+    final long targetKey = deployAndGetKey(targetProcess, targetChildId);
+    ENGINE.deployment().withXmlResource(parentProcess).deploy();
+    final long parentKey = ENGINE.processInstance().ofBpmnProcessId(parentId).create();
+    final long childKey = awaitChildInstanceKey(parentKey);
 
     // when
     migrate(childKey, targetKey);
@@ -182,15 +288,7 @@ public final class CaseMigrationTest {
         .create();
   }
 
-  /** Creates a parent instance that calls {@code childId}, and returns the child's key. */
-  private static long createChildInstance(final String parentId, final String childId) {
-    deploy(
-        Bpmn.createExecutableProcess(parentId)
-            .startEvent()
-            .callActivity("callActivity", c -> c.zeebeProcessId(childId))
-            .endEvent()
-            .done());
-    final long parentKey = ENGINE.processInstance().ofBpmnProcessId(parentId).create();
+  private static long awaitChildInstanceKey(final long parentKey) {
     return RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATED)
         .withParentProcessInstanceKey(parentKey)
         .withElementType(BpmnElementType.PROCESS)
@@ -198,35 +296,9 @@ public final class CaseMigrationTest {
         .getKey();
   }
 
-  private static void deploy(final BpmnModelInstance model) {
-    ENGINE.deployment().withXmlResource(model).deploy();
-  }
-
   private static long deployAndGetKey(final BpmnModelInstance model, final String processId) {
     final Record<DeploymentRecordValue> deployment =
         ENGINE.deployment().withXmlResource(model).deploy();
     return extractProcessDefinitionKeyByProcessId(deployment, processId);
-  }
-
-  private static BpmnModelInstance plainProcess(final String processId) {
-    return Bpmn.createExecutableProcess(processId)
-        .startEvent()
-        .serviceTask("task", task -> task.zeebeJobType(processId))
-        .endEvent()
-        .done();
-  }
-
-  /** A case-marked process with the stage {@code stage-a}, waiting at the service task. */
-  private static BpmnModelInstance caseProcess(final String processId) {
-    return Bpmn.createExecutableProcess(processId)
-        .zeebeCase("=" + TITLE_VARIABLE)
-        .startEvent()
-        .subProcess(
-            "stage-a",
-            stage ->
-                stage.name("Stage A").zeebeStage().embeddedSubProcess().startEvent().endEvent())
-        .serviceTask("task", task -> task.zeebeJobType(processId))
-        .endEvent()
-        .done();
   }
 }
