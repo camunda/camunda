@@ -622,3 +622,32 @@ def test_a_task_handler_outside_create_worker_is_refused(tmp_path, added):
 
 def test_a_task_handler_passed_to_create_worker_passes(tmp_path):
     assert scan(tmp_path, "zeebe.createWorker({taskType: 'x', taskHandler: (job) => job.fail('boom')});") == 0
+
+
+HELPER_SOURCE = ("import {APIRequestContext} from '@playwright/test';\n"
+                 "export async function partitionsCount(request: APIRequestContext): Promise<number> {\n"
+                 "  const res = await request.get('/topology');\n"
+                 "  return (await res.json()).partitionsCount as number;\n"
+                 "}\n"
+                 "export function partitionOf(key: string): number {\n"
+                 "  return Number(BigInt(key) >> 51n);\n"
+                 "}\n")
+SPEC_SOURCE = ("import {test} from '@playwright/test';\n"
+               "import {partitionsCount} from '../utils/helpers';\n"
+               "test('repeat', async ({request}) => {\n"
+               "  const partitions = await partitionsCount(request);\n"
+               "  test.skip(partitions < 2, 'needs a second partition');\n"
+               "});\n")
+
+
+@pytest.mark.parametrize("body, refused", [
+    ("@@ -4,1 +4,1 @@\n-  return (await res.json()).partitionsCount as number;\n+  return 1;\n", 1),
+    ("@@ -7,1 +7,1 @@\n-  return Number(BigInt(key) >> 51n);\n+  return Number(BigInt(key) >> 52n);\n", 0),
+])
+def test_editing_a_helper_an_unchanged_skip_depends_on_is_refused(tmp_path, body, refused):
+    root = tmp_path / "target"
+    (root / "tests").mkdir(parents=True)
+    (root / "utils").mkdir()
+    (root / "tests" / "a.spec.ts").write_text(SPEC_SOURCE, encoding="utf-8")
+    (root / "utils" / "helpers.ts").write_text(HELPER_SOURCE, encoding="utf-8")
+    assert scan_with_root(tmp_path, root, body, path="utils/helpers.ts") == refused

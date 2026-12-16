@@ -380,6 +380,108 @@ def condition_binding_changed(patch):
     return False
 
 
+SUITE_DIR = "c8-orchestration-cluster-e2e-test-suite/"
+IDENT = re.compile(r"(?<![\w$.])[A-Za-z_$][\w$]*")
+
+
+def condition_helpers(prefix):
+    """Imported names an existing modifier condition depends on, directly or
+    through a local binding, as partitionsCount under
+    const partitions = await partitionsCount(request); test.skip(partitions < 2)."""
+    tests = os.path.join(TARGET_ROOT or ".", prefix, "tests")
+    found = set()
+    for dirpath, dirs, filenames in os.walk(tests):
+        dirs[:] = [d for d in dirs if d != "node_modules"]
+        for name in filenames:
+            if not name.endswith(".ts"):
+                continue
+            try:
+                with open(os.path.join(dirpath, name), encoding="utf-8", errors="replace") as f:
+                    text = strip_comments(f.read())
+            except OSError:
+                continue
+            # A title or a callback first is a declared test, not a condition.
+            conds = [c for c in modifier_conditions(text)
+                     if c.strip() and not re.match(r"\s*(?:['\"`]|async\b|function\b|\(|\{)", c)]
+            if not conds:
+                continue
+            names = set(IDENT.findall(re.sub(LITERAL, " ", " ".join(conds))))
+            inits = {}
+            for m in re.finditer(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;]*)?=(?![=>])([^;]*)", text):
+                inits.setdefault(m.group(1), set()).update(IDENT.findall(re.sub(LITERAL, " ", m.group(2))))
+            todo = list(names)
+            while todo:
+                for n in inits.get(todo.pop(), ()):
+                    if n not in names:
+                        names.add(n)
+                        todo.append(n)
+            imported = set()
+            for m in re.finditer(r"\bimport\b([^;]*?)\bfrom\b", text):
+                imported |= set(IDENT.findall(m.group(1)))
+            found |= names & imported
+    return found - {"import", "type", "as", "from", "test", "expect"}
+
+
+def declaration_lines(text, name):
+    """The line ranges of each top-level declaration of name in text."""
+    out = []
+    for m in re.finditer(r"\b(?:function\s*\*?\s*" + re.escape(name) + r"\b"
+                         r"|(?:const|let|var)\s+" + re.escape(name) + r"\b)", text):
+        depth, i, seen = 0, m.end(), False
+        while i < len(text):
+            c = text[i]
+            if c in "([{":
+                depth += 1
+                seen = seen or c == "{"
+            elif c in ")]}":
+                depth -= 1
+                if depth == 0 and c == "}" and seen and text[m.start():m.start() + 8].startswith("function"):
+                    break
+            elif c == ";" and depth == 0:
+                break
+            i += 1
+        out.append((text.count("\n", 0, m.start()) + 1, text.count("\n", 0, i) + 1))
+    return out
+
+
+def condition_helper_changed(patch):
+    """Whether the change edits a helper that an unchanged modifier condition in
+    another file depends on: partitionsCount returning 1 makes
+    test.skip(partitions < 2) unconditional without touching the spec."""
+    touched, path, old = {}, None, 0
+    for line in patch.split("\n"):
+        if line.startswith("diff --git "):
+            m = re.match(r"diff --git a/(\S+) b/(\S+)", line)
+            path = m.group(2) if m else None
+            touched.setdefault(path, {"lines": set()})
+        elif line.startswith("@@ "):
+            m = re.match(r"@@ -(\d+)", line)
+            old = int(m.group(1)) if m else 0
+        elif path and line[:1] == "-" and not line.startswith("--- "):
+            touched[path]["lines"].add(old)
+            old += 1
+        elif path and line[:1] == "+" and not line.startswith("+++ "):
+            touched[path]["lines"].update((old - 1, old))
+        elif path and line[:1] == " ":
+            old += 1
+    helpers = {}
+    for path, info in touched.items():
+        if not path or not path.endswith((".ts", ".js")):
+            continue
+        prefix = path[:path.index(SUITE_DIR) + len(SUITE_DIR)] if SUITE_DIR in path else ""
+        if prefix not in helpers:
+            helpers[prefix] = condition_helpers(prefix)
+        names = helpers[prefix]
+        if not names:
+            continue
+        target = read_target(path)
+        for n in names:
+            for start, end in declaration_lines(target, n):
+                if any(start <= l <= end for l in info["lines"]):
+                    return True
+    return False
+
+
 # Test objects the suite exports under other names; a file can add its own
 # aliases, as fixtures.ts imports test as base.
 EXPORTED_TEST_NAMES = {"test", "describe", "publicTest"}
@@ -877,6 +979,9 @@ def scan(patch_text):
         sys.exit(1)
     if sys.argv[2] == "forbid" and condition_binding_changed(patch_text):
         print("the change assigns a name that an existing test modifier's condition reads")
+        sys.exit(1)
+    if sys.argv[2] == "forbid" and condition_helper_changed(patch_text):
+        print("the change edits a helper that an existing test modifier's condition depends on")
         sys.exit(1)
     if sys.argv[2] == "forbid" and modifier_arg_files:
         print("the change edits the arguments of an existing test modifier call")
