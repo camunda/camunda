@@ -19,6 +19,8 @@ import io.camunda.zeebe.protocol.ZbColumnFamilies;
 import io.camunda.zeebe.protocol.impl.record.value.cases.CaseRecord;
 import io.camunda.zeebe.protocol.impl.record.value.cases.CaseStageRecord;
 import io.camunda.zeebe.protocol.record.value.CaseStageState;
+import java.util.ArrayList;
+import java.util.List;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
@@ -149,5 +151,19 @@ public final class DbCaseState implements MutableCaseState {
     stageElementId.wrapString(elementId);
     final var stored = stageColumnFamily.get(caseKeyAndStageElementId, CaseStageRecordDbValue::new);
     return stored == null ? null : stored.getRecord();
+  }
+
+  @Override
+  public List<CaseStageRecord> getStages(final long caseKey) {
+    this.caseKey.wrapLong(caseKey);
+    final var stages = new ArrayList<CaseStageRecord>();
+    stageColumnFamily.whileEqualPrefix(
+        this.caseKey,
+        (key, value) -> {
+          final var stage = new CaseStageRecord();
+          stage.copyFrom(value.getRecord());
+          stages.add(stage);
+        });
+    return stages;
   }
 }

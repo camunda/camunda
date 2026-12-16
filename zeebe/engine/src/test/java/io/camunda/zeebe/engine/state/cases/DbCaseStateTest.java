@@ -9,6 +9,7 @@ package io.camunda.zeebe.engine.state.cases;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.tuple;
 
 import io.camunda.zeebe.engine.state.mutable.MutableCaseState;
 import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
@@ -216,6 +217,29 @@ public class DbCaseStateTest {
     assertThat(second).isNotSameAs(first);
     assertThat(second.getName()).isEqualTo("Review");
     assertThat(caseState.getStage(10L, "review").getName()).isEqualTo("Review");
+  }
+
+  @Test
+  void shouldGetAllStagesOfCase() {
+    // given
+    caseState.createStage(newStage(10L, "review").setName("Review"));
+    caseState.createStage(newStage(10L, "ship").setName("Ship"));
+    caseState.createStage(newStage(20L, "review").setName("Review of 20"));
+
+    // when
+    final var stages = caseState.getStages(10L);
+
+    // then
+    assertThat(stages)
+        .extracting(CaseStageRecord::getElementId, CaseStageRecord::getName)
+        .containsExactlyInAnyOrder(tuple("review", "Review"), tuple("ship", "Ship"));
+    assertThat(stages.get(0)).isNotSameAs(stages.get(1));
+    stages.get(0).setName("changed");
+    assertThat(stages.get(1).getName()).isNotEqualTo("changed");
+    assertThat(caseState.getStages(10L))
+        .extracting(CaseStageRecord::getName)
+        .containsExactlyInAnyOrder("Review", "Ship");
+    assertThat(caseState.getStages(99L)).isEmpty();
   }
 
   @Test
