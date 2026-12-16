@@ -39,6 +39,8 @@ CHECKS = [
      "the change adds a testInfo skip, fixme or fail"),
     (re.compile(r"\b(?:" + NAMES + r"|testInfo)(?:\.(?:describe|parallel|serial))*\["),
      "the change uses computed member access on a test object"),
+    (re.compile(r"\binfo\(\s*\)[\s)]*\["),
+     "the change uses computed member access on a test's info()"),
     (re.compile(r"(?:^|\n)\s*\.(?:skip|fixme|only|fail)\b"),
      "the change adds a test modifier whose object is on an unchanged line"),
     (re.compile(r"(?:^|\n)\s*\[\s*[A-Za-z_$][\w$]*\s*\]\s*\("),
