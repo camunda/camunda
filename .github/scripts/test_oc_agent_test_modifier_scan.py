@@ -392,3 +392,64 @@ def test_a_rename_whose_source_is_missing_is_refused(tmp_path):
     extra = ("--- a/tests/old.spec.ts\n+++ b/tests/new.spec.ts\n@@ -1,1 +1,1 @@\n"
              "-const a = 1;\n+const a = 2;\n")
     assert scan_rename(tmp_path, extra, with_source=False) == 1
+
+
+@pytest.mark.parametrize("added", [
+    "export {publicTest as check};",
+    "export {test as check} from './fixtures';",
+    "export default publicTest;",
+])
+def test_exporting_a_test_object_under_another_name_is_refused(tmp_path, added):
+    assert scan(tmp_path, added, path="fixtures/index.ts") == 1
+
+
+def test_exporting_a_test_object_under_its_own_name_passes(tmp_path):
+    assert scan(tmp_path, "export {test, expect};", path="fixtures/index.ts") == 0
+
+
+INFO_SOURCE = (
+    "test('t', async ({page}, details) => {\n"
+    "  await page.goto('/');\n"
+    "  const x = 1;\n"
+    "});\n")
+
+
+def test_a_computed_write_through_an_unchanged_info_parameter_is_refused(tmp_path):
+    root = tmp_path / "target"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "a.spec.ts").write_text(INFO_SOURCE, encoding="utf-8")
+    body = ("@@ -2,2 +2,3 @@\n   await page.goto('/');\n"
+            "+  details[`expected${'Status'}`] = 'FAILED'.toLowerCase();\n   const x = 1;\n")
+    assert scan_with_root(tmp_path, root, body) == 1
+
+
+def test_an_unchanged_info_parameter_with_an_unrelated_edit_passes(tmp_path):
+    root = tmp_path / "target"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "a.spec.ts").write_text(INFO_SOURCE, encoding="utf-8")
+    body = "@@ -3,1 +3,1 @@\n-  const x = 1;\n+  const x = 2;\n"
+    assert scan_with_root(tmp_path, root, body) == 0
+
+
+RETRY_SOURCE = (
+    "test.describe.configure({retries: 0});\n"
+    "test('t', async ({page}) => {});\n")
+
+
+def test_removing_a_zero_retry_setting_is_refused(tmp_path):
+    root = tmp_path / "target"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "a.spec.ts").write_text(RETRY_SOURCE, encoding="utf-8")
+    body = ("@@ -1,2 +1,1 @@\n-test.describe.configure({retries: 0});\n"
+            " test('t', async ({page}) => {});\n")
+    assert scan_with_root(tmp_path, root, body) == 1
+
+
+def test_removing_a_retries_option_of_a_helper_passes(tmp_path):
+    root = tmp_path / "target"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "a.spec.ts").write_text(
+        "await expectWithRetry(locator, {retries: 3});\n", encoding="utf-8")
+    body = ("@@ -1,1 +1,1 @@\n-await expectWithRetry(locator, {retries: 3});\n"
+            "+await expectWithRetry(locator);\n")
+    assert scan_with_root(tmp_path, root, body) == 0

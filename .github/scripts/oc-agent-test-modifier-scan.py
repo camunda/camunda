@@ -381,6 +381,51 @@ def binding_misused(text, names):
         or re.search(r"\{[^{}]*(?<![\w$.])(?:" + n + r")\s*[,}]", text))
 
 
+def info_bindings(path, patch_lines):
+    """Names a fixture callback in one file gives its TestInfo, including
+    callbacks whose header the change leaves untouched."""
+    source = normalise(strip_comments("\n".join(patch_lines) + "\n" + read_target(path)))
+    return set(INFO_PARAM.findall(source))
+
+
+def info_binding_indexed(text, names):
+    """A TestInfo, under a name its file gives it, read by a computed key."""
+    if not names:
+        return False
+    n = "|".join(sorted(map(re.escape, names)))
+    return bool(re.search(r"(?<![\w$.])(?:" + n + r")[\s)!]*\[\s*(?![\d\]])", text))
+
+
+def exports_renamed(text, names):
+    """export {publicTest as check}: the new name escapes this file's tracking."""
+    n = "|".join(sorted(map(re.escape, names)))
+    return bool(re.search(r"\bexport\s*(?:type\s*)?\{[^{}]*(?<![\w$.])(?:" + n + r")\s+as\s", text)
+                or re.search(r"\bexport\s+default\s+\(?\s*(?:" + n + r")\b", text))
+
+
+def removed_retries(patch):
+    """Whether the change deletes a retries setting from a file that calls
+    configure(): removing {retries: 0} brings back the suite's default retry."""
+    files, path, in_hunk = {}, None, False
+    for line in patch.split("\n"):
+        if line.startswith("diff --git "):
+            m = re.match(r"diff --git a/(\S+) b/(\S+)", line)
+            path, in_hunk = (m.group(1) if m else None), False
+            files.setdefault(path, {"-": [], " ": []})
+        elif line.startswith("@@ "):
+            in_hunk = True
+        elif in_hunk and path and line[:1] in ("-", " "):
+            files[path][line[0]].append(line[1:])
+    for path, lines in files.items():
+        removed = normalise(strip_comments("\n".join(lines["-"])))
+        if not RETRIES.search(removed):
+            continue
+        source = "\n".join(lines[" "] + lines["-"]) + "\n" + read_target(path)
+        if CONFIGURE.search(normalise(strip_comments(source))):
+            return True
+    return False
+
+
 def info_alias_indexed(text):
     for name in set(INFO_PARAM.findall(text)):
         if re.search(r"(?<![\w$.])" + re.escape(name) + r"[\s)!]*\[", text):
@@ -618,11 +663,12 @@ def scan(patch_text):
             in_hunk = True
         elif in_hunk and line[:1] in (" ", "+"):
             file_lines.setdefault(cur_path, []).append(line[1:])
-    bindings = {}
+    bindings, infos = {}, {}
     for path, run in runs:
         if path not in bindings:
             m = re.match(r"diff --git a/\S+ b/(\S+)", path or "")
             bindings[path] = test_bindings(m.group(1) if m else None, file_lines.get(path, []))
+            infos[path] = info_bindings(m.group(1) if m else None, file_lines.get(path, []))
         line_skips += sum(len(LINE_SKIP.findall(line)) for line in run)
         # \r, U+2028 and U+2029 end a line in JavaScript.
         raw = re.sub("[\r\u2028\u2029]", "\n", "\n".join(run))
@@ -636,6 +682,10 @@ def scan(patch_text):
         if any(call_result_indexed(t)
                for t in (strip_comments(raw), strip_comments_naive(raw))):
             print("the change reads a call's result by a computed key")
+            sys.exit(1)
+        if any(exports_renamed(t, bindings[path])
+               for t in (strip_comments(raw), strip_comments_naive(raw))):
+            print("the change exports a test object under another name")
             sys.exit(1)
         if any(binding_misused(IMPORT_FROM.sub(" ", t), bindings[path])
                for t in (strip_comments(raw), strip_comments_naive(raw))):
@@ -651,7 +701,8 @@ def scan(patch_text):
                 if pattern.search(text):
                     print(reason)
                     sys.exit(1)
-            if info_alias_indexed(text) or STATUS_WRITE.search(text):
+            if (info_alias_indexed(text) or info_binding_indexed(text, infos[path])
+                    or STATUS_WRITE.search(text)):
                 print("the change writes a computed member of a test's info")
                 sys.exit(1)
             if spells_modifier(text):
@@ -696,6 +747,9 @@ def scan(patch_text):
 
     if removal_exposes_code(patch_text):
         print("the change removes a comment or template delimiter, which can expose unchanged code")
+        sys.exit(1)
+    if removed_retries(patch_text):
+        print("the change removes a Playwright retries setting")
         sys.exit(1)
     if configure_files & retries_files:
         print("the change sets Playwright retries")
