@@ -62,7 +62,7 @@ test.beforeEach(({network}) => {
 });
 
 test('should match the DS batch operation page snapshot', async ({page}) => {
-	await page.goto(`/operate-preview/batch-operations/${BATCH_OPERATION_KEY}`);
+	await page.goto(`/operate/batch-operations/${BATCH_OPERATION_KEY}`);
 	await expect(page.getByRole('heading', {name: 'Cancel Process Instance'})).toBeVisible();
 	await expect(page.getByRole('table')).toBeVisible();
 
@@ -71,7 +71,7 @@ test('should match the DS batch operation page snapshot', async ({page}) => {
 });
 
 test('should match the DS batch operation page snapshot with a failure row expanded', async ({page}) => {
-	await page.goto(`/operate-preview/batch-operations/${BATCH_OPERATION_KEY}`);
+	await page.goto(`/operate/batch-operations/${BATCH_OPERATION_KEY}`);
 	await page.getByRole('button', {name: /Show failure details/}).click();
 	await expect(page.getByText('Failure reason: Something went wrong')).toBeVisible();
 

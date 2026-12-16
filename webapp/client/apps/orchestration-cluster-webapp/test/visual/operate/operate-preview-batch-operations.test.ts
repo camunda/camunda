@@ -39,7 +39,7 @@ test.beforeEach(({network}) => {
 
 test('should match the DS batch operations page snapshot with items', async ({
 	network,
-	operatePreviewBatchOperationsPage,
+	operateBatchOperationsPage,
 	page,
 }) => {
 	network.use(
@@ -69,8 +69,8 @@ test('should match the DS batch operations page snapshot with items', async ({
 		}),
 	);
 
-	await operatePreviewBatchOperationsPage.goto();
-	await expect(operatePreviewBatchOperationsPage.cellByText('Cancel process instance')).toBeVisible();
+	await operateBatchOperationsPage.goto();
+	await expect(operateBatchOperationsPage.cellByText('Cancel process instance')).toBeVisible();
 
 	await movePointerAwayFromNavigation(page);
 	await expect(page).toHaveScreenshot();
@@ -78,7 +78,7 @@ test('should match the DS batch operations page snapshot with items', async ({
 
 test('should match the DS batch operations page snapshot with empty state', async ({
 	network,
-	operatePreviewBatchOperationsPage,
+	operateBatchOperationsPage,
 	page,
 }) => {
 	network.use(
@@ -87,8 +87,8 @@ test('should match the DS batch operations page snapshot with empty state', asyn
 		}),
 	);
 
-	await operatePreviewBatchOperationsPage.goto();
-	await expect(operatePreviewBatchOperationsPage.emptyState).toBeVisible();
+	await operateBatchOperationsPage.goto();
+	await expect(operateBatchOperationsPage.emptyState).toBeVisible();
 
 	await movePointerAwayFromNavigation(page);
 	await expect(page).toHaveScreenshot();

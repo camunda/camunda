@@ -37,6 +37,8 @@ import {
 import {createPaginatedResponse} from '#/shared-test-modules/api-mocks/shared';
 import {movePointerAwayFromNavigation} from './movePointerAwayFromNavigation';
 
+test.use({enableOperateDesignSystem: false});
+
 test.beforeEach(({network}) => {
 	network.use(
 		mockCurrentUserEndpoint({
@@ -82,16 +84,16 @@ test.beforeEach(({network}) => {
 	);
 });
 
-test('should match the processes page filters panel snapshot', async ({operateProcessesPage, page}) => {
-	await operateProcessesPage.goto('?active=true&suspended=true&incidents=true');
-	await expect(operateProcessesPage.filtersPanel).toBeVisible();
-	await expect(operateProcessesPage.instancesTable).toBeVisible();
+test('should match the processes page filters panel snapshot', async ({operatePreviewProcessesPage, page}) => {
+	await operatePreviewProcessesPage.goto('?active=true&suspended=true&incidents=true');
+	await expect(operatePreviewProcessesPage.filtersPanel).toBeVisible();
+	await expect(operatePreviewProcessesPage.instancesTable).toBeVisible();
 
 	await movePointerAwayFromNavigation(page);
 	await expect(page).toHaveScreenshot();
 });
 
-test('should show expanded failed operation details @desktop', async ({network, operateProcessesPage, page}) => {
+test('should show expanded failed operation details @desktop', async ({network, operatePreviewProcessesPage, page}) => {
 	network.use(
 		mockQueryBatchOperationItemsEndpoint({
 			schema: z.object({filter: z.object({batchOperationKey: z.object({$eq: z.string()})})}),
@@ -122,12 +124,12 @@ test('should show expanded failed operation details @desktop', async ({network, 
 			failureResponse: HttpResponse.json(createQueryBatchOperationItemsResponse()),
 		}),
 	);
-	await operateProcessesPage.goto('?batchOperationKey=2f5b1beb-cbeb-41c8-a2f0-4c0bcf76c4ee');
+	await operatePreviewProcessesPage.goto('?batchOperationKey=2f5b1beb-cbeb-41c8-a2f0-4c0bcf76c4ee');
 	await page.getByRole('button', {name: 'Show failure details for instance 2251799813685280'}).click();
 	await expect(page.getByRole('row').filter({hasText: 'Operation timed out'})).toContainText(
 		/Operation timed out\s+Retry exhausted\s+Operation failed/,
 	);
 
 	await movePointerAwayFromNavigation(page);
-	await expect(operateProcessesPage.instancesTable).toHaveScreenshot('failed-operation-details.png');
+	await expect(operatePreviewProcessesPage.instancesTable).toHaveScreenshot('failed-operation-details.png');
 });

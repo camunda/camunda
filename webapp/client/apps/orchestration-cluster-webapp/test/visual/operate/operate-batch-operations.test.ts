@@ -26,6 +26,8 @@ import {
 import {createPaginatedResponse} from '#/shared-test-modules/api-mocks/shared';
 import {movePointerAwayFromNavigation} from './movePointerAwayFromNavigation';
 
+test.use({enableOperateDesignSystem: false});
+
 test.beforeEach(({network}) => {
 	network.use(
 		mockCurrentUserEndpoint({

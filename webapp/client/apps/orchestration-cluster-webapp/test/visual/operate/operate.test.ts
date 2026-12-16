@@ -21,6 +21,8 @@ import {createCurrentUser} from '#/shared-test-modules/api-mocks/current-user';
 import {createPaginatedResponse} from '#/shared-test-modules/api-mocks/shared';
 import {movePointerAwayFromNavigation} from './movePointerAwayFromNavigation';
 
+test.use({enableOperateDesignSystem: false});
+
 test.beforeEach(({network}) => {
 	network.use(
 		mockCurrentUserEndpoint({
@@ -41,9 +43,9 @@ test.beforeEach(({network}) => {
 	);
 });
 
-test('should match the operate index page snapshot', async ({operateIndexPage, page}) => {
-	await operateIndexPage.goto();
-	await expect(operateIndexPage.heading).toBeVisible();
+test('should match the operate index page snapshot', async ({operateDashboardPage, page}) => {
+	await operateDashboardPage.goto();
+	await expect(operateDashboardPage.heading).toBeVisible();
 
 	await movePointerAwayFromNavigation(page);
 	await expect(page).toHaveScreenshot();

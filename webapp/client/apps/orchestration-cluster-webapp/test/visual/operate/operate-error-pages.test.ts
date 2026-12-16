@@ -18,6 +18,8 @@ import {createLicense} from '#/shared-test-modules/api-mocks/license';
 import {createCurrentUser} from '#/shared-test-modules/api-mocks/current-user';
 import {movePointerAwayFromNavigation} from './movePointerAwayFromNavigation';
 
+test.use({enableOperateDesignSystem: false});
+
 test('should match the 404 page snapshot', async ({page, notFoundPage}) => {
 	await page.goto('/nonexistent-path');
 	await expect(notFoundPage.heading).toBeVisible();

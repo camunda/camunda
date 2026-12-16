@@ -48,22 +48,22 @@ test.beforeEach(({network}) => {
 	);
 });
 
-test('should match the no-instances empty state snapshot', async ({network, operatePreviewPage, page}) => {
+test('should match the no-instances empty state snapshot', async ({network, operateDashboardPage, page}) => {
 	network.use(
 		mockCurrentUserEndpoint({
 			successResponse: HttpResponse.json(createCurrentUser({authorizedComponents: ['operate']})),
 		}),
 	);
 
-	await operatePreviewPage.goto();
-	await expect(operatePreviewPage.noInstancesEmptyState).toBeVisible();
+	await operateDashboardPage.goto();
+	await expect(operateDashboardPage.noInstancesEmptyState).toBeVisible();
 
 	await expect(page).toHaveScreenshot();
 });
 
 test('should match the no-instances empty state snapshot with a modeler link', async ({
 	network,
-	operatePreviewPage,
+	operateDashboardPage,
 	page,
 }) => {
 	network.use(
@@ -74,15 +74,15 @@ test('should match the no-instances empty state snapshot with a modeler link', a
 		}),
 	);
 
-	await operatePreviewPage.goto();
-	await expect(operatePreviewPage.noInstancesModelerButton).toBeVisible();
+	await operateDashboardPage.goto();
+	await expect(operateDashboardPage.noInstancesModelerButton).toBeVisible();
 
 	await expect(page).toHaveScreenshot();
 });
 
 test('should match the list tiles snapshot with real process rows and real incident rows', async ({
 	network,
-	operatePreviewPage,
+	operateDashboardPage,
 	page,
 }) => {
 	network.use(
@@ -120,16 +120,16 @@ test('should match the list tiles snapshot with real process rows and real incid
 		mockQueryProcessDefinitionsEndpoint({successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse())}),
 	);
 
-	await operatePreviewPage.goto();
-	await expect(operatePreviewPage.processesByNameRow('My Process')).toBeVisible();
-	await expect(operatePreviewPage.incidentsByErrorRow('Payment gateway request timed out')).toBeVisible();
+	await operateDashboardPage.goto();
+	await expect(operateDashboardPage.processesByNameRow('My Process')).toBeVisible();
+	await expect(operateDashboardPage.incidentsByErrorRow('Payment gateway request timed out')).toBeVisible();
 
 	await expect(page).toHaveScreenshot();
 });
 
 test('should match the incidents by error definitions drill-down snapshot', async ({
 	network,
-	operatePreviewPage,
+	operateDashboardPage,
 	page,
 }) => {
 	network.use(
@@ -180,16 +180,16 @@ test('should match the incidents by error definitions drill-down snapshot', asyn
 		}),
 	);
 
-	await operatePreviewPage.goto();
-	await expect(operatePreviewPage.incidentsByErrorRow('Payment gateway request timed out')).toBeVisible();
+	await operateDashboardPage.goto();
+	await expect(operateDashboardPage.incidentsByErrorRow('Payment gateway request timed out')).toBeVisible();
 
-	await operatePreviewPage.expandIncidentRowButton.click();
-	await expect(operatePreviewPage.expandedRowDetail.getByText('My Process', {exact: false})).toBeVisible();
+	await operateDashboardPage.expandIncidentRowButton.click();
+	await expect(operateDashboardPage.expandedRowDetail.getByText('My Process', {exact: false})).toBeVisible();
 
 	await expect(page).toHaveScreenshot();
 });
 
-test('should match the healthy processes empty state snapshot', async ({network, operatePreviewPage, page}) => {
+test('should match the healthy processes empty state snapshot', async ({network, operateDashboardPage, page}) => {
 	network.use(
 		mockCurrentUserEndpoint({
 			successResponse: HttpResponse.json(createCurrentUser({authorizedComponents: ['operate']})),
@@ -211,8 +211,8 @@ test('should match the healthy processes empty state snapshot', async ({network,
 		mockQueryProcessDefinitionsEndpoint({successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse())}),
 	);
 
-	await operatePreviewPage.goto();
-	await expect(operatePreviewPage.healthyProcessesEmptyState).toBeVisible();
+	await operateDashboardPage.goto();
+	await expect(operateDashboardPage.healthyProcessesEmptyState).toBeVisible();
 
 	await expect(page).toHaveScreenshot();
 });

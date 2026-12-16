@@ -82,7 +82,7 @@ test('should match the process instance diagram panel snapshot with a selected e
 	operatePreviewProcessInstancePage,
 	page,
 }) => {
-	await page.goto(`/operate-preview/processes/${PROCESS_INSTANCE_ID}/variables?elementId=task-1`);
+	await page.goto(`/operate/processes/${PROCESS_INSTANCE_ID}/variables?elementId=task-1`);
 
 	await expect(operatePreviewProcessInstancePage.stateOverlay('Review invoice, Active: 1')).toBeVisible();
 	await expect(operatePreviewProcessInstancePage.diagramPanel).toHaveScreenshot();
@@ -111,7 +111,7 @@ test(
 	'should match the process instance diagram panel snapshot with a keyboard-focused selected element',
 	{tag: '@desktop'},
 	async ({operatePreviewProcessInstancePage, page}) => {
-		await page.goto(`/operate-preview/processes/${PROCESS_INSTANCE_ID}/variables?elementId=task-1`);
+		await page.goto(`/operate/processes/${PROCESS_INSTANCE_ID}/variables?elementId=task-1`);
 
 		await expect(operatePreviewProcessInstancePage.stateOverlay('Review invoice, Active: 1')).toBeVisible();
 		await operatePreviewProcessInstancePage.diagramElement('task-1').focus();
@@ -347,7 +347,7 @@ test('should match the process instance details tab snapshot', async ({
 	);
 
 	await page.goto(
-		`/operate-preview/processes/${PROCESS_INSTANCE_ID}/details?elementId=task-1&elementInstanceKey=${elementInstanceKey}`,
+		`/operate/processes/${PROCESS_INSTANCE_ID}/details?elementId=task-1&elementInstanceKey=${elementInstanceKey}`,
 	);
 
 	await expect(operatePreviewProcessInstancePage.elementInstanceDetailsList.getByText('email-worker')).toBeVisible();
@@ -407,7 +407,7 @@ test('should match the process instance details tab snapshot with AI agent detai
 	);
 
 	await page.goto(
-		`/operate-preview/processes/${PROCESS_INSTANCE_ID}/details?elementId=task-1&elementInstanceKey=${elementInstanceKey}`,
+		`/operate/processes/${PROCESS_INSTANCE_ID}/details?elementId=task-1&elementInstanceKey=${elementInstanceKey}`,
 	);
 
 	await expect(page.getByRole('heading', {name: 'Agent Instance'})).toBeVisible();
@@ -512,7 +512,7 @@ test(
 	'should match the filtered instance history panel snapshot',
 	{tag: '@desktop'},
 	async ({operatePreviewProcessInstancePage, page}) => {
-		await page.goto(`/operate-preview/processes/${PROCESS_INSTANCE_ID}/variables?elementSearch=Task`);
+		await page.goto(`/operate/processes/${PROCESS_INSTANCE_ID}/variables?elementSearch=Task`);
 
 		await expect(operatePreviewProcessInstancePage.searchResultItem('Task 1')).toBeVisible();
 		await expect(operatePreviewProcessInstancePage.historyPanel).toHaveScreenshot();
@@ -521,7 +521,7 @@ test(
 
 test('should match the mobile instance history tab snapshot', async ({page}) => {
 	await page.setViewportSize({width: 800, height: 900});
-	await page.goto(`/operate-preview/processes/${PROCESS_INSTANCE_ID}/history`);
+	await page.goto(`/operate/processes/${PROCESS_INSTANCE_ID}/history`);
 
 	await expect(
 		page.getByRole('tree', {name: 'Instance History'}).getByRole('treeitem', {name: 'Task 1'}),

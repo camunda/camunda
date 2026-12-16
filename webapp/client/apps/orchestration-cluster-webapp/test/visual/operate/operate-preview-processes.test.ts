@@ -109,6 +109,38 @@ test('should match the instances table snapshot with active, incident, and compl
 	await expect(operatePreviewProcessesPage.instancesTableScrollContainer).toHaveScreenshot();
 });
 
+test(
+	'should match the instances table snapshot with the pinned operations column on a narrow viewport',
+	{tag: '@desktop'},
+	async ({network, operatePreviewProcessesPage, page}) => {
+		network.use(
+			mockQueryProcessInstancesEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryProcessInstancesResponse({
+						items: [
+							createProcessInstance({processInstanceKey: '2251799813700001', processDefinitionName: 'Order process'}),
+							createProcessInstance({
+								processInstanceKey: '2251799813700002',
+								processDefinitionName: 'Shipping process',
+								hasIncident: true,
+							}),
+						],
+					}),
+				),
+			}),
+		);
+		await page.setViewportSize({width: 900, height: 800});
+		await page.goto(`${operatePreviewProcessesPage.processesUrl}?active=true&incidents=true`);
+
+		await operatePreviewProcessesPage.instancesTable
+			.getByRole('checkbox', {name: 'Select instance 2251799813700002'})
+			.click();
+
+		await expect(page.getByText('1 instance selected')).toBeVisible();
+		await expect(operatePreviewProcessesPage.instancesTableScrollContainer).toHaveScreenshot();
+	},
+);
+
 test('should match the instances table snapshot when no instances match', async ({
 	network,
 	operatePreviewProcessesPage,
@@ -308,6 +340,45 @@ test.describe('batch modification mode', () => {
 		await expect(dialog.getByRole('button', {name: 'Exit'})).toBeVisible();
 		await expect(dialog).toHaveScreenshot();
 	});
+});
+
+test('should match the filters panel snapshot with the default filters', async ({operatePreviewProcessesPage}) => {
+	await operatePreviewProcessesPage.goto('?active=true&suspended=true&incidents=true');
+	await expect(operatePreviewProcessesPage.filtersPanel).toBeVisible();
+
+	await expect(operatePreviewProcessesPage.filtersPanel).toHaveScreenshot();
+});
+
+test('should match the filters panel snapshot with the inline variable filter', async ({
+	network,
+	operatePreviewProcessesPage,
+	page,
+}) => {
+	network.use(
+		mockQueryProcessDefinitionsEndpoint({
+			successResponse: HttpResponse.json(
+				createQueryProcessDefinitionsResponse({
+					items: [createProcessDefinition({processDefinitionId: 'order', name: 'Order process', version: 1})],
+				}),
+			),
+		}),
+		mockQueryProcessInstancesEndpoint({
+			successResponse: HttpResponse.json(createQueryProcessInstancesResponse({items: []})),
+		}),
+		mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(BPMN_XML)}),
+		mockGetProcessDefinitionStatisticsEndpoint({
+			successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),
+		}),
+	);
+	await operatePreviewProcessesPage.goto('?active=true&incidents=true&process=order&version=1');
+	await operatePreviewProcessesPage.addVariablesFilter();
+	await expect(page.getByRole('textbox', {name: 'Name', exact: true})).toBeVisible();
+	await expect(page.getByRole('textbox', {name: 'Value', exact: true})).toBeVisible();
+	await operatePreviewProcessesPage.filtersPanel
+		.getByRole('group', {name: 'Variables'})
+		.evaluate((element) => element.blur());
+
+	await expect(operatePreviewProcessesPage.filtersPanel).toHaveScreenshot();
 });
 
 test('should match the start date range field snapshot', async ({operatePreviewProcessesPage, page}) => {
