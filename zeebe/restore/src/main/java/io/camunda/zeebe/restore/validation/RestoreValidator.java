@@ -47,6 +47,7 @@ import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -392,12 +393,13 @@ public final class RestoreValidator
     if (resolved.isEmpty()) {
       return Optional.empty();
     }
+    final var otherPartitions = metadataByPartition.subList(1, metadataByPartition.size());
     final var outranking =
         firstPartition.checkpoints().stream()
             .filter(checkpoint -> from == null || !checkpoint.checkpointTimestamp().isBefore(from))
             .filter(checkpoint -> outranks(checkpoint, resolved.get(), to))
-            .filter(checkpoint -> recordedOnEveryPartition(metadataByPartition, checkpoint))
             .filter(checkpoint -> mayBeRestoredFromUploadedLog(metadataByPartition, checkpoint))
+            .filter(checkpoint -> recordedOnEveryPartition(otherPartitions, checkpoint))
             .findFirst();
     if (outranking.isPresent()) {
       LOG.debug(
@@ -444,8 +446,11 @@ public final class RestoreValidator
     return metadataByPartition.stream()
         .allMatch(
             metadata ->
-                metadata.checkpoints().stream()
-                    .anyMatch(recorded -> recorded.checkpointId() == checkpoint.checkpointId()));
+                Collections.binarySearch(
+                        metadata.checkpoints(),
+                        checkpoint,
+                        Comparator.comparingLong(CheckpointEntry::checkpointId))
+                    >= 0);
   }
 
   /**
