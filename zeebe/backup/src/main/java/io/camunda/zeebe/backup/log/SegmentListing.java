@@ -29,12 +29,14 @@ import org.slf4j.LoggerFactory;
  * walking many objects waits for about one tail fetch per {@value #MAX_PARALLEL_PROBES} objects.
  * Only objects ending by a given index are probed ahead, so a caller that knows where it stops
  * probes no objects it never examines. Holds at most one listed page and {@value
- * #MAX_PARALLEL_PROBES} probes, each at most one tail. Keys that are not canonical segment keys of
- * this log and history are ignored. {@link #close()} cancels the probes still running or queued.
+ * #MAX_PARALLEL_PROBES} probes, each at most one tail, plus up to {@value #MAX_CACHED_PROBES}
+ * summaries past a possible gap. Keys not canonical for this log and history are ignored. {@link
+ * #close()} cancels the probes still running or queued.
  */
 final class SegmentListing implements AutoCloseable {
 
   static final int MAX_PARALLEL_PROBES = 8;
+  static final int MAX_CACHED_PROBES = 16_384;
 
   private static final Logger LOG = LoggerFactory.getLogger(SegmentListing.class);
 
@@ -50,6 +52,7 @@ final class SegmentListing implements AutoCloseable {
   private final int pageSize;
   private final ArrayDeque<Listed> listed = new ArrayDeque<>();
   private final ArrayDeque<PendingProbe> probing = new ArrayDeque<>();
+  private final Suffix suffix = new Suffix();
   private @Nullable String cursor;
   private boolean exhausted;
 
@@ -99,31 +102,35 @@ final class SegmentListing implements AutoCloseable {
    * <p>An object that is corrupt, has a footer not matching its key, belongs to another log, or was
    * deleted is logged and ignored, so only a lack of valid objects fails the selection. If no
    * object holds {@code index}, every later object is examined, as one starting before {@code
-   * index} may still end after them; the listing is exhausted then. A store that keeps failing
-   * fails the selection.
+   * index} may still end after them. The next call can resume at the lowest available index without
+   * probing those objects again, except beyond the bounded cache. A store that keeps failing fails
+   * the selection.
    */
   Selection select(final long index) {
-    Probe.@Nullable Valid nextAvailable = null;
-    @Nullable BackupLogException firstInvalid = null;
+    final var cached = suffix.takeCovering(index);
+    if (cached != null) {
+      return new Selection.Found(cached);
+    }
+    if (suffix.needsRelist(index)) {
+      cursor = startAfter(logId, historyId, index);
+      exhausted = false;
+      suffix.clear();
+    }
     for (PendingProbe head; (head = nextProbe(index)) != null; ) {
       switch (head.await()) {
         case final Probe.Valid valid when valid.firstIndex() <= index -> {
+          // This object supersedes every earlier key examined for this index.
+          suffix.clear();
           return new Selection.Found(valid);
         }
-        case final Probe.Valid valid -> {
-          if (nextAvailable == null || valid.firstIndex() < nextAvailable.firstIndex()) {
-            nextAvailable = valid;
-          }
-        }
+        case final Probe.Valid valid -> suffix.add(valid);
         case final Probe.Invalid invalid -> {
           LOG.warn("Ignoring invalid segment of history {}", historyId, invalid.error());
-          if (firstInvalid == null) {
-            firstInvalid = invalid.error();
-          }
+          suffix.add(invalid);
         }
       }
     }
-    return new Selection.Missing(nextAvailable, firstInvalid);
+    return suffix.missing();
   }
 
   /** Cancels the probes still running or queued. */
@@ -179,6 +186,91 @@ final class SegmentListing implements AutoCloseable {
     listed.addAll(matching(page, logId, historyId));
     cursor = page.getLast().key();
     exhausted = page.size() < pageSize;
+  }
+
+  /**
+   * Objects examined past a possible gap, in key order. The first covering key wins, but to jump a
+   * gap we need the smallest start among all remaining keys. Keep those minima in a second deque: a
+   * later key starting earlier stays eligible longer, so the displaced start can never be the
+   * minimum again. Each key enters and leaves each deque at most once.
+   */
+  private static final class Suffix {
+    private final ArrayDeque<Probe.Valid> valid = new ArrayDeque<>();
+    private final ArrayDeque<Probe.Valid> minima = new ArrayDeque<>();
+    private final ArrayDeque<Probe.Invalid> invalid = new ArrayDeque<>();
+    // Beyond the bound keep just enough to answer a miss, not to choose a covering key.
+    private Probe.@Nullable Valid overflowStart;
+    private Probe.@Nullable Invalid overflowError;
+
+    void add(final Probe.Valid segment) {
+      if (valid.size() + invalid.size() == MAX_CACHED_PROBES) {
+        if (overflowStart == null || segment.firstIndex() < overflowStart.firstIndex()) {
+          overflowStart = segment;
+        }
+        return;
+      }
+      valid.addLast(segment);
+      while (!minima.isEmpty() && minima.getLast().firstIndex() > segment.firstIndex()) {
+        minima.removeLast();
+      }
+      minima.addLast(segment);
+    }
+
+    void add(final Probe.Invalid error) {
+      if (valid.size() + invalid.size() < MAX_CACHED_PROBES) {
+        invalid.addLast(error);
+      } else if (overflowError == null) {
+        overflowError = error;
+      }
+    }
+
+    Probe.@Nullable Valid takeCovering(final long index) {
+      while (!invalid.isEmpty() && invalid.getFirst().lastIndex() < index) {
+        invalid.removeFirst();
+      }
+      while (!valid.isEmpty() && valid.getFirst().footer().indices().last() < index) {
+        removeFirst();
+      }
+      if (minima.isEmpty() || minima.getFirst().firstIndex() > index) {
+        return null;
+      }
+      while (valid.getFirst().firstIndex() > index) {
+        removeFirst();
+      }
+      return removeFirst();
+    }
+
+    boolean needsRelist(final long index) {
+      // A gap is known until an uncached key can cover it or the first uncached error expires.
+      return (overflowStart != null && overflowStart.firstIndex() <= index)
+          || (overflowError != null && overflowError.lastIndex() < index);
+    }
+
+    Selection.Missing missing() {
+      var next = minima.peekFirst();
+      if (overflowStart != null
+          && (next == null || overflowStart.firstIndex() < next.firstIndex())) {
+        next = overflowStart;
+      }
+      final var firstInvalid = invalid.isEmpty() ? overflowError : invalid.getFirst();
+      return new Selection.Missing(next, firstInvalid == null ? null : firstInvalid.error());
+    }
+
+    private Probe.Valid removeFirst() {
+      final var first = valid.removeFirst();
+      if (first == minima.peekFirst()) {
+        minima.removeFirst();
+      }
+      return first;
+    }
+
+    void clear() {
+      valid.clear();
+      minima.clear();
+      invalid.clear();
+      overflowStart = null;
+      overflowError = null;
+    }
   }
 
   /** The outcome of {@link #select(long)}. */
