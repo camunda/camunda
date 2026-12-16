@@ -2611,6 +2611,8 @@
 					"failureDetails": "Failure details",
 					"expandFailure": "Show failure details for item {{key}}",
 					"emptyMessage": "No items found",
+					"refreshingMessage": "Waiting for items to be processed",
+					"unconfirmedMessage": "Items are not available yet. Reload the page to check again.",
 					"retryHint": "The items may be out of date. Retry loading them.",
 					"retry": "Retry",
 					"retrying": "Retrying items"

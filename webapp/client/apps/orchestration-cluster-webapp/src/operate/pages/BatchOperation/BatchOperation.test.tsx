@@ -6,7 +6,8 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {afterEach, describe, expect} from 'vitest';
+import {afterEach, beforeEach, describe, expect, vi} from 'vitest';
+import {useState} from 'react';
 import {render} from 'vitest-browser-react';
 import {HttpResponse} from 'msw';
 import {userEvent} from 'vitest/browser';
@@ -19,6 +20,7 @@ import {
 } from '#/shared-test-modules/mock-handlers';
 import {
 	createBatchOperation,
+	createBatchOperationItem,
 	createQueryBatchOperationItemsResponse,
 } from '#/shared-test-modules/api-mocks/batch-operations';
 import {createProblemDetails} from '#/shared-test-modules/api-mocks/shared';
@@ -219,6 +221,267 @@ describe('<BatchOperation />', () => {
 				}),
 			]);
 	}, 10000);
+});
+
+describe('<BatchOperation /> refresh while unsettled', () => {
+	const WAITING_TEXT = 'Waiting for items to be processed';
+	const NO_ITEMS_TEXT = 'No items found';
+	const UNCONFIRMED_TEXT = 'Items are not available yet. Reload the page to check again.';
+	const POLLING_INTERVAL_MS = 5000;
+	const SETTLED_AT = '2024-01-01T10:05:00.000Z';
+
+	const batchResponse = (overrides?: Parameters<typeof createBatchOperation>[0]) =>
+		HttpResponse.json(
+			createBatchOperation({
+				batchOperationKey: BATCH_OPERATION_KEY,
+				state: 'COMPLETED',
+				endDate: null,
+				operationsTotalCount: 0,
+				operationsCompletedCount: 0,
+				operationsFailedCount: 0,
+				...overrides,
+			}),
+		);
+	const itemsResponse = (...processInstanceKeys: string[]) =>
+		HttpResponse.json(
+			createQueryBatchOperationItemsResponse({
+				items: processInstanceKeys.map((processInstanceKey) =>
+					createBatchOperationItem({itemKey: `item-${processInstanceKey}`, processInstanceKey}),
+				),
+			}),
+		);
+	const itemLink = (processInstanceKey: string) => ({name: `View process instance ${processInstanceKey}`});
+
+	beforeEach(() => {
+		vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval']});
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it('should show the settled summary and items without a reload once the batch operation settles', async ({
+		worker,
+	}) => {
+		worker.use(
+			mockGetBatchOperationEndpoint({successResponse: batchResponse()}),
+			mockQueryBatchOperationItemsEndpoint({successResponse: itemsResponse()}),
+		);
+
+		const screen = await renderPage();
+
+		await expect.element(screen.getByText(WAITING_TEXT)).toBeVisible();
+		await expect.element(screen.getByText(NO_ITEMS_TEXT)).not.toBeInTheDocument();
+		await expect.element(screen.getByLabelText('no items')).not.toBeInTheDocument();
+
+		worker.use(
+			mockGetBatchOperationEndpoint({
+				successResponse: batchResponse({
+					endDate: SETTLED_AT,
+					operationsTotalCount: 2,
+					operationsCompletedCount: 2,
+				}),
+			}),
+			mockQueryBatchOperationItemsEndpoint({successResponse: itemsResponse('2251799813685281', '2251799813685282')}),
+		);
+		await vi.advanceTimersByTimeAsync(POLLING_INTERVAL_MS);
+
+		await expect.element(screen.getByLabelText('2 successful')).toBeVisible();
+		await expect.element(screen.getByRole('link', itemLink('2251799813685281'))).toBeVisible();
+		await expect.element(screen.getByRole('link', itemLink('2251799813685282'))).toBeVisible();
+		await expect.element(screen.getByText(WAITING_TEXT)).not.toBeInTheDocument();
+
+		worker.use(
+			mockGetBatchOperationEndpoint({
+				successResponse: batchResponse({
+					endDate: SETTLED_AT,
+					operationsTotalCount: 9,
+					operationsCompletedCount: 9,
+				}),
+			}),
+			mockQueryBatchOperationItemsEndpoint({successResponse: itemsResponse('2251799813685299')}),
+		);
+		await vi.advanceTimersByTimeAsync(POLLING_INTERVAL_MS * 5);
+
+		await expect.element(screen.getByLabelText('2 successful')).toBeVisible();
+		await expect.element(screen.getByRole('link', itemLink('2251799813685299'))).not.toBeInTheDocument();
+	});
+
+	it('should refresh the items of the next batch operation after the previous one already refreshed', async ({
+		worker,
+	}) => {
+		const unsettled = {state: 'ACTIVE', operationsTotalCount: 1, operationsCompletedCount: 0} as const;
+		const settled = {endDate: SETTLED_AT, operationsTotalCount: 1, operationsCompletedCount: 1} as const;
+		worker.use(
+			mockGetBatchOperationEndpoint({successResponse: batchResponse({...unsettled, batchOperationKey: 'batch-a'})}),
+			mockQueryBatchOperationItemsEndpoint({successResponse: itemsResponse()}),
+		);
+
+		function Harness() {
+			const [key, setKey] = useState('batch-a');
+			return (
+				<>
+					<button type="button" onClick={() => setKey('batch-b')}>
+						Change operation
+					</button>
+					<BatchOperation batchOperationKey={key} />
+				</>
+			);
+		}
+
+		const screen = await renderWithRouter(Harness, {
+			path: '/operate/batch-operations/$batchOperationKey',
+			initialEntry: '/operate/batch-operations/batch-a',
+		});
+		await expect.element(screen.getByText(WAITING_TEXT)).toBeVisible();
+
+		worker.use(
+			mockGetBatchOperationEndpoint({successResponse: batchResponse({...settled, batchOperationKey: 'batch-a'})}),
+			mockQueryBatchOperationItemsEndpoint({successResponse: itemsResponse('2251799813685281')}),
+		);
+		await vi.advanceTimersByTimeAsync(POLLING_INTERVAL_MS);
+		await expect.element(screen.getByRole('link', itemLink('2251799813685281'))).toBeVisible();
+
+		worker.use(
+			mockGetBatchOperationEndpoint({successResponse: batchResponse({...unsettled, batchOperationKey: 'batch-b'})}),
+			mockQueryBatchOperationItemsEndpoint({successResponse: itemsResponse()}),
+		);
+		await userEvent.click(screen.getByRole('button', {name: 'Change operation'}));
+		await expect.element(screen.getByText(WAITING_TEXT)).toBeVisible();
+
+		worker.use(
+			mockGetBatchOperationEndpoint({successResponse: batchResponse({...settled, batchOperationKey: 'batch-b'})}),
+			mockQueryBatchOperationItemsEndpoint({successResponse: itemsResponse('2251799813685282')}),
+		);
+		await vi.advanceTimersByTimeAsync(POLLING_INTERVAL_MS);
+
+		await expect.element(screen.getByRole('link', itemLink('2251799813685282'))).toBeVisible();
+	});
+
+	it('should fall back to an unconfirmed state once the refresh budget is used up', async ({worker}) => {
+		const sentinel = batchResponse({state: 'ACTIVE', operationsTotalCount: 100, operationsCompletedCount: 1});
+		worker.use(
+			...Array.from({length: 24}, (_, index) =>
+				mockGetBatchOperationEndpoint({
+					successResponse: batchResponse({
+						state: 'ACTIVE',
+						operationsTotalCount: index + 2,
+						operationsCompletedCount: 1,
+					}),
+					once: true,
+				}),
+			),
+			mockGetBatchOperationEndpoint({successResponse: sentinel}),
+			mockQueryBatchOperationItemsEndpoint({successResponse: itemsResponse()}),
+		);
+
+		const screen = await renderPage();
+		await expect.element(screen.getByText(WAITING_TEXT)).toBeVisible();
+
+		for (let poll = 1; poll < 24; poll++) {
+			await vi.advanceTimersByTimeAsync(POLLING_INTERVAL_MS);
+			await expect.element(screen.getByLabelText(`${poll + 1} pending`)).toBeVisible();
+		}
+		await vi.advanceTimersByTimeAsync(POLLING_INTERVAL_MS * 5);
+
+		await expect.element(screen.getByText(UNCONFIRMED_TEXT)).toBeVisible();
+		await expect.element(screen.getByLabelText('99 pending')).not.toBeInTheDocument();
+	});
+
+	it('should stay on the last known state after a failed refresh', async ({worker}) => {
+		worker.use(
+			mockGetBatchOperationEndpoint({successResponse: batchResponse()}),
+			mockQueryBatchOperationItemsEndpoint({successResponse: itemsResponse()}),
+		);
+
+		const screen = await renderPage();
+		await expect.element(screen.getByText(WAITING_TEXT)).toBeVisible();
+
+		worker.use(
+			mockGetBatchOperationEndpoint({
+				successResponse: HttpResponse.json(createProblemDetails({status: 500}), {status: 500}),
+				once: true,
+			}),
+			mockGetBatchOperationEndpoint({
+				successResponse: batchResponse({endDate: SETTLED_AT, operationsTotalCount: 7, operationsCompletedCount: 7}),
+			}),
+		);
+		await vi.advanceTimersByTimeAsync(POLLING_INTERVAL_MS * 5);
+
+		await expect.element(screen.getByText(UNCONFIRMED_TEXT)).toBeVisible();
+		await expect.element(screen.getByLabelText('7 successful')).not.toBeInTheDocument();
+	});
+
+	it('should recover from a failed initial items request once the batch operation settles', async ({worker}) => {
+		worker.use(
+			mockGetBatchOperationEndpoint({successResponse: batchResponse({state: 'ACTIVE', operationsTotalCount: 1})}),
+			mockQueryBatchOperationItemsEndpoint({
+				successResponse: HttpResponse.json(createProblemDetails({status: 500}), {status: 500}),
+			}),
+		);
+
+		const screen = await renderPage();
+		await expect.element(screen.getByText('The items may be out of date. Retry loading them.')).toBeVisible();
+
+		worker.use(
+			mockGetBatchOperationEndpoint({
+				successResponse: batchResponse({endDate: SETTLED_AT, operationsTotalCount: 1, operationsCompletedCount: 1}),
+			}),
+			mockQueryBatchOperationItemsEndpoint({successResponse: itemsResponse('2251799813685281')}),
+		);
+		await vi.advanceTimersByTimeAsync(POLLING_INTERVAL_MS);
+
+		await expect.element(screen.getByRole('link', itemLink('2251799813685281'))).toBeVisible();
+	});
+
+	it('should keep the error of a forbidden items request instead of refreshing it', async ({worker}) => {
+		const forbidden = HttpResponse.json(createProblemDetails({status: 403}), {status: 403});
+		worker.use(
+			mockGetBatchOperationEndpoint({successResponse: batchResponse({state: 'ACTIVE', operationsTotalCount: 1})}),
+			mockQueryBatchOperationItemsEndpoint({successResponse: forbidden}),
+		);
+
+		const screen = await renderPage();
+		await expect.element(screen.getByRole('alert')).toBeVisible();
+
+		worker.use(
+			mockGetBatchOperationEndpoint({
+				successResponse: batchResponse({endDate: SETTLED_AT, operationsTotalCount: 1, operationsCompletedCount: 1}),
+			}),
+			mockQueryBatchOperationItemsEndpoint({successResponse: itemsResponse('2251799813685281')}),
+		);
+		await vi.advanceTimersByTimeAsync(POLLING_INTERVAL_MS * 3);
+
+		await expect.element(screen.getByLabelText('1 successful')).toBeVisible();
+		await expect.element(screen.getByRole('link', itemLink('2251799813685281'))).not.toBeInTheDocument();
+		await expect.element(screen.getByRole('alert')).toBeVisible();
+	});
+
+	it.for([
+		{name: 'suspended', state: 'SUSPENDED', endDate: null},
+		{name: 'canceled', state: 'CANCELED', endDate: SETTLED_AT},
+		{name: 'settled completed', state: 'COMPLETED', endDate: SETTLED_AT},
+		{name: 'settled failed', state: 'FAILED', endDate: SETTLED_AT},
+	] as const)('should keep the real zero of a $name batch operation', async ({state, endDate}, {worker}) => {
+		worker.use(
+			mockGetBatchOperationEndpoint({successResponse: batchResponse({state, endDate})}),
+			mockQueryBatchOperationItemsEndpoint({successResponse: itemsResponse()}),
+		);
+
+		const screen = await renderPage();
+		await expect.element(screen.getByText(NO_ITEMS_TEXT)).toBeVisible();
+		await expect.element(screen.getByLabelText('no items')).toBeVisible();
+
+		worker.use(
+			mockGetBatchOperationEndpoint({
+				successResponse: batchResponse({state, endDate, operationsTotalCount: 4, operationsCompletedCount: 4}),
+			}),
+		);
+		await vi.advanceTimersByTimeAsync(POLLING_INTERVAL_MS * 5);
+
+		await expect.element(screen.getByLabelText('4 successful')).not.toBeInTheDocument();
+		await expect.element(screen.getByText(WAITING_TEXT)).not.toBeInTheDocument();
+	});
 });
 
 describe('<BatchOperationSkeleton />', () => {

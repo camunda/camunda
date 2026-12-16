@@ -2602,6 +2602,8 @@
 					"failureDetails": "Détails de l'échec",
 					"expandFailure": "Afficher les détails de l'échec pour l'élément {{key}}",
 					"emptyMessage": "Aucun élément trouvé",
+					"refreshingMessage": "En attente du traitement des éléments",
+					"unconfirmedMessage": "Les éléments ne sont pas encore disponibles. Rechargez la page pour vérifier à nouveau.",
 					"retryHint": "Les éléments ne sont peut-être plus à jour. Réessayez de les charger.",
 					"retry": "Réessayer",
 					"retrying": "Nouvelle tentative de chargement des éléments"
