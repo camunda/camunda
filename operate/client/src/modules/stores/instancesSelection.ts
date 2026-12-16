@@ -55,7 +55,6 @@ class InstancesSelection {
   init() {
     this.autorunDisposer = autorun(() => {
       const {selectionMode, selectedIds} = this.state;
-      const {totalCount, hasMoreTotalItems, visibleIds} = this.runtime;
 
       if (selectionMode === 'EXCLUDE' && selectedIds.length === 0) {
         this.#setMode('ALL');
@@ -63,18 +62,10 @@ class InstancesSelection {
       }
 
       if (
-        selectionMode !== 'INCLUDE' ||
-        selectedIds.length !== totalCount ||
-        totalCount === 0 ||
-        hasMoreTotalItems
-      ) {
-        return;
-      }
-
-      const visible = new Set(visibleIds);
-      if (
-        visible.size === totalCount &&
-        selectedIds.every((id) => visible.has(id))
+        selectionMode === 'INCLUDE' &&
+        selectedIds.length === this.runtime.totalCount &&
+        this.hasLoadedAllInstances &&
+        selectedIds.every((id) => this.distinctVisibleIds.has(id))
       ) {
         this.#setMode('ALL');
         this.#setSelectedIds([]);
@@ -132,9 +123,7 @@ class InstancesSelection {
   };
 
   selectAll = () => {
-    this.#setMode(
-      !this.isAllChecked && this.selectedCount === 0 ? 'ALL' : 'INCLUDE',
-    );
+    this.#setMode(this.isSelectionEmpty ? 'ALL' : 'INCLUDE');
     this.#setSelectedIds([]);
   };
 
@@ -182,18 +171,44 @@ class InstancesSelection {
     return selectionMode === 'INCLUDE' ? selectedIds : [];
   }
 
+  private get distinctVisibleIds() {
+    return new Set(this.runtime.visibleIds);
+  }
+
+  private get hasLoadedAllInstances() {
+    const {totalCount, hasMoreTotalItems} = this.runtime;
+
+    return (
+      !hasMoreTotalItems &&
+      totalCount > 0 &&
+      this.distinctVisibleIds.size === totalCount
+    );
+  }
+
+  private get isSelectionEmpty() {
+    const {selectionMode, selectedIds} = this.state;
+
+    return (
+      (selectionMode === 'INCLUDE' && selectedIds.length === 0) ||
+      (selectionMode === 'EXCLUDE' &&
+        this.hasLoadedAllInstances &&
+        this.checkedIds.length === 0)
+    );
+  }
+
   get isAllChecked(): boolean {
     const {selectionMode} = this.state;
-    const {totalCount, hasMoreTotalItems, visibleIds} = this.runtime;
 
     return (
       selectionMode === 'ALL' ||
       (selectionMode === 'EXCLUDE' &&
-        !hasMoreTotalItems &&
-        totalCount > 0 &&
-        new Set(visibleIds).size === totalCount &&
-        this.selectedCount === totalCount)
+        this.hasLoadedAllInstances &&
+        this.selectedCount === this.runtime.totalCount)
     );
+  }
+
+  get isIndeterminate(): boolean {
+    return !this.isAllChecked && !this.isSelectionEmpty;
   }
 
   get isSelectedCountTruncated(): boolean {

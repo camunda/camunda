@@ -433,6 +433,29 @@ describe('Instances', () => {
     ).toHaveLength(2);
   });
 
+  it('should clear the selection when all loaded rows are excluded and the total is capped', async () => {
+    const result = searchResult([createProcessInstance()]);
+    result.page.hasMoreTotalItems = true;
+    mockSearchProcessInstances().withSuccess(result);
+    const {user} = render(<ListView />, {
+      wrapper: getWrapper(`${Paths.processes()}?active=true`),
+    });
+
+    const header = await screen.findByRole('checkbox', {
+      name: /select all rows/i,
+    });
+    const row = screen.getByRole('checkbox', {name: /select row/i});
+    await user.click(header);
+    expect(row).toBeChecked();
+    await user.click(row);
+    expect(header).toBePartiallyChecked();
+
+    await user.click(header);
+    expect(header).not.toBePartiallyChecked();
+    expect(header).not.toBeChecked();
+    expect(row).not.toBeChecked();
+  });
+
   it('should only offer resume and cancel when all suspended instances are selected', async () => {
     const suspendedInstance = createProcessInstance({
       processInstanceKey: 'suspended-instance',

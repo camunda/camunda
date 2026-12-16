@@ -53,6 +53,7 @@ const InstancesTable: React.FC = observer(() => {
   const filteredDecisionInstancesCount = data?.totalCount ?? 0;
   const clientConfig = getClientConfig();
   const hasMoreTotalItems = data?.hasMoreTotalItems ?? false;
+  const {isAllChecked, isIndeterminate} = decisionInstancesSelectionStore;
 
   useEffect(() => {
     decisionInstancesSelectionStore.setRuntime({
@@ -116,11 +117,8 @@ const InstancesTable: React.FC = observer(() => {
         selectionType="checkbox"
         onSelectAll={decisionInstancesSelectionStore.selectAll}
         onSelect={decisionInstancesSelectionStore.select}
-        checkIsAllSelected={() => decisionInstancesSelectionStore.isAllChecked}
-        checkIsIndeterminate={() =>
-          !decisionInstancesSelectionStore.isAllChecked &&
-          decisionInstancesSelectionStore.selectedCount > 0
-        }
+        checkIsAllSelected={() => isAllChecked}
+        checkIsIndeterminate={() => isIndeterminate}
         checkIsRowSelected={(rowId) =>
           decisionInstancesSelectionStore.checkedIds.includes(rowId)
         }

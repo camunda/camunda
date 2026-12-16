@@ -68,6 +68,7 @@ const InstancesTable: React.FC<InstancesTableProps> = observer(
     );
     const listHasFinishedInstances = canceled || completed;
     const clientConfig = getClientConfig();
+    const {isAllChecked, isIndeterminate} = processInstancesSelectionStore;
 
     const isTenantColumnVisible =
       clientConfig.multiTenancyEnabled &&
@@ -134,11 +135,8 @@ const InstancesTable: React.FC<InstancesTableProps> = observer(
           onSelect={(rowId) => {
             processInstancesSelectionStore.select(rowId);
           }}
-          checkIsAllSelected={() => processInstancesSelectionStore.isAllChecked}
-          checkIsIndeterminate={() =>
-            !processInstancesSelectionStore.isAllChecked &&
-            processInstancesSelectionStore.selectedCount > 0
-          }
+          checkIsAllSelected={() => isAllChecked}
+          checkIsIndeterminate={() => isIndeterminate}
           checkIsRowSelected={(rowId) => {
             return processInstancesSelectionStore.checkedIds.includes(rowId);
           }}

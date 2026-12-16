@@ -195,6 +195,32 @@ describe('InstancesSelection - selectAll', () => {
     expect(processInstancesSelectionStore.state.selectedIds).toEqual([]);
   });
 
+  it.each([
+    {totalCount: 2, hasMoreTotalItems: true, visibleIds: ['1', '2']},
+    {totalCount: 2, visibleIds: ['2', '2']},
+    {totalCount: 0, visibleIds: []},
+  ])(
+    'should clear the selection on header click after a refresh to %o',
+    (runtime) => {
+      processInstancesSelectionStore.init();
+      processInstancesSelectionStore.selectAll();
+      processInstancesSelectionStore.select('1');
+      processInstancesSelectionStore.select('2');
+      processInstancesSelectionStore.setRuntime(runtime);
+
+      expect(processInstancesSelectionStore.selectedCount).toBe(0);
+      expect(processInstancesSelectionStore.excludedIds).toEqual(['1', '2']);
+
+      processInstancesSelectionStore.selectAll();
+      processInstancesSelectionStore.setRuntime({
+        totalCount: 2,
+        visibleIds: ['2', '3'],
+      });
+
+      expect(processInstancesSelectionStore.checkedIds).toEqual([]);
+    },
+  );
+
   it('should keep stale exclusions until the checked header is clicked', () => {
     processInstancesSelectionStore.selectAll();
     processInstancesSelectionStore.select('1');
