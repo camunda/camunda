@@ -60,19 +60,30 @@ for var in ${SECRET_VALUE_VARS:-}; do
 done
 
 found=0
+n=0
 for file in "$@"; do
   [[ -f "$file" ]] || continue
-  for name in "${!patterns[@]}"; do
-    if grep -qaE -- "${patterns[$name]}" "$file"; then
-      echo "::error::${file} contains something that looks like a ${name}; not publishing it."
-      found=1
-    fi
-  done
-  for var in "${value_names[@]}"; do
-    if grep -qaF -f "${value_dir}/${var}" -- "$file"; then
-      echo "::error::${file} contains the value of ${var}, possibly encoded; not publishing it."
-      found=1
-    fi
+  # A JSON file is also scanned decoded: its readers print the strings, and
+  # an escape such as \u0073 hides a credential from the raw bytes.
+  views=("$file")
+  n=$((n + 1))
+  decoded="${value_dir}/decoded.${n}"
+  if jq -r '.. | (strings, (objects | keys[]))' "$file" > "$decoded" 2>/dev/null; then
+    views+=("$decoded")
+  fi
+  for view in "${views[@]}"; do
+    for name in "${!patterns[@]}"; do
+      if grep -qaE -- "${patterns[$name]}" "$view"; then
+        echo "::error::${file} contains something that looks like a ${name}; not publishing it."
+        found=1
+      fi
+    done
+    for var in "${value_names[@]}"; do
+      if grep -qaF -f "${value_dir}/${var}" -- "$view"; then
+        echo "::error::${file} contains the value of ${var}, possibly encoded; not publishing it."
+        found=1
+      fi
+    done
   done
 done
 exit "$found"
