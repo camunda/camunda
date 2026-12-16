@@ -57,6 +57,7 @@ public class ZeebeTransactionDb<
   private static final String ERROR_MESSAGE_CLOSE_RESOURCE =
       "Expected to close RocksDB resource successfully, but exception was thrown. Will continue to close remaining resources.";
   private final RocksDB rocksDB;
+  private final ColumnFamilyEmptiness emptiness = new ColumnFamilyEmptiness();
   private final List<AutoCloseable> closables;
   private final ReadOptions prefixReadOptions;
   private final ReadOptions defaultReadOptions;
@@ -142,6 +143,10 @@ public class ZeebeTransactionDb<
       throw new RuntimeException(
           "Unexpected error occurred trying to access private nativeHandle_ field", e);
     }
+  }
+
+  boolean isKnownEmpty(final int id) {
+    return emptiness.isKnownEmpty(rocksDB, defaultHandle, id);
   }
 
   protected ReadOptions getPrefixReadOptions() {
@@ -235,7 +240,7 @@ public class ZeebeTransactionDb<
 
   @Override
   public TransactionContext createContext() {
-    final var zeebeTransaction = new ZeebeTransaction(rocksDB, defaultWriteOptions);
+    final var zeebeTransaction = new ZeebeTransaction(rocksDB, defaultWriteOptions, emptiness);
     closables.add(zeebeTransaction);
     return new DefaultTransactionContext(zeebeTransaction);
   }

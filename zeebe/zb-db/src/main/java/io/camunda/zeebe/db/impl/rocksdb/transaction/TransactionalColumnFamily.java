@@ -28,6 +28,7 @@ import java.nio.ByteBuffer;
 import java.util.Objects;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.ObjIntConsumer;
 import java.util.function.Supplier;
 import org.agrona.collections.MutableLong;
 import org.agrona.collections.MutableReference;
@@ -146,13 +147,7 @@ class TransactionalColumnFamily<
     try (final var timer = metrics.measureGetLatency()) {
       ensureInOpenTransaction(
           transaction -> {
-            columnFamilyContext.writeKey(key);
-            final var value =
-                transaction.get(
-                    transactionDb.getDefaultNativeHandle(),
-                    transactionDb.getReadOptionsNativeHandle(),
-                    columnFamilyContext.getKeyBufferArray(),
-                    columnFamilyContext.getKeyLength());
+            final var value = readValue(transaction, key);
             columnFamilyContext.wrapValueView(value);
           });
       final var valueBuffer = columnFamilyContext.getValueView();
@@ -170,13 +165,7 @@ class TransactionalColumnFamily<
     try (final var timer = metrics.measureGetLatency()) {
       ensureInOpenTransaction(
           transaction -> {
-            columnFamilyContext.writeKey(key);
-            final var valueBytes =
-                transaction.get(
-                    transactionDb.getDefaultNativeHandle(),
-                    transactionDb.getReadOptionsNativeHandle(),
-                    columnFamilyContext.getKeyBufferArray(),
-                    columnFamilyContext.getKeyLength());
+            final var valueBytes = readValue(transaction, key);
             if (valueBytes != null) {
               final var newValue = valueSupplier.get();
               newValue.wrap(new UnsafeBuffer(valueBytes), 0, valueBytes.length);
@@ -344,13 +333,7 @@ class TransactionalColumnFamily<
     try (final var timer = metrics.measureGetLatency()) {
       ensureInOpenTransaction(
           transaction -> {
-            columnFamilyContext.writeKey(key);
-            final var value =
-                transaction.get(
-                    transactionDb.getDefaultNativeHandle(),
-                    transactionDb.getReadOptionsNativeHandle(),
-                    columnFamilyContext.getKeyBufferArray(),
-                    columnFamilyContext.getKeyLength());
+            final var value = readValue(transaction, key);
             columnFamilyContext.wrapValueView(value);
           });
       return !columnFamilyContext.isValueViewEmpty();
@@ -434,6 +417,25 @@ class TransactionalColumnFamily<
         () -> operation.run((ZeebeTransaction) context.getCurrentTransaction()));
   }
 
+  private byte @Nullable [] readValue(final ZeebeTransaction transaction, final KeyType key)
+      throws Exception {
+    if (transactionDb.isKnownEmpty(columnFamily.getValue())) {
+      return null;
+    }
+    columnFamilyContext.writeKey(key);
+    return transaction.get(
+        transactionDb.getDefaultNativeHandle(),
+        transactionDb.getReadOptionsNativeHandle(),
+        columnFamilyContext.getKeyBufferArray(),
+        columnFamilyContext.getKeyLength());
+  }
+
+  private void withPrefixIfNotEmpty(final DbKey prefix, final ObjIntConsumer<byte[]> operation) {
+    if (!transactionDb.isKnownEmpty(columnFamily.getValue())) {
+      columnFamilyContext.withPrefixKey(prefix, operation);
+    }
+  }
+
   RocksIterator newIterator(final TransactionContext context, final ReadOptions options) {
     final var currentTransaction = (ZeebeTransaction) context.getCurrentTransaction();
     return currentTransaction.newIterator(options, transactionDb.getDefaultHandle());
@@ -478,7 +480,7 @@ class TransactionalColumnFamily<
        *
        * <p>While iterating over subsequent keys we have to validate it.
        */
-      columnFamilyContext.withPrefixKey(
+      withPrefixIfNotEmpty(
           prefix,
           (prefixKey, prefixLength) -> {
             try (final RocksIterator iterator =
@@ -519,7 +521,7 @@ class TransactionalColumnFamily<
       requireNonNull(prefix);
       requireNonNull(visitor);
 
-      columnFamilyContext.withPrefixKey(
+      withPrefixIfNotEmpty(
           prefix,
           (prefixKey, prefixLength) -> {
             try (final RocksIterator iterator =
@@ -565,7 +567,7 @@ class TransactionalColumnFamily<
      *
      * <p>While iterating over subsequent keys we have to validate it.
      */
-    columnFamilyContext.withPrefixKey(
+    withPrefixIfNotEmpty(
         prefix,
         (prefixKey, prefixLength) -> {
           try (final RocksIterator iterator =
@@ -621,7 +623,7 @@ class TransactionalColumnFamily<
       requireNonNull(prefix);
       requireNonNull(visitor);
 
-      columnFamilyContext.withPrefixKey(
+      withPrefixIfNotEmpty(
           prefix,
           (prefixKey, prefixLength) -> {
             try (final RocksIterator iterator =
@@ -660,7 +662,7 @@ class TransactionalColumnFamily<
       requireNonNull(prefix);
       requireNonNull(visitor);
 
-      columnFamilyContext.withPrefixKey(
+      withPrefixIfNotEmpty(
           prefix,
           (prefixKey, prefixLength) -> {
             try (final RocksIterator iterator =
