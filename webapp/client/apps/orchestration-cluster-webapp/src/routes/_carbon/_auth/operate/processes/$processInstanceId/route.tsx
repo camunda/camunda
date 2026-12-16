@@ -15,8 +15,7 @@ import {ProcessInstanceOperations} from '#/operate/pages/ProcessInstance/Process
 import {processInstanceQuery} from '#/operate/pages/ProcessInstance/processInstance.queries';
 import {validateProcessInstanceRouteSearch} from '#/operate/pages/ProcessInstance/processInstanceSearch';
 import {getProcessDefinitionName} from '#/operate/shared/utils/processInstance';
-import {ForbiddenError} from '#/shared/errors';
-import {requestErrorSchema} from '#/shared/http/request';
+import {parseRequestError} from '#/shared/http/parseRequestError';
 
 const Route = createFileRoute('/_carbon/_auth/operate/processes/$processInstanceId')({
 	validateSearch: validateProcessInstanceRouteSearch,
@@ -24,7 +23,7 @@ const Route = createFileRoute('/_carbon/_auth/operate/processes/$processInstance
 		try {
 			return await queryClient.ensureQueryData(processInstanceQuery(processInstanceId));
 		} catch (error) {
-			if (!(error instanceof ForbiddenError) && !requestErrorSchema.safeParse(error).success) {
+			if (!parseRequestError(error)) {
 				throw error;
 			}
 			return undefined;

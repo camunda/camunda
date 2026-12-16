@@ -60,7 +60,7 @@ const Toolbar: React.FC<Props> = ({
 		setIsDeleting(false);
 
 		if (error !== null) {
-			handleOperationError(error.response?.status);
+			handleOperationError(error);
 			return;
 		}
 

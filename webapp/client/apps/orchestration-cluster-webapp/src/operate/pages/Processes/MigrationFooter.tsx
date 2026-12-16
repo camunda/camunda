@@ -19,7 +19,8 @@ import type {
 } from '@camunda/camunda-api-zod-schemas/8.11';
 import {getClientConfig} from '#/shared/config/getClientConfig';
 import {endpoints} from '#/shared/http/endpoints';
-import {request, requestErrorSchema} from '#/shared/http/request';
+import {parseRequestError} from '#/shared/http/parseRequestError';
+import {request} from '#/shared/http/request';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
 import {formatOperationType} from '#/operate/shared/utils/formatOperationType';
 import type {MigrationScope} from './getMigrationFilter';
@@ -74,8 +75,7 @@ function MigrationFooter({source, target, scope, mapping, step, onStepChange, on
 			});
 		},
 		onError: (error) => {
-			const requestError = requestErrorSchema.safeParse(error);
-			const isForbidden = requestError.success && requestError.data.response?.status === 403;
+			const isForbidden = parseRequestError(error)?.kind === 'forbidden';
 			notificationsStore.displayNotification({
 				kind: isForbidden ? 'warning' : 'error',
 				title: t(isForbidden ? 'operate.processes.toolbar.forbidden' : 'operate.processes.toolbar.failed'),

@@ -13,6 +13,7 @@ import type {
 	ResumeProcessDefinitionsResponseBody,
 	SuspendProcessDefinitionsResponseBody,
 } from '@camunda/camunda-api-zod-schemas/8.11';
+import {parseRequestError} from '#/shared/http/parseRequestError';
 import {request, type RequestError} from '#/shared/http/request';
 import {endpoints} from '#/shared/http/endpoints';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
@@ -301,9 +302,9 @@ function useDefinitionSuspension(
 			if (!isInCurrentSession(variables)) {
 				return;
 			}
-			const status = error.response?.status;
-			handleOperationError(status);
-			if (status === 404 || status === 409) {
+			const kind = parseRequestError(error)?.kind;
+			handleOperationError(error);
+			if (kind === 'notFound' || kind === 'conflict') {
 				await refreshDefinitions();
 			}
 		},

@@ -167,10 +167,18 @@ function Profile() {
 
 Set `defaultErrorComponent` on `createRouter` for a global fallback.
 Reach for a component-level `<ErrorBoundary>` only when the rest of
-the page should keep rendering. 401s are handled centrally by the
-`request()` wrapper (cache clear + login redirect). Query functions normalize
-403 responses to `ForbiddenError`, so route error boundaries can render a
-forbidden state consistently. `errorComponent` covers everything else.
+the page should keep rendering. `request()` returns a result and handles
+401s centrally (cache clear + login redirect). In a `queryFn`, throw
+`mapQueryError(error)` on failure. It maps 403 to `ForbiddenError` and
+404 to `NotFoundError` and preserves other request errors. A route can
+turn `NotFoundError` into the router's `notFound()` or handle it locally.
+
+For action-specific feedback, `parseRequestError(error)` classifies raw
+request failures and mapped query errors without reading the body. Use its
+`kind` for permission, conflict and retry decisions. Use
+`await getErrorMessage(error)` for a server explanation: it reads the
+problem `detail` from a clone and falls back to non-blank HTTP status text.
+Keep localized permission messages and domain-specific errors in the pod.
 
 ## References
 

@@ -10,16 +10,12 @@ import {useMutation, useQueryClient, type QueryClient} from '@tanstack/react-que
 import type {Incident} from '@camunda/camunda-api-zod-schemas/8.11';
 import {handleOperationError} from '#/operate/shared/utils/handleOperationError';
 import {endpoints} from '#/shared/http/endpoints';
-import {request, requestErrorSchema} from '#/shared/http/request';
+import {parseRequestError} from '#/shared/http/parseRequestError';
+import {request} from '#/shared/http/request';
 import {PROCESS_INSTANCE_INCIDENTS_KEY} from './incidents.queries';
 import {PROCESS_INSTANCE_INCIDENTS_COUNT_KEY, SELECTION_INCIDENTS_COUNT_KEY} from './processInstance.queries';
 
 const MAX_CONFIRMATION_ATTEMPTS = 10;
-
-function isClientError(error: unknown) {
-	const status = requestErrorSchema.safeParse(error).data?.response?.status;
-	return status !== undefined && status >= 400 && status < 500;
-}
 
 async function send(input: Request) {
 	const {response, error} = await request(input);
@@ -39,7 +35,8 @@ function waitUntilIncidentResolved(queryClient: QueryClient, incidentKey: string
 			}
 			return incident;
 		},
-		retry: (failureCount, error) => failureCount < MAX_CONFIRMATION_ATTEMPTS && !isClientError(error),
+		retry: (failureCount, error) =>
+			failureCount < MAX_CONFIRMATION_ATTEMPTS && !parseRequestError(error)?.isClientError,
 	});
 }
 
@@ -62,7 +59,7 @@ function useResolveIncident({incidentKey, jobKey}: {incidentKey: string; jobKey:
 					(key) => queryClient.invalidateQueries({queryKey: [key]}),
 				),
 			),
-		onError: (error) => handleOperationError(requestErrorSchema.safeParse(error).data?.response?.status),
+		onError: (error) => handleOperationError(error),
 	});
 
 	return {mutate, mutationKey};

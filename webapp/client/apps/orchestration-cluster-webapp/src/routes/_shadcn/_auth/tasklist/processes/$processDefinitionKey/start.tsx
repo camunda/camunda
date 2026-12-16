@@ -13,7 +13,6 @@ import formJsCss from '@bpmn-io/form-js-viewer/dist/assets/form-js.css?url';
 import {createFileRoute, useNavigate, useRouter, type ErrorComponentProps} from '@tanstack/react-router';
 import {useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 import {queries} from '#/shared/http/queries';
-import {requestErrorSchema} from '#/shared/http/request';
 import {getClientConfig} from '#/shared/config/getClientConfig';
 import {
 	StartProcessFormModal,
@@ -25,39 +24,18 @@ import {useUploadDocuments} from '#/tasklist/modules/form-js/useUploadDocuments'
 import {tryParseJSON} from '#/tasklist/modules/json/tryParseJSON';
 import {
 	ForbiddenError,
+	NotFoundError,
 	ProcessStartFormImportError,
 	ProcessStartFormNotDeployedError,
 	ProcessStartFormNotFoundError,
 } from '#/shared/errors';
 import {useStartProcess} from '#/tasklist/modules/processes/useStartProcess';
 
-const HTTP_STATUS_NOT_FOUND = 404;
-
 function useCloseStartProcessForm() {
 	const search = Route.useSearch();
 	const navigate = useNavigate();
 
 	return useCallback(() => navigate({to: '/tasklist/processes', search}), [navigate, search]);
-}
-
-function getErrorStatus(error: unknown): number | undefined {
-	const parsed = requestErrorSchema.safeParse(error);
-	if (parsed.success) {
-		return parsed.data.response?.status;
-	}
-
-	if (typeof error === 'object' && error !== null && 'response' in error) {
-		const status = (error as {response?: {status?: number}}).response?.status;
-		if (typeof status === 'number') {
-			return status;
-		}
-	}
-
-	return undefined;
-}
-
-function isNotFound(error: unknown) {
-	return getErrorStatus(error) === HTTP_STATUS_NOT_FOUND;
 }
 
 function isProcessStartFormNotDeployedError(error: unknown) {
@@ -76,11 +54,7 @@ function getErrorVariant(error: unknown): StartProcessFormModalErrorVariant {
 		return 'form-not-deployed';
 	}
 
-	if (error instanceof ProcessStartFormNotFoundError) {
-		return 'not-found';
-	}
-
-	if (isNotFound(error)) {
+	if (error instanceof ProcessStartFormNotFoundError || error instanceof NotFoundError) {
 		return 'not-found';
 	}
 
@@ -109,7 +83,7 @@ export const Route = createFileRoute('/_shadcn/_auth/tasklist/processes/$process
 		try {
 			await queryClient.ensureQueryData(queries.getProcessStartForm(processDefinitionKey));
 		} catch (error) {
-			if (isNotFound(error)) {
+			if (error instanceof NotFoundError) {
 				throw new ProcessStartFormNotDeployedError();
 			}
 

@@ -18,9 +18,8 @@ import {
 } from '#/admin/modules/roles/detailSearchSchema';
 import {getActiveMemberKind, getMembersQuery, getVisibleMemberKinds} from '#/admin/modules/roles/members';
 import {AdminRoleDetailPage} from '#/admin/pages/AdminRoleDetailPage';
-import {ForbiddenError} from '#/shared/errors';
+import {ForbiddenError, NotFoundError} from '#/shared/errors';
 import {queries} from '#/shared/http/queries';
-import {requestErrorSchema} from '#/shared/http/request';
 import {ForbiddenPage} from '#/shared/pages/shadcn.components/ForbiddenPage';
 import {GenericErrorPage} from '#/shared/pages/shadcn.components/GenericErrorPage';
 import {NotFoundPage} from '#/shared/pages/shadcn.components/NotFoundPage';
@@ -46,9 +45,7 @@ export const Route = createFileRoute('/_shadcn/_auth/admin/roles/$roleId')({
 				}),
 			]);
 		} catch (error) {
-			const result = requestErrorSchema.safeParse(error);
-
-			if (result.success && result.data.response?.status === 404) {
+			if (error instanceof NotFoundError) {
 				throw notFound({routeId: '/_shadcn/_auth/admin/roles/$roleId'});
 			}
 

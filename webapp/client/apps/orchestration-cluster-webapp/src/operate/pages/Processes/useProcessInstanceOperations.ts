@@ -10,9 +10,10 @@ import {useMutation, useQueryClient, type QueryClient} from '@tanstack/react-que
 import {useTranslation} from 'react-i18next';
 import type {BatchOperation, BatchOperationType, ProcessInstance} from '@camunda/camunda-api-zod-schemas/8.11';
 import {ForbiddenError} from '#/shared/errors';
-import {request, requestErrorSchema} from '#/shared/http/request';
+import {request} from '#/shared/http/request';
 import {getErrorMessage} from '#/shared/http/getErrorMessage';
 import {mapQueryError} from '#/shared/http/mapQueryError';
+import {parseRequestError} from '#/shared/http/parseRequestError';
 import {endpoints} from '#/shared/http/endpoints';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
 
@@ -50,9 +51,7 @@ const PERMISSION_WARNING_OPERATIONS: OperationType[] = [
 const SUSPEND_RESUME_POLL_RETRY = {retry: 30, retryDelay: 1000};
 
 function getForbiddenFallback(error: unknown) {
-	const requestError = requestErrorSchema.safeParse(error);
-	const mapped = requestError.success ? mapQueryError(requestError.data) : undefined;
-	return mapped instanceof ForbiddenError ? mapped.message : undefined;
+	return parseRequestError(error)?.kind === 'forbidden' ? new ForbiddenError().message : undefined;
 }
 
 /**

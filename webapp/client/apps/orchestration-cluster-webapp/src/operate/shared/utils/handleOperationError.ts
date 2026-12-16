@@ -7,11 +7,12 @@
  */
 
 import {t} from 'i18next';
+import {parseRequestError} from '#/shared/http/parseRequestError';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
 
-function handleOperationError(statusCode?: number, subtitle?: string) {
+function handleOperationError(error: unknown, subtitle?: string) {
 	notificationsStore.displayNotification(
-		statusCode === 403
+		parseRequestError(error)?.kind === 'forbidden'
 			? {
 					kind: 'warning',
 					title: t('operate.shared.operations.forbiddenTitle'),

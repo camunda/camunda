@@ -12,9 +12,8 @@ import {useSuspenseQuery} from '@tanstack/react-query';
 import {PageLayout} from '@camunda/design-system';
 import {assertAdminSectionAvailable} from '#/admin/adminSections';
 import {AdminUserDetailPage} from '#/admin/pages/AdminUserDetailPage';
-import {ForbiddenError} from '#/shared/errors';
+import {ForbiddenError, NotFoundError} from '#/shared/errors';
 import {queries} from '#/shared/http/queries';
-import {requestErrorSchema} from '#/shared/http/request';
 import {ForbiddenPage} from '#/shared/pages/shadcn.components/ForbiddenPage';
 import {GenericErrorPage} from '#/shared/pages/shadcn.components/GenericErrorPage';
 import {NotFoundPage} from '#/shared/pages/shadcn.components/NotFoundPage';
@@ -27,9 +26,7 @@ export const Route = createFileRoute('/_shadcn/_auth/admin/users/$username')({
 		try {
 			await queryClient.query(queries.getUser(username));
 		} catch (error) {
-			const result = requestErrorSchema.safeParse(error);
-
-			if (result.success && result.data.response?.status === 404) {
+			if (error instanceof NotFoundError) {
 				throw notFound({routeId: '/_shadcn/_auth/admin/users/$username'});
 			}
 

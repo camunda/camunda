@@ -81,7 +81,7 @@ const DecisionOperations: React.FC<Props> = ({definition}) => {
 				queryClient.invalidateQueries({queryKey: ['decisionInstances']}),
 			]);
 		},
-		onError: (error) => handleOperationError(error.response?.status),
+		onError: (error) => handleOperationError(error),
 	});
 
 	return (

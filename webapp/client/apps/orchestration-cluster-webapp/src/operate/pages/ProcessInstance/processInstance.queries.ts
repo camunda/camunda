@@ -15,9 +15,10 @@ import type {
 	QueryElementInstancesRequestBody,
 	QuerySortOrder,
 } from '@camunda/camunda-api-zod-schemas/8.11';
-import {request, requestErrorSchema, type RequestError} from '#/shared/http/request';
-import {ForbiddenError} from '#/shared/errors';
+import {request} from '#/shared/http/request';
+import {NotFoundError} from '#/shared/errors';
 import {mapQueryError} from '#/shared/http/mapQueryError';
+import {parseRequestError} from '#/shared/http/parseRequestError';
 import {endpoints} from '#/shared/http/endpoints';
 import {getClientConfig} from '#/shared/config/getClientConfig';
 import {isInstanceRunning, shouldPollProcessInstance} from '#/operate/shared/utils/processInstance';
@@ -62,11 +63,6 @@ function instanceLastMigrationQuery(processInstanceKey: string) {
 	});
 }
 
-function getResponseStatus(error: unknown) {
-	const requestError = requestErrorSchema.safeParse(error);
-	return requestError.success ? requestError.data.response?.status : undefined;
-}
-
 function isNumericKey(key: string) {
 	return /^-?\d+$/.test(key);
 }
@@ -76,11 +72,7 @@ function processInstanceQuery(processInstanceKey: string) {
 		queryKey: ['processInstance', processInstanceKey] as const,
 		queryFn: async (): Promise<ProcessInstance> => {
 			if (!isNumericKey(processInstanceKey)) {
-				throw {
-					variant: 'failed-response',
-					response: new Response(null, {status: 404}),
-					networkError: null,
-				} satisfies RequestError;
+				throw new NotFoundError();
 			}
 			const {response, error} = await request(endpoints.getProcessInstance(processInstanceKey));
 			if (error !== null) {
@@ -169,18 +161,18 @@ function processInstanceWaitStateStatisticsQuery(processInstanceKey: string) {
 }
 
 function getProcessInstanceErrorKind(error: unknown): 'forbidden' | 'notFound' | 'generic' {
-	if (error instanceof ForbiddenError) {
-		return 'forbidden';
+	const kind = parseRequestError(error)?.kind;
+	if (kind === 'badRequest') {
+		return 'notFound';
 	}
-	const status = getResponseStatus(error);
-	return status === 400 || status === 404 ? 'notFound' : 'generic';
+	return kind === 'forbidden' || kind === 'notFound' ? kind : 'generic';
 }
 
 function useProcessInstance(processInstanceKey: string) {
 	const query = useQuery({
 		...processInstanceQuery(processInstanceKey),
 		retry: (failureCount, error) =>
-			isNumericKey(processInstanceKey) && getResponseStatus(error) !== 400 && failureCount < 3,
+			isNumericKey(processInstanceKey) && parseRequestError(error)?.kind !== 'badRequest' && failureCount < 3,
 	});
 	const errorKind = query.isError ? getProcessInstanceErrorKind(query.error) : null;
 

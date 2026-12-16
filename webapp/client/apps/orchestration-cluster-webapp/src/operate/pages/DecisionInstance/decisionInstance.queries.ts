@@ -8,8 +8,8 @@
 
 import {queryOptions, useQuery} from '@tanstack/react-query';
 import type {GetDecisionInstanceResponseBody} from '@camunda/camunda-api-zod-schemas/8.11';
-import {request, requestErrorSchema} from '#/shared/http/request';
-import {ForbiddenError} from '#/shared/errors';
+import {request} from '#/shared/http/request';
+import {ForbiddenError, NotFoundError} from '#/shared/errors';
 import {mapQueryError} from '#/shared/http/mapQueryError';
 import {endpoints} from '#/shared/http/endpoints';
 
@@ -30,8 +30,7 @@ function getDecisionInstanceErrorKind(error: unknown): 'forbidden' | 'notFound' 
 	if (error instanceof ForbiddenError) {
 		return 'forbidden';
 	}
-	const requestError = requestErrorSchema.safeParse(error);
-	return requestError.success && requestError.data.response?.status === 404 ? 'notFound' : 'generic';
+	return error instanceof NotFoundError ? 'notFound' : 'generic';
 }
 
 function useDecisionInstance(decisionEvaluationInstanceKey: string) {

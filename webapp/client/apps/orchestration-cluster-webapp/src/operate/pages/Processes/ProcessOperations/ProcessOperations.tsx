@@ -75,7 +75,7 @@ const ProcessOperations: React.FC<Props> = ({definition}) => {
 				queryClient.invalidateQueries({queryKey: ['drainingProcessDefinitions']}),
 			]);
 		},
-		onError: (error) => handleOperationError(error.response?.status),
+		onError: (error) => handleOperationError(error),
 	});
 
 	const {data: draining} = useQuery(drainingProcessDefinitionsQuery());

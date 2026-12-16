@@ -11,6 +11,7 @@ import {useTranslation} from 'react-i18next';
 import {useQueryClient} from '@tanstack/react-query';
 import type {CallHierarchy} from '@camunda/camunda-api-zod-schemas/8.11';
 import {endpoints} from '#/shared/http/endpoints';
+import {parseRequestError} from '#/shared/http/parseRequestError';
 import {request} from '#/shared/http/request';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
 import {useCallHierarchy} from '#/operate/shared/Operations/Operations.queries';
@@ -42,8 +43,6 @@ const OPERATION_LABEL_KEYS = {
 	ADD_VARIABLE: 'operate.processInstance.modification.add',
 	EDIT_VARIABLE: 'operate.processInstance.modification.edit',
 } as const;
-
-const HTTP_STATUS_FORBIDDEN = 403;
 
 function beautifyJSON(value: string) {
 	try {
@@ -126,12 +125,12 @@ function useModificationSummary(onClose: () => void) {
 		state.modifications.length === 0;
 	const {elementTableRef, variableTableRef} = useScrollbarAlignment();
 
-	const showError = (statusCode?: number) =>
+	const showError = (error?: unknown) =>
 		notificationsStore.displayNotification({
 			kind: 'error',
 			title: t('operate.processInstance.modification.failed'),
 			subtitle: t(
-				statusCode === HTTP_STATUS_FORBIDDEN
+				parseRequestError(error)?.kind === 'forbidden'
 					? 'operate.processInstance.modification.failedNoPermission'
 					: 'operate.processInstance.modification.failedGeneric',
 			),
@@ -164,7 +163,7 @@ function useModificationSummary(onClose: () => void) {
 				isDismissable: true,
 			});
 		} else {
-			showError(error.response?.status);
+			showError(error);
 		}
 
 		dispatch({type: 'finishApplyingModifications', requestId});

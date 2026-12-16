@@ -105,16 +105,15 @@ const VariablesForm: React.FC<Props> = ({scopeKey, status}) => {
 					const failure = await getVariableSaveFailure(error);
 					await queryClient.invalidateQueries({queryKey: variableQueryKeys.instanceVariables(processInstanceId)});
 					return {
-						[FORM_ERROR]:
-							failure.status === 403
-								? {
-										title: t('operate.shared.operations.forbiddenTitle'),
-										description: t('operate.shared.operations.forbiddenSubtitle'),
-									}
-								: {
-										title: t('operate.processInstance.variables.saveFailed'),
-										description: failure.message,
-									},
+						[FORM_ERROR]: failure.isForbidden
+							? {
+									title: t('operate.shared.operations.forbiddenTitle'),
+									description: t('operate.shared.operations.forbiddenSubtitle'),
+								}
+							: {
+									title: t('operate.processInstance.variables.saveFailed'),
+									description: failure.message,
+								},
 					};
 				}
 

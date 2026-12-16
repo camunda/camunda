@@ -13,8 +13,7 @@ import {useNavigate} from '@tanstack/react-router';
 import {Alert, Heading, IconButton, PageLayout, Skeleton, Text} from '@camunda/design-system';
 import {ArrowLeft} from '@camunda/design-system/icons';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
-import {ForbiddenError} from '#/shared/errors';
-import {requestErrorSchema} from '#/shared/http/request';
+import {ForbiddenError, NotFoundError} from '#/shared/errors';
 import {BatchStateIndicator} from '#/operate/shared/BatchStateIndicator/shadcn.components/BatchStateIndicator';
 import {BatchItemsCount} from '#/operate/shared/BatchItemsCount/shadcn.components/BatchItemsCount';
 import {EmptyState} from '#/operate/components/EmptyState/shadcn.components/EmptyState';
@@ -88,9 +87,8 @@ const BatchOperation: React.FC<Props> = ({batchOperationKey}) => {
 	const navigate = useNavigate();
 	const {data, error, settlement, itemsRefreshToken, hasUnconfirmedCounts} = useBatchOperation(batchOperationKey);
 
-	const requestError = requestErrorSchema.safeParse(error);
 	const isUnauthorized = error instanceof ForbiddenError;
-	const isNotFound = requestError.success && requestError.data.response?.status === 404;
+	const isNotFound = error instanceof NotFoundError;
 
 	useEffect(() => {
 		clearBatchOperationGoneNotified(batchOperationKey);

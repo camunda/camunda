@@ -7,20 +7,20 @@
  */
 
 import {getErrorMessage} from '#/shared/http/getErrorMessage';
-import {requestErrorSchema} from '#/shared/http/request';
+import {parseRequestError} from '#/shared/http/parseRequestError';
 import {VariableSaveError} from './VariableSaveError';
 
 async function getVariableSaveFailure(error: unknown) {
-	if (error instanceof VariableSaveError) {
-		const {response} = error.requestError;
-		return {
-			status: response?.status,
-			message: response && response.status !== 403 ? await getErrorMessage(error.requestError) : undefined,
-		};
+	if (!(error instanceof VariableSaveError)) {
+		return {isForbidden: false, message: parseRequestError(error)?.response?.statusText};
 	}
 
-	const response = requestErrorSchema.safeParse(error).data?.response ?? null;
-	return {status: response?.status, message: response?.statusText};
+	const failure = parseRequestError(error.requestError);
+	const isForbidden = failure?.kind === 'forbidden';
+	return {
+		isForbidden,
+		message: failure?.response && !isForbidden ? await getErrorMessage(error.requestError) : undefined,
+	};
 }
 
 export {getVariableSaveFailure};

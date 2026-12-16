@@ -17,10 +17,9 @@ import type {
 	UserTask,
 } from '@camunda/camunda-api-zod-schemas/8.11';
 import {endpoints} from '#/shared/http/endpoints';
-import {request, requestErrorSchema} from '#/shared/http/request';
+import {parseRequestError} from '#/shared/http/parseRequestError';
+import {request} from '#/shared/http/request';
 import {getClientConfig} from '#/shared/config/getClientConfig';
-
-const HTTP_STATUS_FORBIDDEN = 403;
 
 type StartProcessStatus = 'inactive' | 'active' | 'active-tasks' | 'finished' | 'error';
 type StartProcessFailureReason = 'forbidden' | 'generic';
@@ -48,17 +47,7 @@ type StartProcessStatusTag =
 	'status:starting' | 'status:waiting_for_tasks' | 'status:start_succeeded' | 'status:start_failed';
 
 function getStartProcessFailureReason(error: unknown): StartProcessFailureReason {
-	const result = requestErrorSchema.safeParse(error);
-
-	if (
-		result.success &&
-		result.data.variant === 'failed-response' &&
-		result.data.response.status === HTTP_STATUS_FORBIDDEN
-	) {
-		return 'forbidden';
-	}
-
-	return 'generic';
+	return parseRequestError(error)?.kind === 'forbidden' ? 'forbidden' : 'generic';
 }
 
 const createProcessInstanceLogic = fromPromise<

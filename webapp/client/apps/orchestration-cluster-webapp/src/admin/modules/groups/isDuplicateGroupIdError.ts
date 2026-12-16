@@ -6,15 +6,11 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {requestErrorSchema} from '#/shared/http/request';
+import {parseRequestError} from '#/shared/http/parseRequestError';
 
 // A group's ID is the only server-side uniqueness constraint, so any 409 on create is a duplicate ID.
 function isDuplicateGroupIdError(error: unknown): boolean {
-	const requestError = requestErrorSchema.safeParse(error);
-
-	return (
-		requestError.success && requestError.data.variant === 'failed-response' && requestError.data.response.status === 409
-	);
+	return parseRequestError(error)?.kind === 'conflict';
 }
 
 export {isDuplicateGroupIdError};

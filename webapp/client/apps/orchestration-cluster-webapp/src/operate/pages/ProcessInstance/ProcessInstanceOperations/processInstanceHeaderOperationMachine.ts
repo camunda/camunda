@@ -11,8 +11,9 @@ import type {QueryClient} from '@tanstack/react-query';
 import type {ProcessInstance} from '@camunda/camunda-api-zod-schemas/8.11';
 import {t} from 'i18next';
 import {endpoints} from '#/shared/http/endpoints';
-import {request, requestErrorSchema} from '#/shared/http/request';
+import {request} from '#/shared/http/request';
 import {getErrorMessage} from '#/shared/http/getErrorMessage';
+import {parseRequestError} from '#/shared/http/parseRequestError';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
 import {handleOperationError} from '#/operate/shared/utils/handleOperationError';
 import {processInstanceQuery} from '#/operate/pages/ProcessInstance/processInstance.queries';
@@ -34,18 +35,17 @@ const REQUESTS = {
 };
 
 async function notifyFailure(action: HeaderAction, error: unknown) {
-	const parsed = requestErrorSchema.safeParse(error);
-	const response = parsed.success ? parsed.data.response : null;
-	const isUnreportedNetworkError =
-		(action === 'suspend' || action === 'resume') && parsed.success && parsed.data.variant === 'network-error';
+	const failure = parseRequestError(error);
 	if (action === 'retry') {
 		handleOperationError(
-			response?.status,
-			response && response.status !== 403 ? await getErrorMessage(error) : undefined,
+			error,
+			failure?.response && failure.kind !== 'forbidden' ? await getErrorMessage(error) : undefined,
 		);
 		return;
 	}
-	const isForbidden = (action === 'suspend' || action === 'resume') && response?.status === 403;
+	const isStateChange = action === 'suspend' || action === 'resume';
+	const isForbidden = isStateChange && failure?.kind === 'forbidden';
+	const isUnreportedNetworkError = isStateChange && failure?.kind === 'network';
 	const titles = {
 		cancel: t('operate.processes.instancesTable.operations.cancelFailed'),
 		delete: t('operate.processes.instancesTable.operations.deleteFailed'),

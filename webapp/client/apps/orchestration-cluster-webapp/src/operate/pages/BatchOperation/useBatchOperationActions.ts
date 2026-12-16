@@ -11,8 +11,8 @@ import {useMutation, useQuery, useQueryClient, type QueryClient} from '@tanstack
 import {useTranslation} from 'react-i18next';
 import {useNavigate} from '@tanstack/react-router';
 import type {BatchOperation} from '@camunda/camunda-api-zod-schemas/8.11';
-import {ForbiddenError} from '#/shared/errors';
-import {request, requestErrorSchema} from '#/shared/http/request';
+import {ForbiddenError, NotFoundError} from '#/shared/errors';
+import {request} from '#/shared/http/request';
 import {mapQueryError} from '#/shared/http/mapQueryError';
 import {endpoints} from '#/shared/http/endpoints';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
@@ -189,11 +189,6 @@ function readUnexpiredPersistedActions(batchOperationKey: string): BatchOperatio
 	);
 }
 
-function isNotFoundError(error: unknown): boolean {
-	const requestError = requestErrorSchema.safeParse(error);
-	return requestError.success && requestError.data.response?.status === 404;
-}
-
 async function waitForBatchOperationTransition(
 	queryClient: QueryClient,
 	batchOperationKey: string,
@@ -215,11 +210,11 @@ async function waitForBatchOperationTransition(
 				return batchOperation;
 			},
 			retry: (failureCount, error) =>
-				!isNotFoundError(error) && !(error instanceof ForbiddenError) && failureCount < MAX_POLL_ATTEMPTS - 1,
+				!(error instanceof NotFoundError || error instanceof ForbiddenError) && failureCount < MAX_POLL_ATTEMPTS - 1,
 			retryDelay: POLL_RETRY_DELAY_MS,
 		});
 	} catch (error) {
-		if (isNotFoundError(error)) {
+		if (error instanceof NotFoundError) {
 			throw new BatchOperationGoneError();
 		}
 		if (error instanceof ForbiddenError) {
@@ -314,13 +309,10 @@ function useBatchOperationActions(
 			return;
 		}
 
-		const requestError = requestErrorSchema.safeParse(error);
-		const isNotFound = requestError.success && requestError.data.response?.status === 404;
-
 		notificationsStore.displayNotification({
 			kind: 'error',
 			title: failedTitle,
-			subtitle: isNotFound ? t('operate.batchOperation.actions.notFoundSubtitle') : undefined,
+			subtitle: error instanceof NotFoundError ? t('operate.batchOperation.actions.notFoundSubtitle') : undefined,
 			isDismissable: true,
 		});
 	};

@@ -82,7 +82,7 @@ const VariablesForm: React.FC<Props> = ({scopeKey, status}) => {
 				} catch (error) {
 					const failure = await getVariableSaveFailure(error);
 					notificationsStore.displayNotification(
-						failure.status === 403
+						failure.isForbidden
 							? {
 									kind: 'warning',
 									title: t('operate.shared.operations.forbiddenTitle'),

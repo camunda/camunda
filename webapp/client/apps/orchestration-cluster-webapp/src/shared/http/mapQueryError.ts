@@ -6,15 +6,19 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {ForbiddenError} from '#/shared/errors';
+import {ForbiddenError, NotFoundError} from '#/shared/errors';
+import {parseRequestError} from './parseRequestError';
 import type {RequestError} from './request';
 
-function mapQueryError(error: RequestError): RequestError | ForbiddenError {
-	if (error.response?.status === 403) {
-		return new ForbiddenError();
+function mapQueryError(error: RequestError): RequestError | ForbiddenError | NotFoundError {
+	switch (parseRequestError(error)?.kind) {
+		case 'forbidden':
+			return new ForbiddenError();
+		case 'notFound':
+			return new NotFoundError(error.response);
+		default:
+			return error;
 	}
-
-	return error;
 }
 
 export {mapQueryError};

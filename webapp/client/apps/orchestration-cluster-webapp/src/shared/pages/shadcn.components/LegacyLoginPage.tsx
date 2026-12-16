@@ -14,6 +14,7 @@ import {Alert, Button, CamundaLogo, Card, CardContent, Heading, Input, Label, Te
 import {getCurrentCopyrightNoticeText} from '#/shared/login/getCurrentCopyrightNoticeText';
 import {Disclaimer} from '#/shared/login/shadcn.components/Disclaimer';
 import {authenticationStore} from '#/shared/auth/authentication.store';
+import {parseRequestError} from '#/shared/http/parseRequestError';
 
 // Hand-composed DS-primitives markup, kept only for Operate's /_carbon/operate/login route
 // (see its TODO(#64077) comment). Operate can't adopt the packaged DS `LoginScreen`
@@ -48,7 +49,7 @@ const LegacyLoginPage: React.FC<Props> = ({title}) => {
 								return;
 							}
 
-							if (error.variant === 'failed-response' && error.response.status === 401) {
+							if (parseRequestError(error)?.kind === 'unauthorized') {
 								return {
 									[FORM_ERROR]: t('loginErrorUsernamePasswordMismatch'),
 								};

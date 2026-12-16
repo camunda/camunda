@@ -54,7 +54,7 @@ function useBulkDelete({selectedCount, includedIds, excludedIds, filter, onDelet
 		setIsDeleting(false);
 
 		if (error !== null) {
-			handleOperationError(error.response?.status);
+			handleOperationError(error);
 			return;
 		}
 

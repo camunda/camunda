@@ -11,6 +11,7 @@ import {useTranslation} from 'react-i18next';
 import {toast} from '@camunda/design-system';
 import {request} from '#/shared/http/request';
 import {mapQueryError} from '#/shared/http/mapQueryError';
+import {parseRequestError} from '#/shared/http/parseRequestError';
 import {getErrorMessage} from '#/shared/http/getErrorMessage';
 import {endpoints} from '#/shared/http/endpoints';
 import {queries} from '#/shared/http/queries';
@@ -177,7 +178,7 @@ function useTenantMemberMutations(tab: TenantTab, tenantId: string) {
 					if (error === null) {
 						return {member, status: 'assigned' as const};
 					}
-					return error.response?.status === 409
+					return parseRequestError(error)?.kind === 'conflict'
 						? {member, status: 'alreadyAssigned' as const}
 						: {member, status: 'failed' as const, error: mapQueryError(error)};
 				}),

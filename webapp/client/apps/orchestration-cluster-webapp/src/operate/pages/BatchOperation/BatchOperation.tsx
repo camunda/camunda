@@ -12,8 +12,7 @@ import {useNavigate} from '@tanstack/react-router';
 import {IconButton, SkeletonText, InlineNotification} from '@carbon/react';
 import {ArrowLeft} from '@carbon/react/icons';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
-import {ForbiddenError} from '#/shared/errors';
-import {requestErrorSchema} from '#/shared/http/request';
+import {ForbiddenError, NotFoundError} from '#/shared/errors';
 import {VisuallyHiddenH1} from '#/operate/shared/VisuallyHiddenH1/VisuallyHiddenH1';
 import {BatchStateIndicator} from '#/operate/shared/BatchStateIndicator';
 import {BatchItemsCount} from '#/operate/shared/BatchItemsCount';
@@ -66,9 +65,8 @@ const BatchOperation: React.FC<Props> = ({batchOperationKey}) => {
 	const navigate = useNavigate();
 	const {data, error, settlement, itemsRefreshToken, hasUnconfirmedCounts} = useBatchOperation(batchOperationKey);
 
-	const requestError = requestErrorSchema.safeParse(error);
 	const isUnauthorized = error instanceof ForbiddenError;
-	const isNotFound = requestError.success && requestError.data.response?.status === 404;
+	const isNotFound = error instanceof NotFoundError;
 
 	useEffect(() => {
 		clearBatchOperationGoneNotified(batchOperationKey);

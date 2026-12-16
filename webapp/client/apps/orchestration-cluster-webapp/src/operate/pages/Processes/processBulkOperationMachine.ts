@@ -22,7 +22,8 @@ import type {
 	ResumeProcessInstancesBatchOperationResponseBody,
 } from '@camunda/camunda-api-zod-schemas/8.11';
 import {endpoints} from '#/shared/http/endpoints';
-import {request, requestErrorSchema} from '#/shared/http/request';
+import {parseRequestError} from '#/shared/http/parseRequestError';
+import {request} from '#/shared/http/request';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
 import {formatOperationType} from '#/operate/shared/utils/formatOperationType';
 import type {ProcessBulkAction} from './useProcessInstancesSelection';
@@ -212,12 +213,11 @@ const processBulkOperationMachine = setup({
 				onError: {
 					target: 'idle',
 					actions: ({event}) => {
-						const error = requestErrorSchema.safeParse(event.error);
-						const forbidden = error.success && error.data.response?.status === 403;
+						const isForbidden = parseRequestError(event.error)?.kind === 'forbidden';
 						notificationsStore.displayNotification({
-							kind: forbidden ? 'warning' : 'error',
-							title: forbidden ? t('operate.processes.toolbar.forbidden') : t('operate.processes.toolbar.failed'),
-							subtitle: forbidden ? t('operate.processes.toolbar.contactAdministrator') : undefined,
+							kind: isForbidden ? 'warning' : 'error',
+							title: isForbidden ? t('operate.processes.toolbar.forbidden') : t('operate.processes.toolbar.failed'),
+							subtitle: isForbidden ? t('operate.processes.toolbar.contactAdministrator') : undefined,
 							isDismissable: true,
 						});
 					},
