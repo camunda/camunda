@@ -7,7 +7,7 @@
  */
 
 import {useEffect} from 'react';
-import {useNavigate} from '@tanstack/react-router';
+import {useNavigate, useRouterState} from '@tanstack/react-router';
 import {GenericErrorPage} from '#/shared/pages/GenericErrorPage';
 import {hasProcessLevelWaitState} from '#/operate/shared/utils/waitStates';
 import {
@@ -19,12 +19,13 @@ import {getDefaultProcessInstanceTab, getProcessInstanceTabPath} from './process
 
 const ProcessInstanceDefaultTabRedirect: React.FC = () => {
 	const navigate = useNavigate();
+	const isNavigating = useRouterState({select: ({status}) => status === 'pending'});
 	const {processInstanceId, processInstance, selection} = useProcessInstancePage();
 	const {data, isPending, isFetching, isError, refetch} = useProcessInstanceWaitStateStatistics(processInstance);
 	const isEnabled = isProcessInstanceWaitStateStatisticsEnabled(processInstance);
 
 	useEffect(() => {
-		if (isEnabled && (isPending || isFetching || isError)) {
+		if (isNavigating || (isEnabled && (isPending || isFetching || isError))) {
 			return;
 		}
 
@@ -39,7 +40,18 @@ const ProcessInstanceDefaultTabRedirect: React.FC = () => {
 			hash: true,
 			replace: true,
 		});
-	}, [navigate, processInstance, processInstanceId, selection, data, isPending, isFetching, isError, isEnabled]);
+	}, [
+		navigate,
+		isNavigating,
+		processInstance,
+		processInstanceId,
+		selection,
+		data,
+		isPending,
+		isFetching,
+		isError,
+		isEnabled,
+	]);
 
 	if (isEnabled && isError) {
 		return <GenericErrorPage reset={() => void refetch()} />;
