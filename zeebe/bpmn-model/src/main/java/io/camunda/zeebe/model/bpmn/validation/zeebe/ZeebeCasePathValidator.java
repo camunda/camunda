@@ -77,9 +77,10 @@ public class ZeebeCasePathValidator implements ModelElementValidator<ZeebeCase> 
     final Collection<StartEvent> startEvents = process.getChildElementsByType(StartEvent.class);
     final boolean hasAlternativeStage =
         process.getChildElementsByType(SubProcess.class).stream()
+            .filter(subProcess -> !subProcess.triggeredByEvent())
             .anyMatch(ZeebeCasePathValidator::isAlternativeStage);
     // without a start event the process is invalid for other reasons, and without an alternative
-    // stage nothing can block the path
+    // stage on the flow nothing can block the path
     if (startEvents.isEmpty() || !hasAlternativeStage) {
       return;
     }

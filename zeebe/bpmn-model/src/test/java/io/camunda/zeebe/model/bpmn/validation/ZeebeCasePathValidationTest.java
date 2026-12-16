@@ -19,6 +19,7 @@ import static io.camunda.zeebe.model.bpmn.validation.ExpectedValidationResult.ex
 
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.model.bpmn.BpmnModelInstance;
+import io.camunda.zeebe.model.bpmn.builder.EventSubProcessBuilder;
 import io.camunda.zeebe.model.bpmn.builder.ProcessBuilder;
 import io.camunda.zeebe.model.bpmn.builder.SubProcessBuilder;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeCase;
@@ -27,6 +28,8 @@ import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 public class ZeebeCasePathValidationTest {
 
@@ -433,6 +436,51 @@ public class ZeebeCasePathValidationTest {
     ProcessValidationUtil.assertThatProcessIsValid(process);
   }
 
+  @ParameterizedTest(name = "with event sub-process stage: {0}")
+  @ValueSource(booleans = {false, true})
+  void shouldAcceptLoopWithoutEndWithOrWithoutEventSubProcessStage(
+      final boolean withEventSubProcessStage) {
+    // given: start -> task -> gateway -> back to the task, no end
+    final ProcessBuilder builder =
+        Bpmn.createExecutableProcess("loop-without-end").zeebeCase(CASE_TITLE);
+    if (withEventSubProcessStage) {
+      builder.eventSubProcess("event-stage", ZeebeCasePathValidationTest::timerEventStage);
+    }
+    final BpmnModelInstance process =
+        builder
+            .startEvent()
+            .serviceTask("task", task -> task.zeebeJobType("work"))
+            .exclusiveGateway("decide")
+            .connectTo("task")
+            .done();
+
+    // when/then
+    ProcessValidationUtil.assertThatProcessIsValid(process);
+  }
+
+  @ParameterizedTest(name = "with event sub-process stage: {0}")
+  @ValueSource(booleans = {false, true})
+  void shouldAcceptRegularStageAndLoopWithoutEndWithOrWithoutEventSubProcessStage(
+      final boolean withEventSubProcessStage) {
+    // given: start -> regular stage -> task -> gateway -> back to the task, no end
+    final ProcessBuilder builder =
+        Bpmn.createExecutableProcess("regular-stage-and-loop-without-end").zeebeCase(CASE_TITLE);
+    if (withEventSubProcessStage) {
+      builder.eventSubProcess("event-stage", ZeebeCasePathValidationTest::timerEventStage);
+    }
+    final BpmnModelInstance process =
+        builder
+            .startEvent()
+            .subProcess("regular-stage", stage(false))
+            .serviceTask("task", task -> task.zeebeJobType("work"))
+            .exclusiveGateway("decide")
+            .connectTo("task")
+            .done();
+
+    // when/then
+    ProcessValidationUtil.assertThatProcessIsValid(process);
+  }
+
   @Test
   void shouldRejectAlternativeStageInModelWithoutOutgoingElements() {
     // given: the flow nodes have no optional outgoing children, only the sequence flows connect
@@ -500,6 +548,15 @@ public class ZeebeCasePathValidationTest {
             "  </bpmn:process>",
             "</bpmn:definitions>");
     return Bpmn.readModelFromStream(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+  }
+
+  private static void timerEventStage(final EventSubProcessBuilder eventSubProcess) {
+    eventSubProcess
+        .zeebeStage(true)
+        .startEvent()
+        .interrupting(true)
+        .timerWithDuration("PT1H")
+        .endEvent();
   }
 
   private static Consumer<SubProcessBuilder> stage(final boolean alternative) {
