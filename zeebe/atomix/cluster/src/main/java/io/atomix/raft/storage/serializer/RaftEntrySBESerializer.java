@@ -35,6 +35,7 @@ import io.camunda.zeebe.log.format.RaftEntry;
 import io.camunda.zeebe.log.format.RaftEntryReader;
 import io.camunda.zeebe.util.SbeUtil;
 import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import org.agrona.DirectBuffer;
@@ -232,21 +233,26 @@ public class RaftEntrySBESerializer implements RaftEntrySerializer {
     final String id = raftMember.memberId().id();
     return NewMembersDecoder.sbeBlockLength()
         + NewMembersDecoder.memberIdHeaderLength()
-        + ((null == id || id.isEmpty()) ? 0 : id.length());
+        + encodedLength(id);
   }
 
   private int getOldMemberEntryLength(final RaftMember raftMember) {
     final String id = raftMember.memberId().id();
     return OldMembersDecoder.sbeBlockLength()
         + OldMembersDecoder.memberIdHeaderLength()
-        + ((null == id || id.isEmpty()) ? 0 : id.length());
+        + encodedLength(id);
   }
 
   private int getFencedEntryLength(final FencedMember fenced) {
     final String id = fenced.memberId().id();
     return FencedDecoder.sbeBlockLength()
         + FencedDecoder.memberIdHeaderLength()
-        + ((null == id || id.isEmpty()) ? 0 : id.length());
+        + encodedLength(id);
+  }
+
+  // the member ids are written as UTF-8, so a character outside ASCII takes more than one byte
+  private static int encodedLength(final String id) {
+    return id == null ? 0 : id.getBytes(StandardCharsets.UTF_8).length;
   }
 
   private int writeRaftFrame(
