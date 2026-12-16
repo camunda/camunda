@@ -1,0 +1,1078 @@
+# Temporary act harness for c8-orchestration-cluster-e2e-nightly-fix.yml (remove before merge).
+# Every production run block is copied verbatim so check-drift.sh can compare them;
+# only "Finalize PR verification status" and "Write job summary" run. gh is a stub
+# that logs its calls, and fix-meta.json is a fixture picked by the scenario input.
+name: Test - C8 Orchestration Cluster - Nightly Fix finalize
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: "verified | unverified | partial | mixed"
+        required: true
+        default: partial
+      version:
+        required: false
+        default: "8.10"
+
+permissions: {}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Mock gh and the publisher's fix-meta.json
+        env:
+          SCENARIO: ${{ github.event.inputs.scenario }}
+        run: |
+          # MOCK-START
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bin"
+          printf '#!/bin/sh\necho "MOCK-GH: $*" >> /tmp/gh-calls.log\nexit 0\n' > "$RUNNER_TEMP/bin/gh"
+          chmod +x "$RUNNER_TEMP/bin/gh"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          : > /tmp/gh-calls.log
+          case "$SCENARIO" in
+            verified)   prs='[{"number":101,"kind":"fix","verify":"verified","url":"https://example.invalid/101"}]' ;;
+            unverified) prs='[{"number":102,"kind":"fix","verify":"unverified","url":"https://example.invalid/102"}]' ;;
+            partial)    prs='[{"number":103,"kind":"fix","verify":"partial","url":"https://example.invalid/103"}]' ;;
+            mixed)      prs='[{"number":104,"kind":"fix","verify":"partial","url":"https://example.invalid/104"},{"number":105,"kind":"skip","verify":"skipped","url":"https://example.invalid/105"}]' ;;
+            *) echo "unknown scenario $SCENARIO"; exit 1 ;;
+          esac
+          jq -n --argjson prs "$prs" '{prs: $prs}' > /tmp/fix-meta.json
+          cat /tmp/fix-meta.json
+          # MOCK-END
+
+      - name: Wait for in-flight agents of this version
+        if: false
+        run: |
+          set -euo pipefail
+
+          # Wait only on runs AHEAD of us, ordered by when the current attempt
+          # started (`startedAt` is run_started_at, which GitHub resets on every
+          # re-run), with the run id breaking same-second ties.
+          #
+          # Ordering on the run id alone would be wrong for a re-run: a re-run
+          # keeps its original, LOWER run id, so it would see no predecessor and
+          # start immediately beside a newer agent already past this gate.
+          # Ordering on the attempt's start puts a re-run at the back of the
+          # queue, where it belongs. Still a total order, so the queue can
+          # neither deadlock (no two runs ever wait on each other) nor starve
+          # (every run has finitely many predecessors). A run never counts
+          # itself: its own startedAt equals self_started and its id is not
+          # less than its own.
+          #
+          # Match the run title, because `gh run list` exposes displayTitle but
+          # not the dispatch inputs. run-name renders
+          # "fix orchestration <version> — <triage_run_url>", so the version is
+          # the third token. The trailing space in the prefix matters: a bare
+          # contains("8.10") would also match a hypothetical "8.10.1".
+          prefix="fix orchestration ${VERSION} "
+
+          # Status is filtered in jq, NOT with --status: that flag takes a
+          # single value, so `--status in_progress --status queued` silently
+          # keeps only the last one and the gate sees no in-progress sibling at
+          # all. `!= "completed"` is also the safer test — it counts a run that
+          # is queued, waiting or pending approval, each of which will become
+          # in_progress and would otherwise race us. A cancelled run reports
+          # completed, so it correctly stops blocking.
+          #
+          # The listing is filtered by a separate jq invocation rather than
+          # `gh --jq`, so that the title prefix can be passed with --arg.
+          # `version` is a free-form dispatch input: interpolated into jq
+          # source, a value containing a quote would break every poll (holding
+          # the gate open for the whole budget) and a crafted fragment could
+          # change what the gate counts.
+          # shellcheck disable=SC2016
+          filter='[.[] | select(.status != "completed")
+                       | select(.startedAt < $self_started
+                                or (.startedAt == $self_started
+                                    and .databaseId < $self))
+                       | select(.displayTitle | startswith($prefix))]
+                  | length'
+
+          # The budget bounds a STALLED queue, not a busy one. Measured from
+          # this run's own start it would not serialize three runs queued
+          # together: the third would give up while the second was still
+          # legitimately working. It is therefore reset on every observed
+          # departure, so the gate only gives up when nothing ahead of it has
+          # finished for a full budget — longer than a fix agent's own
+          # 100-minute ceiling. The job's timeout-minutes is the hard cap on
+          # total waiting; exceeding it fails the gate rather than releasing a
+          # still-blocked agent.
+          stall_budget=$(( 150 * 60 ))
+          deadline=$(( $(date +%s) + stall_budget ))
+          prev_ahead=""
+          self_started=""
+
+          while [ "$(date +%s)" -lt "$deadline" ]; do
+            # Read once: this attempt's own start, which the queue is ordered on.
+            # While it is unreadable `ahead` stays empty, which the retry branch
+            # below already treats as a reason to wait rather than proceed.
+            if [ -z "$self_started" ]; then
+              self_started=$(gh run view "${SELF_RUN_ID}" \
+                               --json startedAt --jq '.startedAt' \
+                               2>/dev/null || echo "")
+            fi
+
+            runs=""
+            if [ -n "$self_started" ]; then
+              runs=$(gh run list \
+                       --workflow c8-orchestration-cluster-e2e-nightly-fix.yml \
+                       --limit 100 --json databaseId,displayTitle,status,startedAt \
+                       2>/dev/null || echo "")
+            fi
+            ahead=""
+            if [ -n "$runs" ]; then
+              ahead=$(printf '%s' "$runs" \
+                        | jq --arg prefix "$prefix" \
+                             --arg self_started "$self_started" \
+                             --argjson self "$SELF_RUN_ID" \
+                             "$filter" 2>/dev/null || echo "")
+            fi
+
+            # An empty result means the API call failed, not that the queue is
+            # clear. Treating that as 0 would let every agent through during a
+            # GitHub wobble — exactly when they all start at once — so retry.
+            if [ -z "$ahead" ]; then
+              echo "::warning::could not read the run queue, retrying"
+            elif [ "$ahead" -eq 0 ]; then
+              echo "queue clear for ${VERSION}"
+              exit 0
+            else
+              if [ -n "$prev_ahead" ] && [ "$ahead" -lt "$prev_ahead" ]; then
+                deadline=$(( $(date +%s) + stall_budget ))
+              fi
+              prev_ahead="$ahead"
+              echo "waiting: ${ahead} older ${VERSION} agent(s) still running"
+            fi
+            sleep 60
+          done
+
+          echo "::warning::serialize gate saw no older ${VERSION} agent finish for 150m — proceeding anyway. The prepare job's open-PR check is still a guard against duplicates, it is just no longer race-free."
+
+      - name: Resolve target branch
+        if: false
+        run: |
+          set -euo pipefail
+          case "$INPUT_VERSION" in
+            main)
+              { echo "ref=main"; echo "safe_version=main"; } >> "$GITHUB_OUTPUT"
+              ;;
+            8.7|8.8|8.9|8.10)
+              { echo "ref=stable/${INPUT_VERSION}"; echo "safe_version=stable-${INPUT_VERSION}"; } >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "::error::Unsupported version: $INPUT_VERSION (must be 8.7, 8.8, 8.9, 8.10, or main)"
+              exit 1
+              ;;
+          esac
+
+      - name: Write test_specs to file
+        if: false
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/inputs"
+          printf '%s' "$INPUT_TEST_SPECS" | jq -c 'if type == "array" then . else error("not an array") end' \
+            > "$RUNNER_TEMP/inputs/test_specs.json"
+          echo "test_specs entries: $(jq 'length' "$RUNNER_TEMP/inputs/test_specs.json")"
+
+      - name: Resolve the base commit
+        if: false
+        run: |
+          set -euo pipefail
+          sha=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${TARGET_REF}" --jq .sha)
+          mode=tests
+          [ "$(jq length "$RUNNER_TEMP/inputs/test_specs.json")" -gt 0 ] || mode=workflow
+          { echo "sha=${sha}"; echo "mode=${mode}"; } >> "$GITHUB_OUTPUT"
+          echo "${TARGET_REF} is at ${sha}; mode ${mode}"
+
+      - name: Find an open fix PR to reuse
+        if: false
+        run: |
+          set -euo pipefail
+          found=$(gh api "repos/${GITHUB_REPOSITORY}/pulls?state=open&base=${TARGET_REF}&per_page=100" \
+            | jq -c --arg p "fix/nightly-${VERSION}-" --arg r "$GITHUB_REPOSITORY" '
+                [.[] | select(.head.repo.full_name == $r and (.head.ref | startswith($p))
+                              and (.head.ref | contains("-skip-") | not)
+                              and any(.labels[]; .name == "failing-test-fix"))]
+                | sort_by(.number) | first // empty | {number, ref: .head.ref}')
+          if [ -z "$found" ]; then
+            { echo "pr="; echo "branch="; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          pr=$(jq -r .number <<< "$found")
+          { echo "pr=${pr}"; echo "branch=$(jq -r .ref <<< "$found")"; } >> "$GITHUB_OUTPUT"
+          gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr}" -H "Accept: application/vnd.github.diff" \
+            > "$RUNNER_TEMP/inputs/existing-pr.diff"
+          echo "Reusing PR #${pr}"
+
+      - name: Download the nightly reports
+        if: false
+        run: |
+          set -uo pipefail
+          specs="$RUNNER_TEMP/inputs/test_specs.json"
+          dest="$RUNNER_TEMP/inputs/nightly-artifacts"
+          mkdir -p "$dest"
+          if [ -n "$E2E_RUN_ID" ] && jq -e 'any(.[]; .test_type == "e2e")' "$specs" >/dev/null; then
+            for mode in v1 v2; do
+              # 8.7 has no v2, main has no v1.
+              gh run download "$E2E_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+                --pattern "json-report-nightly-e2e-${SAFE_VERSION}-${mode}" --dir "$dest/e2e-${mode}" 2>/dev/null || true
+              gh run download "$E2E_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+                --pattern "html-report-nightly-e2e-${SAFE_VERSION}-${mode}" --dir "$dest/e2e-${mode}-html" 2>/dev/null || true
+            done
+          fi
+          if [ -n "$API_ES_RUN_ID" ] && jq -e 'any(.[]; .test_type == "api" and ((.database // "") == "" or .database == "elasticsearch"))' "$specs" >/dev/null; then
+            # One report per cluster topology (all-in-one, profiles).
+            gh run download "$API_ES_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+              --pattern "json-report-nightly-api-${SAFE_VERSION}-*" --dir "$dest/api-es" 2>/dev/null || true
+          fi
+          if [ -n "$API_RDBMS_RUN_ID" ]; then
+            jq -r '[.[] | select(.test_type == "api" and (.database // "") != "" and .database != "elasticsearch")
+                    | .database] | unique[]' "$specs" | while IFS= read -r db; do
+              gh run download "$API_RDBMS_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+                --pattern "json-report-nightly-api-rdbms-${SAFE_VERSION}-${db}" --dir "$dest/api-rdbms" 2>/dev/null || true
+            done
+          fi
+          find "$dest" -maxdepth 3 | head -40
+
+      - name: Collect run history, failed-job logs and open bugs
+        if: false
+        run: |
+          set -uo pipefail
+          in="$RUNNER_TEMP/inputs"
+          mkdir -p "$in/nightly-logs" "$in/nightly-history"
+          for id in $RUN_IDS; do
+            [[ "$id" =~ ^[0-9]+$ ]] || continue
+            wf=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${id}" --jq .workflow_id 2>/dev/null) || continue
+            gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/${wf}/runs?per_page=20" \
+              --jq '[.workflow_runs[] | {id, display_title, head_branch, head_sha, conclusion, created_at, html_url}]' \
+              > "$in/nightly-history/${id}.json" 2>/dev/null || true
+            if [ "$MODE" = "workflow" ]; then
+              gh run view "$id" --repo "$GITHUB_REPOSITORY" --json jobs \
+                --jq '[.jobs[] | select(.conclusion == "failure")
+                       | {job: .name, failed_steps: [.steps[] | select(.conclusion == "failure") | .name]}]' \
+                > "$in/nightly-logs/${id}-jobs.json" 2>/dev/null || true
+              gh run view "$id" --repo "$GITHUB_REPOSITORY" --log-failed 2>/dev/null | head -400 \
+                > "$in/nightly-logs/${id}-failed.log" || true
+            fi
+          done
+          for page in 1 2 3; do
+            gh api -X GET search/issues -f q="repo:${GITHUB_REPOSITORY} is:issue is:open label:kind/bug" \
+              -f sort=updated -f per_page=100 -f page="$page" \
+              --jq '[.items[] | {number, title, labels: [.labels[].name], url: .html_url}]' 2>/dev/null || echo '[]'
+          done | jq -s 'add' > "$in/open-bugs.json"
+          echo "open bugs: $(jq length "$in/open-bugs.json")"
+
+      - name: Move the base checkout out of the runner's home
+        if: false
+        run: |
+          set -euo pipefail
+          sudo install -d -o "$(id -u)" -g "$(id -g)" -m 755 /srv/oc-agent
+          mv base /srv/oc-agent/base
+          ln -s /srv/oc-agent/base base
+
+      - name: Plan the verification
+        if: false
+        run: |
+          set -euo pipefail
+          meta="$RUNNER_TEMP/agent-output/fix-meta.json"
+          fixes=$(jq '[(.changes // [])[] | select(type == "object" and .kind == "fix")] | length' "$meta" 2>/dev/null || echo 0)
+          h2=$(jq --slurpfile s "$RUNNER_TEMP/inputs/test_specs.json" '
+            [(.changes // [])[] | select(type == "object" and .kind == "fix") | (.tests // [])[] | . as $t
+             | $s[0][] | select(.file == $t.file and .test_name == $t.test_name
+                                and .test_type == "api" and (.database // "") != "" and .database != "elasticsearch")]
+            | length > 0' "$meta" 2>/dev/null || echo false)
+          { echo "fixes=${fixes}"; echo "h2=${h2}"; } >> "$GITHUB_OUTPUT"
+          mkdir -p "base/${SUITE_PATH}/scripts"
+          cp "${SUITE_PATH}/scripts/start-verify-env.sh" "${SUITE_PATH}/scripts/stop-verify-env.sh" "base/${SUITE_PATH}/scripts/"
+          chmod +x "base/${SUITE_PATH}/scripts/"*-verify-env.sh
+          {
+            echo "${SUITE_PATH}/scripts/start-verify-env.sh"
+            echo "${SUITE_PATH}/scripts/stop-verify-env.sh"
+            echo "${SUITE_PATH}/.env"
+            echo "${SUITE_PATH}/json-report/"
+            echo "${SUITE_PATH}/test-results/"
+            echo "${SUITE_PATH}/html-report/"
+          } >> base/.git/info/exclude
+          echo "${fixes} fix change(s); H2 needed: ${h2}"
+
+      - name: Set up the test sandbox
+        if: false
+        run: |
+          set -euo pipefail
+          bash .github/scripts/oc-agent-sandbox-setup.sh "/srv/oc-agent/base/${SUITE_PATH}"
+          sudo install -d -o "$(id -u)" -g "$(id -g)" -m 755 /opt/ms-playwright
+
+      - name: Install suite dependencies and Playwright
+        if: false
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Check the test sandbox
+        if: false
+        run: bash .github/scripts/oc-agent-boundary-check.sh
+
+      - name: Verify each fix
+        if: false
+        run: |
+          mkdir -p "$RUNNER_TEMP/verify"
+          .github/scripts/nightly-fix-verify.sh /srv/oc-agent/base "$RUNNER_TEMP/agent-output" \
+            "$RUNNER_TEMP/inputs/test_specs.json" "$RUNNER_TEMP/verify/verify.json"
+
+      - name: Scan the agent output for credentials
+        if: false
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          .github/scripts/agent-output-secret-scan.sh \
+            "$RUNNER_TEMP/agent-output/fix-meta.json" "$RUNNER_TEMP"/agent-output/changes/*.patch
+
+      - name: Ensure failing-test-fix label exists
+        if: false
+        run: |
+          gh label create "failing-test-fix" --repo "$GITHUB_REPOSITORY" --color "FF4444" \
+            --description "Bot-opened fix PR for failing nightly orchestration cluster tests" 2>/dev/null || true
+
+      - name: File issues, push the changes and open the PRs
+        if: false
+        run: |
+          set -euo pipefail
+          export OPEN_BUGS="$RUNNER_TEMP/inputs/open-bugs.json"
+          verify="$RUNNER_TEMP/verify/verify.json"
+          mkdir -p "$(dirname "$verify")"
+          [ -f "$verify" ] || echo '{}' > "$verify"
+          NIGHTLY_RUN_URLS=""
+          for id in $RUN_IDS; do
+            [[ "$id" =~ ^[0-9]+$ ]] && NIGHTLY_RUN_URLS="${NIGHTLY_RUN_URLS} ${GITHUB_SERVER_URL}/${REPO}/actions/runs/${id}"
+          done
+          export NIGHTLY_RUN_URLS
+          # The way actions/checkout authenticates, without writing the token to disk.
+          b64=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          echo "::add-mask::${b64}"
+          export GIT_PUSH_HEADER="AUTHORIZATION: basic ${b64}"
+          mkdir -p "$RUNNER_TEMP/publish"
+          result="$RUNNER_TEMP/publish/publish-result.json"
+          .github/scripts/nightly-fix-publish.sh "$GITHUB_WORKSPACE/base" "$RUNNER_TEMP/agent-output" \
+            "$verify" "$RUNNER_TEMP/inputs/test_specs.json" "$result"
+          cp "$verify" "$RUNNER_TEMP/publish/verify.json"
+          cp "$result" /tmp/publish-result.json
+          {
+            echo "review_pr_url=$(jq -r '.prs[0].url // ""' "$result")"
+            echo "review_branch=$(jq -r '.prs[0].branch // ""' "$result")"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Add the definition of done to the PR body
+        if: false
+        run: |
+          set -euo pipefail
+          if [ ! -f /tmp/publish-result.json ]; then
+            echo "No publish-result.json produced — nothing to patch."
+            exit 0
+          fi
+          if [ "$(jq '.prs | length' /tmp/publish-result.json)" -eq 0 ]; then
+            echo "No PRs were opened — nothing to patch."
+            if [ "$(jq -r '.category // ""' /tmp/publish-result.json)" = "not-determined" ]; then
+              echo "::warning::Fix agent could not determine a fix (category: not-determined)"
+            fi
+            exit 0
+          fi
+
+          # Agent-written test code never runs in a job that holds secrets
+          # before a person has read it: the suite PR check skips agent
+          # branches, and this job does not dispatch the on-demand run.
+          # The reviewer starts that run once the diff looks safe.
+          jq -c '.prs[]' /tmp/publish-result.json | while read -r pr_obj; do
+            pr_number=$(jq -r '.number' <<<"$pr_obj")
+            branch=$(jq -r '.branch // ""' <<<"$pr_obj")
+            current_body=$(gh pr view "$pr_number" --repo "$REPO" --json body --jq '.body')
+            base_body=$(printf '%s' "$current_body" | awk '
+              /^## Definition of done$/          { skip=1; next }
+              /^## On-demand verification runs$/ { skip=1; next }
+              /^## / { skip=0 }
+              !skip { print }
+            ' | sed 's/[[:space:]]*$//')
+            new_body="${base_body}"$'\n\n## Definition of done\n'
+            new_body+=$'- A reviewer has read the diff, then started the suite on this branch:\n'
+            new_body+='  `gh workflow run c8-orchestration-cluster-e2e-tests-on-demand.yml -f branch='"${branch}"'`'$'\n'
+            new_body+=$'- That run passed (do not leave draft before it finishes).\n'
+            printf '%s' "$new_body" | gh pr edit "$pr_number" --repo "$REPO" --body-file - || true
+          done
+
+      - name: Assemble the run's manifest
+        if: false
+        run: |
+          set -uo pipefail
+          printf '%s' "$TEST_SPECS" > /tmp/test_specs.json
+          agent="$RUNNER_TEMP/agent-output/fix-meta.json"
+          result="$RUNNER_TEMP/publish/publish-result.json"
+          verify="$RUNNER_TEMP/publish/verify.json"
+          if [ "$PUBLISH_RESULT" != "success" ] || [ ! -f "$agent" ]; then
+            agent=/dev/null
+          fi
+          [ -f "$result" ] || result=/dev/null
+          [ -f "$verify" ] || verify=/dev/null
+          if [ "$agent" = /dev/null ] && [ "$result" = /dev/null ]; then
+            echo "No agent output was published."
+            exit 0
+          fi
+          jq -n \
+            --slurpfile a <(cat "$agent" 2>/dev/null || true) \
+            --slurpfile p <(cat "$result" 2>/dev/null || true) \
+            --slurpfile v <(cat "$verify" 2>/dev/null || true) \
+            --slurpfile s /tmp/test_specs.json '
+            ($a[0] // {}) as $a | ($p[0] // {}) as $p | ($v[0] // {}) as $v
+            | ([($a.changes // [])[] | select(type == "object" and .kind == "fix") | .id] ) as $fixes
+            | {
+                prs: ($p.prs // []),
+                # A bug counts as skipped only when an opened skip PR carries a
+                # change that names it.
+                product_bugs: ([($p.prs // [])[] | select(.kind == "skip") | (.bugs // [])[]] as $skipped
+                  | [($p.product_bugs // [])[]
+                     | if (.id as $i | $skipped | index($i)) then . else .skipped_tests = [] end]),
+                proposals: ($p.proposals // []),
+                dropped: ($p.dropped // []),
+                routing: ($a.routing // []),
+                unaddressed: ($a.unaddressed // []),
+                category: (if (($p.product_bugs // []) | length) > 0 then "product-bug"
+                           elif (($p.proposals // []) | length) > 0 then "workflow-fix"
+                           else ($a.category // "") end),
+                reason: ($a.reason // $a.manual_intervention // ""),
+                note: ($a.note // ""),
+                verify: (if (($p.prs // []) | length) == 0 and ($fixes | length) > 0
+                            and all($fixes[]; $v[.].verify == "not-reproduced") then "not-reproduced" else "" end)
+              }' > /tmp/fix-meta.json
+          if [ -n "${REVIEW_THREADS:-}" ]; then
+            jq --argjson t "${REVIEW_THREADS:-0}" --argjson a "${REVIEW_ACCEPTED:-0}" \
+               --argjson r "${REVIEW_REJECTED:-0}" --argjson o "${REVIEW_LEFT_OPEN:-0}" --arg c "${REVIEW_PUSHED:-}" \
+              '.review_round = {threads: $t, accepted: $a, rejected: $r, left_open: $o, commit: $c}' \
+              /tmp/fix-meta.json > /tmp/fix-meta.next && mv /tmp/fix-meta.next /tmp/fix-meta.json
+          fi
+          jq -c '{prs: [.prs[] | {number, kind, verify}], product_bugs: (.product_bugs | length), dropped: (.dropped | length)}' /tmp/fix-meta.json
+
+      - name: Re-label PRs (idempotent)
+        if: false
+        run: |
+          if [ -f /tmp/fix-meta.json ]; then
+            # Assignee rather than reviewer: the bot authors these PRs, so a
+            # review request from it is refused as a self-review.
+            #
+            # `if`, not `[ ... ] && ...`: Actions runs run-steps under `bash -e`,
+            # and an empty owner is the expected state, not an error.
+            # An array, not a string: the flag and its value are two argv
+            # entries, so an unquoted string would rely on word splitting
+            # (SC2086) and a quoted one would pass "--add-assignee login" as a
+            # single argument.
+            assignee=()
+            if [ -n "${TRIAGE_OWNER_LOGIN:-}" ]; then
+              assignee=(--add-assignee "${TRIAGE_OWNER_LOGIN}")
+            fi
+            jq -r '.prs[]?.number // empty' /tmp/fix-meta.json | while read -r pr_num; do
+              gh pr edit "$pr_num" --repo "$REPO" --add-label "failing-test-fix" "${assignee[@]}" 2>/dev/null \
+                || gh pr edit "$pr_num" --repo "$REPO" --add-label "failing-test-fix" 2>/dev/null \
+                || true
+            done
+          fi
+
+      - name: Propose backport to the active release branch
+        if: false
+        # Between a code freeze and the release, the RC is built from
+        # release-X.Y.Z, not from the branch this agent fixes, so a fix merged
+        # here in that window never reaches the RC. The gate decides whether the
+        # release branch holds the same area (spec present, failing test present,
+        # patch still applies) and labels only then -- backport-action opens the
+        # backport PR when the fix PR merges. Outside a freeze the resolver finds
+        # no active branch and the whole step is a no-op.
+        #
+        # Advisory by construction: never fails the job, because a fix PR that is
+        # already open must not be held up by a backport question.
+        run: |
+          set -uo pipefail
+          : > /tmp/backport-meta.json
+          [ -f /tmp/fix-meta.json ] || exit 0
+
+          # Resolved in the runner checkout of main: the resolver and this gate are
+          # maintained on main, and the target checkout may predate either.
+          pairs="/tmp/release-pairs.tsv"
+          if ! "${GITHUB_WORKSPACE}/.github/scripts/mergeback/resolve-active-release-pairs.sh" origin > "$pairs"; then
+            # Unknown, which is not the same as "none". Reconciling on a failed
+            # lookup would strip every label this gate has ever applied.
+            echo "::warning::Could not resolve active release branches -- nothing proposed, nothing reconciled."
+            exit 0
+          fi
+          echo "Active release branches:"
+          cat "$pairs"
+
+          # Remove $2 from PR $1, but only when this gate applied it. The label's
+          # latest `labeled` event separates automation from a person: a Bot actor
+          # is us, a User is a deliberate request that must survive. An origin that
+          # cannot be read counts as a person -- removing someone's request on
+          # uncertainty is the worse mistake. Echoes removed | kept | failed.
+          revoke_if_bot() {
+            local pr="$1" label="$2" actor_type rc=0
+            # `set -o pipefail` is in force, so rc catches a failed page fetch as well
+            # as a jq error. Without this check, pagination that dies after the bot's
+            # own labelling event but before a later human one would read as "Bot" on
+            # a partial history and remove a human's label.
+            actor_type=$(gh api --paginate "repos/${REPO}/issues/${pr}/events" 2>/dev/null \
+              | jq -rs --arg l "$label" \
+                  '[.[][] | select(.event == "labeled" and .label.name == $l)] | last | .actor.type // ""') \
+              || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              # stderr: both callers `case` on this function's entire stdout, so a
+              # warning printed here would miss `kept` and fall through to the
+              # failure branch, telling the thread to remove a label whose owner is
+              # precisely what could not be determined.
+              echo "::warning::Could not read the label history of PR #${pr} -- leaving '${label}' in place." >&2
+              echo kept
+              return
+            fi
+            if [ "$actor_type" != "Bot" ]; then
+              echo kept
+              return
+            fi
+            if gh pr edit "$pr" --repo "$REPO" --remove-label "$label" >/dev/null; then
+              echo removed
+            else
+              echo failed
+            fi
+          }
+
+          ws_dir="${GITHUB_WORKSPACE}/target"
+          jq -r '.prs[]?.number // empty' /tmp/fix-meta.json | while read -r pr; do
+            # 1. Reconcile labels whose release branch is no longer frozen.
+            #
+            # The gate labels when the PR opens, but backport-action fires when it
+            # merges. Any PR that outlives the release -- one the reopen path
+            # resurrected, say -- would otherwise open a backport into a branch that
+            # already shipped. This runs even when no release branch is frozen at
+            # all, which is exactly when the stale labels are.
+            while IFS= read -r label; do
+              [ -z "$label" ] && continue
+              ref="${label#backport }"
+              # Still frozen: the propose pass below owns this label, not this one.
+              # grep drains rather than -q: `pipefail` plus an early exit would
+              # report a failed pipeline and read an active branch as stale.
+              if cut -f1 "$pairs" | grep -xF "$ref" >/dev/null; then
+                continue
+              fi
+              case "$(revoke_if_bot "$pr" "$label")" in
+                removed) reason="removed -- ${ref} has shipped, so the backport would land after the release" ;;
+                kept)    reason="left in place -- ${ref} has shipped, but a person asked for this backport" ;;
+                *)       reason="STALE LABEL STILL SET for ${ref} -- remove it before merging" ;;
+              esac
+              echo "PR #${pr}: reconcile ${label} -> ${reason}"
+              jq -cn --argjson pr "$pr" --arg ref "$ref" --arg reason "$reason" \
+                '{pr: $pr, release_ref: $ref, decision: "reconciled", reason: $reason}' \
+                >> /tmp/backport-meta.json
+            done < <(gh pr view "$pr" --repo "$REPO" --json labels \
+                       --jq '.labels[].name | select(startswith("backport release-"))' 2>/dev/null)
+
+            # 2. Propose for the branch that IS frozen for this line, if any.
+            [ -s "$pairs" ] || continue
+
+            # The aggregate PR diff, NOT `--patch`: that returns a per-commit patch
+            # series, in which a helper added in one commit and edited in a later one
+            # appears as a modification of a file the release branch does not have,
+            # refusing a PR whose net change only adds it. The plain diff keeps the
+            # `index` lines the three-way apply needs.
+            patch="/tmp/pr-${pr}.patch"
+            if ! gh pr diff "$pr" --repo "$REPO" > "$patch" 2>/dev/null; then
+              echo "::warning::Could not read the diff of PR #${pr} -- skipping its backport check."
+              continue
+            fi
+            # Three-way apply needs the patch's pre-image blobs, which the shallow
+            # target checkout does not hold; the PR head's recent history carries them.
+            git -C "$ws_dir" fetch --no-tags --depth 50 origin "pull/${pr}/head" >/dev/null 2>&1 || true
+
+            v=$(cd "$ws_dir" && PAIRS_FILE="$pairs" \
+              "${GITHUB_WORKSPACE}/.github/scripts/nightly-fix-release-backport.sh" \
+              "$TARGET_REF" "$pr" "$patch" /tmp/test_specs.json)
+            echo "PR #${pr}: $v"
+            [ -z "$v" ] && continue
+
+            decision=$(jq -r '.decision' <<< "$v")
+            release_ref=$(jq -r '.release_ref' <<< "$v")
+            if [ "$decision" = "eligible" ]; then
+              gh label create "backport ${release_ref}" --repo "$REPO" --color c5def5 \
+                --description "Backport a pull request to ${release_ref#release-}" 2>/dev/null || true
+              if gh pr edit "$pr" --repo "$REPO" --add-label "backport ${release_ref}"; then
+                echo "$v" >> /tmp/backport-meta.json
+              else
+                echo "::warning::Could not label PR #${pr} for backport to ${release_ref}."
+                jq -c '.decision = "skipped" | .reason = "label could not be applied"' <<< "$v" \
+                  >> /tmp/backport-meta.json
+              fi
+            elif [ "$decision" = "skipped" ]; then
+              # A label an earlier night applied for this still-frozen branch no
+              # longer holds -- the PR has changed since. Same ownership rules.
+              label="backport ${release_ref}"
+              if [ -n "$release_ref" ] \
+                 && gh pr view "$pr" --repo "$REPO" --json labels --jq '.labels[].name' 2>/dev/null \
+                    | grep -xF "$label" >/dev/null; then
+                case "$(revoke_if_bot "$pr" "$label")" in
+                  removed) v=$(jq -c '.reason += "; label from an earlier run removed"' <<< "$v") ;;
+                  kept)    v=$(jq -c '.reason += "; label added by a person left in place"' <<< "$v") ;;
+                  *)       echo "::warning::Could not remove the stale label '${label}' from PR #${pr}."
+                           v=$(jq -c '.reason += "; STALE LABEL STILL SET, remove it before merging"' <<< "$v") ;;
+                esac
+              fi
+              echo "$v" >> /tmp/backport-meta.json
+            fi
+          done
+
+      - name: Finalize PR verification status (verified/unverified)
+        if: always()
+        env:
+          GH_TOKEN: mock-token
+          REPO:     ${{ github.repository }}
+          COPILOT_ROUND_PR: ''
+          COPILOT_ROUND_HEAD: ''
+        run: |
+          set -euo pipefail
+          gh label create "verified" --repo "$REPO" --color "0E8A16" \
+            --description "Fix verified green in a local Docker environment" 2>/dev/null || true
+          gh label create "unverified" --repo "$REPO" --color "FBCA04" \
+            --description "Fix could not be verified green in a local Docker environment" 2>/dev/null || true
+
+          if [ ! -f /tmp/fix-meta.json ]; then
+            echo "No fix-meta.json — nothing to finalize."
+            exit 0
+          fi
+
+          # Live Docker Verify ran against the commit the publisher pushed. If the Copilot round then changed code, that result describes
+          # an earlier revision, and the review round stands up no
+          # environment — so there is no verification signal for what the PR
+          # now contains. Drop to "skipped" rather than label the new head
+          # verified: it leaves the PR ready for its human review (an unverified
+          # demotion to draft would undo the round) while claiming nothing that
+          # was not measured.
+          #
+          # Decided from the HEAD, not only from the round's own manifest. A
+          # responder that pushed a commit and then died before writing
+          # /tmp/review-response.json leaves review_round.commit empty while the
+          # PR carries changed, unverified code — the one case where a false
+          # `verified` would be worst. So compare the PR's head against the one
+          # the review step recorded before the round, and withhold verification
+          # whenever it moved, or whenever it cannot be read at all.
+          #
+          # The downgrade is written back into fix-meta.json, not just held in a
+          # shell variable: the job summary and the uploaded artifact both read
+          # that file afterwards, and would otherwise keep reporting a
+          # verification this step just decided not to stand behind.
+          rr_commit=$(jq -r '.review_round.commit // "" | select(. != "null")' /tmp/fix-meta.json 2>/dev/null || echo "")
+          round_pr="${COPILOT_ROUND_PR}"
+          pre_round_head="${COPILOT_ROUND_HEAD}"
+          if [ -n "$round_pr" ]; then
+            current_head=$(gh pr view "$round_pr" --repo "$REPO" --json headRefOid --jq .headRefOid 2>/dev/null || echo "")
+            head_moved=false
+            if [ -z "$current_head" ]; then
+              head_moved=true
+            elif [ -n "$pre_round_head" ] && [ "$current_head" != "$pre_round_head" ]; then
+              head_moved=true
+            fi
+            if [ -n "$rr_commit" ] || [ "$head_moved" = true ]; then
+              if jq -e --arg n "$round_pr" \
+                   '[.prs[]? | select((.number|tostring) == $n and .verify == "verified")] | length > 0' \
+                   /tmp/fix-meta.json >/dev/null 2>&1; then
+                echo "::warning::live verification predates the Copilot round on PR #${round_pr} (commit='${rr_commit}', head '${pre_round_head:-unknown}' -> '${current_head:-unreadable}') — not labelling it verified."
+                jq --arg n "$round_pr" \
+                  '(.prs[]? | select((.number|tostring) == $n and .verify == "verified") | .verify) = "skipped"' \
+                  /tmp/fix-meta.json > /tmp/fix-meta.next && mv /tmp/fix-meta.next /tmp/fix-meta.json
+              fi
+            fi
+          fi
+
+          jq -c '.prs[]?' /tmp/fix-meta.json | while read -r pr_obj; do
+            pr_num=$(echo "$pr_obj" | jq -r '.number')
+            verify=$(echo "$pr_obj" | jq -r '.verify // "skipped"')
+            echo "PR #${pr_num}: verify=${verify}"
+            case "$verify" in
+              verified)
+                gh pr edit "$pr_num" --repo "$REPO" --add-label "verified" --remove-label "unverified" 2>/dev/null || true
+                ;;
+              unverified)
+                gh pr edit "$pr_num" --repo "$REPO" --add-label "unverified" --remove-label "verified" 2>/dev/null || true
+                ;;
+              partial)
+                # Each change passed alone on the clean base, but the PR's
+                # changes were not run together. Keep its labels as they were.
+                ;;
+              *)
+                # not-reproduced / skipped: make sure no stale verified or
+                # unverified label lingers from a previous run of the same PR.
+                gh pr edit "$pr_num" --repo "$REPO" --remove-label "verified" --remove-label "unverified" 2>/dev/null || true
+                ;;
+            esac
+            # The review round marks the PR ready so Copilot reviews it; it
+            # goes back to draft until a person has read the diff.
+            gh pr ready "$pr_num" --repo "$REPO" --undo 2>/dev/null || true
+          done
+
+      - name: Write job summary
+        if: always()
+        env:
+          VERSION:        ${{ github.event.inputs.version }}
+          TARGET_REF: main
+          TRIAGE_RUN_URL: https://example.invalid/triage
+          REPO:           ${{ github.repository }}
+          ROUTING_RUNBOOK_SHA: ''
+        run: |
+          set -euo pipefail
+          {
+            echo "## Fix Agent — ${VERSION} (\`${TARGET_REF}\`)"
+            echo ""
+
+            if [ ! -f /tmp/fix-meta.json ]; then
+              echo ":x: **No agent output was published** — see the agent, verify and publish jobs."
+            else
+              pr_count=$(jq '.prs | length' /tmp/fix-meta.json)
+              if [ "$pr_count" -eq 0 ]; then
+                verify=$(jq -r '.verify // ""' /tmp/fix-meta.json 2>/dev/null || true)
+                if [ "$verify" = "not-reproduced" ]; then
+                  echo ":grey_question: **Decision: not reproduced** — the dispatched failure(s) did not reproduce against a live Docker environment (Live Docker Verify). Likely a flake, or already fixed."
+                else
+                  echo ":warning: **Decision: no fix applied** — agent could not determine a safe fix."
+                fi
+                # Surface an explanation from whichever field the agent wrote --
+                # .reason/.root_cause for the classic no-fix case, .note for a
+                # Live Docker Verify not-reproduced/skipped outcome.
+                reason=$(jq -r '.reason // .root_cause // .note // ""' /tmp/fix-meta.json 2>/dev/null || true)
+                if [ -n "$reason" ] && [ "$reason" != "null" ]; then
+                  echo ""
+                  echo "**Reason:** ${reason}"
+                fi
+              else
+                # Print each PR as a prominent header so the link is the first thing visible
+                jq -r --arg repo "$REPO" '
+                  .prs[] |
+                  (if .owner != null and .repo != null then "\(.owner)/\(.repo)"
+                   elif (.url // "") | test("github.com/[^/]+/[^/]+") then (.url | capture("github.com/(?<r>[^/]+/[^/]+)/pull") | .r)
+                   else $repo end) as $full_repo |
+                  (.verify // "skipped") as $verify |
+                  (if $verify == "verified" then ":white_check_mark: verified"
+                   elif $verify == "unverified" then ":warning: unverified — still red with the fix"
+                   elif $verify == "not-reproduced" then ":grey_question: not-reproduced (likely flake)"
+                   elif $verify == "partial" then ":large_yellow_circle: partial — each change passed alone on the base, not combined with the PR'"'"'s other changes"
+                   else ":no_entry_sign: skipped" end) as $verify_badge |
+                  "### :white_check_mark: Decision: fix applied — [PR #\(.number)](https://github.com/\($full_repo)/pull/\(.number))",
+                  "",
+                  "**Branch:** `\(.branch)`  **Live Docker Verify:** \($verify_badge)"
+                ' /tmp/fix-meta.json
+                echo ""
+
+                # Root cause + fix description per PR
+                jq -c '.prs[]' /tmp/fix-meta.json | while IFS= read -r pr; do
+                  pr_num=$(echo "$pr" | jq -r '.number')
+                  root_cause=$(echo "$pr" | jq -r '.root_cause // ""')
+                  fix_desc=$(echo "$pr" | jq -r '.fix // ""')
+                  if [ -n "$root_cause" ] && [ "$root_cause" != "null" ]; then
+                    echo "#### PR #${pr_num} — Root cause"
+                    echo ""
+                    echo "${root_cause}"
+                    echo ""
+                  fi
+                  if [ -n "$fix_desc" ] && [ "$fix_desc" != "null" ]; then
+                    echo "#### PR #${pr_num} — Fix"
+                    echo ""
+                    echo "${fix_desc}"
+                    echo ""
+                  fi
+                done
+
+                echo "### Tests fixed"
+                echo ""
+                jq -r '.prs[] | .tests_fixed[]? |
+                  if type == "object" then "- `\(.file // "")` — \(.test_name // "")"
+                  else "- \(.)" end' \
+                  /tmp/fix-meta.json || true
+              fi
+
+              # Entries the agent never got to triaging at all -- shown regardless
+              # of whether any PR was also opened, so a partial run's gaps are
+              # visible instead of silently waiting a day for the next triage
+              # cycle to rediscover them. Worded neutrally: unaddressed just means
+              # "not yet triaged", not specifically "ran out of time budget" --
+              # the agent could also have stopped early for an unrelated reason.
+              unaddressed_count=$(jq '.unaddressed // [] | length' /tmp/fix-meta.json 2>/dev/null || echo 0)
+              if [ "$unaddressed_count" -gt 0 ]; then
+                echo ""
+                echo "### :hourglass_flowing_sand: Not triaged: ${unaddressed_count}"
+                echo ""
+                jq -r '.unaddressed[] | "- `\(.file // "")` — \(.test_name // "")"' /tmp/fix-meta.json || true
+              fi
+            fi
+
+            # Product bugs filed this run. Shown regardless of whether a skip PR
+            # was also opened: the issue, its severity and its component are what
+            # tell a reader of this summary which team owns the regression.
+            if [ -f /tmp/fix-meta.json ]; then
+              pb_count=$(jq '[(.product_bugs // [])[], (if .product_bug then .product_bug else empty end)] | length' /tmp/fix-meta.json 2>/dev/null || echo 0)
+              if [ "$pb_count" -gt 0 ]; then
+                echo ""
+                echo "### :bug: Product bugs filed: ${pb_count}"
+                echo ""
+                jq -r '[(.product_bugs // [])[], (if .product_bug then .product_bug else empty end)][] |
+                  "- [\(.issue_url // "issue link missing")](\(.issue_url // "")) in `\(.repo // "?")`"
+                  + " — **\(.severity // "severity?")** / `\(.component // "component?")`"
+                  + (if ((.affects // []) | length) > 0 then " (affects \((.affects | join(", "))))" else "" end)
+                  + (if ((.undetermined_fields // []) | length) > 0 then " :warning: needs triage: \((.undetermined_fields | join(", ")))" else "" end)
+                  + (if (.root_cause // "") != "" then "\n  - \(.root_cause)" else "" end)' \
+                  /tmp/fix-meta.json || true
+              fi
+            fi
+
+            # The owning team of each root-cause group, from the routing runbook.
+            echo ""
+            echo "### :compass: Ownership routing"
+            echo ""
+            if [ -z "${ROUTING_RUNBOOK_SHA:-}" ]; then
+              echo "Runbook: not available (camunda/eng-kit-memory could not be read), so only \`.codeowners\` was used."
+            else
+              echo "Runbook: camunda/eng-kit-memory@${ROUTING_RUNBOOK_SHA}"
+            fi
+            echo ""
+            if [ "$(jq '.routing // [] | length' /tmp/fix-meta.json 2>/dev/null || echo 0)" -eq 0 ]; then
+              echo "The agent recorded no routing."
+            else
+              # An entry that names its owner under "owner" instead of "team" still shows as routed.
+              jq -r '.routing[] |
+                (if (.team // "") != "" then .team else (.owner // "") end) as $team |
+                (if (.github_handle // "") != "" then .github_handle else (.owner // "") end) as $handle |
+                (if $team != ""
+                   then "- **\($team)**"
+                     + (if $handle != "" and $handle != $team then " (`\($handle)`)" else "" end)
+                     + ", \(.tier // "tier?")"
+                   else "- **Unresolved**, \(.tier // "tier?")"
+                     + (if ((.candidates // []) | length) > 0 then ", candidates: \(.candidates | join(", "))" else "" end) end)
+                + (if ((.tests // []) | length) > 0 then "\n  - Tests: \(.tests | join("; "))"
+                   else "\n  - Job: \(.job // "?")" end)
+                + ((.reasoning // []) | map("\n  - \(.)") | join(""))
+                + (if ((.sources // []) | length) > 0 then "\n  - Sources: \(.sources | join("; "))" else "" end)
+                + (if ((.gaps // []) | length) > 0 then "\n  - Gaps: \(.gaps | join("; "))" else "" end)' \
+                /tmp/fix-meta.json || true
+            fi
+
+            if [ -f /tmp/fix-meta.json ] && [ "$(jq -r 'has("review_round")' /tmp/fix-meta.json)" = "true" ]; then
+              echo ""
+              jq -r '.review_round
+                     | "**Copilot review:** \(.threads // 0) comment(s) — \(.accepted // 0) applied, \(.rejected // 0) rejected, \(.left_open // 0) left open"' \
+                /tmp/fix-meta.json
+            fi
+
+            if [ -f /tmp/fix-meta.json ] && [ "$(jq '.proposals // [] | length' /tmp/fix-meta.json)" -gt 0 ]; then
+              echo ""
+              echo "### :memo: Proposed fixes for a person to apply"
+              echo ""
+              jq -r '.proposals[] | "- [\(.issue_url)](\(.issue_url)) (change `\(.id)`)"' /tmp/fix-meta.json
+            fi
+            if [ -f /tmp/fix-meta.json ] && [ "$(jq '.dropped // [] | length' /tmp/fix-meta.json)" -gt 0 ]; then
+              echo ""
+              echo "### :no_entry: Changes not published"
+              echo ""
+              jq -r '.dropped[] | "- `\(.id)`: \(.reason)"' /tmp/fix-meta.json
+            fi
+
+            if [ -n "${TRIAGE_RUN_URL:-}" ]; then
+              echo ""
+              echo "**Triage run:** [↗](${TRIAGE_RUN_URL})"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Slack thread reply
+        if: false
+        run: |
+          set -euo pipefail
+          # Slack reads <...> as mentions and links and & as an escape. The
+          # agent's fields are text: escape them before any is put in a message.
+          if [ -f /tmp/fix-meta.json ]; then
+            jq 'walk(if type == "string" then gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;") else . end)' \
+              /tmp/fix-meta.json > /tmp/fix-meta.slack.json || rm -f /tmp/fix-meta.slack.json
+          fi
+          prs_json="[]"
+          pbugs_json="[]"
+          category=""
+          verify=""
+          note=""
+          if [ -f /tmp/fix-meta.slack.json ]; then
+            prs_json=$(jq -c '.prs // []' /tmp/fix-meta.slack.json 2>/dev/null || echo '[]')
+            category=$(jq -r '.category // ""' /tmp/fix-meta.slack.json 2>/dev/null || echo "")
+            verify=$(jq -r '.verify // ""' /tmp/fix-meta.slack.json 2>/dev/null || echo "")
+            note=$(jq -r '.note // ""' /tmp/fix-meta.slack.json 2>/dev/null || echo "")
+            # Accept product_bugs (array) and/or a singular product_bug (object).
+            pbugs_json=$(jq -c '(.product_bugs // []) + (if .product_bug then [.product_bug] else [] end)' /tmp/fix-meta.slack.json 2>/dev/null || echo '[]')
+          fi
+          pr_count=$(echo "$prs_json" | jq 'length')
+          pb_count=$(echo "$pbugs_json" | jq 'length')
+          unaddressed_count=$( [ -f /tmp/fix-meta.slack.json ] && jq '.unaddressed // [] | length' /tmp/fix-meta.slack.json 2>/dev/null || echo 0)
+          # A nonzero pr_count does not prove the product-bug tests were skipped: a
+          # dispatch can carry a normal fix PR for one failure and a product bug with
+          # no skip for another. Only each bug's own skipped_tests proves its test is
+          # out of the run.
+          pb_unskipped=$( [ -f /tmp/fix-meta.slack.json ] && jq '[[(.product_bugs // [])[], (if .product_bug then .product_bug else empty end)][] | select(((.skipped_tests // []) | length) == 0)] | length' /tmp/fix-meta.slack.json 2>/dev/null || echo 0)
+
+          # One bullet per outcome, each carrying its findings (issue link, repo,
+          # root cause, suspected commit/PR).
+          lines=()
+          while IFS= read -r pb; do
+            [ -z "$pb" ] && continue
+            url=$(echo "$pb" | jq -r '.issue_url // ""')
+            repo=$(echo "$pb" | jq -r '.repo // "?"')
+            rc=$(echo "$pb" | jq -r '.root_cause // ""')
+            sc=$(echo "$pb" | jq -r '.suspect_commit // ""')
+            # Severity + component are what route the bug to a team. Without them
+            # in the thread the issue is filed but nobody knows it is theirs.
+            sev=$(echo "$pb" | jq -r '.severity // ""')
+            comp=$(echo "$pb" | jq -r '.component // ""')
+            # A dispatch can span versions, so the thread header cannot say which
+            # versions each individual bug affects.
+            aff=$(echo "$pb" | jq -r '(.affects // []) | join(", ")')
+            undet=$(echo "$pb" | jq -r '(.undetermined_fields // []) | join(", ")')
+            if [ -n "$url" ]; then
+              line="• product bug → <${url}|issue> in \`${repo}\`"
+            else
+              line="• product bug in \`${repo}\` (issue link missing in fix-meta)"
+            fi
+            if [ -n "$sev" ] || [ -n "$comp" ]; then
+              line="${line} [${sev:-severity?}/${comp:-component?}]"
+            fi
+            [ -n "$aff" ] && line="${line} affects ${aff}"
+            [ -n "$rc" ] && line="${line} — ${rc}"
+            [ -n "$sc" ] && line="${line} (suspect: ${sc})"
+            [ -n "$undet" ] && line="${line} :warning: needs triage: ${undet}"
+            # Whether this bug's test is out of the run is a per-bug fact.
+            [ "$(echo "$pb" | jq '(.skipped_tests // []) | length')" -eq 0 ] \
+              && line="${line} :rotating_light: NO skip — test still failing"
+            lines+=("$line")
+          done < <(echo "$pbugs_json" | jq -c '.[]')
+          if [ "$pr_count" -gt 0 ]; then
+            pr_links=$(echo "$prs_json" | jq -r --arg repo "${{ github.repository }}" '
+              .[] |
+              (if .owner != null and .repo != null then "\(.owner)/\(.repo)"
+               elif (.url // "") | test("github.com/[^/]+/[^/]+") then (.url | capture("github.com/(?<r>[^/]+/[^/]+)/pull") | .r)
+               else $repo end) as $full_repo |
+              "<https://github.com/\($full_repo)/pull/\(.number)|PR #\(.number)>"' \
+              | tr '\n' '  ')
+            lines+=("• PR(s) opened: ${pr_links}")
+          fi
+
+          # The Copilot round already happened on that PR, so say what it left
+          # behind: a thread the agent deliberately left open is the only part
+          # still waiting on a person.
+          if [ -f /tmp/fix-meta.slack.json ] && [ "$(jq -r 'has("review_round")' /tmp/fix-meta.slack.json)" = "true" ]; then
+            rr=$(jq -c '.review_round' /tmp/fix-meta.slack.json)
+            rr_total=$(echo "$rr" | jq -r '.threads // 0')
+            rr_acc=$(echo "$rr" | jq -r '.accepted // 0')
+            rr_rej=$(echo "$rr" | jq -r '.rejected // 0')
+            rr_open=$(echo "$rr" | jq -r '.left_open // 0')
+            rr_line="• Copilot review: ${rr_total} comment(s) — ${rr_acc} applied, ${rr_rej} rejected"
+            [ "$rr_open" -gt 0 ] && rr_line="${rr_line}, :eyes: ${rr_open} left open for you"
+            lines+=("$rr_line")
+          fi
+
+          # Sub-bullet per fix PR that met an active release branch: during a code
+          # freeze the RC is built from that branch, so whether the fix reaches it
+          # is the thread's next question. Nothing is emitted outside a freeze.
+          if [ -s /tmp/backport-meta.json ]; then
+            while IFS= read -r bp; do
+              [ -z "$bp" ] && continue
+              bp_pr=$(echo "$bp" | jq -r '.pr')
+              bp_ref=$(echo "$bp" | jq -r '.release_ref')
+              bp_reason=$(echo "$bp" | jq -r '.reason // ""')
+              case "$(echo "$bp" | jq -r '.decision')" in
+                eligible)
+                  lines+=("   ↳ backport to \`${bp_ref}\`: label added to PR #${bp_pr} — backport PR opens on merge")
+                  ;;
+                reconciled)
+                  # A label left over from a freeze that has since ended. Worth a
+                  # line even though nothing is pending: it is the only place a
+                  # label disappearing from a PR is explained.
+                  lines+=("   ↳ backport label for \`${bp_ref}\` on PR #${bp_pr}: ${bp_reason}")
+                  ;;
+                *)
+                  lines+=("   ↳ backport to \`${bp_ref}\`: skipped — ${bp_reason}")
+                  ;;
+              esac
+            done < /tmp/backport-meta.json
+          fi
+
+          # A confirmed product bug lands as a skip PR, so its bullets + the skip PR
+          # are reported together under the bug heading — but only when the skip PR
+          # actually exists; an issue filed with NO skip PR means the test still fails.
+          if [ "$pb_count" -gt 0 ] && [ "$pb_unskipped" -eq 0 ]; then
+            icon=":bug:"
+            summary="Product bug(s) — test(s) skipped pending fix:"$'\n'"$(printf '%s\n' "${lines[@]}")"
+            [ "$JOB_STATUS" = "failure" ] && summary="${summary}"$'\n'"_(post-processing failed — see run)_"
+          elif [ "$pb_count" -gt 0 ]; then
+            icon=":warning:"
+            summary="${pb_unskipped} product bug(s) with NO skip — test(s) still failing, needs attention:"$'\n'"$(printf '%s\n' "${lines[@]}")"
+          elif [ "$pr_count" -gt 0 ]; then
+            icon=":white_check_mark:"
+            summary="$(printf '%s\n' "${lines[@]}")"
+            [ "$JOB_STATUS" = "failure" ] && summary="${summary} _(post-processing failed — see run)_"
+          elif [ "$verify" = "not-reproduced" ]; then
+            icon=":grey_question:"
+            summary="Not reproduced against a live Docker environment — likely a flake, or already fixed"
+            [ -n "$note" ] && summary="${summary}: ${note}"
+            [ "$JOB_STATUS" = "failure" ] && summary="${summary}"$'\n'"_(post-processing failed — see run)_"
+          elif [ "$JOB_STATUS" = "failure" ]; then
+            icon=":x:"; summary="Agent failed (no fix applied)"
+          elif [ "$category" = "not-determined" ]; then
+            icon=":question:"; summary="Could not determine a fix — manual investigation required"
+          else
+            icon=":warning:"; summary="No fix applied — manual investigation required"
+          fi
+
+          # Surfaced regardless of which branch above set the summary -- a run
+          # that opened PRs can still have left other dispatched entries
+          # completely untriaged. Worded neutrally: this could be a spent time
+          # budget, but could equally be an unrelated early stop -- the field
+          # itself doesn't record which, so don't assert a specific cause.
+          if [ "$unaddressed_count" -gt 0 ]; then
+            summary="${summary}"$'\n'"• :hourglass_flowing_sand: ${unaddressed_count} test(s) not triaged — see job summary"
+          fi
+
+          # Team names only: this names the owner, it does not notify them.
+          if [ -f /tmp/fix-meta.slack.json ]; then
+            while IFS= read -r route; do
+              [ -n "$route" ] && summary="${summary}"$'\n'"${route}"
+            done < <(jq -r '.routing // [] | .[] |
+              (if (.team // "") != "" then .team else (.owner // "") end) as $team |
+              "• :compass: " +
+              (if $team != "" then "owner: *\($team)* (\(.tier // "tier?"))"
+               else "owner unresolved (\(.tier // "tier?"))"
+                 + (if ((.candidates // []) | length) > 0 then ", candidates: \(.candidates | join(", "))" else "" end) end)
+              + (if ((.tests // []) | length) > 0 then " — \(.tests | length) test(s)"
+                 else " — job \(.job // "?")" end)' /tmp/fix-meta.slack.json 2>/dev/null || true)
+          fi
+
+          text="${icon} *${VERSION}* fix agent — ${summary}"$'\n'"<${RUN_URL}|Agent run ↗>"
+          # No PR means nothing was fixed and this thread needs a person --
+          # exactly the case that used to name nobody at all.
+          if [ "$pr_count" -eq 0 ] && [ -n "${OWNER_SLACK_ID:-}" ]; then
+            text="${text}"$'\n'":bust_in_silhouette: <@${OWNER_SLACK_ID}> please take a look."
+          fi
+          payload=$(jq -nc \
+            --arg channel    "$SLACK_CHANNEL" \
+            --arg thread_ts  "$SLACK_THREAD_TS" \
+            --arg text       "$text" \
+            '{channel: $channel, thread_ts: $thread_ts, text: $text, mrkdwn: true}')
+
+          curl -sS -X POST https://slack.com/api/chat.postMessage \
+            -H "Authorization: Bearer ${SLACK_BOT_USER_OAUTH_TOKEN}" \
+            -H 'Content-Type: application/json; charset=utf-8' \
+            -d "$payload" | jq '.' || true
+      - name: Show the observable markers
+        if: always()
+        run: |
+          # MOCK-START
+          echo "---- gh calls ----"; cat /tmp/gh-calls.log
+          echo "---- job summary ----"; cat "$GITHUB_STEP_SUMMARY" || true
+          # MOCK-END

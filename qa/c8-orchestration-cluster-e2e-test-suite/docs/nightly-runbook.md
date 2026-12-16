@@ -49,7 +49,7 @@ Triage reads the newest run of each nightly, collects the tests that failed from
 
 ## The fix agent
 
-`C8 Orchestration Cluster Nightly Fix Agent` reads the failing tests and their screenshots, applies a minimal fix, and opens a draft pull request against the failing branch, `main` or `stable/<version>`. It starts the on-demand workflow for that branch and adds the run link to the pull request, so you can see the fix pass before you merge. The `Nightly Fix Agent` section of [`AGENTS.md`](../AGENTS.md) holds its instructions.
+`C8 Orchestration Cluster Nightly Fix Agent` reads the failing tests and their screenshots and writes a minimal fix. The agent runs offline and holds only the model key; the workflow then runs each fix on the unmodified branch and with the change against a fresh environment, and opens one pull request against the failing branch, `main` or `stable/<version>`, labelled `verified` or `unverified`. A fix that did not reproduce on the unmodified branch is not published. A confirmed product bug gets an issue and a separate skip pull request; a fix for a nightly that failed without test results is filed as an issue for you to apply, because the agent may not push workflow changes. Where the branch has no suite PR check, the workflow starts the on-demand run and links it in the pull request. The `Nightly Fix Agent` section of [`AGENTS.md`](../AGENTS.md) holds the agent's instructions.
 
 - **Labels.** Fix-agent pull requests have the label `failing-test-fix`.
 - **Stale pull requests.** `Close Stale Fix PRs` runs Monday to Friday at 03:00 UTC and closes the fix-agent pull requests that were opened more than 24 hours earlier and are not merged. Triage runs after it, so a pull request normally stays open until the second cleanup after it was opened: about two days, or until Monday for a pull request opened on Friday. A review comment does not keep a pull request open. To keep it, add the label `do-not-close`.
@@ -63,7 +63,7 @@ Triage reads the newest run of each nightly, collects the tests that failed from
 4. **The environment failed.** The cluster did not start, a container crashed, or the runner was lost. No test is at fault. Re-run the nightly. If it fails the same way again, raise it in `#c8-orchestration-cluster-e2e-test-results`.
 5. **It belongs to another area.** The failure is in your area's spec, but the cause is in another team's product. Hand it over in the digest thread, and say what you found.
 
-Every Monday, `camunda/qa-metrics-exporter` opens pull requests that remove the skip from tests whose linked bug is closed. `C8 Orchestration Cluster Unskip Verify Agent` then runs the un-skipped specs and pushes a fix to the same pull request if they fail. Review them like a fix-agent pull request.
+Every Monday, `camunda/qa-metrics-exporter` opens pull requests that remove the skip from tests whose linked bug is closed. `C8 Orchestration Cluster Unskip Verify Agent` then runs the un-skipped specs and, if they fail, lets Claude Code repair them; a job without the agent pushes the repair to the same pull request when its own run of the specs is better. Review them like a fix-agent pull request.
 
 ## Suite health
 

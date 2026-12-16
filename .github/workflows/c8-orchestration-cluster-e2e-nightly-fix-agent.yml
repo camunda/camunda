@@ -1,0 +1,480 @@
+# description: Reusable workflow -- the agent job of the OC nightly fix agent
+#              (c8-orchestration-cluster-e2e-nightly-fix.yml). Claude Code reads the
+#              failing nightly's reports, diagnoses each failure and writes its fixes
+#              as one local branch per change plus a result manifest. The job holds
+#              only the model key, handed over by the caller's broker job through
+#              vault-wrapped-secrets: no Vault login, and the short-lived read
+#              tokens it receives are revoked before the agent starts. Claude runs
+#              with a fixed tool allowlist: no network tool, no GitHub CLI, no
+#              execution of code it wrote. Read-only commands run as a separate
+#              user without network or write access (oc-agent-sandbox-setup.sh).
+#              The caller verifies the patches against a live environment and
+#              publishes them in jobs without an agent.
+# test location: /qa/c8-orchestration-cluster-e2e-test-suite
+# type: CI
+# owner: @camunda/test-automation-team
+---
+name: C8 Orchestration Cluster - Nightly Fix Agent (agent job)
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      target_ref:
+        required: true
+        type: string
+      base_sha:
+        description: "The commit of target_ref every change branches from"
+        required: true
+        type: string
+      mode:
+        description: "tests (failing tests to fix) or workflow (the nightly failed without test results)"
+        required: true
+        type: string
+      reuse_pr:
+        description: "Open fix PR of this version, empty when none"
+        required: false
+        type: string
+        default: ''
+      e2e_run_id:
+        required: false
+        type: string
+        default: ''
+      api_es_run_id:
+        required: false
+        type: string
+        default: ''
+      api_rdbms_run_id:
+        required: false
+        type: string
+        default: ''
+      triage_run_url:
+        required: false
+        type: string
+        default: ''
+    secrets:
+      VAULT_ADDR:
+        required: true
+      WRAP_TOKEN:
+        description: "vault-wrapped-secrets token holding ANTHROPIC_API_KEY, WORKSPACE_CLI_TOKEN and MEMORY_TOKEN"
+        required: true
+    outputs:
+      job_id:
+        value: ${{ jobs.agent.outputs.job_id }}
+      routing_sha:
+        description: "camunda/eng-kit-memory commit the agent routed with, empty when unavailable"
+        value: ${{ jobs.agent.outputs.routing_sha }}
+
+permissions:
+  contents: read
+
+env:
+  TEST_OWNER: '@camunda/test-automation-team'
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  agent:
+    name: Diagnose and fix (${{ inputs.version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    # Never id-token here: the agent runs in this job.
+    permissions:
+      contents: read
+    outputs:
+      job_id: ${{ job.check_run_id }}
+      routing_sha: ${{ steps.memory-revoke.outputs.sha }}
+    env:
+      SUITE_PATH: qa/c8-orchestration-cluster-e2e-test-suite
+    steps:
+      - name: Unwrap the agent's secrets
+        id: unwrap
+        uses: camunda/infra-global-github-actions/vault-wrapped-secrets/unwrap@9547751e1748d096c559639f012fd6c20315e8ab # vault-wrapped-secrets-1.0.3
+        with:
+          vault-url: ${{ secrets.VAULT_ADDR }}
+          wrap-token: ${{ secrets.WRAP_TOKEN }}
+
+      - name: Record job start time
+        id: job_start
+        run: echo "epoch=$(date -u +%s)" >> "$GITHUB_OUTPUT"
+
+      # The manual, the workspace templates and .codeowners come from the
+      # workflow's commit (main): a stable branch can carry older copies.
+      - name: Checkout the workflow's commit for tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            qa/c8-orchestration-cluster-e2e-test-suite/AGENTS.md
+            qa/c8-orchestration-cluster-e2e-test-suite/workspace-templates
+            .codeowners
+            .github/scripts
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27'
+          cache: false
+
+      - name: Install workspace-cli
+        env:
+          GOPRIVATE: github.com/camunda/*
+          GOTOOLCHAIN: auto
+          WORKSPACE_CLI_TOKEN: ${{ fromJSON(steps.unwrap.outputs.secrets).WORKSPACE_CLI_TOKEN }}
+        run: |
+          # A failed revocation is not a soft error: the agent would otherwise
+          # start with a live credential for a private repo in the environment.
+          cleanup() {
+            rc=$?
+            git config --global --remove-section \
+              "url.https://x-access-token:${WORKSPACE_CLI_TOKEN}@github.com/camunda/workspace-cli-v2" 2>/dev/null || true
+            if ! GH_TOKEN="${WORKSPACE_CLI_TOKEN}" gh api --method DELETE /installation/token >/dev/null 2>&1; then
+              echo "::error::Could not revoke the workspace-cli installation token; failing rather than continuing with a live credential."
+              exit 1
+            fi
+            exit $rc
+          }
+          trap cleanup EXIT
+          git config --global url."https://x-access-token:${WORKSPACE_CLI_TOKEN}@github.com/camunda/workspace-cli-v2".insteadOf "https://github.com/camunda/workspace-cli-v2"
+          # workspace-cli-v2 publishes no release tags; bump this commit deliberately.
+          go install github.com/camunda/workspace-cli-v2/cmd/workspace@bd654282db4550bd769f7762eb45fd7d46b57b82
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      # The ownership-routing runbook is internal: it is read here and never
+      # uploaded. A missing runbook must not stop the agent, which then routes
+      # with .codeowners only.
+      - name: Check out the ownership-routing runbook
+        id: memory
+        if: fromJSON(steps.unwrap.outputs.secrets).MEMORY_TOKEN != ''
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: camunda/eng-kit-memory
+          token: ${{ fromJSON(steps.unwrap.outputs.secrets).MEMORY_TOKEN }}
+          path: eng-kit-memory
+          persist-credentials: false
+          sparse-checkout: |
+            skills
+            memory/teams
+
+      - name: Revoke the runbook token
+        id: memory-revoke
+        env:
+          MEMORY_TOKEN: ${{ fromJSON(steps.unwrap.outputs.secrets).MEMORY_TOKEN }}
+          MEMORY_OUTCOME: ${{ steps.memory.outcome }}
+        run: |
+          set -euo pipefail
+          if [ -n "$MEMORY_TOKEN" ] \
+             && ! GH_TOKEN="$MEMORY_TOKEN" gh api --method DELETE /installation/token >/dev/null 2>&1; then
+            echo "::error::Could not revoke the eng-kit-memory installation token; failing rather than continuing with a live credential."
+            exit 1
+          fi
+          if [ "$MEMORY_OUTCOME" = "success" ]; then
+            echo "sha=$(git -C eng-kit-memory rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::camunda/eng-kit-memory could not be read, so the agent routes with .codeowners only"
+            echo "sha=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Claude Code CLI
+        run: |
+          npm install -g @anthropic-ai/claude-code@2.1.156
+          claude --version
+
+      - name: Stage the workspace manifest and agent manual
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.workspace-templates"
+          cp "$SUITE_PATH"/workspace-templates/camunda-orchestration-cluster-nightly.yaml \
+             "$SUITE_PATH"/workspace-templates/camunda-orchestration-cluster-nightly.guidance.md \
+             "$HOME/.workspace-templates/"
+          cp "$SUITE_PATH/AGENTS.md" /tmp/nightly-fix-agent-manual.md
+          cp .codeowners /tmp/nightly-fix-agent-codeowners
+
+      # History reaches back 30 days so Gate B of the product-bug escalation
+      # can pin the product change with git log, which needs no network. The
+      # workspace moves out of the runner's home, which the agent user cannot read.
+      - name: Create the workspace on the starting commit
+        id: ws
+        env:
+          VERSION: ${{ inputs.version }}
+          TARGET_REF: ${{ inputs.target_ref }}
+          BASE_SHA: ${{ inputs.base_sha }}
+        run: |
+          set -euo pipefail
+          name="fix-oc-${VERSION}-$(date -u +%Y%m%d-%H%M)-${GITHUB_RUN_ID}"
+          workspace create "$name" --manifest camunda-orchestration-cluster-nightly
+          sudo install -d -o "$(id -u)" -g "$(id -g)" -m 755 /srv/oc-agent
+          mv "$HOME/workspaces/${name}" "/srv/oc-agent/${name}"
+          ws_dir="/srv/oc-agent/${name}/camunda"
+          git -C "$ws_dir" fetch --shallow-since="$(date -u -d '30 days ago' +%Y-%m-%d)" origin "$TARGET_REF"
+          git -C "$ws_dir" checkout --detach "$BASE_SHA"
+          echo "dir=${ws_dir}" >> "$GITHUB_OUTPUT"
+
+      - name: Download the nightly evidence
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nightly-fix-inputs
+          path: /tmp/nightly-inputs
+
+      - name: Lay out the evidence
+        run: |
+          set -euo pipefail
+          in=/tmp/nightly-inputs
+          cp "$in/test_specs.json" /tmp/test_specs.json
+          for d in nightly-artifacts nightly-logs nightly-history; do
+            mkdir -p "/tmp/$d"
+            if [ -d "$in/$d" ]; then
+              cp -R "$in/$d/." "/tmp/$d/"
+            fi
+          done
+          for f in open-bugs.json existing-pr.diff; do
+            if [ -f "$in/$f" ]; then
+              cp "$in/$f" "/tmp/$f"
+            fi
+          done
+          find /tmp/nightly-artifacts /tmp/nightly-logs /tmp/nightly-history -maxdepth 3 | head -50
+
+      - name: Setup Node.js
+        if: inputs.mode == 'tests'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ${{ steps.ws.outputs.dir }}/qa/c8-orchestration-cluster-e2e-test-suite/.nvmrc
+
+      - name: Install suite dependencies for lint
+        if: inputs.mode == 'tests'
+        working-directory: ${{ steps.ws.outputs.dir }}/${{ env.SUITE_PATH }}
+        run: npm ci
+
+      # Hooks are off in the repository's own config, which the agent cannot
+      # edit, so a commit it makes runs nothing it wrote.
+      - name: Drop GitHub credentials and set the commit identity
+        env:
+          WS_DIR: ${{ steps.ws.outputs.dir }}
+        run: |
+          set -euo pipefail
+          rm -f "$HOME/.gitconfig"
+          git -C "$WS_DIR" remote set-url origin https://github.com/camunda/camunda.git
+          git -C "$WS_DIR" config core.hooksPath /dev/null
+          git -C "$WS_DIR" config user.name "qa-processes[bot]"
+          git -C "$WS_DIR" config user.email "qa-processes[bot]@users.noreply.github.com"
+          if grep -rqs 'x-access-token' "$HOME/.gitconfig" "$WS_DIR/.git/config"; then
+            echo "::error::a credential is still configured"
+            exit 1
+          fi
+
+      - name: Set up the agent sandbox
+        env:
+          WS_DIR: ${{ steps.ws.outputs.dir }}
+        run: bash .github/scripts/oc-agent-sandbox-setup.sh "${WS_DIR}/${SUITE_PATH}"
+
+      - name: Seed the result manifest
+        run: |
+          jq -n --slurpfile specs /tmp/test_specs.json \
+            '{"changes": [], "product_bugs": [], "routing": [], "unaddressed": $specs[0]}' \
+            > /tmp/fix-meta.json
+
+      # Fails the job if it can reach a credential the agent must not have
+      # (OIDC, a token in the environment or git config) or if the sandbox is
+      # open. Runs with no secret in its environment.
+      - name: Check the agent's credential boundary
+        run: bash .github/scripts/oc-agent-boundary-check.sh
+
+      - name: Run Claude Code fix agent
+        env:
+          ANTHROPIC_API_KEY: ${{ fromJSON(steps.unwrap.outputs.secrets).ANTHROPIC_API_KEY }}
+          WS_DIR: ${{ steps.ws.outputs.dir }}
+          MODE: ${{ inputs.mode }}
+          VERSION: ${{ inputs.version }}
+          TARGET_REF: ${{ inputs.target_ref }}
+          BASE_SHA: ${{ inputs.base_sha }}
+          REUSE_PR: ${{ inputs.reuse_pr }}
+          E2E_RUN_ID: ${{ inputs.e2e_run_id }}
+          API_ES_RUN_ID: ${{ inputs.api_es_run_id }}
+          API_RDBMS_RUN_ID: ${{ inputs.api_rdbms_run_id }}
+          TRIAGE_RUN_URL: ${{ inputs.triage_run_url }}
+          ROUTING_RUNBOOK_SHA: ${{ steps.memory-revoke.outputs.sha }}
+          JOB_START_EPOCH: ${{ steps.job_start.outputs.epoch }}
+        run: |
+          set -euo pipefail
+          deadline_epoch=$(( JOB_START_EPOCH + 65 * 60 ))
+          suite_dir="${WS_DIR}/${SUITE_PATH}"
+          if [ "$MODE" = "tests" ]; then
+            section="## Nightly Fix Agent"
+            task="Fix ONLY the $(jq 'length' /tmp/test_specs.json) failing tests listed in /tmp/test_specs.json."
+          else
+            section="## Workflow-Level Failure Fix Agent"
+            task="The nightly failed without test results. The failed jobs, steps and the first lines of their logs are under /tmp/nightly-logs/."
+          fi
+          reuse_note="No fix PR for ${VERSION} is open."
+          if [ -n "$REUSE_PR" ]; then
+            reuse_note="Fix PR #${REUSE_PR} for ${VERSION} is already open; its diff against ${TARGET_REF} is /tmp/existing-pr.diff. Read it before re-fixing anything: the publisher adds a fix change to that PR."
+          fi
+          routing_note="The routing runbook is not available in this run: route with .codeowners only."
+          if [ -n "$ROUTING_RUNBOOK_SHA" ]; then
+            routing_note="The routing runbook is checked out read-only at ${GITHUB_WORKSPACE}/eng-kit-memory (camunda/eng-kit-memory at ${ROUTING_RUNBOOK_SHA})."
+          fi
+
+          prompt=$(cat <<EOF
+          You are the Camunda orchestration-cluster nightly fix agent.
+          Workspace: ${WS_DIR}, detached at ${BASE_SHA}, the starting commit of ${TARGET_REF}
+          (version ${VERSION}). Branch every change from that commit.
+
+          Read /tmp/nightly-fix-agent-manual.md first: the "${section}" section, "## Time Budget and
+          Incremental Checkpointing", "## Product-Bug Escalation" and "## Code Comments". In
+          workflow mode also read the Nightly Fix Agent's "Result manifest" and "Constraints". It is main's
+          copy of the suite AGENTS.md and your operating manual, including the /tmp/fix-meta.json schema.
+
+          ${task}
+          The nightly reports are already downloaded to /tmp/nightly-artifacts/ (layout in the manual).
+          Run ids: E2E=${E2E_RUN_ID} API_ES=${API_ES_RUN_ID} API_RDBMS=${API_RDBMS_RUN_ID}; triage: ${TRIAGE_RUN_URL}
+          ${reuse_note}
+          The last runs of each failing nightly workflow (head SHA, conclusion) are in
+          /tmp/nightly-history/<run id>.json, for Gates A and B; the workspace holds 30 days of history.
+          Open kind/bug issues of camunda/camunda, for the duplicate check, are in /tmp/open-bugs.json.
+          Main's .codeowners is /tmp/nightly-fix-agent-codeowners. ${routing_note}
+
+          You work offline and without credentials. You cannot push, open a PR, file or search issues,
+          or run Playwright, Docker or Maven, and you must not try. You write each change as a local
+          git branch named change/<slug>, created from the starting commit, and describe it in
+          /tmp/fix-meta.json; the workflow then verifies every fix change against a live environment
+          and publishes the changes, files the product-bug issues and opens the PRs. Read files with the
+          Read tool; run any read-only command through agent-ro (agent-ro jq ..., agent-ro git log ...,
+          agent-ro unzip -p ...; it runs from the workspace root, so pass any other path absolute),
+          make branches and commits with agent-git (agent-git switch -c ...,
+          agent-git add ..., agent-git commit -m ...), and type-check and lint with agent-lint, as the manual describes. A
+          denied tool call is final, not something to work around.
+
+          Your deadline is unix epoch ${deadline_epoch} (read the clock with "date +%s"). Checkpoint /tmp/fix-meta.json as you go.
+          When done, or if no fix is possible, write /tmp/fix-meta.json and stop.
+          EOF
+          )
+
+          # dontAsk denies every call the list does not name. Reads are limited to the
+          # workspace and the inputs, so the agent cannot read its own environment; a
+          # command that could run or write something it chose goes through agent-ro,
+          # which runs it as the sandbox user.
+          allowed=(
+            "Read(/${WS_DIR}/**)" "Read(/${GITHUB_WORKSPACE}/eng-kit-memory/**)"
+            "Read(//tmp/nightly-artifacts/**)" "Read(//tmp/nightly-logs/**)"
+            "Read(//tmp/nightly-history/**)" "Read(//tmp/test_specs.json)"
+            "Read(//tmp/open-bugs.json)" "Read(//tmp/existing-pr.diff)"
+            "Read(//tmp/fix-meta.json)" "Read(//tmp/nightly-fix-agent-manual.md)"
+            "Read(//tmp/nightly-fix-agent-codeowners)"
+            "Write(//tmp/fix-meta.json)" "Edit(//tmp/fix-meta.json)"
+            "Bash(agent-ro:*)"
+            "Bash(agent-git:*)" "Bash(date)" "Bash(date -u)" "Bash(date +%s)" "Bash(date -u +%H:%M)"
+          )
+          # Git runs what its config names, and the agent's commits run as the
+          # runner user, so .git/ stays out of reach even in workflow mode.
+          # Nothing the agent writes may change what Claude or git loads: Claude
+          # starts outside the workspace, with only the user settings and the
+          # sandbox's hook settings (oc-agent-sandbox-setup.sh).
+          denied=(
+            "Edit(/${WS_DIR}/.git/**)" "Write(/${WS_DIR}/.git/**)"
+            "Edit(//**/.claude/**)" "Write(//**/.claude/**)" "Edit(//**/CLAUDE.md)" "Write(//**/CLAUDE.md)"
+            "Edit(//**/CLAUDE.local.md)" "Write(//**/CLAUDE.local.md)"
+            "Edit(//**/.git/**)" "Write(//**/.git/**)" "Edit(//**/.git)" "Write(//**/.git)"
+          )
+          if [ "$MODE" = "tests" ]; then
+            # json-body-assertions/ is generated and its generator fetches the API spec,
+            # so the agent neither edits nor regenerates it.
+            for dir in tests pages utils resources v2-stateless-tests; do
+              allowed+=("Edit(/${suite_dir}/${dir}/**)" "Write(/${suite_dir}/${dir}/**)")
+            done
+            allowed+=(
+              "Edit(/${suite_dir}/fixtures.ts)" "Edit(/${suite_dir}/test-setup.ts)"
+              "Bash(agent-lint:*)"
+            )
+          else
+            # The patch of a workflow-level fix is only ever published as issue
+            # text, never pushed, so it may touch any file of the repository.
+            allowed+=("Edit(/${WS_DIR}/**)" "Write(/${WS_DIR}/**)")
+          fi
+
+          cd /etc/oc-agent/cwd
+          # The transcript stays on this runner: job logs and artifacts are public.
+          install -m 600 /dev/null /tmp/nightly-fix-agent-output.md
+          timeout $(( deadline_epoch + 5 * 60 - $(date -u +%s) )) \
+            claude -p "$prompt" \
+              --tools Read,Edit,Write,Bash \
+              --permission-mode dontAsk \
+              --strict-mcp-config \
+              --setting-sources user \
+              --settings /etc/oc-agent/claude-settings.json \
+              --allowedTools "${allowed[@]}" \
+              --disallowedTools "${denied[@]}" \
+              > /tmp/nightly-fix-agent-output.md 2>&1 \
+            || echo "::warning::the agent exited non-zero or hit its deadline"
+
+      # One patch per change branch, always against the starting commit, so a
+      # commit the agent made or skipped is included and checked the same way.
+      - name: Export the changes
+        if: always()
+        env:
+          WS_DIR: ${{ steps.ws.outputs.dir }}
+          BASE_SHA: ${{ inputs.base_sha }}
+        run: |
+          set -uo pipefail
+          # Git's warnings can quote agent-written text (an invalid name in a
+          # .gitattributes, say), and this log is public and runs before the
+          # credential scan: stderr goes to a private runner file never uploaded.
+          (umask 077 && : >> "$RUNNER_TEMP/export-stderr.log")
+          exec 2>>"$RUNNER_TEMP/export-stderr.log"
+          out="$RUNNER_TEMP/agent-output"
+          mkdir -p "$out/changes"
+          jq -e 'type == "object"' /tmp/fix-meta.json >/dev/null 2>&1 || echo '{}' > /tmp/fix-meta.json
+          # The git calls below run as the runner user: refuse if the agent got
+          # the workspace's git config changed, and read no other config.
+          agent-git --verify || { echo "::error::the workspace git config changed during the agent run"; exit 1; }
+          export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          cp /tmp/fix-meta.json "$out/fix-meta.json"
+          # The log is public and runs before the credential scan, so it names a
+          # change by its position in the manifest, never by agent-written text.
+          jq -r '(.changes // [])[] | select(type == "object") | "\(.id // "")\t\(.branch // "")"' /tmp/fix-meta.json \
+            | { n=0; while IFS=$'\t' read -r id branch; do
+                n=$((n + 1))
+                if ! [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,30}$ && "$branch" =~ ^change/[a-z0-9][a-z0-9-]{0,60}$ ]]; then
+                  echo "::warning::skipping change ${n}: its id or branch is not valid"
+                  continue
+                fi
+                if ! git -C "$WS_DIR" rev-parse --verify --quiet "refs/heads/${branch}" >/dev/null; then
+                  echo "::warning::skipping change ${n}: its branch does not exist"
+                  continue
+                fi
+                git -C "$WS_DIR" diff --no-ext-diff --no-textconv "$BASE_SHA" "refs/heads/${branch}" \
+                  > "$out/changes/${id}.patch"
+                echo "change ${n}: $(git -C "$WS_DIR" diff --shortstat --no-ext-diff "$BASE_SHA" "refs/heads/${branch}")"
+              done; }
+
+      # The artifact is public, so a credential in it must stop the upload here,
+      # not only the publish job.
+      - name: Scan the agent output for credentials
+        id: scan
+        if: always()
+        env:
+          # The scan also looks for these exact values, however they are encoded
+          # (the tokens other than the key are already revoked).
+          SECRET_VALUE_VARS: ANTHROPIC_API_KEY WORKSPACE_CLI_TOKEN MEMORY_TOKEN
+          ANTHROPIC_API_KEY: ${{ steps.unwrap.outputs.secrets && fromJSON(steps.unwrap.outputs.secrets).ANTHROPIC_API_KEY || '' }}
+          WORKSPACE_CLI_TOKEN: ${{ steps.unwrap.outputs.secrets && fromJSON(steps.unwrap.outputs.secrets).WORKSPACE_CLI_TOKEN || '' }}
+          MEMORY_TOKEN: ${{ steps.unwrap.outputs.secrets && fromJSON(steps.unwrap.outputs.secrets).MEMORY_TOKEN || '' }}
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(find "$RUNNER_TEMP/agent-output" -type f)
+          if [ "${#files[@]}" -gt 0 ]; then
+            bash .github/scripts/agent-output-secret-scan.sh "${files[@]}"
+          fi
+
+      - name: Upload the agent output
+        if: always() && steps.scan.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-fix-agent-output
+          path: ${{ runner.temp }}/agent-output
+          retention-days: 14

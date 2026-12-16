@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# The git commands an OC fix agent may run to record its changes, which have to
+# write the workspace and so run as the runner user, not the sandbox user.
+# Installed root-owned as /usr/local/bin/agent-git by oc-agent-sandbox-setup.sh.
+#
+# Usage: agent-git branch|switch|add|commit [<args>...]
+#        agent-git --verify   (used by the job: only checks the config)
+#
+# Git runs code named in its configuration (filters, hooks, fsmonitor, diff
+# drivers, transports). The agent is denied edits under .git/, and this wrapper
+# also refuses to run when .git/config differs from the copy taken before the
+# agent started (/etc/oc-agent/git-config.sha256). It ignores the global and
+# system config and the caller's environment, turns hooks off and blocks every
+# transport, so .gitattributes or .gitmodules in the workspace reach nothing.
+# There is no `restore`: its --source takes any tree, so a subtree committed
+# under tests/ could be restored over the suite-root .prettierrc.
+set -uo pipefail
+
+repo=$(cat /etc/oc-agent/repo 2>/dev/null) || { echo "agent-git: no workspace is set up" >&2; exit 2; }
+if [ ! -f /etc/oc-agent/git-config.sha256 ] \
+   || ! sha256sum --quiet --check /etc/oc-agent/git-config.sha256 >/dev/null 2>&1; then
+  echo "agent-git: ${repo}/.git/config changed since the agent started; refusing to run git" >&2
+  exit 1
+fi
+if [ -e "${repo}/.git/config.worktree" ]; then
+  echo "agent-git: ${repo}/.git/config.worktree exists; refusing to run git" >&2
+  exit 1
+fi
+
+sub="${1:-}"
+case "$sub" in
+  --verify) exit 0 ;;
+  branch|switch|add|commit) ;;
+  *)
+    echo "usage: agent-git branch|switch|add|commit [<args>...]" >&2
+    exit 2
+    ;;
+esac
+shift
+
+# Each subcommand takes only the options the manual uses. Any other option is
+# refused, since some read a file as the runner user and put it where the
+# agent can read it (commit --file/--template, --pathspec-from-file) or run a
+# program (commit --gpg-sign). A value that starts with "-" goes after "--".
+refuse_arg() { echo "agent-git: ${sub} does not accept ${1}" >&2; exit 2; }
+args=("$@")
+for ((i = 0; i < ${#args[@]}; i++)); do
+  a="${args[$i]}"
+  [ "$a" = "--" ] && break
+  [[ "$a" == -* ]] || continue
+  case "$sub:$a" in
+    branch:--show-current|branch:--list|branch:-a|branch:-v) ;;
+    switch:-c|switch:-C|switch:--create|switch:--detach|switch:--discard-changes) ;;
+    add:-A|add:--all|add:-u|add:--update|add:-N|add:--intent-to-add) ;;
+    commit:-a|commit:--all|commit:--amend|commit:--no-edit|commit:--allow-empty) ;;
+    commit:-m|commit:-am|commit:--message)
+      i=$((i + 1))
+      [ "$i" -lt "${#args[@]}" ] || refuse_arg "${a} without a message"
+      ;;
+    commit:--message=*) ;;
+    *) refuse_arg "$a" ;;
+  esac
+done
+
+cd "$repo" || exit 1
+exec env -i HOME=/nonexistent PATH=/usr/bin:/bin LANG=C.UTF-8 \
+  GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_EDITOR=true GIT_TERMINAL_PROMPT=0 \
+  git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c protocol.allow=never \
+      -c submodule.recurse=false "$sub" "$@"

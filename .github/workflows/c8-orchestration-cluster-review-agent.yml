@@ -1,0 +1,312 @@
+# description: Reusable workflow -- the agent step of the Copilot review round that
+#              the OC E2E suite's fix agents (nightly fix, flakiness fix) run on
+#              the PRs they open, called by c8-orchestration-cluster-review-round.yml. Claude Code drafts a reply per thread and the
+#              accepted changes in a job that holds only the model key, handed over
+#              by the caller's broker job through vault-wrapped-secrets (no Vault
+#              login, no GitHub credential), with a fixed tool allowlist. The
+#              review round's publish job checks and publishes the result.
+# test location: /qa/c8-orchestration-cluster-e2e-test-suite
+# type: CI
+# owner: @camunda/test-automation-team
+---
+name: C8 Orchestration Cluster - Review Agent
+
+on:
+  workflow_call:
+    inputs:
+      branch:
+        description: "The fix PR's branch"
+        required: true
+        type: string
+      pr:
+        required: true
+        type: string
+      threads:
+        required: true
+        type: string
+      subject:
+        description: 'What the PR is, completing "a fix for ...", e.g. "the flaky test `x.spec.ts` on 8.9"'
+        required: true
+        type: string
+    secrets:
+      VAULT_ADDR:
+        required: true
+      WRAP_TOKEN:
+        description: "vault-wrapped-secrets token holding ANTHROPIC_API_KEY"
+        required: true
+    outputs:
+      job_id:
+        value: ${{ jobs.review-agent.outputs.job_id }}
+
+permissions:
+  contents: read
+
+env:
+  TEST_OWNER: '@camunda/test-automation-team'
+
+jobs:
+  review-agent:
+    name: Answer the Copilot review
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # Never id-token here: the agent runs in this job.
+    permissions:
+      contents: read
+    outputs:
+      job_id: ${{ job.check_run_id }}
+    env:
+      SUITE_PATH: qa/c8-orchestration-cluster-e2e-test-suite
+    steps:
+      - name: Unwrap the agent's secrets
+        id: unwrap
+        uses: camunda/infra-global-github-actions/vault-wrapped-secrets/unwrap@9547751e1748d096c559639f012fd6c20315e8ab # vault-wrapped-secrets-1.0.3
+        with:
+          vault-url: ${{ secrets.VAULT_ADDR }}
+          wrap-token: ${{ secrets.WRAP_TOKEN }}
+
+      # The contract the responder is held to lives in the suite's AGENTS.md,
+      # and is taken from THIS workflow's commit rather than from the PR branch:
+      # a stable/* branch carries an older copy, or none at all.
+      - name: Checkout the workflow's commit for the agent manual
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            qa/c8-orchestration-cluster-e2e-test-suite/AGENTS.md
+            .github/scripts
+
+      - name: Checkout the PR branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.branch }}
+          path: pr
+          persist-credentials: false
+
+      - name: Download what the review said
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: review-threads
+          path: /tmp
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
+      - name: Install suite dependencies for lint
+        working-directory: pr/${{ env.SUITE_PATH }}
+        run: npm ci
+
+      - name: Install Claude Code CLI
+        run: |
+          npm install -g @anthropic-ai/claude-code@2.1.156
+          claude --version
+
+      # Nothing the agent can read may grant write access -- the same boundary
+      # the fix agent draws before its own Claude invocation.
+      - name: Assert the responder has no credentials
+        run: |
+          set -euo pipefail
+          rm -f "$HOME/.gitconfig"
+          git -C pr remote set-url origin https://github.com/${{ github.repository }}.git
+          if grep -rqs 'x-access-token' "$HOME/.gitconfig" pr/.git/config; then
+            echo "::error::a credential is still configured"
+            exit 1
+          fi
+
+      # The checkout moves out of the runner's home, which the sandbox user
+      # cannot read; `pr` stays as a link for the steps below.
+      - name: Set up the agent sandbox
+        run: |
+          set -euo pipefail
+          sudo install -d -o "$(id -u)" -g "$(id -g)" -m 755 /srv/oc-agent
+          mv pr /srv/oc-agent/pr
+          ln -s /srv/oc-agent/pr pr
+          bash .github/scripts/oc-agent-sandbox-setup.sh "/srv/oc-agent/pr/${SUITE_PATH}"
+
+      # Fails the job if it can reach a credential the agent must not have
+      # (OIDC, a token in the environment or git config) or if the sandbox is
+      # open. Runs with no secret in its environment.
+      - name: Check the agent's credential boundary
+        run: bash .github/scripts/oc-agent-boundary-check.sh
+
+      - name: Draft the answer to the Copilot review
+        id: review_response
+        continue-on-error: true
+        # A stalled agent must not eat the rest of the job budget: the export
+        # step runs after this one, and continue-on-error does not save it from
+        # a JOB-level timeout.
+        timeout-minutes: 20
+        env:
+          ANTHROPIC_API_KEY: ${{ fromJSON(steps.unwrap.outputs.secrets).ANTHROPIC_API_KEY }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ inputs.pr }}
+          THREAD_COUNT: ${{ inputs.threads }}
+          SUBJECT: ${{ inputs.subject }}
+        run: |
+          set -uo pipefail
+          ws_dir=/srv/oc-agent/pr
+          suite_dir="${ws_dir}/${SUITE_PATH}"
+
+          cp "${SUITE_PATH}"/AGENTS.md /tmp/review-agent-manual.md
+
+          threads=$(cat /tmp/copilot-threads.json)
+          review_summary=$(cat /tmp/copilot-review-summary.md 2>/dev/null || echo "")
+
+          prompt=$(cat <<EOF
+          You are the Camunda QA engineer who just opened PR #${PR_NUMBER} in ${REPO}: a fix for
+          ${SUBJECT}. Copilot has reviewed it. Answer that review now, in
+          this run -- this is the ONLY automated round, and the human reviewer sees the result next.
+
+          Read "## Review-Response Agent" in /tmp/review-agent-manual.md before you start, and follow
+          its "## Code Comments" section for any code comment you add or keep. It is the
+          contract for this step, with two differences that OVERRIDE it here, because this workflow
+          keeps you credential-free:
+
+          - You have NO GitHub credentials and no \`gh\`. Do NOT commit, push, reply in a thread or
+            resolve one, and do not try: you write the answer, and a separate job publishes it.
+          - Ignore the paragraphs about Live Docker Verify and the Finalize PR verification status
+            step. This workflow has neither, and nothing here changes the PR's draft state.
+
+          The ${THREAD_COUNT} unresolved threads Copilot opened, as JSON (thread id, file, line,
+          url, whether the line has since moved, and the comment bodies):
+
+          ${threads}
+
+          Copilot's review overview:
+
+          ${review_summary}
+
+          How to work them:
+
+          1. ONE THREAD AT A TIME. Every thread in that list gets its own reply, written for that
+             thread alone -- never one answer covering several, never a thread left unanswered.
+          2. Judge each on its merits. A fair share of Copilot comments are wrong, already handled
+             elsewhere, or out of scope for this PR. Read the surrounding code before you decide --
+             never apply a suggestion just because it was made, and never dismiss one unread.
+          3. ACCEPTED: make the change in ${ws_dir} (already checked out on this PR's branch) and
+             keep the diff minimal. You can typecheck with \`agent-lint tsc\`; the publisher runs
+             prettier and eslint. Read files with the Read tool; your shell runs nothing else but
+             read-only commands through agent-ro (agent-ro jq ..., agent-ro git log ..., from the
+             workspace root; pass other paths absolute); a denied
+             call is final. Leave the change in the working tree -- do NOT commit it. Only these paths may change:
+             ${SUITE_PATH}/{tests,pages,utils,resources}/** and ${SUITE_PATH}/{fixtures,test-setup}.ts.
+             A change anywhere else is rejected by the publisher and costs the whole round, so if a
+             suggestion needs one, treat it as rule 5 instead.
+          4. REJECTED: the reply carries the concrete reason -- wrong, contradicts a repo
+             convention, already handled, or it would mask the very failure this PR exists to fix.
+             A silent dismissal is not acceptable.
+          5. TOO COMPLICATED, needs a maintainer's call, or valid but out of scope: say exactly
+             that and why in the reply. This is the right outcome whenever the change would be
+             larger than this PR, or you are not confident -- the human reviewer picks it up.
+          6. This PR's own constraints still bind you: never mask a failure, no continue-on-error,
+             no test.skip / test.fixme / .only, no Playwright retries, no refactors, no dependency
+             bumps, no unrelated edits. A suggestion that would breach one of those is a REJECT,
+             with that as the reason. In particular, making the test pass by weakening what it
+             asserts defeats the point of the fix.
+
+          When you are done, write /tmp/review-response.json. One entry per thread, and the counts
+          must add up to ${THREAD_COUNT}:
+
+            {"pr": ${PR_NUMBER}, "threads": ${THREAD_COUNT},
+             "accepted": 0, "rejected": 0, "left_open": 0,
+             "replies": [
+               {"id": "<thread id, copied EXACTLY from the list above>",
+                "verdict": "accepted" | "rejected" | "left_open",
+                "body": "<your reply, markdown>"}
+             ]}
+
+          Only the ids from that list are published; anything else is discarded, and a thread you
+          leave out gets a placeholder reply and stays open. A verdict that is not one of the three
+          is treated as "left_open". The publisher commits and pushes your accepted changes as ONE
+          follow-up commit, posts each body in its own thread, appends the pushed commit SHA to
+          every accepted reply, and resolves the accepted and rejected threads. If the push fails,
+          your accepted threads are told so and left open. Write nothing into a body that claims a
+          commit SHA, a push or a resolve yourself -- you cannot know them.
+          EOF
+          )
+
+          # `shell: bash` means `bash -e`, which `set -uo pipefail` does not undo
+          # -- so an unguarded failing pipeline here would end the step and skip
+          # the export below, losing a round the agent may have completed.
+          # dontAsk denies every call the list does not name. Reads stay in the workspace
+          # and the inputs, so the agent cannot read its own environment; read-only
+          # commands run as the sandbox user (oc-agent-sandbox-setup.sh).
+          allowed=(
+            "Read(/${ws_dir}/**)" "Read(//tmp/copilot-threads.json)"
+            "Read(//tmp/copilot-review-summary.md)" "Read(//tmp/review-agent-manual.md)"
+            "Read(//tmp/review-response.json)"
+            "Edit(/${suite_dir}/tests/**)" "Edit(/${suite_dir}/pages/**)"
+            "Edit(/${suite_dir}/utils/**)" "Edit(/${suite_dir}/resources/**)"
+            "Edit(/${suite_dir}/fixtures.ts)" "Edit(/${suite_dir}/test-setup.ts)"
+            "Write(/${suite_dir}/tests/**)" "Write(/${suite_dir}/pages/**)"
+            "Write(/${suite_dir}/utils/**)" "Write(/${suite_dir}/resources/**)"
+            "Write(//tmp/review-response.json)" "Edit(//tmp/review-response.json)"
+            "Bash(agent-ro:*)" "Bash(agent-lint tsc)"
+          )
+          # Nothing the agent writes may change what Claude or git loads: Claude
+          # starts outside the workspace, with only the user settings and the
+          # sandbox's hook settings (oc-agent-sandbox-setup.sh).
+          denied=(
+            "Edit(//**/.claude/**)" "Write(//**/.claude/**)" "Edit(//**/CLAUDE.md)" "Write(//**/CLAUDE.md)"
+            "Edit(//**/CLAUDE.local.md)" "Write(//**/CLAUDE.local.md)"
+            "Edit(//**/.git/**)" "Write(//**/.git/**)" "Edit(//**/.git)" "Write(//**/.git)"
+          )
+          cd /etc/oc-agent/cwd
+          claude_rc=0
+          # The transcript stays on this runner: job logs and artifacts are public.
+          install -m 600 /dev/null /tmp/claude-review-response.md
+          claude -p "$prompt" \
+            --tools Read,Edit,Write,Bash \
+            --permission-mode dontAsk \
+            --strict-mcp-config \
+            --setting-sources user \
+            --settings /etc/oc-agent/claude-settings.json \
+            --allowedTools "${allowed[@]}" \
+            --disallowedTools "${denied[@]}" \
+            > /tmp/claude-review-response.md 2>&1 || claude_rc=$?
+          [ "$claude_rc" -eq 0 ] \
+            || echo "::warning::the review-response agent exited ${claude_rc}; recovering whatever it left behind."
+
+      # Everything that crosses into the privileged job goes through this
+      # artifact: a patch and the agent's manifest. Nothing else the agent may have left on this runner
+      # -- a git hook, a tampered node_modules/.bin entry -- travels with it.
+      - name: Export the round for publication
+        id: export
+        if: always()
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          out="$RUNNER_TEMP/round"
+          mkdir -p "$out"
+          # `git add` runs no hooks; `git commit` would, and is left to the
+          # clean runner.
+          git -C pr add -A 2>/dev/null || true
+          git -C pr diff --cached --no-ext-diff --no-textconv > "$out/review.patch" 2>/dev/null || : > "$out/review.patch"
+          cp /tmp/review-response.json "$out/response.json" 2>/dev/null || echo '{}' > "$out/response.json"
+          echo "patch bytes: $(wc -c < "$out/review.patch")"
+
+      # The artifact is public, so a credential in it must stop the upload here,
+      # not only the publish job.
+      - name: Scan the round for credentials
+        id: scan
+        if: always()
+        env:
+          # The scan also looks for this exact key, however it is encoded.
+          SECRET_VALUE_VARS: ANTHROPIC_API_KEY
+          ANTHROPIC_API_KEY: ${{ steps.unwrap.outputs.secrets && fromJSON(steps.unwrap.outputs.secrets).ANTHROPIC_API_KEY || '' }}
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(find "$RUNNER_TEMP/round" -type f)
+          if [ "${#files[@]}" -gt 0 ]; then
+            bash .github/scripts/agent-output-secret-scan.sh "${files[@]}"
+          fi
+
+      - name: Upload the round
+        if: always() && steps.scan.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-round
+          path: ${{ runner.temp }}/round
+          retention-days: 7

@@ -354,6 +354,12 @@ git log --since=<YYYY-MM-DD> --oneline -- <module-path>   # e.g. operate/ identi
 gh search code --repo camunda/camunda "<aria-label / data-testid / endpoint>" --limit 5 --json path
 ```
 
+> **Nightly fix and unskip verify agents:** you have no `gh` and no network. Your workspace
+> holds 30 days of history, so pin with `agent-ro git log`, `agent-ro git show` and
+> `agent-ro git grep` instead of the API calls below. The nightly fix agent takes the boundary
+> SHAs from `/tmp/nightly-history/<run id>.json` (the `head_sha` of the last green and the
+> first red run).
+
 Bound the window with when the test first went red, and inspect the **entire** pass→fail commit
 range for a functional product change. **The CI checkout is a shallow clone (`fetch-depth: 1`), so
 local `git log`/`git blame` over history returns nothing** — this is exactly why past triage gave up
@@ -390,7 +396,8 @@ change, do NOT file a bug — instead, in order:
    helper's retry). This is the default outcome for an unpinnable green→red flip.
 2. **If the test is already hardened** as much as it reasonably can be — the failure mode is already
    retried/waited and it still fails with no pinnable cause — do NOT file a speculative bug and do
-   NOT `test.skip()`. Escalate for **manual / human intervention**: write `{"prs": []}` with a
+   NOT `test.skip()`. Escalate for **manual / human intervention**: write no change (`{"changes": []}` for the nightly
+   fix agent, `{"prs": []}` otherwise) with a
    `manual_intervention` note in the manifest (root cause unknown, what you ruled out, what hardening
    already exists) and flag it in the Slack thread for a human to investigate.
 
@@ -589,11 +596,21 @@ templates.
 
 ### Filing the bug ticket (dedupe FIRST)
 
-> **Token:** use the default `GH_TOKEN` (the qa-processes App token) for ALL `gh` calls FIRST —
-> filing/searching issues in `camunda/camunda` and Gate B lookups; qa-processes generally already
-> has the access. ONLY if a call fails (e.g. filing in a different repo such as
-> `camunda/camunda-platform-helm`) retry the SAME command once with the fallback PAT
-> `GH_TOKEN="$GH_PAT" gh ...`. Always qa-processes first; the PAT is a backup.
+> **Nightly fix agent:** you do not search, file or edit issues: you have no `gh`. Draft each issue
+> in `product_bugs` of `/tmp/fix-meta.json` instead (see "Result manifest" in the Nightly Fix Agent
+> section): the title and body of step 2 without the `Fingerprint:` line, every label of "Labels for
+>
+>> the issue", and `reuse_issue` when `/tmp/open-bugs.json` holds a human-filed issue for the same
+>> regression. The workflow computes the fingerprint, dedupes on it, files, reopens or reuses the
+>> issue, adds missing labels and fills in your skip annotation. Write that annotation as
+>> `// Skipped due to bug #{{BUG:<id>}}: {{BUG_URL:<id>}}`, with the `id` of the `product_bugs`
+>> entry, and put the skip in its own change of kind `skip`. For a Helm bug, set `repo` to
+>> `camunda/camunda-platform-helm` and write the body with that repo's headings (see the template
+>> table above); the workflow files it there with its own token and the skip works the same way.
+>> Steps 1, 2, 4 and 5 below are written for the agents that do have `gh`.
+>
+> **Token:** the qa-processes GitHub App token, for `camunda/camunda` and
+> `camunda/camunda-platform-helm` alike. There is no PAT fallback.
 
 1. **Compute the fingerprint** — `sha256` of `<version>::<file>::<test_name>`, first 8 chars (MUST
    match the triage dispatcher exactly so it can suppress re-dispatch):
@@ -734,87 +751,46 @@ This applies to every agent invoked from `c8-orchestration-cluster-e2e-nightly-f
 both the Nightly Fix Agent and the Workflow-Level Failure Fix Agent below. The calling
 workflow passes your deadline as a single absolute unix epoch in the prompt (computed from
 the job's own start time plus a safety margin under its `timeout-minutes`, so it already
-accounts for however long this run's setup steps took — you don't need to add anything to
-it or otherwise adjust it).
+accounts for however long this run's setup steps took — you don't need to adjust it).
 
 The job's `timeout-minutes` is a hard GitHub Actions cutoff: past it, the step is killed
-mid-process with no signal your code can catch and no chance to write anything. A run that
-has fixed 2 of 5 dispatched failures but only writes `/tmp/fix-meta.json` once, at the very
-end, reports **zero** fixes if it is killed while working on the 3rd — even though real,
-committable work already exists. Your deadline is set below that hard cutoff specifically
-so you have room to stop yourself first.
+mid-process with no chance to write anything. Only what is already committed on a
+`change/<slug>` branch **and** listed in `/tmp/fix-meta.json` gets verified and published, so
+a run that has finished 2 of 5 changes but writes the manifest only at the very end reports
+**zero** if it is killed while working on the 3rd.
 
 **Rules:**
 
 - **Track elapsed time.** Compare `$(date -u +%s)` against the deadline epoch you were
   given; the budget is exhausted once current time passes it.
-- **Order work cheapest-first.** When a dispatch has multiple independent root causes,
-  handle the ones needing only the docker-compose (ES) environment before any needing the
-  Live Docker Verify RDBMS path — a from-source Maven build is by far the most expensive
-  single step available to you, and starting one you can't finish wastes the remaining
-  budget on nothing.
-- **Checkpoint `/tmp/fix-meta.json` at every milestone as a running snapshot of "done so
-  far" plus "still pending"** — not only once at the very end, and not only once per
-  root-cause group. The Live Docker Verify loop (below) is itself the most likely place to
-  be cut off, since it is the most expensive part of the work, so both sides of that
-  snapshot must already be on disk *before* that loop runs, not only after it concludes or
-  after every entry has been looked at:
-  1. **Before triaging anything, or doing any other setup** (downloading artifacts,
-     starting Live Docker Verify, etc.) — this is a required first action, not an optional
-     one: every dispatched entry is pending, so write
-     `{"prs": [], "unaddressed": [...every entry from /tmp/test_specs.json...]}` before
-     you do anything else. Skipping this because you expect to finish quickly is exactly
-     how this section's whole premise fails: it recreates the original all-or-nothing gap
-     if you are killed before reaching your next checkpoint. (The calling workflow already
-     seeds `/tmp/fix-meta.json` with this exact shape before invoking you, as a floor for
-     the case where you are killed or fail before your first tool call — your own write
-     here immediately supersedes that seed with a live one and is still required, not a
-     nice-to-have, since it is what keeps the manifest current from then on.)
-  2. **The moment a PR is opened** for a root-cause group — rewrite the manifest: add the
-     PR (omitting `verify`, which defaults to `"skipped"` and correctly leaves the PR in
-     draft) *and* remove every test it covers from `unaddressed`. If you are killed
-     anywhere inside the Live Docker Verify loop that follows, this PR is still reported,
-     and every other still-untouched entry is still listed as pending — not silently
-     merged into "must have been fine" by omission.
-  3. **The moment the Live Docker Verify loop concludes** for that PR — rewrite the same
-     PR entry with the real outcome (`verified` / `unverified` / `not-reproduced`);
-     `unaddressed` doesn't change here, those tests already left it in step 2.
-  4. Same rule for a product-bug skip PR and for an entry marked `not-reproduced` at the
-     reproduce gate — resolve it and remove it from `unaddressed` the moment its fate is
-     decided, not batched up for later.
-
-  Every write replaces the whole file with the full current truth — every PR opened so far
-  plus everything still pending — rather than appending or only tracking whichever one you
-  happened to touch most recently. This way a hard cancellation at *any* point still
-  reports both what actually got finished and what didn't, instead of only whichever of
-  the two your last write happened to cover.
-
-  **Write each checkpoint atomically.** Truncating `/tmp/fix-meta.json` in place (e.g. a
-  plain `>` redirect) leaves a window where a hard cancellation catches it empty or
-  half-written — corrupt JSON that breaks every downstream `jq` call and throws away the
-  very progress this checkpoint exists to preserve. Write the new content to a temp file
-  (e.g. `/tmp/fix-meta.json.tmp`) and `mv` it over `/tmp/fix-meta.json` instead — the
-  rename is atomic, so the file is always either the last complete checkpoint or the new
-  one, never a torn mix of both.
-
-- **Stop starting new root-cause groups once fewer than ~10 minutes of budget remain.**
-  Because `unaddressed` has been kept current all along (see above), there is nothing
-  extra to compute at this point — the untouched entries are already sitting there from
-  your last checkpoint. Leaving them dispatched-but-untriaged is fine; the next nightly
-  triage cycle re-dispatches whatever is still failing. Going silent about *which* entries
-  those were is not.
-
-- **Never let the file go unwritten.** If you are cut off before finishing anything at all,
-  the very first checkpoint from step 1 above already covers you — that's the whole reason
-  it exists as its own step rather than being deferred to "whenever you get around to it."
+- **Checkpoint `/tmp/fix-meta.json` at every milestone**, rewriting the whole file each time
+  with the full current truth (every change so far plus everything still pending):
+  1. **Before anything else:** the workflow seeds the file with every dispatched entry in
+     `unaddressed`. Keep that shape (see "Result manifest") and keep it current from then on.
+  2. **The moment a change is committed** on its branch — add it to `changes` and remove the
+     tests it covers from `unaddressed`.
+  3. **The moment a product-bug verdict is reached** — add the issue draft to `product_bugs`
+     and the skip change to `changes`, and remove the test from `unaddressed`.
+- **Write the file with the Write tool**, never piecewise: a hard cancellation then finds
+  either the last complete checkpoint or the new one.
+- **Stop starting new root-cause groups once fewer than ~10 minutes of budget remain.** The
+  untouched entries are already sitting in `unaddressed`; the next nightly triage cycle
+  re-dispatches whatever is still failing.
 
 ---
 
 ## Nightly Fix Agent
 
-This section is read automatically by the Claude Code agent dispatched from
+This section is read automatically by the Claude Code agent of
+`c8-orchestration-cluster-e2e-nightly-fix.yml`, dispatched by
 `c8-orchestration-cluster-e2e-nightly-triage.yml`. It defines the agent's
 diagnosis steps and operating constraints.
+
+You work offline and hold no GitHub credential: you diagnose, write each fix
+as a local branch, and describe it in `/tmp/fix-meta.json`. The workflow does
+the rest in jobs without an agent: it runs every fix against a fresh
+environment (Live Docker Verify), files or reuses the product-bug issues,
+pushes the branches and opens the PRs, answers Copilot's review, and reports.
 
 ### Context the agent receives
 
@@ -839,54 +815,24 @@ for RDBMS).
 To read the test code, open
 `qa/c8-orchestration-cluster-e2e-test-suite/<file>`.
 
-The agent is also given the failing nightly run IDs via env vars:
-`E2E_RUN_ID`, `API_ES_RUN_ID`, `API_RDBMS_RUN_ID`. Empty string means that
-test type did not fail (or does not exist for this version).
+The prompt also names the failing nightly run IDs (E2E, API ES, API RDBMS).
+An empty one means that test type did not fail (or does not exist for this
+version). The workflow collected everything you would otherwise look up:
+
+|                 File                 |                                        Contents                                        |
+|--------------------------------------|----------------------------------------------------------------------------------------|
+| `/tmp/nightly-artifacts/`            | The nightly reports (layout below)                                                     |
+| `/tmp/nightly-history/<run id>.json` | The last runs of each failing nightly workflow: `head_sha`, `conclusion`, `created_at` |
+| `/tmp/open-bugs.json`                | Open `kind/bug` issues of `camunda/camunda`: `number`, `title`, `labels`, `url`        |
+| `/tmp/existing-pr.diff`              | When a fix PR for this version is open, its diff against the target branch             |
+| `/tmp/nightly-fix-agent-codeowners`  | Main's `.codeowners`                                                                   |
 
 ### Diagnosis steps
 
-**Step 1 — Download nightly artifacts.** Run this block as-is (env vars are
-already exported by the calling workflow):
+**Step 1 — Read the nightly reports.** The workflow downloaded them before
+you started.
 
-```bash
-mkdir -p /tmp/nightly-artifacts
-
-if [ "$HAS_E2E" = "true" ] && [ -n "$E2E_RUN_ID" ]; then
-  for mode in v1 v2; do
-    # 8.7 has no v2, main has no v1 — gh silently no-ops on missing patterns
-    gh run download "$E2E_RUN_ID" --repo "$REPO" \
-      --pattern "json-report-nightly-e2e-${SAFE_VERSION}-${mode}" \
-      --dir "/tmp/nightly-artifacts/e2e-${mode}" 2>/dev/null || true
-    gh run download "$E2E_RUN_ID" --repo "$REPO" \
-      --pattern "html-report-nightly-e2e-${SAFE_VERSION}-${mode}" \
-      --dir "/tmp/nightly-artifacts/e2e-${mode}-html" 2>/dev/null || true
-  done
-fi
-
-if [ "$HAS_API_ES" = "true" ] && [ -n "$API_ES_RUN_ID" ]; then
-  # The trailing -* is REQUIRED: the ES API nightly runs the suite twice, under
-  # two cluster topologies, and uploads one report per topology
-  # (json-report-nightly-api-<safe_version>-all-in-one and -profiles).
-  # Without the wildcard this pattern matches NOTHING and the 2>/dev/null
-  # swallows it, leaving you with an empty api-es/ and no ES evidence at all.
-  gh run download "$API_ES_RUN_ID" --repo "$REPO" \
-    --pattern "json-report-nightly-api-${SAFE_VERSION}-*" \
-    --dir /tmp/nightly-artifacts/api-es 2>/dev/null || true
-fi
-
-if [ "$HAS_API_RDBMS" = "true" ] && [ -n "$API_RDBMS_RUN_ID" ]; then
-  # Only download the DB-specific artifacts that have failing tests
-  jq -r '[.[] | select(.test_type == "api" and .database != null
-           and .database != "" and .database != "elasticsearch")
-           | .database] | unique[]' /tmp/test_specs.json | while read -r db; do
-    gh run download "$API_RDBMS_RUN_ID" --repo "$REPO" \
-      --pattern "json-report-nightly-api-rdbms-${SAFE_VERSION}-${db}" \
-      --dir "/tmp/nightly-artifacts/api-rdbms" 2>/dev/null || true
-  done
-fi
-```
-
-Resulting layout:
+Layout:
 
 ```
 /tmp/nightly-artifacts/
@@ -983,137 +929,72 @@ If a minimal test-side fix exists, apply it (Step 5 below).
 If the failure is a **product regression** (e.g., a 500 from the server, a panel that never renders
 despite a correct backend response, an authorization regression, lost scrolling) and no test-side
 change is reasonable, follow **`## Product-Bug Escalation`**: pass Gate A (not flaky), Gate B (pin
-the recent product change), Gate C (test still correct), then **file/reuse a tracking issue** against
-the owning module, **skip** the failing test with the `// Skipped due to bug #<number>: <url>`
-annotation, and open ONE skip PR (the skip PR goes in `prs`, the issue in `product_bugs`). Never mask
+the recent product change), Gate C (test still correct), then **draft the tracking issue** in
+`product_bugs` and write the skip as its own change of kind `skip` (see "Filing the bug ticket"). Never mask
 the regression with a viewport / timeout / selector tweak or a weakened assertion **instead of**
 skipping.
 
 ### Apply the fix
 
-1. The repo is already on the correct target branch (`stable/<version>` or
-   `main`). Verify with `git status`.
-2. Create a fix branch:
-   `git checkout -b fix/nightly-${VERSION}-<short-slug>`
-3. Edit files under `qa/c8-orchestration-cluster-e2e-test-suite/` only.
-   Touch page objects when the selector itself is wrong; touch utilities
-   only when multiple tests share the same root cause.
-4. Lint changed files:
+One change per root cause. You are detached at the starting commit of the
+target branch (`stable/<version>` or `main`).
+
+1. Start the change from that commit:
+   `agent-git switch --detach <starting commit>` then `agent-git switch -c change/<slug>`.
+   Never build one change on top of another: each is verified and applied
+   on its own.
+2. Edit files under `qa/c8-orchestration-cluster-e2e-test-suite/` only:
+   `tests/`, `pages/`, `utils/`, `resources/`, `v2-stateless-tests/`,
+   `fixtures.ts`, `test-setup.ts`. Touch page objects when the selector itself
+   is wrong; touch utilities only when multiple tests share the same root
+   cause. Never add a dotfile, a `*.config.*` or a plain `.js` file: the
+   workflow refuses the change.
+3. Type-check and lint the changed files (suite-relative paths, e.g.
+   `tests/operate/dashboard.spec.ts`):
 
    ```bash
-   cd qa/c8-orchestration-cluster-e2e-test-suite
-   npx prettier --write <changed-files>
-   npx eslint <changed-files> --fix
+   agent-lint tsc
+   agent-lint prettier <changed-files>
+   agent-lint eslint <changed-files>
    ```
+4. Commit on the change branch: `agent-git add <files>`, then `agent-git commit -m "test: <one-line description>"`.
+   The workflow rewrites the message for the PR; the branch is what counts.
+5. Record the change in `/tmp/fix-meta.json` at once (see "Result manifest").
 
-   Fix any remaining eslint errors before committing.
+When `/tmp/existing-pr.diff` exists, read it before re-fixing anything: the
+open PR may already address a failure you were dispatched for. The workflow
+adds your fix changes to that PR; do not repeat what it already contains.
 
-5. Commit with `test:` (NOT `fix:` — see above on Conventional Commits):
-   `git commit -m "test: <one-line description> (nightly ${VERSION})"`
-
-6. Push: `git push -u origin fix/nightly-${VERSION}-<slug>`
-
-7. Check for existing open PRs before opening a new one:
-
-   ```bash
-   gh pr list --repo camunda/camunda \
-     --search "is:open label:failing-test-fix" \
-     --json number,title,baseRefName,headRefName
-   ```
-
-   If an open PR targets the same `stable/<version>` for the same root
-   cause: comment on it with your additional diagnosis; do not open a
-   second PR.
-
-8. Open a PR targeting the same base branch you are on, label
-   `failing-test-fix`. Body must include:
-
-   - Root cause analysis
-   - List of fixed tests (file + name)
-   - Link to the failing nightly run(s)
-   - Link to the triage run
-
-   **Open it ready for review, NOT a draft** — do not pass `--draft`.
-   Copilot's automatic review never fires on a draft, and the calling workflow
-   waits for that review so the Review-Response Agent can answer every comment
-   in this same run, before a human ever opens the PR (see
-   `## Review-Response Agent`). The Live Docker Verify loop below still owns
-   the PR's final state: an `unverified` outcome demotes it back to draft, but
-   only after the review round has run.
+The workflow puts every fix change into one PR for the night (or the open
+one), and every skip change into one skip PR. Both open as drafts. The
+Copilot review round marks the PR ready so Copilot reviews it, then the
+workflow returns it to draft: a person reads the diff, starts the on-demand
+suite run on the branch, and only then takes it out of draft.
 
 ### Live Docker Verify
 
-Unlike the c8-cross-component-e2e-tests SM fix agent, there is no standing
-cluster to reconnect to here — nightly runs entirely inside the ephemeral
-GitHub Actions runner via Docker Compose (or, for RDBMS, a Maven-built local
-binary). So instead of reconnecting to a live cluster, **stand up a fresh one
-and verify against it**, using the same general loop:
+The workflow runs this after you stop; you do not stand up an environment and
+cannot run Playwright. For every fix change, it starts a fresh environment
+that matches each test's dispatched entry (Elasticsearch through
+`scripts/start-verify-env.sh es <tasklist_mode>`, or H2 for an RDBMS
+database), runs the change's tests on the unmodified base, applies the
+change, and runs them again. One attempt, no refinement loop:
 
-1. **Set up the environment** with the branch you're already on (this reads
-   `qa/c8-orchestration-cluster-e2e-test-suite/config/docker-compose.yml` —
-   or, for RDBMS, builds from source — from *this* checkout, so it always
-   matches the code you're fixing, including on `stable/8.7`'s pre-consolidation
-   shape):
+- red on the base, green with the change → `verified`, labelled so;
+- red on the base, still red or flaky with the change → `unverified`,
+  labelled so;
+- only flaky on the base, green with the change → `skipped`: one green run
+  proves little, so it is published without a verification label;
+- green on the base → `not-reproduced`: the change is **not published**
+  (a flake, or already fixed);
+- the change names no dispatched test → `rejected`: **not published**;
+- the environment did not start → `skipped`, published without a
+  verification label;
+- verify left no verdict at all (it crashed) → **not published**.
 
-   ```bash
-   cd qa/c8-orchestration-cluster-e2e-test-suite
-   nvm install "$(cat .nvmrc)" && nvm use "$(cat .nvmrc)"
-   npm ci && npx playwright install --with-deps chromium
-
-   # For any test_type: "api" entry whose database is a real RDBMS engine
-   # (anything other than "elasticsearch"), do NOT provision that engine —
-   # use the same single H2-in-memory setup the on-demand workflow's RDBMS
-   # job already uses (fast, no container, no per-engine matrix):
-   ./scripts/start-verify-env.sh h2 [v1|v2]
-
-   # Otherwise (e2e or api-es entries):
-   ./scripts/start-verify-env.sh es [v1|v2]
-   ```
-
-   **The second argument matters for e2e failures — pass the dispatched
-   test's `tasklist_mode` field verbatim.** Running the wrong Tasklist
-   generation can silently fail to reproduce a v1-specific bug, or "verify"
-   a fix that was never actually exercised in the mode that failed —
-   `CAMUNDA_TASKLIST_V2_MODE_ENABLED` has to be set at container-creation
-   time (ES path) or as a server env var before starting the binary (H2
-   path), matching exactly how the on-demand workflow's own matrix does it.
-   Omit it for api entries — `tasklist_mode` is absent from those because
-   on-demand's own API-ES and API-RDBMS jobs have no `tasklist_mode` matrix
-   dimension at all (only `camunda_mode`); the script's default is fine.
-   `stable/8.7` predates the toggle entirely; the script ignores it there.
-
-   If a dispatch mixes E2E/API-ES failures with RDBMS-flagged ones, run the
-   affected spec(s) against whichever environment matches each one — call
-   the script again with the other mode if you need both. Tear down with
-   `./scripts/stop-verify-env.sh` when the loop below ends (success or not).
-
-2. **Reproduce gate — before editing anything**, run only the dispatched
-   spec(s) unmodified against the fresh environment. If they PASS unmodified,
-   the nightly failure didn't reproduce (flake, or already fixed upstream) —
-   do not open a fix PR for it; record `"verify": "not-reproduced"` for that
-   test in the result manifest and fall back to the normal artifact-only
-   diagnosis for anything that *did* reproduce.
-
-3. **Fix + verify loop — max 3 iterations.** Apply your fix, re-run the same
-   spec(s) against the **same** running environment (no need to tear down and
-   restand between iterations — you're changing test code, not product code).
-   Green → stop. Still red → refine and retry. Never exceed 3 iterations —
-   this is a cost cap, not a suggestion.
-
-4. **Outcome — record it in `/tmp/fix-meta.json`'s `verify` field** (see
-   Result Manifest below):
-
-   - Green within 3 iterations → `"verify": "verified"`. The calling workflow
-     adds the `verified` label; the PR is already ready for review.
-   - Still red after 3 → `"verify": "unverified"`. The calling workflow demotes
-     the PR to draft and adds the `unverified` label — after the Copilot review
-     round, so the round still happens. Your PR body must describe what you
-     tried and the remaining failure.
-
-**Not eligible for this loop** (record `"verify": "skipped"` instead):
-the Product-Bug Escalation skip-PR path (there is nothing to run-and-green —
-the "fix" is a `test.skip()` annotation) and the Workflow-Level Failure Fix
-Agent (no single spec to reproduce against).
+So name every test a change fixes, exactly as `/tmp/test_specs.json` spells
+it, and make each change stand on its own against the starting commit. Skip
+changes and workflow-level changes are not run.
 
 ### Ownership routing
 
@@ -1178,139 +1059,104 @@ A label a person added by hand is always left alone, and so is one whose origin 
 
 What this asks of you:
 
-- Keep `prs` in `/tmp/fix-meta.json` accurate — it is the list the step iterates. A PR you opened
-  but did not record is a PR that never gets considered for the RC.
-- Do not open a PR against a `release-*` branch, cherry-pick onto one, or add the label yourself.
-  Your PR targets `main` or `stable/<version>`, exactly as before.
+- Nothing: the workflow records the PRs it opens and runs the check on them.
+- Never write a change for a `release-*` branch. Your changes start from `main` or
+  `stable/<version>`.
 - Do not weaken a fix to make it portable. A fix that is correct only for `main` is correct; the
   checks above exist precisely to leave it there.
 
 ### Constraints
 
-- **Allowed tools, outside the Live Docker Verify loop:** `gh`, `git`, `grep`, `rg`, `cat`, `find`, `jq`, `sed`, `awk`, `unzip`, `date` (needed for the Time Budget checkpoint comparisons above), `mv` (needed for atomic checkpoint writes above), `npx prettier`, `npx eslint`, `npm run responses:regenerate`. Everything else — `make`, `mvn`, `./mvnw`, `docker`, `kubectl`, `helm`, `npm install`, `npm run build`, `npm run test`, `npx playwright test` — is forbidden here: the fix agent does **not** execute tests from artifact evidence alone.
-- **Allowed tools, inside the Live Docker Verify loop only:** additionally `nvm`, `npm ci`, `npx playwright install`, `docker`/`docker compose` (via `scripts/start-verify-env.sh`/`stop-verify-env.sh` only), `./mvnw` (via the same scripts, RDBMS path only), and `npx playwright test` scoped to the dispatched spec(s) — never the full suite. `kubectl` and `helm` remain forbidden everywhere; there is no cluster to reach. The on-demand workflow triggered after the PR opens remains the full-matrix regression safety net regardless of the live-verify outcome — the loop above does not replace it.
-- **Skipping is forbidden EXCEPT for a confirmed product bug:** the ONLY sanctioned use of `test.skip()` is a product regression that passes all three gates in `## Product-Bug Escalation` and has a filed/linked ticket — there you skip with the mandatory `// Skipped due to bug #<number>: <url>` annotation and open one skip PR. For flakiness, can't-determine, or any other reason, `test.skip()` / `test.fixme()` / `test.only` remain **absolutely forbidden**. A bare `{"prs":[]}` is sanctioned ONLY for the Gate B manual-intervention case (an unpinnable green→red flip on a test that is already hardened) and must carry a `manual_intervention` note; never leave `{"prs":[]}` with no note and no issue filed for any other reason.
-- **Never edit `json-body-assertions/_generated/responses.json` by hand.** This file is auto-generated. If an API response changes, regenerate it with `npm run responses:regenerate` and commit the result. Manual edits will be overwritten and produce misleading diffs.
+- **Allowed tools:** the Read tool on the workspace and the `/tmp` inputs named in the prompt, editing files in the directories listed under "Apply the fix", writing `/tmp/fix-meta.json`, and these commands: `agent-ro <command>` for anything that only reads (`git log`, `show`, `diff`, `status`, `blame`, `grep`, `rev-parse`, `ls-files`, `ls-tree`; `jq`, `unzip`, `cat`, `head`, `tail`, `ls`, `find`, `grep`, `wc`, `sort`, `uniq`, `cut`); `agent-git branch`, `switch`, `add` or `commit` (git with hooks, other config and the network turned off; nothing under `.git/` can be edited; only the options used above: `switch -c`/`--detach`, `add -A`/`-u`, `commit -m`/`-a`/`--amend`/`--no-edit`, so a commit message is given with `-m`, never from a file); `date +%s` or `date -u +%H:%M` to read the clock; and the `agent-lint` commands of "Apply the fix". `agent-ro` runs its command as a separate user without network access or write access to the workspace, from the workspace root, so give any other path in full. Each command is one of these, with plain arguments: no pipe, redirection, `;`, `&&`, glob, `$`, backtick or newline outside single quotes (`agent-ro jq -r '.a | .b' file` is fine). Every other call is denied: there is no `gh`, no network, no Docker, no Maven and no Playwright. A denied call is final, not something to work around.
+- **Skipping is forbidden EXCEPT for a confirmed product bug:** the ONLY sanctioned use of `test.skip()` is a product regression that passes all three gates in `## Product-Bug Escalation` and has a filed/linked ticket — there you skip with the mandatory `// Skipped due to bug #<number>: <url>` annotation as its own skip change. For flakiness, can't-determine, or any other reason, `test.skip()` / `test.fixme()` / `test.only` remain **absolutely forbidden**, and the workflow refuses a fix change that adds one. An empty `changes` is sanctioned ONLY for the Gate B manual-intervention case (an unpinnable green→red flip on a test that is already hardened) and must carry a `manual_intervention` note; never leave `changes` empty with no note and no product bug for any other reason.
+- **Never edit `json-body-assertions/` at all.** `_generated/responses.json` is generated by `npm run responses:regenerate`, which fetches the API spec and is not available to you. If an API response changed, say so in the change body so a person regenerates it.
 - **Never fix a responsive-layout failure by pinning or widening the viewport.** `test.use({viewport: ...})` and `page.setViewportSize(...)` are not fixes for a UI that reflows, collapses a toolbar into a menu, or hides a column at the suite's default width — they force the test to stop exercising the layout most users actually see, and a per-file `test.use` silently changes every other test in that file too. Interact with whatever the narrow-width UI actually offers (open the menu, click the item by its accessible name, scroll to reveal on-screen content) or, when the same information is genuinely rendered nowhere at that width, verify it through a different always-visible surface (a different tab, filter, or list column) instead. Confirm which case you're in by reading the component source — is the element conditionally never rendered (e.g. a JSX branch that returns `null` / omits the column) or only `display:none`-hidden by CSS? Only the former genuinely has no on-screen alternative. If a live/local environment is available to you in the session (it is not part of the automated dispatch's tool set — see Forbidden tools above), confirm by inspecting the rendered app instead of guessing from source alone. If no non-viewport fix exists at all, say so explicitly in the PR body rather than defaulting to a silent viewport pin.
 - **Minimal diff:** no refactoring, no dependency bumps, no unrelated edits, no formatting sweeps on untouched files.
 - **Code comments:** follow `## Code Comments` — no narration, history, or emphasis banners; the reasoning goes in the PR body.
-- **PR title type must be `test:`** — commitlint rejects `fix:` for test-only changes (see Commit / PR Conventions above).
-- **Never target a `release-*` branch** — your PR goes to `main` or `stable/<version>`; the release-branch backport is labelled for you (see "Backport to a frozen release branch" above).
-- **One PR per version** — a single PR may fix multiple tests on the same `stable/<version>` branch, including a mix of API and E2E failures, but never crosses branch boundaries.
+- **One change per root cause**, each branched from the starting commit; the workflow combines them into one PR per version (plus one skip PR), and never crosses branch boundaries.
 
 ### Result manifest
 
-Always write `/tmp/fix-meta.json` before stopping:
+Always write `/tmp/fix-meta.json` before stopping. The workflow reads only
+these keys:
 
 ```json
 {
-  "prs": [
+  "changes": [
     {
-      "number": 1234,
-      "owner": "camunda",
-      "repo": "camunda",
-      "branch": "fix/nightly-8.9-operate-filter-wait",
-      "has_e2e": true,
-      "has_api": false,
-      "root_cause": "One-sentence explanation of why the test was failing.",
-      "fix": "One-sentence description of what was changed and why it resolves the failure.",
-      "verify": "verified",
-      "tests_fixed": [
-        {"file": "tests/api/v2/...", "test_name": "...", "test_type": "api"}
-      ]
+      "id": "operate-filter-wait",
+      "branch": "change/operate-filter-wait",
+      "kind": "fix",
+      "title": "wait for the filter panel before opening the Operation Id menu",
+      "body": "Root cause, what changed and why it resolves the failure; which variants you checked.",
+      "root_cause": "One sentence: why the test was failing.",
+      "tests": [{"file": "tests/operate/processInstancesFilters.spec.ts", "test_name": "Filter process instances by parent key, date range, and error message"}]
+    },
+    {
+      "id": "skip-operate-vars",
+      "branch": "change/skip-operate-vars",
+      "kind": "skip",
+      "title": "skip the variables scrolling test pending its product bug",
+      "body": "Which product change broke the flow, and the evidence for Gates A, B and C.",
+      "tests": [{"file": "tests/operate/variables.spec.ts", "test_name": "Scroll the variables list"}]
     }
-  ]
-}
-```
-
-All six fields — `number`, `owner`, `repo`, `branch`, `has_e2e`, `has_api` — are
-**mandatory**. For all PRs in this repo: `"owner": "camunda", "repo": "camunda"`.
-
-**`verify`** — the outcome of the Live Docker Verify loop for this PR: one of
-`"verified"`, `"unverified"`, `"not-reproduced"`, or `"skipped"` (see that
-section above for what each means). Defaults to being treated as `"skipped"`
-if omitted — set it explicitly. The calling workflow creates the
-`verified`/`unverified` labels if missing, applies one of them mutually
-exclusively based on this field, and toggles the PR's ready/draft state to
-match (`skipped`/`not-reproduced` leave the label and draft state untouched;
-`verified` leaves the PR ready, `unverified` demotes it to draft — both only
-after the Copilot review round). If the review round pushed a commit, the
-workflow downgrades a `verified` PR to `skipped` for labelling purposes: the
-verification measured the previous head and the Review-Response Agent may not
-run Playwright, so nothing re-measured it.
-`root_cause` and `fix` are **strongly recommended** — they are surfaced directly
-in the GitHub job summary so reviewers understand the agent's decision without
-reading the full agent log.
-Extra fields (e.g. `url`, `title`, `tests_fixed`) are allowed but do not replace
-these six. **Never omit `owner` or `repo`** — the Slack step uses them to build
-the PR link and will produce `github.com/null/null/pull/<n>` if they are absent.
-
-**`branch`** must never be `null`. Set it to the exact `headRefName` of the PR:
-
-```bash
-gh pr view <number> --repo camunda/camunda --json headRefName --jq '.headRefName'
-```
-
-**`has_e2e` / `has_api`** — set based on the `test_type` of every test you fixed:
-- Any fixed test with `test_type: "e2e"` → `"has_e2e": true`
-- Any fixed test with `test_type: "api"` → `"has_api": true`
-- Both can be `true` when a PR covers mixed failures.
-
-These flags record the kinds of tests the PR fixed. The opened PR is validated
-by the non-blocking suite PR check (`c8-orchestration-cluster-e2e-tests-pr.yml`,
-covers both E2E and API tests). On a branch that does not carry that workflow,
-the calling workflow triggers one on-demand verification run
-(`c8-orchestration-cluster-e2e-tests-on-demand.yml`) instead.
-
-Use `{"prs": []}` if no PR was opened (regardless of reason).
-
-**`unaddressed`** — optional array of dispatched entries not yet resolved, each
-`{"file": ..., "test_name": ..., "test_type": ...}` copied straight from
-`/tmp/test_specs.json`. Maintain it live across every checkpoint (see "Time Budget and
-Incremental Checkpointing" above), not only at the very end: start with every entry in it,
-and remove an entry the moment a PR is opened covering it (or it's marked `not-reproduced`,
-or covered by a product-bug skip) — regardless of whether Live Docker Verify has run yet
-for that PR. This is distinct from `not-reproduced` (you *did* run it against a live
-environment and it no longer fails) and from a product-bug skip (you diagnosed it and it's
-tracked by an issue) — an entry stays in `unaddressed` for as long as you haven't started
-or finished triaging it at all. Omit the
-field entirely if every dispatched entry was addressed one way or another.
-
-A confirmed product bug always lands as a skip PR, so `prs` carries that PR (set `has_e2e`/`has_api`
-from the skipped test types so the skip is verified) and `product_bugs` lists one object per
-filed/reused issue (a dispatch may yield several bugs):
-
-```json
-{
-  "prs": [{"number": 1234, "owner": "camunda", "repo": "camunda", "branch": "fix/nightly-8.10-skip-operate-vars", "has_e2e": true, "has_api": false, "verify": "skipped"}],
-  "category": "product-bug",
+  ],
   "product_bugs": [
     {
+      "id": "operate-vars-scroll",
       "repo": "camunda/camunda",
+      "file": "tests/operate/variables.spec.ts",
+      "test_name": "Scroll the variables list",
+      "title": "operate: the variable list is no longer scrollable (nightly 8.10)",
+      "body": "The issue body of step 2 of \"Filing the bug ticket\", without the Fingerprint line.",
+      "labels": ["component/operate", "severity/high", "likelihood/high", "affects/8.10"],
+      "reuse_issue": null,
       "component": "operate",
       "severity": "high",
       "affects": ["8.10"],
       "undetermined_fields": [],
-      "issue_url": "https://github.com/camunda/camunda/issues/55864",
-      "issue_number": 55864,
-      "fingerprint": "<FP>",
       "root_cause": "One sentence: which product change broke which flow.",
       "suspect_commit": "<sha + subject, or PR #, or docs reference>",
-      "skipped_tests": ["<file> › <test_name>"]
+      "skipped_tests": ["tests/operate/variables.spec.ts › Scroll the variables list"]
     }
-  ]
+  ],
+  "routing": [],
+  "unaddressed": []
 }
 ```
 
-`category`, the skip PR in `prs`, and a non-empty `product_bugs` are all required for this verdict.
-`component`, `severity` and `affects` must match the labels you actually set, and
-`undetermined_fields` lists any category you could not determine and had to flag with a comment
-(`["component"]`, `["severity"]`, …) — `[]` when every field is set. `c8-orchestration-cluster-e2e-nightly-fix.yml`
-renders them in the Slack thread and the job summary, so the owning team is named there rather than
-having to open the issue to find out the bug is theirs.
-`suspect_commit` is surfaced directly in the Slack thread. The triage dispatcher reads each issue's
-fingerprint marker to suppress re-dispatch while the issue is open; once the skip PR merges the test
-no longer runs, and when the issue is later closed the skip should be removed so the test runs again.
+**`changes`** — one entry per committed `change/<slug>` branch:
+
+- `id`: lowercase letters, digits and dashes, at most 31 characters; unique in the run.
+- `branch`: `change/` plus a slug of the same characters. A change whose branch does not exist is
+  dropped.
+- `kind`: `fix` for a test-side fix, `skip` for a product-bug skip, `workflow` for a
+  workflow-level fix (see that section).
+- `title`: one line, no `test:` prefix; it becomes the commit subject, and the PR title when the
+  PR carries one change.
+- `body`: Markdown for the PR description: the root cause, the fix, and for a product bug the
+  gate evidence. Write for a reviewer who has not seen the nightly.
+- `tests`: every dispatched test the change fixes or skips, `file` and `test_name` copied from
+  `/tmp/test_specs.json`. Live Docker Verify runs exactly these.
+
+**`product_bugs`** — one draft per issue; a skip change refers to it through its annotation
+(`{{BUG:<id>}}`). `repo` is `camunda/camunda` (the default when left out) or
+`camunda/camunda-platform-helm` for a chart or deploy-config bug (see "Ownership routing"); any
+other repo is dropped. `file` and `test_name` must be a dispatched test: the workflow computes the
+fingerprint from them, as the triage dispatcher does. `labels` follow "Labels for the issue";
+labels outside those categories are dropped, and `kind/bug` is always added, plus
+`qa/automation-found` in `camunda/camunda`. A Helm issue is linked from the skip PR as
+`camunda/camunda-platform-helm#N`. If the Helm token can't be minted in a run, the bug is
+listed in the job summary unfiled and its skip change is not opened. `reuse_issue` is the number of an open, human-filed `kind/bug` issue from
+`/tmp/open-bugs.json` that already reports the same regression, or `null`. `component`,
+`severity`, `affects`, `undetermined_fields`, `root_cause`, `suspect_commit` and `skipped_tests`
+are shown in the Slack thread and the job summary, so the owning team is named there.
+
+**`unaddressed`** — the dispatched entries you have not resolved, copied from
+`/tmp/test_specs.json`. Remove an entry the moment a change or a product bug covers it.
+
+**`manual_intervention`** or **`reason`** — the note for a run that ends without changes (see
+Gate B), shown in the job summary.
 
 **`routing`** — one entry per root-cause group (see "Ownership routing" above). For a
 workflow-level failure, `tests` is `[]` and `job` names the failed job and step:
@@ -1368,13 +1214,12 @@ leave out gets a placeholder reply and stays open — so answer every thread you
 verdict outside `accepted`, `rejected` and `left_open` is read as `left_open`, so a thread whose
 verdict you cannot spell exactly will never be resolved.
 
-### Why the PR is open and not a draft
+### Why the round marks the PR ready
 
-Copilot's automatic review never fires on a draft. A draft fix PR therefore sat untouched until a
-human marked it ready hours later, got its review then, and nobody went back to triage what the
-review said. So the fix agent now opens the PR **ready for review**, Copilot reviews it within a
-couple of minutes, and this agent answers that review inside the same run. By the time a person
-opens the PR, every Copilot thread already has a considered reply.
+Copilot never reviews a draft. The nightly fix PR opens as a draft, so the round marks it ready and
+requests Copilot, Copilot reviews it within a couple of minutes, and this agent answers that review
+inside the same run. The nightly workflow then returns the PR to draft until a person has read the
+diff. By the time a person opens the PR, every Copilot thread already has a considered reply.
 
 **One round, and one round only.** Do not wait for, or solicit, a second Copilot pass. The human
 reviewer's own review is what decides the next cycle — your job is to make their review cheap, not
@@ -1695,27 +1540,9 @@ There is no catalogue of known failures to match against. Any step or any job ca
 
 ### The loop
 
-**1 — Enumerate every failed job and its failed step(s):**
+**1 — Enumerate every failed job and its failed step(s):** read `/tmp/nightly-logs/*-jobs.json`.
 
-```bash
-for run_id in $E2E_RUN_ID $API_ES_RUN_ID $API_RDBMS_RUN_ID; do
-  [ -z "$run_id" ] && continue
-  echo "=== Run $run_id ==="
-  gh run view "$run_id" --repo camunda/camunda --json jobs \
-    --jq '.jobs[] | select(.conclusion == "failure") | {
-      job: .name,
-      failed_steps: [.steps[] | select(.conclusion == "failure") | .name]
-    }'
-done
-```
-
-**2 — Read the failing step's logs to get the exact error:**
-
-```bash
-gh run view <run_id> --repo camunda/camunda --log-failed 2>/dev/null | head -300
-```
-
-The root cause is almost always visible in the first 300 lines. Read the actual error text — do not assume.
+**2 — Read the failing step's logs to get the exact error:** read `/tmp/nightly-logs/*-failed.log`. The root cause is almost always visible in the first 300 lines. Read the actual error text — do not assume.
 
 **3 — Locate the file that owns the failing step.** The step `name` from step 1 is a literal key in a workflow YAML. Find it, then follow it to the real source:
 
@@ -1740,20 +1567,16 @@ Make the **minimal** change that addresses the cause. Do not refactor surroundin
 
 > **Illustration of the loop (not a lookup row):** Suppose step 1 reports the failed step is `Start Camunda` and step 2 shows `context deadline exceeded` pulling an image. Step 3 greps the workflows, finds the step in a reusable workflow, and sees it runs `docker compose up` once. Step 4 classifies this as "depends on something flaky/external" → the fix is to wrap the pull in a retry-with-backoff loop *in that workflow file* so a transient registry blip no longer fails the run. You would reach the same shape of answer for a flaky `npm ci`, a flaky artifact download, or a flaky DB container start — by running the same loop, not by recognising "Docker".
 
-**5 — Open a PR.** Use `ci:` if only `.github/workflows/` files changed; `test:` if only test files changed; `fix:` if application code changed. Never use `fix:` for test-only changes — commitlint rejects it. Cross-link `TRIAGE_RUN_URL` in the PR body.
+**5 — Commit the fix as a change.** Branch `change/<slug>` from the starting commit, commit, and record it in `/tmp/fix-meta.json` with `"kind": "workflow"` (see "Result manifest" in the Nightly Fix Agent section; `tests` is `[]`). In the change body name the failed job and step, the file that owns it, and why the edit makes the run reach a correct conclusion.
 
-Write to `/tmp/fix-meta.json`:
-
-```json
-{"prs": [{"number": 123, "owner": "camunda", "repo": "camunda", "branch": "ci/...", "has_e2e": false, "has_api": false}], "category": "workflow-fix"}
-```
+The workflow never pushes a workflow-level change: it may touch workflows and scripts, and a branch of this repository runs its workflows with the repository's secrets. It files the patch as an issue for a person to review and apply (or comments it on the open proposal issue for this version), and the Slack thread links it.
 
 Add one `routing` entry for the failed job, as "Ownership routing" in the Nightly Fix Agent
-section describes, also when you open no PR.
+section describes, also when you write no change. Set `"category": "workflow-fix"` when you write one.
 
 ### When — and only when — you cannot fix
 
-`{"prs": [], "category": "not-determined"}` is a last resort, expected to be extremely rare because the whole repo is in scope. To use it you must be able to state all three: the failed step, the file that owns it, and a concrete reason why **no edit to that file or anything it touches** could change the outcome.
+`{"changes": [], "category": "not-determined"}` is a last resort, expected to be extremely rare because the whole repo is in scope. To use it you must be able to state all three: the failed step, the file that owns it, and a concrete reason why **no edit to that file or anything it touches** could change the outcome.
 
 Realistically that is limited to: the runner host itself died (out of memory or disk on the GitHub Actions runner), or a fully-down external service with no surface in our code to add a retry or fallback against. Note that even most "external service was down" cases have a fix — adding backoff so a brief outage no longer fails the run — so reach for `not-determined` only after confirming there is genuinely nothing in the repo to change.
 
@@ -1766,6 +1589,5 @@ Realistically that is limited to: the runner host itself died (out of memory or 
 - **`.github/workflows/` is always in scope** — the repo "Ask first" constraint applies to application libraries (`webapps-common/`, `webapp/client/`, `security/`), not to CI workflow files.
 - **Minimal diff** — fix only what is broken; no refactoring, no dependency bumps, no unrelated edits.
 - **Code comments** — follow `## Code Comments`; no narration, history, or emphasis banners. The reasoning goes in the PR body.
-- **Allowed tools**: `gh`, `git`, `grep`, `rg`, `cat`, `find`, `jq`, `sed`, `awk`, `unzip`, `date` (needed for the Time Budget checkpoint comparisons above), `mv` (needed for atomic checkpoint writes above)
-- **Forbidden**: `make`, `helm`, `kubectl`, `npm run build`, `go test`, any deploy command
+- **Allowed tools**: reading and editing files anywhere in the workspace, writing `/tmp/fix-meta.json`, and the `agent-ro` and `git` commands listed under the Nightly Fix Agent's Constraints. There is no `gh`, no network and no build or test tool.
 

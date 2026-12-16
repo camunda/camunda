@@ -1,0 +1,759 @@
+# description: Reusable workflow -- the Copilot review round the OC E2E suite's fix
+#              agents (nightly fix, flakiness fix) run on the PR they just opened.
+#              It waits for Copilot's review, lets Claude Code draft one reply per
+#              thread and the accepted changes in a job with only the model key
+#              (c8-orchestration-cluster-review-agent.yml), then a separate job
+#              checks the patch and the replies, pushes, replies and resolves.
+# test location: /qa/c8-orchestration-cluster-e2e-test-suite
+# type: CI
+# owner: @camunda/test-automation-team
+---
+name: C8 Orchestration Cluster - Copilot Review Round
+
+on:
+  workflow_call:
+    inputs:
+      pr_url:
+        required: true
+        type: string
+      branch:
+        description: "The PR's head branch"
+        required: true
+        type: string
+      subject:
+        description: 'What the PR is, completing "a fix for ...", e.g. "the flaky test `x.spec.ts` on 8.9"'
+        required: true
+        type: string
+      signature:
+        description: "Line appended to every reply"
+        required: true
+        type: string
+      metrics_prefix:
+        description: "Workflow name the CI Health job names are reported under"
+        required: true
+        type: string
+    secrets:
+      VAULT_ADDR:
+        required: true
+      VAULT_JWT_ROLE:
+        required: true
+      VAULT_JWT_PATH:
+        required: true
+      VAULT_JWT_AUDIENCE:
+        required: true
+    outputs:
+      pr:
+        value: ${{ jobs.review-fetch.outputs.pr }}
+      threads:
+        value: ${{ jobs.review-fetch.outputs.threads }}
+      head:
+        description: "The PR head Copilot reviewed"
+        value: ${{ jobs.review-fetch.outputs.head }}
+      pushed:
+        description: "SHA of the follow-up commit, empty when none was pushed"
+        value: ${{ jobs.review-publish.outputs.pushed }}
+      accepted:
+        value: ${{ jobs.review-publish.outputs.accepted }}
+      rejected:
+        value: ${{ jobs.review-publish.outputs.rejected }}
+      left_open:
+        value: ${{ jobs.review-publish.outputs.left_open }}
+      failed:
+        value: ${{ jobs.review-publish.outputs.failed }}
+
+permissions:
+  contents: read
+
+env:
+  TEST_OWNER: '@camunda/test-automation-team'
+
+jobs:
+  # The fix PR opens as a draft; the step below marks it ready and requests
+  # Copilot, so Copilot reviews it within a couple of minutes -- comfortably inside the run we are already paying for. This job
+  # answers that review in the same run, so a person opening the PR finds every
+  # Copilot thread already handled. One round only: the human reviewer's own
+  # review decides the next cycle, and the point is to make it cheap, not to
+  # replace it.
+  review-fetch:
+    name: Collect the Copilot review
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
+    outputs:
+      pr: ${{ steps.copilot_review.outputs.pr }}
+      threads: ${{ steps.copilot_review.outputs.thread_count }}
+      head: ${{ steps.copilot_review.outputs.head }}
+    env:
+      SUITE_PATH: qa/c8-orchestration-cluster-e2e-test-suite
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts/oc-flakiness
+            .github/actions
+            .ci/scripts/ci/observe-build-status
+
+      - name: Generate GitHub App Token
+        id: github-token
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@21e0a6167d8da9a1da3d5e186e345c89b638ea3d # generate-github-app-token-from-vault-secrets-2.0.0
+        with:
+          github-app-id-vault-key: GITHUB_APP_ID
+          github-app-id-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
+          github-app-private-key-vault-key: GITHUB_APP_SECRET
+          github-app-private-key-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
+          vault-auth-method: jwt
+          vault-auth-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-auth-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-auth-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+          vault-url: ${{ secrets.VAULT_ADDR }}
+          owner: camunda
+          repositories: camunda
+
+      - name: Request and await the Copilot review
+        id: copilot_review
+        continue-on-error: true
+        # The poll loop stops itself at COPILOT_WAIT_SECONDS, but a single `gh`
+        # call has no timeout of its own, so a hung connection could otherwise
+        # sit here until the JOB times out -- which continue-on-error cannot
+        # survive, and which would take the summary step with it.
+        timeout-minutes: 20
+        env:
+          GH_TOKEN: ${{ steps.github-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          PR_URL: ${{ inputs.pr_url }}
+          COPILOT_WAIT_SECONDS: ${{ vars.COPILOT_REVIEW_WAIT_SECONDS || '900' }}
+        run: |
+          set -uo pipefail
+          # Matched EXACTLY, never as a prefix. A real user account called
+          # copilot-pull-request-reviewer-qa would satisfy a startswith() test,
+          # and its review would then drive the responder below -- arbitrary
+          # comments turning into commits and thread resolutions. REST reports
+          # the login as "<slug>[bot]"; GraphQL strips the suffix for a Bot
+          # author, so both spellings are accepted, and nothing else is.
+          COPILOT="copilot-pull-request-reviewer"
+          pr_num="${PR_URL##*/}"
+          thread_count=0
+          head_sha=""
+          finish() {
+            { echo "pr=${pr_num}"; echo "thread_count=${thread_count}"; echo "head=${head_sha}"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+
+          [[ "$pr_num" =~ ^[0-9]+$ ]] || { echo "::warning::could not read a PR number from '${PR_URL}'."; pr_num=""; finish; }
+
+          # The PR opens as a draft, and Copilot skips a draft in silence --
+          # the whole failure mode this job exists to close. The nightly fix
+          # workflow returns it to draft after this round.
+          if [ "$(gh pr view "$pr_num" --repo "$REPO" --json isDraft --jq .isDraft 2>/dev/null)" = "true" ]; then
+            echo "PR #${pr_num} is a draft; marking it ready so Copilot reviews it."
+            gh pr ready "$pr_num" --repo "$REPO" 2>/dev/null || true
+          fi
+
+          head_sha=$(gh pr view "$pr_num" --repo "$REPO" --json headRefOid --jq .headRefOid 2>/dev/null || echo "")
+          [ -n "$head_sha" ] || { echo "::warning::could not read the head SHA of #${pr_num} -- skipping the round."; finish; }
+          echo "Waiting for a Copilot review of ${head_sha}."
+
+          # Keyed on the head COMMIT, not on a timestamp baseline taken here.
+          # Copilot can finish reviewing before this job even starts, and a
+          # baseline would then mark that review as the "before" state and wait
+          # out the full timeout for a second one that never comes -- discarding
+          # the very review this round exists to answer.
+          # `|| true` is load-bearing: a transient gh failure (502, secondary
+          # rate limit) would otherwise propagate out of the assignment and end
+          # the step, skipping the round over a blip.
+          copilot_review_of_head() {
+            gh api --paginate "repos/${REPO}/pulls/${pr_num}/reviews" \
+              --jq "[.[] | select(.user.login == \"${COPILOT}[bot]\" or .user.login == \"${COPILOT}\") | select(.commit_id == \"${head_sha}\") | .submitted_at] | max // empty" \
+              2>/dev/null | sort | tail -1 || true
+          }
+
+          latest=$(copilot_review_of_head)
+          if [ -n "$latest" ]; then
+            echo "A Copilot review of this commit had already landed at ${latest}."
+          else
+            # A freshly opened PR is auto-reviewed off the "opened" event, and
+            # GitHub then answers 422 for an already-requested reviewer, which is
+            # harmless. The accepted spelling has moved around, so try each and
+            # stop at the first that lands.
+            requested=false
+            for who in "${COPILOT}[bot]" "${COPILOT}" "Copilot"; do
+              if gh api -X POST "repos/${REPO}/pulls/${pr_num}/requested_reviewers" \
+                   -f "reviewers[]=${who}" >/dev/null 2>&1; then
+                echo "Requested a review from ${who}."
+                requested=true
+                break
+              fi
+            done
+            [ "$requested" = true ] \
+              || echo "Review request not accepted (already requested, or the auto-review is already running)."
+
+            deadline=$(( $(date +%s) + COPILOT_WAIT_SECONDS ))
+            while [ "$(date +%s)" -lt "$deadline" ]; do
+              sleep 30
+              latest=$(copilot_review_of_head)
+              [ -n "$latest" ] && break
+            done
+          fi
+
+          if [ -z "$latest" ]; then
+            echo "::warning::no Copilot review of ${head_sha} within ${COPILOT_WAIT_SECONDS}s -- leaving the PR for the human reviewer."
+            finish
+          fi
+          echo "Copilot reviewed #${pr_num} at ${latest}."
+
+          gh api --paginate "repos/${REPO}/pulls/${pr_num}/reviews" \
+            --jq "[.[] | select(.user.login == \"${COPILOT}[bot]\" or .user.login == \"${COPILOT}\") | select(.commit_id == \"${head_sha}\")] | max_by(.submitted_at) | .body // empty" \
+            > /tmp/copilot-review-summary.md 2>/dev/null || : > /tmp/copilot-review-summary.md
+
+          # Every Copilot review of THIS head, not just the newest: a re-request
+          # can produce more than one, and each owns its own threads. Ids kept as
+          # STRINGS on both sides of the match below -- a review id is already
+          # past 2^31, so anything that narrows one to a 32-bit int is a silent
+          # mismatch. Built step by step rather than as one pipeline with a
+          # trailing "|| echo '[]'": that fallback runs on the last stage's exit
+          # status only, so a stage that printed before failing would leave TWO
+          # JSON documents in the variable and the filter below would die.
+          review_ids='[]'
+          if raw_ids=$(gh api --paginate "repos/${REPO}/pulls/${pr_num}/reviews" \
+               --jq "[.[] | select(.user.login == \"${COPILOT}[bot]\" or .user.login == \"${COPILOT}\") | select(.commit_id == \"${head_sha}\") | .id | tostring] | .[]" \
+               2>/dev/null); then
+            parsed_ids=$(printf '%s\n' "$raw_ids" | grep -E '^[0-9]+$' | sort -u | jq -R . | jq -sc '.' 2>/dev/null) || parsed_ids=""
+            [ -n "$parsed_ids" ] && review_ids="$parsed_ids"
+          fi
+          printf '%s' "$review_ids" | jq -e 'type == "array"' >/dev/null 2>&1 || review_ids='[]'
+          echo "Copilot review id(s) for this head: ${review_ids}"
+
+          REPO="$REPO" PR="$pr_num" REVIEW_IDS="$review_ids" \
+            bash .github/scripts/oc-flakiness/copilot-threads.sh \
+            > /tmp/copilot-threads.json 2>/dev/null \
+            || { echo "::warning::could not read the review threads -- treating this round as having none."; \
+                 echo '[]' > /tmp/copilot-threads.json; }
+          jq -e 'type == "array"' /tmp/copilot-threads.json >/dev/null 2>&1 \
+            || echo '[]' > /tmp/copilot-threads.json
+
+          thread_count=$(jq 'length' /tmp/copilot-threads.json 2>/dev/null || echo 0)
+          if [ "$thread_count" -eq 0 ]; then
+            echo "Copilot left no unresolved issue threads on #${pr_num} -- nothing to address."
+          else
+            echo "${thread_count} unresolved Copilot thread(s) on #${pr_num}:"
+            jq -r '.[] | "  - \(.path):\(.line // "?") \(.url)"' /tmp/copilot-threads.json
+          fi
+          finish
+
+      # Everything below only pays off when there is something to answer, so it
+      # is gated rather than run on every PR.
+
+      - name: Upload what the review said
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-threads
+          path: |
+            /tmp/copilot-threads.json
+            /tmp/copilot-review-summary.md
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Observe build status
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/observe-build-status
+        with:
+          job_name: "${{ inputs.metrics_prefix }}/review-fetch"
+          build_status: ${{ job.status }}
+          secret_vault_address: ${{ secrets.VAULT_ADDR }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+
+  # Broker for the agent job: logs in to Vault and hands over only what the
+  # agent needs, so the agent's job never holds id-token.
+  review-secrets:
+    name: Copilot review round secrets
+    needs: [review-fetch]
+    if: >-
+      always() && needs.review-fetch.outputs.threads != '' && needs.review-fetch.outputs.threads != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
+    outputs:
+      wrap-token: ${{ steps.wrap.outputs.wrap-token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions
+            .ci/scripts/ci/observe-build-status
+
+      - name: Wrap the agent's secrets
+        id: wrap
+        uses: camunda/infra-global-github-actions/vault-wrapped-secrets/wrap@9547751e1748d096c559639f012fd6c20315e8ab # vault-wrapped-secrets-1.0.3
+        with:
+          vault-url: ${{ secrets.VAULT_ADDR }}
+          vault-auth-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-auth-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-auth-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+          secrets: |
+            secret/data/products/qa/ci/common CLAUDE_API_KEY | ANTHROPIC_API_KEY;
+          wrap-ttl: 10m
+
+      - name: Observe build status
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/observe-build-status
+        with:
+          job_name: "${{ inputs.metrics_prefix }}/review-secrets"
+          build_status: ${{ job.status }}
+          secret_vault_address: ${{ secrets.VAULT_ADDR }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+
+  review-agent:
+    name: Answer the Copilot review
+    needs: [review-fetch, review-secrets]
+    if: >-
+      always() && needs.review-fetch.outputs.threads != '' && needs.review-fetch.outputs.threads != '0'
+      && needs.review-secrets.result == 'success'
+    uses: ./.github/workflows/c8-orchestration-cluster-review-agent.yml
+    permissions:
+      contents: read
+    secrets:
+      VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
+      WRAP_TOKEN: ${{ needs.review-secrets.outputs.wrap-token }}
+    with:
+      branch: ${{ inputs.branch }}
+      pr: ${{ needs.review-fetch.outputs.pr }}
+      threads: ${{ needs.review-fetch.outputs.threads }}
+      subject: ${{ inputs.subject }}
+
+  # The responder runs an agent with a shell, so nothing secret-bearing may run
+  # on its runner after that: the agent can write $GITHUB_ENV, $GITHUB_PATH, or
+  # the checked-out action itself, none of which shows up in the patch the
+  # publisher validates. Its CI Health metric is therefore reported from here,
+  # on a clean runner -- the dependent-observer pattern the policy already
+  # carries for `collect-stale-backports`.
+  review-observe:
+    name: Observe the Copilot review round
+    needs: [review-agent]
+    if: always() && needs.review-agent.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions
+            .ci/scripts/ci/observe-build-status
+
+      - name: Observe build status
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/observe-build-status
+        with:
+          job_name: "${{ inputs.metrics_prefix }}/review-agent"
+          job_id: ${{ needs.review-agent.outputs.job_id }}
+          build_status: ${{ needs.review-agent.result }}
+          secret_vault_address: ${{ secrets.VAULT_ADDR }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+
+  # Publication is a job of its own, on a runner the responder never touched.
+  # The agent could otherwise leave something behind that runs here while a
+  # token is in the environment -- a .git/hooks/pre-commit, a rewritten
+  # node_modules/.bin/eslint -- neither of which would appear in the diff being
+  # validated. Only the patch and the agent's manifest cross
+  # over, and the thread list is re-derived here from the PR rather than taken
+  # from a file the agent could rewrite.
+  review-publish:
+    name: Publish the Copilot review round
+    needs: [review-fetch, review-agent]
+    if: >-
+      always() && needs.review-fetch.outputs.threads != ''
+      && needs.review-fetch.outputs.threads != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
+    outputs:
+      pushed: ${{ steps.push.outputs.pushed }}
+      accepted: ${{ steps.replies.outputs.accepted }}
+      rejected: ${{ steps.replies.outputs.rejected }}
+      left_open: ${{ steps.replies.outputs.left_open }}
+      failed: ${{ steps.replies.outputs.failed }}
+    env:
+      SUITE_PATH: qa/c8-orchestration-cluster-e2e-test-suite
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts/oc-flakiness
+            .github/scripts/agent-output-secret-scan.sh
+            .github/scripts/oc-agent-test-modifier-scan.py
+            .github/actions
+            .ci/scripts/ci/observe-build-status
+
+      - name: Checkout the PR branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.branch }}
+          path: pr
+          persist-credentials: false
+
+      # Tolerated: if the responder produced nothing -- it timed out, it
+      # crashed -- the threads still exist and still deserve an answer. The
+      # reply step then posts the placeholder in each and leaves them open,
+      # which is the outcome a person needs to see.
+      - name: Download the round
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: review-round
+          path: ${{ runner.temp }}/round
+
+      # Both files would be published: the patch as a commit, the replies as PR
+      # comments. On a match the round is dropped and the threads get the
+      # placeholder reply.
+      - name: Scan the round for credentials
+        run: |
+          set -uo pipefail
+          round="${RUNNER_TEMP}/round"
+          if ! bash .github/scripts/agent-output-secret-scan.sh "$round/review.patch" "$round/response.json"; then
+            : > "$round/review.patch"
+            echo '{}' > "$round/response.json"
+          fi
+
+      - name: Generate GitHub App Token
+        id: github-token
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@21e0a6167d8da9a1da3d5e186e345c89b638ea3d # generate-github-app-token-from-vault-secrets-2.0.0
+        with:
+          github-app-id-vault-key: GITHUB_APP_ID
+          github-app-id-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
+          github-app-private-key-vault-key: GITHUB_APP_SECRET
+          github-app-private-key-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
+          vault-auth-method: jwt
+          vault-auth-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-auth-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-auth-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+          vault-url: ${{ secrets.VAULT_ADDR }}
+          owner: camunda
+          repositories: camunda
+
+      # Held to the fix agent's own allowlist and guards: a review suggestion is
+      # not a reason to admit a change the fix itself could not have made. Every
+      # path in the patch is judged, deletions and both sides of a rename
+      # included -- a deletion outside the suite is as much a write as an edit.
+      - name: Check and apply the patch
+        id: apply
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          patch="${RUNNER_TEMP}/round/review.patch"
+          if [ ! -s "$patch" ]; then
+            echo "The round changed no files."
+            echo "applied=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          cd pr
+          allowed="^${SUITE_PATH}/(tests|pages|utils|resources)/|^${SUITE_PATH}/(fixtures|test-setup)\.ts$"
+          # Tool configuration is looked up per directory, so a dotfile, a
+          # package manifest in any form prettier reads (json, yaml, json5),
+          # a *.config.* or a plain JavaScript file is refused even inside the
+          # allowed directories -- the lint below would load it, and a
+          # `plugins` entry there executes arbitrary code in the job that holds
+          # the token.
+          tool_config='(^|/)(\.[^/]*|package\.(json5?|ya?ml)|[^/]*\.config\.[cm]?[jt]s|[^/]*\.[cm]?js)$'
+          fail() { echo "::error::$1"; echo "applied=false" >> "$GITHUB_OUTPUT"; echo "error=$1" >> "$GITHUB_OUTPUT"; exit 0; }
+
+          mapfile -t entries < <(git apply --numstat "$patch" | cut -f3)
+          [ "${#entries[@]}" -gt 0 ] || fail "the patch lists no files"
+          # git C-quotes a path with unusual bytes, and the rename split below
+          # is word-splitting, so a quoted or whitespace-carrying path would be
+          # judged as something other than itself. Nothing the agent legitimately
+          # edits needs one: refuse it by name rather than rely on the allowlist
+          # failing it by accident.
+          for entry in "${entries[@]}"; do
+            case "$entry" in
+              \"*) fail "the patch contains a quoted path (${entry}), which it may not" ;;
+            esac
+          done
+          # Renames print as "old => new", sometimes with the differing
+          # segment in braces; both sides must be allowed, so split on the
+          # arrow and strip the braces before judging each path.
+          for entry in "${entries[@]}"; do
+            entry=${entry//\{/}; entry=${entry//\}/}
+            for f in ${entry//=>/ }; do
+              if ! [[ "$f" =~ $allowed ]] || [[ "$f" =~ $tool_config ]]; then
+                fail "the round touches ${f}, which it may not change"
+              fi
+            done
+          done
+          # The round runs no test that would notice a skipped, inverted or
+          # retried test.
+          if ! reason=$(python3 "$GITHUB_WORKSPACE/.github/scripts/oc-agent-test-modifier-scan.py" "$patch" forbid); then
+            fail "${reason:-the test modifier scan failed}"
+          fi
+          if grep -qE '^(new file|new|old) mode 120000' "$patch"; then
+            fail "the round adds a symlink"
+          fi
+          git apply --index "$patch" || fail "the round's patch does not apply"
+          git diff --cached --name-only --diff-filter=d -- "$SUITE_PATH" \
+            | grep -E '\.ts$' | sed "s#^${SUITE_PATH}/##" > "${RUNNER_TEMP}/ts-files.txt" || true
+          echo "applied=true" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js
+        if: steps.apply.outputs.applied == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
+      - name: Install suite dependencies for lint
+        if: steps.apply.outputs.applied == 'true'
+        working-directory: pr/${{ env.SUITE_PATH }}
+        run: npm ci
+
+      - name: Lint and push the change
+        id: push
+        if: steps.apply.outputs.applied == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.github-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ inputs.branch }}
+          PR_NUMBER: ${{ needs.review-fetch.outputs.pr }}
+        run: |
+          set -uo pipefail
+          cd pr
+          mapfile -t ts < "${RUNNER_TEMP}/ts-files.txt"
+          if [ "${#ts[@]}" -gt 0 ]; then
+            # Pinned to the suite-root configs, so no config lookup can reach a
+            # file the patch added. The agent cannot run prettier itself.
+            if ! ( cd "$SUITE_PATH" \
+                   && npx prettier --config .prettierrc --no-editorconfig --write "${ts[@]}" \
+                   && bash "$GITHUB_WORKSPACE/.github/scripts/oc-agent-eslint.sh" "${ts[@]}" ); then
+              echo "::error::the round's changes do not pass lint"
+              { echo "pushed="; echo "error=the change did not pass lint"; } >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          # The suite's own gate is `tsc && eslint .`, and prettier/eslint on the
+          # changed files alone would let a type error through to the PR -- a
+          # renamed export, a wrong fixture type -- for CI to find after the
+          # push. Run unconditionally, not only when a .ts file changed: a JSON
+          # fixture or a resource the tests import types from breaks the build
+          # just as well, and that patch would otherwise reach the PR with no
+          # validation at all.
+          if ! ( cd "$SUITE_PATH" && npx tsc --noEmit ); then
+            echo "::error::the round's changes do not typecheck"
+            { echo "pushed="; echo "error=the change did not typecheck"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git add -A -- "$SUITE_PATH"
+          git config user.name "qa-processes[bot]"
+          git config user.email "qa-processes[bot]@users.noreply.github.com"
+          # This checkout is clean, but a hook would run with the token present,
+          # so take it off the table explicitly.
+          git -c core.hooksPath=/dev/null commit -qm "test: address the Copilot review on #${PR_NUMBER}"
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          if git push -q origin "HEAD:${BRANCH}"; then
+            sha=$(git rev-parse HEAD)
+            echo "Pushed ${sha} to ${BRANCH}."
+            { echo "pushed=${sha}"; echo "error="; } >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::the follow-up commit could not be pushed"
+            { echo "pushed="; echo "error=the commit could not be pushed"; } >> "$GITHUB_OUTPUT"
+          fi
+
+      # The set of threads this job may touch is derived HERE, from the PR, and
+      # never read from the artifact: the responder's copy sat on a runner the
+      # agent had shell on, so a rewritten file could have named a human's
+      # thread -- or one on another PR -- and had it replied to and resolved.
+      # Re-fetching also drops anything a person answered while the round ran.
+      - name: Re-derive the threads this round may answer
+        id: trusted
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.github-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ needs.review-fetch.outputs.pr }}
+          EXPECTED: ${{ needs.review-fetch.outputs.threads }}
+        run: |
+          set -uo pipefail
+          out="${RUNNER_TEMP}/trusted-threads.json"
+          bash .github/scripts/oc-flakiness/copilot-threads.sh > "$out" 2>/dev/null \
+            || echo '[]' > "$out"
+          jq -e 'type == "array"' "$out" >/dev/null 2>&1 || echo '[]' > "$out"
+          found=$(jq 'length' "$out")
+          echo "${found} eligible thread(s) on #${PR}."
+          # The fetch job counted EXPECTED of them minutes ago. Fewer here is
+          # usually a person answering one mid-round, which is fine -- but a
+          # failed query lands as an empty array too, and that would otherwise
+          # read as "nothing to answer" and end the round silently.
+          if [ "$found" -lt "${EXPECTED:-0}" ]; then
+            echo "::warning::the review found ${EXPECTED} thread(s), ${found} are still eligible -- someone answered one, or the lookup failed"
+          fi
+
+      # Driven by that list, never by the agent's manifest, which is consulted
+      # only by id: a manifest naming a thread the fetch did not return reaches
+      # nothing. A thread the agent skipped still gets a reply and stays open,
+      # and any verdict outside the three is read as "left_open", so a
+      # malformed answer can never resolve anything.
+      - name: Reply in each thread
+        id: replies
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.github-token.outputs.token }}
+          PUSHED: ${{ steps.push.outputs.pushed }}
+          PUSH_ERROR: ${{ steps.push.outputs.error || steps.apply.outputs.error }}
+          SIGNATURE: ${{ inputs.signature }}
+        run: |
+          set -uo pipefail
+          threads="${RUNNER_TEMP}/trusted-threads.json"
+          # The round directory is absent when the responder uploaded nothing,
+          # and this step runs under the runner's inherited `-e`: without the
+          # mkdir the fallback write below would end the step before a single
+          # placeholder reply went out.
+          mkdir -p "${RUNNER_TEMP}/round"
+          manifest="${RUNNER_TEMP}/round/response.json"
+          [ -s "$threads" ] || { echo "::warning::no eligible threads; nothing to reply to."; exit 0; }
+          jq -e '.replies | type == "array"' "$manifest" >/dev/null 2>&1 || echo '{"replies":[]}' > "$manifest"
+
+          accepted=0; rejected=0; left_open=0; missing=0; failed=0
+          total=$(jq 'length' "$threads")
+          for i in $(seq 0 $(( total - 1 ))); do
+            id=$(jq -r ".[$i].id" "$threads")
+            [ -n "$id" ] && [ "$id" != "null" ] || continue
+
+            # First entry naming this thread; a duplicate is ignored.
+            # `.body` must be a string: jq -r on an object or an array prints
+            # its JSON, which would be posted verbatim as the reply. An entry
+            # that is not shaped like a reply is no entry at all, so the thread
+            # takes the placeholder below and stays open.
+            entry=$(jq -c --arg id "$id" '
+              [.replies[]? | select(type == "object")
+                           | select((.id? // "") == $id)
+                           | select((.body? | type) == "string")] | first // empty' "$manifest")
+            [ -n "$entry" ] || entry='{}'
+            verdict=$(jq -r '.verdict // ""' <<< "$entry")
+            body=$(jq -r '.body // ""' <<< "$entry")
+
+            case "$verdict" in
+              accepted|rejected|left_open) ;;
+              *) verdict=left_open ;;
+            esac
+            if [ -z "$body" ] || [ "$body" = "null" ]; then
+              body="The review round finished without an answer for this thread. Leaving it open for a human reviewer."
+              verdict=left_open
+              missing=$(( missing + 1 ))
+            fi
+
+            resolve=true
+            case "$verdict" in
+              accepted)
+                if [ -n "$PUSHED" ]; then
+                  body="${body}"$'\n\n'"Applied in \`${PUSHED}\`."
+                  accepted=$(( accepted + 1 ))
+                else
+                  body="${body}"$'\n\n'"**Not applied:** ${PUSH_ERROR:-the change did not reach the PR}. Leaving this open."
+                  resolve=false
+                  left_open=$(( left_open + 1 ))
+                fi
+                ;;
+              rejected) rejected=$(( rejected + 1 )) ;;
+              left_open) resolve=false; left_open=$(( left_open + 1 )) ;;
+            esac
+            body="${body}"$'\n\n'"${SIGNATURE}"
+
+            # A thread the mutation did not reach is still open, whatever the
+            # agent decided about it, so the counters -- and the summary a
+            # person reads to decide whether to look -- must say so.
+            handled=false
+            # shellcheck disable=SC2016 # $id/$body are GraphQL variables, bound by -F/-f
+            if gh api graphql -f query='mutation($id:ID!,$body:String!){
+                 addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$id,body:$body}){clientMutationId}}' \
+                 -F id="$id" -f body="$body" >/dev/null 2>&1; then
+              handled=true
+              if [ "$resolve" = true ]; then
+                # shellcheck disable=SC2016 # $id is a GraphQL variable, bound by -F
+                gh api graphql -f query='mutation($id:ID!){
+                  resolveReviewThread(input:{threadId:$id}){clientMutationId}}' -F id="$id" >/dev/null 2>&1 \
+                  || { echo "::warning::replied in ${id} but could not resolve it"; handled=false; }
+              fi
+            else
+              echo "::warning::could not reply in thread ${id}"
+            fi
+            if [ "$handled" = false ]; then
+              case "$verdict" in
+                accepted) [ -n "$PUSHED" ] && accepted=$(( accepted - 1 )) || left_open=$(( left_open - 1 )) ;;
+                rejected) rejected=$(( rejected - 1 )) ;;
+                left_open) left_open=$(( left_open - 1 )) ;;
+              esac
+              failed=$(( failed + 1 ))
+            fi
+          done
+          [ "$missing" -eq 0 ] \
+            || echo "::warning::${missing} thread(s) had no answer from the agent and were left open"
+          [ "$failed" -eq 0 ] \
+            || echo "::warning::${failed} thread(s) could not be answered or resolved and are still open"
+          { echo "accepted=${accepted}"; echo "rejected=${rejected}";
+            echo "left_open=${left_open}"; echo "failed=${failed}"; } >> "$GITHUB_OUTPUT"
+          echo "${accepted} applied, ${rejected} rejected, ${left_open} left open, ${failed} not reached."
+
+      - name: Summarize the round
+        if: always()
+        env:
+          PR_URL: ${{ inputs.pr_url }}
+          THREADS: ${{ needs.review-fetch.outputs.threads }}
+          ACCEPTED: ${{ steps.replies.outputs.accepted }}
+          REJECTED: ${{ steps.replies.outputs.rejected }}
+          LEFT_OPEN: ${{ steps.replies.outputs.left_open }}
+          FAILED: ${{ steps.replies.outputs.failed }}
+          PUSHED: ${{ steps.push.outputs.pushed }}
+        run: |
+          set -uo pipefail
+          {
+            echo "### Copilot review round"
+            echo
+            echo "PR: ${PR_URL}"
+            echo
+            echo "${THREADS} thread(s) — ${ACCEPTED:-0} applied, ${REJECTED:-0} rejected, ${LEFT_OPEN:-0} left open for a person."
+            [ "${FAILED:-0}" -eq 0 ] \
+              || echo "**${FAILED} thread(s) could not be answered or resolved** and are still open — publication did not reach them."
+            [ -z "$PUSHED" ] || echo ""
+            [ -z "$PUSHED" ] || echo "Follow-up commit: \`${PUSHED}\` (not re-measured)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Observe build status
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/observe-build-status
+        with:
+          job_name: "${{ inputs.metrics_prefix }}/review-publish"
+          build_status: ${{ job.status }}
+          secret_vault_address: ${{ secrets.VAULT_ADDR }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}

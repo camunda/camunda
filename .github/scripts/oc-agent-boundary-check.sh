@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Fails an OC agent job right before the agent starts if the job can reach a
+# credential the agent must not have, or if the sandbox the agent's commands
+# run in (oc-agent-sandbox-setup.sh) is not closed. Run it as its own step,
+# with no secret in its environment. The nightly fix verify job runs it too,
+# before the agent's tests.
+#
+# Usage: oc-agent-boundary-check.sh
+set -uo pipefail
+
+fail=0
+problem() {
+  echo "::error title=Agent credential boundary::$1"
+  fail=1
+}
+
+# 1. No OIDC token: it would log in to Vault or a cloud account.
+if [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || [ -n "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; then
+  problem "the agent job can request an OIDC token (id-token: write)"
+fi
+
+# 2. No credential in the environment. Only names are printed, never values.
+cred_name='(TOKEN|SECRET|PASSWORD|PASSWD|PRIVATE_KEY|API_KEY|CREDENTIAL)'
+while IFS='=' read -r name value; do
+  [ -n "$value" ] || continue
+  case "$name" in
+    # The runner's own job token and runtime token for its steps.
+    GITHUB_TOKEN | ACTIONS_RUNTIME_TOKEN | ACTIONS_ID_TOKEN_REQUEST_*) continue ;;
+  esac
+  if [[ "$name" =~ $cred_name ]]; then
+    problem "the environment holds ${name}"
+  fi
+done < <(env)
+if env | grep -E -- '-----BEGIN [A-Z ]*PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}|\bhv[sbr]\.[A-Za-z0-9_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}' >/dev/null; then
+  problem "a value in the environment looks like a credential"
+fi
+
+# 3. No GitHub credential that git or gh would pick up.
+repo=$(cat /etc/oc-agent/repo 2>/dev/null || true)
+for config in "$HOME/.gitconfig" "${GITHUB_WORKSPACE:-}/.git/config" ${repo:+"$repo/.git/config"}; do
+  [ -f "$config" ] || continue
+  if git config -f "$config" --get-regexp '^(http\..*extraheader|credential\.)' >/dev/null 2>&1 \
+     || grep -qs 'x-access-token' "$config"; then
+    problem "${config} holds a GitHub credential"
+  fi
+done
+for f in "$HOME/.git-credentials" "$HOME/.config/gh/hosts.yml"; do
+  [ ! -s "$f" ] || problem "${f} holds a GitHub credential"
+done
+
+# 4. The sandbox is closed: no network, no write access to the workspace, no
+#    Docker (which would be root), no read access to the runner's home.
+as_agent() { sudo -n -u agent -- env -i PATH=/usr/bin:/bin "$@"; }
+if ! id agent >/dev/null 2>&1; then
+  problem "the sandbox user does not exist"
+else
+  if as_agent curl -sS -m 10 -o /dev/null https://github.com 2>/dev/null; then
+    problem "the sandbox user reaches the network"
+  fi
+  if as_agent getent hosts github.com >/dev/null 2>&1; then
+    problem "the sandbox user resolves host names"
+  fi
+  if as_agent test -r "$HOME"; then
+    problem "the sandbox user can read ${HOME}"
+  fi
+  if [ -n "$repo" ] && as_agent test -w "$repo"; then
+    problem "the sandbox user can write ${repo}"
+  fi
+  if [ -S /var/run/docker.sock ] && as_agent test -w /var/run/docker.sock; then
+    problem "the sandbox user can use Docker"
+  fi
+  if as_agent sudo -n true 2>/dev/null; then
+    problem "the sandbox user can use sudo"
+  fi
+fi
+
+# 5. The git config copy agent-git checks against is in place.
+if [ -n "$repo" ] && ! agent-git --verify >/dev/null 2>&1; then
+  problem "agent-git does not accept the workspace's git config"
+fi
+
+# 6. The tool hook Claude starts with refuses shell syntax: a hook that fails
+#    any other way than exit 2 would let every call through.
+hook_rc() {
+  jq -nc --arg c "$1" '{tool_name: "Bash", tool_input: {command: $c}}' \
+    | /usr/local/bin/oc-agent-tool-hook >/dev/null 2>&1
+  echo $?
+}
+if [ ! -s /etc/oc-agent/claude-settings.json ] || [ ! -d /etc/oc-agent/cwd ] \
+   || [ "$(hook_rc 'agent-ro cat < /etc/passwd')" != 2 ] || [ "$(hook_rc 'agent-ro git log')" != 0 ]; then
+  problem "the Claude Code tool hook is not in place"
+fi
+
+if [ "$fail" -eq 0 ]; then
+  echo "Agent credential boundary: no OIDC token, no credential in the environment or git config, sandbox closed."
+fi
+exit "$fail"
