@@ -8,29 +8,40 @@
 package io.camunda.application.commons.rdbms;
 
 import com.zaxxer.hikari.HikariDataSource;
+import com.zaxxer.hikari.metrics.MetricsTrackerFactory;
+import io.camunda.application.commons.secrets.RefreshableClients;
 import io.camunda.configuration.data.secondarystorage.Rdbms;
 import io.camunda.configuration.data.secondarystorage.rdbms.RdbmsConnectionPool;
 import io.camunda.db.rdbms.config.VendorDatabaseProperties;
 import io.camunda.db.rdbms.config.VendorDatabasePropertiesLoader;
+import io.camunda.secretstore.refresh.RefreshableClient;
 import io.camunda.zeebe.util.VisibleForTesting;
 import io.camunda.zeebe.util.micrometer.MicrometerUtil;
 import io.camunda.zeebe.util.micrometer.PartitionKeyNames;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tags;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.jdbc.DatabaseDriver;
 
 /**
  * Per-physical-tenant registry of {@link HikariDataSource} pools and their detected {@link
- * VendorDatabaseProperties}.
+ * VendorDatabaseProperties}. A {@link SwappableDataSource} handles credential rotation for each
+ * pool.
  *
  * <p>Each entry is built from a physical-tenant-scoped {@link Rdbms} configuration (URL,
  * credentials, connection-pool tuning). Vendor properties are resolved once at construction time,
@@ -49,10 +60,11 @@ public final class RdbmsDataSources implements AutoCloseable {
       "rewriteBatchedStatements";
   private static final String MARIADB_USE_BULK_STMTS_PROPERTY = "useBulkStmts";
 
-  private final Map<String, HikariDataSource> dataSources = new LinkedHashMap<>();
-  private final Map<String, HikariDataSource> exporterDataSources = new LinkedHashMap<>();
+  private final Map<String, SwappableDataSource> dataSources = new LinkedHashMap<>();
+  private final Map<String, SwappableDataSource> exporterDataSources = new LinkedHashMap<>();
   private final Map<String, MeterRegistry> tenantMeterRegistries = new LinkedHashMap<>();
   private final Map<String, VendorDatabaseProperties> vendorProperties = new LinkedHashMap<>();
+  private final List<AutoCloseable> registrations = new ArrayList<>();
 
   private RdbmsDataSources() {}
 
@@ -66,6 +78,19 @@ public final class RdbmsDataSources implements AutoCloseable {
   public static RdbmsDataSources of(
       final Map<String, Rdbms> physicalTenantConfigs, final MeterRegistry meterRegistry)
       throws IOException {
+    return of(physicalTenantConfigs, meterRegistry, null, physicalTenantId -> Optional.empty());
+  }
+
+  /**
+   * @param clients optional registry for credential rotation
+   * @param threadGroups resolves each tenant's actor thread group for replacement pools
+   */
+  public static RdbmsDataSources of(
+      final Map<String, Rdbms> physicalTenantConfigs,
+      final MeterRegistry meterRegistry,
+      final @Nullable RefreshableClients clients,
+      final Function<String, Optional<ThreadGroup>> threadGroups)
+      throws IOException {
     final var result = new RdbmsDataSources();
     for (final var entry : physicalTenantConfigs.entrySet()) {
       final var currentPhysicalTenantId = entry.getKey();
@@ -73,24 +98,35 @@ public final class RdbmsDataSources implements AutoCloseable {
       try {
         final var tenantMeterRegistry =
             result.registerTenantMeterRegistry(currentPhysicalTenantId, meterRegistry);
+        final Supplier<Optional<ThreadGroup>> threadGroup =
+            () -> threadGroups.apply(currentPhysicalTenantId);
         final var ds =
-            buildDataSource(
+            swappableDataSource(
+                "rdbms",
                 "camunda-rdbms-" + currentPhysicalTenantId,
                 rdbms,
                 rdbms.getConnectionPool(),
-                tenantMeterRegistry);
+                null,
+                tenantMeterRegistry,
+                threadGroup);
         result.dataSources.put(currentPhysicalTenantId, ds);
-        final var exporterDs =
-            buildDataSource(
-                "camunda-rdbms-exporter-" + currentPhysicalTenantId,
-                rdbms,
-                rdbms.getExporterConnectionPool(),
-                tenantMeterRegistry);
         // The flush asks MyBatis for READ COMMITTED, but MyBatis-Spring's transaction factory
         // ignores that request, so the pool has to set it. Without it, MySQL and MariaDB run the
         // flush at REPEATABLE READ and history cleanup gap-locks block its inserts.
-        exporterDs.setTransactionIsolation(EXPORTER_TRANSACTION_ISOLATION);
+        final var exporterDs =
+            swappableDataSource(
+                "rdbms-exporter",
+                "camunda-rdbms-exporter-" + currentPhysicalTenantId,
+                rdbms,
+                rdbms.getExporterConnectionPool(),
+                EXPORTER_TRANSACTION_ISOLATION,
+                tenantMeterRegistry,
+                threadGroup);
         result.exporterDataSources.put(currentPhysicalTenantId, exporterDs);
+        if (clients != null) {
+          result.register(clients, currentPhysicalTenantId, ds);
+          result.register(clients, currentPhysicalTenantId, exporterDs);
+        }
         final var databaseId =
             vendorIdFor(currentPhysicalTenantId, rdbms, ds, physicalTenantConfigs.size());
         result.vendorProperties.put(
@@ -157,6 +193,13 @@ public final class RdbmsDataSources implements AutoCloseable {
                 null));
   }
 
+  private void register(
+      final RefreshableClients clients,
+      final String physicalTenantId,
+      final RefreshableClient client) {
+    registrations.add(clients.register(physicalTenantId, client));
+  }
+
   private MeterRegistry registerTenantMeterRegistry(
       final String physicalTenantId, final MeterRegistry meterRegistry) {
     final var tenantMeterRegistry =
@@ -205,21 +248,64 @@ public final class RdbmsDataSources implements AutoCloseable {
   @Override
   public void close() {
     // close the pools before their wrapped registries so neither is left dangling
-    dataSources.values().forEach(RdbmsDataSources::closeQuietly);
-    exporterDataSources.values().forEach(RdbmsDataSources::closeQuietly);
+    registrations.forEach(RdbmsDataSources::closeQuietly);
+    dataSources.values().forEach(SwappableDataSource::close);
+    exporterDataSources.values().forEach(SwappableDataSource::close);
     tenantMeterRegistries.values().forEach(MicrometerUtil::close);
   }
 
-  private static HikariDataSource buildDataSource(
+  private static SwappableDataSource swappableDataSource(
+      final String name,
       final String poolName,
       final Rdbms rdbms,
       final RdbmsConnectionPool pool,
-      final MeterRegistry meterRegistry) {
+      final @Nullable String transactionIsolation,
+      final MeterRegistry meterRegistry,
+      final Supplier<Optional<ThreadGroup>> threadGroup) {
+    final var metrics = new SwappablePoolMetrics(poolName, meterRegistry);
+    return new SwappableDataSource(
+        name,
+        poolName,
+        rdbms.getUsername(),
+        rdbms.getPassword(),
+        (newPoolName, username, password) ->
+            buildDataSource(
+                newPoolName, rdbms, username, password, pool, transactionIsolation, metrics),
+        metrics,
+        pool.getConnectionTimeout(),
+        pool.getValidationTimeout(),
+        refreshThreads(poolName, threadGroup));
+  }
+
+  /**
+   * HikariCP inherits the creating thread's group. Start replacement pools in the tenant's actor
+   * thread group when available so their CPU time is attributed to the tenant.
+   */
+  private static ThreadFactory refreshThreads(
+      final String poolName, final Supplier<Optional<ThreadGroup>> threadGroup) {
+    final var count = new AtomicInteger();
+    return task -> {
+      final var thread =
+          Thread.ofPlatform().name(poolName + "-refresh-" + count.getAndIncrement()).daemon();
+      threadGroup.get().ifPresent(thread::group);
+      return thread.unstarted(task);
+    };
+  }
+
+  @VisibleForTesting
+  static HikariDataSource buildDataSource(
+      final String poolName,
+      final Rdbms rdbms,
+      final @Nullable String username,
+      final @Nullable String password,
+      final RdbmsConnectionPool pool,
+      final @Nullable String transactionIsolation,
+      final MetricsTrackerFactory metrics) {
     final var ds = new HikariDataSource();
     ds.setPoolName(poolName);
     ds.setJdbcUrl(rdbms.getUrl());
-    ds.setUsername(rdbms.getUsername());
-    ds.setPassword(rdbms.getPassword());
+    ds.setUsername(username);
+    ds.setPassword(password);
     final var driver = DatabaseDriver.fromJdbcUrl(rdbms.getUrl());
     final var driverClassName = driver.getDriverClassName();
     if (driverClassName != null) {
@@ -235,8 +321,11 @@ public final class RdbmsDataSources implements AutoCloseable {
     ds.setLeakDetectionThreshold(pool.getLeakDetectionThreshold().toMillis());
     ds.setKeepaliveTime(pool.getKeepaliveTime().toMillis());
     ds.setValidationTimeout(pool.getValidationTimeout().toMillis());
-    ds.setMetricRegistry(meterRegistry);
+    ds.setMetricsTrackerFactory(metrics);
     ds.setAutoCommit(false);
+    if (transactionIsolation != null) {
+      ds.setTransactionIsolation(transactionIsolation);
+    }
     return ds;
   }
 
@@ -265,12 +354,11 @@ public final class RdbmsDataSources implements AutoCloseable {
         .find();
   }
 
-  @VisibleForTesting
-  static void closeQuietly(final HikariDataSource ds) {
+  private static void closeQuietly(final AutoCloseable registration) {
     try {
-      ds.close();
+      registration.close();
     } catch (final Exception e) {
-      LOGGER.debug("Failed to close RDBMS datasource '{}'", ds.getPoolName(), e);
+      LOGGER.debug("Failed to stop refreshing an RDBMS data source", e);
     }
   }
 }
