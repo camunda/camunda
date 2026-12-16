@@ -115,7 +115,7 @@ CHECKS = [
      "the change adds .fixme or .only"),
     (re.compile(r"\bconfigure\s*\("),
      "the change adds a configure() call"),
-    (re.compile(r"\b(?:Reflect|Proxy)\b|\b(?:eval|Function)\s*\("),
+    (re.compile(r"\b(?:Reflect|Proxy|Function|eval)\b|\.\s*constructor\b|(['\"`])constructor\1"),
      "the change uses reflection or eval, which can reach a test modifier"),
     (re.compile(r"\bObject\s*\.\s*(?:getOwnProperty\w*|getPrototypeOf|setPrototypeOf|definePropert\w*|create\w*)\b"
                 r"|__(?:lookup|define)[GS]etter__|__proto__|\bglobalThis\b"),

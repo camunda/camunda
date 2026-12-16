@@ -594,3 +594,17 @@ def test_exporting_a_helper_that_returns_a_step_result_passes(tmp_path):
             " export const test = base.extend({});\n"
             "+export async function open(page) { return test.step('open', () => page.goto('/')); }\n")
     assert scan_with_root(tmp_path, root, body, path="fixtures/index.ts") == 0
+
+
+@pytest.mark.parametrize("added", [
+    "class Dynamic extends Function {}",
+    "const F = Function; new F('x')();",
+    "const run = (async () => {}).constructor; run('x');",
+    "const e = eval; e('1');",
+])
+def test_indirect_function_constructors_are_refused(tmp_path, added):
+    assert scan(tmp_path, added) == 1
+
+
+def test_a_class_constructor_passes(tmp_path):
+    assert scan(tmp_path, "class Page { constructor(page) { this.page = page; } }") == 0
