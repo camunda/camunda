@@ -12,10 +12,12 @@ import {Header} from '#/pages/Header';
 
 class OperateDashboardPage extends BasePage {
 	readonly header: Header;
+	readonly #isDesignSystem: boolean;
 
-	constructor(page: Page) {
+	constructor(page: Page, isDesignSystem: boolean) {
 		super(page);
-		this.header = new Header(page, 'Camunda Operate');
+		this.header = new Header(page, 'Camunda Operate', isDesignSystem);
+		this.#isDesignSystem = isDesignSystem;
 	}
 
 	async goto() {
@@ -63,7 +65,17 @@ class OperateDashboardPage extends BasePage {
 	}
 
 	get expandIncidentRowButton() {
-		return this.page.getByTestId('incidents-by-error-list').getByRole('button', {name: 'Expand row'});
+		if (this.#isDesignSystem) {
+			return this.page.getByTestId('incidents-by-error-list').getByRole('button', {name: 'Expand row'});
+		}
+		return this.page.getByRole('table').getByRole('button', {name: 'Expand current row'});
+	}
+
+	get dataTableSelector() {
+		if (this.#isDesignSystem) {
+			return '[data-slot="data-table"]';
+		}
+		return '.cds--data-table';
 	}
 
 	instancesByProcessLink(name: RegExp) {

@@ -96,6 +96,8 @@ const VARIABLES = [
 	},
 ];
 
+test.use({enableOperateDesignSystem: false});
+
 test.beforeEach(async ({network, operatePreviewProcessInstancePage, page}) => {
 	network.use(
 		mockQueryElementInstancesEndpoint({

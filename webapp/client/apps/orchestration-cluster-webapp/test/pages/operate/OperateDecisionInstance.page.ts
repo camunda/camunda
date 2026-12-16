@@ -6,10 +6,25 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import type {Locator} from '@playwright/test';
+import {expect, type Locator, type Page} from '@playwright/test';
 import {BasePage} from '#/pages/BasePage';
 
 class OperateDecisionInstancePage extends BasePage {
+	readonly #isDesignSystem: boolean;
+
+	constructor(page: Page, isDesignSystem: boolean) {
+		super(page);
+		this.#isDesignSystem = isDesignSystem;
+	}
+
+	async expectTitle(decisionInstanceId: string, decisionName: string) {
+		if (this.#isDesignSystem) {
+			await expect(this.page).toHaveTitle(`Operate: Decision instance ${decisionInstanceId} of ${decisionName}`);
+			return;
+		}
+		await expect(this.page).toHaveTitle(`Operate: Decision Instance ${decisionInstanceId} of ${decisionName}`);
+	}
+
 	async goto(decisionInstanceId: string) {
 		return this.page.goto(`/operate/decisions/${decisionInstanceId}`);
 	}

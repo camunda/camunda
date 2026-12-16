@@ -122,7 +122,7 @@ function historyPage(items: VariableHistoryItem[], totalItems = items.length, en
 	});
 }
 
-for (const [view, documentsRole, selectedAttribute] of [['Design System', 'radio', 'aria-checked']] as const) {
+for (const view of ['Design System'] as const) {
 	const historyTest = test.extend<{openVariables: (query?: string) => Promise<void>; openHistory: () => Promise<void>}>(
 		{
 			openVariables: async ({operatePreviewProcessInstancePage}, use) => {
@@ -151,6 +151,10 @@ for (const [view, documentsRole, selectedAttribute] of [['Design System', 'radio
 
 		if (view === 'Design System') {
 			historyTest.describe('history gap notice', () => {
+				historyTest.skip(
+					({enableOperateDesignSystem}) => !enableOperateDesignSystem,
+					'Carbon shows the history gap as an inline notification, not a focusable button with a tooltip, and the table has no accessible description for it',
+				);
 				historyTest.use({hasTouch: true, viewport: {width: 1440, height: 1300}});
 				const gapHeading = 'Earlier changes not recorded';
 				const changes = Array.from({length: 50}, (_, i): VariableHistoryItem => ({
@@ -241,7 +245,7 @@ for (const [view, documentsRole, selectedAttribute] of [['Design System', 'radio
 
 		historyTest(
 			'should return from history to the filtered document and its history button',
-			async ({network, openVariables, page}) => {
+			async ({network, openVariables, operatePreviewProcessInstancePage, page}) => {
 				const document = {...variable, value: JSON.stringify(createDocumentReference())};
 				network.use(
 					mockQueryVariablesEndpoint({
@@ -252,7 +256,7 @@ for (const [view, documentsRole, selectedAttribute] of [['Design System', 'radio
 					mockGetVariableEndpoint({successResponse: HttpResponse.json(document)}),
 				);
 				const search = page.getByRole('searchbox', {name: 'Search variables by name'});
-				const documents = page.getByRole(documentsRole, {name: 'Documents', exact: true});
+				const documents = operatePreviewProcessInstancePage.documentsFilter;
 				const history = page.getByRole('button', {name: 'View history of order'});
 				const heading = page.getByRole('heading', {name: 'History of order'});
 
@@ -271,7 +275,7 @@ for (const [view, documentsRole, selectedAttribute] of [['Design System', 'radio
 
 				await expect(history).toBeFocused();
 				await expect(search).toHaveValue('ord');
-				await expect(documents).toHaveAttribute(selectedAttribute, 'true');
+				await operatePreviewProcessInstancePage.expectDocumentsFilterSelected();
 				await expect(page).not.toHaveURL(/[?&]variableHistory=/);
 				await page.goBack();
 				await expect(heading).toBeFocused();
@@ -280,7 +284,7 @@ for (const [view, documentsRole, selectedAttribute] of [['Design System', 'radio
 
 		historyTest(
 			'should preserve filters and trigger focus after applying and removing an element filter from history',
-			async ({expectAfterRetries, network, openVariables, page}) => {
+			async ({expectAfterRetries, network, openVariables, operatePreviewProcessInstancePage, page}) => {
 				const document = {...variable, value: JSON.stringify(createDocumentReference())};
 				let selectedFilterRequestCount = 0;
 				network.use(
@@ -324,7 +328,7 @@ for (const [view, documentsRole, selectedAttribute] of [['Design System', 'radio
 					}),
 				);
 				const search = page.getByRole('searchbox', {name: 'Search variables by name'});
-				const documents = page.getByRole(documentsRole, {name: 'Documents', exact: true});
+				const documents = operatePreviewProcessInstancePage.documentsFilter;
 				const history = page.getByRole('button', {name: 'View history of order'});
 
 				await openVariables('?enableVariableHistory=true');
@@ -344,7 +348,7 @@ for (const [view, documentsRole, selectedAttribute] of [['Design System', 'radio
 
 				await expect(history).toBeFocused();
 				await expect(search).toHaveValue('ord');
-				await expect(documents).toHaveAttribute(selectedAttribute, 'true');
+				await operatePreviewProcessInstancePage.expectDocumentsFilterSelected();
 			},
 		);
 

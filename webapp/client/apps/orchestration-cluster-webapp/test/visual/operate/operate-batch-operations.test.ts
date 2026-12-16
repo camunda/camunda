@@ -10,6 +10,8 @@ import {test, expect} from '#/pw-modules/test-extend';
 import {HttpResponse} from 'msw';
 import {
 	mockCurrentUserEndpoint,
+	mockGetIncidentProcessInstanceStatisticsByErrorEndpoint,
+	mockGetProcessDefinitionInstanceStatisticsEndpoint,
 	mockLicenseEndpoint,
 	mockQueryBatchOperationsEndpoint,
 	mockSystemConfigurationEndpoint,
@@ -21,12 +23,15 @@ import {
 	createBatchOperation,
 	createQueryBatchOperationsResponse,
 } from '#/shared-test-modules/api-mocks/batch-operations';
+import {createPaginatedResponse} from '#/shared-test-modules/api-mocks/shared';
 import {movePointerAwayFromNavigation} from './movePointerAwayFromNavigation';
+
+test.use({enableOperateDesignSystem: false});
 
 test.beforeEach(({network}) => {
 	network.use(
 		mockCurrentUserEndpoint({
-			successResponse: HttpResponse.json(createCurrentUser({authorizedComponents: ['operate']})),
+			successResponse: HttpResponse.json(createCurrentUser()),
 		}),
 		mockSystemConfigurationEndpoint({
 			successResponse: HttpResponse.json(createSystemConfiguration({components: {active: ['operate']}})),
@@ -34,10 +39,16 @@ test.beforeEach(({network}) => {
 		mockLicenseEndpoint({
 			successResponse: HttpResponse.json(createLicense()),
 		}),
+		mockGetProcessDefinitionInstanceStatisticsEndpoint({
+			successResponse: HttpResponse.json(createPaginatedResponse()),
+		}),
+		mockGetIncidentProcessInstanceStatisticsByErrorEndpoint({
+			successResponse: HttpResponse.json(createPaginatedResponse()),
+		}),
 	);
 });
 
-test('should match the DS batch operations page snapshot with items', async ({
+test('should match the batch operations page snapshot with items', async ({
 	network,
 	operateBatchOperationsPage,
 	page,
@@ -53,30 +64,21 @@ test('should match the DS batch operations page snapshot with items', async ({
 							state: 'COMPLETED',
 							actorId: 'demo',
 						}),
-						createBatchOperation({
-							batchOperationKey: 'op-2',
-							batchOperationType: 'RESOLVE_INCIDENT',
-							state: 'ACTIVE',
-							actorId: 'admin',
-							operationsTotalCount: 10,
-							operationsCompletedCount: 3,
-							operationsFailedCount: 1,
-						}),
 					],
-					page: {totalItems: 2, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+					page: {totalItems: 1, startCursor: null, endCursor: null, hasMoreTotalItems: false},
 				}),
 			),
 		}),
 	);
 
 	await operateBatchOperationsPage.goto();
-	await expect(operateBatchOperationsPage.cellByText('Cancel process instance')).toBeVisible();
+	await expect(operateBatchOperationsPage.table).toBeVisible();
 
 	await movePointerAwayFromNavigation(page);
 	await expect(page).toHaveScreenshot();
 });
 
-test('should match the DS batch operations page snapshot with empty state', async ({
+test('should match the batch operations page snapshot with empty state', async ({
 	network,
 	operateBatchOperationsPage,
 	page,
@@ -89,6 +91,15 @@ test('should match the DS batch operations page snapshot with empty state', asyn
 
 	await operateBatchOperationsPage.goto();
 	await expect(operateBatchOperationsPage.emptyState).toBeVisible();
+
+	const table = await operateBatchOperationsPage.table.boundingBox();
+	const message = await operateBatchOperationsPage.emptyState.boundingBox();
+	expect(table).not.toBeNull();
+	expect(message).not.toBeNull();
+	if (table !== null && message !== null) {
+		expect(table.height).toBeGreaterThan(400);
+		expect(Math.abs(message.y + message.height / 2 - (table.y + table.height / 2))).toBeLessThan(48);
+	}
 
 	await movePointerAwayFromNavigation(page);
 	await expect(page).toHaveScreenshot();

@@ -53,7 +53,9 @@ test.describe('user menu', () => {
 		const {userMenuButton, infoSidebarToggle} = operateDashboardPage.header;
 
 		await test.step('render the user menu as the last header control', async () => {
-			await expect(userMenuButton).toHaveAccessibleName('Settings');
+			await expect(userMenuButton).toHaveAccessibleName(
+				operateDashboardPage.header.userMenuAccessibleName(currentUserMock.displayName ?? ''),
+			);
 
 			await infoSidebarToggle.focus();
 			await page.keyboard.press('Tab');
