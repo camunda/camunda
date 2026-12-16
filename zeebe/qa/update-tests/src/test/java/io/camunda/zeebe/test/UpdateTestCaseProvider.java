@@ -31,6 +31,8 @@ public class UpdateTestCaseProvider implements ArgumentsProvider {
   static final String TASK = "task";
   static final String JOB = TASK;
   static final String MESSAGE = "message";
+  private static final String CROSS_PARTITION_JOB = "after-cross-partition-message";
+  private static final int CROSS_PARTITION_INSTANCES = 4 * ContainerState.PARTITION_COUNT;
 
   @Override
   public Stream<? extends Arguments> provideArguments(final ExtensionContext context) {
@@ -227,6 +229,12 @@ public class UpdateTestCaseProvider implements ArgumentsProvider {
             .createInstance(Map.of("activateElements", List.of(TASK)))
             .beforeUpgrade(this::activateJob)
             .afterUpgrade(this::completeJob)
+            .done(),
+        scenario()
+            .name("cross-partition message correlation")
+            .deployProcess(crossPartitionMessageProcess())
+            .beforeUpgrade(this::openCrossPartitionMessageSubscriptions)
+            .afterUpgrade(this::correlateCrossPartitionMessages)
             .done(),
         scenario()
             .name("resource distribution")
@@ -461,6 +469,80 @@ public class UpdateTestCaseProvider implements ArgumentsProvider {
 
   private void assertProcessIsCompleted(final ContainerState state) {
     state.hasElementInState(PROCESS_ID, "COMPLETED");
+  }
+
+  private BpmnModelInstance crossPartitionMessageProcess() {
+    return Bpmn.createExecutableProcess(PROCESS_ID)
+        .startEvent()
+        .intermediateCatchEvent(
+            "catch", b -> b.message(m -> m.name(MESSAGE).zeebeCorrelationKeyExpression("key")))
+        .serviceTask(CROSS_PARTITION_JOB, t -> t.zeebeJobType(CROSS_PARTITION_JOB))
+        .endEvent()
+        .done();
+  }
+
+  /**
+   * Creates instances whose correlation keys belong to other partitions, so the old version writes
+   * the subscription opening as inter-partition commands into the log and snapshot.
+   */
+  private long openCrossPartitionMessageSubscriptions(final ContainerState state) {
+    final var partitions = new HashSet<Integer>();
+    for (int i = 0; i < CROSS_PARTITION_INSTANCES; i++) {
+      final var processInstanceKey =
+          state
+              .client()
+              .newCreateInstanceCommand()
+              .bpmnProcessId(PROCESS_ID)
+              .latestVersion()
+              .variables(Map.of("key", "cross-" + i))
+              .send()
+              .join()
+              .getProcessInstanceKey();
+      partitions.add(Protocol.decodePartitionId(processInstanceKey));
+    }
+    assertThat(partitions).hasSize(ContainerState.PARTITION_COUNT);
+
+    Awaitility.await("until all message subscriptions are opened")
+        .atMost(Duration.ofSeconds(30))
+        .pollInterval(Duration.ofMillis(200))
+        .until(
+            () ->
+                state.countLogOccurrences(
+                        "\"valueType\":\"PROCESS_MESSAGE_SUBSCRIPTION\"", "\"intent\":\"CREATED\"")
+                    >= CROSS_PARTITION_INSTANCES);
+    return -1L;
+  }
+
+  private void correlateCrossPartitionMessages(
+      final ContainerState state, final long processInstanceKey, final long key) {
+    for (int i = 0; i < CROSS_PARTITION_INSTANCES; i++) {
+      state
+          .client()
+          .newPublishMessageCommand()
+          .messageName(MESSAGE)
+          .correlationKey("cross-" + i)
+          .timeToLive(Duration.ofMinutes(5))
+          .send()
+          .join();
+    }
+
+    final var completed = new HashSet<Long>();
+    Awaitility.await("until all instances correlated their message")
+        .atMost(Duration.ofSeconds(30))
+        .pollInterval(Duration.ofMillis(200))
+        .until(
+            () -> {
+              state
+                  .client()
+                  .newActivateJobsCommand()
+                  .jobType(CROSS_PARTITION_JOB)
+                  .maxJobsToActivate(CROSS_PARTITION_INSTANCES)
+                  .send()
+                  .join()
+                  .getJobs()
+                  .forEach(job -> completed.add(job.getProcessInstanceKey()));
+              return completed.size() == CROSS_PARTITION_INSTANCES;
+            });
   }
 
   private TestCaseBuilder scenario() {
