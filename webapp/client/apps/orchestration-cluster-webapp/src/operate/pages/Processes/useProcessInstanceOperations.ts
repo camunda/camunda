@@ -10,7 +10,8 @@ import {useMutation, useQueryClient, type QueryClient} from '@tanstack/react-que
 import {useTranslation} from 'react-i18next';
 import type {BatchOperation, BatchOperationType, ProcessInstance} from '@camunda/camunda-api-zod-schemas/8.11';
 import {ForbiddenError} from '#/shared/errors';
-import {request, requestErrorSchema} from '#/shared/http/request';
+import {request} from '#/shared/http/request';
+import {getErrorMessage} from '#/shared/http/getErrorMessage';
 import {mapQueryError} from '#/shared/http/mapQueryError';
 import {endpoints} from '#/shared/http/endpoints';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
@@ -47,21 +48,6 @@ const PERMISSION_WARNING_OPERATIONS: OperationType[] = [
 // `useCancelProcessInstance` never gives up either, since canceling a large instance tree can
 // legitimately take longer than this bound.
 const SUSPEND_RESUME_POLL_RETRY = {retry: 30, retryDelay: 1000};
-
-function getOperationErrorSubtitle(error: unknown): string | undefined {
-	if (error instanceof Error) {
-		return error.message;
-	}
-
-	const requestError = requestErrorSchema.safeParse(error);
-	if (!requestError.success) {
-		return undefined;
-	}
-
-	return requestError.data.variant === 'network-error'
-		? requestError.data.networkError.message
-		: requestError.data.response.statusText || undefined;
-}
 
 /**
  * Waits for the batch operation a command created to leave its transitional state. The instances
@@ -138,7 +124,7 @@ function useProcessInstanceOperations(processInstanceKey: string) {
 
 	const invalidateProcessInstances = () => queryClient.invalidateQueries({queryKey: ['processInstances']});
 
-	const showOperationError = (operationType: OperationType, error: unknown, errorTitle: string) => {
+	const showOperationError = async (operationType: OperationType, error: unknown, errorTitle: string) => {
 		const isForbiddenOperation =
 			PERMISSION_WARNING_OPERATIONS.includes(operationType) && error instanceof ForbiddenError;
 		notificationsStore.displayNotification({
@@ -146,7 +132,7 @@ function useProcessInstanceOperations(processInstanceKey: string) {
 			title: isForbiddenOperation ? t('operate.processes.instancesTable.operations.forbiddenTitle') : errorTitle,
 			subtitle: isForbiddenOperation
 				? t('operate.processes.instancesTable.operations.forbiddenSubtitle')
-				: getOperationErrorSubtitle(error),
+				: await getErrorMessage(error),
 			isDismissable: true,
 		});
 	};
@@ -173,7 +159,7 @@ function useProcessInstanceOperations(processInstanceKey: string) {
 		mutationFn: async () => {
 			const {error} = await request(endpoints.cancelProcessInstance(processInstanceKey));
 			if (error !== null) {
-				throw mapQueryError(error);
+				throw error;
 			}
 			await waitForInstanceToFinish(queryClient, processInstanceKey);
 		},
@@ -250,7 +236,7 @@ function useProcessInstanceOperations(processInstanceKey: string) {
 		mutationFn: async () => {
 			const {error} = await request(endpoints.deleteProcessInstance(processInstanceKey));
 			if (error !== null) {
-				throw mapQueryError(error);
+				throw error;
 			}
 			notificationsStore.displayNotification({
 				kind: 'info',

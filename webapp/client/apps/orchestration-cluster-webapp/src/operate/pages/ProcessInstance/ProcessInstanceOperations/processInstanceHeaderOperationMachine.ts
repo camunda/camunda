@@ -12,6 +12,7 @@ import type {ProcessInstance} from '@camunda/camunda-api-zod-schemas/8.11';
 import {t} from 'i18next';
 import {endpoints} from '#/shared/http/endpoints';
 import {request, requestErrorSchema} from '#/shared/http/request';
+import {getErrorMessage} from '#/shared/http/getErrorMessage';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
 import {handleOperationError} from '#/operate/shared/utils/handleOperationError';
 import {processInstanceQuery} from '#/operate/pages/ProcessInstance/processInstance.queries';
@@ -32,11 +33,16 @@ const REQUESTS = {
 	resume: endpoints.resumeProcessInstance,
 };
 
-function notifyFailure(action: HeaderAction, error: unknown) {
+async function notifyFailure(action: HeaderAction, error: unknown) {
 	const parsed = requestErrorSchema.safeParse(error);
 	const response = parsed.success ? parsed.data.response : null;
+	const isUnreportedNetworkError =
+		(action === 'suspend' || action === 'resume') && parsed.success && parsed.data.variant === 'network-error';
 	if (action === 'retry') {
-		handleOperationError(response?.status);
+		handleOperationError(
+			response?.status,
+			response && response.status !== 403 ? await getErrorMessage(error) : undefined,
+		);
 		return;
 	}
 	const isForbidden = (action === 'suspend' || action === 'resume') && response?.status === 403;
@@ -51,11 +57,9 @@ function notifyFailure(action: HeaderAction, error: unknown) {
 		title: isForbidden ? t('operate.shared.operations.forbiddenTitle') : titles[action],
 		subtitle: isForbidden
 			? t('operate.shared.operations.forbiddenSubtitle')
-			: error instanceof Error
-				? error.message
-				: (action === 'cancel' || action === 'delete') && parsed.success && parsed.data.variant === 'network-error'
-					? parsed.data.networkError.message
-					: response?.statusText,
+			: isUnreportedNetworkError
+				? undefined
+				: await getErrorMessage(error),
 		isDismissable: true,
 	});
 }
@@ -149,7 +153,7 @@ const processInstanceHeaderOperationMachine = setup({
 						}
 					},
 				},
-				onError: {target: 'error', actions: ({context, event}) => notifyFailure(context.action, event.error)},
+				onError: {target: 'error', actions: ({context, event}) => void notifyFailure(context.action, event.error)},
 			},
 		},
 		success: {after: {2000: 'idle'}, on: {execute: 'pending'}},

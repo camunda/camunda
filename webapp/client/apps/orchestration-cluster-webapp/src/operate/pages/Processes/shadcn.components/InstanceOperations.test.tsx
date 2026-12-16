@@ -17,6 +17,7 @@ import {
 	mockGetProcessInstanceEndpoint,
 	mockSuspendProcessInstanceEndpoint,
 } from '#/shared-test-modules/mock-handlers';
+import {createProblemDetails} from '#/shared-test-modules/api-mocks/shared';
 import {createProcessInstance} from '#/shared-test-modules/api-mocks/process-instances';
 import {Toaster, toast} from '@camunda/design-system';
 import {Notifications} from '#/shared/notifications/shadcn.components/Notifications';
@@ -143,5 +144,28 @@ describe('<InstanceOperations /> (design system)', () => {
 		await userEvent.keyboard('{Enter}');
 
 		await expect.element(screen.getByText('Instance suspended')).toBeVisible();
+	});
+
+	it('should show the API problem detail when suspend is rejected with a 409', async ({worker}) => {
+		worker.use(
+			mockSuspendProcessInstanceEndpoint({
+				successResponse: HttpResponse.json(
+					createProblemDetails({status: 409, detail: 'Instance is in an invalid state for this command'}),
+					{status: 409},
+				),
+			}),
+		);
+		const screen = await renderInstanceOperations(
+			createProcessInstance({processInstanceKey: PROCESS_INSTANCE_KEY, state: 'ACTIVE', hasIncident: false}),
+		);
+
+		await userEvent.tab();
+		await expect
+			.element(screen.getByRole('button', {name: `Suspend instance ${PROCESS_INSTANCE_KEY}`, exact: true}))
+			.toHaveFocus();
+		await userEvent.keyboard('{Enter}');
+
+		await expect.element(screen.getByText('Failed to suspend process instance')).toBeVisible();
+		await expect.element(screen.getByText('Instance is in an invalid state for this command')).toBeVisible();
 	});
 });
