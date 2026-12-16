@@ -14,7 +14,7 @@ import {mapQueryError} from '#/shared/http/mapQueryError';
 import {endpoints} from '#/shared/http/endpoints';
 
 const POLLING_INTERVAL_MS = 5000;
-const MAX_POLLS = 24;
+const MAX_SUMMARY_UPDATES = 24;
 
 type Settlement = 'refreshing' | 'unconfirmed' | 'settled';
 
@@ -52,7 +52,7 @@ function useBatchOperation(batchOperationKey: string) {
 	const query = useQuery({
 		...getBatchOperationOptions(batchOperationKey),
 		refetchInterval: ({state}) =>
-			state.status !== 'error' && isUnsettled(state.data) && used < MAX_POLLS ? POLLING_INTERVAL_MS : false,
+			state.status !== 'error' && isUnsettled(state.data) && used < MAX_SUMMARY_UPDATES ? POLLING_INTERVAL_MS : false,
 	});
 	const {data, dataUpdatedAt} = query;
 
@@ -67,7 +67,7 @@ function useBatchOperation(batchOperationKey: string) {
 		});
 	}
 
-	const isPolling = query.status === 'success' && isUnsettled(data) && used < MAX_POLLS;
+	const isPolling = query.status === 'success' && isUnsettled(data) && used < MAX_SUMMARY_UPDATES;
 	const settlement: Settlement = isPolling ? 'refreshing' : isUnsettled(data) ? 'unconfirmed' : 'settled';
 	const hasUnconfirmedCounts =
 		settlement !== 'settled' && data !== undefined && data.operationsCompletedCount + data.operationsFailedCount === 0;

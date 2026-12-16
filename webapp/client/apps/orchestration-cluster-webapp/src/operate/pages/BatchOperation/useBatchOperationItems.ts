@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {useEffect, useRef} from 'react';
+import {useCallback, useEffect, useRef} from 'react';
 import {useInfiniteQuery} from '@tanstack/react-query';
 import type {QueryBatchOperationItemsResponseBody} from '@camunda/camunda-api-zod-schemas/8.11';
 import {request} from '#/shared/http/request';
@@ -50,15 +50,29 @@ function useBatchOperationItems(batchOperationKey: string, itemsRefreshToken = 0
 		isFetching,
 		isFetchingPreviousPage,
 		hasPreviousPage,
-		fetchPreviousPage,
+		fetchPreviousPage: fetchPreviousPageNow,
 		isFetchingNextPage,
 		isFetchNextPageError,
 		hasNextPage,
-		fetchNextPage,
+		fetchNextPage: fetchNextPageNow,
 		isFetchPreviousPageError,
 		refetch,
 		error,
 	} = query;
+
+	const pendingRefresh = useRef<Promise<unknown>>(undefined);
+	const afterPendingRefresh = useCallback(async <T>(load: () => Promise<T>) => {
+		await pendingRefresh.current;
+		return load();
+	}, []);
+	const fetchNextPage = useCallback(
+		() => afterPendingRefresh(fetchNextPageNow),
+		[afterPendingRefresh, fetchNextPageNow],
+	);
+	const fetchPreviousPage = useCallback(
+		() => afterPendingRefresh(fetchPreviousPageNow),
+		[afterPendingRefresh, fetchPreviousPageNow],
+	);
 
 	const consumedToken = useRef(itemsRefreshToken);
 	useEffect(() => {
@@ -70,7 +84,13 @@ function useBatchOperationItems(batchOperationKey: string, itemsRefreshToken = 0
 		}
 		consumedToken.current = itemsRefreshToken;
 		if (!(error instanceof ForbiddenError)) {
-			void refetch();
+			const refresh = refetch();
+			pendingRefresh.current = refresh;
+			void refresh.finally(() => {
+				if (pendingRefresh.current === refresh) {
+					pendingRefresh.current = undefined;
+				}
+			});
 		}
 	}, [itemsRefreshToken, isFetching, isFetchNextPageError, isFetchPreviousPageError, error, refetch]);
 

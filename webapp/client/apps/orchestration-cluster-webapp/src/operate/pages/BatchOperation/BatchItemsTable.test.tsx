@@ -46,7 +46,11 @@ function renderBatchItemsTable(
 
 function renderPaginationHarness() {
 	function Harness() {
-		const {fetchNextPage, fetchPreviousPage} = useBatchOperationItems(BATCH_OPERATION_KEY);
+		const [itemsRefreshToken, setItemsRefreshToken] = useState(0);
+		const {fetchNextPage, fetchPreviousPage, isFetching} = useBatchOperationItems(
+			BATCH_OPERATION_KEY,
+			itemsRefreshToken,
+		);
 		return (
 			<div style={{height: '100vh', display: 'flex', flexDirection: 'column'}}>
 				<button type="button" onClick={() => void fetchNextPage()}>
@@ -55,6 +59,10 @@ function renderPaginationHarness() {
 				<button type="button" onClick={() => void fetchPreviousPage()}>
 					Load previous page
 				</button>
+				<button type="button" onClick={() => setItemsRefreshToken(1)}>
+					Settle
+				</button>
+				{isFetching ? <p>Refreshing</p> : null}
 				<BatchItemsTable batchOperationKey={BATCH_OPERATION_KEY} batchOperationType="MIGRATE_PROCESS_INSTANCE" />
 			</div>
 		);
@@ -260,6 +268,40 @@ describe('<BatchItemsTable />', () => {
 		await expect.element(screen.getByText("Couldn't fetch data")).not.toBeInTheDocument();
 	});
 
+	it('should apply the owed refresh and the requested next page when paging starts during the refresh', async ({
+		worker,
+	}) => {
+		worker.use(mockQueryBatchOperationItemsEndpoint({successResponse: paginatedItemsResponse(0), once: true}));
+		const screen = await renderPaginationHarness();
+		await expect.element(screen.getByRole('link', {name: 'View process instance 22517998136850'})).toBeVisible();
+
+		const refreshedBody = await paginatedItemsResponse(7).text();
+		const {readable, writable} = new TransformStream<Uint8Array>();
+		const heldRefresh = new HttpResponse(readable, {headers: {'Content-Type': 'application/json'}});
+		worker.use(
+			mockQueryBatchOperationItemsEndpoint({successResponse: heldRefresh, once: true}),
+			mockQueryBatchOperationItemsEndpoint({
+				schema: z.object({page: z.object({from: z.literal(50), limit: z.literal(50)})}),
+				successResponse: paginatedItemsResponse(50),
+				failureResponse: ITEMS_LOAD_ERROR,
+				once: true,
+			}),
+		);
+
+		await userEvent.click(screen.getByRole('button', {name: 'Settle'}));
+		await expect.element(screen.getByText('Refreshing')).toBeVisible();
+		await userEvent.click(screen.getByRole('button', {name: 'Load next page'}));
+		const writer = writable.getWriter();
+		await writer.write(new TextEncoder().encode(refreshedBody));
+		await writer.close();
+
+		await expect.element(screen.getByRole('link', {name: 'View process instance 22517998136857'})).toBeVisible();
+		await expect.element(screen.getByRole('link', {name: 'View process instance 225179981368550'})).toBeVisible();
+		await expect
+			.element(screen.getByRole('link', {name: 'View process instance 22517998136850'}))
+			.not.toBeInTheDocument();
+	});
+
 	it('should retry the failed previous-page offset and retain only the two-page window', async ({worker}) => {
 		worker.use(mockQueryBatchOperationItemsEndpoint({successResponse: paginatedItemsResponse(0), once: true}));
 
@@ -300,27 +342,7 @@ describe('<BatchItemsTable />', () => {
 	}) => {
 		worker.use(mockQueryBatchOperationItemsEndpoint({successResponse: paginatedItemsResponse(0), once: true}));
 
-		function Harness() {
-			const [itemsRefreshToken, setItemsRefreshToken] = useState(0);
-			const {fetchNextPage} = useBatchOperationItems(BATCH_OPERATION_KEY);
-			return (
-				<div style={{height: '100vh', display: 'flex', flexDirection: 'column'}}>
-					<button type="button" onClick={() => void fetchNextPage()}>
-						Load next page
-					</button>
-					<button type="button" onClick={() => setItemsRefreshToken(1)}>
-						Settle
-					</button>
-					<BatchItemsTable
-						batchOperationKey={BATCH_OPERATION_KEY}
-						batchOperationType="MIGRATE_PROCESS_INSTANCE"
-						itemsRefreshToken={itemsRefreshToken}
-					/>
-				</div>
-			);
-		}
-
-		const screen = await renderWithRouter(Harness, {path: BATCH_OPERATION_LIST_PATH});
+		const screen = await renderPaginationHarness();
 		await expect.element(screen.getByRole('link', {name: 'View process instance 22517998136850'})).toBeVisible();
 		worker.use(mockQueryBatchOperationItemsEndpoint({successResponse: ITEMS_LOAD_ERROR, once: true}));
 		await userEvent.click(screen.getByRole('button', {name: 'Load next page'}));
