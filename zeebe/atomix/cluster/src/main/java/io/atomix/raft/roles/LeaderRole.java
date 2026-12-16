@@ -124,7 +124,13 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
     // whichever entry introduced it, across any number of elections.
     appendInitialEntries();
     commitInitialEntriesFuture = commitInitialEntries();
-    if (raft.isSystemPartition() && !hasConfigurationEntry()) {
+    // A forced or joint configuration is left by appending an entry anyway. Appending the first
+    // entry instead would leave it as a side effect, and a reconfiguration accepted in between
+    // would then get the exit entry appended on top of its uncommitted joint entry.
+    if (raft.isSystemPartition()
+        && !jointConsensus()
+        && !forcedConfiguration()
+        && !hasConfigurationEntry()) {
       // The leadership is announced and other entries are appended only when this future
       // completes, so the configuration entry comes before both.
       commitInitialEntriesFuture =
